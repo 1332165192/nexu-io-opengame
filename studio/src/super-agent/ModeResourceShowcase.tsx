@@ -31,6 +31,7 @@ import {
   isTopEarningGame,
   TOP_EARNING_TAG,
 } from '../motion/game/gameCatalog';
+import type { AppToast } from '../utils/studioHelpers';
 import {
   localizedGameTitle,
   toGameResourceAttachment,
@@ -964,6 +965,8 @@ export function ModeResourceShowcase({
   onSurpriseMe,
   onPreloadGameFeed,
   surprisePreviewCovers,
+  onReskinGame,
+  onNotify: _onNotify,
   composer,
   onApplyTemplate,
   onFocusComposer,
@@ -987,6 +990,8 @@ export function ModeResourceShowcase({
   onSurpriseMe?: () => void;
   onPreloadGameFeed?: () => void;
   surprisePreviewCovers?: string[];
+  onReskinGame?: (game: GameCard) => void;
+  onNotify?: (message: string, tone?: 'info' | 'error', action?: AppToast['action']) => void;
   composer: ReactNode;
   onApplyTemplate: () => void;
   onFocusComposer?: () => void;
@@ -1661,6 +1666,10 @@ export function ModeResourceShowcase({
       })
       .finally(() => setRemixingGameId(null));
   };
+  const requestGameReskin = (game: GameCard) => {
+    if (game.multiplayer) return;
+    onReskinGame?.(game);
+  };
   const isImageMode = mode.id === 'image' || (mode.id === 'design' && modeOptions?.designFormat === 'image');
   const showPromptCue = isImageMode || isVideoMode;
   function applyCardPrompt(card: CuratedShowcaseCard) {
@@ -2296,6 +2305,19 @@ export function ModeResourceShowcase({
                             onClick={() => onDeployGame(game)}
                             icon={<RemixIcon name="share-forward-line" size={13} />}
                           />
+                        )}
+                        {!game.multiplayer && onReskinGame && (
+                          <Button
+                            variant="plain"
+                            type="button"
+                            className="om-sa-game-tile-reskin"
+                            title={`${t('One-click reskin')}: ${title}`}
+                            aria-label={`${t('One-click reskin')}: ${title}`}
+                            onClick={() => requestGameReskin(game)}
+                          >
+                            <RemixIcon name="palette-line" size={12} />
+                            <span>{t('One-click reskin')}</span>
+                          </Button>
                         )}
                         {!game.multiplayer && (
                           <Button

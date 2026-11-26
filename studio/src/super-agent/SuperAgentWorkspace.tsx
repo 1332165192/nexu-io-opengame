@@ -397,6 +397,7 @@ export function SuperAgentWorkspace({
     designModule?: SuperAgentDesignModuleId;
   } | null>(null);
   const [gameTemplateSeed, setGameTemplateSeed] = useState<{ id: number; game: GameCard } | null>(null);
+  const [gameReskinSeed, setGameReskinSeed] = useState<{ id: number; game: GameCard } | null>(null);
   const [latestRemixedGame, setLatestRemixedGame] = useState<GameCard | null>(null);
   const playedGamesRef = useRef<Map<string, GameCard>>(new Map());
   const handoffSeqRef = useRef(0);
@@ -1343,6 +1344,29 @@ export function SuperAgentWorkspace({
 
   const handleOpenArtifactId = async (requestedId: string) => {
     const artifactId = chatArtifacts.replaced.get(requestedId) ?? requestedId;
+    if (!viewerArtifacts.some(item => item.id === artifactId)) {
+      const sourceMatch = chatArtifacts.artifacts
+        .map(item => item.sourceTemplate)
+        .find(source => source && `game:${source.projectId}` === artifactId);
+      if (sourceMatch) {
+        const sourceTitle = sourceMatch.titleI18n?.[locale]?.trim() || sourceMatch.title;
+        const now = Date.now();
+        openLocalPreviewArtifact({
+          id: artifactId,
+          kind: 'game-project',
+          title: `${t('Original template')} · ${sourceTitle}`,
+          subtitle: sourceMatch.subtitle,
+          projectId: sourceMatch.projectId,
+          scenario: sourceMatch.scenario,
+          url: sourceMatch.url,
+          ...(sourceMatch.previewUrl ? { previewUrl: sourceMatch.previewUrl } : {}),
+          createdAt: now,
+          updatedAt: now,
+          presentedAt: now,
+        });
+        return;
+      }
+    }
     setOpenTabIds(prev => (prev.includes(artifactId) ? prev : [...prev, artifactId]));
     setActiveTabId(artifactId);
     setViewerOpen(true);
@@ -1898,6 +1922,27 @@ export function SuperAgentWorkspace({
     );
     showToast(t('Attached "{title}" to prompt', { title: att.title }), 'info', 'feedback');
   }, [handleRemixGame, locale, showToast, t]);
+
+  const handleReskinGameArtifact = useCallback(async (artifact: SuperAgentArtifact) => {
+    if (isMultiplayerGameArtifact(artifact)) return;
+    const gameId = artifact.projectId || (artifact.id.startsWith('game:') ? artifact.id.slice('game:'.length) : '');
+    let game: GameCard | null =
+      (gameId ? playedGamesRef.current.get(gameId) ?? null : null)
+      ?? (gameId ? [...communityGames, ...bundledGames].find(item => item.id === gameId) ?? null : null);
+
+    if (!game && gameId) {
+      try {
+        const res = await gameApi.catalog();
+        game = res.games?.find(item => item.id === gameId) ?? null;
+        if (game) playedGamesRef.current.set(game.id, game);
+      } catch {
+        /* ignore offline catalog lookup */
+      }
+    }
+
+    if (!game || game.multiplayer) return;
+    setGameReskinSeed({ id: ++handoffSeqRef.current, game });
+  }, []);
 
   useEffect(() => {
     if (!active || !requestedGameId) {
@@ -2463,6 +2508,7 @@ export function SuperAgentWorkspace({
             attachments={attachments}
             draftSeed={draftSeed}
             gameTemplateSeed={gameTemplateSeed}
+            gameReskinSeed={gameReskinSeed}
             agents={agents}
             agentsLoaded={agentsLoaded}
             runtimes={availableRuntimes}
@@ -2508,7 +2554,7 @@ export function SuperAgentWorkspace({
             onOpenFilePath={handleOpenFilePath}
             onOpenWebUrl={url => void handleOpenWebUrl(url)}
             onCopyText={code => void handleCopyText(code)}
-            onNotify={(msg, tone) => showToast(msg, tone === 'error' ? 'error' : 'info', 'feedback')}
+            onNotify={(msg, tone, action) => showToast(msg, tone === 'error' ? 'error' : 'info', 'feedback', action)}
             onRateTurn={handleRateTurn}
             onRunCommand={handleComposerCommand}
             onOpenAccountSettings={onOpenAccountSettings}
@@ -2643,6 +2689,7 @@ export function SuperAgentWorkspace({
               }}
               onAttachArtifact={handleAttachArtifact}
               onUseGameInAgent={artifact => void handleUseGameInAgent(artifact)}
+              onReskinGameArtifact={artifact => void handleReskinGameArtifact(artifact)}
               pendingDeployArtifactId={pendingDeployArtifactId}
               onConsumeDeployRequest={() => setPendingDeployArtifactId(null)}
               pendingCodeFile={pendingCodeFile}

@@ -1097,6 +1097,7 @@ function GameProjectArtifactView({
   canRemixFeed,
   feedViewportOverride,
   onFeedReplay,
+  onFeedReskin,
   onFeedRemix,
   onFeedShare,
   onFeedSignIn,
@@ -1133,6 +1134,7 @@ function GameProjectArtifactView({
   gameFeed?: GameFeedPaneBridge;
   canRemixFeed?: boolean;
   onFeedReplay?: () => void;
+  onFeedReskin?: () => void;
   onFeedRemix?: () => void;
   onFeedShare?: () => void;
   onFeedSignIn?: () => void;
@@ -1507,6 +1509,7 @@ function GameProjectArtifactView({
         onPrevious={gameFeed.onPreviousGame}
         onNext={gameFeed.onNextGame}
         onReplay={onFeedReplay ?? (() => {})}
+        onReskin={onFeedReskin}
         onRemix={onFeedRemix}
         onShare={onFeedShare}
         isSignedIn={feedSignedIn}
@@ -2100,6 +2103,7 @@ export function ArtifactBrowserPane({
   onClosePane,
   onAttachArtifact,
   onUseGameInAgent,
+  onReskinGameArtifact,
   pendingDeployArtifactId,
   onConsumeDeployRequest,
   pendingCodeFile,
@@ -2139,6 +2143,7 @@ export function ArtifactBrowserPane({
   onClosePane: () => void;
   onAttachArtifact: (artifact: SuperAgentArtifact) => void;
   onUseGameInAgent?: (artifact: SuperAgentArtifact) => void;
+  onReskinGameArtifact?: (artifact: SuperAgentArtifact) => void;
   pendingDeployArtifactId?: string | null;
   onConsumeDeployRequest?: () => void;
   pendingCodeFile?: { artifactId: string; filePath: string; seq: number } | null;
@@ -2439,6 +2444,7 @@ export function ArtifactBrowserPane({
     bundledMatch?.multiplayer || gameMeta?.multiplayer || isMultiplayerGameArtifact(activeArtifact)
   ));
   const toolbarGameAction = isGameTrial && !isMultiplayerGame ? onUseGameInAgent : undefined;
+  const toolbarReskinAction = isGameTrial && !isMultiplayerGame ? onReskinGameArtifact : undefined;
 
   const webColorScheme: BrowserColorScheme = webState?.colorScheme ?? 'auto';
   const webZoom = webState?.zoom ?? 1;
@@ -2990,6 +2996,21 @@ export function ArtifactBrowserPane({
         {webErrorCount > 0 && (
           <span className="om-sa-console-toolbar-badge">{webErrorCount > 99 ? '99+' : webErrorCount}</span>
         )}
+      </Button>
+    </Tooltip>
+  ) : null;
+
+  const reskinButtonNode = toolbarReskinAction && activeArtifact ? (
+    <Tooltip label={t('One-click reskin')}>
+      <Button
+        variant="plain"
+        type="button"
+        className="om-sa-toolbar-btn om-sa-game-reskin-btn"
+        aria-label={t('One-click reskin')}
+        onClick={() => toolbarReskinAction(activeArtifact)}
+      >
+        <RemixIcon name="palette-line" size={14} />
+        <span>{t('One-click reskin')}</span>
       </Button>
     </Tooltip>
   ) : null;
@@ -3636,6 +3657,7 @@ export function ArtifactBrowserPane({
           consoleNode={consoleButtonNode}
           extraToolsNode={motionToolsNode}
           browserMenuNode={browserMenuPopoverNode}
+          reskinNode={reskinButtonNode}
           remixNode={remixButtonNode}
           shareNode={sharePopoverNode}
           publishNode={publishTriggerNode}
@@ -3964,18 +3986,19 @@ export function ArtifactBrowserPane({
                 </div>
               )}
 
-              {remixButtonNode && (
+              {(reskinButtonNode || remixButtonNode) && (
                 <>
                   {(hasModeSwitch || showViewportMenu) && (
                     <span className="om-sa-toolbar-divider" aria-hidden="true" />
                   )}
+                  {reskinButtonNode}
                   {remixButtonNode}
                 </>
               )}
 
               {motionToolsNode}
 
-              {canCloudShare && (hasModeSwitch || showViewportMenu || Boolean(remixButtonNode) || (activeArtifact?.kind === 'motion-project' && Boolean(activeArtifact.projectId))) && (
+              {canCloudShare && (hasModeSwitch || showViewportMenu || Boolean(reskinButtonNode) || Boolean(remixButtonNode) || (activeArtifact?.kind === 'motion-project' && Boolean(activeArtifact.projectId))) && (
                 <span className="om-sa-toolbar-divider" aria-hidden="true" />
               )}
 
@@ -4297,6 +4320,7 @@ export function ArtifactBrowserPane({
             gameFeed={gameFeed}
             canRemixFeed={Boolean(toolbarGameAction)}
             onFeedReplay={() => setReloadKey(k => k + 1)}
+            onFeedReskin={toolbarReskinAction ? () => toolbarReskinAction(activeArtifact) : undefined}
             onFeedRemix={toolbarGameAction ? () => toolbarGameAction(activeArtifact) : undefined}
             onFeedShare={() => {
               const shareBtn = viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger');
