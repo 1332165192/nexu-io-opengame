@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { designHttp, designProjectsFor } from '../design-projects.ts';
 import { GameProjects, gameHttp, gameProjectsFor } from '../game-projects.ts';
@@ -4443,6 +4443,76 @@ test('Super Agent ignores read-only openmotion_game_get on unrelated ready games
     assert.ok(afterArtifact);
     assert.equal(afterArtifact.title, 'Rain Temple · Play');
     assert.equal(afterArtifact.presentedAt, prevPresentedAt);
+  } finally {
+    await service.close();
+  }
+}));
+
+test('Super Agent preserves running state when an active external process lease exists and marks interrupted once the lease expires', () => fixture(async store => {
+  const service = new SuperAgentConversations(store);
+  try {
+    const chat = await service.create({ engine: 'codex' });
+    const chatPath = await service.file(chat.id);
+    const persisted = JSON.parse(await readFile(chatPath, 'utf8'));
+    persisted.state = 'running';
+    persisted.updatedAt = Date.now();
+    await writeFile(chatPath, JSON.stringify(persisted, null, 2));
+
+    // Write a live external lease owned by the parent process (alive and !== process.pid).
+    const leaseDir = path.join(store.directory, 'super-agent', 'leases');
+    await mkdir(leaseDir, { recursive: true });
+    const leasePath = path.join(leaseDir, `${chat.id}.json`);
+    await writeFile(leasePath, JSON.stringify({
+      pid: process.ppid,
+      startedAt: Date.now() - 1000,
+      heartbeatAt: Date.now(),
+    }));
+
+    const liveSnap = await service.get(chat.id);
+    assert.equal(liveSnap.state, 'running');
+    assert.equal(liveSnap.error, undefined);
+
+    // Mutating operations must reject cleanly while another live process owns the lease.
+    await assert.rejects(
+      () => service.stop(chat.id),
+      /running in another window/,
+    );
+    await assert.rejects(
+      () => service.answer(chat.id, 'approval-1', true),
+      /running in another window/,
+    );
+    await assert.rejects(
+      () => service.enqueueMessage(chat.id, { requestId: 'req-ext-q', text: 'follow up' }),
+      /running in another window/,
+    );
+    await assert.rejects(
+      () => service.start(chat.id, { requestId: 'req-ext-start', text: 'competing turn' }, {
+        origin: 'http://127.0.0.1:4173',
+        phase1: () => ({} as any),
+      }),
+      /running in another window/,
+    );
+
+    // Expire the lease -> now readChat should report interrupted.
+    await writeFile(leasePath, JSON.stringify({
+      pid: process.ppid,
+      startedAt: Date.now() - 120_000,
+      heartbeatAt: Date.now() - 120_000,
+    }));
+
+    const expiredSnap = await service.get(chat.id);
+    assert.equal(expiredSnap.state, 'failed');
+    assert.match(expiredSnap.error ?? '', /Agent session was interrupted/);
+
+    // Concurrent service.start() calls for the same chat must not bypass the starting lock across the lease await.
+    const runtime = {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => ({} as any),
+    };
+    const firstStart = service.start(chat.id, { requestId: 'req-concurrent-1', text: 'first turn' }, runtime);
+    const secondStart = service.start(chat.id, { requestId: 'req-concurrent-2', text: 'second turn' }, runtime);
+    await assert.rejects(() => secondStart, /This Agent is already working/);
+    await firstStart.catch(() => {});
   } finally {
     await service.close();
   }
