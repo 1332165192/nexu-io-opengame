@@ -366,24 +366,39 @@ export function subscribeSuperAgentChat(
   return () => source.close();
 }
 
-export function superAgentBrowserEndpoint(chatId: string, tabId: string) {
-  return `${SUPER_AGENT_API}/chats/${encodeURIComponent(chatId)}/browser/${encodeURIComponent(tabId)}`;
+export function superAgentBrowserEndpoint(
+  chatId: string | null,
+  tabId: string,
+  previewSessionId = 'preview',
+) {
+  if (chatId) {
+    return `${SUPER_AGENT_API}/chats/${encodeURIComponent(chatId)}/browser/${encodeURIComponent(tabId)}`;
+  }
+  return `${SUPER_AGENT_API}/browser/${encodeURIComponent(previewSessionId)}/${encodeURIComponent(tabId)}`;
 }
 
 /** Releases the server-side headless browser tab when the viewer closes or deletes a web tab. */
-export function closeSuperAgentBrowserTab(chatId: string, tabId: string): Promise<void> {
-  return fetch(superAgentBrowserEndpoint(chatId, tabId), { method: 'DELETE' }).then(
+export function closeSuperAgentBrowserTab(
+  chatId: string | null,
+  tabId: string,
+  previewSessionId = 'preview',
+): Promise<void> {
+  return fetch(superAgentBrowserEndpoint(chatId, tabId, previewSessionId), { method: 'DELETE' }).then(
     () => undefined,
     () => undefined,
   );
 }
 
-/** Uploads a PNG annotation screenshot for a Super Agent conversation and returns its serving URL + workspace path. */
+/** Uploads a PNG annotation screenshot for a chat or standalone preview session and returns its serving URL + workspace path. */
 export async function uploadSuperAgentAnnotationImage(
-  chatId: string,
+  chatId: string | null,
   dataUrl: string,
+  previewSessionId = 'preview',
 ): Promise<{ id: string; screenshotUrl: string; screenshotPath: string }> {
-  const response = await fetch(`${SUPER_AGENT_API}/chats/${encodeURIComponent(chatId)}/annotations`, {
+  const endpoint = chatId
+    ? `${SUPER_AGENT_API}/chats/${encodeURIComponent(chatId)}/annotations`
+    : `${SUPER_AGENT_API}/preview-annotations/${encodeURIComponent(previewSessionId)}`;
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ dataUrl }),
