@@ -671,6 +671,21 @@ test('sign-in failures are classified by the stage reached and logged without ac
   assert.doesNotMatch(logs.join('\n'), /synthetic-private|TEST-123|open-design\.ai|fixture@example|Fixture user|fixture-user-id|private upstream/);
 }));
 
+test('a transient authorization creation failure recovers with one login result', t => fixture(async store => {
+  await chmod(binary, 0o755);
+  const records: SignInRecord[] = [];
+  const account = new OpenDesignAccount(store.directory, { binary, track: record => records.push(record) });
+  t.after(() => account.close());
+  await mkdir(account.home, { recursive: true });
+  await writeFile(path.join(account.home, 'fixture-mode'), 'login-create-fails-once');
+  await account.login();
+  await until(async () => Boolean((await account.summary()).authorizationUrl));
+  await writeFile(path.join(account.home, 'authorize'), 'yes');
+  await until(async () => (await account.summary()).state === 'signed-in');
+  assert.deepEqual(records.map(record => record.outcome), ['success']);
+  assert.equal(records[0].http_status, undefined);
+}));
+
 test('an interrupted sign-in is confirmed by the next attempt, or replaced by a new authorization once the service refuses it', t => fixture(async store => {
   await chmod(binary, 0o755);
   const logs: string[] = [], records: SignInRecord[] = [];
