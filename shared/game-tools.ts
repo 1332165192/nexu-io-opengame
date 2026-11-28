@@ -1,9 +1,36 @@
-import { gameGenres, gameStyles, gameSettings } from './game-contract.ts';
+import { gameAuthProviders, gameBackendProviders, gameGenres, gameSettings, gameStyles, gameTargetPlatforms } from './game-contract.ts';
 const reads = { readOnlyHint: true, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const object = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required, additionalProperties: false });
 const id = { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$' };
-const brief = object({ prompt: { type:'string',minLength:1,maxLength:20000 }, multiplayer: { type:'boolean', enum:[false], description:'Optional compatibility field. All new games are single-player.' }, genre:{ enum:[...gameGenres,null] }, style:{ enum:[...gameStyles,null] }, setting:{ enum:[...gameSettings,null] }, orientation:{ enum:['landscape','portrait'] }, playableAd:{ type:'boolean', description:'Portrait single-player only: build a playable ad (instant play, hand tutorial, short levels, end card with a call to action).' } },['prompt']);
+const brief = object({
+  prompt: { type:'string',minLength:1,maxLength:20000 },
+  multiplayer: { type:'boolean', enum:[false], description:'Optional compatibility field. All new games are single-player.' },
+  genre:{ enum:[...gameGenres,null] },
+  style:{ enum:[...gameStyles,null] },
+  setting:{ enum:[...gameSettings,null] },
+  orientation:{ enum:['landscape','portrait'] },
+  playableAd:{ type:'boolean', description:'Portrait single-player only: build a playable ad (instant play, hand tutorial, short levels, end card with a call to action).' },
+  fullstack:{ type:'boolean', description:'Build a full-stack game with Auth, Cloud Save Database, Leaderboard and Server Functions (mutually exclusive with playableAd).' },
+  targetPlatform:{ enum:[...gameTargetPlatforms], description:'Target delivery platform (web, wechat, tiktok, meta, playable).' },
+},['prompt']);
+const backendPatch = object({
+  provider: { enum: [...gameBackendProviders] },
+  authProviders: { type: 'array', items: { enum: [...gameAuthProviders] }, maxItems: 5 },
+  capabilities: object({
+    auth: { type: 'boolean' },
+    database: { type: 'boolean' },
+    functions: { type: 'boolean' },
+    leaderboard: { type: 'boolean' },
+  }, []),
+  antiCheat: object({
+    minRunDurationMs: { type: 'integer', minimum: 0, maximum: 60000 },
+    maxScorePerSecond: { type: 'number', minimum: 1, maximum: 100000 },
+    maxScore: { type: 'integer', minimum: 1, maximum: 10000000 },
+  }, []),
+  projectUrl: { type: 'string', maxLength: 300 },
+  anonKey: { type: 'string', maxLength: 500 },
+}, []);
 const metadataText = {
   title: { type:'string', minLength:1, maxLength:200 },
   description: { type:'string', minLength:1, maxLength:20000 },
@@ -24,8 +51,8 @@ export const gameTools = [
   { name:'openmotion_game_create',title:'OpenMotion · Create Game', description:'Create a draft single-player web game in the connected local workspace. Returns GameCreated and a complete Agent brief. Follow openmotion://workflow/game/start. This does not run an Agent or publish.', inputSchema:brief,annotations:writes },
   { name:'openmotion_game_get',title:'OpenMotion · Get Game',description:'Read a GameCard and its file inventory in this workspace. Templates are read-only; remix through the local market before editing.',inputSchema:object({id},['id']),annotations:reads },
   { name:'openmotion_game_read_file',title:'OpenMotion · Read Game File',description:'Read a game-relative UTF-8 source file (requires the game id in "id" and relative "path"), at most 8 MiB. Paths cannot traverse or follow symlinks.',inputSchema:object({id,path:{type:'string'}},['id','path']),annotations:reads },
-  { name:'openmotion_game_write_files',title:'OpenMotion · Write Game Files',description:'Write 1–100 UTF-8 game source files, at most 8 MiB per batch, in a workspace-owned game. Never writes template files or metadata. Editing a ready/published game changes it to building. Source files are directly shared with local play.',inputSchema:object({id,files:{type:'array',minItems:1,maxItems:100,items:object({path:{type:'string'},content:{type:'string'}},['path','content'])}},['id','files']),annotations:writes },
-  { name:'openmotion_game_update_meta',title:'OpenMotion · Update Game Metadata',description:'Update an owned game title, description, controls, existing project-relative cover image (at least 960x540 and 16:9 ±5%) and per-locale i18n. Locale fields merge with saved translations; omitted fields and lifecycle status are preserved. Set concise metadata, zh-CN translations and a cover from openmotion_game_capture_cover before publication. Never edits template metadata.',inputSchema:object({id,...metadataText,cover:{type:'string',minLength:1,maxLength:240},i18n:{type:'object',additionalProperties:object(metadataText,[])}},['id']),annotations:{...writes,idempotentHint:true} },
+  { name:'openmotion_game_write_files',title:'OpenMotion · Write Game Files',description:'Write 1–100 UTF-8 game source files, at most 8 MiB per batch, in a workspace-owned game (supports client web/SDK files plus supabase/migrations/*.sql and supabase/functions/**/*.ts for full-stack games). Never writes template files or metadata. Editing a ready/published game changes it to building. Source files are directly shared with local play (except private supabase/ and .backend/).',inputSchema:object({id,files:{type:'array',minItems:1,maxItems:100,items:object({path:{type:'string'},content:{type:'string'}},['path','content'])}},['id','files']),annotations:writes },
+  { name:'openmotion_game_update_meta',title:'OpenMotion · Update Game Metadata',description:'Update an owned game title, description, controls, existing project-relative cover image (at least 960x540 and 16:9 ±5%), per-locale i18n, and optional full-stack backend configuration. Locale fields merge with saved translations; omitted fields and lifecycle status are preserved. Set concise metadata, zh-CN translations and a cover from openmotion_game_capture_cover before publication. Never edits template metadata.',inputSchema:object({id,...metadataText,cover:{type:'string',minLength:1,maxLength:240},i18n:{type:'object',additionalProperties:object(metadataText,[])},fullstack:{type:'boolean'},targetPlatform:{enum:[...gameTargetPlatforms]},backend:backendPatch},['id']),annotations:{...writes,idempotentHint:true} },
   { name:'openmotion_game_capture_cover',title:'OpenMotion · Capture Game Cover',description:'Server-owned headless Chrome captures only the owned game canvas or #game root at 1280x720 to assets/cover.png and sets metadata. Never opens or controls the user browser/desktop/profile. Waits for async loading states (phase==="loading") up to waitForReadyMs before clicking #start and capturing. Optional room and bounded key/mouse/wait/screenshot/action inputs. delayMs is 0–10000. Requires local Chrome and loopback permission; no downloads or internet requests.',inputSchema:object({id,room,actions,delayMs:{type:'integer',minimum:0,maximum:10000},waitForReadyMs:{type:'integer',minimum:0,maximum:30000}},['id']),annotations:writes },
   { name:'openmotion_game_playtest',title:'OpenMotion · Playtest Game',description:'Server-owned headless Chrome with SwiftShader runs 1–4 isolated clients in one room, waits for phase!=="loading" (up to waitForReadyMs), auto-starts conventional #start after join, and applies scripts[i] key/mouse/wait/screenshot/action inputs concurrently (action dispatches JSON payloads to window.__omGame.sendAction for state-driven visual diagnostics). When window.__omGame is present, reads authoritative snapshots, runs optional window.__omGame.runSelfTests() invariants, and reports pass/fail assertions for player count, phase, scripted net movement (default >0.5 units), self-tests and horizontal overflow at 390x844. Persists screenshots (and a labeled contactSheetPath when ≥2 screenshots are captured and ffmpeg is available) under assets/playtests. No user browser/desktop/profile; no arbitrary JS or internet requests. GPU, audio, touch and human fun acceptance remain separate.',inputSchema:object({id,clients:{type:'integer',minimum:1,maximum:4},scripts:{type:'array',maxItems:4,items:actions},durationMs:{type:'integer',minimum:0,maximum:60000},room,movementThreshold:{type:'number',minimum:0,maximum:100,description:'Minimum net player displacement; 0 skips the movement check for games without a moving player (tap puzzles, pull-the-pin).'},expectedPhase:{type:'string',minLength:1,maxLength:64},waitForReadyMs:{type:'integer',minimum:0,maximum:30000,description:'Maximum wait for async loading (phase==="loading") before clicking #start. Defaults to 10000 ms.'}},['id','clients','durationMs']),annotations:writes },
   { name:'openmotion_game_simulate',title:'OpenMotion · Simulate Game Rules',description:'Run deterministic logic.js in the existing bounded GameRuntime without a browser or file writes. players 1–4; scripts may be idle, game-provided reference, or one route per player (inclusive fromTick/toTick/action entries repeated each tick). Optional exports referenceRoute(playerIndex) and summarize(state) supply routes and compact summaries. Returns final over/winners/tick and at most 100 timeline snapshots. Before publication verify reference wins and idle loses; neither proves rendering or human balance.',inputSchema:object({id,players:{type:'integer',minimum:1,maximum:4},scripts:{oneOf:[{enum:['idle','reference']},{type:'array',minItems:1,maxItems:4,items:simulationRoute}]},maxTicks:{type:'integer',minimum:1,maximum:10000}},['id','players','scripts','maxTicks']),annotations:reads },

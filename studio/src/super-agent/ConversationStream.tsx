@@ -100,6 +100,7 @@ import {
   ModeComposerControls,
   ModeComposerTopBar,
   effectiveGameOrientation,
+  isFullstackGame,
   isPlayableAd,
   withoutImplicitPlayableAd,
   researchDesignScenario,
@@ -488,15 +489,31 @@ export function ConversationStream({
   const [templateRevision, setTemplateRevision] = useState(0);
   const updateModeOptions = useCallback((patch: Partial<ModeComposerOptions>) => {
     const current = modeOptionsRef.current;
-    if (patch.gamePlayableAd === true) {
+    if (patch.gameFullstack === true) {
+      const previousLayout = layoutBeforeAdRef.current;
+      if (current.gamePlayableAd && patch.gameOrientation === undefined && previousLayout !== undefined) {
+        patch = { ...patch, gameOrientation: previousLayout };
+      }
+      layoutBeforeAdRef.current = undefined;
+      patch = {
+        ...patch,
+        gamePlayableAd: false,
+        ...(current.gameTargetPlatform === 'playable' && patch.gameTargetPlatform === undefined
+          ? { gameTargetPlatform: 'web' as const }
+          : {}),
+      };
+    } else if (patch.gamePlayableAd === true) {
       if (!current.gamePlayableAd) layoutBeforeAdRef.current = current.gameOrientation;
-      patch = { ...patch, gameOrientation: 'portrait' };
+      patch = { ...patch, gameOrientation: 'portrait', gameFullstack: false, gameTargetPlatform: 'playable' };
     } else if (patch.gamePlayableAd === false || patch.gameOrientation !== undefined) {
       const previousLayout = layoutBeforeAdRef.current;
       if (current.gamePlayableAd && patch.gameOrientation === undefined && previousLayout !== undefined) {
         patch = { ...patch, gameOrientation: previousLayout };
       }
       layoutBeforeAdRef.current = undefined;
+      if (patch.gamePlayableAd === false && current.gameTargetPlatform === 'playable' && patch.gameTargetPlatform === undefined) {
+        patch = { ...patch, gameTargetPlatform: 'web' };
+      }
     }
     setModeOptions(prev => {
       const next = { ...prev, ...patch };
@@ -1168,6 +1185,11 @@ export function ConversationStream({
                       multiplayer: false,
                       ...(effectiveGameOrientation(activeModeOptions) ? { orientation: effectiveGameOrientation(activeModeOptions)! } : {}),
                       playableAd: isPlayableAd(activeModeOptions),
+                      ...(isFullstackGame(activeModeOptions)
+                        ? { fullstack: true, targetPlatform: activeModeOptions.gameTargetPlatform }
+                        : isPlayableAd(activeModeOptions)
+                          ? { targetPlatform: 'playable' as const }
+                          : {}),
                     },
               );
           rememberInstruction(created.game.id, created.agentInstruction);

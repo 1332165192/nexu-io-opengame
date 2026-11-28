@@ -2472,6 +2472,7 @@ export function SuperAgentWorkspace({
               onAttachArtifact={handleAttachArtifact}
               onUseGameInAgent={artifact => void handleUseGameInAgent(artifact)}
               onChooseDouyin={(artifactId, options) => void handleChooseDouyin(artifactId, options)}
+              onSendAgentPrompt={prompt => void handleSend(prompt)}
               pendingDeployArtifactId={pendingDeployArtifactId}
               onConsumeDeployRequest={() => setPendingDeployArtifactId(null)}
               pendingCodeFile={pendingCodeFile}

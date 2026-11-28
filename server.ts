@@ -483,7 +483,31 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       /^\/(?:motion|design)-api\/triggers\/[a-f0-9-]{36}\/fire$/.test(rawPath)
       && ((typeof req.headers.authorization === 'string' && /^Bearer\s+/i.test(req.headers.authorization))
         || typeof req.headers['x-openmotion-signature'] === 'string');
-    if (!['GET', 'HEAD'].includes(req.method || '') && !isBridgeDaemonRoute && !isTriggerWebhookRoute && (!req.headers.origin || new URL(req.headers.origin).host !== host)) {
+    // Sandboxed game preview iframes run with opaque Origin "null" (and published games run on external hosts),
+    // so player-runtime GameBridge mutations & CORS preflights must pass through to gameBackendHttp's JWT + CORS layer
+    // while Studio control-plane routes (/enable, /config, /supabase/push, /functions/invoke) stay strictly same-origin.
+    const isGameBackendPlayerRoute =
+      /^\/(?:(?:motion|design)-api|api)\/games\/[^/]+\/backend\/(?:auth\/(?:guest|signup|login|link|logout)|db\/save|functions\/(?:start-game-run|submit-score-verify|auth-platform-exchange))$/.test(rawPath)
+      && ['OPTIONS', 'POST', 'PUT'].includes(req.method || '');
+    const isGameBackendPreflight =
+      req.method === 'OPTIONS'
+      && /^\/(?:(?:motion|design)-api|api)\/games\/[^/]+\/(?:backend|assets)(?:\/|$)/.test(rawPath);
+    const sameHostOrigin = (() => {
+      if (!req.headers.origin) return false;
+      try {
+        return new URL(req.headers.origin).host === host;
+      } catch {
+        return false;
+      }
+    })();
+    if (
+      !['GET', 'HEAD'].includes(req.method || '')
+      && !isBridgeDaemonRoute
+      && !isTriggerWebhookRoute
+      && !isGameBackendPlayerRoute
+      && !isGameBackendPreflight
+      && !sameHostOrigin
+    ) {
       return json(res, 403, { error: '仅允许当前预览页面发起修改' });
     }
     const projectHeader = req.headers['x-opendesign-project-id'];

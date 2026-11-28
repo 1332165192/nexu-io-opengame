@@ -1,4 +1,4 @@
-import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameGenre, type GameRemixOptions, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
+import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, type GameBackendCheckReport, type GameBackendConfigPatch, type GameBackendProviderMeta, type GameBackendSummary, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameGenre, type GameRemixOptions, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
 import { motionApi } from '../useWorkspace';
 
 export const genreLabels: Record<GameGenre, string> = gameGenreLabels;
@@ -154,6 +154,84 @@ export const gameApi = {
   trailer: (id: string) => motionApi<GameTrailer>(`/games/${encodeURIComponent(id)}/trailer`),
   /** The full instruction for the user's Agent (game id, brief and steps), for any workspace draft. */
   handoff: (id: string) => motionApi<GameHandoff>(`/games/${encodeURIComponent(id)}/handoff`),
+};
+
+export type GameBackendStatusResponse = GameBackendSummary & {
+  providers?: GameBackendProviderMeta[];
+};
+
+export type GameBackendTablesResponse = {
+  player_profiles: Array<{
+    id: string;
+    email: string | null;
+    nickname: string;
+    isAnonymous: boolean;
+    platform: string;
+    bestScore: number;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  game_saves: Array<{
+    userId: string;
+    slot: string;
+    revision: number;
+    level: number;
+    coins: number;
+    payload: Record<string, unknown>;
+    updatedAt: string;
+  }>;
+  leaderboard_scores: Array<{
+    rank: number;
+    id: number;
+    userId: string;
+    nickname: string;
+    score: number;
+    platform: string;
+    createdAt: string;
+  }>;
+  game_runs: Array<{
+    id: string;
+    userId: string;
+    startedAt: string;
+    consumedAt: string | null;
+    verifiedScore: number | null;
+  }>;
+  migrationSql?: string;
+};
+
+export type GameBackendInvokeResponse = {
+  ok: boolean;
+  status: number;
+  slug: string;
+  durationMs: number;
+  result: unknown;
+};
+
+export type GameBackendPushResponse = {
+  ok: boolean;
+  projectRef: string;
+  migrationApplied: boolean;
+  deployedFunctions: string[];
+};
+
+const patchJson = (body: unknown): RequestInit => ({
+  method: 'PATCH',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+export const gameBackendApi = {
+  status: (id: string) => motionApi<GameBackendStatusResponse>(`/games/${encodeURIComponent(id)}/backend/status`),
+  enable: (id: string, body: GameBackendConfigPatch = {}) =>
+    motionApi<GameBackendSummary>(`/games/${encodeURIComponent(id)}/backend/enable`, json(body)),
+  updateConfig: (id: string, patch: GameBackendConfigPatch) =>
+    motionApi<GameBackendSummary>(`/games/${encodeURIComponent(id)}/backend/config`, patchJson(patch)),
+  check: (id: string) => motionApi<GameBackendCheckReport>(`/games/${encodeURIComponent(id)}/backend/check`),
+  tables: (id: string) => motionApi<GameBackendTablesResponse>(`/games/${encodeURIComponent(id)}/backend/tables`),
+  invokeFunction: (id: string, slug: string, payload?: Record<string, unknown>) =>
+    motionApi<GameBackendInvokeResponse>(`/games/${encodeURIComponent(id)}/backend/functions/invoke`, json({ slug, ...(payload ? { payload } : {}) })),
+  pushSupabase: (id: string) =>
+    motionApi<GameBackendPushResponse>(`/games/${encodeURIComponent(id)}/backend/supabase/push`, json({})),
 };
 
 export function formatPlays(value: number, locale: string) {

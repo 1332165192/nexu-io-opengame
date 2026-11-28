@@ -30,6 +30,7 @@ Ask **at most two short questions** only when missing: local-market publication 
 | **Audio & BGM** | Read whenever the game includes music, SFX, or voice (default for every playable game unless the user asks for silence) | [game-audio.md](references/game-audio.md) |
 | **Specialty Visuals** | Load strictly on demand via MCP workflow resources (`openmotion://workflow/game/<section>`, never stale local plugin caches): 2D sprites / PBR textures / 3D models (`openmotion://workflow/game/animation` mandatory on `realtime-3d` before asset planning) / procedural rigs | [sprites](references/game-2d-animation.md), [textures](references/game-textures.md), [3D](references/game-3d-animation.md), [procedural](references/game-procedural-animation.md) |
 | **Playable Ad** | Only when brief says **Format: playable ad** (content format: first-frame hand tutorial, rich short-level arc, win/fail end-card CTA, §10 QA; uses the standard OpenMotion runtime & asset pipeline) | [game-playable-ad.md](references/game-playable-ad.md) |
+| **Full-Stack Cloud** | Whenever brief requests **Auth, Cloud Saves, Leaderboard, Server Functions, or `fullstack: true`** (mutually exclusive with Playable Ad; uses `sdk/game-bridge.js`, 4 RLS tables, and anti-cheat score verification) | [game-fullstack.md](references/game-fullstack.md) |
 | **External Lookup** | Only when naming a reference game ("like X") or non-trivial genre/physics/solvable-deal math | [game-lookup.md](references/game-lookup.md) |
 
 **Priority order:** `1. Safety / IP / runtime / spend boundaries` > `2. Explicit user intent ([locked] reference game, style, layout, rules)` > `3. Genre authenticity, 3C readability & invariants` > `4. Open creative exploration` (when style is unlocked, reject the genre's first cliché and starter-kit graybox shell).
@@ -64,7 +65,7 @@ Ask **at most two short questions** only when missing: local-market publication 
 
 ## MCP Resources & Optional Post-Publish Trailer
 
-MCP-only hosts read `openmotion://workflow/game/<section>` (`start`, `brief`, `gates`, `controls`, `craft`, `lookup`, `design`, `style`, `genres`, `playable`, `flow`, `sprites`, `animation`, `procedural`, `textures`, `audio`, `review`, `provenance`, `wechat`) and `openmotion://workflow/media/*`.
+MCP-only hosts read `openmotion://workflow/game/<section>` (`start`, `brief`, `gates`, `controls`, `craft`, `lookup`, `design`, `style`, `genres`, `playable`, `fullstack`, `flow`, `sprites`, `animation`, `procedural`, `textures`, `audio`, `review`, `provenance`, `wechat`) and `openmotion://workflow/media/*`.
 
 After publishing, optionally offer `openmotion_game_trailer` (`{ id, action: "start" | "status" }`). Wait for `status: "ready"`, inspect the silent 1280×720 MP4/clips, and report `projectId` and `videoUrl` honestly.
 

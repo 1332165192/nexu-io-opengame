@@ -62,6 +62,7 @@ import {
   type BrowserAnnotationSubmitPayload,
 } from './BrowserAnnotationOverlay';
 import { fileAttachmentIcon, resourceIcon } from './ResourcePickerDialog';
+import { GameCloudPanel } from './GameCloudPanel';
 import { GamePublishPanel } from './gamePublish/GamePublishPanel';
 import { gamePublishActions, useGamePublishSession, type GamePublishChooseOptions } from './gamePublish/gamePublishStore';
 import {
@@ -184,7 +185,7 @@ function ManagedMediaElement({ kind, src }: { kind: 'video' | 'audio'; src: stri
 }
 
 function isInspectableGameFile(filePath: string): boolean {
-  return /\.(?:html?|css|m?js|cjs|tsx?|jsx?|json|md|txt|csv|ya?ml|xml|svg|glsl|wgsl)$/i.test(filePath);
+  return /\.(?:html?|css|m?js|cjs|tsx?|jsx?|sql|toml|json|md|txt|csv|ya?ml|xml|svg|glsl|wgsl)$/i.test(filePath);
 }
 
 function matchRequestedCodeFile(files: string[], rawTarget?: string | null): string | undefined {
@@ -303,6 +304,8 @@ function codeFileMeta(filePath: string): CodeFileMeta {
   if (/\.(?:css|scss|less)$/.test(lower)) return { icon: 'palette-line', tone: 'css', lang: 'CSS' };
   if (/\.(?:m?js|cjs|jsx)$/.test(lower)) return { icon: 'braces-line', tone: 'js', lang: 'JavaScript' };
   if (/\.tsx?$/.test(lower)) return { icon: 'braces-line', tone: 'ts', lang: 'TypeScript' };
+  if (/\.sql$/.test(lower)) return { icon: 'stack-line', tone: 'ts', lang: 'SQL' };
+  if (/\.toml$/.test(lower)) return { icon: 'file-code-line', tone: 'json', lang: 'TOML' };
   if (/\.json$/.test(lower)) return { icon: 'braces-line', tone: 'json', lang: 'JSON' };
   if (/\.(?:glsl|wgsl)$/.test(lower)) return { icon: 'file-code-line', tone: 'ts', lang: 'Shader' };
   if (/\.md$/.test(lower)) return { icon: 'markdown-line', tone: 'doc', lang: 'Markdown' };
@@ -625,7 +628,7 @@ function ProjectPreviewCodeView({
               </div>
             ) : (
               <Suspense fallback={<div className="om-sa-viewer-loading"><Skeleton style={{ width: '100%', height: 180 }} /></div>}>
-                <CodeViewer content={fileContent} />
+                <CodeViewer content={fileContent} filePath={selectedFile} />
               </Suspense>
             )}
           </div>
@@ -803,6 +806,7 @@ function useIframePreviewBridge({
   pickEnabled,
   rawPreviewPath,
   chatId,
+  storageScope,
   pageTitle,
   onConsoleEntry,
   captureRef,
@@ -811,6 +815,7 @@ function useIframePreviewBridge({
   pickEnabled: boolean;
   rawPreviewPath: string;
   chatId: string | null;
+  storageScope?: string;
   pageTitle: string;
   onConsoleEntry: (entry: BrowserConsoleEntry) => void;
   captureRef?: RefObject<(() => Promise<string | null>) | null>;
@@ -911,11 +916,36 @@ function useIframePreviewBridge({
           captureResolversRef.current.delete(requestId);
           resolver(typeof msg.dataUrl === 'string' && msg.dataUrl.startsWith('data:image/png;base64,') ? msg.dataUrl : null);
         }
+        return;
+      }
+
+      if (msg.type === 'om:game-storage' && typeof msg.key === 'string') {
+        const storageKey = `om_game_bridge:${storageScope || chatId || 'default'}:${msg.key}`;
+        let value: string | null = null;
+        try {
+          if (msg.op === 'get') {
+            value = window.sessionStorage.getItem(storageKey);
+          } else if (msg.op === 'set') {
+            window.sessionStorage.setItem(storageKey, String(msg.value ?? ''));
+          } else if (msg.op === 'remove') {
+            window.sessionStorage.removeItem(storageKey);
+          }
+        } catch {
+          /* ignore restricted storage */
+        }
+        try {
+          (event.source as Window | null)?.postMessage(
+            { type: 'om:game-storage-result', token: bridgeTokenRef.current, requestId: msg.requestId, value },
+            '*',
+          );
+        } catch {
+          /* ignore detached frame */
+        }
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [rawPreviewPath, pageTitle]);
+  }, [rawPreviewPath, pageTitle, storageScope, chatId]);
 
   const captureCanvasOrSnapshot = useCallback(async (): Promise<string | null> => {
     const win = iframeRef.current?.contentWindow;
@@ -1011,6 +1041,9 @@ function GameProjectArtifactView({
   onSubmitAnnotation,
   onCloseAnnotate,
   onNotify,
+  onOpenCodeFile,
+  onSendAgentPrompt,
+  onBackendUpdated,
   onGameMeta,
   onBackgroundLoadingChange,
 }: {
@@ -1020,7 +1053,7 @@ function GameProjectArtifactView({
   isTrial: boolean;
   chatId: string | null;
   chatRunning?: boolean;
-  mode: 'preview' | 'code' | 'trailer';
+  mode: 'preview' | 'cloud' | 'code' | 'trailer';
   viewport: DesignViewportId;
   reloadKey: number;
   requestedCodeFile?: { path: string; seq: number } | null;
@@ -1032,11 +1065,16 @@ function GameProjectArtifactView({
   onSubmitAnnotation: (payload: BrowserAnnotationSubmitPayload, sendImmediately: boolean) => Promise<void>;
   onCloseAnnotate: () => void;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
+  onOpenCodeFile?: (filePath: string) => void;
+  onSendAgentPrompt?: (prompt: string) => void;
+  onBackendUpdated?: () => void;
   onGameMeta?: (meta: {
     trailerUrl: string | null;
     source: GameCard['source'] | null;
     multiplayer: boolean;
     orientation?: GameCard['orientation'];
+    fullstack?: boolean;
+    playableAd?: boolean;
   }) => void;
   onBackgroundLoadingChange?: (loading: boolean) => void;
 }) {
@@ -1079,6 +1117,8 @@ function GameProjectArtifactView({
           source: found?.source ?? (bundledMatch ? 'template' : 'mine'),
           multiplayer: (found ?? bundledMatch)?.multiplayer === true,
           orientation: (found ?? bundledMatch)?.orientation,
+          fullstack: found?.fullstack === true,
+          playableAd: (found ?? bundledMatch)?.playableAd === true,
         });
       })
       .catch(() => {
@@ -1088,6 +1128,8 @@ function GameProjectArtifactView({
           source: bundledMatch ? 'template' : 'mine',
           multiplayer: bundledMatch?.multiplayer === true,
           orientation: bundledMatch?.orientation,
+          fullstack: false,
+          playableAd: bundledMatch?.playableAd === true,
         });
         if (bundledMatch) {
           void playableUrl(bundledMatch).then(next => {
@@ -1157,6 +1199,7 @@ function GameProjectArtifactView({
     pickEnabled: canUsePreviewBridge && annotateActive && mode === 'preview' && annotTool === 'select',
     rawPreviewPath: previewUrl,
     chatId,
+    storageScope: projectId || artifact.id,
     pageTitle: artifact.title,
     onConsoleEntry,
     captureRef,
@@ -1181,10 +1224,10 @@ function GameProjectArtifactView({
       return { preferred, files: codeFiles };
     },
     readFile: async filePath => {
-      const encoded = filePath.split('/').map(encodeURIComponent).join('/');
-      const res = await fetch(`/motion-api/games/${encodeURIComponent(projectId)}/play/${encoded}?r=${reloadKey}`);
+      const res = await fetch(`/motion-api/games/${encodeURIComponent(projectId)}/file?path=${encodeURIComponent(filePath)}&r=${reloadKey}`);
       if (!res.ok) throw new Error(t('Could not read file'));
-      return res.text();
+      const data = (await res.json()) as { content?: string };
+      return data.content ?? '';
     },
   });
 
@@ -1224,6 +1267,20 @@ function GameProjectArtifactView({
       focusGameFrame();
     }
   }, [artifact.id, reloadKey, effectiveMode, annotateActive, focusGameFrame]);
+
+  if (mode === 'cloud' && projectId && !isTrial) {
+    return (
+      <GameCloudPanel
+        gameId={projectId}
+        gameTitle={gameMeta?.title || artifact.title}
+        playableAd={gameMeta?.playableAd ?? artifact.playableAd}
+        onNotify={onNotify}
+        onOpenCodeFile={onOpenCodeFile}
+        onSendAgentPrompt={onSendAgentPrompt}
+        onBackendUpdated={onBackendUpdated}
+      />
+    );
+  }
 
   if (mode === 'trailer' && trailerUrl) {
     return (
@@ -1756,7 +1813,7 @@ function WorkspaceFileArtifactView({
         ) : !data?.binary && data?.content !== undefined ? (
           <div className="om-sa-code-panel">
             <Suspense fallback={<div className="om-sa-viewer-loading"><Skeleton style={{ width: '100%', height: 180 }} /></div>}>
-              <CodeViewer content={data.content} />
+              <CodeViewer content={data.content} filePath={data.path || relPath} />
             </Suspense>
           </div>
         ) : (
@@ -1862,6 +1919,7 @@ export function ArtifactBrowserPane({
   onAttachArtifact,
   onUseGameInAgent,
   onChooseDouyin,
+  onSendAgentPrompt,
   pendingDeployArtifactId,
   onConsumeDeployRequest,
   pendingCodeFile,
@@ -1896,6 +1954,7 @@ export function ArtifactBrowserPane({
   onAttachArtifact: (artifact: SuperAgentArtifact) => void;
   onUseGameInAgent?: (artifact: SuperAgentArtifact) => void;
   onChooseDouyin?: (artifactId: string, options: GamePublishChooseOptions) => void;
+  onSendAgentPrompt?: (prompt: string) => void;
   pendingDeployArtifactId?: string | null;
   onConsumeDeployRequest?: () => void;
   pendingCodeFile?: { artifactId: string; filePath: string; seq: number } | null;
@@ -1910,13 +1969,15 @@ export function ArtifactBrowserPane({
   onOpenInBrandKit: (kitId?: string) => void;
 }) {
   const { t } = useI18n();
-  const [viewMode, setViewMode] = useState<'preview' | 'code' | 'trailer'>('preview');
+  const [viewMode, setViewMode] = useState<'preview' | 'cloud' | 'code' | 'trailer'>('preview');
   const [gameMetaEntry, setGameMetaEntry] = useState<{
     artifactId: string;
     trailerUrl: string | null;
     source: GameCard['source'] | null;
     multiplayer: boolean;
     orientation?: GameCard['orientation'];
+    fullstack?: boolean;
+    playableAd?: boolean;
   } | null>(null);
   const [gameFrameBackgroundLoading, setGameFrameBackgroundLoading] = useState(false);
   const [viewport, setViewport] = useState<DesignViewportId>('desktop');
@@ -2693,8 +2754,11 @@ export function ArtifactBrowserPane({
             const isConstrainedViewport = activeArtifact?.kind === 'web'
               ? webDevicePreset !== 'responsive'
               : viewport !== 'desktop';
-            const viewModeOptions: Array<{ id: 'preview' | 'code' | 'trailer'; label: string; icon: string }> = [
+            const viewModeOptions: Array<{ id: 'preview' | 'cloud' | 'code' | 'trailer'; label: string; icon: string }> = [
               { id: 'preview', label: t('Preview'), icon: 'eye-line' },
+              ...(activeArtifact?.kind === 'game-project' && !isGameTrial
+                ? [{ id: 'cloud' as const, label: t('Cloud'), icon: 'cloud-line' }]
+                : []),
               { id: 'code', label: t('Code'), icon: 'code-s-slash-line' },
               ...(activeArtifact?.kind === 'game-project' && gameMeta?.trailerUrl
                 ? [{ id: 'trailer' as const, label: t('Trailer'), icon: 'film-line' }]
@@ -2703,6 +2767,22 @@ export function ArtifactBrowserPane({
             const activeViewModeOption = viewModeOptions.find(opt => opt.id === viewMode) ?? viewModeOptions[0];
             return (
               <>
+                {hasModeSwitch && activeArtifact?.kind === 'game-project' && !isGameTrial && activeGameProjectId && (
+                  <Tooltip label={t('Cloud (Auth, DB & Functions)')}>
+                    <Button
+                      variant="plain"
+                      type="button"
+                      className="om-sa-device-trigger om-sa-cloud-toolbar-btn"
+                      data-active={viewMode === 'cloud' || undefined}
+                      data-constrained={gameMeta?.fullstack || undefined}
+                      aria-label={t('Cloud')}
+                      aria-pressed={viewMode === 'cloud'}
+                      onClick={() => setViewMode(prev => (prev === 'cloud' ? 'preview' : 'cloud'))}
+                    >
+                      <RemixIcon name="cloud-line" size={15} />
+                    </Button>
+                  </Tooltip>
+                )}
                 {hasModeSwitch && (
                   <Popover
                     open={viewModeMenuOpen}
@@ -3660,6 +3740,12 @@ export function ArtifactBrowserPane({
             onSubmitAnnotation={handleSubmitBrowserAnnotation}
             onCloseAnnotate={() => setAnnotateActive(false)}
             onNotify={onNotify}
+            onOpenCodeFile={filePath => {
+              setRequestedCodeFile({ artifactId: activeArtifact.id, path: filePath, seq: Date.now() });
+              setViewMode('code');
+            }}
+            onSendAgentPrompt={onSendAgentPrompt}
+            onBackendUpdated={() => setReloadKey(k => k + 1)}
             onGameMeta={meta => setGameMetaEntry({ artifactId: activeArtifact.id, ...meta })}
             onBackgroundLoadingChange={setGameFrameBackgroundLoading}
           />
