@@ -940,8 +940,10 @@ export class OpenDesignAccount {
       child.once('error', error => { clearTimeout(timer); reject(child.pid === undefined ? new SignInFailure('connector_unavailable', new ConnectorUnavailable('start_failed', error)) : new SignInFailure(failureCode(attempt, cancelled))); });
       child.once('close', (code, signal) => {
         clearTimeout(timer);
-        if (!attempt.interruption && signal) attempt.interruption = 'process_signal';
-        else if (!attempt.interruption && code === 130) attempt.interruption = 'connector_exit_130';
+        if (generation === this.generation && !cancelled && !attempt.interruption) {
+          if (signal) attempt.interruption = 'process_signal';
+          else if (code === 130) attempt.interruption = 'connector_exit_130';
+        }
         resolve(code);
       });
     });

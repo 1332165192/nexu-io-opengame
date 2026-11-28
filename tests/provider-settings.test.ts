@@ -686,6 +686,19 @@ test('a transient authorization creation failure recovers with one login result'
   assert.equal(records[0].http_status, undefined);
 }));
 
+test('a rejected authorization start runs the connector once', t => fixture(async store => {
+  await chmod(binary, 0o755);
+  const records: SignInRecord[] = [];
+  const account = new OpenDesignAccount(store.directory, { binary, log: () => {}, track: record => records.push(record) });
+  t.after(() => account.close());
+  await mkdir(account.home, { recursive: true });
+  await writeFile(path.join(account.home, 'fixture-mode'), 'login-create-401');
+  await account.login();
+  await until(async () => (await account.summary()).state !== 'authorizing');
+  assert.equal(await readFile(path.join(account.home, 'create-count'), 'utf8'), 'x');
+  assert.deepEqual(records.map(record => [record.error_code, record.http_status]), [['setup_failed', 401]]);
+}));
+
 test('an interrupted sign-in is confirmed by the next attempt, or replaced by a new authorization once the service refuses it', t => fixture(async store => {
   await chmod(binary, 0o755);
   const logs: string[] = [], records: SignInRecord[] = [];
@@ -790,6 +803,8 @@ test('finished sign-in reports the confirmed account only on success, without cr
   await writeFile(file('authorize'), 'yes'); await until(async () => (await account.summary()).state !== 'authorizing');
   assert.deepEqual(records.map(record => record.outcome), ['success', 'cancelled', 'cancelled']);
   const [success, cancelled, failure] = records;
+  assert.equal(cancelled.interruption, undefined);
+  assert.equal(failure.interruption, undefined);
   const { attempt_id: _id, entry_id, entry_occurred_at, duration_ms, prepare_ms, link_ms, approved_ms, ...fixed } = success;
   assert.deepEqual(fixed, { diagnostics_version: 1, outcome: 'success', connector_version: '0.1.10', resumed: false, last_stage: 'credential_persist_result', last_result: 'success',
     source_product: currentProductId(), source_detail: `${currentProductId()}_editor_login`, amr_user_id: 'fixture-user-id',
