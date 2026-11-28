@@ -8926,3 +8926,329 @@ it('opens the Artifact Viewer publish panel directly from the game deliverable h
   expect(cardPublishBtn()?.getAttribute('aria-pressed')).toBe('false');
   expect(viewerPublishBtn()?.getAttribute('aria-pressed')).toBe('false');
 });
+
+it('handles mode switching, tab release, publish state cleanup, and session transitions without leaks or regressions', async () => {
+  const GAME_CHAT_ID = '55555555-5555-5555-5555-555555555555';
+  const CODING_CHAT_ID = '66666666-6666-6666-6666-666666666666';
+  const deleteUrls: string[] = [];
+
+  const gameChat: SuperAgentChat = {
+    id: GAME_CHAT_ID,
+    title: 'Game Mode Build',
+    intent: 'game',
+    engine: 'codex',
+    model: 'default',
+    permissionMode: 'auto',
+    createdAt: 1000,
+    updatedAt: 2000,
+    state: 'idle',
+    messages: [{ id: 'gm-1', role: 'user', text: 'Build arena game', createdAt: 1001 }],
+    artifacts: [
+      {
+        id: 'game:arena-1',
+        kind: 'game-project',
+        projectId: 'arena-1',
+        title: 'Arena One',
+        url: '/motion-api/games/arena-1/play/index.html',
+        createdAt: 1002,
+        updatedAt: 1002,
+        presentedAt: 1002,
+      },
+    ],
+    activeArtifactId: 'game:arena-1',
+    approvals: [],
+  };
+  const codingChat: SuperAgentChat = {
+    id: CODING_CHAT_ID,
+    title: 'Coding App Task',
+    intent: 'coding',
+    engine: 'codex',
+    model: 'default',
+    permissionMode: 'auto',
+    createdAt: 1100,
+    updatedAt: 2100,
+    state: 'idle',
+    messages: [{ id: 'cm-1', role: 'user', text: 'Fix API handler', createdAt: 1101 }],
+    artifacts: [
+      {
+        id: 'design:cproj-1',
+        kind: 'design-project',
+        projectId: 'cproj-1',
+        title: 'API Docs App',
+        entry: 'index.html',
+        revision: 'r1',
+        url: '/motion-api/design/raw/cproj-1/index.html?rev=r1',
+        createdAt: 1102,
+        updatedAt: 1102,
+        presentedAt: 1102,
+      },
+    ],
+    activeArtifactId: 'design:cproj-1',
+    approvals: [],
+  };
+
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+    if (init?.method === 'DELETE' && url.includes('/browser/')) {
+      deleteUrls.push(url);
+      return json({ closed: true });
+    }
+    if (url.startsWith(`${SUPER_AGENT_API}/chats`)) {
+      const path = new URL(url, 'http://localhost').pathname;
+      if (path === `${SUPER_AGENT_API}/chats` && (!init?.method || init.method === 'GET')) {
+        return json({
+          conversations: [summarizeSuperAgentChat(gameChat), summarizeSuperAgentChat(codingChat)],
+        });
+      }
+      if (path === `${SUPER_AGENT_API}/chats/${GAME_CHAT_ID}`) {
+        return json({ conversation: gameChat });
+      }
+      if (path === `${SUPER_AGENT_API}/chats/${CODING_CHAT_ID}`) {
+        return json({ conversation: codingChat });
+      }
+    }
+    if (url.includes('/games/arena-1/meta')) {
+      return json({ id: 'arena-1', title: 'Arena One', source: 'mine', orientation: 'landscape', trailerUrl: null });
+    }
+    if (url.includes('/games/arena-1/preview-url')) {
+      return json({ url: '/motion-api/games/arena-1/play/index.html' });
+    }
+    if (url.includes('/api/games/publish/wechat/status')) {
+      return json({ state: 'signed-out' });
+    }
+    return baseFetch(input, init);
+  }) as typeof fetch;
+
+  let switchChat!: (id: string | null) => void;
+  function Harness() {
+    const [cid, setCid] = useState<string | null>(GAME_CHAT_ID);
+    switchChat = setCid;
+    return (
+      <SuperAgentWorkspace
+        active
+        chatId={cid}
+        onChatIdChange={next => setCid(next)}
+        onOpenDesignProject={vi.fn()}
+        onOpenMotionProject={vi.fn()}
+        onOpenAsset={vi.fn()}
+        onOpenBrandKit={vi.fn()}
+        onOpenAgentSettings={vi.fn()}
+        onOpenMcp={vi.fn()}
+      />
+    );
+  }
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <Harness />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  // 1. Open viewer from header toggle on Game chat -> renders Game Studio mode; open Publish tab on game:arena-1
+  await vi.waitFor(async () => {
+    await flush();
+    expect(container.querySelector('button[aria-label="Artifact Viewer"]')).toBeTruthy();
+  }, { timeout: 3000 });
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Artifact Viewer"]')!.click());
+  await vi.waitFor(async () => {
+    await flush();
+    expect(container.querySelector('.om-sa-viewer')?.getAttribute('data-studio-mode')).toBe('game');
+  }, { timeout: 3000 });
+  const publishTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="publish"]')!;
+  await act(async () => publishTab.click());
+  await flush();
+  expect(container.querySelector('aside[aria-label="Publish panel"]')).toBeTruthy();
+
+  // Switch back to Preview before using the browser switcher capsule
+  const previewTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="preview"]')!;
+  await act(async () => previewTab.click());
+  await flush();
+  expect(container.querySelector('aside[aria-label="Publish panel"]')).toBeNull();
+
+  // 2. Open New Tab and navigate to a local preview web page inside Game mode, then switch back to New Tab
+  const switcher1 = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcher1.click());
+  await flush();
+  await act(async () => document.querySelector<HTMLButtonElement>('.om-sa-game-newtab-action')!.click());
+  await flush();
+  const searchInput = container.querySelector<HTMLInputElement>('.om-sa-newtab-search input')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(searchInput, 'docs.example.com');
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    searchInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await vi.waitFor(async () => {
+    await flush();
+    expect(container.querySelector('[data-testid="mock-web-browser"]')?.textContent).toContain('https://docs.example.com/');
+  }, { timeout: 3000 });
+
+  // 3. Switch to New Tab view, open switcher, close background game tab -> closing background tab resets Publish state cleanly
+  const switcher2 = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcher2.click());
+  await flush();
+  await act(async () => document.querySelector<HTMLButtonElement>('.om-sa-game-newtab-action')!.click());
+  await flush();
+  const switcherOnNewTab = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcherOnNewTab.click());
+  await flush();
+  const arenaCloseBtn = [...document.querySelectorAll('.om-sa-game-tab-row')]
+    .find(row => row.textContent?.includes('Arena One'))!
+    .querySelector<HTMLButtonElement>('.om-sa-game-tab-close')!;
+  await act(async () => arenaCloseBtn.click());
+  await flush();
+  expect(container.querySelector('.om-sa-viewer')).toBeTruthy();
+  expect(container.querySelector('.om-sa-newtab')).toBeTruthy();
+
+  // 4. Switching from Game chat to Coding chat resets studioMode to 'default' and releases open local preview web tabs
+  await act(async () => {
+    switchChat(CODING_CHAT_ID);
+  });
+  await vi.waitFor(async () => {
+    await flush();
+    expect(container.querySelector('.om-sa-viewer')?.getAttribute('data-studio-mode')).toBe('default');
+  }, { timeout: 3000 });
+  expect(deleteUrls.some(u => u.includes('/motion-api/super-agent/browser/preview-'))).toBe(true);
+
+  // 5. In default (non-game) mode, opening a web URL from New Tab creates a local preview tab without mutating chat.artifacts
+  const defaultNewTabBtn = container.querySelector<HTMLButtonElement>('.om-sa-new-tab-btn')!;
+  await act(async () => defaultNewTabBtn.click());
+  await flush();
+  const defaultSearchInput = container.querySelector<HTMLInputElement>('.om-sa-newtab-search input')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(defaultSearchInput, 'https://vite.dev');
+    defaultSearchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    defaultSearchInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await vi.waitFor(async () => {
+    await flush();
+    expect(container.querySelector('[data-testid="mock-web-browser"]')?.textContent).toContain('https://vite.dev/');
+  }, { timeout: 3000 });
+
+  // Clicking "New task" releases that default-mode local preview web tab cleanly
+  deleteUrls.length = 0;
+  const newTaskBtn = container.querySelector<HTMLButtonElement>('.om-sa-new-chat-btn')!;
+  await act(async () => newTaskBtn.click());
+  await flush();
+  expect(deleteUrls.some(u => u.includes('/motion-api/super-agent/browser/preview-'))).toBe(true);
+});
+
+it('preserves a standalone Game mode preview web tab across chatId creation (null -> uuid) without duplicating artifacts', async () => {
+  const CREATED_CHAT_ID = '77777777-7777-7777-7777-777777777777';
+  let createdChat: SuperAgentChat | null = null;
+  let capturedEndpointBefore: string | null = null;
+
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+    if (url === `${SUPER_AGENT_API}/chats` && init?.method === 'POST') {
+      createdChat = {
+        id: CREATED_CHAT_ID,
+        title: 'Game Ref Chat',
+        intent: 'game',
+        engine: 'codex',
+        model: 'default',
+        permissionMode: 'auto',
+        createdAt: 1000,
+        updatedAt: 1000,
+        state: 'running',
+        messages: [],
+        artifacts: [],
+        approvals: [],
+      };
+      return json({ conversation: createdChat });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${CREATED_CHAT_ID}/turn` && init?.method === 'POST') {
+      createdChat = {
+        ...createdChat!,
+        state: 'idle',
+        messages: [{ id: 'u-1', role: 'user', text: 'Build something inspired by this site', createdAt: 1005 }],
+      };
+      return json({ conversation: createdChat });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${CREATED_CHAT_ID}` && (!init?.method || init.method === 'GET')) {
+      return json({ conversation: createdChat });
+    }
+    if (url === `${SUPER_AGENT_API}/chats` && (!init?.method || init.method === 'GET')) {
+      return json({ conversations: createdChat ? [summarizeSuperAgentChat(createdChat)] : [] });
+    }
+    return baseFetch(input, init);
+  }) as typeof fetch;
+
+  window.history.replaceState(null, '', '/agent?mode=game');
+  function Harness() {
+    const [cid, setCid] = useState<string | null>(null);
+    return (
+      <SuperAgentWorkspace
+        active
+        requestedMode="game"
+        chatId={cid}
+        onChatIdChange={next => setCid(next)}
+        onOpenDesignProject={vi.fn()}
+        onOpenMotionProject={vi.fn()}
+        onOpenAsset={vi.fn()}
+        onOpenBrandKit={vi.fn()}
+        onOpenAgentSettings={vi.fn()}
+        onOpenMcp={vi.fn()}
+      />
+    );
+  }
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <Harness />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  // Open viewer via a template card, then open a standalone web tab from New Tab
+  const playBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-cover')!;
+  await act(async () => playBtn.click());
+  await flush();
+  const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcher.click());
+  await flush();
+  await act(async () => document.querySelector<HTMLButtonElement>('.om-sa-game-newtab-action')!.click());
+  await flush();
+  const searchInput = container.querySelector<HTMLInputElement>('.om-sa-newtab-search input')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(searchInput, 'https://phaser.io');
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    searchInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await vi.waitFor(async () => {
+    await flush();
+    const browserEl = container.querySelector('[data-testid="mock-web-browser"]');
+    expect(browserEl?.textContent).toContain('https://phaser.io/');
+    capturedEndpointBefore = browserEl?.getAttribute('data-endpoint') ?? null;
+  }, { timeout: 3000 });
+  expect(capturedEndpointBefore).toContain('/motion-api/super-agent/browser/preview-');
+
+  // Now send a prompt to create the chat -> chatId transitions null -> CREATED_CHAT_ID
+  const input = getComposerEditor(container);
+  await typeInComposer(input, 'Build something inspired by this site');
+  const sendBtn = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
+  await act(async () => sendBtn.click());
+  await vi.waitFor(async () => {
+    await flush();
+    expect(createdChat).not.toBeNull();
+  }, { timeout: 3000 });
+
+  const endpointAfter = container.querySelector('[data-testid="mock-web-browser"]')?.getAttribute('data-endpoint');
+  expect(endpointAfter).toBe(capturedEndpointBefore);
+  expect(createdChat!.artifacts).toHaveLength(0);
+});

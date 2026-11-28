@@ -1070,6 +1070,29 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         }
         return json(res, 405, { error: 'Unsupported Super Agent annotation request' });
       }
+      const saPreviewAnnotations = url.pathname.match(/^\/api\/super-agent\/preview-annotations\/([a-z0-9-]{1,80})(?:\/([a-z0-9-]{1,80}\.png))?$/);
+      if (saPreviewAnnotations) {
+        const [, sessionId, filename] = saPreviewAnnotations;
+        if (!filename && req.method === 'POST') {
+          const data = await input(req, 12 * 1024 * 1024);
+          const rawUrl = typeof data.dataUrl === 'string' ? data.dataUrl : '';
+          const matched = /^data:image\/png;base64,([a-z0-9+/=]+)$/i.exec(rawUrl);
+          if (!matched) throw new Error('无效标注截图格式');
+          const saved = await superAgent.savePreviewAnnotationImage(sessionId, Buffer.from(matched[1], 'base64'));
+          return json(res, 200, {
+            id: saved.id,
+            screenshotUrl: `/motion-api/super-agent/preview-annotations/${encodeURIComponent(sessionId)}/${saved.filename}`,
+            screenshotPath: saved.path,
+          });
+        }
+        if (filename && req.method === 'GET') {
+          const buf = await superAgent.readPreviewAnnotationImage(sessionId, filename);
+          res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600' });
+          res.end(buf);
+          return;
+        }
+        return json(res, 405, { error: 'Unsupported Super Agent preview annotation request' });
+      }
       const saPreviewSnapshot = url.pathname.match(/^\/api\/super-agent\/chats\/([^/]+)\/preview-snapshot$/);
       if (saPreviewSnapshot) {
         const [, chatId] = saPreviewSnapshot;

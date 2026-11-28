@@ -441,10 +441,31 @@ export function SuperAgentWorkspace({
   const activeTabIdRef = useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
   const [previewArtifacts, setPreviewArtifacts] = useState<SuperAgentArtifact[]>([]);
+  const previewArtifactsRef = useRef<SuperAgentArtifact[]>([]);
+  previewArtifactsRef.current = previewArtifacts;
   const previewArtifactIdsRef = useRef<Set<string>>(new Set());
-  const previewBrowserSessionIdRef = useRef(
-    `preview-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+  const localPreviewArtifactIds = useMemo(
+    () => new Set(previewArtifacts.map(item => item.id)),
+    [previewArtifacts],
   );
+  const previewBrowserSessionIdRef = useRef(
+    `preview-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, ''),
+  );
+  const releasePreviewWebTabs = useCallback((items: readonly SuperAgentArtifact[]) => {
+    for (const item of items) {
+      if (item.kind === 'web') {
+        void closeSuperAgentBrowserTab(null, safeBrowserTabId(item.id), previewBrowserSessionIdRef.current);
+      }
+      if (item.kind === 'game-project') {
+        gamePublishActions.close(item.id);
+      }
+    }
+  }, []);
+  useEffect(() => () => {
+    releasePreviewWebTabs(previewArtifactsRef.current);
+  }, [releasePreviewWebTabs]);
   const chatArtifacts = useMemo(() => presentChatArtifacts(activeChat?.artifacts ?? []), [activeChat?.artifacts]);
   const presentedChat = useMemo(() => activeChat && chatArtifacts.replaced.size
     ? { ...activeChat, artifacts: chatArtifacts.artifacts }
@@ -759,6 +780,10 @@ export function SuperAgentWorkspace({
     const switchedBetweenChats = prev.chatId !== null && prev.chatId !== next.id;
 
     if (switchedBetweenChats) {
+      releasePreviewWebTabs(previewArtifactsRef.current);
+      for (const prevId of prev.artifactIds) {
+        gamePublishActions.close(prevId);
+      }
       previewArtifactIdsRef.current.clear();
       setPreviewArtifacts([]);
     }
@@ -832,8 +857,16 @@ export function SuperAgentWorkspace({
       setLoadingChat(false);
       setLoadFailed(false);
       if (lastArtifactStateRef.current.chatId !== null) {
+        releasePreviewWebTabs(previewArtifactsRef.current);
+        for (const prevId of lastArtifactStateRef.current.artifactIds) {
+          gamePublishActions.close(prevId);
+        }
+        previewArtifactIdsRef.current.clear();
+        setPreviewArtifacts([]);
         setOpenTabIds([]);
         setActiveTabId(NEW_VIEWER_TAB_ID);
+        setViewerOpen(false);
+        setViewerExpanded(false);
         lastArtifactStateRef.current = { chatId: null, sig: '', artifactIds: [], presentedById: {} };
       }
       return;
@@ -1026,6 +1059,10 @@ export function SuperAgentWorkspace({
   }, [activeChat, selection.runtimeId, selection.engine, selection.model, permissionMode, applyChatSnapshot, onChatIdChange]);
 
   const handleCreateConversation = () => {
+    releasePreviewWebTabs(previewArtifactsRef.current);
+    for (const item of activeChat?.artifacts ?? []) {
+      if (item.kind === 'game-project') gamePublishActions.close(item.id);
+    }
     setActiveChat(null);
     setPermissionMode(savedPermissionMode());
     previewArtifactIdsRef.current.clear();
@@ -1068,9 +1105,13 @@ export function SuperAgentWorkspace({
   const handleDelete = async (id: string) => {
     try {
       if (activeChat?.id === id) {
+        releasePreviewWebTabs(previewArtifactsRef.current);
         for (const item of activeChat.artifacts) {
           if (item.kind === 'web') {
             void closeSuperAgentBrowserTab(id, safeBrowserTabId(item.id));
+          }
+          if (item.kind === 'game-project') {
+            gamePublishActions.close(item.id);
           }
         }
       }
@@ -1362,9 +1403,10 @@ export function SuperAgentWorkspace({
   }, [viewerArtifacts, openLocalPreviewArtifact, resolveInternalArtifactRouteId]);
 
   const handleOpenChangedFile = (file: SuperAgentFileOperation) => {
-    const inspectable = activeChat?.artifacts.filter(
-      a => a.kind === 'game-project' || a.kind === 'design-project' || a.kind === 'motion-project',
-    ) ?? [];
+    const isInspectable = (a: SuperAgentArtifact) =>
+      a.kind === 'game-project' || a.kind === 'design-project' || a.kind === 'motion-project';
+    const chatInspectable = activeChat?.artifacts.filter(isInspectable) ?? [];
+    const inspectable = chatInspectable.length > 0 ? chatInspectable : viewerArtifacts.filter(isInspectable);
     const targetId =
       (file.artifactId && inspectable.some(a => a.id === file.artifactId) ? file.artifactId : undefined)
       ?? inspectable.find(a => a.id === activeChat?.activeArtifactId)?.id
@@ -1427,7 +1469,7 @@ export function SuperAgentWorkspace({
       return;
     }
     if (item.kind === 'browser-annotation') {
-      if (item.annotation?.artifactId && activeChat?.artifacts.some(a => a.id === item.annotation!.artifactId)) {
+      if (item.annotation?.artifactId && viewerArtifacts.some(a => a.id === item.annotation!.artifactId)) {
         void handleOpenArtifactId(item.annotation.artifactId);
         return;
       }
@@ -1809,21 +1851,24 @@ export function SuperAgentWorkspace({
 
   const handleCloseTab = (tabId: string) => {
     const target = viewerArtifacts.find(item => item.id === tabId);
+    const isLocalPreview = previewArtifactIdsRef.current.has(tabId);
     if (target?.kind === 'web') {
       void closeSuperAgentBrowserTab(
-        activeChat?.id ?? null,
+        isLocalPreview ? null : (activeChat?.id ?? null),
         safeBrowserTabId(tabId),
         previewBrowserSessionIdRef.current,
       );
     }
+    gamePublishActions.close(tabId);
     previewArtifactIdsRef.current.delete(tabId);
     setPreviewArtifacts(prev => prev.filter(item => item.id !== tabId));
     setOpenTabIds(prev => {
       const next = prev.filter(id => id !== tabId);
-      if (activeTabId === tabId) {
+      const closingActive = activeTabId === tabId;
+      if (closingActive) {
         setActiveTabId(next.at(-1) ?? NEW_VIEWER_TAB_ID);
       }
-      if (next.length === 0 && (target?.kind === 'game-project' || !activeChat)) {
+      if (next.length === 0 && closingActive && (target?.kind === 'game-project' || !activeChat)) {
         setViewerOpen(false);
       }
       return next;
@@ -2485,6 +2530,7 @@ export function SuperAgentWorkspace({
               studioMode={viewerStudioMode}
               chatId={activeChat?.id ?? null}
               previewBrowserSessionId={previewBrowserSessionIdRef.current}
+              localPreviewArtifactIds={localPreviewArtifactIds}
               chatRunning={activeChat?.state === 'running' || activeChat?.state === 'waiting'}
               workingDir={activeChat?.workingDir}
               artifacts={viewerArtifacts}

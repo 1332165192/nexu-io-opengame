@@ -653,6 +653,32 @@ test('HTTP /motion-api/super-agent/* routes serve resources, CRUD chats, SSE ini
   assert.equal(delRes.status, 200);
   assert.equal((await req(`/motion-api/super-agent/chats/${created.id}`)).status, 404);
 
+  // Standalone preview browser & preview annotation endpoints work without an active chat
+  const browserReq = transport(store, { runtimeRoot: pluginRoot });
+  const previewBrowserDel = await browserReq('/motion-api/super-agent/browser/preview-http-1/tab-1', { method: 'DELETE' });
+  assert.equal(previewBrowserDel.status, 200);
+  assert.deepEqual(await previewBrowserDel.json(), { closed: true });
+  const previewBrowserMissing = await browserReq('/motion-api/super-agent/browser/preview-http-1/tab-1/console');
+  assert.equal(previewBrowserMissing.status, 400);
+
+  const pngBase64 = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  ]).toString('base64');
+  const previewAnnotRes = await browserReq('/motion-api/super-agent/preview-annotations/preview-http-1', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dataUrl: `data:image/png;base64,${pngBase64}` }),
+  });
+  assert.equal(previewAnnotRes.status, 200);
+  const previewAnnotBody = await previewAnnotRes.json();
+  assert.ok(previewAnnotBody.screenshotUrl.startsWith('/motion-api/super-agent/preview-annotations/preview-http-1/'));
+  const previewAnnotGet = await browserReq(previewAnnotBody.screenshotUrl);
+  assert.equal(previewAnnotGet.status, 200);
+  assert.equal(previewAnnotGet.headers.get('content-type'), 'image/png');
+  const previewAnnotMethodErr = await browserReq('/motion-api/super-agent/preview-annotations/preview-http-1', { method: 'DELETE' });
+  assert.equal(previewAnnotMethodErr.status, 405);
+
   await superAgentConversations(store).close();
 }));
 
@@ -1531,6 +1557,15 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
   assert.deepEqual(loaded, pngBytes);
   await assert.rejects(service.saveAnnotationImage(chat.id, Buffer.from('not-a-png')), /Invalid PNG/);
   await assert.rejects(service.readAnnotationImage(chat.id, '../escape.png'), /Invalid annotation/);
+
+  // Standalone preview annotation screenshots save without a chat and stay readable across chat creation
+  const previewSessionId = 'preview-sess-1';
+  const previewSaved = await service.savePreviewAnnotationImage(previewSessionId, pngBytes);
+  const previewLoaded = await service.readPreviewAnnotationImage(previewSessionId, previewSaved.filename);
+  assert.deepEqual(previewLoaded, pngBytes);
+  await assert.rejects(service.savePreviewAnnotationImage('../bad', pngBytes), /Invalid preview session/);
+  await assert.rejects(service.readPreviewAnnotationImage(previewSessionId, '../escape.png'), /Invalid annotation/);
+  await assert.rejects(service.savePreviewAnnotationImage(previewSessionId, Buffer.from('not-png')), /Invalid PNG/);
 
   const phase1 = new Phase1Service(store, undefined, pluginRoot);
   await service.start(chat.id, {

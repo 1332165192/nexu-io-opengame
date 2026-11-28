@@ -1893,6 +1893,7 @@ export function ArtifactBrowserPane({
   studioMode = 'default',
   chatId,
   previewBrowserSessionId,
+  localPreviewArtifactIds,
   chatRunning,
   workingDir,
   artifacts,
@@ -1929,6 +1930,7 @@ export function ArtifactBrowserPane({
   studioMode?: 'default' | 'game';
   chatId: string | null;
   previewBrowserSessionId?: string;
+  localPreviewArtifactIds?: ReadonlySet<string>;
   chatRunning?: boolean;
   workingDir?: string;
   artifacts: SuperAgentArtifact[];
@@ -1966,7 +1968,6 @@ export function ArtifactBrowserPane({
     `preview-${Math.random().toString(36).slice(2, 8)}`,
   );
   const effectivePreviewBrowserSessionId = previewBrowserSessionId || fallbackPreviewSessionIdRef.current;
-  const browserSessionId = chatId || effectivePreviewBrowserSessionId;
   const [viewMode, setViewMode] = useState<'preview' | 'code' | 'trailer'>('preview');
   const [gameMetaEntry, setGameMetaEntry] = useState<{
     artifactId: string;
@@ -2117,6 +2118,9 @@ export function ArtifactBrowserPane({
       onConsumePendingCodeFile?.();
       return;
     }
+    if (activeArtifact.kind === 'game-project') {
+      gamePublishActions.close(activeArtifact.id);
+    }
     if (activeArtifact.kind !== 'motion-project') {
       setViewMode('code');
     }
@@ -2160,6 +2164,19 @@ export function ArtifactBrowserPane({
     if (!nextTitle) return;
     setWebTabTitles(prev => (prev[activeArtifact.id] === nextTitle ? prev : { ...prev, [activeArtifact.id]: nextTitle }));
   }, [activeArtifact?.kind, activeArtifact?.id, webState?.title]);
+
+  useEffect(() => {
+    const validIds = new Set(artifacts.map(item => item.id));
+    setWebTabTitles(prev => {
+      const keys = Object.keys(prev);
+      if (!keys.some(id => !validIds.has(id))) return prev;
+      const next: Record<string, string> = {};
+      for (const key of keys) {
+        if (validIds.has(key)) next[key] = prev[key];
+      }
+      return next;
+    });
+  }, [artifacts]);
 
   useEffect(() => {
     const activeEl = tabStripRef.current?.querySelector<HTMLElement>('.om-sa-viewer-tab[data-active]');
@@ -2244,9 +2261,13 @@ export function ArtifactBrowserPane({
     if (!onAttachBrowserAnnotation) return;
     let screenshotUrl: string | undefined;
     let screenshotPath: string | undefined;
-    if (payload.compositedDataUrl && chatId) {
+    if (payload.compositedDataUrl) {
       try {
-        const uploaded = await uploadSuperAgentAnnotationImage(chatId, payload.compositedDataUrl);
+        const uploaded = await uploadSuperAgentAnnotationImage(
+          chatId,
+          payload.compositedDataUrl,
+          effectivePreviewBrowserSessionId,
+        );
         screenshotUrl = uploaded.screenshotUrl;
         screenshotPath = uploaded.screenshotPath;
       } catch {
@@ -2285,7 +2306,7 @@ export function ArtifactBrowserPane({
     };
     onAttachBrowserAnnotation(attachment, sendImmediately);
     setAnnotateActive(false);
-  }, [onAttachBrowserAnnotation, chatId, t]);
+  }, [onAttachBrowserAnnotation, chatId, effectivePreviewBrowserSessionId, t]);
 
   const handleCaptureScreenshot = async () => {
     if (!activeArtifact || capturingScreenshot || !onAttachBrowserAnnotation) return;
@@ -2309,13 +2330,9 @@ export function ArtifactBrowserPane({
         throw new Error(t('Could not capture screenshot'));
       }
 
-      let screenshotUrl: string | undefined;
-      let screenshotPath: string | undefined;
-      if (chatId) {
-        const uploaded = await uploadSuperAgentAnnotationImage(chatId, dataUrl);
-        screenshotUrl = uploaded.screenshotUrl;
-        screenshotPath = uploaded.screenshotPath;
-      }
+      const uploaded = await uploadSuperAgentAnnotationImage(chatId, dataUrl, effectivePreviewBrowserSessionId);
+      const screenshotUrl = uploaded.screenshotUrl;
+      const screenshotPath = uploaded.screenshotPath;
       onAttachBrowserAnnotation({
         id: `shot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         kind: 'browser-annotation',
@@ -2398,10 +2415,31 @@ export function ArtifactBrowserPane({
   }, [pendingWebUrl, showNewTab, activeArtifact?.kind, activeArtifact?.id]);
 
   const navigateWeb = (targetUrl: string) => {
-    setPendingWebUrl(targetUrl);
     setAddressDraft(targetUrl);
+    if (!showNewTab && activeArtifact?.kind === 'web' && activeArtifact.url === targetUrl) {
+      if (webState?.url && webState.url !== targetUrl && webRef.current) {
+        void webRef.current.command('navigate', targetUrl).catch(() => {
+          setPendingWebUrl(targetUrl);
+          onOpenWebUrl(targetUrl);
+        });
+        return;
+      }
+    }
+    setPendingWebUrl(targetUrl);
     onOpenWebUrl(targetUrl);
   };
+
+  const resetAddressDraft = useCallback(() => {
+    if (!activeArtifact) {
+      setAddressDraft('');
+      return;
+    }
+    setAddressDraft(
+      activeArtifact.kind === 'web' && webState?.url
+        ? webState.url
+        : artifactAddressDisplay(activeArtifact),
+    );
+  }, [activeArtifact, webState?.url]);
 
   const webLoading = Boolean(pendingWebUrl) || Boolean(activeArtifact?.kind === 'web' && webState?.loading);
   const viewerProgressLoading = webLoading
@@ -3158,6 +3196,58 @@ export function ArtifactBrowserPane({
     setViewMode(nextTab);
   };
 
+  const motionToolsNode = !showNewTab && activeArtifact?.kind === 'motion-project' && activeArtifact.projectId ? (
+    <div className="om-sa-tool-group">
+      <Tooltip label={t('Attach current Motion selection to chat')}>
+        <Button
+          variant="plain"
+          type="button"
+          className="om-sa-toolbar-btn om-sa-motion-attach-btn"
+          data-has-selection={hasRichMotionSelection(motionSnapshot) || undefined}
+          aria-label={t('Attach selection')}
+          onClick={() => motionViewRef.current?.attachSelection(false)}
+        >
+          <RemixIcon name="add-line" size={14} />
+          <span>{motionSnapshot ? formatMotionSelectionLabel(motionSnapshot) : t('Attach selection')}</span>
+        </Button>
+      </Tooltip>
+      <Tooltip label={t('Capture frame')}>
+        <IconButton
+          variant="ghost"
+          className="motion-icon-button"
+          aria-label={t('Capture frame')}
+          disabled={capturingMotionFrame}
+          onClick={async () => {
+            if (capturingMotionFrame) return;
+            setCapturingMotionFrame(true);
+            try {
+              await motionViewRef.current?.captureFrame();
+            } finally {
+              setCapturingMotionFrame(false);
+            }
+          }}
+          icon={<RemixIcon name={capturingMotionFrame ? 'loader-4-line' : 'camera-line'} size={15} />}
+        />
+      </Tooltip>
+      {(motionSnapshot?.consoleErrors.length ?? 0) > 0 && (
+        <Tooltip label={t('Console & errors')}>
+          <Button
+            variant="ghost"
+            type="button"
+            className="motion-icon-button om-sa-console-toggle-btn"
+            aria-label={t('Console & errors')}
+            onClick={() => motionViewRef.current?.attachConsoleErrors(false)}
+          >
+            <RemixIcon name="terminal-box-fill" size={15} />
+            <span className="om-sa-console-toolbar-badge">
+              {motionSnapshot!.consoleErrors.length > 99 ? '99+' : motionSnapshot!.consoleErrors.length}
+            </span>
+          </Button>
+        </Tooltip>
+      )}
+    </div>
+  ) : null;
+
   return (
     <aside
       ref={viewerRef}
@@ -3181,6 +3271,7 @@ export function ArtifactBrowserPane({
           targetDisplayLabel={gameStudioTargetLabel}
           addressDraft={addressDraft}
           onAddressDraftChange={setAddressDraft}
+          onResetAddressDraft={resetAddressDraft}
           onSubmitAddress={submitAddress}
           normalizeAddress={normalizeBrowserAddress}
           quickOpenItems={quickOpenItems}
@@ -3240,6 +3331,7 @@ export function ArtifactBrowserPane({
           annotateNode={annotateButtonNode}
           screenshotNode={screenshotButtonNode}
           consoleNode={consoleButtonNode}
+          extraToolsNode={motionToolsNode}
           browserMenuNode={browserMenuPopoverNode}
           remixNode={remixButtonNode}
           shareNode={sharePopoverNode}
@@ -3551,57 +3643,7 @@ export function ArtifactBrowserPane({
                 </>
               )}
 
-              {!showNewTab && activeArtifact?.kind === 'motion-project' && activeArtifact.projectId && (
-                <div className="om-sa-tool-group">
-                  <Tooltip label={t('Attach current Motion selection to chat')}>
-                    <Button
-                      variant="plain"
-                      type="button"
-                      className="om-sa-toolbar-btn om-sa-motion-attach-btn"
-                      data-has-selection={hasRichMotionSelection(motionSnapshot) || undefined}
-                      aria-label={t('Attach selection')}
-                      onClick={() => motionViewRef.current?.attachSelection(false)}
-                    >
-                      <RemixIcon name="add-line" size={14} />
-                      <span>{motionSnapshot ? formatMotionSelectionLabel(motionSnapshot) : t('Attach selection')}</span>
-                    </Button>
-                  </Tooltip>
-                  <Tooltip label={t('Capture frame')}>
-                    <IconButton
-                      variant="ghost"
-                      className="motion-icon-button"
-                      aria-label={t('Capture frame')}
-                      disabled={capturingMotionFrame}
-                      onClick={async () => {
-                        if (capturingMotionFrame) return;
-                        setCapturingMotionFrame(true);
-                        try {
-                          await motionViewRef.current?.captureFrame();
-                        } finally {
-                          setCapturingMotionFrame(false);
-                        }
-                      }}
-                      icon={<RemixIcon name={capturingMotionFrame ? 'loader-4-line' : 'camera-line'} size={15} />}
-                    />
-                  </Tooltip>
-                  {(motionSnapshot?.consoleErrors.length ?? 0) > 0 && (
-                    <Tooltip label={t('Console & errors')}>
-                      <Button
-                        variant="ghost"
-                        type="button"
-                        className="motion-icon-button om-sa-console-toggle-btn"
-                        aria-label={t('Console & errors')}
-                        onClick={() => motionViewRef.current?.attachConsoleErrors(false)}
-                      >
-                        <RemixIcon name="terminal-box-fill" size={15} />
-                        <span className="om-sa-console-toolbar-badge">
-                          {motionSnapshot!.consoleErrors.length > 99 ? '99+' : motionSnapshot!.consoleErrors.length}
-                        </span>
-                      </Button>
-                    </Tooltip>
-                  )}
-                </div>
-              )}
+              {motionToolsNode}
 
               {canCloudShare && (hasModeSwitch || showViewportMenu || Boolean(remixButtonNode) || (activeArtifact?.kind === 'motion-project' && Boolean(activeArtifact.projectId))) && (
                 <span className="om-sa-toolbar-divider" aria-hidden="true" />
@@ -3696,7 +3738,7 @@ export function ArtifactBrowserPane({
                       onClick={() => {
                         setNewTabFilter(item.id);
                         if (item.id === 'browser') {
-                          addressInputRef.current?.focus();
+                          (addressInputRef.current ?? newTabInputRef.current)?.focus();
                         }
                       }}
                     >
@@ -3886,7 +3928,11 @@ export function ArtifactBrowserPane({
             audioMuted={gameAudioMuted}
             audioVolume={gameAudioVolume}
           />
-        ) : activeArtifact.kind === 'web' && activeArtifact.url && browserSessionId ? (
+        ) : activeArtifact.kind === 'web' && activeArtifact.url ? (
+          (() => {
+            const activeWebChatId = localPreviewArtifactIds?.has(activeArtifact.id) ? null : chatId;
+            const activeWebSessionId = activeWebChatId || effectivePreviewBrowserSessionId;
+            return (
           <div className="om-sa-web-stage">
             <div className="om-sa-web-stage-main" data-framed={Boolean(fixedViewport) || undefined}>
               <div
@@ -3906,9 +3952,9 @@ export function ArtifactBrowserPane({
                   <WebBrowser
                     key={activeArtifact.id}
                     ref={webRef}
-                    sessionId={browserSessionId}
+                    sessionId={activeWebSessionId}
                     tabId={safeBrowserTabId(activeArtifact.id)}
-                    endpoint={superAgentBrowserEndpoint(chatId, safeBrowserTabId(activeArtifact.id), effectivePreviewBrowserSessionId)}
+                    endpoint={superAgentBrowserEndpoint(activeWebChatId, safeBrowserTabId(activeArtifact.id), effectivePreviewBrowserSessionId)}
                     url={activeArtifact.url}
                     interactive={!annotateActive}
                     fixedViewport={fixedViewport}
@@ -3936,6 +3982,8 @@ export function ArtifactBrowserPane({
               )}
             </div>
           </div>
+            );
+          })()
         ) : (
           <div className="om-empty om-sa-viewer-empty">
             <RemixIcon name="global-line" size={24} />

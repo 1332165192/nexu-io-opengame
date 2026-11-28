@@ -48,6 +48,7 @@ export interface GameStudioTopbarProps {
   targetDisplayLabel: string;
   addressDraft: string;
   onAddressDraftChange: (next: string) => void;
+  onResetAddressDraft?: () => void;
   onSubmitAddress: (raw: string) => void;
   normalizeAddress: (raw: string) => string | null;
   quickOpenItems: SuperAgentResourceAttachment[];
@@ -76,6 +77,7 @@ export interface GameStudioTopbarProps {
   annotateNode?: ReactNode;
   screenshotNode?: ReactNode;
   consoleNode?: ReactNode;
+  extraToolsNode?: ReactNode;
   browserMenuNode?: ReactNode;
   remixNode?: ReactNode;
   shareNode?: ReactNode;
@@ -109,6 +111,7 @@ export function GameStudioTopbar({
   targetDisplayLabel,
   addressDraft,
   onAddressDraftChange,
+  onResetAddressDraft,
   onSubmitAddress,
   normalizeAddress,
   quickOpenItems,
@@ -137,6 +140,7 @@ export function GameStudioTopbar({
   annotateNode,
   screenshotNode,
   consoleNode,
+  extraToolsNode,
   browserMenuNode,
   remixNode,
   shareNode,
@@ -148,23 +152,29 @@ export function GameStudioTopbar({
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
   const [searchTouched, setSearchTouched] = useState(false);
   const urlInputRef = useRef<HTMLInputElement>(null);
+  const submittedFromSwitcherRef = useRef(false);
 
   useEffect(() => {
     setSwitcherOpen(false);
     setAudioMenuOpen(false);
     setSearchTouched(false);
+    submittedFromSwitcherRef.current = false;
   }, [active, activeTab, activeArtifact?.id, showNewTab]);
 
   useEffect(() => {
     if (!switcherOpen && !audioMenuOpen) return;
     const onWindowBlur = () => {
+      if (switcherOpen && !submittedFromSwitcherRef.current) {
+        onResetAddressDraft?.();
+      }
+      submittedFromSwitcherRef.current = false;
       setSwitcherOpen(false);
       setAudioMenuOpen(false);
       setSearchTouched(false);
     };
     window.addEventListener('blur', onWindowBlur);
     return () => window.removeEventListener('blur', onWindowBlur);
-  }, [switcherOpen, audioMenuOpen]);
+  }, [switcherOpen, audioMenuOpen, onResetAddressDraft]);
 
   const isAudioSilent = audioMuted || audioVolume <= 0.001;
   const audioPercent = isAudioSilent ? 0 : Math.round(audioVolume * 100);
@@ -197,7 +207,7 @@ export function GameStudioTopbar({
   const filteredOpenTabs = useMemo(() => {
     if (!filterQuery) return openTabs;
     return openTabs.filter(tab => {
-      const title = (tab.kind === 'web' ? (webTabTitles[tab.id] || tab.title) : tab.title).toLowerCase();
+      const title = `${tab.title} ${tab.kind === 'web' ? (webTabTitles[tab.id] ?? '') : ''}`.toLowerCase();
       const subtitle = tabSubtitle(tab, t).toLowerCase();
       const url = (tab.url ?? '').toLowerCase();
       return title.includes(filterQuery) || subtitle.includes(filterQuery) || url.includes(filterQuery);
@@ -290,7 +300,14 @@ export function GameStudioTopbar({
                   setSwitcherOpen(nextOpen);
                   setSearchTouched(false);
                   if (nextOpen) {
+                    submittedFromSwitcherRef.current = false;
+                    onResetAddressDraft?.();
                     requestAnimationFrame(() => urlInputRef.current?.select());
+                  } else {
+                    if (!submittedFromSwitcherRef.current) {
+                      onResetAddressDraft?.();
+                    }
+                    submittedFromSwitcherRef.current = false;
                   }
                 }}
                 side="bottom"
@@ -325,6 +342,7 @@ export function GameStudioTopbar({
                     className="om-sa-game-url-form"
                     onSubmit={event => {
                       event.preventDefault();
+                      submittedFromSwitcherRef.current = true;
                       setSwitcherOpen(false);
                       onSubmitAddress(addressDraft);
                     }}
@@ -344,6 +362,7 @@ export function GameStudioTopbar({
                     {addressDraft.length > 0 && (
                       <IconButton
                         variant="plain"
+                        type="button"
                         className="om-sa-game-url-clear"
                         aria-label={t('Clear')}
                         onClick={() => {
@@ -365,6 +384,7 @@ export function GameStudioTopbar({
                             type="button"
                             className="om-sa-suggest-row"
                             onClick={() => {
+                              submittedFromSwitcherRef.current = true;
                               setSwitcherOpen(false);
                               onSubmitAddress(normalizedDraft);
                             }}
@@ -379,6 +399,7 @@ export function GameStudioTopbar({
                             type="button"
                             className="om-sa-suggest-row"
                             onClick={() => {
+                              submittedFromSwitcherRef.current = true;
                               setSwitcherOpen(false);
                               onSubmitAddress(trimmedDraft);
                             }}
@@ -442,7 +463,13 @@ export function GameStudioTopbar({
                                   variant="plain"
                                   className="om-sa-game-tab-close"
                                   aria-label={t('Close tab')}
-                                  onClick={() => onCloseTab(tab.id)}
+                                  onClick={() => {
+                                    if (openTabs.length <= 1) {
+                                      setSwitcherOpen(false);
+                                      setSearchTouched(false);
+                                    }
+                                    onCloseTab(tab.id);
+                                  }}
                                   icon={<RemixIcon name="close-line" size={12} />}
                                 />
                               </div>
@@ -554,12 +581,13 @@ export function GameStudioTopbar({
       </div>
 
       <div className="om-sa-game-studio-actions">
+        {activeTab === 'preview' ? extraToolsNode : null}
         {remixNode}
         {shareNode}
         {publishNode}
         {browserMenuNode}
 
-        {(remixNode || shareNode || publishNode || browserMenuNode) && (
+        {((activeTab === 'preview' && Boolean(extraToolsNode)) || remixNode || shareNode || publishNode || browserMenuNode) && (
           <span className="om-sa-toolbar-divider" aria-hidden="true" />
         )}
 

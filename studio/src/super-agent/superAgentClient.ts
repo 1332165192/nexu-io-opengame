@@ -388,12 +388,16 @@ export function closeSuperAgentBrowserTab(
   );
 }
 
-/** Uploads a PNG annotation screenshot for a Super Agent conversation and returns its serving URL + workspace path. */
+/** Uploads a PNG annotation screenshot for a chat or standalone preview session and returns its serving URL + workspace path. */
 export async function uploadSuperAgentAnnotationImage(
-  chatId: string,
+  chatId: string | null,
   dataUrl: string,
+  previewSessionId = 'preview',
 ): Promise<{ id: string; screenshotUrl: string; screenshotPath: string }> {
-  const response = await fetch(`${SUPER_AGENT_API}/chats/${encodeURIComponent(chatId)}/annotations`, {
+  const endpoint = chatId
+    ? `${SUPER_AGENT_API}/chats/${encodeURIComponent(chatId)}/annotations`
+    : `${SUPER_AGENT_API}/preview-annotations/${encodeURIComponent(previewSessionId)}`;
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ dataUrl }),

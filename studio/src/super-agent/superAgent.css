@@ -8509,6 +8509,11 @@
     box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
 
+.om-sa-deliverable-card:not([data-layout='hero']) {
+  padding: var(--motion-space-8);
+  gap: var(--motion-space-8);
+}
+
 .om-sa-deliverable-card[data-layout='hero'] {
   background: var(--motion-panel);
   box-shadow:
@@ -8681,9 +8686,11 @@
   gap: var(--motion-space-12);
   width: 100%;
   min-width: 0;
-  padding: var(--motion-space-12) var(--motion-space-14) var(--motion-space-10);
+  height: auto;
+  min-height: 0;
+  padding: var(--motion-space-8);
   border: 0;
-  border-radius: 0;
+  border-radius: var(--motion-radius-lg);
   background: transparent;
   color: inherit;
   text-align: left;
@@ -8695,6 +8702,7 @@
   flex: 1 1 140px;
   width: auto;
   padding: 0;
+  border-radius: 0;
   gap: var(--motion-space-12);
   height: auto;
   min-height: 0;
@@ -8723,7 +8731,7 @@
 }
 
 .om-sa-deliverable-main:hover {
-  background: color-mix(in srgb, var(--motion-text) 4%, transparent);
+  background: color-mix(in srgb, var(--motion-text) 5%, transparent);
   transform: none;
 }
 
@@ -8819,8 +8827,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--motion-space-6);
-  padding: 0 var(--motion-space-14) var(--motion-space-12);
+  gap: var(--motion-space-8);
+  padding: 0 var(--motion-space-8) var(--motion-space-6);
 }
 
 .om-sa-deliverable-btn {
