@@ -1594,7 +1594,7 @@
   padding: var(--motion-space-12) var(--motion-space-24) var(--motion-space-16);
   display: flex;
   flex-direction: column;
-  gap: var(--motion-space-8);
+  gap: var(--motion-space-6);
   align-items: center;
 }
 
@@ -1931,18 +1931,20 @@
 
 .om-sa-composer-bar {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: var(--motion-space-8);
   flex-wrap: nowrap;
+  min-height: var(--motion-control);
 }
 
 .om-sa-composer-tools {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   gap: var(--motion-space-6);
 }
 
@@ -1954,8 +1956,12 @@
 }
 
 .om-sa-composer-icon-btn {
-  width: 30px;
-  height: 30px;
+  width: var(--motion-control);
+  height: var(--motion-control);
+  min-width: var(--motion-control);
+  min-height: var(--motion-control);
+  padding: 0;
+  box-sizing: border-box;
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
@@ -1963,6 +1969,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -2034,21 +2041,26 @@
 }
 
 .om-sa-model-trigger {
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
+  overflow: hidden;
 }
 
 .om-sa-model-trigger:not(.om-sa-mode-param-trigger) {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 30px;
-  padding: 0 var(--motion-space-8) 0 5px;
+  height: var(--motion-control);
+  min-height: var(--motion-control);
+  padding: 0 var(--motion-space-10) 0 var(--motion-space-6);
+  box-sizing: border-box;
   border-radius: 999px;
   border: 0;
   background: transparent;
   color: var(--motion-text);
   font-size: var(--motion-text-sm);
+  line-height: 1;
   transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -2748,11 +2760,12 @@
 
 /* Prominent circular submit / stop button */
 .om-sa-send-btn {
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  min-height: 34px;
+  width: var(--motion-control);
+  height: var(--motion-control);
+  min-width: var(--motion-control);
+  min-height: var(--motion-control);
   padding: 0;
+  box-sizing: border-box;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -5901,14 +5914,20 @@
 }
 
 .om-sa-dock-action-slot {
-  flex: 0 0 34px;
-  height: 34px;
+  flex: 0 0 var(--motion-control);
+  width: var(--motion-control);
+  height: var(--motion-control);
 }
 
 .om-sa-dock-frame > .om-sa-send-btn {
   position: absolute;
   inset-inline-end: calc(var(--motion-space-16) + 1px);
   bottom: calc(var(--motion-space-10) + 1px);
+}
+
+.om-sa-dock-slot[data-position='expanded'] .om-sa-dock-frame > .om-sa-send-btn {
+  inset-inline-end: var(--motion-space-16);
+  bottom: var(--motion-space-10);
 }
 
 .om-sa-dock-editor {
@@ -6023,10 +6042,10 @@
 }
 
 .om-sa-dock-fold {
-  top: var(--motion-space-8);
+  top: var(--motion-space-10);
   right: var(--motion-space-8);
-  height: 28px;
-  width: 28px;
+  height: var(--motion-control);
+  width: var(--motion-control);
   justify-content: center;
   border-radius: 50%;
 }
@@ -6479,8 +6498,11 @@
   display: inline-flex;
   align-items: center;
   gap: var(--motion-space-2);
-  height: var(--motion-control-sm);
+  height: var(--motion-control);
+  min-height: var(--motion-control);
+  min-width: 0;
   padding-inline-end: var(--motion-space-4);
+  box-sizing: border-box;
   border-radius: 999px;
   border: 0;
   background: color-mix(in srgb, var(--motion-accent) 11%, transparent);
@@ -6489,11 +6511,15 @@
   font-weight: var(--motion-weight-medium);
   line-height: 1;
   white-space: nowrap;
+  flex: 0 1 auto;
+  overflow: hidden;
 }
 
 :root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select {
   --studio-form-hover: transparent;
   width: auto;
+  min-width: 0;
+  max-width: 100%;
   height: 100%;
   min-height: 0;
   padding-inline: var(--motion-space-10) var(--motion-space-2);
@@ -6504,6 +6530,7 @@
   color: inherit;
   font: inherit;
   outline-offset: -1px;
+  overflow: hidden;
 }
 
 :root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select:is(:focus-within, [aria-expanded='true']) {
@@ -6551,15 +6578,11 @@
 .om-sa-composer-top-bar {
   width: 100%;
   max-width: 780px;
-  margin: 0 auto var(--motion-space-8);
+  margin: 0 auto;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--motion-space-8);
-}
-
-.om-sa-stream[data-mode='game'] .om-sa-dock-slot[data-position='inline'] .om-sa-composer-top-bar {
-  margin-block-end: var(--motion-space-4);
+  gap: var(--motion-space-6);
 }
 
 .om-sa-composer-top-pill {
@@ -6729,8 +6752,10 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 var(--motion-space-8) 0 var(--motion-space-8);
+  height: var(--motion-control);
+  min-height: var(--motion-control);
+  padding: 0 var(--motion-space-10);
+  box-sizing: border-box;
   border-radius: 999px;
   border: 0;
   background: var(--motion-inset);
@@ -6739,6 +6764,7 @@
   font-weight: var(--motion-weight-medium);
   line-height: 1;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -7194,7 +7220,35 @@
   }
 
   .om-sa-composer-bar {
-    gap: var(--motion-space-6);
+    gap: var(--motion-space-4);
+  }
+
+  .om-sa-composer-tools,
+  .om-sa-composer-send {
+    gap: var(--motion-space-4);
+  }
+
+  .om-sa-composer-top-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .om-sa-composer-top-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .om-sa-active-mode-pill {
+    max-width: 120px;
+  }
+
+  .om-sa-model-trigger:not(.om-sa-mode-param-trigger) {
+    padding: 0 var(--motion-space-6) 0 var(--motion-space-4);
+    gap: var(--motion-space-4);
+  }
+
+  .om-sa-model-trigger-sub {
+    display: none;
   }
 
   .om-sa-mode-param-trigger {
@@ -7202,14 +7256,23 @@
   }
 
   .om-sa-mode-param-label {
-    max-width: 96px;
+    max-width: 84px;
   }
 }
 
 @container sa-stream (max-width: 460px) {
+  .om-sa-dock-slot:not([data-position='inline']) .om-sa-dock-frame {
+    width: min(780px, calc(100% - var(--motion-space-16)));
+  }
+
   .om-sa-dock-frame > .om-sa-send-btn {
     inset-inline-end: calc(var(--motion-space-12) + 1px);
     bottom: calc(var(--motion-space-8) + 1px);
+  }
+
+  .om-sa-dock-slot[data-position='expanded'] .om-sa-dock-frame > .om-sa-send-btn {
+    inset-inline-end: var(--motion-space-12);
+    bottom: var(--motion-space-8);
   }
 
   .om-sa-stream-head {
@@ -7243,17 +7306,22 @@
   }
 
   .om-sa-model-trigger-name {
-    max-width: 112px;
+    max-width: 96px;
+  }
+}
+
+@container sa-stream (max-width: 380px) {
+  .om-sa-active-mode-pill {
+    max-width: 96px;
   }
 
-  .om-sa-composer-top-bar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+  :root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select {
+    padding-inline: var(--motion-space-8) var(--motion-space-2);
+    gap: var(--motion-space-4);
   }
 
-  .om-sa-composer-top-bar::-webkit-scrollbar {
-    display: none;
+  .om-sa-model-trigger-name {
+    max-width: 80px;
   }
 }
 
@@ -12487,86 +12555,30 @@
   color: var(--motion-accent);
 }
 
-/* Game Studio options sit inside the composer's toolbar. */
-.om-sa-composer-tools .om-sa-composer-top-bar {
-  width: auto;
-  max-width: none;
-  margin: 0;
-  gap: var(--motion-space-6);
-}
-
 .om-sa-game-genre-chip {
   display: inline-flex;
   align-items: center;
   gap: var(--motion-space-6);
-  height: 30px;
-  padding: 0 var(--motion-space-4) 0 var(--motion-space-4);
+  height: var(--motion-control);
+  min-height: var(--motion-control);
+  padding: 0 var(--motion-space-6) 0 var(--motion-space-10);
+  box-sizing: border-box;
   border-radius: var(--motion-radius-full);
-  background: var(--motion-inset);
+  border: 1px solid color-mix(in srgb, var(--motion-border-subtle) 85%, transparent);
+  background: var(--motion-panel);
   color: var(--motion-text);
-  font-size: var(--motion-text-sm);
+  font-size: var(--motion-text-xs);
+  font-weight: var(--motion-weight-medium);
+  line-height: 1;
+  box-shadow: var(--motion-shadow-xs);
+  flex-shrink: 0;
 }
 
-/* Long genre names (e.g. Russian) end in an ellipsis so the toolbar keeps to one line. */
 .om-sa-game-genre-chip > span {
-  max-width: 7.5em;
+  max-width: 9em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* On the Game Studio landing page the options share the composer's toolbar with the agent picker. When
-   the stream is narrow (the composer is then under about 760px) or the labels are long, the art style, setting and orientation buttons show only their icon (the name
-   stays available to screen readers) and the agent picker drops its "Default" tag, so the toolbar keeps
-   to one line. */
-@container sa-stream (max-width: 900px) {
-  .om-sa-composer-tools .om-sa-composer-top-bar .om-sa-composer-top-pill {
-    padding-inline: var(--motion-space-8) var(--motion-space-6);
-  }
-
-  .om-sa-composer-tools .om-sa-composer-top-bar .om-sa-composer-top-pill-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .om-sa-stream[data-mode='game'] .om-sa-composer-tools .om-sa-model-trigger-sub {
-    display: none;
-  }
-}
-
-/* Languages with longer labels (English, Japanese, German...) need the compact toolbar at every width. */
-:root:not(:lang(zh), :lang(ko)) .om-sa-composer-tools .om-sa-composer-top-bar .om-sa-composer-top-pill {
-  padding-inline: var(--motion-space-8) var(--motion-space-6);
-}
-
-:root:not(:lang(zh), :lang(ko)) .om-sa-composer-tools .om-sa-composer-top-bar .om-sa-composer-top-pill-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-:root:not(:lang(zh), :lang(ko)) .om-sa-stream[data-mode='game'] .om-sa-composer-tools .om-sa-model-trigger-sub {
-  display: none;
-}
-
-/* The agent that will build the game stands out at the end of the toolbar. */
-.om-sa-stream[data-mode='game'] .om-sa-composer-tools > .om-sa-model-trigger,
-.om-sa-stream[data-mode='game'] .om-sa-composer-tools .om-sa-model-trigger:not(.om-sa-mode-param-trigger) {
-  margin-inline-start: auto;
-  height: 34px;
-  padding-inline: var(--motion-space-6) var(--motion-space-12);
-  border: 1px solid color-mix(in srgb, var(--motion-accent) 55%, transparent);
-  border-radius: var(--motion-radius-full);
-  background: color-mix(in srgb, var(--motion-accent) 12%, var(--motion-panel));
-  box-shadow: 0 0 18px color-mix(in srgb, var(--motion-accent) 18%, transparent);
-  font-weight: var(--motion-weight-semibold);
 }
 
 /* Mode switch above the headline: no outline; the active side is a glowing gradient pill with a light sweep. */

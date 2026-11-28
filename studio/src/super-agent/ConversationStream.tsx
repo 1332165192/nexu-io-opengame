@@ -1564,8 +1564,7 @@ export function ConversationStream({
   const artifactCount = chat?.artifacts.length ?? 0;
 
 
-  // Mode options bar: above the composer for most modes, inside the composer toolbar for Game Studio.
-  // The Game Studio hero (landing page only) puts its options inside the composer toolbar.
+  // Mode options bar sits above the composer for every active creation mode (including Game Studio landing).
   const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission && !publishEntries.length;
   // Inside a Game Studio conversation the composer stays plain (attach, agent, send): the game's options
   // were picked on the landing page and still travel with each message.
@@ -2081,8 +2080,8 @@ export function ConversationStream({
           </div>
         )}
 
-        {/* Game Studio options live inside the composer's toolbar (see below); other modes keep the top bar. */}
-        {activeMode && activeMode.id !== 'game' && modeTopBar}
+        {/* Mode-specific options sit above the composer across all active creation modes. */}
+        {activeMode && !gameConversation && modeTopBar}
 
         <div
           ref={composerShellRef}
@@ -2466,8 +2465,6 @@ export function ConversationStream({
                   />
                 </span>
               )}
-
-              {gameHeroOnScreen && modeTopBar}
 
               {activeMode && !gameConversation && (
                 <ModeComposerControls

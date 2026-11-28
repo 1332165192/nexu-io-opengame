@@ -2967,8 +2967,9 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(composer.textContent).toBe('');
 
     expect(topBar).toBeTruthy();
-    // The hero's genre figures pick the genre; the composer toolbar only shows a picked genre as a chip.
-    expect(topBar.closest('.om-sa-composer')).toBeTruthy();
+    // Mode-specific options sit above the composer box, while the bottom bar keeps attach, mode, model, settings, and send aligned.
+    expect(topBar.closest('.om-sa-composer')).toBeNull();
+    expect(topBar.nextElementSibling?.classList.contains('om-sa-composer')).toBe(true);
     expect(topBar.querySelector('.om-sa-game-genre-chip')).toBeNull();
     expect(topBar.textContent).not.toContain('Shooter');
     expect(topBar.textContent).toContain('Art style');
