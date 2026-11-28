@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { thumbnailScheduler } from "../../player/lib/thumbnailScheduler";
+import { thumbnailScheduler, type ThumbnailLoadedResult } from "../../player/lib/thumbnailScheduler";
 import { TIMELINE_VIEWPORT_BUDGETS } from "../../player/lib/timelineViewportBudgets";
 import { CompositionThumbnail } from "../../player/components/CompositionThumbnail";
 import {
@@ -672,7 +672,7 @@ describe("composition card thumbnails", () => {
     }
   });
 
-  it("debounces post-edit refresh on a sub-composition card, keeps the prior cover without flashing, and captures 4 frames at interaction priority", async () => {
+  it.each(["ready", "error"] as const)("debounces post-edit capture at interaction priority and retains the previous cover through poster fallback (%s)", async posterOutcome => {
     vi.useFakeTimers();
     setCachedCloudDisklessMode(true);
     setClientCompositionCaptureCapabilityForTest(true);
@@ -686,7 +686,12 @@ describe("composition card thumbnails", () => {
       { frameCount: 8, cols: 8, rows: 1, width: 160, height: 90, aspect: 16 / 9 },
     );
 
-    const acquireSpy = vi.spyOn(thumbnailScheduler, "acquire");
+    const capture = Promise.withResolvers<ThumbnailLoadedResult>();
+    const poster = Promise.withResolvers<ThumbnailLoadedResult>();
+    const acquire = thumbnailScheduler.acquire.bind(thumbnailScheduler);
+    const acquireSpy = vi.spyOn(thumbnailScheduler, "acquire").mockImplementation((request, listener) =>
+      acquire({ ...request, load: () => request.concurrencyBucket === "client-capture" ? capture.promise : poster.promise }, listener),
+    );
     // Answer remote filmstrip probe immediately with 204 miss so post-edit SnapDOM capture schedules.
     globalThis.fetch = vi.fn(async () => new Response(null, { status: 204 })) as typeof fetch;
 
@@ -724,6 +729,25 @@ describe("composition card thumbnails", () => {
       expect(captureCall).toBeDefined();
       expect(captureCall?.[0].key).toContain("frames=4");
       expect(captureCall?.[0].priority).toBe("interaction");
+      expect(host.querySelector('[data-testid="composition-cover-placeholder"]')).toBeNull();
+      const previousSprite = host.querySelector("[data-sprite-frame]");
+      expect(previousSprite).not.toBeNull();
+
+      // If browser recapture fails, the server poster is still pending.
+      await act(async () => capture.reject(new Error("Frame capture unavailable")));
+      expect(acquireSpy.mock.calls.some(([request]) => request.key.includes("kind=composition&"))).toBe(true);
+      expect(host.querySelector('[data-testid="composition-cover-placeholder"]')).toBeNull();
+      expect(host.querySelector("[data-sprite-frame]")).toBe(previousSprite);
+
+      if (posterOutcome === "ready") {
+        await act(async () => poster.resolve({ value: { kind: "image", url: "blob:refreshed-poster" }, weight: 40 }));
+        expect(shown(host)).toBe("blob:refreshed-poster");
+        expect(host.querySelector('[data-testid="item-load-error"]')).toBeNull();
+      } else {
+        await act(async () => poster.reject(new Error("Poster unavailable")));
+        expect(host.querySelector("[data-sprite-frame]")).toBe(previousSprite);
+        expect(host.querySelector('[data-testid="item-load-error"]')).not.toBeNull();
+      }
       expect(host.querySelector('[data-testid="composition-cover-placeholder"]')).toBeNull();
     } finally {
       acquireSpy.mockRestore();

@@ -72,7 +72,7 @@ export function AssetsPage({ active, hasProject = false, studio, routeId, routeV
   const studioForm = studio && !selected ? studio : undefined;
   const scoped = Boolean(studio), lastStudioDraft = useRef(draft);
   useLayoutEffect(() => {
-    if (studioForm && (!studioForm.draftKey || studioForm.draftKey === draftKeyState) && !draft.target && draft.modality === studioForm.destination.scene.modality) {
+    if (studioForm && !studioForm.openCreate && (!studioForm.draftKey || studioForm.draftKey === draftKeyState) && !draft.target && draft.modality === studioForm.destination.scene.modality) {
       lastStudioDraft.current = draft;
       studioForm.remember(draft);
     }

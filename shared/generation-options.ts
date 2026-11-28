@@ -550,10 +550,10 @@ export function generationOptions(model: Model, hasInputImage = false): Generati
   // Speech models without checked voices keep a free voice ID: the API publishes no voice list.
   if (cloudSpeech(model)) { const voices = checkedVoices(model); fields = [voices ? { key: 'voice', label: 'Speech voice', kind: 'choice', choices: voices, default: voices[0].value, allowCustom: true } : text('voice', 'Voice ID', true)]; }
   // TODO(OPEND-5839): interim fallback until audio_music publishes duration range in schema instead of `{}`.
-  // Both account (`--duration`) and Cloud API (`duration` -> `music_length_ms`) accept whole-second music durations.
-  // Dedicated sound-effects models (e.g. elevenlabs-sound-v3) use /audio/sound-effects with duration_seconds/loop/prompt_influence instead.
   if (isOpenDesignMedia(model) && model.modality === 'audio' && model.mode === 'text-to-audio' && !isSfxModel(model)) {
-    fields = [number('duration', 'Duration (seconds)', undefined, 1)];
+    fields = model.provider === 'opendesign' && model.modelId === 'elevenlabs-music-v2'
+      ? [number('music_length_ms', 'Duration (seconds)', undefined, 3000, 600000, 1000)]
+      : [number('duration', 'Duration (seconds)', undefined, 1)];
   }
   return fields ? enrichGenerationOptionsWithSSOT(model.modality, { delivery: 'provider', fields }) : undefined;
 }
@@ -567,6 +567,11 @@ export function validateGenerationOptions(
 ) {
   const isEdit = hasInputImage || (Array.isArray(parameters.images) && parameters.images.length > 0);
   const schema = generationOptions(model, isEdit) ?? resolvedOptions ?? model.generationOptions;
+  // Older Eleven Music drafts send whole seconds; the provider adapter still accepts that spelling.
+  if (model.provider === 'opendesign' && model.modelId === 'elevenlabs-music-v2' && parameters.duration !== undefined
+    && (typeof parameters.duration !== 'number' || !Number.isInteger(parameters.duration) || parameters.duration < 1)) {
+    throw new Error('Invalid Duration (seconds): duration');
+  }
   for (const field of schema?.fields ?? []) {
     const value = parameters[field.key];
     if (value === undefined) { if (field.required) throw new Error(`${field.label} is required`); continue; }

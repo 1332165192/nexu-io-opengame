@@ -7,6 +7,7 @@ import { I18nProvider, type Locale } from '../i18n/I18n';
 import { MotionApp } from './MotionApp';
 import { sceneExamples } from './sceneShowcase';
 import { savePersistedStudioDraft } from './authRecoveryStore';
+import { getCachedCloudDisklessMode, setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,8 +23,9 @@ beforeEach(() => {
   generate.mockClear();
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const { pathname } = new URL(url, location.origin);
-    if (pathname.endsWith('/models/catalog')) return Response.json({ models: [music], defaults: {} });
-    if (pathname.endsWith('/models/status')) return Response.json({ providers: [{ id: music.provider, available: true }], routes: {}, agents: [], capabilities: [] });
+    const hosted = getCachedCloudDisklessMode();
+    if (pathname === (hosted ? '/motion-api/models/catalog' : '/motion-api/models')) return Response.json({ models: [music], defaults: {}, nextOffset: null });
+    if (pathname === (hosted ? '/motion-api/models/status' : '/motion-api/models/capabilities')) return Response.json({ providers: [{ id: music.provider, available: true }], routes: {}, agents: [], capabilities: [] });
     if (pathname.endsWith('/phase1/call')) {
       const args = JSON.parse(String(init?.body)).arguments;
       if (args.action === 'generate') {
@@ -41,6 +43,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   sessionStorage.clear();
+  setCachedCloudDisklessMode(null);
   vi.unstubAllGlobals();
   history.replaceState(null, '', '/');
 });
@@ -52,8 +55,10 @@ async function openPage(path: string, locale: Locale = 'en') {
 }
 
 it.each([
-  ['Notification chime', 'sfx'], ['Success sound', 'sfx'], ['Minimal product score', 'music'],
-])('opens the %s template in the matching composer with its full prompt', async (title, tab) => {
+  ['Notification chime', 'sfx', false], ['Success sound', 'sfx', false],
+  ['Minimal product score', 'music', false], ['Minimal product score', 'music', true],
+] as const)('opens the %s template in the %s composer with its full prompt (hosted=%s)', async (title, tab, hosted) => {
+  setCachedCloudDisklessMode(hosted);
   const template = sceneExamples.music.find(example => example.title === title)!;
   savePersistedStudioDraft(`sound/${tab}`, { modality: 'audio', references: [], prompt: 'Previous draft' });
   await openPage('/sound');
@@ -89,7 +94,8 @@ it.each([
   expect(textarea.value).toBe(original);
 });
 
-it('corrects out-of-range music durations on blur and submits seconds in the model unit', async () => {
+it.each([false, true])('corrects out-of-range music durations on blur and submits seconds in the model unit (hosted=%s)', async hosted => {
+  setCachedCloudDisklessMode(hosted);
   savePersistedStudioDraft('sound/music', { modality: 'audio', references: [], prompt: 'A short instrumental' });
   await openPage('/audio/music');
   const input = host.querySelector<HTMLInputElement>('[aria-label="Custom duration (seconds)"]')!;

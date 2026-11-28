@@ -242,7 +242,6 @@ function useRetainedCardCover({
   coverIdentity,
   compCacheRev,
   settledCover,
-  captureFailed,
 }: {
   captureEnabled: boolean;
   projectId: string;
@@ -250,20 +249,19 @@ function useRetainedCardCover({
   coverIdentity: string;
   compCacheRev: string;
   settledCover: ThumbnailValue | null;
-  captureFailed: boolean;
 }): ThumbnailValue | null {
   const fallbackCachedCover = useMemo(() => {
-    if (!captureEnabled || settledCover || captureFailed) return null;
+    if (!captureEnabled || settledCover) return null;
     const candidate = peekFallbackCompositionCapture({ projectId, previewUrl });
     return coverUrlOf(candidate) ? candidate : null;
-  }, [captureEnabled, captureFailed, compCacheRev, previewUrl, projectId, settledCover]);
+  }, [captureEnabled, compCacheRev, previewUrl, projectId, settledCover]);
 
   const [retained, setRetained] = useState<{
     identity: string;
     value: ThumbnailValue;
   } | null>(null);
 
-  if (!captureEnabled || captureFailed) {
+  if (!captureEnabled) {
     if (retained !== null) setRetained(null);
   } else if (settledCover) {
     if (retained?.identity !== coverIdentity || retained.value !== settledCover) {
@@ -278,7 +276,7 @@ function useRetainedCardCover({
   }
 
   const activeRetained =
-    !captureEnabled || captureFailed
+    !captureEnabled
       ? null
       : settledCover ??
         (retained?.identity === coverIdentity ? retained.value : fallbackCachedCover);
@@ -661,25 +659,26 @@ function CompCard({
     (captureThumbnail.status === "ready" && coverUrlOf(captureThumbnail.value)
       ? captureThumbnail.value
       : null);
-  const activeRetainedCover = useRetainedCardCover({
+  const retainedCover = useRetainedCardCover({
     captureEnabled,
     projectId,
     previewUrl: coverPreviewUrl,
     coverIdentity,
     compCacheRev,
     settledCover,
-    captureFailed: captureThumbnail.status === "error",
   });
+  const captureFailed = captureThumbnail.status === "error";
+  const shouldRequestPoster = !retainedCover || captureFailed;
   const thumbnailRequest = useMemo(
     () =>
-      nearViewport && !cachedCover && !idbCoverPending && !activeRetainedCover
+      nearViewport && !cachedCover && !idbCoverPending && shouldRequestPoster
         ? compositionThumbnailRequest(thumbnailUrl, projectId, {
             sessionEpoch: timelineSessionEpoch,
             rich: true,
           })
         : null,
     [
-      activeRetainedCover,
+      shouldRequestPoster,
       cachedCover,
       idbCoverPending,
       nearViewport,
@@ -689,22 +688,14 @@ function CompCard({
     ],
   );
   const posterThumbnail = useThumbnailLease(thumbnailRequest);
-  const activeRequest = activeRetainedCover
-    ? null
-    : captureThumbnail.status === "ready"
-      ? captureRequest
-      : thumbnailRequest;
-  const thumbnail: ThumbnailSnapshot = activeRetainedCover
-    ? { status: "ready", value: activeRetainedCover }
-    : captureThumbnail.status === "ready"
-      ? captureThumbnail
-      : posterThumbnail;
-  const lastFrameUrl = useLastFrame(activeRequest, thumbnail, nearViewport, coverIdentity);
-  const displayedCoverValue =
-    settledCover ??
-    (progressiveCover && coverUrlOf(progressiveCover) ? progressiveCover : null) ??
-    activeRetainedCover ??
-    (thumbnail.status === "ready" ? thumbnail.value : null);
+  // Keep the previous revision painted through both recapture and poster fallback.
+  const displayedCapture = settledCover ?? (coverUrlOf(progressiveCover) ? progressiveCover : null)
+    ?? (captureFailed && imageUrlOf(posterThumbnail) ? null : retainedCover);
+  const thumbnail: ThumbnailSnapshot = displayedCapture
+    ? { status: "ready", value: displayedCapture }
+    : posterThumbnail;
+  const lastFrameUrl = useLastFrame(displayedCapture ? null : thumbnailRequest, thumbnail, nearViewport, coverIdentity);
+  const displayedCoverValue = thumbnail.status === "ready" ? thumbnail.value : null;
   const totalCoverFrames = coverFrameCount(displayedCoverValue);
   const frameBounds = resolveCoverFrameBounds(
     totalCoverFrames,
@@ -738,7 +729,7 @@ function CompCard({
     displayedCoverValue?.kind === "filmstrip" && displayedCoverValue.urls.length > 0
       ? (displayedCoverValue.urls[activeFrameIndex] ?? displayedCoverValue.urls[0] ?? null)
       : null;
-  const frameUrl = activeFilmstripUrl ?? coverUrlOf(activeRetainedCover) ?? lastFrameUrl;
+  const frameUrl = activeFilmstripUrl ?? lastFrameUrl;
   const thumbnailFailed = thumbnail.status === "error";
   const posterUrl =
     spriteCoverValue || thumbnailFailed || frameUrl === failedFrameUrl ? null : frameUrl;
@@ -749,14 +740,8 @@ function CompCard({
     ? Boolean(captureRequest) && captureThumbnail.status === "error"
     : true;
   const imageElementFailed = Boolean(frameUrl && failedFrameUrl === frameUrl);
-  const showCoverError =
-    !spriteCoverValue &&
-    !activeRetainedCover &&
-    !livePreviewLoaded &&
-    !idbCoverPending &&
-    !posterLoaded &&
-    !hasRenderedCover &&
-    (imageElementFailed || (posterRequestFailed && captureRequestFailed));
+  const showCoverError = !livePreviewLoaded && !idbCoverPending &&
+    ((imageElementFailed && !spriteCoverValue) || (posterRequestFailed && captureRequestFailed));
   const handleEnter = () => {
     if (!panelVisible) return;
     if (hoverTimer.current) {

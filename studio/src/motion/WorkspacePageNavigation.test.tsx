@@ -1,6 +1,7 @@
 import { loadWorkspaceSearchResults, workspaceMenuImports } from './workspaceFeatureImports';
 // @vitest-environment happy-dom
 import { skillCategories } from './skillCategories';
+import repositoryMedia from '../../../repository-media.json';
 import { skillSubmissionUrl } from './SkillSubmissionLink';
 import { templateContributionUrl } from './templateContribution';
 import { act, useEffect } from 'react';
@@ -1220,7 +1221,9 @@ it('rotates the visible Explore spotlight and plays visible Skill previews witho
     for (const card of cards) expect(card.querySelector('video[src]')).toBeTruthy();
     await act(async () => { vi.advanceTimersByTime(6000); });
     expect(hero.dataset.scene).toBe('motion');
-    expect(hero.querySelector('video[src]')?.getAttribute('src')).toMatch(/^blob:/);
+    const clip = repositoryMedia.files.find(file => file.path === 'studio/src/motion/skill-covers/bubble-field.mp4');
+    expect(clip).toBeDefined();
+    expect(hero.querySelector('video[src]')?.getAttribute('src')).toBe(clip!.url);
     expect(hero.querySelectorAll('.om-feature-slide:not([inert])')).toHaveLength(1);
     act(() => { vi.advanceTimersByTime(2500); });
     const segment = hero.querySelector<HTMLButtonElement>('.om-media-segments [aria-current]')!;
