@@ -479,8 +479,10 @@ export function buildAudioGuardScript(): string {
   // --- 1. Web Audio API master gain interception ---
   var masterGains = new Set();
   var destToMaster = new WeakMap();
+  var redirectedNodes = new WeakMap();
   var AudioNodeProto = typeof AudioNode !== 'undefined' ? AudioNode.prototype : null;
   var origConnect = AudioNodeProto ? AudioNodeProto.connect : null;
+  var origDisconnect = AudioNodeProto ? AudioNodeProto.disconnect : null;
 
   function registerContext(ctx) {
     if (!ctx || !origConnect) return ctx;
@@ -503,10 +505,40 @@ export function buildAudioGuardScript(): string {
         if (this !== redirected) {
           var args = Array.prototype.slice.call(arguments);
           args[0] = redirected;
-          return origConnect.apply(this, args);
+          var result = origConnect.apply(this, args);
+          var tracked = redirectedNodes.get(this);
+          if (!tracked) {
+            tracked = new Set();
+            redirectedNodes.set(this, tracked);
+          }
+          tracked.add(destination);
+          return result;
         }
       }
       return origConnect.apply(this, arguments);
+    };
+  }
+
+  if (AudioNodeProto && origDisconnect) {
+    AudioNodeProto.disconnect = function(destination) {
+      if (arguments.length === 0) {
+        redirectedNodes.delete(this);
+        return origDisconnect.apply(this, arguments);
+      }
+      if (destination && typeof destination === 'object' && destToMaster.has(destination)) {
+        var redirected = destToMaster.get(destination);
+        var tracked = redirectedNodes.get(this);
+        if (this !== redirected && tracked && tracked.has(destination)) {
+          var args = Array.prototype.slice.call(arguments);
+          args[0] = redirected;
+          var result = origDisconnect.apply(this, args);
+          if (arguments.length === 1) {
+            tracked.delete(destination);
+          }
+          return result;
+        }
+      }
+      return origDisconnect.apply(this, arguments);
     };
   }
 

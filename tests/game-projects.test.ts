@@ -1804,3 +1804,91 @@ test('injected audio guard validates sender/token and applies mute and volume sc
   assert.equal(sfx._muted,false);
   assert.ok(Math.abs(sfx._vol-0.4)<1e-6,`expected scaled volume 0.4, got ${sfx._vol}`);
 });
+
+test('injected audio guard redirects Web Audio destination connect/disconnect and scales master gain',async()=>{
+  const {buildAudioGuardScript}=await import('../shared/preview-bridge.ts');
+  const scriptMatch=buildAudioGuardScript().match(/<script[^>]*>([\s\S]*?)<\/script>/);
+  assert(scriptMatch,'audio guard script tag');
+  const guardSource=scriptMatch[1];
+
+  const listeners=new Map<string,Set<Function>>();
+  const parentWin={postMessage(){}};
+
+  class FakeAudioNode{
+    _targets=new Set<any>();
+    connect(dest:any){
+      this._targets.add(dest);
+      return dest;
+    }
+    disconnect(dest?:any){
+      if(arguments.length===0){
+        this._targets.clear();
+        return;
+      }
+      if(!this._targets.has(dest)){
+        const err=new Error('The given destination is not connected.');
+        err.name='InvalidAccessError';
+        throw err;
+      }
+      this._targets.delete(dest);
+    }
+  }
+
+  class FakeGainNode extends FakeAudioNode{
+    gain={value:1,setTargetAtTime(v:number){this.value=v;}};
+  }
+
+  let createdMasterGain:FakeGainNode|null=null;
+  class FakeAudioContext{
+    currentTime=0;
+    destination=new FakeAudioNode();
+    createGain(){
+      const g=new FakeGainNode();
+      if(!createdMasterGain)createdMasterGain=g;
+      return g;
+    }
+    createOscillator(){return new FakeAudioNode();}
+  }
+
+  const testBridge=['omb','webaudio','1'].join('_');
+  const win:any={
+    parent:parentWin,
+    location:{search:`?omBridge=${testBridge}`},
+    URLSearchParams,
+    AudioNode:FakeAudioNode,
+    AudioContext:FakeAudioContext,
+    document:{readyState:'complete',querySelectorAll(){return [];}},
+    addEventListener(type:string,fn:Function){
+      let set=listeners.get(type);
+      if(!set){set=new Set();listeners.set(type,set);}
+      set.add(fn);
+    },
+    dispatchMessage(source:any,data:any){
+      for(const fn of [...(listeners.get('message')??[])])fn({source,data});
+    },
+  };
+  win.window=win;
+  runInNewContext(guardSource,win);
+
+  const ctx=new win.AudioContext();
+  assert(createdMasterGain,'master gain node should be created');
+  assert(createdMasterGain._targets.has(ctx.destination),'master gain connects to real destination');
+
+  const osc=ctx.createOscillator();
+  osc.connect(ctx.destination);
+  assert(osc._targets.has(createdMasterGain),'source node connects through master gain');
+  assert(!osc._targets.has(ctx.destination),'source node bypasses direct destination');
+
+  win.dispatchMessage(parentWin,{type:'om:preview-audio',token:testBridge,muted:true,volume:0.6});
+  assert.equal(createdMasterGain.gain.value,0);
+
+  win.dispatchMessage(parentWin,{type:'om:preview-audio',token:testBridge,muted:false,volume:0.6});
+  assert.ok(Math.abs(createdMasterGain.gain.value-0.6)<1e-6);
+
+  // Disconnecting with the original ctx.destination must translate to the master gain without throwing.
+  assert.doesNotThrow(()=>{osc.disconnect(ctx.destination);});
+  assert(!osc._targets.has(createdMasterGain),'source node disconnected from master gain');
+
+  // Calling disconnect(ctx.destination) again after disconnection preserves native InvalidAccessError.
+  assert.throws(()=>{osc.disconnect(ctx.destination);},{name:'InvalidAccessError'});
+});
