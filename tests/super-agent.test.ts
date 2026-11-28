@@ -12,6 +12,7 @@ import {
   CLAUDE_SUPER_AGENT_INSTRUCTIONS,
   SUPER_AGENT_INSTRUCTIONS,
   SuperAgentConversations,
+  collectAllowedAnnotationDirs,
   extractLocalDevServerUrl,
   formatBrowserAnnotationsContext,
   resolveGameArtifactPreviewUrl,
@@ -1567,6 +1568,10 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
   await assert.rejects(service.readPreviewAnnotationImage(previewSessionId, '../escape.png'), /Invalid annotation/);
   await assert.rejects(service.savePreviewAnnotationImage(previewSessionId, Buffer.from('not-png')), /Invalid PNG/);
 
+  // Sibling chat annotation must remain confined and excluded from another chat's prompt context
+  const siblingChat = await service.create({ engine: 'codex', intent: 'coding', permissionMode: 'auto' });
+  const siblingSaved = await service.saveAnnotationImage(siblingChat.id, pngBytes);
+
   const phase1 = new Phase1Service(store, undefined, pluginRoot);
   await service.start(chat.id, {
     requestId: 'req-coding-annot-1',
@@ -1597,6 +1602,35 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
           sourceLine: 18,
         },
       },
+    }, {
+      id: 'annot-preview-1',
+      kind: 'browser-annotation',
+      title: 'Standalone preview screenshot',
+      subtitle: 'https://example.com/',
+      previewUrl: `/motion-api/super-agent/preview-annotations/${previewSessionId}/${previewSaved.filename}`,
+      annotation: {
+        mode: 'screenshot',
+        pageUrl: 'https://example.com/',
+        screenshotPath: previewSaved.path,
+      },
+    }, {
+      id: 'annot-sibling-1',
+      kind: 'browser-annotation',
+      title: 'Sibling chat screenshot',
+      annotation: {
+        mode: 'screenshot',
+        pageUrl: 'https://example.com/',
+        screenshotPath: siblingSaved.path,
+      },
+    }, {
+      id: 'annot-escape-1',
+      kind: 'browser-annotation',
+      title: 'Blocked system file',
+      annotation: {
+        mode: 'screenshot',
+        pageUrl: 'https://example.com/',
+        screenshotPath: '/etc/passwd',
+      },
     }],
   }, {
     origin: 'http://127.0.0.1:4173',
@@ -1614,33 +1648,58 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
   assert.ok(capturedPrompt.includes('HeroButton'));
   assert.ok(capturedPrompt.includes('src/HeroButton.tsx'));
   assert.ok(capturedPrompt.includes(saved.path));
+  assert.ok(capturedPrompt.includes(previewSaved.path));
+  assert.equal(capturedPrompt.includes(siblingSaved.path), false);
+  assert.equal(capturedPrompt.includes('/etc/passwd'), false);
   assert.equal(capturedPrompt.includes('<openmotion-workspace-context>'), false);
 
   const formatted = formatBrowserAnnotationsContext([]);
   assert.equal(formatted, '');
 
-  const allowedDir = path.dirname(saved.path);
-  const confinedOut = formatBrowserAnnotationsContext([{
+  const chatScratchCwd = path.dirname(path.dirname(saved.path));
+  const mixedAnnotations = [{
     id: 'bad-path-1',
-    kind: 'browser-annotation',
+    kind: 'browser-annotation' as const,
     title: 'Bad path',
     annotation: {
-      mode: 'select',
+      mode: 'select' as const,
       pageUrl: 'http://localhost:5173/',
       screenshotPath: '/etc/passwd',
     },
   }, {
+    id: 'sibling-path-1',
+    kind: 'browser-annotation' as const,
+    title: 'Sibling chat path',
+    annotation: {
+      mode: 'screenshot' as const,
+      pageUrl: 'http://localhost:5173/',
+      screenshotPath: siblingSaved.path,
+    },
+  }, {
+    id: 'preview-path-1',
+    kind: 'browser-annotation' as const,
+    title: 'Standalone preview path',
+    annotation: {
+      mode: 'screenshot' as const,
+      pageUrl: 'https://example.com/',
+      screenshotPath: previewSaved.path,
+    },
+  }, {
     id: 'good-path-1',
-    kind: 'browser-annotation',
+    kind: 'browser-annotation' as const,
     title: 'Good path',
     annotation: {
-      mode: 'select',
+      mode: 'select' as const,
       pageUrl: 'http://localhost:5173/',
       screenshotPath: saved.path,
     },
-  }], allowedDir);
+  }];
+  const allowlistedDirs = collectAllowedAnnotationDirs(chatScratchCwd, mixedAnnotations);
+  const confinedOut = formatBrowserAnnotationsContext(mixedAnnotations, allowlistedDirs);
   assert.equal(confinedOut.includes('/etc/passwd'), false);
+  assert.equal(confinedOut.includes(siblingSaved.path), false);
   assert.ok(confinedOut.includes(saved.path));
+  assert.ok(confinedOut.includes(previewSaved.path));
 
   const formattedDraw = formatBrowserAnnotationsContext([{
     id: 'draw-1',

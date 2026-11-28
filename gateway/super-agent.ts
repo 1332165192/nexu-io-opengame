@@ -807,6 +807,25 @@ function sanitizeAnnotationScreenshotPath(rawPath: unknown, allowedDir?: string 
   return trimmed;
 }
 
+export function collectAllowedAnnotationDirs(
+  scratchCwd: string,
+  annotations: readonly SuperAgentResourceAttachment[],
+): string[] {
+  const workRoot = path.resolve(path.dirname(scratchCwd));
+  const allowedDirs = [path.join(scratchCwd, 'annotations')];
+  for (const item of annotations) {
+    const candidate = item.annotation?.screenshotPath;
+    if (typeof candidate !== 'string' || !candidate.trim()) continue;
+    const resolvedCandidate = path.resolve(candidate);
+    const rel = path.relative(workRoot, resolvedCandidate);
+    if (PREVIEW_ANNOTATION_REL_RE.test(rel)) {
+      const dir = path.dirname(resolvedCandidate);
+      if (!allowedDirs.includes(dir)) allowedDirs.push(dir);
+    }
+  }
+  return allowedDirs;
+}
+
 export function formatBrowserAnnotationsContext(
   annotations: SuperAgentResourceAttachment[],
   allowedAnnotationsDir?: string | readonly string[],
@@ -3006,16 +3025,7 @@ export class SuperAgentConversations {
     if (referencedChatsBlock) {
       blocks.push(referencedChatsBlock);
     }
-    const workRoot = path.resolve(path.dirname(scratchCwd));
-    const allowedAnnotationDirs = [path.join(scratchCwd, 'annotations')];
-    for (const item of browserAnnotations) {
-      const candidate = item.annotation?.screenshotPath;
-      if (typeof candidate !== 'string' || !candidate.trim()) continue;
-      const rel = path.relative(workRoot, path.resolve(candidate));
-      if (PREVIEW_ANNOTATION_REL_RE.test(rel)) {
-        allowedAnnotationDirs.push(path.dirname(path.resolve(candidate)));
-      }
-    }
+    const allowedAnnotationDirs = collectAllowedAnnotationDirs(scratchCwd, browserAnnotations);
     const annotationBlock = formatBrowserAnnotationsContext(browserAnnotations, allowedAnnotationDirs);
     if (annotationBlock) {
       blocks.push(annotationBlock);
