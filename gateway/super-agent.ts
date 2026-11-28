@@ -23,7 +23,7 @@ const knownSuperAgentIntents = new Set(['chat', 'coding', 'design', 'research', 
 const knownSuperAgentApprovalKinds = new Set(['generation', 'command', 'file', 'tool']);
 const knownFeedbackArtifactKinds = new Set([
   'game-project', 'design-project', 'motion-project', 'motion-export',
-  'asset-image', 'asset-video', 'asset-audio', 'brand-kit', 'web', 'file',
+  'asset-image', 'asset-video', 'asset-audio', 'brand-kit', 'web', 'file', 'model-catalog',
 ]);
 function superAgentRuntimeKind(runtimeId?: string): 'local-direct' | 'local-bridge' | 'remote-service' {
   if (isBridgeRuntimeId(runtimeId)) return 'local-bridge';
@@ -94,6 +94,9 @@ import { agentRuntimesFor, isLocalDirectEnabled } from './agent-runtimes.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { AssetAgentRpc } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
+import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
+import { acquireCatalogFile, catalogDimension, catalogQuery } from './model-catalog.ts';
+import { withProcessLock } from '../shared/process-lock.ts';
 import { readBrandCatalog } from './brand-catalog.ts';
 import { brandKitsFor } from './brand-kits.ts';
 import { resolveLocalAgent } from './local-agents.ts';
@@ -593,9 +596,11 @@ const ALLOWED_ARTIFACT_KINDS = new Set<SuperAgentArtifact['kind']>([
   'asset-image',
   'asset-video',
   'asset-audio',
+  'asset-3d',
   'brand-kit',
   'game-project',
   'workspace-file',
+  'model-catalog',
   'web',
 ]);
 
@@ -872,6 +877,7 @@ function buildValidatedArtifact(input: Partial<SuperAgentArtifact>, now = Date.n
   return {
     id: typeof input.id === 'string' && input.id ? input.id : randomUUID(),
     kind: input.kind,
+    ...(input.kind === 'model-catalog' ? { catalogQuery: catalogQuery(input.catalogQuery) || undefined, catalogDimension: catalogDimension(input.catalogDimension) } : {}),
     title: typeof input.title === 'string' && input.title.trim()
       ? input.title.trim().slice(0, 160)
       : input.kind === 'web' && validatedUrl
@@ -886,6 +892,7 @@ function buildValidatedArtifact(input: Partial<SuperAgentArtifact>, now = Date.n
     revision: input.revision,
     assetId: input.assetId,
     versionId: input.versionId,
+    ...((input.kind === 'asset-3d' || input.kind === 'workspace-file') && typeof input.animation === 'string' ? { animation: input.animation } : {}),
     kitId: input.kitId,
     jobId: input.jobId,
     url: validatedUrl,
@@ -953,7 +960,8 @@ const presentArtifactTool: AgentDynamicToolDef = {
   inputSchema: {
     type: 'object',
     properties: {
-      kind: { enum: ['design-project', 'motion-project', 'motion-export', 'asset', 'asset-image', 'asset-video', 'asset-audio', 'brand-kit', 'game-project', 'web'] },
+      kind: { enum: ['design-project', 'motion-project', 'motion-export', 'asset', 'asset-image', 'asset-video', 'asset-audio', 'asset-3d', 'brand-kit', 'game-project', 'web'] },
+      animation: { type: 'string', minLength: 1, maxLength: 512 },
       title: { type: 'string', maxLength: 160 },
       projectId: { type: 'string', maxLength: 120 },
       assetId: { type: 'string', maxLength: 120 },
@@ -1048,6 +1056,27 @@ function isRunnableGameFilePath(filePath: string): boolean {
   return true;
 }
 
+function removeChatArtifacts(chat: SuperAgentChat, ids: Set<string>) {
+  chat.artifacts = chat.artifacts.filter(item => !ids.has(item.id));
+  chat.messages = chat.messages.filter(message =>
+    !message.id.startsWith('presentation:') || !ids.has(message.id.slice('presentation:'.length)),
+  );
+  for (const message of chat.messages) {
+    if (message.artifactIds) message.artifactIds = message.artifactIds.filter(id => !ids.has(id));
+  }
+  if (chat.activeArtifactId && ids.has(chat.activeArtifactId)) chat.activeArtifactId = chat.artifacts.at(-1)?.id;
+}
+
+function trimChatArtifacts(chat: SuperAgentChat, storedId?: string) {
+  const excess = chat.artifacts.length - 40;
+  if (excess <= 0) return;
+  const oldest = chat.artifacts
+    .filter(item => item.id !== storedId && item.id !== chat.activeArtifactId)
+    .sort((a, b) => Math.max(a.presentedAt ?? 0, a.updatedAt) - Math.max(b.presentedAt ?? 0, b.updatedAt))
+    .slice(0, excess);
+  removeChatArtifacts(chat, new Set(oldest.map(item => item.id)));
+}
+
 function upsertChatArtifact(
   chat: SuperAgentChat,
   artifact: SuperAgentArtifact,
@@ -1072,14 +1101,12 @@ function upsertChatArtifact(
     stored = artifact;
     chat.artifacts.push(stored);
   }
-  if (chat.artifacts.length > 40) {
-    chat.artifacts.splice(0, chat.artifacts.length - 40);
-  }
   const artIntent = artifactToSuperAgentIntent(stored);
   if (artIntent && !(stored.kind === 'web' && chat.intent === 'coding')) {
     chat.intent = artIntent;
   }
   if (activate) chat.activeArtifactId = stored.id;
+  trimChatArtifacts(chat, stored.id);
   return stored;
 }
 
@@ -1290,6 +1317,13 @@ export class SuperAgentConversations {
       return isProcessAlive(pid);
     } catch {
       return false;
+    }
+  }
+
+  private async assertNotOwnedExternally(id: string): Promise<void> {
+    if (this.active.has(id)) return;
+    if (await this.hasLiveExternalLease(id)) {
+      throw new Error('This task is running in another window. Control it from that window or wait until it finishes.');
     }
   }
 
@@ -1548,6 +1582,49 @@ export class SuperAgentConversations {
     }
   }
 
+  async presentAsset(conversationId: string, input: AssetPresentationSource, title?: string) {
+    return this.presentConversationArtifact(conversationId, chat => resolveAssetPresentation(this.store, chat, input), title);
+  }
+
+  async openModelCatalog(conversationId: string, query?: unknown, dimension?: unknown) {
+    const normalized = catalogQuery(query);
+    return this.presentConversationArtifact(conversationId, async () => ({
+      id: 'model-catalog', kind: 'model-catalog', title: 'Game asset catalog', catalogQuery: normalized || undefined, catalogDimension: catalogDimension(dimension),
+    }));
+  }
+
+  async acquireModel(conversationId: string, id: unknown) {
+    const chat = await this.get(conversationId);
+    const path = await acquireCatalogFile(this.store, chat, id);
+    return this.presentConversationArtifact(conversationId, current => {
+      if (current.workingDir !== chat.workingDir) throw new Error('Conversation workspace changed during download');
+      return resolveAssetPresentation(this.store, current, { path });
+    });
+  }
+
+  private async presentConversationArtifact(conversationId: string, resolve: (chat: SuperAgentChat) => Promise<Omit<SuperAgentArtifact, 'createdAt' | 'updatedAt'>>, title?: string) {
+    const file = await this.file(conversationId);
+    return withProcessLock(`${file}.presentation.lock`, async () => {
+      const snapshot = await this.readChat(conversationId, false);
+      const draft = await resolve(snapshot);
+      const { id } = draft;
+      const live = this.active.get(conversationId);
+      const chat = live?.chat ?? snapshot;
+      const existing = chat.artifacts.find(item => item.id === id);
+      const presentedAt = Math.max(Date.now(), (existing?.presentedAt ?? 0) + 1);
+      const artifact = upsertChatArtifact(chat, {
+        ...draft, title: title || draft.title, createdAt: presentedAt, updatedAt: presentedAt, presentedAt, assetPresentationAt: presentedAt,
+      });
+      const messageId = `presentation:${id}`;
+      if (!chat.messages.some(message => message.id === messageId)) {
+        chat.messages.push({ id: messageId, role: 'assistant', text: '', status: 'completed', createdAt: presentedAt, artifactIds: [id] });
+      }
+      if (live) (live.presentedArtifactIds ??= new Set()).add(id);
+      await this.persistChatState(chat, live);
+      return { presented: true, conversationId, artifact };
+    });
+  }
+
   async update(
     id: string,
     patch: {
@@ -1586,10 +1663,7 @@ export class SuperAgentConversations {
       if (artIntent) chat.intent = artIntent;
     }
     if (patch.removeArtifactId) {
-      chat.artifacts = chat.artifacts.filter(item => item.id !== patch.removeArtifactId);
-      if (chat.activeArtifactId === patch.removeArtifactId) {
-        chat.activeArtifactId = chat.artifacts.at(-1)?.id;
-      }
+      removeChatArtifacts(chat, new Set([patch.removeArtifactId]));
     }
     if (patch.activeArtifactId !== undefined) {
       chat.activeArtifactId = patch.activeArtifactId === null
@@ -1598,6 +1672,7 @@ export class SuperAgentConversations {
           ? patch.activeArtifactId
           : chat.activeArtifactId;
     }
+    trimChatArtifacts(chat);
     chat.updatedAt = Date.now();
     this.syncProjectDir(chat);
     if (live) {
@@ -1894,22 +1969,19 @@ export class SuperAgentConversations {
     let lastState = snapshot.state;
     const stopExternalPoll = () => {
       if (externalPoll) {
-        clearInterval(externalPoll);
+        clearTimeout(externalPoll);
         externalPoll = undefined;
       }
     };
-    if (!this.active.has(id) && (snapshot.state === 'running' || snapshot.state === 'waiting')) {
-      externalPoll = setInterval(() => {
-        if (res.destroyed || this.active.has(id)) {
-          stopExternalPoll();
-          return;
-        }
-        void this.get(id)
+    const scheduleExternalPoll = (delayMs: number) => {
+      stopExternalPoll();
+      if (res.destroyed || this.active.has(id)) return;
+      externalPoll = setTimeout(() => {
+        externalPoll = undefined;
+        if (res.destroyed || this.active.has(id)) return;
+        void this.readChat(id, false)
           .then(latest => {
-            if (res.destroyed) {
-              stopExternalPoll();
-              return;
-            }
+            if (res.destroyed || this.active.has(id)) return;
             if (latest.updatedAt !== lastUpdatedAt || latest.state !== lastState) {
               lastUpdatedAt = latest.updatedAt;
               lastState = latest.state;
@@ -1917,15 +1989,19 @@ export class SuperAgentConversations {
                 res.write(`event: chat\ndata: ${JSON.stringify(latest)}\n\n`);
               }
             }
-            if (latest.state !== 'running' && latest.state !== 'waiting') {
-              stopExternalPoll();
-            }
+            const activeExternally = latest.state === 'running' || latest.state === 'waiting';
+            scheduleExternalPoll(activeExternally ? 1000 : 3000);
           })
           .catch(() => {
-            stopExternalPoll();
+            if (!res.destroyed && !this.active.has(id)) {
+              scheduleExternalPoll(3000);
+            }
           });
-      }, 1000);
+      }, delayMs);
       externalPoll.unref();
+    };
+    if (!this.active.has(id) && (snapshot.state === 'running' || snapshot.state === 'waiting')) {
+      scheduleExternalPoll(1000);
     }
     const detach = () => {
       stopExternalPoll();
@@ -1972,6 +2048,7 @@ export class SuperAgentConversations {
 
   private enqueuePersistWrite(active: ActiveSuperAgentChat): Promise<unknown> {
     if (active.deleted) return active.writes;
+    trimChatArtifacts(active.chat);
     const snapshot = structuredClone(active.chat);
     const next = active.writes
       .catch(() => {})
@@ -2024,7 +2101,9 @@ export class SuperAgentConversations {
       active.chat.messages.push({ ...msg, text: msg.text.slice(0, 100_000) });
     }
     if (active.chat.messages.length > 600) {
-      active.chat.messages.splice(0, active.chat.messages.length - 600);
+      const excess = active.chat.messages.length - 600;
+      const retained = active.chat.messages.slice(0, excess).filter(message => message.id.startsWith('presentation:'));
+      active.chat.messages.splice(0, excess, ...retained);
     }
     void this.persist(active, immediate);
   }
@@ -2065,6 +2144,7 @@ export class SuperAgentConversations {
     if (this.active.has(id)) throw new Error('This Agent is already working');
     if (this.starting.has(id)) throw new Error('This Agent is already working');
     if (this.steering.has(id)) throw new Error('Switching to your latest message…');
+    await this.assertNotOwnedExternally(id);
     this.starting.add(id);
     try {
       const chat = await this.get(id);
@@ -2306,6 +2386,7 @@ export class SuperAgentConversations {
   }
 
   private async persistChatState(chat: SuperAgentChat, live?: ActiveSuperAgentChat): Promise<SuperAgentChat> {
+    trimChatArtifacts(chat);
     if (live) {
       await this.persist(live, true);
       return structuredClone(live.chat);
@@ -2319,6 +2400,7 @@ export class SuperAgentConversations {
   async enqueueMessage(id: string, input: SuperAgentTurnInput): Promise<SuperAgentChat> {
     const sanitizedContextTags = validateTurnInput(input);
     const sanitizedSegments = sanitizePromptSegments(input.segments);
+    await this.assertNotOwnedExternally(id);
     const live = this.active.get(id);
     const chat = live ? live.chat : await this.get(id);
     if (chat.queuedMessages?.some(item => item.requestId === input.requestId)) {
@@ -2360,6 +2442,7 @@ export class SuperAgentConversations {
   ): Promise<SuperAgentChat> {
     const hasContextTags = Array.isArray(patch.contextTags);
     const sanitizedContextTags = validateTurnInput(patch, { requireRequestId: false });
+    await this.assertNotOwnedExternally(id);
     const live = this.active.get(id);
     const chat = live ? live.chat : await this.get(id);
     const item = chat.queuedMessages?.find(entry => entry.id === queueId);
@@ -2420,6 +2503,7 @@ export class SuperAgentConversations {
   }
 
   async removeQueuedMessage(id: string, queueId: string): Promise<SuperAgentChat> {
+    await this.assertNotOwnedExternally(id);
     const live = this.active.get(id);
     const chat = live ? live.chat : await this.get(id);
     const prev = chat.queuedMessages ?? [];
@@ -2436,6 +2520,7 @@ export class SuperAgentConversations {
     queueId: string,
     runtime: SuperAgentRuntimeContext,
   ): Promise<SuperAgentChat> {
+    await this.assertNotOwnedExternally(id);
     const live = this.active.get(id);
     const chat = live ? live.chat : await this.get(id);
     const item = chat.queuedMessages?.find(entry => entry.id === queueId);
@@ -2542,6 +2627,7 @@ export class SuperAgentConversations {
   }
 
   async answer(id: string, approvalId: string, accepted: boolean, alwaysAllow = false): Promise<SuperAgentChat> {
+    await this.assertNotOwnedExternally(id);
     const active = this.active.get(id);
     const answer = active?.approvals.get(approvalId);
     if (!active || !answer || typeof accepted !== 'boolean') throw new Error('Approval is no longer pending');
@@ -3203,6 +3289,8 @@ export class SuperAgentConversations {
         upsertChatArtifact(active.chat, {
           id: typeof ev.artifact.id === 'string' && ev.artifact.id ? ev.artifact.id : randomUUID(),
           kind: ev.artifact.kind,
+          ...(ev.artifact.kind === 'model-catalog' ? { catalogDimension: ev.artifact.catalogDimension === '2d' ? '2d' : '3d' } : {}),
+          ...(ev.artifact.kind === 'model-catalog' && typeof ev.artifact.catalogQuery === 'string' ? { catalogQuery: ev.artifact.catalogQuery.slice(0, 200) } : {}),
           title: typeof ev.artifact.title === 'string' && ev.artifact.title.trim()
             ? ev.artifact.title.trim().slice(0, 160)
             : 'Artifact',
@@ -4305,6 +4393,12 @@ export class SuperAgentConversations {
 
     if (toolName === presentArtifactTool.name) {
       validateInput(presentArtifactTool.inputSchema, rawArgs);
+      if (String(rawArgs.kind).startsWith('asset')) {
+        if (rawArgs.url !== undefined) throw new Error('Present a library asset by assetId and versionId');
+        const assetId = String(rawArgs.assetId || '');
+        const versionId = typeof rawArgs.versionId === 'string' ? rawArgs.versionId : (await new AssetLibrary(this.store).get(assetId)).currentVersionId;
+        return this.presentAsset(active.chat.id, { assetId, versionId, animation: rawArgs.animation as string | undefined }, rawArgs.title as string | undefined);
+      }
       if (String(rawArgs.kind) === 'web' && typeof rawArgs.url === 'string' && isProviderSettingsWebArtifactUrl(rawArgs.url, runtime.origin)) {
         return {
           presented: false,
@@ -4328,6 +4422,14 @@ export class SuperAgentConversations {
     const phase1Def = exposedPhase1Tools.find(tool => tool.name === normalizedTool);
     if (!phase1Def) throw new Error(`Unknown tool: ${toolName}`);
     const args = { ...rawArgs };
+    if (normalizedTool === 'openmotion_asset_manage' && ['present_asset', 'browse_models', 'acquire_model'].includes(String(args.action))) {
+      if (args.conversationId !== undefined && args.conversationId !== active.chat.id) throw new Error('Presentation must target the current conversation');
+      args.conversationId = active.chat.id;
+      validateInput(phase1Def.inputSchema, args);
+      if (args.action === 'browse_models') return this.openModelCatalog(active.chat.id, args.query, args.dimension);
+      if (args.action === 'acquire_model') return this.acquireModel(active.chat.id, args.id);
+      return this.presentAsset(active.chat.id, args as unknown as AssetPresentationSource);
+    }
     if (normalizedTool === 'openmotion_design_comments' && active.attachedDesignComments.length) {
       const { action, projectId, commentId } = normalizeToolInput(phase1Def.inputSchema, args);
       if ((action === 'update' || action === 'delete')
@@ -4452,29 +4554,6 @@ export class SuperAgentConversations {
         projectId: job.projectId,
         downloadUrl: `/api/exports/${encodeURIComponent(job.id)}/file`,
         mimeType: 'video/mp4',
-        createdAt: now,
-        updatedAt: now,
-      };
-    }
-
-    if (kind === 'asset' || kind === 'asset-image' || kind === 'asset-video' || kind === 'asset-audio') {
-      const assetId = String(args.assetId || '');
-      const asset = await new AssetLibrary(this.store).get(assetId);
-      const versionId = typeof args.versionId === 'string' && args.versionId ? args.versionId : asset.currentVersionId;
-      const version = assetVersion(asset, versionId);
-      if (!version) throw new Error('Asset version not found');
-      const artifactKind = asset.modality === 'video' ? 'asset-video' : asset.modality === 'audio' ? 'asset-audio' : 'asset-image';
-      const url = assetMediaUrl(asset.id, version.id);
-      return {
-        id: `asset:${asset.id}:${version.id}`,
-        kind: artifactKind,
-        title: customTitle || asset.name,
-        subtitle: version.model || asset.modality,
-        assetId: asset.id,
-        versionId: version.id,
-        url,
-        downloadUrl: `${url}?download=1`,
-        mimeType: version.mimeType,
         createdAt: now,
         updatedAt: now,
       };
@@ -4609,7 +4688,7 @@ export class SuperAgentConversations {
     const now = Date.now();
     const name = toolName.replace(/^mcp_+openmotion_+/, '');
 
-    if (name === 'openmotion_present_artifact' && value.artifact?.id) {
+    if ((name === 'openmotion_present_artifact' || (name === 'openmotion_asset_manage' && ['present_asset', 'browse_models', 'acquire_model'].includes(String(args.action)))) && value.artifact?.id) {
       return value.artifact as SuperAgentArtifact;
     }
 
@@ -4803,13 +4882,14 @@ export class SuperAgentConversations {
         let primary: SuperAgentArtifact | undefined;
         for (const [idx, ref] of (value.job.libraryAssets as { assetId?: string; versionId?: string }[]).slice(0, 8).entries()) {
           if (!ref?.assetId || !ref?.versionId) continue;
-          const asset = await library.get(ref.assetId).catch(() => null);
+          const asset = await library.get(ref.assetId).catch((): null => null);
           if (!asset) continue;
           const version = assetVersion(asset, ref.versionId);
+          if (!version) continue;
           const url = assetMediaUrl(asset.id, ref.versionId);
           const draft: SuperAgentArtifact = {
             id: `asset:${asset.id}:${ref.versionId}`,
-            kind: asset.modality === 'video' ? 'asset-video' : asset.modality === 'audio' ? 'asset-audio' : 'asset-image',
+            kind: `asset-${asset.modality}`,
             title: asset.name,
             subtitle: version?.model || asset.modality,
             assetId: asset.id,
@@ -5078,7 +5158,10 @@ export class SuperAgentConversations {
     options?: { skipAutoDequeue?: boolean },
   ): Promise<SuperAgentChat> {
     const active = this.active.get(id);
-    if (!active) return this.get(id);
+    if (!active) {
+      await this.assertNotOwnedExternally(id);
+      return this.get(id);
+    }
     if (active.stopped) {
       await active.done;
       return this.get(id);
@@ -5500,7 +5583,7 @@ export class SuperAgentConversations {
       const hasArtifact = Boolean(rawArtifactKind) || Boolean(chat?.artifacts.length);
       const safeArtifactKind = hasArtifact
         ? ((rawArtifactKind && knownFeedbackArtifactKinds.has(rawArtifactKind) ? rawArtifactKind : 'other') as
-          'game-project' | 'design-project' | 'motion-project' | 'motion-export' | 'asset-image' | 'asset-video' | 'asset-audio' | 'brand-kit' | 'web' | 'file' | 'other')
+          'game-project' | 'design-project' | 'motion-project' | 'motion-export' | 'asset-image' | 'asset-video' | 'asset-audio' | 'brand-kit' | 'web' | 'file' | 'model-catalog' | 'other')
         : undefined;
 
       const sortedReasons = [...reasons].sort();
