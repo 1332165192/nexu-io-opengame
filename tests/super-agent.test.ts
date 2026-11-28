@@ -4468,6 +4468,16 @@ test('Super Agent preserves running state when an active external process lease 
     const expiredSnap = await service.get(chat.id);
     assert.equal(expiredSnap.state, 'failed');
     assert.match(expiredSnap.error ?? '', /Agent session was interrupted/);
+
+    // Concurrent service.start() calls for the same chat must not bypass the starting lock across the lease await.
+    const runtime = {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => ({} as any),
+    };
+    const firstStart = service.start(chat.id, { requestId: 'req-concurrent-1', text: 'first turn' }, runtime);
+    const secondStart = service.start(chat.id, { requestId: 'req-concurrent-2', text: 'second turn' }, runtime);
+    await assert.rejects(() => secondStart, /This Agent is already working/);
+    await firstStart.catch(() => {});
   } finally {
     await service.close();
   }

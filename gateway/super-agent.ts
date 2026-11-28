@@ -2144,9 +2144,9 @@ export class SuperAgentConversations {
     if (this.active.has(id)) throw new Error('This Agent is already working');
     if (this.starting.has(id)) throw new Error('This Agent is already working');
     if (this.steering.has(id)) throw new Error('Switching to your latest message…');
-    await this.assertNotOwnedExternally(id);
     this.starting.add(id);
     try {
+      await this.assertNotOwnedExternally(id);
       const chat = await this.get(id);
       if (isReplay(chat, input.requestId, requestHash)) return this.get(id);
       if (this.pending > 4) throw new Error('Finish an active conversation before starting another');
