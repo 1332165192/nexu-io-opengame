@@ -787,26 +787,48 @@ export function extractLocalDevServerUrl(text: string, ownOrigin?: string): stri
 }
 
 const ANNOTATION_FILENAME_RE = /^[a-z0-9-]{1,80}\.png$/;
+const PREVIEW_SESSION_ID_RE = /^[a-z0-9-]{1,80}$/;
+const PREVIEW_ANNOTATION_REL_RE = /^preview-[a-z0-9-]{1,80}[\\/]annotations[\\/][a-z0-9-]{1,80}\.png$/;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-function sanitizeAnnotationScreenshotPath(rawPath: unknown, allowedDir?: string): string | undefined {
+function sanitizeAnnotationScreenshotPath(rawPath: unknown, allowedDir?: string | readonly string[]): string | undefined {
   if (typeof rawPath !== 'string') return undefined;
   const trimmed = rawPath.trim();
   if (!trimmed || trimmed.includes('\0')) return undefined;
   const base = path.basename(trimmed);
   if (!ANNOTATION_FILENAME_RE.test(base)) return undefined;
   if (allowedDir) {
-    const resolvedDir = path.resolve(allowedDir);
     const resolvedTarget = path.resolve(trimmed);
-    if (resolvedTarget !== path.join(resolvedDir, base)) return undefined;
-    return resolvedTarget;
+    const dirs = Array.isArray(allowedDir) ? allowedDir : [allowedDir];
+    const matched = dirs.some(dir => resolvedTarget === path.join(path.resolve(dir), base));
+    return matched ? resolvedTarget : undefined;
   }
   if (trimmed.split(/[\\/]+/).includes('..')) return undefined;
   return trimmed;
 }
 
+export function collectAllowedAnnotationDirs(
+  scratchCwd: string,
+  annotations: readonly SuperAgentResourceAttachment[],
+): string[] {
+  const workRoot = path.resolve(path.dirname(scratchCwd));
+  const allowedDirs = [path.join(scratchCwd, 'annotations')];
+  for (const item of annotations) {
+    const candidate = item.annotation?.screenshotPath;
+    if (typeof candidate !== 'string' || !candidate.trim()) continue;
+    const resolvedCandidate = path.resolve(candidate);
+    const rel = path.relative(workRoot, resolvedCandidate);
+    if (PREVIEW_ANNOTATION_REL_RE.test(rel)) {
+      const dir = path.dirname(resolvedCandidate);
+      if (!allowedDirs.includes(dir)) allowedDirs.push(dir);
+    }
+  }
+  return allowedDirs;
+}
+
 export function formatBrowserAnnotationsContext(
   annotations: SuperAgentResourceAttachment[],
-  allowedAnnotationsDir?: string,
+  allowedAnnotationsDir?: string | readonly string[],
 ): string {
   const entries = annotations
     .filter(item => item.kind === 'browser-annotation' && item.annotation)
@@ -1715,10 +1737,8 @@ export class SuperAgentConversations {
     if (workDir) await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 
-  async saveAnnotationImage(chatId: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
-    await this.get(chatId);
-    const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    if (pngBuffer.length < 8 || !pngBuffer.subarray(0, 8).equals(sig)) {
+  private async writeValidatedAnnotationPng(relativeDir: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
+    if (pngBuffer.length < 8 || !pngBuffer.subarray(0, 8).equals(PNG_SIGNATURE)) {
       throw new Error('Invalid PNG image payload');
     }
     if (pngBuffer.length > 8 * 1024 * 1024) {
@@ -1726,19 +1746,44 @@ export class SuperAgentConversations {
     }
     const id = randomUUID().toLowerCase();
     const filename = `${id}.png`;
-    const dir = await this.store.safePath(`work/${chatId}/annotations`, this.root);
+    const dir = await this.store.safePath(relativeDir, this.root);
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    const filePath = await this.store.safePath(`work/${chatId}/annotations/${filename}`, this.root);
+    const filePath = await this.store.safePath(`${relativeDir}/${filename}`, this.root);
     await writeFile(filePath, pngBuffer, { mode: 0o600 });
     return { id, filename, path: filePath };
   }
 
+  async saveAnnotationImage(chatId: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
+    await this.get(chatId);
+    return this.writeValidatedAnnotationPng(`work/${chatId}/annotations`, pngBuffer);
+  }
+
   async readAnnotationImage(chatId: string, filename: string): Promise<Buffer> {
     await this.get(chatId);
-    if (!/^[a-z0-9-]{1,80}\.png$/.test(filename)) {
+    if (!ANNOTATION_FILENAME_RE.test(filename)) {
       throw new Error('Invalid annotation filename');
     }
     const filePath = await this.store.safePath(`work/${chatId}/annotations/${filename}`, this.root);
+    return readFile(filePath);
+  }
+
+  /** Save a PNG annotation or screenshot captured in a standalone preview session before a chat exists. */
+  async savePreviewAnnotationImage(sessionId: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
+    if (!PREVIEW_SESSION_ID_RE.test(sessionId)) {
+      throw new Error('Invalid preview session id');
+    }
+    return this.writeValidatedAnnotationPng(`work/preview-${sessionId}/annotations`, pngBuffer);
+  }
+
+  /** Read a previously saved standalone preview annotation PNG by session id and filename. */
+  async readPreviewAnnotationImage(sessionId: string, filename: string): Promise<Buffer> {
+    if (!PREVIEW_SESSION_ID_RE.test(sessionId)) {
+      throw new Error('Invalid preview session id');
+    }
+    if (!ANNOTATION_FILENAME_RE.test(filename)) {
+      throw new Error('Invalid annotation filename');
+    }
+    const filePath = await this.store.safePath(`work/preview-${sessionId}/annotations/${filename}`, this.root);
     return readFile(filePath);
   }
 
@@ -2980,7 +3025,8 @@ export class SuperAgentConversations {
     if (referencedChatsBlock) {
       blocks.push(referencedChatsBlock);
     }
-    const annotationBlock = formatBrowserAnnotationsContext(browserAnnotations, path.join(scratchCwd, 'annotations'));
+    const allowedAnnotationDirs = collectAllowedAnnotationDirs(scratchCwd, browserAnnotations);
+    const annotationBlock = formatBrowserAnnotationsContext(browserAnnotations, allowedAnnotationDirs);
     if (annotationBlock) {
       blocks.push(annotationBlock);
     }
