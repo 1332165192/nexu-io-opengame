@@ -2100,6 +2100,7 @@
   border-radius: 999px;
   font-weight: var(--motion-weight-medium);
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .om-sa-model-trigger-sub[data-tone='reasoning'] {
@@ -6687,7 +6688,7 @@
     max-width: 118px;
   }
 
-  .om-sa-model-trigger-sub {
+  .om-sa-model-trigger-sub:not([data-tone='reasoning']) {
     display: none;
   }
 }
@@ -12003,7 +12004,7 @@
     white-space: nowrap;
   }
 
-  .om-sa-stream[data-mode='game'] .om-sa-composer-tools .om-sa-model-trigger-sub {
+  .om-sa-stream[data-mode='game'] .om-sa-composer-tools .om-sa-model-trigger-sub:not([data-tone='reasoning']) {
     display: none;
   }
 }
@@ -12022,7 +12023,7 @@
   white-space: nowrap;
 }
 
-:root:not(:lang(zh), :lang(ko)) .om-sa-stream[data-mode='game'] .om-sa-composer-tools .om-sa-model-trigger-sub {
+:root:not(:lang(zh), :lang(ko)) .om-sa-stream[data-mode='game'] .om-sa-composer-tools .om-sa-model-trigger-sub:not([data-tone='reasoning']) {
   display: none;
 }
 
