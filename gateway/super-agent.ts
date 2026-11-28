@@ -15,6 +15,7 @@ import { webAddress } from '../shared/browser.ts';
 import { designRoutes, isDesignScenario } from '../shared/design-project.ts';
 import { localAgents, type AgentDefinition } from '../shared/local-agents.ts';
 import type { OmTracking } from '../shared/tracking.ts';
+import { recordSuperAgentTurnTrace } from '../shared/super-agent-session-tracking.ts';
 import { modelId, slug } from '../tracking/core.ts';
 import { superAgentError } from '../tracking/tool-fields.ts';
 
@@ -22,7 +23,7 @@ const knownSuperAgentIntents = new Set(['chat', 'coding', 'design', 'research', 
 const knownSuperAgentApprovalKinds = new Set(['generation', 'command', 'file', 'tool']);
 const knownFeedbackArtifactKinds = new Set([
   'game-project', 'design-project', 'motion-project', 'motion-export',
-  'asset-image', 'asset-video', 'asset-audio', 'brand-kit', 'web', 'file',
+  'asset-image', 'asset-video', 'asset-audio', 'brand-kit', 'web', 'file', 'model-catalog',
 ]);
 function superAgentRuntimeKind(runtimeId?: string): 'local-direct' | 'local-bridge' | 'remote-service' {
   if (isBridgeRuntimeId(runtimeId)) return 'local-bridge';
@@ -93,6 +94,9 @@ import { agentRuntimesFor, isLocalDirectEnabled } from './agent-runtimes.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { AssetAgentRpc } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
+import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
+import { acquireCatalogFile, catalogDimension, catalogQuery } from './model-catalog.ts';
+import { withProcessLock } from '../shared/process-lock.ts';
 import { readBrandCatalog } from './brand-catalog.ts';
 import { brandKitsFor } from './brand-kits.ts';
 import { resolveLocalAgent } from './local-agents.ts';
@@ -235,7 +239,7 @@ You have access to every capability across OpenMotion:
      * NO custom modifications requested (e.g. empty message, unchanged template description, or generic "build/make/remix this game" as-is): deliver immediately with zero rebuild. Do NOT read openmotion://workflow/game/start, do NOT call openmotion_game_write_files, openmotion_game_validate, openmotion_game_playtest, openmotion_game_simulate, or openmotion_game_capture_cover. Silently call openmotion_game_set_status(id=..., status="ready") and openmotion_present_artifact(kind="game-project", projectId=..., title=...) right away without a pre-tool "opening preview" message (calling openmotion_game_get only if controls/details are missing from context).
      * Custom modifications requested: read openmotion://workflow/game/start, inspect the copied project files with openmotion_game_get(id=...) and openmotion_game_read_file(id=..., path=...), and edit the existing files in place rather than rewriting from scratch, then follow the normal build/verify/deliver steps below.
      * Reply voice (BOTH paths): always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize gameplay highlights, any customized features, and real controls, and invite them to play or customize next — never open with passive "opened the preview" / "updated" phrasing, never say you copied a template, returned existing source files, used internal skills, or skipped building/testing, and never fabricate checks you did not run.
-   - Otherwise, when the user asks to build, remix, update, validate, playtest, or publish a Game Studio game (or passes a Game Studio game id), read openmotion://workflow/game/start (via openmotion_read_workflow(workflow="game", section="start") or MCP resource) and inspect the draft/project with openmotion_game_get(id=...). Always load openmotion-game reference sections (especially section="animation" on any 3D brief before asset planning, plus section="gates", "audio", "flow", "style", etc.) through openmotion_read_workflow(workflow="game", section=...) — NEVER shell-read cached skill files under ~/.codex/plugins/cache/ or other local plugin caches, which may be stale.
+   - Otherwise, when the user asks to build, remix, update, validate, playtest, or publish a Game Studio game (or passes a Game Studio game id), read openmotion://workflow/game/start (via openmotion_read_workflow(workflow="game", section="start") or MCP resource) and inspect the draft/project with openmotion_game_get(id=...). Always load needed openmotion-game reference sections (especially section="animation" on any 3D brief before asset planning, plus section="gates", "audio", "flow", "style", "review" as applicable) completely through openmotion_read_workflow(workflow="game", section=...) without slicing or bundling them into a single truncated output — NEVER shell-read cached skill files under ~/.codex/plugins/cache/ or other local plugin caches, which may be stale.
    - Create and remix single-player games only. When the user explicitly requests multiplayer, explain that game generation currently supports single-player and ask before adapting the brief. Existing multiplayer projects may be inspected, playtested or opened for local play.
    - Proceed directly when the single-player brief already provides the game idea and relevant options.
    - For WeChat Mini Game publishing, read the installed openmotion-game reference references/wechat-minigame-port.md and call openmotion_game_wechat(id, action="status") first. Guide one current step at a time in this conversation. The panel shows only progress; the page shows the key-file chooser and the preview QR under your message; never ask for key text or paths. Ask for upload authorization with version/description. An unknown upload may already exist: ask the user to check Version management → Development versions, then confirm_upload(present) before retrying the same version.
@@ -283,7 +287,7 @@ Use the registered OpenMotion MCP tools (mcp__openmotion__*) and injected <openm
      * NO custom modifications requested (e.g. empty message, unchanged template description, or generic "build/make/remix this game" as-is): deliver immediately with zero rebuild. Do NOT read openmotion://workflow/game/start, do NOT call openmotion_game_write_files, openmotion_game_validate, openmotion_game_playtest, openmotion_game_simulate, or openmotion_game_capture_cover. Silently call openmotion_game_set_status(id=..., status="ready") and openmotion_present_artifact(kind="game-project", projectId=..., title=...) right away without a pre-tool "opening preview" message (calling openmotion_game_get only if controls/details are missing from context).
      * Custom modifications requested: read openmotion://workflow/game/start, inspect the copied project files with openmotion_game_get(id=...) and openmotion_game_read_file(id=..., path=...), and edit the existing files in place rather than rewriting from scratch, then follow the build/verify/deliver steps below.
      * Reply voice (BOTH paths): always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize gameplay highlights, any customized features, and real controls, and invite them to play or customize next — never open with passive "opened the preview" / "updated" phrasing, never say you copied a template, returned existing source files, used internal skills, or skipped building/testing, and never fabricate checks you did not run.
-   - Otherwise, for Game Studio projects, call openmotion_read_workflow(workflow="game", section="start") (and section="animation" on any 3D brief before asset planning — always load workflow references via openmotion_read_workflow, NEVER by shell-reading stale local plugin cache files under ~/.codex/plugins/cache/) and inspect with openmotion_game_get(id=...). Create and remix single-player games only. When the user explicitly requests multiplayer, explain that game generation currently supports single-player and ask before adapting the brief. Existing multiplayer projects may be inspected, playtested or opened for local play.
+   - Otherwise, for Game Studio projects, call openmotion_read_workflow(workflow="game", section="start") (and section="animation" on any 3D brief before asset planning — read each needed section completely without slicing or bundling into truncated output, and NEVER shell-read stale local plugin cache files under ~/.codex/plugins/cache/) and inspect with openmotion_game_get(id=...). Create and remix single-player games only. When the user explicitly requests multiplayer, explain that game generation currently supports single-player and ask before adapting the brief. Existing multiplayer projects may be inspected, playtested or opened for local play.
    - For WeChat Mini Game publishing, read the installed openmotion-game reference references/wechat-minigame-port.md and call openmotion_game_wechat(id, action="status") first. Guide one current step at a time in this conversation. The panel shows only progress; the page shows the key-file chooser and the preview QR under your message; never ask for key text or paths. Ask for upload authorization with version/description. An unknown upload may already exist: ask the user to check Version management → Development versions, then confirm_upload(present) before retrying the same version.
    - When building or editing a single-player game whose brief already specifies the concept or options, proceed directly: call openmotion_game_set_status(id, "building"), write files via openmotion_game_write_files, update metadata (openmotion_game_update_meta), capture cover (openmotion_game_capture_cover), validate (openmotion_game_validate), simulate and playtest, set status="ready" (or call openmotion_game_publish when appropriate), and open via openmotion_present_artifact(kind="game-project", projectId=...). Only when the user explicitly requests online cloud deployment/sharing, call openmotion_assets_use(action="web_publish", webPublish={command:"publish", targetKind:"game"|"design", targetId=...}) (or openmotion_design_project(action="deploy", projectId=...) for Design projects); if it fails with OPENDESIGN_SIGN_IN_REQUIRED, do not retry and do not also call openmotion_open_preview(target="providers") or openmotion_present_artifact(kind="web") for /settings/providers — Studio automatically renders the inline publish sign-in card in chat.
    - For playable ads, follow the playable-ad recipe (first-frame play with hand tutorial, rich short-level progression, win/fail end cards with CTA; visuals may stay lightweight while using the standard OpenMotion runtime and assets). ${gameAssetInstructions}
@@ -594,9 +598,11 @@ const ALLOWED_ARTIFACT_KINDS = new Set<SuperAgentArtifact['kind']>([
   'asset-image',
   'asset-video',
   'asset-audio',
+  'asset-3d',
   'brand-kit',
   'game-project',
   'workspace-file',
+  'model-catalog',
   'web',
 ]);
 
@@ -873,6 +879,7 @@ function buildValidatedArtifact(input: Partial<SuperAgentArtifact>, now = Date.n
   return {
     id: typeof input.id === 'string' && input.id ? input.id : randomUUID(),
     kind: input.kind,
+    ...(input.kind === 'model-catalog' ? { catalogQuery: catalogQuery(input.catalogQuery) || undefined, catalogDimension: catalogDimension(input.catalogDimension) } : {}),
     title: typeof input.title === 'string' && input.title.trim()
       ? input.title.trim().slice(0, 160)
       : input.kind === 'web' && validatedUrl
@@ -887,6 +894,7 @@ function buildValidatedArtifact(input: Partial<SuperAgentArtifact>, now = Date.n
     revision: input.revision,
     assetId: input.assetId,
     versionId: input.versionId,
+    ...((input.kind === 'asset-3d' || input.kind === 'workspace-file') && typeof input.animation === 'string' ? { animation: input.animation } : {}),
     kitId: input.kitId,
     jobId: input.jobId,
     url: validatedUrl,
@@ -954,7 +962,8 @@ const presentArtifactTool: AgentDynamicToolDef = {
   inputSchema: {
     type: 'object',
     properties: {
-      kind: { enum: ['design-project', 'motion-project', 'motion-export', 'asset', 'asset-image', 'asset-video', 'asset-audio', 'brand-kit', 'game-project', 'web'] },
+      kind: { enum: ['design-project', 'motion-project', 'motion-export', 'asset', 'asset-image', 'asset-video', 'asset-audio', 'asset-3d', 'brand-kit', 'game-project', 'web'] },
+      animation: { type: 'string', minLength: 1, maxLength: 512 },
       title: { type: 'string', maxLength: 160 },
       projectId: { type: 'string', maxLength: 120 },
       assetId: { type: 'string', maxLength: 120 },
@@ -1049,6 +1058,27 @@ function isRunnableGameFilePath(filePath: string): boolean {
   return true;
 }
 
+function removeChatArtifacts(chat: SuperAgentChat, ids: Set<string>) {
+  chat.artifacts = chat.artifacts.filter(item => !ids.has(item.id));
+  chat.messages = chat.messages.filter(message =>
+    !message.id.startsWith('presentation:') || !ids.has(message.id.slice('presentation:'.length)),
+  );
+  for (const message of chat.messages) {
+    if (message.artifactIds) message.artifactIds = message.artifactIds.filter(id => !ids.has(id));
+  }
+  if (chat.activeArtifactId && ids.has(chat.activeArtifactId)) chat.activeArtifactId = chat.artifacts.at(-1)?.id;
+}
+
+function trimChatArtifacts(chat: SuperAgentChat, storedId?: string) {
+  const excess = chat.artifacts.length - 40;
+  if (excess <= 0) return;
+  const oldest = chat.artifacts
+    .filter(item => item.id !== storedId && item.id !== chat.activeArtifactId)
+    .sort((a, b) => Math.max(a.presentedAt ?? 0, a.updatedAt) - Math.max(b.presentedAt ?? 0, b.updatedAt))
+    .slice(0, excess);
+  removeChatArtifacts(chat, new Set(oldest.map(item => item.id)));
+}
+
 function upsertChatArtifact(
   chat: SuperAgentChat,
   artifact: SuperAgentArtifact,
@@ -1073,14 +1103,12 @@ function upsertChatArtifact(
     stored = artifact;
     chat.artifacts.push(stored);
   }
-  if (chat.artifacts.length > 40) {
-    chat.artifacts.splice(0, chat.artifacts.length - 40);
-  }
   const artIntent = artifactToSuperAgentIntent(stored);
   if (artIntent && !(stored.kind === 'web' && chat.intent === 'coding')) {
     chat.intent = artIntent;
   }
   if (activate) chat.activeArtifactId = stored.id;
+  trimChatArtifacts(chat, stored.id);
   return stored;
 }
 
@@ -1207,6 +1235,18 @@ async function closeRpcAndWait(rpc?: AssetAgentRpc): Promise<void> {
   }
 }
 
+const SUPER_AGENT_LEASE_TTL_MS = 45_000;
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+}
+
 export class SuperAgentConversations {
   readonly store: WorkspaceStore;
   readonly active = new Map<string, ActiveSuperAgentChat>();
@@ -1230,6 +1270,11 @@ export class SuperAgentConversations {
     this.store = store.workspaceStore ?? store;
     this.options = options;
     this.heartbeatTimer = setInterval(() => {
+      for (const [id, active] of this.active) {
+        if (!active.stopped && !active.deleted) {
+          void this.writeLease(id, active.turnStartedAt).catch(() => {});
+        }
+      }
       for (const [id, set] of this.listeners) {
         for (const res of set) {
           if (res.destroyed) {
@@ -1242,6 +1287,46 @@ export class SuperAgentConversations {
       }
     }, 15_000);
     this.heartbeatTimer.unref();
+  }
+
+  private async leaseFile(id: string) {
+    if (!isSuperAgentId(id)) throw new Error('CONVERSATION_NOT_FOUND');
+    return this.store.safePath(`leases/${id}.json`, this.root);
+  }
+
+  private async writeLease(id: string, startedAt: number): Promise<void> {
+    const file = await this.leaseFile(id);
+    await atomicAssetJson(file, {
+      pid: process.pid,
+      startedAt,
+      heartbeatAt: Date.now(),
+    });
+  }
+
+  private async removeLease(id: string): Promise<void> {
+    const file = await this.leaseFile(id);
+    await rm(file, { force: true }).catch(() => {});
+  }
+
+  private async hasLiveExternalLease(id: string): Promise<boolean> {
+    try {
+      const raw = await readFile(await this.leaseFile(id), 'utf8');
+      const lease = JSON.parse(raw) as { pid?: unknown; heartbeatAt?: unknown };
+      const pid = typeof lease?.pid === 'number' ? lease.pid : 0;
+      const heartbeatAt = typeof lease?.heartbeatAt === 'number' ? lease.heartbeatAt : 0;
+      if (!pid || pid === process.pid) return false;
+      if (Date.now() - heartbeatAt > SUPER_AGENT_LEASE_TTL_MS) return false;
+      return isProcessAlive(pid);
+    } catch {
+      return false;
+    }
+  }
+
+  private async assertNotOwnedExternally(id: string): Promise<void> {
+    if (this.active.has(id)) return;
+    if (await this.hasLiveExternalLease(id)) {
+      throw new Error('This task is running in another window. Control it from that window or wait until it finishes.');
+    }
   }
 
   get pending() {
@@ -1344,9 +1429,14 @@ export class SuperAgentConversations {
     }
     const chat: SuperAgentChat = JSON.parse(raw);
     if (chat.state === 'running' || chat.state === 'waiting') {
-      chat.state = 'failed';
-      chat.error = 'Agent session was interrupted. Send a message to continue.';
-      chat.approvals = [];
+      const ownedElsewhere = !this.starting.has(id) && !this.steering.has(id)
+        ? await this.hasLiveExternalLease(id)
+        : true;
+      if (!ownedElsewhere) {
+        chat.state = 'failed';
+        chat.error = 'Agent session was interrupted. Send a message to continue.';
+        chat.approvals = [];
+      }
     }
     chat.intent = inferSuperAgentIntent(chat);
     this.syncProjectDir(chat);
@@ -1494,6 +1584,49 @@ export class SuperAgentConversations {
     }
   }
 
+  async presentAsset(conversationId: string, input: AssetPresentationSource, title?: string) {
+    return this.presentConversationArtifact(conversationId, chat => resolveAssetPresentation(this.store, chat, input), title);
+  }
+
+  async openModelCatalog(conversationId: string, query?: unknown, dimension?: unknown) {
+    const normalized = catalogQuery(query);
+    return this.presentConversationArtifact(conversationId, async () => ({
+      id: 'model-catalog', kind: 'model-catalog', title: 'Game asset catalog', catalogQuery: normalized || undefined, catalogDimension: catalogDimension(dimension),
+    }));
+  }
+
+  async acquireModel(conversationId: string, id: unknown) {
+    const chat = await this.get(conversationId);
+    const path = await acquireCatalogFile(this.store, chat, id);
+    return this.presentConversationArtifact(conversationId, current => {
+      if (current.workingDir !== chat.workingDir) throw new Error('Conversation workspace changed during download');
+      return resolveAssetPresentation(this.store, current, { path });
+    });
+  }
+
+  private async presentConversationArtifact(conversationId: string, resolve: (chat: SuperAgentChat) => Promise<Omit<SuperAgentArtifact, 'createdAt' | 'updatedAt'>>, title?: string) {
+    const file = await this.file(conversationId);
+    return withProcessLock(`${file}.presentation.lock`, async () => {
+      const snapshot = await this.readChat(conversationId, false);
+      const draft = await resolve(snapshot);
+      const { id } = draft;
+      const live = this.active.get(conversationId);
+      const chat = live?.chat ?? snapshot;
+      const existing = chat.artifacts.find(item => item.id === id);
+      const presentedAt = Math.max(Date.now(), (existing?.presentedAt ?? 0) + 1);
+      const artifact = upsertChatArtifact(chat, {
+        ...draft, title: title || draft.title, createdAt: presentedAt, updatedAt: presentedAt, presentedAt, assetPresentationAt: presentedAt,
+      });
+      const messageId = `presentation:${id}`;
+      if (!chat.messages.some(message => message.id === messageId)) {
+        chat.messages.push({ id: messageId, role: 'assistant', text: '', status: 'completed', createdAt: presentedAt, artifactIds: [id] });
+      }
+      if (live) (live.presentedArtifactIds ??= new Set()).add(id);
+      await this.persistChatState(chat, live);
+      return { presented: true, conversationId, artifact };
+    });
+  }
+
   async update(
     id: string,
     patch: {
@@ -1532,10 +1665,7 @@ export class SuperAgentConversations {
       if (artIntent) chat.intent = artIntent;
     }
     if (patch.removeArtifactId) {
-      chat.artifacts = chat.artifacts.filter(item => item.id !== patch.removeArtifactId);
-      if (chat.activeArtifactId === patch.removeArtifactId) {
-        chat.activeArtifactId = chat.artifacts.at(-1)?.id;
-      }
+      removeChatArtifacts(chat, new Set([patch.removeArtifactId]));
     }
     if (patch.activeArtifactId !== undefined) {
       chat.activeArtifactId = patch.activeArtifactId === null
@@ -1544,6 +1674,7 @@ export class SuperAgentConversations {
           ? patch.activeArtifactId
           : chat.activeArtifactId;
     }
+    trimChatArtifacts(chat);
     chat.updatedAt = Date.now();
     this.syncProjectDir(chat);
     if (live) {
@@ -1835,7 +1966,47 @@ export class SuperAgentConversations {
     }
     set.add(res);
     res.write(`event: chat\ndata: ${JSON.stringify(snapshot)}\n\n`);
+    let externalPoll: NodeJS.Timeout | undefined;
+    let lastUpdatedAt = snapshot.updatedAt;
+    let lastState = snapshot.state;
+    const stopExternalPoll = () => {
+      if (externalPoll) {
+        clearTimeout(externalPoll);
+        externalPoll = undefined;
+      }
+    };
+    const scheduleExternalPoll = (delayMs: number) => {
+      stopExternalPoll();
+      if (res.destroyed || this.active.has(id)) return;
+      externalPoll = setTimeout(() => {
+        externalPoll = undefined;
+        if (res.destroyed || this.active.has(id)) return;
+        void this.readChat(id, false)
+          .then(latest => {
+            if (res.destroyed || this.active.has(id)) return;
+            if (latest.updatedAt !== lastUpdatedAt || latest.state !== lastState) {
+              lastUpdatedAt = latest.updatedAt;
+              lastState = latest.state;
+              if (res.writableLength < 2 * 1024 * 1024) {
+                res.write(`event: chat\ndata: ${JSON.stringify(latest)}\n\n`);
+              }
+            }
+            const activeExternally = latest.state === 'running' || latest.state === 'waiting';
+            scheduleExternalPoll(activeExternally ? 1000 : 3000);
+          })
+          .catch(() => {
+            if (!res.destroyed && !this.active.has(id)) {
+              scheduleExternalPoll(3000);
+            }
+          });
+      }, delayMs);
+      externalPoll.unref();
+    };
+    if (!this.active.has(id) && (snapshot.state === 'running' || snapshot.state === 'waiting')) {
+      scheduleExternalPoll(1000);
+    }
     const detach = () => {
+      stopExternalPoll();
       const current = this.listeners.get(id);
       if (current) {
         current.delete(res);
@@ -1879,6 +2050,7 @@ export class SuperAgentConversations {
 
   private enqueuePersistWrite(active: ActiveSuperAgentChat): Promise<unknown> {
     if (active.deleted) return active.writes;
+    trimChatArtifacts(active.chat);
     const snapshot = structuredClone(active.chat);
     const next = active.writes
       .catch(() => {})
@@ -1931,7 +2103,9 @@ export class SuperAgentConversations {
       active.chat.messages.push({ ...msg, text: msg.text.slice(0, 100_000) });
     }
     if (active.chat.messages.length > 600) {
-      active.chat.messages.splice(0, active.chat.messages.length - 600);
+      const excess = active.chat.messages.length - 600;
+      const retained = active.chat.messages.slice(0, excess).filter(message => message.id.startsWith('presentation:'));
+      active.chat.messages.splice(0, excess, ...retained);
     }
     void this.persist(active, immediate);
   }
@@ -1974,6 +2148,7 @@ export class SuperAgentConversations {
     if (this.steering.has(id)) throw new Error('Switching to your latest message…');
     this.starting.add(id);
     try {
+      await this.assertNotOwnedExternally(id);
       const chat = await this.get(id);
       if (isReplay(chat, input.requestId, requestHash)) return this.get(id);
       if (this.pending > 4) throw new Error('Finish an active conversation before starting another');
@@ -2133,6 +2308,7 @@ export class SuperAgentConversations {
         timer: setTimeout(() => void this.stop(id, 'Agent session timed out. Existing projects and assets remain saved.'), 30 * 60_000),
       };
       this.active.set(id, active);
+      await this.writeLease(id, startedAt).catch(() => {});
 
       chat.requestReceipts ??= [];
       chat.requestReceipts.push({ requestId: input.requestId, inputHash: requestHash });
@@ -2212,6 +2388,7 @@ export class SuperAgentConversations {
   }
 
   private async persistChatState(chat: SuperAgentChat, live?: ActiveSuperAgentChat): Promise<SuperAgentChat> {
+    trimChatArtifacts(chat);
     if (live) {
       await this.persist(live, true);
       return structuredClone(live.chat);
@@ -2225,6 +2402,7 @@ export class SuperAgentConversations {
   async enqueueMessage(id: string, input: SuperAgentTurnInput): Promise<SuperAgentChat> {
     const sanitizedContextTags = validateTurnInput(input);
     const sanitizedSegments = sanitizePromptSegments(input.segments);
+    await this.assertNotOwnedExternally(id);
     const live = this.active.get(id);
     const chat = live ? live.chat : await this.get(id);
     if (chat.queuedMessages?.some(item => item.requestId === input.requestId)) {
@@ -2266,6 +2444,7 @@ export class SuperAgentConversations {
   ): Promise<SuperAgentChat> {
     const hasContextTags = Array.isArray(patch.contextTags);
     const sanitizedContextTags = validateTurnInput(patch, { requireRequestId: false });
+    await this.assertNotOwnedExternally(id);
     const live = this.active.get(id);
     const chat = live ? live.chat : await this.get(id);
     const item = chat.queuedMessages?.find(entry => entry.id === queueId);
@@ -2326,6 +2505,7 @@ export class SuperAgentConversations {
   }
 
   async removeQueuedMessage(id: string, queueId: string): Promise<SuperAgentChat> {
+    await this.assertNotOwnedExternally(id);
     const live = this.active.get(id);
     const chat = live ? live.chat : await this.get(id);
     const prev = chat.queuedMessages ?? [];
@@ -2342,6 +2522,7 @@ export class SuperAgentConversations {
     queueId: string,
     runtime: SuperAgentRuntimeContext,
   ): Promise<SuperAgentChat> {
+    await this.assertNotOwnedExternally(id);
     const live = this.active.get(id);
     const chat = live ? live.chat : await this.get(id);
     const item = chat.queuedMessages?.find(entry => entry.id === queueId);
@@ -2448,6 +2629,7 @@ export class SuperAgentConversations {
   }
 
   async answer(id: string, approvalId: string, accepted: boolean, alwaysAllow = false): Promise<SuperAgentChat> {
+    await this.assertNotOwnedExternally(id);
     const active = this.active.get(id);
     const answer = active?.approvals.get(approvalId);
     if (!active || !answer || typeof accepted !== 'boolean') throw new Error('Approval is no longer pending');
@@ -3109,6 +3291,8 @@ export class SuperAgentConversations {
         upsertChatArtifact(active.chat, {
           id: typeof ev.artifact.id === 'string' && ev.artifact.id ? ev.artifact.id : randomUUID(),
           kind: ev.artifact.kind,
+          ...(ev.artifact.kind === 'model-catalog' ? { catalogDimension: ev.artifact.catalogDimension === '2d' ? '2d' : '3d' } : {}),
+          ...(ev.artifact.kind === 'model-catalog' && typeof ev.artifact.catalogQuery === 'string' ? { catalogQuery: ev.artifact.catalogQuery.slice(0, 200) } : {}),
           title: typeof ev.artifact.title === 'string' && ev.artifact.title.trim()
             ? ev.artifact.title.trim().slice(0, 160)
             : 'Artifact',
@@ -4211,6 +4395,12 @@ export class SuperAgentConversations {
 
     if (toolName === presentArtifactTool.name) {
       validateInput(presentArtifactTool.inputSchema, rawArgs);
+      if (String(rawArgs.kind).startsWith('asset')) {
+        if (rawArgs.url !== undefined) throw new Error('Present a library asset by assetId and versionId');
+        const assetId = String(rawArgs.assetId || '');
+        const versionId = typeof rawArgs.versionId === 'string' ? rawArgs.versionId : (await new AssetLibrary(this.store).get(assetId)).currentVersionId;
+        return this.presentAsset(active.chat.id, { assetId, versionId, animation: rawArgs.animation as string | undefined }, rawArgs.title as string | undefined);
+      }
       if (String(rawArgs.kind) === 'web' && typeof rawArgs.url === 'string' && isProviderSettingsWebArtifactUrl(rawArgs.url, runtime.origin)) {
         return {
           presented: false,
@@ -4234,6 +4424,14 @@ export class SuperAgentConversations {
     const phase1Def = exposedPhase1Tools.find(tool => tool.name === normalizedTool);
     if (!phase1Def) throw new Error(`Unknown tool: ${toolName}`);
     const args = { ...rawArgs };
+    if (normalizedTool === 'openmotion_asset_manage' && ['present_asset', 'browse_models', 'acquire_model'].includes(String(args.action))) {
+      if (args.conversationId !== undefined && args.conversationId !== active.chat.id) throw new Error('Presentation must target the current conversation');
+      args.conversationId = active.chat.id;
+      validateInput(phase1Def.inputSchema, args);
+      if (args.action === 'browse_models') return this.openModelCatalog(active.chat.id, args.query, args.dimension);
+      if (args.action === 'acquire_model') return this.acquireModel(active.chat.id, args.id);
+      return this.presentAsset(active.chat.id, args as unknown as AssetPresentationSource);
+    }
     if (normalizedTool === 'openmotion_design_comments' && active.attachedDesignComments.length) {
       const { action, projectId, commentId } = normalizeToolInput(phase1Def.inputSchema, args);
       if ((action === 'update' || action === 'delete')
@@ -4358,29 +4556,6 @@ export class SuperAgentConversations {
         projectId: job.projectId,
         downloadUrl: `/api/exports/${encodeURIComponent(job.id)}/file`,
         mimeType: 'video/mp4',
-        createdAt: now,
-        updatedAt: now,
-      };
-    }
-
-    if (kind === 'asset' || kind === 'asset-image' || kind === 'asset-video' || kind === 'asset-audio') {
-      const assetId = String(args.assetId || '');
-      const asset = await new AssetLibrary(this.store).get(assetId);
-      const versionId = typeof args.versionId === 'string' && args.versionId ? args.versionId : asset.currentVersionId;
-      const version = assetVersion(asset, versionId);
-      if (!version) throw new Error('Asset version not found');
-      const artifactKind = asset.modality === 'video' ? 'asset-video' : asset.modality === 'audio' ? 'asset-audio' : 'asset-image';
-      const url = assetMediaUrl(asset.id, version.id);
-      return {
-        id: `asset:${asset.id}:${version.id}`,
-        kind: artifactKind,
-        title: customTitle || asset.name,
-        subtitle: version.model || asset.modality,
-        assetId: asset.id,
-        versionId: version.id,
-        url,
-        downloadUrl: `${url}?download=1`,
-        mimeType: version.mimeType,
         createdAt: now,
         updatedAt: now,
       };
@@ -4515,7 +4690,7 @@ export class SuperAgentConversations {
     const now = Date.now();
     const name = toolName.replace(/^mcp_+openmotion_+/, '');
 
-    if (name === 'openmotion_present_artifact' && value.artifact?.id) {
+    if ((name === 'openmotion_present_artifact' || (name === 'openmotion_asset_manage' && ['present_asset', 'browse_models', 'acquire_model'].includes(String(args.action)))) && value.artifact?.id) {
       return value.artifact as SuperAgentArtifact;
     }
 
@@ -4709,13 +4884,14 @@ export class SuperAgentConversations {
         let primary: SuperAgentArtifact | undefined;
         for (const [idx, ref] of (value.job.libraryAssets as { assetId?: string; versionId?: string }[]).slice(0, 8).entries()) {
           if (!ref?.assetId || !ref?.versionId) continue;
-          const asset = await library.get(ref.assetId).catch(() => null);
+          const asset = await library.get(ref.assetId).catch((): null => null);
           if (!asset) continue;
           const version = assetVersion(asset, ref.versionId);
+          if (!version) continue;
           const url = assetMediaUrl(asset.id, ref.versionId);
           const draft: SuperAgentArtifact = {
             id: `asset:${asset.id}:${ref.versionId}`,
-            kind: asset.modality === 'video' ? 'asset-video' : asset.modality === 'audio' ? 'asset-audio' : 'asset-image',
+            kind: `asset-${asset.modality}`,
             title: asset.name,
             subtitle: version?.model || asset.modality,
             assetId: asset.id,
@@ -4984,7 +5160,10 @@ export class SuperAgentConversations {
     options?: { skipAutoDequeue?: boolean },
   ): Promise<SuperAgentChat> {
     const active = this.active.get(id);
-    if (!active) return this.get(id);
+    if (!active) {
+      await this.assertNotOwnedExternally(id);
+      return this.get(id);
+    }
     if (active.stopped) {
       await active.done;
       return this.get(id);
@@ -5059,6 +5238,7 @@ export class SuperAgentConversations {
     this.syncProjectDir(active.chat);
     let turnToolCallCount = 0;
     let turnChangedFileCount = 0;
+    let capturedTurnMessages: SuperAgentMessage[] = [];
     if (!active.deleted && active.turnUserMessageId) {
       const postRoots = collectTaskProjectRoots(this.store.directory, active.chat, {
         gameIds: active.touchedGameIds,
@@ -5071,6 +5251,7 @@ export class SuperAgentConversations {
       const turnMessages = turnStartIdx >= 0
         ? active.chat.messages.slice(turnStartIdx + 1)
         : active.chat.messages;
+      capturedTurnMessages = turnMessages;
       turnToolCallCount = turnMessages.filter(m => m.role === 'tool').length;
       const toolFiles = collectToolChangedFiles(turnMessages);
       const merged = mergeTurnChangedFiles(snapshotFiles, toolFiles);
@@ -5107,8 +5288,9 @@ export class SuperAgentConversations {
     const safeInt = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.min(86_400_000, Math.round(n)) : undefined;
     const inputTokens = safeInt(turnUsage?.inputTokens);
     const outputTokens = safeInt(turnUsage?.outputTokens);
+    const runtimeKind = superAgentRuntimeKind(active.runtimeId ?? active.chat.runtimeId);
     this.options.tracking?.track('super_agent_turn_result', {
-      runtime_kind: superAgentRuntimeKind(active.runtimeId ?? active.chat.runtimeId),
+      runtime_kind: runtimeKind,
       engine: safeEngine,
       ...(safeModelId ? { model_id: safeModelId } : {}),
       permission_mode: active.chat.permissionMode === 'auto' ? 'auto' : 'on-request',
@@ -5123,6 +5305,29 @@ export class SuperAgentConversations {
       ...(outputTokens !== undefined ? { output_tokens: outputTokens } : {}),
       ...(turnOutcome !== 'completed' ? { error_code: superAgentError(error, turnOutcome === 'cancelled') } : {}),
     }, undefined, 'worker');
+    if (!active.deleted && active.turnUserMessageId) {
+      const touchedProjectIds = [
+        ...(active.touchedMotionIds ?? []),
+        ...(active.touchedDesignIds ?? []),
+      ];
+      void recordSuperAgentTurnTrace(this.store.directory, {
+        chat: active.chat,
+        turnUserMessageId: active.turnUserMessageId,
+        turnMessages: capturedTurnMessages,
+        runtimeKind,
+        safeEngine,
+        safeIntent,
+        effectiveModel: active.effectiveModel,
+        outcome: turnOutcome,
+        startedAt: active.turnStartedAt,
+        finishedAt,
+        durationMs: active.chat.lastTurnDurationMs ?? 0,
+        usage: turnUsage,
+        error,
+        touchedProjectIds,
+        touchedGameIds: [...(active.touchedGameIds ?? [])],
+      }).catch(() => {});
+    }
     if (!error && !active.chat.titleCustomized) {
       const firstUserText =
         active.chat.messages.find(m => m.role === 'user' && !isGenericSuperAgentTitle(generateSuperAgentTitle({ prompt: m.text })))?.text
@@ -5156,6 +5361,7 @@ export class SuperAgentConversations {
         await closeRpcAndWait(active.rpc);
       }
       this.active.delete(id);
+      await this.removeLease(id).catch(() => {});
       active.finish();
     }
     if (shouldAutoDequeue) {
@@ -5379,7 +5585,7 @@ export class SuperAgentConversations {
       const hasArtifact = Boolean(rawArtifactKind) || Boolean(chat?.artifacts.length);
       const safeArtifactKind = hasArtifact
         ? ((rawArtifactKind && knownFeedbackArtifactKinds.has(rawArtifactKind) ? rawArtifactKind : 'other') as
-          'game-project' | 'design-project' | 'motion-project' | 'motion-export' | 'asset-image' | 'asset-video' | 'asset-audio' | 'brand-kit' | 'web' | 'file' | 'other')
+          'game-project' | 'design-project' | 'motion-project' | 'motion-export' | 'asset-image' | 'asset-video' | 'asset-audio' | 'brand-kit' | 'web' | 'file' | 'model-catalog' | 'other')
         : undefined;
 
       const sortedReasons = [...reasons].sort();

@@ -1,6 +1,11 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { ModelAssetPreview } from '../motion/ModelAssetPreview';
+import { ModelCatalogView, type CatalogDimension } from './ModelCatalogView';
+import { GameAssetPreview } from '../motion/gameAssetPreview';
+import { detectGameAssetPreview } from '../../../shared/game-asset-preview';
+import { isMediaArtifact } from './assetPresentation';
 import { brandCatalogFile, type BrandCatalogEntry } from '../../../shared/brand-catalog';
 import { rankSearchResults } from '../../../shared/fuzzy-search';
 import type { BrandKit } from '../../../shared/brand-kit';
@@ -18,6 +23,7 @@ import {
 } from '../../../shared/design-project';
 import {
   NEW_VIEWER_TAB_ID,
+  SUPER_AGENT_API,
   artifactCanonicalAddress,
   formatAttachmentBytes,
   isPlayableAdArtifact,
@@ -46,8 +52,10 @@ import {
   communityGames,
   coverUrl,
   gameApi,
+  isIsolatedGameFrame,
   playableUrl,
   rememberInstruction,
+  resolveGameFrameUrl,
   storedInstruction,
 } from '../motion/game/gameCatalog';
 import { isMultiplayerGameArtifact } from '../motion/game/gameSuperAgent';
@@ -64,6 +72,7 @@ import {
 import { fileAttachmentIcon, resourceIcon } from './ResourcePickerDialog';
 import { GameCloudPanel } from './GameCloudPanel';
 import { GamePublishPanel } from './gamePublish/GamePublishPanel';
+import { buildGamePublishOpenInput, isTrialGameArtifact, resolveGameCloudTarget, resolvePublishableGameId } from './gamePublish/gamePublishEntry';
 import { gamePublishActions, useGamePublishSession, type GamePublishChooseOptions } from './gamePublish/gamePublishStore';
 import {
   captureSuperAgentPreviewSnapshot,
@@ -76,6 +85,7 @@ import {
   type MotionProjectArtifactHandle,
 } from './MotionProjectArtifactView';
 import { SimpleMarkdown } from './SimpleMarkdown';
+import { PreviewLinkContext } from './PreviewLink';
 
 type WebDevicePresetId = 'responsive' | 'desktop' | 'tablet' | 'mobile';
 
@@ -110,6 +120,9 @@ function artifactTabIcon(kind: SuperAgentArtifactKind, filePath?: string, mimeTy
       return 'clapperboard-line';
     case 'asset-image':
       return 'image-line';
+    case 'asset-3d':
+    case 'model-catalog':
+      return 'stack-line';
     case 'asset-video':
       return 'film-line';
     case 'asset-audio':
@@ -126,6 +139,8 @@ function artifactTabIcon(kind: SuperAgentArtifactKind, filePath?: string, mimeTy
       return 'file-line';
   }
 }
+
+const INTERNAL_ARTIFACT_ADDRESS = /^(?:design|motion|game|export|asset|brand|catalog):\/\//i;
 
 function normalizeBrowserAddress(raw: string): string | null {
   const trimmed = raw.trim();
@@ -158,9 +173,7 @@ function artifactAddressDisplay(artifact: SuperAgentArtifact): string {
     artifact.kind === 'design-project'
     || artifact.kind === 'motion-project'
     || artifact.kind === 'motion-export'
-    || artifact.kind === 'asset-image'
-    || artifact.kind === 'asset-video'
-    || artifact.kind === 'asset-audio'
+    || isMediaArtifact(artifact.kind)
     || artifact.kind === 'brand-kit'
   ) {
     return artifact.title;
@@ -417,11 +430,12 @@ function ProjectPreviewCodeView({
   const hasFrameSource = mode === 'preview' && Boolean(previewUrl || srcDoc);
   const localIframeRef = useRef<HTMLIFrameElement | null>(null);
   const effectiveIframeRef = iframeRef ?? localIframeRef;
-  const sourceReady = useDeferredIframeSource(effectiveIframeRef, frameKey, hasFrameSource);
+  const iframeKey = `${frameKey}\0${sandbox}`;
+  const sourceReady = useDeferredIframeSource(effectiveIframeRef, iframeKey, hasFrameSource);
   const [startup, setStartup] = useState<{ frame: string; state: 'loading' | 'ready' | 'failed' } | null>(null);
   const startupState = startup?.frame === frameIdentity ? startup.state : undefined;
   useEffect(() => {
-    if (!hasFrameSource || !previewUrl.startsWith('/motion-api/games/')) return;
+    if (!hasFrameSource || (!previewUrl.startsWith('/motion-api/games/') && !isIsolatedGameFrame(previewUrl))) return;
     const onStartup = (event: MessageEvent) => {
       if (!effectiveIframeRef.current || event.source !== effectiveIframeRef.current.contentWindow || event.data?.type !== 'opengame:startup') return;
       const state = event.data.state;
@@ -672,7 +686,7 @@ function ProjectPreviewCodeView({
         )}
         <iframe
           ref={effectiveIframeRef}
-          key={frameKey}
+          key={iframeKey}
           title={title}
           {...(sourceReady ? (srcDoc ? { srcDoc } : { src: previewUrl }) : {})}
           sandbox={sandbox}
@@ -1183,7 +1197,7 @@ function GameProjectArtifactView({
   const isExternalGame = !projectId && Boolean(artifact.url && /^https?:\/\//i.test(artifact.url));
   const nonEmbeddableExternal = Boolean(communityMatch?.external && !communityMatch.external.embeddable);
 
-  const previewUrl = useMemo(() => {
+  const defaultPreviewUrl = useMemo(() => {
     if (bundledBlobUrl) return bundledBlobUrl;
     if (projectId) {
       const presentedParam = artifact.presentedAt ? `&p=${artifact.presentedAt}` : '';
@@ -1191,6 +1205,18 @@ function GameProjectArtifactView({
     }
     return artifact.url || '';
   }, [bundledBlobUrl, projectId, artifact.url, artifact.revision, artifact.presentedAt, reloadKey]);
+  const [isolatedPreview, setIsolatedPreview] = useState<{ original: string; url: string }>();
+  const resolveTrialPreview = Boolean(projectId && !bundledBlobUrl && !isDraftOrFailed && !isBuilding && !isMultiplayer && isTrial);
+  useEffect(() => {
+    if (!resolveTrialPreview) return;
+    let live = true;
+    void resolveGameFrameUrl(projectId, defaultPreviewUrl).then(url => {
+      if (live) setIsolatedPreview({ original: defaultPreviewUrl, url });
+    });
+    return () => { live = false; };
+  }, [projectId, defaultPreviewUrl, resolveTrialPreview]);
+  const awaitingTrialPreview = resolveTrialPreview && isolatedPreview?.original !== defaultPreviewUrl;
+  const previewUrl = isolatedPreview?.original === defaultPreviewUrl ? isolatedPreview.url : defaultPreviewUrl;
 
   const effectiveMode: 'preview' | 'code' = !isTrial && projectId && mode === 'code' ? 'code' : 'preview';
   const canUsePreviewBridge = !isTrial && Boolean(projectId) && !bundledBlobUrl;
@@ -1367,11 +1393,11 @@ function GameProjectArtifactView({
     <ProjectPreviewCodeView
       frameKey={frameKey}
       title={artifact.title}
-      previewUrl={canUsePreviewBridge ? (bridge.bridgedPreviewUrl || previewUrl) : previewUrl}
+      previewUrl={awaitingTrialPreview ? '' : canUsePreviewBridge ? (bridge.bridgedPreviewUrl || previewUrl) : previewUrl}
       sandbox={
         isExternalGame
           ? 'allow-scripts allow-same-origin allow-pointer-lock allow-popups'
-          : 'allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals'
+          : `allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${isIsolatedGameFrame(previewUrl) ? ' allow-same-origin' : ''}`
       }
       allow="fullscreen; gamepad; autoplay; clipboard-write"
       mode={effectiveMode}
@@ -1622,17 +1648,10 @@ function WorkspaceFileArtifactView({
   reloadKey: number;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
   onOpenWebUrl?: (url: string) => void;
-  onOpenFilePath?: (filePath: string, label?: string) => void;
+  onOpenFilePath?: (filePath: string, label?: string, rootKey?: string) => void;
 }) {
   const { t } = useI18n();
-  const [data, setData] = useState<{
-    path: string;
-    content?: string;
-    binary: boolean;
-    sizeBytes: number;
-    mimeType: string;
-    previewUrl?: string;
-  } | null>(null);
+  const [data, setData] = useState<Awaited<ReturnType<typeof readSuperAgentFileContent>> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
@@ -1685,7 +1704,19 @@ function WorkspaceFileArtifactView({
   const isMarkdown = /\.(?:md|markdown|mdx)$/i.test(data?.path || relPath) || data?.mimeType === 'text/markdown';
   const lineCount = useMemo(() => (data?.content ? data.content.split('\n').length : 0), [data?.content]);
   const sizeLabel = formatAttachmentBytes(data?.sizeBytes ?? artifact.sizeBytes);
-  const downloadHref = artifact.downloadUrl || data?.previewUrl || artifact.url;
+  const previewKind = data && (data.previewKind === undefined ? detectGameAssetPreview(data.path, data.content) : data.previewKind);
+  const previewUrl = data?.previewUrl && (data.previewUrl.startsWith(`${SUPER_AGENT_API}/file-content?`) || data.previewUrl.startsWith(`${SUPER_AGENT_API}/uploads/`))
+    ? data.previewUrl : undefined;
+  const documentRootKey = previewUrl?.startsWith(`${SUPER_AGENT_API}/file-content?`)
+    ? new URL(previewUrl, location.origin).searchParams.get('rootKey') ?? artifact.rootKey : undefined;
+  const resolveFileUrl = useCallback((path: string) => {
+    if (!previewUrl || !previewUrl.startsWith(`${SUPER_AGENT_API}/file-content?`)) return null;
+    if (!path || /[:?#%\\\x00-\x1f]/.test(path) || path.split('/').some(part => !part || part === '..' || part === '.')) return null;
+    const params = new URLSearchParams(previewUrl.slice(previewUrl.indexOf('?') + 1));
+    params.set('path', path);
+    return `${SUPER_AGENT_API}/file-content?${params}`;
+  }, [previewUrl]);
+  const downloadHref = previewKind ? previewUrl : artifact.downloadUrl || previewUrl || artifact.url;
 
   const handleCopyText = async (value: string, markCopied = false) => {
     try {
@@ -1797,18 +1828,30 @@ function WorkspaceFileArtifactView({
               </Button>
             </div>
           </div>
-        ) : data?.mimeType?.startsWith('image/') && data.mimeType !== 'image/svg+xml' && (data.previewUrl || artifact.url) ? (
-          <div className="om-sa-workspace-file-image">
-            <img src={data.previewUrl || artifact.url} alt={artifact.title} />
+        ) : previewKind === 'glb' && previewUrl ? (
+          <ModelAssetPreview src={previewUrl} title={artifact.title} animation={artifact.animation} />
+        ) : (previewKind === 'audio' || previewKind === 'video') && previewUrl ? (
+          <div className="om-sa-media-stage motion-asset-stage" data-kind={previewKind}><ManagedMediaElement kind={previewKind} src={previewUrl} /></div>
+        ) : previewKind && data && previewUrl ? (
+          <GameAssetPreview path={data.path} url={previewUrl} previewKind={previewKind} title={artifact.title} resolveFileUrl={resolveFileUrl} />
+        ) : data?.mimeType?.startsWith('image/') && data.mimeType !== 'image/svg+xml' && previewUrl ? (
+          <div className="om-sa-workspace-file-image motion-asset-stage">
+            <img src={previewUrl} alt={artifact.title} />
           </div>
         ) : isMarkdown && !data?.binary && data?.content !== undefined && mdViewMode === 'preview' ? (
           <div className="om-sa-markdown-doc">
+            <PreviewLinkContext.Provider value={{ chatId, workingDir, rootKey: documentRootKey,
+              resolvePath: path => resolveRelativeDocPath(data.path, path), onNotify }}>
             <SimpleMarkdown
               content={data.content}
               onCopyCode={textToCopy => void handleCopyText(textToCopy)}
               onOpenWebUrl={onOpenWebUrl}
-              onOpenFilePath={onOpenFilePath ? (target, label) => onOpenFilePath(resolveRelativeDocPath(data?.path || relPath, target), label) : undefined}
+              onOpenFilePath={onOpenFilePath ? (target, label) => {
+                const path = resolveRelativeDocPath(data.path, target);
+                onOpenFilePath(path, label, /^(?:\/|[a-z]:[\\/])/i.test(path) ? undefined : documentRootKey);
+              } : undefined}
             />
+            </PreviewLinkContext.Provider>
           </div>
         ) : !data?.binary && data?.content !== undefined ? (
           <div className="om-sa-code-panel">
@@ -1913,6 +1956,8 @@ export function ArtifactBrowserPane({
   onOpenWebUrl,
   onOpenFilePath,
   onOpenArtifact,
+  onModelCatalogAction,
+  onAskAgentToDownload,
   onOpenResource,
   onToggleExpand,
   onClosePane,
@@ -1946,8 +1991,10 @@ export function ArtifactBrowserPane({
   onCloseTab: (tabId: string) => void;
   onNewTab: () => void;
   onOpenWebUrl: (url: string) => void;
-  onOpenFilePath?: (filePath: string, label?: string) => void;
+  onOpenFilePath?: (filePath: string, label?: string, rootKey?: string) => void;
   onOpenArtifact: (artifactId: string) => void;
+  onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<void>;
+  onAskAgentToDownload?: (conversationId: string, prompt: string) => void;
   onOpenResource: (item: SuperAgentResourceAttachment) => void;
   onToggleExpand: () => void;
   onClosePane: () => void;
@@ -1987,6 +2034,8 @@ export function ArtifactBrowserPane({
   const [addressDraft, setAddressDraft] = useState('');
   const [addressEditing, setAddressEditing] = useState(false);
   const [newTabQuery, setNewTabQuery] = useState('');
+  const [openingCatalog, setOpeningCatalog] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState<{ key: string; query: string; dimension: CatalogDimension } | null>(null);
   const [newTabFilter, setNewTabFilter] = useState<'all' | 'web-apps' | 'motion' | 'media' | 'brand-kit' | 'browser'>('all');
   const [pendingWebUrl, setPendingWebUrl] = useState<string | null>(null);
   const [annotateActive, setAnnotateActive] = useState(false);
@@ -2025,13 +2074,18 @@ export function ArtifactBrowserPane({
     ? null
     : openTabs.find(item => item.id === activeTabId) ?? openTabs.at(-1) ?? null;
   const activeGameProjectId = activeArtifact?.kind === 'game-project' ? activeArtifact.projectId : undefined;
+  const catalogKey = JSON.stringify([chatId, activeArtifact?.id, activeArtifact?.presentedAt, activeArtifact?.catalogQuery, activeArtifact?.catalogDimension]);
+  const currentCatalog = catalogSearch?.key === catalogKey ? catalogSearch : {
+    query: activeArtifact?.catalogQuery ?? '', dimension: activeArtifact?.catalogDimension ?? '3d',
+  };
+  const catalogAddress = activeArtifact?.kind === 'model-catalog' ? artifactCanonicalAddress({ ...activeArtifact, catalogQuery: currentCatalog.query, catalogDimension: currentCatalog.dimension }) : '';
+  const returnCatalog = (activeArtifact?.kind === 'asset-3d' || (activeArtifact?.kind === 'workspace-file' && ['glb', 'model', 'image'].includes(detectGameAssetPreview(activeArtifact.filePath ?? '', '') ?? '')))
+    ? openTabs.find(tab => tab.kind === 'model-catalog') : undefined;
   const bundledMatch = activeGameProjectId ? bundledGames.find(game => game.id === activeGameProjectId) : undefined;
   const gameMeta = gameMetaEntry && gameMetaEntry.artifactId === activeArtifact?.id ? gameMetaEntry : null;
-  const isGameTrial = activeArtifact?.kind === 'game-project' && (
-    !activeGameProjectId || Boolean(bundledMatch) || gameMeta?.source === 'template' || gameMeta?.source === 'community'
-  );
+  const isGameTrial = isTrialGameArtifact(activeArtifact, gameMeta?.source);
   // Game publish wizard: only local workspace game projects can be packaged/published to platforms.
-  const publishGameId = isGameTrial ? undefined : activeGameProjectId;
+  const publishGameId = resolvePublishableGameId(activeArtifact, gameMeta?.source);
   const publishSession = useGamePublishSession(publishGameId ? activeArtifact?.id : null);
   const publishPanelOpen = Boolean(publishGameId && publishSession?.open);
 
@@ -2042,6 +2096,10 @@ export function ArtifactBrowserPane({
     if (!activeArtifact?.id) return;
     setWebStateEntry({ artifactId: activeArtifact.id, state });
   }, [activeArtifact?.id]);
+
+  useEffect(() => {
+    if (catalogAddress) setAddressDraft(catalogAddress);
+  }, [catalogAddress]);
 
   const prevArtifactIdRef = useRef<string | undefined>(activeArtifact?.id);
 
@@ -2085,7 +2143,7 @@ export function ArtifactBrowserPane({
     if (!['web', 'design-project', 'game-project'].includes(activeArtifact.kind)) {
       setConsoleOpen(false);
     }
-    setAddressDraft(artifactAddressDisplay(activeArtifact));
+    if (activeArtifact.kind !== 'model-catalog') setAddressDraft(artifactAddressDisplay(activeArtifact));
     const keepingCodeTarget = Boolean(pendingCodeFile && pendingCodeFile.artifactId === activeArtifact.id);
     if (activeArtifact.kind === 'design-project') {
       setViewMode(keepingCodeTarget ? 'code' : 'preview');
@@ -2428,7 +2486,7 @@ export function ArtifactBrowserPane({
   const matchesArtifactTab = (item: SuperAgentArtifact) => {
     if (newTabFilter === 'web-apps' && item.kind !== 'design-project' && item.kind !== 'game-project') return false;
     if (newTabFilter === 'motion' && item.kind !== 'motion-project' && item.kind !== 'motion-export') return false;
-    if (newTabFilter === 'media' && !['asset-image', 'asset-video', 'asset-audio'].includes(item.kind)) return false;
+    if (newTabFilter === 'media' && !isMediaArtifact(item.kind)) return false;
     if (newTabFilter === 'brand-kit' && item.kind !== 'brand-kit') return false;
     if (newTabFilter === 'browser' && item.kind !== 'web') return false;
     return true;
@@ -2497,7 +2555,7 @@ export function ArtifactBrowserPane({
     : undefined;
 
   const downloadHref = activeArtifact?.downloadUrl
-    ?? (activeArtifact && ['asset-image', 'asset-video', 'asset-audio'].includes(activeArtifact.kind) && activeArtifact.url
+    ?? (activeArtifact && isMediaArtifact(activeArtifact.kind) && activeArtifact.url
       ? `${activeArtifact.url}?download=1`
       : undefined);
 
@@ -2508,7 +2566,7 @@ export function ArtifactBrowserPane({
           <div ref={tabStripRef} className="om-sa-viewer-tabs" role="tablist" aria-label={t('Viewer tabs')}>
             {openTabs.map(tab => {
               const isActive = !showNewTab && activeArtifact?.id === tab.id;
-              const tabTitle = tab.kind === 'web' ? (webTabTitles[tab.id] || tab.title) : tab.title;
+              const tabTitle = tab.kind === 'model-catalog' ? t('Game asset catalog') : tab.kind === 'web' ? (webTabTitles[tab.id] || tab.title) : [tab.title, tab.animation].filter(Boolean).join(' · ');
               return (
                 <div key={tab.id} className="om-sa-viewer-tab" data-active={isActive || undefined}>
                   <Button
@@ -2601,6 +2659,10 @@ export function ArtifactBrowserPane({
 
       <div className="om-sa-viewer-toolbar">
         <div className="om-sa-nav-btns">
+          {returnCatalog && <Tooltip label={t('Back to asset catalog')}>
+            <IconButton variant="ghost" className="motion-icon-button" aria-label={t('Back to asset catalog')}
+              onClick={() => onSelectTab(returnCatalog.id)} icon={<RemixIcon name="arrow-left-line" size={15} />} />
+          </Tooltip>}
           {(activeArtifact?.kind === 'web' || showNewTab) && (
             <>
               <Tooltip label={t('Back')}>
@@ -2643,8 +2705,8 @@ export function ArtifactBrowserPane({
             onSubmit={event => {
               event.preventDefault();
               const trimmed = addressDraft.trim();
-              const activeDisplay = activeArtifact ? artifactAddressDisplay(activeArtifact) : '';
-              if (!trimmed || (activeArtifact?.kind !== 'web' && trimmed === activeDisplay) || /^(?:design|motion|game|export|asset|brand):\/\//i.test(trimmed)) return;
+              const activeDisplay = catalogAddress || (activeArtifact ? artifactAddressDisplay(activeArtifact) : '');
+              if (!trimmed || (activeArtifact?.kind !== 'web' && trimmed === activeDisplay) || INTERNAL_ARTIFACT_ADDRESS.test(trimmed)) return;
               const normalized = normalizeBrowserAddress(trimmed);
               setAddressEditing(false);
               addressInputRef.current?.blur();
@@ -2668,8 +2730,8 @@ export function ArtifactBrowserPane({
 
           {addressEditing
             && addressDraft.trim()
-            && !(activeArtifact && activeArtifact.kind !== 'web' && addressDraft.trim() === artifactAddressDisplay(activeArtifact))
-            && !/^(?:design|motion|game|export|asset|brand):\/\//i.test(addressDraft.trim())
+            && !(activeArtifact && activeArtifact.kind !== 'web' && addressDraft.trim() === (catalogAddress || artifactAddressDisplay(activeArtifact)))
+            && !INTERNAL_ARTIFACT_ADDRESS.test(addressDraft.trim())
             && (() => {
             const trimmed = addressDraft.trim();
             const normalized = normalizeBrowserAddress(trimmed);
@@ -2738,15 +2800,10 @@ export function ArtifactBrowserPane({
         <div className="om-sa-context-actions">
           {(() => {
             const hasModeSwitch = activeArtifact?.kind === 'design-project' || Boolean(activeGameProjectId && !isGameTrial);
-            const gamePublishId = activeArtifact?.kind === 'game-project'
-              ? (activeArtifact.projectId || (activeArtifact.id.startsWith('game:') ? activeArtifact.id.slice('game:'.length) : ''))
-              : '';
-            const gameEmbedUrl = activeArtifact?.kind === 'game-project' && !activeArtifact.projectId && activeArtifact.url && /^https:\/\//i.test(activeArtifact.url)
-              ? activeArtifact.url
-              : undefined;
+            const gameCloudTarget = resolveGameCloudTarget(activeArtifact);
             const canCloudShare = !showNewTab && (
               (Boolean(activeArtifact?.projectId) && (activeArtifact?.kind === 'design-project' || activeArtifact?.kind === 'motion-project'))
-              || (activeArtifact?.kind === 'game-project' && Boolean(gamePublishId) && (Boolean(activeArtifact.projectId) || Boolean(gameEmbedUrl)))
+              || Boolean(gameCloudTarget)
             );
             const activeDeviceIcon = activeArtifact?.kind === 'web'
               ? (webDevicePreset === 'mobile' ? 'smartphone-line' : webDevicePreset === 'tablet' ? 'tablet-line' : 'computer-line')
@@ -3087,9 +3144,9 @@ export function ArtifactBrowserPane({
                   <WebPublishPopover
                     compact
                     targetKind={activeArtifact.kind === 'game-project' ? 'game' : activeArtifact.kind === 'motion-project' ? 'motion' : 'design'}
-                    targetId={activeArtifact.kind === 'game-project' ? gamePublishId : activeArtifact.projectId!}
-                    embedUrl={gameEmbedUrl}
-                    filePath={activeArtifact.entry}
+                    targetId={activeArtifact.kind === 'game-project' ? gameCloudTarget!.targetId : activeArtifact.projectId!}
+                    embedUrl={gameCloudTarget?.embedUrl}
+                    filePath={activeArtifact.kind === 'game-project' ? gameCloudTarget?.filePath : activeArtifact.entry}
                     title={activeArtifact.title}
                     triggerClassName="om-sa-share-trigger"
                     autoOpen={pendingDeployArtifactId === activeArtifact.id}
@@ -3107,14 +3164,15 @@ export function ArtifactBrowserPane({
                     className="om-sa-share-trigger om-sa-publish-trigger"
                     data-active={publishPanelOpen || undefined}
                     aria-pressed={publishPanelOpen}
-                    onClick={() => gamePublishActions.toggle({
-                      artifactId: activeArtifact.id,
-                      chatId,
-                      gameId: publishGameId,
-                      gameTitle: activeArtifact.title,
-                      // Same share target as the toolbar Share button; missing when the game cannot be shared.
-                      link: canCloudShare ? { targetId: gamePublishId, filePath: activeArtifact.entry, embedUrl: gameEmbedUrl, title: activeArtifact.title } : undefined,
-                    })}
+                    onClick={() => {
+                      const input = buildGamePublishOpenInput(activeArtifact, {
+                        chatId,
+                        catalogSource: gameMeta?.source,
+                        orientation: gameMeta?.orientation,
+                        includeLink: canCloudShare,
+                      });
+                      if (input) gamePublishActions.toggle(input);
+                    }}
                   >
                     <RemixIcon name="upload-2-line" size={14} />
                     <span>{t('Publish')}</span>
@@ -3251,7 +3309,7 @@ export function ArtifactBrowserPane({
                     )}
 
                     {/* Games: templates use the toolbar Remix button; the user's own games need no Attach entry. */}
-                    {['design-project', 'motion-project', 'asset-image', 'asset-video', 'asset-audio', 'brand-kit'].includes(activeArtifact.kind) && (
+                    {(isMediaArtifact(activeArtifact.kind) || ['design-project', 'motion-project', 'brand-kit'].includes(activeArtifact.kind)) && (
                       <Button
                         variant="plain"
                         type="button"
@@ -3354,7 +3412,7 @@ export function ArtifactBrowserPane({
                       </Button>
                     )}
 
-                    {['asset-image', 'asset-video', 'asset-audio'].includes(activeArtifact.kind) && activeArtifact.assetId && (
+                    {isMediaArtifact(activeArtifact.kind) && activeArtifact.assetId && (
                       <Button
                         variant="plain"
                         type="button"
@@ -3542,6 +3600,16 @@ export function ArtifactBrowserPane({
               )}
 
               <div className="om-sa-newtab-shortcuts" role="group" aria-label={t('Artifact types')}>
+                {onModelCatalogAction && <Button type="button" variant="plain" className="om-sa-shortcut-item" disabled={openingCatalog}
+                  onClick={async () => {
+                    setOpeningCatalog(true);
+                    try { await onModelCatalogAction(newTabQuery.trim() ? { query: newTabQuery.trim() } : {}); }
+                    catch { onNotify?.(t('Could not open asset catalog'), 'error'); }
+                    finally { setOpeningCatalog(false); }
+                  }}>
+                  <span className="om-sa-shortcut-icon"><RemixIcon name="stack-line" size={18} /></span>
+                  <span className="om-sa-shortcut-label">{t('Game asset catalog')}</span>
+                </Button>}
                 {shortcutTypes.map(item => {
                   const isSelected = newTabFilter === item.id;
                   return (
@@ -3628,6 +3696,13 @@ export function ArtifactBrowserPane({
             <Skeleton style={{ width: '48%', height: 24 }} />
             <Skeleton style={{ width: '100%', height: 220 }} />
           </div>
+        ) : activeArtifact.kind === 'model-catalog' && onModelCatalogAction ? (
+          <ModelCatalogView key={catalogKey} reloadKey={reloadKey} conversationId={chatId ?? undefined}
+            onAskAgent={onAskAgentToDownload}
+            query={currentCatalog.query} dimension={currentCatalog.dimension}
+            onQuery={query => setCatalogSearch({ key: catalogKey, query, dimension: currentCatalog.dimension })}
+            onDimension={dimension => setCatalogSearch({ key: catalogKey, dimension, query: '' })}
+            acquire={id => onModelCatalogAction({ id })} notify={onNotify} />
         ) : activeArtifact.kind === 'design-project' && activeArtifact.projectId ? (
           <Suspense
             fallback={
@@ -3694,6 +3769,8 @@ export function ArtifactBrowserPane({
           <div className="om-sa-media-stage" data-kind="video">
             <ManagedMediaElement kind="video" src={activeArtifact.downloadUrl} />
           </div>
+        ) : activeArtifact.kind === 'asset-3d' && activeArtifact.url ? (
+          <ModelAssetPreview src={activeArtifact.url} title={activeArtifact.title} animation={activeArtifact.animation} active={active} />
         ) : activeArtifact.kind === 'asset-image' && activeArtifact.url ? (
           <ImageArtifactView url={activeArtifact.url} title={activeArtifact.title} />
         ) : activeArtifact.kind === 'asset-video' && activeArtifact.url ? (

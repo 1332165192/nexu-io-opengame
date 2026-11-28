@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import { designRoutes, findDesignScenario, isDesignScenario } from '../../../shared/design-project';
 import { designClient } from '../design/designClient';
@@ -76,7 +76,7 @@ import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
 import { compactDirLabel, isInternalManagedStorageDir } from './ChangedFilesTree';
 import type { AccountHandoffResume } from './useAccountHandoff';
-import { ApprovalCard, ExecutionTimeline, type SuperAgentTurnFeedbackSubmit } from './ExecutionTimeline';
+import { ApprovalCard, countConversationTurns, ExecutionTimeline, type SuperAgentTurnFeedbackSubmit } from './ExecutionTimeline';
 import {
   ResourceThumbImage,
   resourceIcon,
@@ -108,8 +108,9 @@ import {
   type MediaPromptExtra,
   type ModeComposerOptions,
 } from './ModeComposerControls';
-import { GamePublishThread } from './gamePublish/GamePublishThread';
-import { gamePublishActions, useGamePublishThread } from './gamePublish/gamePublishStore';
+import { CreationHome } from './CreationHome';
+import { GamePublishThread, GamePublishTurnEntries, partitionPublishEntries } from './gamePublish/GamePublishThread';
+import { gamePublishActions, useGamePublishThread, usePublishForChat } from './gamePublish/gamePublishStore';
 
 export function resolveCreationModeEntry(
   mode: SuperAgentCreationModeId | null,
@@ -150,42 +151,6 @@ export function resolveCreationModeEntry(
   }
   return { modeId: mode };
 }
-
-const PRIMARY_STARTERS: {
-  key?: string;
-  id: SuperAgentCreationModeId;
-  designModule?: SuperAgentDesignModuleId;
-  optionsPatch?: Partial<ModeComposerOptions>;
-  tone: 'coding' | 'agent' | 'image' | 'video' | 'audio';
-  icon: string;
-  title: string;
-  featured?: boolean;
-  badge?: string;
-}[] = [
-  { id: 'game', tone: 'agent', icon: 'gamepad-line', title: 'Build a game', featured: true, badge: 'New' },
-  { key: 'design', id: 'design', tone: 'image', icon: 'palette-line', title: 'Design Studio', badge: 'New' },
-  { key: 'motion-graphics', id: 'motion', optionsPatch: { motionEngine: 'motion' }, tone: 'video', icon: 'movie-line', title: 'Motion graphics' },
-  { key: 'video', id: 'motion', optionsPatch: { motionEngine: 'video-model' }, tone: 'video', icon: 'clapperboard-line', title: 'Make a video' },
-  { key: 'deck', id: 'design', designModule: 'deck', tone: 'audio', icon: 'slideshow-line', title: 'Create slides' },
-];
-
-const EXTRA_STARTERS: {
-  key: string;
-  id: SuperAgentCreationModeId;
-  designModule?: SuperAgentDesignModuleId;
-  optionsPatch?: Partial<ModeComposerOptions>;
-  tone: 'coding' | 'agent' | 'image' | 'video' | 'audio';
-  icon: string;
-  title: string;
-}[] = [
-  { key: 'research', id: 'research', tone: 'agent', icon: 'book-open-line', title: 'Research a topic' },
-  { key: 'visualization', id: 'visualization', tone: 'coding', icon: 'bar-chart-box-line', title: 'Visualization' },
-  { key: 'document', id: 'design', designModule: 'document', tone: 'image', icon: 'file-text-line', title: 'Document' },
-  { key: 'image', id: 'design', designModule: 'image', tone: 'image', icon: 'image-line', title: 'Generate image' },
-  { key: 'website', id: 'design', designModule: 'prototype', tone: 'image', icon: 'layout-line', title: 'Build a website' },
-  { key: 'audio', id: 'audio', tone: 'audio', icon: 'music-2-line', title: 'Create audio' },
-  { key: 'coding', id: 'coding', tone: 'coding', icon: 'code-s-slash-line', title: 'Coding' },
-];
 
 const COMPOSER_MODES = (['game', 'design', 'motion', 'research', 'visualization', 'audio', 'media', 'coding'] satisfies SuperAgentCreationModeId[])
   .map(findSuperAgentMode)
@@ -256,8 +221,10 @@ async function collectDroppedFiles(dataTransfer: DataTransfer | null): Promise<F
 }
 
 export function ConversationStream({
+  catalogComposerRef,
   active = true,
   chat,
+  homeVisit = 0,
   conversations = [],
   activeArtifacts = [],
   requestedMode = null,
@@ -323,10 +290,12 @@ export function ConversationStream({
   onError,
 }: {
   active?: boolean;
+  catalogComposerRef?: Ref<(conversationId: string, prompt: string) => void>;
   chat: SuperAgentChat | null;
   conversations?: SuperAgentChatSummary[];
   activeArtifacts?: SuperAgentArtifact[];
   requestedMode?: SuperAgentCreationModeId | null;
+  homeVisit?: number;
   requestedDesignModule?: SuperAgentDesignModuleId | null;
   playingGameId?: string | null;
   loading: boolean;
@@ -421,6 +390,11 @@ export function ConversationStream({
   const { t, locale } = useI18n();
   // Publish activity counts as conversation: show it instead of the welcome page.
   const publishEntries = useGamePublishThread(chat?.id);
+  const activePublish = usePublishForChat(chat?.id);
+  const handleOpenPublishPanel = useCallback((artifactId: string) => {
+    onOpenArtifactId(artifactId);
+    gamePublishActions.reopen(artifactId);
+  }, [onOpenArtifactId]);
   const [text, setText] = useState('');
   const [segments, setSegments] = useState<SuperAgentPromptSegment[]>([]);
   const [inlineMentions, setInlineMentions] = useState<SuperAgentResourceAttachment[]>([]);
@@ -441,7 +415,6 @@ export function ConversationStream({
   attachmentsRef.current = attachments;
   const prevInlineKeysRef = useRef<Set<string>>(new Set());
   const prevChatIdRef = useRef<string | undefined>(chat?.id);
-  const [moreStartersOpen, setMoreStartersOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [approvalMenuOpen, setApprovalMenuOpen] = useState(false);
   const [browsingEngine, setBrowsingEngine] = useState<SuperAgentEngine>(selection.engine);
@@ -450,6 +423,7 @@ export function ConversationStream({
   const initialResolvedMode = resolveCreationModeEntry(requestedMode, requestedDesignModule);
   const [activeModeId, setActiveModeId] = useState<SuperAgentCreationModeId | null>(() => initialResolvedMode.modeId);
   const previousRequestedMode = useRef(requestedMode);
+  const previousHomeVisit = useRef(homeVisit);
   const [modeOptions, setModeOptions] = useState<ModeComposerOptions>(() => ({
     ...DEFAULT_MODE_COMPOSER_OPTIONS,
     ...initialResolvedMode.optionsPatch,
@@ -463,6 +437,24 @@ export function ConversationStream({
     contextTags?: SuperAgentContextTag[];
     startedAt: number;
   } | null>(null);
+  const turnCount = useMemo(() => {
+    const baseMessages = chat?.messages ?? [];
+    const hasOptimisticNewTurn = Boolean(
+      pendingSubmission && (
+        baseMessages.length === 0
+        || baseMessages[baseMessages.length - 1]?.role !== 'user'
+        || baseMessages[baseMessages.length - 1]?.text.trim() !== pendingSubmission.text.trim()
+      ),
+    );
+    return countConversationTurns(baseMessages) + (hasOptimisticNewTurn ? 1 : 0);
+  }, [chat?.messages, pendingSubmission]);
+  useLayoutEffect(() => {
+    gamePublishActions.syncChatTurnCount(chat?.id, turnCount);
+  }, [chat?.id, turnCount]);
+  const { byTurn: publishEntriesByTurn, tail: tailPublishEntries } = useMemo(
+    () => partitionPublishEntries(publishEntries, turnCount),
+    [publishEntries, turnCount],
+  );
   const [previewingChipKey, setPreviewingChipKey] = useState<string | null>(null);
   const mediaModelsRef = useRef<Model[]>([]);
   const mediaRoutesRef = useRef<GatewayStatus['routes']>({});
@@ -575,7 +567,6 @@ export function ConversationStream({
   useEffect(() => {
     if (!active) {
       setMentionMenuOpen(false);
-      setMoreStartersOpen(false);
       setModelMenuOpen(false);
       setApprovalMenuOpen(false);
       setPreviewingChipKey(null);
@@ -661,6 +652,11 @@ export function ConversationStream({
   const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
   const pendingApprovals = chat?.approvals ?? [];
   const hasPendingApproval = pendingApprovals.length > 0;
+  useImperativeHandle(catalogComposerRef, () => (conversationId, prompt) => {
+    if (chat?.id !== conversationId || loading || hasPendingApproval) return;
+    focusModeComposer();
+    composerRef.current?.appendPrompt(prompt);
+  }, [chat?.id, loading, hasPendingApproval, focusModeComposer]);
   const approvalKey = pendingApprovals.map(item => item.id).join(',');
   const busy = chat?.state === 'running' || chat?.state === 'waiting';
   const isRunning = chat?.state === 'running' && !hasPendingApproval;
@@ -778,13 +774,18 @@ export function ConversationStream({
   }, [modelMenuOpen, activeRuntime?.id, activeRuntime?.kind, activeRuntime?.status, browsingChoice?.id, browsingChoice?.agent]);
 
   useEffect(() => {
-    if (requestedMode && !chat?.messages.length) {
+    if (homeVisit !== previousHomeVisit.current) {
+      // A starter card can change the mode without changing the home URL.
+      setActiveModeId(null);
+      setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
+    } else if (requestedMode && !chat?.messages.length) {
       enterMode(requestedMode, requestedDesignModule);
     } else if (!requestedMode && previousRequestedMode.current && !chat?.id && !draftSeed?.mode) {
       setActiveModeId(null);
     }
+    previousHomeVisit.current = homeVisit;
     previousRequestedMode.current = requestedMode;
-  }, [requestedMode, requestedDesignModule, chat?.id, chat?.messages.length, draftSeed?.mode, enterMode]);
+  }, [homeVisit, requestedMode, requestedDesignModule, chat?.id, chat?.messages.length, draftSeed?.mode, enterMode]);
 
   useEffect(() => {
     const prevId = prevChatIdRef.current;
@@ -1174,8 +1175,11 @@ export function ConversationStream({
                       style: activeModeOptions.gameStyle ?? selectedTemplate.style,
                       setting: activeModeOptions.gameSetting ?? selectedTemplate.setting,
                       multiplayer: false,
-                      orientation: activeModeOptions.gameOrientation ?? selectedTemplate.orientation ?? 'landscape',
-                      playableAd: isPlayableAd(activeModeOptions) || (activeModeOptions.gameOrientation === null && Boolean(selectedTemplate.playableAd)),
+                      // The Game Studio switch decides the format: money-making builds a portrait playable ad
+                      // even from a landscape community template; the viral-game mode keeps the template's layout.
+                      orientation: activeModeOptions.gameOrientation
+                        ?? (isPlayableAd(activeModeOptions) ? 'portrait' : selectedTemplate.orientation ?? 'landscape'),
+                      playableAd: isPlayableAd(activeModeOptions),
                     }
                   : {
                       prompt: snapText.trim() || gameBrief,
@@ -1581,6 +1585,37 @@ export function ConversationStream({
   );
   const artifactCount = chat?.artifacts.length ?? 0;
 
+
+  // Mode options bar: above the composer for most modes, inside the composer toolbar for Game Studio.
+  // The Game Studio hero (landing page only) puts its options inside the composer toolbar.
+  const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission && !publishEntries.length;
+  // Inside a Game Studio conversation the composer stays plain (attach, agent, send): the game's options
+  // were picked on the landing page and still travel with each message.
+  const gameConversation = activeMode?.id === 'game' && !gameHeroOnScreen;
+  const modeTopBar = activeMode ? (
+      <ModeComposerTopBar
+        active={active}
+        modeId={activeMode.id}
+        options={modeOptions}
+        attachments={attachments}
+        disabled={sending || hasPendingApproval}
+        // The Game Studio hero owns the money-making game switch while it is on screen.
+        showPlayableAdSwitch={!gameHeroOnScreen}
+        onChange={changeLandingOptions}
+        onCatalogChange={handleCatalogChange}
+        onOpenResourcePicker={category => {
+          setMentionCategory(mapResourceTabToMentionCategory(category));
+          setMentionMenuSource('plus');
+          setMentionQuery('');
+          setMentionMenuOpen(true);
+        }}
+        onOpenModelSettings={() => {
+          if (onOpenModelSettings) onOpenModelSettings();
+          else onOpenAgentSettings();
+        }}
+      />
+  ) : null;
+
   return (
     <section
       className="om-sa-stream"
@@ -1859,81 +1894,13 @@ export function ConversationStream({
               onClose={exitActiveMode}
             />
           ) : (
-          <div className="om-sa-home">
-            <div className="om-sa-home-hero">
-              <h2>{t('What can I create for you?')}</h2>
-            </div>
-
-            <div className="om-sa-starter-grid">
-              {PRIMARY_STARTERS.map(card => (
-                <Button
-                  key={card.key ?? card.id}
-                  variant="plain"
-                  type="button"
-                  className="om-sa-starter-card"
-                  data-tone={card.tone}
-                  onClick={() => {
-                    enterMode(card.id, card.designModule, card.optionsPatch);
-                    composerRef.current?.focus();
-                  }}
-                >
-                  <span className="om-sa-starter-head">
-                    <span className="om-sa-starter-icon" data-tone={card.tone} aria-hidden="true">
-                      <RemixIcon name={card.icon} size={20} />
-                    </span>
-                    {card.badge && (
-                      <span className="om-badge" data-nav-badge={card.badge} lang="en">{card.badge}</span>
-                    )}
-                  </span>
-                  <strong>{t(card.title)}</strong>
-                </Button>
-              ))}
-
-              <Popover
-                open={moreStartersOpen}
-                onOpenChange={setMoreStartersOpen}
-                side="bottom"
-                align="end"
-                initialFocus={false}
-                aria-label={t('Explore more')}
-                className="om-agent-settings-popover om-sa-more-popover"
-                trigger={
-                  <Button
-                    variant="plain"
-                    type="button"
-                    className="om-sa-starter-card om-sa-starter-card-more"
-                    data-active={moreStartersOpen || undefined}
-                  >
-                    <span className="om-sa-starter-icon" aria-hidden="true">
-                      <RemixIcon name="more-fill" size={20} />
-                    </span>
-                    <strong>{t('Explore more')}</strong>
-                  </Button>
-                }
-              >
-                <div className="om-sa-more-menu">
-                  {EXTRA_STARTERS.map(card => (
-                    <Button
-                      key={card.key}
-                      variant="plain"
-                      type="button"
-                      className="om-sa-more-item"
-                      onClick={() => {
-                        setMoreStartersOpen(false);
-                        enterMode(card.id, card.designModule, card.optionsPatch);
-                        composerRef.current?.focus();
-                      }}
-                    >
-                      <span className="om-sa-starter-icon" data-tone={card.tone} aria-hidden="true">
-                        <RemixIcon name={card.icon} size={16} />
-                      </span>
-                      <span>{t(card.title)}</span>
-                    </Button>
-                  ))}
-                </div>
-              </Popover>
-            </div>
-          </div>
+            <CreationHome
+              active={active}
+              onEnterMode={(mode, designModule, options) => {
+                enterMode(mode, designModule, options);
+                focusEditor();
+              }}
+            />
           )
         ) : (
           <>
@@ -1964,15 +1931,25 @@ export function ConversationStream({
             onOpenInBrandKit={onOpenInBrandKit}
             onApprove={onApprove}
             onContinue={() => void onSend(t('Continue from where you stopped and finish the task.'))}
+            renderTurnFooter={turnIndex => {
+              const anchored = publishEntriesByTurn.get(turnIndex);
+              if (!anchored?.length) return null;
+              return (
+                <GamePublishTurnEntries
+                  entries={anchored}
+                  activeInline={Boolean(activePublish)}
+                  onOpenPanel={handleOpenPublishPanel}
+                  onNotify={onNotify}
+                />
+              );
+            }}
           />
           )}
           <GamePublishThread
             chatId={chat?.id}
             messages={displayChat?.messages}
-            onOpenPanel={artifactId => {
-              onOpenArtifactId(artifactId);
-              gamePublishActions.reopen(artifactId);
-            }}
+            entries={tailPublishEntries}
+            onOpenPanel={handleOpenPublishPanel}
             onNotify={onNotify}
           />
           </>
@@ -2126,27 +2103,8 @@ export function ConversationStream({
           </div>
         )}
 
-        {activeMode && (
-          <ModeComposerTopBar
-            active={active}
-            modeId={activeMode.id}
-            options={modeOptions}
-            attachments={attachments}
-            disabled={sending || hasPendingApproval}
-            onChange={changeLandingOptions}
-            onCatalogChange={handleCatalogChange}
-            onOpenResourcePicker={category => {
-              setMentionCategory(mapResourceTabToMentionCategory(category));
-              setMentionMenuSource('plus');
-              setMentionQuery('');
-              setMentionMenuOpen(true);
-            }}
-            onOpenModelSettings={() => {
-              if (onOpenModelSettings) onOpenModelSettings();
-              else onOpenAgentSettings();
-            }}
-          />
-        )}
+        {/* Game Studio options live inside the composer's toolbar (see below); other modes keep the top bar. */}
+        {activeMode && activeMode.id !== 'game' && modeTopBar}
 
         <div
           ref={composerShellRef}
@@ -2504,7 +2462,7 @@ export function ConversationStream({
                 icon={<RemixIcon name={uploading ? 'loader-4-line' : 'add-line'} size={18} />}
               />
 
-              {active && activeMode && (
+              {active && activeMode && !gameConversation && (
                 <span className="om-sa-active-mode-pill" data-mode={activeMode.id}>
                   <Select
                     appearance="boxed"
@@ -2531,7 +2489,9 @@ export function ConversationStream({
                 </span>
               )}
 
-              {activeMode && (
+              {gameHeroOnScreen && modeTopBar}
+
+              {activeMode && !gameConversation && (
                 <ModeComposerControls
                   active={active}
                   modeId={activeMode.id}

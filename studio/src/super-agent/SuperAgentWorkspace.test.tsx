@@ -3,10 +3,10 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GameCard } from '../../../shared/game-contract';
-import type { SuperAgentChat, SuperAgentChatSummary, SuperAgentResourceCatalog } from '../../../shared/super-agent';
+import type { SuperAgentArtifact, SuperAgentChat, SuperAgentChatSummary, SuperAgentResourceCatalog } from '../../../shared/super-agent';
 import { NearScreenIntersectionObserver } from '../hooks/intersectionObserverTestUtils';
 import { I18nProvider } from '../i18n/I18n';
-import { translate } from '../i18n/messages';
+import { ensureLocaleLoaded, translate } from '../i18n/messages';
 import { ApplicationHeader } from '../motion/ApplicationChrome';
 import { communityGames } from '../motion/game/gameCatalog';
 import { WorkspaceChromeContext } from '../motion/WorkspaceChromeContext';
@@ -103,6 +103,7 @@ vi.mock('../motion/WebBrowser', async () => {
 class MockEventSource {
   static instances: MockEventSource[] = [];
   url: string;
+  closed = false;
   onerror: (() => void) | null = null;
   listeners = new Map<string, ((ev: MessageEvent) => void)[]>();
   constructor(url: string) {
@@ -114,7 +115,9 @@ class MockEventSource {
     arr.push(fn);
     this.listeners.set(type, arr);
   }
-  close() {}
+  close() {
+    this.closed = true;
+  }
 }
 
 const CHAT_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -646,11 +649,14 @@ it('renders Super Agent empty home, opens Resource Picker, and applies selected 
   });
   await flush();
 
-  expect(document.body.textContent).toContain('What can I create for you?');
+  expect(document.body.textContent).toContain('What would you like to create today?');
   expect(container.querySelector('.om-sa-home-hero + .om-sa-starter-grid')).toBeTruthy();
-  expect(container.querySelector('.om-sa-stream > .om-sa-messages + .om-sa-composer-placement .om-sa-composer-editor')).toBeTruthy();
+  expect(container.querySelector('.om-sa-stream > .om-sa-stream-head')).toBeTruthy();
+  expect(container.querySelector('.om-sa-messages + .om-sa-composer-placement .om-sa-composer-editor')).toBeTruthy();
+  expect(container.querySelector('.om-sa-home canvas')).toBeNull();
+  expect(container.querySelector('.om-sa-home')?.textContent).not.toContain('My creations');
   expect([...container.querySelectorAll('.om-sa-starter-card strong')].map(node => node.textContent)).toEqual([
-    'Build a game', 'Design Studio', 'Motion graphics', 'Make a video', 'Create slides', 'Explore more',
+    'Anyone can build games that earn.', 'Design Studio', 'Make a video', 'Create slides', 'Explore more',
   ]);
 
   // No standalone Resources entry button in the stream header
@@ -1519,8 +1525,8 @@ it('renders ExecutionTimeline live status, grouped Work Log with diffs/commands,
   expect(deliverableActions?.textContent).toContain('Share');
   expect(deliverableActions?.textContent).toContain('Export');
 
-  const viewerLinkBtn = document.querySelector<HTMLButtonElement>('.om-sa-link-viewer-btn')!;
-  await act(async () => viewerLinkBtn.click());
+  const webLink = document.querySelector<HTMLAnchorElement>('a[href="https://example.com/docs"]')!;
+  await act(async () => webLink.click());
   expect(onOpenWebUrl).toHaveBeenCalledWith('https://example.com/docs');
 
   const fileChip = document.querySelector<HTMLButtonElement>('.om-sa-file-chip')!;
@@ -1729,6 +1735,7 @@ it('opens clickable Markdown files and web links from Reasoning & Assistant in r
       fileReads.push(reqPath);
       return json({
         path: reqPath,
+        previewUrl: `${SUPER_AGENT_API}/file-content?${new URLSearchParams({ chatId: MD_CHAT_ID, rootKey: 'custom', path: reqPath, raw: '1' })}`,
         content: reqPath === 'packages/brand.md'
           ? '# Brandkit Doc\n\nNested markdown preview.\n'
           : '# Design Guide Heading\n\nDetailed markdown content with [Web Link](https://example.com/guide) and [Brandkit](../packages/brand.md).\n',
@@ -1770,9 +1777,9 @@ it('opens clickable Markdown files and web links from Reasoning & Assistant in r
 
   const reasoningBody = container.querySelector('.om-sa-reasoning-body')!;
   expect(reasoningBody).toBeTruthy();
-  const reasoningChips = [...reasoningBody.querySelectorAll<HTMLButtonElement>('.om-sa-file-chip')];
+  const reasoningChips = [...reasoningBody.querySelectorAll<HTMLAnchorElement>('a[href*="/super-agent/file-content?"]')];
   expect(reasoningChips.map(c => c.textContent?.trim())).toEqual(['Design Guide', 'README.md']);
-  expect(reasoningBody.querySelector<HTMLAnchorElement>('.om-sa-link')?.href).toBe('https://example.com/guide');
+  expect(reasoningBody.querySelector<HTMLAnchorElement>('a[href="https://example.com/guide"]')?.className).toBe('om-sa-link');
 
   // Click [Design Guide] in reasoning -> opens formatted Markdown Preview in right Viewer without adding deliverable cards
   await act(async () => reasoningChips[0].click());
@@ -1798,8 +1805,17 @@ it('opens clickable Markdown files and web links from Reasoning & Assistant in r
   expect(container.querySelector('.om-sa-workspace-file-view .om-sa-markdown-doc')).toBeTruthy();
 
   // Click relative Markdown link inside Viewer Preview -> resolves relative path and opens in new tab
-  const nestedChip = container.querySelector<HTMLButtonElement>('.om-sa-workspace-file-view .om-sa-markdown-doc .om-sa-file-chip');
+  const nestedChip = container.querySelector<HTMLAnchorElement>('.om-sa-markdown-doc a[href*="/super-agent/file-content?"]');
   expect(nestedChip?.textContent?.trim()).toBe('Brandkit');
+  expect(Object.fromEntries(new URL(nestedChip!.href).searchParams)).toEqual({ chatId: MD_CHAT_ID, path: 'packages/brand.md', rootKey: 'custom', raw: '1' });
+  const activeTab = container.querySelector('.om-sa-viewer [role="tab"][aria-selected="true"]');
+  for (const modifier of ['ctrlKey', 'metaKey']) {
+    document.addEventListener('click', event => event.preventDefault(), { once: true });
+    await act(async () => { nestedChip!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, [modifier]: true })); });
+    expect(container.querySelector('.om-sa-viewer [role="tab"][aria-selected="true"]')).toBe(activeTab);
+    expect(container.querySelector('.om-sa-markdown-doc h3')?.textContent).toBe('Design Guide Heading');
+    expect(fileReads).not.toContain('packages/brand.md');
+  }
   await act(async () => nestedChip!.click());
   await vi.waitFor(async () => {
     await flush();
@@ -1810,7 +1826,7 @@ it('opens clickable Markdown files and web links from Reasoning & Assistant in r
   expect(patchBodies.some(b => Boolean(b.addArtifact))).toBe(false);
 
   // Click web Markdown link directly in Assistant message -> opens in right Viewer
-  const assistantLink = container.querySelector<HTMLAnchorElement>('.om-sa-assistant-content .om-sa-link')!;
+  const assistantLink = container.querySelector<HTMLAnchorElement>('.om-sa-assistant-content a[href="https://example.com/guide"]')!;
   await act(async () => assistantLink.click());
   await flush();
   expect(patchBodies.some(b => b.addArtifact?.kind === 'web' && b.addArtifact?.url === 'https://example.com/guide')).toBe(true);
@@ -2913,9 +2929,10 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
       await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
     });
     expect(shooterBadge.getAttribute('aria-pressed')).toBe('true');
-    expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('Shooter');
-    expect(topBar.textContent).toContain('Shooter');
-    expect(scrollToSpy).toHaveBeenCalledWith({ top: 164, behavior: 'smooth' });
+    // Picking a genre figure only sets the brief's genre: the template list and scroll position stay put.
+    expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('All games');
+    expect(scrollToSpy).not.toHaveBeenCalled();
+    expect(topBar.querySelector('.om-sa-game-genre-chip')?.textContent).toContain('Shooter');
     expect(composerSlot.dataset.position).toBe('inline');
     expect(composer.textContent).toBe('A wave shooter where you defend a space station');
     expect(composer.getAttribute('data-placeholder')).toBe('Describe the game you want to make');
@@ -2923,35 +2940,33 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     const adTab = [...filters.querySelectorAll<HTMLButtonElement>('button')]
       .find(tab => tab.textContent?.startsWith('Playable ad'))!;
     const selectedShortcuts = () => container.querySelectorAll('.om-sa-game-genre-card[aria-pressed="true"]');
-    const adSwitch = topBar.querySelector<HTMLElement>('[role="switch"][aria-label="Ad-revenue game"]')!;
-    const adSwitchLabel = adSwitch.closest('label')!;
+    // The money-making game option is picked in the hero switch, not the composer toolbar.
+    expect(topBar.querySelector('[role="switch"]')).toBeNull();
+    const [adSwitch, aaaSwitch] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
     expect(adSwitch.getAttribute('aria-checked')).toBe('true');
     await act(async () => adTab.click());
     expect([...selectedShortcuts()]).toEqual([shooterBadge]);
     expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('Playable ad');
     expect(container.querySelectorAll('.om-sa-game-showcase-card[data-orientation="landscape"]')).toHaveLength(0);
     expect(topBar.textContent).toContain('Screen layout');
-    expect(topBar.textContent).toContain('Shooter');
+    expect(topBar.querySelector('.om-sa-game-genre-chip button[aria-label="Remove genre"]')).toBeTruthy();
     expect(adSwitch.getAttribute('aria-checked')).toBe('true');
-    expect(composer.textContent).toBe('A wave shooter where you defend a space station');
-    await act(async () => shooterBadge.click());
-    expect([...selectedShortcuts()]).toEqual([shooterBadge]);
-    expect(topBar.textContent).toContain('Screen layout');
 
-    const racingTab = [...filters.querySelectorAll<HTMLButtonElement>('button')]
-      .find(tab => tab.textContent?.includes('Racing'))!;
-    await act(async () => racingTab.click());
-    expect(racingTab.getAttribute('aria-selected')).toBe('true');
-    expect(topBar.textContent).toContain('Shooter');
+    // The chip's remove button clears the genre; clicking a picked figure again clears it too.
+    await act(async () => topBar.querySelector<HTMLButtonElement>('.om-sa-game-genre-chip button[aria-label="Remove genre"]')!.click());
+    expect([...selectedShortcuts()]).toEqual([]);
+    expect(topBar.querySelector('.om-sa-game-genre-chip')).toBeNull();
     await act(async () => shooterBadge.click());
-    expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('Shooter');
+    expect(shooterBadge.getAttribute('aria-pressed')).toBe('true');
     await act(async () => shooterBadge.click());
     expect(shooterBadge.getAttribute('aria-pressed')).toBe('false');
-    expect(gameTab.getAttribute('aria-selected')).toBe('true');
+    expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('Playable ad');
     expect(composer.textContent).toBe('');
 
     expect(topBar).toBeTruthy();
-    expect(topBar.textContent).toContain('Genre');
+    // The hero's genre figures pick the genre; the composer toolbar only shows a picked genre as a chip.
+    expect(topBar.closest('.om-sa-composer')).toBeTruthy();
+    expect(topBar.querySelector('.om-sa-game-genre-chip')).toBeNull();
     expect(topBar.textContent).not.toContain('Shooter');
     expect(topBar.textContent).toContain('Art style');
     expect(topBar.textContent).toContain('Setting');
@@ -3002,14 +3017,15 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(topBar.textContent).toContain('Screen layout');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(false);
 
-    // The composer toggle changes the creation layout independently of template filtering.
-    await act(async () => adSwitchLabel.click());
+    // The hero switch turns the money-making game option on and off.
+    await act(async () => adSwitch.click());
     await flush();
     expect(topBar.textContent).toContain('Portrait');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(true);
     expect(adSwitch.getAttribute('aria-checked')).toBe('true');
-    expect(gameTab.getAttribute('aria-selected')).toBe('true');
-    await act(async () => adSwitchLabel.click());
+    // Switching the hero mode leaves the template list on the tab the user picked.
+    expect(adTab.getAttribute('aria-selected')).toBe('true');
+    await act(async () => aaaSwitch.click());
     await flush();
     expect(topBar.textContent).toContain('Screen layout');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(false);
@@ -3018,7 +3034,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await typeInComposer(composer, 'Pixel shooter in space', { clear: true });
     await act(async () => shooterBadge.click());
     expect(composer.textContent).toBe('Pixel shooter in space');
-    await act(async () => adSwitchLabel.click());
+    await act(async () => adSwitch.click());
     await act(async () => adTab.click());
     expect(adSwitch.getAttribute('aria-checked')).toBe('true');
     expect(topBar.textContent).toContain('Portrait');
@@ -3297,6 +3313,108 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
   expect(turns[1].attachments?.[0]?.annotation?.strokeBounds).toBeTruthy();
 });
 
+it.each([
+  { title: '3D model catalog', catalogDimension: undefined, suffix: '', filePath: 'fern.glb' },
+  { title: 'Game asset catalog', catalogDimension: '2d' as const, suffix: '&dimension=2d', filePath: 'fern.png' },
+])('opens an Agent catalog named $title and returns from the acquired $filePath', async ({ title, catalogDimension, suffix, filePath }) => {
+  await ensureLocaleLoaded('zh-CN');
+  const chatId = 'efefefef-aaaa-bbbb-cccc-222222222222';
+  const catalog: SuperAgentArtifact = { id: 'model-catalog', kind: 'model-catalog', title, catalogDimension, catalogQuery: 'fern', presentedAt: 4000, createdAt: 4000, updatedAt: 4000 };
+  const sourceItem = { id: 'kenney:nature-kit', title: 'Nature Kit', provider: 'kenney', sourceUrl: 'https://kenney.nl/assets/nature-kit', downloadable: Boolean(catalogDimension) };
+  const chat: SuperAgentChat = { ...sampleChat, id: chatId, approvals: [], artifacts: [], messages: [sampleChat.messages[0]], activeArtifactId: undefined };
+  const original = globalThis.fetch;
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input);
+    if (path === `${SUPER_AGENT_API}/chats/${chatId}`) return Response.json({ conversation: chat });
+    if (path === `/motion-api/model-catalog/search?q=fern${suffix}`) return Response.json({ models: [{ id: 'fern1', title: 'Fern', provider: 'Library', downloadable: true }, sourceItem] });
+    if (path === '/motion-api/model-catalog/acquire' && String(init?.body).includes(sourceItem.id)) return Response.json({}, { status: 503 });
+    if (path === '/motion-api/model-catalog/acquire') return Response.json({ artifact: { id: 'model-file', kind: 'workspace-file', title: filePath, filePath, createdAt: 5000, updatedAt: 5000 } });
+    return original(input, init);
+  });
+  globalThis.fetch = fetcher;
+  const props = { active: true, chatId, onChatIdChange: vi.fn(), onOpenDesignProject: vi.fn(), onOpenMotionProject: vi.fn(),
+    onOpenAsset: vi.fn(), onOpenBrandKit: vi.fn(), onOpenAgentSettings: vi.fn(), onOpenMcp: vi.fn() };
+  await act(async () => root.render(<I18nProvider initialLocale="zh-CN"><SuperAgentWorkspace {...props} /></I18nProvider>));
+  await flush();
+  await act(async () => {
+    for (const fn of MockEventSource.instances.at(-1)!.listeners.get('chat') ?? []) {
+      fn({ data: JSON.stringify({ ...chat, activeArtifactId: catalog.id, artifacts: [catalog], updatedAt: 4000,
+        messages: [...chat.messages, { id: `presentation:${catalog.id}`, role: 'assistant', status: 'completed', text: '', createdAt: 4000, artifactIds: [catalog.id] }] }) } as MessageEvent);
+    }
+  });
+  await flush();
+  expect(container.querySelector('.om-sa-presented-assets .om-sa-link')?.textContent).toBe('游戏素材库');
+  expect(container.innerHTML).not.toContain(title);
+  const item = container.querySelectorAll('.om-model-grid li')[1];
+  const editor = getComposerEditor();
+  if (catalogDimension) {
+    await typeInComposer(editor, 'Keep this draft.');
+    await act(async () => item.querySelector<HTMLButtonElement>('.om-model-actions button')!.click());
+  }
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="最大化查看器"]')!.click());
+  expect(container.querySelector('[data-viewer-expanded]')).toBeTruthy();
+  const ask = [...item.querySelectorAll('button')].find(button => button.textContent === '让 Agent 下载')!;
+  const requestsBeforeAsk = fetcher.mock.calls.length;
+  await act(async () => ask.click());
+  expect(getComposerEditor()).toBe(editor);
+  expect(editor.getAttribute('contenteditable')).toBe('true');
+  expect(document.activeElement).toBe(editor);
+  expect(editor.textContent).toContain(sourceItem.sourceUrl);
+  expect(editor.textContent).toContain(chatId);
+  if (catalogDimension) expect(editor.textContent).toMatch(/^Keep this draft\./);
+  const inserted = editor.textContent;
+  await act(async () => ask.click());
+  expect(editor.textContent).toBe(inserted);
+  await typeInComposer(editor, ' My edit.');
+  expect(editor.textContent).toMatch(/ My edit\.$/);
+  expect(fetcher.mock.calls.slice(requestsBeforeAsk).some(([, init]) => init?.method === 'POST')).toBe(false);
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-model-actions button')!.click());
+  expect(fetcher).toHaveBeenCalledWith('/motion-api/model-catalog/acquire', expect.objectContaining({ method: 'POST', body: JSON.stringify({ conversationId: chatId, id: 'fern1' }) }));
+  expect(container.querySelector('.om-model-catalog')).toBeNull();
+  expect(container.querySelector('.om-sa-viewer-tabs')?.textContent).toContain(filePath);
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="返回素材库"]')!.click());
+  expect(container.querySelector<HTMLInputElement>('.om-model-catalog input')?.value).toBe('fern');
+  expect(container.querySelector('.om-model-dimensions [aria-pressed="true"]')?.textContent).toBe(catalogDimension ? '2D' : '3D');
+});
+
+it('opens only explicit media presentations for the selected chat and keeps its live card available after dismissal', async () => {
+  const chatId = 'abcdabcd-aaaa-bbbb-cccc-111111111111';
+  const image = { ...sampleChat.artifacts[1], presentedAt: 4000, assetPresentationAt: 4000 };
+  let current: SuperAgentChat = { ...sampleChat, id: chatId, approvals: [], state: 'running',
+    messages: [sampleChat.messages[0]], artifacts: [], activeArtifactId: undefined };
+  const original = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input, init) => String(input) === `${SUPER_AGENT_API}/chats/${chatId}`
+    ? Response.json({ conversation: current }) : original(input, init));
+  const props = { active: true, chatId, onChatIdChange: vi.fn(), onOpenDesignProject: vi.fn(), onOpenMotionProject: vi.fn(),
+    onOpenAsset: vi.fn(), onOpenBrandKit: vi.fn(), onOpenAgentSettings: vi.fn(), onOpenMcp: vi.fn() };
+  await act(async () => root.render(<I18nProvider initialLocale="en"><SuperAgentWorkspace {...props} /></I18nProvider>));
+  await flush();
+  const emit = async (snapshot: SuperAgentChat) => {
+    await act(async () => {
+      for (const fn of MockEventSource.instances.at(-1)!.listeners.get('chat') ?? []) fn({ data: JSON.stringify(snapshot) } as MessageEvent);
+    });
+    await flush();
+  };
+  current = { ...current, activeArtifactId: image.id, artifacts: [image] };
+  await emit(current);
+  expect(container.querySelector('.om-sa-viewer')).toBeNull();
+  current = { ...current, messages: [...current.messages, { id: `presentation:${image.id}`, role: 'assistant', text: '', createdAt: 4000, artifactIds: [image.id] }] };
+  await emit({ ...current, id: 'different-chat' });
+  expect(container.querySelector('.om-sa-viewer')).toBeNull();
+  await emit(current);
+  expect(container.querySelector('.om-sa-media-stage img')?.getAttribute('src')).toBe(image.url);
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Close viewer"]')!.click());
+  await emit({ ...current, artifacts: [{ ...image, presentedAt: 4500 }] });
+  expect(container.querySelector('.om-sa-viewer')).toBeNull();
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-presented-assets .om-sa-link')!.click());
+  expect(container.querySelector('.om-sa-media-stage img')?.getAttribute('src')).toBe(image.url);
+  await act(async () => root.render(null));
+  current = { ...current, artifacts: [{ ...image, presentedAt: 5000, assetPresentationAt: 5000 }], updatedAt: 5000 };
+  await act(async () => root.render(<I18nProvider initialLocale="en"><SuperAgentWorkspace {...props} /></I18nProvider>));
+  await flush();
+  expect(container.querySelector('.om-sa-media-stage img')?.getAttribute('src')).toBe(image.url);
+});
+
 it('auto-opens and re-opens the right Artifact Viewer tab whenever a game artifact is presented via presentedAt', async () => {
   const GAME_CHAT_ID = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
   const GAME_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
@@ -3482,7 +3600,7 @@ it.each([
   );
   expect(createCalls).toHaveLength(0);
   expect(onChatIdChange).toHaveBeenCalledWith(null);
-  expect(document.body.textContent).toContain('What can I create for you?');
+  expect(document.body.textContent).toContain('What would you like to create today?');
   expect(document.querySelector('.om-sa-viewer')).toBeNull();
 });
 
@@ -3752,8 +3870,8 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
 
   // Auto-switched into Game mode with fanned hero, search input, sort combobox, and masonry waterfall
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
-  expect(container.querySelectorAll('.om-sa-game-fan-card').length).toBeGreaterThan(0);
-  expect(container.querySelectorAll('.om-sa-game-fan-actions .om-sa-game-tile-remix').length).toBe(1);
+  expect(container.querySelectorAll('.om-sa-game-float-item img').length).toBeGreaterThan(0);
+  expect(container.querySelector('.om-sa-game-float')?.getAttribute('aria-hidden')).toBe('true');
   expect(container.querySelector('.om-sa-game-search input')).toBeTruthy();
   expect(container.querySelector('.om-sa-game-sort [role="combobox"]')).toBeTruthy();
   const landscapeCover = container.querySelector<HTMLElement>('.om-sa-game-tile[data-orientation="landscape"] .om-sa-game-tile-cover');
@@ -3787,7 +3905,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(gameInput.textContent).toBe('Make a game based on The Little Prince: Star Journey.');
   expect((container.querySelector('.om-sa-send-btn') as HTMLButtonElement).disabled).toBe(false);
   const topBarAfterRemix = container.querySelector('.om-sa-composer-top-bar')!;
-  expect(topBarAfterRemix.textContent).toContain('Genre');
+  expect(topBarAfterRemix.querySelector('.om-sa-game-genre-chip')).toBeNull();
   expect(topBarAfterRemix.textContent).toContain('Art style');
   expect(topBarAfterRemix.textContent).toContain('Screen layout');
   expect(topBarAfterRemix.querySelectorAll('[data-active]').length).toBe(0);
@@ -3799,27 +3917,27 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
   expect(gameInput.textContent).toBe('');
 
-  // Top fanned Hero carousel rotates smoothly via Next/Previous controls and side-card clicks
-  const initialCenterLabel = container.querySelector('.om-sa-game-fan-item[data-slot="0"] .om-sa-game-fan-card')?.getAttribute('aria-label');
-  const nextFanBtn = container.querySelector('.om-sa-game-fan-nav[data-side="next"]') as HTMLButtonElement;
-  expect(nextFanBtn).toBeTruthy();
-  await act(async () => nextFanBtn.click());
+  // The hero switch moves to the AAA headline and display cards, then back
+  const [moneyKey, epicKey] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
+  expect(moneyKey.getAttribute('aria-checked')).toBe('true');
+  await act(async () => epicKey.click());
   await flush();
-  const nextCenterLabel = container.querySelector('.om-sa-game-fan-item[data-slot="0"] .om-sa-game-fan-card')?.getAttribute('aria-label');
-  expect(nextCenterLabel).not.toBe(initialCenterLabel);
-
-  // Clicking the center Hero card's Remix button selects it into the Agent composer, then clicking again deselects it
-  const fanRemixBtn = container.querySelector('.om-sa-game-fan-item[data-slot="0"] .om-sa-game-tile-remix') as HTMLButtonElement;
-  expect(fanRemixBtn).toBeTruthy();
-  await act(async () => fanRemixBtn.click());
+  expect(epicKey.getAttribute('aria-checked')).toBe('true');
+  expect(container.querySelector('.om-sa-game-float')?.getAttribute('data-theme')).toBe('epic');
+  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
+  await act(async () => moneyKey.click());
   await flush();
-  expect(container.querySelector('.om-sa-composer-chips')?.textContent).toContain('Remix ·');
-  await act(async () => fanRemixBtn.click());
-  await flush();
-  expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
+  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
 
   // Selecting a gallery template fills an editable draft and preserves user edits across toggles.
+  // The list pages its results, so search for this community racer.
   const racingGame = communityGames.find(game => game.id === 'community-turbo-kart')!;
+  const searchInput = container.querySelector<HTMLInputElement>('.om-sa-game-search input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(searchInput, racingGame.title);
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await flush();
   const racingRemixBtn = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile-remix[aria-label="Remix: ${racingGame.title}"]`)!;
   await act(async () => racingRemixBtn.click());
   expect(gameInput.textContent).toBe(`Make a game based on ${racingGame.title}.`);
@@ -3834,6 +3952,13 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   // Selecting another template when user has already typed preserves their prompt text untouched
   await act(async () => racingRemixBtn.click());
   expect(gameInput.textContent).toBe('Make the race three laps.');
+
+  // Clear the search so the rest of the AAA batch shows again.
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(searchInput, '');
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await flush();
 
   // Clicking a masonry card cover opens it directly in the viewer (with preconnect on focus)
   const evensong = communityGames.find(game => game.id === 'community-evensong')!;
@@ -3870,26 +3995,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await act(async () => reload.click());
   expect(gameFrame()).not.toBe(originalFrame);
 
-  const sideCards = [...container.querySelectorAll<HTMLButtonElement>(
-    '.om-sa-game-fan-item:is([data-slot="-1"], [data-slot="1"]) .om-sa-game-fan-card',
-  )];
-  const sideGame = communityGames.find(game =>
-    !container.querySelector(`iframe[title="${game.title}"]`) &&
-    sideCards.some(button => button.getAttribute('aria-label') === game.title),
-  )!;
-  const sideBanner = sideCards.find(button => button.getAttribute('aria-label') === sideGame.title)!;
-  const sideFrame = () => container.querySelector<HTMLIFrameElement>(`iframe[title="${sideGame.title}"]`);
-  expect(sideBanner.querySelector('.om-sa-showcase-action-cue')).toBeNull();
-  await act(async () => sideBanner.click());
-  expect(sideBanner.closest('.om-sa-game-fan-item')?.getAttribute('data-slot')).toBe('0');
-  expect(sideFrame()).toBeNull();
-  expect(sideBanner.querySelector('.om-sa-showcase-action-cue')?.textContent).toBe('Try game');
-  await act(async () => sideBanner.click());
-  const bannerFrame = sideFrame();
-  expect(bannerFrame?.getAttribute('src')).toBe(sideGame.external!.url);
-  const sideGrid = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile-cover[aria-label="Try game: ${sideGame.title}"]`)!;
-  await act(async () => sideGrid.click());
-  expect(sideFrame()).toBe(bannerFrame);
+  // Hero cards are display-only; games are opened from the template list.
 
   const search = container.querySelector<HTMLInputElement>('.om-sa-game-search input')!;
   await act(async () => {
@@ -4284,7 +4390,7 @@ it('consumes Cloud deploy requests across viewer remounts and aborts deploy when
   await flush();
   await flush();
 
-  const deployBtn = container.querySelector('.om-sa-game-fan-actions .om-sa-game-tile-deploy') as HTMLButtonElement;
+  const deployBtn = container.querySelector('.om-sa-game-tile .om-sa-game-tile-deploy') as HTMLButtonElement;
   expect(deployBtn).toBeTruthy();
   await act(async () => deployBtn.click());
   await flush();
@@ -7497,7 +7603,7 @@ it('clamps out-of-range bounded numeric SSOT parameters on blur and emits clampe
   expect(turnBodies[0]?.hiddenInstructions).toContain('"num_frames":161');
 });
 
-it('exposes Motion graphics as a primary entry, moves Create audio into Explore more, and separates AI Video vs Motion Graphics templates', async () => {
+it('keeps Motion graphics inside video creation and separates its templates from AI Video', async () => {
   setupDesignStudioMocks({ extraVideoAssets: 24, assetPageFailures: 1 });
   const flushMore = async () => {
     await flush();
@@ -7533,12 +7639,16 @@ it('exposes Motion graphics as a primary entry, moves Create audio into Explore 
   await act(async () => moreBtn.click());
   await flush();
 
-  // 2) Clicking Motion graphics opens Video mode on the Motion graphics engine with pure Motion Graphics templates
-  const motionStarter = [...container.querySelectorAll('.om-sa-starter-card')].find(
-    el => el.textContent?.includes('Motion graphics'),
-  ) as HTMLButtonElement;
-  expect(motionStarter).toBeTruthy();
-  await act(async () => motionStarter.click());
+  // Motion graphics remains available through the engine picker in video mode.
+  expect(container.querySelector('.om-sa-starter-grid')?.textContent).not.toContain('Motion graphics');
+  await act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.om-sa-starter-card')]
+    .find(el => el.textContent?.includes('Make a video'))!).click());
+  await flushMore();
+  await act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.om-sa-composer-top-bar button')]
+    .find(el => el.textContent?.includes('AI Video'))!).click());
+  await flush();
+  await act(async () => ([...document.querySelectorAll<HTMLButtonElement>('.om-sa-popover-pill')]
+    .find(el => el.textContent?.includes('Motion graphics'))!).click());
   await flushMore();
 
   expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('Motion graphics');
@@ -8490,9 +8600,9 @@ it('folds intermediate progress notes into WorkLogSection, renders 16:9 game cov
     expect(outerAssistantText).toContain('openmotion-game/SKILL.md');
     expect(outerAssistantText).not.toContain('Application Support');
 
-    const inlinePlayChip = container.querySelector<HTMLButtonElement>('.om-sa-artifact-inline-chip')!;
-    expect(inlinePlayChip).toBeTruthy();
-    await act(async () => inlinePlayChip.click());
+    const playLink = container.querySelector<HTMLAnchorElement>('.om-sa-assistant-content a[href$="/play/index.html"]')!;
+    expect(playLink.className).toBe('om-sa-link');
+    await act(async () => playLink.click());
     expect(onOpenWebUrl).toHaveBeenCalledWith('/motion-api/games/b0789372-b520-472b-acc9-ceca1dabeadf/play/index.html');
     expect(onOpenFilePath).not.toHaveBeenCalled();
 
@@ -8738,4 +8848,225 @@ it('keeps the game building overlay mounted while a chat is waiting on approval'
     expect(document.querySelector('.om-sa-viewer .om-sa-game-draft-stage')).not.toBeNull();
   }, { timeout: 3000 });
   expect(document.querySelector(`.om-sa-viewer iframe[title="${gameArtifact.title}"]`)).toBeNull();
+});
+
+it('opens the Artifact Viewer publish panel directly from the game deliverable hero card and keeps Publish toggle synced', async () => {
+  clearSuperAgentCache();
+  resetGamePublishStore();
+  const chatId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const gameId = 'gold-jar-publish-card';
+  const gameArtifact: SuperAgentChat['artifacts'][number] = {
+    id: `game:${gameId}`,
+    kind: 'game-project',
+    title: 'Gold Jar',
+    subtitle: 'casual · Playable ad',
+    playableAd: true,
+    scenario: 'portrait',
+    projectId: gameId,
+    entry: 'index.html',
+    url: `/motion-api/games/${gameId}/play/index.html`,
+    createdAt: 1002,
+    updatedAt: 1002,
+  };
+  const chat: SuperAgentChat = {
+    ...sampleChat,
+    id: chatId,
+    title: 'Gold Jar',
+    intent: 'game',
+    state: 'idle',
+    approvals: [],
+    messages: [
+      { id: 'm1', role: 'user', text: 'Make a vertical pin-pulling gold jar game', createdAt: 1001 },
+      {
+        id: 'm2',
+        role: 'tool',
+        text: 'Created game',
+        createdAt: 1002,
+        toolEvent: {
+          callId: 'c1',
+          tool: 'openmotion_game_create',
+          label: 'Create game',
+          status: 'done',
+          artifactId: gameArtifact.id,
+        },
+      },
+      { id: 'm3', role: 'assistant', text: 'Gold Jar is ready.', createdAt: 1003 },
+    ],
+    artifacts: [gameArtifact],
+    activeArtifactId: gameArtifact.id,
+  };
+
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    if (url === `${SUPER_AGENT_API}/chats` && (!init?.method || init.method === 'GET')) {
+      return json({ conversations: [summarizeSuperAgentChat(chat)] });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${chatId}` && (!init?.method || init.method === 'GET')) {
+      return json({ conversation: chat });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${chatId}` && init?.method === 'PATCH') {
+      return json({ conversation: chat });
+    }
+    if (url === '/motion-api/games') {
+      return json({
+        games: [
+          {
+            id: gameId,
+            title: 'Gold Jar',
+            description: 'Pin-pulling game',
+            genre: 'casual',
+            orientation: 'portrait',
+            multiplayer: false,
+            maxPlayers: 1,
+            status: 'ready',
+            source: 'mine',
+            playUrl: `/motion-api/games/${gameId}/play/index.html`,
+            plays: 0,
+            likes: 0,
+            dislikes: 0,
+            createdAt: '2026-11-27T00:00:00.000Z',
+            updatedAt: '2026-11-27T00:00:00.000Z',
+          },
+        ],
+      });
+    }
+    if (url === '/motion-api/settings/account') {
+      return json({ state: 'signed-out' });
+    }
+    return baseFetch(input, init);
+  }) as typeof fetch;
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <SuperAgentWorkspace
+          active
+          chatId={chatId}
+          onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()}
+          onOpenMotionProject={vi.fn()}
+          onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()}
+          onOpenAgentSettings={vi.fn()}
+          onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  const cardPublishBtn = () => container.querySelector<HTMLButtonElement>('.om-sa-deliverable-card[data-layout="hero"] .om-sa-deliverable-publish-btn');
+  const viewerPublishBtn = () => container.querySelector<HTMLButtonElement>('.om-sa-viewer .om-sa-publish-trigger');
+  const publishPanel = () => container.querySelector('aside[aria-label="Publish panel"]');
+
+  await vi.waitFor(() => expect(cardPublishBtn()).toBeTruthy());
+  expect(container.querySelector('.om-sa-viewer')).toBeNull();
+  expect(publishPanel()).toBeNull();
+  expect(cardPublishBtn()?.getAttribute('aria-pressed')).toBe('false');
+
+  // Click Publish on the hero deliverable card -> opens viewer AND publish panel immediately
+  await act(async () => cardPublishBtn()!.click());
+  await vi.waitFor(async () => {
+    await flush();
+    expect(publishPanel()).toBeTruthy();
+  }, { timeout: 3000 });
+  expect(publishPanel()?.querySelector('[role="radio"][aria-label="WeChat Mini Game"]')).toBeTruthy();
+  expect(cardPublishBtn()?.getAttribute('aria-pressed')).toBe('true');
+  expect(viewerPublishBtn()?.getAttribute('aria-pressed')).toBe('true');
+
+  // Click Publish on the card again -> toggles publish panel closed, keeping both buttons in sync
+  await act(async () => cardPublishBtn()!.click());
+  expect(publishPanel()).toBeNull();
+  expect(cardPublishBtn()?.getAttribute('aria-pressed')).toBe('false');
+  expect(viewerPublishBtn()?.getAttribute('aria-pressed')).toBe('false');
+});
+
+it('keeps background SSE connected while a running chat is hidden (e.g. visiting Settings) and refreshes fresh state on return', async () => {
+  clearSuperAgentCache();
+  const runningChatId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  let serverChat: SuperAgentChat = {
+    ...sampleChat,
+    id: runningChatId,
+    title: 'Background Game Task',
+    intent: 'game',
+    state: 'running',
+    approvals: [],
+    turnActivity: { phase: 'thinking', label: 'Codex', startedAt: 1000, updatedAt: 1000 },
+    messages: [{ id: 'u1', role: 'user', text: 'Build a game', createdAt: 1000 }],
+    artifacts: [],
+  };
+
+  let chatFetchCount = 0;
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (url === `${SUPER_AGENT_API}/chats` && (!init?.method || init.method === 'GET')) {
+      return json({ conversations: [summarizeSuperAgentChat(serverChat)] });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${runningChatId}` && (!init?.method || init.method === 'GET')) {
+      chatFetchCount += 1;
+      return json({ conversation: serverChat });
+    }
+    return baseFetch(input, init);
+  }) as typeof fetch;
+
+  const renderProps = (active: boolean, chatId: string | null) => (
+    <I18nProvider initialLocale="en">
+      <SuperAgentWorkspace
+        active={active}
+        chatId={chatId}
+        onChatIdChange={vi.fn()}
+        onOpenDesignProject={vi.fn()}
+        onOpenMotionProject={vi.fn()}
+        onOpenAsset={vi.fn()}
+        onOpenBrandKit={vi.fn()}
+        onOpenAgentSettings={vi.fn()}
+        onOpenMcp={vi.fn()}
+      />
+    </I18nProvider>
+  );
+
+  await act(async () => root.render(renderProps(true, runningChatId)));
+  await flush();
+  expect(chatFetchCount).toBeGreaterThanOrEqual(1);
+  const fetchesBeforeSettings = chatFetchCount;
+  const esCountWhileActive = MockEventSource.instances.length;
+
+  // Navigate to Settings: active becomes false and route chatId becomes null, while task is still running.
+  await act(async () => root.render(renderProps(false, null)));
+  await flush();
+
+  // Verify an EventSource targeting the running chat stays registered while hidden.
+  expect(MockEventSource.instances.length).toBeGreaterThan(esCountWhileActive);
+  const hiddenSse = MockEventSource.instances.at(-1)!;
+  expect(hiddenSse.url).toContain(`/chats/${runningChatId}/events`);
+  expect(hiddenSse.closed).toBe(false);
+
+  // Dispatch a live SSE frame while hidden to prove the background view updates without re-entering the route.
+  serverChat = {
+    ...serverChat,
+    state: 'idle',
+    turnActivity: undefined,
+    updatedAt: 2000,
+    messages: [
+      ...serverChat.messages,
+      { id: 'a1', role: 'assistant', text: 'Game finished in background.', createdAt: 2000 },
+    ],
+  };
+  await act(async () => {
+    for (const fn of hiddenSse.listeners.get('chat') ?? []) {
+      fn({ data: JSON.stringify(serverChat) } as MessageEvent);
+    }
+  });
+  expect(container.textContent).toContain('Game finished in background.');
+
+  // Return to Super Agent: must also fetch fresh state (bypassing stale cache).
+  await act(async () => root.render(renderProps(true, runningChatId)));
+  await flush();
+  expect(chatFetchCount).toBeGreaterThan(fetchesBeforeSettings);
+  expect(container.textContent).toContain('Game finished in background.');
 });
