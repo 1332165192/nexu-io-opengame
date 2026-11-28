@@ -16,6 +16,7 @@ import { RemixIcon } from '../../icons/RemixIcons';
 import { WorkspaceBack } from '../WorkspaceBack';
 import { useOptionalWorkspaceChrome } from '../WorkspaceChromeContext';
 import { MotionIcon } from '../icons';
+import { isDeferredP2Error } from '../p2Deferred';
 import { projectHref } from '../workspaceRouting';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
@@ -61,6 +62,7 @@ export function GameStudio({
   const [submitting, setSubmitting] = useState(false);
   const [games, setGames] = useState<GameCard[]>(bundledGames);
   const [offline, setOffline] = useState(false);
+  const [deferred, setDeferred] = useState(false);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<GameGenre | 'all' | 'portrait' | 'top-earning'>('all');
   const [sort, setSort] = useState<Sort>('relevance');
@@ -116,10 +118,18 @@ export function GameStudio({
       statuses.current.set(game.id, game.status);
     }
     setGames(catalog.games); setOffline(false);
-  }).catch(() => { setGames(current => current.some(game => game.source === 'mine') ? current : bundledGames); setOffline(true); });
+  }).catch((error: unknown) => {
+    setGames(current => current.some(game => game.source === 'mine') ? current : bundledGames);
+    if (isDeferredP2Error(error)) {
+      setDeferred(true);
+      setOffline(false);
+    } else {
+      setOffline(true);
+    }
+  });
   useEffect(() => { void load(); }, []);
   // Poll every 4 s while the page is visible, so drafts an Agent starts from its chat show up and open on their own.
-  useVisibilityPolling(() => load(), { intervalMs: 4000, immediate: false });
+  useVisibilityPolling(() => load(), { intervalMs: 4000, immediate: false, enabled: !deferred });
   useEffect(() => {
     const scroller = root.current;
     if (!scroller) return;
@@ -145,6 +155,14 @@ export function GameStudio({
   const failure = (error: unknown) => error instanceof TypeError || offline
     ? t('The local game service is not available. Update OpenMotion and try again.')
     : t('The game could not be created: {reason}', { reason: (error as Error).message });
+  const notifyCreateFailure = (error: unknown) => {
+    if (isDeferredP2Error(error)) {
+      setDeferred(true);
+      notify(t('Game Studio is coming in Phase 2.'), 'info');
+    } else {
+      notify(failure(error), 'error');
+    }
+  };
   const started = (
     created: GameCreated,
     options?: { builtInTemplateRemix?: boolean },
@@ -208,7 +226,7 @@ export function GameStudio({
     });
   };
   const submit = async () => {
-    if (!brief || submitting) return;
+    if (!brief || submitting || deferred) return;
     setSubmitting(true);
     const tracked = { brief: { genre, style, setting, orientation, multiplayer: false, playableAd: adBuild, hasPrompt: Boolean(prompt.trim()) } };
     // Choosing options without typing is enough to start: the composed brief becomes the prompt.
@@ -216,11 +234,12 @@ export function GameStudio({
       const created = await gameApi.create({ prompt: prompt.trim() || brief, genre, style, setting, multiplayer: false, orientation, playableAd: adBuild });
       reportGameCreate('brief', { game: created.game, handoff: started(created) }, tracked); setPrompt('');
     }
-    catch (error) { reportGameCreate('brief', { error: createError(error) }, tracked); notify(failure(error), 'error'); }
+    catch (error) { reportGameCreate('brief', { error: createError(error) }, tracked); notifyCreateFailure(error); }
     finally { setSubmitting(false); }
   };
   const remix = async (game: GameCard) => {
     if (game.multiplayer) return;
+    if (deferred) { notify(t('Game Studio is coming in Phase 2.'), 'info'); return; }
     // Community games are not copied: a new original game is briefed from their genre, style and description.
     try {
       const created = game.external
@@ -229,7 +248,7 @@ export function GameStudio({
       const builtInTemplateRemix = isReadyBuiltInTemplate(game);
       reportGameCreate('remix', { game: created.game, handoff: started(created, { builtInTemplateRemix }) }, { source: game });
     }
-    catch (error) { reportGameCreate('remix', { error: createError(error) }, { source: game }); notify(failure(error), 'error'); }
+    catch (error) { reportGameCreate('remix', { error: createError(error) }, { source: game }); notifyCreateFailure(error); }
   };
   const open = (game: GameCard, area: 'game_market' | 'game_sidebar' = 'game_market', position?: number) => {
     reportGameClick(area, 'open_game', game, position === undefined ? {} : { position });
@@ -343,7 +362,12 @@ export function GameStudio({
         </Button>)}</div>
         <h1 className="om-game-headline">{t('Create your own game in minutes')}</h1>
       </section>
-      <section ref={hero} className="om-game-hero" aria-label={t('Describe your game')}>{renderComposer('hero')}</section>
+      <section ref={hero} className="om-game-hero" aria-label={t('Describe your game')}>
+        {deferred ? <div className="om-empty" role="status" data-deferred-p2="true">
+          <p className="om-subtitle">{t('Game Studio is coming in Phase 2.')}</p>
+          <p className="om-muted">{t('Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.')}</p>
+        </div> : renderComposer('hero')}
+      </section>
       <section className="om-game-market" aria-label={t('Game market')}>
         <h2 className="om-title om-game-explore-title">{t('Explore templates')}</h2>
         <div className="om-game-filters">
@@ -375,11 +399,11 @@ export function GameStudio({
 
     </div>
     {/* Kept mounted so it can slide in and out; inert while the inline composer is on screen. */}
-    <div className="om-game-dock" data-visible={!heroVisible} data-expanded={expanded} inert={heroVisible || undefined} aria-hidden={heroVisible || undefined}>{renderComposer('dock')}</div>
+    {!deferred && <div className="om-game-dock" data-visible={!heroVisible} data-expanded={expanded} inert={heroVisible || undefined} aria-hidden={heroVisible || undefined}>{renderComposer('dock')}</div>}
     </div>
 
     {/* The detail page covers the whole window, so it renders outside the workspace frame that clips fixed layers. */}
-    {opened && createPortal(<GameProject key={opened.id} game={opened} offline={offline} onClose={() => setOpenId(null)} onRemix={() => { reportGameClick('game_detail', 'remix_game', opened); void remix(opened); }} onChange={update} onOpenMcp={onOpenMcp} onContinueInSuperAgent={chrome?.openInSuperAgent ? (instruction => { reportGameClick('game_handoff', 'continue_in_agent', opened); continueInSuperAgent(opened, instruction); }) : undefined} onEditInSuperAgent={chrome?.openInSuperAgent ? (() => { reportGameClick('game_detail', 'edit_in_agent', opened); editInSuperAgent(opened); }) : undefined} notify={notify} />, document.body)}
+    {opened && createPortal(<GameProject key={opened.id} game={opened} offline={offline || deferred} onClose={() => setOpenId(null)} onRemix={() => { reportGameClick('game_detail', 'remix_game', opened); void remix(opened); }} onChange={update} onOpenMcp={onOpenMcp} onContinueInSuperAgent={chrome?.openInSuperAgent ? (instruction => { reportGameClick('game_handoff', 'continue_in_agent', opened); continueInSuperAgent(opened, instruction); }) : undefined} onEditInSuperAgent={chrome?.openInSuperAgent ? (() => { reportGameClick('game_detail', 'edit_in_agent', opened); editInSuperAgent(opened); }) : undefined} notify={notify} />, document.body)}
     <StudioToastViewport toasts={toast.toasts} dismissToast={toast.dismissToast} />
   </div>;
 }
