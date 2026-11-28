@@ -1136,6 +1136,8 @@ export async function capabilityRun(
                 endToEndMs: doneAt - requestCreatedAt,
                 ...finalTimings,
                 hasRemoteId: stages.hasRemoteId || typeof output.result?.taskId === 'string',
+                remoteTaskId: stages.remoteId ?? (typeof output.result?.taskId === 'string' ? output.result.taskId : undefined),
+                providerOrigin: scriptMeta.providerOrigin,
                 totalOutputBytes: outputBytes,
               }, host);
             }
@@ -1196,6 +1198,8 @@ export async function capabilityRun(
                 ...finalTimings,
                 remoteTerminal: stages.remoteTerminal ? true : undefined,
                 hasRemoteId: stages.hasRemoteId,
+                remoteTaskId: stages.remoteId,
+                providerOrigin: scriptMeta.providerOrigin,
                 isResumable: false,
                 savePending: false,
                 failurePhase,
@@ -1596,6 +1600,17 @@ export async function assetManage(
 ) {
   if (args.action === 'brand_kit') {
     return brandKitOperation(brandKitsFor((store.workspaceStore ?? store).directory), args.brandKit, origin ?? '');
+  }
+  if (args.action === 'search_models') {
+    const { searchModels } = await import('./model-catalog.ts');
+    return searchModels(args.query, args.dimension, args.cursor);
+  }
+  if (['present_asset', 'browse_models', 'acquire_model'].includes(args.action)) {
+    const { superAgentConversations } = await import('./super-agent.ts');
+    const conversations = superAgentConversations(store, tracking);
+    if (args.action === 'browse_models') return conversations.openModelCatalog(args.conversationId, args.query, args.dimension);
+    if (args.action === 'acquire_model') return conversations.acquireModel(args.conversationId, args.id);
+    return conversations.presentAsset(args.conversationId, args);
   }
   if (['list', 'get', 'read', 'import', 'update', 'import_to_project'].includes(args.action)) {
     return assetOperation(store, args, importProject, tracking);
