@@ -342,3 +342,41 @@ it('renders Link access switch, Update live link when outdated, new_link rotatio
   expect(popover.textContent).toContain(rotatedUrl);
   expect(popover.textContent).toContain('Up to date');
 });
+
+it('shows an actionable error instead of raw Failed to fetch when the local service is unreachable', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/motion-api/settings/account')) {
+        return jsonResponse({ state: 'signed-in', consoleUrl: 'https://open-design.app' });
+      }
+      if (url.includes('/motion-api/web-publish/')) {
+        throw new TypeError('Failed to fetch');
+      }
+      return jsonResponse({});
+    }),
+  );
+
+  await act(async () => {
+    root!.render(
+      <I18nProvider initialLocale="en">
+        <WebPublishPopover compact targetKind="game" targetId="knit-yarn-unravel" title="Knit Yarn Unravel" />
+      </I18nProvider>,
+    );
+  });
+  await flushUi();
+
+  const trigger = container!.querySelector('button.om-web-publish-trigger--compact') as HTMLButtonElement;
+  await act(async () => {
+    trigger.click();
+  });
+  await flushUi();
+
+  const popover = document.body.querySelector('.om-web-publish-popover') as HTMLElement;
+  const alert = popover.querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain(
+    'Could not reach the local OpenMotion service. Make sure the server is running and refresh the page.',
+  );
+  expect(alert?.textContent).not.toBe('Failed to fetch');
+});

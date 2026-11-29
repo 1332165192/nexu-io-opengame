@@ -3917,6 +3917,39 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(viewer?.querySelector('iframe[title="Gate Legion"]')).toBe(trialFrame);
 
   // Closing the last game preview tab collapses the split viewer back to the full homepage
+  // Closing the last game preview tab collapses the split viewer back to the full homepage
+  while (container.querySelector<HTMLButtonElement>('.om-sa-viewer-tab-close')) {
+    const closeTab = container.querySelector<HTMLButtonElement>('.om-sa-viewer-tab-close')!;
+    await act(async () => closeTab.click());
+    await flush();
+  }
+  expect(container.querySelector('.om-sa-viewer')).toBeNull();
+
+  // Clicking "Surprise me" opens the right-hand viewer directly on a game from the feed pool without creating a chat,
+  // and clicking "Next game" switches in-place cleanly without stacking extra tabs.
+  const surpriseHeroBtn = container.querySelector<HTMLButtonElement>('[data-surprise-me-trigger]')!;
+  expect(surpriseHeroBtn).toBeTruthy();
+  await act(async () => surpriseHeroBtn.click());
+  await flush();
+
+  const feedViewer = container.querySelector('.om-sa-viewer');
+  expect(feedViewer).toBeTruthy();
+  expect(feedViewer?.querySelector('[data-game-feed-stage]')).toBeTruthy();
+  expect(chatCreateCalls).toBe(0);
+  const firstFeedGameId = feedViewer?.querySelector('[data-game-feed-stage]')?.getAttribute('data-game-id');
+  expect(firstFeedGameId).toBeTruthy();
+  expect(feedViewer?.querySelectorAll('.om-sa-viewer-tab').length).toBe(1);
+
+  const nextFeedBtn = feedViewer?.querySelector<HTMLButtonElement>('button[aria-label="Next game"]')!;
+  expect(nextFeedBtn).toBeTruthy();
+  await act(async () => nextFeedBtn.click());
+  await flush();
+
+  const secondFeedGameId = feedViewer?.querySelector('[data-game-feed-stage]')?.getAttribute('data-game-id');
+  expect(secondFeedGameId).toBeTruthy();
+  expect(secondFeedGameId).not.toBe(firstFeedGameId);
+  expect(feedViewer?.querySelectorAll('.om-sa-viewer-tab').length).toBe(1);
+
   while (container.querySelector<HTMLButtonElement>('.om-sa-viewer-tab-close')) {
     const closeTab = container.querySelector<HTMLButtonElement>('.om-sa-viewer-tab-close')!;
     await act(async () => closeTab.click());

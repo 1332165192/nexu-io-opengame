@@ -1,5 +1,6 @@
 import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameGenre, type GameRemixOptions, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
 import { motionApi } from '../useWorkspace';
+import { injectGameAudioBridgeText } from './gameAudioPref';
 
 export const genreLabels: Record<GameGenre, string> = gameGenreLabels;
 export const styleLabels: Record<GameStyle, string> = { pixel: 'Pixel art', minimal: 'Minimalist', ascii: 'ASCII art', voxel: 'Voxel', anime: 'Anime', '3d': '3D' };
@@ -120,7 +121,7 @@ export async function playableUrl(game: GameCard) {
     if (!load) throw new Error('Game file is missing.');
     const html = await load();
     if (needsGameService(html)) throw new Error('Start the local game service to play this template.');
-    return URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    return URL.createObjectURL(new Blob([injectGameAudioBridgeText(html)], { type: 'text/html' }));
   }
   return game.playUrl.replace(/^\/api\//, '/motion-api/');
 }

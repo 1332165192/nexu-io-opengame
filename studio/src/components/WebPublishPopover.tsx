@@ -43,6 +43,13 @@ export interface WebPublishPopoverProps {
 
 type ActiveOp = WebPublishMode | 'stop' | null;
 
+function formatPublishError(err: unknown, fallback: string, t: (key: string) => string): string {
+  if (err instanceof WebPublishApiError && err.code === 'NETWORK_ERROR') {
+    return t('Could not reach the local OpenMotion service. Make sure the server is running and refresh the page.');
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
 function mergePublicationStatus(
   prev: WebPublishStatusResponse | null,
   targetKind: WebPublishTargetKind,
@@ -158,7 +165,7 @@ export function WebPublishPopover({
       });
       setStatus(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('Could not check share status'));
+      setError(formatPublishError(err, t('Could not check share status'), t));
     } finally {
       setLoading(false);
     }
@@ -230,7 +237,7 @@ export function WebPublishPopover({
         onNotify?.(t('Cloud preview link updated'), 'info');
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : t('Cloud share operation failed');
+      const msg = formatPublishError(err, t('Cloud share operation failed'), t);
       setError(msg);
       const authRequired = err instanceof WebPublishApiError && (err.status === 401 || err.code === 'AUTH_REQUIRED');
       reportPublish(op, 'failure', { error_kind: authRequired ? 'auth_required' : err instanceof WebPublishApiError && err.status === 409 ? 'conflict' : 'other' });

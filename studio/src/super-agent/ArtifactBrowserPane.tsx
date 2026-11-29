@@ -50,6 +50,8 @@ import {
   rememberInstruction,
   storedInstruction,
 } from '../motion/game/gameCatalog';
+import { GameFeedStage } from '../motion/game/GameFeedStage';
+import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
 import { isMultiplayerGameArtifact } from '../motion/game/gameSuperAgent';
 import { diagnosticsActive, recordBrowserDiagnostic } from '../motion/diagnostics';
 import { lazyWithChunkReload, preloadableLazyWithChunkReload } from '../utils/chunkReload';
@@ -992,6 +994,17 @@ function useIframePreviewBridge({
   };
 }
 
+export interface GameFeedPaneBridge {
+  currentGame: GameCard | null;
+  totalPoolCount: number;
+  transitionDirection: FeedTransitionDirection;
+  cycledNotice: boolean;
+  onNextGame: () => void;
+  onPreviousGame: () => void;
+  onSurpriseMe: () => void;
+  onGameUpdated?: (game: GameCard) => void;
+}
+
 function GameProjectArtifactView({
   artifact,
   bundledMatch,
@@ -1013,6 +1026,11 @@ function GameProjectArtifactView({
   onNotify,
   onGameMeta,
   onBackgroundLoadingChange,
+  gameFeed,
+  canRemixFeed,
+  onFeedReplay,
+  onFeedRemix,
+  onFeedShare,
 }: {
   artifact: SuperAgentArtifact;
   bundledMatch?: GameCard;
@@ -1039,6 +1057,11 @@ function GameProjectArtifactView({
     orientation?: GameCard['orientation'];
   }) => void;
   onBackgroundLoadingChange?: (loading: boolean) => void;
+  gameFeed?: GameFeedPaneBridge;
+  canRemixFeed?: boolean;
+  onFeedReplay?: () => void;
+  onFeedRemix?: () => void;
+  onFeedShare?: () => void;
 }) {
   const { t } = useI18n();
   const projectId = artifact.projectId || '';
@@ -1145,7 +1168,7 @@ function GameProjectArtifactView({
     if (bundledBlobUrl) return bundledBlobUrl;
     if (projectId) {
       const presentedParam = artifact.presentedAt ? `&p=${artifact.presentedAt}` : '';
-      return `/motion-api/games/${encodeURIComponent(projectId)}/play/index.html?rev=${encodeURIComponent(artifact.revision || String(reloadKey))}${presentedParam}&r=${reloadKey}&gameStartup=1&omViewportGuard=1`;
+      return `/motion-api/games/${encodeURIComponent(projectId)}/play/index.html?rev=${encodeURIComponent(artifact.revision || String(reloadKey))}${presentedParam}&r=${reloadKey}&gameStartup=1&omViewportGuard=1&audioBridge=1`;
     }
     return artifact.url || '';
   }, [bundledBlobUrl, projectId, artifact.url, artifact.revision, artifact.presentedAt, reloadKey]);
@@ -1305,8 +1328,16 @@ function GameProjectArtifactView({
   }
 
   const frameKey = `${projectId || artifact.id}:${artifact.revision ?? ''}:${presentedKey}:${reloadKey}`;
+  const resolvedFeedGame =
+    (gameFeed?.currentGame && (gameFeed.currentGame.id === projectId || artifact.id === `game:${gameFeed.currentGame.id}`)
+      ? gameFeed.currentGame
+      : null)
+    ?? gameMeta
+    ?? bundledMatch
+    ?? communityMatch
+    ?? null;
 
-  return (
+  const previewElement = (
     <ProjectPreviewCodeView
       frameKey={frameKey}
       title={artifact.title}
@@ -1377,6 +1408,29 @@ function GameProjectArtifactView({
       ) : null}
     />
   );
+
+  if (isTrial && effectiveMode === 'preview' && gameFeed && resolvedFeedGame && !nonEmbeddableExternal) {
+    return (
+      <GameFeedStage
+        game={resolvedFeedGame}
+        totalPoolCount={Math.max(1, gameFeed.totalPoolCount)}
+        transitionDirection={gameFeed.transitionDirection}
+        cycledNotice={gameFeed.cycledNotice}
+        iframeRef={bridge.iframeRef}
+        canRemix={Boolean(canRemixFeed)}
+        onPrevious={gameFeed.onPreviousGame}
+        onNext={gameFeed.onNextGame}
+        onReplay={onFeedReplay ?? (() => {})}
+        onRemix={onFeedRemix}
+        onShare={onFeedShare}
+        onGameUpdated={gameFeed.onGameUpdated}
+      >
+        {previewElement}
+      </GameFeedStage>
+    );
+  }
+
+  return previewElement;
 }
 
 function BrandKitArtifactView({
@@ -1874,6 +1928,7 @@ export function ArtifactBrowserPane({
   onOpenInGameStudio,
   onOpenInAssets,
   onOpenInBrandKit,
+  gameFeed,
 }: {
   active?: boolean;
   chatId: string | null;
@@ -1908,6 +1963,7 @@ export function ArtifactBrowserPane({
   onOpenInGameStudio?: (projectId: string) => void;
   onOpenInAssets: (assetId: string, versionId?: string) => void;
   onOpenInBrandKit: (kitId?: string) => void;
+  gameFeed?: GameFeedPaneBridge;
 }) {
   const { t } = useI18n();
   const [viewMode, setViewMode] = useState<'preview' | 'code' | 'trailer'>('preview');
@@ -2514,6 +2570,18 @@ export function ArtifactBrowserPane({
               icon={<RemixIcon name="add-line" size={15} />}
             />
           </Tooltip>
+          {gameFeed && (
+            <Tooltip label={t('Surprise me')}>
+              <IconButton
+                variant="plain"
+                className="om-sa-new-tab-btn om-sa-surprise-tab-btn"
+                data-browser-game-surprise
+                aria-label={t('Surprise me')}
+                onClick={() => gameFeed.onSurpriseMe()}
+                icon={<RemixIcon name="gamepad-line" size={15} />}
+              />
+            </Tooltip>
+          )}
         </div>
 
         <div className="om-sa-viewer-win-actions">
@@ -3487,6 +3555,25 @@ export function ArtifactBrowserPane({
                   );
                 })}
               </div>
+
+              {gameFeed && !newTabQuery.trim() && (
+                <Button
+                  variant="plain"
+                  type="button"
+                  className="om-sa-newtab-surprise-card"
+                  data-newtab-game-surprise
+                  onClick={() => gameFeed.onSurpriseMe()}
+                >
+                  <span className="om-sa-newtab-surprise-icon">
+                    <RemixIcon name="gamepad-fill" size={18} />
+                  </span>
+                  <span className="om-sa-newtab-surprise-copy">
+                    <strong>{t('Surprise me')}</strong>
+                    <small>{t('Jump straight into a random game from {count} titles', { count: Math.max(1, gameFeed.totalPoolCount) })}</small>
+                  </span>
+                  <RemixIcon name="arrow-right-up-line" size={16} />
+                </Button>
+              )}
             </div>
 
             {filteredArtifacts.length > 0 && (
@@ -3662,6 +3749,23 @@ export function ArtifactBrowserPane({
             onNotify={onNotify}
             onGameMeta={meta => setGameMetaEntry({ artifactId: activeArtifact.id, ...meta })}
             onBackgroundLoadingChange={setGameFrameBackgroundLoading}
+            gameFeed={gameFeed}
+            canRemixFeed={Boolean(toolbarGameAction)}
+            onFeedReplay={() => setReloadKey(k => k + 1)}
+            onFeedRemix={toolbarGameAction ? () => toolbarGameAction(activeArtifact) : undefined}
+            onFeedShare={() => {
+              const shareBtn = viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger');
+              if (shareBtn) {
+                shareBtn.click();
+                return;
+              }
+              if (externalHref) {
+                const targetUrl = new URL(externalHref, location.href).href;
+                void navigator.clipboard?.writeText(targetUrl).then(() => {
+                  onNotify?.(t('Copied to clipboard'), 'info');
+                }).catch(() => {});
+              }
+            }}
           />
         ) : activeArtifact.kind === 'web' && activeArtifact.url && chatId ? (
           <div className="om-sa-web-stage">

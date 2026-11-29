@@ -1713,3 +1713,30 @@ test('injected viewport guard replays resize for late async listeners after a 0x
   roRecovery.flushRaf();
   assert.equal(roCalls,1);
 });
+
+test('gameHttp injects audio bridge only when audioBridge=1',()=>fixture(async(service,workspace)=>{
+  const {game}=await service.create(brief);
+  const rawHtml='<!doctype html><html><head><title>Audio Test</title></head><body><canvas id="c"></canvas></body></html>';
+  await service.write(game.id,[{path:'index.html',content:rawHtml}]);
+
+  async function fetchEntry(query=''){
+    let status=0;let body='';
+    await gameHttp(
+      {method:'GET',headers:{host:'localhost:4380','sec-fetch-dest':'empty'}} as any,
+      {writeHead(code:number){status=code;},end(chunk?:Buffer|string){body=chunk?chunk.toString():'';}} as any,
+      new URL(`/motion-api/games/${game.id}/play/index.html${query}`,'http://localhost:4380'),
+      workspace,
+      async()=>({}),
+    );
+    return {status,body};
+  }
+
+  const withoutBridge=await fetchEntry('');
+  assert.equal(withoutBridge.status,200);
+  assert.doesNotMatch(withoutBridge.body,/data-om-game-audio-bridge/);
+
+  const withBridge=await fetchEntry('?audioBridge=1');
+  assert.equal(withBridge.status,200);
+  assert.match(withBridge.body,/data-om-game-audio-bridge/);
+  assert.match(withBridge.body,/vela:game-audio/);
+}));
