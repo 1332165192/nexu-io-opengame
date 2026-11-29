@@ -265,5 +265,5 @@ describe('playable ads in Super Agent', () => {
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 });

@@ -884,7 +884,7 @@ function ProjectPreviewCodeView({
                 <Tooltip label={t('Reference file in chat')}>
                   <IconButton
                     variant="ghost"
-                    className="motion-icon-button om-sa-code-attach-btn"
+                    className="motion-icon-button"
                     aria-label={t('Reference file in chat')}
                     disabled={!selectedFile}
                     onClick={() => selectedFile && onAttachFile(selectedFile)}
@@ -906,7 +906,7 @@ function ProjectPreviewCodeView({
               <Tooltip label={t('Download file')}>
                 <IconButton
                   variant="ghost"
-                  className="motion-icon-button om-sa-code-download-btn"
+                  className="motion-icon-button"
                   aria-label={t('Download file')}
                   disabled={!selectedFile || loadingCode}
                   onClick={handleDownloadCode}
@@ -3937,7 +3937,13 @@ export function ArtifactBrowserPane({
             setCloudSection(section);
             setViewMode('cloud');
           }}
-          hasPublished={Boolean(publishSession && (publishSession.published.length > 0 || publishSession.linkUrl))}
+          hasPublished={Boolean(
+            publishSession && (
+              publishSession.published.length > 0
+              || publishSession.linkUrl
+              || publishSession.package?.state === 'ready'
+            ),
+          )}
           targetIcon={gameStudioTargetIcon}
           targetDisplayLabel={gameStudioTargetLabel}
           addressDraft={addressDraft}
@@ -4256,7 +4262,7 @@ export function ArtifactBrowserPane({
                   <Button
                     variant="plain"
                     type="button"
-                    className="om-sa-device-trigger om-sa-cloud-toolbar-btn"
+                    className="om-sa-device-trigger"
                     data-active={viewMode === 'cloud' || undefined}
                     data-constrained={gameMeta?.fullstack || undefined}
                     aria-label={t('Cloud')}

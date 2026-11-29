@@ -689,7 +689,7 @@ export function GameCloudPanel({
                 </Button>
               </div>
 
-              <div className="om-sa-cloud-card om-sa-cloud-binding-card">
+              <div className="om-sa-cloud-card">
                 <div className="om-sa-cloud-card-head om-sa-cloud-card-head-plain">
                   <div className="om-sa-cloud-card-title-stack">
                     <div className="om-sa-cloud-fn-title">
@@ -792,7 +792,7 @@ export function GameCloudPanel({
                     initialFocus={false}
                     aria-label={t('Manage')}
                     tooltip={t('Manage')}
-                    className="om-sa-cloud-manage-popover"
+                    className="om-sa-cloud-popover"
                     trigger={
                       <Button variant="plain" type="button" className="om-sa-cloud-btn">
                         <span>{t('Manage')}</span>
@@ -888,22 +888,28 @@ export function GameCloudPanel({
 
                 {databaseSubView === 'table' && (
                   <>
-                    <div className="om-sa-cloud-search">
-                      <RemixIcon name="search-line" size={14} />
-                      <input
-                        data-panel-search-input
-                        value={tableSearch}
-                        onChange={e => setTableSearch(e.target.value)}
-                        placeholder={t('Filter rows in {table}…', { table: selectedTable })}
-                        aria-label={t('Filter table rows')}
-                      />
-                    </div>
+                    {(activeRawRows.length > 0 || tableSearch.length > 0) && (
+                      <div className="om-sa-cloud-search">
+                        <RemixIcon name="search-line" size={14} />
+                        <input
+                          data-panel-search-input
+                          value={tableSearch}
+                          onChange={e => setTableSearch(e.target.value)}
+                          placeholder={t('Filter rows in {table}…', { table: selectedTable })}
+                          aria-label={t('Filter table rows')}
+                        />
+                      </div>
+                    )}
                     {filteredTableRows.length === 0 ? (
                       <div className="om-sa-cloud-empty">
                         <RemixIcon name="stack-line" size={22} />
-                        <strong>{t('No tables yet')}</strong>
-                        <p className="om-muted">{t('Tables appear as soon as your app saves information.')}</p>
-                        {onSendAgentPrompt && (
+                        <strong>{tableSearch ? t('No matching rows') : t('No rows yet')}</strong>
+                        <p className="om-muted">
+                          {tableSearch
+                            ? t('Try a different filter keyword.')
+                            : t('Rows appear as soon as your app writes to this table.')}
+                        </p>
+                        {!tableSearch && onSendAgentPrompt && (
                           <Button
                             variant="plain"
                             type="button"
@@ -1094,7 +1100,9 @@ export function GameCloudPanel({
                             <span>{t('Copy SQL')}</span>
                           </Button>
                         </div>
-                        <CodeViewer content={selectedTable === 'game_rooms' && tables.multiplayerMigrationSql ? tables.multiplayerMigrationSql : tables.migrationSql} language="sql" />
+                        <div className="om-sa-cloud-code-frame">
+                          <CodeViewer content={selectedTable === 'game_rooms' && tables.multiplayerMigrationSql ? tables.multiplayerMigrationSql : tables.migrationSql} language="sql" compact maxHeight={260} />
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1102,7 +1110,9 @@ export function GameCloudPanel({
 
                 {databaseSubView === 'json' && (
                   <div className="om-sa-cloud-json-view">
-                    <CodeViewer content={JSON.stringify(filteredTableRows, null, 2)} language="json" />
+                    <div className="om-sa-cloud-code-frame">
+                      <CodeViewer content={JSON.stringify(filteredTableRows, null, 2)} language="json" compact maxHeight={320} />
+                    </div>
                   </div>
                 )}
               </div>
@@ -1162,16 +1172,18 @@ export function GameCloudPanel({
                     ))}
                   </div>
                 </div>
-                <div className="om-sa-cloud-search">
-                  <RemixIcon name="search-line" size={14} />
-                  <input
-                    data-panel-search-input
-                    value={playerSearch}
-                    onChange={e => setPlayerSearch(e.target.value)}
-                    placeholder={t('Search player nickname, email or ID…')}
-                    aria-label={t('Search players')}
-                  />
-                </div>
+                {((tables?.player_profiles?.length ?? 0) > 0 || playerSearch.length > 0) && (
+                  <div className="om-sa-cloud-search">
+                    <RemixIcon name="search-line" size={14} />
+                    <input
+                      data-panel-search-input
+                      value={playerSearch}
+                      onChange={e => setPlayerSearch(e.target.value)}
+                      placeholder={t('Search player nickname, email or ID…')}
+                      aria-label={t('Search players')}
+                    />
+                  </div>
+                )}
                 {filteredPlayers.length === 0 ? (
                   <div className="om-sa-cloud-empty">
                     <RemixIcon name="group-line" size={22} />
@@ -1375,38 +1387,41 @@ export function GameCloudPanel({
               <div className="om-sa-cloud-card">
                 <div className="om-sa-cloud-card-head">
                   <strong>{t('Isolated Environment')}</strong>
-                  <span className="om-sa-cloud-badge" data-tone={osStatus?.runtimeState === 'running' ? 'ok' : 'neutral'}>
-                    {osStatus?.runtimeState ?? status?.runtime?.state ?? 'stopped'}
-                  </span>
+                  {(() => {
+                    const effectiveState = osStatus?.runtimeState ?? status?.runtime?.state ?? 'stopped';
+                    const tone = effectiveState === 'running' ? 'ok' : effectiveState === 'prerequisites_missing' ? 'warn' : 'neutral';
+                    const label = effectiveState === 'running'
+                      ? t('Stack Running')
+                      : effectiveState === 'prerequisites_missing'
+                        ? t('Setup Required')
+                        : t('Stack Stopped');
+                    return (
+                      <span className="om-sa-cloud-badge" data-tone={tone}>
+                        {label}
+                      </span>
+                    );
+                  })()}
                 </div>
                 <div className="om-sa-cloud-flat-list">
-                  <div className="om-sa-cloud-flat-row">
-                    <div className="om-sa-cloud-row-copy">
-                      <strong>{t('Project Slug & Workdir')}</strong>
-                      <small><code>{osStatus?.projectSlug || status?.projectRef}</code> · <code>{osStatus?.isolationDir || status?.isolationDir || 'backend'}/</code></small>
-                    </div>
+                  <div className="om-sa-cloud-flat-row om-sa-cloud-kv-row">
+                    <strong>{t('Project Slug & Workdir')}</strong>
+                    <small><code>{osStatus?.projectSlug || status?.projectRef}</code> · <code>{osStatus?.isolationDir || status?.isolationDir || 'backend'}/</code></small>
                   </div>
-                  <div className="om-sa-cloud-flat-row">
-                    <div className="om-sa-cloud-row-copy">
-                      <strong>{t('Host Runtime')}</strong>
-                      <small>Node {osStatus?.nodeVersion ?? '—'} · {osStatus?.platform ?? '—'} ({osStatus?.arch ?? '—'})</small>
-                    </div>
+                  <div className="om-sa-cloud-flat-row om-sa-cloud-kv-row">
+                    <strong>{t('Host Runtime')}</strong>
+                    <small>Node {osStatus?.nodeVersion ?? '—'} · {osStatus?.platform ?? '—'} ({osStatus?.arch ?? '—'})</small>
                   </div>
                   {osStatus?.ports && (
-                    <div className="om-sa-cloud-flat-row">
-                      <div className="om-sa-cloud-row-copy">
-                        <strong>{t('Isolated Ports')}</strong>
-                        <small>API: {osStatus.ports.api} · Postgres: {osStatus.ports.db} · Studio: {osStatus.ports.studio}</small>
-                      </div>
+                    <div className="om-sa-cloud-flat-row om-sa-cloud-kv-row">
+                      <strong>{t('Isolated Ports')}</strong>
+                      <small>API {osStatus.ports.api} · Postgres {osStatus.ports.db} · Studio {osStatus.ports.studio}</small>
                     </div>
                   )}
-                  <div className="om-sa-cloud-flat-row">
-                    <div className="om-sa-cloud-row-copy">
-                      <strong>{t('Prerequisites')}</strong>
-                      <small>
-                        Supabase CLI: {osStatus?.cliInstalled ? t('Installed') : t('Missing')} · Docker: {osStatus?.dockerRunning ? t('Running') : t('Stopped')}
-                      </small>
-                    </div>
+                  <div className="om-sa-cloud-flat-row om-sa-cloud-kv-row">
+                    <strong>{t('Prerequisites')}</strong>
+                    <small>
+                      Supabase CLI: {osStatus?.cliInstalled ? t('Installed') : t('Missing')} · Docker: {osStatus?.dockerRunning ? t('Running') : t('Stopped')}
+                    </small>
                   </div>
                 </div>
               </div>
@@ -1532,32 +1547,32 @@ export function GameCloudPanel({
                   />
                 </div>
                 <div className="om-sa-cloud-form">
-                  <div className="om-sa-cloud-field">
-                    <span>{t('Transport Mode')}</span>
-                    <Select
-                      label={t('Multiplayer Transport')}
-                      value={multiplayerTransportDraft}
-                      onCommit={value => setMultiplayerTransportDraft(value as GameMultiplayerTransport)}
-                      options={[
-                        { value: 'none', label: t('Disabled') },
-                        { value: 'supabase-realtime', label: t('Supabase Realtime (Phoenix Channels + game_rooms)') },
-                        { value: 'openmotion-ws', label: t('OpenMotion Room WebSocket (/rooms/:id)') },
-                        { value: 'custom-ws', label: t('Custom WebSocket Server') },
-                      ]}
-                    />
-                  </div>
-                  <div className="om-sa-cloud-anti-grid">
+                  <div className="om-sa-cloud-two-col-asymmetric">
+                    <div className="om-sa-cloud-field">
+                      <span>{t('Transport Mode')}</span>
+                      <Select
+                        label={t('Multiplayer Transport')}
+                        value={multiplayerTransportDraft}
+                        onCommit={value => setMultiplayerTransportDraft(value as GameMultiplayerTransport)}
+                        options={[
+                          { value: 'none', label: t('Disabled') },
+                          { value: 'supabase-realtime', label: t('Supabase Realtime (Phoenix Channels + game_rooms)') },
+                          { value: 'openmotion-ws', label: t('OpenMotion Room WebSocket (/rooms/:id)') },
+                          { value: 'custom-ws', label: t('Custom WebSocket Server') },
+                        ]}
+                      />
+                    </div>
                     <label className="om-sa-cloud-field">
                       <span>{t('Max Players per Room')}</span>
                       <input type="number" min={2} max={32} value={multiplayerMaxPlayersDraft} onChange={e => setMultiplayerMaxPlayersDraft(e.target.value)} />
                     </label>
-                    {multiplayerTransportDraft === 'custom-ws' && (
-                      <label className="om-sa-cloud-field">
-                        <span>{t('Custom WebSocket URL')}</span>
-                        <input type="url" value={multiplayerRoomUrlDraft} onChange={e => setMultiplayerRoomUrlDraft(e.target.value)} placeholder="wss://rooms.example.com" />
-                      </label>
-                    )}
                   </div>
+                  {multiplayerTransportDraft === 'custom-ws' && (
+                    <label className="om-sa-cloud-field">
+                      <span>{t('Custom WebSocket URL')}</span>
+                      <input type="url" value={multiplayerRoomUrlDraft} onChange={e => setMultiplayerRoomUrlDraft(e.target.value)} placeholder="wss://rooms.example.com" />
+                    </label>
+                  )}
                 </div>
                 <div className="om-sa-cloud-conn-actions">
                   <Button variant="plain" type="button" className="om-sa-cloud-btn om-sa-cloud-btn-primary" disabled={busy} onClick={() => void handleSaveMultiplayer()}>

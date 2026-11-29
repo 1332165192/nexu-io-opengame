@@ -1603,6 +1603,19 @@ export function ConversationStream({
     && chatMessages.some(message => message.role === 'assistant' && message.status !== 'streaming'),
   );
   const hasPublishedWorkflow = Boolean(activePublish?.status?.tone === 'done');
+  const workflowPublishState = useMemo(() => {
+    if (!activePublish) return null;
+    return {
+      platformId: activePublish.platformId,
+      stepIndex: activePublish.stepIndex,
+      view: activePublish.view,
+      statusTone: activePublish.status?.tone,
+      statusKey: activePublish.status?.key,
+      linkUrl: activePublish.linkUrl,
+      publishedPlatforms: activePublish.published ?? [],
+      packageReady: activePublish.package?.state === 'ready',
+    };
+  }, [activePublish]);
   const showNextSteps = Boolean(
     chat
     && !hasModeLanding
@@ -1621,11 +1634,12 @@ export function ConversationStream({
       chat,
       activeArtifacts,
       gameBackend: latestGameBackend,
+      publishState: workflowPublishState,
       hasPublished: hasPublishedWorkflow,
       locale,
     });
     return resolveNextStepWorkflow(ctx, { t, locale, maxItems: 5 });
-  }, [showNextSteps, chat, activeArtifacts, latestGameBackend, hasPublishedWorkflow, locale, t]);
+  }, [showNextSteps, chat, activeArtifacts, latestGameBackend, workflowPublishState, hasPublishedWorkflow, locale, t]);
   const changeLandingOptions = (patch: Partial<ModeComposerOptions>) => {
     const hasRemix = Boolean(modeOptionsRef.current.gameTemplate);
     updateModeOptions(patch);
@@ -1865,7 +1879,7 @@ export function ConversationStream({
 
       <div
         ref={listRef}
-        className="om-sa-messages om-scroll-reveal"
+        className="om-sa-messages"
         onScroll={handleMessagesScroll}
       >
         {loading ? (
