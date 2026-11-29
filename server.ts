@@ -87,7 +87,7 @@ import { scenarioHttp } from './gateway/scenario-http.ts';
 import { designHttp } from './design-projects.ts';
 
 const sharedStore = new WorkspaceStore();
-export type Service = { trackingHosts?: Map<string, { host: HostContext; createdAt: number }>; diagnostics?: { running: boolean; lastExport: number; events: number; window: number }; studio?: Studio; runtimeRoot?: string; nativeRoot?: string; ffmpeg?: boolean; ffmpegPromise?: Promise<boolean>; poller?: AdaptivePoller; switching?: boolean; studioPort?: number; browser?: WorkspaceBrowser; editorToken?: string; ensureStudio?: (projectId?: string) => Promise<Studio>; launchStudio?: (directory: string, port: number) => Promise<Studio>; phase1?: Phase1Service; phase1Mutation?: Promise<void>; tracking?: OmTracking; localGamePreview?: (id: string, search?: string) => string };
+export type Service = { trackingHosts?: Map<string, { host: HostContext; createdAt: number }>; diagnostics?: { running: boolean; lastExport: number; events: number; window: number }; studio?: Studio; runtimeRoot?: string; nativeRoot?: string; ffmpeg?: boolean; ffmpegPromise?: Promise<boolean>; poller?: Pick<AdaptivePoller, 'nudge'>; switching?: boolean; studioPort?: number; browser?: WorkspaceBrowser; editorToken?: string; ensureStudio?: (projectId?: string) => Promise<Studio>; launchStudio?: (directory: string, port: number) => Promise<Studio>; phase1?: Phase1Service; phase1Mutation?: Promise<void>; tracking?: OmTracking; localGamePreview?: (id: string, search?: string) => string };
 const service: Service = {};
 const working = new Set<string>();
 const runningExports = new Map<string, AbortController>();
@@ -1893,6 +1893,18 @@ export async function startServer(store = sharedStore, port = Number(process.env
     phase1: () => ensurePhase1(store, context, origin),
     runtimeRoot,
   });
+  // A model, transcript or automation tick can wait on a remote service. Keep
+  // claiming exports independently so that an unrelated tick cannot starve them.
+  const renderPoller = new AdaptivePoller({
+    activeIntervalMs: 500,
+    idleIntervalsMs: [1500, 3500, 5000],
+    unref: true,
+    run: async () => {
+      await renderNext(store, runtimeRoot, context.tracking);
+      return runningExports.size > 0;
+    },
+    onError: error => console.error('Export queue could not be processed', error),
+  });
   const poller = new AdaptivePoller({
     activeIntervalMs: 500,
     idleIntervalsMs: [1500, 3500, 5000],
@@ -1900,7 +1912,6 @@ export async function startServer(store = sharedStore, port = Number(process.env
     run: async () => {
       let triggeredCount = 0;
       await Promise.allSettled([
-        renderNext(store, runtimeRoot, context.tracking).catch(error => console.error(error.message)),
         gateway.tick().catch(() => console.error('Model gateway queue could not be processed')),
         transcriptsFor(store).tick().catch(() => console.error('Transcription queue could not be processed')),
         (async () => {
@@ -1913,7 +1924,8 @@ export async function startServer(store = sharedStore, port = Number(process.env
       return working.size > 0 || runningExports.size > 0 || gateway.active.size > 0 || triggeredCount > 0;
     },
   });
-  context.poller = poller;
+  context.poller = { nudge() { renderPoller.nudge(); poller.nudge(); } };
+  renderPoller.start();
   poller.start();
 
   const rootDir = (store.workspaceStore ?? store).directory;
@@ -1948,6 +1960,7 @@ export async function startServer(store = sharedStore, port = Number(process.env
       };
     },
     close: async () => {
+      renderPoller.stop();
       poller.stop();
       if (warmupTimer) {
         clearTimeout(warmupTimer);
