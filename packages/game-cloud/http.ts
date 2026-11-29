@@ -15,11 +15,13 @@ import {
   deleteStorageBucket,
   deleteStorageObject,
   enableGameCloud,
+  executeGameCloudSql,
   inspectGameCloudTables,
   invokeGameCloudAi,
   invokeGameCloudFunction,
   listAiProviders,
   listCloudProviders,
+  listGameCloudRlsPolicies,
   listProjectApiKeys,
   listProjectSecrets,
   listStorageBuckets,
@@ -47,7 +49,7 @@ function scopeForRoute(subPath: string, method: string): GameCloudApiKeyScope {
   if (subPath.startsWith('/usage')) return 'usage';
   if (subPath.startsWith('/ai')) return 'ai';
   if (subPath.startsWith('/functions')) return 'functions';
-  if (subPath.startsWith('/tables')) return 'db';
+  if (subPath.startsWith('/tables') || subPath.startsWith('/sql') || subPath.startsWith('/policies')) return 'db';
   if (subPath.startsWith('/mcp')) return 'mcp';
   void method;
   return 'os';
@@ -192,6 +194,16 @@ export async function gameCloudHttp(
 
     if (subPath === '/tables' && req.method === 'GET') {
       return json(200, await inspectGameCloudTables(gameDir, workspace, gameId));
+    }
+
+    if (subPath === '/sql' && req.method === 'POST') {
+      const body = await readBody(req, 256 * 1024);
+      const sql = typeof body?.sql === 'string' ? body.sql : (typeof body?.query === 'string' ? body.query : '');
+      return json(200, await executeGameCloudSql(gameDir, workspace, gameId, sql));
+    }
+
+    if (subPath === '/policies' && req.method === 'GET') {
+      return json(200, await listGameCloudRlsPolicies(gameDir, workspace, gameId));
     }
 
     if (subPath === '/functions/invoke' && req.method === 'POST') {

@@ -1,6 +1,6 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { ModelAssetPreview } from '../motion/ModelAssetPreview';
 import { ModelCatalogView, type CatalogDimension } from './ModelCatalogView';
 import { GameAssetPreview } from '../motion/gameAssetPreview';
@@ -84,11 +84,20 @@ import {
   OPEN_CLOUD_SECTION_EVENT,
   type GameCloudSectionId,
 } from './cloudSections';
+import {
+  consumePendingStudioNavigation,
+  OPEN_STUDIO_NAV_EVENT,
+  PENDING_STUDIO_NAV_KEY,
+  type StudioDatabaseSubPage,
+  type StudioDatabaseSubView,
+  type StudioNavigationTarget,
+} from './studioNavigation';
 import { GameCloudPanel } from './GameCloudPanel';
 import { GamePublishPanel } from './gamePublish/GamePublishPanel';
 import { buildGamePublishOpenInput, isTrialGameArtifact, resolveGameCloudTarget, resolvePublishableGameId } from './gamePublish/gamePublishEntry';
 import { gamePublishActions, useGamePublishSession, type GamePublishChooseOptions } from './gamePublish/gamePublishStore';
-import { GameStudioTopbar, type GameStudioTabId } from './GameStudioTopbar';
+import { GameFeedNudgeCarousel, type FeedNudgeItem } from '../motion/game/GameFeedNudgeCarousel';
+import { GameStudioTopbar, type GameStudioTabId, type GameStudioTabRole } from './GameStudioTopbar';
 import {
   captureSuperAgentPreviewSnapshot,
   readSuperAgentFileContent,
@@ -1004,6 +1013,11 @@ function PreviewConsoleDrawer({
   entries,
   errorCount,
   filter,
+  height,
+  resizing,
+  onResizeStart,
+  onStepHeight,
+  onResetHeight,
   onChangeFilter,
   onAttachErrors,
   onFixWithAgent,
@@ -1013,6 +1027,11 @@ function PreviewConsoleDrawer({
   entries: BrowserConsoleEntry[];
   errorCount: number;
   filter: PreviewConsoleFilter;
+  height: number;
+  resizing: boolean;
+  onResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onStepHeight: (delta: number) => void;
+  onResetHeight: () => void;
   onChangeFilter: (next: PreviewConsoleFilter) => void;
   onAttachErrors: () => void;
   onFixWithAgent?: () => void;
@@ -1027,7 +1046,33 @@ function PreviewConsoleDrawer({
   }, [entries, filter]);
 
   return (
-    <div className="om-sa-console-drawer" role="region" aria-label={t('Console & errors')}>
+    <div
+      className="om-sa-console-drawer"
+      role="region"
+      aria-label={t('Console & errors')}
+      data-resizing={resizing || undefined}
+      style={{ height: `${height}px`, flexBasis: `${height}px` }}
+    >
+      <div
+        className="om-sa-console-resizer"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label={t('Resize console')}
+        tabIndex={0}
+        onPointerDown={onResizeStart}
+        onDoubleClick={onResetHeight}
+        onKeyDown={event => {
+          if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            onStepHeight(24);
+          } else if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            onStepHeight(-24);
+          }
+        }}
+      >
+        <span className="om-sa-console-resizer-grip" aria-hidden="true" />
+      </div>
       <div className="om-sa-console-head">
         <div className="om-sa-console-title">
           <RemixIcon name="terminal-box-fill" size={14} />
@@ -1367,6 +1412,7 @@ function GameProjectArtifactView({
   onCloseAnnotate,
   onNotify,
   cloudSection,
+  cloudNavTarget,
   onCloudSectionChange,
   onOpenCodeFile,
   onAttachFile,
@@ -1404,6 +1450,7 @@ function GameProjectArtifactView({
   onCloseAnnotate: () => void;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
   cloudSection?: GameCloudSectionId;
+  cloudNavTarget?: { table?: string; view?: StudioDatabaseSubView; subpage?: StudioDatabaseSubPage; seq: number } | null;
   onCloudSectionChange?: (section: GameCloudSectionId) => void;
   onOpenCodeFile?: (filePath: string) => void;
   onAttachFile?: (filePath: string) => void;
@@ -1416,6 +1463,7 @@ function GameProjectArtifactView({
     orientation?: GameCard['orientation'];
     fullstack?: boolean;
     playableAd?: boolean;
+    backendSignature?: string;
   }) => void;
   onBackgroundLoadingChange?: (loading: boolean) => void;
   gameFeed?: GameFeedPaneBridge;
@@ -1481,6 +1529,14 @@ function GameProjectArtifactView({
         const trailerUrl = found?.trailer?.status === 'ready' && found.trailer.videoUrl
           ? found.trailer.videoUrl.replace(/^\/api\//, '/motion-api/')
           : null;
+        const backendSignature = found?.backend
+          ? JSON.stringify({
+              p: found.backend.provider,
+              r: found.backend.rlsEnabled,
+              t: found.backend.tables,
+              f: found.backend.functions,
+            })
+          : '';
         onGameMeta?.({
           trailerUrl,
           source: found?.source ?? (bundledMatch ? 'template' : 'mine'),
@@ -1488,6 +1544,7 @@ function GameProjectArtifactView({
           orientation: (found ?? bundledMatch)?.orientation,
           fullstack: found?.fullstack === true,
           playableAd: (found ?? bundledMatch)?.playableAd === true,
+          backendSignature,
         });
       })
       .catch(() => {
@@ -1693,6 +1750,7 @@ function GameProjectArtifactView({
         gameTitle={gameMeta?.title || artifact.title}
         playableAd={gameMeta?.playableAd ?? artifact.playableAd}
         activeSection={cloudSection}
+        navigationTarget={cloudNavTarget}
         onSectionChange={onCloudSectionChange}
         onNotify={onNotify}
         onOpenCodeFile={onOpenCodeFile}
@@ -2470,6 +2528,7 @@ export function ArtifactBrowserPane({
   const effectivePreviewBrowserSessionId = previewBrowserSessionId || fallbackPreviewSessionIdRef.current;
   const [viewMode, setViewMode] = useState<'preview' | 'cloud' | 'code' | 'trailer'>('preview');
   const [cloudSection, setCloudSection] = useState<GameCloudSectionId>(() => consumePendingCloudSection() ?? 'overview');
+  const [cloudNavTarget, setCloudNavTarget] = useState<{ table?: string; view?: StudioDatabaseSubView; subpage?: StudioDatabaseSubPage; seq: number } | null>(null);
   const [gameMetaEntry, setGameMetaEntry] = useState<{
     artifactId: string;
     trailerUrl: string | null;
@@ -2478,6 +2537,23 @@ export function ArtifactBrowserPane({
     orientation?: GameCard['orientation'];
     fullstack?: boolean;
     playableAd?: boolean;
+    backendSignature?: string;
+  } | null>(null);
+  const [tabUpdateNudges, setTabUpdateNudges] = useState<Array<{
+    id: string;
+    tab: GameStudioTabId;
+    icon: string;
+    label: string;
+    badge: string;
+    tone: 'accent' | 'neutral';
+  }>>([]);
+  const prevTabUpdateSnapRef = useRef<{
+    artifactId: string;
+    fullstack: boolean;
+    backendSignature: string;
+    hasPublished: boolean;
+    hasTrailer: boolean;
+    revision: string;
   } | null>(null);
   const [gameFrameBackgroundLoading, setGameFrameBackgroundLoading] = useState(false);
   const [viewport, setViewport] = useState<DesignViewportId>('desktop');
@@ -2520,6 +2596,54 @@ export function ArtifactBrowserPane({
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [consoleFilter, setConsoleFilter] = useState<PreviewConsoleFilter>('all');
   const [consoleEntries, setConsoleEntries] = useState<BrowserConsoleEntry[]>([]);
+  const [consoleHeight, setConsoleHeight] = useState<number>(() => {
+    try {
+      const saved = Number(window.sessionStorage.getItem('om_sa_console_height'));
+      if (Number.isFinite(saved) && saved >= 100 && saved <= 560) return Math.round(saved);
+    } catch {
+      // Ignore storage access errors.
+    }
+    return 200;
+  });
+  const [consoleResizing, setConsoleResizing] = useState(false);
+  const clampConsoleHeight = useCallback((next: number) => {
+    const viewerHeight = viewerRef.current?.clientHeight || 720;
+    const maxH = Math.max(180, Math.min(560, Math.round(viewerHeight * 0.72)));
+    return Math.max(100, Math.min(maxH, Math.round(next)));
+  }, []);
+  const persistConsoleHeight = useCallback((next: number) => {
+    const clamped = clampConsoleHeight(next);
+    setConsoleHeight(clamped);
+    try {
+      window.sessionStorage.setItem('om_sa_console_height', String(clamped));
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, [clampConsoleHeight]);
+  const handleConsoleResizeStart = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = consoleHeight;
+    setConsoleResizing(true);
+    document.body.style.cursor = 'ns-resize';
+    let latest = startHeight;
+    const onMove = (moveEvent: PointerEvent) => {
+      latest = clampConsoleHeight(startHeight + (startY - moveEvent.clientY));
+      setConsoleHeight(latest);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      document.body.style.cursor = '';
+      setConsoleResizing(false);
+      persistConsoleHeight(latest);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }, [clampConsoleHeight, consoleHeight, persistConsoleHeight]);
   const [capturingScreenshot, setCapturingScreenshot] = useState(false);
   const [compactToolbar, setCompactToolbar] = useState(false);
   const viewerRef = useRef<HTMLElement>(null);
@@ -3732,21 +3856,17 @@ export function ArtifactBrowserPane({
 
             <div className="om-sa-browser-menu-row">
               <span className="om-sa-browser-menu-label">{t('Appearance')}</span>
-              <div className="om-sa-browser-menu-seg" role="group" aria-label={t('Appearance')}>
-                {(['auto', 'light', 'dark'] as BrowserColorScheme[]).map(scheme => (
-                  <Button
-                    key={scheme}
-                    variant="plain"
-                    type="button"
-                    className="om-sa-browser-seg-btn"
-                    data-active={webColorScheme === scheme || undefined}
-                    onClick={() => void handleBrowserCommand('set-color-scheme', scheme)}
-                  >
-                    {scheme === 'light' && <RemixIcon name="sun-fill" size={12} />}
-                    {scheme === 'dark' && <RemixIcon name="moon-fill" size={12} />}
-                    <span>{t(scheme === 'auto' ? 'Auto' : scheme === 'light' ? 'Light' : 'Dark')}</span>
-                  </Button>
-                ))}
+              <div className="om-sa-browser-menu-select">
+                <Select
+                  label={t('Appearance')}
+                  value={webColorScheme}
+                  options={[
+                    { value: 'auto', label: t('Auto') },
+                    { value: 'light', label: t('Light') },
+                    { value: 'dark', label: t('Dark') },
+                  ]}
+                  onCommit={value => void handleBrowserCommand('set-color-scheme', value as BrowserColorScheme)}
+                />
               </div>
             </div>
 
@@ -3819,6 +3939,13 @@ export function ArtifactBrowserPane({
   const hasTrailerView = Boolean(!showNewTab && activeArtifact?.kind === 'game-project' && gameMeta?.trailerUrl);
   const hasCloudView = Boolean(!showNewTab && activeArtifact?.kind === 'game-project' && activeGameProjectId && !isGameTrial);
   const hasCloudActive = Boolean(hasCloudView && gameMeta?.fullstack);
+  const hasPublished = Boolean(
+    publishSession && (
+      publishSession.published.length > 0
+      || publishSession.linkUrl
+      || publishSession.package?.state === 'ready'
+    ),
+  );
   const activeGameStudioTab: GameStudioTabId =
     publishPanelOpen && hasPublishView
       ? 'publish'
@@ -3829,6 +3956,169 @@ export function ArtifactBrowserPane({
           : viewMode === 'trailer' && hasTrailerView
             ? 'trailer'
             : 'preview';
+
+  const isOwnedWorkspaceTab = useCallback((tab: SuperAgentArtifact) => (
+    (tab.kind === 'game-project' || tab.kind === 'design-project' || tab.kind === 'motion-project')
+    && Boolean(tab.projectId)
+    && !localPreviewArtifactIds?.has(tab.id)
+    && !isTrialGameArtifact(tab)
+  ), [localPreviewArtifactIds]);
+
+  const workingTabId = useMemo(() => {
+    const owned = openTabs.filter(isOwnedWorkspaceTab);
+    if (!owned.length) return null;
+    let best = owned[0];
+    let bestTime = best.presentedAt ?? best.createdAt ?? 0;
+    for (let i = 1; i < owned.length; i += 1) {
+      const candidate = owned[i];
+      const ts = candidate.presentedAt ?? candidate.createdAt ?? 0;
+      if (ts >= bestTime) {
+        best = candidate;
+        bestTime = ts;
+      }
+    }
+    return best.id;
+  }, [isOwnedWorkspaceTab, openTabs]);
+
+  const tabRoleFor = useCallback((tab: SuperAgentArtifact): GameStudioTabRole => {
+    if (workingTabId && tab.id === workingTabId) return 'working';
+    if (isOwnedWorkspaceTab(tab)) return 'project';
+    if (tab.kind === 'game-project') return 'explore';
+    if (tab.kind === 'web') return 'web';
+    return null;
+  }, [isOwnedWorkspaceTab, workingTabId]);
+
+  useEffect(() => {
+    if (!isGameStudio || showNewTab || !activeArtifact || isGameTrial || activeArtifact.kind !== 'game-project' || !activeGameProjectId) {
+      prevTabUpdateSnapRef.current = null;
+      setTabUpdateNudges([]);
+      return;
+    }
+    const nextSnap = {
+      artifactId: activeArtifact.id,
+      fullstack: Boolean(gameMeta?.fullstack),
+      backendSignature: gameMeta?.backendSignature ?? '',
+      hasPublished,
+      hasTrailer: Boolean(gameMeta?.trailerUrl),
+      revision: activeArtifact.revision ?? '',
+    };
+    const prev = prevTabUpdateSnapRef.current;
+    if (!prev || prev.artifactId !== nextSnap.artifactId) {
+      // Wait for initial gameMeta hydration before snapshotting, or seed once meta arrives.
+      if (gameMeta) {
+        prevTabUpdateSnapRef.current = nextSnap;
+      }
+      setTabUpdateNudges([]);
+      return;
+    }
+
+    const additions: Array<{
+      id: string;
+      tab: GameStudioTabId;
+      icon: string;
+      label: string;
+      badge: string;
+      tone: 'accent' | 'neutral';
+    }> = [];
+
+    if (!prev.fullstack && nextSnap.fullstack && activeGameStudioTab !== 'cloud') {
+      additions.push({
+        id: 'tab-update:cloud',
+        tab: 'cloud',
+        icon: 'stack-line',
+        label: t('Online data & cloud ready'),
+        badge: t('Open Cloud'),
+        tone: 'accent',
+      });
+    } else if (
+      prev.backendSignature
+      && nextSnap.backendSignature
+      && prev.backendSignature !== nextSnap.backendSignature
+      && activeGameStudioTab !== 'cloud'
+    ) {
+      additions.push({
+        id: 'tab-update:cloud',
+        tab: 'cloud',
+        icon: 'stack-line',
+        label: t('Cloud backend updated'),
+        badge: t('Open Cloud'),
+        tone: 'accent',
+      });
+    }
+
+    if (!prev.hasTrailer && nextSnap.hasTrailer && activeGameStudioTab !== 'trailer') {
+      additions.push({
+        id: 'tab-update:trailer',
+        tab: 'trailer',
+        icon: 'film-line',
+        label: t('Game trailer ready'),
+        badge: t('Watch'),
+        tone: 'accent',
+      });
+    }
+
+    if (!prev.hasPublished && nextSnap.hasPublished && activeGameStudioTab !== 'publish') {
+      additions.push({
+        id: 'tab-update:publish',
+        tab: 'publish',
+        icon: 'upload-2-line',
+        label: t('Publish link ready'),
+        badge: t('Open Publish'),
+        tone: 'accent',
+      });
+    }
+
+    if (
+      additions.length === 0
+      && prev.revision
+      && nextSnap.revision
+      && prev.revision !== nextSnap.revision
+      && activeGameStudioTab !== 'code'
+      && hasModeSwitch
+    ) {
+      additions.push({
+        id: 'tab-update:code',
+        tab: 'code',
+        icon: 'code-s-slash-line',
+        label: t('Project files updated'),
+        badge: t('View Code'),
+        tone: 'neutral',
+      });
+    }
+
+    prevTabUpdateSnapRef.current = nextSnap;
+    if (additions.length > 0) {
+      setTabUpdateNudges(current => {
+        const byId = new Map(current.map(item => [item.id, item]));
+        for (const item of additions) byId.set(item.id, item);
+        return [...byId.values()];
+      });
+    }
+  }, [
+    activeArtifact,
+    activeGameProjectId,
+    activeGameStudioTab,
+    gameMeta,
+    hasModeSwitch,
+    hasPublished,
+    isGameStudio,
+    isGameTrial,
+    showNewTab,
+    t,
+  ]);
+
+  useEffect(() => {
+    setTabUpdateNudges(current => (
+      current.some(item => item.tab === activeGameStudioTab)
+        ? current.filter(item => item.tab !== activeGameStudioTab)
+        : current
+    ));
+  }, [activeGameStudioTab]);
+
+  const updatedStudioTabs = useMemo(
+    () => new Set<GameStudioTabId>(tabUpdateNudges.map(item => item.tab)),
+    [tabUpdateNudges],
+  );
   const gameStudioTargetIcon = showNewTab || !activeArtifact
     ? 'global-line'
     : artifactTabIcon(activeArtifact.kind, activeArtifact.filePath || activeArtifact.title, activeArtifact.mimeType);
@@ -3858,6 +4148,63 @@ export function ArtifactBrowserPane({
     }
     setViewMode(nextTab);
   };
+
+  useEffect(() => {
+    const applyStudioNavigation = (target: StudioNavigationTarget) => {
+      if (!activeArtifact) return;
+      if (activeArtifact.kind === 'game-project' && isGameTrial) return;
+      if (target.kind === 'cloud') {
+        if (activeArtifact.kind !== 'game-project') return;
+        if (publishPanelOpen) gamePublishActions.close(activeArtifact.id);
+        setCloudSection(target.section);
+        if (target.table || target.view || target.subpage) {
+          setCloudNavTarget({ table: target.table, view: target.view, subpage: target.subpage, seq: Date.now() });
+        }
+        setViewMode('cloud');
+      } else if (target.kind === 'code') {
+        if (activeArtifact.kind !== 'game-project' && activeArtifact.kind !== 'design-project') return;
+        if (publishPanelOpen) gamePublishActions.close(activeArtifact.id);
+        setViewMode('code');
+        if (target.filePath) {
+          setRequestedCodeFile({ artifactId: activeArtifact.id, path: target.filePath, seq: Date.now() });
+        }
+      } else if (target.kind === 'publish') {
+        if (activeArtifact.kind !== 'game-project') return;
+        handleSelectGameStudioTab('publish');
+      } else if (target.kind === 'trailer') {
+        if (activeArtifact.kind !== 'game-project') return;
+        if (publishPanelOpen) gamePublishActions.close(activeArtifact.id);
+        setViewMode('trailer');
+      } else if (target.kind === 'preview') {
+        if (publishPanelOpen) gamePublishActions.close(activeArtifact.id);
+        setViewMode('preview');
+      }
+      try {
+        window.sessionStorage.removeItem(PENDING_STUDIO_NAV_KEY);
+      } catch {
+        // Ignore storage error.
+      }
+    };
+
+    if (
+      activeArtifact
+      && !(activeArtifact.kind === 'game-project' && isGameTrial)
+      && (activeArtifact.kind === 'game-project' || activeArtifact.kind === 'design-project')
+    ) {
+      const pending = consumePendingStudioNavigation();
+      if (pending) {
+        applyStudioNavigation(pending);
+      }
+    }
+
+    const onStudioNav = (event: Event) => {
+      const target = (event as CustomEvent<StudioNavigationTarget>).detail;
+      if (!target) return;
+      applyStudioNavigation(target);
+    };
+    window.addEventListener(OPEN_STUDIO_NAV_EVENT, onStudioNav);
+    return () => window.removeEventListener(OPEN_STUDIO_NAV_EVENT, onStudioNav);
+  }, [activeArtifact, isGameTrial, publishPanelOpen, handleSelectGameStudioTab]);
 
   const motionToolsNode = !showNewTab && activeArtifact?.kind === 'motion-project' && activeArtifact.projectId ? (
     <div className="om-sa-tool-group">
@@ -3931,19 +4278,17 @@ export function ArtifactBrowserPane({
           hasTrailerView={hasTrailerView}
           hasCloudView={hasCloudView}
           hasCloudActive={hasCloudActive}
+          updatedTabs={updatedStudioTabs}
+          workingTabId={workingTabId}
+          workingTabRunning={Boolean(chatRunning && workingTabId)}
+          tabRoleFor={tabRoleFor}
           activeCloudSection={cloudSection}
           onOpenCloudSection={section => {
             if (publishPanelOpen && activeArtifact) gamePublishActions.close(activeArtifact.id);
             setCloudSection(section);
             setViewMode('cloud');
           }}
-          hasPublished={Boolean(
-            publishSession && (
-              publishSession.published.length > 0
-              || publishSession.linkUrl
-              || publishSession.package?.state === 'ready'
-            ),
-          )}
+          hasPublished={hasPublished}
           targetIcon={gameStudioTargetIcon}
           targetDisplayLabel={gameStudioTargetLabel}
           addressDraft={addressDraft}
@@ -4669,6 +5014,7 @@ export function ArtifactBrowserPane({
             onCloseAnnotate={() => setAnnotateActive(false)}
             onNotify={onNotify}
             cloudSection={cloudSection}
+            cloudNavTarget={cloudNavTarget}
             onCloudSectionChange={setCloudSection}
             onOpenCodeFile={filePath => {
               if (publishPanelOpen && activeArtifact) gamePublishActions.close(activeArtifact.id);
@@ -4806,11 +5152,34 @@ export function ArtifactBrowserPane({
             />
           );
         })()}
+        {isGameStudio && !isGameTrial && !publishPanelOpen && !consoleOpen && tabUpdateNudges.length > 0 && (
+          <GameFeedNudgeCarousel
+            items={tabUpdateNudges.map<FeedNudgeItem>(nudge => ({
+              id: nudge.id,
+              icon: nudge.icon,
+              label: nudge.label,
+              badge: nudge.badge,
+              tone: nudge.tone,
+              onAction: () => {
+                setTabUpdateNudges(current => current.filter(item => item.id !== nudge.id));
+                handleSelectGameStudioTab(nudge.tab);
+              },
+            }))}
+            visible
+            ariaLabel={t('Tab updates')}
+            onDismiss={() => setTabUpdateNudges([])}
+          />
+        )}
         {consoleOpen && supportsAnnotate && !publishPanelOpen && (
           <PreviewConsoleDrawer
             entries={consoleEntries}
             errorCount={webErrorCount}
             filter={consoleFilter}
+            height={consoleHeight}
+            resizing={consoleResizing}
+            onResizeStart={handleConsoleResizeStart}
+            onStepHeight={delta => persistConsoleHeight(consoleHeight + delta)}
+            onResetHeight={() => persistConsoleHeight(200)}
             onChangeFilter={setConsoleFilter}
             onAttachErrors={() => handleAttachConsoleErrors(false)}
             onFixWithAgent={isMultiplayerGame ? undefined : () => handleAttachConsoleErrors(true)}

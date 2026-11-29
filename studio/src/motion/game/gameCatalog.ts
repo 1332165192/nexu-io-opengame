@@ -405,6 +405,33 @@ export type GameBackendPushResponse = {
   deployedFunctions: string[];
 };
 
+export type GameBackendSqlResult = {
+  ok: true;
+  source: 'supabase-remote' | 'supabase-local';
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+  rowCount: number;
+  durationMs: number;
+  notice?: string;
+};
+
+export type GameBackendRlsPolicy = {
+  name: string;
+  table: string;
+  command: string;
+  permissive: string;
+  roles: string[];
+  usingExpr: string | null;
+  checkExpr: string | null;
+  source: 'live' | 'migration';
+};
+
+export type GameBackendPoliciesResponse = {
+  source: 'live' | 'migration';
+  policies: GameBackendRlsPolicy[];
+  notice?: string;
+};
+
 const patchJson = (body: unknown): RequestInit => ({
   method: 'PATCH',
   headers: { 'Content-Type': 'application/json' },
@@ -425,6 +452,10 @@ export const gameBackendApi = {
     motionApi<GameBackendSummary>(`/games/${encodeURIComponent(id)}/backend/runtime/reset`, json({})),
   check: (id: string) => motionApi<GameBackendCheckReport>(`/games/${encodeURIComponent(id)}/backend/check`),
   tables: (id: string) => motionApi<GameBackendTablesResponse>(`/games/${encodeURIComponent(id)}/backend/tables`),
+  executeSql: (id: string, sql: string) =>
+    motionApi<GameBackendSqlResult>(`/games/${encodeURIComponent(id)}/backend/sql`, json({ sql })),
+  policies: (id: string) =>
+    motionApi<GameBackendPoliciesResponse>(`/games/${encodeURIComponent(id)}/backend/policies`),
   invokeFunction: (id: string, slug: string, payload?: Record<string, unknown>) =>
     motionApi<GameBackendInvokeResponse>(`/games/${encodeURIComponent(id)}/backend/functions/invoke`, json({ slug, ...(payload ? { payload } : {}) })),
   pushRemote: (id: string) =>

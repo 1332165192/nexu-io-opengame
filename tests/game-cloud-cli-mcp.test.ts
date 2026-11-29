@@ -248,6 +248,27 @@ test('Cloud storage, secrets vault, AI metering, OS status, CLI, and project-bou
   assert.equal(searchRes.status, 200);
   assert.ok(Array.isArray(searchRes.body.results));
 
+  // RLS policies inspection over HTTP + CLI, and SQL validation over HTTP
+  const policiesRes = await apiJson(`${origin}/motion-api/games/${encodeURIComponent(gameId)}/backend/policies`);
+  assert.equal(policiesRes.status, 200);
+  assert.ok(Array.isArray(policiesRes.body.policies));
+  assert.ok(policiesRes.body.policies.length > 0);
+  assert.equal(policiesRes.body.source, 'migration');
+
+  const emptySqlRes = await apiJson(`${origin}/motion-api/games/${encodeURIComponent(gameId)}/backend/sql`, {
+    method: 'POST',
+    body: JSON.stringify({ query: '   ' }),
+  });
+  assert.equal(emptySqlRes.status, 400);
+
+  let cliPoliciesOut = '';
+  await runGameCloudCli(['db', 'policies', '--game', gameId, '--workspace', workspace], {
+    write: s => { cliPoliciesOut += s; },
+  });
+  const parsedPolicies = JSON.parse(cliPoliciesOut);
+  assert.ok(Array.isArray(parsedPolicies.policies));
+  assert.ok(parsedPolicies.policies.length > 0);
+
   // Verify full server.ts handler allows Bearer om_cloud_* POST without same-origin header
   const fullServer = createServer((req, res) => void handler(req, res));
   await new Promise<void>(resolve => fullServer.listen(0, '127.0.0.1', resolve));
@@ -295,5 +316,10 @@ test('Cloud storage, secrets vault, AI metering, OS status, CLI, and project-bou
   });
   const stdioReply = JSON.parse(stdioOut.trim().split('\n')[0]!);
   assert.equal(stdioReply.id, 11);
-  assert.equal(stdioReply.result.tools.length, 12);
+  assert.equal(stdioReply.result.tools.length, 16);
+  const toolNames = new Set((stdioReply.result.tools as Array<{ name: string }>).map(t => t.name));
+  assert.ok(toolNames.has('cloud_db_sql'));
+  assert.ok(toolNames.has('cloud_db_policies'));
+  assert.ok(toolNames.has('cloud_config_update'));
+  assert.ok(toolNames.has('cloud_push'));
 }));

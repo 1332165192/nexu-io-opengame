@@ -24,9 +24,11 @@ import {
 } from '../motion/game/gameCatalog';
 import {
   AUTH_PROVIDER_ITEMS,
+  buildSupabaseConsoleUrls,
   formatBytes,
   formatRunDuration,
   formatShortTime,
+  parseSupabaseEnvSnippet,
   providerDisplayLabel,
   SERVER_FUNCTIONS,
   summarizePayloadEntries,
@@ -36,6 +38,12 @@ import {
   type TableName,
 } from './cloud/cloudTypes';
 import { GameCloudAiView } from './cloud/GameCloudAiView';
+import {
+  GameCloudDatabaseSettingsView,
+  GameCloudPoliciesView,
+  GameCloudSqlEditorView,
+  type DatabaseSubPage,
+} from './cloud/GameCloudDatabaseSubpages';
 import { GameCloudEnableWizard } from './cloud/GameCloudEnableWizard';
 import { GameCloudIntegrationsView } from './cloud/GameCloudIntegrationsView';
 import { GameCloudStorageView } from './cloud/GameCloudStorageView';
@@ -50,6 +58,7 @@ export interface GameCloudPanelProps {
   gameTitle: string;
   playableAd?: boolean;
   activeSection?: GameCloudSectionId;
+  navigationTarget?: { table?: string; view?: DatabaseSubView; subpage?: DatabaseSubPage; seq: number } | null;
   onSectionChange?: (section: GameCloudSectionId) => void;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
   onOpenCodeFile?: (filePath: string) => void;
@@ -57,11 +66,22 @@ export interface GameCloudPanelProps {
   onBackendUpdated?: () => void;
 }
 
+const VALID_TABLE_NAMES = new Set<TableName>([
+  'player_profiles',
+  'game_saves',
+  'leaderboard_scores',
+  'game_runs',
+  'game_rooms',
+]);
+
+const VALID_DATABASE_VIEWS = new Set<DatabaseSubView>(['table', 'schema', 'json']);
+
 export function GameCloudPanel({
   gameId,
   gameTitle,
   playableAd,
   activeSection: controlledSection,
+  navigationTarget,
   onSectionChange,
   onNotify,
   onOpenCodeFile,
@@ -100,16 +120,30 @@ export function GameCloudPanel({
   const [osStatus, setOsStatus] = useState<GameCloudOsStatus | null>(null);
 
   const [manageOpen, setManageOpen] = useState(false);
+  const [databaseSubPage, setDatabaseSubPage] = useState<DatabaseSubPage>('overview');
+  const [enablingModule, setEnablingModule] = useState<string | null>(null);
   const [playerSearch, setPlayerSearch] = useState('');
   const [playerFilter, setPlayerFilter] = useState<AuthPlayerFilter>('all');
   const [selectedTable, setSelectedTable] = useState<TableName>('leaderboard_scores');
   const [databaseSubView, setDatabaseSubView] = useState<DatabaseSubView>('table');
   const [tableSearch, setTableSearch] = useState('');
 
+  useEffect(() => {
+    if (!navigationTarget) return;
+    setDatabaseSubPage(navigationTarget.subpage ?? 'overview');
+    if (navigationTarget.table && VALID_TABLE_NAMES.has(navigationTarget.table as TableName)) {
+      setSelectedTable(navigationTarget.table as TableName);
+    }
+    if (navigationTarget.view && VALID_DATABASE_VIEWS.has(navigationTarget.view)) {
+      setDatabaseSubView(navigationTarget.view);
+    }
+  }, [navigationTarget?.seq]);
+
   const [providerDraft, setProviderDraft] = useState<GameBackendProvider>('supabase-local');
   const [projectUrlDraft, setProjectUrlDraft] = useState('');
   const [anonKeyDraft, setAnonKeyDraft] = useState('');
   const [patDraft, setPatDraft] = useState('');
+  const [envPasteDraft, setEnvPasteDraft] = useState('');
   const [customApiUrlDraft, setCustomApiUrlDraft] = useState('');
   const [customRealtimeUrlDraft, setCustomRealtimeUrlDraft] = useState('');
   const [customApiKeyDraft, setCustomApiKeyDraft] = useState('');
@@ -177,6 +211,7 @@ export function GameCloudPanel({
 
   useEffect(() => {
     setManageOpen(false);
+    setDatabaseSubPage('overview');
   }, [activeSection, gameId]);
 
   const playerById = useMemo(() => {
@@ -219,6 +254,11 @@ export function GameCloudPanel({
     if (!q) return GAME_CLOUD_SECTIONS;
     return searchCloudSections(q, t);
   }, [navSearch, t]);
+
+  const supabaseConsoleUrls = useMemo(
+    () => buildSupabaseConsoleUrls(projectUrlDraft || status?.projectUrl),
+    [projectUrlDraft, status?.projectUrl],
+  );
 
   const handleEnableCloud = async (patch: GameBackendConfigPatch) => {
     setBusy(true);
@@ -392,6 +432,26 @@ export function GameCloudPanel({
     }
   };
 
+  const applySupabaseEnvPaste = (raw: string, quietIfEmpty = false) => {
+    const parsed = parseSupabaseEnvSnippet(raw);
+    if (parsed.rejectedSecret) {
+      onNotify?.(t('Secret / service_role keys cannot be used here. Copy NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY or Legacy anon key instead.'), 'error');
+    }
+    const filled = Boolean(parsed.projectUrl || parsed.publicKey || parsed.pat);
+    if (parsed.projectUrl) setProjectUrlDraft(parsed.projectUrl);
+    if (parsed.publicKey) setAnonKeyDraft(parsed.publicKey);
+    if (parsed.pat) setPatDraft(parsed.pat);
+    if (filled) {
+      setEnvPasteDraft('');
+      onNotify?.(t('Auto-filled Supabase connection fields from snippet'), 'info');
+      return true;
+    }
+    if (!quietIfEmpty && !parsed.rejectedSecret) {
+      onNotify?.(t('No Supabase URL or public key found in snippet'), 'error');
+    }
+    return false;
+  };
+
   if (playableAd) {
     return (
       <div className="om-sa-cloud-stage">
@@ -509,7 +569,7 @@ export function GameCloudPanel({
             <Button
               variant="plain"
               type="button"
-              className="om-sa-cloud-btn"
+              className="om-sa-cloud-btn om-sa-cloud-btn-primary"
               onClick={() => {
                 setProviderDraft('supabase');
                 setActiveSection('settings');
@@ -521,18 +581,23 @@ export function GameCloudPanel({
           )}
         </div>
       </div>
+      {runtime.state === 'prerequisites_missing' && (
+        <p className="om-sa-cloud-runtime-note">
+          {t('No local install needed to use free Supabase Cloud — click Connect Remote Cloud. Local Docker/CLI is optional for offline sandbox only.')}
+        </p>
+      )}
       {runtime.state === 'prerequisites_missing' && (runtime.setupCommands?.length ?? 0) > 0 && (
         <details className="om-sa-cloud-setup-details">
           <summary className="om-sa-cloud-setup-summary">
             <RemixIcon name="arrow-right-s-line" size={14} className="om-sa-cloud-setup-chevron" />
-            <span>{t('View technical details')}</span>
+            <span>{t('Optional: install local sandbox tools')}</span>
             {(runtime.missingPrerequisites?.length ?? 0) > 0 && (
               <span className="om-sa-cloud-setup-count">{runtime.missingPrerequisites!.length}</span>
             )}
           </summary>
           <div className="om-sa-cloud-setup-box">
             <small>
-              {t('Missing local tools: {tools}. Run these commands once, or connect a remote Supabase project in Connection:', {
+              {t('Optional for offline local Postgres only ({tools}). To use remote Supabase Cloud without installing anything locally, click Connect Remote Cloud (Cloud → Settings):', {
                 tools: (runtime.missingPrerequisites ?? []).join(', '),
               })}
             </small>
@@ -555,6 +620,75 @@ export function GameCloudPanel({
       )}
     </div>
   ) : null;
+
+  const handleEnableModule = (
+    moduleKey: 'database' | 'auth' | 'storage' | 'functions',
+    prompt: string,
+    fallbackPatch: GameBackendConfigPatch,
+  ) => {
+    setEnablingModule(moduleKey);
+    if (onSendAgentPrompt) {
+      onSendAgentPrompt(prompt);
+      onNotify?.(t('Sent setup request to chat'), 'info');
+      window.setTimeout(() => {
+        setEnablingModule(prev => (prev === moduleKey ? null : prev));
+      }, 1500);
+      return;
+    }
+    void handleUpdateConfig(fallbackPatch).finally(() => {
+      setEnablingModule(prev => (prev === moduleKey ? null : prev));
+    });
+  };
+
+  const renderModuleEnableGate = (opts: {
+    moduleKey: 'database' | 'auth' | 'storage' | 'functions';
+    icon: string;
+    title: string;
+    subtitle: string;
+    details: string;
+    prompt: string;
+    fallbackPatch: GameBackendConfigPatch;
+  }) => {
+    const isEnabling = enablingModule === opts.moduleKey || busy;
+    return (
+      <div className="om-sa-cloud-section">
+        <div className="om-sa-cloud-page-head">
+          <div />
+          <div className="om-sa-cloud-toolbar-right">
+            <IconButton
+              variant="ghost"
+              className="motion-icon-button"
+              aria-label={t('Refresh')}
+              disabled={busy}
+              onClick={() => void refresh(true)}
+              icon={<RemixIcon name="refresh-line" size={15} />}
+            />
+          </div>
+        </div>
+        <div className="om-sa-cloud-module-gate">
+          <span className="om-sa-cloud-hero-icon">
+            <RemixIcon name={opts.icon} size={22} />
+          </span>
+          <h3>{t(opts.title)}</h3>
+          <p className="om-muted">{t(opts.subtitle)}</p>
+          <Button
+            variant="plain"
+            type="button"
+            className="om-sa-cloud-btn om-sa-cloud-btn-primary om-sa-cloud-gate-cta"
+            disabled={isEnabling}
+            onClick={() => handleEnableModule(opts.moduleKey, opts.prompt, opts.fallbackPatch)}
+          >
+            <RemixIcon name="sparkling-line" size={14} />
+            <span>{isEnabling ? t('Enabling…') : t('Enable')}</span>
+          </Button>
+          <details className="om-sa-cloud-gate-details">
+            <summary>{t('See more details')}</summary>
+            <p className="om-muted">{t(opts.details)}</p>
+          </details>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="om-sa-cloud-stage om-sa-cloud-shell">
@@ -765,7 +899,66 @@ export function GameCloudPanel({
             </div>
           )}
 
-          {activeSection === 'database' && (
+          {activeSection === 'database' && status?.capabilities?.database === false && renderModuleEnableGate({
+            moduleKey: 'database',
+            icon: 'stack-line',
+            title: "Save your app's data",
+            subtitle: 'Player profiles, saves, and leaderboards — stored and ready to show back.',
+            details: 'Enabling Database asks Super Agent to configure tables, row-level security policies, and GameBridge read/write sync via Cloud CLI & MCP. You can also connect your own Supabase project step by step in chat.',
+            prompt: `Enable Database for ${gameTitle}: update Cloud configuration with database enabled via Cloud CLI/MCP, verify tables and RLS policies, and guide me step by step if external Supabase credentials are needed.`,
+            fallbackPatch: { capabilities: { database: true, leaderboard: true } },
+          })}
+
+          {activeSection === 'database' && status?.capabilities?.database !== false && databaseSubPage === 'sql-editor' && (
+            <GameCloudSqlEditorView
+              gameId={gameId}
+              gameTitle={gameTitle}
+              migrationSql={selectedTable === 'game_rooms' && tables?.multiplayerMigrationSql ? tables.multiplayerMigrationSql : tables?.migrationSql}
+              refreshing={busy}
+              onBack={() => setDatabaseSubPage('overview')}
+              onRefresh={() => void refresh(true)}
+              onOpenSettings={() => {
+                setProviderDraft('supabase');
+                setActiveSection('settings');
+              }}
+              onSendAgentPrompt={onSendAgentPrompt}
+              onCopy={textToCopy => void handleCopyText(textToCopy)}
+              onNotify={onNotify}
+            />
+          )}
+
+          {activeSection === 'database' && status?.capabilities?.database !== false && databaseSubPage === 'policies' && (
+            <GameCloudPoliciesView
+              gameId={gameId}
+              gameTitle={gameTitle}
+              refreshing={busy}
+              onBack={() => setDatabaseSubPage('overview')}
+              onRefreshParent={() => void refresh(true)}
+              onSendAgentPrompt={onSendAgentPrompt}
+            />
+          )}
+
+          {activeSection === 'database' && status?.capabilities?.database !== false && databaseSubPage === 'db-settings' && (
+            <GameCloudDatabaseSettingsView
+              gameId={gameId}
+              gameTitle={gameTitle}
+              status={status}
+              tables={tables}
+              usageSummary={usageSummary}
+              busy={busy}
+              onBack={() => setDatabaseSubPage('overview')}
+              onRefresh={() => void refresh(true)}
+              onOpenSettings={() => {
+                setProviderDraft('supabase');
+                setActiveSection('settings');
+              }}
+              onResetDb={() => void handleRuntimeAction('reset')}
+              onSendAgentPrompt={onSendAgentPrompt}
+              onNotify={onNotify}
+            />
+          )}
+
+          {activeSection === 'database' && status?.capabilities?.database !== false && databaseSubPage === 'overview' && (
             <div className="om-sa-cloud-section">
               <div className="om-sa-cloud-page-head">
                 <div>
@@ -773,6 +966,14 @@ export function GameCloudPanel({
                   <p className="om-muted">{t('View and manage the data stored in your app.')}</p>
                 </div>
                 <div className="om-sa-cloud-toolbar-right">
+                  <IconButton
+                    variant="ghost"
+                    className="motion-icon-button"
+                    aria-label={t('Refresh')}
+                    disabled={busy}
+                    onClick={() => void refresh(true)}
+                    icon={<RemixIcon name="refresh-line" size={15} />}
+                  />
                   {onSendAgentPrompt && (
                     <Button
                       variant="plain"
@@ -801,17 +1002,15 @@ export function GameCloudPanel({
                     }
                   >
                     <div className="om-sa-cloud-manage-menu" role="menu">
-                      {onOpenCodeFile && (
-                        <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); onOpenCodeFile(migrationPath); }}>
-                          <RemixIcon name="code-s-slash-line" size={14} />
-                          <span>{t('SQL editor')}</span>
-                        </Button>
-                      )}
+                      <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); setDatabaseSubPage('sql-editor'); }}>
+                        <RemixIcon name="code-s-slash-line" size={14} />
+                        <span>{t('SQL editor')}</span>
+                      </Button>
                       <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); setActiveSection('functions'); }}>
                         <RemixIcon name="flashlight-line" size={14} />
                         <span>{t('Edge functions')}</span>
                       </Button>
-                      <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); setActiveSection('security'); }}>
+                      <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); setDatabaseSubPage('policies'); }}>
                         <RemixIcon name="shield-check-line" size={14} />
                         <span>{t('Policies')}</span>
                       </Button>
@@ -821,14 +1020,47 @@ export function GameCloudPanel({
                           <span>{t('Reset DB')}</span>
                         </Button>
                       )}
-                      <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); setActiveSection('settings'); }}>
+                      <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); setDatabaseSubPage('db-settings'); }}>
                         <RemixIcon name="settings-3-line" size={14} />
-                        <span>{t('Settings')}</span>
+                        <span>{t('Database settings')}</span>
                       </Button>
                     </div>
                   </Popover>
                 </div>
               </div>
+
+              {status?.provider === 'supabase' && tables && !tables.liveConnected && (
+                <div className="om-sa-cloud-hitl-banner">
+                  <div className="om-sa-cloud-row-copy">
+                    <strong>{t('Finish connecting Supabase to load live data')}</strong>
+                    <small>{t('Add your Project URL & Anon Key in Settings, push schema or run SQL, then click Refresh to inspect live tables.')}</small>
+                  </div>
+                  <div className="om-sa-cloud-toolbar-right">
+                    {onSendAgentPrompt && (
+                      <Button
+                        variant="plain"
+                        type="button"
+                        className="om-sa-cloud-btn om-sa-cloud-btn-primary"
+                        onClick={() => onSendAgentPrompt(`Guide me step by step (one step at a time) to connect my Supabase project to ${gameTitle}, initialize the database tables, and refresh live data here.`)}
+                      >
+                        <RemixIcon name="sparkling-line" size={13} />
+                        <span>{t('Guide me in Chat')}</span>
+                      </Button>
+                    )}
+                    <Button
+                      variant="plain"
+                      type="button"
+                      className="om-sa-cloud-btn"
+                      onClick={() => {
+                        setProviderDraft('supabase');
+                        setActiveSection('settings');
+                      }}
+                    >
+                      <span>{t('Open Settings')}</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               <div className="om-sa-cloud-summary-band">
                 <div className="om-sa-cloud-summary-stat">
@@ -1119,12 +1351,32 @@ export function GameCloudPanel({
             </div>
           )}
 
-          {activeSection === 'users' && (
+          {activeSection === 'users' && status?.capabilities?.auth === false && renderModuleEnableGate({
+            moduleKey: 'auth',
+            icon: 'group-line',
+            title: 'Add user accounts',
+            subtitle: 'Let players sign in with guest, email, or platform login, with a profile for each person.',
+            details: 'Enabling Users asks Super Agent to turn on auth in Cloud config via CLI/MCP and wire guest-first login plus lossless account upgrade in GameBridge.',
+            prompt: `Enable User Accounts & Auth for ${gameTitle}: update Cloud configuration with auth enabled via Cloud CLI/MCP and wire guest-first sign-in and account upgrade UI.`,
+            fallbackPatch: { capabilities: { auth: true } },
+          })}
+
+          {activeSection === 'users' && status?.capabilities?.auth !== false && (
             <div className="om-sa-cloud-section">
               <div className="om-sa-cloud-page-head">
                 <div>
                   <h2>{t('Users')}</h2>
                   <p className="om-muted">{t('Guest-first lossless upgrade & player directory.')}</p>
+                </div>
+                <div className="om-sa-cloud-toolbar-right">
+                  <IconButton
+                    variant="ghost"
+                    className="motion-icon-button"
+                    aria-label={t('Refresh')}
+                    disabled={busy}
+                    onClick={() => void refresh(true)}
+                    icon={<RemixIcon name="refresh-line" size={15} />}
+                  />
                 </div>
               </div>
 
@@ -1213,7 +1465,17 @@ export function GameCloudPanel({
             </div>
           )}
 
-          {activeSection === 'storage' && (
+          {activeSection === 'storage' && status?.capabilities?.storage === false && renderModuleEnableGate({
+            moduleKey: 'storage',
+            icon: 'folder-3-line',
+            title: 'Store files & media',
+            subtitle: 'Player avatars, replays, and user-uploaded assets — organized in buckets.',
+            details: 'Enabling Storage asks Super Agent to enable Cloud storage buckets via CLI/MCP and wire upload/download helpers.',
+            prompt: `Enable Cloud Storage for ${gameTitle}: update Cloud configuration with storage enabled via Cloud CLI/MCP and create an initial assets bucket.`,
+            fallbackPatch: { capabilities: { storage: true } },
+          })}
+
+          {activeSection === 'storage' && status?.capabilities?.storage !== false && (
             <GameCloudStorageView
               gameId={gameId}
               gameTitle={gameTitle}
@@ -1246,12 +1508,32 @@ export function GameCloudPanel({
             />
           )}
 
-          {activeSection === 'functions' && (
+          {activeSection === 'functions' && status?.capabilities?.functions === false && renderModuleEnableGate({
+            moduleKey: 'functions',
+            icon: 'flashlight-line',
+            title: 'Run server-side logic',
+            subtitle: 'Verify scores, exchange platform logins, and keep secret logic off the client.',
+            details: 'Enabling Edge Functions asks Super Agent to enable server functions via Cloud CLI/MCP and wire verified endpoints.',
+            prompt: `Enable Edge Functions for ${gameTitle}: update Cloud configuration with functions enabled via Cloud CLI/MCP and wire server-side score verification.`,
+            fallbackPatch: { capabilities: { functions: true } },
+          })}
+
+          {activeSection === 'functions' && status?.capabilities?.functions !== false && (
             <div className="om-sa-cloud-section">
               <div className="om-sa-cloud-page-head">
                 <div>
                   <h2>{t('Edge functions')}</h2>
                   <p className="om-muted">{t('Deploy edge functions to handle complex business logic with real-time verification.')}</p>
+                </div>
+                <div className="om-sa-cloud-toolbar-right">
+                  <IconButton
+                    variant="ghost"
+                    className="motion-icon-button"
+                    aria-label={t('Refresh')}
+                    disabled={busy}
+                    onClick={() => void refresh(true)}
+                    icon={<RemixIcon name="refresh-line" size={15} />}
+                  />
                 </div>
               </div>
 
@@ -1340,6 +1622,16 @@ export function GameCloudPanel({
                   <h2>{t('Security')}</h2>
                   <p className="om-muted">{t('Row-level security policies, secret leak scans, and compliance checks.')}</p>
                 </div>
+                <div className="om-sa-cloud-toolbar-right">
+                  <IconButton
+                    variant="ghost"
+                    className="motion-icon-button"
+                    aria-label={t('Refresh')}
+                    disabled={busy}
+                    onClick={() => void refresh(true)}
+                    icon={<RemixIcon name="refresh-line" size={15} />}
+                  />
+                </div>
               </div>
 
               {checkReport && (
@@ -1381,6 +1673,16 @@ export function GameCloudPanel({
                 <div>
                   <h2>{t('OS & Runtime')}</h2>
                   <p className="om-muted">{t('Isolated backend workspace, local stack lifecycle, ports, and diagnostics.')}</p>
+                </div>
+                <div className="om-sa-cloud-toolbar-right">
+                  <IconButton
+                    variant="ghost"
+                    className="motion-icon-button"
+                    aria-label={t('Refresh')}
+                    disabled={busy}
+                    onClick={() => void refresh(true)}
+                    icon={<RemixIcon name="refresh-line" size={15} />}
+                  />
                 </div>
               </div>
 
@@ -1435,6 +1737,16 @@ export function GameCloudPanel({
                   <h2>{t('Usage')}</h2>
                   <p className="om-muted">{t('Metered requests, storage capacity, Edge calls, MCP invocations, and AI credits.')}</p>
                 </div>
+                <div className="om-sa-cloud-toolbar-right">
+                  <IconButton
+                    variant="ghost"
+                    className="motion-icon-button"
+                    aria-label={t('Refresh')}
+                    disabled={busy}
+                    onClick={() => void refresh(true)}
+                    icon={<RemixIcon name="refresh-line" size={15} />}
+                  />
+                </div>
               </div>
 
               <div className="om-sa-cloud-kpi-grid">
@@ -1465,6 +1777,16 @@ export function GameCloudPanel({
                   <h2>{t('Settings')}</h2>
                   <p className="om-muted">{t('Provider connections, Supabase BYOK, custom endpoints, and multiplayer transport.')}</p>
                 </div>
+                <div className="om-sa-cloud-toolbar-right">
+                  <IconButton
+                    variant="ghost"
+                    className="motion-icon-button"
+                    aria-label={t('Refresh')}
+                    disabled={busy}
+                    onClick={() => void refresh(true)}
+                    icon={<RemixIcon name="refresh-line" size={15} />}
+                  />
+                </div>
               </div>
 
               <div className="om-sa-cloud-card">
@@ -1490,18 +1812,184 @@ export function GameCloudPanel({
                   </div>
                   {providerDraft === 'supabase' && (
                     <>
-                      <label className="om-sa-cloud-field">
-                        <span>{t('Supabase Project URL')}</span>
-                        <input type="url" value={projectUrlDraft} onChange={e => setProjectUrlDraft(e.target.value)} placeholder="https://xxxxx.supabase.co" />
-                      </label>
-                      <label className="om-sa-cloud-field">
-                        <span>{t('Supabase Anon Key')}</span>
-                        <input type="password" value={anonKeyDraft} onChange={e => setAnonKeyDraft(e.target.value)} placeholder={status?.anonKeyConfigured ? '•••••••• (configured)' : 'eyJ...'} />
-                      </label>
-                      <label className="om-sa-cloud-field">
-                        <span>{t('Supabase Personal Access Token (optional)')}</span>
-                        <input type="password" value={patDraft} onChange={e => setPatDraft(e.target.value)} placeholder={status?.hasManagementToken ? '•••••••• (configured)' : 'sbp_...'} />
-                      </label>
+                      <div className="om-sa-cloud-guide" aria-label={t('3-Step Guided Supabase Setup')}>
+                        <div className="om-sa-cloud-guide-step" data-done={Boolean(projectUrlDraft.trim() || status?.projectUrl) || undefined}>
+                          <span className="om-sa-cloud-guide-num">1</span>
+                          <div className="om-sa-cloud-guide-body">
+                            <strong>{t('Open your project & click green "Connect" (or Copy URL below the title)')}</strong>
+                            <small>{t('In Supabase Project Home, copy the URL shown under your project name, or click the top green Connect → Framework → Step 2 .env.local tab.')}</small>
+                            <div className="om-sa-cloud-guide-links">
+                              <a className="om-sa-cloud-ext-link" href={supabaseConsoleUrls.projects} target="_blank" rel="noreferrer">
+                                <span>{t('Open Supabase Console')}</span>
+                                <RemixIcon name="arrow-right-up-line" size={12} />
+                              </a>
+                              <a className="om-sa-cloud-ext-link" href={supabaseConsoleUrls.newProject} target="_blank" rel="noreferrer">
+                                <span>{t('Create New Project')}</span>
+                                <RemixIcon name="arrow-right-up-line" size={12} />
+                              </a>
+                              {supabaseConsoleUrls.projectRef && (
+                                <a className="om-sa-cloud-ext-link" href={supabaseConsoleUrls.connectDrawer} target="_blank" rel="noreferrer">
+                                  <span>{t('Open Connect Drawer')}</span>
+                                  <RemixIcon name="arrow-right-up-line" size={12} />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="om-sa-cloud-guide-step" data-done={Boolean(status?.projectUrl && status?.anonKeyConfigured) || undefined}>
+                          <span className="om-sa-cloud-guide-num">2</span>
+                          <div className="om-sa-cloud-guide-body">
+                            <strong>{t('Paste .env.local snippet once (or fill URL & key below), then Save Connection')}</strong>
+                            <small>{t('Accepts Publishable key (NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY / sb_publishable_...) or Legacy anon key (eyJ...). Left sidebar bottom gear ⚙️ opens Project Settings.')}</small>
+                            <div className="om-sa-cloud-env-paste-box">
+                              <textarea
+                                className="om-sa-cloud-env-paste"
+                                rows={2}
+                                spellCheck={false}
+                                aria-label={t('Quick paste Supabase .env.local snippet')}
+                                value={envPasteDraft}
+                                onChange={e => {
+                                  const next = e.target.value;
+                                  setEnvPasteDraft(next);
+                                  const parsed = parseSupabaseEnvSnippet(next);
+                                  if ((parsed.projectUrl && parsed.publicKey) || parsed.rejectedSecret) {
+                                    applySupabaseEnvPaste(next, true);
+                                  }
+                                }}
+                                placeholder={'NEXT_PUBLIC_SUPABASE_URL=https://xxxxx.supabase.co\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...'}
+                              />
+                              <Button
+                                variant="plain"
+                                type="button"
+                                className="om-sa-cloud-btn"
+                                disabled={!envPasteDraft.trim()}
+                                onClick={() => applySupabaseEnvPaste(envPasteDraft)}
+                              >
+                                <RemixIcon name="sparkling-line" size={12} />
+                                <span>{t('Auto-fill')}</span>
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="om-sa-cloud-guide-step" data-done={Boolean(tables?.liveConnected) || undefined}>
+                          <span className="om-sa-cloud-guide-num">3</span>
+                          <div className="om-sa-cloud-guide-body">
+                            <strong>{t('Initialize database tables & verify live data')}</strong>
+                            <small>
+                              {status?.hasManagementToken
+                                ? t('Access Token detected: click Push to Supabase below, then Refresh & Verify.')
+                                : t('Run SQL in left sidebar >_ SQL Editor (3rd icon from top) with Copy Schema SQL, or generate a sbp_ token via top-right Avatar → Access Tokens for 1-click push.')}
+                            </small>
+                            <div className="om-sa-cloud-guide-links">
+                              {!status?.hasManagementToken && tables?.migrationSql && (
+                                <>
+                                  <Button
+                                    variant="plain"
+                                    type="button"
+                                    className="om-sa-cloud-ext-link"
+                                    onClick={() => void handleCopyText(tables.migrationSql!)}
+                                  >
+                                    <RemixIcon name="file-copy-line" size={12} />
+                                    <span>{t('Copy Schema SQL')}</span>
+                                  </Button>
+                                  <a className="om-sa-cloud-ext-link" href={supabaseConsoleUrls.sqlEditor} target="_blank" rel="noreferrer">
+                                    <span>{t('Open Supabase SQL Editor')}</span>
+                                    <RemixIcon name="arrow-right-up-line" size={12} />
+                                  </a>
+                                </>
+                              )}
+                              <Button
+                                variant="plain"
+                                type="button"
+                                className="om-sa-cloud-ext-link"
+                                onClick={() => {
+                                  setActiveSection('database');
+                                  setDatabaseSubPage('sql-editor');
+                                }}
+                              >
+                                <RemixIcon name="code-s-slash-line" size={12} />
+                                <span>{t('Open Built-in SQL Editor')}</span>
+                              </Button>
+                              <Button
+                                variant="plain"
+                                type="button"
+                                className="om-sa-cloud-ext-link"
+                                disabled={busy}
+                                onClick={() => {
+                                  setActiveSection('database');
+                                  setDatabaseSubPage('overview');
+                                  void refresh(true);
+                                }}
+                              >
+                                <RemixIcon name="refresh-line" size={12} />
+                                <span>{t('Refresh & Verify')}</span>
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="om-sa-cloud-field">
+                        <div className="om-sa-cloud-field-head">
+                          <label htmlFor={`cloud-supabase-url-${gameId}`}>{t('Supabase Project URL')}</label>
+                          <a className="om-sa-cloud-ext-link" href={supabaseConsoleUrls.connectDrawer} target="_blank" rel="noreferrer">
+                            <span>{t('Connect / Data API')}</span>
+                            <RemixIcon name="arrow-right-up-line" size={12} />
+                          </a>
+                        </div>
+                        <input
+                          id={`cloud-supabase-url-${gameId}`}
+                          type="url"
+                          value={projectUrlDraft}
+                          onChange={e => setProjectUrlDraft(e.target.value)}
+                          onPaste={e => {
+                            const pasted = e.clipboardData.getData('text');
+                            const parsed = parseSupabaseEnvSnippet(pasted);
+                            if (pasted.includes('\n') || parsed.publicKey || parsed.rejectedSecret) {
+                              e.preventDefault();
+                              applySupabaseEnvPaste(pasted, true);
+                            }
+                          }}
+                          placeholder="https://xxxxx.supabase.co"
+                        />
+                      </div>
+
+                      <div className="om-sa-cloud-field">
+                        <div className="om-sa-cloud-field-head">
+                          <label htmlFor={`cloud-supabase-key-${gameId}`}>{t('Supabase Publishable / Anon Key')}</label>
+                          <a className="om-sa-cloud-ext-link" href={supabaseConsoleUrls.apiKeys} target="_blank" rel="noreferrer">
+                            <span>{t('Open API Keys')}</span>
+                            <RemixIcon name="arrow-right-up-line" size={12} />
+                          </a>
+                        </div>
+                        <input
+                          id={`cloud-supabase-key-${gameId}`}
+                          type="password"
+                          value={anonKeyDraft}
+                          onChange={e => setAnonKeyDraft(e.target.value)}
+                          placeholder={status?.anonKeyConfigured ? '•••••••• (configured)' : 'sb_publishable_... or eyJ...'}
+                        />
+                      </div>
+
+                      <div className="om-sa-cloud-field">
+                        <div className="om-sa-cloud-field-head">
+                          <label htmlFor={`cloud-supabase-pat-${gameId}`}>{t('Supabase Personal Access Token (optional)')}</label>
+                          <a className="om-sa-cloud-ext-link" href={supabaseConsoleUrls.accessTokens} target="_blank" rel="noreferrer">
+                            <span>{t('Generate Token')}</span>
+                            <RemixIcon name="arrow-right-up-line" size={12} />
+                          </a>
+                        </div>
+                        <input
+                          id={`cloud-supabase-pat-${gameId}`}
+                          type="password"
+                          value={patDraft}
+                          onChange={e => setPatDraft(e.target.value)}
+                          placeholder={status?.hasManagementToken ? '•••••••• (configured)' : 'sbp_...'}
+                        />
+                        <small>{t('Recommended: unlocks 1-click schema push, built-in SQL Editor, and live RLS inspection (starts with sbp_).')}</small>
+                      </div>
                     </>
                   )}
                   {providerDraft === 'custom' && (
@@ -1528,6 +2016,18 @@ export function GameCloudPanel({
                   {providerDraft === 'supabase' && (
                     <Button variant="plain" type="button" className="om-sa-cloud-btn" disabled={busy || !status?.projectUrl} onClick={() => void handlePushSupabase()}>
                       <span>{t('Push to Supabase')}</span>
+                    </Button>
+                  )}
+                  {providerDraft === 'supabase' && onSendAgentPrompt && (
+                    <Button
+                      variant="plain"
+                      type="button"
+                      className="om-sa-cloud-btn"
+                      disabled={busy}
+                      onClick={() => onSendAgentPrompt(`Read docs/supabase-cloud-setup.md, open https://supabase.com/dashboard/projects in Studio's Browser tab if helpful, and guide me one foolproof step at a time using Supabase's green Connect → Framework → .env.local flow (plus Quick Paste auto-fill) to connect and initialize ${gameTitle}.`)}
+                    >
+                      <RemixIcon name="sparkling-line" size={13} />
+                      <span>{t('Guide me in Chat')}</span>
                     </Button>
                   )}
                 </div>

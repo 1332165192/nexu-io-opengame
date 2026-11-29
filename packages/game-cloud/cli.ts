@@ -12,13 +12,16 @@ import {
   deleteStorageBucket,
   deleteStorageObject,
   enableGameCloud,
+  executeGameCloudSql,
   inspectGameCloudTables,
   invokeGameCloudAi,
   invokeGameCloudFunction,
+  listGameCloudRlsPolicies,
   listProjectApiKeys,
   listProjectSecrets,
   listStorageBuckets,
   listStorageObjects,
+  pushGameCloudRemote,
   readGameCloudOsStatus,
   readGameCloudSummary,
   readGameCloudUsage,
@@ -28,6 +31,7 @@ import {
   setProjectSecret,
   startGameCloudRuntime,
   stopGameCloudRuntime,
+  updateGameCloudConfig,
   uploadStorageObject,
 } from './index.ts';
 
@@ -81,7 +85,9 @@ export async function runGameCloudCli(
       commands: [
         'status',
         'enable [--provider supabase-local|supabase|custom] [--url <url>] [--anon-key <key>]',
-        'db tables',
+        'config [--provider supabase-local|supabase|custom] [--url <url>] [--anon-key <key>] [--pat <token>]',
+        'push',
+        'db tables | sql "<query>" | policies',
         'users list',
         'storage buckets | create-bucket <name> | delete-bucket <name> | ls <bucket> [prefix] | mkdir <bucket> <dir> | put <bucket> <remotePath> <localFile> | get <bucket> <path> | rm <bucket> <path>',
         'functions invoke <slug> [--payload <json>]',
@@ -117,8 +123,25 @@ export async function runGameCloudCli(
       ...(flagString(flags, 'anon-key') ? { anonKey: flagString(flags, 'anon-key') } : {}),
       ...(flagString(flags, 'pat') ? { managementToken: flagString(flags, 'pat') } : {}),
     });
+  } else if (group === 'config') {
+    const provider = flagString(flags, 'provider') as any;
+    result = await updateGameCloudConfig(gameDir, gameId, workspace, {
+      ...(provider ? { provider } : {}),
+      ...(flagString(flags, 'url') ? { projectUrl: flagString(flags, 'url') } : {}),
+      ...(flagString(flags, 'anon-key') ? { anonKey: flagString(flags, 'anon-key') } : {}),
+      ...(flagString(flags, 'pat') ? { managementToken: flagString(flags, 'pat') } : {}),
+    });
+  } else if (group === 'push') {
+    result = await pushGameCloudRemote(gameDir, workspace, gameId);
   } else if (group === 'db' && sub === 'tables') {
     result = await inspectGameCloudTables(gameDir, workspace, gameId);
+  } else if (group === 'db' && sub === 'sql') {
+    const query = flagString(flags, 'file')
+      ? await readFile(String(flagString(flags, 'file')), 'utf8')
+      : (flagString(flags, 'query') || rest.join(' '));
+    result = await executeGameCloudSql(gameDir, workspace, gameId, query);
+  } else if (group === 'db' && sub === 'policies') {
+    result = await listGameCloudRlsPolicies(gameDir, workspace, gameId);
   } else if (group === 'users' && (sub === 'list' || !sub)) {
     const tables = await inspectGameCloudTables(gameDir, workspace, gameId);
     result = { players: tables.player_profiles };

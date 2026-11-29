@@ -127,6 +127,14 @@ export function GameCloudAiView({
           <p className="om-muted">{t("Monitor your app's AI activity: what's running, its performance and cost.")}</p>
         </div>
         <div className="om-sa-cloud-toolbar-right">
+          <IconButton
+            variant="ghost"
+            className="motion-icon-button"
+            aria-label={t('Refresh')}
+            disabled={loading || busy}
+            onClick={() => void loadUsage(range)}
+            icon={<RemixIcon name="refresh-line" size={15} />}
+          />
           {onOpenIntegrations && (
             <Button variant="plain" type="button" className="om-sa-cloud-btn" onClick={onOpenIntegrations}>
               <RemixIcon name="plug-line" size={14} />

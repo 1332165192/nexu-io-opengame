@@ -16,6 +16,11 @@ import {
   setSupabaseCliExecutorForTests,
 } from '../packages/game-cloud/index.ts';
 import type { AiProviderAdapter, CloudProviderAdapter } from '../packages/game-cloud/contract.ts';
+import {
+  buildSupabaseAuthHeaders,
+  validateSupabasePublicKey,
+} from '../packages/game-cloud/providers/supabase-protocol.ts';
+import { DEFAULT_MIGRATION_SQL } from '../packages/game-cloud/providers/supabase-templates.ts';
 import { handler } from '../server.ts';
 import { gameTools } from '../shared/game-tools.ts';
 import { phase1Tools, validateInput } from '../shared/phase1-tools.ts';
@@ -772,4 +777,136 @@ test('orthogonal AI game abstraction: schema, CSP composition without DB, playab
   assert.equal(mockQuota.remainingCalls, 9);
   assert.equal(typeof GameBridge.getAuthToken, 'function');
   void workspace;
+}));
+
+test('Supabase publishable key compatibility, secret key guardrails, and self-contained SQL grants', () => {
+  // Modern opaque sb_publishable_ keys must omit Authorization header (apikey only)
+  assert.deepEqual(buildSupabaseAuthHeaders('sb_publishable_demo_123'), {
+    apikey: 'sb_publishable_demo_123',
+  });
+  // Legacy anon JWT or authenticated player session JWT keeps Authorization: Bearer
+  const fakeJwt = 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.sig';
+  assert.deepEqual(buildSupabaseAuthHeaders(fakeJwt), {
+    apikey: fakeJwt,
+    Authorization: `Bearer ${fakeJwt}`,
+  });
+  assert.deepEqual(buildSupabaseAuthHeaders('sb_publishable_demo_123', fakeJwt), {
+    apikey: 'sb_publishable_demo_123',
+    Authorization: `Bearer ${fakeJwt}`,
+  });
+
+  // Public keys validate cleanly; secret keys and service_role JWTs throw
+  assert.doesNotThrow(() => validateSupabasePublicKey('sb_publishable_demo_123'));
+  assert.doesNotThrow(() => validateSupabasePublicKey(fakeJwt));
+  assert.throws(() => validateSupabasePublicKey('sb_secret_super_secret'), /sb_secret_/);
+  const fakeServiceRoleJwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url')}.sig`;
+  assert.throws(() => validateSupabasePublicKey(fakeServiceRoleJwt), /service_role/);
+
+  // Core migration SQL includes explicit role GRANTS so users never tack them on manually
+  assert.match(DEFAULT_MIGRATION_SQL, /grant select, insert, update on table public\.player_profiles, public\.game_saves/i);
+});
+
+test('E2E legacy game auto-upgrade + sb_publishable_ remote Supabase fullstack flow across two browser sessions', async () => withServer(async ({ origin, service }) => {
+  const stub = await startSupabaseProtocolStub({ anonKey: 'sb_publishable_e2e_test_key' });
+  try {
+    const { game } = await service.create({
+      prompt: 'Moon Stack E2E',
+      genre: 'shooter',
+      style: 'pixel',
+      setting: 'retro',
+      multiplayer: false,
+      fullstack: true,
+      targetPlatform: 'web',
+    });
+    const gameDir = path.join(service.root, game.id);
+
+    // Seed legacy SDK (Bearer this.anonKey) and legacy SQL (without GRANTS) to mimic older projects
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(
+      path.join(gameDir, 'sdk', 'game-bridge.js'),
+      '// Unified OpenMotion Full-Stack & Multiplayer SDK (GameBridge v2).\nconst legacy = `...(token ? { Authorization: `Bearer ${token}` } : { Authorization: `Bearer ${this.anonKey}` }),`;\n',
+      'utf8',
+    );
+    await writeFile(
+      path.join(gameDir, 'backend', 'supabase', 'migrations', '001_om_game_core.sql'),
+      '-- OpenMotion Full-Stack Game Core Schema (Idempotent + RLS)\ncreate table if not exists public.player_profiles (id uuid primary key);\ncreate policy "profiles_read_public" on public.player_profiles for select using (true);\n',
+      'utf8',
+    );
+
+    const base = `${origin}/api/games/${encodeURIComponent(game.id)}/backend`;
+    // Reject secret keys
+    const rejected = await apiJson(`${base}/config`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        provider: 'supabase',
+        projectUrl: stub.url,
+        anonKey: 'sb_secret_forbidden',
+      }),
+    });
+    assert.equal(rejected.status, 400);
+
+    // Save remote Supabase connection with modern sb_publishable_ key -> triggers auto-upgrade
+    const updated = await apiJson(`${base}/config`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        provider: 'supabase',
+        projectUrl: stub.url,
+        anonKey: stub.anonKey,
+      }),
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.provider, 'supabase');
+    assert.equal(updated.body.anonKeyConfigured, true);
+
+    const upgradedSdk = await readFile(path.join(gameDir, 'sdk', 'game-bridge.js'), 'utf8');
+    assert.match(upgradedSdk, /isJwtKey/);
+    assert.match(upgradedSdk, /EMAIL_CONFIRMATION_REQUIRED/);
+
+    const upgradedSql = await readFile(path.join(gameDir, 'backend', 'supabase', 'migrations', '001_om_game_core.sql'), 'utf8');
+    assert.match(upgradedSql, /grant select, insert, update on table public\.player_profiles/i);
+
+    const tablesRes = await apiJson(`${base}/tables`);
+    assert.equal(tablesRes.status, 200);
+    assert.equal(tablesRes.body.liveConnected, true);
+
+    const policiesRes = await apiJson(`${base}/policies`);
+    assert.equal(policiesRes.status, 200);
+    assert.ok(policiesRes.body.policies.some((p: any) => p.name === 'profiles_read_public'));
+
+    // Cross-session player signUp -> save -> second session signInWithPassword -> loadSave
+    const bridgeUrl = pathToFileURL(path.join(gameDir, 'sdk', 'game-bridge.js')).href;
+    const prevLocalStorage = (globalThis as any).localStorage;
+    (globalThis as any).localStorage = createMemoryStorage();
+    try {
+      const { GameBridge: BrowserA } = await import(`${bridgeUrl}?e2e_a=${Date.now()}`);
+      BrowserA.configure({
+        gameId: game.id,
+        provider: 'supabase',
+        driver: 'supabase',
+        projectUrl: stub.url,
+        anonKey: stub.anonKey,
+      });
+      await BrowserA.signUp({ email: 'moon@example.com', password: 'password123', nickname: 'MoonWalker' });
+      await BrowserA.syncSave({ level: 7, coins: 350, payload: { height: 42 } });
+
+      (globalThis as any).localStorage = createMemoryStorage();
+      const { GameBridge: BrowserB } = await import(`${bridgeUrl}?e2e_b=${Date.now()}`);
+      BrowserB.configure({
+        gameId: `${game.id}-b`,
+        provider: 'supabase',
+        driver: 'supabase',
+        projectUrl: stub.url,
+        anonKey: stub.anonKey,
+      });
+      await BrowserB.signIn({ email: 'moon@example.com', password: 'password123' });
+      const loaded = await BrowserB.loadSave('default');
+      assert.equal(loaded?.level, 7);
+      assert.equal(loaded?.coins, 350);
+      assert.equal(loaded?.payload?.height, 42);
+    } finally {
+      (globalThis as any).localStorage = prevLocalStorage;
+    }
+  } finally {
+    await stub.close();
+  }
 }));

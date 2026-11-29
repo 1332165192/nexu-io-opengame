@@ -205,8 +205,13 @@ export async function resolveGameFunctionPath(gameDir: string, slug: string): Pr
 export async function ensureGameBridgeSdk(gameDir: string): Promise<void> {
   const target = path.join(gameDir, 'sdk', 'game-bridge.js');
   try {
-    await readFile(target, 'utf8');
-    return;
+    const existing = await readFile(target, 'utf8');
+    const isCanonicalBridge = existing.startsWith('// Unified OpenMotion Full-Stack & Multiplayer SDK (GameBridge v2).');
+    const hasLegacyHeaderLine = existing.includes('...(token ? { Authorization: `Bearer ${token}` } : { Authorization: `Bearer ${this.anonKey}` }),');
+    const missingEmailConfirmCode = !existing.includes('EMAIL_CONFIRMATION_REQUIRED');
+    if (!isCanonicalBridge || (!hasLegacyHeaderLine && !missingEmailConfirmCode)) {
+      return;
+    }
   } catch {
     // Copy canonical GameBridge SDK when enabling backend on an existing game.
   }
@@ -238,7 +243,32 @@ export async function ensureIsolatedSupabaseFiles(
   for (const [target, fallback] of files) {
     await mkdir(path.dirname(target), { recursive: true });
     try {
-      await readFile(target, 'utf8');
+      const existing = await readFile(target, 'utf8');
+      if (
+        target.endsWith('001_om_game_core.sql')
+        && existing.startsWith('-- OpenMotion Full-Stack Game Core Schema (Idempotent + RLS)')
+        && !existing.includes('grant select, insert, update on table public.player_profiles')
+      ) {
+        const grants = [
+          '',
+          'grant usage on schema public to anon, authenticated;',
+          'grant select on table public.player_profiles, public.leaderboard_scores to anon;',
+          'grant select, insert, update on table public.player_profiles, public.game_saves, public.game_runs, public.leaderboard_scores to authenticated;',
+          'grant usage, select on all sequences in schema public to authenticated;',
+          '',
+        ].join('\n');
+        await writeFile(target, `${existing.trimEnd()}\n${grants}`, 'utf8');
+      } else if (
+        target.endsWith('002_om_game_multiplayer.sql')
+        && existing.startsWith('-- OpenMotion Multiplayer Rooms')
+        && !existing.includes('grant select, insert, update on table public.game_rooms')
+      ) {
+        await writeFile(
+          target,
+          `${existing.trimEnd()}\n\ngrant select, insert, update on table public.game_rooms, public.game_room_players to authenticated;\n`,
+          'utf8',
+        );
+      }
     } catch {
       await writeFile(target, fallback, 'utf8');
     }

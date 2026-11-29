@@ -168,3 +168,153 @@ export function aiProviderLabel(provider?: GameAiProvider): string {
   if (provider === 'custom') return 'Custom AI Gateway';
   return 'Disabled';
 }
+
+export function extractSupabaseProjectRef(projectUrl?: string): string | null {
+  if (!projectUrl || typeof projectUrl !== 'string') return null;
+  const trimmed = projectUrl.trim();
+  if (!trimmed) return null;
+  const match = /^https?:\/\/([a-z0-9-]+)\.supabase\.co(?:\/|$)/i.exec(trimmed);
+  if (match?.[1]) return match[1];
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname;
+    if (host.endsWith('.supabase.co')) {
+      return host.split('.')[0] || null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function buildSupabaseConsoleUrls(projectUrl?: string): {
+  projectRef: string | null;
+  projects: string;
+  newProject: string;
+  projectHome: string;
+  connectDrawer: string;
+  dataApi: string;
+  apiKeys: string;
+  accessTokens: string;
+  sqlEditor: string;
+} {
+  const projectRef = extractSupabaseProjectRef(projectUrl);
+  const ref = projectRef || '_';
+  return {
+    projectRef,
+    projects: 'https://supabase.com/dashboard/projects',
+    newProject: 'https://supabase.com/dashboard/new',
+    projectHome: projectRef ? `https://supabase.com/dashboard/project/${projectRef}` : 'https://supabase.com/dashboard/projects',
+    connectDrawer: projectRef ? `https://supabase.com/dashboard/project/${projectRef}?showConnect=true` : 'https://supabase.com/dashboard/projects',
+    dataApi: `https://supabase.com/dashboard/project/${ref}/settings/api`,
+    apiKeys: `https://supabase.com/dashboard/project/${ref}/settings/api-keys`,
+    accessTokens: 'https://supabase.com/dashboard/account/tokens',
+    sqlEditor: `https://supabase.com/dashboard/project/${ref}/sql/new`,
+  };
+}
+
+function stripEnvQuotes(val: string): string {
+  const trimmed = val.trim();
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function isServiceRoleJwtToken(token: string): boolean {
+  const parts = token.trim().split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const padded = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = atob(padded);
+    const parsed = JSON.parse(json) as { role?: string };
+    return parsed?.role === 'service_role';
+  } catch {
+    return false;
+  }
+}
+
+export function parseSupabaseEnvSnippet(raw: string): {
+  projectUrl?: string;
+  publicKey?: string;
+  pat?: string;
+  rejectedSecret?: boolean;
+} {
+  if (!raw || typeof raw !== 'string') return {};
+  const result: {
+    projectUrl?: string;
+    publicKey?: string;
+    pat?: string;
+    rejectedSecret?: boolean;
+  } = {};
+
+  const lines = raw.split(/\r?\n/);
+  for (const line of lines) {
+    const cleaned = line.trim().replace(/^export\s+/i, '');
+    if (!cleaned || cleaned.startsWith('#')) continue;
+    const eqIdx = cleaned.indexOf('=');
+    if (eqIdx > 0) {
+      const envKey = cleaned.slice(0, eqIdx).trim().toUpperCase();
+      const envVal = stripEnvQuotes(cleaned.slice(eqIdx + 1));
+      if (!envVal) continue;
+
+      if (/(?:SUPABASE_URL|NEXT_PUBLIC_SUPABASE_URL|VITE_SUPABASE_URL|PUBLIC_SUPABASE_URL)$/.test(envKey) || /^https?:\/\/[a-z0-9-]+\.supabase\.co/i.test(envVal)) {
+        try {
+          result.projectUrl = new URL(envVal).origin;
+        } catch {
+          // Ignore malformed URL value.
+        }
+        continue;
+      }
+
+      if (envKey.includes('SERVICE_ROLE') || /^sb_secret_/i.test(envVal) || isServiceRoleJwtToken(envVal)) {
+        result.rejectedSecret = true;
+        continue;
+      }
+
+      if (
+        /(?:PUBLISHABLE|ANON)[A-Z0-9_]*KEY$/.test(envKey)
+        || /^sb_publishable_[A-Za-z0-9_-]+$/.test(envVal)
+      ) {
+        result.publicKey = envVal;
+        continue;
+      }
+
+      if (envKey === 'SUPABASE_ACCESS_TOKEN' || /^sbp_[A-Za-z0-9_-]+$/.test(envVal)) {
+        result.pat = envVal;
+        continue;
+      }
+    }
+  }
+
+  // Fallback token extraction for unkeyed multi-line / standalone snippets
+  if (!result.projectUrl) {
+    const urlMatch = raw.match(/https:\/\/[a-z0-9-]+\.supabase\.co/i);
+    if (urlMatch) result.projectUrl = urlMatch[0];
+  }
+  if (/sb_secret_[A-Za-z0-9_-]+/.test(raw)) {
+    result.rejectedSecret = true;
+  }
+  if (!result.publicKey) {
+    const pubMatch = raw.match(/sb_publishable_[A-Za-z0-9_-]+/);
+    if (pubMatch) {
+      result.publicKey = pubMatch[0];
+    } else {
+      const jwtMatches = raw.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g) ?? [];
+      for (const jwt of jwtMatches) {
+        if (isServiceRoleJwtToken(jwt)) {
+          result.rejectedSecret = true;
+        } else {
+          result.publicKey = jwt;
+          break;
+        }
+      }
+    }
+  }
+  if (!result.pat) {
+    const patMatch = raw.match(/sbp_[A-Za-z0-9_-]+/);
+    if (patMatch) result.pat = patMatch[0];
+  }
+
+  return result;
+}

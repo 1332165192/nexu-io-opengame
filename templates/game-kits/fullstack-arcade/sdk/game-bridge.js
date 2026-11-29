@@ -178,9 +178,13 @@ class SupabaseDriver {
   async _request(pathname, { method = 'GET', body = undefined, headers = {}, auth = true } = {}) {
     this._assertConfigured();
     const token = auth ? this.session?.access_token : null;
+    const isJwtKey = typeof this.anonKey === 'string' && !this.anonKey.startsWith('sb_') && this.anonKey.split('.').length === 3;
+    const authHeader = token
+      ? { Authorization: `Bearer ${token}` }
+      : (isJwtKey ? { Authorization: `Bearer ${this.anonKey}` } : {});
     const reqHeaders = {
       apikey: this.anonKey,
-      ...(token ? { Authorization: `Bearer ${token}` } : { Authorization: `Bearer ${this.anonKey}` }),
+      ...authHeader,
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...headers,
     };
@@ -305,7 +309,15 @@ class SupabaseDriver {
         data: { nickname: nickname || String(email || '').split('@')[0] || 'Player', platform },
       },
     });
-    if (!data?.access_token || !data?.user) {
+    if (!data?.access_token) {
+      if (data?.user || data?.id) {
+        throw createBridgeError(
+          'Account created! Please check your email to confirm before signing in (or disable Confirm email in Supabase Auth → Providers → Email for instant testing).',
+          'EMAIL_CONFIRMATION_REQUIRED',
+          202,
+          data,
+        );
+      }
       throw createBridgeError('Sign-up did not return an active session', 'AUTH_FAILED', 400, data);
     }
     this._persistSession(data);

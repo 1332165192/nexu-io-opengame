@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
 import { gameBackendApi } from '../motion/game/gameCatalog';
+import { parseSupabaseEnvSnippet } from './cloud/cloudTypes';
 import { GameCloudPanel } from './GameCloudPanel';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -463,5 +464,233 @@ describe('GameCloudPanel', () => {
     });
     expect(container.textContent).toContain('OPENAI_API_KEY');
     expect(container.textContent).toContain('••••9999');
+  });
+
+  it('opens inline Database Manage sub-pages (SQL editor, RLS policies, Database settings) and supports Refresh', async () => {
+    const statusSpy = vi.spyOn(gameBackendApi, 'status').mockResolvedValue({ ...localStatus, authProviders: [...localStatus.authProviders] });
+    vi.spyOn(gameBackendApi, 'tables').mockResolvedValue(sampleTables);
+    vi.spyOn(gameBackendApi, 'check').mockResolvedValue({ ...sampleCheck, authProviders: [...sampleCheck.authProviders] });
+    vi.spyOn(gameBackendApi, 'usage').mockResolvedValue({
+      range: '24h',
+      dbRequests: 3,
+      dbHours: 0.02,
+      storageBytes: 1024,
+      storageObjects: 1,
+      functionCalls: 1,
+      mcpCalls: 1,
+      aiRequests: 0,
+      aiSuccessRate: 100,
+      aiAvgLatencyMs: 0,
+      aiCreditsUsed: 0,
+      aiCreditLimit: 1000,
+      aiRuns: [],
+    });
+    vi.spyOn(gameBackendApi, 'osStatus').mockResolvedValue({
+      gameId: 'game-1',
+      projectSlug: 'om-game1-abcd1234',
+      provider: 'supabase-local',
+      runtimeState: 'running',
+      isolationDir: 'backend',
+      cliInstalled: true,
+      dockerRunning: true,
+      nodeVersion: 'v22.0.0',
+      platform: 'darwin',
+      arch: 'arm64',
+      cliCommand: 'npx openmotion-cloud --game game-1',
+      mcpHttpPath: '/motion-api/games/game-1/backend/mcp',
+      mcpStdioCommand: 'npx openmotion-cloud mcp --game game-1',
+    });
+    const sqlSpy = vi.spyOn(gameBackendApi, 'executeSql').mockResolvedValue({
+      ok: true,
+      source: 'local-psql',
+      durationMs: 12,
+      columns: ['nickname', 'best_score'],
+      rows: [{ nickname: 'AcePilot', best_score: 990 }],
+      rowCount: 1,
+    });
+    const policiesSpy = vi.spyOn(gameBackendApi, 'policies').mockResolvedValue({
+      source: 'migration',
+      policies: [
+        {
+          schema: 'public',
+          table: 'player_profiles',
+          name: 'profiles_select_own',
+          command: 'SELECT',
+          roles: ['authenticated'],
+          usingExpr: 'auth.uid() = id',
+        },
+        {
+          schema: 'public',
+          table: 'game_saves',
+          name: 'saves_write_own',
+          command: 'INSERT',
+          roles: ['authenticated'],
+          checkExpr: 'auth.uid() = user_id',
+        },
+      ],
+    });
+    const onSendAgentPrompt = vi.fn();
+
+    await renderPanel({ onSendAgentPrompt });
+
+    // Switch to Database
+    const dbTab = Array.from(container.querySelectorAll('[role="tab"]')).find(t => t.textContent?.includes('Database')) as HTMLElement;
+    act(() => {
+      dbTab.click();
+    });
+
+    // Click Refresh button on Database header
+    const refreshBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]');
+    expect(refreshBtn).not.toBeNull();
+    await act(async () => {
+      refreshBtn?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(statusSpy).toHaveBeenCalledTimes(2);
+
+    // Open Manage -> SQL editor
+    const manageBtn = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Manage') as HTMLElement;
+    act(() => {
+      manageBtn.click();
+    });
+    const sqlMenuBtn = Array.from(document.querySelectorAll('[role="menuitem"]')).find(el => el.textContent?.includes('SQL editor')) as HTMLElement;
+    expect(sqlMenuBtn).toBeDefined();
+    act(() => {
+      sqlMenuBtn.click();
+    });
+    expect(container.querySelector('textarea.om-sa-cloud-sql-textarea')).not.toBeNull();
+
+    const runBtn = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Run') as HTMLElement;
+    await act(async () => {
+      runBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(sqlSpy).toHaveBeenCalledWith('game-1', expect.stringContaining('SELECT'));
+    expect(container.textContent).toContain('AcePilot');
+    expect(container.textContent).toContain('990');
+
+    // Back to Database -> Manage -> Policies
+    const backBtn = container.querySelector<HTMLButtonElement>('.om-sa-cloud-back-btn');
+    act(() => {
+      backBtn?.click();
+    });
+    const manageBtn2 = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Manage') as HTMLElement;
+    act(() => {
+      manageBtn2.click();
+    });
+    const policiesMenuBtn = Array.from(document.querySelectorAll('[role="menuitem"]')).find(el => el.textContent?.includes('Policies')) as HTMLElement;
+    await act(async () => {
+      policiesMenuBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(policiesSpy).toHaveBeenCalledWith('game-1');
+    expect(container.textContent).toContain('profiles_select_own');
+    expect(container.textContent).toContain('saves_write_own');
+
+    // Back to Database -> Manage -> Database settings -> Guide in Chat
+    act(() => {
+      container.querySelector<HTMLButtonElement>('.om-sa-cloud-back-btn')?.click();
+    });
+    const manageBtn3 = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Manage') as HTMLElement;
+    act(() => {
+      manageBtn3.click();
+    });
+    const dbSettingsMenuBtn = Array.from(document.querySelectorAll('[role="menuitem"]')).find(el => el.textContent?.includes('Database settings')) as HTMLElement;
+    act(() => {
+      dbSettingsMenuBtn.click();
+    });
+    expect(container.textContent).toContain('Export project data');
+    const guideBtn = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.includes('Guide in Chat')) as HTMLElement;
+    act(() => {
+      guideBtn.click();
+    });
+    expect(onSendAgentPrompt).toHaveBeenCalledWith(expect.stringContaining('step-by-step'));
+  });
+
+  it('shows opt-in conversational Enable gate when a Cloud module capability is disabled', async () => {
+    vi.spyOn(gameBackendApi, 'status').mockResolvedValue({
+      ...localStatus,
+      authProviders: [...localStatus.authProviders],
+      capabilities: {
+        auth: false,
+        database: false,
+        functions: true,
+        leaderboard: false,
+        realtime: false,
+        multiplayer: false,
+      },
+    });
+    vi.spyOn(gameBackendApi, 'tables').mockResolvedValue(sampleTables);
+    vi.spyOn(gameBackendApi, 'check').mockResolvedValue({ ...sampleCheck, authProviders: [...sampleCheck.authProviders] });
+    const onSendAgentPrompt = vi.fn();
+
+    await renderPanel({ onSendAgentPrompt });
+
+    const dbTab = Array.from(container.querySelectorAll('[role="tab"]')).find(t => t.textContent?.includes('Database')) as HTMLElement;
+    act(() => {
+      dbTab.click();
+    });
+    expect(container.textContent).toContain("Save your app's data");
+    const enableBtn = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.includes('Enable')) as HTMLElement;
+    act(() => {
+      enableBtn.click();
+    });
+    expect(onSendAgentPrompt).toHaveBeenCalledWith(expect.stringContaining('Enable Database'));
+  });
+
+  it('renders 3-step guided Supabase setup with direct console URLs and dynamic projectRef links', async () => {
+    vi.spyOn(gameBackendApi, 'status').mockResolvedValue({
+      ...missingPrereqStatus,
+      authProviders: [...missingPrereqStatus.authProviders],
+      provider: 'supabase',
+      projectUrl: 'https://demoabc123.supabase.co',
+      projectRef: 'demoabc123',
+      anonKeyConfigured: false,
+      hasManagementToken: false,
+    });
+    vi.spyOn(gameBackendApi, 'tables').mockResolvedValue({
+      ...sampleTables,
+      liveConnected: false,
+    });
+    vi.spyOn(gameBackendApi, 'check').mockResolvedValue({ ...sampleCheck, authProviders: [...sampleCheck.authProviders] });
+
+    await renderPanel();
+
+    const settingsTab = Array.from(container.querySelectorAll('[role="tab"]')).find(t => t.textContent?.includes('Settings')) as HTMLElement;
+    act(() => {
+      settingsTab.click();
+    });
+
+    expect(container.querySelector('.om-sa-cloud-guide')).not.toBeNull();
+    const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('a.om-sa-cloud-ext-link')).map(a => a.getAttribute('href'));
+    expect(links).toContain('https://supabase.com/dashboard/projects');
+    expect(links).toContain('https://supabase.com/dashboard/new');
+    expect(links).toContain('https://supabase.com/dashboard/project/demoabc123?showConnect=true');
+    expect(links).toContain('https://supabase.com/dashboard/project/demoabc123/settings/api-keys');
+    expect(links).toContain('https://supabase.com/dashboard/account/tokens');
+    expect(links).toContain('https://supabase.com/dashboard/project/demoabc123/sql/new');
+    expect(links.some(href => href?.includes('supabase.com/docs'))).toBe(false);
+    expect(container.textContent).toContain('Supabase Publishable / Anon Key');
+
+    // Smart 1-paste .env.local auto-fill populates both URL & Key while blocking sb_secret_
+    const rejected = parseSupabaseEnvSnippet('SUPABASE_SECRET=sb_secret_nope\nNEXT_PUBLIC_SUPABASE_URL=https://fresh999.supabase.co');
+    expect(rejected.rejectedSecret).toBe(true);
+    expect(rejected.publicKey).toBeUndefined();
+    expect(rejected.projectUrl).toBe('https://fresh999.supabase.co');
+
+    const pasteArea = container.querySelector<HTMLTextAreaElement>('textarea.om-sa-cloud-env-paste')!;
+    expect(pasteArea).not.toBeNull();
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(pasteArea, 'NEXT_PUBLIC_SUPABASE_URL=https://fresh999.supabase.co\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo_xyz');
+      pasteArea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const urlInput = container.querySelector<HTMLInputElement>('input[type="url"]')!;
+    const keyInput = container.querySelector<HTMLInputElement>('input[type="password"]')!;
+    expect(urlInput.value).toBe('https://fresh999.supabase.co');
+    expect(keyInput.value).toBe('sb_publishable_demo_xyz');
   });
 });

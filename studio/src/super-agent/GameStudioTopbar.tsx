@@ -17,6 +17,7 @@ import { searchCloudSections, type GameCloudSectionId } from './cloudSections';
 import { resourceIcon } from './ResourcePickerDialog';
 
 export type GameStudioTabId = 'preview' | 'code' | 'publish' | 'trailer' | 'cloud';
+export type GameStudioTabRole = 'working' | 'project' | 'explore' | 'web' | null;
 
 export interface GameStudioTabDescriptor {
   id: GameStudioTabId;
@@ -45,6 +46,10 @@ export interface GameStudioTopbarProps {
   hasTrailerView: boolean;
   hasCloudView?: boolean;
   hasCloudActive?: boolean;
+  updatedTabs?: ReadonlySet<GameStudioTabId>;
+  workingTabId?: string | null;
+  workingTabRunning?: boolean;
+  tabRoleFor?: (artifact: SuperAgentArtifact) => GameStudioTabRole;
   activeCloudSection?: GameCloudSectionId;
   onOpenCloudSection?: (section: GameCloudSectionId) => void;
   hasPublished?: boolean;
@@ -113,6 +118,10 @@ export function GameStudioTopbar({
   hasTrailerView,
   hasCloudView = false,
   hasCloudActive = false,
+  updatedTabs,
+  workingTabId = null,
+  workingTabRunning = false,
+  tabRoleFor,
   activeCloudSection,
   onOpenCloudSection,
   hasPublished = false,
@@ -241,8 +250,10 @@ export function GameStudioTopbar({
       <div className="om-sa-game-studio-tabs" role="tablist" aria-label={t('Game Studio views')}>
         {visibleTabs.map(tab => {
           const isActive = activeTab === tab.id;
-          const tabDotTone: 'ok' | 'warn' | null =
-            tab.id === 'publish'
+          const isUpdated = Boolean(updatedTabs?.has(tab.id) && !isActive);
+          const tabDotTone: 'ok' | 'warn' | 'accent' | null = isUpdated
+            ? 'accent'
+            : tab.id === 'publish'
               ? (hasPublished ? 'ok' : 'warn')
               : tab.id === 'cloud' && hasCloudActive
                 ? 'ok'
@@ -258,12 +269,18 @@ export function GameStudioTopbar({
                 className="om-sa-game-studio-tab"
                 data-tab-id={tab.id}
                 data-active={isActive || undefined}
+                data-updated={isUpdated || undefined}
                 onClick={() => onSelectStudioTab(tab.id)}
               >
                 <RemixIcon name={tab.icon} size={14} />
                 <span className="om-sa-game-tab-label">{t(tab.label)}</span>
                 {tabDotTone && (
-                  <span className="om-sa-game-tab-dot" data-tone={tabDotTone} aria-hidden="true" />
+                  <span
+                    className="om-sa-game-tab-dot"
+                    data-tone={tabDotTone}
+                    data-updated={isUpdated || undefined}
+                    aria-hidden="true"
+                  />
                 )}
               </Button>
             </Tooltip>
@@ -345,11 +362,26 @@ export function GameStudioTopbar({
                     aria-expanded={switcherOpen}
                   >
                     <RemixIcon name={targetIcon} size={13} />
+                    {!showNewTab && activeArtifact && workingTabId === activeArtifact.id && (
+                      <span
+                        className="om-sa-game-live-dot"
+                        data-running={workingTabRunning || undefined}
+                        aria-hidden="true"
+                      />
+                    )}
                     <span className="om-sa-game-target-label">
                       {targetDisplayLabel || t('New tab')}
                     </span>
                     {openTabs.length > 1 && (
-                      <span className="om-sa-game-tab-count" aria-label={t('Open tabs')}>
+                      <span
+                        className="om-sa-game-tab-count"
+                        data-bg-running={Boolean(
+                          workingTabRunning
+                          && workingTabId
+                          && (showNewTab || activeArtifact?.id !== workingTabId),
+                        ) || undefined}
+                        aria-label={t('Open tabs')}
+                      >
                         {openTabs.length}
                       </span>
                     )}
@@ -483,11 +515,24 @@ export function GameStudioTopbar({
                           {filteredOpenTabs.map(tab => {
                             const isCurrent = !showNewTab && activeArtifact?.id === tab.id;
                             const tabTitle = tab.kind === 'web' ? (webTabTitles[tab.id] || tab.title) : tab.title;
+                            const role = tabRoleFor?.(tab) ?? (workingTabId === tab.id ? 'working' : null);
+                            const isWorking = role === 'working';
+                            const isWorkingRunning = isWorking && workingTabRunning;
+                            const roleBadgeLabel = isWorking
+                              ? t(isWorkingRunning ? 'Working' : 'Active project')
+                              : role === 'project'
+                                ? t('Project')
+                                : role === 'explore'
+                                  ? t('Recommended')
+                                  : null;
                             return (
                               <div
                                 key={tab.id}
                                 className="om-sa-game-tab-row"
                                 data-active={isCurrent || undefined}
+                                data-working={isWorking || undefined}
+                                data-running={isWorkingRunning || undefined}
+                                data-tab-role={role ?? undefined}
                               >
                                 <Button
                                   variant="plain"
@@ -500,9 +545,29 @@ export function GameStudioTopbar({
                                     onSelectTab(tab.id);
                                   }}
                                 >
-                                  <RemixIcon name={tabIconFor(tab)} size={14} />
+                                  <span className="om-sa-game-tab-icon-wrap">
+                                    <RemixIcon name={tabIconFor(tab)} size={14} />
+                                    {isWorking && (
+                                      <span
+                                        className="om-sa-game-live-dot"
+                                        data-running={isWorkingRunning || undefined}
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                  </span>
                                   <span className="om-sa-game-tab-text">
-                                    <strong>{tabTitle}</strong>
+                                    <span className="om-sa-game-tab-title-row">
+                                      <strong>{tabTitle}</strong>
+                                      {roleBadgeLabel && (
+                                        <span
+                                          className="om-sa-game-tab-role-badge"
+                                          data-role={role ?? undefined}
+                                          data-running={isWorkingRunning || undefined}
+                                        >
+                                          {roleBadgeLabel}
+                                        </span>
+                                      )}
+                                    </span>
                                     <small>{tabSubtitle(tab, t)}</small>
                                   </span>
                                   {isCurrent && <RemixIcon name="check-line" size={14} className="om-sa-game-tab-check" />}

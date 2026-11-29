@@ -6,7 +6,7 @@
  * Edge Functions under `<gameDir>/backend/`, while runtime API requests flow
  * directly from GameBridge to the configured Supabase/Custom cloud endpoint.
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   GameBackendCheckItem,
@@ -43,14 +43,29 @@ import {
   ensureIsolatedSupabaseFiles,
   readGameCloudManifest,
   readSupabasePat,
+  resolveGameMigrationPath,
   saveSupabasePat,
   scanClientSecrets,
   serializeGameCloudOp,
   writeGameCloudManifest,
 } from './isolation.ts';
 import { setSupabaseCliExecutorForTests } from './providers/supabase-cli.ts';
-import { parseSupabaseProjectRef, validateSupabaseUrl } from './providers/supabase-protocol.ts';
-import { CORE_FUNCTIONS, CORE_TABLES, MULTIPLAYER_TABLES } from './providers/supabase-templates.ts';
+import {
+  executeSupabaseManagementSql,
+  listSupabaseRlsPolicies,
+  parseRlsPoliciesFromSql,
+  parseSupabaseProjectRef,
+  validateSupabaseUrl,
+  type CloudRlsPolicyItem,
+  type CloudSqlQueryResult,
+} from './providers/supabase-protocol.ts';
+import {
+  CORE_FUNCTIONS,
+  CORE_TABLES,
+  DEFAULT_MIGRATION_SQL,
+  DEFAULT_MULTIPLAYER_MIGRATION_SQL,
+  MULTIPLAYER_TABLES,
+} from './providers/supabase-templates.ts';
 import { getCloudProvider, listCloudProviders, registerCloudProvider } from './registry.ts';
 import {
   createProjectApiKey,
@@ -504,6 +519,12 @@ export async function inspectGameCloudTables(
 ): Promise<GameCloudTablesSnapshot> {
   const manifest = (await readGameCloudManifest(gameDir, gameId))
     ?? defaultCloudManifest(gameId, { provider: 'none' });
+  if (manifest.provider !== 'none') {
+    await Promise.all([
+      ensureGameBridgeSdk(gameDir).catch(() => {}),
+      ensureIsolatedSupabaseFiles(gameDir, manifest).catch(() => {}),
+    ]);
+  }
   const adapter = getCloudProvider(manifest.provider);
   const snapshot = await adapter.inspectTables({
     gameDir,
@@ -678,6 +699,150 @@ export async function pushGameCloudRemote(gameDir: string, workspace: string, ga
     readPat: readSupabasePat,
   });
 }
+
+export async function executeGameCloudSql(
+  gameDir: string,
+  workspace: string,
+  gameId: string,
+  query: string,
+): Promise<CloudSqlQueryResult> {
+  const trimmed = String(query || '').trim();
+  if (!trimmed) {
+    throw new GameCloudProviderError('SQL query cannot be empty', 400, 'EMPTY_SQL');
+  }
+  const manifest = await readGameCloudManifest(gameDir, gameId);
+  if (!manifest || manifest.provider === 'none') {
+    throw new GameCloudProviderError('Enable Cloud backend before running SQL queries.', 409, 'BACKEND_DISABLED');
+  }
+  await recordCloudUsage(gameDir, { dbRequests: 1 }).catch(() => {});
+
+  if (manifest.provider === 'supabase') {
+    const ref = manifest.supabase?.projectRef;
+    const pat = await readSupabasePat(workspace);
+    if (!ref || !manifest.supabase?.projectUrl) {
+      throw new GameCloudProviderError(
+        'Configure your Supabase Project URL in Settings first, then refresh and run SQL.',
+        400,
+        'SUPABASE_NOT_CONFIGURED',
+      );
+    }
+    if (!pat) {
+      throw new GameCloudProviderError(
+        'Add your Supabase Personal Access Token (sbp_...) in Cloud → Settings to run SQL directly from Studio, or paste this SQL into Supabase Dashboard → SQL Editor.',
+        400,
+        'MISSING_PAT',
+      );
+    }
+    return executeSupabaseManagementSql({ ref, pat, query: trimmed });
+  }
+
+  if (manifest.provider === 'supabase-local') {
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const execFileAsync = promisify(execFile);
+    const dbUrl = `postgresql://postgres:postgres@127.0.0.1:${manifest.ports.db}/postgres`;
+    const started = performance.now();
+    try {
+      const wrapped = `select coalesce(json_agg(t), '[]'::json) from (${trimmed.replace(/;\s*$/, '')}) t;`;
+      const isSelectLike = /^(?:select|with|show|values|table)\b/i.test(trimmed);
+      const args = isSelectLike
+        ? [dbUrl, '-t', '-A', '-c', wrapped]
+        : [dbUrl, '-v', 'ON_ERROR_STOP=1', '-c', trimmed];
+      const { stdout } = await execFileAsync('psql', args, { timeout: 15_000 });
+      const durationMs = Math.max(1, Math.round(performance.now() - started));
+      if (isSelectLike) {
+        const parsed = JSON.parse(stdout.trim() || '[]');
+        const rows: Array<Record<string, unknown>> = Array.isArray(parsed)
+          ? parsed.map(item => (item && typeof item === 'object' ? item as Record<string, unknown> : { value: item }))
+          : [];
+        return {
+          ok: true,
+          source: 'supabase-local',
+          columns: rows.length > 0 ? Object.keys(rows[0]!) : [],
+          rows,
+          rowCount: rows.length,
+          durationMs,
+        };
+      }
+      return {
+        ok: true,
+        source: 'supabase-local',
+        columns: ['status'],
+        rows: [{ status: stdout.trim() || 'OK' }],
+        rowCount: 1,
+        durationMs,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new GameCloudProviderError(
+        `Local SQL execution requires a running Local Supabase stack with psql installed (${msg.slice(0, 180)}). Or connect a remote Supabase project + PAT in Settings.`,
+        400,
+        'LOCAL_SQL_UNAVAILABLE',
+      );
+    }
+  }
+
+  throw new GameCloudProviderError(
+    `SQL editor execution is supported for Supabase Remote (with PAT) and Local Supabase, not "${manifest.provider}".`,
+    400,
+    'SQL_UNSUPPORTED',
+  );
+}
+
+export async function listGameCloudRlsPolicies(
+  gameDir: string,
+  workspace: string,
+  gameId: string,
+): Promise<{
+  source: 'live' | 'migration';
+  policies: CloudRlsPolicyItem[];
+  notice?: string;
+}> {
+  const manifest = await readGameCloudManifest(gameDir, gameId);
+  if (manifest?.provider === 'supabase' && manifest.supabase?.projectRef) {
+    const pat = await readSupabasePat(workspace);
+    if (pat) {
+      try {
+        const policies = await listSupabaseRlsPolicies({
+          ref: manifest.supabase.projectRef,
+          pat,
+        });
+        return { source: 'live', policies };
+      } catch (err) {
+        const fallback = await readMigrationPolicies(gameDir, Boolean(manifest.multiplayer?.enabled || manifest.capabilities.multiplayer));
+        return {
+          source: 'migration',
+          policies: fallback,
+          notice: err instanceof Error ? err.message : 'Could not query live pg_policies; showing migration policies.',
+        };
+      }
+    }
+  }
+
+  const includeMp = Boolean(manifest?.multiplayer?.enabled || manifest?.capabilities.multiplayer);
+  const policies = await readMigrationPolicies(gameDir, includeMp);
+  return {
+    source: 'migration',
+    policies,
+    ...(manifest?.provider === 'supabase'
+      ? { notice: 'Add a Supabase Personal Access Token in Settings to inspect live pg_policies directly from Postgres.' }
+      : {}),
+  };
+}
+
+async function readMigrationPolicies(gameDir: string, includeMultiplayer: boolean): Promise<CloudRlsPolicyItem[]> {
+  const coreSql = await readFile(await resolveGameMigrationPath(gameDir, '001_om_game_core.sql'), 'utf8')
+    .catch(() => DEFAULT_MIGRATION_SQL);
+  const parts = [coreSql];
+  if (includeMultiplayer) {
+    const mpSql = await readFile(await resolveGameMigrationPath(gameDir, '002_om_game_multiplayer.sql'), 'utf8')
+      .catch(() => DEFAULT_MULTIPLAYER_MIGRATION_SQL);
+    parts.push(mpSql);
+  }
+  return parseRlsPoliciesFromSql(parts.join('\n\n'));
+}
+
+export type { CloudRlsPolicyItem, CloudSqlQueryResult };
 
 export async function getGameCloudCspOrigins(
   gameDir: string,

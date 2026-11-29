@@ -8,6 +8,7 @@ import {
   invokeSupabaseFunction,
   pushSupabaseManagementApi,
   querySupabaseTables,
+  validateSupabasePublicKey,
   validateSupabaseUrl,
 } from './supabase-protocol.ts';
 import { DEFAULT_MIGRATION_SQL, DEFAULT_MULTIPLAYER_MIGRATION_SQL } from './supabase-templates.ts';
@@ -24,6 +25,9 @@ export const supabaseRemoteAdapter: CloudProviderAdapter = {
   validateConfig(manifest) {
     if (manifest.supabase?.projectUrl) {
       validateSupabaseUrl(manifest.supabase.projectUrl, { allowLoopback: true });
+    }
+    if (manifest.supabase?.anonKey) {
+      validateSupabasePublicKey(manifest.supabase.anonKey);
     }
   },
   cspOrigins(manifest) {

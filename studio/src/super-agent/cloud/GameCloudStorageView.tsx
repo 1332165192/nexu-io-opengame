@@ -358,6 +358,14 @@ export function GameCloudStorageView({
           <p className="om-muted">{t('View and manage the files stored in your project.')}</p>
         </div>
         <div className="om-sa-cloud-toolbar-right">
+          <IconButton
+            variant="ghost"
+            className="motion-icon-button"
+            aria-label={t('Refresh')}
+            disabled={loading || busy}
+            onClick={() => void loadBuckets()}
+            icon={<RemixIcon name="refresh-line" size={15} />}
+          />
           {onOpenSecurity && (
             <Button variant="plain" type="button" className="om-sa-cloud-btn" onClick={onOpenSecurity}>
               <RemixIcon name="shield-check-line" size={14} />

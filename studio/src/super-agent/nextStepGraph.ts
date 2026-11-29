@@ -644,8 +644,8 @@ export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
     detectMentioned: ctx => REMOTE_CLOUD_MENTION_RE.test(ctx.recentTurnText),
     dynamicBoost: ctx => (ctx.gameBackend?.runtime?.state === 'prerequisites_missing' ? 22 : 0),
     buildQuery: ctx => (isZh(ctx.locale)
-      ? `一步步带我把${nameSuffix(ctx)}的数据表和云端服务同步到正式线上环境，准备迎接真实用户访问。`
-      : `Guide me step by step to sync${nameSuffixEn(ctx)}'s database and cloud services to a live production cloud environment.`),
+      ? `请先读取当前游戏${nameSuffix(ctx)}的本地云端配置并参考 docs/supabase-cloud-setup.zh-CN.md，可直接在右侧浏览器打开 Supabase 控制台（或配合 Computer Use）用傻瓜化、一次一步的方式带我完成配置：引导点击顶部绿色 Connect → Framework → .env.local，并利用 Quick Paste 一键自动填充与推送建表。`
+      : `Inspect${nameSuffixEn(ctx)}'s current local Cloud configuration and follow docs/supabase-cloud-setup.md, opening Supabase Console side-by-side (or assisting via Computer Use) to guide me one foolproof step at a time using the top green Connect -> Framework -> .env.local flow and Quick Paste auto-fill.`),
     reason: 'production_cloud_push',
   },
 

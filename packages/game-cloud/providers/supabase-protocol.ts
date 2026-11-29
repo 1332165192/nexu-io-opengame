@@ -67,13 +67,58 @@ export function validateSupabaseUrl(
   return { projectUrl, projectRef: parseSupabaseProjectRef(projectUrl) };
 }
 
+export function isSupabaseJwt(token?: string): boolean {
+  if (typeof token !== 'string') return false;
+  const trimmed = token.trim();
+  return trimmed.length > 0 && !trimmed.startsWith('sb_') && trimmed.split('.').length === 3;
+}
+
+export function validateSupabasePublicKey(rawKey?: string): void {
+  if (!rawKey || typeof rawKey !== 'string') return;
+  const trimmed = rawKey.trim();
+  if (!trimmed) return;
+  if (/^sb_secret_/i.test(trimmed)) {
+    throw new GameCloudProviderError(
+      'Do not paste a Supabase Secret key (sb_secret_...) here. Copy the public Publishable key (sb_publishable_...) or Legacy anon key (eyJ...) from Supabase Dashboard → Project Settings → API Keys.',
+      400,
+      'SECRET_KEY_NOT_ALLOWED',
+    );
+  }
+  if (isSupabaseJwt(trimmed)) {
+    try {
+      const payloadPart = trimmed.split('.')[1];
+      const decoded = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8'));
+      if (decoded && typeof decoded === 'object' && decoded.role === 'service_role') {
+        throw new GameCloudProviderError(
+          'Do not paste a Supabase service_role key here. Copy the public Publishable key (sb_publishable_...) or Legacy anon key (eyJ...) from Supabase Dashboard → Project Settings → API Keys.',
+          400,
+          'SECRET_KEY_NOT_ALLOWED',
+        );
+      }
+    } catch (err) {
+      if (err instanceof GameCloudProviderError) throw err;
+      // Non-standard JWT payload; allow through.
+    }
+  }
+}
+
+export function buildSupabaseAuthHeaders(apiKey: string, bearerToken?: string): Record<string, string> {
+  const headers: Record<string, string> = { apikey: apiKey };
+  const explicitBearer = bearerToken?.trim();
+  if (explicitBearer && !explicitBearer.startsWith('sb_publishable_')) {
+    headers.Authorization = `Bearer ${explicitBearer}`;
+  } else if (!explicitBearer && isSupabaseJwt(apiKey)) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+  return headers;
+}
+
 async function fetchRestRows(apiUrl: string, apiKey: string, queryPath: string): Promise<any[]> {
   const base = apiUrl.replace(/\/+$/, '');
   const res = await fetch(`${base}/rest/v1/${queryPath}`, {
     method: 'GET',
     headers: {
-      apikey: apiKey,
-      Authorization: `Bearer ${apiKey}`,
+      ...buildSupabaseAuthHeaders(apiKey),
       Accept: 'application/json',
     },
     signal: AbortSignal.timeout(8_000),
@@ -187,8 +232,7 @@ export async function invokeSupabaseFunction(options: {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      apikey: options.apiKey,
-      Authorization: `Bearer ${options.bearerToken || options.apiKey}`,
+      ...buildSupabaseAuthHeaders(options.apiKey, options.bearerToken),
     },
     body: JSON.stringify(options.payload ?? {}),
     signal: AbortSignal.timeout(15_000),
@@ -272,4 +316,131 @@ export async function pushSupabaseManagementApi(options: {
   }
 
   return { ok: true, projectRef: options.ref, migrationApplied: true, deployedFunctions };
+}
+
+export type CloudSqlQueryResult = {
+  ok: true;
+  source: 'supabase-remote' | 'supabase-local';
+  columns: string[];
+  rows: Array<Record<string, unknown>>;
+  rowCount: number;
+  durationMs: number;
+  notice?: string;
+};
+
+export type CloudRlsPolicyItem = {
+  name: string;
+  table: string;
+  command: string;
+  permissive: string;
+  roles: string[];
+  usingExpr: string | null;
+  checkExpr: string | null;
+  source: 'live' | 'migration';
+};
+
+export async function executeSupabaseManagementSql(options: {
+  ref: string;
+  pat: string;
+  query: string;
+  apiBase?: string;
+}): Promise<CloudSqlQueryResult> {
+  const query = options.query.trim();
+  if (!query) {
+    throw new GameCloudProviderError('SQL query cannot be empty', 400, 'EMPTY_SQL');
+  }
+  const managementBase = (options.apiBase || 'https://api.supabase.com').replace(/\/+$/, '');
+  const started = performance.now();
+  const res = await fetch(`${managementBase}/v1/projects/${encodeURIComponent(options.ref)}/database/query`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${options.pat}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ query }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new GameCloudProviderError(
+      `Supabase SQL execution failed (${res.status}): ${text.slice(0, 260)}`,
+      res.status >= 400 && res.status < 500 ? res.status : 502,
+      'SUPABASE_SQL_ERROR',
+    );
+  }
+  let parsed: unknown = [];
+  try {
+    parsed = text ? JSON.parse(text) : [];
+  } catch {
+    parsed = text ? [{ result: text }] : [];
+  }
+  const rawRows = Array.isArray(parsed)
+    ? parsed
+    : (parsed && typeof parsed === 'object' ? [parsed] : []);
+  const rows: Array<Record<string, unknown>> = rawRows.map(item =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? item as Record<string, unknown>
+      : { value: item },
+  );
+  const columns = rows.length > 0 ? Object.keys(rows[0]!) : [];
+  return {
+    ok: true,
+    source: 'supabase-remote',
+    columns,
+    rows,
+    rowCount: rows.length,
+    durationMs: Math.max(1, Math.round(performance.now() - started)),
+  };
+}
+
+export async function listSupabaseRlsPolicies(options: {
+  ref: string;
+  pat: string;
+  apiBase?: string;
+}): Promise<CloudRlsPolicyItem[]> {
+  const res = await executeSupabaseManagementSql({
+    ref: options.ref,
+    pat: options.pat,
+    apiBase: options.apiBase,
+    query: `select policyname, tablename, cmd, permissive, roles, qual, with_check from pg_policies where schemaname = 'public' order by tablename, policyname;`,
+  });
+  return res.rows.map(row => ({
+    name: String(row.policyname ?? 'policy'),
+    table: String(row.tablename ?? 'unknown'),
+    command: String(row.cmd ?? 'ALL').toUpperCase(),
+    permissive: String(row.permissive ?? 'PERMISSIVE'),
+    roles: Array.isArray(row.roles)
+      ? row.roles.map(String)
+      : typeof row.roles === 'string'
+        ? row.roles.replace(/^\{|\}$/g, '').split(',').filter(Boolean)
+        : ['public'],
+    usingExpr: typeof row.qual === 'string' && row.qual ? row.qual : null,
+    checkExpr: typeof row.with_check === 'string' && row.with_check ? row.with_check : null,
+    source: 'live',
+  }));
+}
+
+export function parseRlsPoliciesFromSql(sql: string): CloudRlsPolicyItem[] {
+  const policies: CloudRlsPolicyItem[] = [];
+  const re = /create\s+policy\s+(?:"([^"]+)"|([a-zA-Z0-9_]+))\s+on\s+(?:public\.)?(?:"([^"]+)"|([a-zA-Z0-9_]+))([\s\S]*?);/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(sql)) !== null) {
+    const name = match[1] || match[2] || 'policy';
+    const table = match[3] || match[4] || 'unknown';
+    const body = match[5] || '';
+    const cmdMatch = /\bfor\s+(all|select|insert|update|delete)\b/i.exec(body);
+    const usingMatch = /\busing\s*\(([\s\S]*?)\)(?=\s*(?:with\s+check|$))/i.exec(body);
+    const checkMatch = /\bwith\s+check\s*\(([\s\S]*?)\)\s*$/i.exec(body);
+    policies.push({
+      name,
+      table,
+      command: (cmdMatch?.[1] || 'ALL').toUpperCase(),
+      permissive: 'PERMISSIVE',
+      roles: ['authenticated'],
+      usingExpr: usingMatch?.[1]?.trim() || null,
+      checkExpr: checkMatch?.[1]?.trim() || null,
+      source: 'migration',
+    });
+  }
+  return policies;
 }

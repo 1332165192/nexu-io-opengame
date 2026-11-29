@@ -12,12 +12,15 @@ import {
   deleteStorageBucket,
   deleteStorageObject,
   enableGameCloud,
+  executeGameCloudSql,
   inspectGameCloudTables,
   invokeGameCloudAi,
   invokeGameCloudFunction,
+  listGameCloudRlsPolicies,
   listProjectSecrets,
   listStorageBuckets,
   listStorageObjects,
+  pushGameCloudRemote,
   readGameCloudOsStatus,
   readGameCloudSummary,
   readGameCloudUsage,
@@ -85,6 +88,48 @@ export const CLOUD_MCP_TOOLS: readonly CloudMcpToolDef[] = [
       },
       additionalProperties: false,
     },
+  },
+  {
+    name: 'cloud_db_sql',
+    description: 'Execute a SQL query or schema migration against the project bound Cloud database (Supabase Remote with PAT or running Local Supabase).',
+    scope: 'db',
+    inputSchema: {
+      type: 'object',
+      required: ['sql'],
+      properties: {
+        sql: { type: 'string', description: 'SQL query or migration statement to execute.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'cloud_db_policies',
+    description: 'List Row-Level Security (RLS) policies for this project (live pg_policies when connected with PAT, otherwise parsed from migrations).',
+    scope: 'db',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'cloud_config_update',
+    description: 'Update Cloud provider, capability toggles (auth, database, storage, functions, ai, multiplayer), authProviders, or antiCheat thresholds.',
+    scope: 'os',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        provider: { type: 'string', enum: ['none', 'supabase-local', 'supabase', 'custom'] },
+        projectUrl: { type: 'string' },
+        anonKey: { type: 'string' },
+        capabilities: { type: 'object' },
+        authProviders: { type: 'array', items: { type: 'string' } },
+        antiCheat: { type: 'object' },
+      },
+      additionalProperties: true,
+    },
+  },
+  {
+    name: 'cloud_push',
+    description: 'Push SQL migrations and Edge Functions to the bound remote Supabase project using the locally stored Management PAT.',
+    scope: 'os',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
     name: 'cloud_users_list',
@@ -253,6 +298,14 @@ export async function dispatchCloudMcpTool(
       }
       return snapshot;
     }
+    case 'cloud_db_sql':
+      return executeGameCloudSql(gameDir, workspace, gameId, String(args.sql ?? args.query ?? ''));
+    case 'cloud_db_policies':
+      return listGameCloudRlsPolicies(gameDir, workspace, gameId);
+    case 'cloud_config_update':
+      return updateGameCloudConfig(gameDir, gameId, workspace, args as any);
+    case 'cloud_push':
+      return pushGameCloudRemote(gameDir, workspace, gameId);
     case 'cloud_users_list': {
       const snapshot = await inspectGameCloudTables(gameDir, workspace, gameId);
       const filter = args.filter === 'guest' || args.filter === 'registered' ? args.filter : 'all';

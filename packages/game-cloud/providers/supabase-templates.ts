@@ -72,6 +72,11 @@ drop policy if exists "saves_self_only" on public.game_saves;
 create policy "saves_self_only" on public.game_saves for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 drop policy if exists "lb_read_public" on public.leaderboard_scores;
 create policy "lb_read_public" on public.leaderboard_scores for select using (true);
+
+grant usage on schema public to anon, authenticated;
+grant select on table public.player_profiles, public.leaderboard_scores to anon;
+grant select, insert, update on table public.player_profiles, public.game_saves, public.game_runs, public.leaderboard_scores to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
 `;
 
 export const DEFAULT_MULTIPLAYER_MIGRATION_SQL = `-- OpenMotion Multiplayer Rooms & Realtime Presence Schema (Idempotent + RLS)
@@ -116,6 +121,8 @@ begin
 exception when duplicate_object then
   null;
 end $$;
+
+grant select, insert, update on table public.game_rooms, public.game_room_players to authenticated;
 `;
 
 export const DEFAULT_START_RUN_FUNCTION_TS = `import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';

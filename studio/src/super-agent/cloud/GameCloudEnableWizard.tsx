@@ -9,6 +9,7 @@ import type {
 import { Select } from '../../components/ui';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
+import { buildSupabaseConsoleUrls, parseSupabaseEnvSnippet } from './cloudTypes';
 
 export interface GameCloudEnableWizardProps {
   gameId: string;
@@ -41,6 +42,7 @@ export function GameCloudEnableWizard({
   const [projectUrl, setProjectUrl] = useState('');
   const [anonKey, setAnonKey] = useState('');
   const [managementToken, setManagementToken] = useState('');
+  const [envPaste, setEnvPaste] = useState('');
   const [customApiUrl, setCustomApiUrl] = useState('');
   const [customApiKey, setCustomApiKey] = useState('');
   const [aiProvider, setAiProvider] = useState<Exclude<GameAiProvider, 'none'>>('openmotion-managed');
@@ -242,37 +244,108 @@ export function GameCloudEnableWizard({
               <small className="om-muted">{t('Stored outside repository')}</small>
             </div>
             <div className="om-sa-cloud-form">
-              {provider === 'supabase' && (
-                <>
-                  <label className="om-sa-cloud-field">
-                    <span>{t('Supabase Project URL')}</span>
-                    <input
-                      type="url"
-                      value={projectUrl}
-                      onChange={e => setProjectUrl(e.target.value)}
-                      placeholder="https://xxxxx.supabase.co"
-                    />
-                  </label>
-                  <label className="om-sa-cloud-field">
-                    <span>{t('Supabase Anon Key')}</span>
-                    <input
-                      type="password"
-                      value={anonKey}
-                      onChange={e => setAnonKey(e.target.value)}
-                      placeholder="eyJ..."
-                    />
-                  </label>
-                  <label className="om-sa-cloud-field">
-                    <span>{t('Supabase Personal Access Token (optional)')}</span>
-                    <input
-                      type="password"
-                      value={managementToken}
-                      onChange={e => setManagementToken(e.target.value)}
-                      placeholder="sbp_..."
-                    />
-                  </label>
-                </>
-              )}
+              {provider === 'supabase' && (() => {
+                const consoleUrls = buildSupabaseConsoleUrls(projectUrl);
+                return (
+                  <>
+                    <div className="om-sa-cloud-guide-links">
+                      <a className="om-sa-cloud-ext-link" href={consoleUrls.projects} target="_blank" rel="noreferrer">
+                        <span>{t('Open Supabase Console')}</span>
+                        <RemixIcon name="arrow-right-up-line" size={12} />
+                      </a>
+                      <a className="om-sa-cloud-ext-link" href={consoleUrls.newProject} target="_blank" rel="noreferrer">
+                        <span>{t('Create New Project')}</span>
+                        <RemixIcon name="arrow-right-up-line" size={12} />
+                      </a>
+                    </div>
+                    <div className="om-sa-cloud-env-paste-box">
+                      <textarea
+                        className="om-sa-cloud-env-paste"
+                        rows={2}
+                        spellCheck={false}
+                        aria-label={t('Quick paste Supabase .env.local snippet')}
+                        value={envPaste}
+                        onChange={e => {
+                          const next = e.target.value;
+                          setEnvPaste(next);
+                          const parsed = parseSupabaseEnvSnippet(next);
+                          if (parsed.projectUrl && parsed.publicKey) {
+                            setProjectUrl(parsed.projectUrl);
+                            setAnonKey(parsed.publicKey);
+                            if (parsed.pat) setManagementToken(parsed.pat);
+                            setEnvPaste('');
+                          }
+                        }}
+                        placeholder={'NEXT_PUBLIC_SUPABASE_URL=https://xxxxx.supabase.co\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...'}
+                      />
+                      <Button
+                        variant="plain"
+                        type="button"
+                        className="om-sa-cloud-btn"
+                        disabled={!envPaste.trim()}
+                        onClick={() => {
+                          const parsed = parseSupabaseEnvSnippet(envPaste);
+                          if (parsed.projectUrl) setProjectUrl(parsed.projectUrl);
+                          if (parsed.publicKey) setAnonKey(parsed.publicKey);
+                          if (parsed.pat) setManagementToken(parsed.pat);
+                          if (parsed.projectUrl || parsed.publicKey || parsed.pat) setEnvPaste('');
+                        }}
+                      >
+                        <RemixIcon name="sparkling-line" size={12} />
+                        <span>{t('Auto-fill')}</span>
+                      </Button>
+                    </div>
+                    <div className="om-sa-cloud-field">
+                      <div className="om-sa-cloud-field-head">
+                        <label htmlFor={`wiz-supabase-url-${gameId}`}>{t('Supabase Project URL')}</label>
+                        <a className="om-sa-cloud-ext-link" href={consoleUrls.connectDrawer} target="_blank" rel="noreferrer">
+                          <span>{t('Connect / Data API')}</span>
+                          <RemixIcon name="arrow-right-up-line" size={12} />
+                        </a>
+                      </div>
+                      <input
+                        id={`wiz-supabase-url-${gameId}`}
+                        type="url"
+                        value={projectUrl}
+                        onChange={e => setProjectUrl(e.target.value)}
+                        placeholder="https://xxxxx.supabase.co"
+                      />
+                    </div>
+                    <div className="om-sa-cloud-field">
+                      <div className="om-sa-cloud-field-head">
+                        <label htmlFor={`wiz-supabase-key-${gameId}`}>{t('Supabase Publishable / Anon Key')}</label>
+                        <a className="om-sa-cloud-ext-link" href={consoleUrls.apiKeys} target="_blank" rel="noreferrer">
+                          <span>{t('Open API Keys')}</span>
+                          <RemixIcon name="arrow-right-up-line" size={12} />
+                        </a>
+                      </div>
+                      <input
+                        id={`wiz-supabase-key-${gameId}`}
+                        type="password"
+                        value={anonKey}
+                        onChange={e => setAnonKey(e.target.value)}
+                        placeholder="sb_publishable_... or eyJ..."
+                      />
+                    </div>
+                    <div className="om-sa-cloud-field">
+                      <div className="om-sa-cloud-field-head">
+                        <label htmlFor={`wiz-supabase-pat-${gameId}`}>{t('Supabase Personal Access Token (optional)')}</label>
+                        <a className="om-sa-cloud-ext-link" href={consoleUrls.accessTokens} target="_blank" rel="noreferrer">
+                          <span>{t('Generate Token')}</span>
+                          <RemixIcon name="arrow-right-up-line" size={12} />
+                        </a>
+                      </div>
+                      <input
+                        id={`wiz-supabase-pat-${gameId}`}
+                        type="password"
+                        value={managementToken}
+                        onChange={e => setManagementToken(e.target.value)}
+                        placeholder="sbp_..."
+                      />
+                    </div>
+                  </>
+                );
+              })()}
               {provider === 'custom' && (
                 <>
                   <label className="om-sa-cloud-field">
@@ -387,7 +460,7 @@ export function GameCloudEnableWizard({
                 className="om-sa-cloud-btn"
                 disabled={busy}
                 onClick={() => onSendAgentPrompt(
-                  `Enable isolated Supabase cloud capabilities (sdk/game-bridge.js guest-first auth, cloud saves, verified leaderboard, and backend/supabase migrations) for this game (${gameTitle}).`,
+                  `Enable isolated Supabase cloud capabilities via Cloud CLI/MCP (sdk/game-bridge.js guest-first auth, cloud saves, verified leaderboard, and backend/supabase migrations) for this game (${gameTitle}), and guide me one step at a time if external Supabase credentials are needed.`,
                 )}
               >
                 <RemixIcon name="sparkling-line" size={14} />
