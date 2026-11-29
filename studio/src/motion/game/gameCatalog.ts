@@ -122,16 +122,79 @@ export function isIsolatedGameFrame(url: string | null): boolean {
   return Boolean(url && isLocalGamePreviewUrl(url) && new URL(url).origin !== window.location.origin);
 }
 
+const previewOriginCache = new Map<string, string | null>();
+const previewOriginPending = new Map<string, Promise<string | null>>();
+const previewWarmSent = new Set<string>();
+
+function applyPreviewOrigin(originHref: string | null, path: string): string {
+  if (originHref && isIsolatedGameFrame(originHref)) {
+    const preview = new URL(originHref);
+    const original = new URL(path, window.location.href);
+    preview.search = original.search;
+    preview.hash = original.hash;
+    return preview.href;
+  }
+  return path;
+}
+
+function sendPreviewWarmPing(id: string): void {
+  if (!id || previewWarmSent.has(id)) return;
+  previewWarmSent.add(id);
+  void motionApi<{ url: string | null }>(`/games/${encodeURIComponent(id)}/preview-url?warm=1`)
+    .catch(() => {
+      previewWarmSent.delete(id);
+    });
+}
+
+function fetchPreviewOrigin(id: string, warm = false): Promise<string | null> {
+  if (previewOriginCache.has(id)) {
+    if (warm && !previewWarmSent.has(id)) sendPreviewWarmPing(id);
+    return Promise.resolve(previewOriginCache.get(id) ?? null);
+  }
+  const existing = previewOriginPending.get(id);
+  if (existing) {
+    if (warm && !previewWarmSent.has(id)) sendPreviewWarmPing(id);
+    return existing;
+  }
+  if (warm) previewWarmSent.add(id);
+  const query = warm ? '?warm=1' : '';
+  const pending = motionApi<{ url: string | null }>(`/games/${encodeURIComponent(id)}/preview-url${query}`)
+    .then(({ url }) => {
+      const resolved = url && isIsolatedGameFrame(url) ? url : null;
+      previewOriginCache.set(id, resolved);
+      previewOriginPending.delete(id);
+      return resolved;
+    })
+    .catch(() => {
+      if (warm) previewWarmSent.delete(id);
+      previewOriginPending.delete(id);
+      return null;
+    });
+  previewOriginPending.set(id, pending);
+  return pending;
+}
+
+export function getCachedGameFrameUrl(id: string, path: string): string | null {
+  if (!previewOriginCache.has(id)) return null;
+  return applyPreviewOrigin(previewOriginCache.get(id) ?? null, path);
+}
+
+export function prefetchGameFrameUrl(id: string, options?: { warm?: boolean }): void {
+  if (!id) return;
+  const warm = Boolean(options?.warm);
+  if (warm) {
+    if (previewOriginCache.has(id) && previewWarmSent.has(id)) return;
+    void fetchPreviewOrigin(id, true);
+    return;
+  }
+  if (previewOriginCache.has(id) || previewOriginPending.has(id)) return;
+  void fetchPreviewOrigin(id, false);
+}
+
 export async function resolveGameFrameUrl(id: string, path: string) {
   try {
-    const { url } = await motionApi<{ url: string | null }>(`/games/${encodeURIComponent(id)}/preview-url`);
-    if (url && isIsolatedGameFrame(url)) {
-      const preview = new URL(url);
-      const original = new URL(path, window.location.href);
-      preview.search = original.search;
-      preview.hash = original.hash;
-      return preview.href;
-    }
+    const originHref = await fetchPreviewOrigin(id);
+    return applyPreviewOrigin(originHref, path);
   } catch { /* Older or offline Studio servers still have the default sandbox. */ }
   return path;
 }

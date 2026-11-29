@@ -3971,18 +3971,18 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await flush();
 
   // Clicking a masonry card cover opens it directly in the viewer (with preconnect on focus)
-  const evensong = communityGames.find(game => game.id === 'community-evensong')!;
-  const evensongCover = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile-cover[aria-label="Try game: ${evensong.title}"]`)!;
-  expect(evensongCover.closest('.om-sa-game-tile')?.querySelector(`a[href="${evensong.external!.postUrl}"]`)).toBeNull();
-  const origin = new URL(evensong.external!.url).origin;
-  await act(async () => evensongCover.focus());
+  const sampleCommunity = communityGames.find(game => game.id === 'community-tennis-go-wild')!;
+  const communityCover = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile-cover[aria-label="Try game: ${sampleCommunity.title}"]`)!;
+  expect(communityCover.closest('.om-sa-game-tile')?.querySelector(`a[href="${sampleCommunity.external!.postUrl}"]`)).toBeNull();
+  const origin = new URL(sampleCommunity.external!.url).origin;
+  await act(async () => communityCover.focus());
   expect(document.head.querySelector(`link[rel="preconnect"][href="${origin}"]`)).toBeTruthy();
 
-  await act(async () => evensongCover.click());
-  const gameFrame = () => container.querySelector<HTMLIFrameElement>(`iframe[title="${evensong.title}"]`);
+  await act(async () => communityCover.click());
+  const gameFrame = () => container.querySelector<HTMLIFrameElement>(`iframe[title="${sampleCommunity.title}"]`);
   const originalFrame = gameFrame();
-  expect(originalFrame?.getAttribute('src')).toBe(evensong.external!.url);
-  expect(evensongCover.closest('.om-sa-game-tile')?.querySelector('.om-sa-game-tile-play-meta [data-playing]')?.textContent).toBe('Playing');
+  expect(originalFrame?.getAttribute('src')).toBe(sampleCommunity.external!.url);
+  expect(communityCover.closest('.om-sa-game-tile')?.querySelector('.om-sa-game-tile-play-meta [data-playing]')?.textContent).toBe('Playing');
 
   const browserOptions = viewer!.querySelector<HTMLButtonElement>('button[aria-label="Browser options"]')!;
   await act(async () => browserOptions.click());
@@ -3991,14 +3991,14 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const openExternal = [...menu.querySelectorAll('[role="menuitem"]')]
     .find(item => item.textContent === 'Open external')!;
   const credit = openExternal.nextElementSibling;
-  expect(credit?.textContent).toBe(`Original author · ${evensong.external!.author}`);
-  expect(credit?.getAttribute('href')).toBe(evensong.external!.postUrl);
+  expect(credit?.textContent).toBe(`Original author · ${sampleCommunity.external!.author}`);
+  expect(credit?.getAttribute('href')).toBe(sampleCommunity.external!.postUrl);
   expect(credit?.getAttribute('target')).toBe('_blank');
   expect(menu.lastElementChild).toBe(credit);
   await act(async () => browserOptions.click());
   await flush();
 
-  await act(async () => evensongCover.click());
+  await act(async () => communityCover.click());
   expect(gameFrame()).toBe(originalFrame);
 
   const reload = container.querySelector<HTMLButtonElement>('.om-sa-viewer button[aria-label="Reload"]')!;

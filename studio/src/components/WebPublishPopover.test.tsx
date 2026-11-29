@@ -380,3 +380,72 @@ it('shows an actionable error instead of raw Failed to fetch when the local serv
   );
   expect(alert?.textContent).not.toBe('Failed to fetch');
 });
+
+it('displays pack optimization summary badge when game bundle reduces file count and size', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/motion-api/settings/account')) {
+        return jsonResponse({
+          state: 'signed-in',
+          user: { id: 'u3', email: 'maker@example.com' },
+          consoleUrl: 'https://open-design.app',
+        });
+      }
+      if (url.includes('/motion-api/web-publish/')) {
+        return jsonResponse({
+          targetKind: 'game',
+          targetId: 'idle-big-boss',
+          projectId: 'idle-big-boss',
+          title: 'Idle Big Boss',
+          accountSignedIn: true,
+          accountState: 'signed-in',
+          accountEmail: 'maker@example.com',
+          freshness: 'unknown',
+          fileCount: 24,
+          totalBytes: 15_600_000,
+          bundledAssetCount: 0,
+          optimization: {
+            originalFileCount: 1084,
+            optimizedFileCount: 24,
+            originalBytes: 20_600_000,
+            optimizedBytes: 15_600_000,
+            savedBytes: 5_000_000,
+            packCount: 14,
+            packedAssetCount: 1068,
+            deduplicatedCount: 12,
+            treeShakenModules: 0,
+            minifiedFiles: 400,
+            optimizedMediaCount: 8,
+          },
+          publications: [],
+          deployments: [],
+          active: null,
+        });
+      }
+      return jsonResponse({});
+    }),
+  );
+
+  await act(async () => {
+    root!.render(
+      <I18nProvider initialLocale="en">
+        <WebPublishPopover targetKind="game" targetId="idle-big-boss" title="Idle Big Boss" />
+      </I18nProvider>,
+    );
+  });
+  await flushUi();
+
+  const trigger = container!.querySelector('button.om-web-publish-trigger') as HTMLButtonElement;
+  await act(async () => {
+    trigger.click();
+  });
+  await flushUi();
+
+  const popover = document.body.querySelector('.om-web-publish-popover') as HTMLElement;
+  const optSummary = popover.querySelector('.om-web-publish-opt-summary');
+  expect(optSummary?.textContent).toContain('Optimized · 1,084 → 24 files');
+  expect(optSummary?.textContent).toContain('Saved 4.8 MB');
+  expect(popover.textContent).toContain('24 files');
+});

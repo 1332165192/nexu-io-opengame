@@ -50,6 +50,13 @@ function formatPublishError(err: unknown, fallback: string, t: (key: string) => 
   return err instanceof Error ? err.message : fallback;
 }
 
+function formatCompactBytes(bytes: number): string {
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function mergePublicationStatus(
   prev: WebPublishStatusResponse | null,
   targetKind: WebPublishTargetKind,
@@ -59,6 +66,7 @@ function mergePublicationStatus(
 ): WebPublishStatusResponse {
   const previousList = prev?.publications ?? [];
   const nextList = [publication, ...previousList.filter(item => item.filePath !== publication.filePath)];
+  const optimization = publication.optimization ?? prev?.optimization;
   return {
     ...(prev ?? {}),
     targetKind: prev?.targetKind ?? targetKind,
@@ -70,6 +78,7 @@ function mergePublicationStatus(
     fileCount: publication.fileCount,
     totalBytes: publication.totalBytes,
     bundledAssetCount: publication.bundledAssetCount ?? prev?.bundledAssetCount ?? 0,
+    ...(optimization ? { optimization } : {}),
     publications: nextList,
     deployments: nextList,
     active: publication,
@@ -105,7 +114,7 @@ export function WebPublishPopover({
   onCopyUrl,
   onOpenAccount,
 }: WebPublishPopoverProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [open, setOpenState] = useState(false);
   // Opening the popover is the share intent; the operations below report their observed results.
   const openRef = useRef(false);
@@ -327,6 +336,10 @@ export function WebPublishPopover({
 
   const fileCount = status?.fileCount ?? pub?.fileCount ?? 0;
   const bundledAssetCount = status?.bundledAssetCount ?? pub?.bundledAssetCount ?? 0;
+  const optimization = status?.optimization ?? pub?.optimization ?? null;
+  const showOptimizationSummary = Boolean(
+    optimization && (optimization.originalFileCount > fileCount || optimization.savedBytes >= 1024),
+  );
 
   return (
     <Popover
@@ -645,6 +658,21 @@ export function WebPublishPopover({
             )}
           </div>
         </>
+      )}
+
+      {showOptimizationSummary && optimization && (
+        <div className="om-web-publish-opt-summary">
+          <RemixIcon name="sparkling-line" size={13} />
+          <span>
+            {t('Optimized · {from} → {to} files', {
+              from: optimization.originalFileCount.toLocaleString(locale),
+              to: fileCount.toLocaleString(locale),
+            })}
+            {optimization.savedBytes >= 1024
+              ? ` · ${t('Saved {size}', { size: formatCompactBytes(optimization.savedBytes) })}`
+              : ''}
+          </span>
+        </div>
       )}
 
       {status && (

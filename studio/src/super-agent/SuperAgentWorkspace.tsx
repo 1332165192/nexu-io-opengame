@@ -1666,9 +1666,11 @@ export function SuperAgentWorkspace({
     goPrevious: goPreviousFeedGame,
   } = gameFeed;
 
-  const handlePlayGame = useCallback(async (game: GameCard) => {
+  const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean }) => {
     playedGamesRef.current.set(game.id, game);
-    syncExternalGame(game);
+    if (!options?.skipFeedSync) {
+      syncExternalGame(game);
+    }
     const displayTitle = localizedGameTitle(game, locale);
     const patch = toGameArtifact(game, displayTitle);
     const artifactId = patch.id || `game:${game.id}`;
@@ -1738,7 +1740,6 @@ export function SuperAgentWorkspace({
       url: patch.url,
       createdAt: now,
       updatedAt: now,
-      presentedAt: now,
     };
 
     if (!activeChat && activeTabId.startsWith('game:') && previewArtifacts.some(item => item.id === activeTabId)) {
@@ -1759,7 +1760,7 @@ export function SuperAgentWorkspace({
       return;
     }
 
-    await handlePlayGame(game);
+    await handlePlayGame(game, { skipFeedSync: true });
   }, [activeChat, activeTabId, handlePlayGame, locale, narrow, previewArtifacts, updateGameRecord]);
 
   const handleSurpriseMe = useCallback(() => {
@@ -2706,6 +2707,10 @@ export function SuperAgentWorkspace({
               onOpenInBrandKit={onOpenBrandKit}
               gameFeed={{
                 currentGame: gameFeed.currentGame,
+                nextGame: gameFeed.nextGame,
+                nextGames: gameFeed.nextGames,
+                previousGame: gameFeed.previousGame,
+                canGoPrevious: gameFeed.canGoPrevious,
                 totalPoolCount: gameFeed.totalPoolCount,
                 transitionDirection: gameFeed.transitionDirection,
                 cycledNotice: gameFeed.cycledNotice,

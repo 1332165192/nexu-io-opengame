@@ -284,4 +284,280 @@ describe('GameFeedStage', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('hides rail on viewport fullscreen and rotates bottom-right system nudge carousel (Like + GitHub)', async () => {
+    vi.useFakeTimers();
+    const iframeRef = createRef<HTMLIFrameElement>();
+    const originalFullscreenDesc = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+
+    try {
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={sampleGame({ orientation: 'landscape', reaction: 0, likes: 0 })}
+              totalPoolCount={295}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              canRemix
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+            >
+              <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+      });
+
+      // Framed card matches landscape orientation inside wrapped stage area
+      const frameCard = container.querySelector<HTMLElement>('.om-gf-stage-area .om-gf-frame-card');
+      expect(frameCard?.getAttribute('data-orientation')).toBe('landscape');
+
+      // Advance past 2200ms carousel reveal delay -> shows Like slide + 2 dots
+      await act(async () => {
+        vi.advanceTimersByTime(2300);
+      });
+      const carousel = container.querySelector<HTMLElement>('.om-gf-nudge-carousel');
+      expect(carousel).not.toBeNull();
+      expect(carousel?.getAttribute('data-tone')).toBe('like');
+      expect(carousel?.textContent).toContain('Enjoying this game?');
+
+      // Advance 5000ms -> rotates automatically to GitHub Star CTA
+      await act(async () => {
+        vi.advanceTimersByTime(5100);
+      });
+      expect(carousel?.getAttribute('data-tone')).toBe('github');
+      const ghLink = carousel?.querySelector<HTMLAnchorElement>('a.om-gf-nudge-slide');
+      expect(ghLink?.getAttribute('href')).toBe('https://github.com/nexu-io/openmotion');
+      expect(ghLink?.textContent).toContain('Star us on GitHub');
+
+      // Clicking Like dot switches back and clicking Like slide likes + collapses to GitHub only
+      const dots = [...carousel!.querySelectorAll<HTMLButtonElement>('.om-gf-nudge-dot')];
+      expect(dots).toHaveLength(2);
+      await act(async () => {
+        dots[0].click();
+      });
+      expect(carousel?.getAttribute('data-tone')).toBe('like');
+
+      await act(async () => {
+        carousel!.querySelector<HTMLButtonElement>('button.om-gf-nudge-slide')!.click();
+      });
+      expect(container.querySelector('.om-gf-rail button[aria-label="Liked"]')).not.toBeNull();
+      expect(carousel?.getAttribute('data-tone')).toBe('github');
+      expect(carousel!.querySelectorAll('.om-gf-nudge-dot')).toHaveLength(0);
+
+      // Fullscreen requests `.om-gf-viewport` so the rail is outside fullscreen & shows Exit button
+      const viewportEl = container.querySelector<HTMLElement>('.om-gf-viewport')!;
+      const requestFullscreen = vi.fn(() => {
+        Object.defineProperty(document, 'fullscreenElement', {
+          configurable: true,
+          value: viewportEl,
+        });
+        document.dispatchEvent(new Event('fullscreenchange'));
+        return Promise.resolve();
+      });
+      viewportEl.requestFullscreen = requestFullscreen;
+
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
+        await Promise.resolve();
+      });
+      const fsItem = [...document.querySelectorAll<HTMLElement>('.om-gf-more-menu [role="menuitem"]')]
+        .find(item => item.textContent?.includes('Full screen'))!;
+      await act(async () => {
+        fsItem.click();
+      });
+      expect(requestFullscreen).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('[data-game-feed-stage]')?.getAttribute('data-fullscreen')).toBe('true');
+      expect(container.querySelector('.om-gf-fs-exit')).not.toBeNull();
+    } finally {
+      if (originalFullscreenDesc) {
+        Object.defineProperty(document, 'fullscreenElement', originalFullscreenDesc);
+      } else {
+        delete (document as unknown as { fullscreenElement?: unknown }).fullscreenElement;
+      }
+      vi.useRealTimers();
+    }
+  });
+
+  it('activates embedded WebView fallback fullscreen when native requestFullscreen rejects and exits on Escape or button', async () => {
+    const iframeRef = createRef<HTMLIFrameElement>();
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameFeedStage
+            game={sampleGame()}
+            totalPoolCount={295}
+            transitionDirection={null}
+            iframeRef={iframeRef}
+            canRemix
+            onNext={() => {}}
+            onPrevious={() => {}}
+            onReplay={() => {}}
+          >
+            <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+          </GameFeedStage>
+        </I18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const viewportEl = container.querySelector<HTMLElement>('.om-gf-viewport')!;
+    viewportEl.requestFullscreen = vi.fn(() => Promise.reject(new Error('Disallowed in embedded webview')));
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
+      await Promise.resolve();
+    });
+    const fsItem = [...document.querySelectorAll<HTMLElement>('.om-gf-more-menu [role="menuitem"]')]
+      .find(item => item.textContent?.includes('Full screen'))!;
+    await act(async () => {
+      fsItem.click();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[data-game-feed-stage]')?.getAttribute('data-fullscreen')).toBe('true');
+    expect(container.querySelector('.om-gf-container')?.getAttribute('data-fallback-fullscreen')).toBe('true');
+    const exitBtn = container.querySelector<HTMLButtonElement>('.om-gf-fs-exit');
+    expect(exitBtn).not.toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(container.querySelector('[data-game-feed-stage]')?.getAttribute('data-fullscreen')).toBeNull();
+    expect(container.querySelector('.om-gf-container')?.getAttribute('data-fallback-fullscreen')).toBeNull();
+
+    // Re-enter via rejected requestFullscreen and exit via Exit button click
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
+      await Promise.resolve();
+    });
+    const fsItem2 = [...document.querySelectorAll<HTMLElement>('.om-gf-more-menu [role="menuitem"]')]
+      .find(item => item.textContent?.includes('Full screen'))!;
+    await act(async () => {
+      fsItem2.click();
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.om-gf-container')?.getAttribute('data-fallback-fullscreen')).toBe('true');
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.om-gf-fs-exit')!.click();
+    });
+    expect(container.querySelector('.om-gf-container')?.getAttribute('data-fallback-fullscreen')).toBeNull();
+  });
+
+  it('disables Previous button, Alt+ArrowUp, and wheel-up when canGoPrevious is false', async () => {
+    const onNext = vi.fn();
+    const onPrevious = vi.fn();
+    const iframeRef = createRef<HTMLIFrameElement>();
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameFeedStage
+            game={sampleGame()}
+            canGoPrevious={false}
+            totalPoolCount={291}
+            transitionDirection={null}
+            iframeRef={iframeRef}
+            canRemix
+            onNext={onNext}
+            onPrevious={onPrevious}
+            onReplay={() => {}}
+          >
+            <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+          </GameFeedStage>
+        </I18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const prevBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Previous game"]')!;
+    expect(prevBtn.disabled).toBe(true);
+
+    await act(async () => {
+      prevBtn.click();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));
+      container.querySelector('.om-gf-rail')!.dispatchEvent(new WheelEvent('wheel', { deltaY: -60, bubbles: true }));
+    });
+    expect(onPrevious).not.toHaveBeenCalled();
+
+    // Next still works normally.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Next game"]')!.click();
+    });
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows external audio notice for cross-origin games and syncs controlled audioPref for local games', async () => {
+    const iframeRef = createRef<HTMLIFrameElement>();
+    const onChangeAudioPref = vi.fn();
+
+    // External community game (cross-origin iframe cannot be muted via postMessage)
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameFeedStage
+            game={sampleGame()}
+            totalPoolCount={291}
+            transitionDirection={null}
+            iframeRef={iframeRef}
+            canRemix
+            audioPref={{ muted: false, volume: 0.7 }}
+            onChangeAudioPref={onChangeAudioPref}
+            onNext={() => {}}
+            onPrevious={() => {}}
+            onReplay={() => {}}
+          >
+            <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+          </GameFeedStage>
+        </I18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
+      await Promise.resolve();
+    });
+    expect(document.querySelector('.om-gf-more-menu .om-gf-audio-external')).not.toBeNull();
+    expect(document.querySelector('.om-gf-more-menu .om-gf-audio-row')).toBeNull();
+
+    // Local game shows interactive volume row and forwards mute toggle to shared onChangeAudioPref
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameFeedStage
+            game={sampleGame({ id: 'local-arcade', source: 'template', external: undefined })}
+            totalPoolCount={291}
+            transitionDirection={null}
+            iframeRef={iframeRef}
+            canRemix
+            audioPref={{ muted: false, volume: 0.7 }}
+            onChangeAudioPref={onChangeAudioPref}
+            onNext={() => {}}
+            onPrevious={() => {}}
+            onReplay={() => {}}
+          >
+            <iframe ref={iframeRef} title="Local Arcade" src="about:blank" />
+          </GameFeedStage>
+        </I18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
+      await Promise.resolve();
+    });
+    expect(document.querySelector('.om-gf-more-menu .om-gf-audio-row')).not.toBeNull();
+    expect(document.querySelector('.om-gf-more-menu .om-gf-audio-external')).toBeNull();
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('.om-gf-more-menu button[aria-label="Mute"]')!.click();
+    });
+    expect(onChangeAudioPref).toHaveBeenCalledWith({ muted: true, volume: 0.7 });
+  });
 });

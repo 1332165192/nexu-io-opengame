@@ -12,6 +12,7 @@ import {
   formatPlays,
   gameApi,
   isTopEarningGame,
+  prefetchGameFrameUrl,
 } from './gameCatalog';
 import {
   readAllStoredGameReactions,
@@ -471,6 +472,10 @@ export function formatFeedLikeCount(count: number, locale: string): string {
 export interface GameFeedController {
   poolIndex: GameFeedPoolIndex;
   currentGame: GameCard | null;
+  nextGame: GameCard | null;
+  nextGames: GameCard[];
+  previousGame: GameCard | null;
+  canGoPrevious: boolean;
   totalPoolCount: number;
   transitionDirection: FeedTransitionDirection;
   cycledNotice: boolean;
@@ -502,16 +507,72 @@ export function useGameFeedController({
   }
 
   const roundRef = useRef(1);
-  const prevRoundRef = useRef(1);
   const seenIdsRef = useRef<Set<string>>(new Set());
   const forwardQueueRef = useRef<GameCard[]>([]);
-  const prevQueueRef = useRef<GameCard[]>([]);
   const historyRef = useRef<GameCard[]>([]);
   const historyIndexRef = useRef<number>(-1);
   const cycledTimerRef = useRef<number | null>(null);
 
   const [transitionDirection, setTransitionDirection] = useState<FeedTransitionDirection>(null);
   const [cycledNotice, setCycledNotice] = useState(false);
+  const [adjacentGames, setAdjacentGames] = useState<{
+    prev: GameCard | null;
+    next: GameCard | null;
+    nextGames: GameCard[];
+  }>({
+    prev: null,
+    next: null,
+    nextGames: [],
+  });
+
+  const syncAdjacentGames = useCallback(() => {
+    const index = poolIndexRef.current;
+    const resolveFresh = (candidate: GameCard | null | undefined): GameCard | null =>
+      candidate ? (index.byId.get(candidate.id)?.game ?? candidate) : null;
+
+    const activeId =
+      historyIndexRef.current >= 0
+        ? historyRef.current[historyIndexRef.current]?.id
+        : undefined;
+    const rawPrev =
+      historyIndexRef.current > 0
+        ? historyRef.current[historyIndexRef.current - 1]
+        : null;
+
+    const upcomingRaw: GameCard[] = [];
+    const seenNext = new Set<string>(activeId ? [activeId] : []);
+    if (historyIndexRef.current >= 0 && historyIndexRef.current < historyRef.current.length - 1) {
+      for (const candidate of historyRef.current.slice(historyIndexRef.current + 1)) {
+        if (!candidate || seenNext.has(candidate.id)) continue;
+        seenNext.add(candidate.id);
+        upcomingRaw.push(candidate);
+        if (upcomingRaw.length >= 2) break;
+      }
+    }
+    if (upcomingRaw.length < 2) {
+      for (const candidate of forwardQueueRef.current) {
+        if (!candidate || seenNext.has(candidate.id)) continue;
+        seenNext.add(candidate.id);
+        upcomingRaw.push(candidate);
+        if (upcomingRaw.length >= 2) break;
+      }
+    }
+
+    const prev = resolveFresh(rawPrev);
+    const nextGames = upcomingRaw
+      .map(resolveFresh)
+      .filter((item): item is GameCard => item !== null);
+    const next = nextGames[0] ?? null;
+
+    setAdjacentGames(cur => {
+      const curNextKey = cur.nextGames.map(item => item.id).join('\0');
+      const nextKey = nextGames.map(item => item.id).join('\0');
+      if (cur.prev?.id === prev?.id && cur.next?.id === next?.id && curNextKey === nextKey) {
+        return cur;
+      }
+      return { prev, next, nextGames };
+    });
+  }, []);
 
   const flashCycledNotice = useCallback(() => {
     setCycledNotice(true);
@@ -545,7 +606,7 @@ export function useGameFeedController({
         const byId = new Map(merged.map(g => [g.id, g]));
         historyRef.current = historyRef.current.map(item => byId.get(item.id) ?? item);
         forwardQueueRef.current = forwardQueueRef.current.map(item => byId.get(item.id) ?? item);
-        prevQueueRef.current = prevQueueRef.current.map(item => byId.get(item.id) ?? item);
+        syncAdjacentGames();
       })
       .catch(() => {
         /* Keep bundled + community index working smoothly offline. */
@@ -553,7 +614,7 @@ export function useGameFeedController({
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
+  }, [enabled, syncAdjacentGames]);
 
   const refillForwardQueue = useCallback(
     (anchorId?: string | null) => {
@@ -593,39 +654,6 @@ export function useGameFeedController({
     [],
   );
 
-  const refillPrevQueue = useCallback((anchorId?: string | null) => {
-    const index = poolIndexRef.current;
-    if (index.totalCount === 0) return;
-    const queuedIds = new Set(prevQueueRef.current.map(g => g.id));
-    const exclude = new Set<string>([
-      ...seenIdsRef.current,
-      ...queuedIds,
-      ...historyRef.current.map(g => g.id),
-    ]);
-    if (anchorId) exclude.add(anchorId);
-
-    const batch = selectRandomGameFeed(index, {
-      limit: FEED_BATCH_SIZE,
-      seed: buildRoundFeedSeed(visitorSeedRef.current!, prevRoundRef.current, 'prev'),
-      excludeIds: exclude,
-      currentId: anchorId ?? historyRef.current[0]?.id ?? null,
-      reactions: readAllStoredGameReactions(),
-    });
-    if (batch.cycled) {
-      prevRoundRef.current += 1;
-      const freshBatch = selectRandomGameFeed(index, {
-        limit: FEED_BATCH_SIZE,
-        seed: buildRoundFeedSeed(visitorSeedRef.current!, prevRoundRef.current, 'prev'),
-        excludeIds: anchorId ? [anchorId] : [],
-        currentId: anchorId ?? null,
-        reactions: readAllStoredGameReactions(),
-      });
-      prevQueueRef.current.push(...freshBatch.items.filter(g => !queuedIds.has(g.id)));
-      return;
-    }
-    prevQueueRef.current.push(...batch.items.filter(g => !queuedIds.has(g.id)));
-  }, []);
-
   const currentGame = useMemo(() => {
     if (currentGameId) {
       return (
@@ -659,16 +687,13 @@ export function useGameFeedController({
       }
 
       forwardQueueRef.current = forwardQueueRef.current.filter(g => g.id !== game.id);
-      prevQueueRef.current = prevQueueRef.current.filter(g => g.id !== game.id);
 
       if (forwardQueueRef.current.length < PREFETCH_THRESHOLD) {
         refillForwardQueue(game.id);
       }
-      if (prevQueueRef.current.length < PREFETCH_THRESHOLD) {
-        refillPrevQueue(game.id);
-      }
+      syncAdjacentGames();
     },
-    [refillForwardQueue, refillPrevQueue],
+    [refillForwardQueue, syncAdjacentGames],
   );
 
   const pickSurpriseGame = useCallback(
@@ -711,9 +736,10 @@ export function useGameFeedController({
       if (forwardQueueRef.current.length < PREFETCH_THRESHOLD) {
         refillForwardQueue(picked.id);
       }
+      syncAdjacentGames();
       return picked;
     },
-    [currentGameId, flashCycledNotice, refillForwardQueue],
+    [currentGameId, flashCycledNotice, refillForwardQueue, syncAdjacentGames],
   );
 
   const goNext = useCallback((): GameCard | null => {
@@ -724,6 +750,7 @@ export function useGameFeedController({
       historyIndexRef.current += 1;
       const target = historyRef.current[historyIndexRef.current];
       setTransitionDirection('down');
+      syncAdjacentGames();
       return target ? (index.byId.get(target.id)?.game ?? target) : null;
     }
 
@@ -748,7 +775,16 @@ export function useGameFeedController({
 
     const fresh = index.byId.get(popped.id)?.game ?? popped;
     seenIdsRef.current.add(fresh.id);
-    historyRef.current = [...historyRef.current, fresh];
+    if (historyRef.current.length === 0 && currentGameId) {
+      const anchorGame = index.byId.get(currentGameId)?.game;
+      if (anchorGame && anchorGame.id !== fresh.id) {
+        historyRef.current = [anchorGame, fresh];
+      } else {
+        historyRef.current = [fresh];
+      }
+    } else {
+      historyRef.current = [...historyRef.current, fresh];
+    }
     historyIndexRef.current = historyRef.current.length - 1;
     setTransitionDirection('down');
 
@@ -756,48 +792,20 @@ export function useGameFeedController({
       const didCycle = refillForwardQueue(fresh.id);
       if (didCycle) flashCycledNotice();
     }
+    syncAdjacentGames();
     return fresh;
-  }, [currentGameId, flashCycledNotice, refillForwardQueue]);
+  }, [currentGameId, flashCycledNotice, refillForwardQueue, syncAdjacentGames]);
 
   const goPrevious = useCallback((): GameCard | null => {
     const index = poolIndexRef.current;
-    if (index.totalCount === 0) return null;
+    if (index.totalCount === 0 || historyIndexRef.current <= 0) return null;
 
-    if (historyIndexRef.current > 0) {
-      historyIndexRef.current -= 1;
-      const target = historyRef.current[historyIndexRef.current];
-      setTransitionDirection('up');
-      return target ? (index.byId.get(target.id)?.game ?? target) : null;
-    }
-
-    const activeId = historyRef.current[0]?.id ?? currentGameId ?? null;
-    if (prevQueueRef.current.length === 0) {
-      refillPrevQueue(activeId);
-    }
-
-    let prevIdx = prevQueueRef.current.findIndex(g => g.id !== activeId);
-    if (prevIdx === -1) {
-      refillPrevQueue(activeId);
-      prevIdx = prevQueueRef.current.findIndex(g => g.id !== activeId);
-    }
-
-    const popped =
-      prevIdx >= 0
-        ? prevQueueRef.current.splice(prevIdx, 1)[0] ?? null
-        : index.items.find(item => item.id !== activeId)?.game ?? index.items[0]?.game ?? null;
-    if (!popped) return null;
-
-    const fresh = index.byId.get(popped.id)?.game ?? popped;
-    seenIdsRef.current.add(fresh.id);
-    historyRef.current = [fresh, ...historyRef.current];
-    historyIndexRef.current = 0;
+    historyIndexRef.current -= 1;
+    const target = historyRef.current[historyIndexRef.current];
     setTransitionDirection('up');
-
-    if (prevQueueRef.current.length < PREFETCH_THRESHOLD) {
-      refillPrevQueue(fresh.id);
-    }
-    return fresh;
-  }, [currentGameId, refillPrevQueue]);
+    syncAdjacentGames();
+    return target ? (index.byId.get(target.id)?.game ?? target) : null;
+  }, [syncAdjacentGames]);
 
   const updateGameRecord = useCallback((updated: GameCard) => {
     setPoolGames(prev => {
@@ -811,27 +819,61 @@ export function useGameFeedController({
     forwardQueueRef.current = forwardQueueRef.current.map(item =>
       item.id === updated.id ? updated : item,
     );
-    prevQueueRef.current = prevQueueRef.current.map(item =>
-      item.id === updated.id ? updated : item,
-    );
-  }, []);
+    syncAdjacentGames();
+  }, [syncAdjacentGames]);
 
-  // Idle preload cover images & external origins for upcoming feed games.
+  // Seed the forward queue on landing so even the first Surprise Me click opens a warmed game.
   useEffect(() => {
-    if (!enabled || !currentGameId || typeof window === 'undefined') return;
-    const nextGames = [
-      ...forwardQueueRef.current.slice(0, 3),
-      ...prevQueueRef.current.slice(0, 1),
-    ];
-    if (nextGames.length === 0) return;
+    if (!enabled || poolIndex.totalCount === 0) return;
+    if (forwardQueueRef.current.length === 0 && historyRef.current.length === 0) {
+      refillForwardQueue(null);
+      syncAdjacentGames();
+    }
+  }, [enabled, poolIndex.totalCount, refillForwardQueue, syncAdjacentGames]);
+
+  // Idle preload cover images, server ZIP caches (?warm=1), and external origins for upcoming feed games.
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined') return;
+    const seen = new Set<string>(currentGameId ? [currentGameId] : []);
+    const candidates: GameCard[] = [];
+    const pushUnique = (item: GameCard | null | undefined) => {
+      if (!item || seen.has(item.id)) return;
+      seen.add(item.id);
+      candidates.push(item);
+    };
+
+    if (!currentGameId) {
+      for (const item of forwardQueueRef.current.slice(0, 2)) {
+        pushUnique(item);
+      }
+    } else {
+      const aheadLimit = 4;
+      const futureHistory =
+        historyIndexRef.current >= 0 && historyIndexRef.current < historyRef.current.length - 1
+          ? historyRef.current.slice(historyIndexRef.current + 1)
+          : [];
+      for (const item of [...futureHistory, ...forwardQueueRef.current]) {
+        if (candidates.length >= aheadLimit) break;
+        pushUnique(item);
+      }
+      const prevCandidate =
+        historyIndexRef.current > 0
+          ? historyRef.current[historyIndexRef.current - 1]
+          : null;
+      pushUnique(prevCandidate);
+    }
+    if (candidates.length === 0) return;
 
     const preload = () => {
-      for (const candidate of nextGames) {
+      for (const candidate of candidates) {
         const imgUrl = coverUrl(candidate);
         if (imgUrl && typeof Image !== 'undefined') {
           const img = new Image();
           img.decoding = 'async';
           img.src = imgUrl;
+        }
+        if (!candidate.external && candidate.source !== 'mine') {
+          prefetchGameFrameUrl(candidate.id, { warm: true });
         }
         if (candidate.external?.url && typeof document !== 'undefined') {
           try {
@@ -850,13 +892,14 @@ export function useGameFeedController({
       }
     };
 
+    const delayMs = currentGameId ? 350 : 600;
     if ('requestIdleCallback' in window && typeof window.requestIdleCallback === 'function') {
-      const id = window.requestIdleCallback(preload, { timeout: 1200 });
+      const id = window.requestIdleCallback(preload, { timeout: currentGameId ? 800 : 1200 });
       return () => window.cancelIdleCallback?.(id);
     }
-    const timer = window.setTimeout(preload, 250);
+    const timer = window.setTimeout(preload, delayMs);
     return () => window.clearTimeout(timer);
-  }, [enabled, currentGameId]);
+  }, [enabled, currentGameId, poolIndex.totalCount, adjacentGames.next?.id, adjacentGames.prev?.id]);
 
   const previewCovers = useMemo(
     () => buildCuratedSurpriseCoverUrls(poolIndex, 3),
@@ -866,6 +909,10 @@ export function useGameFeedController({
   return {
     poolIndex,
     currentGame,
+    nextGame: adjacentGames.next,
+    nextGames: adjacentGames.nextGames,
+    previousGame: adjacentGames.prev,
+    canGoPrevious: adjacentGames.prev !== null,
     totalPoolCount: poolIndex.totalCount,
     transitionDirection,
     cycledNotice,

@@ -53,15 +53,13 @@ export function postGameAudioState(
   frame: HTMLIFrameElement | null,
   pref: GameAudioPref,
 ): void {
+  const win = frame?.contentWindow;
+  if (!win) return;
+  const muted = Boolean(pref.muted) || pref.volume <= 0;
+  const volume = clampVolume(pref.volume);
   try {
-    frame?.contentWindow?.postMessage(
-      {
-        type: 'vela:game-audio',
-        muted: Boolean(pref.muted) || pref.volume <= 0,
-        volume: clampVolume(pref.volume),
-      },
-      '*',
-    );
+    win.postMessage({ type: 'vela:game-audio', muted, volume }, '*');
+    win.postMessage({ type: 'om:preview-audio', muted, volume }, '*');
   } catch {
     /* Cross-origin or unloading frames may reject postMessage. */
   }

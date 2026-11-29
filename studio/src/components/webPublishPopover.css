@@ -348,6 +348,24 @@
   flex-shrink: 0;
 }
 
+.om-web-publish-opt-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--motion-space-6);
+  padding: var(--motion-space-6) var(--motion-space-10);
+  border: 0;
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-inset);
+  color: var(--motion-muted);
+  font-size: var(--motion-text-xs);
+  line-height: 1.35;
+}
+
+.om-web-publish-opt-summary > svg {
+  flex-shrink: 0;
+  color: var(--motion-accent);
+}
+
 .om-web-publish-meta {
   display: flex;
   align-items: center;

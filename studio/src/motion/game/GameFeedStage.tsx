@@ -32,6 +32,9 @@ import {
   formatFeedLikeCount,
   type FeedTransitionDirection,
 } from './gameFeedEngine';
+import { GITHUB_REPOSITORY, readRepositoryStars } from '../githubRepository';
+import { GameFeedFramePool } from './GameFeedFramePool';
+import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
 import {
   reactionToApiValue,
   resolveEffectiveGameReaction,
@@ -44,7 +47,8 @@ const WHEEL_SWITCH_COOLDOWN_MS = 550;
 const SWIPE_THRESHOLD_PX = 42;
 const LIKE_BURST_DURATION_MS = 760;
 const NEXT_TIP_SEEN_KEY = 'om.game-feed.next-tip.v1';
-const LIKE_NUDGE_COUNT_KEY = 'om.game-feed.like-nudge.v1';
+const NUDGE_DISMISSED_SESSION_KEY = 'om.game-feed.nudge-dismissed.v1';
+const NUDGE_SHOW_DELAY_MS = 2200;
 
 type LikeBurstParticle = {
   dx: string;
@@ -107,20 +111,17 @@ function writeBoolStorage(key: string): void {
   }
 }
 
-function readSessionCount(key: string): number {
+function readSessionBool(key: string): boolean {
   try {
-    if (typeof sessionStorage === 'undefined') return 0;
-    const raw = Number(sessionStorage.getItem(key) ?? '0');
-    return Number.isFinite(raw) ? raw : 0;
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(key) === '1';
   } catch {
-    return 0;
+    return false;
   }
 }
 
-function bumpSessionCount(key: string): void {
+function writeSessionBool(key: string): void {
   try {
-    if (typeof sessionStorage === 'undefined') return;
-    sessionStorage.setItem(key, String(readSessionCount(key) + 1));
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(key, '1');
   } catch {
     /* ignore */
   }
@@ -139,27 +140,47 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 export interface GameFeedStageProps {
   game: GameCard;
+  nextGame?: GameCard | null;
+  nextGames?: readonly GameCard[];
+  previousGame?: GameCard | null;
+  canGoPrevious?: boolean;
   totalPoolCount: number;
   transitionDirection: FeedTransitionDirection;
   cycledNotice?: boolean;
   iframeRef: RefObject<HTMLIFrameElement | null>;
   canRemix: boolean;
+  reloadKey?: number;
+  useWarmFramePool?: boolean;
+  viewportOverride?: 'desktop' | 'tablet' | 'mobile';
+  audioPref?: GameAudioPref;
+  onChangeAudioPref?: (next: GameAudioPref) => void;
+  extraNudges?: readonly FeedNudgeItem[];
   onPrevious: () => void;
   onNext: () => void;
   onReplay: () => void;
   onRemix?: () => void;
   onShare?: () => void;
   onGameUpdated?: (game: GameCard) => void;
-  children: ReactNode;
+  children?: ReactNode;
 }
 
 export function GameFeedStage({
   game,
+  nextGame,
+  nextGames,
+  previousGame,
+  canGoPrevious = true,
   totalPoolCount,
   transitionDirection,
   cycledNotice = false,
   iframeRef,
   canRemix,
+  reloadKey,
+  useWarmFramePool = false,
+  viewportOverride,
+  audioPref: controlledAudioPref,
+  onChangeAudioPref,
+  extraNudges,
   onPrevious,
   onNext,
   onReplay,
@@ -170,19 +191,55 @@ export function GameFeedStage({
 }: GameFeedStageProps) {
   const { t, locale } = useI18n();
   const stageRootRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const poolIframeRef = useRef<HTMLIFrameElement | null>(null);
   const wheelCooldownUntilRef = useRef(0);
   const pointerSwipeRef = useRef<{ id: number; startX: number; startY: number } | null>(null);
 
-  const [audioPref, setAudioPref] = useState<GameAudioPref>(() => readGameAudioPref());
+  const [internalAudioPref, setInternalAudioPref] = useState<GameAudioPref>(() => readGameAudioPref());
+  const audioPref = controlledAudioPref ?? internalAudioPref;
+  const isExternalGame = Boolean(game.external);
   const [moreOpen, setMoreOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [nativeFullscreen, setNativeFullscreen] = useState(false);
+  const [fallbackFullscreen, setFallbackFullscreen] = useState(false);
+  const fullscreenFallbackTimerRef = useRef<number | null>(null);
+  const isFullscreen = nativeFullscreen || fallbackFullscreen;
   const [swipeHint, setSwipeHint] = useState<'next' | 'previous' | null>(null);
   const [likeBurst, setLikeBurst] = useState<{ id: number; surface: 'rail' | 'info' } | null>(null);
   const likeBurstSeqRef = useRef(0);
   const likeBurstTimerRef = useRef<number | null>(null);
   const [showNextTip, setShowNextTip] = useState(() => !readBoolStorage(NEXT_TIP_SEEN_KEY));
-  const [showLikeNudge, setShowLikeNudge] = useState(false);
+  const [nudgeVisible, setNudgeVisible] = useState(false);
+  const [nudgeDismissed, setNudgeDismissed] = useState(() =>
+    readSessionBool(NUDGE_DISMISSED_SESSION_KEY),
+  );
+  const [activeNudgeId, setActiveNudgeId] = useState<string | null>(null);
+  const [githubStars, setGithubStars] = useState<number | null>(null);
+  const [localReloadById, setLocalReloadById] = useState<Record<string, number>>({});
+  const prevReloadKeyRef = useRef(reloadKey);
+
+  useEffect(() => {
+    if (reloadKey !== undefined && reloadKey !== prevReloadKeyRef.current) {
+      prevReloadKeyRef.current = reloadKey;
+      setLocalReloadById(prev => ({ ...prev, [game.id]: (prev[game.id] ?? 0) + 1 }));
+    }
+  }, [game.id, reloadKey]);
+
+  const syncedPoolIframeRef = useMemo(
+    () => ({
+      get current() {
+        return poolIframeRef.current;
+      },
+      set current(el: HTMLIFrameElement | null) {
+        poolIframeRef.current = el;
+        if (iframeRef && 'current' in iframeRef) {
+          (iframeRef as { current: HTMLIFrameElement | null }).current = el;
+        }
+      },
+    }),
+    [iframeRef],
+  );
 
   const [reaction, setReaction] = useState<GameReactionValue>(() =>
     resolveEffectiveGameReaction(game),
@@ -207,31 +264,40 @@ export function GameFeedStage({
       setLikeBurst(null);
       setMoreOpen(false);
       setInfoOpen(false);
-      setShowLikeNudge(false);
     }
   }, [clearLikeBurstTimer, game.id, game.reaction]);
 
-  // Show gentle Like nudge after 8s if not yet liked (max 2 times per session).
+  // Read cached or live GitHub stars for the system nudge carousel.
   useEffect(() => {
-    if (reaction === 'like') {
-      setShowLikeNudge(false);
+    let cancelled = false;
+    void readRepositoryStars().then(value => {
+      if (!cancelled && value !== null) setGithubStars(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reveal bottom-right system nudge carousel after a short settle delay unless dismissed.
+  useEffect(() => {
+    if (nudgeDismissed) {
+      setNudgeVisible(false);
       return;
     }
-    if (readSessionCount(LIKE_NUDGE_COUNT_KEY) >= 2) return;
     const timer = window.setTimeout(() => {
-      if (readSessionCount(LIKE_NUDGE_COUNT_KEY) >= 2) return;
-      bumpSessionCount(LIKE_NUDGE_COUNT_KEY);
-      setShowLikeNudge(true);
-    }, 8000);
+      setNudgeVisible(true);
+    }, NUDGE_SHOW_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [game.id, reaction]);
+  }, [nudgeDismissed]);
 
-  // Sync Web Audio / media volume & mute state with embedded iframe bridge.
+  // Sync Web Audio / media volume & mute state with embedded iframe bridge (legacy non-pool slot).
   useEffect(() => {
+    if (useWarmFramePool) return;
     postGameAudioState(iframeRef.current, audioPref);
-  }, [audioPref, game.id, iframeRef]);
+  }, [audioPref, game.id, iframeRef, useWarmFramePool]);
 
   useEffect(() => {
+    if (useWarmFramePool) return;
     const onMessage = (event: MessageEvent) => {
       const data = event.data as { type?: unknown } | null;
       if (!data || typeof data !== 'object') return;
@@ -247,14 +313,34 @@ export function GameFeedStage({
       window.removeEventListener('message', onMessage);
       window.clearTimeout(syncTimer);
     };
-  }, [audioPref, game.id, iframeRef]);
+  }, [audioPref, game.id, iframeRef, useWarmFramePool]);
 
   useEffect(() => {
     const onFullscreenChange = () => {
-      setIsFullscreen(document.fullscreenElement === stageRootRef.current);
+      const activeEl = document.fullscreenElement;
+      const matched = Boolean(
+        activeEl
+        && (activeEl === viewportRef.current || activeEl === stageRootRef.current),
+      );
+      if (matched) {
+        if (fullscreenFallbackTimerRef.current !== null) {
+          window.clearTimeout(fullscreenFallbackTimerRef.current);
+          fullscreenFallbackTimerRef.current = null;
+        }
+        setNativeFullscreen(true);
+        setFallbackFullscreen(false);
+      } else {
+        setNativeFullscreen(false);
+      }
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      if (fullscreenFallbackTimerRef.current !== null) {
+        window.clearTimeout(fullscreenFallbackTimerRef.current);
+        fullscreenFallbackTimerRef.current = null;
+      }
+    };
   }, []);
 
   const dismissNextTip = useCallback(() => {
@@ -268,28 +354,32 @@ export function GameFeedStage({
   }, [dismissNextTip, onNext]);
 
   const triggerPrevious = useCallback(() => {
+    if (!canGoPrevious) return;
     dismissNextTip();
     onPrevious();
-  }, [dismissNextTip, onPrevious]);
+  }, [canGoPrevious, dismissNextTip, onPrevious]);
 
   const applyAudio = useCallback((next: GameAudioPref) => {
     const normalized: GameAudioPref = {
       muted: Boolean(next.muted) || next.volume <= 0,
       volume: clampVolume(next.volume),
     };
-    setAudioPref(normalized);
-    writeGameAudioPref(normalized);
-  }, []);
+    if (onChangeAudioPref) {
+      onChangeAudioPref(normalized);
+    } else {
+      setInternalAudioPref(normalized);
+      writeGameAudioPref(normalized);
+    }
+  }, [onChangeAudioPref]);
 
   const toggleMute = useCallback(() => {
-    setAudioPref(prev => {
-      const next: GameAudioPref = prev.muted
-        ? { muted: false, volume: prev.volume > 0 ? prev.volume : 0.7 }
-        : { muted: true, volume: prev.volume };
-      writeGameAudioPref(next);
-      return next;
-    });
-  }, []);
+    if (isExternalGame) return;
+    const prev = audioPref;
+    const next: GameAudioPref = prev.muted
+      ? { muted: false, volume: prev.volume > 0 ? prev.volume : 0.7 }
+      : { muted: true, volume: prev.volume };
+    applyAudio(next);
+  }, [applyAudio, audioPref, isExternalGame]);
 
   // Game-safe shortcuts: Alt+ArrowUp / Alt+ArrowDown / Alt+M + Escape for overlays.
   useEffect(() => {
@@ -303,6 +393,11 @@ export function GameFeedStage({
         if (moreOpen) {
           event.stopPropagation();
           setMoreOpen(false);
+          return;
+        }
+        if (fallbackFullscreen) {
+          event.stopPropagation();
+          setFallbackFullscreen(false);
           return;
         }
       }
@@ -322,7 +417,7 @@ export function GameFeedStage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [infoOpen, moreOpen, toggleMute, triggerNext, triggerPrevious]);
+  }, [fallbackFullscreen, infoOpen, moreOpen, toggleMute, triggerNext, triggerPrevious]);
 
   const handleReact = useCallback(
     (target: 'like' | 'dislike', surface: 'rail' | 'info' = 'rail') => {
@@ -330,7 +425,6 @@ export function GameFeedStage({
       setReaction(next);
       clearLikeBurstTimer();
       if (next === 'like') {
-        setShowLikeNudge(false);
         likeBurstSeqRef.current += 1;
         setLikeBurst({ id: likeBurstSeqRef.current, surface });
         likeBurstTimerRef.current = window.setTimeout(() => {
@@ -355,14 +449,48 @@ export function GameFeedStage({
   );
 
   const handleToggleFullscreen = useCallback(() => {
-    const root = stageRootRef.current;
-    if (!root) return;
-    if (document.fullscreenElement === root) {
-      void document.exitFullscreen?.();
-    } else {
-      void root.requestFullscreen?.();
+    if (fullscreenFallbackTimerRef.current !== null) {
+      window.clearTimeout(fullscreenFallbackTimerRef.current);
+      fullscreenFallbackTimerRef.current = null;
     }
-  }, []);
+    const activeFs = document.fullscreenElement;
+    if (
+      nativeFullscreen
+      || (activeFs && (activeFs === viewportRef.current || activeFs === stageRootRef.current))
+    ) {
+      void document.exitFullscreen?.();
+      setFallbackFullscreen(false);
+      return;
+    }
+    if (fallbackFullscreen) {
+      setFallbackFullscreen(false);
+      return;
+    }
+    const target = viewportRef.current ?? stageRootRef.current;
+    if (
+      target
+      && typeof target.requestFullscreen === 'function'
+      && document.fullscreenEnabled !== false
+    ) {
+      try {
+        Promise.resolve(target.requestFullscreen()).catch(() => {
+          setFallbackFullscreen(true);
+        });
+      } catch {
+        setFallbackFullscreen(true);
+        return;
+      }
+      fullscreenFallbackTimerRef.current = window.setTimeout(() => {
+        fullscreenFallbackTimerRef.current = null;
+        const currentFs = document.fullscreenElement;
+        if (currentFs !== target && currentFs !== stageRootRef.current) {
+          setFallbackFullscreen(true);
+        }
+      }, 120);
+      return;
+    }
+    setFallbackFullscreen(true);
+  }, [fallbackFullscreen, nativeFullscreen]);
 
   const handleWheelSwitch = useCallback(
     (event: ReactWheelEvent<HTMLElement>) => {
@@ -373,11 +501,12 @@ export function GameFeedStage({
       }
       const now = Date.now();
       if (now < wheelCooldownUntilRef.current) return;
+      if (event.deltaY < 0 && !canGoPrevious) return;
       wheelCooldownUntilRef.current = now + WHEEL_SWITCH_COOLDOWN_MS;
       if (event.deltaY > 0) triggerNext();
       else triggerPrevious();
     },
-    [triggerNext, triggerPrevious],
+    [canGoPrevious, triggerNext, triggerPrevious],
   );
 
   // Touch & pointer swipe on rail/dock/swipe-strip (never hijacks game canvas pointer input).
@@ -396,7 +525,8 @@ export function GameFeedStage({
     const dy = event.clientY - drag.startY;
     const dx = event.clientX - drag.startX;
     if (Math.abs(dy) >= 20 && Math.abs(dy) > Math.abs(dx) * 1.2) {
-      setSwipeHint(dy < 0 ? 'next' : 'previous');
+      if (dy < 0) setSwipeHint('next');
+      else setSwipeHint(canGoPrevious ? 'previous' : null);
     } else {
       setSwipeHint(null);
     }
@@ -436,9 +566,52 @@ export function GameFeedStage({
         ? 'volume-down-line'
         : 'volume-up-line';
 
+  const githubStarsLabel = githubStars === null
+    ? undefined
+    : new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(githubStars);
+
+  const nudgeItems = useMemo<FeedNudgeItem[]>(() => {
+    const list: FeedNudgeItem[] = [];
+    if (!isLiked) {
+      list.push({
+        id: 'like',
+        icon: 'thumb-up-fill',
+        label: t('Enjoying this game?'),
+        badge: t('Like'),
+        tone: 'like',
+        onAction: () => handleReact('like', 'rail'),
+      });
+    }
+    list.push({
+      id: 'github',
+      icon: 'github',
+      label: t('Star us on GitHub'),
+      badge: githubStarsLabel,
+      tone: 'github',
+      href: GITHUB_REPOSITORY,
+    });
+    if (extraNudges?.length) {
+      list.push(...extraNudges);
+    }
+    return list;
+  }, [extraNudges, githubStarsLabel, handleReact, isLiked, t]);
+
+  const legacyOrientation =
+    viewportOverride === 'tablet'
+      ? 'tablet'
+      : viewportOverride === 'mobile' || game.orientation === 'portrait'
+        ? 'portrait'
+        : 'landscape';
+
+  const carouselVisible = nudgeVisible && !nudgeDismissed && !infoOpen && !isFullscreen;
+  const isLikeNudgeActive = carouselVisible && activeNudgeId === 'like' && !isLiked;
+
   return (
     <div className="om-gf-anchor">
-      <div className="om-gf-container">
+      <div
+        className="om-gf-container"
+        data-fallback-fullscreen={fallbackFullscreen || undefined}
+      >
         <div
           ref={stageRootRef}
           className="om-gf-shell"
@@ -447,7 +620,20 @@ export function GameFeedStage({
           data-fullscreen={isFullscreen || undefined}
           onWheel={handleWheelSwitch}
         >
-      <div className="om-gf-viewport">
+      <div ref={viewportRef} className="om-gf-viewport">
+        {isFullscreen && (
+          <Button
+            variant="plain"
+            type="button"
+            className="om-gf-fs-exit"
+            aria-label={t('Exit full screen')}
+            onClick={handleToggleFullscreen}
+          >
+            <RemixIcon name="fullscreen-exit-line" size={14} />
+            <span>{t('Exit full screen')}</span>
+          </Button>
+        )}
+
         {cycledNotice && (
           <div className="om-gf-top-pill" role="status" aria-live="polite">
             <RemixIcon name="sparkling-fill" size={12} />
@@ -468,12 +654,30 @@ export function GameFeedStage({
           </div>
         )}
 
-        <div
-          key={game.id}
-          className="om-gf-canvas-motion"
-          data-direction={transitionDirection ?? undefined}
-        >
-          {children}
+        <div className="om-gf-stage-area">
+          {useWarmFramePool ? (
+            <GameFeedFramePool
+              activeGame={game}
+              nextGame={nextGame}
+              nextGames={nextGames}
+              previousGame={previousGame}
+              transitionDirection={transitionDirection}
+              audioPref={audioPref}
+              reloadEpochById={localReloadById}
+              viewportOverride={viewportOverride}
+              activeIframeRef={syncedPoolIframeRef}
+            />
+          ) : (
+            <div
+              key={game.id}
+              className="om-gf-frame-card"
+              data-orientation={legacyOrientation}
+              data-slot-state="active"
+              data-entering={transitionDirection ?? undefined}
+            >
+              {children}
+            </div>
+          )}
         </div>
 
         {/* Non-blocking bottom edge strip for quick mobile touch swipe without interfering with canvas */}
@@ -499,18 +703,15 @@ export function GameFeedStage({
           </Button>
         )}
 
-        {showLikeNudge && !isLiked && (
-          <Button
-            variant="plain"
-            type="button"
-            className="om-gf-stage-tip"
-            data-kind="like"
-            onClick={() => handleReact('like', 'rail')}
-          >
-            <RemixIcon name="thumb-up-fill" size={13} />
-            <span>{t('Enjoying this game?')}</span>
-          </Button>
-        )}
+        <GameFeedNudgeCarousel
+          items={nudgeItems}
+          visible={carouselVisible}
+          onActiveChange={item => setActiveNudgeId(item?.id ?? null)}
+          onDismiss={() => {
+            setNudgeDismissed(true);
+            writeSessionBool(NUDGE_DISMISSED_SESSION_KEY);
+          }}
+        />
 
         {infoOpen && (
           <section
@@ -553,27 +754,34 @@ export function GameFeedStage({
               </div>
             )}
 
-            <div className="om-gf-audio-row">
-              <IconButton
-                variant="plain"
-                className="om-gf-audio-mute"
-                aria-label={t(audioPref.muted ? 'Unmute' : 'Mute')}
-                aria-pressed={audioPref.muted}
-                onClick={toggleMute}
-                icon={<RemixIcon name={audioIcon} size={15} />}
-              />
-              <Slider
-                label={t('Audio volume')}
-                className="om-gf-audio-slider"
-                value={volumePct}
-                min={0}
-                max={100}
-                step={5}
-                onPreview={next => applyAudio({ muted: next <= 0, volume: next / 100 })}
-                onCommit={next => applyAudio({ muted: next <= 0, volume: next / 100 })}
-              />
-              <span className="om-gf-audio-pct">{volumePct}%</span>
-            </div>
+            {isExternalGame ? (
+              <div className="om-gf-audio-external" role="note">
+                <RemixIcon name="volume-up-line" size={14} />
+                <span>{t('External game audio is controlled in-game or in your browser tab.')}</span>
+              </div>
+            ) : (
+              <div className="om-gf-audio-row">
+                <IconButton
+                  variant="plain"
+                  className="om-gf-audio-mute"
+                  aria-label={t(audioPref.muted ? 'Unmute' : 'Mute')}
+                  aria-pressed={audioPref.muted}
+                  onClick={toggleMute}
+                  icon={<RemixIcon name={audioIcon} size={15} />}
+                />
+                <Slider
+                  label={t('Audio volume')}
+                  className="om-gf-audio-slider"
+                  value={volumePct}
+                  min={0}
+                  max={100}
+                  step={5}
+                  onPreview={next => applyAudio({ muted: next <= 0, volume: next / 100 })}
+                  onCommit={next => applyAudio({ muted: next <= 0, volume: next / 100 })}
+                />
+                <span className="om-gf-audio-pct">{volumePct}%</span>
+              </div>
+            )}
 
             <div className="om-gf-info-actions">
               <Button
@@ -643,6 +851,7 @@ export function GameFeedStage({
                 variant="plain"
                 className="om-gf-action-btn"
                 aria-label={t('Previous game')}
+                disabled={!canGoPrevious}
                 onClick={triggerPrevious}
                 icon={<RemixIcon name="arrow-down-s-line" size={18} className="om-gf-chevron-up" />}
               />
@@ -678,7 +887,7 @@ export function GameFeedStage({
                 className={`om-gf-action-btn${likeBurst?.surface === 'rail' ? ' om-gf-like-bursting' : ''}`}
                 data-variant="like"
                 data-liked={isLiked || undefined}
-                data-nudging={showLikeNudge && !isLiked ? 'true' : undefined}
+                data-nudging={isLikeNudgeActive ? 'true' : undefined}
                 aria-label={t(isLiked ? 'Liked' : 'Like')}
                 aria-pressed={isLiked}
                 onClick={() => handleReact('like', 'rail')}
@@ -763,27 +972,34 @@ export function GameFeedStage({
               }
             >
               <div className="om-gf-more-menu" role="menu" aria-label={t('More actions')}>
-                <div className="om-gf-audio-row">
-                  <IconButton
-                    variant="plain"
-                    className="om-gf-audio-mute"
-                    aria-label={t(audioPref.muted ? 'Unmute' : 'Mute')}
-                    aria-pressed={audioPref.muted}
-                    onClick={toggleMute}
-                    icon={<RemixIcon name={audioIcon} size={15} />}
-                  />
-                  <Slider
-                    label={t('Audio volume')}
-                    className="om-gf-audio-slider"
-                    value={volumePct}
-                    min={0}
-                    max={100}
-                    step={5}
-                    onPreview={next => applyAudio({ muted: next <= 0, volume: next / 100 })}
-                    onCommit={next => applyAudio({ muted: next <= 0, volume: next / 100 })}
-                  />
-                  <span className="om-gf-audio-pct">{volumePct}%</span>
-                </div>
+                {isExternalGame ? (
+                  <div className="om-gf-audio-external" role="note">
+                    <RemixIcon name="volume-up-line" size={14} />
+                    <span>{t('External game audio is controlled in-game or in your browser tab.')}</span>
+                  </div>
+                ) : (
+                  <div className="om-gf-audio-row">
+                    <IconButton
+                      variant="plain"
+                      className="om-gf-audio-mute"
+                      aria-label={t(audioPref.muted ? 'Unmute' : 'Mute')}
+                      aria-pressed={audioPref.muted}
+                      onClick={toggleMute}
+                      icon={<RemixIcon name={audioIcon} size={15} />}
+                    />
+                    <Slider
+                      label={t('Audio volume')}
+                      className="om-gf-audio-slider"
+                      value={volumePct}
+                      min={0}
+                      max={100}
+                      step={5}
+                      onPreview={next => applyAudio({ muted: next <= 0, volume: next / 100 })}
+                      onCommit={next => applyAudio({ muted: next <= 0, volume: next / 100 })}
+                    />
+                    <span className="om-gf-audio-pct">{volumePct}%</span>
+                  </div>
+                )}
 
                 <div className="om-gf-more-sep" role="separator" />
 
@@ -794,6 +1010,9 @@ export function GameFeedStage({
                   className="om-gf-menu-item"
                   onClick={() => {
                     setMoreOpen(false);
+                    if (reloadKey === undefined) {
+                      setLocalReloadById(prev => ({ ...prev, [game.id]: (prev[game.id] ?? 0) + 1 }));
+                    }
                     onReplay();
                   }}
                 >

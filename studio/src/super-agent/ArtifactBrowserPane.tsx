@@ -52,12 +52,19 @@ import {
   communityGames,
   coverUrl,
   gameApi,
+  genreCovers,
   isIsolatedGameFrame,
   playableUrl,
   rememberInstruction,
   resolveGameFrameUrl,
   storedInstruction,
 } from '../motion/game/gameCatalog';
+import {
+  clampVolume,
+  readGameAudioPref,
+  writeGameAudioPref,
+  type GameAudioPref,
+} from '../motion/game/gameAudioPref';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
 import { isMultiplayerGameArtifact } from '../motion/game/gameSuperAgent';
@@ -390,6 +397,7 @@ function ProjectPreviewCodeView({
   revealTimeoutMs,
   onRevealTimeout,
   onBackgroundLoadingChange,
+  posterUrl,
   overlay,
 }: {
   frameKey: string;
@@ -414,6 +422,7 @@ function ProjectPreviewCodeView({
   revealTimeoutMs?: number;
   onRevealTimeout?: () => void;
   onBackgroundLoadingChange?: (loading: boolean) => void;
+  posterUrl?: string | null;
   overlay?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -677,6 +686,14 @@ function ProjectPreviewCodeView({
                   if (effectiveIframeRef.current) effectiveIframeRef.current.src = previewUrl;
                 }}>{t('Retry')}</Button>
               </>
+            ) : loadingBrand && posterUrl ? (
+              <div className="om-gf-poster-layer">
+                <img className="om-gf-poster-img" src={posterUrl} alt="" decoding="async" />
+                <div className="om-gf-poster-loading" role="status">
+                  <span className="om-gf-poster-spinner" aria-hidden="true" />
+                  <span>{`${title} · ${t('Loading…')}`}</span>
+                </div>
+              </div>
             ) : loadingBrand ? (
               <OpenDesignLoadingMark height={26} />
             ) : (
@@ -1012,6 +1029,10 @@ function useIframePreviewBridge({
 
 export interface GameFeedPaneBridge {
   currentGame: GameCard | null;
+  nextGame?: GameCard | null;
+  nextGames?: readonly GameCard[];
+  previousGame?: GameCard | null;
+  canGoPrevious?: boolean;
   totalPoolCount: number;
   transitionDirection: FeedTransitionDirection;
   cycledNotice: boolean;
@@ -1044,11 +1065,13 @@ function GameProjectArtifactView({
   onBackgroundLoadingChange,
   gameFeed,
   canRemixFeed,
+  feedViewportOverride,
   onFeedReplay,
   onFeedRemix,
   onFeedShare,
   audioMuted = false,
   audioVolume = 1,
+  onChangeAudioPref,
 }: {
   artifact: SuperAgentArtifact;
   bundledMatch?: GameCard;
@@ -1058,6 +1081,7 @@ function GameProjectArtifactView({
   chatRunning?: boolean;
   mode: 'preview' | 'code' | 'trailer';
   viewport: DesignViewportId;
+  feedViewportOverride?: 'desktop' | 'tablet' | 'mobile';
   reloadKey: number;
   requestedCodeFile?: { path: string; seq: number } | null;
   annotateActive: boolean;
@@ -1082,19 +1106,29 @@ function GameProjectArtifactView({
   onFeedShare?: () => void;
   audioMuted?: boolean;
   audioVolume?: number;
+  onChangeAudioPref?: (next: GameAudioPref) => void;
 }) {
   const { t } = useI18n();
   const projectId = artifact.projectId || '';
   const presentedKey = artifact.presentedAt ?? '';
   const revisionKey = `${artifact.revision ?? ''}:${presentedKey}:${reloadKey}`;
 
-  const [gameMeta, setGameMeta] = useState<GameCard | null>(null);
+  const [gameMeta, setGameMeta] = useState<GameCard | null>(() =>
+    gameFeed?.currentGame && gameFeed.currentGame.id === projectId
+      ? gameFeed.currentGame
+      : bundledMatch ?? communityMatch ?? null,
+  );
   const [bundledBlobUrl, setBundledBlobUrl] = useState<string | null>(null);
   const [handoffText, setHandoffText] = useState<string | null>(() => (projectId ? storedInstruction(projectId) : null));
   const [copiedHandoff, setCopiedHandoff] = useState(false);
 
   useEffect(() => {
-    setGameMeta(null);
+    const feedInstant =
+      gameFeed?.currentGame && gameFeed.currentGame.id === projectId
+        ? gameFeed.currentGame
+        : null;
+    const instantMeta = feedInstant ?? bundledMatch ?? communityMatch ?? null;
+    setGameMeta(instantMeta);
     setBundledBlobUrl(null);
     setCopiedHandoff(false);
     setHandoffText(projectId ? storedInstruction(projectId) : null);
@@ -1107,13 +1141,24 @@ function GameProjectArtifactView({
       });
       return;
     }
+    if (instantMeta) {
+      const trailerUrl = instantMeta.trailer?.status === 'ready' && instantMeta.trailer.videoUrl
+        ? instantMeta.trailer.videoUrl.replace(/^\/api\//, '/motion-api/')
+        : null;
+      onGameMeta?.({
+        trailerUrl,
+        source: instantMeta.source ?? (bundledMatch ? 'template' : 'mine'),
+        multiplayer: instantMeta.multiplayer === true,
+        orientation: instantMeta.orientation,
+      });
+    }
     let cancelled = false;
     let revoked: string | null = null;
     void gameApi.catalog()
       .then(res => {
         if (cancelled) return;
         const found = res.games?.find(item => item.id === projectId) ?? null;
-        setGameMeta(found);
+        if (found) setGameMeta(found);
         const trailerUrl = found?.trailer?.status === 'ready' && found.trailer.videoUrl
           ? found.trailer.videoUrl.replace(/^\/api\//, '/motion-api/')
           : null;
@@ -1193,7 +1238,15 @@ function GameProjectArtifactView({
     return artifact.url || '';
   }, [bundledBlobUrl, projectId, artifact.url, artifact.revision, artifact.presentedAt, reloadKey]);
   const [isolatedPreview, setIsolatedPreview] = useState<{ original: string; url: string }>();
-  const resolveTrialPreview = Boolean(projectId && !bundledBlobUrl && !isDraftOrFailed && !isBuilding && !isMultiplayer && isTrial);
+  const resolveTrialPreview = Boolean(
+    projectId
+    && !bundledBlobUrl
+    && !isDraftOrFailed
+    && !isBuilding
+    && !isMultiplayer
+    && isTrial
+    && !(gameFeed && mode === 'preview' && !nonEmbeddableExternal),
+  );
   useEffect(() => {
     if (!resolveTrialPreview) return;
     let live = true;
@@ -1394,7 +1447,39 @@ function GameProjectArtifactView({
     ?? communityMatch
     ?? null;
 
-  const previewElement = (
+  if (isTrial && effectiveMode === 'preview' && gameFeed && resolvedFeedGame && !nonEmbeddableExternal) {
+    return (
+      <GameFeedStage
+        game={resolvedFeedGame}
+        nextGame={gameFeed.nextGame}
+        nextGames={gameFeed.nextGames}
+        previousGame={gameFeed.previousGame}
+        canGoPrevious={gameFeed.canGoPrevious ?? Boolean(gameFeed.previousGame)}
+        totalPoolCount={Math.max(1, gameFeed.totalPoolCount)}
+        transitionDirection={gameFeed.transitionDirection}
+        cycledNotice={gameFeed.cycledNotice}
+        iframeRef={bridge.iframeRef}
+        canRemix={Boolean(canRemixFeed)}
+        reloadKey={reloadKey}
+        useWarmFramePool
+        viewportOverride={feedViewportOverride}
+        audioPref={{ muted: audioMuted, volume: audioVolume }}
+        onChangeAudioPref={onChangeAudioPref}
+        onPrevious={gameFeed.onPreviousGame}
+        onNext={gameFeed.onNextGame}
+        onReplay={onFeedReplay ?? (() => {})}
+        onRemix={onFeedRemix}
+        onShare={onFeedShare}
+        onGameUpdated={gameFeed.onGameUpdated}
+      />
+    );
+  }
+
+  const posterUrl = resolvedFeedGame
+    ? (coverUrl(resolvedFeedGame) ?? genreCovers[resolvedFeedGame.genre] ?? null)
+    : null;
+
+  return (
     <ProjectPreviewCodeView
       frameKey={frameKey}
       title={artifact.title}
@@ -1425,6 +1510,7 @@ function GameProjectArtifactView({
         }
       }}
       loadingBrand
+      posterUrl={posterUrl}
       revealTimeoutMs={isExternalGame ? EXTERNAL_IFRAME_REVEAL_TIMEOUT_MS : undefined}
       onRevealTimeout={isExternalGame ? () => {
         if (pendingFrameFocusRef.current) {
@@ -1466,29 +1552,6 @@ function GameProjectArtifactView({
       ) : null}
     />
   );
-
-  if (isTrial && effectiveMode === 'preview' && gameFeed && resolvedFeedGame && !nonEmbeddableExternal) {
-    return (
-      <GameFeedStage
-        game={resolvedFeedGame}
-        totalPoolCount={Math.max(1, gameFeed.totalPoolCount)}
-        transitionDirection={gameFeed.transitionDirection}
-        cycledNotice={gameFeed.cycledNotice}
-        iframeRef={bridge.iframeRef}
-        canRemix={Boolean(canRemixFeed)}
-        onPrevious={gameFeed.onPreviousGame}
-        onNext={gameFeed.onNextGame}
-        onReplay={onFeedReplay ?? (() => {})}
-        onRemix={onFeedRemix}
-        onShare={onFeedShare}
-        onGameUpdated={gameFeed.onGameUpdated}
-      >
-        {previewElement}
-      </GameFeedStage>
-    );
-  }
-
-  return previewElement;
 }
 
 function BrandKitArtifactView({
@@ -2065,9 +2128,25 @@ export function ArtifactBrowserPane({
   } | null>(null);
   const [gameFrameBackgroundLoading, setGameFrameBackgroundLoading] = useState(false);
   const [viewport, setViewport] = useState<DesignViewportId>('desktop');
-  const [gameAudioMuted, setGameAudioMuted] = useState(false);
-  const [gameAudioVolume, setGameAudioVolume] = useState(1);
-  const lastNonZeroVolumeRef = useRef(1);
+  const [manualViewport, setManualViewport] = useState<{
+    artifactId: string;
+    preset: DesignViewportId;
+  } | null>(null);
+  const [gameAudioPref, setGameAudioPref] = useState<GameAudioPref>(() => readGameAudioPref());
+  const gameAudioMuted = gameAudioPref.muted;
+  const gameAudioVolume = gameAudioPref.volume;
+  const lastNonZeroVolumeRef = useRef(gameAudioPref.volume > 0.05 ? gameAudioPref.volume : 0.7);
+  const applyGameAudioPref = useCallback((next: GameAudioPref) => {
+    const normalized: GameAudioPref = {
+      muted: Boolean(next.muted) || next.volume <= 0.001,
+      volume: clampVolume(next.volume),
+    };
+    if (normalized.volume > 0.05) {
+      lastNonZeroVolumeRef.current = normalized.volume;
+    }
+    setGameAudioPref(normalized);
+    writeGameAudioPref(normalized);
+  }, []);
   const userChoseViewportForArtifactRef = useRef<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [webStateEntry, setWebStateEntry] = useState<{ artifactId: string; state: WebPageState } | null>(null);
@@ -2191,7 +2270,11 @@ export function ArtifactBrowserPane({
       else setViewport('desktop');
     } else if (activeArtifact.kind === 'game-project') {
       setViewMode(keepingCodeTarget && !isGameTrial ? 'code' : 'preview');
-      const isPortraitGame = activeArtifact.scenario === 'portrait' || bundledMatch?.orientation === 'portrait';
+      const feedPortrait =
+        gameFeed?.currentGame?.id && gameFeed.currentGame.id === activeArtifact.projectId
+          ? gameFeed.currentGame.orientation === 'portrait'
+          : false;
+      const isPortraitGame = activeArtifact.scenario === 'portrait' || bundledMatch?.orientation === 'portrait' || feedPortrait;
       setViewport(isPortraitGame ? 'mobile' : 'desktop');
     }
   }, [activeArtifact?.id]);
@@ -2799,6 +2882,7 @@ export function ArtifactBrowserPane({
                 data-active={isActive || undefined}
                 onClick={() => {
                   userChoseViewportForArtifactRef.current = activeArtifact?.id ?? null;
+                  setManualViewport(activeArtifact?.id ? { artifactId: activeArtifact.id, preset: preset.id } : null);
                   setViewport(preset.id);
                   setDeviceMenuOpen(false);
                 }}
@@ -3402,28 +3486,22 @@ export function ArtifactBrowserPane({
           onToggleExpand={onToggleExpand}
           onClosePane={onClosePane}
           onSurpriseMe={gameFeed ? () => gameFeed.onSurpriseMe() : undefined}
-          showAudioControl={Boolean(!showNewTab && activeArtifact?.kind === 'game-project' && activeGameProjectId)}
+          showAudioControl={Boolean(!showNewTab && activeArtifact?.kind === 'game-project' && activeGameProjectId && !communityMatch?.external)}
           audioMuted={gameAudioMuted}
           audioVolume={gameAudioVolume}
           onToggleAudioMute={() => {
             if (gameAudioMuted || gameAudioVolume <= 0.001) {
-              setGameAudioMuted(false);
-              if (gameAudioVolume <= 0.001) {
-                setGameAudioVolume(lastNonZeroVolumeRef.current > 0.05 ? lastNonZeroVolumeRef.current : 0.8);
-              }
+              const restored = gameAudioVolume <= 0.001
+                ? (lastNonZeroVolumeRef.current > 0.05 ? lastNonZeroVolumeRef.current : 0.7)
+                : gameAudioVolume;
+              applyGameAudioPref({ muted: false, volume: restored });
             } else {
-              setGameAudioMuted(true);
+              applyGameAudioPref({ muted: true, volume: gameAudioVolume });
             }
           }}
           onChangeAudioVolume={nextVolume => {
-            const clamped = Math.max(0, Math.min(1, Number(nextVolume.toFixed(2))));
-            setGameAudioVolume(clamped);
-            if (clamped <= 0.001) {
-              setGameAudioMuted(true);
-            } else {
-              lastNonZeroVolumeRef.current = clamped;
-              setGameAudioMuted(false);
-            }
+            const clamped = clampVolume(nextVolume);
+            applyGameAudioPref({ muted: clamped <= 0.001, volume: clamped });
           }}
           externalHref={externalHref}
           viewerProgressLoading={viewerProgressLoading}
@@ -4079,6 +4157,7 @@ export function ArtifactBrowserPane({
             chatRunning={chatRunning}
             mode={isGameTrial ? 'preview' : viewMode}
             viewport={viewport}
+            feedViewportOverride={manualViewport?.artifactId === activeArtifact.id ? manualViewport.preset : undefined}
             reloadKey={reloadKey}
             requestedCodeFile={requestedCodeFile?.artifactId === activeArtifact.id ? requestedCodeFile : null}
             annotateActive={supportsAnnotate && annotateActive}
@@ -4110,6 +4189,7 @@ export function ArtifactBrowserPane({
             }}
             audioMuted={gameAudioMuted}
             audioVolume={gameAudioVolume}
+            onChangeAudioPref={applyGameAudioPref}
           />
         ) : activeArtifact.kind === 'web' && activeArtifact.url ? (
           (() => {

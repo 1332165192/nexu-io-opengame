@@ -444,7 +444,8 @@ function injectHeadScriptHtml(rawHtml: Buffer | string, script: string): Buffer 
 export function buildGameAudioBridgeScript(): string {
   return `<script data-om-game-audio-bridge>
 (function(){if(window.__omGameAudioBridgeInstalled)return;window.__omGameAudioBridgeInstalled=true;
-var state={muted:false,volume:1,hidden:document.visibilityState==='hidden'};
+var startMuted=/[?&]audioStartMuted=1(?:&|$)/.test(location.search);
+var state={muted:startMuted,volume:startMuted?0:1,hidden:document.visibilityState==='hidden'};
 var contexts=new Set();
 var gainByCtx=new WeakMap();
 var baseVolByEl=new WeakMap();
@@ -464,6 +465,7 @@ function ensureMaster(ctx){
     origConnect.call(g,dest);
     gainByCtx.set(ctx,g);
     contexts.add(ctx);
+    if((state.muted||state.hidden)&&typeof ctx.suspend==='function'){ctx.suspend().catch(function(){});}
     return g;
   }catch(_){return null;}
 }
@@ -495,7 +497,7 @@ function applyAudio(){
           g.gain.value=gain;
         }
       }
-      if(state.hidden&&ctx.state==='running'&&typeof ctx.suspend==='function'){
+      if((state.hidden||state.muted)&&ctx.state==='running'&&typeof ctx.suspend==='function'){
         ctx.suspend().catch(function(){});
       }else if(!state.hidden&&!state.muted&&ctx.state==='suspended'&&typeof ctx.resume==='function'){
         ctx.resume().catch(function(){});

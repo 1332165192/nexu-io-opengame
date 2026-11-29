@@ -888,9 +888,49 @@ export class GameProjects {
   runtimeRoot: string = pluginRoot;
   private pending: Promise<unknown> = Promise.resolve();
   private readonly hosted: HostedGameTemplates;
+  private readonly prewarmQueue: string[] = [];
+  private readonly prewarmQueued = new Set<string>();
+  private readonly prewarmActive = new Set<string>();
+  private readonly prewarmDone = new Set<string>();
   constructor(workspace: string, templates = templatesRoot, kits = kitsRoot) {
     this.root = path.resolve(workspace, 'games'); this.templates = templates; this.kits = kits;
     this.hosted = new HostedGameTemplates(path.join(templates, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'));
+  }
+  /** Queue a template id for bounded non-blocking background materialization. */
+  prewarm(id: string): void {
+    try {
+      idPart(id);
+    } catch {
+      return;
+    }
+    if (this.prewarmDone.has(id) || this.prewarmActive.has(id) || this.prewarmQueued.has(id)) {
+      return;
+    }
+    if (this.prewarmQueue.length >= 8) {
+      const dropped = this.prewarmQueue.shift();
+      if (dropped) this.prewarmQueued.delete(dropped);
+    }
+    this.prewarmQueue.push(id);
+    this.prewarmQueued.add(id);
+    this.drainPrewarm();
+  }
+  private drainPrewarm(): void {
+    while (this.prewarmActive.size < 2 && this.prewarmQueue.length > 0) {
+      const nextId = this.prewarmQueue.shift()!;
+      this.prewarmQueued.delete(nextId);
+      this.prewarmActive.add(nextId);
+      void this.locate(nextId)
+        .then(() => {
+          this.prewarmDone.add(nextId);
+        })
+        .catch(() => {
+          /* Interactive play surfaces real load errors; ignore background prewarm failures. */
+        })
+        .finally(() => {
+          this.prewarmActive.delete(nextId);
+          this.drainPrewarm();
+        });
+    }
   }
   // Serialize mutations so concurrent requests cannot lose counts or race publication validation.
   mutate<T>(operation: () => Promise<T>): Promise<T> {
@@ -1950,7 +1990,11 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     const [id, action, ...rest] = parts;
     if (action === 'preview-url' && !rest.length && req.method === 'GET') {
       const localPreviewUrl = options.localPreviewUrl;
-      return json(200, { url: localPreviewUrl && canUseIsolatedPreview(await service.get(id)) ? localPreviewUrl(id) : null });
+      const card = await service.get(id);
+      if (url.searchParams.get('warm') === '1' && card.source === 'template' && !card.external) {
+        service.prewarm(id);
+      }
+      return json(200, { url: localPreviewUrl && canUseIsolatedPreview(card) ? localPreviewUrl(id) : null });
     }
     if (parts.length === 1) { if (req.method === 'GET') return json(200,await service.get(id)); if (req.method === 'DELETE') return json(200,await service.delete(id)); }
     if (action === 'trailer' && !rest.length && req.method==='GET')return json(200,await service.trailer(id));

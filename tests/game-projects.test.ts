@@ -1755,6 +1755,8 @@ test('gameHttp injects audio bridge only when audioBridge=1',()=>fixture(async(s
   assert.equal(withBridge.status,200);
   assert.match(withBridge.body,/data-om-game-audio-bridge/);
   assert.match(withBridge.body,/vela:game-audio/);
+  assert.match(withBridge.body,/audioStartMuted=1/);
+  assert.match(withBridge.body,/state\.hidden\|\|state\.muted/);
 }));
 
 test('injected audio guard validates sender/token and applies mute and volume scaling to HTMLMediaElement',async()=>{
@@ -1918,4 +1920,60 @@ test('injected audio guard redirects Web Audio destination connect/disconnect an
 
   // Calling disconnect(ctx.destination) again after disconnection preserves native InvalidAccessError.
   assert.throws(()=>{osc.disconnect(ctx.destination);},{name:'InvalidAccessError'});
+});
+
+test('preview-url?warm=1 returns immediately and queues bounded non-blocking template prewarm', async () => {
+  await fixture(async (local, workspace) => {
+    const service = gameProjectsFor(workspace);
+    const { game } = await local.create(brief);
+    const templateDir = path.join(service.templates, 'racer');
+    await mkdir(templateDir, { recursive: true });
+    await writeFile(path.join(templateDir, 'game.json'), JSON.stringify({ ...game, id: 'racer', status: 'published', source: 'template' }));
+    await writeFile(path.join(templateDir, 'index.html'), '<title>Racer</title>');
+
+    const locatedIds: string[] = [];
+    let releaseLocate: (() => void) | null = null;
+    const locateGate = new Promise<void>(resolve => {
+      releaseLocate = resolve;
+    });
+    const originalLocate = service.locate.bind(service);
+    service.locate = async (id: string) => {
+      locatedIds.push(id);
+      await locateGate;
+      return { dir: templateDir, source: 'template' as const };
+    };
+
+    try {
+      let status = 0;
+      let body = '';
+      const handled = await gameHttp(
+        { method: 'GET', headers: {} } as any,
+        {
+          writeHead(code: number) { status = code; },
+          end(chunk?: unknown) { body = String(chunk ?? ''); },
+        } as any,
+        new URL('http://localhost/motion-api/games/racer/preview-url?warm=1'),
+        workspace,
+        async () => ({}),
+        undefined,
+        { localPreviewUrl: id => `http://127.0.0.1:4199/api/games/${id}/play/index.html` },
+      );
+
+      assert.equal(handled, true);
+      assert.equal(status, 200);
+      assert.deepEqual(JSON.parse(body), {
+        url: 'http://127.0.0.1:4199/api/games/racer/play/index.html',
+      });
+      // Non-blocking: preview-url returned even while locateGate is still pending.
+      assert.deepEqual(locatedIds, ['racer']);
+
+      // Duplicate prewarm requests for an active or completed id are deduplicated.
+      service.prewarm('racer');
+      assert.deepEqual(locatedIds, ['racer']);
+    } finally {
+      releaseLocate?.();
+      await Promise.resolve();
+      service.locate = originalLocate;
+    }
+  });
 });

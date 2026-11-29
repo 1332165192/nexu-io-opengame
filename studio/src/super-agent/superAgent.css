@@ -3054,6 +3054,11 @@
   background: var(--motion-bg);
 }
 
+.om-sa-viewer:has(.om-gf-container[data-fallback-fullscreen="true"]) {
+  container-type: normal;
+  overflow: visible;
+}
+
 .om-sa-viewer-tabs-bar {
   display: flex;
   align-items: center;
@@ -12384,9 +12389,12 @@
 
 /* Surprise Me hero CTA & in-pane quick launch (pure design-system tokens) */
 .om-sa-game-surprise-wrap {
+  order: 2;
+  position: relative;
+  z-index: 2;
   display: flex;
   justify-content: center;
-  margin: 4px 0 6px;
+  margin: 0;
 }
 
 .om-sa-game-surprise-btn.om-sa-game-surprise-btn {
@@ -12403,6 +12411,8 @@
   color: var(--motion-strong);
   font-size: var(--motion-text-body);
   font-weight: var(--motion-weight-semibold);
+  white-space: nowrap;
+  flex-shrink: 0;
   box-shadow: var(--motion-shadow-sm);
   overflow: hidden;
   transition:
@@ -12680,11 +12690,11 @@
   --hero-sweep: var(--motion-game-hero-ink);
 }
 
-/* Overrides the game stream's hero padding: room for the top row of cards above the switch. The
-   negative bottom margin tucks the genre figures panel under the composer's top edge. */
+/* Overrides the game stream's hero padding: room for the top row of cards above the switch.
+   Keep zero negative bottom margin so genre shortcuts never overlap the composer filter pills. */
 .om-sa-stream[data-mode='game'] .om-sa-mode-hero:has(.om-sa-game-stage) {
   padding-block: calc(200 * var(--hero-u)) 0;
-  margin-bottom: -40px;
+  margin-bottom: 0;
 }
 
 /* Drifting aurora behind everything. */
@@ -12735,28 +12745,30 @@
 
 .om-sa-game-stage { display: contents; }
 .om-sa-mode-hero:has(.om-sa-game-stage) > .om-sa-mode-hero-copy { order: 1; z-index: 1; max-width: 62%; }
-/* Genre shortcuts: square game-scene thumbnails on a panel that runs behind the composer's top edge. The
-   thumbnails reach the composer and carry their names, so the row and the input read as one piece. */
+/* Genre shortcuts: square game-scene thumbnails sitting cleanly above the composer filter bar. */
 .om-sa-mode-hero:has(.om-sa-game-stage) > .om-sa-game-genre-strip {
   order: 3;
   z-index: 1;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
+  justify-items: stretch;
   gap: var(--motion-space-12);
-  width: min(100% - 64px, 716px);
-  max-width: none;
-  margin-top: var(--motion-space-20);
-  /* The hero tucks 24px under the composer, so the thumbnails' bottom edge meets the input. */
-  padding: var(--motion-space-12) var(--motion-space-24) 24px;
+  width: 100%;
+  max-width: 780px;
+  margin-top: var(--motion-space-8);
+  padding: var(--motion-space-12) var(--motion-space-16);
   box-sizing: border-box;
-  border-radius: var(--motion-radius-xl) var(--motion-radius-xl) 0 0;
+  border-radius: var(--motion-radius-xl);
   background: color-mix(in srgb, var(--motion-panel) 55%, var(--motion-bg));
 }
 
-.om-sa-mode-hero:has(.om-sa-game-stage) .om-sa-game-genre-card {
+.om-sa-mode-hero:has(.om-sa-game-stage) .om-sa-game-genre-card.om-sa-game-genre-card {
   position: relative;
   display: grid;
+  width: 100%;
+  justify-self: stretch;
   justify-items: center;
+  justify-content: center;
   padding: 0;
   border-radius: 0;
   background: transparent;
@@ -12773,8 +12785,8 @@
 .om-sa-mode-hero:has(.om-sa-game-stage) .om-sa-game-genre-art {
   position: relative;
   width: 100%;
-  max-width: 76px;
-  border-radius: var(--motion-radius-lg) var(--motion-radius-lg) 0 0;
+  max-width: 84px;
+  border-radius: var(--motion-radius-lg);
   box-shadow: none;
   transition: transform 200ms ease;
 }
@@ -13131,12 +13143,61 @@
   100% { translate: 0 -12px; }
 }
 
-@media (max-width: 820px) {
+@container sa-stream (max-width: 820px) {
   .om-sa-game-float { display: none; }
-  .om-sa-stream[data-mode='game'] .om-sa-mode-hero:has(.om-sa-game-stage) { padding-top: var(--motion-space-24); }
-  .om-sa-mode-hero:has(.om-sa-game-stage) > .om-sa-game-genre-strip { margin-top: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  /* Narrow screens: shrink the headline with the stream so English stays on one line too. */
-  .om-sa-mode-hero:has(.om-sa-game-stage) .om-sa-mode-hero-copy h2 { font-size: clamp(22px, 5cqi, 33px); }
+  .om-sa-stream[data-mode='game'] .om-sa-mode-hero:has(.om-sa-game-stage) {
+    padding: var(--motion-space-16) var(--motion-space-12) 0;
+    gap: var(--motion-space-12);
+  }
+  .om-sa-mode-hero:has(.om-sa-game-stage) > .om-sa-mode-hero-copy {
+    max-width: 100%;
+  }
+  .om-sa-mode-hero:has(.om-sa-game-stage) .om-sa-mode-hero-copy h2 {
+    font-size: clamp(22px, 5.2cqi, 34px);
+    white-space: normal;
+    text-wrap: balance;
+    line-height: 1.15;
+  }
+  .om-sa-mode-hero:has(.om-sa-game-stage) > .om-sa-game-genre-strip {
+    width: 100%;
+    margin-top: var(--motion-space-4);
+    padding: var(--motion-space-10) var(--motion-space-12);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--motion-space-8);
+  }
+  .om-sa-mode-hero:has(.om-sa-game-stage) .om-sa-game-genre-art {
+    max-width: none;
+  }
+}
+
+@container sa-stream (max-width: 520px) {
+  .om-sa-game-mode-switch {
+    width: 100%;
+    max-width: 320px;
+  }
+  .om-sa-game-mode-option {
+    min-width: 0;
+    height: 36px;
+    padding: 0 var(--motion-space-10);
+    font-size: var(--motion-text-sm);
+  }
+  .om-sa-mode-hero:has(.om-sa-game-stage) .om-sa-mode-hero-copy h2 {
+    font-size: clamp(20px, 6.2cqi, 26px);
+  }
+  .om-sa-game-surprise-btn.om-sa-game-surprise-btn {
+    height: 36px;
+    min-height: 36px;
+    padding: 0 var(--motion-space-14);
+    gap: var(--motion-space-8);
+    font-size: var(--motion-text-sm);
+  }
+  .om-sa-mode-hero:has(.om-sa-game-stage) > .om-sa-game-genre-strip {
+    padding: var(--motion-space-8);
+    gap: var(--motion-space-6);
+  }
+  .om-sa-mode-hero:has(.om-sa-game-stage) .om-sa-game-genre-card {
+    font-size: var(--motion-text-xs);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
