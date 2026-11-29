@@ -630,6 +630,7 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
     const onSurpriseMe = vi.fn();
     const bridge: GameFeedPaneBridge = {
       currentGame: sample,
+      canGoPrevious: true,
       totalPoolCount: 291,
       transitionDirection: null,
       cycledNotice: false,
@@ -826,7 +827,7 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(muteBtn.getAttribute('aria-pressed')).toBe('true');
     expect(muteBtn.hasAttribute('data-muted')).toBe(true);
     expect(postSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 1 }),
+      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 0.7 }),
       '*',
     );
 
@@ -839,7 +840,7 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
       }));
     });
     expect(postSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 1 }),
+      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 0.7 }),
       '*',
     );
   });
