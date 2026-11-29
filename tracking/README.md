@@ -141,7 +141,13 @@ For sign-in and export results, `diagnostics_version=1` identifies the reporting
 
 Export requests, worker results and Studio results are separate populations. Use `check_code` for the first failing rule or technical check, `verification_reason` for the observed failure mode, and `render_reason` for recognized renderer signatures. An absent optional diagnostic means the producer had no corresponding evidence. Source paths, command output and activation URLs are excluded.
 
-Connector failures can include an allowlisted system or npm error code.
+Connector failures can include an allowlisted system or npm error code. The additional
+`connector_cause` values `UNSUPPORTED_PLATFORM`, `NONZERO_EXIT` and `PROCESS_KILLED`
+describe local observations rather than errno values. On failed sign-in, `interruption`
+can be `connector_exit_130` (the connector exited with this code), `process_signal`
+(the current connector ended on an OS signal), or `client_deadline` (the local
+authorization timer expired). An explicit app or browser cancellation uses `cancel_source`.
+Exit codes and signals alone do not identify who stopped the process.
 An interrupted login and an installation timeout have distinct codes.
 A failed authorization request can include its numeric HTTP status when the
 connector reports one. Raw connector output stays out of telemetry.
