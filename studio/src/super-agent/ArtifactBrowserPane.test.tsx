@@ -968,4 +968,72 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(container.querySelector('button[aria-label="Capture frame"]')).not.toBeNull();
     expect(container.querySelector('button[aria-label="Attach selection"]')).not.toBeNull();
   });
+
+  it('reloads the current page on unchanged address submit and opens a search tab for new non-URL queries', async () => {
+    const onOpenWebUrl = vi.fn();
+    await renderViewer([EXTERNAL_TENNIS, WEB_REF_ARTIFACT], EXTERNAL_TENNIS.id, {
+      studioMode: 'game',
+      onOpenWebUrl,
+    });
+
+    const iframeBefore = container.querySelector<HTMLIFrameElement>('iframe[title="Tennis (Go Wild)"]')!;
+    expect(iframeBefore).not.toBeNull();
+
+    // 1. Submitting unchanged external game host reloads only the current preview iframe without opening a web tab
+    const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+    await act(async () => switcher.click());
+    const input = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    expect(input.value).toBe('tennis.sixfingerpunch.com');
+    await act(async () => {
+      input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(onOpenWebUrl).not.toHaveBeenCalled();
+    const iframeAfter = container.querySelector<HTMLIFrameElement>('iframe[title="Tennis (Go Wild)"]')!;
+    expect(iframeAfter).not.toBe(iframeBefore);
+
+    // 2. Typing new non-URL search text (including version-like strings) opens a new search-engine tab
+    await act(async () => switcher.click());
+    const input2 = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input2, 'v1.2 pixel game');
+      input2.dispatchEvent(new Event('input', { bubbles: true }));
+      input2.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(onOpenWebUrl).toHaveBeenCalledWith('https://www.bing.com/search?q=v1.2%20pixel%20game');
+
+    onOpenWebUrl.mockClear();
+    await act(async () => switcher.click());
+    const input3 = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input3, 'v1.2');
+      input3.dispatchEvent(new Event('input', { bubbles: true }));
+      input3.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(onOpenWebUrl).toHaveBeenCalledWith('https://www.bing.com/search?q=v1.2');
+  });
+
+  it('reloads an active web tab via browser command when submitting its unchanged URL', async () => {
+    const onOpenWebUrl = vi.fn();
+    await renderViewer([WEB_REF_ARTIFACT], WEB_REF_ARTIFACT.id, {
+      studioMode: 'game',
+      onOpenWebUrl,
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    webCommandSpy.mockClear();
+
+    const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+    await act(async () => switcher.click());
+    const input = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    expect(input.value).toBe('https://example.com/docs');
+
+    await act(async () => {
+      input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(webCommandSpy).toHaveBeenCalledWith('reload', undefined);
+    expect(onOpenWebUrl).not.toHaveBeenCalled();
+  });
 });

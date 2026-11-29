@@ -1510,10 +1510,11 @@ export function SuperAgentWorkspace({
       return;
     }
     const now = Date.now();
+    const searchTitle = parsed.pathname === '/search' ? parsed.searchParams.get('q')?.trim() : '';
     openLocalPreviewArtifact({
       id: `web:${now}-${Math.random().toString(36).slice(2, 7)}`,
       kind: 'web',
-      title: parsed.hostname || normalizedUrl,
+      title: searchTitle || parsed.hostname || normalizedUrl,
       subtitle: normalizedUrl,
       url: normalizedUrl,
       createdAt: now,

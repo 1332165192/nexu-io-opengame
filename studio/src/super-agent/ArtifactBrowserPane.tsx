@@ -144,18 +144,25 @@ const INTERNAL_ARTIFACT_ADDRESS = /^(?:design|motion|game|export|asset|brand|cat
 
 function normalizeBrowserAddress(raw: string): string | null {
   const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^0\.0\.0\.0(?::\d+)?(?:\/.*)?$/.test(trimmed)) {
-    return `http://127.0.0.1${trimmed.slice('0.0.0.0'.length)}`;
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  let candidate: string | null = null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    candidate = trimmed;
+  } else if (/^0\.0\.0\.0(?::\d+)?(?:\/.*)?$/.test(trimmed)) {
+    candidate = `http://127.0.0.1${trimmed.slice('0.0.0.0'.length)}`;
+  } else if (/^localhost(?::\d+)?(?:\/.*)?$/i.test(trimmed) || /^127\.0\.0\.1(?::\d+)?(?:\/.*)?$/.test(trimmed)) {
+    candidate = `http://${trimmed}`;
+  } else if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d+)?(?:[/?#].*)?$/i.test(trimmed)) {
+    candidate = `https://${trimmed}`;
   }
-  if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:\/.*)?$/i.test(trimmed)) {
-    return `https://${trimmed}`;
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.hostname ? candidate : null;
+  } catch {
+    return null;
   }
-  if (/^localhost(?::\d+)?(?:\/.*)?$/i.test(trimmed) || /^127\.0\.0\.1(?::\d+)?(?:\/.*)?$/.test(trimmed)) {
-    return `http://${trimmed}`;
-  }
-  return null;
 }
 
 function artifactAddressDisplay(artifact: SuperAgentArtifact): string {
@@ -2479,11 +2486,12 @@ export function ArtifactBrowserPane({
       return;
     }
     setAddressDraft(
-      activeArtifact.kind === 'web' && webState?.url
+      catalogAddress
+      || (activeArtifact.kind === 'web' && webState?.url
         ? webState.url
-        : artifactAddressDisplay(activeArtifact),
+        : artifactAddressDisplay(activeArtifact)),
     );
-  }, [activeArtifact, webState?.url]);
+  }, [activeArtifact, catalogAddress, webState?.url]);
 
   const webLoading = Boolean(pendingWebUrl) || Boolean(activeArtifact?.kind === 'web' && webState?.loading);
   const viewerProgressLoading = webLoading
@@ -2619,9 +2627,37 @@ export function ArtifactBrowserPane({
 
   const submitAddress = (raw: string) => {
     const trimmed = raw.trim();
-    const activeDisplay = catalogAddress || (activeArtifact ? artifactAddressDisplay(activeArtifact) : '');
-    if (!trimmed || (activeArtifact?.kind !== 'web' && trimmed === activeDisplay) || INTERNAL_ARTIFACT_ADDRESS.test(trimmed)) return;
+    if (!trimmed) return;
+    const currentAddress = catalogAddress
+      || (activeArtifact
+        ? (activeArtifact.kind === 'web' && webState?.url ? webState.url : artifactAddressDisplay(activeArtifact))
+        : '');
     const normalized = normalizeBrowserAddress(trimmed);
+    const stripSlash = (value: string) => value.replace(/\/+$/, '').toLowerCase();
+    const sameAsCurrent = !showNewTab && Boolean(activeArtifact) && (
+      trimmed === currentAddress
+      || Boolean(
+        normalized
+        && activeArtifact?.url
+        && stripSlash(normalized) === stripSlash(activeArtifact.url)
+        && (
+          activeArtifact.kind !== 'web'
+          || !webState?.url
+          || stripSlash(webState.url) === stripSlash(normalized)
+        ),
+      )
+    );
+    if (sameAsCurrent) {
+      setAddressEditing(false);
+      addressInputRef.current?.blur();
+      handleReload();
+      return;
+    }
+    if (INTERNAL_ARTIFACT_ADDRESS.test(trimmed)) {
+      setAddressEditing(false);
+      addressInputRef.current?.blur();
+      return;
+    }
     setAddressEditing(false);
     addressInputRef.current?.blur();
     if (publishPanelOpen && activeArtifact) gamePublishActions.close(activeArtifact.id);
