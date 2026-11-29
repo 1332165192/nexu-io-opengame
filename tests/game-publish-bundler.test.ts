@@ -310,6 +310,67 @@ test('game publish bundler packs >1200 files under 500 limit, deduplicates, cach
   }
 });
 
+test('game publish bundler pins static HTML/CSS asset references beyond 24 entries so parser-set tags never 404', async () => {
+  clearPublishBundleCache();
+  const root = await mkdtemp(path.join(os.tmpdir(), 'om-game-static-pin-'));
+  try {
+    const dir = path.join(root, 'game');
+    await mkdir(path.join(dir, 'assets'), { recursive: true });
+    await mkdir(path.join(dir, 'data'), { recursive: true });
+
+    const cssRules: string[] = [];
+    for (let i = 0; i < 30; i += 1) {
+      await writeFile(path.join(dir, 'assets', `bg-${i}.svg`), `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect fill="#${String(i).padStart(6, '0')}" width="8" height="8"/></svg>`);
+      cssRules.push(`.bg-${i}{background-image:url('assets/bg-${i}.svg')}`);
+    }
+    await writeFile(path.join(dir, 'styles.css'), cssRules.join('\n'));
+    await writeFile(path.join(dir, 'assets', 'bgm.mp3'), Buffer.from('ID3-static-audio'));
+    await writeFile(path.join(dir, 'assets', 'poster.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>');
+    await writeFile(path.join(dir, 'assets', 'hero-1x.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>');
+    await writeFile(path.join(dir, 'assets', 'hero-2x.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"/>');
+    await writeFile(path.join(dir, 'assets', 'inline-style.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>');
+    await writeFile(path.join(dir, 'assets', 'style-block.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>');
+    await writeFile(path.join(dir, 'assets', 'boot.js'), 'window.__STATIC_SCRIPT_OK = true;');
+    for (let i = 0; i < 60; i += 1) {
+      await writeFile(path.join(dir, 'data', `level-${i}.json`), JSON.stringify({ level: i }));
+    }
+
+    await writeFile(
+      path.join(dir, 'index.html'),
+      `<!doctype html><html><head>
+        <link rel="stylesheet" href="styles.css">
+        <style>.stage{background:url("assets/style-block.svg")}</style>
+      </head><body>
+        <audio src="assets/bgm.mp3"></audio>
+        <video poster="assets/poster.svg"></video>
+        <img src="assets/hero-1x.svg" srcset="assets/hero-1x.svg 1x, assets/hero-2x.svg 2x">
+        <div style="background-image:url('assets/inline-style.svg')"></div>
+        <script src="assets/boot.js"></script>
+      </body></html>`,
+    );
+
+    const bundle = await buildPublishBundle({
+      dataDirectory: path.join(root, 'data'),
+      kind: 'game',
+      targetId: 'static-pin-game',
+      sourcePath: dir,
+      entryPath: 'index.html',
+    });
+    const paths = new Set(bundle.files.map(f => f.file));
+    assert.ok(paths.has('_om_packs/vfs.js'), 'should trigger VFS packing for >40 non-pinned data files');
+    assert.ok(paths.has('assets/bgm.mp3'), 'static <audio src> must stay unpacked');
+    assert.ok(paths.has('assets/poster.svg'), 'static <video poster> must stay unpacked');
+    assert.ok(paths.has('assets/hero-1x.svg') && paths.has('assets/hero-2x.svg'), 'static srcset entries must stay unpacked');
+    assert.ok(paths.has('assets/inline-style.svg'), 'inline style url() must stay unpacked');
+    assert.ok(paths.has('assets/style-block.svg'), '<style> block url() must stay unpacked');
+    assert.ok(paths.has('assets/boot.js'), 'static <script src> must stay unpacked');
+    assert.ok(paths.has('assets/bg-29.svg'), '30th CSS url() entry beyond old 24-asset cap must stay unpacked');
+    assert.ok(!paths.has('data/level-0.json'), 'unreferenced dynamic JSON data should still be packed into VFS');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('real Idle Big Boss template (>1000 files) packs under 500 files and boots cleanly in headless Chromium when cached', async () => {
   clearPublishBundleCache();
   const cacheDir = path.join(os.homedir(), 'Library', 'Application Support', 'OpenDesign', 'game-template-cache');

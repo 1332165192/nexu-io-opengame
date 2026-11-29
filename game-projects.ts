@@ -2064,7 +2064,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         if (wantsAudioBridge) payload = injectGameAudioBridgeHtml(payload);
         if (wantsViewportGuard) {
           payload = injectViewportGuardHtml(payload);
-          payload = injectAudioGuardHtml(payload);
+          if (!wantsAudioBridge) payload = injectAudioGuardHtml(payload);
         }
       }
       const origin = new URL(url); if (req.headers?.host) origin.host = req.headers.host;

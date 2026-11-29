@@ -18,7 +18,6 @@ const BOOT_SMALL_DATA_MAX_BYTES = 32 * 1024;
 const BOOT_PACK_TARGET_BYTES = 1.5 * 1024 * 1024;
 const PACK_TARGET_BYTES = 2 * 1024 * 1024;
 const MAX_TARGET_PACKS = 40;
-const PINNED_ENTRY_ASSET_LIMIT = 24;
 
 export interface StagedPublishFileInput {
   file: string;
@@ -572,24 +571,45 @@ function applyHtmlPerformanceHints(entryPath: string, fileMap: Map<string, Buffe
 function collectPinnedAssets(entryPath: string, fileMap: Map<string, Buffer>): Set<string> {
   const pinned = new Set<string>();
   const addRef = (fromFile: string, raw: string | null) => {
-    if (!raw || pinned.size >= PINNED_ENTRY_ASSET_LIMIT) return;
+    if (!raw) return;
     const rel = resolveRelativePosix(fromFile, raw);
     if (rel && fileMap.has(rel) && !MEDIA_PART_RE.test(rel)) {
       pinned.add(rel);
     }
   };
+  const addCssUrls = (fromFile: string, cssText: string) => {
+    for (const m of cssText.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']+))\s*\)/gi)) {
+      addRef(fromFile, m[1] ?? m[2] ?? m[3] ?? null);
+    }
+    for (const m of cssText.matchAll(/@import\s+(?:"([^"]+)"|'([^']+)')/gi)) {
+      addRef(fromFile, m[1] ?? m[2] ?? null);
+    }
+  };
+  const addSrcset = (fromFile: string, srcset: string | null) => {
+    if (!srcset) return;
+    for (const part of srcset.split(',')) {
+      const candidate = part.trim().split(/\s+/)[0] ?? '';
+      if (candidate) addRef(fromFile, candidate);
+    }
+  };
 
   const entryHtml = fileMap.get(entryPath)?.toString('utf8') ?? '';
-  for (const m of entryHtml.matchAll(/<(?:img|link|source)\b([^>]*)>/gi)) {
+  for (const m of entryHtml.matchAll(/<(?:img|link|source|audio|video|track|script)\b([^>]*)>/gi)) {
     const attrs = m[1] ?? '';
-    addRef(entryPath, readAttr(attrs, 'src') ?? readAttr(attrs, 'href'));
+    addRef(entryPath, readAttr(attrs, 'src'));
+    addRef(entryPath, readAttr(attrs, 'href'));
+    addRef(entryPath, readAttr(attrs, 'poster'));
+    addSrcset(entryPath, readAttr(attrs, 'srcset'));
+  }
+  for (const m of entryHtml.matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    addCssUrls(entryPath, m[1] ?? m[2] ?? '');
+  }
+  for (const m of entryHtml.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    addCssUrls(entryPath, m[1] ?? '');
   }
   for (const [relPath, buf] of fileMap.entries()) {
     if (!/\.css$/i.test(relPath)) continue;
-    const css = buf.toString('utf8');
-    for (const m of css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']+))\s*\)/gi)) {
-      addRef(relPath, m[1] ?? m[2] ?? m[3] ?? null);
-    }
+    addCssUrls(relPath, buf.toString('utf8'));
   }
   return pinned;
 }

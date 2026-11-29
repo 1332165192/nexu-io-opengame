@@ -404,6 +404,8 @@ export function GameStudio({
         onOpenMcp={onOpenMcp}
         onContinueInSuperAgent={chrome?.openInSuperAgent ? (instruction => { reportGameClick('game_handoff', 'continue_in_agent', opened); continueInSuperAgent(opened, instruction); }) : undefined}
         onEditInSuperAgent={chrome?.openInSuperAgent ? (() => { reportGameClick('game_detail', 'edit_in_agent', opened); editInSuperAgent(opened); }) : undefined}
+        feedPreviousGame={gameFeed.previousGame}
+        feedCanGoPrevious={gameFeed.canGoPrevious}
         feedTotalCount={gameFeed.totalPoolCount}
         feedDirection={gameFeed.transitionDirection}
         feedCycled={gameFeed.cycledNotice}
@@ -477,8 +479,8 @@ function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
  * Project view: details, Agent hand-off and actions on the left; the playable game on the right.
  * Drafts show the Agent's progress and load the game as soon as it is ready.
  */
-function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onContinueInSuperAgent, onEditInSuperAgent, feedTotalCount, feedDirection, feedCycled, onFeedNext, onFeedPrevious, notify }: {
-  game: GameCard; offline: boolean; onClose: () => void; onRemix: () => void; onChange: (game: GameCard) => void; onOpenMcp: () => void; onContinueInSuperAgent?: (instruction: string) => void; onEditInSuperAgent?: () => void; feedTotalCount?: number; feedDirection?: FeedTransitionDirection; feedCycled?: boolean; onFeedNext?: () => void; onFeedPrevious?: () => void; notify: (message: string, tone: 'info' | 'error') => void;
+function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onContinueInSuperAgent, onEditInSuperAgent, feedPreviousGame, feedCanGoPrevious, feedTotalCount, feedDirection, feedCycled, onFeedNext, onFeedPrevious, notify }: {
+  game: GameCard; offline: boolean; onClose: () => void; onRemix: () => void; onChange: (game: GameCard) => void; onOpenMcp: () => void; onContinueInSuperAgent?: (instruction: string) => void; onEditInSuperAgent?: () => void; feedPreviousGame?: GameCard | null; feedCanGoPrevious?: boolean; feedTotalCount?: number; feedDirection?: FeedTransitionDirection; feedCycled?: boolean; onFeedNext?: () => void; onFeedPrevious?: () => void; notify: (message: string, tone: 'info' | 'error') => void;
 }) {
   const { t, locale } = useI18n();
   const [view, setView] = useState<'preview' | 'code' | 'trailer'>('preview');
@@ -653,6 +655,8 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
             !mine && onFeedNext && onFeedPrevious ? (
               <GameFeedStage
                 game={game}
+                previousGame={feedPreviousGame}
+                canGoPrevious={Boolean(feedCanGoPrevious)}
                 totalPoolCount={Math.max(1, feedTotalCount ?? 1)}
                 transitionDirection={feedDirection ?? null}
                 cycledNotice={feedCycled}

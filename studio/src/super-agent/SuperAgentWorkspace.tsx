@@ -1658,7 +1658,10 @@ export function SuperAgentWorkspace({
     return current.id.startsWith('game:') ? current.id.slice('game:'.length) : null;
   }, [viewerOpen, activeTabId, viewerArtifacts]);
 
-  const gameFeed = useGameFeedController({ enabled: active, currentGameId: playingGameId });
+  const gameFeed = useGameFeedController({
+    enabled: active && viewerStudioMode === 'game',
+    currentGameId: playingGameId,
+  });
   const {
     syncExternalGame,
     updateGameRecord,
@@ -1743,26 +1746,28 @@ export function SuperAgentWorkspace({
       updatedAt: now,
     };
 
-    if (!activeChat && activeTabId.startsWith('game:') && previewArtifacts.some(item => item.id === activeTabId)) {
-      const replacingTabId = activeTabId;
-      setPreviewArtifacts(prev => [
-        ...prev.filter(item => item.id !== replacingTabId && item.id !== fullArtifact.id),
-        fullArtifact,
-      ]);
-      setOpenTabIds(prev => {
+    const replacingTabId =
+      activeTabId.startsWith('game:') && previewArtifacts.some(item => item.id === activeTabId)
+        ? activeTabId
+        : null;
+    previewArtifactIdsRef.current.add(fullArtifact.id);
+    setPreviewArtifacts(prev => [
+      ...prev.filter(item => item.id !== replacingTabId && item.id !== fullArtifact.id),
+      fullArtifact,
+    ]);
+    setOpenTabIds(prev => {
+      if (replacingTabId) {
         const mapped = prev
           .filter(id => id === replacingTabId || id !== fullArtifact.id)
           .map(id => (id === replacingTabId ? fullArtifact.id : id));
         return mapped.includes(fullArtifact.id) ? mapped : [...mapped, fullArtifact.id];
-      });
-      setActiveTabId(fullArtifact.id);
-      setViewerOpen(true);
-      if (narrow) setViewerExpanded(true);
-      return;
-    }
-
-    await handlePlayGame(game, { skipFeedSync: true });
-  }, [activeChat, activeTabId, handlePlayGame, locale, narrow, previewArtifacts, updateGameRecord]);
+      }
+      return prev.includes(fullArtifact.id) ? prev : [...prev, fullArtifact.id];
+    });
+    setActiveTabId(fullArtifact.id);
+    setViewerOpen(true);
+    if (narrow) setViewerExpanded(true);
+  }, [activeTabId, locale, narrow, previewArtifacts, updateGameRecord]);
 
   const handleSurpriseMe = useCallback(() => {
     ArtifactBrowserPane.preload?.();
@@ -2706,7 +2711,7 @@ export function SuperAgentWorkspace({
               onOpenInGameStudio={onOpenGameStudio}
               onOpenInAssets={onOpenAsset}
               onOpenInBrandKit={onOpenBrandKit}
-              gameFeed={{
+              gameFeed={viewerStudioMode === 'game' ? {
                 currentGame: gameFeed.currentGame,
                 nextGame: gameFeed.nextGame,
                 nextGames: gameFeed.nextGames,
@@ -2725,7 +2730,7 @@ export function SuperAgentWorkspace({
                 },
                 onSurpriseMe: handleSurpriseMe,
                 onGameUpdated: updateGameRecord,
-              }}
+              } : undefined}
             />
           </Suspense>
         </div>
