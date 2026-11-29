@@ -2237,9 +2237,9 @@ it('completes Douyin Mini Game publishing directly inside the right-hand panel w
   expect(postToChat).not.toHaveBeenCalled();
   expect(panel()?.querySelector('h2')?.textContent).toBe('Douyin Mini Game');
   expect(panel()?.textContent).toContain('Get a Mini Game AppID');
-  const done = [...panel()!.querySelectorAll('button')].find(button => button.textContent === 'Done');
-  expect(done).toBeTruthy();
-  await act(async () => done!.click());
+  const nextStep = [...panel()!.querySelectorAll('button')].find(button => button.textContent === 'Next step');
+  expect(nextStep).toBeTruthy();
+  await act(async () => nextStep!.click());
   expect(panel()?.textContent).toContain('I uploaded it');
   expect(postToChat).not.toHaveBeenCalled();
 });

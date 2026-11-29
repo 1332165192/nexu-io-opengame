@@ -7,13 +7,13 @@
  * packages, and WeChat local-service actions (gateway/wechat-minigame.ts).
  */
 import { useSyncExternalStore } from 'react';
-import { buildPlatformPackage, buildPlayablePackage, gameSlug, type GamePackageResult, type GamePackageTarget } from './gamePackage';
+import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, type GamePackageResult, type GamePackageTarget } from './gamePackage';
 import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
 import { gamePublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
 import { queueSuperAgentHandoff } from '../../motion/superAgentHandoff';
 import { startBackgroundSuperAgentTask } from '../backgroundSuperAgentTask';
-import { deleteSuperAgentChat, getSuperAgentChat, stopSuperAgentChat } from '../superAgentClient';
+import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, stopSuperAgentChat } from '../superAgentClient';
 import { wechatClient, type WechatConfirmStepKey, type WechatPublishStatus } from './wechatClient';
 import { readLocale, translate } from '../../i18n/I18n';
 import wechatPortGuide from '../../../../skills/openmotion-game/references/wechat-minigame-port.md?raw';
@@ -37,6 +37,17 @@ export interface GamePublishPackageState {
 }
 
 /** WeChat Mini Game state, driven directly inside the right-hand publish panel. */
+export interface WechatPortFailure {
+  /** 'project' = content/compatibility hard blocker after auto-repair; 'transient' = timeout/env/network error worth retrying. */
+  kind: 'project' | 'transient';
+  /** English i18n key explaining the specific porting failure reason. */
+  reasonKey: string;
+  reasonVars?: Record<string, string | number>;
+  /** Concrete next-step guidance key. */
+  fixKey?: string;
+  fixVars?: Record<string, string | number>;
+}
+
 export interface GamePublishWechatState {
   /** What the local service last reported. */
   status?: WechatPublishStatus;
@@ -50,7 +61,12 @@ export interface GamePublishWechatState {
   busyAction?: 'appid' | 'ip' | 'port' | 'preview' | 'upload' | 'confirm';
   /** Action-level error message (English source key or raw WeChat message). */
   actionError?: string;
-  /** Explicit step index chosen via the 4-step WeChat top stepper (0: 配置, 1: 转包, 2: 预览, 3: 上传). */
+  /** Specific porting failure diagnosis shown on Step 2 when porting fails or times out. */
+  portFailure?: WechatPortFailure;
+  /** Optional live sub-status shown while porting / auto-repairing in the background. */
+  portStatusKey?: string;
+  portStatusVars?: Record<string, string | number>;
+  /** Explicit step index chosen via the 3-step WeChat top stepper (0: 配置, 1: 转包, 2: 预览与上传). */
   selectedStep?: number;
 }
 
@@ -243,13 +259,121 @@ function stopWechatPoll(artifactId: string) {
 }
 const WECHAT_POLL_MS = 2500;
 
+/** Builds a concrete, user-facing diagnosis when WeChat Mini Game porting fails or times out. */
+export function diagnoseWechatPortFailure(
+  status: WechatPublishStatus | undefined,
+  opts: { timedOut?: boolean; waiting?: boolean; errorMessage?: string } = {},
+): WechatPortFailure {
+  if (opts.timedOut) {
+    return {
+      kind: 'transient',
+      reasonKey: 'Porting timed out after 5 minutes.',
+      fixKey: 'Try again to continue from the files already generated in wechat-minigame/.',
+    };
+  }
+  if (opts.waiting) {
+    return {
+      kind: 'transient',
+      reasonKey: 'Porting paused because the Agent requested manual approval.',
+      fixKey: 'Check Agent permissions in Settings or try again.',
+    };
+  }
+  if (opts.errorMessage) {
+    return {
+      kind: 'transient',
+      reasonKey: 'Porting stopped: {message}',
+      reasonVars: { message: opts.errorMessage },
+      fixKey: 'Check your local Agent connection or quota, then try again.',
+    };
+  }
+  const project = status?.project;
+  if (!project || !project.exists) {
+    return {
+      kind: 'project',
+      reasonKey: 'The Agent finished without creating the wechat-minigame/ folder.',
+      fixKey: 'Automatic retries did not create the project folder. Ask the Agent in chat to inspect the source game files.',
+    };
+  }
+  if (!project.hasGameJs || !project.hasGameJson) {
+    const missing = [!project.hasGameJs && 'game.js', !project.hasGameJson && 'game.json'].filter(Boolean).join(', ');
+    return {
+      kind: 'project',
+      reasonKey: 'Missing required Mini Game entry file(s): {files}.',
+      reasonVars: { files: missing },
+      fixKey: 'Automatic repair could not generate the complete entry files. Ask the Agent in chat to inspect and fix it.',
+    };
+  }
+  if (project.totalBytes > project.mainPackageLimitBytes) {
+    return {
+      kind: 'project',
+      reasonKey: 'Main package size is {size}, exceeding WeChat’s {limit} limit.',
+      reasonVars: {
+        size: formatBytes(project.totalBytes),
+        limit: formatBytes(project.mainPackageLimitBytes),
+      },
+      fixKey: 'Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.',
+    };
+  }
+  return {
+    kind: 'project',
+    reasonKey: 'The Mini Game smoke test did not pass yet.',
+    fixKey: 'Still failing after automatic repair. The game may rely on browser APIs unsupported in WeChat Mini Games; ask the Agent in chat to adjust it.',
+  };
+}
+
+/** Calm live status copy while an automatic background self-repair round is running. */
+function wechatAutoRepairStatus(status: WechatPublishStatus | undefined): { key: string; vars?: Record<string, string | number> } {
+  const project = status?.project;
+  if (!project || !project.exists) {
+    return { key: 'Mini Game folder not ready yet — automatically retrying generation…' };
+  }
+  if (!project.hasGameJs || !project.hasGameJson) {
+    const missing = [!project.hasGameJs && 'game.js', !project.hasGameJson && 'game.json'].filter(Boolean).join(', ');
+    return { key: 'Missing {files} — automatically completing the Mini Game project…', vars: { files: missing } };
+  }
+  if (project.totalBytes > project.mainPackageLimitBytes) {
+    return {
+      key: 'Main package is {size} (limit {limit}) — automatically compressing and trimming assets…',
+      vars: { size: formatBytes(project.totalBytes), limit: formatBytes(project.mainPackageLimitBytes) },
+    };
+  }
+  return { key: 'Smoke test did not pass yet — automatically fixing compatibility issues and re-testing…' };
+}
+
+/** Non-destructive fidelity rule shared by silent background adaptation and WeChat porting. */
+const NON_DESTRUCTIVE_ASSET_RULE = [
+  'STRICT FIDELITY RULE (NO DESTRUCTIVE CUTS):',
+  '- Allowed optimizations: lossless or gentle compression, moderate texture/image downscaling, audio bitrate reduction, deduplicating libraries, and removing genuinely unreferenced dead files.',
+  '- STRICTLY FORBIDDEN: deleting core sprites, character/scene artwork, 3D models, levels, or key audio actively used by the game, or replacing existing artwork with crude colored shapes/placeholders just to satisfy a package size limit.',
+  '- If fitting under the size limit is impossible without cutting or visibly degrading core art or gameplay, DO NOT make destructive cuts or fake a passing report; stop and leave the real size/state intact so the publish panel can let the user decide trade-offs in chat.',
+].join('\n');
+
 /** Hidden instructions for silent background WeChat Mini Game porting (never touches the user's conversation). */
 function wechatPortInstructions(session: GamePublishSession) {
+  const project = session.wechat?.status?.project;
+  const retryGuidance: string[] = [];
+  if (project?.exists && !project.portReady) {
+    if (project.totalBytes > project.mainPackageLimitBytes) {
+      retryGuidance.push(
+        `Previous attempt exceeded WeChat's ${formatBytes(project.mainPackageLimitBytes)} main package limit (currently ${formatBytes(project.totalBytes)}). Try non-destructive compression/downscaling, lower audio bitrate, and removing genuinely unused files so total size stays under ${formatBytes(project.mainPackageLimitBytes)} — never delete core gameplay art/models/audio to force a pass.`,
+      );
+    } else if (!project.hasGameJs || !project.hasGameJson) {
+      retryGuidance.push(
+        'Previous attempt left wechat-minigame/ incomplete (missing game.js or game.json). Finish generating all required files.',
+      );
+    } else {
+      retryGuidance.push(
+        'Previous files exist in wechat-minigame/ but the smoke test did not pass yet. Inspect the existing files, fix any errors, run node wechat-minigame/mock-wx-test.js until it passes, and write port-report.json.',
+      );
+    }
+  }
   return [
     wechatPortGuide,
     '',
     `Port game "${session.gameTitle}" (game ID: ${session.gameId}) into a WeChat Mini Game project under wechat-minigame/ using openmotion_game_* tools.`,
     'Follow the "Port a web game to a WeChat Mini Game" section strictly: write wechat-minigame/game.js, wechat-minigame/game.json, wechat-minigame/project.config.json, and wechat-minigame/mock-wx-test.js, run the smoke test until it passes, write wechat-minigame/port-report.json with {"smokeTest":"passed",...}, and keep the web game status ready.',
+    NON_DESTRUCTIVE_ASSET_RULE,
+    ...retryGuidance,
     'Do not ask the user questions or call preview/upload; the right-hand publish panel handles credentials, preview, and upload directly.',
   ].join('\n');
 }
@@ -495,12 +619,13 @@ export const gamePublishActions = {
       });
       try {
         const started = await startBackgroundSuperAgentTask({
-          title: `Publish adaptation · ${session.gameTitle}`,
+          title: `${SILENT_PUBLISH_CHAT_PREFIX}adapt:${session.gameId}`,
           prompt: say('Fix packaging issues for “{title}” ({name})', { title: session.gameTitle, name: targetName }),
           hiddenInstructions: [
             `Automatically adapt game “${session.gameTitle}” (game ID ${session.gameId}) so it passes packaging checks for ${targetName}:`,
             ...failureItems.map((item, idx) => `${idx + 1}. ${item}`),
             'Inspect and update the game files directly using openmotion_game_* tools while preserving gameplay. Keep changes minimal, remove any forbidden external links or APIs, and verify the game remains playable.',
+            NON_DESTRUCTIVE_ASSET_RULE,
           ].join('\n'),
           mode: 'game',
         });
@@ -680,7 +805,7 @@ export const gamePublishActions = {
   setWechatStep(artifactId: string, stepIndex: number) {
     const session = sessions.get(artifactId);
     if (!session?.wechat || session.platformId !== 'wechat') return;
-    if (stepIndex < 0 || stepIndex > 3) return;
+    if (stepIndex < 0 || stepIndex > 2) return;
     patchWechat(artifactId, { selectedStep: stepIndex, actionError: undefined, keyError: undefined });
   },
   /** Reads the progress now and every few seconds while the WeChat panel is open. */
@@ -701,7 +826,11 @@ export const gamePublishActions = {
       const status = await wechatClient.state(session.gameId);
       if (platformRuns.get(artifactId) !== run || sessions.get(artifactId)?.platformId !== 'wechat') return;
       const busyPort = sessions.get(artifactId)?.wechat?.busyAction === 'port';
-      patchWechat(artifactId, { status, error: undefined });
+      patchWechat(artifactId, {
+        status,
+        error: undefined,
+        ...(status.project?.portReady ? { portFailure: undefined } : {}),
+      });
       const done = status.steps.filter(step => !step.later).every(step => step.status === 'done');
       update(artifactId, {
         status: done
@@ -779,99 +908,250 @@ export const gamePublishActions = {
       return false;
     }
   },
-  /** Runs silent background Agent porting into `wechat-minigame/` without touching the user's conversation. */
+  /**
+   * Runs silent background Agent porting into `wechat-minigame/` without touching the user's conversation
+   * or sidebar. When a run finishes with a recoverable verification issue (missing entry files, > 4 MB main
+   * package, or failed smoke test), automatically performs up to 2 targeted self-repair rounds before
+   * surfacing a failure card.
+   */
   async portWechatGame(artifactId: string): Promise<boolean> {
-    const session = sessions.get(artifactId);
-    if (!session?.wechat || session.platformId !== 'wechat' || session.wechat.busyAction) return false;
+    const initial = sessions.get(artifactId);
+    if (!initial?.wechat || initial.platformId !== 'wechat' || initial.wechat.busyAction) return false;
     const run = platformRuns.get(artifactId);
     const isCurrent = () => platformRuns.get(artifactId) === run && sessions.get(artifactId)?.platformId === 'wechat';
     cancelAutoFix(artifactId);
-    patchWechat(artifactId, { busyAction: 'port', actionError: undefined });
+    patchWechat(artifactId, {
+      busyAction: 'port',
+      actionError: undefined,
+      portFailure: undefined,
+      portStatusKey: undefined,
+      portStatusVars: undefined,
+    });
     update(artifactId, { status: { tone: 'running', key: 'The Agent is porting the game' } });
-    try {
+
+    const MAX_PORT_ATTEMPTS = 3;
+    const MAX_PORT_POLLS = 150;
+    let cancelled = false;
+    let activeCleanup: (() => void) | null = null;
+    autoFixCleanups.set(artifactId, () => {
+      cancelled = true;
+      activeCleanup?.();
+    });
+
+    const runSingleAttempt = async (session: GamePublishSession): Promise<
+      | { kind: 'done' }
+      | { kind: 'cancelled' }
+      | { kind: 'no-agent' }
+      | { kind: 'fatal'; outcome: { timedOut?: boolean; waiting?: boolean; errorMessage?: string } }
+    > => {
       const started = await startBackgroundSuperAgentTask({
-        title: `WeChat Mini Game port · ${session.gameTitle}`,
+        title: `${SILENT_PUBLISH_CHAT_PREFIX}wechat-port:${session.gameId}`,
         prompt: say('Port “{title}” to a WeChat Mini Game', { title: session.gameTitle }),
         hiddenInstructions: wechatPortInstructions(session),
         mode: 'game',
       });
-      if (!isCurrent()) {
+      if (cancelled || !isCurrent()) {
         if (started.ok) {
           void stopSuperAgentChat(started.chat.id).catch(() => {});
           void deleteSuperAgentChat(started.chat.id).catch(() => {});
         }
-        return false;
+        return { kind: 'cancelled' };
       }
-      if (!started.ok) {
-        patchWechat(artifactId, { busyAction: undefined, actionError: 'No local Agent is configured to port this game.' });
-        update(artifactId, { status: WAITING });
-        return false;
-      }
+      if (!started.ok) return { kind: 'no-agent' };
+
       const tempChatId = started.chat.id;
-      return await new Promise<boolean>(resolve => {
-        let cancelled = false;
+      return await new Promise(resolve => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         let polls = 0;
-        const MAX_PORT_POLLS = 150;
-        const cleanup = (stopRunning: boolean) => {
-          cancelled = true;
+        let settled = false;
+        const finishAttempt = (
+          stopRunning: boolean,
+          result:
+            | { kind: 'done' }
+            | { kind: 'cancelled' }
+            | { kind: 'fatal'; outcome: { timedOut?: boolean; waiting?: boolean; errorMessage?: string } },
+        ) => {
+          if (settled) return;
+          settled = true;
           if (timer) clearTimeout(timer);
-          autoFixCleanups.delete(artifactId);
+          activeCleanup = null;
           if (stopRunning) void stopSuperAgentChat(tempChatId).catch(() => {});
           void deleteSuperAgentChat(tempChatId).catch(() => {});
+          resolve(result);
         };
-        autoFixCleanups.set(artifactId, () => {
-          cleanup(true);
-          resolve(false);
-        });
-
-        const finish = async (stopRunning: boolean) => {
-          cleanup(stopRunning);
-          if (!isCurrent()) { resolve(false); return; }
-          await gamePublishActions.refreshWechat(artifactId);
-          if (!isCurrent()) { resolve(false); return; }
-          const ready = Boolean(sessions.get(artifactId)?.wechat?.status?.project?.portReady);
-          patchWechat(artifactId, {
-            busyAction: undefined,
-            ...(ready ? { actionError: undefined } : { actionError: 'Porting finished, but the Mini Game project is not ready yet. Try again.' }),
-          });
-          update(artifactId, { status: WAITING });
-          resolve(ready);
-        };
+        activeCleanup = () => finishAttempt(true, { kind: 'cancelled' });
 
         const poll = async () => {
-          if (cancelled || !isCurrent()) { resolve(false); return; }
+          if (cancelled || !isCurrent()) { finishAttempt(true, { kind: 'cancelled' }); return; }
           polls += 1;
           try {
             const { conversation } = await getSuperAgentChat(tempChatId, { fresh: true });
-            if (cancelled || !isCurrent()) { resolve(false); return; }
+            if (cancelled || !isCurrent()) { finishAttempt(true, { kind: 'cancelled' }); return; }
             if (conversation.state === 'running' && polls < MAX_PORT_POLLS) {
               timer = setTimeout(() => void poll(), AUTO_FIX_POLL_MS);
               return;
             }
-            await finish(conversation.state === 'running' || conversation.state === 'waiting');
-          } catch {
-            if (cancelled || !isCurrent()) { resolve(false); return; }
+            const timedOut = conversation.state === 'running' && polls >= MAX_PORT_POLLS;
+            const waiting = conversation.state === 'waiting';
+            const errorMessage = conversation.error
+              || (conversation.state === 'failed' ? 'Agent task failed' : undefined);
+            if (timedOut || waiting || errorMessage) {
+              finishAttempt(timedOut || waiting, { kind: 'fatal', outcome: { timedOut, waiting, errorMessage } });
+            } else {
+              finishAttempt(false, { kind: 'done' });
+            }
+          } catch (error) {
+            if (cancelled || !isCurrent()) { finishAttempt(false, { kind: 'cancelled' }); return; }
             if (polls < 3) {
               timer = setTimeout(() => void poll(), AUTO_FIX_POLL_MS);
               return;
             }
-            await finish(false);
+            finishAttempt(false, { kind: 'fatal', outcome: { errorMessage: error instanceof Error ? error.message : String(error) } });
           }
         };
 
         if (started.chat.state === 'running') {
           timer = setTimeout(() => void poll(), AUTO_FIX_POLL_MS);
+        } else if (started.chat.state === 'waiting' || started.chat.state === 'failed' || started.chat.error) {
+          finishAttempt(started.chat.state === 'waiting', {
+            kind: 'fatal',
+            outcome: {
+              waiting: started.chat.state === 'waiting',
+              errorMessage: started.chat.error || (started.chat.state === 'failed' ? 'Agent task failed' : undefined),
+            },
+          });
         } else {
-          void finish(started.chat.state === 'waiting');
+          finishAttempt(false, { kind: 'done' });
         }
       });
+    };
+
+    try {
+      for (let attempt = 1; attempt <= MAX_PORT_ATTEMPTS; attempt += 1) {
+        const currentSession = sessions.get(artifactId);
+        if (cancelled || !isCurrent() || !currentSession) return false;
+        const result = await runSingleAttempt(currentSession);
+        if (result.kind === 'cancelled' || cancelled || !isCurrent()) return false;
+        if (result.kind === 'no-agent') {
+          patchWechat(artifactId, {
+            busyAction: undefined,
+            portStatusKey: undefined,
+            portStatusVars: undefined,
+            portFailure: attempt === 1
+              ? {
+                  kind: 'transient',
+                  reasonKey: 'No local Agent is configured to port this game.',
+                  fixKey: 'Enable a local Agent in Settings, then try again.',
+                }
+              : diagnoseWechatPortFailure(sessions.get(artifactId)?.wechat?.status),
+          });
+          update(artifactId, { status: WAITING });
+          return false;
+        }
+        await gamePublishActions.refreshWechat(artifactId);
+        if (cancelled || !isCurrent()) return false;
+        const latestStatus = sessions.get(artifactId)?.wechat?.status;
+        if (latestStatus?.project?.portReady) {
+          patchWechat(artifactId, {
+            busyAction: undefined,
+            actionError: undefined,
+            portFailure: undefined,
+            portStatusKey: undefined,
+            portStatusVars: undefined,
+          });
+          update(artifactId, { status: WAITING });
+          return true;
+        }
+        if (result.kind === 'fatal') {
+          patchWechat(artifactId, {
+            busyAction: undefined,
+            actionError: undefined,
+            portStatusKey: undefined,
+            portStatusVars: undefined,
+            portFailure: diagnoseWechatPortFailure(latestStatus, result.outcome),
+          });
+          update(artifactId, { status: WAITING });
+          return false;
+        }
+        if (attempt < MAX_PORT_ATTEMPTS) {
+          const repair = wechatAutoRepairStatus(latestStatus);
+          patchWechat(artifactId, {
+            portStatusKey: repair.key,
+            portStatusVars: repair.vars,
+          });
+          continue;
+        }
+        patchWechat(artifactId, {
+          busyAction: undefined,
+          actionError: undefined,
+          portStatusKey: undefined,
+          portStatusVars: undefined,
+          portFailure: diagnoseWechatPortFailure(latestStatus),
+        });
+        update(artifactId, { status: WAITING });
+        return false;
+      }
+      return false;
     } catch (error) {
       if (!isCurrent()) return false;
-      patchWechat(artifactId, { busyAction: undefined, actionError: error instanceof Error ? error.message : String(error) });
+      patchWechat(artifactId, {
+        busyAction: undefined,
+        portStatusKey: undefined,
+        portStatusVars: undefined,
+        portFailure: diagnoseWechatPortFailure(sessions.get(artifactId)?.wechat?.status, {
+          errorMessage: error instanceof Error ? error.message : String(error),
+        }),
+      });
       update(artifactId, { status: WAITING });
       return false;
+    } finally {
+      if (isCurrent()) autoFixCleanups.delete(artifactId);
     }
+  },
+  /** Stops an in-progress silent background WeChat porting run and cleans up its hidden task. */
+  cancelWechatPort(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session?.wechat || session.platformId !== 'wechat' || session.wechat.busyAction !== 'port') return;
+    cancelAutoFix(artifactId);
+    patchWechat(artifactId, {
+      busyAction: undefined,
+      portStatusKey: undefined,
+      portStatusVars: undefined,
+    });
+    update(artifactId, { status: WAITING });
+    void gamePublishActions.refreshWechat(artifactId);
+  },
+  /** Hands off a failed WeChat Mini Game port into the user's active conversation so the user and Agent can make trade-offs together. */
+  askWechatPortHelp(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session?.wechat || session.platformId !== 'wechat') return;
+    const status = session.wechat.status;
+    const failure = session.wechat.portFailure
+      ?? (!status?.project?.portReady && status?.project?.exists ? diagnoseWechatPortFailure(status) : undefined);
+    const reasonText = failure
+      ? say(failure.reasonKey, failure.reasonVars)
+      : session.wechat.actionError
+        ? say(session.wechat.actionError)
+        : say('Porting failed');
+    const project = status?.project;
+    const facts = project
+      ? `Current wechat-minigame/ status: exists=${project.exists}, hasGameJs=${project.hasGameJs}, hasGameJson=${project.hasGameJson}, totalBytes=${formatBytes(project.totalBytes)} (limit ${formatBytes(project.mainPackageLimitBytes)}), portReady=${project.portReady}.`
+      : 'Current wechat-minigame/ status: unavailable.';
+    queueSuperAgentHandoff({
+      prompt: say('Help me fix WeChat Mini Game porting for “{title}”', { title: session.gameTitle }),
+      hiddenInstructions: [
+        `Automatic WeChat Mini Game porting (including automatic self-repair rounds) failed for “${session.gameTitle}” (game ID ${session.gameId}).`,
+        `Failure reason shown to the user: ${reasonText}`,
+        facts,
+        'Inspect the source game files and wechat-minigame/ using openmotion_game_* tools.',
+        'Explain the specific blocker concisely in plain language. If resolving it requires product trade-offs (for example, trimming or compressing large images, audio, or 3D models to fit under WeChat’s 4 MB main package limit, or simplifying unsupported DOM/WebGL features), present concrete options and ask the user how they would like to proceed before making destructive asset cuts.',
+        'Once resolved, ensure wechat-minigame/ passes node wechat-minigame/mock-wx-test.js and writes wechat-minigame/port-report.json with {"smokeTest":"passed",...} so the right-hand publish panel updates automatically.',
+      ].join('\n'),
+      mode: 'game',
+      newChat: !session.chatId,
+      autoSend: true,
+      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+    });
   },
   async createWechatPreview(artifactId: string): Promise<boolean> {
     const session = sessions.get(artifactId);

@@ -190,18 +190,32 @@ export async function updateSuperAgentPreferences(patch: Partial<SuperAgentPrefe
   return saRequest<{ preferences: SuperAgentPreferences }>('/preferences', 'PATCH', patch);
 }
 
+export const SILENT_PUBLISH_CHAT_PREFIX = '__opengame_publish_bg__:';
+
+export function isSilentPublishChat(chat: Pick<SuperAgentChatSummary, 'title'>): boolean {
+  return typeof chat.title === 'string' && chat.title.startsWith(SILENT_PUBLISH_CHAT_PREFIX);
+}
+
+function filterVisibleChats(list: SuperAgentChatSummary[] | undefined): SuperAgentChatSummary[] {
+  return Array.isArray(list) ? list.filter(chat => !isSilentPublishChat(chat)) : [];
+}
+
 export async function listSuperAgentChats(gameId?: string) {
-  if (gameId) return saRequest<{ conversations: SuperAgentChatSummary[] }>(`/chats?${new URLSearchParams({ gameId })}`);
+  if (gameId) {
+    const res = await saRequest<{ conversations: SuperAgentChatSummary[] }>(`/chats?${new URLSearchParams({ gameId })}`);
+    return { conversations: filterVisibleChats(res?.conversations) };
+  }
   if (isClientCacheEnabled() && chatListCache && chatListCache.expiresAt > Date.now()) {
     return { conversations: chatListCache.value };
   }
   if (inflightChatList) return inflightChatList;
   const gen = listCacheGeneration;
   const run = saRequest<{ conversations: SuperAgentChatSummary[] }>('/chats').then(res => {
-    if (isClientCacheEnabled() && gen === listCacheGeneration && Array.isArray(res?.conversations)) {
-      chatListCache = { value: res.conversations, expiresAt: Date.now() + CHAT_LIST_TTL_MS };
+    const conversations = filterVisibleChats(res?.conversations);
+    if (isClientCacheEnabled() && gen === listCacheGeneration) {
+      chatListCache = { value: conversations, expiresAt: Date.now() + CHAT_LIST_TTL_MS };
     }
-    return res;
+    return { conversations };
   });
   inflightChatList = run;
   return run.finally(() => {

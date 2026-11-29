@@ -17,6 +17,7 @@ const getChat = vi.fn();
 const stopChat = vi.fn();
 const deleteChat = vi.fn();
 vi.mock('../superAgentClient', () => ({
+  SILENT_PUBLISH_CHAT_PREFIX: '__opengame_publish_bg__:',
   getSuperAgentChat: (...args: unknown[]) => getChat(...args),
   stopSuperAgentChat: (...args: unknown[]) => stopChat(...args),
   deleteSuperAgentChat: (...args: unknown[]) => deleteChat(...args),
@@ -221,17 +222,17 @@ describe('GamePublish right-panel consolidation', () => {
 
     expect(handoff).not.toHaveBeenCalled();
     expect(host.textContent).toContain('Get a Mini Game AppID');
-    expect(host.querySelector('a.om-gp-primary')?.textContent).toContain('Open Douyin developer console');
-    const doneBtn = [...host.querySelectorAll('button.om-gp-secondary')].find(btn => btn.textContent === 'Done');
-    expect(doneBtn).toBeTruthy();
-    await act(async () => doneBtn!.click());
+    expect(host.querySelector('.om-gp-step-actions-row a.om-gp-primary')?.textContent).toContain('Open Douyin developer console');
+    const nextBtn = [...host.querySelectorAll('.om-gp-step-actions-row button.om-gp-secondary')].find(btn => btn.textContent === 'Next step');
+    expect(nextBtn).toBeTruthy();
+    await act(async () => nextBtn!.click());
     expect(gamePublishSessionFor('game:dy')?.stepIndex).toBe(1);
     expect(host.textContent).toContain('Create the project in Douyin DevTools and upload');
     expect(handoff).not.toHaveBeenCalled();
   });
 
-  it('runs WeChat Mini Game as a 4-step workflow inside the right-hand panel without polluting the conversation', async () => {
-    wx.state.mockResolvedValue({
+  it('runs WeChat Mini Game as a 3-step workflow inside the right-hand panel without polluting the conversation', async () => {
+    const blockedStatus = {
       gameId: 'wx-game',
       appid: 'wx0123456789abcdef',
       hasKey: true,
@@ -257,7 +258,15 @@ describe('GamePublish right-panel consolidation', () => {
       upload: null,
       uploadedVersion: null,
       nextVersion: '1.0.0',
-    });
+    };
+    const readyStatus = {
+      ...blockedStatus,
+      project: { exists: true, hasGameJs: true, hasGameJson: true, totalBytes: 512000, mainPackageLimitBytes: 4194304, portReady: true },
+      steps: blockedStatus.steps.map(step => (['ip', 'port'].includes(step.key) ? { ...step, status: 'done' } : step)),
+      current: 'preview',
+      ipCheck: { allowed: true, checkedAt: 'now' },
+    };
+    wx.state.mockResolvedValueOnce(blockedStatus).mockResolvedValue(readyStatus);
 
     gamePublishActions.open({ artifactId: 'game:wx', chatId: 'chat-1', gameId: 'wx-game', gameTitle: 'Goose' });
     gamePublishActions.setLinkToo('game:wx', false);
@@ -273,13 +282,322 @@ describe('GamePublish right-panel consolidation', () => {
       );
     });
 
-    // Conversation thread stays clean and WeChat renders a 4-step stepper inside the panel.
+    // Conversation thread stays clean and WeChat renders a 3-step stepper inside the panel.
     expect(handoff).not.toHaveBeenCalled();
     expect(host.querySelector('.om-gp-thread')).toBeNull();
-    expect(host.querySelectorAll('.om-gp-stepper-item')).toHaveLength(4);
+    expect(host.querySelectorAll('.om-gp-stepper-item')).toHaveLength(3);
     expect(host.textContent).toContain('Configure WeChat Mini Game');
     expect(host.textContent).toContain('203.0.113.9');
     expect(host.textContent).toContain('Copy IP');
     expect(host.textContent).toContain('I added it, check again');
+
+    // Once setup and porting are complete, Step 3 unlocks with Preview code on the left and Upload on the right.
+    await act(async () => {
+      await gamePublishActions.refreshWechat('game:wx');
+      gamePublishActions.setWechatStep('game:wx', 2);
+    });
+    expect(host.textContent).toContain('Preview & upload');
+    const step3Buttons = [...host.querySelectorAll('.om-gp-step-actions-row button')];
+    expect(step3Buttons).toHaveLength(2);
+    expect(step3Buttons[0]?.className).toContain('om-gp-secondary');
+    expect(step3Buttons[0]?.textContent).toContain('Create the preview code');
+    expect(step3Buttons[1]?.className).toContain('om-gp-primary');
+    expect(step3Buttons[1]?.textContent).toContain('Upload version 1.0.0');
+  });
+
+  it('lets users upload the WeChat .key file before entering AppID, auto-fills AppID from filename, and advances on Next step', async () => {
+    const baseSteps = (done: string[]) => [
+      'account', 'appid', 'key', 'ip', 'port', 'preview', 'upload', 'testers', 'category', 'review', 'filing', 'release',
+    ].map(key => ({
+      key,
+      status: done.includes(key) ? 'done' : 'todo',
+      later: ['category', 'review', 'filing', 'release'].includes(key),
+    }));
+    const emptyStatus = {
+      gameId: 'wx-fresh',
+      appid: null,
+      hasKey: false,
+      keyRejected: false,
+      project: { exists: false, hasGameJs: false, hasGameJson: false, totalBytes: 0, mainPackageLimitBytes: 4194304, portReady: false },
+      steps: baseSteps([]),
+      current: 'account',
+      ipCheck: null,
+      preview: null,
+      upload: null,
+      uploadedVersion: null,
+      nextVersion: '1.0.0',
+    };
+    const savedStatus = {
+      ...emptyStatus,
+      appid: 'wxabcdef0123456789',
+      hasKey: true,
+      steps: baseSteps(['account', 'appid', 'key']),
+      current: 'ip',
+    };
+    const ipOkStatus = {
+      ...savedStatus,
+      steps: baseSteps(['account', 'appid', 'key', 'ip']),
+      current: 'port',
+      ipCheck: { allowed: true, checkedAt: 'now' },
+    };
+
+    wx.state.mockResolvedValueOnce(emptyStatus).mockResolvedValue(savedStatus);
+    wx.setAppId.mockResolvedValue({ ...emptyStatus, appid: 'wxabcdef0123456789' });
+    wx.saveKey.mockResolvedValue({ appid: 'wxabcdef0123456789', hasKey: true, savedAt: 'now' });
+    wx.ipCheck.mockResolvedValue(ipOkStatus);
+
+    gamePublishActions.open({ artifactId: 'game:wx-fresh', chatId: 'chat-1', gameId: 'wx-fresh', gameTitle: 'Goose' });
+    gamePublishActions.setLinkToo('game:wx-fresh', false);
+    gamePublishActions.choose('game:wx-fresh', 'wechat', { signedIn: false });
+    await settle();
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GamePublishPanel artifactId="game:wx-fresh" />
+        </I18nProvider>,
+      );
+    });
+
+    // Open WeChat console sits at the top as the primary CTA before AppID/key fields; Next step is visible and disabled at the bottom.
+    const consoleTop = host.querySelector('.om-gp-wx-console a.om-gp-primary') as HTMLAnchorElement | null;
+    expect(consoleTop?.textContent).toContain('Open WeChat console');
+    const cardText = host.querySelector('.om-gp-step-card')?.textContent ?? '';
+    expect(cardText.indexOf('Open WeChat console')).toBeLessThan(cardText.indexOf('AppID'));
+    expect(cardText.indexOf('Upload key')).toBeLessThan(cardText.indexOf('Next step'));
+
+    // Key picker is enabled before AppID is entered; Next step stays disabled until AppID and key are both ready.
+    const chooseKeyBtn = [...host.querySelectorAll('button')].find(btn => btn.textContent?.includes('Choose the .key file')) as HTMLButtonElement | undefined;
+    expect(chooseKeyBtn).toBeTruthy();
+    expect(chooseKeyBtn!.disabled).toBe(false);
+    const nextSecondary = [...host.querySelectorAll('button.om-gp-secondary')].find(btn => btn.textContent?.trim() === 'Next step') as HTMLButtonElement | undefined;
+    expect(nextSecondary).toBeTruthy();
+    expect(nextSecondary!.disabled).toBe(true);
+
+    // Upload a standard WeChat key file first: AppID auto-fills from filename and Next step becomes the primary action.
+    const fileInput = host.querySelector('input[type="file"]') as HTMLInputElement;
+    const keyFile = new File(['-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n'], 'private.wxabcdef0123456789.key', { type: 'text/plain' });
+    Object.defineProperty(fileInput, 'files', { value: [keyFile], configurable: true });
+    await act(async () => {
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    });
+
+    expect(wx.setAppId).toHaveBeenCalledWith('wx-fresh', 'wxabcdef0123456789');
+    expect(wx.saveKey).toHaveBeenCalledWith('wxabcdef0123456789', expect.stringContaining('PRIVATE KEY'));
+    const appidInput = host.querySelector('input.om-gp-input') as HTMLInputElement;
+    expect(appidInput.value).toBe('wxabcdef0123456789');
+    expect(host.querySelector('.om-gp-wx-console a.om-gp-secondary')).toBeTruthy();
+
+    const nextPrimary = host.querySelector('button.om-gp-primary') as HTMLButtonElement | null;
+    expect(nextPrimary?.textContent).toContain('Next step');
+    expect(nextPrimary?.disabled).toBe(false);
+
+    await act(async () => {
+      nextPrimary!.click();
+      await settle();
+    });
+    expect(wx.ipCheck).toHaveBeenCalledWith('wx-fresh');
+    expect(gamePublishSessionFor('game:wx-fresh')?.wechat?.selectedStep).toBe(1);
+    expect(host.textContent).toContain('Port to Mini Game');
+  });
+
+  it('keeps a renamed .key file selected until the user enters AppID and clicks Next step', async () => {
+    const baseSteps = (done: string[]) => [
+      'account', 'appid', 'key', 'ip', 'port', 'preview', 'upload', 'testers', 'category', 'review', 'filing', 'release',
+    ].map(key => ({
+      key,
+      status: done.includes(key) ? 'done' : 'todo',
+      later: ['category', 'review', 'filing', 'release'].includes(key),
+    }));
+    const emptyStatus = {
+      gameId: 'wx-renamed',
+      appid: null,
+      hasKey: false,
+      keyRejected: false,
+      project: { exists: false, hasGameJs: false, hasGameJson: false, totalBytes: 0, mainPackageLimitBytes: 4194304, portReady: false },
+      steps: baseSteps([]),
+      current: 'account',
+      ipCheck: null,
+      preview: null,
+      upload: null,
+      uploadedVersion: null,
+      nextVersion: '1.0.0',
+    };
+    const savedStatus = {
+      ...emptyStatus,
+      appid: 'wx1122334455667788',
+      hasKey: true,
+      steps: baseSteps(['account', 'appid', 'key']),
+      current: 'ip',
+    };
+    const ipOkStatus = {
+      ...savedStatus,
+      steps: baseSteps(['account', 'appid', 'key', 'ip']),
+      current: 'port',
+      ipCheck: { allowed: true, checkedAt: 'now' },
+    };
+
+    wx.state.mockResolvedValueOnce(emptyStatus).mockResolvedValue(savedStatus);
+    wx.setAppId.mockResolvedValue({ ...emptyStatus, appid: 'wx1122334455667788' });
+    wx.saveKey.mockResolvedValue({ appid: 'wx1122334455667788', hasKey: true, savedAt: 'now' });
+    wx.ipCheck.mockResolvedValue(ipOkStatus);
+
+    gamePublishActions.open({ artifactId: 'game:wx-renamed', chatId: 'chat-1', gameId: 'wx-renamed', gameTitle: 'Goose' });
+    gamePublishActions.setLinkToo('game:wx-renamed', false);
+    gamePublishActions.choose('game:wx-renamed', 'wechat', { signedIn: false });
+    await settle();
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GamePublishPanel artifactId="game:wx-renamed" />
+        </I18nProvider>,
+      );
+    });
+
+    // Pick a renamed key file before filling AppID: stays selected without calling saveKey yet.
+    const fileInput = host.querySelector('input[type="file"]') as HTMLInputElement;
+    const keyFile = new File(['-----BEGIN RSA PRIVATE KEY-----\nxyz\n-----END RSA PRIVATE KEY-----\n'], 'my-upload.key', { type: 'text/plain' });
+    Object.defineProperty(fileInput, 'files', { value: [keyFile], configurable: true });
+    await act(async () => {
+      fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    });
+    expect(wx.saveKey).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('Selected my-upload.key');
+
+    // Now type AppID: Next step becomes enabled primary button and saves AppID + pending key + checks IP.
+    const appidInput = host.querySelector('input.om-gp-input') as HTMLInputElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      nativeSetter.call(appidInput, 'wx1122334455667788');
+      appidInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const nextPrimary = host.querySelector('button.om-gp-primary') as HTMLButtonElement | null;
+    expect(nextPrimary?.textContent).toContain('Next step');
+    expect(nextPrimary?.disabled).toBe(false);
+
+    await act(async () => {
+      nextPrimary!.click();
+      await settle();
+    });
+    expect(wx.setAppId).toHaveBeenCalledWith('wx-renamed', 'wx1122334455667788');
+    expect(wx.saveKey).toHaveBeenCalledWith('wx1122334455667788', expect.stringContaining('PRIVATE KEY'));
+    expect(wx.ipCheck).toHaveBeenCalledWith('wx-renamed');
+    expect(gamePublishSessionFor('game:wx-renamed')?.wechat?.selectedStep).toBe(1);
+  });
+
+  it('shows ETA while WeChat porting runs and reports specific failure reasons with a Try again button', async () => {
+    const baseSteps = [
+      'account', 'appid', 'key', 'ip', 'port', 'preview', 'upload', 'testers', 'category', 'review', 'filing', 'release',
+    ].map(key => ({
+      key,
+      status: ['account', 'appid', 'key', 'ip'].includes(key) ? 'done' : 'todo',
+      later: ['category', 'review', 'filing', 'release'].includes(key),
+    }));
+    const oversizedStatus = {
+      gameId: 'wx-big',
+      appid: 'wx1122334455667788',
+      hasKey: true,
+      keyRejected: false,
+      project: { exists: true, hasGameJs: true, hasGameJson: true, totalBytes: 6 * 1024 * 1024, mainPackageLimitBytes: 4 * 1024 * 1024, portReady: false },
+      steps: baseSteps,
+      current: 'port',
+      ipCheck: { allowed: true, checkedAt: 'now' },
+      preview: null,
+      upload: null,
+      uploadedVersion: null,
+      nextVersion: '1.0.0',
+    };
+    wx.state.mockResolvedValue(oversizedStatus);
+
+    let resolveRound1!: (value: unknown) => void;
+    let resolveRound2!: (value: unknown) => void;
+    startBgTask
+      .mockImplementationOnce(() => new Promise(resolve => { resolveRound1 = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveRound2 = resolve; }))
+      .mockResolvedValueOnce({ ok: true, chat: { id: 'temp-port-3', state: 'idle' } });
+
+    gamePublishActions.open({ artifactId: 'game:wx-big', chatId: 'chat-1', gameId: 'wx-big', gameTitle: 'BigGame' });
+    gamePublishActions.setLinkToo('game:wx-big', false);
+    gamePublishActions.choose('game:wx-big', 'wechat', { signedIn: false });
+    await settle();
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GamePublishPanel artifactId="game:wx-big" />
+        </I18nProvider>,
+      );
+    });
+
+    // Click Port to Mini Game and verify the waiting card shows Est. 1–5 min + uses hidden background chat prefix.
+    const portBtn = host.querySelector('.om-gp-step-actions button.om-gp-primary') as HTMLButtonElement;
+    let portPromise!: Promise<boolean>;
+    await act(async () => {
+      portPromise = gamePublishActions.portWechatGame('game:wx-big');
+      await Promise.resolve();
+    });
+    expect(portBtn).toBeTruthy();
+    expect(host.textContent).toContain('The Agent is porting the game');
+    expect(host.textContent).toContain('Est. 1–5 min');
+    expect(startBgTask).toHaveBeenCalledWith(expect.objectContaining({
+      title: '__opengame_publish_bg__:wechat-port:wx-big',
+    }));
+
+    // Round 1 ends still oversized: automatically starts round 2 without user clicking Retry.
+    await act(async () => {
+      resolveRound1({ ok: true, chat: { id: 'temp-port-1', state: 'idle' } });
+      await settle();
+    });
+    expect(startBgTask).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain('Main package is 6.00 MB (limit 4.00 MB) — automatically compressing and trimming assets…');
+
+    // Rounds 2 & 3 still stay oversized (project hard blocker): primary CTA is Ask Agent to help fix, with no Try again button.
+    await act(async () => {
+      resolveRound2({ ok: true, chat: { id: 'temp-port-2', state: 'idle' } });
+      await portPromise;
+      await settle();
+    });
+    expect(startBgTask).toHaveBeenCalledTimes(3);
+    expect(host.textContent).toContain('Porting failed');
+    expect(host.textContent).toContain('Main package size is 6.00 MB, exceeding WeChat’s 4.00 MB limit.');
+    const helpPrimary = host.querySelector('.om-gp-step-actions button.om-gp-primary') as HTMLButtonElement | null;
+    expect(helpPrimary?.textContent).toContain('Ask Agent to help fix');
+    expect(host.textContent).not.toContain('Try again');
+    await act(async () => helpPrimary!.click());
+    expect(handoff).toHaveBeenCalledWith(expect.objectContaining({
+      existingChatId: 'chat-1',
+      autoSend: true,
+      hiddenInstructions: expect.stringContaining('6.00 MB'),
+    }));
+
+    // Transient / environment error (e.g. no local Agent) keeps Try again as primary CTA instead of Ask Agent to help fix.
+    startBgTask.mockResolvedValueOnce({ ok: false, reason: 'no-agent' });
+    await act(async () => {
+      await gamePublishActions.portWechatGame('game:wx-big');
+      await settle();
+    });
+    expect(host.querySelector('.om-gp-step-actions button.om-gp-primary')?.textContent).toContain('Try again');
+    expect(host.textContent).not.toContain('Ask Agent to help fix');
+
+    // Starting porting again exposes Cancel, which stops and deletes the hidden background task immediately.
+    startBgTask.mockResolvedValueOnce({ ok: true, chat: { id: 'temp-port-cancel', state: 'running' } });
+    let cancelledRun!: Promise<boolean>;
+    await act(async () => {
+      cancelledRun = gamePublishActions.portWechatGame('game:wx-big');
+      await settle();
+    });
+    const cancelBtn = host.querySelector('button.om-gp-adapting-cancel') as HTMLButtonElement | null;
+    expect(cancelBtn?.textContent?.trim()).toBe('Cancel');
+    await act(async () => {
+      cancelBtn!.click();
+      await cancelledRun;
+      await settle();
+    });
+    expect(stopChat).toHaveBeenCalledWith('temp-port-cancel');
+    expect(deleteChat).toHaveBeenCalledWith('temp-port-cancel');
+    expect(gamePublishSessionFor('game:wx-big')?.wechat?.busyAction).toBeUndefined();
   });
 });

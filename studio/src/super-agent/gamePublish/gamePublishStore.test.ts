@@ -32,6 +32,7 @@ const getChat = vi.fn();
 const stopChat = vi.fn();
 const deleteChat = vi.fn();
 vi.mock('../superAgentClient', () => ({
+  SILENT_PUBLISH_CHAT_PREFIX: '__opengame_publish_bg__:',
   getSuperAgentChat: (...args: unknown[]) => getChat(...args),
   stopSuperAgentChat: (...args: unknown[]) => stopChat(...args),
   deleteSuperAgentChat: (...args: unknown[]) => deleteChat(...args),

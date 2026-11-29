@@ -229,14 +229,16 @@ function DevToolCard({ session, tool }: {
       </div>
       <p className="om-gp-step-desc">{t(tool.why)}</p>
       <div className="om-gp-card-stack-actions">
-        <a className="om-gp-secondary om-gp-btn-full" href={tool.downloadHref} target="_blank" rel="noopener noreferrer">
-          <RemixIcon name="download-2-line" size={14} />
-          <span>{t('Download {tool}', { tool: t(tool.name) })}</span>
-          <RemixIcon name="external-link-line" size={12} />
-        </a>
-        <Button variant="plain" type="button" className="om-gp-primary om-gp-btn-full" onClick={() => gamePublishActions.confirmDevTool(session.artifactId)}>
-          {t('I installed it, continue')}
-        </Button>
+        <div className="om-gp-step-actions-row">
+          <a className="om-gp-primary om-gp-btn-full" href={tool.downloadHref} target="_blank" rel="noopener noreferrer">
+            <RemixIcon name="download-2-line" size={14} />
+            <span>{t('Download {tool}', { tool: t(tool.name) })}</span>
+            <RemixIcon name="external-link-line" size={12} />
+          </a>
+          <Button variant="plain" type="button" className="om-gp-secondary om-gp-btn-full" onClick={() => gamePublishActions.confirmDevTool(session.artifactId)}>
+            {t('I installed it, continue')}
+          </Button>
+        </div>
         <Button variant="plain" type="button" className="om-gp-text-button om-gp-btn-full" onClick={() => gamePublishActions.skipDevTool(session.artifactId)}>
           {t('Later')}
         </Button>
@@ -344,26 +346,38 @@ function ActiveStepCard({ session, platform, step, stepIndex, onNotify }: {
 
       {!isPackageStep && (
         <div className="om-gp-step-actions">
-          {primaryLink && (
-            <a
+          {primaryLink ? (
+            <div className="om-gp-step-actions-row">
+              <a
+                className="om-gp-primary om-gp-btn-full"
+                href={primaryLink.href}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>{t(primaryLink.label)}</span>
+                <RemixIcon name="external-link-line" size={14} />
+              </a>
+              <Button
+                variant="plain"
+                type="button"
+                className="om-gp-secondary om-gp-btn-full"
+                disabled={stepBlocked(session, step)}
+                onClick={() => gamePublishActions.completeStep(session.artifactId, { platformId: platform.id, stepIndex })}
+              >
+                {t(step.cta)}
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="plain"
+              type="button"
               className="om-gp-primary om-gp-btn-full"
-              href={primaryLink.href}
-              target="_blank"
-              rel="noopener noreferrer"
+              disabled={stepBlocked(session, step)}
+              onClick={() => gamePublishActions.completeStep(session.artifactId, { platformId: platform.id, stepIndex })}
             >
-              <span>{t(primaryLink.label)}</span>
-              <RemixIcon name="external-link-line" size={14} />
-            </a>
+              {t(step.cta)}
+            </Button>
           )}
-          <Button
-            variant="plain"
-            type="button"
-            className={`${primaryLink ? 'om-gp-secondary' : 'om-gp-primary'} om-gp-btn-full`}
-            disabled={stepBlocked(session, step)}
-            onClick={() => gamePublishActions.completeStep(session.artifactId, { platformId: platform.id, stepIndex })}
-          >
-            {t(step.cta)}
-          </Button>
           {reusableLink && (
             <Button
               variant="plain"
@@ -511,27 +525,41 @@ function PackageStepBody({ session, platform, stepRef }: {
         <RemixIcon name="checkbox-circle-fill" size={14} className="om-gp-file-ok" />
       </div>
 
-      <Button
-        variant="plain"
-        type="button"
-        className="om-gp-primary om-gp-btn-full"
-        onClick={() => {
-          downloadPackage(result);
-          gamePublishActions.completeStep(session.artifactId, stepRef);
-        }}
-      >
-        <RemixIcon name="download-2-line" size={14} />
-        <span className="om-gp-btn-truncate">{t('Download {file}', { file: result.fileName })}</span>
-      </Button>
-
-      {session.maxStepIndex > stepRef.stepIndex && stepRef.stepIndex + 1 < platform.steps.length && (
+      {session.maxStepIndex > stepRef.stepIndex && stepRef.stepIndex + 1 < platform.steps.length ? (
+        <div className="om-gp-step-actions-row">
+          <Button
+            variant="plain"
+            type="button"
+            className="om-gp-primary om-gp-btn-full"
+            onClick={() => {
+              downloadPackage(result);
+              gamePublishActions.completeStep(session.artifactId, stepRef);
+            }}
+          >
+            <RemixIcon name="download-2-line" size={14} />
+            <span className="om-gp-btn-truncate">{t('Download {file}', { file: result.fileName })}</span>
+          </Button>
+          <Button
+            variant="plain"
+            type="button"
+            className="om-gp-secondary om-gp-btn-full"
+            onClick={() => gamePublishActions.editStep(session.artifactId, stepRef.stepIndex + 1)}
+          >
+            <span>{t('Continue to next step')}</span>
+          </Button>
+        </div>
+      ) : (
         <Button
           variant="plain"
           type="button"
-          className="om-gp-secondary om-gp-btn-full"
-          onClick={() => gamePublishActions.editStep(session.artifactId, stepRef.stepIndex + 1)}
+          className="om-gp-primary om-gp-btn-full"
+          onClick={() => {
+            downloadPackage(result);
+            gamePublishActions.completeStep(session.artifactId, stepRef);
+          }}
         >
-          <span>{t('Continue to next step')}</span>
+          <RemixIcon name="download-2-line" size={14} />
+          <span className="om-gp-btn-truncate">{t('Download {file}', { file: result.fileName })}</span>
         </Button>
       )}
 

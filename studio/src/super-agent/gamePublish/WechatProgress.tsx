@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { formatBytes } from './gamePackage';
-import { copyGamePublishLink, gamePublishActions, type GamePublishSession } from './gamePublishStore';
+import { copyGamePublishLink, diagnoseWechatPortFailure, gamePublishActions, type GamePublishSession } from './gamePublishStore';
 import { OpenDesignLinkStrip } from './PlatformStepControls';
 import { APPID_PATTERN, type WechatConfirmStepKey, type WechatPublishStatus, type WechatStepKey } from './wechatClient';
 import './gamePublish.css';
@@ -15,11 +15,15 @@ const WECHAT_CONSOLE_HREF = 'https://mp.weixin.qq.com/';
 const WECHAT_REGISTER_HREF = 'https://mp.weixin.qq.com/wxopen/waregister?action=step1';
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 
+function extractAppIdFromFilename(filename: string): string | null {
+  const match = /(?:^|[^a-z0-9])(wx[0-9a-f]{16})(?:[^a-z0-9]|$)/i.exec(filename);
+  return match ? match[1].toLowerCase() : null;
+}
+
 const WECHAT_PANEL_STEPS = [
   { id: 'setup', short: 'Config', title: 'Configure WeChat Mini Game' },
   { id: 'port', short: 'Port', title: 'Port to Mini Game' },
-  { id: 'preview', short: 'Preview', title: 'Scan the preview code' },
-  { id: 'upload', short: 'Upload', title: 'Upload a version' },
+  { id: 'upload', short: 'Preview & upload', title: 'Preview & upload' },
 ] as const;
 
 const GOING_LIVE_ITEMS: ReadonlyArray<{ key: WechatConfirmStepKey; label: string; hint: string }> = [
@@ -31,7 +35,7 @@ const GOING_LIVE_ITEMS: ReadonlyArray<{ key: WechatConfirmStepKey; label: string
 
 /**
  * Self-contained WeChat Mini Game publish workflow inside the right-hand publish panel.
- * Consolidates WeChat's steps into a clean 4-step numbered stepper (Setup → Port → Preview → Upload)
+ * Consolidates WeChat's steps into a clean 3-step numbered stepper (Config → Port → Preview & upload)
  * backed by gateway/wechat-minigame.ts and silent background porting, without touching the chat stream.
  */
 export function WechatProgress({ session, onNotify }: {
@@ -84,12 +88,11 @@ export function WechatProgress({ session, onNotify }: {
 
   const setupDone = Boolean(status.appid && status.hasKey && !status.keyRejected && (status.ipCheck?.allowed || stepDone('ip')));
   const portDone = Boolean(status.project?.portReady || stepDone('port'));
-  const previewDone = Boolean(status.preview || stepDone('preview'));
   const uploadDone = Boolean(status.upload?.state === 'done' || status.uploadedVersion || stepDone('upload'));
 
-  const completedFlags = [setupDone, portDone, previewDone, uploadDone];
-  const maxUnlocked = !setupDone ? 0 : !portDone ? 1 : 3;
-  const autoStep = !setupDone ? 0 : !portDone ? 1 : (!previewDone && !uploadDone) ? 2 : 3;
+  const completedFlags = [setupDone, portDone, uploadDone];
+  const maxUnlocked = !setupDone ? 0 : !portDone ? 1 : 2;
+  const autoStep = !setupDone ? 0 : !portDone ? 1 : 2;
   const activeStep = wechat?.selectedStep !== undefined && wechat.selectedStep <= maxUnlocked
     ? wechat.selectedStep
     : autoStep;
@@ -170,9 +173,6 @@ export function WechatProgress({ session, onNotify }: {
           <WechatPortCard session={session} status={status} portDone={portDone} />
         )}
         {activeStep === 2 && (
-          <WechatPreviewCard session={session} status={status} />
-        )}
-        {activeStep === 3 && (
           <WechatUploadCard session={session} status={status} byKey={byKey} />
         )}
       </div>
@@ -190,6 +190,7 @@ function WechatSetupCard({ session, status, onNotify }: {
   const fileRef = useRef<HTMLInputElement>(null);
   const wechat = session.wechat;
   const [appidInput, setAppidInput] = useState(status.appid ?? '');
+  const [pendingKey, setPendingKey] = useState<{ name: string; content: string } | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -200,8 +201,15 @@ function WechatSetupCard({ session, status, onNotify }: {
   const validAppId = APPID_PATTERN.test(trimmed);
   const matchesSavedAppId = Boolean(status.appid && trimmed.toLowerCase() === status.appid.toLowerCase());
   const keyReady = Boolean(matchesSavedAppId && status.hasKey && !status.keyRejected);
-  const ipPassed = Boolean(matchesSavedAppId && status.ipCheck?.allowed);
-  const ipBlocked = Boolean(matchesSavedAppId && status.ipCheck && !status.ipCheck.allowed);
+  const savedKeyForTypedAppId = Boolean(
+    validAppId
+    && !matchesSavedAppId
+    && (wechat?.savedAppIds ?? []).some(id => id.toLowerCase() === trimmed.toLowerCase()),
+  );
+  const keySelected = Boolean(keyReady || pendingKey || savedKeyForTypedAppId);
+  const canContinue = Boolean(validAppId && keySelected);
+  const ipPassed = Boolean(matchesSavedAppId && status.ipCheck?.allowed && !pendingKey);
+  const ipBlocked = Boolean(matchesSavedAppId && status.ipCheck && !status.ipCheck.allowed && !pendingKey);
   const savedChoices = (wechat?.savedAppIds ?? []).filter(id => id.toLowerCase() !== trimmed.toLowerCase());
   const busy = Boolean(wechat?.busyAction || wechat?.keySaving);
 
@@ -216,19 +224,31 @@ function WechatSetupCard({ session, status, onNotify }: {
     }
   };
 
-  const handleCheckIpAndContinue = async () => {
+  const handleContinue = async () => {
     setLocalError(null);
     if (!validAppId) {
       setLocalError(t('The AppID starts with wx and has 18 characters.'));
       return;
     }
-    if (!matchesSavedAppId) {
+    if (pendingKey) {
+      const ok = await gamePublishActions.saveWechatKey(session.artifactId, pendingKey.content, trimmed);
+      if (!ok) return;
+      setPendingKey(null);
+    } else if (!matchesSavedAppId) {
       const saved = await gamePublishActions.saveWechatAppId(session.artifactId, trimmed);
       if (!saved) return;
       if (!saved.hasKey || saved.keyRejected) return;
+    } else if (ipPassed) {
+      gamePublishActions.setWechatStep(session.artifactId, 1);
+      return;
     }
     const allowed = await gamePublishActions.checkWechatIp(session.artifactId);
-    if (allowed) gamePublishActions.setWechatStep(session.artifactId, 1);
+    if (allowed) {
+      gamePublishActions.setWechatStep(session.artifactId, 1);
+      if (!status.project?.portReady) {
+        void gamePublishActions.portWechatGame(session.artifactId);
+      }
+    }
   };
 
   return (
@@ -237,21 +257,26 @@ function WechatSetupCard({ session, status, onNotify }: {
         <strong>{t('Configure WeChat Mini Game')}</strong>
       </div>
 
-      {!status.appid && (
-        <a className="om-gp-doc-link" href={WECHAT_REGISTER_HREF} target="_blank" rel="noopener noreferrer">
-          <span>{t('No account yet? Register a Mini Game')}</span>
-          <RemixIcon name="external-link-line" size={12} />
+      <div className="om-gp-wx-console">
+        <a
+          className={`${canContinue ? 'om-gp-secondary' : 'om-gp-primary'} om-gp-wx-console-btn`}
+          href={WECHAT_CONSOLE_HREF}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span>{t('Open WeChat console')}</span>
+          <RemixIcon name="external-link-line" size={14} />
         </a>
-      )}
+        {!status.appid && (
+          <a className="om-gp-doc-link" href={WECHAT_REGISTER_HREF} target="_blank" rel="noopener noreferrer">
+            <span>{t('No account yet? Register a Mini Game')}</span>
+            <RemixIcon name="external-link-line" size={12} />
+          </a>
+        )}
+      </div>
 
       <div className="om-gp-field">
-        <span className="om-gp-field-label">
-          <span>{t('AppID')}</span>
-          <a className="om-gp-doc-link om-gp-field-link" href={WECHAT_CONSOLE_HREF} target="_blank" rel="noopener noreferrer">
-            <span>{t('Open WeChat console')}</span>
-            <RemixIcon name="external-link-line" size={11} />
-          </a>
-        </span>
+        <span className="om-gp-field-label">{t('AppID')}</span>
         <input
           className="om-gp-input"
           value={appidInput}
@@ -262,6 +287,9 @@ function WechatSetupCard({ session, status, onNotify }: {
             setLocalError(null);
           }}
         />
+        <p className="om-gp-step-note">
+          {t('WeChat console → Management → Development management → Development settings → Developer ID → AppID')}
+        </p>
         {savedChoices.length > 0 && (
           <div className="om-gp-wx-saved">
             {savedChoices.slice(0, 3).map(savedId => (
@@ -294,39 +322,65 @@ function WechatSetupCard({ session, status, onNotify }: {
             const file = event.target.files?.[0];
             event.target.value = '';
             if (!file) return;
-            if (!validAppId) {
-              setLocalError(t('The AppID starts with wx and has 18 characters.'));
+            const text = await file.text();
+            if (!text.includes('-----BEGIN') || !text.includes('PRIVATE KEY-----')) {
+              setLocalError(t('Choose the .key private key file downloaded from WeChat console.'));
               return;
             }
             setLocalError(null);
-            await gamePublishActions.saveWechatKey(session.artifactId, await file.text(), trimmed);
+            const extracted = !trimmed ? extractAppIdFromFilename(file.name) : null;
+            const targetAppId = validAppId ? trimmed : extracted;
+            if (targetAppId) {
+              if (extracted) setAppidInput(extracted);
+              const ok = await gamePublishActions.saveWechatKey(session.artifactId, text, targetAppId);
+              if (ok) setPendingKey(null);
+            } else {
+              setPendingKey({ name: file.name, content: text });
+            }
           }}
         />
-        <div className="om-gp-surface-row" data-state={keyReady ? 'done' : undefined}>
-          {keyReady
-            ? <RemixIcon name="checkbox-circle-fill" size={14} className="om-gp-file-ok" />
-            : <RemixIcon name="lock-line" size={14} className="om-gp-file-icon" />}
-          <span className="om-gp-surface-row-label">
+        {wechat?.keySaving || keySelected ? (
+          <div className="om-gp-surface-row" data-state={keySelected ? 'done' : undefined}>
             {wechat?.keySaving
-              ? t('Saving…')
-              : keyReady
-                ? t('Key saved on this computer')
-                : t('No key file selected')}
-          </span>
-          <Button
-            variant="plain"
-            type="button"
-            className="om-gp-secondary om-gp-btn-sm"
-            disabled={!validAppId || busy}
-            onClick={() => fileRef.current?.click()}
-          >
-            <span>{keyReady ? t('Replace') : t('Choose the .key file')}</span>
-          </Button>
-        </div>
-        <p className="om-gp-step-note">{t('Saved only on this computer, never in the conversation.')}</p>
+              ? <RemixIcon name="loader-4-line" size={14} className="om-gp-file-icon om-gp-spin" />
+              : <RemixIcon name="checkbox-circle-fill" size={14} className="om-gp-file-ok" />}
+            <span className="om-gp-surface-row-label">
+              {wechat?.keySaving
+                ? t('Saving…')
+                : pendingKey
+                  ? t('Selected {name}', { name: pendingKey.name })
+                  : t('Key saved on this computer')}
+            </span>
+            <Button
+              variant="plain"
+              type="button"
+              className="om-gp-secondary om-gp-btn-sm"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+            >
+              <span>{t('Replace')}</span>
+            </Button>
+          </div>
+        ) : (
+          <div className="om-gp-wx-key-picker">
+            <Button
+              variant="plain"
+              type="button"
+              className="om-gp-secondary om-gp-wx-key-btn"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+            >
+              <RemixIcon name="upload-2-line" size={14} />
+              <span>{t('Choose the .key file')}</span>
+            </Button>
+          </div>
+        )}
+        <p className="om-gp-step-note">
+          {t('Same page → Code upload key → Generate & download. Saved only on this computer.')}
+        </p>
       </div>
 
-      {status.keyRejected && (
+      {status.keyRejected && !pendingKey && (
         <div className="om-gp-error-card" role="alert">
           <div className="om-gp-error-card-head">
             <RemixIcon name="alert-fill" size={15} />
@@ -379,51 +433,40 @@ function WechatSetupCard({ session, status, onNotify }: {
             className="om-gp-primary om-gp-btn-full"
             onClick={() => gamePublishActions.setWechatStep(session.artifactId, 1)}
           >
-            {t('Continue to next step')}
+            {t('Next step')}
           </Button>
-        ) : keyReady ? (
-          <>
-            <Button
-              variant="plain"
-              type="button"
-              className="om-gp-primary om-gp-btn-full"
-              disabled={busy}
-              onClick={() => void handleCheckIpAndContinue()}
-            >
-              {wechat?.busyAction === 'ip' && <RemixIcon name="loader-4-line" size={14} className="om-gp-spin" />}
-              <span>
-                {wechat?.busyAction === 'ip'
-                  ? t('Checking IP allowlist…')
-                  : ipBlocked
-                    ? t('I added it, check again')
-                    : t('Check IP allowlist & continue')}
-              </span>
-            </Button>
-            {ipBlocked && (
-              <a className="om-gp-secondary om-gp-btn-full" href={WECHAT_CONSOLE_HREF} target="_blank" rel="noopener noreferrer">
-                <span>{t('Open WeChat console')}</span>
-                <RemixIcon name="external-link-line" size={13} />
-              </a>
-            )}
-          </>
+        ) : ipBlocked ? (
+          <Button
+            variant="plain"
+            type="button"
+            className="om-gp-primary om-gp-btn-full"
+            disabled={busy}
+            onClick={() => void handleContinue()}
+          >
+            {wechat?.busyAction === 'ip' && <RemixIcon name="loader-4-line" size={14} className="om-gp-spin" />}
+            <span>
+              {wechat?.busyAction === 'ip'
+                ? t('Checking IP allowlist…')
+                : t('I added it, check again')}
+            </span>
+          </Button>
         ) : (
-          <>
-            <a className="om-gp-primary om-gp-btn-full" href={WECHAT_CONSOLE_HREF} target="_blank" rel="noopener noreferrer">
-              <span>{t('Open WeChat console')}</span>
-              <RemixIcon name="external-link-line" size={14} />
-            </a>
-            {validAppId && !matchesSavedAppId && (
-              <Button
-                variant="plain"
-                type="button"
-                className="om-gp-secondary om-gp-btn-full"
-                disabled={busy}
-                onClick={() => void gamePublishActions.saveWechatAppId(session.artifactId, trimmed)}
-              >
-                {wechat?.busyAction === 'appid' ? t('Saving…') : t('Save AppID')}
-              </Button>
-            )}
-          </>
+          <Button
+            variant="plain"
+            type="button"
+            className={`${canContinue ? 'om-gp-primary' : 'om-gp-secondary'} om-gp-btn-full`}
+            disabled={!canContinue || busy}
+            onClick={() => void handleContinue()}
+          >
+            {busy && <RemixIcon name="loader-4-line" size={14} className="om-gp-spin" />}
+            <span>
+              {wechat?.busyAction === 'ip'
+                ? t('Checking IP allowlist…')
+                : wechat?.keySaving || wechat?.busyAction === 'appid'
+                  ? t('Saving…')
+                  : t('Next step')}
+            </span>
+          </Button>
         )}
       </div>
     </>
@@ -439,6 +482,10 @@ function WechatPortCard({ session, status, portDone }: {
   const { t } = useI18n();
   const wechat = session.wechat;
   const porting = wechat?.busyAction === 'port';
+  const effectiveFailure = wechat?.portFailure
+    ?? (!portDone && status.project?.exists ? diagnoseWechatPortFailure(status) : undefined);
+  const hasFailure = Boolean(effectiveFailure || wechat?.actionError);
+  const isProjectBlocker = effectiveFailure?.kind === 'project';
 
   return (
     <>
@@ -451,9 +498,20 @@ function WechatPortCard({ session, status, portDone }: {
           <div className="om-gp-pkg-adapting-head">
             <RemixIcon name="loader-4-line" size={16} className="om-gp-spin" />
             <strong>{t('The Agent is porting the game')}</strong>
+            <span className="om-gp-step-eta">{t('Est. 1–5 min')}</span>
+            <Button
+              variant="plain"
+              type="button"
+              className="om-gp-secondary om-gp-btn-sm om-gp-adapting-cancel"
+              onClick={() => gamePublishActions.cancelWechatPort(session.artifactId)}
+            >
+              {t('Cancel')}
+            </Button>
           </div>
           <p className="om-gp-step-desc">
-            {t('Converting game files to a WeChat Mini Game project and running its smoke test in the background. This may take a moment.')}
+            {wechat?.portStatusKey
+              ? t(wechat.portStatusKey, wechat.portStatusVars)
+              : t('Converting game files to a WeChat Mini Game project and running its smoke test in the background. This may take a moment.')}
           </p>
         </div>
       ) : portDone ? (
@@ -491,105 +549,46 @@ function WechatPortCard({ session, status, portDone }: {
           <p className="om-gp-step-desc">
             {t('A WeChat Mini Game cannot run a web page directly. The Agent rewrites the game into a version Mini Games can run; the gameplay and look stay the same.')}
           </p>
-          {wechat?.actionError && (
+          {hasFailure && (
             <div className="om-gp-error-card" role="alert">
-              <p className="om-gp-error-card-detail">{t(wechat.actionError)}</p>
-            </div>
-          )}
-          <Button
-            variant="plain"
-            type="button"
-            className="om-gp-primary om-gp-btn-full"
-            onClick={() => void gamePublishActions.portWechatGame(session.artifactId)}
-          >
-            {t('Port to Mini Game')}
-          </Button>
-        </div>
-      )}
-    </>
-  );
-}
-
-/** Step 3: Real WeChat preview QR code generated via local miniprogram-ci. */
-function WechatPreviewCard({ session, status }: {
-  session: GamePublishSession;
-  status: WechatPublishStatus;
-}) {
-  const { t } = useI18n();
-  const wechat = session.wechat;
-  const creating = wechat?.busyAction === 'preview';
-
-  return (
-    <>
-      <div className="om-gp-step-head">
-        <strong>{t('Scan the preview code')}</strong>
-      </div>
-
-      {creating ? (
-        <div className="om-gp-pkg-building" role="status">
-          <RemixIcon name="loader-4-line" size={16} className="om-gp-spin" />
-          <span>{t('WeChat is creating the preview code')}</span>
-        </div>
-      ) : status.preview ? (
-        <div className="om-gp-pkg-body">
-          <figure className="om-gp-wx-qr-card">
-            <img
-              src={`${status.preview.qrcodeUrl}?t=${encodeURIComponent(status.preview.createdAt)}`}
-              alt={t('WeChat preview code')}
-              width={176}
-              height={176}
-            />
-            <figcaption className="om-gp-step-note">
-              {t('Only administrators, developers and testers can open it. It expires.')}
-            </figcaption>
-          </figure>
-          <div className="om-gp-step-actions">
-            <Button
-              variant="plain"
-              type="button"
-              className="om-gp-primary om-gp-btn-full"
-              onClick={() => gamePublishActions.setWechatStep(session.artifactId, 3)}
-            >
-              {t('Continue to next step')}
-            </Button>
-            <Button
-              variant="plain"
-              type="button"
-              className="om-gp-help-btn"
-              onClick={() => void gamePublishActions.createWechatPreview(session.artifactId)}
-            >
-              <RemixIcon name="refresh-line" size={13} />
-              <span>{t('Create the preview code')}</span>
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="om-gp-pkg-body">
-          <p className="om-gp-step-desc">
-            {t('Scan the code with WeChat and play the game')}
-          </p>
-          {wechat?.actionError && (
-            <div className="om-gp-error-card" role="alert">
-              <p className="om-gp-error-card-detail">{t('WeChat said: {message}', { message: wechat.actionError })}</p>
+              <div className="om-gp-error-card-head">
+                <RemixIcon name="alert-fill" size={15} />
+                <strong>{t('Porting failed')}</strong>
+              </div>
+              <p className="om-gp-error-card-detail">
+                {effectiveFailure
+                  ? t(effectiveFailure.reasonKey, effectiveFailure.reasonVars)
+                  : t(wechat?.actionError ?? '')}
+              </p>
+              {effectiveFailure?.fixKey && (
+                <p className="om-gp-error-card-fix">
+                  {t(effectiveFailure.fixKey, effectiveFailure.fixVars)}
+                </p>
+              )}
             </div>
           )}
           <div className="om-gp-step-actions">
-            <Button
-              variant="plain"
-              type="button"
-              className="om-gp-primary om-gp-btn-full"
-              onClick={() => void gamePublishActions.createWechatPreview(session.artifactId)}
-            >
-              {t('Create the preview code')}
-            </Button>
-            <Button
-              variant="plain"
-              type="button"
-              className="om-gp-help-btn"
-              onClick={() => gamePublishActions.setWechatStep(session.artifactId, 3)}
-            >
-              {t('Skip preview, go to upload')}
-            </Button>
+            {isProjectBlocker ? (
+              <Button
+                variant="plain"
+                type="button"
+                className="om-gp-primary om-gp-btn-full"
+                onClick={() => gamePublishActions.askWechatPortHelp(session.artifactId)}
+              >
+                <RemixIcon name="sparkling-line" size={14} />
+                <span>{t('Ask Agent to help fix')}</span>
+              </Button>
+            ) : (
+              <Button
+                variant="plain"
+                type="button"
+                className="om-gp-primary om-gp-btn-full"
+                onClick={() => void gamePublishActions.portWechatGame(session.artifactId)}
+              >
+                {hasFailure && <RemixIcon name="refresh-line" size={14} />}
+                <span>{hasFailure ? t('Try again') : t('Port to Mini Game')}</span>
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -597,7 +596,7 @@ function WechatPreviewCard({ session, status }: {
   );
 }
 
-/** Step 4: Upload development version + trial setup + collapsible optional going-live checklist. */
+/** Step 3: Optional preview QR code + development version upload + trial & going-live guidance. */
 function WechatUploadCard({ session, status, byKey }: {
   session: GamePublishSession;
   status: WechatPublishStatus;
@@ -616,8 +615,10 @@ function WechatUploadCard({ session, status, byKey }: {
     if (status.nextVersion) setVersion(status.nextVersion);
   }, [status.nextVersion]);
 
+  const creatingPreview = wechat?.busyAction === 'preview';
   const uploading = wechat?.busyAction === 'upload';
   const confirming = wechat?.busyAction === 'confirm';
+  const busy = creatingPreview || uploading || confirming;
   const testersDone = byKey.get('testers')?.status === 'done';
   const goLiveDone = GOING_LIVE_ITEMS.filter(item => byKey.get(item.key)?.status === 'done').length;
   const showForm = !uploaded || uploadAgain;
@@ -645,19 +646,21 @@ function WechatUploadCard({ session, status, byKey }: {
           </p>
         </div>
         <div className="om-gp-step-actions">
-          <a className="om-gp-primary om-gp-btn-full" href={WECHAT_CONSOLE_HREF} target="_blank" rel="noopener noreferrer">
-            <span>{t('Open WeChat console')}</span>
-            <RemixIcon name="external-link-line" size={14} />
-          </a>
-          <Button
-            variant="plain"
-            type="button"
-            className="om-gp-secondary om-gp-btn-full"
-            disabled={confirming}
-            onClick={() => void gamePublishActions.confirmWechatUpload(session.artifactId, true)}
-          >
-            {t('Version {version} is there', { version: status.upload.version })}
-          </Button>
+          <div className="om-gp-step-actions-row">
+            <a className="om-gp-primary om-gp-btn-full" href={WECHAT_CONSOLE_HREF} target="_blank" rel="noopener noreferrer">
+              <span>{t('Open WeChat console')}</span>
+              <RemixIcon name="external-link-line" size={14} />
+            </a>
+            <Button
+              variant="plain"
+              type="button"
+              className="om-gp-secondary om-gp-btn-full"
+              disabled={confirming}
+              onClick={() => void gamePublishActions.confirmWechatUpload(session.artifactId, true)}
+            >
+              {t('Version {version} is there', { version: status.upload.version })}
+            </Button>
+          </div>
           <Button
             variant="plain"
             type="button"
@@ -675,11 +678,14 @@ function WechatUploadCard({ session, status, byKey }: {
   return (
     <>
       <div className="om-gp-step-head">
-        <strong>{showForm ? t('Upload a version') : t('Trial version and testers')}</strong>
+        <strong>{showForm ? t('Preview & upload') : t('Trial version and testers')}</strong>
       </div>
 
       {showForm ? (
         <div className="om-gp-pkg-body">
+          <p className="om-gp-step-note">
+            {t('Preview code is a temporary QR for self-testing. Upload pushes this build to WeChat console (Development versions, not public yet) so you can set a trial version or submit for review.')}
+          </p>
           <label className="om-gp-field">
             <span className="om-gp-field-label">{t('Version')}</span>
             <input
@@ -701,22 +707,61 @@ function WechatUploadCard({ session, status, byKey }: {
               onChange={event => setDesc(event.target.value)}
             />
           </label>
+          {creatingPreview ? (
+            <div className="om-gp-pkg-building" role="status">
+              <RemixIcon name="loader-4-line" size={16} className="om-gp-spin" />
+              <span>{t('WeChat is creating the preview code')}</span>
+            </div>
+          ) : status.preview ? (
+            <figure className="om-gp-wx-qr-card">
+              <img
+                src={`${status.preview.qrcodeUrl}?t=${encodeURIComponent(status.preview.createdAt)}`}
+                alt={t('WeChat preview code')}
+                width={176}
+                height={176}
+              />
+              <figcaption className="om-gp-step-note">
+                {t('Only administrators, developers and testers can open it. It expires.')}
+              </figcaption>
+            </figure>
+          ) : null}
           {(localError || wechat?.actionError) && (
             <div className="om-gp-error-card" role="alert">
               <p className="om-gp-error-card-detail">{localError || t('WeChat said: {message}', { message: wechat?.actionError ?? '' })}</p>
             </div>
           )}
           <div className="om-gp-step-actions">
-            <Button
-              variant="plain"
-              type="button"
-              className="om-gp-primary om-gp-btn-full"
-              disabled={uploading}
-              onClick={() => void handleUpload()}
-            >
-              {uploading && <RemixIcon name="loader-4-line" size={14} className="om-gp-spin" />}
-              <span>{uploading ? t('Uploading to WeChat') : t('Upload version {version}', { version: version.trim() || '1.0.0' })}</span>
-            </Button>
+            <div className="om-gp-step-actions-row">
+              <Button
+                variant="plain"
+                type="button"
+                className="om-gp-secondary om-gp-btn-full"
+                disabled={busy}
+                onClick={() => {
+                  setLocalError(null);
+                  void gamePublishActions.createWechatPreview(session.artifactId);
+                }}
+              >
+                {creatingPreview && <RemixIcon name="loader-4-line" size={14} className="om-gp-spin" />}
+                <span>
+                  {creatingPreview
+                    ? t('WeChat is creating the preview code')
+                    : status.preview
+                      ? t('Refresh preview code')
+                      : t('Create the preview code')}
+                </span>
+              </Button>
+              <Button
+                variant="plain"
+                type="button"
+                className="om-gp-primary om-gp-btn-full"
+                disabled={busy}
+                onClick={() => void handleUpload()}
+              >
+                {uploading && <RemixIcon name="loader-4-line" size={14} className="om-gp-spin" />}
+                <span>{uploading ? t('Uploading to WeChat') : t('Upload version {version}', { version: version.trim() || '1.0.0' })}</span>
+              </Button>
+            </div>
             {uploaded && (
               <Button variant="plain" type="button" className="om-gp-help-btn" onClick={() => setUploadAgain(false)}>
                 {t('Back to uploaded version')}
@@ -739,25 +784,33 @@ function WechatUploadCard({ session, status, byKey }: {
           </ol>
 
           <div className="om-gp-step-actions">
-            <a className="om-gp-primary om-gp-btn-full" href={WECHAT_CONSOLE_HREF} target="_blank" rel="noopener noreferrer">
-              <span>{t('Open WeChat console')}</span>
-              <RemixIcon name="external-link-line" size={14} />
-            </a>
             {!testersDone ? (
-              <Button
-                variant="plain"
-                type="button"
-                className="om-gp-secondary om-gp-btn-full"
-                disabled={confirming}
-                onClick={() => void gamePublishActions.confirmWechatStep(session.artifactId, 'testers')}
-              >
-                {t('I set it as the trial version')}
-              </Button>
-            ) : (
-              <div className="om-gp-surface-row" data-state="done">
-                <RemixIcon name="checkbox-circle-fill" size={14} className="om-gp-file-ok" />
-                <span className="om-gp-surface-row-label">{t('Main steps done. Testers can play it now')}</span>
+              <div className="om-gp-step-actions-row">
+                <a className="om-gp-primary om-gp-btn-full" href={WECHAT_CONSOLE_HREF} target="_blank" rel="noopener noreferrer">
+                  <span>{t('Open WeChat console')}</span>
+                  <RemixIcon name="external-link-line" size={14} />
+                </a>
+                <Button
+                  variant="plain"
+                  type="button"
+                  className="om-gp-secondary om-gp-btn-full"
+                  disabled={confirming}
+                  onClick={() => void gamePublishActions.confirmWechatStep(session.artifactId, 'testers')}
+                >
+                  {t('I set it as the trial version')}
+                </Button>
               </div>
+            ) : (
+              <>
+                <a className="om-gp-primary om-gp-btn-full" href={WECHAT_CONSOLE_HREF} target="_blank" rel="noopener noreferrer">
+                  <span>{t('Open WeChat console')}</span>
+                  <RemixIcon name="external-link-line" size={14} />
+                </a>
+                <div className="om-gp-surface-row" data-state="done">
+                  <RemixIcon name="checkbox-circle-fill" size={14} className="om-gp-file-ok" />
+                  <span className="om-gp-surface-row-label">{t('Main steps done. Testers can play it now')}</span>
+                </div>
+              </>
             )}
             <Button variant="plain" type="button" className="om-gp-help-btn" onClick={() => setUploadAgain(true)}>
               {t('Upload a new version')}

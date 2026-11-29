@@ -99,7 +99,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
         why: 'Only your Douyin developer account can get an AppID.',
         todo: ['Sign in to the Douyin developer console; register a Mini Game if you do not have one', 'Copy the AppID'],
         links: [DOUYIN_CONSOLE],
-        cta: 'Done',
+        cta: 'Next step',
       },
       {
         short: 'Upload',
@@ -138,7 +138,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
         why: 'Only your QQ Mini Program account can get an AppID.',
         todo: ['Sign in to the QQ Mini Program console and create a Mini Game', 'Copy the AppID'],
         links: [QQ_CONSOLE],
-        cta: 'Done',
+        cta: 'Next step',
       },
       {
         short: 'Upload',
@@ -283,7 +283,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
         why: 'Only you can create bots with BotFather.',
         todo: ['Open BotFather and send /newbot to create a bot', 'Send /mybots, choose your bot, then Bot Settings, then Menu Button, and paste the game link'],
         links: [{ label: 'Open BotFather', href: 'https://t.me/BotFather' }],
-        cta: 'Done',
+        cta: 'Next step',
       },
     ],
     resultTitle: 'You attached it to your Telegram bot',
