@@ -620,7 +620,7 @@ export function GameCloudPanel({
                 <RemixIcon name={item.icon} size={15} />
                 <span>{t(item.label)}</span>
                 {item.id === 'runtime' && runtime?.state === 'prerequisites_missing' && (
-                  <span className="om-sa-cloud-nav-dot" data-tone="warn" aria-hidden="true" />
+                  <i className="om-sa-cloud-nav-dot" data-tone="warn" aria-hidden="true" />
                 )}
               </Button>
             ))}
@@ -628,32 +628,24 @@ export function GameCloudPanel({
         </div>
 
         <div className="om-sa-cloud-nav-footer">
-          <span className="om-sa-cloud-pill" data-tone="accent">
-            <span className="om-sa-cloud-live-dot" aria-hidden="true" />
-            <span>{t(providerDisplayLabel(status?.provider))}</span>
-          </span>
-          {status?.provider === 'supabase-local' && runtime?.state === 'prerequisites_missing' && (
-            <Button
-              variant="plain"
-              type="button"
-              className="om-sa-cloud-pill om-sa-cloud-pill-btn"
-              data-tone="warn"
-              onClick={() => setActiveSection('runtime')}
-            >
-              <RemixIcon name="error-warning-line" size={12} />
-              <span>{t('Setup Required')}</span>
-            </Button>
-          )}
-          <span className="om-sa-cloud-pill" data-tone={status?.rlsEnabled ? 'ok' : 'warn'}>
-            <RemixIcon name="shield-check-line" size={12} />
-            <span>{status?.rlsEnabled ? t('RLS Active') : t('RLS Off')}</span>
-          </span>
-          {status?.isolationDir && (
-            <span className="om-sa-cloud-pill">
-              <RemixIcon name="folder-line" size={12} />
-              <span>{status.isolationDir}/</span>
-            </span>
-          )}
+          <Button
+            variant="plain"
+            type="button"
+            className="om-sa-cloud-footer-status"
+            data-tone={status?.provider === 'supabase-local' && runtime?.state === 'prerequisites_missing' ? 'warn' : 'ok'}
+            title={status?.provider === 'supabase-local' && runtime?.state === 'prerequisites_missing' ? t('Setup Required') : t(providerDisplayLabel(status?.provider))}
+            onClick={() => setActiveSection(status?.provider === 'supabase-local' && runtime?.state === 'prerequisites_missing' ? 'runtime' : 'settings')}
+          >
+            <i
+              className="om-sa-cloud-nav-dot"
+              data-tone={status?.provider === 'supabase-local' && runtime?.state === 'prerequisites_missing' ? 'warn' : 'ok'}
+              aria-hidden="true"
+            />
+            <span className="om-sa-cloud-footer-label">{t(providerDisplayLabel(status?.provider))}</span>
+            {status?.provider === 'supabase-local' && runtime?.state === 'prerequisites_missing' && (
+              <span className="om-sa-cloud-footer-hint">{t('Setup Required')}</span>
+            )}
+          </Button>
         </div>
       </nav>
 
@@ -700,8 +692,15 @@ export function GameCloudPanel({
               <div className="om-sa-cloud-card om-sa-cloud-binding-card">
                 <div className="om-sa-cloud-card-head om-sa-cloud-card-head-plain">
                   <div className="om-sa-cloud-card-title-stack">
-                    <strong>{t('Project Binding')}</strong>
-                    <small className="om-sa-cloud-binding-id">{gameId} · {status?.projectRef || gameId}</small>
+                    <div className="om-sa-cloud-fn-title">
+                      <strong>{t('Project Binding')}</strong>
+                      <span className="om-sa-cloud-badge" data-tone={status?.rlsEnabled ? 'ok' : 'warn'}>
+                        {status?.rlsEnabled ? t('RLS Active') : t('RLS Off')}
+                      </span>
+                    </div>
+                    <small className="om-sa-cloud-binding-id">
+                      {status?.projectRef || gameId}{status?.isolationDir ? ` · ${status.isolationDir}/` : ''}
+                    </small>
                   </div>
                   <Button variant="plain" type="button" className="om-sa-cloud-btn" onClick={() => setActiveSection('agent-integrations')}>
                     <RemixIcon name="plug-line" size={14} />

@@ -39,6 +39,9 @@ export class ConnectorUnavailable extends Error {
     const code = (detail as NodeJS.ErrnoException | undefined)?.code;
     const npmCode = typeof output === 'string' ? /^npm (?:error|ERR!) code ([A-Z0-9_]+)$/mi.exec(output)?.[1] : undefined;
     this.causeCode = [code, npmCode].find(value => typeof value === 'string' && connectorCauseCodes.includes(value));
+    if (!this.causeCode && this.advice === connectorAdvice.unsupportedPlatform) this.causeCode = 'UNSUPPORTED_PLATFORM';
+    if (!this.causeCode && cause?.killed) this.causeCode = 'PROCESS_KILLED';
+    if (!this.causeCode && typeof code === 'number') this.causeCode = 'NONZERO_EXIT';
     this.detail = String(typeof output === 'string' && output.trim() ? output : (detail as Error)?.message ?? detail).trim().slice(-600);
   }
 }

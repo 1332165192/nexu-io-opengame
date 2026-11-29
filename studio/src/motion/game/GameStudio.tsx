@@ -19,6 +19,8 @@ import { MotionIcon } from '../icons';
 import { projectHref } from '../workspaceRouting';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
+import { GameFeedStage } from './GameFeedStage';
+import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
 import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG } from './gameCatalog';
 import { buildGameContextTags, buildGameHiddenInstructions, buildGameUserPrompt, toGameArtifact, toGameCapabilityRef } from './gameSuperAgent';
 import { optionId as optionFilter } from '../reporting';
@@ -231,10 +233,18 @@ export function GameStudio({
     }
     catch (error) { reportGameCreate('remix', { error: createError(error) }, { source: game }); notify(failure(error), 'error'); }
   };
+  const gameFeed = useGameFeedController({ enabled: true, currentGameId: openId });
   const open = (game: GameCard, area: 'game_market' | 'game_sidebar' = 'game_market', position?: number) => {
     reportGameClick(area, 'open_game', game, position === undefined ? {} : { position });
+    gameFeed.syncExternalGame(game);
     // Sites that refuse to be embedded open in a new window; everything else plays in the project view.
     setOpenId(game.id);
+  };
+  const openSurpriseGame = () => {
+    const picked = gameFeed.pickSurpriseGame(openId);
+    if (!picked) return;
+    reportGameClick('game_market', 'surprise_me', picked);
+    setOpenId(picked.id);
   };
 
   // Popular games from social media lead the market, followed by the built-in templates and the user's games.
@@ -360,6 +370,10 @@ export function GameStudio({
             <span className="om-field om-game-search"><RemixIcon name="search-line" size={15} /><input value={query} placeholder={t('Search')} aria-label={t('Search games')} onFocus={() => reportGameClick('game_market', 'search_focus')} onChange={event => setQuery(event.target.value)} /></span>
             <label className="om-field"><RemixIcon name="sort-desc" size={15} /><select value={sort} aria-label={t('Sort')} onChange={event => { reportGameClick('game_market', 'sort_option', null, optionFilter(event.target.value)); setSort(event.target.value as Sort); }}>
               <option value="relevance">{t('Relevance')}</option><option value="plays">{t('Most played')}</option><option value="newest">{t('Newest')}</option></select></label>
+            <Button variant="plain" type="button" className="om-game-surprise-btn" onClick={openSurpriseGame}>
+              <RemixIcon name="sparkling-fill" size={14} />
+              <span>{t('Surprise me')}</span>
+            </Button>
           </span>
         </div>
         {offline && <p className="om-muted om-game-note">{t('Showing the built-in games. Your games appear once the local game service is running.')}</p>}
@@ -379,7 +393,28 @@ export function GameStudio({
     </div>
 
     {/* The detail page covers the whole window, so it renders outside the workspace frame that clips fixed layers. */}
-    {opened && createPortal(<GameProject key={opened.id} game={opened} offline={offline} onClose={() => setOpenId(null)} onRemix={() => { reportGameClick('game_detail', 'remix_game', opened); void remix(opened); }} onChange={update} onOpenMcp={onOpenMcp} onContinueInSuperAgent={chrome?.openInSuperAgent ? (instruction => { reportGameClick('game_handoff', 'continue_in_agent', opened); continueInSuperAgent(opened, instruction); }) : undefined} onEditInSuperAgent={chrome?.openInSuperAgent ? (() => { reportGameClick('game_detail', 'edit_in_agent', opened); editInSuperAgent(opened); }) : undefined} notify={notify} />, document.body)}
+    {opened && createPortal(
+      <GameProject
+        key={opened.id}
+        game={opened}
+        offline={offline}
+        onClose={() => setOpenId(null)}
+        onRemix={() => { reportGameClick('game_detail', 'remix_game', opened); void remix(opened); }}
+        onChange={card => { update(card); gameFeed.updateGameRecord(card); }}
+        onOpenMcp={onOpenMcp}
+        onContinueInSuperAgent={chrome?.openInSuperAgent ? (instruction => { reportGameClick('game_handoff', 'continue_in_agent', opened); continueInSuperAgent(opened, instruction); }) : undefined}
+        onEditInSuperAgent={chrome?.openInSuperAgent ? (() => { reportGameClick('game_detail', 'edit_in_agent', opened); editInSuperAgent(opened); }) : undefined}
+        feedPreviousGame={gameFeed.previousGame}
+        feedCanGoPrevious={gameFeed.canGoPrevious}
+        feedTotalCount={gameFeed.totalPoolCount}
+        feedDirection={gameFeed.transitionDirection}
+        feedCycled={gameFeed.cycledNotice}
+        onFeedNext={() => { const next = gameFeed.goNext(); if (next) setOpenId(next.id); }}
+        onFeedPrevious={() => { const prev = gameFeed.goPrevious(); if (prev) setOpenId(prev.id); }}
+        notify={notify}
+      />,
+      document.body,
+    )}
     <StudioToastViewport toasts={toast.toasts} dismissToast={toast.dismissToast} />
   </div>;
 }
@@ -444,8 +479,8 @@ function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
  * Project view: details, Agent hand-off and actions on the left; the playable game on the right.
  * Drafts show the Agent's progress and load the game as soon as it is ready.
  */
-function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onContinueInSuperAgent, onEditInSuperAgent, notify }: {
-  game: GameCard; offline: boolean; onClose: () => void; onRemix: () => void; onChange: (game: GameCard) => void; onOpenMcp: () => void; onContinueInSuperAgent?: (instruction: string) => void; onEditInSuperAgent?: () => void; notify: (message: string, tone: 'info' | 'error') => void;
+function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onContinueInSuperAgent, onEditInSuperAgent, feedPreviousGame, feedCanGoPrevious, feedTotalCount, feedDirection, feedCycled, onFeedNext, onFeedPrevious, notify }: {
+  game: GameCard; offline: boolean; onClose: () => void; onRemix: () => void; onChange: (game: GameCard) => void; onOpenMcp: () => void; onContinueInSuperAgent?: (instruction: string) => void; onEditInSuperAgent?: () => void; feedPreviousGame?: GameCard | null; feedCanGoPrevious?: boolean; feedTotalCount?: number; feedDirection?: FeedTransitionDirection; feedCycled?: boolean; onFeedNext?: () => void; onFeedPrevious?: () => void; notify: (message: string, tone: 'info' | 'error') => void;
 }) {
   const { t, locale } = useI18n();
   const [view, setView] = useState<'preview' | 'code' | 'trailer'>('preview');
@@ -532,7 +567,7 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
   const gameFrameActive = Boolean(playable && view === 'preview' && url && !(game.external && !game.external.embeddable));
   const gameSourceReady = useDeferredIframeSource(frame, gameFrameKey, gameFrameActive);
   const iframeUrl = url && !game.external && !url.startsWith('blob:')
-    ? `${url}${url.includes('?') ? '&' : '?'}omViewportGuard=1`
+    ? `${url}${url.includes('?') ? '&' : '?'}omViewportGuard=1&audioBridge=1`
     : url;
   return <div className="om-game-project" role="dialog" aria-modal="true" aria-label={game.title}>
     <header className="om-game-project-top">
@@ -616,7 +651,32 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
               <div><strong>{t('This game only runs on the creator’s site.')}</strong>
                 <Button variant="ghost" className="om-button h-auto" data-primary onClick={popout}><RemixIcon name="external-link-line" size={15} />{t('Open original')}</Button></div>
             </div>
-          : url ? <iframe key={gameFrameKey} ref={frame} {...(gameSourceReady && iframeUrl ? { src: iframeUrl } : {})} title={game.title} onLoad={() => { if (!gameSourceReady) return; if (!playReported.current) { playReported.current = true; reportGameAction('play', 'success', game); } }} sandbox={game.external ? 'allow-scripts allow-same-origin allow-pointer-lock allow-popups' : `allow-scripts allow-forms allow-pointer-lock${isIsolatedGameFrame(url) ? ' allow-same-origin' : ''}`} allow="fullscreen; gamepad; autoplay; clipboard-write" />
+          : url ? (
+            !mine && onFeedNext && onFeedPrevious ? (
+              <GameFeedStage
+                game={game}
+                previousGame={feedPreviousGame}
+                canGoPrevious={Boolean(feedCanGoPrevious)}
+                totalPoolCount={Math.max(1, feedTotalCount ?? 1)}
+                transitionDirection={feedDirection ?? null}
+                cycledNotice={feedCycled}
+                iframeRef={frame}
+                canRemix={!game.multiplayer}
+                onPrevious={onFeedPrevious}
+                onNext={onFeedNext}
+                onReplay={() => { setSource(null); setReload(value => value + 1); }}
+                onRemix={!game.multiplayer ? onRemix : undefined}
+                onShare={() => void share()}
+                onGameUpdated={onChange}
+              >
+                <div className="om-game-feed-frame-wrap" data-orientation={game.orientation === 'portrait' ? 'portrait' : undefined}>
+                  <iframe key={gameFrameKey} ref={frame} {...(gameSourceReady && iframeUrl ? { src: iframeUrl } : {})} title={game.title} onLoad={() => { if (!gameSourceReady) return; if (!playReported.current) { playReported.current = true; reportGameAction('play', 'success', game); } }} sandbox={game.external ? 'allow-scripts allow-same-origin allow-pointer-lock allow-popups' : `allow-scripts allow-forms allow-pointer-lock${isIsolatedGameFrame(url) ? ' allow-same-origin' : ''}`} allow="fullscreen; gamepad; autoplay; clipboard-write" />
+                </div>
+              </GameFeedStage>
+            ) : (
+              <iframe key={gameFrameKey} ref={frame} {...(gameSourceReady && iframeUrl ? { src: iframeUrl } : {})} title={game.title} onLoad={() => { if (!gameSourceReady) return; if (!playReported.current) { playReported.current = true; reportGameAction('play', 'success', game); } }} sandbox={game.external ? 'allow-scripts allow-same-origin allow-pointer-lock allow-popups' : `allow-scripts allow-forms allow-pointer-lock${isIsolatedGameFrame(url) ? ' allow-same-origin' : ''}`} allow="fullscreen; gamepad; autoplay; clipboard-write" />
+            )
+          )
           : <span className="om-muted">{t('Loading game…')}</span>}
       </div>
     </section>

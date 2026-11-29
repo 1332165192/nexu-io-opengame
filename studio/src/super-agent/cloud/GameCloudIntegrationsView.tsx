@@ -187,20 +187,23 @@ export function GameCloudIntegrationsView({
                 placeholder="STRIPE_SECRET_KEY"
                 aria-label={t('Secret name')}
               />
-              <input
-                type={revealSecretInput ? 'text' : 'password'}
-                value={secretValue}
-                onChange={e => setSecretValue(e.target.value)}
-                placeholder={t('Secret value')}
-                aria-label={t('Secret value')}
-              />
-              <IconButton
-                variant="ghost"
-                className="motion-icon-button"
-                aria-label={revealSecretInput ? t('Hide secret') : t('Show secret')}
-                onClick={() => setRevealSecretInput(v => !v)}
-                icon={<RemixIcon name={revealSecretInput ? 'eye-off-line' : 'eye-line'} size={14} />}
-              />
+              <div className="om-sa-cloud-password-wrap">
+                <input
+                  data-panel-search-input
+                  type={revealSecretInput ? 'text' : 'password'}
+                  value={secretValue}
+                  onChange={e => setSecretValue(e.target.value)}
+                  placeholder={t('Secret value')}
+                  aria-label={t('Secret value')}
+                />
+                <IconButton
+                  variant="plain"
+                  className="om-sa-cloud-password-toggle"
+                  aria-label={revealSecretInput ? t('Hide secret') : t('Show secret')}
+                  onClick={() => setRevealSecretInput(v => !v)}
+                  icon={<RemixIcon name={revealSecretInput ? 'eye-off-line' : 'eye-line'} size={14} />}
+                />
+              </div>
               <Button
                 variant="plain"
                 type="button"

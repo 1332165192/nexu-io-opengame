@@ -23,14 +23,15 @@ export interface GameStudioTabDescriptor {
   label: string;
   icon: string;
   enabled: boolean;
+  overflow?: boolean;
 }
 
 export const GAME_STUDIO_TAB_REGISTRY: readonly GameStudioTabDescriptor[] = [
   { id: 'preview', label: 'Preview', icon: 'eye-line', enabled: true },
   { id: 'code', label: 'Code', icon: 'code-s-slash-line', enabled: true },
-  { id: 'publish', label: 'Publish', icon: 'upload-2-line', enabled: true },
-  { id: 'trailer', label: 'Trailer', icon: 'film-line', enabled: true },
   { id: 'cloud', label: 'Cloud', icon: 'cloud-line', enabled: true },
+  { id: 'publish', label: 'Publish', icon: 'upload-2-line', enabled: true, overflow: true },
+  { id: 'trailer', label: 'Trailer', icon: 'film-line', enabled: true, overflow: true },
 ];
 
 export interface GameStudioTopbarProps {
@@ -69,6 +70,7 @@ export interface GameStudioTopbarProps {
   onSelectStudioTab: (tab: GameStudioTabId) => void;
   onToggleExpand: () => void;
   onClosePane: () => void;
+  onSurpriseMe?: () => void;
   showAudioControl?: boolean;
   audioMuted?: boolean;
   audioVolume?: number;
@@ -136,6 +138,7 @@ export function GameStudioTopbar({
   onSelectStudioTab,
   onToggleExpand,
   onClosePane,
+  onSurpriseMe,
   showAudioControl = false,
   audioMuted = false,
   audioVolume = 1,
@@ -157,6 +160,7 @@ export function GameStudioTopbar({
 }: GameStudioTopbarProps) {
   const { t } = useI18n();
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
   const [searchTouched, setSearchTouched] = useState(false);
   const urlInputRef = useRef<HTMLInputElement>(null);
@@ -164,25 +168,27 @@ export function GameStudioTopbar({
 
   useEffect(() => {
     setSwitcherOpen(false);
+    setMoreOpen(false);
     setAudioMenuOpen(false);
     setSearchTouched(false);
     submittedFromSwitcherRef.current = false;
   }, [active, activeTab, activeArtifact?.id, showNewTab]);
 
   useEffect(() => {
-    if (!switcherOpen && !audioMenuOpen) return;
+    if (!switcherOpen && !moreOpen && !audioMenuOpen) return;
     const onWindowBlur = () => {
       if (switcherOpen && !submittedFromSwitcherRef.current) {
         onResetAddressDraft?.();
       }
       submittedFromSwitcherRef.current = false;
       setSwitcherOpen(false);
+      setMoreOpen(false);
       setAudioMenuOpen(false);
       setSearchTouched(false);
     };
     window.addEventListener('blur', onWindowBlur);
     return () => window.removeEventListener('blur', onWindowBlur);
-  }, [switcherOpen, audioMenuOpen, onResetAddressDraft]);
+  }, [switcherOpen, moreOpen, audioMenuOpen, onResetAddressDraft]);
 
   const isAudioSilent = audioMuted || audioVolume <= 0.001;
   const audioPercent = isAudioSilent ? 0 : Math.round(audioVolume * 100);
@@ -203,6 +209,15 @@ export function GameStudioTopbar({
     });
   }, [hasCodeView, hasPublishView, hasTrailerView, hasCloudView]);
 
+  const primaryTabs = useMemo(
+    () => visibleTabs.filter(item => !item.overflow),
+    [visibleTabs],
+  );
+  const overflowTabs = useMemo(
+    () => visibleTabs.filter(item => item.overflow),
+    [visibleTabs],
+  );
+  const activeOverflowTab = overflowTabs.find(item => item.id === activeTab) ?? null;
   const activeTabMeta = visibleTabs.find(item => item.id === activeTab) ?? visibleTabs[0];
   const isWebOrNewTab = activeArtifact?.kind === 'web' || showNewTab;
   const trimmedDraft = addressDraft.trim();
@@ -237,7 +252,7 @@ export function GameStudioTopbar({
   return (
     <header className="om-sa-viewer-toolbar om-sa-game-studio-bar" data-game-studio>
       <div className="om-sa-game-studio-tabs" role="tablist" aria-label={t('Game Studio views')}>
-        {visibleTabs.map(tab => {
+        {primaryTabs.map(tab => {
           const isActive = activeTab === tab.id;
           const showTabDot = (tab.id === 'publish' && hasPublished) || (tab.id === 'cloud' && hasCloudActive);
           return (
@@ -262,6 +277,70 @@ export function GameStudioTopbar({
             </Tooltip>
           );
         })}
+        {overflowTabs.length > 0 && (
+          <Popover
+            open={moreOpen}
+            onOpenChange={setMoreOpen}
+            side="bottom"
+            align="start"
+            initialFocus={false}
+            aria-label={t('More')}
+            tooltip={activeOverflowTab ? t(activeOverflowTab.label) : t('More')}
+            className="om-sa-game-more-popover"
+            trigger={
+              <Button
+                variant="plain"
+                type="button"
+                className="om-sa-game-studio-tab om-sa-game-studio-more-btn"
+                data-tab-id="more"
+                data-active={Boolean(activeOverflowTab) || moreOpen || undefined}
+                aria-label={t('More')}
+                aria-haspopup="menu"
+                aria-expanded={moreOpen}
+              >
+                <RemixIcon name={activeOverflowTab ? activeOverflowTab.icon : 'more-2-line'} size={14} />
+                {activeOverflowTab && (
+                  <span className="om-sa-game-tab-label">{t(activeOverflowTab.label)}</span>
+                )}
+                {!activeOverflowTab && hasPublished && overflowTabs.some(item => item.id === 'publish') && (
+                  <span className="om-sa-game-tab-dot" aria-hidden="true" />
+                )}
+              </Button>
+            }
+          >
+            <div className="om-sa-game-more-menu" role="menu" aria-label={t('More')}>
+              {overflowTabs.map(tab => {
+                const isSelected = activeTab === tab.id;
+                const showItemDot = tab.id === 'publish' && hasPublished;
+                return (
+                  <Button
+                    key={tab.id}
+                    variant="plain"
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={isSelected}
+                    className="om-sa-game-more-item"
+                    data-tab-id={tab.id}
+                    data-active={isSelected || undefined}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onSelectStudioTab(tab.id);
+                    }}
+                  >
+                    <RemixIcon name={tab.icon} size={14} />
+                    <span className="om-sa-game-more-item-label">{t(tab.label)}</span>
+                    {showItemDot && (
+                      <span className="om-sa-game-more-item-dot" aria-hidden="true" />
+                    )}
+                    {isSelected && (
+                      <RemixIcon name="check-line" size={14} className="om-sa-game-more-item-check" />
+                    )}
+                  </Button>
+                );
+              })}
+            </div>
+          </Popover>
+        )}
       </div>
 
       <div className="om-sa-game-studio-center">
@@ -469,7 +548,6 @@ export function GameStudioTopbar({
                         </div>
                       </div>
                     )}
-
                     {filteredOpenTabs.length > 0 && (
                       <div className="om-sa-game-switcher-section">
                         <span className="om-sa-game-switcher-heading">{t('Open tabs')}</span>
@@ -596,6 +674,18 @@ export function GameStudioTopbar({
                     aria-label={t('Open external')}
                     onClick={() => window.open(externalHref, '_blank', 'noopener,noreferrer')}
                     icon={<RemixIcon name="external-link-line" size={14} />}
+                  />
+                </Tooltip>
+              )}
+              {onSurpriseMe && (
+                <Tooltip label={t('Surprise me')}>
+                  <IconButton
+                    variant="ghost"
+                    className="motion-icon-button om-sa-surprise-tab-btn"
+                    data-browser-game-surprise
+                    aria-label={t('Surprise me')}
+                    onClick={onSurpriseMe}
+                    icon={<RemixIcon name="gamepad-line" size={14} />}
                   />
                 </Tooltip>
               )}

@@ -605,6 +605,10 @@ export class WorkspaceStore {
           || this.revision(await this.files(snapshot, true)) !== fingerprint || this.revision(await this.files(this.projectDirectory, true)) !== fingerprint) throw new Conflict();
         job.expected = await exportExpectation(this.directory, snapshot, job.compositionPath);
         if (audio) job.expected.audio = audio;
+        // Snapshot creation may copy large media. The worker can only claim the job
+        // after publication, so give it the full queue budget from acceptance.
+        job.acceptedAt = Date.now();
+        job.deadlineAt = job.expiresAt = job.acceptedAt + (deadlineAt - acceptedAt);
         await atomic(path.join(this.directory, 'jobs', job.id, 'job.json'), JSON.stringify(job));
         await atomic(this.jobFilename, JSON.stringify(job));
       } catch (error) { await rm(path.dirname(snapshot), { recursive: true, force: true }); throw error; }

@@ -643,6 +643,9 @@ export class WebPublishService {
       fileCount: bundle?.fileCount ?? active?.fileCount ?? 0,
       totalBytes: bundle?.totalBytes ?? active?.totalBytes ?? 0,
       bundledAssetCount: bundle?.bundledAssetCount ?? active?.bundledAssetCount ?? 0,
+      ...((bundle?.optimization ?? active?.optimization)
+        ? { optimization: bundle?.optimization ?? active?.optimization }
+        : {}),
       ...(target.multiplayer !== undefined
         ? { multiplayer: target.multiplayer }
         : active?.multiplayer !== undefined
@@ -734,6 +737,7 @@ export class WebPublishService {
         fileCount: bundle.fileCount,
         totalBytes: bundle.totalBytes,
         bundledAssetCount: bundle.bundledAssetCount,
+        ...(bundle.optimization ? { optimization: bundle.optimization } : {}),
         contentFingerprint: bundle.contentFingerprint,
         ...(target.multiplayer !== undefined ? { multiplayer: target.multiplayer } : {}),
         updatedAt: Date.now(),
@@ -959,6 +963,7 @@ export class WebPublishService {
         fileCount: bundle.fileCount,
         totalBytes: bundle.totalBytes,
         bundledAssetCount: bundle.bundledAssetCount,
+        ...(bundle.optimization ? { optimization: bundle.optimization } : {}),
         contentFingerprint: bundle.contentFingerprint,
         ...(target.multiplayer !== undefined ? { multiplayer: target.multiplayer } : {}),
         sourceRevision: target.sourceRevision,

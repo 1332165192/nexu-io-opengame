@@ -258,7 +258,7 @@ function failureCode(attempt: AccountAttempt, cancelled: boolean): AccountErrorC
   if (cancelled || (stage === 'device_authorization_result' && errorKind !== 'network_error')) return 'authorization_expired';
   // Approved in the browser, then stopped before reporting a later stage (for example incomplete issued credentials).
   if (!stage && attempt.stages.includes('device_authorization_result:success')) return 'credentials_rejected';
-  return attempt.exitCode === 130 ? 'interrupted' : 'setup_failed';
+  return attempt.interruption === 'process_signal' || attempt.exitCode === 130 ? 'interrupted' : 'setup_failed';
 }
 
 /** The account media catalogue does not list these audio models yet, though `/api/v1/media/audio/speech` and `/audio/music` accept them. */
@@ -488,7 +488,7 @@ export class OpenDesignAccount {
     const [failedStage, , errorKind] = failedEntry ?? [];
     const browser = attempt.stages.find(entry => entry.startsWith('browser_open_result:'))?.split(':')[1];
     const product = currentProductId();
-    const record = { attempt_id: attempt.id, outcome, error_code: errorCode, diagnostics_version: 1, cancel_source: cancelSource, failed_stage: failedStage, connector_cause: connector?.causeCode, http_status: attempt.httpStatus, network_reason: attempt.networkReason, connector_problem: connector?.problem, connector_version: connectorVersion, resumed: Boolean(attempt.resumed),
+    const record = { attempt_id: attempt.id, outcome, error_code: errorCode, diagnostics_version: 1, cancel_source: cancelSource, interruption: attempt.interruption, failed_stage: failedStage, connector_cause: connector?.causeCode, http_status: attempt.httpStatus, network_reason: attempt.networkReason, connector_problem: connector?.problem, connector_version: connectorVersion, resumed: Boolean(attempt.resumed),
       source_product: product, source_detail: this.clock.hookId ?? `${product}_editor_login`,
       ...(this.clock.hookId ? { hook_id: this.clock.hookId } : {}),
       entry_id: this.clock.entryId, entry_occurred_at: this.clock.occurredAt,
@@ -831,6 +831,19 @@ export class OpenDesignAccount {
       this.connecting = false; this.syncing = false; this.authorizationUrl = undefined; this.userCode = undefined;
     };
     if (result.cancelled) return finishDeclined();
+    // Retry a transient failure before an activation link was issued. Keep the user's
+    // attempt ID and never reopen a browser or replay an interrupted authorization.
+    if (result.exitCode === 1 && !attempt.resumed && !attempt.persisted && this.clock?.link === undefined
+      && attempt.stages.every(stage => /^(attempt_started|device_auth_create_result):/.test(stage))
+      && attempt.stages.includes('device_auth_create_result:failed:network_error')
+      && (attempt.httpStatus === undefined || [502, 503, 504].includes(attempt.httpStatus))) {
+      attempt.stages = [];
+      delete attempt.httpStatus;
+      delete attempt.networkReason;
+      result = await this.connect(binary, generation, attempt);
+      if (generation !== this.generation) return;
+      if (result.cancelled) return finishDeclined();
+    }
     const rolledBack = result.exitCode !== 0 && attempt.resumed && !(await this.profile())?.pendingLogin;
     if (generation !== this.generation) return;
     if (rolledBack) {
@@ -923,22 +936,29 @@ export class OpenDesignAccount {
     attempt.exitCode = await new Promise<number | null>((resolve, reject) => {
       // The connector waits until the service's own authorization expiry (15 minutes) and exits; this is only a backstop.
       // A shorter limit here would cancel authorizations the user is still completing in the browser.
-      const timer = setTimeout(() => { child.kill(); reject(new SignInFailure(attempt.persisted ? 'credentials_rejected' : 'authorization_expired')); }, this.options.authorizationMs ?? 16 * 60_000);
+      const timer = setTimeout(() => { attempt.interruption = 'client_deadline'; child.kill(); reject(new SignInFailure(attempt.persisted ? 'credentials_rejected' : 'authorization_expired')); }, this.options.authorizationMs ?? 16 * 60_000);
       child.once('error', error => { clearTimeout(timer); reject(child.pid === undefined ? new SignInFailure('connector_unavailable', new ConnectorUnavailable('start_failed', error)) : new SignInFailure(failureCode(attempt, cancelled))); });
-      child.once('close', code => { clearTimeout(timer); resolve(code); });
+      child.once('close', (code, signal) => {
+        clearTimeout(timer);
+        if (generation === this.generation && !cancelled && !attempt.interruption) {
+          if (signal) attempt.interruption = 'process_signal';
+          else if (code === 130) attempt.interruption = 'connector_exit_130';
+        }
+        resolve(code);
+      });
     });
+    if (generation === this.generation && partial) record(partial);
     if (attempt.exitCode && stderrTail) {
       if (attempt.stages.some(entry => entry.endsWith(':failed:network_error'))) {
-        if (/no such host|temporary failure in name resolution/i.test(stderrTail)) attempt.networkReason = 'dns';
-        else if (/connection refused/i.test(stderrTail)) attempt.networkReason = 'connection_refused';
-        else if (/connection reset by peer/i.test(stderrTail)) attempt.networkReason = 'connection_reset';
-        else if (/i\/o timeout|deadline exceeded/i.test(stderrTail)) attempt.networkReason = 'timeout';
+        if (/no such host|temporary failure in name resolution|ENOTFOUND|EAI_AGAIN/i.test(stderrTail)) attempt.networkReason = 'dns';
+        else if (/connection refused|ECONNREFUSED/i.test(stderrTail)) attempt.networkReason = 'connection_refused';
+        else if (/connection reset by peer|ECONNRESET/i.test(stderrTail)) attempt.networkReason = 'connection_reset';
+        else if (/i\/o timeout|deadline exceeded|ETIMEDOUT/i.test(stderrTail)) attempt.networkReason = 'timeout';
       }
       const status = /API request failed with status ([45]\d{2})\b/.exec(stderrTail);
       if (status) attempt.httpStatus = Number(status[1]);
     }
     if (generation === this.generation) {
-      if (partial) record(partial);
       this.child = undefined; this.authorizationUrl = undefined; this.userCode = undefined;
     }
     return { exitCode: attempt.exitCode, cancelled };

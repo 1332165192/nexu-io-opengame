@@ -959,6 +959,9 @@ export function ModeResourceShowcase({
   onToggleAttachment,
   onPlayGame,
   onDeployGame,
+  onSurpriseMe,
+  onPreloadGameFeed,
+  surprisePreviewCovers,
   composer,
   onApplyTemplate,
   onFocusComposer,
@@ -975,6 +978,9 @@ export function ModeResourceShowcase({
   onToggleAttachment: (item: SuperAgentResourceAttachment) => boolean | void;
   onPlayGame?: (game: GameCard) => void;
   onDeployGame?: (game: GameCard) => void;
+  onSurpriseMe?: () => void;
+  onPreloadGameFeed?: () => void;
+  surprisePreviewCovers?: string[];
   composer: ReactNode;
   onApplyTemplate: () => void;
   onFocusComposer?: () => void;
@@ -1738,6 +1744,43 @@ export function ModeResourceShowcase({
           {effectiveHeroMode.subtitle && <p className="om-muted">{t(effectiveHeroMode.subtitle)}</p>}
         </div>
 
+        {mode.id === 'game' && onSurpriseMe && (() => {
+          const heroSurpriseCovers = (surprisePreviewCovers && surprisePreviewCovers.length > 0
+            ? surprisePreviewCovers
+            : heroFloatCards.map(card => card.src).filter((u): u is string => Boolean(u))
+          ).slice(0, 3);
+          return (
+            <div className="om-sa-game-surprise-wrap">
+              <Button
+                variant="plain"
+                type="button"
+                className="om-sa-game-surprise-btn"
+                data-surprise-me-trigger
+                aria-label={t('Surprise me')}
+                onPointerEnter={() => onPreloadGameFeed?.()}
+                onFocus={() => onPreloadGameFeed?.()}
+                onClick={() => onSurpriseMe()}
+              >
+                <span className="om-sa-game-surprise-confetti" aria-hidden="true">
+                  {Array.from({ length: 10 }, (_, idx) => (
+                    <span key={idx} className="om-sa-game-surprise-confetti-piece" data-piece={idx} />
+                  ))}
+                </span>
+                {heroSurpriseCovers.length > 0 && (
+                  <span className="om-sa-game-surprise-previews" aria-hidden="true">
+                    {heroSurpriseCovers.map((src, idx) => (
+                      <img key={`${src}:${idx}`} src={src} alt="" className="om-sa-game-surprise-thumb" data-slot={idx} />
+                    ))}
+                  </span>
+                )}
+                <RemixIcon name="sparkling-fill" size={15} className="om-sa-game-surprise-spark" />
+                <span>{t('Surprise me')}</span>
+                <RemixIcon name="play-fill" size={14} className="om-sa-game-surprise-play" />
+              </Button>
+            </div>
+          );
+        })()}
+
         {mode.id === 'game' && (
           <div className="om-sa-game-genre-strip" role="group" aria-label={t('Genre')}>
             {gameGenres.map(id => {
@@ -2058,6 +2101,19 @@ export function ModeResourceShowcase({
                     ]}
                   />
                 </div>
+              )}
+              {onSurpriseMe && (
+                <Button
+                  variant="plain"
+                  type="button"
+                  className="om-sa-game-bar-surprise"
+                  onPointerEnter={() => onPreloadGameFeed?.()}
+                  onFocus={() => onPreloadGameFeed?.()}
+                  onClick={() => onSurpriseMe()}
+                >
+                  <RemixIcon name="sparkling-fill" size={14} />
+                  <span>{t('Surprise me')}</span>
+                </Button>
               )}
             </div>
           ) : (

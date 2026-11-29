@@ -8,7 +8,9 @@ import * as diagnostics from '../motion/diagnostics';
 import {
   ArtifactBrowserPane,
   EXTERNAL_IFRAME_REVEAL_TIMEOUT_MS,
+  type GameFeedPaneBridge,
 } from './ArtifactBrowserPane';
+import { bundledGames } from '../motion/game/gameCatalog';
 import { GAME_STUDIO_TAB_REGISTRY } from './GameStudioTopbar';
 import { resetGamePublishStore } from './gamePublish/gamePublishStore';
 
@@ -188,20 +190,30 @@ type RenderViewerOptions = {
   onCloseTab?: (tabId: string) => void;
   onAttachBrowserAnnotation?: (attachment: any, sendImmediately?: boolean) => void;
   onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<void>;
+  gameFeed?: GameFeedPaneBridge;
 };
+
+function isGameFeedBridge(value: unknown): value is GameFeedPaneBridge {
+  return Boolean(value && typeof value === 'object' && 'currentGame' in value && 'onSurpriseMe' in value);
+}
 
 async function renderViewer(
   artifacts: SuperAgentArtifact[],
-  initialTabId = artifacts[0].id,
-  optionsOrCatalogAction?: RenderViewerOptions | ((action: { query?: string } | { id: string }) => Promise<void>),
+  initialTabId = artifacts[0]?.id ?? NEW_VIEWER_TAB_ID,
+  optionsOrCatalogAction?:
+    | RenderViewerOptions
+    | GameFeedPaneBridge
+    | ((action: { query?: string } | { id: string }) => Promise<void>),
   positionalOpenWebUrl?: (url: string) => void,
 ) {
   const options: RenderViewerOptions | undefined =
     typeof optionsOrCatalogAction === 'function'
       ? { onModelCatalogAction: optionsOrCatalogAction, ...(positionalOpenWebUrl ? { onOpenWebUrl: positionalOpenWebUrl } : {}) }
-      : positionalOpenWebUrl
-        ? { ...optionsOrCatalogAction, onOpenWebUrl: positionalOpenWebUrl }
-        : optionsOrCatalogAction;
+      : isGameFeedBridge(optionsOrCatalogAction)
+        ? { gameFeed: optionsOrCatalogAction, ...(positionalOpenWebUrl ? { onOpenWebUrl: positionalOpenWebUrl } : {}) }
+        : positionalOpenWebUrl
+          ? { ...optionsOrCatalogAction, onOpenWebUrl: positionalOpenWebUrl }
+          : optionsOrCatalogAction;
   const defaultCatalogAction = vi.fn(async (_action: { query?: string } | { id: string }) => {});
   const noop = () => {};
   let setTabExternal: ((tabId: string) => void) | null = null;
@@ -236,6 +248,7 @@ async function renderViewer(
         onOpenInMotionStudio={noop}
         onOpenInAssets={noop}
         onOpenInBrandKit={noop}
+        gameFeed={merged?.gameFeed}
       />
     );
   }
@@ -609,6 +622,60 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
     act(() => { signal('loading'); iframe.dispatchEvent(new Event('load')); signal('ready'); });
     expect(container.querySelector('[data-game-loading]')).toBeNull();
   });
+
+  it('renders GameFeedStage controls for game trials and Surprise Me triggers in tab strip and new tab view', async () => {
+    const sample = bundledGames[0];
+    const onNextGame = vi.fn();
+    const onPreviousGame = vi.fn();
+    const onSurpriseMe = vi.fn();
+    const bridge: GameFeedPaneBridge = {
+      currentGame: sample,
+      canGoPrevious: true,
+      totalPoolCount: 291,
+      transitionDirection: null,
+      cycledNotice: false,
+      onNextGame,
+      onPreviousGame,
+      onSurpriseMe,
+    };
+
+    const artifact: SuperAgentArtifact = {
+      id: `game:${sample.id}`,
+      kind: 'game-project',
+      projectId: sample.id,
+      title: sample.title,
+      url: `/motion-api/games/${sample.id}/play/index.html`,
+      createdAt: 1000,
+      updatedAt: 1000,
+      presentedAt: 1000,
+    };
+
+    await renderViewer([artifact], artifact.id, bridge);
+
+    expect(container.querySelector('[data-game-feed-stage]')).not.toBeNull();
+    expect(container.querySelector(`iframe[title="${sample.title}"]`)?.getAttribute('src')).toContain('audioBridge=1');
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Next game"]')!.click();
+      container.querySelector<HTMLButtonElement>('button[aria-label="Previous game"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-browser-game-surprise]')!.click();
+    });
+
+    expect(onNextGame).toHaveBeenCalledTimes(1);
+    expect(onPreviousGame).toHaveBeenCalledTimes(1);
+    expect(onSurpriseMe).toHaveBeenCalledTimes(1);
+
+    // Opening a new tab surfaces the "Surprise me" quick-launch card as well.
+    act(() => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="New tab"]')!.click();
+    });
+    const newTabSurprise = container.querySelector<HTMLButtonElement>('[data-newtab-game-surprise]');
+    expect(newTabSurprise).not.toBeNull();
+    act(() => {
+      newTabSurprise!.click();
+    });
+    expect(onSurpriseMe).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('ArtifactBrowserPane Game Studio mode', () => {
@@ -631,7 +698,7 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     updatedAt: 1003,
   };
 
-  it('renders a single-row Game Studio header with direct Preview/Code/Publish/Cloud tabs and full-stage Cloud console', async () => {
+  it('renders a single-row Game Studio header with direct Preview/Code/Cloud tabs, More overflow Publish, and full-stage Cloud console', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
       if (url.includes('/backend/tables')) {
@@ -680,16 +747,21 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(viewer.querySelector('.om-sa-viewer-tabs-bar')).toBeNull();
     expect(viewer.querySelector('.om-sa-game-studio-bar')).not.toBeNull();
 
-    // Direct tabs: Preview, Code, Publish, Cloud
+    // Direct primary tabs: Preview, Code, Cloud + 4th More overflow menu (Publish / Trailer)
     const tabs = [...viewer.querySelectorAll<HTMLButtonElement>('.om-sa-game-studio-tabs [role="tab"]')];
-    expect(tabs.map(tab => tab.dataset.tabId)).toEqual(['preview', 'code', 'publish', 'cloud']);
+    expect(tabs.map(tab => tab.dataset.tabId)).toEqual(['preview', 'code', 'cloud']);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
     expect(GAME_STUDIO_TAB_REGISTRY.some(item => item.id === 'cloud' && item.enabled === true)).toBe(true);
 
-    // Switching to Publish renders GamePublishPanel as full-stage studio view
-    const publishTab = tabs.find(tab => tab.dataset.tabId === 'publish')!;
-    await act(async () => publishTab.click());
-    expect(publishTab.getAttribute('aria-selected')).toBe('true');
+    // Opening the 4th More tab menu and selecting Publish renders GamePublishPanel as full-stage studio view
+    const moreBtn = viewer.querySelector<HTMLButtonElement>('.om-sa-game-studio-tabs button[data-tab-id="more"]')!;
+    expect(moreBtn).not.toBeNull();
+    expect(moreBtn.getAttribute('aria-label')).toBe('More');
+    await act(async () => moreBtn.click());
+    const publishMenuItem = document.querySelector<HTMLButtonElement>('.om-sa-game-more-menu [data-tab-id="publish"]')!;
+    expect(publishMenuItem).not.toBeNull();
+    await act(async () => publishMenuItem.click());
+    expect(moreBtn.hasAttribute('data-active')).toBe(true);
     const stage = viewer.querySelector('.om-sa-viewer-stage')!;
     expect(stage.getAttribute('data-publish-studio')).toBe('true');
     const publishPanel = viewer.querySelector('aside[aria-label="Publish panel"]');
@@ -813,7 +885,7 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(muteBtn.getAttribute('aria-pressed')).toBe('true');
     expect(muteBtn.hasAttribute('data-muted')).toBe(true);
     expect(postSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 1 }),
+      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 0.7 }),
       '*',
     );
 
@@ -826,7 +898,7 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
       }));
     });
     expect(postSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 1 }),
+      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 0.7 }),
       '*',
     );
   });
@@ -859,8 +931,10 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     const baseOpts = { studioMode: 'game' as const };
     const { rerenderOptions } = await renderViewer([MY_GAME], MY_GAME.id, baseOpts);
 
-    const publishTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="publish"]')!;
-    await act(async () => publishTab.click());
+    const moreBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tabs button[data-tab-id="more"]')!;
+    await act(async () => moreBtn.click());
+    const publishMenuItem = document.querySelector<HTMLButtonElement>('.om-sa-game-more-menu [data-tab-id="publish"]')!;
+    await act(async () => publishMenuItem.click());
     expect(container.querySelector('aside[aria-label="Publish panel"]')).not.toBeNull();
 
     await rerenderOptions({
@@ -1020,6 +1094,103 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(container.querySelector('[data-testid="mock-motion-view"]')).not.toBeNull();
     expect(container.querySelector('button[aria-label="Capture frame"]')).not.toBeNull();
     expect(container.querySelector('button[aria-label="Attach selection"]')).not.toBeNull();
+  });
+
+  it('reloads the current page on unchanged address submit and opens a search tab for new non-URL queries', async () => {
+    const onOpenWebUrl = vi.fn();
+    await renderViewer([EXTERNAL_TENNIS, WEB_REF_ARTIFACT], EXTERNAL_TENNIS.id, {
+      studioMode: 'game',
+      onOpenWebUrl,
+    });
+
+    const iframeBefore = container.querySelector<HTMLIFrameElement>('iframe[title="Tennis (Go Wild)"]')!;
+    expect(iframeBefore).not.toBeNull();
+
+    // 1. Submitting unchanged external game host reloads only the current preview iframe without opening a web tab
+    const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+    await act(async () => switcher.click());
+    const input = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    expect(input.value).toBe('tennis.sixfingerpunch.com');
+    await act(async () => {
+      input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(onOpenWebUrl).not.toHaveBeenCalled();
+    const iframeAfter = container.querySelector<HTMLIFrameElement>('iframe[title="Tennis (Go Wild)"]')!;
+    expect(iframeAfter).not.toBe(iframeBefore);
+
+    // 2. Typing new non-URL search text (including version-like strings) opens a new search-engine tab
+    await act(async () => switcher.click());
+    const input2 = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input2, 'v1.2 pixel game');
+      input2.dispatchEvent(new Event('input', { bubbles: true }));
+      input2.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(onOpenWebUrl).toHaveBeenCalledWith('https://www.bing.com/search?q=v1.2%20pixel%20game');
+
+    onOpenWebUrl.mockClear();
+    await act(async () => switcher.click());
+    const input3 = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input3, 'v1.2');
+      input3.dispatchEvent(new Event('input', { bubbles: true }));
+      input3.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(onOpenWebUrl).toHaveBeenCalledWith('https://www.bing.com/search?q=v1.2');
+  });
+
+  it('reloads an active web tab via browser command when submitting its unchanged URL', async () => {
+    const onOpenWebUrl = vi.fn();
+    await renderViewer([WEB_REF_ARTIFACT], WEB_REF_ARTIFACT.id, {
+      studioMode: 'game',
+      onOpenWebUrl,
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    webCommandSpy.mockClear();
+
+    const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+    await act(async () => switcher.click());
+    const input = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    expect(input.value).toBe('https://example.com/docs');
+
+    await act(async () => {
+      input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(webCommandSpy).toHaveBeenCalledWith('reload', undefined);
+    expect(onOpenWebUrl).not.toHaveBeenCalled();
+
+    // Case-sensitive path changes must navigate instead of treating the URL as unchanged
+    webCommandSpy.mockClear();
+    await act(async () => switcher.click());
+    const caseInput = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(caseInput, 'https://example.com/Docs');
+      caseInput.dispatchEvent(new Event('input', { bubbles: true }));
+      caseInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(webCommandSpy).not.toHaveBeenCalled();
+    expect(onOpenWebUrl).toHaveBeenCalledWith('https://example.com/Docs');
+
+    // On a subpage, cosmetic scheme/host case or trailing slash differences reload the subpage instead of opening a duplicate tab
+    onOpenWebUrl.mockClear();
+    const mockBrowser = container.querySelector<HTMLElement>('[data-testid="mock-web-browser"]')!;
+    await act(async () => mockBrowser.click());
+    await act(async () => switcher.click());
+    const subpageInput = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    expect(subpageInput.value).toBe('https://example.com/docs/subpage');
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(subpageInput, 'HTTPS://EXAMPLE.COM/docs/subpage/');
+      subpageInput.dispatchEvent(new Event('input', { bubbles: true }));
+      subpageInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(webCommandSpy).toHaveBeenCalledWith('reload', undefined);
+    expect(onOpenWebUrl).not.toHaveBeenCalled();
   });
 
   it('enhances Code editor with search, collapse all, multi-tabs, download, and Reference file in chat, plus switcher Cloud semantic search', async () => {

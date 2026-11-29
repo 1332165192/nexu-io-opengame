@@ -30,6 +30,7 @@ import {
   type GameHandoff,
 } from '../../../../shared/game-contract';
 import { motionApi } from '../useWorkspace';
+import { injectGameAudioBridgeText } from './gameAudioPref';
 import { isLocalGamePreviewUrl } from '../../../../shared/local-game-preview';
 
 export const genreLabels: Record<GameGenre, string> = gameGenreLabels;
@@ -151,18 +152,136 @@ export function isIsolatedGameFrame(url: string | null): boolean {
   return Boolean(url && isLocalGamePreviewUrl(url) && new URL(url).origin !== window.location.origin);
 }
 
+const previewOriginCache = new Map<string, string | null>();
+const previewOriginPending = new Map<string, Promise<string | null>>();
+const previewWarmSent = new Set<string>();
+
+function applyPreviewOrigin(originHref: string | null, path: string): string {
+  if (originHref && isIsolatedGameFrame(originHref)) {
+    const preview = new URL(originHref);
+    const original = new URL(path, window.location.href);
+    preview.search = original.search;
+    preview.hash = original.hash;
+    return preview.href;
+  }
+  return path;
+}
+
+function sendPreviewWarmPing(id: string): void {
+  if (!id || previewWarmSent.has(id)) return;
+  previewWarmSent.add(id);
+  void motionApi<{ url: string | null }>(`/games/${encodeURIComponent(id)}/preview-url?warm=1`)
+    .catch(() => {
+      previewWarmSent.delete(id);
+    });
+}
+
+function fetchPreviewOrigin(id: string, warm = false): Promise<string | null> {
+  if (previewOriginCache.has(id)) {
+    if (warm && !previewWarmSent.has(id)) sendPreviewWarmPing(id);
+    return Promise.resolve(previewOriginCache.get(id) ?? null);
+  }
+  const existing = previewOriginPending.get(id);
+  if (existing) {
+    if (warm && !previewWarmSent.has(id)) sendPreviewWarmPing(id);
+    return existing;
+  }
+  if (warm) previewWarmSent.add(id);
+  const query = warm ? '?warm=1' : '';
+  const pending = motionApi<{ url: string | null }>(`/games/${encodeURIComponent(id)}/preview-url${query}`)
+    .then(({ url }) => {
+      const resolved = url && isIsolatedGameFrame(url) ? url : null;
+      previewOriginCache.set(id, resolved);
+      previewOriginPending.delete(id);
+      return resolved;
+    })
+    .catch(() => {
+      if (warm) previewWarmSent.delete(id);
+      previewOriginPending.delete(id);
+      return null;
+    });
+  previewOriginPending.set(id, pending);
+  return pending;
+}
+
+export function getCachedGameFrameUrl(id: string, path: string): string | null {
+  if (!previewOriginCache.has(id)) return null;
+  return applyPreviewOrigin(previewOriginCache.get(id) ?? null, path);
+}
+
+export function prefetchGameFrameUrl(id: string, options?: { warm?: boolean }): void {
+  if (!id) return;
+  const warm = Boolean(options?.warm);
+  if (warm) {
+    if (previewOriginCache.has(id) && previewWarmSent.has(id)) return;
+    void fetchPreviewOrigin(id, true);
+    return;
+  }
+  if (previewOriginCache.has(id) || previewOriginPending.has(id)) return;
+  void fetchPreviewOrigin(id, false);
+}
+
 export async function resolveGameFrameUrl(id: string, path: string) {
   try {
-    const { url } = await motionApi<{ url: string | null }>(`/games/${encodeURIComponent(id)}/preview-url`);
-    if (url && isIsolatedGameFrame(url)) {
-      const preview = new URL(url);
-      const original = new URL(path, window.location.href);
-      preview.search = original.search;
-      preview.hash = original.hash;
-      return preview.href;
-    }
+    const originHref = await fetchPreviewOrigin(id);
+    return applyPreviewOrigin(originHref, path);
   } catch { /* Older or offline Studio servers still have the default sandbox. */ }
   return path;
+}
+
+export type GameLoadPhase =
+  | 'idle'
+  | 'cached'
+  | 'downloading'
+  | 'verifying'
+  | 'extracting'
+  | 'ready'
+  | 'failed';
+
+export interface GameLoadStatus {
+  id: string;
+  phase: GameLoadPhase;
+  downloadedBytes: number;
+  totalBytes: number;
+  bytesPerSec: number;
+  attempt: number;
+  cached: boolean;
+  error?: string;
+}
+
+/** Read current hosted bundle download/extraction progress without triggering a download. */
+export async function fetchGameLoadStatus(id: string): Promise<GameLoadStatus | null> {
+  if (!id) return null;
+  try {
+    const response = await fetch(`/motion-api/games/${encodeURIComponent(id)}/load-status`, {
+      cache: 'no-store',
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as Partial<GameLoadStatus> | null;
+    if (!data || typeof data.phase !== 'string') return null;
+    return {
+      id: typeof data.id === 'string' ? data.id : id,
+      phase: data.phase,
+      downloadedBytes: Number(data.downloadedBytes) || 0,
+      totalBytes: Number(data.totalBytes) || 0,
+      bytesPerSec: Number(data.bytesPerSec) || 0,
+      attempt: Number(data.attempt) || 0,
+      cached: Boolean(data.cached),
+      ...(typeof data.error === 'string' ? { error: data.error } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Abort and reset any in-progress or failed bundle download so a user retry starts clean. */
+export async function resetGameLoad(id: string): Promise<void> {
+  if (!id) return;
+  try {
+    await fetch(`/motion-api/games/${encodeURIComponent(id)}/load-reset`, { method: 'POST' });
+  } catch {
+    /* Ignore transient reset failures when retrying locally. */
+  }
 }
 
 /** Resolve a playable URL. Service URLs go through the Studio proxy; bundled pages become blob URLs. */
@@ -173,7 +292,7 @@ export async function playableUrl(game: GameCard) {
     if (!load) throw new Error('Start the local game service to play this template.');
     const html = await load();
     if (needsGameService(html)) throw new Error('Start the local game service to play this template.');
-    return URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    return URL.createObjectURL(new Blob([injectGameAudioBridgeText(html)], { type: 'text/html' }));
   }
   const path = game.playUrl.replace(/^\/api\//, '/motion-api/');
   return game.source === 'template' && !game.multiplayer ? resolveGameFrameUrl(game.id, path) : path;

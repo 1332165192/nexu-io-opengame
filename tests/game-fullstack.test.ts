@@ -213,7 +213,11 @@ test('per-game isolation: disjoint ports/slugs, 404 protection on backend/, publ
     entryPath: 'index.html',
   });
   assert.equal(bundle.files.some(f => f.file.startsWith('backend')), false);
-  assert.equal(bundle.files.some(f => f.file === 'sdk/game-bridge.js'), true);
+  const hasSdkFileOrBundledBridge = bundle.files.some(f => f.file === 'sdk/game-bridge.js')
+    || bundle.files.some(
+      f => /\.(?:m?js|html?)$/i.test(f.file) && f.data.toString('utf8').includes('submit-score-verify'),
+    );
+  assert.equal(hasSdkFileOrBundledBridge, true);
 
   // Prerequisites missing surfaced honestly without falling back to a fake Node store
   const statusRes = await apiJson(`${origin}/api/games/${gameId1}/backend/status`);

@@ -214,11 +214,11 @@ describe('GameCloudPanel', () => {
     });
     expect(container.querySelector('.om-sa-cloud-runtime-bar')).toBeNull();
 
-    // Clicking the global sidebar Setup Required indicator jumps to OS & Runtime where the runtime bar lives.
-    const globalSetupPill = container.querySelector<HTMLButtonElement>('.om-sa-cloud-pill-btn');
-    expect(globalSetupPill).not.toBeNull();
+    // Clicking the global sidebar status footer jumps to OS & Runtime where the runtime bar lives.
+    const globalSetupBtn = container.querySelector<HTMLButtonElement>('.om-sa-cloud-footer-status');
+    expect(globalSetupBtn).not.toBeNull();
     act(() => {
-      globalSetupPill?.click();
+      globalSetupBtn?.click();
     });
     expect(container.querySelector('.om-sa-cloud-runtime-bar')).not.toBeNull();
 

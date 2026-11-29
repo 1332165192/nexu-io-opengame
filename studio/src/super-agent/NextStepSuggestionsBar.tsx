@@ -101,7 +101,7 @@ export function NextStepSuggestionsBar({
         onWheel={handleWheel}
       >
         {suggestions.map(item => (
-          <Tooltip key={item.id} label={item.query}>
+          <Tooltip key={item.id} label={item.label} description={item.query} delay={300}>
             <Button
               variant="plain"
               type="button"
