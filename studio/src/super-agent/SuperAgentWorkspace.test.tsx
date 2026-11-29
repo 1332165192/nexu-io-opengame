@@ -2222,7 +2222,7 @@ async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', loo
   const publish = () => container.querySelector<HTMLButtonElement>('.om-sa-publish-trigger');
   await vi.waitFor(() => expect(publish()).toBeTruthy());
   await act(async () => publish()!.click());
-  const douyin = panel()!.querySelector<HTMLElement>('[role="radio"][aria-label="Douyin Mini Game"]');
+  const douyin = panel()!.querySelector<HTMLButtonElement>('.om-gp-platform-card[data-platform-id="douyin-minigame"] .om-gp-platform-action-btn');
   expect(douyin).toBeTruthy();
   await act(async () => douyin!.click());
 
@@ -9064,7 +9064,7 @@ it('opens the Artifact Viewer publish panel directly from the game deliverable h
     await flush();
     expect(publishPanel()).toBeTruthy();
   }, { timeout: 3000 });
-  expect(publishPanel()?.querySelector('[role="radio"][aria-label="WeChat Mini Game"]')).toBeTruthy();
+  expect(publishPanel()?.querySelector('.om-gp-platform-card[data-platform-id="wechat"]')).toBeTruthy();
   expect(cardPublishBtn()?.getAttribute('aria-pressed')).toBe('true');
   expect(viewerPublishBtn()?.getAttribute('aria-pressed')).toBe('true');
 
@@ -9209,10 +9209,8 @@ it('handles mode switching, tab release, publish state cleanup, and session tran
     await flush();
     expect(container.querySelector('.om-sa-viewer')?.getAttribute('data-studio-mode')).toBe('game');
   }, { timeout: 3000 });
-  const moreTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tabs button[data-tab-id="more"]')!;
-  await act(async () => moreTab.click());
-  const publishMenuItem = document.querySelector<HTMLButtonElement>('.om-sa-game-more-menu [data-tab-id="publish"]')!;
-  await act(async () => publishMenuItem.click());
+  const publishTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="publish"]')!;
+  await act(async () => publishTab.click());
   await flush();
   expect(container.querySelector('aside[aria-label="Publish panel"]')).toBeTruthy();
 
