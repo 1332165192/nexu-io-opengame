@@ -81,7 +81,7 @@ import {
 import { fileAttachmentIcon, resourceIcon } from './ResourcePickerDialog';
 import { GamePublishPanel } from './gamePublish/GamePublishPanel';
 import { buildGamePublishOpenInput, isTrialGameArtifact, resolveGameCloudTarget, resolvePublishableGameId } from './gamePublish/gamePublishEntry';
-import { gamePublishActions, useGamePublishSession, type GamePublishChooseOptions } from './gamePublish/gamePublishStore';
+import { gamePublishActions, useGamePublishSession } from './gamePublish/gamePublishStore';
 import { GameStudioTopbar, type GameStudioTabId } from './GameStudioTopbar';
 import {
   captureSuperAgentPreviewSnapshot,
@@ -2084,7 +2084,6 @@ export function ArtifactBrowserPane({
   onClosePane,
   onAttachArtifact,
   onUseGameInAgent,
-  onChooseDouyin,
   pendingDeployArtifactId,
   onConsumeDeployRequest,
   pendingCodeFile,
@@ -2124,7 +2123,6 @@ export function ArtifactBrowserPane({
   onClosePane: () => void;
   onAttachArtifact: (artifact: SuperAgentArtifact) => void;
   onUseGameInAgent?: (artifact: SuperAgentArtifact) => void;
-  onChooseDouyin?: (artifactId: string, options: GamePublishChooseOptions) => void;
   pendingDeployArtifactId?: string | null;
   onConsumeDeployRequest?: () => void;
   pendingCodeFile?: { artifactId: string; filePath: string; seq: number } | null;
@@ -4307,7 +4305,6 @@ export function ArtifactBrowserPane({
             artifactId={activeArtifact.id}
             coverUrl={`/motion-api/games/${encodeURIComponent(publishGameId)}/play/assets/cover.png`}
             presentation={isGameStudio ? 'studio' : 'drawer'}
-            onChooseDouyin={onChooseDouyin}
             onNotify={onNotify}
           />
         )}

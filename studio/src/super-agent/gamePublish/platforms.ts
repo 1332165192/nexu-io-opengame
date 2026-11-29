@@ -172,7 +172,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
       {
         kind: 'package',
         packageTarget: 'xiaohongshu',
-        short: 'Package',
+        short: 'Download',
         title: 'Download the offline package',
         why: 'Xiaohongshu does not allow inline scripts, so the scripts are moved into files.',
         todo: ['Download the zip'],
@@ -206,7 +206,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
       {
         kind: 'package',
         packageTarget: 'douyin',
-        short: 'Package',
+        short: 'Download',
         title: 'Download the package',
         why: 'Interactive Space takes a zip with index.html at the root, up to 8 MB.',
         todo: ['Download the zip'],
@@ -241,7 +241,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
       {
         kind: 'package',
         packageTarget: 'itch',
-        short: 'Package',
+        short: 'Download',
         title: 'Download the HTML5 zip',
         why: 'itch.io plays HTML5 games from a zip with index.html at the root.',
         todo: ['Download the zip'],
@@ -297,18 +297,11 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
     badge: 'Ad',
     steps: [
       {
-        short: 'Network',
-        title: 'Which ad network?',
-        why: 'You decide where to advertise; the package follows that network\'s rules.',
-        todo: ['Choose one ad network'],
+        short: 'Configure',
+        title: 'Configure ad export',
+        why: 'Pick an ad network and add at least one store link for the download button.',
+        todo: [],
         pick: PLAYABLE_NETWORKS.map(network => network.name),
-        cta: 'Next step',
-      },
-      {
-        short: 'Store links',
-        title: 'Add your store links',
-        why: 'Only you know where players should download the app. The store button opens these links.',
-        todo: ['Paste the App Store link', 'Paste the Google Play link'],
         fields: [
           { label: 'iOS App Store link', placeholder: 'https://apps.apple.com/app/id…' },
           { label: 'Google Play link', placeholder: 'https://play.google.com/store/apps/details?id=…' },
@@ -319,8 +312,8 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
         kind: 'package',
         packageTarget: 'playable',
         short: 'Download',
-        title: 'Check and download',
-        why: 'Checked against the network rules on the file you download. Upload it in your ad account and preview it there.',
+        title: 'Download the playable ad',
+        why: 'Upload it in your ad account and preview it there before going live.',
         todo: ['Download the package', 'Upload it in your ad network console and preview it there'],
         cta: 'I downloaded it',
       },

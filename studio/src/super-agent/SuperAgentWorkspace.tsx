@@ -48,6 +48,7 @@ import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
 import { savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
 import { ConversationSidebar } from './ConversationSidebar';
+import { gamePublishActions } from './gamePublish/gamePublishStore';
 import { useReadTaskResults } from './useReadTaskResults';
 import type { ComposerCommandId } from './ComposerMentionMenu';
 import { ConversationStream, type AgentSelection } from './ConversationStream';
@@ -78,7 +79,6 @@ import {
   updateSuperAgentChat,
   updateSuperAgentQueuedMessage,
 } from './superAgentClient';
-import { gamePublishActions, gamePublishSessionFor, type GamePublishChooseOptions } from './gamePublish/gamePublishStore';
 import './superAgent.css';
 
 function modeChatIntent(mode?: SuperAgentCreationModeId | null): SuperAgentIntent | undefined {
@@ -480,15 +480,6 @@ export function SuperAgentWorkspace({
     return extras.length ? [...chatArtifacts.artifacts, ...extras] : chatArtifacts.artifacts;
   }, [chatArtifacts.artifacts, previewArtifacts]);
   const [pendingDeployArtifactId, setPendingDeployArtifactId] = useState<string | null>(null);
-  const publishLookupRef = useRef(0);
-  const pendingDouyinPublishRef = useRef<{
-    sourceChatId: string | null;
-    chatId: string;
-    sourceArtifactId: string;
-    artifactId: string;
-    options: GamePublishChooseOptions;
-    reachedDestination?: boolean;
-  } | null>(null);
   const [pendingCodeFile, setPendingCodeFile] = useState<{ artifactId: string; filePath: string; seq: number } | null>(null);
   const handledRequestedGameRef = useRef<string | null>(null);
 
@@ -1782,79 +1773,6 @@ export function SuperAgentWorkspace({
     }
   }, [handlePlayGame]);
 
-  const continueDouyinPublish = useCallback((sourceArtifactId: string, artifactId: string, targetChatId: string | null, options: GamePublishChooseOptions) => {
-    const session = gamePublishSessionFor(sourceArtifactId);
-    if (!session?.open || session.view !== 'list') return;
-    const { gameId, gameTitle, orientation, link, linkToo } = session;
-    if (artifactId !== sourceArtifactId) gamePublishActions.close(sourceArtifactId);
-    gamePublishActions.open({ artifactId, chatId: targetChatId, gameId, gameTitle, orientation, link });
-    gamePublishActions.setLinkToo(artifactId, linkToo);
-    if (targetChatId) {
-      setOpenTabIds(ids => ids.includes(artifactId) ? ids : [...ids, artifactId]);
-      setActiveTabId(artifactId);
-      setViewerOpen(true);
-    }
-    gamePublishActions.choose(artifactId, 'douyin-minigame', options);
-  }, []);
-
-  const handleChooseDouyin = async (sourceArtifactId: string, options: GamePublishChooseOptions) => {
-    const session = gamePublishSessionFor(sourceArtifactId);
-    if (!session?.open || session.view !== 'list') return;
-    const sourceChatId = chatId;
-    const sourceTabId = activeTabId;
-    const lookup = ++publishLookupRef.current;
-    pendingDouyinPublishRef.current = null;
-    const stillCurrent = () => lookup === publishLookupRef.current
-      && routedChatIdRef.current === sourceChatId
-      && activeTabIdRef.current === sourceTabId
-      && gamePublishSessionFor(sourceArtifactId)?.open
-      && gamePublishSessionFor(sourceArtifactId)?.view === 'list';
-    try {
-      const { conversations: linked } = await listSuperAgentChats(session.gameId);
-      if (!stillCurrent()) return;
-      if (!linked.length) {
-        continueDouyinPublish(sourceArtifactId, sourceArtifactId, null, options);
-        return;
-      }
-      const { conversation } = await getSuperAgentChat(linked[0].id, { fresh: true });
-      if (!stillCurrent()) return;
-      const artifact = conversation.artifacts.find(item => item.kind === 'game-project' && item.projectId === session.gameId);
-      if (!artifact) {
-        continueDouyinPublish(sourceArtifactId, sourceArtifactId, null, options);
-        return;
-      }
-      if (conversation.id === sourceChatId && activeChat?.id === conversation.id) {
-        continueDouyinPublish(sourceArtifactId, artifact.id, conversation.id, options);
-        return;
-      }
-      pendingDouyinPublishRef.current = { sourceChatId, chatId: conversation.id, sourceArtifactId, artifactId: artifact.id, options };
-      onChatIdChange(conversation.id);
-    } catch {
-      if (!stillCurrent()) return;
-      pendingDouyinPublishRef.current = null;
-      continueDouyinPublish(sourceArtifactId, sourceArtifactId, null, options);
-      showToast(t('Could not load the game’s conversation. Continue in the publish panel.'), 'error');
-    }
-  };
-
-  useEffect(() => {
-    if (!active) {
-      publishLookupRef.current += 1;
-      pendingDouyinPublishRef.current = null;
-      return;
-    }
-    const pending = pendingDouyinPublishRef.current;
-    if (!pending) return;
-    if (chatId !== pending.chatId) {
-      if (pending.reachedDestination || chatId !== pending.sourceChatId) pendingDouyinPublishRef.current = null;
-      return;
-    }
-    pending.reachedDestination = true;
-    if (activeChat?.id !== pending.chatId) return;
-    pendingDouyinPublishRef.current = null;
-    continueDouyinPublish(pending.sourceArtifactId, pending.artifactId, pending.chatId, pending.options);
-  }, [active, chatId, activeChat?.id, continueDouyinPublish]);
-
   const handleResumeAfterAccount = async (card: SuperAgentActionCard, { plan, key }: { plan?: string; key: string }) => {
     // One stable requestId per card instance: a retry after a lost response replays instead of enqueueing twice.
     let requestId = resumeRequestIds.current.get(key);
@@ -2698,7 +2616,6 @@ export function SuperAgentWorkspace({
               }}
               onAttachArtifact={handleAttachArtifact}
               onUseGameInAgent={artifact => void handleUseGameInAgent(artifact)}
-              onChooseDouyin={(artifactId, options) => void handleChooseDouyin(artifactId, options)}
               pendingDeployArtifactId={pendingDeployArtifactId}
               onConsumeDeployRequest={() => setPendingDeployArtifactId(null)}
               pendingCodeFile={pendingCodeFile}

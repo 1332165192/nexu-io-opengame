@@ -6,13 +6,12 @@ import { useAccountSummary } from '../../motion/AccountSettings';
 import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, newCampaignEntryId, useBlackFridayActive } from '../../motion/campaignAttribution';
 import { readAccountPlan, useCheckoutReturnRefresh } from '../../motion/entitlementAttribution';
 import { reportEntitlementGateClick, reportEntitlementGateView } from '../../motion/pageTracking';
-import { gamePublishActions, useGamePublishSession, type GamePublishChooseOptions, type GamePublishSession } from './gamePublishStore';
-import { GamePublishResultAction } from './GamePublishThread';
+import { gamePublishActions, useGamePublishSession, type GamePublishSession } from './gamePublishStore';
 import { ENABLED_PUBLISH_PLATFORMS, GAME_PUBLISH_PLATFORMS, gamePublishPlatform, type GamePublishPlatform, type GamePublishPlatformId } from './platforms';
 import { ChoiceTiles } from '../../components/ui/ChoiceTiles';
 import { PlatformIcon } from '../../../../packages/design-system/react/PlatformIcon';
 import { CompactLink, WechatProgress } from './WechatProgress';
-import { PlatformInlineControls, PlatformProgress } from './PlatformStepControls';
+import { PlatformStepFlow } from './PlatformStepControls';
 import { useOpenDesignPublishSignIn } from './useOpenDesignPublishSignIn';
 import './gamePublish.css';
 
@@ -20,14 +19,13 @@ type Notify = (message: string, tone?: 'info' | 'error') => void;
 
 /**
  * Right-hand publish panel, docked inside the Artifact viewer next to the game preview.
- * Fixed position and height; one step at a time. Real work (OpenDesign link, packages) reports
- * its real result; console steps record what the user says they did.
+ * Fixed position and height; all non-WeChat platforms complete end-to-end inside this panel
+ * without touching the conversation stream, while WeChat mirrors local-service progress.
  */
-export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer', onChooseDouyin, onNotify }: {
+export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer', onNotify }: {
   artifactId: string;
   coverUrl?: string;
   presentation?: 'drawer' | 'studio';
-  onChooseDouyin?: (artifactId: string, options: GamePublishChooseOptions) => void;
   onNotify?: Notify;
 }) {
   const { t } = useI18n();
@@ -78,8 +76,7 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
       onChange={id => {
         if (!id) return;
         const options = !account && !accountError ? { deferLink: true } : { signedIn: account?.state === 'signed-in' };
-        if (id === 'douyin-minigame' && onChooseDouyin) onChooseDouyin(artifactId, options);
-        else gamePublishActions.choose(artifactId, id, options);
+        gamePublishActions.choose(artifactId, id, options);
       }}
     />
   );
@@ -91,7 +88,7 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
   let head: ReactNode;
 
   if (platform?.id === 'wechat' && session.view !== 'list') {
-    // WeChat is guided by the Agent in the conversation; the panel only shows where things stand.
+    // WeChat Mini Game runs end-to-end inside the right-hand publish panel (4-step stepper).
     head = header(t(platform.name), { label: t('Platforms'), onClick: () => gamePublishActions.showList(artifactId) });
     body = <WechatProgress session={session} onNotify={onNotify} />;
     foot = (
@@ -116,15 +113,9 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
       </>
     );
   } else {
-    // Without a conversation, the same step controls stay beside the game preview.
+    // All 7 non-WeChat platforms run end-to-end inside the right-hand publish panel.
     head = header(t(platform.name), { label: t('Platforms'), onClick: () => gamePublishActions.showList(artifactId) });
-    body = (
-      <>
-        {!session.chatId && <PlatformInlineControls session={session} onNotify={onNotify} />}
-        <PlatformProgress session={session} onNotify={onNotify} />
-        {session.view === 'result' && <GamePublishResultAction action={platform.resultAction} href={platform.resultHref} />}
-      </>
-    );
+    body = <PlatformStepFlow session={session} onNotify={onNotify} />;
     foot = session.view === 'result' ? (
       <>
         <Button variant="plain" type="button" className="om-gp-secondary" onClick={() => gamePublishActions.showList(artifactId)}>{t('Publish to another platform')}</Button>

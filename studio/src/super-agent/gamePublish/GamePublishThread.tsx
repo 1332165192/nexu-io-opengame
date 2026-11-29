@@ -5,9 +5,7 @@ import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { downloadPackage } from './gamePackage';
 import { gamePublishActions, useGamePublishSession, useGamePublishThread, usePublishForChat, type GamePublishThreadEntry } from './gamePublishStore';
-import { CompactLink, hasWechatInlineControls, WechatInlineControls } from './WechatProgress';
-import { PlatformInlineControls } from './PlatformStepControls';
-import { gamePublishPlatform } from './platforms';
+import { CompactLink } from './WechatProgress';
 import { useOpenDesignPublishSignIn } from './useOpenDesignPublishSignIn';
 import './gamePublish.css';
 
@@ -54,10 +52,10 @@ export function GamePublishTurnEntries({ entries, activeInline, onOpenPanel, onN
 }
 
 /**
- * Active publish controls and current-turn receipts rendered directly below the conversation.
- * Historical entries anchored to earlier turns stay with their originating turn in ExecutionTimeline.
+ * Publish activity rendered below the conversation when any chat-anchored entries exist.
+ * All 8 platforms now run completely inside the right-hand publish panel so the chat stays clean.
  */
-export function GamePublishThread({ chatId, messages, entries: entriesOverride, onOpenPanel, onNotify }: {
+export function GamePublishThread({ chatId, entries: entriesOverride, onOpenPanel, onNotify }: {
   chatId: string | null | undefined;
   messages?: readonly SuperAgentMessage[];
   entries?: readonly GamePublishThreadEntry[];
@@ -70,72 +68,17 @@ export function GamePublishThread({ chatId, messages, entries: entriesOverride, 
   const active = usePublishForChat(chatId);
   const endRef = useRef<HTMLDivElement>(null);
 
-  // Refresh WeChat publish status whenever the Agent finishes a reply, so inline controls
-  // (.key chooser, preview QR) still appear even after the user hides the right-hand publish panel.
-  const wechatArtifactId = active?.platformId === 'wechat' ? active.artifactId : undefined;
-  const wechatPanelOpen = Boolean(active?.open);
-  const lastCompletedAssistantId = messages?.findLast(
-    message => message.role === 'assistant' && message.status !== 'streaming',
-  )?.id;
-  const lastWechatRefreshRef = useRef<{ artifactId?: string; messageId?: string }>({});
-  useEffect(() => {
-    if (!wechatArtifactId) {
-      lastWechatRefreshRef.current = {};
-      return;
-    }
-    const prev = lastWechatRefreshRef.current;
-    const switchedArtifact = prev.artifactId !== wechatArtifactId;
-    const messageAdvanced = Boolean(lastCompletedAssistantId && prev.messageId !== lastCompletedAssistantId);
-    lastWechatRefreshRef.current = { artifactId: wechatArtifactId, messageId: lastCompletedAssistantId };
-    if (switchedArtifact) {
-      if (!wechatPanelOpen) void gamePublishActions.refreshWechat(wechatArtifactId);
-      return;
-    }
-    if (messageAdvanced) {
-      void gamePublishActions.refreshWechat(wechatArtifactId);
-    }
-  }, [wechatArtifactId, wechatPanelOpen, lastCompletedAssistantId]);
-
   const lastEntry = entries.at(-1);
   const entryKey = lastEntry
     ? `${lastEntry.id}:${lastEntry.kind === 'agent' ? lastEntry.lines.length : lastEntry.kind === 'link' ? lastEntry.state : 0}`
     : '';
-  const activeKey = active
-    ? `${active.platformId ?? ''}:${active.stepIndex}:${active.package?.state ?? ''}:${active.toolCheck?.state ?? ''}:${active.wechat?.status?.current ?? ''}:${active.wechat?.status?.preview?.createdAt ?? ''}`
-    : '';
-  const progressKey = `${entryKey}|${activeKey}`;
-  // Keep the newest publish activity and active step controls in view, like new Agent messages.
   useEffect(() => {
-    if (progressKey !== '|') endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [progressKey]);
+    if (entryKey) endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  }, [entryKey]);
 
-  const hasActiveStep = Boolean(active && (
-    active.platformId === 'wechat'
-      ? hasWechatInlineControls(active)
-      : active.view === 'step' && Boolean(gamePublishPlatform(active.platformId))
-  ));
-  if (!entries.length && !hasActiveStep) return null;
-
-  const isDouyinGuided = active?.platformId === 'douyin-minigame';
-  const requestedAt = active?.guideRequestedAt;
-  const platform = isDouyinGuided ? gamePublishPlatform(active.platformId) : undefined;
-  const step = active && platform?.steps[active.stepIndex];
-  const heading = active && platform && step ? t('Step {current} of {total} · {name}', {
-    current: active.stepIndex + 1, total: platform.steps.length, name: t(step.title),
-  }).replace(/\s/g, '') : undefined;
-  const stepReply = heading && requestedAt !== undefined ? messages?.findLast(message => {
-    if (message.role !== 'assistant' || message.status === 'streaming' || message.createdAt < requestedAt) return false;
-    const [firstLine, ...body] = message.text.trim().split(/\r?\n/);
-    return firstLine.replace(/[\s#*_]/g, '') === heading && body.some(line => line.trim());
-  }) : undefined;
-  const activeStep = hasActiveStep && active
-    ? (active.platformId === 'wechat'
-      ? <WechatInlineControls session={active} />
-      : <PlatformInlineControls session={active} stepReplyText={stepReply?.text} onNotify={onNotify} />)
-    : null;
+  if (!entries.length) return null;
   return (
     <div className="om-gp-thread" aria-label={t('Publish activity')}>
-      {activeStep}
       {entries.map(entry => <ThreadEntry key={entry.id} entry={entry} activeInline={Boolean(active)} onOpenPanel={onOpenPanel} onNotify={onNotify} />)}
       <div ref={endRef} />
     </div>
@@ -263,7 +206,7 @@ function ThreadEntry({ entry, activeInline, onOpenPanel: _onOpenPanel, onNotify 
 }
 
 /** Gentle post-publish hook for guests: turn the completed game into an instant shareable play link while waiting for platform review. */
-function PostPublishSignInHook({ artifactId, onNotify }: { artifactId: string; onNotify?: Notify }) {
+export function PostPublishSignInHook({ artifactId, onNotify }: { artifactId: string; onNotify?: Notify }) {
   const { t } = useI18n();
   const session = useGamePublishSession(artifactId);
   const { account, signedIn, authorizing, signingIn, startSignIn } = useOpenDesignPublishSignIn(artifactId, onNotify, 'game_publish_post_signin', Boolean(session && !session.linkUrl));
