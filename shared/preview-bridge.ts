@@ -544,15 +544,26 @@ window.addEventListener('pagehide',function(){
   state.hidden=true;
   applyAudio();
 });
+var bridgeToken='';
+try{
+  var qs=window.location&&typeof window.location.search==='string'?window.location.search:'';
+  if(qs&&typeof URLSearchParams==='function'){bridgeToken=new URLSearchParams(qs).get('omBridge')||'';}
+}catch(_){}
 window.addEventListener('message',function(ev){
   if(ev.source!==window.parent)return;
   var d=ev.data;
-  if(!d||typeof d!=='object'||(d.type!=='vela:game-audio'&&d.type!=='om:game-audio'))return;
+  if(!d||typeof d!=='object')return;
+  if(d.type==='om:preview-audio'){
+    if(bridgeToken&&d.token!==bridgeToken)return;
+  }else if(d.type!=='vela:game-audio'&&d.type!=='om:game-audio'){
+    return;
+  }
   if(typeof d.muted==='boolean')state.muted=d.muted;
   if(typeof d.volume==='number'&&Number.isFinite(d.volume))state.volume=clamp(d.volume);
   applyAudio();
 });
 try{window.parent.postMessage({type:'vela:game-audio-ready'},'*');}catch(_){}
+try{window.parent.postMessage({type:'om:audio-guard-ready'},'*');}catch(_){}
 })();
 </script>`;
 }

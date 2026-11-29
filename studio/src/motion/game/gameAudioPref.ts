@@ -61,7 +61,6 @@ export function postGameAudioState(
   const volume = clampVolume(pref.volume);
   try {
     win.postMessage({ type: 'vela:game-audio', muted, volume }, '*');
-    win.postMessage({ type: 'om:preview-audio', muted, volume }, '*');
   } catch {
     /* Cross-origin or unloading frames may reject postMessage. */
   }
