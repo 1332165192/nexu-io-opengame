@@ -38,9 +38,10 @@ async function readStorageAsync(key) {
     // Fall back to sandboxed preview storage relay.
   }
   const relay = getBridgeStorageRelay();
-  if (relay && typeof relay.getItem === 'function') {
+  const relayGet = relay && (typeof relay.get === 'function' ? relay.get : typeof relay.getItem === 'function' ? relay.getItem : null);
+  if (relayGet) {
     try {
-      const value = await relay.getItem(key);
+      const value = await relayGet.call(relay, key);
       return typeof value === 'string' ? value : null;
     } catch {
       return null;
@@ -62,10 +63,12 @@ function writeStorage(key, value) {
   const relay = getBridgeStorageRelay();
   if (!relay) return;
   try {
-    if (value == null && typeof relay.removeItem === 'function') {
-      Promise.resolve(relay.removeItem(key)).catch(() => {});
-    } else if (value != null && typeof relay.setItem === 'function') {
-      Promise.resolve(relay.setItem(key, value)).catch(() => {});
+    const relayRemove = typeof relay.remove === 'function' ? relay.remove : typeof relay.removeItem === 'function' ? relay.removeItem : null;
+    const relaySet = typeof relay.set === 'function' ? relay.set : typeof relay.setItem === 'function' ? relay.setItem : null;
+    if (value == null && relayRemove) {
+      Promise.resolve(relayRemove.call(relay, key)).catch(() => {});
+    } else if (value != null && relaySet) {
+      Promise.resolve(relaySet.call(relay, key, value)).catch(() => {});
     }
   } catch {
     // Ignore relay errors.

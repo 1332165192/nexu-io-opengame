@@ -1638,10 +1638,11 @@ export function ConversationStream({
       activeArtifacts,
       gameBackend: latestGameBackend,
       hasPublished: hasPublishedWorkflow,
+      publishState: workflowPublishState,
       locale,
     });
     return resolveNextStepWorkflow(ctx, { t, locale, maxItems: 5 });
-  }, [showNextSteps, chat, activeArtifacts, latestGameBackend, hasPublishedWorkflow, locale, t]);
+  }, [showNextSteps, chat, activeArtifacts, latestGameBackend, hasPublishedWorkflow, workflowPublishState, locale, t]);
   const changeLandingOptions = (patch: Partial<ModeComposerOptions>) => {
     const hasRemix = Boolean(modeOptionsRef.current.gameTemplate);
     updateModeOptions(patch);
