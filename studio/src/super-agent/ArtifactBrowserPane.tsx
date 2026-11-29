@@ -165,6 +165,25 @@ function normalizeBrowserAddress(raw: string): string | null {
   }
 }
 
+/** Normalizes protocol/host casing and trailing slash while preserving case-sensitive path, query, and hash. */
+function normalizeUrlForComparison(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const pathname = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, '') : '';
+    return `${parsed.origin}${pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+function sameBrowserUrl(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  const na = normalizeUrlForComparison(a);
+  const nb = normalizeUrlForComparison(b);
+  return Boolean(na && nb && na === nb);
+}
+
 function artifactAddressDisplay(artifact: SuperAgentArtifact): string {
   if (artifact.kind === 'game-project') {
     if (!artifact.projectId && artifact.url && /^https?:\/\//i.test(artifact.url)) {
@@ -2467,8 +2486,8 @@ export function ArtifactBrowserPane({
 
   const navigateWeb = (targetUrl: string) => {
     setAddressDraft(targetUrl);
-    if (!showNewTab && activeArtifact?.kind === 'web' && activeArtifact.url === targetUrl) {
-      if (webState?.url && webState.url !== targetUrl && webRef.current) {
+    if (!showNewTab && activeArtifact?.kind === 'web' && sameBrowserUrl(activeArtifact.url, targetUrl)) {
+      if (webState?.url && !sameBrowserUrl(webState.url, targetUrl) && webRef.current) {
         void webRef.current.command('navigate', targetUrl).catch(() => {
           setPendingWebUrl(targetUrl);
           onOpenWebUrl(targetUrl);
@@ -2633,19 +2652,12 @@ export function ArtifactBrowserPane({
         ? (activeArtifact.kind === 'web' && webState?.url ? webState.url : artifactAddressDisplay(activeArtifact))
         : '');
     const normalized = normalizeBrowserAddress(trimmed);
-    const stripSlash = (value: string) => value.replace(/\/+$/, '').toLowerCase();
+    const displayedUrl = activeArtifact?.kind === 'web'
+      ? (webState?.url || activeArtifact.url)
+      : activeArtifact?.url;
     const sameAsCurrent = !showNewTab && Boolean(activeArtifact) && (
       trimmed === currentAddress
-      || Boolean(
-        normalized
-        && activeArtifact?.url
-        && stripSlash(normalized) === stripSlash(activeArtifact.url)
-        && (
-          activeArtifact.kind !== 'web'
-          || !webState?.url
-          || stripSlash(webState.url) === stripSlash(normalized)
-        ),
-      )
+      || sameBrowserUrl(normalized, displayedUrl)
     );
     if (sameAsCurrent) {
       setAddressEditing(false);

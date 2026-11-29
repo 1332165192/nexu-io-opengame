@@ -1035,5 +1035,34 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     });
     expect(webCommandSpy).toHaveBeenCalledWith('reload', undefined);
     expect(onOpenWebUrl).not.toHaveBeenCalled();
+
+    // Case-sensitive path changes must navigate instead of treating the URL as unchanged
+    webCommandSpy.mockClear();
+    await act(async () => switcher.click());
+    const caseInput = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(caseInput, 'https://example.com/Docs');
+      caseInput.dispatchEvent(new Event('input', { bubbles: true }));
+      caseInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(webCommandSpy).not.toHaveBeenCalled();
+    expect(onOpenWebUrl).toHaveBeenCalledWith('https://example.com/Docs');
+
+    // On a subpage, cosmetic scheme/host case or trailing slash differences reload the subpage instead of opening a duplicate tab
+    onOpenWebUrl.mockClear();
+    const mockBrowser = container.querySelector<HTMLElement>('[data-testid="mock-web-browser"]')!;
+    await act(async () => mockBrowser.click());
+    await act(async () => switcher.click());
+    const subpageInput = document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')!;
+    expect(subpageInput.value).toBe('https://example.com/docs/subpage');
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(subpageInput, 'HTTPS://EXAMPLE.COM/docs/subpage/');
+      subpageInput.dispatchEvent(new Event('input', { bubbles: true }));
+      subpageInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(webCommandSpy).toHaveBeenCalledWith('reload', undefined);
+    expect(onOpenWebUrl).not.toHaveBeenCalled();
   });
 });
