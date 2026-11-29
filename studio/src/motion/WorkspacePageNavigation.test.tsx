@@ -2172,13 +2172,13 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(gameBand).toBeTruthy();
   expect(gameBand.querySelector('h2#explore-games')?.textContent).toBe('Game Studio');
   const storyTitles = [...gameBand.querySelectorAll('.om-story-card strong')].map(el => el.textContent);
-  expect(storyTitles).toEqual(['What the Water Keeps', 'Evensong']);
+  expect(storyTitles).toEqual(['The Little Prince: Star Journey', 'Tennis (Go Wild)']);
 
   await act(async () => {
     gameBand.querySelectorAll<HTMLButtonElement>('.om-story-card')[0].click();
   });
   expect(page().specialty?.id).toBe('game');
-  expect(page().gameId).toBe('community-what-the-water-keeps');
+  expect(page().gameId).toBe('community-little-prince');
   expect(location.pathname).toBe('/studios/game');
 
   await clickWorkspaceBack();
