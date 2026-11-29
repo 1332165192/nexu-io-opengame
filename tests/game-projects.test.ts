@@ -9,7 +9,7 @@ import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, starterLogic, dispatchGameTool, startGameBrowserPage } from '../game-projects.ts';
 import { gameTools } from '../shared/game-tools.ts';
-import { validateInput } from '../shared/phase1-tools.ts';
+import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
 import type { GameBrief } from '../shared/game-contract.ts';
 
 // Legacy runtime tests deliberately exercise starter(), independent of new kit files.
@@ -164,8 +164,23 @@ test('MCP game tools author single-player games and preserve access to existing 
   for(const tool of gameTools) assert.match(tool.title,/^OpenMotion · /);
   validateInput(gameTools[0].inputSchema,brief);
   validateInput(gameTools[0].inputSchema,{prompt:brief.prompt});
+  validateInput(gameTools[0].inputSchema,normalizeToolInput(gameTools[0].inputSchema,{prompt:brief.prompt,genre:null,style:null,setting:null}));
   assert.throws(()=>validateInput(gameTools[0].inputSchema,{...brief,genre:'invalid'}));
-  assert.throws(()=>validateInput(gameTools[0].inputSchema,{...brief,multiplayer:true}));
+  assert.throws(()=>validateInput(gameTools[0].inputSchema,{...brief,multiplayer:'yes'}));
+  // Gemini function declarations reject non-string or empty enum values (e.g. null, false).
+  const checkEnums = (node: unknown, path: string) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray((node as { enum?: unknown }).enum)) {
+      for (const [i, value] of (node as { enum: unknown[] }).enum.entries()) {
+        assert.equal(typeof value, 'string', `${path}.enum[${i}] must be a string`);
+        assert.ok((value as string).length > 0, `${path}.enum[${i}] must be non-empty`);
+      }
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (key !== 'enum') checkEnums(child, `${path}.${key}`);
+    }
+  };
+  for (const tool of phase1Tools) checkEnums(tool.inputSchema, tool.name);
   for (const [name, args] of [
     ['openmotion_game_create',{...brief,multiplayer:true}],
     ['motion_game_create',{brief:{...brief,multiplayer:true}}],
@@ -609,7 +624,6 @@ test('expired reconnect tokens release seats without reclaiming the former ident
 }));
 
 import { runInNewContext } from 'node:vm';
-import { phase1Tools } from '../shared/phase1-tools.ts';
 import { tools as legacyTools } from '../mcp-tools.ts';
 
 test('sandbox previews get CORS and correct module/model MIME on both mounted prefixes',()=>fixture(async(_,workspace)=>{
@@ -1617,8 +1631,9 @@ test('gameHttp injects viewport guard only for iframe/guarded requests and keeps
   assert.equal(raw.status,200);
   assert.equal(raw.body,rawHtml);
   assert.doesNotMatch(raw.body,/data-om-viewport-guard/);
+  assert.doesNotMatch(raw.body,/data-om-audio-guard/);
 
-  // Iframe navigation (Sec-Fetch-Dest: iframe), explicit ?omViewportGuard=1, and ?omBridge=... all receive the guard.
+  // Iframe navigation (Sec-Fetch-Dest: iframe), explicit ?omViewportGuard=1, and ?omBridge=... all receive the guards.
   for(const [query,headers] of [
     ['',{host:'localhost:4380','sec-fetch-dest':'iframe'}],
     ['?omViewportGuard=1',{host:'localhost:4380'}],
@@ -1627,6 +1642,7 @@ test('gameHttp injects viewport guard only for iframe/guarded requests and keeps
     const guarded=await fetchEntry(query,headers);
     assert.equal(guarded.status,200);
     assert.match(guarded.body,/data-om-viewport-guard/);
+    assert.match(guarded.body,/data-om-audio-guard/);
     if(query.includes('omBridge'))assert.match(guarded.body,/data-om-preview-bridge/);
   }
 }));
@@ -1740,3 +1756,166 @@ test('gameHttp injects audio bridge only when audioBridge=1',()=>fixture(async(s
   assert.match(withBridge.body,/data-om-game-audio-bridge/);
   assert.match(withBridge.body,/vela:game-audio/);
 }));
+
+test('injected audio guard validates sender/token and applies mute and volume scaling to HTMLMediaElement',async()=>{
+  const {buildAudioGuardScript}=await import('../shared/preview-bridge.ts');
+  const scriptMatch=buildAudioGuardScript().match(/<script[^>]*>([\s\S]*?)<\/script>/);
+  assert(scriptMatch,'audio guard script tag');
+  const guardSource=scriptMatch[1];
+
+  const listeners=new Map<string,Set<Function>>();
+  const readyMessages:any[]=[];
+  const parentWin={postMessage(msg:any){readyMessages.push(msg);}};
+  const otherWin={};
+
+  class FakeHTMLMediaElement{
+    _vol=1;
+    _muted=false;
+    get volume(){return this._vol;}
+    set volume(v:number){this._vol=v;}
+    get muted(){return this._muted;}
+    set muted(v:boolean){this._muted=v;}
+    play(){return Promise.resolve();}
+  }
+
+  class FakeAudio extends FakeHTMLMediaElement{
+    src?:string;
+    constructor(src?:string){super();this.src=src;}
+  }
+
+  const testBridge = ['omb', 'test', '1'].join('_');
+  const wrongBridge = ['omb', 'other', '2'].join('_');
+  const win:any={
+    parent:parentWin,
+    location:{search:`?omBridge=${testBridge}`},
+    URLSearchParams,
+    HTMLMediaElement:FakeHTMLMediaElement,
+    Audio:FakeAudio,
+    document:{readyState:'complete',querySelectorAll(){return [];}},
+    addEventListener(type:string,fn:Function){
+      let set=listeners.get(type);
+      if(!set){set=new Set();listeners.set(type,set);}
+      set.add(fn);
+    },
+    dispatchMessage(source:any,data:any){
+      for(const fn of [...(listeners.get('message')??[])])fn({source,data});
+    },
+  };
+  win.window=win;
+  runInNewContext(guardSource,win);
+
+  assert.equal(readyMessages.length,1);
+  assert.equal(readyMessages[0].type,'om:audio-guard-ready');
+  assert.equal(readyMessages[0].token,testBridge);
+
+  const sfx=new win.Audio('bgm.mp3');
+  sfx.volume=0.8;
+  assert.equal(sfx._vol,0.8);
+  assert.equal(sfx._muted,false);
+
+  // Messages from non-parent senders or with a wrong token must be ignored.
+  win.dispatchMessage(otherWin,{type:'om:preview-audio',token:testBridge,muted:true,volume:0.2});
+  win.dispatchMessage(parentWin,{type:'om:preview-audio',token:wrongBridge,muted:true,volume:0.2});
+  assert.equal(sfx._muted,false);
+  assert.equal(sfx._vol,0.8);
+
+  // Valid parent message mutes underlying element while preserving logical volume/muted state.
+  win.dispatchMessage(parentWin,{type:'om:preview-audio',token:testBridge,muted:true,volume:0.5});
+  assert.equal(sfx._muted,true);
+  assert.equal(sfx._vol,0);
+  assert.equal(sfx.volume,0.8);
+  assert.equal(sfx.muted,false);
+
+  // Unmuting at 50% scales underlying volume to 0.8 * 0.5 = 0.4.
+  win.dispatchMessage(parentWin,{type:'om:preview-audio',token:testBridge,muted:false,volume:0.5});
+  assert.equal(sfx._muted,false);
+  assert.ok(Math.abs(sfx._vol-0.4)<1e-6,`expected scaled volume 0.4, got ${sfx._vol}`);
+});
+
+test('injected audio guard redirects Web Audio destination connect/disconnect and scales master gain',async()=>{
+  const {buildAudioGuardScript}=await import('../shared/preview-bridge.ts');
+  const scriptMatch=buildAudioGuardScript().match(/<script[^>]*>([\s\S]*?)<\/script>/);
+  assert(scriptMatch,'audio guard script tag');
+  const guardSource=scriptMatch[1];
+
+  const listeners=new Map<string,Set<Function>>();
+  const parentWin={postMessage(){}};
+
+  class FakeAudioNode{
+    _targets=new Set<any>();
+    connect(dest:any){
+      this._targets.add(dest);
+      return dest;
+    }
+    disconnect(dest?:any){
+      if(arguments.length===0){
+        this._targets.clear();
+        return;
+      }
+      if(!this._targets.has(dest)){
+        const err=new Error('The given destination is not connected.');
+        err.name='InvalidAccessError';
+        throw err;
+      }
+      this._targets.delete(dest);
+    }
+  }
+
+  class FakeGainNode extends FakeAudioNode{
+    gain={value:1,setTargetAtTime(v:number){this.value=v;}};
+  }
+
+  let createdMasterGain:FakeGainNode|null=null;
+  class FakeAudioContext{
+    currentTime=0;
+    destination=new FakeAudioNode();
+    createGain(){
+      const g=new FakeGainNode();
+      if(!createdMasterGain)createdMasterGain=g;
+      return g;
+    }
+    createOscillator(){return new FakeAudioNode();}
+  }
+
+  const testBridge=['omb','webaudio','1'].join('_');
+  const win:any={
+    parent:parentWin,
+    location:{search:`?omBridge=${testBridge}`},
+    URLSearchParams,
+    AudioNode:FakeAudioNode,
+    AudioContext:FakeAudioContext,
+    document:{readyState:'complete',querySelectorAll(){return [];}},
+    addEventListener(type:string,fn:Function){
+      let set=listeners.get(type);
+      if(!set){set=new Set();listeners.set(type,set);}
+      set.add(fn);
+    },
+    dispatchMessage(source:any,data:any){
+      for(const fn of [...(listeners.get('message')??[])])fn({source,data});
+    },
+  };
+  win.window=win;
+  runInNewContext(guardSource,win);
+
+  const ctx=new win.AudioContext();
+  assert(createdMasterGain,'master gain node should be created');
+  assert(createdMasterGain._targets.has(ctx.destination),'master gain connects to real destination');
+
+  const osc=ctx.createOscillator();
+  osc.connect(ctx.destination);
+  assert(osc._targets.has(createdMasterGain),'source node connects through master gain');
+  assert(!osc._targets.has(ctx.destination),'source node bypasses direct destination');
+
+  win.dispatchMessage(parentWin,{type:'om:preview-audio',token:testBridge,muted:true,volume:0.6});
+  assert.equal(createdMasterGain.gain.value,0);
+
+  win.dispatchMessage(parentWin,{type:'om:preview-audio',token:testBridge,muted:false,volume:0.6});
+  assert.ok(Math.abs(createdMasterGain.gain.value-0.6)<1e-6);
+
+  // Disconnecting with the original ctx.destination must translate to the master gain without throwing.
+  assert.doesNotThrow(()=>{osc.disconnect(ctx.destination);});
+  assert(!osc._targets.has(createdMasterGain),'source node disconnected from master gain');
+
+  // Calling disconnect(ctx.destination) again after disconnection preserves native InvalidAccessError.
+  assert.throws(()=>{osc.disconnect(ctx.destination);},{name:'InvalidAccessError'});
+});

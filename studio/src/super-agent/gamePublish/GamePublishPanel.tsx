@@ -23,9 +23,10 @@ type Notify = (message: string, tone?: 'info' | 'error') => void;
  * Fixed position and height; one step at a time. Real work (OpenDesign link, packages) reports
  * its real result; console steps record what the user says they did.
  */
-export function GamePublishPanel({ artifactId, coverUrl, onChooseDouyin, onNotify }: {
+export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer', onChooseDouyin, onNotify }: {
   artifactId: string;
   coverUrl?: string;
+  presentation?: 'drawer' | 'studio';
   onChooseDouyin?: (artifactId: string, options: GamePublishChooseOptions) => void;
   onNotify?: Notify;
 }) {
@@ -92,7 +93,7 @@ export function GamePublishPanel({ artifactId, coverUrl, onChooseDouyin, onNotif
   if (platform?.id === 'wechat' && session.view !== 'list') {
     // WeChat is guided by the Agent in the conversation; the panel only shows where things stand.
     head = header(t(platform.name), { label: t('Platforms'), onClick: () => gamePublishActions.showList(artifactId) });
-    body = <WechatProgress session={session} />;
+    body = <WechatProgress session={session} onNotify={onNotify} />;
     foot = (
       <>
         <Button variant="plain" type="button" className="om-gp-secondary" onClick={close}>{t('Hide for now')}</Button>
@@ -120,8 +121,7 @@ export function GamePublishPanel({ artifactId, coverUrl, onChooseDouyin, onNotif
     body = (
       <>
         {!session.chatId && <PlatformInlineControls session={session} onNotify={onNotify} />}
-        <PlatformProgress session={session} />
-        {!session.chatId && session.linkUrl && <CompactLink url={session.linkUrl} onNotify={onNotify} />}
+        <PlatformProgress session={session} onNotify={onNotify} />
         {session.view === 'result' && <GamePublishResultAction action={platform.resultAction} href={platform.resultHref} />}
       </>
     );
@@ -140,7 +140,7 @@ export function GamePublishPanel({ artifactId, coverUrl, onChooseDouyin, onNotif
   }
 
   return (
-    <aside className="om-gp-panel" aria-label={t('Publish panel')}>
+    <aside className="om-gp-panel" data-presentation={presentation} aria-label={t('Publish panel')}>
       {head}
       <div className="om-gp-body">{body}</div>
       {foot && <footer className="om-gp-foot">{foot}</footer>}
@@ -155,7 +155,7 @@ export function GamePublishPanel({ artifactId, coverUrl, onChooseDouyin, onNotif
  */
 function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; onNotify?: Notify }) {
   const { locale, t } = useI18n();
-  const { account, signedIn, authorizing, signingIn, startSignIn: startPanelSignIn } = useOpenDesignPublishSignIn(session.artifactId, onNotify);
+  const { account, signedIn, authorizing, signingIn, startSignIn: startPanelSignIn } = useOpenDesignPublishSignIn(session.artifactId, onNotify, 'game_publish_panel_signin', false);
   const campaign = useBlackFridayActive();
   const [upgradeEntryId, setUpgradeEntryId] = useState(newCampaignEntryId);
   const markCheckoutReturn = useCheckoutReturnRefresh('creative_studio', 'game_publish_unlisted_upgrade');
@@ -197,7 +197,7 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
     window.setTimeout(() => setUpgradeEntryId(newCampaignEntryId()), 0);
   }
 
-  const upgradeHref = campaignPricingUrl(locale, 'opengame_publish_unlisted', upgradeEntryId);
+  const upgradeHref = campaignPricingUrl(locale, 'opengame_publish_unlisted', upgradeEntryId, { studioId: 'game', modality: 'all' });
 
   return (
     <div className="om-gp-od-block">

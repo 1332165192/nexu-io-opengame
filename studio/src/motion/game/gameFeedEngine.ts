@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CURATED_TOP_EARNING_ORDER,
+  isListedGameTemplate,
   type GameCard,
   type GameGenre,
 } from '../../../../shared/game-contract';
@@ -138,6 +139,7 @@ export function buildRoundFeedSeed(
 }
 
 export function isGameFeedEligible(game: GameCard): boolean {
+  if (game.source === 'template' && !isListedGameTemplate(game.id)) return false;
   if (game.external && !game.external.embeddable) return false;
   if (game.source === 'mine' && game.status !== 'ready' && game.status !== 'published') {
     return false;
