@@ -65,7 +65,7 @@
     "likes": 4278,
     "postedAt": "Mon Nov 09 19:05:21 +0000 2026",
     "ipRisk": "无",
-    "embeddable": true,
+    "embeddable": false,
     "zh": {
       "title": "水留下的东西",
       "description": "第一人称乘小船一夜穿过八个梦境般的场景，WASD 划船转向。"
@@ -89,7 +89,7 @@
     "likes": 1801,
     "postedAt": "Tue Nov 10 19:35:07 +0000 2026",
     "ipRisk": "玩法模仿魂系（FromSoftware《黑暗之魂》类）Boss 战",
-    "embeddable": true,
+    "embeddable": false,
     "zh": {
       "title": "晚祷",
       "description": "黑暗奇幻魂系 Boss 战：翻滚、格挡、锁定、喝药。"
@@ -258,7 +258,7 @@
     "likes": 332,
     "postedAt": "Mon Nov 09 21:10:36 +0000 2026",
     "ipRisk": "无",
-    "embeddable": true,
+    "embeddable": false,
     "zh": {
       "title": "镀金与阴沟",
       "description": "1 对 1 第一人称射击，两名可选角色各有武器。"

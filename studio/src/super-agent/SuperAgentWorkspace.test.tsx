@@ -3971,18 +3971,18 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await flush();
 
   // Clicking a masonry card cover opens it directly in the viewer (with preconnect on focus)
-  const evensong = communityGames.find(game => game.id === 'community-evensong')!;
-  const evensongCover = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile-cover[aria-label="Try game: ${evensong.title}"]`)!;
-  expect(evensongCover.closest('.om-sa-game-tile')?.querySelector(`a[href="${evensong.external!.postUrl}"]`)).toBeNull();
-  const origin = new URL(evensong.external!.url).origin;
-  await act(async () => evensongCover.focus());
+  const sampleCommunity = communityGames.find(game => game.id === 'community-tennis-go-wild')!;
+  const communityCover = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile-cover[aria-label="Try game: ${sampleCommunity.title}"]`)!;
+  expect(communityCover.closest('.om-sa-game-tile')?.querySelector(`a[href="${sampleCommunity.external!.postUrl}"]`)).toBeNull();
+  const origin = new URL(sampleCommunity.external!.url).origin;
+  await act(async () => communityCover.focus());
   expect(document.head.querySelector(`link[rel="preconnect"][href="${origin}"]`)).toBeTruthy();
 
-  await act(async () => evensongCover.click());
-  const gameFrame = () => container.querySelector<HTMLIFrameElement>(`iframe[title="${evensong.title}"]`);
+  await act(async () => communityCover.click());
+  const gameFrame = () => container.querySelector<HTMLIFrameElement>(`iframe[title="${sampleCommunity.title}"]`);
   const originalFrame = gameFrame();
-  expect(originalFrame?.getAttribute('src')).toBe(evensong.external!.url);
-  expect(evensongCover.closest('.om-sa-game-tile')?.querySelector('.om-sa-game-tile-play-meta [data-playing]')?.textContent).toBe('Playing');
+  expect(originalFrame?.getAttribute('src')).toBe(sampleCommunity.external!.url);
+  expect(communityCover.closest('.om-sa-game-tile')?.querySelector('.om-sa-game-tile-play-meta [data-playing]')?.textContent).toBe('Playing');
 
   const browserOptions = viewer!.querySelector<HTMLButtonElement>('button[aria-label="Browser options"]')!;
   await act(async () => browserOptions.click());
@@ -3991,14 +3991,14 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const openExternal = [...menu.querySelectorAll('[role="menuitem"]')]
     .find(item => item.textContent === 'Open external')!;
   const credit = openExternal.nextElementSibling;
-  expect(credit?.textContent).toBe(`Original author · ${evensong.external!.author}`);
-  expect(credit?.getAttribute('href')).toBe(evensong.external!.postUrl);
+  expect(credit?.textContent).toBe(`Original author · ${sampleCommunity.external!.author}`);
+  expect(credit?.getAttribute('href')).toBe(sampleCommunity.external!.postUrl);
   expect(credit?.getAttribute('target')).toBe('_blank');
   expect(menu.lastElementChild).toBe(credit);
   await act(async () => browserOptions.click());
   await flush();
 
-  await act(async () => evensongCover.click());
+  await act(async () => communityCover.click());
   expect(gameFrame()).toBe(originalFrame);
 
   const reload = container.querySelector<HTMLButtonElement>('.om-sa-viewer button[aria-label="Reload"]')!;
@@ -4074,19 +4074,50 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(viewer?.querySelector('iframe[title="Gate Legion"]')).toBeTruthy();
 
   // Closing the last game preview tab via the switcher collapses the split viewer back to the full homepage
-  for (let i = 0; i < 10; i++) {
-    if (!container.querySelector('.om-sa-viewer')) break;
-    if (!document.querySelector('.om-sa-game-tab-close')) {
-      const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]');
-      if (!switcher) break;
-      await act(async () => switcher.click());
+  const closeAllPreviewTabs = async () => {
+    for (let i = 0; i < 10; i++) {
+      if (!container.querySelector('.om-sa-viewer')) break;
+      if (!document.querySelector('.om-sa-game-tab-close')) {
+        const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]');
+        if (!switcher) break;
+        await act(async () => switcher.click());
+        await flush();
+      }
+      const closeTab = document.querySelector<HTMLButtonElement>('.om-sa-game-tab-close');
+      if (!closeTab) break;
+      await act(async () => closeTab.click());
       await flush();
     }
-    const closeTab = document.querySelector<HTMLButtonElement>('.om-sa-game-tab-close');
-    if (!closeTab) break;
-    await act(async () => closeTab.click());
-    await flush();
-  }
+  };
+  await closeAllPreviewTabs();
+  expect(container.querySelector('.om-sa-viewer')).toBeNull();
+
+  // Clicking "Surprise me" opens the right-hand viewer directly on a game from the feed pool without creating a chat,
+  // and clicking "Next game" switches in-place cleanly without stacking extra tabs.
+  const surpriseHeroBtn = container.querySelector<HTMLButtonElement>('[data-surprise-me-trigger]')!;
+  expect(surpriseHeroBtn).toBeTruthy();
+  await act(async () => surpriseHeroBtn.click());
+  await flush();
+
+  const feedViewer = container.querySelector('.om-sa-viewer');
+  expect(feedViewer).toBeTruthy();
+  expect(feedViewer?.querySelector('[data-game-feed-stage]')).toBeTruthy();
+  expect(chatCreateCalls).toBe(0);
+  const firstFeedGameId = feedViewer?.querySelector('[data-game-feed-stage]')?.getAttribute('data-game-id');
+  expect(firstFeedGameId).toBeTruthy();
+  expect(feedViewer?.querySelector('.om-sa-game-tab-count')).toBeNull();
+
+  const nextFeedBtn = feedViewer?.querySelector<HTMLButtonElement>('button[aria-label="Next game"]')!;
+  expect(nextFeedBtn).toBeTruthy();
+  await act(async () => nextFeedBtn.click());
+  await flush();
+
+  const secondFeedGameId = feedViewer?.querySelector('[data-game-feed-stage]')?.getAttribute('data-game-id');
+  expect(secondFeedGameId).toBeTruthy();
+  expect(secondFeedGameId).not.toBe(firstFeedGameId);
+  expect(feedViewer?.querySelector('.om-sa-game-tab-count')).toBeNull();
+
+  await closeAllPreviewTabs();
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
 });
 

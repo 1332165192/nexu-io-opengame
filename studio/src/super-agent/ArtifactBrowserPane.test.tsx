@@ -8,7 +8,9 @@ import * as diagnostics from '../motion/diagnostics';
 import {
   ArtifactBrowserPane,
   EXTERNAL_IFRAME_REVEAL_TIMEOUT_MS,
+  type GameFeedPaneBridge,
 } from './ArtifactBrowserPane';
+import { bundledGames } from '../motion/game/gameCatalog';
 import { GAME_STUDIO_TAB_REGISTRY } from './GameStudioTopbar';
 import { resetGamePublishStore } from './gamePublish/gamePublishStore';
 
@@ -188,20 +190,30 @@ type RenderViewerOptions = {
   onCloseTab?: (tabId: string) => void;
   onAttachBrowserAnnotation?: (attachment: any, sendImmediately?: boolean) => void;
   onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<void>;
+  gameFeed?: GameFeedPaneBridge;
 };
+
+function isGameFeedBridge(value: unknown): value is GameFeedPaneBridge {
+  return Boolean(value && typeof value === 'object' && 'currentGame' in value && 'onSurpriseMe' in value);
+}
 
 async function renderViewer(
   artifacts: SuperAgentArtifact[],
-  initialTabId = artifacts[0].id,
-  optionsOrCatalogAction?: RenderViewerOptions | ((action: { query?: string } | { id: string }) => Promise<void>),
+  initialTabId = artifacts[0]?.id ?? NEW_VIEWER_TAB_ID,
+  optionsOrCatalogAction?:
+    | RenderViewerOptions
+    | GameFeedPaneBridge
+    | ((action: { query?: string } | { id: string }) => Promise<void>),
   positionalOpenWebUrl?: (url: string) => void,
 ) {
   const options: RenderViewerOptions | undefined =
     typeof optionsOrCatalogAction === 'function'
       ? { onModelCatalogAction: optionsOrCatalogAction, ...(positionalOpenWebUrl ? { onOpenWebUrl: positionalOpenWebUrl } : {}) }
-      : positionalOpenWebUrl
-        ? { ...optionsOrCatalogAction, onOpenWebUrl: positionalOpenWebUrl }
-        : optionsOrCatalogAction;
+      : isGameFeedBridge(optionsOrCatalogAction)
+        ? { gameFeed: optionsOrCatalogAction, ...(positionalOpenWebUrl ? { onOpenWebUrl: positionalOpenWebUrl } : {}) }
+        : positionalOpenWebUrl
+          ? { ...optionsOrCatalogAction, onOpenWebUrl: positionalOpenWebUrl }
+          : optionsOrCatalogAction;
   const defaultCatalogAction = vi.fn(async (_action: { query?: string } | { id: string }) => {});
   const noop = () => {};
   let setTabExternal: ((tabId: string) => void) | null = null;
@@ -236,6 +248,7 @@ async function renderViewer(
         onOpenInMotionStudio={noop}
         onOpenInAssets={noop}
         onOpenInBrandKit={noop}
+        gameFeed={merged?.gameFeed}
       />
     );
   }
@@ -609,6 +622,60 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
     act(() => { signal('loading'); iframe.dispatchEvent(new Event('load')); signal('ready'); });
     expect(container.querySelector('[data-game-loading]')).toBeNull();
   });
+
+  it('renders GameFeedStage controls for game trials and Surprise Me triggers in tab strip and new tab view', async () => {
+    const sample = bundledGames[0];
+    const onNextGame = vi.fn();
+    const onPreviousGame = vi.fn();
+    const onSurpriseMe = vi.fn();
+    const bridge: GameFeedPaneBridge = {
+      currentGame: sample,
+      canGoPrevious: true,
+      totalPoolCount: 291,
+      transitionDirection: null,
+      cycledNotice: false,
+      onNextGame,
+      onPreviousGame,
+      onSurpriseMe,
+    };
+
+    const artifact: SuperAgentArtifact = {
+      id: `game:${sample.id}`,
+      kind: 'game-project',
+      projectId: sample.id,
+      title: sample.title,
+      url: `/motion-api/games/${sample.id}/play/index.html`,
+      createdAt: 1000,
+      updatedAt: 1000,
+      presentedAt: 1000,
+    };
+
+    await renderViewer([artifact], artifact.id, bridge);
+
+    expect(container.querySelector('[data-game-feed-stage]')).not.toBeNull();
+    expect(container.querySelector(`iframe[title="${sample.title}"]`)?.getAttribute('src')).toContain('audioBridge=1');
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Next game"]')!.click();
+      container.querySelector<HTMLButtonElement>('button[aria-label="Previous game"]')!.click();
+      container.querySelector<HTMLButtonElement>('[data-browser-game-surprise]')!.click();
+    });
+
+    expect(onNextGame).toHaveBeenCalledTimes(1);
+    expect(onPreviousGame).toHaveBeenCalledTimes(1);
+    expect(onSurpriseMe).toHaveBeenCalledTimes(1);
+
+    // Opening a new tab surfaces the "Surprise me" quick-launch card as well.
+    act(() => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="New tab"]')!.click();
+    });
+    const newTabSurprise = container.querySelector<HTMLButtonElement>('[data-newtab-game-surprise]');
+    expect(newTabSurprise).not.toBeNull();
+    act(() => {
+      newTabSurprise!.click();
+    });
+    expect(onSurpriseMe).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('ArtifactBrowserPane Game Studio mode', () => {
@@ -760,7 +827,7 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(muteBtn.getAttribute('aria-pressed')).toBe('true');
     expect(muteBtn.hasAttribute('data-muted')).toBe(true);
     expect(postSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 1 }),
+      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 0.7 }),
       '*',
     );
 
@@ -773,7 +840,7 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
       }));
     });
     expect(postSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 1 }),
+      expect.objectContaining({ type: 'om:preview-audio', token: expect.any(String), muted: true, volume: 0.7 }),
       '*',
     );
   });

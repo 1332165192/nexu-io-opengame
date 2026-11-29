@@ -250,6 +250,9 @@ export function ConversationStream({
   onChangeRequestedMode,
   onPlayGame,
   onDeployGame,
+  onSurpriseMe,
+  onPreloadGameFeed,
+  surprisePreviewCovers,
   onRetryLoad,
   onOpenSidebar,
   onToggleViewer,
@@ -325,6 +328,9 @@ export function ConversationStream({
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
   onPlayGame?: (game: GameCard) => void;
   onDeployGame?: (game: GameCard) => void;
+  onSurpriseMe?: () => void;
+  onPreloadGameFeed?: () => void;
+  surprisePreviewCovers?: string[];
   onRetryLoad: () => void;
   onOpenSidebar: () => void;
   onToggleViewer: () => void;
@@ -1846,6 +1852,9 @@ export function ConversationStream({
               onToggleAttachment={toggleResourceAttachment}
               onPlayGame={onPlayGame}
               onDeployGame={onDeployGame}
+              onSurpriseMe={onSurpriseMe}
+              onPreloadGameFeed={onPreloadGameFeed}
+              surprisePreviewCovers={surprisePreviewCovers}
               composer={activeMode.id === 'coding'
                 ? <div className="om-sa-composer-placement" ref={mountComposer} />
                 : <DockableModeComposer ref={dockRef} scrollRef={listRef} mountEditor={mountComposer}

@@ -40,6 +40,7 @@ import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
 import { consumeSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
+import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentRuntimes';
@@ -1649,8 +1650,31 @@ export function SuperAgentWorkspace({
     showToast(t('Attached "{title}" to prompt', { title: attachment.title }), 'info', 'feedback');
   };
 
-  const handlePlayGame = useCallback(async (game: GameCard) => {
+  const playingGameId = useMemo(() => {
+    if (!viewerOpen || activeTabId === NEW_VIEWER_TAB_ID) return null;
+    const current = viewerArtifacts.find(item => item.id === activeTabId);
+    if (!current || current.kind !== 'game-project') return null;
+    if (current.projectId) return current.projectId;
+    return current.id.startsWith('game:') ? current.id.slice('game:'.length) : null;
+  }, [viewerOpen, activeTabId, viewerArtifacts]);
+
+  const gameFeed = useGameFeedController({
+    enabled: active && viewerStudioMode === 'game',
+    currentGameId: playingGameId,
+  });
+  const {
+    syncExternalGame,
+    updateGameRecord,
+    pickSurpriseGame,
+    goNext: goNextFeedGame,
+    goPrevious: goPreviousFeedGame,
+  } = gameFeed;
+
+  const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean }) => {
     playedGamesRef.current.set(game.id, game);
+    if (!options?.skipFeedSync) {
+      syncExternalGame(game);
+    }
     const displayTitle = localizedGameTitle(game, locale);
     const patch = toGameArtifact(game, displayTitle);
     const artifactId = patch.id || `game:${game.id}`;
@@ -1695,8 +1719,61 @@ export function SuperAgentWorkspace({
     setOpenTabIds(prev => (prev.includes(fullArtifact.id) ? prev : [...prev, fullArtifact.id]));
     setActiveTabId(fullArtifact.id);
     setViewerOpen(true);
+    if (narrow) setViewerExpanded(true);
     return fullArtifact.id;
-  }, [activeChat, activeTabId, applyChatSnapshot, locale, previewArtifacts, showToast, t, viewerOpen]);
+  }, [activeChat, activeTabId, applyChatSnapshot, locale, narrow, previewArtifacts, showToast, syncExternalGame, t, viewerOpen]);
+
+  const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
+    playedGamesRef.current.set(game.id, game);
+    if (game.source !== 'community') {
+      void gameApi.play(game.id).then(updateGameRecord).catch(() => {});
+    }
+    const displayTitle = localizedGameTitle(game, locale);
+    const patch = toGameArtifact(game, displayTitle);
+    const artifactId = patch.id || `game:${game.id}`;
+    const now = Date.now();
+    const fullArtifact: SuperAgentArtifact = {
+      id: artifactId,
+      kind: 'game-project',
+      title: patch.title || displayTitle,
+      subtitle: patch.subtitle,
+      playableAd: patch.playableAd,
+      ...(patch.projectId ? { projectId: patch.projectId } : {}),
+      scenario: patch.scenario,
+      revision: patch.revision,
+      url: patch.url,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const replacingTabId =
+      activeTabId.startsWith('game:') && previewArtifacts.some(item => item.id === activeTabId)
+        ? activeTabId
+        : null;
+    previewArtifactIdsRef.current.add(fullArtifact.id);
+    setPreviewArtifacts(prev => [
+      ...prev.filter(item => item.id !== replacingTabId && item.id !== fullArtifact.id),
+      fullArtifact,
+    ]);
+    setOpenTabIds(prev => {
+      if (replacingTabId) {
+        const mapped = prev
+          .filter(id => id === replacingTabId || id !== fullArtifact.id)
+          .map(id => (id === replacingTabId ? fullArtifact.id : id));
+        return mapped.includes(fullArtifact.id) ? mapped : [...mapped, fullArtifact.id];
+      }
+      return prev.includes(fullArtifact.id) ? prev : [...prev, fullArtifact.id];
+    });
+    setActiveTabId(fullArtifact.id);
+    setViewerOpen(true);
+    if (narrow) setViewerExpanded(true);
+  }, [activeTabId, locale, narrow, previewArtifacts, updateGameRecord]);
+
+  const handleSurpriseMe = useCallback(() => {
+    ArtifactBrowserPane.preload?.();
+    const next = pickSurpriseGame(playingGameId);
+    if (next) void handleSwitchFeedGame(next);
+  }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
 
   const handleDeployGame = useCallback(async (game: GameCard) => {
     const openedArtifactId = await handlePlayGame(game);
@@ -1908,14 +1985,6 @@ export function SuperAgentWorkspace({
       cancelled = true;
     };
   }, [active, requestedGameId, handlePlayGame]);
-
-  const playingGameId = useMemo(() => {
-    if (!viewerOpen || activeTabId === NEW_VIEWER_TAB_ID) return null;
-    const current = viewerArtifacts.find(item => item.id === activeTabId);
-    if (!current || current.kind !== 'game-project') return null;
-    if (current.projectId) return current.projectId;
-    return current.id.startsWith('game:') ? current.id.slice('game:'.length) : null;
-  }, [viewerOpen, activeTabId, viewerArtifacts]);
 
   const handleCloseTab = (tabId: string) => {
     const target = viewerArtifacts.find(item => item.id === tabId);
@@ -2462,6 +2531,9 @@ export function SuperAgentWorkspace({
             onChangeRequestedMode={onChangeRequestedMode}
             onPlayGame={game => void handlePlayGame(game)}
             onDeployGame={game => void handleDeployGame(game)}
+            onSurpriseMe={handleSurpriseMe}
+            onPreloadGameFeed={() => { ArtifactBrowserPane.preload?.(); }}
+            surprisePreviewCovers={gameFeed.previewCovers}
             onRetryLoad={() => setChatRetry(value => value + 1)}
             onOpenSidebar={() => setSidebarOpen(true)}
             onToggleViewer={() => {
@@ -2639,6 +2711,26 @@ export function SuperAgentWorkspace({
               onOpenInGameStudio={onOpenGameStudio}
               onOpenInAssets={onOpenAsset}
               onOpenInBrandKit={onOpenBrandKit}
+              gameFeed={viewerStudioMode === 'game' ? {
+                currentGame: gameFeed.currentGame,
+                nextGame: gameFeed.nextGame,
+                nextGames: gameFeed.nextGames,
+                previousGame: gameFeed.previousGame,
+                canGoPrevious: gameFeed.canGoPrevious,
+                totalPoolCount: gameFeed.totalPoolCount,
+                transitionDirection: gameFeed.transitionDirection,
+                cycledNotice: gameFeed.cycledNotice,
+                onNextGame: () => {
+                  const next = goNextFeedGame();
+                  if (next) void handleSwitchFeedGame(next);
+                },
+                onPreviousGame: () => {
+                  const prev = goPreviousFeedGame();
+                  if (prev) void handleSwitchFeedGame(prev);
+                },
+                onSurpriseMe: handleSurpriseMe,
+                onGameUpdated: updateGameRecord,
+              } : undefined}
             />
           </Suspense>
         </div>

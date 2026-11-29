@@ -65,6 +65,7 @@ export interface GameStudioTopbarProps {
   onSelectStudioTab: (tab: GameStudioTabId) => void;
   onToggleExpand: () => void;
   onClosePane: () => void;
+  onSurpriseMe?: () => void;
   showAudioControl?: boolean;
   audioMuted?: boolean;
   audioVolume?: number;
@@ -128,6 +129,7 @@ export function GameStudioTopbar({
   onSelectStudioTab,
   onToggleExpand,
   onClosePane,
+  onSurpriseMe,
   showAudioControl = false,
   audioMuted = false,
   audioVolume = 1,
@@ -554,6 +556,19 @@ export function GameStudioTopbar({
                     aria-label={t('Open external')}
                     onClick={() => window.open(externalHref, '_blank', 'noopener,noreferrer')}
                     icon={<RemixIcon name="external-link-line" size={14} />}
+                  />
+                </Tooltip>
+              )}
+
+              {onSurpriseMe && (
+                <Tooltip label={t('Surprise me')}>
+                  <IconButton
+                    variant="ghost"
+                    className="motion-icon-button om-sa-surprise-tab-btn"
+                    data-browser-game-surprise
+                    aria-label={t('Surprise me')}
+                    onClick={onSurpriseMe}
+                    icon={<RemixIcon name="gamepad-line" size={14} />}
                   />
                 </Tooltip>
               )}
