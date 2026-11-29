@@ -144,18 +144,44 @@ const INTERNAL_ARTIFACT_ADDRESS = /^(?:design|motion|game|export|asset|brand|cat
 
 function normalizeBrowserAddress(raw: string): string | null {
   const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^0\.0\.0\.0(?::\d+)?(?:\/.*)?$/.test(trimmed)) {
-    return `http://127.0.0.1${trimmed.slice('0.0.0.0'.length)}`;
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  let candidate: string | null = null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    candidate = trimmed;
+  } else if (/^0\.0\.0\.0(?::\d+)?(?:\/.*)?$/.test(trimmed)) {
+    candidate = `http://127.0.0.1${trimmed.slice('0.0.0.0'.length)}`;
+  } else if (/^localhost(?::\d+)?(?:\/.*)?$/i.test(trimmed) || /^127\.0\.0\.1(?::\d+)?(?:\/.*)?$/.test(trimmed)) {
+    candidate = `http://${trimmed}`;
+  } else if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::\d+)?(?:[/?#].*)?$/i.test(trimmed)) {
+    candidate = `https://${trimmed}`;
   }
-  if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:\/.*)?$/i.test(trimmed)) {
-    return `https://${trimmed}`;
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.hostname ? candidate : null;
+  } catch {
+    return null;
   }
-  if (/^localhost(?::\d+)?(?:\/.*)?$/i.test(trimmed) || /^127\.0\.0\.1(?::\d+)?(?:\/.*)?$/.test(trimmed)) {
-    return `http://${trimmed}`;
+}
+
+/** Normalizes protocol/host casing and trailing slash while preserving case-sensitive path, query, and hash. */
+function normalizeUrlForComparison(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const pathname = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, '') : '';
+    return `${parsed.origin}${pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
   }
-  return null;
+}
+
+function sameBrowserUrl(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  const na = normalizeUrlForComparison(a);
+  const nb = normalizeUrlForComparison(b);
+  return Boolean(na && nb && na === nb);
 }
 
 function artifactAddressDisplay(artifact: SuperAgentArtifact): string {
@@ -2460,8 +2486,8 @@ export function ArtifactBrowserPane({
 
   const navigateWeb = (targetUrl: string) => {
     setAddressDraft(targetUrl);
-    if (!showNewTab && activeArtifact?.kind === 'web' && activeArtifact.url === targetUrl) {
-      if (webState?.url && webState.url !== targetUrl && webRef.current) {
+    if (!showNewTab && activeArtifact?.kind === 'web' && sameBrowserUrl(activeArtifact.url, targetUrl)) {
+      if (webState?.url && !sameBrowserUrl(webState.url, targetUrl) && webRef.current) {
         void webRef.current.command('navigate', targetUrl).catch(() => {
           setPendingWebUrl(targetUrl);
           onOpenWebUrl(targetUrl);
@@ -2479,11 +2505,12 @@ export function ArtifactBrowserPane({
       return;
     }
     setAddressDraft(
-      activeArtifact.kind === 'web' && webState?.url
+      catalogAddress
+      || (activeArtifact.kind === 'web' && webState?.url
         ? webState.url
-        : artifactAddressDisplay(activeArtifact),
+        : artifactAddressDisplay(activeArtifact)),
     );
-  }, [activeArtifact, webState?.url]);
+  }, [activeArtifact, catalogAddress, webState?.url]);
 
   const webLoading = Boolean(pendingWebUrl) || Boolean(activeArtifact?.kind === 'web' && webState?.loading);
   const viewerProgressLoading = webLoading
@@ -2619,9 +2646,30 @@ export function ArtifactBrowserPane({
 
   const submitAddress = (raw: string) => {
     const trimmed = raw.trim();
-    const activeDisplay = catalogAddress || (activeArtifact ? artifactAddressDisplay(activeArtifact) : '');
-    if (!trimmed || (activeArtifact?.kind !== 'web' && trimmed === activeDisplay) || INTERNAL_ARTIFACT_ADDRESS.test(trimmed)) return;
+    if (!trimmed) return;
+    const currentAddress = catalogAddress
+      || (activeArtifact
+        ? (activeArtifact.kind === 'web' && webState?.url ? webState.url : artifactAddressDisplay(activeArtifact))
+        : '');
     const normalized = normalizeBrowserAddress(trimmed);
+    const displayedUrl = activeArtifact?.kind === 'web'
+      ? (webState?.url || activeArtifact.url)
+      : activeArtifact?.url;
+    const sameAsCurrent = !showNewTab && Boolean(activeArtifact) && (
+      trimmed === currentAddress
+      || sameBrowserUrl(normalized, displayedUrl)
+    );
+    if (sameAsCurrent) {
+      setAddressEditing(false);
+      addressInputRef.current?.blur();
+      handleReload();
+      return;
+    }
+    if (INTERNAL_ARTIFACT_ADDRESS.test(trimmed)) {
+      setAddressEditing(false);
+      addressInputRef.current?.blur();
+      return;
+    }
     setAddressEditing(false);
     addressInputRef.current?.blur();
     if (publishPanelOpen && activeArtifact) gamePublishActions.close(activeArtifact.id);
