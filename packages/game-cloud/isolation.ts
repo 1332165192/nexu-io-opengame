@@ -24,8 +24,8 @@ import {
   DEFAULT_MULTIPLAYER_MIGRATION_SQL,
   DEFAULT_PLATFORM_EXCHANGE_FUNCTION_TS,
   DEFAULT_START_RUN_FUNCTION_TS,
-  DEFAULT_VERIFY_FUNCTION_TS,
   renderSupabaseConfigToml,
+  renderVerifyFunctionTs,
 } from './providers/supabase-templates.ts';
 
 export const BACKEND_DIR = 'backend';
@@ -227,11 +227,12 @@ export async function ensureIsolatedSupabaseFiles(
   await mkdir(supabaseRoot, { recursive: true });
   await writeFile(path.join(supabaseRoot, 'config.toml'), renderSupabaseConfigToml(manifest), 'utf8');
 
+  const verifyTarget = path.join(supabaseRoot, 'functions', 'submit-score-verify', 'index.ts');
+  const renderedVerify = renderVerifyFunctionTs(manifest.antiCheat);
   const files: Array<[string, string]> = [
     [path.join(supabaseRoot, 'migrations', '001_om_game_core.sql'), DEFAULT_MIGRATION_SQL],
     [path.join(supabaseRoot, 'migrations', '002_om_game_multiplayer.sql'), DEFAULT_MULTIPLAYER_MIGRATION_SQL],
     [path.join(supabaseRoot, 'functions', 'start-game-run', 'index.ts'), DEFAULT_START_RUN_FUNCTION_TS],
-    [path.join(supabaseRoot, 'functions', 'submit-score-verify', 'index.ts'), DEFAULT_VERIFY_FUNCTION_TS],
     [path.join(supabaseRoot, 'functions', 'auth-platform-exchange', 'index.ts'), DEFAULT_PLATFORM_EXCHANGE_FUNCTION_TS],
   ];
   for (const [target, fallback] of files) {
@@ -241,6 +242,15 @@ export async function ensureIsolatedSupabaseFiles(
     } catch {
       await writeFile(target, fallback, 'utf8');
     }
+  }
+  await mkdir(path.dirname(verifyTarget), { recursive: true });
+  try {
+    const existingVerify = await readFile(verifyTarget, 'utf8');
+    if (existingVerify.startsWith('// @om-generated-anti-cheat')) {
+      await writeFile(verifyTarget, renderedVerify, 'utf8');
+    }
+  } catch {
+    await writeFile(verifyTarget, renderedVerify, 'utf8');
   }
 }
 

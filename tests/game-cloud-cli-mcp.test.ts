@@ -183,7 +183,21 @@ test('Cloud storage, secrets vault, AI metering, OS status, CLI, and project-bou
     }),
   });
   assert.equal(mcpAiCall.status, 200);
-  assert.equal(mcpAiCall.body.result.structuredContent.ok, true);
+  // Without a configured custom AI gateway, live AI invocation must fail explicitly rather than fabricating metered success.
+  assert.ok(mcpAiCall.body.error?.message?.includes('not configured'));
+
+  // An os-scoped API key cannot mint new keys or escalate to secrets/mcp scopes.
+  const osOnlyKey = await apiJson(`${origin}/motion-api/games/${encodeURIComponent(gameId)}/backend/api-keys`, {
+    method: 'POST',
+    body: JSON.stringify({ label: 'OS Reader', scopes: ['os'] }),
+  });
+  assert.equal(osOnlyKey.status, 201);
+  const escalateRes = await apiJson(`${origin}/motion-api/games/${encodeURIComponent(gameId)}/backend/api-keys`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${osOnlyKey.body.rawKey}` },
+    body: JSON.stringify({ label: 'Escalated', scopes: ['secrets', 'mcp'] }),
+  });
+  assert.equal(escalateRes.status, 403);
 
   // Revoke key -> subsequent Bearer call fails with 401
   const keyId = keyCreated.body.key.id as string;
@@ -210,7 +224,7 @@ test('Cloud storage, secrets vault, AI metering, OS status, CLI, and project-bou
   ]);
   assert.equal(osStatus.gameId, gameId);
   assert.ok(osStatus.mcpHttpPath.includes('/backend/mcp'));
-  assert.ok(usage.aiRequests >= 1);
+  assert.equal(usage.aiRequests, 0);
   assert.ok(usage.mcpCalls >= 1);
 
   // Project-bound CLI (in-process)

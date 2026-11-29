@@ -437,43 +437,45 @@ export function GameCloudStorageView({
           )}
         </div>
       ) : (
-        <div className="om-sa-cloud-flat-list">
-          {buckets.map(bucket => (
-            <div key={bucket.name} className="om-sa-cloud-flat-row">
-              <div className="om-sa-cloud-row-copy">
-                <div className="om-sa-cloud-fn-title">
-                  <RemixIcon name="folder-3-line" size={15} />
-                  <strong>{bucket.name}</strong>
-                  <span className="om-sa-cloud-badge" data-tone={bucket.public ? 'ok' : 'neutral'}>
-                    {bucket.public ? t('Public') : t('Private')}
-                  </span>
+        <div className="om-sa-cloud-card">
+          <div className="om-sa-cloud-flat-list">
+            {buckets.map(bucket => (
+              <div key={bucket.name} className="om-sa-cloud-flat-row">
+                <div className="om-sa-cloud-row-copy">
+                  <div className="om-sa-cloud-fn-title">
+                    <RemixIcon name="folder-3-line" size={15} />
+                    <strong>{bucket.name}</strong>
+                    <span className="om-sa-cloud-badge" data-tone={bucket.public ? 'ok' : 'neutral'}>
+                      {bucket.public ? t('Public') : t('Private')}
+                    </span>
+                  </div>
+                  <small>
+                    {t('{count} files · {size}', { count: bucket.fileCount, size: formatBytes(bucket.totalBytes) })}
+                  </small>
                 </div>
-                <small>
-                  {t('{count} files · {size}', { count: bucket.fileCount, size: formatBytes(bucket.totalBytes) })}
-                </small>
+                <div className="om-sa-cloud-fn-actions">
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className="om-sa-cloud-btn"
+                    onClick={() => {
+                      setSelectedBucket(bucket.name);
+                      setPrefix('');
+                    }}
+                  >
+                    <span>{t('Open')}</span>
+                  </Button>
+                  <IconButton
+                    variant="plain"
+                    aria-label={t('Delete bucket')}
+                    disabled={busy}
+                    onClick={() => void handleDeleteBucket(bucket.name)}
+                    icon={<RemixIcon name="delete-bin-line" size={14} />}
+                  />
+                </div>
               </div>
-              <div className="om-sa-cloud-fn-actions">
-                <Button
-                  variant="plain"
-                  type="button"
-                  className="om-sa-cloud-btn"
-                  onClick={() => {
-                    setSelectedBucket(bucket.name);
-                    setPrefix('');
-                  }}
-                >
-                  <span>{t('Open')}</span>
-                </Button>
-                <IconButton
-                  variant="plain"
-                  aria-label={t('Delete bucket')}
-                  disabled={busy}
-                  onClick={() => void handleDeleteBucket(bucket.name)}
-                  icon={<RemixIcon name="delete-bin-line" size={14} />}
-                />
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
     </div>

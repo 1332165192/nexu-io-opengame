@@ -167,7 +167,7 @@ export function GameCloudIntegrationsView({
           <div>
             <h2>{t('Secrets')}</h2>
             <p className="om-muted">
-              {t('Encrypted server-side environment secrets bound to this project. Never exposed in client bundles or publish exports.')}
+              {t('Server-side environment secrets stored in an owner-only vault (0600) outside the game project. Never exposed in client bundles or publish exports.')}
             </p>
           </div>
         </div>
@@ -293,14 +293,14 @@ export function GameCloudIntegrationsView({
         <div className="om-sa-cloud-card-head">
           <div className="om-sa-cloud-card-title-stack">
             <strong>{t('Project Binding')}</strong>
-            <small className="om-muted">{t('Bind external agents and commercial services directly to {id}', { id: gameId })}</small>
+            <small className="om-muted">{t('Bind external agents and commercial services to this project')}</small>
           </div>
         </div>
         <div className="om-sa-cloud-flat-list">
           <div className="om-sa-cloud-flat-row">
             <div className="om-sa-cloud-row-copy">
-              <strong>{t('Project ID & Slug')}</strong>
-              <small><code>{gameId}</code> · <code>{status?.projectRef || gameId}</code></small>
+              <strong>{t('Project ID')}</strong>
+              <small><code>{status?.projectRef || gameId}</code></small>
             </div>
             <Button variant="plain" type="button" className="om-sa-cloud-btn" onClick={() => onCopy(gameId)}>
               <RemixIcon name="file-copy-line" size={13} />

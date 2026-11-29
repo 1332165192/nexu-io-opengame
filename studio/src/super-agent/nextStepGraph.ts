@@ -15,8 +15,32 @@ export type WorkflowDomain =
   | 'coding'
   | 'general';
 
+export type GameArchitectureChoice = 'undecided' | 'frontend' | 'fullstack';
+
+export type WorkflowPublishState = {
+  platformId?: string;
+  stepIndex?: number;
+  view?: 'list' | 'step' | 'result';
+  statusTone?: 'idle' | 'running' | 'done' | 'error';
+  statusKey?: string;
+  linkUrl?: string;
+  publishedPlatforms?: string[];
+  packageReady?: boolean;
+};
+
 export type WorkflowNodeId =
-  // Game + Full-Stack Cloud lifecycle
+  // Dynamic turn-level intelligence (contextual replies & assistant offers)
+  | 'turn_explicit_reply'
+  | 'turn_publish_continue'
+  | 'turn_publish_help'
+  | 'turn_assistant_offer'
+  // Stage 0-6: Complete vertical Game Creation, Monetization, Publish & Growth lifecycle
+  | 'game_idea_brainstorm'
+  | 'game_idea_twist'
+  | 'game_params_controls_style'
+  | 'game_params_monetization'
+  | 'game_platform_target'
+  | 'game_arch_pure_frontend'
   | 'game_playable_mvp'
   | 'game_fix_errors'
   | 'game_polish_gameplay'
@@ -31,8 +55,11 @@ export type WorkflowNodeId =
   | 'game_secrets_mcp_bind'
   | 'game_security_audit'
   | 'game_remote_deploy_cloud'
-  | 'game_trailer'
   | 'game_publish_ship'
+  | 'game_export_package'
+  | 'game_trailer'
+  | 'game_pitch_deck'
+  | 'game_showcase_page'
   // Playable Ad lifecycle (strictly offline, zero Cloud/network)
   | 'ad_playable_mvp'
   | 'ad_hook_tutorial'
@@ -69,7 +96,9 @@ export type WorkflowContext = {
   domain: WorkflowDomain;
   locale: string;
   projectTitle: string;
+  turnCount: number;
   lastUserText: string;
+  recentUserTexts: string[];
   lastAssistantText: string;
   recentTurnText: string;
   allConversationText: string;
@@ -80,8 +109,13 @@ export type WorkflowContext = {
   hasFileChanges: boolean;
   artifacts: SuperAgentArtifact[];
   gameBackend?: GameBackendSummary | null;
+  publishState?: WorkflowPublishState | null;
+  targetPlatformLabel: string;
+  architecture: GameArchitectureChoice;
   hasPublished: boolean;
   hasTrailer: boolean;
+  hasPitchDeck: boolean;
+  hasShowcasePage: boolean;
 };
 
 export type NextStepSuggestion = {
@@ -106,6 +140,7 @@ export type WorkflowNodeDefinition = {
   softRequires?: readonly WorkflowNodeId[];
   next: readonly WorkflowNodeId[];
   repeatable?: boolean;
+  cooldownPattern?: RegExp;
   detectCompleted: (ctx: WorkflowContext) => boolean;
   detectMentioned?: (ctx: WorkflowContext) => boolean;
   dynamicBoost?: (ctx: WorkflowContext) => number;
@@ -117,37 +152,259 @@ const isZh = (locale: string) => locale.toLowerCase().startsWith('zh');
 const nameSuffix = (ctx: WorkflowContext) => (ctx.projectTitle ? `「${ctx.projectTitle}」` : '当前项目');
 const nameSuffixEn = (ctx: WorkflowContext) => (ctx.projectTitle ? ` "${ctx.projectTitle}"` : ' this project');
 
-const CLOUD_MENTION_RE = /\b(?:cloud|supabase|database|postgres|sql|table|rls|edge\s*function|backend|api\s*key)\b|云服务|数据库|后端|全栈|数据表/i;
+const IDEA_TWIST_MENTION_RE = /\b(?:twist|mechanic|evolution|combo|roguelite|power[- ]?up|boss|mode|theme|idea)\b|创意|玩法反转|机制|进化|肉鸽|连击|道具|主题|点子/i;
+const PARAMS_STYLE_MENTION_RE = /\b(?:portrait|landscape|9:16|16:9|orientation|resolution|art\s*style|controls|swipe|tap|parameter|setting|speed|timer)\b|竖屏|横屏|画风|参数|屏幕|操作方式|单手|时长|帧率|配色/i;
+const MONETIZATION_MENTION_RE = /\b(?:monetiz|rewarded\s*ad|revive|double\s*coin|shop|skin|iap|earn|revenue|daily\s*reward|check[- ]?in|vip|pass)\b|变现|赚钱|激励视频|复活|双倍金币|商城|皮肤|内购|每日签到|广告位|收益/i;
+const PLATFORM_MENTION_RE = /\b(?:wechat|douyin|tiktok|web\s*h5|mobile\s*web|mini\s*game|platform|app\s*store|itch)\b|微信小游戏|抖音小游戏|平台|小程序|网页端|移动端|上架/i;
+const FRONTEND_ARCH_RE = /\b(?:pure\s*frontend|offline\s*only|no\s*server|client[- ]?only|local\s*storage|static\s*game)\b|纯前端|纯单机|不接后端|无服务器|本地存档|轻量单机/i;
+const CLOUD_MENTION_RE = /\b(?:cloud|supabase|database|postgres|sql|table|rls|edge\s*function|backend|api\s*key|full[- ]?stack|online\s*data)\b|云服务|云端|数据库|后端|全栈|数据表|在线数据/i;
 const AUTH_MENTION_RE = /\b(?:auth|login|sign\s*in|sign\s*up|account|player\s*profile|oauth|guest)\b|登录|注册|认证|账号|游客/i;
-const SAVES_MENTION_RE = /\b(?:cloud\s*save|save\s*slot|persist|inventory|progress)\b|云存档|存档|持久化/i;
-const LEADERBOARD_MENTION_RE = /\b(?:leaderboard|ranking|high\s*score|anti[- ]?cheat|submit-score-verify)\b|排行榜|积分榜|防作弊/i;
-const STORAGE_MENTION_RE = /\b(?:storage|bucket|upload|avatar|asset\s*store|object\s*storage|file\s*upload)\b|存储桶|对象存储|上传文件|文件存储/i;
-const AI_MENTION_RE = /\b(?:ai\s*gateway|ai\s*npc|llm|gemini|openai|credit|dialog|procedural)\b|AI\s*对话|大模型|智能提示|AI\s*网关/i;
-const MULTIPLAYER_MENTION_RE = /\b(?:multiplayer|co-op|pvp|room|lobby|realtime|websocket)\b|联机|多人|房间|实时对战/i;
-const MCP_SECRETS_MENTION_RE = /\b(?:mcp|cli|secret|secrets|api\s*key|token|env|webhook)\b|密钥|环境变量|命令行|外部调用|API\s*密钥/i;
-const SECURITY_MENTION_RE = /\b(?:security|rls|policy|policies|leak|audit|compliance)\b|安全|权限策略|合规|泄露扫描/i;
-const REMOTE_CLOUD_MENTION_RE = /\b(?:push\s*supabase|remote\s*supabase|byok|production\s*cloud|docker|port|stack)\b|远程\s*supabase|推送到|生产云环境/i;
-const TRAILER_MENTION_RE = /\b(?:trailer|teaser|video\s*preview|record\s*gameplay)\b|预告片|宣传片|录屏/i;
-const PUBLISH_MENTION_RE = /\b(?:publish|deploy|share\s*link|export\s*zip|wechat|tiktok)\b|发布|部署|导出|分享链接/i;
+const SAVES_MENTION_RE = /\b(?:cloud\s*save|save\s*slot|persist|inventory|progress)\b|云存档|存档|保存进度|持久化/i;
+const LEADERBOARD_MENTION_RE = /\b(?:leaderboard|ranking|high\s*score|anti[- ]?cheat|submit-score-verify)\b|排行榜|积分榜|全服排名|防作弊/i;
+const STORAGE_MENTION_RE = /\b(?:storage|bucket|upload|avatar|asset\s*store|object\s*storage|file\s*upload)\b|存储桶|对象存储|上传文件|头像上传|文件存储/i;
+const AI_MENTION_RE = /\b(?:ai\s*gateway|ai\s*npc|llm|gemini|openai|credit|dialog|procedural|ai\s*assistant)\b|AI\s*对话|大模型|智能提示|AI\s*助手|AI\s*角色/i;
+const MULTIPLAYER_MENTION_RE = /\b(?:multiplayer|co-op|pvp|room|lobby|realtime|websocket)\b|联机|多人|房间|实时对战|好友开黑/i;
+const MCP_SECRETS_MENTION_RE = /\b(?:mcp|cli|secret|secrets|api\s*key|token|env|webhook|external\s*service)\b|密钥|环境变量|外部服务|外部调用/i;
+const SECURITY_MENTION_RE = /\b(?:security|rls|policy|policies|leak|audit|compliance|privacy|safety)\b|安全|隐私|权限策略|合规|防作弊检查/i;
+const REMOTE_CLOUD_MENTION_RE = /\b(?:push\s*supabase|remote\s*supabase|byok|production\s*cloud|live\s*server|docker|port|stack)\b|远程|正式云端|线上环境|生产环境/i;
+const TRAILER_MENTION_RE = /\b(?:trailer|teaser|promo\s*video|video\s*preview|record\s*gameplay|short\s*video)\b|预告片|宣传片|推广视频|短视频|录屏/i;
+const PITCH_DECK_MENTION_RE = /\b(?:ppt|slides|slide\s*deck|pitch\s*deck|presentation)\b|PPT|演示稿|路演|介绍幻灯片/i;
+const SHOWCASE_PAGE_MENTION_RE = /\b(?:landing\s*page|showcase\s*page|promo\s*page|website|share\s*page)\b|宣传页|落地页|官网|展示页/i;
+const EXPORT_MENTION_RE = /\b(?:export\s*zip|download\s*zip|package|build\s*zip|bundle)\b|导出|压缩包|打包下载/i;
+const PUBLISH_MENTION_RE = /\b(?:publish|deploy|share\s*link|launch|release|wechat|douyin)\b|发布|上线|分享链接|上架/i;
 const AUDIO_ART_MENTION_RE = /\b(?:sfx|sound|audio|bgm|music|sprite|shader|particle|juice|vfx)\b|音效|配乐|美术|特效|打击感/i;
-const GAMEPLAY_MENTION_RE = /\b(?:gameplay|difficulty|level|boss|controls|tutorial|fps|balance|hud)\b|玩法|关卡|手感|难度|教程|操作/i;
+const GAMEPLAY_MENTION_RE = /\b(?:gameplay|difficulty|level|boss|controls|tutorial|fps|balance|hud|feel)\b|玩法|关卡|手感|难度|教程|操作|平衡/i;
 
 const hasActiveCloudBackend = (backend?: GameBackendSummary | null): boolean => Boolean(
   backend && ((typeof backend.provider === 'string' && backend.provider !== 'none') || backend.ai?.enabled),
 );
 
+function detectPlatformLabel(text: string, publishState?: WorkflowPublishState | null, locale = 'en'): string {
+  const pid = publishState?.platformId?.toLowerCase();
+  if (pid === 'wechat' || /微信小游戏|\bwechat\b/i.test(text)) {
+    return isZh(locale) ? '微信小游戏' : 'WeChat Mini Game';
+  }
+  if (pid === 'douyin' || /抖音小游戏|\bdouyin\b|\btiktok\b/i.test(text)) {
+    return isZh(locale) ? '抖音小游戏' : 'Douyin / TikTok Mini Game';
+  }
+  if (/网页|H5|\bweb\b|\bbrowser\b/i.test(text)) {
+    return isZh(locale) ? '网页 / 移动 H5' : 'Web / Mobile H5';
+  }
+  return '';
+}
+
+function detectArchitecture(backend: GameBackendSummary | null | undefined, allText: string): GameArchitectureChoice {
+  if (hasActiveCloudBackend(backend)) return 'fullstack';
+  if (FRONTEND_ARCH_RE.test(allText) && !CLOUD_MENTION_RE.test(allText)) return 'frontend';
+  return 'undecided';
+}
+
 export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
-  // ---------------- Game & Full-Stack Cloud ----------------
+  // ---------------- Dynamic Turn Nodes (populated via extractTurnDirectSuggestions) ----------------
+  turn_explicit_reply: {
+    id: 'turn_explicit_reply',
+    domain: 'game',
+    stage: 0,
+    label: 'Confirm & continue',
+    icon: 'check-line',
+    tone: 'accent',
+    requires: [],
+    next: [],
+    detectCompleted: () => true,
+    buildQuery: ctx => (isZh(ctx.locale) ? '确认完成，请继续下一步。' : 'Confirmed — please continue to the next step.'),
+    reason: 'turn_explicit_reply',
+  },
+  turn_publish_continue: {
+    id: 'turn_publish_continue',
+    domain: 'game',
+    stage: 6,
+    label: 'Continue publishing step',
+    icon: 'upload-2-line',
+    tone: 'accent',
+    requires: [],
+    next: [],
+    detectCompleted: () => true,
+    buildQuery: ctx => (isZh(ctx.locale) ? '当前发布步骤已完成，请带我进入下一步。' : 'I completed this publishing step — please guide me to the next one.'),
+    reason: 'turn_publish_step',
+  },
+  turn_publish_help: {
+    id: 'turn_publish_help',
+    domain: 'game',
+    stage: 6,
+    label: 'Need help with this step',
+    icon: 'error-warning-line',
+    tone: 'neutral',
+    requires: [],
+    next: [],
+    detectCompleted: () => true,
+    buildQuery: ctx => (isZh(ctx.locale) ? '当前这一步我不太确定怎么操作，请给我更详细的分步指引和截图位置说明。' : 'I need clearer step-by-step guidance for this publishing step — what should I click next?'),
+    reason: 'turn_publish_help',
+  },
+  turn_assistant_offer: {
+    id: 'turn_assistant_offer',
+    domain: 'game',
+    stage: 0,
+    label: 'Try suggested upgrade',
+    icon: 'sparkling-line',
+    tone: 'accent',
+    requires: [],
+    next: [],
+    detectCompleted: () => true,
+    buildQuery: ctx => (isZh(ctx.locale) ? '就按你刚才建议的方向继续优化实现。' : 'Go ahead with the upgrade you just suggested.'),
+    reason: 'turn_assistant_offer',
+  },
+
+  // ---------------- Stage 0: Ideation & Core Concept ----------------
+  game_idea_brainstorm: {
+    id: 'game_idea_brainstorm',
+    domain: 'game',
+    stage: 0,
+    label: 'Pick a hit game idea',
+    icon: 'sparkling-line',
+    tone: 'accent',
+    requires: [],
+    next: ['game_params_controls_style', 'game_platform_target', 'game_playable_mvp'],
+    detectCompleted: ctx =>
+      ctx.artifacts.some(a => a.kind === 'game-project')
+      || ctx.allConversationText.length > 40,
+    detectMentioned: ctx => /\b(?:idea|concept|brainstorm|what\s+game|genre)\b|想法|点子|做什么游戏|题材/i.test(ctx.recentTurnText),
+    buildQuery: ctx => (isZh(ctx.locale)
+      ? '帮我推荐 3 个上手简单、容易上头且适合变现的小游戏创意（包含核心玩法、适合平台与变现点），我点选一个直接开始做。'
+      : 'Suggest 3 catchy, easy-to-play mini-game ideas with strong replay and earning potential so I can pick one and start building.'),
+    reason: 'stage_0_ideation',
+  },
+  game_idea_twist: {
+    id: 'game_idea_twist',
+    domain: 'game',
+    stage: 1,
+    label: 'Add a fun gameplay twist',
+    icon: 'sparkling-line',
+    requires: ['game_playable_mvp'],
+    repeatable: true,
+    cooldownPattern: IDEA_TWIST_MENTION_RE,
+    next: ['game_params_controls_style', 'game_params_monetization', 'game_polish_gameplay'],
+    detectCompleted: ctx => IDEA_TWIST_MENTION_RE.test(ctx.allConversationText) && ctx.turnCount >= 3,
+    detectMentioned: ctx => IDEA_TWIST_MENTION_RE.test(ctx.recentTurnText),
+    buildQuery: ctx => (isZh(ctx.locale)
+      ? `给${nameSuffix(ctx)}加入一个让人想一直“再来一局”的特色玩法机制（例如合成进化、随机强化三选一、连击狂热或限时 Boss 挑战）。`
+      : `Add a fresh "one more try" gameplay twist to${nameSuffixEn(ctx)} such as combo fever, random upgrade picks, evolutions, or a surprise boss wave.`),
+    reason: 'stage_0_twist',
+  },
+
+  // ---------------- Stage 1: Parameters, Visuals & Monetization ----------------
+  game_params_controls_style: {
+    id: 'game_params_controls_style',
+    domain: 'game',
+    stage: 1,
+    label: 'Set screen, art style & controls',
+    icon: 'settings-3-line',
+    requires: [],
+    repeatable: true,
+    cooldownPattern: PARAMS_STYLE_MENTION_RE,
+    next: ['game_playable_mvp', 'game_params_monetization', 'game_platform_target'],
+    detectCompleted: ctx =>
+      PARAMS_STYLE_MENTION_RE.test(ctx.allConversationText)
+      && ctx.artifacts.some(a => a.kind === 'game-project'),
+    detectMentioned: ctx => PARAMS_STYLE_MENTION_RE.test(ctx.recentTurnText),
+    buildQuery: ctx => (isZh(ctx.locale)
+      ? `帮我调整${nameSuffix(ctx)}的关键参数：适配手机竖屏单手操作、升级整体美术风格配色，并把单局节奏控制在 60 秒左右更易上头。`
+      : `Tune the key settings of${nameSuffixEn(ctx)}: optimize screen layout and one-hand controls, upgrade the visual art style, and pace each round around 60 seconds.`),
+    reason: 'stage_1_parameters',
+  },
+  game_params_monetization: {
+    id: 'game_params_monetization',
+    domain: 'game',
+    stage: 2,
+    label: 'Add rewards & earning loop',
+    icon: 'flashlight-line',
+    tone: 'accent',
+    requires: ['game_playable_mvp'],
+    cooldownPattern: MONETIZATION_MENTION_RE,
+    next: ['game_platform_target', 'game_cloud_enable', 'game_publish_ship'],
+    detectCompleted: ctx => MONETIZATION_MENTION_RE.test(ctx.allConversationText),
+    detectMentioned: ctx => MONETIZATION_MENTION_RE.test(ctx.recentTurnText),
+    dynamicBoost: ctx => (ctx.artifacts.some(a => a.kind === 'game-project') && !MONETIZATION_MENTION_RE.test(ctx.allConversationText) ? 14 : 0),
+    buildQuery: ctx => (isZh(ctx.locale)
+      ? `为${nameSuffix(ctx)}设计自然不打扰的商业化变现循环：加入看激励广告复活、双倍金币领取、皮肤/道具解锁和每日签到奖励，让小游戏具备变现能力。`
+      : `Design a player-friendly earning loop for${nameSuffixEn(ctx)}: add rewarded-ad revives, double-coin bonuses, unlockable skins or upgrades, and daily check-in rewards.`),
+    reason: 'stage_1_monetization',
+  },
+
+  // ---------------- Stage 2: Target Platform ----------------
+  game_platform_target: {
+    id: 'game_platform_target',
+    domain: 'game',
+    stage: 2,
+    label: 'Adapt for WeChat, Douyin or Web',
+    icon: 'layout-line',
+    requires: ['game_playable_mvp'],
+    cooldownPattern: PLATFORM_MENTION_RE,
+    next: ['game_arch_pure_frontend', 'game_cloud_enable', 'game_publish_ship'],
+    detectCompleted: ctx => Boolean(ctx.targetPlatformLabel || ctx.publishState?.platformId),
+    detectMentioned: ctx => PLATFORM_MENTION_RE.test(ctx.recentTurnText),
+    dynamicBoost: ctx => (ctx.artifacts.some(a => a.kind === 'game-project') && !ctx.targetPlatformLabel ? 12 : 0),
+    buildQuery: ctx => (isZh(ctx.locale)
+      ? `帮我为${nameSuffix(ctx)}确定目标发布平台（微信小游戏、抖音小游戏或网页 H5），并自动做好刘海屏安全区、触控手势、包体大小和分享能力适配。`
+      : `Help choose the best target platform for${nameSuffixEn(ctx)} (WeChat Mini Game, Douyin/TikTok, or mobile Web) and adapt touch controls, safe areas, and bundle limits.`),
+    reason: 'stage_2_platform',
+  },
+
+  // ---------------- Stage 3: Tech Architecture (Pure Frontend vs Full-Stack) ----------------
+  game_arch_pure_frontend: {
+    id: 'game_arch_pure_frontend',
+    domain: 'game',
+    stage: 3,
+    label: 'Keep lightweight offline mode',
+    icon: 'flashlight-line',
+    requires: ['game_playable_mvp'],
+    next: ['game_polish_gameplay', 'game_export_package', 'game_publish_ship'],
+    detectCompleted: ctx => ctx.architecture === 'frontend' || ctx.architecture === 'fullstack',
+    detectMentioned: ctx => FRONTEND_ARCH_RE.test(ctx.recentTurnText),
+    dynamicBoost: ctx => (ctx.architecture === 'undecided' ? 4 : -100),
+    buildQuery: ctx => (isZh(ctx.locale)
+      ? `将${nameSuffix(ctx)}保持为纯前端轻量单机模式（零后端依赖、首屏秒开、本地自动记录最高分与解锁进度），方便快速导出分享或投放。`
+      : `Keep${nameSuffixEn(ctx)} as a fast, zero-server offline game with instant loading and local progress saving so it is effortless to share or embed.`),
+    reason: 'stage_3_arch_frontend',
+  },
+  game_cloud_enable: {
+    id: 'game_cloud_enable',
+    domain: 'game',
+    stage: 3,
+    label: 'Turn on online data & cloud',
+    icon: 'cloud-line',
+    tone: 'accent',
+    requires: ['game_playable_mvp'],
+    next: [
+      'game_auth_players',
+      'game_storage_buckets',
+      'game_ai_gateway',
+      'game_multiplayer_rooms',
+      'game_secrets_mcp_bind',
+    ],
+    detectCompleted: ctx => hasActiveCloudBackend(ctx.gameBackend),
+    detectMentioned: ctx => CLOUD_MENTION_RE.test(ctx.recentTurnText),
+    dynamicBoost: ctx => (ctx.architecture === 'undecided' ? 10 : 0),
+    buildQuery: ctx => (isZh(ctx.locale)
+      ? `将${nameSuffix(ctx)}升级为全栈模式并开启云端服务与在线数据库，让我可以继续接入用户登录、云端存档和全服排行榜等在线功能。`
+      : `Upgrade${nameSuffixEn(ctx)} to full-stack mode by turning on online cloud services and data storage so I can add user accounts, saved progress, and leaderboards.`),
+    reason: 'cloud_prerequisite',
+  },
+
+  // ---------------- Stage 4: Build & Polish Playability ----------------
   game_playable_mvp: {
     id: 'game_playable_mvp',
     domain: 'game',
     stage: 1,
     label: 'Build playable version',
     icon: 'gamepad-line',
+    tone: 'accent',
     requires: [],
     next: [
       'game_polish_gameplay',
       'game_art_audio',
+      'game_params_monetization',
+      'game_platform_target',
+      'game_arch_pure_frontend',
       'game_cloud_enable',
       'game_trailer',
       'game_publish_ship',
@@ -189,66 +446,49 @@ export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
   game_polish_gameplay: {
     id: 'game_polish_gameplay',
     domain: 'game',
-    stage: 2,
+    stage: 4,
     label: 'Improve gameplay & balance',
     icon: 'flashlight-line',
     requires: ['game_playable_mvp'],
     repeatable: true,
-    next: ['game_art_audio', 'game_cloud_enable', 'game_trailer', 'game_publish_ship'],
+    cooldownPattern: GAMEPLAY_MENTION_RE,
+    next: ['game_art_audio', 'game_params_monetization', 'game_cloud_enable', 'game_trailer', 'game_publish_ship'],
     detectCompleted: ctx =>
       ctx.artifacts.some(a => a.kind === 'game-project') && /\b(?:polished|tuned|balanced|waves|levels)\b|已优化手感|关卡曲线/i.test(ctx.allConversationText),
     detectMentioned: ctx => GAMEPLAY_MENTION_RE.test(ctx.recentTurnText),
     buildQuery: ctx => (isZh(ctx.locale)
-      ? `帮我打磨${nameSuffix(ctx)}的操作体验、关卡节奏和难度曲线，让新手一打开就容易上手、越玩越上头。`
-      : `Polish the controls, pacing, and difficulty curve of${nameSuffixEn(ctx)} so it feels great and intuitive from the first try.`),
+      ? `帮我打磨${nameSuffix(ctx)}的操作体验、新手引导和难度曲线，让玩家一打开就懂怎么玩、越玩越爽。`
+      : `Polish the controls, first-run onboarding, and difficulty curve of${nameSuffixEn(ctx)} so it feels great and intuitive from the first try.`),
     reason: 'gameplay_iteration',
   },
   game_art_audio: {
     id: 'game_art_audio',
     domain: 'game',
-    stage: 2,
+    stage: 4,
     label: 'Add sound & visual effects',
     icon: 'music-2-line',
     requires: ['game_playable_mvp'],
-    next: ['game_polish_gameplay', 'game_cloud_enable', 'game_trailer', 'game_publish_ship'],
+    cooldownPattern: AUDIO_ART_MENTION_RE,
+    next: ['game_polish_gameplay', 'game_params_monetization', 'game_trailer', 'game_publish_ship'],
     detectCompleted: ctx =>
       ctx.artifacts.some(a => a.kind === 'asset-audio' || a.kind === 'asset-image')
       || /\b(?:added\s+sfx|audio\s+tracks|sound\s+effects)\b|已接入音效|已生成配乐/i.test(ctx.allConversationText),
     detectMentioned: ctx => AUDIO_ART_MENTION_RE.test(ctx.recentTurnText),
     buildQuery: ctx => (isZh(ctx.locale)
-      ? `为${nameSuffix(ctx)}配上合适的背景音乐、点击和得分音效以及更生动的动画特效。`
+      ? `为${nameSuffix(ctx)}配上合适的背景音乐、点击和得分音效以及更生动的命中动画特效。`
       : `Add fitting background music, crisp sound effects, and lively visual effects to${nameSuffixEn(ctx)}.`),
     reason: 'sensory_upgrade',
   },
-  game_cloud_enable: {
-    id: 'game_cloud_enable',
-    domain: 'game',
-    stage: 2,
-    label: 'Turn on online data & cloud',
-    icon: 'cloud-line',
-    tone: 'accent',
-    requires: ['game_playable_mvp'],
-    next: [
-      'game_auth_players',
-      'game_storage_buckets',
-      'game_ai_gateway',
-      'game_multiplayer_rooms',
-      'game_secrets_mcp_bind',
-    ],
-    detectCompleted: ctx => hasActiveCloudBackend(ctx.gameBackend),
-    detectMentioned: ctx => CLOUD_MENTION_RE.test(ctx.recentTurnText),
-    buildQuery: ctx => (isZh(ctx.locale)
-      ? `为${nameSuffix(ctx)}开启云端服务和在线数据库，让我可以继续添加用户登录、进度保存和排行榜等在线功能。`
-      : `Turn on online cloud services and data storage for${nameSuffixEn(ctx)} so I can add user accounts, saved progress, and leaderboards.`),
-    reason: 'cloud_prerequisite',
-  },
+
+  // ---------------- Stage 5: Full-Stack Online Capabilities ----------------
   game_auth_players: {
     id: 'game_auth_players',
     domain: 'game',
-    stage: 3,
+    stage: 4,
     label: 'Add user login & profiles',
     icon: 'group-line',
     requires: ['game_cloud_enable'],
+    cooldownPattern: AUTH_MENTION_RE,
     next: ['game_cloud_saves', 'game_leaderboard_anticheat', 'game_security_audit'],
     detectCompleted: ctx => Boolean(
       hasActiveCloudBackend(ctx.gameBackend)
@@ -267,10 +507,11 @@ export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
   game_cloud_saves: {
     id: 'game_cloud_saves',
     domain: 'game',
-    stage: 4,
+    stage: 5,
     label: 'Save player progress',
     icon: 'stack-line',
     requires: ['game_auth_players'],
+    cooldownPattern: SAVES_MENTION_RE,
     next: ['game_leaderboard_anticheat', 'game_security_audit', 'game_publish_ship'],
     detectCompleted: ctx => Boolean(
       hasActiveCloudBackend(ctx.gameBackend)
@@ -286,10 +527,11 @@ export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
   game_leaderboard_anticheat: {
     id: 'game_leaderboard_anticheat',
     domain: 'game',
-    stage: 4,
+    stage: 5,
     label: 'Add global leaderboard',
     icon: 'check-line',
     requires: ['game_auth_players'],
+    cooldownPattern: LEADERBOARD_MENTION_RE,
     next: ['game_cloud_saves', 'game_security_audit', 'game_publish_ship'],
     detectCompleted: ctx => Boolean(
       hasActiveCloudBackend(ctx.gameBackend)
@@ -305,10 +547,11 @@ export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
   game_storage_buckets: {
     id: 'game_storage_buckets',
     domain: 'game',
-    stage: 3,
+    stage: 4,
     label: 'Add image & file uploads',
     icon: 'folder-3-line',
     requires: ['game_cloud_enable'],
+    cooldownPattern: STORAGE_MENTION_RE,
     next: ['game_security_audit', 'game_secrets_mcp_bind', 'game_publish_ship'],
     detectCompleted: ctx => Boolean((ctx.gameBackend?.storage?.buckets?.length ?? 0) > 0),
     detectMentioned: ctx => STORAGE_MENTION_RE.test(ctx.recentTurnText),
@@ -320,10 +563,11 @@ export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
   game_ai_gateway: {
     id: 'game_ai_gateway',
     domain: 'game',
-    stage: 3,
+    stage: 4,
     label: 'Add AI assistant & characters',
     icon: 'sparkling-line',
     requires: ['game_cloud_enable'],
+    cooldownPattern: AI_MENTION_RE,
     next: ['game_secrets_mcp_bind', 'game_security_audit', 'game_publish_ship'],
     detectCompleted: ctx => Boolean(ctx.gameBackend?.ai?.enabled && ctx.gameBackend.ai.provider !== 'none'),
     detectMentioned: ctx => AI_MENTION_RE.test(ctx.recentTurnText),
@@ -335,10 +579,11 @@ export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
   game_multiplayer_rooms: {
     id: 'game_multiplayer_rooms',
     domain: 'game',
-    stage: 3,
+    stage: 4,
     label: 'Add multiplayer rooms',
     icon: 'plug-line',
     requires: ['game_cloud_enable'],
+    cooldownPattern: MULTIPLAYER_MENTION_RE,
     next: ['game_security_audit', 'game_publish_ship'],
     detectCompleted: ctx => Boolean(ctx.gameBackend?.multiplayer?.enabled),
     detectMentioned: ctx => MULTIPLAYER_MENTION_RE.test(ctx.recentTurnText),
@@ -350,10 +595,11 @@ export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
   game_secrets_mcp_bind: {
     id: 'game_secrets_mcp_bind',
     domain: 'game',
-    stage: 4,
+    stage: 5,
     label: 'Connect keys & external services',
     icon: 'lock-line',
     requires: ['game_cloud_enable'],
+    cooldownPattern: MCP_SECRETS_MENTION_RE,
     next: ['game_security_audit', 'game_remote_deploy_cloud', 'game_publish_ship'],
     detectCompleted: ctx => Boolean(
       (ctx.gameBackend?.secretsCount ?? 0) > 0
@@ -368,12 +614,13 @@ export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
   game_security_audit: {
     id: 'game_security_audit',
     domain: 'game',
-    stage: 4,
+    stage: 5,
     label: 'Check data privacy & safety',
     icon: 'shield-check-line',
     requires: ['game_auth_players'],
     softRequires: ['game_cloud_saves', 'game_leaderboard_anticheat'],
-    next: ['game_remote_deploy_cloud', 'game_trailer', 'game_publish_ship'],
+    cooldownPattern: SECURITY_MENTION_RE,
+    next: ['game_remote_deploy_cloud', 'game_publish_ship', 'game_trailer'],
     detectCompleted: ctx => Boolean(
       ctx.gameBackend?.rlsEnabled
       && ctx.recentToolNames.some(n => n.includes('validate') || n.includes('check')),
@@ -387,11 +634,12 @@ export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
   game_remote_deploy_cloud: {
     id: 'game_remote_deploy_cloud',
     domain: 'game',
-    stage: 5,
+    stage: 6,
     label: 'Connect live cloud server',
     icon: 'settings-3-line',
     requires: ['game_cloud_enable'],
-    next: ['game_publish_ship', 'game_trailer'],
+    cooldownPattern: REMOTE_CLOUD_MENTION_RE,
+    next: ['game_publish_ship', 'game_trailer', 'game_pitch_deck'],
     detectCompleted: ctx => Boolean(ctx.gameBackend?.provider === 'supabase' && ctx.gameBackend.projectUrl),
     detectMentioned: ctx => REMOTE_CLOUD_MENTION_RE.test(ctx.recentTurnText),
     dynamicBoost: ctx => (ctx.gameBackend?.runtime?.state === 'prerequisites_missing' ? 22 : 0),
@@ -400,38 +648,104 @@ export const WORKFLOW_GRAPH: Record<WorkflowNodeId, WorkflowNodeDefinition> = {
       : `Guide me step by step to sync${nameSuffixEn(ctx)}'s database and cloud services to a live production cloud environment.`),
     reason: 'production_cloud_push',
   },
-  game_trailer: {
-    id: 'game_trailer',
-    domain: 'game',
-    stage: 5,
-    label: 'Create promo video',
-    icon: 'film-line',
-    requires: ['game_playable_mvp'],
-    softRequires: ['game_polish_gameplay', 'game_art_audio'],
-    next: ['game_publish_ship'],
-    detectCompleted: ctx => ctx.hasTrailer,
-    detectMentioned: ctx => TRAILER_MENTION_RE.test(ctx.recentTurnText),
-    buildQuery: ctx => (isZh(ctx.locale)
-      ? `为${nameSuffix(ctx)}录制一段精彩实机画面，并剪辑成适合发社交媒体推广的宣传短视频。`
-      : `Record gameplay highlights and create a punchy promotional trailer video for${nameSuffixEn(ctx)}.`),
-    reason: 'showcase_media',
-  },
+
+  // ---------------- Stage 6: Share, Publish, Export & Growth Assets (Video / PPT / Web) ----------------
   game_publish_ship: {
     id: 'game_publish_ship',
     domain: 'game',
-    stage: 5,
+    stage: 6,
     label: 'Publish & share',
     icon: 'upload-2-line',
     tone: 'accent',
     requires: ['game_playable_mvp'],
-    softRequires: ['game_security_audit', 'game_polish_gameplay'],
-    next: ['game_trailer', 'game_art_audio'],
+    softRequires: ['game_security_audit', 'game_polish_gameplay', 'game_platform_target'],
+    cooldownPattern: PUBLISH_MENTION_RE,
+    next: ['game_trailer', 'game_pitch_deck', 'game_showcase_page', 'game_export_package'],
     detectCompleted: ctx => ctx.hasPublished,
     detectMentioned: ctx => PUBLISH_MENTION_RE.test(ctx.recentTurnText),
-    buildQuery: ctx => (isZh(ctx.locale)
-      ? `帮我把${nameSuffix(ctx)}做一次完整的发布前检查，确认功能正常后生成可分享链接或打包导出。`
-      : `Run a full pre-launch check on${nameSuffixEn(ctx)} and get it ready to publish or share with a link.`),
+    buildQuery: ctx => {
+      const target = ctx.targetPlatformLabel;
+      if (isZh(ctx.locale)) {
+        return target
+          ? `帮我把${nameSuffix(ctx)}做一次完整的发布前检查，并带我发布到${target}同时生成可分享试玩链接。`
+          : `帮我把${nameSuffix(ctx)}做一次完整的发布前检查，确认功能正常后生成可分享链接或上架到小游戏平台。`;
+      }
+      return target
+        ? `Run a full pre-launch check on${nameSuffixEn(ctx)} and guide publishing it to ${target} with a shareable play link.`
+        : `Run a full pre-launch check on${nameSuffixEn(ctx)} and get it ready to publish or share with a link.`;
+    },
     reason: 'release_milestone',
+  },
+  game_export_package: {
+    id: 'game_export_package',
+    domain: 'game',
+    stage: 6,
+    label: 'Export playable package',
+    icon: 'download-2-line',
+    requires: ['game_playable_mvp'],
+    softRequires: ['game_platform_target', 'game_publish_ship'],
+    cooldownPattern: EXPORT_MENTION_RE,
+    next: ['game_trailer', 'game_pitch_deck'],
+    detectCompleted: ctx => Boolean(ctx.publishState?.packageReady),
+    detectMentioned: ctx => EXPORT_MENTION_RE.test(ctx.recentTurnText),
+    buildQuery: ctx => (isZh(ctx.locale)
+      ? `为${nameSuffix(ctx)}检查资源完整性并打包导出干净的离线压缩包，方便我自己部署或上传到各小游戏后台。`
+      : `Verify all assets in${nameSuffixEn(ctx)} and export a clean standalone downloadable package ready for hosting or platform upload.`),
+    reason: 'export_milestone',
+  },
+  game_trailer: {
+    id: 'game_trailer',
+    domain: 'game',
+    stage: 6,
+    label: 'Create promo video',
+    icon: 'film-line',
+    requires: ['game_playable_mvp'],
+    softRequires: ['game_polish_gameplay', 'game_art_audio', 'game_publish_ship'],
+    cooldownPattern: TRAILER_MENTION_RE,
+    next: ['game_pitch_deck', 'game_showcase_page', 'game_publish_ship'],
+    detectCompleted: ctx => ctx.hasTrailer,
+    detectMentioned: ctx => TRAILER_MENTION_RE.test(ctx.recentTurnText),
+    dynamicBoost: ctx => (ctx.hasPublished ? 16 : 0),
+    buildQuery: ctx => (isZh(ctx.locale)
+      ? `为${nameSuffix(ctx)}录制一段精彩实机画面，剪辑成适合发抖音、视频号或海外短视频平台的推广宣传视频（带字幕与节奏配乐）。`
+      : `Record real gameplay highlights and create an energetic promotional short video with captions and music for${nameSuffixEn(ctx)}.`),
+    reason: 'showcase_media',
+  },
+  game_pitch_deck: {
+    id: 'game_pitch_deck',
+    domain: 'game',
+    stage: 6,
+    label: 'Create pitch deck slides',
+    icon: 'slideshow-line',
+    requires: ['game_playable_mvp'],
+    softRequires: ['game_params_monetization', 'game_publish_ship'],
+    cooldownPattern: PITCH_DECK_MENTION_RE,
+    next: ['game_trailer', 'game_showcase_page'],
+    detectCompleted: ctx => ctx.hasPitchDeck,
+    detectMentioned: ctx => PITCH_DECK_MENTION_RE.test(ctx.recentTurnText),
+    dynamicBoost: ctx => (ctx.hasPublished ? 12 : 0),
+    buildQuery: ctx => (isZh(ctx.locale)
+      ? `为${nameSuffix(ctx)}生成一套精美的项目介绍演示幻灯片（包含玩法亮点、目标平台、留存与变现设计以及试玩展示）。`
+      : `Create a polished pitch deck presentation for${nameSuffixEn(ctx)} covering gameplay highlights, target platforms, monetization loop, and live preview.`),
+    reason: 'growth_pitch_deck',
+  },
+  game_showcase_page: {
+    id: 'game_showcase_page',
+    domain: 'game',
+    stage: 6,
+    label: 'Create game promo page',
+    icon: 'layout-line',
+    requires: ['game_playable_mvp'],
+    softRequires: ['game_publish_ship', 'game_trailer'],
+    cooldownPattern: SHOWCASE_PAGE_MENTION_RE,
+    next: ['game_trailer', 'game_pitch_deck'],
+    detectCompleted: ctx => ctx.hasShowcasePage,
+    detectMentioned: ctx => SHOWCASE_PAGE_MENTION_RE.test(ctx.recentTurnText),
+    dynamicBoost: ctx => (ctx.hasPublished ? 10 : 0),
+    buildQuery: ctx => (isZh(ctx.locale)
+      ? `为${nameSuffix(ctx)}制作一个高颜值的宣传落地页，放上封面视觉、核心卖点、试玩入口和分享引导，方便直接发给玩家或合作方。`
+      : `Create a sleek promotional landing page for${nameSuffixEn(ctx)} with artwork, key highlights, instant play button, and sharing links.`),
+    reason: 'growth_showcase_page',
   },
 
   // ---------------- Playable Ad (Offline Only) ----------------
@@ -867,9 +1181,7 @@ function resolveWorkflowDomain(
     return { domain: 'motion', isPlayableAd: false };
   }
   if (
-    artifacts.some(a =>
-      a.kind === 'asset-image' || a.kind === 'asset-video' || a.kind === 'asset-audio' || a.kind === 'asset-3d',
-    )
+    artifacts.some(a => a.kind === 'asset-image' || a.kind === 'asset-audio' || a.kind === 'asset-video' || a.kind === 'asset-3d')
     || chat?.intent === 'image'
     || chat?.intent === 'audio'
   ) {
@@ -891,17 +1203,28 @@ export function extractWorkflowContext(params: {
   chat: SuperAgentChat | null;
   activeArtifacts?: SuperAgentArtifact[];
   gameBackend?: GameBackendSummary | null;
+  publishState?: WorkflowPublishState | null;
   hasPublished?: boolean;
   locale?: string;
 }): WorkflowContext {
-  const { chat, activeArtifacts = [], gameBackend = null, hasPublished = false, locale = 'en' } = params;
+  const {
+    chat,
+    activeArtifacts = [],
+    gameBackend = null,
+    publishState = null,
+    hasPublished = false,
+    locale = 'en',
+  } = params;
+
   const mergedArtifacts = new Map<string, SuperAgentArtifact>();
   for (const art of chat?.artifacts ?? []) mergedArtifacts.set(art.id, art);
   for (const art of activeArtifacts) mergedArtifacts.set(art.id, art);
   const artifacts = [...mergedArtifacts.values()];
 
   const messages = chat?.messages ?? [];
-  const lastUser = [...messages].reverse().find(m => m.role === 'user');
+  const userMessages = messages.filter(m => m.role === 'user');
+  const lastUser = userMessages.at(-1);
+  const recentUserTexts = userMessages.slice(-2).map(messageText).filter(Boolean);
   const lastAssistant = [...messages].reverse().find(m => m.role === 'assistant');
   const lastUserText = lastUser ? messageText(lastUser) : '';
   const lastAssistantText = lastAssistant ? messageText(lastAssistant) : '';
@@ -932,13 +1255,24 @@ export function extractWorkflowContext(params: {
   const primaryProject = activeGame
     ?? [...artifacts].reverse().find(a => a.kind === 'design-project' || a.kind === 'motion-project');
   const projectTitle = primaryProject?.title || (chat?.title && chat.title !== 'New conversation' ? chat.title : '');
+
   const hasTrailer = artifacts.some(a => a.kind === 'motion-project' || a.kind === 'motion-export');
+  const hasPitchDeck = artifacts.some(a => a.kind === 'design-project' && /slide|deck|ppt|演示/i.test(`${a.title} ${a.subtitle ?? ''}`));
+  const hasShowcasePage = artifacts.some(a => a.kind === 'design-project' && !/slide|deck|ppt|演示/i.test(`${a.title} ${a.subtitle ?? ''}`));
+  const resolvedPublished = Boolean(
+    hasPublished
+    || publishState?.statusTone === 'done'
+    || (publishState?.publishedPlatforms?.length ?? 0) > 0
+    || Boolean(publishState?.linkUrl),
+  );
 
   return {
     domain,
     locale,
     projectTitle,
+    turnCount: userMessages.length,
     lastUserText,
+    recentUserTexts,
     lastAssistantText,
     recentTurnText,
     allConversationText,
@@ -949,9 +1283,129 @@ export function extractWorkflowContext(params: {
     hasFileChanges,
     artifacts,
     gameBackend,
-    hasPublished,
+    publishState,
+    targetPlatformLabel: detectPlatformLabel(allConversationText, publishState, locale),
+    architecture: detectArchitecture(gameBackend, allConversationText),
+    hasPublished: resolvedPublished,
     hasTrailer,
+    hasPitchDeck,
+    hasShowcasePage,
   };
+}
+
+/**
+ * Extracts turn-specific one-click suggestions directly from the latest assistant turn
+ * and live publishing state so recommendations adapt dynamically on every single turn.
+ */
+function extractTurnDirectSuggestions(
+  ctx: WorkflowContext,
+  t: (key: string) => string,
+): NextStepSuggestion[] {
+  const direct: NextStepSuggestion[] = [];
+  const text = ctx.lastAssistantText.trim();
+  const zh = isZh(ctx.locale);
+
+  // 1. Explicit reply prompt (e.g. 回复「已注册」 / reply "Done")
+  const zhReplyMatch = text.match(/(?:回复|发送|输入)\s*[「『“"]([^」』”"\n]{1,18})[」』”"]/);
+  const enReplyMatch = !zhReplyMatch
+    ? text.match(/(?:reply|respond|type|say)\s+["'`]([^"'`\n]{1,22})["'`]/i)
+    : null;
+  const replyPhrase = (zhReplyMatch?.[1] ?? enReplyMatch?.[1])?.trim();
+  if (replyPhrase) {
+    direct.push({
+      id: `next-step:turn_explicit_reply:${replyPhrase}`,
+      nodeId: 'turn_explicit_reply',
+      label: zh ? `回复「${replyPhrase}」` : `Reply "${replyPhrase}"`,
+      query: zh
+        ? `${replyPhrase}，请继续带我完成下一步。`
+        : `${replyPhrase} — please guide me through the next step.`,
+      icon: 'check-line',
+      primary: true,
+      tone: 'accent',
+      stageReason: 'turn_explicit_reply',
+    });
+  }
+
+  // 2. Active multi-step platform publishing (e.g. WeChat Step 1/8, Douyin Step 2/5)
+  const inPublishWizard = Boolean(
+    ctx.publishState?.platformId
+    && ctx.publishState.view === 'step'
+    && ctx.publishState.statusTone !== 'done',
+  );
+  if (inPublishWizard) {
+    const stepNo = (ctx.publishState?.stepIndex ?? 0) + 1;
+    if (!replyPhrase) {
+      direct.push({
+        id: `next-step:turn_publish_continue:${stepNo}`,
+        nodeId: 'turn_publish_continue',
+        label: t('Continue publishing step'),
+        query: zh
+          ? `第 ${stepNo} 步我已完成，请带我继续完成接下来的发布步骤。`
+          : `I finished step ${stepNo} — please take me to the next publishing step.`,
+        icon: 'upload-2-line',
+        primary: true,
+        tone: 'accent',
+        stageReason: 'turn_publish_step',
+      });
+    }
+    direct.push({
+      id: `next-step:turn_publish_help:${stepNo}`,
+      nodeId: 'turn_publish_help',
+      label: t('Need help with this step'),
+      query: zh
+        ? `发布第 ${stepNo} 步我遇到一点卡点，请用通俗的话告诉我具体点哪里、怎么填。`
+        : `I am stuck on publishing step ${stepNo} — please walk me through exactly where to click and what to enter.`,
+      icon: 'error-warning-line',
+      tone: 'neutral',
+      stageReason: 'turn_publish_help',
+    });
+  }
+
+  // 3. Explicit concrete offer in the assistant's closing sentence (e.g. "I can tweak X or add Y")
+  if (direct.length < 2 && text.length > 0 && !ctx.hasErrorState) {
+    const enOffer = text.match(/\b(?:i can|we can|would you like me to|want me to)\s+([^.?!\n]{8,58}?)\s+or\s+([^.?!\n]{8,58}?)[.?!]?\s*$/i);
+    const zhOffer = !enOffer
+      ? text.match(/(?:我可以|要不要|接下来可以帮你|想让我)\s*([^。？！\n，,]{4,24}?)(?:，|、|或者|还是)\s*([^。？！\n，,]{4,24}?)[。？！]?\s*$/)
+      : null;
+    const rawOfferA = (enOffer?.[1] ?? zhOffer?.[1])?.trim();
+    const rawOfferB = (enOffer?.[2] ?? zhOffer?.[2])?.trim();
+
+    const cleanShortLabel = (phrase: string) => {
+      const cleaned = phrase.replace(/^(?:to|also|further|继续|再|帮你)\s*/i, '').trim();
+      const capitalized = /^[a-z]/.test(cleaned) ? cleaned[0].toUpperCase() + cleaned.slice(1) : cleaned;
+      return capitalized.length > 32 ? `${capitalized.slice(0, 31)}…` : capitalized;
+    };
+
+    if (rawOfferA && !/\b(?:rls|cli|mcp|api|supabase)\b/i.test(rawOfferA)) {
+      direct.push({
+        id: `next-step:turn_offer_a:${ctx.turnCount}`,
+        nodeId: 'turn_assistant_offer',
+        label: cleanShortLabel(rawOfferA),
+        query: zh
+          ? `好，帮我${rawOfferA}。`
+          : `Yes, please ${rawOfferA} for${nameSuffixEn(ctx)}.`,
+        icon: 'sparkling-line',
+        primary: direct.length === 0,
+        tone: 'accent',
+        stageReason: 'turn_assistant_offer',
+      });
+    }
+    if (rawOfferB && direct.length < 2 && !/\b(?:rls|cli|mcp|api|supabase)\b/i.test(rawOfferB)) {
+      direct.push({
+        id: `next-step:turn_offer_b:${ctx.turnCount}`,
+        nodeId: 'turn_assistant_offer',
+        label: cleanShortLabel(rawOfferB),
+        query: zh
+          ? `好，帮我${rawOfferB}。`
+          : `Yes, please ${rawOfferB} for${nameSuffixEn(ctx)}.`,
+        icon: 'sparkling-line',
+        tone: 'neutral',
+        stageReason: 'turn_assistant_offer',
+      });
+    }
+  }
+
+  return direct;
 }
 
 function findActionableUpstreamAncestor(
@@ -976,12 +1430,27 @@ function findActionableUpstreamAncestor(
   return null;
 }
 
+const DYNAMIC_TURN_NODES = new Set<WorkflowNodeId>([
+  'turn_explicit_reply',
+  'turn_publish_continue',
+  'turn_publish_help',
+  'turn_assistant_offer',
+]);
+
 export function resolveNextStepWorkflow(
   ctx: WorkflowContext,
-  options: { t: (key: string) => string; locale?: string; maxItems?: number },
+  options: {
+    t: (key: string) => string;
+    locale?: string;
+    maxItems?: number;
+  },
 ): NextStepSuggestion[] {
   const { t, maxItems = 5 } = options;
-  const domainNodes = Object.values(WORKFLOW_GRAPH).filter(node => node.domain === ctx.domain);
+  const directSuggestions = extractTurnDirectSuggestions(ctx, t);
+
+  const domainNodes = Object.values(WORKFLOW_GRAPH).filter(
+    node => node.domain === ctx.domain && !DYNAMIC_TURN_NODES.has(node.id),
+  );
   const completedNodes = new Set<WorkflowNodeId>();
   const mentionedNodes = new Set<WorkflowNodeId>();
 
@@ -994,16 +1463,21 @@ export function resolveNextStepWorkflow(
     }
   }
 
+  const lastUserJoined = ctx.recentUserTexts.join('\n');
   const candidateScores = new Map<WorkflowNodeId, { score: number; reason: string }>();
   const addScore = (nodeId: WorkflowNodeId, delta: number, reason: string) => {
     const node = WORKFLOW_GRAPH[nodeId];
-    if (!node || node.domain !== ctx.domain) return;
+    if (!node || node.domain !== ctx.domain || DYNAMIC_TURN_NODES.has(nodeId)) return;
     if (!node.requires.every(req => completedNodes.has(req))) return;
     if (completedNodes.has(nodeId) && !node.repeatable) return;
 
     const prev = candidateScores.get(nodeId);
     const dynamic = node.dynamicBoost?.(ctx) ?? 0;
-    const base = prev ? prev.score : 10 + node.stage * 2 + dynamic;
+    // Anti-repetition cooldown: demote actions the user literally just asked for in the previous turn.
+    const cooldown = !prev && node.cooldownPattern && lastUserJoined && node.cooldownPattern.test(lastUserJoined)
+      ? -24
+      : 0;
+    const base = prev ? prev.score : 10 + node.stage * 2 + dynamic + cooldown;
     const nextScore = base + delta;
     const keepPrevReason = Boolean(
       prev && (
@@ -1069,25 +1543,40 @@ export function resolveNextStepWorkflow(
     }
   }
 
+  const remainingSlots = Math.max(0, maxItems - directSuggestions.length);
   const ranked = [...candidateScores.entries()]
     .filter(([, meta]) => meta.score > 0)
     .sort((a, b) => {
       if (b[1].score !== a[1].score) return b[1].score - a[1].score;
       return WORKFLOW_GRAPH[a[0]].stage - WORKFLOW_GRAPH[b[0]].stage;
     })
-    .slice(0, maxItems);
+    .slice(0, remainingSlots);
 
-  return ranked.map(([nodeId, meta], index) => {
+  const graphSuggestions: NextStepSuggestion[] = ranked.map(([nodeId, meta], index) => {
     const node = WORKFLOW_GRAPH[nodeId];
+    const isPrimary = directSuggestions.length === 0 && index === 0;
     return {
       id: `next-step:${node.id}`,
       nodeId: node.id,
       label: t(node.label),
       query: node.buildQuery(ctx),
       icon: node.icon,
-      primary: index === 0,
-      tone: index === 0 ? (node.tone ?? 'accent') : (node.tone ?? 'neutral'),
+      primary: isPrimary,
+      tone: isPrimary ? (node.tone ?? 'accent') : (node.tone ?? 'neutral'),
       stageReason: meta.reason,
     };
   });
+
+  // Ensure error recovery always stays at index 0 when the turn actually failed.
+  if (ctx.hasErrorState && graphSuggestions[0]?.tone === 'warn') {
+    const [warnItem, ...restGraph] = graphSuggestions;
+    const demotedDirect = directSuggestions.map(item => ({ ...item, primary: false }));
+    return [{ ...warnItem, primary: true }, ...demotedDirect, ...restGraph].slice(0, maxItems);
+  }
+
+  const combined = [...directSuggestions, ...graphSuggestions].slice(0, maxItems);
+  return combined.map((item, idx) => ({
+    ...item,
+    primary: idx === 0,
+  }));
 }

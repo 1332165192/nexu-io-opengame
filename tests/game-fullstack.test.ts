@@ -252,8 +252,36 @@ test('per-game isolation: disjoint ports/slugs, 404 protection on backend/, publ
     body: JSON.stringify({ provider: 'supabase-local' }),
   });
   assert.equal(adEnableRes.status, 409);
+  const adMpPatchRes = await apiJson(`${origin}/api/games/${adCreated.game.id}/backend/config`, {
+    method: 'PATCH',
+    body: JSON.stringify({ multiplayer: { enabled: true } }),
+  });
+  assert.equal(adMpPatchRes.status, 409);
   const adPlay = await fetch(`${origin}/api/games/${adCreated.game.id}/play/index.html`);
   assert.match(adPlay.headers.get('content-security-policy') ?? '', /connect-src 'none'/);
+
+  // Remixing a full-stack game regenerates projectSlug and disjoint ports instead of colliding with the source stack
+  const remixed = await service.remix(gameId1);
+  const remixedDir = path.join(workspace, 'games', remixed.game.id);
+  const remixedManifest = await readGameCloudManifest(remixedDir, remixed.game.id);
+  assert.ok(remixedManifest);
+  assert.notEqual(remixedManifest.projectSlug, m1.projectSlug);
+  assert.notEqual(remixedManifest.ports.api, m1.ports.api);
+  assert.notEqual(remixedManifest.ports.db, m1.ports.db);
+
+  // Updating anti-cheat rules updates submit-score-verify/index.ts, consumes runs atomically, returns rank, and never trusts client durationMs
+  const rulesRes = await apiJson(`${origin}/api/games/${gameId1}/backend/config`, {
+    method: 'PATCH',
+    body: JSON.stringify({ antiCheat: { minRunDurationMs: 1200, maxScorePerSecond: 120, maxScore: 50000 } }),
+  });
+  assert.equal(rulesRes.status, 200);
+  const verifySrc = await readFile(path.join(gameDir1, 'backend', 'supabase', 'functions', 'submit-score-verify', 'index.ts'), 'utf8');
+  assert.match(verifySrc, /OM_MIN_RUN_DURATION_MS[\s\S]*1200/);
+  assert.match(verifySrc, /OM_MAX_SCORE_PER_SECOND[\s\S]*120/);
+  assert.match(verifySrc, /OM_MAX_SCORE[\s\S]*50000/);
+  assert.doesNotMatch(verifySrc, /Math\.max\(durationMs/);
+  assert.match(verifySrc, /\.is\('consumed_at',\s*null\)/);
+  assert.match(verifySrc, /rank/);
 
   // server.ts no longer mounts legacy /backend/player route
   const legacyReq = new Request('http://127.0.0.1/api/games/test/backend/player/health');

@@ -1233,6 +1233,9 @@ export function ConversationStream({
                       orientation: activeModeOptions.gameOrientation
                         ?? (isPlayableAd(activeModeOptions) ? 'portrait' : selectedTemplate.orientation ?? 'landscape'),
                       playableAd: isPlayableAd(activeModeOptions),
+                      ...(isFullstackGame(activeModeOptions)
+                        ? { fullstack: true, targetPlatform: activeModeOptions.gameTargetPlatform }
+                        : {}),
                     }
                   : {
                       prompt: snapText.trim() || gameBrief,
@@ -1634,12 +1637,11 @@ export function ConversationStream({
       chat,
       activeArtifacts,
       gameBackend: latestGameBackend,
-      publishState: workflowPublishState,
       hasPublished: hasPublishedWorkflow,
       locale,
     });
     return resolveNextStepWorkflow(ctx, { t, locale, maxItems: 5 });
-  }, [showNextSteps, chat, activeArtifacts, latestGameBackend, workflowPublishState, hasPublishedWorkflow, locale, t]);
+  }, [showNextSteps, chat, activeArtifacts, latestGameBackend, hasPublishedWorkflow, locale, t]);
   const changeLandingOptions = (patch: Partial<ModeComposerOptions>) => {
     const hasRemix = Boolean(modeOptionsRef.current.gameTemplate);
     updateModeOptions(patch);

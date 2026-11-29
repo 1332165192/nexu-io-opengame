@@ -9,14 +9,15 @@ Deno.serve(async (req) => {
   const platform = typeof body?.platform === 'string' ? body.platform : 'wechat';
   const code = typeof body?.code === 'string' ? body.code : '';
   if (!code) {
-    return new Response(JSON.stringify({ error: 'MISSING_PLATFORM_CODE' }), { status: 400, headers: corsHeaders });
+    return new Response(JSON.stringify({ ok: false, error: 'MISSING_PLATFORM_CODE' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
   }
   return new Response(
     JSON.stringify({
-      ok: true,
+      ok: false,
+      error: 'PLATFORM_EXCHANGE_NOT_CONFIGURED',
       platform,
-      notice: 'Configure platform app secrets in Edge Function environment before production deployment.',
+      message: 'Configure platform app secrets and exchange handler in Edge Function environment before production deployment.',
     }),
-    { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+    { status: 501, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
   );
 });

@@ -55,6 +55,26 @@ function vaultFilePath(workspace: string, gameId: string): string {
   return path.join(accountDirectory(workspace), 'cloud-secrets', safeVaultFilename(gameId));
 }
 
+const vaultLocks = new Map<string, Promise<unknown>>();
+
+async function withVaultLock<T>(workspace: string, gameId: string, fn: () => Promise<T>): Promise<T> {
+  const key = vaultFilePath(workspace, gameId);
+  const prev = vaultLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const tail = prev.then(() => gate, () => gate);
+  vaultLocks.set(key, tail);
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (vaultLocks.get(key) === tail) {
+      vaultLocks.delete(key);
+    }
+  }
+}
+
 async function readVault(workspace: string, gameId: string): Promise<ProjectVaultFile> {
   const file = vaultFilePath(workspace, gameId);
   try {
@@ -141,15 +161,17 @@ export async function setProjectSecret(
   if (!cleanValue) {
     throw new GameCloudProviderError(`Secret "${cleanName}" value cannot be empty`, 400, 'EMPTY_SECRET_VALUE');
   }
-  const vault = await readVault(workspace, gameId);
-  const updatedAt = new Date().toISOString();
-  vault.secrets[cleanName] = { value: cleanValue, updatedAt };
-  await writeVault(workspace, gameId, vault);
-  return {
-    name: cleanName,
-    maskedValue: maskSecretValue(cleanValue),
-    updatedAt,
-  };
+  return withVaultLock(workspace, gameId, async () => {
+    const vault = await readVault(workspace, gameId);
+    const updatedAt = new Date().toISOString();
+    vault.secrets[cleanName] = { value: cleanValue, updatedAt };
+    await writeVault(workspace, gameId, vault);
+    return {
+      name: cleanName,
+      maskedValue: maskSecretValue(cleanValue),
+      updatedAt,
+    };
+  });
 }
 
 export async function setProjectSecretsBatch(
@@ -159,14 +181,22 @@ export async function setProjectSecretsBatch(
 ): Promise<GameCloudSecretMeta[]> {
   const entries = Object.entries(secrets).filter(([, val]) => typeof val === 'string' && val.trim().length > 0);
   if (!entries.length) return listProjectSecrets(workspace, gameId);
-  const vault = await readVault(workspace, gameId);
-  const now = new Date().toISOString();
-  for (const [rawName, rawValue] of entries) {
-    const cleanName = assertValidSecretName(rawName);
-    vault.secrets[cleanName] = { value: rawValue.trim(), updatedAt: now };
-  }
-  await writeVault(workspace, gameId, vault);
-  return listProjectSecrets(workspace, gameId);
+  return withVaultLock(workspace, gameId, async () => {
+    const vault = await readVault(workspace, gameId);
+    const now = new Date().toISOString();
+    for (const [rawName, rawValue] of entries) {
+      const cleanName = assertValidSecretName(rawName);
+      vault.secrets[cleanName] = { value: rawValue.trim(), updatedAt: now };
+    }
+    await writeVault(workspace, gameId, vault);
+    return Object.entries(vault.secrets)
+      .map(([name, entry]) => ({
+        name,
+        maskedValue: maskSecretValue(entry.value),
+        updatedAt: entry.updatedAt,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  });
 }
 
 export async function deleteProjectSecret(
@@ -175,13 +205,15 @@ export async function deleteProjectSecret(
   name: string,
 ): Promise<{ deleted: string }> {
   const cleanName = assertValidSecretName(name);
-  const vault = await readVault(workspace, gameId);
-  if (!vault.secrets[cleanName]) {
-    throw new GameCloudProviderError(`Secret "${cleanName}" not found`, 404, 'SECRET_NOT_FOUND');
-  }
-  delete vault.secrets[cleanName];
-  await writeVault(workspace, gameId, vault);
-  return { deleted: cleanName };
+  return withVaultLock(workspace, gameId, async () => {
+    const vault = await readVault(workspace, gameId);
+    if (!vault.secrets[cleanName]) {
+      throw new GameCloudProviderError(`Secret "${cleanName}" not found`, 404, 'SECRET_NOT_FOUND');
+    }
+    delete vault.secrets[cleanName];
+    await writeVault(workspace, gameId, vault);
+    return { deleted: cleanName };
+  });
 }
 
 function toApiKeyMeta(entry: StoredApiKeyEntry): GameCloudApiKeyMeta {
@@ -230,10 +262,12 @@ export async function createProjectApiKey(
     createdAt: new Date().toISOString(),
   };
 
-  const vault = await readVault(workspace, gameId);
-  vault.apiKeys.push(entry);
-  await writeVault(workspace, gameId, vault);
-  return { key: toApiKeyMeta(entry), rawKey };
+  return withVaultLock(workspace, gameId, async () => {
+    const vault = await readVault(workspace, gameId);
+    vault.apiKeys.push(entry);
+    await writeVault(workspace, gameId, vault);
+    return { key: toApiKeyMeta(entry), rawKey };
+  });
 }
 
 export async function revokeProjectApiKey(
@@ -241,14 +275,16 @@ export async function revokeProjectApiKey(
   gameId: string,
   keyId: string,
 ): Promise<GameCloudApiKeyMeta> {
-  const vault = await readVault(workspace, gameId);
-  const entry = vault.apiKeys.find(item => item.id === keyId);
-  if (!entry) {
-    throw new GameCloudProviderError(`API key "${keyId}" not found`, 404, 'API_KEY_NOT_FOUND');
-  }
-  entry.revokedAt = new Date().toISOString();
-  await writeVault(workspace, gameId, vault);
-  return toApiKeyMeta(entry);
+  return withVaultLock(workspace, gameId, async () => {
+    const vault = await readVault(workspace, gameId);
+    const entry = vault.apiKeys.find(item => item.id === keyId);
+    if (!entry) {
+      throw new GameCloudProviderError(`API key "${keyId}" not found`, 404, 'API_KEY_NOT_FOUND');
+    }
+    entry.revokedAt = new Date().toISOString();
+    await writeVault(workspace, gameId, vault);
+    return toApiKeyMeta(entry);
+  });
 }
 
 export async function verifyProjectApiKey(
@@ -273,8 +309,7 @@ export async function verifyProjectApiKey(
           'API_KEY_FORBIDDEN',
         );
       }
-      entry.lastUsedAt = new Date().toISOString();
-      await writeVault(workspace, gameId, vault).catch(() => {});
+      // Do not rewrite the vault on hot-path verification to avoid racing concurrent secret/key mutations.
       return toApiKeyMeta(entry);
     }
   }

@@ -747,27 +747,23 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(viewer.querySelector('.om-sa-viewer-tabs-bar')).toBeNull();
     expect(viewer.querySelector('.om-sa-game-studio-bar')).not.toBeNull();
 
-    // Direct primary tabs: Preview, Code, Cloud + 4th More overflow menu (Publish / Trailer)
+    // Direct tabs: Preview, Code, Publish, More (cloud panel)
     const tabs = [...viewer.querySelectorAll<HTMLButtonElement>('.om-sa-game-studio-tabs [role="tab"]')];
-    expect(tabs.map(tab => tab.dataset.tabId)).toEqual(['preview', 'code', 'cloud']);
+    expect(tabs.map(tab => tab.dataset.tabId)).toEqual(['preview', 'code', 'publish', 'cloud']);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
-    expect(GAME_STUDIO_TAB_REGISTRY.some(item => item.id === 'cloud' && item.enabled === true)).toBe(true);
+    expect(tabs[3].getAttribute('aria-label')).toBe('More');
+    expect(GAME_STUDIO_TAB_REGISTRY.some(item => item.id === 'cloud' && item.label === 'More' && item.icon === 'stack-line' && item.enabled === true)).toBe(true);
 
-    // Opening the 4th More tab menu and selecting Publish renders GamePublishPanel as full-stage studio view
-    const moreBtn = viewer.querySelector<HTMLButtonElement>('.om-sa-game-studio-tabs button[data-tab-id="more"]')!;
-    expect(moreBtn).not.toBeNull();
-    expect(moreBtn.getAttribute('aria-label')).toBe('More');
-    await act(async () => moreBtn.click());
-    const publishMenuItem = document.querySelector<HTMLButtonElement>('.om-sa-game-more-menu [data-tab-id="publish"]')!;
-    expect(publishMenuItem).not.toBeNull();
-    await act(async () => publishMenuItem.click());
-    expect(moreBtn.hasAttribute('data-active')).toBe(true);
+    // Switching to Publish renders GamePublishPanel as full-stage studio view
+    const publishTab = tabs.find(tab => tab.dataset.tabId === 'publish')!;
+    await act(async () => publishTab.click());
+    expect(publishTab.getAttribute('aria-selected')).toBe('true');
     const stage = viewer.querySelector('.om-sa-viewer-stage')!;
     expect(stage.getAttribute('data-publish-studio')).toBe('true');
     const publishPanel = viewer.querySelector('aside[aria-label="Publish panel"]');
     expect(publishPanel?.getAttribute('data-presentation')).toBe('studio');
 
-    // Switching to Cloud closes Publish and renders GameCloudPanel full-stage
+    // Switching to More (cloud) closes Publish and renders GameCloudPanel full-stage
     const cloudTab = tabs.find(tab => tab.dataset.tabId === 'cloud')!;
     await act(async () => cloudTab.click());
     await act(async () => {
@@ -931,10 +927,8 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     const baseOpts = { studioMode: 'game' as const };
     const { rerenderOptions } = await renderViewer([MY_GAME], MY_GAME.id, baseOpts);
 
-    const moreBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tabs button[data-tab-id="more"]')!;
-    await act(async () => moreBtn.click());
-    const publishMenuItem = document.querySelector<HTMLButtonElement>('.om-sa-game-more-menu [data-tab-id="publish"]')!;
-    await act(async () => publishMenuItem.click());
+    const publishTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tabs [role="tab"][data-tab-id="publish"]')!;
+    await act(async () => publishTab.click());
     expect(container.querySelector('aside[aria-label="Publish panel"]')).not.toBeNull();
 
     await rerenderOptions({

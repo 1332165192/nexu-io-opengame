@@ -394,7 +394,6 @@
     "Could not revoke API key": "无法吊销 API Key",
     "MCP call failed": "MCP 调用失败",
     "Secrets": "密钥管理",
-    "Encrypted server-side environment secrets bound to this project. Never exposed in client bundles or publish exports.": "绑定到当前项目的服务端加密环境变量，绝不会泄露到客户端构建或导出包中。",
     "Add or Update Secret": "新增或更新密钥",
     "Names use uppercase letters, numbers, and underscores (e.g. OPENAI_API_KEY)": "名称仅支持大写字母、数字与下划线（如 OPENAI_API_KEY）",
     "Hide secret": "隐藏密钥",
@@ -494,7 +493,8 @@
     "Try a different filter keyword.": "请尝试其他筛选关键词。",
     "Rows appear as soon as your app writes to this table.": "应用向该表写入数据后，记录会立即显示在这里。",
     "Bind external agents and commercial services to this project": "将外部 Agent 与商业服务直接绑定到当前项目",
-    "Project ID": "项目 ID"
+    "Project ID": "项目 ID",
+    "Server-side environment secrets stored in an owner-only vault (0600) outside the game project. Never exposed in client bundles or publish exports.": "保存在游戏项目外部的仅所有者可读写保险库（0600）中的服务端环境变量，绝不会暴露到客户端打包或发布产物中。"
   },
   "ja": {
     "Full-stack": "フルスタック",
@@ -891,7 +891,6 @@
     "Could not revoke API key": "API キーを無効化できませんでした",
     "MCP call failed": "MCP 呼び出しに失敗しました",
     "Secrets": "シークレット",
-    "Encrypted server-side environment secrets bound to this project. Never exposed in client bundles or publish exports.": "プロジェクトに紐づく暗号化済みサーバー環境変数。クライアントや公開パッケージには一切含まれません。",
     "Add or Update Secret": "シークレットの追加・更新",
     "Names use uppercase letters, numbers, and underscores (e.g. OPENAI_API_KEY)": "名前は大文字・数字・アンダースコアのみ（例: OPENAI_API_KEY）",
     "Hide secret": "シークレットを隠す",
@@ -991,7 +990,8 @@
     "Try a different filter keyword.": "別のフィルターキーワードをお試しください。",
     "Rows appear as soon as your app writes to this table.": "アプリがこのテーブルに書き込むとすぐに表示されます。",
     "Bind external agents and commercial services to this project": "外部エージェントや商用サービスをこのプロジェクトに連携します",
-    "Project ID": "プロジェクト ID"
+    "Project ID": "プロジェクト ID",
+    "Server-side environment secrets stored in an owner-only vault (0600) outside the game project. Never exposed in client bundles or publish exports.": "ゲームプロジェクト外の所有者専用保管庫（0600）に保存されるサーバー側シークレットです。クライアントバンドルや公開パッケージには含まれません。"
   },
   "ko": {
     "Full-stack": "풀스택",
@@ -1388,7 +1388,6 @@
     "Could not revoke API key": "API 키를 해지할 수 없습니다",
     "MCP call failed": "MCP 호출 실패",
     "Secrets": "시크릿",
-    "Encrypted server-side environment secrets bound to this project. Never exposed in client bundles or publish exports.": "프로젝트에 바인딩된 서버 측 암호화 시크릿입니다. 클라이언트 번들이나 내보내기에 노출되지 않습니다.",
     "Add or Update Secret": "시크릿 추가 또는 업데이트",
     "Names use uppercase letters, numbers, and underscores (e.g. OPENAI_API_KEY)": "이름은 영문 대문자, 숫자, 밑줄만 사용하세요 (예: OPENAI_API_KEY)",
     "Hide secret": "시크릿 숨기기",
@@ -1488,7 +1487,8 @@
     "Try a different filter keyword.": "다른 필터 키워드를 입력해 보세요.",
     "Rows appear as soon as your app writes to this table.": "앱이 이 테이블에 데이터를 저장하면 바로 표시됩니다.",
     "Bind external agents and commercial services to this project": "외부 에이전트와 상용 서비스를 이 프로젝트에 연결합니다",
-    "Project ID": "프로젝트 ID"
+    "Project ID": "프로젝트 ID",
+    "Server-side environment secrets stored in an owner-only vault (0600) outside the game project. Never exposed in client bundles or publish exports.": "게임 프로젝트 외부의 소유자 전용 보관소(0600)에 저장되는 서버 측 비밀 값입니다. 클라이언트 번들이나 배포 패키지에 노출되지 않습니다."
   },
   "de": {
     "Full-stack": "Full-Stack",
@@ -1885,7 +1885,6 @@
     "Could not revoke API key": "API-Schlüssel konnte nicht widerrufen werden",
     "MCP call failed": "MCP-Aufruf fehlgeschlagen",
     "Secrets": "Secrets",
-    "Encrypted server-side environment secrets bound to this project. Never exposed in client bundles or publish exports.": "Verschlüsselte serverseitige Secrets für dieses Projekt. Nie im Client-Bundle enthalten.",
     "Add or Update Secret": "Secret hinzufügen oder aktualisieren",
     "Names use uppercase letters, numbers, and underscores (e.g. OPENAI_API_KEY)": "Namen mit Großbuchstaben, Zahlen und Unterstrichen (z. B. OPENAI_API_KEY)",
     "Hide secret": "Secret verbergen",
@@ -1985,7 +1984,8 @@
     "Try a different filter keyword.": "Versuche einen anderen Suchbegriff.",
     "Rows appear as soon as your app writes to this table.": "Einträge erscheinen, sobald deine App in diese Tabelle schreibt.",
     "Bind external agents and commercial services to this project": "Externe Agents und Dienste mit diesem Projekt verbinden",
-    "Project ID": "Projekt-ID"
+    "Project ID": "Projekt-ID",
+    "Server-side environment secrets stored in an owner-only vault (0600) outside the game project. Never exposed in client bundles or publish exports.": "Serverseitige Geheimnisse in einem nur für den Eigentümer lesbaren lokalen Tresor (0600) außerhalb des Spielprojekts. Niemals in Client-Bundles oder Veröffentlichungen enthalten."
   },
   "fr": {
     "Full-stack": "Full-stack",
@@ -2382,7 +2382,6 @@
     "Could not revoke API key": "Impossible de révoquer la clé API",
     "MCP call failed": "Échec de l'appel MCP",
     "Secrets": "Secrets",
-    "Encrypted server-side environment secrets bound to this project. Never exposed in client bundles or publish exports.": "Secrets chiffrés côté serveur liés à ce projet. Jamais exposés côté client.",
     "Add or Update Secret": "Ajouter ou modifier un secret",
     "Names use uppercase letters, numbers, and underscores (e.g. OPENAI_API_KEY)": "Majuscules, chiffres et underscores uniquement (ex. OPENAI_API_KEY)",
     "Hide secret": "Masquer le secret",
@@ -2482,7 +2481,8 @@
     "Try a different filter keyword.": "Essayez un autre mot-clé de filtre.",
     "Rows appear as soon as your app writes to this table.": "Les lignes apparaissent dès que votre application écrit dans cette table.",
     "Bind external agents and commercial services to this project": "Associez des agents externes et services à ce projet",
-    "Project ID": "ID du projet"
+    "Project ID": "ID du projet",
+    "Server-side environment secrets stored in an owner-only vault (0600) outside the game project. Never exposed in client bundles or publish exports.": "Secrets serveur stockés dans un coffre local réservé au propriétaire (0600) hors du projet de jeu. Jamais exposés dans les bundles client ni les publications."
   },
   "ru": {
     "Full-stack": "Фулстек",
@@ -2879,7 +2879,6 @@
     "Could not revoke API key": "Не удалось отозвать API-ключ",
     "MCP call failed": "Ошибка вызова MCP",
     "Secrets": "Секреты",
-    "Encrypted server-side environment secrets bound to this project. Never exposed in client bundles or publish exports.": "Серверные секреты проекта. Никогда не попадают в клиентский бандл.",
     "Add or Update Secret": "Добавить или обновить секрет",
     "Names use uppercase letters, numbers, and underscores (e.g. OPENAI_API_KEY)": "Имя из заглавных букв, цифр и _ (напр. OPENAI_API_KEY)",
     "Hide secret": "Скрыть секрет",
@@ -2979,7 +2978,8 @@
     "Try a different filter keyword.": "Попробуйте другой поисковый запрос.",
     "Rows appear as soon as your app writes to this table.": "Записи появятся, как только приложение запишет данные в эту таблицу.",
     "Bind external agents and commercial services to this project": "Привяжите внешние агенты и сервисы к этому проекту",
-    "Project ID": "ID проекта"
+    "Project ID": "ID проекта",
+    "Server-side environment secrets stored in an owner-only vault (0600) outside the game project. Never exposed in client bundles or publish exports.": "Серверные секреты, хранящиеся в локальном хранилище только для владельца (0600) вне проекта игры. Никогда не попадают в клиентские сборки и публикации."
   },
   "es": {
     "Full-stack": "Full-stack",
@@ -3376,7 +3376,6 @@
     "Could not revoke API key": "No se pudo revocar la clave API",
     "MCP call failed": "Error en la llamada MCP",
     "Secrets": "Secretos",
-    "Encrypted server-side environment secrets bound to this project. Never exposed in client bundles or publish exports.": "Secretos cifrados del servidor vinculados al proyecto. Nunca expuestos al cliente.",
     "Add or Update Secret": "Añadir o actualizar secreto",
     "Names use uppercase letters, numbers, and underscores (e.g. OPENAI_API_KEY)": "Mayúsculas, números y guiones bajos (ej. OPENAI_API_KEY)",
     "Hide secret": "Ocultar secreto",
@@ -3476,7 +3475,8 @@
     "Try a different filter keyword.": "Prueba con otra palabra clave.",
     "Rows appear as soon as your app writes to this table.": "Las filas aparecerán en cuanto tu app escriba en esta tabla.",
     "Bind external agents and commercial services to this project": "Vincula agentes externos y servicios a este proyecto",
-    "Project ID": "ID del proyecto"
+    "Project ID": "ID del proyecto",
+    "Server-side environment secrets stored in an owner-only vault (0600) outside the game project. Never exposed in client bundles or publish exports.": "Secretos del lado del servidor guardados en una bóveda local solo para el propietario (0600) fuera del proyecto del juego. Nunca se exponen en paquetes de cliente ni publicaciones."
   },
   "pt-BR": {
     "Full-stack": "Full-stack",
@@ -3873,7 +3873,6 @@
     "Could not revoke API key": "Não foi possível revogar a chave API",
     "MCP call failed": "Falha na chamada MCP",
     "Secrets": "Segredos",
-    "Encrypted server-side environment secrets bound to this project. Never exposed in client bundles or publish exports.": "Segredos criptografados do servidor vinculados ao projeto. Nunca expostos no cliente.",
     "Add or Update Secret": "Adicionar ou atualizar segredo",
     "Names use uppercase letters, numbers, and underscores (e.g. OPENAI_API_KEY)": "Letras maiúsculas, números e sublinhados (ex. OPENAI_API_KEY)",
     "Hide secret": "Ocultar segredo",
@@ -3973,7 +3972,8 @@
     "Try a different filter keyword.": "Tente outra palavra-chave de filtro.",
     "Rows appear as soon as your app writes to this table.": "As linhas aparecem assim que o app grava nesta tabela.",
     "Bind external agents and commercial services to this project": "Vincule agentes externos e serviços a este projeto",
-    "Project ID": "ID do projeto"
+    "Project ID": "ID do projeto",
+    "Server-side environment secrets stored in an owner-only vault (0600) outside the game project. Never exposed in client bundles or publish exports.": "Segredos do lado do servidor armazenados em um cofre local somente do proprietário (0600) fora do projeto do jogo. Nunca expostos em pacotes de cliente ou publicações."
   },
   "it": {
     "Full-stack": "Full-stack",
@@ -4370,7 +4370,6 @@
     "Could not revoke API key": "Impossibile revocare chiave API",
     "MCP call failed": "Chiamata MCP fallita",
     "Secrets": "Segreti",
-    "Encrypted server-side environment secrets bound to this project. Never exposed in client bundles or publish exports.": "Segreti lato server associati al progetto. Mai esposti nei bundle client.",
     "Add or Update Secret": "Aggiungi o aggiorna segreto",
     "Names use uppercase letters, numbers, and underscores (e.g. OPENAI_API_KEY)": "Solo maiuscole, numeri e underscore (es. OPENAI_API_KEY)",
     "Hide secret": "Nascondi segreto",
@@ -4470,7 +4469,8 @@
     "Try a different filter keyword.": "Prova una parola chiave diversa.",
     "Rows appear as soon as your app writes to this table.": "Le righe appaiono appena la tua app scrive in questa tabella.",
     "Bind external agents and commercial services to this project": "Collega agenti esterni e servizi a questo progetto",
-    "Project ID": "ID progetto"
+    "Project ID": "ID progetto",
+    "Server-side environment secrets stored in an owner-only vault (0600) outside the game project. Never exposed in client bundles or publish exports.": "Segreti lato server archiviati in un vault locale accessibile solo al proprietario (0600) fuori dal progetto di gioco. Mai esposti nei bundle client o nelle pubblicazioni."
   },
   "tr": {
     "Full-stack": "Tam yığın",
@@ -4867,7 +4867,6 @@
     "Could not revoke API key": "API anahtarı iptal edilemedi",
     "MCP call failed": "MCP çağrısı başarısız",
     "Secrets": "Gizli Anahtarlar",
-    "Encrypted server-side environment secrets bound to this project. Never exposed in client bundles or publish exports.": "Bu projeye bağlı şifreli sunucu tarafı ortam gizli anahtarları. İstemci paketlerine asla dahil edilmez.",
     "Add or Update Secret": "Gizli Anahtar Ekle veya Güncelle",
     "Names use uppercase letters, numbers, and underscores (e.g. OPENAI_API_KEY)": "Adlar büyük harf, rakam ve alt çizgi kullanmalıdır (ör. OPENAI_API_KEY)",
     "Hide secret": "Gizli anahtarı gizle",
@@ -4967,6 +4966,7 @@
     "Try a different filter keyword.": "Farklı bir filtre anahtar kelimesi deneyin.",
     "Rows appear as soon as your app writes to this table.": "Uygulamanız bu tabloya veri yazdığında satırlar burada görünür.",
     "Bind external agents and commercial services to this project": "Harici ajanları ve servisleri bu projeye bağlayın",
-    "Project ID": "Proje ID"
+    "Project ID": "Proje ID",
+    "Server-side environment secrets stored in an owner-only vault (0600) outside the game project. Never exposed in client bundles or publish exports.": "Oyun projesinin dışında yalnızca sahibin erişebildiği kasada (0600) saklanan sunucu tarafı gizli anahtarlar. İstemci paketlerine veya yayınlara asla dahil edilmez."
   }
 }

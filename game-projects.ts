@@ -1526,8 +1526,24 @@ server.listen(port, '127.0.0.1', () => {
     const game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
     game.rawPrompt ??= game.description;
     const isPlayable = game.playableAd === true || (changes.targetPlatform ?? game.targetPlatform) === 'playable';
-    if (isPlayable && (changes.fullstack === true || (changes.backend?.provider && changes.backend.provider !== 'none') || changes.backend?.ai?.enabled === true)) {
-      throw new GameError('Playable ads forbid backend network calls', 409);
+    const backendCaps = changes.backend?.capabilities;
+    const enablesPlayableNetwork = changes.fullstack === true
+      || (changes.backend?.provider && changes.backend.provider !== 'none')
+      || changes.backend?.ai?.enabled === true
+      || changes.backend?.multiplayer?.enabled === true
+      || Boolean(
+        backendCaps && (
+          backendCaps.auth === true
+          || backendCaps.database === true
+          || backendCaps.functions === true
+          || backendCaps.leaderboard === true
+          || backendCaps.realtime === true
+          || backendCaps.multiplayer === true
+          || backendCaps.ai === true
+        ),
+      );
+    if (isPlayable && enablesPlayableNetwork) {
+      throw new GameError('Playable ads forbid backend, multiplayer, or AI network calls', 409);
     }
     // Merge locale fields so updating Chinese controls does not erase other translations.
     if (changes.i18n) {

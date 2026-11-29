@@ -148,7 +148,29 @@ export const supabaseLocalAdapter: CloudProviderAdapter = {
       );
     }
     const apiKey = credentials.anonKey || credentials.serviceRoleKey || '';
-    const bearer = credentials.serviceRoleKey || credentials.anonKey || '';
+    let bearer = credentials.serviceRoleKey || credentials.anonKey || '';
+    // Mint a real anonymous test-player session so Edge Functions calling supabase.auth.getUser(token) receive a valid user sub.
+    if (credentials.anonKey) {
+      try {
+        const authRes = await fetch(`${status.apiUrl.replace(/\/$/, '')}/auth/v1/signup`, {
+          method: 'POST',
+          headers: {
+            apikey: credentials.anonKey,
+            Authorization: `Bearer ${credentials.anonKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ data: { nickname: 'ConsoleTester', platform: 'web', is_anonymous: true } }),
+        });
+        if (authRes.ok) {
+          const authJson = await authRes.json() as { access_token?: string };
+          if (typeof authJson?.access_token === 'string' && authJson.access_token.trim()) {
+            bearer = authJson.access_token.trim();
+          }
+        }
+      } catch {
+        // Fall back to configured bearer token when anonymous signup is unavailable.
+      }
+    }
     let effectivePayload = payload ?? {};
     if (slug === 'submit-score-verify' && !effectivePayload.runId) {
       const runRes = await invokeSupabaseFunction({

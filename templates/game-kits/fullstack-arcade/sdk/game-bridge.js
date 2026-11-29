@@ -10,6 +10,17 @@ function storageKey(gameId, suffix) {
   return `${STORAGE_KEY_PREFIX}${gameId || 'default'}:${suffix}`;
 }
 
+function getBridgeStorageRelay() {
+  try {
+    if (typeof window !== 'undefined' && window.__omBridgeStorage) {
+      return window.__omBridgeStorage;
+    }
+  } catch {
+    // Ignore cross-origin window access errors.
+  }
+  return null;
+}
+
 function readStorage(key) {
   try {
     return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
@@ -18,13 +29,46 @@ function readStorage(key) {
   }
 }
 
+async function readStorageAsync(key) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      return localStorage.getItem(key);
+    }
+  } catch {
+    // Fall back to sandboxed preview storage relay.
+  }
+  const relay = getBridgeStorageRelay();
+  if (relay && typeof relay.getItem === 'function') {
+    try {
+      const value = await relay.getItem(key);
+      return typeof value === 'string' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function writeStorage(key, value) {
   try {
-    if (typeof localStorage === 'undefined') return;
-    if (value == null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
+    if (typeof localStorage !== 'undefined') {
+      if (value == null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+      return;
+    }
   } catch {
-    // Ignore storage quota errors inside sandboxed iframes.
+    // Fall back to sandboxed preview storage relay.
+  }
+  const relay = getBridgeStorageRelay();
+  if (!relay) return;
+  try {
+    if (value == null && typeof relay.removeItem === 'function') {
+      Promise.resolve(relay.removeItem(key)).catch(() => {});
+    } else if (value != null && typeof relay.setItem === 'function') {
+      Promise.resolve(relay.setItem(key, value)).catch(() => {});
+    }
+  } catch {
+    // Ignore relay errors.
   }
 }
 
@@ -181,7 +225,23 @@ class SupabaseDriver {
     return created;
   }
 
+  async _hydrateCachedSessionAsync() {
+    if (this.session?.access_token) return;
+    const raw = await readStorageAsync(storageKey(this.config.gameId, 'session'));
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.access_token === 'string') {
+        this.session = parsed;
+        if (parsed.user) this.user = normalizeUser(parsed.user, parsed.profile || null);
+      }
+    } catch {
+      writeStorage(storageKey(this.config.gameId, 'session'), null);
+    }
+  }
+
   async restoreSession() {
+    await this._hydrateCachedSessionAsync();
     if (!this.session?.access_token) return null;
     try {
       const userData = await this._request('/auth/v1/user', { method: 'GET', auth: true });
@@ -190,13 +250,19 @@ class SupabaseDriver {
       await this._ensureProfile();
       await this.loadSave('default').catch(() => null);
       return this.user;
-    } catch {
-      this.signOut();
-      return null;
+    } catch (err) {
+      // Only clear the cached session on explicit auth rejection; keep it on transient network/5xx errors.
+      if (err && (err.status === 401 || err.status === 403)) {
+        this.signOut();
+        return null;
+      }
+      if (this.user) return this.user;
+      throw err;
     }
   }
 
   async ensureSession(nickname) {
+    await this._hydrateCachedSessionAsync();
     if (this.user && this.session?.access_token) return this.user;
     const restored = await this.restoreSession();
     if (restored) return restored;

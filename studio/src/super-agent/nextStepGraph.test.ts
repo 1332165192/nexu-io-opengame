@@ -230,6 +230,89 @@ describe('nextStepGraph workflow state machine', () => {
     expect(ids).not.toContain('game_security_audit');
   });
 
+  it('extracts turn-specific one-click replies during guided WeChat publishing steps', () => {
+    const artifact = makeGameArtifact({ title: 'Dino Merge Evolution' });
+    const chat = makeChat({
+      intent: 'game',
+      artifacts: [artifact],
+      messages: [
+        { id: 'm1', role: 'user', text: '把「Dino Merge Evolution」上架到微信小游戏', createdAt: 1000 },
+        {
+          id: 'm2',
+          role: 'assistant',
+          text: '第 1/8 步 · 注册微信小游戏账号\n已有账号或注册完成后，回复「已注册」，我会继续带你获取 AppID。',
+          createdAt: 1500,
+          status: 'completed',
+        },
+      ],
+    });
+
+    const ctx = extractWorkflowContext({
+      chat,
+      activeArtifacts: [artifact],
+      publishState: {
+        platformId: 'wechat',
+        stepIndex: 0,
+        view: 'step',
+        statusTone: 'idle',
+      },
+      locale: 'zh-CN',
+    });
+
+    const suggestions = resolveNextStepWorkflow(ctx, { t: identityT, locale: 'zh-CN', maxItems: 5 });
+    expect(suggestions[0]?.nodeId).toBe('turn_explicit_reply');
+    expect(suggestions[0]?.label).toBe('回复「已注册」');
+    expect(suggestions[0]?.query).toContain('已注册');
+    expect(suggestions.some(s => s.nodeId === 'turn_publish_help')).toBe(true);
+  });
+
+  it('turns concrete assistant offers into fresh turn-specific pills and surfaces growth assets after publish', () => {
+    const artifact = makeGameArtifact({ title: 'Dino Merge Evolution' });
+    const offerChat = makeChat({
+      intent: 'game',
+      artifacts: [artifact],
+      messages: [
+        { id: 'm1', role: 'user', text: 'Make a dinosaur merge game', createdAt: 1000 },
+        {
+          id: 'm2',
+          role: 'assistant',
+          text: 'Dino Merge Evolution is ready to play! If you would like a twist, I can tweak the difficulty or add new dinosaur evolutions.',
+          createdAt: 1500,
+          status: 'completed',
+        },
+      ],
+    });
+    const offerSuggestions = resolveNextStepWorkflow(
+      extractWorkflowContext({ chat: offerChat, activeArtifacts: [artifact], locale: 'en' }),
+      { t: identityT, locale: 'en', maxItems: 5 },
+    );
+    expect(offerSuggestions[0]?.nodeId).toBe('turn_assistant_offer');
+    expect(offerSuggestions[0]?.label).toBe('Tweak the difficulty');
+    expect(offerSuggestions[1]?.label).toBe('Add new dinosaur evolutions');
+
+    // After publishing, surface promo video, pitch deck slides, and promo page.
+    const publishedChat = makeChat({
+      intent: 'game',
+      artifacts: [artifact],
+      messages: [
+        { id: 'm1', role: 'user', text: 'Publish this game online', createdAt: 1000 },
+        { id: 'm2', role: 'assistant', text: 'Your game is live and shareable!', createdAt: 1500, status: 'completed' },
+      ],
+    });
+    const postPublishSuggestions = resolveNextStepWorkflow(
+      extractWorkflowContext({
+        chat: publishedChat,
+        activeArtifacts: [artifact],
+        hasPublished: true,
+        locale: 'zh-CN',
+      }),
+      { t: identityT, locale: 'zh-CN', maxItems: 5 },
+    );
+    const postIds = postPublishSuggestions.map(s => s.nodeId);
+    expect(postIds).toContain('game_trailer');
+    expect(postIds).toContain('game_pitch_deck');
+  });
+
   it('keeps playable ads strictly offline without ever recommending Cloud, auth, or remote backend nodes', () => {
     const adArtifact = makeGameArtifact({
       id: 'ad-game-1',

@@ -195,15 +195,17 @@ export function GameCloudAiView({
                     placeholder="gemini-2.5-flash, gpt-4o-mini"
                   />
                 </label>
-                <Button
-                  variant="plain"
-                  type="button"
-                  className="om-sa-cloud-btn om-sa-cloud-btn-primary"
-                  disabled={busy}
-                  onClick={() => void handleSaveModels()}
-                >
-                  <span>{t('Save AI Config')}</span>
-                </Button>
+                <div className="om-sa-cloud-popover-actions">
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className="om-sa-cloud-btn om-sa-cloud-btn-primary"
+                    disabled={busy}
+                    onClick={() => void handleSaveModels()}
+                  >
+                    <span>{t('Save AI Config')}</span>
+                  </Button>
+                </div>
               </div>
             </div>
           </Popover>

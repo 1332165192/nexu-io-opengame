@@ -43,7 +43,7 @@ import { handleGameCloudMcpHttp } from './mcp.ts';
 function scopeForRoute(subPath: string, method: string): GameCloudApiKeyScope {
   if (subPath.startsWith('/storage')) return 'storage';
   if (subPath.startsWith('/secrets')) return 'secrets';
-  if (subPath.startsWith('/api-keys')) return 'os';
+  if (subPath.startsWith('/api-keys')) return 'secrets';
   if (subPath.startsWith('/usage')) return 'usage';
   if (subPath.startsWith('/ai')) return 'ai';
   if (subPath.startsWith('/functions')) return 'functions';
@@ -86,6 +86,7 @@ export async function gameCloudHttp(
     const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
     const bearerMatch = /^Bearer\s+(om_cloud_\S+)$/i.exec(authHeader);
     let bearerVerified = false;
+    let verifiedKeyScopes: GameCloudApiKeyScope[] | null = null;
 
     const assertScopeIfExternal = async (scope: GameCloudApiKeyScope) => {
       if (!bearerMatch) return;
@@ -94,6 +95,7 @@ export async function gameCloudHttp(
         throw new GameCloudProviderError('Invalid or revoked project Cloud API key', 401, 'UNAUTHORIZED');
       }
       bearerVerified = true;
+      verifiedKeyScopes = verified.scopes;
     };
 
     if (authHeader && /^Bearer\s+/i.test(authHeader)) {
@@ -139,9 +141,23 @@ export async function gameCloudHttp(
     if (subPath === '/config' && req.method === 'PATCH') {
       const body = await readBody(req, 64 * 1024);
       const isPlayable = options?.playableAd || options?.targetPlatform === 'playable';
-      const enablesNetwork = (body?.provider && body.provider !== 'none') || body?.ai?.enabled === true;
+      const caps = body?.capabilities && typeof body.capabilities === 'object' ? body.capabilities : null;
+      const enablesNetwork = (body?.provider && body.provider !== 'none')
+        || body?.ai?.enabled === true
+        || body?.multiplayer?.enabled === true
+        || Boolean(
+          caps && (
+            caps.auth === true
+            || caps.database === true
+            || caps.functions === true
+            || caps.leaderboard === true
+            || caps.realtime === true
+            || caps.multiplayer === true
+            || caps.ai === true
+          ),
+        );
       if (isPlayable && enablesNetwork) {
-        throw new GameCloudProviderError('Playable ads forbid backend or AI network calls', 409, 'PLAYABLE_AD_LOCKED');
+        throw new GameCloudProviderError('Playable ads forbid backend, multiplayer, or AI network calls', 409, 'PLAYABLE_AD_LOCKED');
       }
       const summary = await updateGameCloudConfig(gameDir, gameId, workspace, {
         ...(body ?? {}),
@@ -261,9 +277,21 @@ export async function gameCloudHttp(
     }
     if (subPath === '/api-keys' && req.method === 'POST') {
       const body = await readBody(req, 32 * 1024);
+      const requestedScopes = Array.isArray(body?.scopes) ? body.scopes : undefined;
+      if (verifiedKeyScopes) {
+        const effectiveRequested = requestedScopes && requestedScopes.length ? requestedScopes : verifiedKeyScopes;
+        const escalated = effectiveRequested.filter((s: unknown) => !verifiedKeyScopes!.includes(s as GameCloudApiKeyScope));
+        if (escalated.length > 0) {
+          throw new GameCloudProviderError(
+            `Caller API key cannot mint scopes it does not hold: ${escalated.join(', ')}`,
+            403,
+            'API_KEY_SCOPE_ESCALATION',
+          );
+        }
+      }
       return json(201, await createProjectApiKey(workspace, gameId, {
         label: typeof body?.label === 'string' ? body.label : undefined,
-        scopes: Array.isArray(body?.scopes) ? body.scopes : undefined,
+        scopes: requestedScopes ?? (verifiedKeyScopes ? [...verifiedKeyScopes] : undefined),
       }));
     }
     if (subPath.startsWith('/api-keys/') && req.method === 'DELETE') {

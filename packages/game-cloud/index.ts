@@ -214,7 +214,23 @@ export async function readGameCloudSummary(
   }
   const adapter = getCloudProvider(manifest.provider);
   const { status } = await adapter.getRuntimeStatus({ gameDir, manifest });
-  return summarizeManifest(gameDir, workspace, manifest, hasPat, status);
+  let counts: GameBackendSummary['counts'];
+  if (manifest.provider !== 'none' && status.state === 'running' && adapter.inspectTables) {
+    try {
+      const snapshot = await adapter.inspectTables({ gameDir, workspace, manifest, readPat: readSupabasePat });
+      if (snapshot.liveConnected !== false) {
+        counts = {
+          players: snapshot.player_profiles.length,
+          saves: snapshot.game_saves.length,
+          leaderboard: snapshot.leaderboard_scores.length,
+          runs: snapshot.game_runs.length,
+        };
+      }
+    } catch {
+      // Keep counts undefined when table inspection is unavailable.
+    }
+  }
+  return summarizeManifest(gameDir, workspace, manifest, hasPat, status, counts);
 }
 
 export async function enableGameCloud(
@@ -269,8 +285,16 @@ export async function enableGameCloud(
       existing?.capabilities ?? DEFAULT_BACKEND_CAPABILITIES,
     );
 
+    // When remixing copies backend/cloud.manifest.json from another game, regenerate projectSlug and ports for the new gameId.
+    const existingBase = existing && existing.gameId !== gameId
+      ? (() => {
+          const { projectSlug: _discardSlug, ports: _discardPorts, gameId: _discardId, ...rest } = existing;
+          return rest;
+        })()
+      : (existing ?? {});
+
     const nextManifest = defaultCloudManifest(gameId, {
-      ...(existing ?? {}),
+      ...existingBase,
       provider,
       authProviders: input.authProviders
         ? normalizeAuthProviders(input.authProviders)
@@ -599,11 +623,16 @@ export async function invokeGameCloudAi(
         credits = Number(Math.max(0.1, data.usage.total_tokens / 1000).toFixed(2));
       }
     } else {
-      const keyConfigured = Boolean(secrets.OPENAI_API_KEY || secrets.GEMINI_API_KEY || secrets.AI_API_KEY);
-      outputText = `[OpenGame Cloud AI · ${provider} · ${model}] Response for "${prompt.slice(0, 120)}"`
-        + (keyConfigured ? ' (project key secret bound)' : ' (managed gateway preview)');
+      throw new GameCloudProviderError(
+        `AI gateway for provider "${provider}" is not configured for live execution. Configure a custom gateway URL before running metered AI calls.`,
+        501,
+        'AI_GATEWAY_NOT_CONFIGURED',
+      );
     }
   } catch (err) {
+    if (err instanceof GameCloudProviderError && err.code === 'AI_GATEWAY_NOT_CONFIGURED') {
+      throw err;
+    }
     status = 'error';
     errorMsg = err instanceof Error ? err.message : 'AI invocation failed';
     credits = 0;

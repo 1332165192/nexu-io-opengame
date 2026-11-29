@@ -4704,9 +4704,9 @@ it('keeps Skill handoff instructions out of visible user messages and renders hu
   expect(userBubble?.textContent).not.toContain('openmotion-game Skill');
   expect(userBubble?.textContent).not.toContain('openmotion://workflow/game/start');
 
-  // Backend still receives contextTags for chat presentation, while the user bubble stays clean without metadata pills or draft game chips
+  // Mode & option contextTags surface above the user bubble while draft game chips stay omitted
   expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toEqual(['Game', 'Casual', '9:16', 'Single player']);
-  expect(container.querySelectorAll('.om-sa-context-tag').length).toBe(0);
+  expect([...container.querySelectorAll('.om-sa-context-tag')].map(el => el.textContent?.trim())).toEqual(['Game', 'Casual', '9:16', 'Single player']);
   expect(container.querySelector('.om-sa-message[data-role="user"] .om-sa-msg-attachments')).toBeNull();
 
   // Approval card renders plain-language summary + target chip, with technical details collapsed by default

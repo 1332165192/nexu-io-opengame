@@ -1088,6 +1088,66 @@
   max-width: 100%;
 }
 
+.om-sa-user-context-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--motion-space-4);
+  width: 100%;
+  max-width: 100%;
+}
+
+.om-sa-context-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 var(--motion-space-8);
+  border: 0;
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-inset);
+  color: var(--motion-muted);
+  font-size: var(--motion-text-xs);
+  font-weight: var(--motion-weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.om-sa-context-tag svg {
+  flex-shrink: 0;
+}
+
+.om-sa-context-tag[data-kind='mode'] {
+  color: var(--motion-strong);
+  background: color-mix(in srgb, var(--motion-text) 7%, var(--motion-inset));
+}
+
+.om-sa-context-tag[data-kind='mode'][data-tone='agent'] {
+  background: color-mix(in srgb, var(--motion-creative-agent) 12%, var(--motion-inset));
+  color: var(--motion-creative-agent);
+}
+
+.om-sa-context-tag[data-kind='mode'][data-tone='coding'] {
+  background: color-mix(in srgb, var(--motion-accent) 12%, var(--motion-inset));
+  color: var(--motion-accent);
+}
+
+.om-sa-context-tag[data-kind='mode'][data-tone='image'] {
+  background: color-mix(in srgb, var(--motion-creative-image) 12%, var(--motion-inset));
+  color: var(--motion-creative-image);
+}
+
+.om-sa-context-tag[data-kind='mode'][data-tone='video'] {
+  background: color-mix(in srgb, var(--motion-creative-video) 12%, var(--motion-inset));
+  color: var(--motion-creative-video);
+}
+
+.om-sa-context-tag[data-kind='mode'][data-tone='audio'] {
+  background: color-mix(in srgb, var(--motion-creative-audio) 12%, var(--motion-inset));
+  color: var(--motion-creative-audio);
+}
+
 .om-sa-msg-attachments {
   display: flex;
   flex-wrap: wrap;
@@ -11502,8 +11562,9 @@
 .om-sa-mention-slot {
   display: inline-flex;
   align-items: center;
-  vertical-align: baseline;
+  vertical-align: middle;
   margin: 0 2px;
+  transform: translateY(-0.06em);
 }
 
 .om-super-agent .om-sa-inline-mention {
@@ -11522,7 +11583,7 @@
   font-size: var(--motion-text-xs);
   font-weight: var(--motion-weight-medium);
   line-height: 1;
-  vertical-align: -2px;
+  vertical-align: middle;
   cursor: pointer;
   transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
@@ -11620,10 +11681,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.2;
 }
 
 .om-sa-user-bubble .om-sa-inline-mention {
-  margin: 1px 2px;
+  margin: 0 2px;
+  vertical-align: middle;
+  transform: translateY(-0.06em);
   background: var(--motion-panel);
 }
 
