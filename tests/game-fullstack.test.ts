@@ -447,6 +447,51 @@ test('single-protocol local Supabase lifecycle + GameBridge E2E (Auth -> Save 40
       unsubscribe();
       GameBridge.rooms.leaveRoom();
 
+      // 6b. Preview storage relay (__omBridgeStorage { get, set, remove }) when localStorage throws in sandboxed iframe
+      const prevLocalStorage = (globalThis as any).localStorage;
+      const prevWindow = (globalThis as any).window;
+      const relayStore = new Map<string, string>();
+      (globalThis as any).localStorage = {
+        getItem() { throw new Error('SecurityError: sandboxed opaque origin'); },
+        setItem() { throw new Error('SecurityError: sandboxed opaque origin'); },
+        removeItem() { throw new Error('SecurityError: sandboxed opaque origin'); },
+      };
+      (globalThis as any).window = {
+        __omBridgeStorage: {
+          async get(k: string) { return relayStore.get(k) ?? null; },
+          async set(k: string, v: string) { relayStore.set(k, v); },
+          async remove(k: string) { relayStore.delete(k); },
+        },
+      };
+      try {
+        const { GameBridge: RelayBridge1 } = await import(`${bridgeUrl}?relay1=${Date.now()}`);
+        RelayBridge1.configure({
+          gameId: `${game.id}-relay`,
+          provider: 'supabase-local',
+          driver: 'supabase',
+          projectUrl: stub.url,
+          anonKey: stub.anonKey,
+        });
+        const relayGuest1 = await RelayBridge1.ensureSession('RelayGuest');
+        assert.ok(relayGuest1?.id);
+        assert.ok(relayStore.size > 0);
+
+        const { GameBridge: RelayBridge2 } = await import(`${bridgeUrl}?relay2=${Date.now()}`);
+        RelayBridge2.configure({
+          gameId: `${game.id}-relay`,
+          provider: 'supabase-local',
+          driver: 'supabase',
+          projectUrl: stub.url,
+          anonKey: stub.anonKey,
+        });
+        const relayGuest2 = await RelayBridge2.ensureSession('RelayGuest');
+        assert.equal(relayGuest2?.id, relayGuest1.id);
+      } finally {
+        (globalThis as any).localStorage = prevLocalStorage;
+        if (prevWindow === undefined) delete (globalThis as any).window;
+        else (globalThis as any).window = prevWindow;
+      }
+
       // 7. Reset DB & Stop stack
       const resetRes = await apiJson(`${base}/runtime/reset`, { method: 'POST', body: '{}' });
       assert.equal(resetRes.status, 200);
