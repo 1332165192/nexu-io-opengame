@@ -1757,7 +1757,74 @@ test('gameHttp injects audio bridge only when audioBridge=1',()=>fixture(async(s
   assert.match(withBridge.body,/vela:game-audio/);
   assert.match(withBridge.body,/audioStartMuted=1/);
   assert.match(withBridge.body,/state\.hidden\|\|state\.muted/);
+  assert.doesNotMatch(withBridge.body,/data-om-audio-guard/);
 }));
+
+test('injected game audio bridge handles token-checked om:preview-audio and emits both ready messages',async()=>{
+  const {buildGameAudioBridgeScript}=await import('../shared/preview-bridge.ts');
+  const scriptMatch=buildGameAudioBridgeScript().match(/<script[^>]*>([\s\S]*?)<\/script>/);
+  assert(scriptMatch,'game audio bridge script tag');
+  const bridgeSource=scriptMatch[1];
+
+  const listeners=new Map<string,Set<Function>>();
+  const readyMessages:any[]=[];
+  const parentWin={postMessage(msg:any){readyMessages.push(msg);}};
+  const otherWin={};
+
+  class FakeHTMLMediaElement{
+    volume=0.8;
+    muted=false;
+    play(){return Promise.resolve();}
+  }
+
+  const sfx=new FakeHTMLMediaElement();
+  const testBridge=['omb','feed','1'].join('_');
+  const wrongBridge=['omb','other','2'].join('_');
+  const win:any={
+    parent:parentWin,
+    location:{search:`?omBridge=${testBridge}&audioBridge=1`},
+    URLSearchParams,
+    HTMLMediaElement:FakeHTMLMediaElement,
+    document:{
+      visibilityState:'visible',
+      addEventListener(){},
+      querySelectorAll(){return [sfx];},
+    },
+    addEventListener(type:string,fn:Function){
+      let set=listeners.get(type);
+      if(!set){set=new Set();listeners.set(type,set);}
+      set.add(fn);
+    },
+    dispatchMessage(source:any,data:any){
+      for(const fn of [...(listeners.get('message')??[])])fn({source,data});
+    },
+  };
+  win.window=win;
+  runInNewContext(bridgeSource,win);
+
+  assert.deepEqual(readyMessages.map(m=>m.type),['vela:game-audio-ready','om:audio-guard-ready']);
+
+  // Non-parent sender or mismatched omBridge token must be ignored.
+  win.dispatchMessage(otherWin,{type:'om:preview-audio',token:testBridge,muted:true,volume:0.2});
+  win.dispatchMessage(parentWin,{type:'om:preview-audio',token:wrongBridge,muted:true,volume:0.2});
+  assert.equal(sfx.muted,false);
+  assert.equal(sfx.volume,0.8);
+
+  // Matching token mutes the media element.
+  win.dispatchMessage(parentWin,{type:'om:preview-audio',token:testBridge,muted:true,volume:0.5});
+  assert.equal(sfx.muted,true);
+  assert.ok(Math.abs(sfx.volume-0.4)<1e-6,`expected scaled volume 0.4, got ${sfx.volume}`);
+
+  // Unmuting at 50% restores audible playback at 0.8 * 0.5 = 0.4.
+  win.dispatchMessage(parentWin,{type:'om:preview-audio',token:testBridge,muted:false,volume:0.5});
+  assert.equal(sfx.muted,false);
+  assert.ok(Math.abs(sfx.volume-0.4)<1e-6,`expected scaled volume 0.4, got ${sfx.volume}`);
+
+  // Feed audio protocol remains active on the same single controller.
+  win.dispatchMessage(parentWin,{type:'vela:game-audio',muted:false,volume:0.25});
+  assert.equal(sfx.muted,false);
+  assert.ok(Math.abs(sfx.volume-0.2)<1e-6,`expected scaled volume 0.2, got ${sfx.volume}`);
+});
 
 test('injected audio guard validates sender/token and applies mute and volume scaling to HTMLMediaElement',async()=>{
   const {buildAudioGuardScript}=await import('../shared/preview-bridge.ts');
@@ -1974,6 +2041,74 @@ test('preview-url?warm=1 returns immediately and queues bounded non-blocking tem
       releaseLocate?.();
       await Promise.resolve();
       service.locate = originalLocate;
+    }
+  });
+});
+
+test('load-status and load-reset endpoints report template state and pause background prewarm during foreground load', async () => {
+  await fixture(async (local, workspace) => {
+    const service = gameProjectsFor(workspace);
+    const { game } = await local.create(brief);
+    for (const id of ['fg-game', 'bg-game']) {
+      const templateDir = path.join(service.templates, id);
+      await mkdir(templateDir, { recursive: true });
+      await writeFile(path.join(templateDir, 'game.json'), JSON.stringify({ ...game, id, status: 'published', source: 'template' }));
+      await writeFile(path.join(templateDir, 'index.html'), `<title>${id}</title>`);
+    }
+
+    const callOrder: string[] = [];
+    let releaseHosted!: () => void;
+    const hostedGate = new Promise<void>(resolve => { releaseHosted = resolve; });
+    const hosted = (service as any).hosted;
+    const origDir = hosted.directory.bind(hosted);
+    hosted.directory = async (id: string, dir: string) => {
+      callOrder.push(`dir:${id}`);
+      if (id === 'fg-game') await hostedGate;
+      return origDir(id, dir);
+    };
+    const origLocate = service.locate.bind(service);
+    service.locate = async (id: string) => {
+      callOrder.push(`prewarm:${id}`);
+      return origLocate(id);
+    };
+
+    try {
+      // GET load-status returns cached for local un-zipped templates.
+      let status = 0;
+      let body = '';
+      await gameHttp(
+        { method: 'GET', headers: {} } as any,
+        { writeHead(code: number) { status = code; }, end(chunk?: unknown) { body = String(chunk ?? ''); } } as any,
+        new URL('http://localhost/motion-api/games/fg-game/load-status'),
+        workspace,
+        async () => ({}),
+      );
+      assert.equal(status, 200);
+      assert.equal(JSON.parse(body).phase, 'cached');
+
+      // POST load-reset returns 200 JSON cleanly.
+      await gameHttp(
+        { method: 'POST', headers: {} } as any,
+        { writeHead(code: number) { status = code; }, end(chunk?: unknown) { body = String(chunk ?? ''); } } as any,
+        new URL('http://localhost/motion-api/games/fg-game/load-reset'),
+        workspace,
+        async () => ({}),
+      );
+      assert.equal(status, 200);
+      assert.deepEqual(JSON.parse(body), { reset: false });
+
+      // Start foreground load -> prewarm queued while foreground is busy must wait until foreground completes.
+      const fgPromise = service.staticFile('fg-game', 'index.html');
+      await new Promise(resolve => setTimeout(resolve, 10));
+      service.prewarm('bg-game');
+      assert.deepEqual(callOrder, ['dir:fg-game']);
+      releaseHosted();
+      await fgPromise;
+      await new Promise(resolve => setTimeout(resolve, 10));
+      assert.equal(callOrder.includes('prewarm:bg-game'), true);
+    } finally {
+      service.locate = origLocate;
+      hosted.directory = origDir;
     }
   });
 });
