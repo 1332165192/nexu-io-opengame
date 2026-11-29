@@ -5,12 +5,13 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: motion-${{ github.event.pull_request.number || github.ref }}
+  group: motion-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -71,6 +72,15 @@ jobs:
           node --test tests/source-build-state.test.ts
           npm run typecheck:studio
           npm run typecheck:backend
+          npm run typecheck:cloud
+          npm run build:observability
+      - name: Check desktop contracts, connection and release policy
+        if: steps.scope.outputs.full == 'true'
+        run: |
+          node --test tests/connect-script.test.ts tests/connect-script-e2e.test.ts tests/local-atoms.test.ts tests/signed-config.test.ts
+          npm run desktop:build:hosted
+          node --test tests/desktop-contracts.test.ts tests/desktop-security-audit.test.ts tests/desktop-showcase-e2e.test.ts
+          node --test tests/studio-preview-release.test.ts tests/orbit-cloud-test-sync.test.mjs
       - name: Measure component adoption and detached styles
         if: steps.scope.outputs.full == 'true'
         env:
