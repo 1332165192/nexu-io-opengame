@@ -530,15 +530,10 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       /^\/(?:motion|design)-api\/triggers\/[a-f0-9-]{36}\/fire$/.test(rawPath)
       && ((typeof req.headers.authorization === 'string' && /^Bearer\s+/i.test(req.headers.authorization))
         || typeof req.headers['x-openmotion-signature'] === 'string');
-    // Sandboxed game preview iframes run with opaque Origin "null" (and published games run on external hosts),
-    // so player-runtime GameBridge mutations & CORS preflights must pass through to gameBackendHttp's JWT + CORS layer
-    // while Studio control-plane routes (/enable, /config, /supabase/push, /functions/invoke) stay strictly same-origin.
-    const isGameBackendPlayerRoute =
-      /^\/(?:(?:motion|design)-api|api)\/games\/[^/]+\/backend\/(?:auth\/(?:guest|signup|login|link|logout)|db\/save|functions\/(?:start-game-run|submit-score-verify|auth-platform-exchange))$/.test(rawPath)
-      && ['OPTIONS', 'POST', 'PUT'].includes(req.method || '');
-    const isGameBackendPreflight =
-      req.method === 'OPTIONS'
-      && /^\/(?:(?:motion|design)-api|api)\/games\/[^/]+\/(?:backend|assets)(?:\/|$)/.test(rawPath);
+    const isProjectCloudBearerRoute =
+      /^\/(?:(?:motion|design)-)?api\/games\/[^/]+\/backend\/(?:mcp|storage(?:\/.*)?|ai\/invoke|functions\/invoke|secrets(?:\/.*)?|api-keys(?:\/.*)?|usage|os\/status|tables|status|enable|config)$/.test(rawPath)
+      && typeof req.headers.authorization === 'string'
+      && /^Bearer\s+om_cloud_/i.test(req.headers.authorization);
     const sameHostOrigin = (() => {
       if (!req.headers.origin) return false;
       try {
@@ -551,8 +546,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       !['GET', 'HEAD'].includes(req.method || '')
       && !isBridgeDaemonRoute
       && !isTriggerWebhookRoute
-      && !isGameBackendPlayerRoute
-      && !isGameBackendPreflight
+      && !isProjectCloudBearerRoute
       && !sameHostOrigin
     ) {
       return json(res, 403, { error: '仅允许当前预览页面发起修改' });

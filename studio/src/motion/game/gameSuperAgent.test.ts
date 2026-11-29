@@ -259,7 +259,7 @@ describe('playable ads in Super Agent', () => {
         targetPlatform: 'web',
       });
       expect(created.fullstack).toBe(true);
-      expect(created.backend?.provider).toBe('local');
+      expect(created.backend?.provider).toBe('supabase-local');
       expect(readDirectGameBrief(agentInstruction, created.id)).toBe(brief);
       expect(readDirectGameBrief(buildDirectGamePrompt(created, agentInstruction), created.id)).toBe(brief);
     } finally {

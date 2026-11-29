@@ -33,6 +33,7 @@ async function maybeCompressRasterForPublish(
 const EXCLUDED_NAMES = new Set([
   'node_modules',
   '.git',
+  'backend',
   '.backend',
   'supabase',
   '.file-versions',

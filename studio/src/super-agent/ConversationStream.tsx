@@ -5,7 +5,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import type { AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import { designRoutes, findDesignScenario, isDesignScenario } from '../../../shared/design-project';
 import { designClient } from '../design/designClient';
-import { isReadyBuiltInTemplate, type GameCard } from '../../../shared/game-contract';
+import { isReadyBuiltInTemplate, type GameBackendSummary, type GameCard } from '../../../shared/game-contract';
 import type { GatewayStatus, Model } from '../../../shared/gateway';
 import type { LocalAgent } from '../../../shared/local-agents';
 import {
@@ -54,6 +54,7 @@ import {
   composeBrief,
   coverUrl,
   gameApi,
+  gameBackendApi,
   genreLabels,
   genrePlaceholders,
   rememberInstruction,
@@ -109,6 +110,8 @@ import {
   type ModeComposerOptions,
 } from './ModeComposerControls';
 import { CreationHome } from './CreationHome';
+import { NextStepSuggestionsBar } from './NextStepSuggestionsBar';
+import { extractWorkflowContext, resolveNextStepWorkflow } from './nextStepGraph';
 import { GamePublishThread, GamePublishTurnEntries, partitionPublishEntries } from './gamePublish/GamePublishThread';
 import { gamePublishActions, useGamePublishThread, usePublishForChat } from './gamePublish/gamePublishStore';
 
@@ -395,6 +398,35 @@ export function ConversationStream({
     onOpenArtifactId(artifactId);
     gamePublishActions.reopen(artifactId);
   }, [onOpenArtifactId]);
+  const activeGameProjectId = useMemo(() => {
+    const merged = [...activeArtifacts, ...(chat?.artifacts ?? [])];
+    const match = merged.find(artifact => artifact.kind === 'game-project');
+    const gameId = match?.projectId ?? match?.id;
+    return gameId && !/^community-/.test(gameId) ? gameId : null;
+  }, [activeArtifacts, chat?.artifacts]);
+  const [latestGameBackend, setLatestGameBackend] = useState<GameBackendSummary | null>(null);
+  const gameBackendFetchKeyRef = useRef('');
+  useEffect(() => {
+    if (!activeGameProjectId) {
+      setLatestGameBackend(null);
+      gameBackendFetchKeyRef.current = '';
+      return;
+    }
+    const fetchKey = `${activeGameProjectId}:${chat?.updatedAt ?? 0}:${chat?.state ?? ''}`;
+    if (gameBackendFetchKeyRef.current === fetchKey) return;
+    gameBackendFetchKeyRef.current = fetchKey;
+    let cancelled = false;
+    void gameBackendApi.status(activeGameProjectId)
+      .then(status => {
+        if (!cancelled && status && typeof status.provider === 'string') setLatestGameBackend(status);
+      })
+      .catch(() => {
+        // Ignore backend probe errors in offline or isolated test environments.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeGameProjectId, chat?.updatedAt, chat?.state]);
   const [text, setText] = useState('');
   const [segments, setSegments] = useState<SuperAgentPromptSegment[]>([]);
   const [inlineMentions, setInlineMentions] = useState<SuperAgentResourceAttachment[]>([]);
@@ -580,6 +612,21 @@ export function ConversationStream({
   }, [attachments, previewingChipKey]);
   const listRef = useRef<HTMLDivElement>(null);
   const followRef = useRef(true);
+  const messagesScrollTimerRef = useRef<number | null>(null);
+  const handleMessagesScroll = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+    el.dataset.scrolling = 'true';
+    if (messagesScrollTimerRef.current !== null) window.clearTimeout(messagesScrollTimerRef.current);
+    messagesScrollTimerRef.current = window.setTimeout(() => {
+      messagesScrollTimerRef.current = null;
+      delete el.dataset.scrolling;
+    }, 750);
+  }, []);
+  useEffect(() => () => {
+    if (messagesScrollTimerRef.current !== null) window.clearTimeout(messagesScrollTimerRef.current);
+  }, []);
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const mentionMenuRef = useRef<ComposerMentionMenuHandle>(null);
@@ -1191,9 +1238,7 @@ export function ConversationStream({
                       playableAd: isPlayableAd(activeModeOptions),
                       ...(isFullstackGame(activeModeOptions)
                         ? { fullstack: true, targetPlatform: activeModeOptions.gameTargetPlatform }
-                        : isPlayableAd(activeModeOptions)
-                          ? { targetPlatform: 'playable' as const }
-                          : {}),
+                        : {}),
                     },
               );
           rememberInstruction(created.game.id, created.agentInstruction);
@@ -1544,6 +1589,37 @@ export function ConversationStream({
 
   const hasModeLanding = Boolean(activeMode && !chat?.messages.length && !pendingSubmission && !loading && !loadFailed);
   const hasGameLanding = activeMode?.id === 'game' && hasModeLanding && publishEntries.length === 0;
+  const chatMessages = chat?.messages ?? [];
+  const lastChatMessage = chatMessages.length > 0 ? chatMessages[chatMessages.length - 1] : null;
+  const hasCompletedAssistantTurn = Boolean(
+    lastChatMessage
+    && lastChatMessage.role !== 'user'
+    && chatMessages.some(message => message.role === 'assistant' && message.status !== 'streaming'),
+  );
+  const hasPublishedWorkflow = Boolean(activePublish?.status?.tone === 'done');
+  const showNextSteps = Boolean(
+    chat
+    && !hasModeLanding
+    && !isRunning
+    && !sending
+    && !scaffoldingGame
+    && !hasPendingApproval
+    && !editingQueuedId
+    && !pendingSubmission
+    && runnableEngines.length > 0
+    && hasCompletedAssistantTurn,
+  );
+  const nextStepSuggestions = useMemo(() => {
+    if (!showNextSteps || !chat) return [];
+    const ctx = extractWorkflowContext({
+      chat,
+      activeArtifacts,
+      gameBackend: latestGameBackend,
+      hasPublished: hasPublishedWorkflow,
+      locale,
+    });
+    return resolveNextStepWorkflow(ctx, { t, locale, maxItems: 5 });
+  }, [showNextSteps, chat, activeArtifacts, latestGameBackend, hasPublishedWorkflow, locale, t]);
   const changeLandingOptions = (patch: Partial<ModeComposerOptions>) => {
     const hasRemix = Boolean(modeOptionsRef.current.gameTemplate);
     updateModeOptions(patch);
@@ -1586,8 +1662,7 @@ export function ConversationStream({
   const artifactCount = chat?.artifacts.length ?? 0;
 
 
-  // Mode options bar: above the composer for most modes, inside the composer toolbar for Game Studio.
-  // The Game Studio hero (landing page only) puts its options inside the composer toolbar.
+  // Mode options bar sits above the composer for every active creation mode (including Game Studio landing).
   const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission && !publishEntries.length;
   // Inside a Game Studio conversation the composer stays plain (attach, agent, send): the game's options
   // were picked on the landing page and still travel with each message.
@@ -1784,12 +1859,8 @@ export function ConversationStream({
 
       <div
         ref={listRef}
-        className="om-sa-messages"
-        onScroll={() => {
-          const el = listRef.current;
-          if (!el) return;
-          followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
-        }}
+        className="om-sa-messages om-scroll-reveal"
+        onScroll={handleMessagesScroll}
       >
         {loading ? (
           <div className="om-sa-loading" role="status" aria-label={t('Loading conversation…')}>
@@ -2103,8 +2174,18 @@ export function ConversationStream({
           </div>
         )}
 
-        {/* Game Studio options live inside the composer's toolbar (see below); other modes keep the top bar. */}
-        {activeMode && activeMode.id !== 'game' && modeTopBar}
+        {/* Mode-specific options sit above the composer across all active creation modes. */}
+        {activeMode && !gameConversation && modeTopBar}
+
+        {showNextSteps && nextStepSuggestions.length > 0 && (
+          <NextStepSuggestionsBar
+            suggestions={nextStepSuggestions}
+            disabled={sending || scaffoldingGame || hasPendingApproval}
+            onSelectQuery={query => {
+              void onSend(query);
+            }}
+          />
+        )}
 
         <div
           ref={composerShellRef}
@@ -2488,8 +2569,6 @@ export function ConversationStream({
                   />
                 </span>
               )}
-
-              {gameHeroOnScreen && modeTopBar}
 
               {activeMode && !gameConversation && (
                 <ModeComposerControls

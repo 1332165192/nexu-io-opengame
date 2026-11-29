@@ -70,6 +70,11 @@ import {
   type BrowserAnnotationSubmitPayload,
 } from './BrowserAnnotationOverlay';
 import { fileAttachmentIcon, resourceIcon } from './ResourcePickerDialog';
+import {
+  consumePendingCloudSection,
+  OPEN_CLOUD_SECTION_EVENT,
+  type GameCloudSectionId,
+} from './cloudSections';
 import { GameCloudPanel } from './GameCloudPanel';
 import { GamePublishPanel } from './gamePublish/GamePublishPanel';
 import { buildGamePublishOpenInput, isTrialGameArtifact, resolveGameCloudTarget, resolvePublishableGameId } from './gamePublish/gamePublishEntry';
@@ -384,6 +389,8 @@ function ProjectPreviewCodeView({
   loadingCode,
   codeError,
   onNotify,
+  onAttachFile,
+  searchContent,
   frameRef,
   iframeRef,
   onIframeLoad,
@@ -408,6 +415,8 @@ function ProjectPreviewCodeView({
   loadingCode: boolean;
   codeError: string | null;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
+  onAttachFile?: (filePath: string) => void;
+  searchContent?: (query: string) => Promise<Array<{ path: string; matches: number; snippet?: string }>>;
   frameRef?: RefObject<HTMLDivElement | null>;
   iframeRef?: RefObject<HTMLIFrameElement | null>;
   onIframeLoad?: () => void;
@@ -423,6 +432,13 @@ function ProjectPreviewCodeView({
   const [revealedFrameIdentity, setRevealedFrameIdentity] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [codeSearch, setCodeSearch] = useState('');
+  const [contentMatches, setContentMatches] = useState<Map<string, { matches: number; snippet?: string }>>(new Map());
+  const [openCodeTabs, setOpenCodeTabs] = useState<string[]>(() => (selectedFile ? [selectedFile] : []));
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
+  const projectKey = frameKey.split(':')[0] || frameKey;
+  const prevProjectKeyRef = useRef(projectKey);
+  const foldersSeededRef = useRef('');
   const onRevealTimeoutRef = useRef(onRevealTimeout);
   onRevealTimeoutRef.current = onRevealTimeout;
   const onBackgroundLoadingChangeRef = useRef(onBackgroundLoadingChange);
@@ -482,7 +498,98 @@ function ProjectPreviewCodeView({
     setCopiedCode(false);
   }, [selectedFile]);
 
-  const grouped = useMemo(() => groupProjectFiles(files), [files]);
+  useEffect(() => {
+    if (prevProjectKeyRef.current !== projectKey) {
+      prevProjectKeyRef.current = projectKey;
+      setCodeSearch('');
+      setContentMatches(new Map());
+      setOpenCodeTabs(selectedFile ? [selectedFile] : []);
+      foldersSeededRef.current = '';
+    }
+  }, [projectKey, selectedFile]);
+
+  useEffect(() => {
+    if (!selectedFile) return;
+    setOpenCodeTabs(prev => (prev.includes(selectedFile) ? prev : [...prev, selectedFile]));
+  }, [selectedFile]);
+
+  const rawSearch = codeSearch.trim().toLowerCase();
+
+  useEffect(() => {
+    if (!rawSearch || mode !== 'code') {
+      setContentMatches(new Map());
+      return;
+    }
+    if (!searchContent) {
+      if (selectedFile && fileContent.toLowerCase().includes(rawSearch)) {
+        setContentMatches(new Map([[selectedFile, { matches: 1 }]]));
+      } else {
+        setContentMatches(new Map());
+      }
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void searchContent(rawSearch)
+        .then(items => {
+          if (cancelled) return;
+          const map = new Map<string, { matches: number; snippet?: string }>();
+          for (const item of items) map.set(item.path, { matches: item.matches, snippet: item.snippet });
+          setContentMatches(map);
+        })
+        .catch(() => {
+          if (!cancelled) setContentMatches(new Map());
+        });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [rawSearch, mode, searchContent, selectedFile, fileContent]);
+
+  const visibleFiles = useMemo(() => {
+    if (!rawSearch) return files;
+    return files.filter(filePath => filePath.toLowerCase().includes(rawSearch) || contentMatches.has(filePath));
+  }, [files, rawSearch, contentMatches]);
+
+  const groupedAll = useMemo(() => groupProjectFiles(files), [files]);
+  const grouped = useMemo(() => groupProjectFiles(visibleFiles), [visibleFiles]);
+
+  useEffect(() => {
+    const folderSig = `${projectKey}:${groupedAll.folders.map(f => f.name).join(',')}`;
+    if (foldersSeededRef.current === folderSig) return;
+    foldersSeededRef.current = folderSig;
+    const initial = new Set<string>();
+    for (const folder of groupedAll.folders) {
+      if (folder.collapsedByDefault && !folder.files.includes(selectedFile)) {
+        initial.add(folder.name);
+      }
+    }
+    setCollapsedFolders(initial);
+  }, [projectKey, groupedAll.folders, selectedFile]);
+
+  const allFoldersCollapsed = useMemo(
+    () => grouped.folders.length > 0 && grouped.folders.every(folder => collapsedFolders.has(folder.name)),
+    [grouped.folders, collapsedFolders],
+  );
+
+  const toggleAllFolders = () => {
+    if (allFoldersCollapsed) {
+      setCollapsedFolders(new Set());
+    } else {
+      setCollapsedFolders(new Set(groupedAll.folders.map(folder => folder.name)));
+    }
+  };
+
+  const toggleSingleFolder = (folderName: string) => {
+    setCollapsedFolders(prev => {
+      const next = new Set(prev);
+      if (next.has(folderName)) next.delete(folderName);
+      else next.add(folderName);
+      return next;
+    });
+  };
+
   const selectOptions = useMemo(() => {
     const ordered = [
       ...grouped.rootFiles,
@@ -495,6 +602,8 @@ function ProjectPreviewCodeView({
   }, [grouped]);
   const lineCount = useMemo(() => (fileContent ? fileContent.split('\n').length : 0), [fileContent]);
   const activeMeta = useMemo(() => codeFileMeta(selectedFile), [selectedFile]);
+  const visibleTabs = openCodeTabs.filter(tab => files.includes(tab));
+  const activeTabs = visibleTabs.length > 0 ? visibleTabs : (selectedFile ? [selectedFile] : []);
 
   if (mode === 'code') {
     const handleCopyCode = async () => {
@@ -509,73 +618,161 @@ function ProjectPreviewCodeView({
       }
     };
 
+    const handleDownloadCode = () => {
+      if (!selectedFile || loadingCode) return;
+      const base = selectedFile.split('/').pop() || 'code.txt';
+      try {
+        const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = base;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        onNotify?.(t('Downloaded "{name}"', { name: base }), 'info');
+      } catch {
+        onNotify?.(t('Could not download file'), 'error');
+      }
+    };
+
+    const handleCloseCodeTab = (tabPath: string) => {
+      const remaining = activeTabs.filter(tab => tab !== tabPath);
+      setOpenCodeTabs(remaining);
+      if (tabPath === selectedFile) {
+        const closedIdx = activeTabs.indexOf(tabPath);
+        const nextFile = remaining[Math.min(closedIdx, remaining.length - 1)] || remaining[0] || '';
+        if (nextFile) onSelectFile(nextFile);
+      }
+    };
+
     return (
       <div className="om-sa-code-view" data-sidebar-open={sidebarOpen || undefined}>
         {sidebarOpen && (
-          <aside className="om-sa-code-sidebar" role="tablist" aria-label={t('Project files')}>
-            <div className="om-sa-code-sidebar-head">
-              <span>{t('Files')}</span>
-              <small>{files.length}</small>
+          <aside
+            className="om-sa-code-sidebar"
+            role="tablist"
+            aria-label={t('Project files')}
+            data-scroll-reveal=""
+            onScroll={event => {
+              const el = event.currentTarget;
+              el.dataset.scrolling = 'true';
+              const prev = Number(el.dataset.scrollTimer || '0');
+              if (prev) window.clearTimeout(prev);
+              el.dataset.scrollTimer = String(window.setTimeout(() => {
+                delete el.dataset.scrolling;
+                delete el.dataset.scrollTimer;
+              }, 750));
+            }}
+          >
+            <div className="om-sa-code-search-bar">
+              <div className="om-sa-code-search-input">
+                <RemixIcon name="search-line" size={13} />
+                <input
+                  data-panel-search-input
+                  value={codeSearch}
+                  onChange={e => setCodeSearch(e.target.value)}
+                  placeholder={t('Search code')}
+                  aria-label={t('Search code')}
+                />
+                {codeSearch && (
+                  <IconButton
+                    variant="plain"
+                    aria-label={t('Clear')}
+                    onClick={() => setCodeSearch('')}
+                    icon={<RemixIcon name="close-line" size={12} />}
+                  />
+                )}
+              </div>
+              {groupedAll.folders.length > 0 && (
+                <Tooltip label={t(allFoldersCollapsed ? 'Expand all' : 'Collapse all')}>
+                  <IconButton
+                    variant="ghost"
+                    className="motion-icon-button om-sa-code-collapse-btn"
+                    aria-label={t(allFoldersCollapsed ? 'Expand all' : 'Collapse all')}
+                    onClick={toggleAllFolders}
+                    icon={<RemixIcon name={allFoldersCollapsed ? 'expand-up-down-line' : 'contract-up-down-line'} size={14} />}
+                  />
+                </Tooltip>
+              )}
             </div>
-            {grouped.rootFiles.map(filePath => {
-              const meta = codeFileMeta(filePath);
-              return (
-                <Button
-                  key={filePath}
-                  variant="plain"
-                  type="button"
-                  role="tab"
-                  aria-selected={selectedFile === filePath}
-                  data-active={selectedFile === filePath || undefined}
-                  title={filePath}
-                  className="om-sa-code-file-row"
-                  onClick={() => onSelectFile(filePath)}
-                >
-                  <RemixIcon name={meta.icon} size={13} className="om-sa-code-file-icon" data-tone={meta.tone} />
-                  <span>{filePath}</span>
-                </Button>
-              );
-            })}
-            {grouped.folders.map(folder => {
-              const containsActive = folder.files.includes(selectedFile);
-              return (
-                <details
-                  key={folder.name}
-                  className="om-sa-code-folder"
-                  open={!folder.collapsedByDefault || containsActive || undefined}
-                >
-                  <summary className="om-sa-code-folder-head">
-                    <RemixIcon name="arrow-right-s-line" size={12} className="om-sa-code-folder-chevron" />
-                    <RemixIcon name="folder-line" size={13} className="om-sa-code-folder-icon om-sa-code-folder-icon-closed" />
-                    <RemixIcon name="folder-open-line" size={13} className="om-sa-code-folder-icon om-sa-code-folder-icon-open" />
-                    <span className="om-sa-code-folder-name">{folder.name}</span>
-                    <small className="om-sa-code-folder-count">{folder.files.length}</small>
-                  </summary>
-                  <div className="om-sa-code-folder-list">
-                    {folder.files.map(filePath => {
-                      const base = filePath.slice(folder.name.length + 1);
-                      const meta = codeFileMeta(filePath);
-                      return (
-                        <Button
-                          key={filePath}
-                          variant="plain"
-                          type="button"
-                          role="tab"
-                          aria-selected={selectedFile === filePath}
-                          data-active={selectedFile === filePath || undefined}
-                          title={filePath}
-                          className="om-sa-code-file-row om-sa-code-file-nested"
-                          onClick={() => onSelectFile(filePath)}
-                        >
-                          <RemixIcon name={meta.icon} size={13} className="om-sa-code-file-icon" data-tone={meta.tone} />
-                          <span>{base}</span>
-                        </Button>
-                      );
-                    })}
-                  </div>
-                </details>
-              );
-            })}
+
+            {grouped.rootFiles.length === 0 && grouped.folders.length === 0 ? (
+              <div className="om-sa-code-search-empty">
+                <small className="om-muted">{t('No matching files')}</small>
+              </div>
+            ) : (
+              <>
+                {grouped.rootFiles.map(filePath => {
+                  const meta = codeFileMeta(filePath);
+                  const match = contentMatches.get(filePath);
+                  return (
+                    <Button
+                      key={filePath}
+                      variant="plain"
+                      type="button"
+                      role="tab"
+                      aria-selected={selectedFile === filePath}
+                      data-active={selectedFile === filePath || undefined}
+                      title={match?.snippet || filePath}
+                      className="om-sa-code-file-row"
+                      onClick={() => onSelectFile(filePath)}
+                    >
+                      <RemixIcon name={meta.icon} size={13} className="om-sa-code-file-icon" data-tone={meta.tone} />
+                      <span>{filePath}</span>
+                      {match && <small className="om-sa-code-match-badge">{match.matches}</small>}
+                    </Button>
+                  );
+                })}
+                {grouped.folders.map(folder => {
+                  const containsActive = folder.files.includes(selectedFile);
+                  const isOpen = Boolean(rawSearch) || !collapsedFolders.has(folder.name) || (containsActive && !collapsedFolders.has(folder.name));
+                  return (
+                    <div key={folder.name} className="om-sa-code-folder" data-open={isOpen || undefined}>
+                      <Button
+                        variant="plain"
+                        type="button"
+                        className="om-sa-code-folder-head"
+                        aria-expanded={isOpen}
+                        onClick={() => toggleSingleFolder(folder.name)}
+                      >
+                        <RemixIcon name={isOpen ? 'arrow-down-s-line' : 'arrow-right-s-line'} size={12} className="om-sa-code-folder-chevron" />
+                        <RemixIcon name={isOpen ? 'folder-open-line' : 'folder-line'} size={13} className="om-sa-code-folder-icon" />
+                        <span className="om-sa-code-folder-name">{folder.name}</span>
+                        <small className="om-sa-code-folder-count">{folder.files.length}</small>
+                      </Button>
+                      {isOpen && (
+                        <div className="om-sa-code-folder-list">
+                          {folder.files.map(filePath => {
+                            const base = filePath.slice(folder.name.length + 1);
+                            const meta = codeFileMeta(filePath);
+                            const match = contentMatches.get(filePath);
+                            return (
+                              <Button
+                                key={filePath}
+                                variant="plain"
+                                type="button"
+                                role="tab"
+                                aria-selected={selectedFile === filePath}
+                                data-active={selectedFile === filePath || undefined}
+                                title={match?.snippet || filePath}
+                                className="om-sa-code-file-row om-sa-code-file-nested"
+                                onClick={() => onSelectFile(filePath)}
+                              >
+                                <RemixIcon name={meta.icon} size={13} className="om-sa-code-file-icon" data-tone={meta.tone} />
+                                <span>{base}</span>
+                                {match && <small className="om-sa-code-match-badge">{match.matches}</small>}
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </>
+            )}
           </aside>
         )}
 
@@ -592,11 +789,39 @@ function ProjectPreviewCodeView({
                   icon={<RemixIcon name="side-bar-line" size={14} />}
                 />
               </Tooltip>
-              {selectedFile && (
-                <span className="om-sa-code-active-path" title={selectedFile}>
-                  <RemixIcon name={activeMeta.icon} size={13} className="om-sa-code-file-icon" data-tone={activeMeta.tone} />
-                  <span>{selectedFile}</span>
-                </span>
+              {activeTabs.length > 0 && (
+                <div className="om-sa-code-tabs" role="tablist" aria-label={t('Open files')}>
+                  {activeTabs.map(tabPath => {
+                    const base = tabPath.split('/').pop() || tabPath;
+                    const meta = codeFileMeta(tabPath);
+                    const isTabActive = tabPath === selectedFile;
+                    return (
+                      <div key={tabPath} className="om-sa-code-tab" data-active={isTabActive || undefined}>
+                        <Button
+                          variant="plain"
+                          type="button"
+                          role="tab"
+                          aria-selected={isTabActive}
+                          title={tabPath}
+                          className="om-sa-code-tab-btn"
+                          onClick={() => onSelectFile(tabPath)}
+                        >
+                          <RemixIcon name={meta.icon} size={13} className="om-sa-code-file-icon" data-tone={meta.tone} />
+                          <span>{base}</span>
+                        </Button>
+                        {activeTabs.length > 1 && (
+                          <IconButton
+                            variant="plain"
+                            className="om-sa-code-tab-close"
+                            aria-label={t('Close tab')}
+                            onClick={() => handleCloseCodeTab(tabPath)}
+                            icon={<RemixIcon name="close-line" size={11} />}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               )}
               {selectOptions.length > 0 && (
                 <div className="om-sa-code-file-select">
@@ -616,6 +841,18 @@ function ProjectPreviewCodeView({
               {lineCount > 0 && !loadingCode && !codeError && (
                 <span className="om-sa-code-meta">{t('{count} lines', { count: lineCount })}</span>
               )}
+              {onAttachFile && (
+                <Tooltip label={t('Reference file in chat')}>
+                  <IconButton
+                    variant="ghost"
+                    className="motion-icon-button om-sa-code-attach-btn"
+                    aria-label={t('Reference file in chat')}
+                    disabled={!selectedFile}
+                    onClick={() => selectedFile && onAttachFile(selectedFile)}
+                    icon={<RemixIcon name="chat-1-line" size={14} />}
+                  />
+                </Tooltip>
+              )}
               <Tooltip label={t('Copy')}>
                 <IconButton
                   variant="ghost"
@@ -625,6 +862,16 @@ function ProjectPreviewCodeView({
                   disabled={!fileContent || loadingCode}
                   onClick={() => void handleCopyCode()}
                   icon={<RemixIcon name={copiedCode ? 'check-line' : 'file-copy-line'} size={14} />}
+                />
+              </Tooltip>
+              <Tooltip label={t('Download file')}>
+                <IconButton
+                  variant="ghost"
+                  className="motion-icon-button om-sa-code-download-btn"
+                  aria-label={t('Download file')}
+                  disabled={!selectedFile || loadingCode}
+                  onClick={handleDownloadCode}
+                  icon={<RemixIcon name="download-2-line" size={14} />}
                 />
               </Tooltip>
             </div>
@@ -1057,7 +1304,10 @@ function GameProjectArtifactView({
   onSubmitAnnotation,
   onCloseAnnotate,
   onNotify,
+  cloudSection,
+  onCloudSectionChange,
   onOpenCodeFile,
+  onAttachFile,
   onSendAgentPrompt,
   onBackendUpdated,
   onGameMeta,
@@ -1083,7 +1333,10 @@ function GameProjectArtifactView({
   onSubmitAnnotation: (payload: BrowserAnnotationSubmitPayload, sendImmediately: boolean) => Promise<void>;
   onCloseAnnotate: () => void;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
+  cloudSection?: GameCloudSectionId;
+  onCloudSectionChange?: (section: GameCloudSectionId) => void;
   onOpenCodeFile?: (filePath: string) => void;
+  onAttachFile?: (filePath: string) => void;
   onSendAgentPrompt?: (prompt: string) => void;
   onBackendUpdated?: () => void;
   onGameMeta?: (meta: {
@@ -1257,9 +1510,13 @@ function GameProjectArtifactView({
     },
     readFile: async filePath => {
       const res = await fetch(`/motion-api/games/${encodeURIComponent(projectId)}/file?path=${encodeURIComponent(filePath)}&r=${reloadKey}`);
-      if (!res.ok) throw new Error(t('Could not read file'));
-      const data = (await res.json()) as { content?: string };
-      return data.content ?? '';
+      if (res.ok) {
+        const data = (await res.json()) as { content?: string };
+        if (typeof data.content === 'string') return data.content;
+      }
+      const fallback = await fetch(`/motion-api/games/${encodeURIComponent(projectId)}/play/${filePath}?r=${reloadKey}`);
+      if (!fallback.ok) throw new Error(t('Could not read file'));
+      return fallback.text();
     },
   });
 
@@ -1331,6 +1588,8 @@ function GameProjectArtifactView({
         gameId={projectId}
         gameTitle={gameMeta?.title || artifact.title}
         playableAd={gameMeta?.playableAd ?? artifact.playableAd}
+        activeSection={cloudSection}
+        onSectionChange={onCloudSectionChange}
         onNotify={onNotify}
         onOpenCodeFile={onOpenCodeFile}
         onSendAgentPrompt={onSendAgentPrompt}
@@ -1440,6 +1699,8 @@ function GameProjectArtifactView({
       loadingCode={code.loadingCode}
       codeError={code.codeError}
       onNotify={onNotify}
+      onAttachFile={onAttachFile}
+      searchContent={projectId ? q => gameApi.searchFiles(projectId, q).then(r => r.results) : undefined}
       frameRef={bridge.frameRef}
       iframeRef={bridge.iframeRef}
       onIframeLoad={() => {
@@ -2059,6 +2320,7 @@ export function ArtifactBrowserPane({
   );
   const effectivePreviewBrowserSessionId = previewBrowserSessionId || fallbackPreviewSessionIdRef.current;
   const [viewMode, setViewMode] = useState<'preview' | 'cloud' | 'code' | 'trailer'>('preview');
+  const [cloudSection, setCloudSection] = useState<GameCloudSectionId>(() => consumePendingCloudSection() ?? 'overview');
   const [gameMetaEntry, setGameMetaEntry] = useState<{
     artifactId: string;
     trailerUrl: string | null;
@@ -2183,10 +2445,14 @@ export function ArtifactBrowserPane({
     if (!activeArtifact) {
       setAddressDraft('');
       setConsoleOpen(false);
+      setViewMode('preview');
       return;
     }
     if (!['web', 'design-project', 'game-project'].includes(activeArtifact.kind)) {
       setConsoleOpen(false);
+    }
+    if (!['design-project', 'game-project'].includes(activeArtifact.kind)) {
+      setViewMode('preview');
     }
     if (activeArtifact.kind !== 'model-catalog') setAddressDraft(artifactAddressDisplay(activeArtifact));
     const keepingCodeTarget = Boolean(pendingCodeFile && pendingCodeFile.artifactId === activeArtifact.id);
@@ -2195,11 +2461,36 @@ export function ArtifactBrowserPane({
       if (activeArtifact.scenario === 'mobile-app') setViewport('mobile');
       else setViewport('desktop');
     } else if (activeArtifact.kind === 'game-project') {
-      setViewMode(keepingCodeTarget && !isGameTrial ? 'code' : 'preview');
+      const pendingCloud = !keepingCodeTarget && !isGameTrial ? consumePendingCloudSection() : null;
+      if (pendingCloud) {
+        setCloudSection(pendingCloud);
+        setViewMode('cloud');
+      } else {
+        setViewMode(keepingCodeTarget && !isGameTrial ? 'code' : 'preview');
+      }
       const isPortraitGame = activeArtifact.scenario === 'portrait' || bundledMatch?.orientation === 'portrait';
       setViewport(isPortraitGame ? 'mobile' : 'desktop');
     }
   }, [activeArtifact?.id]);
+
+  useEffect(() => {
+    const onOpenCloudSection = (event: Event) => {
+      const detail = (event as CustomEvent<{ section?: GameCloudSectionId }>).detail;
+      if (!detail?.section) return;
+      if (publishPanelOpen && activeArtifact) gamePublishActions.close(activeArtifact.id);
+      setCloudSection(detail.section);
+      if (activeArtifact?.kind === 'game-project' && !isGameTrial) {
+        try {
+          window.sessionStorage.removeItem('openmotion:pending-cloud-section');
+        } catch {
+          // Ignore storage error.
+        }
+        setViewMode('cloud');
+      }
+    };
+    window.addEventListener(OPEN_CLOUD_SECTION_EVENT, onOpenCloudSection);
+    return () => window.removeEventListener(OPEN_CLOUD_SECTION_EVENT, onOpenCloudSection);
+  }, [activeArtifact, isGameTrial, publishPanelOpen]);
 
   // Apply portrait viewport once catalog metadata resolves for game artifacts that omitted scenario.
   useEffect(() => {
@@ -3265,14 +3556,18 @@ export function ArtifactBrowserPane({
 
   const hasPublishView = Boolean(!showNewTab && activeArtifact?.kind === 'game-project' && publishGameId);
   const hasTrailerView = Boolean(!showNewTab && activeArtifact?.kind === 'game-project' && gameMeta?.trailerUrl);
+  const hasCloudView = Boolean(!showNewTab && activeArtifact?.kind === 'game-project' && activeGameProjectId && !isGameTrial);
+  const hasCloudActive = Boolean(hasCloudView && gameMeta?.fullstack);
   const activeGameStudioTab: GameStudioTabId =
     publishPanelOpen && hasPublishView
       ? 'publish'
       : viewMode === 'code' && hasModeSwitch
         ? 'code'
-        : viewMode === 'trailer' && hasTrailerView
-          ? 'trailer'
-          : 'preview';
+        : viewMode === 'cloud' && hasCloudView
+          ? 'cloud'
+          : viewMode === 'trailer' && hasTrailerView
+            ? 'trailer'
+            : 'preview';
   const gameStudioTargetIcon = showNewTab || !activeArtifact
     ? 'global-line'
     : artifactTabIcon(activeArtifact.kind, activeArtifact.filePath || activeArtifact.title, activeArtifact.mimeType);
@@ -3285,7 +3580,6 @@ export function ArtifactBrowserPane({
         : artifactAddressDisplay(activeArtifact);
 
   const handleSelectGameStudioTab = (nextTab: GameStudioTabId) => {
-    if (nextTab === 'cloud') return;
     if (nextTab === 'publish') {
       if (!showNewTab && activeArtifact?.kind === 'game-project' && publishGameId && !publishPanelOpen) {
         const input = buildGamePublishOpenInput(activeArtifact, {
@@ -3374,6 +3668,14 @@ export function ArtifactBrowserPane({
           hasCodeView={hasModeSwitch}
           hasPublishView={hasPublishView}
           hasTrailerView={hasTrailerView}
+          hasCloudView={hasCloudView}
+          hasCloudActive={hasCloudActive}
+          activeCloudSection={cloudSection}
+          onOpenCloudSection={section => {
+            if (publishPanelOpen && activeArtifact) gamePublishActions.close(activeArtifact.id);
+            setCloudSection(section);
+            setViewMode('cloud');
+          }}
           hasPublished={Boolean(publishSession && (publishSession.published.length > 0 || publishSession.linkUrl))}
           targetIcon={gameStudioTargetIcon}
           targetDisplayLabel={gameStudioTargetLabel}
@@ -3690,6 +3992,22 @@ export function ArtifactBrowserPane({
             </div>
 
             <div className="om-sa-context-actions">
+              {hasModeSwitch && activeArtifact?.kind === 'game-project' && !isGameTrial && activeGameProjectId && (
+                <Tooltip label={t('Cloud (Auth, DB & Functions)')}>
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className="om-sa-device-trigger om-sa-cloud-toolbar-btn"
+                    data-active={viewMode === 'cloud' || undefined}
+                    data-constrained={gameMeta?.fullstack || undefined}
+                    aria-label={t('Cloud')}
+                    aria-pressed={viewMode === 'cloud'}
+                    onClick={() => setViewMode(prev => (prev === 'cloud' ? 'preview' : 'cloud'))}
+                  >
+                    <RemixIcon name="cloud-line" size={15} />
+                  </Button>
+                </Tooltip>
+              )}
               {hasModeSwitch && (
                 <Popover
                   open={viewModeMenuOpen}
@@ -4065,9 +4383,23 @@ export function ArtifactBrowserPane({
             onSubmitAnnotation={handleSubmitBrowserAnnotation}
             onCloseAnnotate={() => setAnnotateActive(false)}
             onNotify={onNotify}
+            cloudSection={cloudSection}
+            onCloudSectionChange={setCloudSection}
             onOpenCodeFile={filePath => {
+              if (publishPanelOpen && activeArtifact) gamePublishActions.close(activeArtifact.id);
               setRequestedCodeFile({ artifactId: activeArtifact.id, path: filePath, seq: Date.now() });
               setViewMode('code');
+            }}
+            onAttachFile={filePath => {
+              const base = filePath.split('/').pop() || filePath;
+              onAttachBrowserAnnotation?.({
+                id: `game-file:${activeArtifact.projectId}:${filePath}`,
+                kind: 'file',
+                title: base,
+                subtitle: `${activeArtifact.title} · ${filePath}`,
+                filePath,
+                artifactId: activeArtifact.id,
+              }, false);
             }}
             onSendAgentPrompt={onSendAgentPrompt}
             onBackendUpdated={() => setReloadKey(k => k + 1)}
@@ -4139,15 +4471,37 @@ export function ArtifactBrowserPane({
           </div>
         )}
         </div>
-        {publishPanelOpen && publishGameId && activeArtifact && (
-          <GamePublishPanel
-            artifactId={activeArtifact.id}
-            coverUrl={`/motion-api/games/${encodeURIComponent(publishGameId)}/play/assets/cover.png`}
-            presentation={isGameStudio ? 'studio' : 'drawer'}
-            onChooseDouyin={onChooseDouyin}
-            onNotify={onNotify}
-          />
-        )}
+        {publishPanelOpen && publishGameId && activeArtifact && (() => {
+          const rev = activeArtifact.revision;
+          const withRev = (raw: string) => {
+            if (!raw || !rev || /^(?:data|blob):/i.test(raw) || /[?&]rev=/.test(raw)) return raw;
+            return `${raw}${raw.includes('?') ? '&' : '?'}rev=${encodeURIComponent(rev)}`;
+          };
+          const publishCoverCandidates: string[] = [];
+          const pushCover = (raw?: string | null) => {
+            if (!raw) return;
+            const normalized = raw.trim().replace(/^\/api\//, '/motion-api/');
+            if (normalized && !publishCoverCandidates.includes(normalized)) {
+              publishCoverCandidates.push(normalized);
+            }
+          };
+          const metaCover = gameMeta ? coverUrl(gameMeta) : null;
+          if (metaCover) pushCover(withRev(metaCover));
+          if (activeArtifact.previewUrl) pushCover(withRev(activeArtifact.previewUrl));
+          const playBase = `/motion-api/games/${encodeURIComponent(publishGameId)}/play`;
+          pushCover(withRev(`${playBase}/assets/cover.png`));
+          pushCover(withRev(`${playBase}/cover.webp`));
+          return (
+            <GamePublishPanel
+              artifactId={activeArtifact.id}
+              coverUrl={publishCoverCandidates[0]}
+              coverUrls={publishCoverCandidates}
+              presentation={isGameStudio ? 'studio' : 'drawer'}
+              onChooseDouyin={onChooseDouyin}
+              onNotify={onNotify}
+            />
+          );
+        })()}
         {consoleOpen && supportsAnnotate && !publishPanelOpen && (
           <PreviewConsoleDrawer
             entries={consoleEntries}

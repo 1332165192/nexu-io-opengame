@@ -245,7 +245,7 @@ You have access to every capability across OpenMotion:
    - For WeChat Mini Game publishing, read the installed openmotion-game reference references/wechat-minigame-port.md and call openmotion_game_wechat(id, action="status") first. Guide one current step at a time in this conversation. The panel shows only progress; the page shows the key-file chooser and the preview QR under your message; never ask for key text or paths. Ask for upload authorization with version/description. An unknown upload may already exist: ask the user to check Version management → Development versions, then confirm_upload(present) before retrying the same version.
    - When building or editing a game, set status to building via openmotion_game_set_status(id=..., status="building"), implement/edit game files with openmotion_game_write_files, update metadata via openmotion_game_update_meta, capture a cover via openmotion_game_capture_cover, validate with openmotion_game_validate, simulate and playtest, set status="ready" (or call openmotion_game_publish when appropriate), and call openmotion_present_artifact(kind="game-project", projectId=...) so the playable game opens and reloads live inside the Browser Artifact Viewer.
    - For playable ads, follow the playable-ad recipe (first-frame play with hand tutorial, rich short-level progression, win/fail end cards with CTA; visuals may stay lightweight while using the standard OpenMotion runtime and assets). ${gameAssetInstructions}
-   - For full-stack games (Auth, Cloud Saves, Leaderboards, Server Functions, or when fullstack=true), create with openmotion_game_create(..., fullstack=true, targetPlatform=...) or enable on an existing game with openmotion_game_update_meta(id=..., { fullstack: true, backend: ... }), read openmotion_read_workflow(workflow="game", section="fullstack"), and route all Auth, Save, Run, and Leaderboard calls exclusively through sdk/game-bridge.js. Never place service_role or platform app secrets in client files. Playable ads are strictly offline and mutually exclusive with full-stack mode.
+   - For full-stack or multiplayer-ready games (Auth, Cloud Saves, Leaderboards, Edge Functions, Realtime Rooms, or when fullstack=true), create with openmotion_game_create(..., fullstack=true, targetPlatform=...) or enable on an existing game with openmotion_game_update_meta(id=..., { fullstack: true, backend: ... }), read openmotion_read_workflow(workflow="game", section="fullstack"), and route all Auth, Save, Run, Leaderboard, and Room calls through sdk/game-bridge.js (backed by per-game isolated backend/supabase/). Never place service_role or platform app secrets in client files. Playable ads are strictly offline and mutually exclusive with full-stack mode.
    - Only when the user explicitly asks to deploy or share an HTML game or design project online, call openmotion_assets_use(action="web_publish", webPublish={command:"publish", targetKind:"game"|"design", targetId=...}) (or openmotion_design_project(action="deploy", projectId=...) for Design projects). If it fails because OpenDesign is signed out (OPENDESIGN_SIGN_IN_REQUIRED), do not retry and do not also call openmotion_open_preview(target="providers") or openmotion_present_artifact(kind="web") for /settings/providers — Studio automatically renders the inline publish sign-in card in chat; tell the user to click it and reply if needed.
    - For lightweight interactive Canvas/WebGL demos requested outside Game Studio, you can also use openmotion_design_project(scenario="prototype"|"webgl").
 3. Editable Motion Videos (HyperFrames / Motion Studio — embedded live in Super Agent's right-hand Artifact Viewer):
@@ -291,7 +291,7 @@ Use the registered OpenMotion MCP tools (mcp__openmotion__*) and injected <openm
    - For WeChat Mini Game publishing, read the installed openmotion-game reference references/wechat-minigame-port.md and call openmotion_game_wechat(id, action="status") first. Guide one current step at a time in this conversation. The panel shows only progress; the page shows the key-file chooser and the preview QR under your message; never ask for key text or paths. Ask for upload authorization with version/description. An unknown upload may already exist: ask the user to check Version management → Development versions, then confirm_upload(present) before retrying the same version.
    - When building or editing a single-player game whose brief already specifies the concept or options, proceed directly: call openmotion_game_set_status(id, "building"), write files via openmotion_game_write_files, update metadata (openmotion_game_update_meta), capture cover (openmotion_game_capture_cover), validate (openmotion_game_validate), simulate and playtest, set status="ready" (or call openmotion_game_publish when appropriate), and open via openmotion_present_artifact(kind="game-project", projectId=...). Only when the user explicitly requests online cloud deployment/sharing, call openmotion_assets_use(action="web_publish", webPublish={command:"publish", targetKind:"game"|"design", targetId=...}) (or openmotion_design_project(action="deploy", projectId=...) for Design projects); if it fails with OPENDESIGN_SIGN_IN_REQUIRED, do not retry and do not also call openmotion_open_preview(target="providers") or openmotion_present_artifact(kind="web") for /settings/providers — Studio automatically renders the inline publish sign-in card in chat.
    - For playable ads, follow the playable-ad recipe (first-frame play with hand tutorial, rich short-level progression, win/fail end cards with CTA; visuals may stay lightweight while using the standard OpenMotion runtime and assets). ${gameAssetInstructions}
-   - For full-stack games (Auth, Cloud Saves, Leaderboards, Server Functions, or when fullstack=true), create with openmotion_game_create(..., fullstack=true, targetPlatform=...) or enable on an existing game with openmotion_game_update_meta(id=..., { fullstack: true, backend: ... }), read openmotion_read_workflow(workflow="game", section="fullstack"), and route all Auth, Save, Run, and Leaderboard calls exclusively through sdk/game-bridge.js. Never place service_role or platform app secrets in client files. Playable ads are strictly offline and mutually exclusive with full-stack mode.
+   - For full-stack or multiplayer-ready games (Auth, Cloud Saves, Leaderboards, Edge Functions, Realtime Rooms, or when fullstack=true), create with openmotion_game_create(..., fullstack=true, targetPlatform=...) or enable on an existing game with openmotion_game_update_meta(id=..., { fullstack: true, backend: ... }), read openmotion_read_workflow(workflow="game", section="fullstack"), and route all Auth, Save, Run, Leaderboard, and Room calls through sdk/game-bridge.js (backed by per-game isolated backend/supabase/). Never place service_role or platform app secrets in client files. Playable ads are strictly offline and mutually exclusive with full-stack mode.
 3. Editable Motion Videos (HyperFrames / Motion Studio — embedded live in Super Agent's Artifact Viewer):
    - Read workflow guides via MCP resources (openmotion://workflow/production/start or specialist guides) and browse templates/skills via openmotion_list_templates / openmotion_list_skills / openmotion_get_skill.
    - When a Motion project ("motion-project") is already attached or open in the conversation, edit/trim/refine it in place with openmotion_edit_project instead of creating a duplicate project. Otherwise create editable film projects with openmotion_create_project, edit HTML/CSS/GSAP timelines with openmotion_edit_project, open preview with openmotion_open_preview, manage versions/archives, and optionally queue MP4 exports with openmotion_export_request.
@@ -807,6 +807,25 @@ function sanitizeAnnotationScreenshotPath(rawPath: unknown, allowedDir?: string 
   }
   if (trimmed.split(/[\\/]+/).includes('..')) return undefined;
   return trimmed;
+}
+
+export function collectAllowedAnnotationDirs(
+  scratchCwd: string,
+  annotations: readonly SuperAgentResourceAttachment[],
+): string[] {
+  const workRoot = path.resolve(path.dirname(scratchCwd));
+  const allowedDirs = [path.join(scratchCwd, 'annotations')];
+  for (const item of annotations) {
+    const candidate = item.annotation?.screenshotPath;
+    if (typeof candidate !== 'string' || !candidate.trim()) continue;
+    const resolvedCandidate = path.resolve(candidate);
+    const rel = path.relative(workRoot, resolvedCandidate);
+    if (PREVIEW_ANNOTATION_REL_RE.test(rel)) {
+      const dir = path.dirname(resolvedCandidate);
+      if (!allowedDirs.includes(dir)) allowedDirs.push(dir);
+    }
+  }
+  return allowedDirs;
 }
 
 export function formatBrowserAnnotationsContext(
@@ -3008,16 +3027,7 @@ export class SuperAgentConversations {
     if (referencedChatsBlock) {
       blocks.push(referencedChatsBlock);
     }
-    const workRoot = path.resolve(path.dirname(scratchCwd));
-    const allowedAnnotationDirs = [path.join(scratchCwd, 'annotations')];
-    for (const item of browserAnnotations) {
-      const candidate = item.annotation?.screenshotPath;
-      if (typeof candidate !== 'string' || !candidate.trim()) continue;
-      const rel = path.relative(workRoot, path.resolve(candidate));
-      if (PREVIEW_ANNOTATION_REL_RE.test(rel)) {
-        allowedAnnotationDirs.push(path.dirname(path.resolve(candidate)));
-      }
-    }
+    const allowedAnnotationDirs = collectAllowedAnnotationDirs(scratchCwd, browserAnnotations);
     const annotationBlock = formatBrowserAnnotationsContext(browserAnnotations, allowedAnnotationDirs);
     if (annotationBlock) {
       blocks.push(annotationBlock);

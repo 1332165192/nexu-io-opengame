@@ -12,7 +12,11 @@ export const gameStyles = ['pixel', 'minimal', 'ascii', 'voxel', 'anime', '3d'] 
 export const gameSettings = ['medieval', 'cyberpunk', 'retro', 'modern', 'space', 'fantasy'] as const;
 export const gameTargetPlatforms = ['web', 'wechat', 'tiktok', 'meta', 'playable'] as const;
 export const gameAuthProviders = ['anonymous', 'email_password', 'platform_native'] as const;
-export const gameBackendProviders = ['none', 'local', 'supabase'] as const;
+export const gameBackendProviders = ['none', 'supabase-local', 'supabase', 'custom'] as const;
+export const gameMultiplayerTransports = ['none', 'openmotion-ws', 'supabase-realtime', 'custom-ws'] as const;
+export const gameAiProviders = ['none', 'openmotion-managed', 'edge-proxy', 'custom'] as const;
+export const gameAiModalities = ['text', 'structured', 'image', 'tts', 'stt', 'realtime_voice'] as const;
+export const gameAiBillingModes = ['creator-plan', 'byok', 'custom'] as const;
 
 // Keep withdrawn templates out of the catalogue and its direct play routes.
 const withdrawnGameTemplates = new Set(['school-tycoon-3d', 'arrow-pop-clear', 'shaman-block-pop']);
@@ -24,18 +28,207 @@ export type GameSetting = typeof gameSettings[number];
 export type GameTargetPlatform = typeof gameTargetPlatforms[number];
 export type GameAuthProvider = typeof gameAuthProviders[number];
 export type GameBackendProvider = typeof gameBackendProviders[number];
+export type GameMultiplayerTransport = typeof gameMultiplayerTransports[number];
+export type GameAiProvider = typeof gameAiProviders[number];
+export type GameAiModality = typeof gameAiModalities[number];
+export type GameAiBillingMode = typeof gameAiBillingModes[number];
 
 export type GameBackendCapabilities = {
   auth: boolean;
   database: boolean;
   functions: boolean;
   leaderboard: boolean;
+  realtime?: boolean;
+  multiplayer?: boolean;
+  storage?: boolean;
+  ai?: boolean;
+};
+
+export type GameCloudStorageBucket = {
+  name: string;
+  public: boolean;
+  fileCount: number;
+  totalBytes: number;
+  createdAt: string;
+  updatedAt: string;
+  allowedMimeTypes?: string[];
+  maxFileSizeMb?: number;
+};
+
+export type GameCloudStorageObject = {
+  path: string;
+  name: string;
+  kind: 'file' | 'folder';
+  size: number;
+  mimeType: string;
+  updatedAt: string;
+};
+
+export type GameCloudSecretMeta = {
+  name: string;
+  maskedValue: string;
+  updatedAt: string;
+};
+
+export type GameCloudApiKeyScope =
+  | 'db'
+  | 'users'
+  | 'storage'
+  | 'functions'
+  | 'ai'
+  | 'secrets'
+  | 'os'
+  | 'usage'
+  | 'mcp';
+
+export type GameCloudApiKeyMeta = {
+  id: string;
+  label: string;
+  prefix: string;
+  scopes: GameCloudApiKeyScope[];
+  createdAt: string;
+  lastUsedAt?: string;
+  revokedAt?: string;
+};
+
+export type GameCloudAiActivityItem = {
+  id: string;
+  runName: string;
+  model: string;
+  provider: GameAiProvider;
+  credits: number;
+  latencyMs: number;
+  status: 'ok' | 'error';
+  error?: string;
+  createdAt: string;
+};
+
+export type GameCloudUsageRange = '24h' | '7d' | '30d';
+
+export type GameCloudUsageSummary = {
+  range: GameCloudUsageRange;
+  dbRequests: number;
+  dbHours: number;
+  storageBytes: number;
+  storageFiles: number;
+  bucketCount: number;
+  functionCalls: number;
+  mcpCalls: number;
+  aiRequests: number;
+  aiCreditsUsed: number;
+  aiCreditLimit: number;
+  aiSuccessRate: number | null;
+  aiAvgLatencyMs: number | null;
+  aiActivity: GameCloudAiActivityItem[];
+  updatedAt: string;
+};
+
+export type GameCloudOsStatus = {
+  gameId: string;
+  projectSlug: string;
+  isolationDir: string;
+  runtimeState: string;
+  nodeVersion: string;
+  platform: string;
+  arch: string;
+  cliInstalled: boolean;
+  dockerRunning: boolean;
+  ports?: {
+    api: number;
+    db: number;
+    studio: number;
+  };
+  apiUrl?: string;
+  storageBytes: number;
+  mcpHttpPath: string;
+  cliCommand: string;
+  checkedAt: string;
+};
+
+export type GameCloudBindingSummary = {
+  gameId: string;
+  projectSlug: string;
+  activeKeyCount: number;
+  secretCount: number;
+  mcpHttpPath: string;
+  cliCommand: string;
+};
+
+export type GameAiQuotaPolicy = {
+  perPlayerDailyCalls?: number;
+  perPlayerRpm?: number;
+  maxOutputTokens?: number;
+  monthlyCreditCap?: number;
+};
+
+export type GameAiConfig = {
+  enabled: boolean;
+  provider: GameAiProvider;
+  billingMode?: GameAiBillingMode;
+  appId?: string;
+  gatewayUrl?: string;
+  modalities?: GameAiModality[];
+  allowedModels?: string[];
+  quota?: GameAiQuotaPolicy;
+};
+
+export type GameAiProviderMeta = {
+  id: string;
+  label: string;
+  description: string;
+  billingMode: GameAiBillingMode;
+  supportsStreaming: boolean;
+  supportsMultimodal: boolean;
 };
 
 export type GameBackendAntiCheatConfig = {
   minRunDurationMs: number;
   maxScorePerSecond: number;
   maxScore: number;
+};
+
+export type GameMultiplayerConfig = {
+  enabled: boolean;
+  transport: GameMultiplayerTransport;
+  maxPlayers: number;
+  roomServerUrl?: string;
+  syncMode?: 'authoritative' | 'broadcast';
+};
+
+export type GameCustomCloudConfig = {
+  label?: string;
+  apiUrl?: string;
+  realtimeUrl?: string;
+  apiKey?: string;
+  paths?: Record<string, string>;
+};
+
+export type GameCloudRuntimeState =
+  | 'not_applicable'
+  | 'stopped'
+  | 'starting'
+  | 'running'
+  | 'prerequisites_missing'
+  | 'error';
+
+export type GameCloudRuntimeStatus = {
+  state: GameCloudRuntimeState;
+  isolatedWorkdir: string;
+  projectId?: string;
+  apiUrl?: string;
+  studioUrl?: string;
+  ports?: {
+    api: number;
+    db: number;
+    shadowDb: number;
+    studio: number;
+    inbucket: number;
+  };
+  cliInstalled?: boolean;
+  dockerRunning?: boolean;
+  missingPrerequisites?: string[];
+  setupCommands?: string[];
+  error?: string;
 };
 
 export type GameBackendConfigPatch = {
@@ -46,6 +239,11 @@ export type GameBackendConfigPatch = {
   projectUrl?: string;
   anonKey?: string;
   managementToken?: string | null;
+  custom?: Partial<GameCustomCloudConfig>;
+  multiplayer?: Partial<GameMultiplayerConfig>;
+  ai?: Partial<GameAiConfig>;
+  initialSecrets?: Record<string, string>;
+  aiCreditLimit?: number;
 };
 
 export type GameBackendSummary = {
@@ -57,6 +255,18 @@ export type GameBackendSummary = {
   authProviders: GameAuthProvider[];
   capabilities: GameBackendCapabilities;
   antiCheat: GameBackendAntiCheatConfig;
+  custom?: GameCustomCloudConfig;
+  multiplayer?: GameMultiplayerConfig;
+  ai?: GameAiConfig;
+  storage?: {
+    buckets: string[];
+    totalBytes: number;
+    fileCount: number;
+  };
+  binding?: GameCloudBindingSummary;
+  secretsCount?: number;
+  isolationDir?: string;
+  runtime?: GameCloudRuntimeStatus;
   rlsEnabled: boolean;
   tables: string[];
   functions: string[];
@@ -65,6 +275,7 @@ export type GameBackendSummary = {
     saves: number;
     leaderboard: number;
     runs: number;
+    rooms?: number;
   };
   updatedAt?: string;
 };
@@ -92,6 +303,8 @@ export type GameBackendProviderMeta = {
   label: string;
   description: string;
   supportsRemotePush: boolean;
+  supportsLocalRuntime?: boolean;
+  supportsMultiplayerRealtime?: boolean;
 };
 
 export const gameGenreLabels: Record<GameGenre, string> = {

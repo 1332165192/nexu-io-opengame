@@ -13,6 +13,7 @@ import { Popover } from '../components/ui/Popover';
 import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import { searchCloudSections, type GameCloudSectionId } from './cloudSections';
 import { resourceIcon } from './ResourcePickerDialog';
 
 export type GameStudioTabId = 'preview' | 'code' | 'publish' | 'trailer' | 'cloud';
@@ -21,7 +22,6 @@ export interface GameStudioTabDescriptor {
   id: GameStudioTabId;
   label: string;
   icon: string;
-  /** Reserved slots (such as Cloud services) stay off until their backend panel is wired. */
   enabled: boolean;
 }
 
@@ -30,7 +30,7 @@ export const GAME_STUDIO_TAB_REGISTRY: readonly GameStudioTabDescriptor[] = [
   { id: 'code', label: 'Code', icon: 'code-s-slash-line', enabled: true },
   { id: 'publish', label: 'Publish', icon: 'upload-2-line', enabled: true },
   { id: 'trailer', label: 'Trailer', icon: 'film-line', enabled: true },
-  { id: 'cloud', label: 'Cloud', icon: 'cloud-line', enabled: false },
+  { id: 'cloud', label: 'Cloud', icon: 'cloud-line', enabled: true },
 ];
 
 export interface GameStudioTopbarProps {
@@ -43,6 +43,10 @@ export interface GameStudioTopbarProps {
   hasCodeView: boolean;
   hasPublishView: boolean;
   hasTrailerView: boolean;
+  hasCloudView?: boolean;
+  hasCloudActive?: boolean;
+  activeCloudSection?: GameCloudSectionId;
+  onOpenCloudSection?: (section: GameCloudSectionId) => void;
   hasPublished?: boolean;
   targetIcon: string;
   targetDisplayLabel: string;
@@ -92,7 +96,7 @@ function tabSubtitle(item: SuperAgentArtifact, t: (key: string) => string): stri
 
 /**
  * Single-row Lovable-style Game Studio topbar.
- * Left: expand-on-active Studio view pills (Preview / Code / Publish / Trailer, plus reserved Cloud slot).
+ * Left: expand-on-active Studio view pills (Preview / Code / Publish / Trailer / Cloud).
  * Center: integrated browser-capable preview bar (device viewport, nav/reload, unified tab + URL switcher, external link).
  * Right: game share & publish CTAs + pane window controls.
  */
@@ -106,6 +110,10 @@ export function GameStudioTopbar({
   hasCodeView,
   hasPublishView,
   hasTrailerView,
+  hasCloudView = false,
+  hasCloudActive = false,
+  activeCloudSection,
+  onOpenCloudSection,
   hasPublished = false,
   targetIcon,
   targetDisplayLabel,
@@ -190,9 +198,10 @@ export function GameStudioTopbar({
       if (item.id === 'code') return hasCodeView;
       if (item.id === 'publish') return hasPublishView;
       if (item.id === 'trailer') return hasTrailerView;
+      if (item.id === 'cloud') return hasCloudView;
       return true;
     });
-  }, [hasCodeView, hasPublishView, hasTrailerView]);
+  }, [hasCodeView, hasPublishView, hasTrailerView, hasCloudView]);
 
   const activeTabMeta = visibleTabs.find(item => item.id === activeTab) ?? visibleTabs[0];
   const isWebOrNewTab = activeArtifact?.kind === 'web' || showNewTab;
@@ -220,13 +229,17 @@ export function GameStudioTopbar({
       .filter(item => `${item.title} ${item.subtitle ?? ''}`.toLowerCase().includes(q))
       .slice(0, 3);
   }, [quickOpenItems, showAddressSuggestions, trimmedDraft]);
+  const matchedCloudSections = useMemo(() => {
+    if (!hasCloudView || !onOpenCloudSection) return [];
+    return searchCloudSections(searchTouched ? trimmedDraft : '', t).slice(0, 6);
+  }, [hasCloudView, onOpenCloudSection, searchTouched, t, trimmedDraft]);
 
   return (
     <header className="om-sa-viewer-toolbar om-sa-game-studio-bar" data-game-studio>
       <div className="om-sa-game-studio-tabs" role="tablist" aria-label={t('Game Studio views')}>
         {visibleTabs.map(tab => {
           const isActive = activeTab === tab.id;
-          const showPublishDot = tab.id === 'publish' && hasPublished;
+          const showTabDot = (tab.id === 'publish' && hasPublished) || (tab.id === 'cloud' && hasCloudActive);
           return (
             <Tooltip key={tab.id} label={t(tab.label)}>
               <Button
@@ -242,7 +255,7 @@ export function GameStudioTopbar({
               >
                 <RemixIcon name={tab.icon} size={14} />
                 <span className="om-sa-game-tab-label">{t(tab.label)}</span>
-                {showPublishDot && (
+                {showTabDot && (
                   <span className="om-sa-game-tab-dot" aria-hidden="true" />
                 )}
               </Button>
@@ -425,6 +438,35 @@ export function GameStudioTopbar({
                             <small>{item.subtitle || item.kind}</small>
                           </Button>
                         ))}
+                      </div>
+                    )}
+
+                    {matchedCloudSections.length > 0 && onOpenCloudSection && (
+                      <div className="om-sa-game-switcher-section">
+                        <span className="om-sa-game-switcher-heading">{t('Cloud & More')}</span>
+                        <div className="om-sa-game-tab-list" role="menu" aria-label={t('Cloud & More')}>
+                          {matchedCloudSections.map(section => {
+                            const isCurrentCloud = (activeTab as GameStudioTabId) === 'cloud' && activeCloudSection === section.id;
+                            return (
+                              <Button
+                                key={`cloud-section:${section.id}`}
+                                variant="plain"
+                                type="button"
+                                role="menuitem"
+                                className="om-sa-suggest-row"
+                                data-active={isCurrentCloud || undefined}
+                                onClick={() => {
+                                  setSwitcherOpen(false);
+                                  onOpenCloudSection(section.id);
+                                }}
+                              >
+                                <RemixIcon name={section.icon} size={14} />
+                                <span className="om-sa-suggest-query">{t(section.label)}</span>
+                                <small>{t('Cloud')}</small>
+                              </Button>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
 

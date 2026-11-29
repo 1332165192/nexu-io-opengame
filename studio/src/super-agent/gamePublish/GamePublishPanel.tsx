@@ -23,9 +23,10 @@ type Notify = (message: string, tone?: 'info' | 'error') => void;
  * Fixed position and height; one step at a time. Real work (OpenDesign link, packages) reports
  * its real result; console steps record what the user says they did.
  */
-export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer', onChooseDouyin, onNotify }: {
+export function GamePublishPanel({ artifactId, coverUrl, coverUrls, presentation = 'drawer', onChooseDouyin, onNotify }: {
   artifactId: string;
   coverUrl?: string;
+  coverUrls?: readonly string[];
   presentation?: 'drawer' | 'studio';
   onChooseDouyin?: (artifactId: string, options: GamePublishChooseOptions) => void;
   onNotify?: Notify;
@@ -33,6 +34,21 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
   const { t } = useI18n();
   const { account, error: accountError } = useAccountSummary();
   const session = useGamePublishSession(artifactId);
+
+  const coverCandidates = (() => {
+    const out: string[] = [];
+    for (const raw of [...(coverUrls ?? []), ...(coverUrl ? [coverUrl] : [])]) {
+      const trimmed = raw?.trim();
+      if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+    }
+    return out;
+  })();
+  const coverKey = coverCandidates.join('\0');
+  const [coverIdx, setCoverIdx] = useState(0);
+  useEffect(() => {
+    setCoverIdx(0);
+  }, [coverKey]);
+  const activeCoverUrl = coverCandidates[coverIdx];
 
   // Resolve any deferred OpenDesign link decision once the account summary resolves or fails, even after panel reopen.
   useEffect(() => {
@@ -105,7 +121,16 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
     body = (
       <>
         <div className="om-gp-hero">
-          {coverUrl ? <img src={coverUrl} alt="" onError={event => { event.currentTarget.style.visibility = 'hidden'; }} /> : <span className="om-gp-hero-placeholder"><RemixIcon name="gamepad-line" size={22} /></span>}
+          {activeCoverUrl ? (
+            <img
+              key={activeCoverUrl}
+              src={activeCoverUrl}
+              alt=""
+              onError={() => setCoverIdx(idx => idx + 1)}
+            />
+          ) : (
+            <span className="om-gp-hero-placeholder"><RemixIcon name="gamepad-line" size={22} /></span>
+          )}
           <div>
             <strong>{session.gameTitle}</strong>
             <p>{t('Pick one to start. Steps are shown one at a time.')}</p>

@@ -26,14 +26,15 @@ import { lfsPointer } from './shared/repository-template-catalog.ts';
 import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import {
-  enableGameBackend,
-  gameBackendHttp,
-  readGameBackendConfig,
-  readGameBackendSummary,
+  enableGameCloud,
+  gameCloudHttp,
+  getGameCloudAllowedHosts,
+  getGameCloudCspOrigins,
+  readGameCloudManifest,
+  readGameCloudSummary,
   scanClientSecrets,
-  updateGameBackendConfig,
-} from './gateway/game-backend.ts';
-import { getGameBackendProvider } from './gateway/game-backend-providers.ts';
+  updateGameCloudConfig,
+} from './packages/game-cloud/index.ts';
 import {
   compareGameCatalogOrder,
   formatGameBriefPrompt,
@@ -983,8 +984,8 @@ export class GameProjects {
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
     const viewer = (Object.hasOwn(state, id) ? state[id] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
     const trailer=await this.readTrailer(id);
-    const hasBackend = source === 'mine' && (stored.fullstack === true || (await readGameBackendConfig(dir)) !== null);
-    const backend = hasBackend ? await readGameBackendSummary(dir, path.dirname(this.root)) : undefined;
+    const hasBackend = source === 'mine' && (stored.fullstack === true || (await readGameCloudManifest(dir, id)) !== null);
+    const backend = hasBackend ? await readGameCloudSummary(dir, path.dirname(this.root), id) : undefined;
     return { ...stored, ...(backend ? { backend } : {}), ...(trailer?{trailer}:{}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${id}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id, source, playUrl: `/api/games/${id}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
   }
   async catalog(): Promise<GameCatalog> {
@@ -1039,9 +1040,19 @@ export class GameProjects {
       if (coop) game.controls = 'WASD/arrows or touch joystick; mouse aim/fire; auto-fire without aim; defend the crystal.';
     } else for (const file of starter(brief.multiplayer)) await writeFile(path.join(dir, file.path), file.content);
     if (brief.fullstack) {
-      await enableGameBackend(dir, id, path.dirname(this.root), {
-        provider: 'local',
+      await enableGameCloud(dir, id, path.dirname(this.root), {
+        provider: 'supabase-local',
         targetPlatform: brief.targetPlatform,
+        ...(brief.multiplayer
+          ? {
+              capabilities: { multiplayer: true, realtime: true },
+              multiplayer: {
+                enabled: true,
+                transport: 'openmotion-ws',
+                maxPlayers: game.maxPlayers,
+              },
+            }
+          : {}),
       });
     }
     await this.save(id, game);
@@ -1086,9 +1097,19 @@ export class GameProjects {
     const now = new Date().toISOString();
     const game: StoredGame = { ...original, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: originalMeta.kit, cover: originalMeta.cover ?? null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: 'draft' as const, plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: id, createdAt: now, updatedAt: now };
     if (game.fullstack && !game.playableAd) {
-      await enableGameBackend(target, newId, path.dirname(this.root), {
-        provider: 'local',
+      await enableGameCloud(target, newId, path.dirname(this.root), {
+        provider: 'supabase-local',
         targetPlatform: game.targetPlatform,
+        ...(game.multiplayer
+          ? {
+              capabilities: { multiplayer: true, realtime: true },
+              multiplayer: {
+                enabled: true,
+                transport: 'openmotion-ws',
+                maxPlayers: game.maxPlayers,
+              },
+            }
+          : {}),
       });
     }
     await this.save(newId, game);
@@ -1215,7 +1236,7 @@ server.listen(port, '127.0.0.1', () => {
       for (const item of files) {
         // WeChat publish progress belongs to this computer, not to the game source.
         if (isPublishRecord(item.path)) continue;
-        if (/^(?:game\.json$|(?:trailer|design|supabase|\.backend|assets\/playtests|assets-raw)(?:\/|$))/i.test(item.path)) continue;
+        if (/^(?:game\.json$|(?:backend|trailer|design|supabase|\.backend|assets\/playtests|assets-raw)(?:\/|$))/i.test(item.path)) continue;
         total += item.bytes;
         if (total > maxExportBytes) throw new GameError('Game export exceeds 64 MiB limit', 413);
         entries.push({ name: item.path, data: await readFile(await safeFile(dir, item.path)) });
@@ -1369,7 +1390,7 @@ server.listen(port, '127.0.0.1', () => {
     const game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
     game.rawPrompt ??= game.description;
     const isPlayable = game.playableAd === true || (changes.targetPlatform ?? game.targetPlatform) === 'playable';
-    if (isPlayable && (changes.fullstack === true || (changes.backend?.provider && changes.backend.provider !== 'none'))) {
+    if (isPlayable && (changes.fullstack === true || (changes.backend?.provider && changes.backend.provider !== 'none') || changes.backend?.ai?.enabled === true)) {
       throw new GameError('Playable ads forbid backend network calls', 409);
     }
     // Merge locale fields so updating Chinese controls does not erase other translations.
@@ -1385,25 +1406,25 @@ server.listen(port, '127.0.0.1', () => {
     if (game.titleCustomized) syncLocalizedTitles(game);
     const workspace = path.dirname(this.root);
     if (backendPatch) {
-      const summary = await updateGameBackendConfig(dir, id, workspace, {
+      const summary = await updateGameCloudConfig(dir, id, workspace, {
         ...backendPatch,
         targetPlatform: game.targetPlatform,
       });
-      game.fullstack = summary.provider !== 'none';
+      game.fullstack = summary.provider !== 'none' || Boolean(summary.ai?.enabled);
     } else if (changes.fullstack === true) {
-      const summary = await enableGameBackend(dir, id, workspace, {
-        provider: 'local',
+      const summary = await enableGameCloud(dir, id, workspace, {
+        provider: 'supabase-local',
         targetPlatform: game.targetPlatform,
       });
-      game.fullstack = summary.provider !== 'none';
+      game.fullstack = summary.provider !== 'none' || Boolean(summary.ai?.enabled);
     } else if (changes.fullstack === false) {
-      await updateGameBackendConfig(dir, id, workspace, {
+      await updateGameCloudConfig(dir, id, workspace, {
         provider: 'none',
         targetPlatform: game.targetPlatform,
       });
       game.fullstack = false;
     } else if (changes.targetPlatform !== undefined && game.fullstack) {
-      await updateGameBackendConfig(dir, id, workspace, { targetPlatform: game.targetPlatform });
+      await updateGameCloudConfig(dir, id, workspace, { targetPlatform: game.targetPlatform });
     }
     game.updatedAt = new Date().toISOString();
     await this.save(id, game); return this.get(id);
@@ -1413,12 +1434,8 @@ server.listen(port, '127.0.0.1', () => {
     const { dir } = await this.locate(id);
     // Playable ads may name app-store destinations for a user-initiated CTA.
     const allowedHosts = game.playableAd ? [...adStoreHosts] : [...gameCdnHosts];
-    if (!game.playableAd && game.backend?.provider === 'supabase' && game.backend.projectUrl) {
-      try {
-        allowedHosts.push(new URL(game.backend.projectUrl).hostname);
-      } catch {
-        // Invalid URL is flagged by backend config validation.
-      }
+    if (!game.playableAd) {
+      allowedHosts.push(...await getGameCloudAllowedHosts(dir, id));
     }
     for(const file of ['design/plan.md','design/assets.csv','design/verification.md'])try{await this.read(id,file);}catch(error){warnings.push(`Missing or unreadable ${file}: ${(error as Error).message}`);}
     if(!game.cover) warnings.push('No cover image is set; use openmotion_game_capture_cover.');
@@ -1443,7 +1460,12 @@ server.listen(port, '127.0.0.1', () => {
     diagnostics.push(...moduleGraph.diagnostics);
     const listedFiles = await inventory(dir).catch(() => []);
     for (const item of listedFiles) {
-      if (item.path.startsWith('supabase/') || item.path.startsWith('design/') || item.path.startsWith('vendor/')) continue;
+      if (
+        item.path.startsWith('backend/')
+        || item.path.startsWith('supabase/')
+        || item.path.startsWith('design/')
+        || item.path.startsWith('vendor/')
+      ) continue;
       if (!/\.(?:html?|css|m?js|cjs|ts|json)$/i.test(item.path)) continue;
       const content = await readFile(await safeFile(dir, item.path), 'utf8').catch(() => '');
       if (!content) continue;
@@ -1915,6 +1937,8 @@ server.listen(port, '127.0.0.1', () => {
       normalizedRel === 'game.json'
       || normalizedRel === 'trailer/job.json'
       || isPublishRecord(relative)
+      || normalizedRel === 'backend'
+      || normalizedRel.startsWith('backend/')
       || normalizedRel === '.backend'
       || normalizedRel.startsWith('.backend/')
       || normalizedRel === 'supabase'
@@ -2115,16 +2139,45 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       if (!relPath) throw new GameError('path query parameter is required');
       return json(200, await service.read(id, relPath));
     }
+    if (action === 'search' && !rest.length && req.method === 'GET') {
+      const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+      if (!q) return json(200, { results: [] });
+      const detail = await service.detail(id);
+      const results: Array<{ path: string; matches: number; snippet?: string }> = [];
+      for (const file of detail.files) {
+        if (results.length >= 60) break;
+        if (!file.bytes || file.bytes > 256 * 1024) continue;
+        if (file.path.toLowerCase().startsWith('backend/storage/')) continue;
+        const readRes = await service.read(id, file.path).catch(() => null);
+        if (!readRes || typeof readRes.content !== 'string') continue;
+        const lines = readRes.content.split('\n');
+        let matches = 0;
+        let snippet: string | undefined;
+        for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+          if (lines[lineIdx]!.toLowerCase().includes(q)) {
+            matches += 1;
+            if (!snippet) {
+              snippet = `L${lineIdx + 1}: ${lines[lineIdx]!.trim().slice(0, 90)}`;
+            }
+          }
+        }
+        if (matches > 0) {
+          results.push({ path: file.path, matches, ...(snippet ? { snippet } : {}) });
+        }
+      }
+      return json(200, { results });
+    }
     if (action === 'backend') {
       const { dir } = await service.locate(id, true);
       const stored = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
-      const handled = await gameBackendHttp(req, res, url, id, dir, workspace, input, {
+      const handled = await gameCloudHttp(req, res, url, id, dir, workspace, input, {
         targetPlatform: stored.targetPlatform,
         playableAd: stored.playableAd,
+        multiplayer: stored.multiplayer,
         onConfigSynced: async summary => {
           await service.mutate(async () => {
             const latest = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
-            latest.fullstack = summary.provider !== 'none';
+            latest.fullstack = summary.provider !== 'none' || Boolean(summary.ai?.enabled);
             latest.updatedAt = new Date().toISOString();
             const { reaction: _r, favorite: _f, trailer: _t, backend: _b, ...persist } = latest;
             await saveJson(await safeFile(dir, 'game.json', true), { ...persist, id });
@@ -2210,10 +2263,9 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       if (executable) {
         const card = await service.get(id);
         const { dir } = await service.locate(id);
-        const backendConfig = await readGameBackendConfig(dir);
         const isPlayableIsolation = card.playableAd === true || card.targetPlatform === 'playable';
-        const backendConnectOrigins = !isPlayableIsolation && backendConfig && backendConfig.provider !== 'none'
-          ? getGameBackendProvider(backendConfig.provider).cspOrigins(backendConfig, origin, encodedId).join(' ')
+        const backendConnectOrigins = !isPlayableIsolation
+          ? (await getGameCloudCspOrigins(dir, origin, encodedId, id)).join(' ')
           : '';
         csp = isPlayableIsolation
           ? `sandbox allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${sandbox}; default-src 'self' data: blob: ${playOrigins} ${assetOrigins}; connect-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' ${playOrigins}; style-src 'self' 'unsafe-inline' ${playOrigins}; form-action 'none'; worker-src 'none'${isolation}`

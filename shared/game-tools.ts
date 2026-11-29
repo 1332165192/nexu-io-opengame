@@ -1,4 +1,15 @@
-import { gameAuthProviders, gameBackendProviders, gameGenres, gameSettings, gameStyles, gameTargetPlatforms } from './game-contract.ts';
+import {
+  gameAiBillingModes,
+  gameAiModalities,
+  gameAiProviders,
+  gameAuthProviders,
+  gameBackendProviders,
+  gameGenres,
+  gameMultiplayerTransports,
+  gameSettings,
+  gameStyles,
+  gameTargetPlatforms,
+} from './game-contract.ts';
 const reads = { readOnlyHint: true, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const object = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required, additionalProperties: false });
@@ -22,6 +33,9 @@ const backendPatch = object({
     database: { type: 'boolean' },
     functions: { type: 'boolean' },
     leaderboard: { type: 'boolean' },
+    realtime: { type: 'boolean' },
+    multiplayer: { type: 'boolean' },
+    ai: { type: 'boolean' },
   }, []),
   antiCheat: object({
     minRunDurationMs: { type: 'integer', minimum: 0, maximum: 60000 },
@@ -30,6 +44,34 @@ const backendPatch = object({
   }, []),
   projectUrl: { type: 'string', maxLength: 300 },
   anonKey: { type: 'string', maxLength: 500 },
+  custom: object({
+    label: { type: 'string', maxLength: 100 },
+    apiUrl: { type: 'string', maxLength: 300 },
+    realtimeUrl: { type: 'string', maxLength: 300 },
+    apiKey: { type: 'string', maxLength: 500 },
+  }, []),
+  multiplayer: object({
+    enabled: { type: 'boolean' },
+    transport: { type: 'string', enum: [...gameMultiplayerTransports] },
+    maxPlayers: { type: 'integer', minimum: 2, maximum: 32 },
+    roomServerUrl: { type: 'string', maxLength: 300 },
+    syncMode: { type: 'string', enum: ['authoritative', 'broadcast'] },
+  }, []),
+  ai: object({
+    enabled: { type: 'boolean' },
+    provider: { type: 'string', enum: [...gameAiProviders] },
+    billingMode: { type: 'string', enum: [...gameAiBillingModes] },
+    appId: { type: 'string', maxLength: 120 },
+    gatewayUrl: { type: 'string', maxLength: 300 },
+    modalities: { type: 'array', items: { type: 'string', enum: [...gameAiModalities] }, maxItems: 6 },
+    allowedModels: { type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: 20 },
+    quota: object({
+      perPlayerDailyCalls: { type: 'integer', minimum: 1, maximum: 1000000 },
+      perPlayerRpm: { type: 'integer', minimum: 1, maximum: 10000 },
+      maxOutputTokens: { type: 'integer', minimum: 1, maximum: 200000 },
+      monthlyCreditCap: { type: 'number', minimum: 0, maximum: 100000000 },
+    }, []),
+  }, []),
 }, []);
 const metadataText = {
   title: { type:'string', minLength:1, maxLength:200 },
@@ -52,7 +94,7 @@ export const gameTools = [
   { name:'openmotion_game_create',title:'OpenMotion · Create Game', description:'Create a draft single-player web game in the connected local workspace. Returns GameCreated and a complete Agent brief. Follow openmotion://workflow/game/start. This does not run an Agent or publish.', inputSchema:brief,annotations:writes },
   { name:'openmotion_game_get',title:'OpenMotion · Get Game',description:'Read a GameCard and its file inventory in this workspace. Templates are read-only; remix through the local market before editing.',inputSchema:object({id},['id']),annotations:reads },
   { name:'openmotion_game_read_file',title:'OpenMotion · Read Game File',description:'Read a game-relative UTF-8 source file (requires the game id in "id" and relative "path"), at most 8 MiB. Paths cannot traverse or follow symlinks.',inputSchema:object({id,path:{type:'string'}},['id','path']),annotations:reads },
-  { name:'openmotion_game_write_files',title:'OpenMotion · Write Game Files',description:'Write 1–100 UTF-8 game source files, at most 8 MiB per batch, in a workspace-owned game (supports client web/SDK files plus supabase/migrations/*.sql and supabase/functions/**/*.ts for full-stack games). Never writes template files or metadata. Editing a ready/published game changes it to building. Source files are directly shared with local play (except private supabase/ and .backend/).',inputSchema:object({id,files:{type:'array',minItems:1,maxItems:100,items:object({path:{type:'string'},content:{type:'string'}},['path','content'])}},['id','files']),annotations:writes },
+  { name:'openmotion_game_write_files',title:'OpenMotion · Write Game Files',description:'Write 1–100 UTF-8 game source files, at most 8 MiB per batch, in a workspace-owned game (supports client web/SDK files plus isolated backend/supabase/migrations/*.sql and backend/supabase/functions/**/*.ts for full-stack/multiplayer games). Never writes template files or metadata. Editing a ready/published game changes it to building. Source files are directly shared with local play (except private backend/, .backend/, and supabase/).',inputSchema:object({id,files:{type:'array',minItems:1,maxItems:100,items:object({path:{type:'string'},content:{type:'string'}},['path','content'])}},['id','files']),annotations:writes },
   { name:'openmotion_game_update_meta',title:'OpenMotion · Update Game Metadata',description:'Update an owned game title, description, controls, existing project-relative cover image (at least 960x540 and 16:9 ±5%), per-locale i18n, and optional full-stack backend configuration. Locale fields merge with saved translations; omitted fields and lifecycle status are preserved. Set concise metadata, zh-CN translations and a cover from openmotion_game_capture_cover before publication. Never edits template metadata.',inputSchema:object({id,...metadataText,cover:{type:'string',minLength:1,maxLength:240},i18n:{type:'object',additionalProperties:object(metadataText,[])},fullstack:{type:'boolean'},targetPlatform:{enum:[...gameTargetPlatforms]},backend:backendPatch},['id']),annotations:{...writes,idempotentHint:true} },
   { name:'openmotion_game_capture_cover',title:'OpenMotion · Capture Game Cover',description:'Server-owned headless Chrome captures only the owned game canvas or #game root at 1280x720 to assets/cover.png and sets metadata. Never opens or controls the user browser/desktop/profile. Waits for async loading states (phase==="loading") up to waitForReadyMs before clicking #start and capturing. Optional room and bounded key/mouse/wait/screenshot/action inputs. delayMs is 0–10000. Requires local Chrome and loopback permission; no downloads or internet requests.',inputSchema:object({id,room,actions,delayMs:{type:'integer',minimum:0,maximum:10000},waitForReadyMs:{type:'integer',minimum:0,maximum:30000}},['id']),annotations:writes },
   { name:'openmotion_game_playtest',title:'OpenMotion · Playtest Game',description:'Server-owned headless Chrome with SwiftShader runs 1–4 isolated clients in one room, waits for phase!=="loading" (up to waitForReadyMs), auto-starts conventional #start after join, and applies scripts[i] key/mouse/wait/screenshot/burst/action inputs concurrently (burst captures 2–6 consecutive motion frames into the contact sheet; action dispatches JSON payloads to window.__omGame.sendAction). When window.__omGame is present, reads authoritative snapshots, runs optional window.__omGame.runSelfTests() invariants, checks optional stats.kinematics stability metrics, and reports pass/fail assertions for player count, phase, scripted net movement (default >0.5 units), self-tests and horizontal overflow at 390x844. Persists screenshots (and a labeled contactSheetPath when ≥2 screenshots are captured and ffmpeg is available) under assets/playtests. No user browser/desktop/profile; no arbitrary JS or internet requests. GPU, audio, touch and human fun acceptance remain separate.',inputSchema:object({id,clients:{type:'integer',minimum:1,maximum:4},scripts:{type:'array',maxItems:4,items:actions},durationMs:{type:'integer',minimum:0,maximum:60000},room,movementThreshold:{type:'number',minimum:0,maximum:100,description:'Minimum net player displacement; 0 skips the movement check for games without a moving player (tap puzzles, pull-the-pin).'},expectedPhase:{type:'string',minLength:1,maxLength:64},waitForReadyMs:{type:'integer',minimum:0,maximum:30000,description:'Maximum wait for async loading (phase==="loading") before clicking #start. Defaults to 10000 ms.'}},['id','clients','durationMs']),annotations:writes },

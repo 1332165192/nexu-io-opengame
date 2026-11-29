@@ -1,12 +1,17 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { UIEvent } from 'react';
 import type {
   GameAuthProvider,
   GameBackendCheckReport,
+  GameBackendConfigPatch,
   GameBackendProvider,
+  GameCloudOsStatus,
+  GameCloudUsageSummary,
+  GameMultiplayerTransport,
 } from '../../../shared/game-contract';
-import { Select, Toggle } from '../components/ui';
+import { Popover, Select, Toggle } from '../components/ui';
 import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { CodeViewer } from '../design/CodeViewer';
 import { useI18n } from '../i18n/I18n';
@@ -17,211 +22,101 @@ import {
   type GameBackendStatusResponse,
   type GameBackendTablesResponse,
 } from '../motion/game/gameCatalog';
+import {
+  AUTH_PROVIDER_ITEMS,
+  formatBytes,
+  formatRunDuration,
+  formatShortTime,
+  providerDisplayLabel,
+  SERVER_FUNCTIONS,
+  summarizePayloadEntries,
+  TABLE_METADATA,
+  type AuthPlayerFilter,
+  type DatabaseSubView,
+  type TableName,
+} from './cloud/cloudTypes';
+import { GameCloudAiView } from './cloud/GameCloudAiView';
+import { GameCloudEnableWizard } from './cloud/GameCloudEnableWizard';
+import { GameCloudIntegrationsView } from './cloud/GameCloudIntegrationsView';
+import { GameCloudStorageView } from './cloud/GameCloudStorageView';
+import {
+  GAME_CLOUD_SECTIONS,
+  searchCloudSections,
+  type GameCloudSectionId,
+} from './cloudSections';
 
-type CloudModuleTab = 'auth' | 'database' | 'functions' | 'connection';
-type TableName = 'player_profiles' | 'game_saves' | 'leaderboard_scores' | 'game_runs';
-type DatabaseSubView = 'table' | 'schema' | 'json';
-type AuthPlayerFilter = 'all' | 'registered' | 'guest';
-
-const AUTH_PROVIDER_ITEMS: ReadonlyArray<{
-  id: GameAuthProvider;
-  label: string;
-  description: string;
-}> = [
-  {
-    id: 'anonymous',
-    label: 'Guest (Anonymous)',
-    description: 'Zero-friction instant play with lossless account linking later.',
-  },
-  {
-    id: 'email_password',
-    label: 'Email & Password',
-    description: 'Standard email signup, login, and guest-to-account upgrade.',
-  },
-  {
-    id: 'platform_native',
-    label: 'Platform Silent Auth',
-    description: 'Bridge WeChat, TikTok, or Meta player login via auth-platform-exchange.',
-  },
-];
-
-const SERVER_FUNCTIONS: ReadonlyArray<{
-  slug: string;
-  title: string;
-  verifyJwt: boolean;
-  description: string;
-}> = [
-  {
-    slug: 'start-game-run',
-    title: 'Start Game Run',
-    verifyJwt: true,
-    description: 'Issues a signed one-time runId and seed at round start.',
-  },
-  {
-    slug: 'submit-score-verify',
-    title: 'Verify & Submit Score',
-    verifyJwt: true,
-    description: 'Verifies run ticket, duration, and rate limits before writing to leaderboard.',
-  },
-  {
-    slug: 'auth-platform-exchange',
-    title: 'Platform Login Bridge',
-    verifyJwt: false,
-    description: 'Exchanges WeChat/TikTok/Meta login codes for a unified game JWT.',
-  },
-];
-
-const TABLE_METADATA: Record<TableName, {
-  label: string;
-  rlsPolicy: string;
-  columns: ReadonlyArray<{ name: string; sqlType: string; constraint: string; purpose: string }>;
-}> = {
-  player_profiles: {
-    label: 'Players',
-    rlsPolicy: 'Public read for nicknames & best scores; authenticated owner-only writes (auth.uid() = id).',
-    columns: [
-      { name: 'id', sqlType: 'uuid', constraint: 'PRIMARY KEY · FK auth.users', purpose: 'Unique player identity preserved across guest upgrade' },
-      { name: 'nickname', sqlType: 'text', constraint: 'NOT NULL · DEFAULT \'Player\'', purpose: 'Display name shown in HUD & leaderboard' },
-      { name: 'email', sqlType: 'text', constraint: 'NULLABLE', purpose: 'Bound account email (null while Guest)' },
-      { name: 'platform', sqlType: 'text', constraint: 'NOT NULL · DEFAULT \'web\'', purpose: 'Origin runtime (web / wechat / tiktok / meta)' },
-      { name: 'best_score', sqlType: 'int4', constraint: 'NOT NULL · DEFAULT 0', purpose: 'Highest verified score across all runs' },
-      { name: 'updated_at', sqlType: 'timestamptz', constraint: 'NOT NULL · DEFAULT now()', purpose: 'Last profile or score update timestamp' },
-    ],
-  },
-  game_saves: {
-    label: 'Cloud Saves',
-    rlsPolicy: 'Strict owner-only read/write isolation (auth.uid() = user_id); cross-player queries return zero rows.',
-    columns: [
-      { name: 'user_id', sqlType: 'uuid', constraint: 'PRIMARY KEY (user_id, slot)', purpose: 'Owning player UUID' },
-      { name: 'slot', sqlType: 'text', constraint: 'NOT NULL · DEFAULT \'default\'', purpose: 'Named save slot identifier' },
-      { name: 'revision', sqlType: 'int4', constraint: 'NOT NULL · DEFAULT 1', purpose: 'Optimistic lock version (HTTP 409 on stale writes)' },
-      { name: 'level', sqlType: 'int4', constraint: 'NOT NULL · DEFAULT 1', purpose: 'Current campaign/stage progress' },
-      { name: 'coins', sqlType: 'int4', constraint: 'NOT NULL · CHECK >= 0', purpose: 'Persisted soft currency balance' },
-      { name: 'payload', sqlType: 'jsonb', constraint: 'NOT NULL · DEFAULT \'{}\'', purpose: 'Arbitrary game state & run stats JSON' },
-      { name: 'updated_at', sqlType: 'timestamptz', constraint: 'NOT NULL · DEFAULT now()', purpose: 'Last save sync timestamp' },
-    ],
-  },
-  leaderboard_scores: {
-    label: 'Leaderboard',
-    rlsPolicy: 'Public read-only ranking stream; direct client inserts blocked (writes flow through submit-score-verify).',
-    columns: [
-      { name: 'id', sqlType: 'int8', constraint: 'GENERATED ALWAYS AS IDENTITY PK', purpose: 'Monotonic leaderboard entry sequence' },
-      { name: 'board_id', sqlType: 'text', constraint: 'NOT NULL · DEFAULT \'main\'', purpose: 'Leaderboard partition identifier' },
-      { name: 'user_id', sqlType: 'uuid', constraint: 'NOT NULL · FK auth.users', purpose: 'Submitting player UUID' },
-      { name: 'nickname', sqlType: 'text', constraint: 'NOT NULL', purpose: 'Player display name snapshot at submission' },
-      { name: 'score', sqlType: 'int4', constraint: 'NOT NULL · CHECK >= 0', purpose: 'Server-verified round score' },
-      { name: 'platform', sqlType: 'text', constraint: 'NOT NULL · DEFAULT \'web\'', purpose: 'Platform channel tag' },
-      { name: 'created_at', sqlType: 'timestamptz', constraint: 'NOT NULL · DEFAULT now()', purpose: 'Verification timestamp' },
-    ],
-  },
-  game_runs: {
-    label: 'Game Runs',
-    rlsPolicy: 'Owner-only read access for audit visibility; run minting & consumption restricted to Edge Functions.',
-    columns: [
-      { name: 'id', sqlType: 'uuid', constraint: 'PRIMARY KEY · DEFAULT gen_random_uuid()', purpose: 'One-time anti-cheat run ticket' },
-      { name: 'user_id', sqlType: 'uuid', constraint: 'NOT NULL · FK auth.users', purpose: 'Owning player UUID' },
-      { name: 'started_at', sqlType: 'timestamptz', constraint: 'NOT NULL · DEFAULT now()', purpose: 'Server round start timestamp' },
-      { name: 'consumed_at', sqlType: 'timestamptz', constraint: 'NULLABLE', purpose: 'Timestamp when ticket was finalized' },
-      { name: 'verified_score', sqlType: 'int4', constraint: 'NULLABLE', purpose: 'Accepted score after rate/duration verification' },
-    ],
-  },
-};
-
-function formatShortTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
-function formatRunDuration(startedAt: string, consumedAt: string | null): string {
-  if (!consumedAt) return '—';
-  const diff = new Date(consumedAt).getTime() - new Date(startedAt).getTime();
-  if (!Number.isFinite(diff) || diff < 0) return '—';
-  return diff >= 1000 ? `${(diff / 1000).toFixed(1)}s` : `${Math.round(diff)}ms`;
-}
-
-function summarizePayloadEntries(payload: Record<string, unknown>): Array<[string, string]> {
-  return Object.entries(payload).slice(0, 4).map(([k, v]) => {
-    if (Array.isArray(v)) return [k, `[${v.length}]`];
-    if (v && typeof v === 'object') return [k, '{…}'];
-    return [k, String(v)];
-  });
-}
-
-function CopyIdButton({
-  value,
-  onCopied,
-}: {
-  value: string;
-  onCopied: () => void;
-}) {
-  const { t } = useI18n();
-  const [done, setDone] = useState(false);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setDone(true);
-      onCopied();
-      window.setTimeout(() => setDone(false), 1400);
-    } catch {
-      // Clipboard unavailable in restricted test DOMs.
-    }
-  };
-
-  return (
-    <Button
-      variant="plain"
-      type="button"
-      className="om-sa-cloud-id-chip"
-      title={value}
-      aria-label={t('Copy')}
-      onClick={() => void handleCopy()}
-    >
-      <span>{value.slice(0, 8)}</span>
-      <RemixIcon name={done ? 'check-line' : 'file-copy-line'} size={11} />
-    </Button>
-  );
+export interface GameCloudPanelProps {
+  gameId: string;
+  gameTitle: string;
+  playableAd?: boolean;
+  activeSection?: GameCloudSectionId;
+  onSectionChange?: (section: GameCloudSectionId) => void;
+  onNotify?: (message: string, tone?: 'info' | 'error') => void;
+  onOpenCodeFile?: (filePath: string) => void;
+  onSendAgentPrompt?: (prompt: string) => void;
+  onBackendUpdated?: () => void;
 }
 
 export function GameCloudPanel({
   gameId,
   gameTitle,
   playableAd,
+  activeSection: controlledSection,
+  onSectionChange,
   onNotify,
   onOpenCodeFile,
   onSendAgentPrompt,
   onBackendUpdated,
-}: {
-  gameId: string;
-  gameTitle: string;
-  playableAd?: boolean;
-  onNotify?: (message: string, tone?: 'info' | 'error') => void;
-  onOpenCodeFile?: (filePath: string) => void;
-  onSendAgentPrompt?: (prompt: string) => void;
-  onBackendUpdated?: () => void;
-}) {
+}: GameCloudPanelProps) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<CloudModuleTab>('auth');
+  const [uncontrolledSection, setUncontrolledSection] = useState<GameCloudSectionId>('overview');
+  const activeSection = controlledSection ?? uncontrolledSection;
+  const setActiveSection = useCallback((next: GameCloudSectionId) => {
+    setUncontrolledSection(next);
+    onSectionChange?.(next);
+  }, [onSectionChange]);
+
+  const scrollTimersRef = useRef<WeakMap<HTMLElement, number>>(new WeakMap());
+  const handleRevealScroll = useCallback((event: UIEvent<HTMLElement>) => {
+    const el = event.currentTarget;
+    el.dataset.scrolling = 'true';
+    const prev = scrollTimersRef.current.get(el);
+    if (prev !== undefined) window.clearTimeout(prev);
+    const timer = window.setTimeout(() => {
+      scrollTimersRef.current.delete(el);
+      delete el.dataset.scrolling;
+    }, 750);
+    scrollTimersRef.current.set(el, timer);
+  }, []);
+
+  const [navSearch, setNavSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<GameBackendStatusResponse | null>(null);
   const [tables, setTables] = useState<GameBackendTablesResponse | null>(null);
-  const [selectedTable, setSelectedTable] = useState<TableName>('player_profiles');
-  const [dbSubView, setDbSubView] = useState<DatabaseSubView>('table');
-  const [expandedSaveKey, setExpandedSaveKey] = useState<string | null>(null);
+  const [checkReport, setCheckReport] = useState<GameBackendCheckReport | null>(null);
+  const [usageSummary, setUsageSummary] = useState<GameCloudUsageSummary | null>(null);
+  const [osStatus, setOsStatus] = useState<GameCloudOsStatus | null>(null);
+
+  const [manageOpen, setManageOpen] = useState(false);
   const [playerSearch, setPlayerSearch] = useState('');
   const [playerFilter, setPlayerFilter] = useState<AuthPlayerFilter>('all');
+  const [selectedTable, setSelectedTable] = useState<TableName>('leaderboard_scores');
+  const [databaseSubView, setDatabaseSubView] = useState<DatabaseSubView>('table');
   const [tableSearch, setTableSearch] = useState('');
-  const [checkReport, setCheckReport] = useState<GameBackendCheckReport | null>(null);
 
-  const [providerDraft, setProviderDraft] = useState<GameBackendProvider>('local');
+  const [providerDraft, setProviderDraft] = useState<GameBackendProvider>('supabase-local');
   const [projectUrlDraft, setProjectUrlDraft] = useState('');
   const [anonKeyDraft, setAnonKeyDraft] = useState('');
   const [patDraft, setPatDraft] = useState('');
+  const [customApiUrlDraft, setCustomApiUrlDraft] = useState('');
+  const [customRealtimeUrlDraft, setCustomRealtimeUrlDraft] = useState('');
+  const [customApiKeyDraft, setCustomApiKeyDraft] = useState('');
+  const [multiplayerEnabledDraft, setMultiplayerEnabledDraft] = useState(false);
+  const [multiplayerTransportDraft, setMultiplayerTransportDraft] = useState<GameMultiplayerTransport>('none');
+  const [multiplayerMaxPlayersDraft, setMultiplayerMaxPlayersDraft] = useState('4');
+  const [multiplayerRoomUrlDraft, setMultiplayerRoomUrlDraft] = useState('');
 
   const [minDurationDraft, setMinDurationDraft] = useState('500');
   const [maxRateDraft, setMaxRateDraft] = useState('250');
@@ -247,11 +142,28 @@ export function GameCloudPanel({
       setStatus(nextStatus);
       setTables(nextTables);
       setCheckReport(nextCheck);
-      setProviderDraft(nextStatus.provider === 'none' ? 'local' : nextStatus.provider);
+
+      setProviderDraft(nextStatus.provider === 'none' ? 'supabase-local' : nextStatus.provider);
       setProjectUrlDraft(nextStatus.projectUrl ?? '');
+      setCustomApiUrlDraft(nextStatus.custom?.apiUrl ?? '');
+      setCustomRealtimeUrlDraft(nextStatus.custom?.realtimeUrl ?? '');
+      setMultiplayerEnabledDraft(Boolean(nextStatus.multiplayer?.enabled));
+      setMultiplayerTransportDraft(nextStatus.multiplayer?.transport ?? 'none');
+      setMultiplayerMaxPlayersDraft(String(nextStatus.multiplayer?.maxPlayers ?? 4));
+      setMultiplayerRoomUrlDraft(nextStatus.multiplayer?.roomServerUrl ?? '');
       setMinDurationDraft(String(nextStatus.antiCheat?.minRunDurationMs ?? 500));
       setMaxRateDraft(String(nextStatus.antiCheat?.maxScorePerSecond ?? 250));
       setMaxScoreDraft(String(nextStatus.antiCheat?.maxScore ?? 100000));
+
+      if (nextStatus.provider !== 'none' || nextStatus.ai?.enabled) {
+        void Promise.allSettled([
+          gameBackendApi.usage(gameId, '24h'),
+          gameBackendApi.osStatus(gameId),
+        ]).then(([usageRes, osRes]) => {
+          if (usageRes.status === 'fulfilled') setUsageSummary(usageRes.value);
+          if (osRes.status === 'fulfilled') setOsStatus(osRes.value);
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('Failed to load cloud backend state'));
     } finally {
@@ -263,11 +175,13 @@ export function GameCloudPanel({
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    setManageOpen(false);
+  }, [activeSection, gameId]);
+
   const playerById = useMemo(() => {
     const map = new Map<string, GameBackendTablesResponse['player_profiles'][number]>();
-    for (const p of tables?.player_profiles ?? []) {
-      map.set(p.id, p);
-    }
+    for (const p of tables?.player_profiles ?? []) map.set(p.id, p);
     return map;
   }, [tables?.player_profiles]);
 
@@ -286,6 +200,7 @@ export function GameCloudPanel({
     if (selectedTable === 'player_profiles') return tables.player_profiles;
     if (selectedTable === 'game_saves') return tables.game_saves;
     if (selectedTable === 'leaderboard_scores') return tables.leaderboard_scores;
+    if (selectedTable === 'game_rooms') return tables.game_rooms ?? [];
     return tables.game_runs;
   }, [tables, selectedTable]);
 
@@ -293,21 +208,63 @@ export function GameCloudPanel({
     const q = tableSearch.trim().toLowerCase();
     if (!q) return activeRawRows;
     return activeRawRows.filter(row => {
-      const uid = 'userId' in row ? row.userId : ('id' in row && typeof row.id === 'string' ? row.id : '');
+      const uid = 'userId' in row ? row.userId : ('hostUserId' in row ? row.hostUserId : ('id' in row && typeof row.id === 'string' ? row.id : ''));
       const owner = uid ? playerById.get(uid)?.nickname ?? '' : '';
       return `${owner} ${JSON.stringify(row)}`.toLowerCase().includes(q);
     });
   }, [activeRawRows, tableSearch, playerById]);
 
-  const handleEnableLocal = async () => {
+  const visibleNavSections = useMemo(() => {
+    const q = navSearch.trim();
+    if (!q) return GAME_CLOUD_SECTIONS;
+    return searchCloudSections(q, t);
+  }, [navSearch, t]);
+
+  const handleEnableCloud = async (patch: GameBackendConfigPatch) => {
     setBusy(true);
     try {
-      await gameBackendApi.enable(gameId, { provider: 'local' });
-      onNotify?.(t('Local Cloud enabled'), 'info');
+      await gameBackendApi.enable(gameId, patch);
+      onNotify?.(t('Isolated Local Supabase enabled'), 'info');
       onBackendUpdated?.();
       await refresh(true);
     } catch (err) {
-      onNotify?.(err instanceof Error ? err.message : t('Could not enable Local Cloud'), 'error');
+      onNotify?.(err instanceof Error ? err.message : t('Could not enable Local Supabase'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateConfig = async (patch: GameBackendConfigPatch) => {
+    setBusy(true);
+    try {
+      await gameBackendApi.updateConfig(gameId, patch);
+      onNotify?.(t('Cloud configuration updated'), 'info');
+      onBackendUpdated?.();
+      await refresh(true);
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : t('Could not update Cloud configuration'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRuntimeAction = async (action: 'start' | 'stop' | 'reset') => {
+    setBusy(true);
+    try {
+      if (action === 'start') {
+        await gameBackendApi.startRuntime(gameId);
+        onNotify?.(t('Local Supabase stack started'), 'info');
+      } else if (action === 'stop') {
+        await gameBackendApi.stopRuntime(gameId);
+        onNotify?.(t('Local Supabase stack stopped'), 'info');
+      } else {
+        await gameBackendApi.resetRuntime(gameId);
+        onNotify?.(t('Local database reset and migrations reapplied'), 'info');
+      }
+      onBackendUpdated?.();
+      await refresh(true);
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : t('Local Supabase runtime operation failed'), 'error');
     } finally {
       setBusy(false);
     }
@@ -323,35 +280,17 @@ export function GameCloudPanel({
       onNotify?.(t('Keep at least one auth provider enabled'), 'error');
       return;
     }
-    setBusy(true);
-    try {
-      await gameBackendApi.updateConfig(gameId, { authProviders: next });
-      onBackendUpdated?.();
-      await refresh(true);
-    } catch (err) {
-      onNotify?.(err instanceof Error ? err.message : t('Could not update auth providers'), 'error');
-    } finally {
-      setBusy(false);
-    }
+    await handleUpdateConfig({ authProviders: next });
   };
 
   const handleSaveAntiCheat = async () => {
-    setBusy(true);
-    try {
-      await gameBackendApi.updateConfig(gameId, {
-        antiCheat: {
-          minRunDurationMs: Number(minDurationDraft) || 500,
-          maxScorePerSecond: Number(maxRateDraft) || 250,
-          maxScore: Number(maxScoreDraft) || 100000,
-        },
-      });
-      onNotify?.(t('Anti-cheat rules updated'), 'info');
-      await refresh(true);
-    } catch (err) {
-      onNotify?.(err instanceof Error ? err.message : t('Could not update anti-cheat rules'), 'error');
-    } finally {
-      setBusy(false);
-    }
+    await handleUpdateConfig({
+      antiCheat: {
+        minRunDurationMs: Number(minDurationDraft) || 500,
+        maxScorePerSecond: Number(maxRateDraft) || 250,
+        maxScore: Number(maxScoreDraft) || 100000,
+      },
+    });
   };
 
   const handleTestInvoke = async (slug: string) => {
@@ -382,9 +321,17 @@ export function GameCloudPanel({
           ...(anonKeyDraft.trim() ? { anonKey: anonKeyDraft.trim() } : {}),
           ...(patDraft.trim() ? { managementToken: patDraft.trim() } : {}),
         } : {}),
+        ...(providerDraft === 'custom' ? {
+          custom: {
+            apiUrl: customApiUrlDraft.trim(),
+            ...(customApiKeyDraft.trim() ? { apiKey: customApiKeyDraft.trim() } : {}),
+            ...(customRealtimeUrlDraft.trim() ? { realtimeUrl: customRealtimeUrlDraft.trim() } : {}),
+          },
+        } : {}),
       });
       setAnonKeyDraft('');
       setPatDraft('');
+      setCustomApiKeyDraft('');
       onNotify?.(t('Backend connection saved'), 'info');
       onBackendUpdated?.();
       await refresh(true);
@@ -395,10 +342,38 @@ export function GameCloudPanel({
     }
   };
 
+  const handleSaveMultiplayer = async () => {
+    setBusy(true);
+    try {
+      const nextTransport: GameMultiplayerTransport = multiplayerEnabledDraft && multiplayerTransportDraft === 'none'
+        ? 'supabase-realtime'
+        : multiplayerTransportDraft;
+      await gameBackendApi.updateConfig(gameId, {
+        capabilities: {
+          multiplayer: multiplayerEnabledDraft,
+          realtime: multiplayerEnabledDraft && nextTransport === 'supabase-realtime',
+        },
+        multiplayer: {
+          enabled: multiplayerEnabledDraft,
+          transport: multiplayerEnabledDraft ? nextTransport : 'none',
+          maxPlayers: Math.max(2, Math.min(32, Math.floor(Number(multiplayerMaxPlayersDraft) || 4))),
+          ...(multiplayerRoomUrlDraft.trim() ? { roomServerUrl: multiplayerRoomUrlDraft.trim() } : {}),
+        },
+      });
+      onNotify?.(t('Multiplayer config updated'), 'info');
+      onBackendUpdated?.();
+      await refresh(true);
+    } catch (err) {
+      onNotify?.(err instanceof Error ? err.message : t('Could not update multiplayer config'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handlePushSupabase = async () => {
     setBusy(true);
     try {
-      const res = await gameBackendApi.pushSupabase(gameId);
+      const res = await gameBackendApi.pushRemote(gameId);
       onNotify?.(t('Pushed schema and {count} functions to Supabase', { count: res.deployedFunctions.length }), 'info');
       await refresh(true);
     } catch (err) {
@@ -459,888 +434,1141 @@ export function GameCloudPanel({
     );
   }
 
-  const enabled = Boolean(status && status.provider !== 'none');
-
+  const enabled = Boolean(status && (status.provider !== 'none' || status.ai?.enabled));
   if (!enabled) {
     return (
-      <div className="om-sa-cloud-stage">
-        <div className="om-sa-cloud-onboarding">
-          <span className="om-sa-cloud-hero-icon">
-            <RemixIcon name="cloud-line" size={24} />
-          </span>
-          <h3>{t('Full-Stack Cloud for {title}', { title: gameTitle })}</h3>
-          <p className="om-muted">
-            {t('Provision zero-config Auth, RLS-isolated Cloud Saves, and Anti-Cheat Leaderboards locally, or connect your own Supabase project anytime.')}
-          </p>
-          <div className="om-sa-cloud-onboarding-actions">
-            <Button
-              variant="plain"
-              className="om-sa-cloud-btn om-sa-cloud-btn-primary"
-              disabled={busy}
-              onClick={() => void handleEnableLocal()}
-            >
-              <RemixIcon name="cloud-line" size={14} />
-              <span>{t('Enable Local Cloud')}</span>
-            </Button>
-            {onSendAgentPrompt && (
-              <Button
-                variant="plain"
-                className="om-sa-cloud-btn"
-                disabled={busy}
-                onClick={() => onSendAgentPrompt(
-                  `Enable full-stack cloud capabilities (sdk/game-bridge.js guest-first auth, cloud saves, and verified leaderboard) for this game (${gameTitle}).`,
-                )}
-              >
-                <RemixIcon name="sparkling-line" size={14} />
-                <span>{t('Ask Agent to wire SDK')}</span>
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
+      <GameCloudEnableWizard
+        gameId={gameId}
+        gameTitle={gameTitle}
+        busy={busy}
+        onEnable={handleEnableCloud}
+        onSendAgentPrompt={onSendAgentPrompt}
+      />
     );
   }
 
+  const showRoomsTable = Boolean(status?.multiplayer?.enabled || status?.capabilities?.multiplayer || (tables?.game_rooms?.length ?? 0) > 0);
   const tableTabs: Array<{ key: TableName; rowsCount: number }> = [
-    { key: 'player_profiles', rowsCount: tables?.player_profiles.length ?? 0 },
-    { key: 'game_saves', rowsCount: tables?.game_saves.length ?? 0 },
-    { key: 'leaderboard_scores', rowsCount: tables?.leaderboard_scores.length ?? 0 },
-    { key: 'game_runs', rowsCount: tables?.game_runs.length ?? 0 },
-  ];
-
-  const kpiCards: Array<{ label: string; count: number; targetTab: CloudModuleTab; targetTable: TableName }> = [
-    { label: t('Player Accounts'), count: status?.counts?.players ?? tables?.player_profiles.length ?? 0, targetTab: 'auth', targetTable: 'player_profiles' },
-    { label: t('Cloud Saves'), count: status?.counts?.saves ?? tables?.game_saves.length ?? 0, targetTab: 'database', targetTable: 'game_saves' },
-    { label: t('Leaderboard'), count: status?.counts?.leaderboard ?? tables?.leaderboard_scores.length ?? 0, targetTab: 'database', targetTable: 'leaderboard_scores' },
-    { label: t('Game Runs'), count: status?.counts?.runs ?? tables?.game_runs.length ?? 0, targetTab: 'database', targetTable: 'game_runs' },
+    { key: 'player_profiles', rowsCount: tables?.player_profiles?.length ?? 0 },
+    { key: 'game_saves', rowsCount: tables?.game_saves?.length ?? 0 },
+    { key: 'leaderboard_scores', rowsCount: tables?.leaderboard_scores?.length ?? 0 },
+    { key: 'game_runs', rowsCount: tables?.game_runs?.length ?? 0 },
+    ...(showRoomsTable ? [{ key: 'game_rooms' as const, rowsCount: tables?.game_rooms?.length ?? 0 }] : []),
   ];
 
   const activeSchema = TABLE_METADATA[selectedTable];
+  const runtime = status?.runtime;
+  const migrationPath = selectedTable === 'game_rooms'
+    ? 'backend/supabase/migrations/002_om_game_multiplayer.sql'
+    : 'backend/supabase/migrations/001_om_game_core.sql';
 
-  return (
-    <div className="om-sa-cloud-stage">
-      <div className="om-sa-cloud-top">
-        <div className="om-sa-cloud-header">
-          <div className="om-sa-cloud-status-row">
-            <span className="om-sa-cloud-pill" data-tone="accent">
-              <span className="om-sa-cloud-live-dot" aria-hidden="true" />
-              <RemixIcon name="cloud-line" size={13} />
-              <span>{status?.provider === 'supabase' ? t('Supabase BYOK') : t('Local Cloud')}</span>
-            </span>
-            <span
-              className="om-sa-cloud-pill"
-              data-tone={status?.rlsEnabled ? 'ok' : 'warn'}
-              title={t('Row-Level Security isolates each player\'s private saves and runs')}
-            >
-              <RemixIcon name="shield-check-line" size={13} />
-              <span>{status?.rlsEnabled ? t('RLS Active') : t('RLS Off')}</span>
-            </span>
-          </div>
-          <IconButton
-            variant="ghost"
-            className="motion-icon-button"
-            aria-label={t('Refresh')}
-            disabled={busy}
-            onClick={() => void refresh(true)}
-            icon={<RemixIcon name="refresh-line" size={15} />}
-          />
+  const coreNavItems = visibleNavSections.filter(s => s.group === 'core');
+  const platformNavItems = visibleNavSections.filter(s => s.group === 'platform');
+
+  const runtimeBanner = status?.provider === 'supabase-local' && runtime ? (
+    <div className="om-sa-cloud-runtime-bar" data-state={runtime.state}>
+      <div className="om-sa-cloud-runtime-head">
+        <div className="om-sa-cloud-runtime-info">
+          <span
+            className="om-sa-cloud-badge"
+            data-tone={runtime.state === 'running' ? 'ok' : runtime.state === 'prerequisites_missing' ? 'warn' : 'neutral'}
+          >
+            {runtime.state === 'running'
+              ? t('Stack Running')
+              : runtime.state === 'prerequisites_missing'
+                ? t('Setup Required')
+                : t('Stack Stopped')}
+          </span>
+          <code className="om-sa-cloud-col-type">{runtime.projectId || status.projectRef}</code>
+          {runtime.apiUrl && <code className="om-sa-cloud-col-type">{runtime.apiUrl}</code>}
         </div>
-
-        <div className="om-sa-cloud-kpis">
-          {kpiCards.map(kpi => (
+        <div className="om-sa-cloud-runtime-actions">
+          {runtime.state === 'running' ? (
+            <>
+              <Button variant="plain" type="button" className="om-sa-cloud-btn" disabled={busy} onClick={() => void handleRuntimeAction('stop')}>
+                <RemixIcon name="stop-fill" size={13} />
+                <span>{t('Stop Stack')}</span>
+              </Button>
+              <Button variant="plain" type="button" className="om-sa-cloud-btn" disabled={busy} onClick={() => void handleRuntimeAction('reset')}>
+                <RemixIcon name="refresh-line" size={13} />
+                <span>{t('Reset DB')}</span>
+              </Button>
+            </>
+          ) : runtime.state === 'stopped' ? (
+            <>
+              <Button variant="plain" type="button" className="om-sa-cloud-btn om-sa-cloud-btn-primary" disabled={busy} onClick={() => void handleRuntimeAction('start')}>
+                <RemixIcon name="play-fill" size={13} />
+                <span>{t('Start Stack')}</span>
+              </Button>
+              <Button variant="plain" type="button" className="om-sa-cloud-btn" disabled={busy} onClick={() => void handleRuntimeAction('reset')}>
+                <RemixIcon name="refresh-line" size={13} />
+                <span>{t('Reset DB')}</span>
+              </Button>
+            </>
+          ) : (
             <Button
-              key={kpi.targetTable}
               variant="plain"
               type="button"
-              className="om-sa-cloud-kpi"
-              data-active={(tab === kpi.targetTab && (tab !== 'database' || selectedTable === kpi.targetTable)) || undefined}
+              className="om-sa-cloud-btn"
               onClick={() => {
-                setTab(kpi.targetTab);
-                setSelectedTable(kpi.targetTable);
+                setProviderDraft('supabase');
+                setActiveSection('settings');
               }}
             >
-              <span className="om-sa-cloud-kpi-label">{kpi.label}</span>
-              <strong className="om-sa-cloud-kpi-value">{kpi.count}</strong>
+              <RemixIcon name="plug-line" size={13} />
+              <span>{t('Connect Remote Cloud')}</span>
             </Button>
-          ))}
-        </div>
-
-        <div className="om-sa-cloud-tabs" role="tablist" aria-label={t('Cloud modules')}>
-          {([
-            { id: 'auth' as const, label: 'Auth', icon: 'user-3-line' },
-            { id: 'database' as const, label: 'Database', icon: 'stack-line' },
-            { id: 'functions' as const, label: 'Functions', icon: 'terminal-box-line' },
-            { id: 'connection' as const, label: 'Connection', icon: 'plug-line' },
-          ]).map(item => (
-            <Button
-              key={item.id}
-              variant="plain"
-              type="button"
-              role="tab"
-              aria-selected={tab === item.id}
-              data-active={tab === item.id || undefined}
-              className="om-sa-cloud-tab"
-              onClick={() => setTab(item.id)}
-            >
-              <RemixIcon name={item.icon} size={14} />
-              <span>{t(item.label)}</span>
-            </Button>
-          ))}
+          )}
         </div>
       </div>
-
-      <div className="om-sa-cloud-scroll">
-        {tab === 'auth' && (
-          <div className="om-sa-cloud-section">
-            <div className="om-sa-cloud-card">
-              <div className="om-sa-cloud-card-head">
-                <div className="om-sa-cloud-card-title">
-                  <strong>{t('Auth Providers')}</strong>
-                  <small className="om-muted">{t('Guest-first lossless upgrade supported')}</small>
-                </div>
-              </div>
-              <div className="om-sa-cloud-flat-list">
-                {AUTH_PROVIDER_ITEMS.map(item => {
-                  const checked = status?.authProviders.includes(item.id) ?? false;
-                  return (
-                    <div key={item.id} className="om-sa-cloud-flat-row">
-                      <div className="om-sa-cloud-row-copy">
-                        <strong>{t(item.label)}</strong>
-                        <small>{t(item.description)}</small>
-                      </div>
-                      <Toggle
-                        label={t(item.label)}
-                        checked={checked}
-                        disabled={busy}
-                        onCommit={next => void handleToggleAuthProvider(item.id, next)}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="om-sa-cloud-card">
-              <div className="om-sa-cloud-card-head om-sa-cloud-card-head-wrap">
-                <div className="om-sa-cloud-card-title">
-                  <strong>{t('Players ({count})', { count: tables?.player_profiles.length ?? 0 })}</strong>
-                </div>
-                <div className="om-sa-cloud-toolbar-right">
-                  <div className="om-sa-cloud-seg" role="group" aria-label={t('Player Accounts')}>
-                    {([
-                      { id: 'all' as const, label: 'All' },
-                      { id: 'registered' as const, label: 'Registered' },
-                      { id: 'guest' as const, label: 'Guest' },
-                    ]).map(f => (
-                      <Button
-                        key={f.id}
-                        variant="plain"
-                        type="button"
-                        data-active={playerFilter === f.id || undefined}
-                        className="om-sa-cloud-seg-btn"
-                        onClick={() => setPlayerFilter(f.id)}
-                      >
-                        {t(f.label)}
-                      </Button>
-                    ))}
-                  </div>
-                  <div className="om-sa-cloud-search">
-                    <RemixIcon name="search-line" size={13} />
-                    <input
-                      type="search"
-                      value={playerSearch}
-                      placeholder={t('Search players…')}
-                      onChange={e => setPlayerSearch(e.target.value)}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {filteredPlayers.length ? (
-                <div className="om-sa-cloud-table-wrap">
-                  <table className="om-sa-cloud-table">
-                    <thead>
-                      <tr>
-                        <th>{t('Player')}</th>
-                        <th>{t('Type')}</th>
-                        <th>{t('Account')}</th>
-                        <th className="om-sa-cloud-num">{t('Best Score')}</th>
-                        <th>{t('Joined')}</th>
-                        <th>ID</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredPlayers.slice(0, 50).map(player => (
-                        <tr key={player.id}>
-                          <td>
-                            <div className="om-sa-cloud-player-cell">
-                              <span className="om-sa-cloud-avatar" data-guest={player.isAnonymous || undefined}>
-                                {player.nickname.slice(0, 1).toUpperCase()}
-                              </span>
-                              <strong>{player.nickname}</strong>
-                            </div>
-                          </td>
-                          <td>
-                            <span
-                              className="om-sa-cloud-badge"
-                              data-tone={player.isAnonymous ? 'neutral' : 'ok'}
-                            >
-                              {player.isAnonymous ? t('Guest') : t('Registered')}
-                            </span>
-                          </td>
-                          <td>
-                            <span className={player.email ? 'om-sa-cloud-cell-strong' : 'om-sa-cloud-cell-muted'}>
-                              {player.email || (player.platform !== 'web' ? player.platform : t('Anonymous'))}
-                            </span>
-                          </td>
-                          <td className="om-sa-cloud-num">
-                            <strong>{player.bestScore}</strong>
-                          </td>
-                          <td className="om-sa-cloud-cell-muted" title={player.createdAt}>
-                            {formatShortTime(player.createdAt)}
-                          </td>
-                          <td>
-                            <CopyIdButton value={player.id} onCopied={notifyCopied} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="om-muted om-sa-cloud-empty">
-                  {(tables?.player_profiles.length ?? 0) === 0
-                    ? t('No players yet. Play the preview to create a guest session.')
-                    : t('No matching players')}
-                </p>
-              )}
-            </div>
-          </div>
-        )}
-
-        {tab === 'database' && (
-          <div className="om-sa-cloud-section">
-            <div className="om-sa-cloud-table-pills" role="tablist" aria-label={t('Tables')}>
-              {tableTabs.map(item => (
+      {runtime.state === 'prerequisites_missing' && (runtime.setupCommands?.length ?? 0) > 0 && (
+        <details className="om-sa-cloud-setup-details">
+          <summary className="om-sa-cloud-setup-summary">
+            <RemixIcon name="arrow-right-s-line" size={14} className="om-sa-cloud-setup-chevron" />
+            <span>{t('View technical details')}</span>
+            {(runtime.missingPrerequisites?.length ?? 0) > 0 && (
+              <span className="om-sa-cloud-setup-count">{runtime.missingPrerequisites!.length}</span>
+            )}
+          </summary>
+          <div className="om-sa-cloud-setup-box">
+            <small>
+              {t('Missing local tools: {tools}. Run these commands once, or connect a remote Supabase project in Connection:', {
+                tools: (runtime.missingPrerequisites ?? []).join(', '),
+              })}
+            </small>
+            <div className="om-sa-cloud-setup-cmds">
+              {runtime.setupCommands?.map(cmd => (
                 <Button
-                  key={item.key}
+                  key={cmd}
                   variant="plain"
                   type="button"
-                  role="tab"
-                  aria-selected={selectedTable === item.key}
-                  data-active={selectedTable === item.key || undefined}
-                  className="om-sa-cloud-table-pill"
-                  onClick={() => {
-                    setSelectedTable(item.key);
-                    setExpandedSaveKey(null);
-                  }}
+                  className="om-sa-cloud-cmd-btn"
+                  onClick={() => void handleCopyText(cmd)}
                 >
-                  <RemixIcon name="stack-line" size={12} />
-                  <span>{item.key}</span>
-                  <small>{item.rowsCount}</small>
+                  <code>{cmd}</code>
+                  <RemixIcon name="file-copy-line" size={13} />
                 </Button>
               ))}
             </div>
+          </div>
+        </details>
+      )}
+    </div>
+  ) : null;
 
-            <div className="om-sa-cloud-card">
-              <div className="om-sa-cloud-card-head om-sa-cloud-card-head-wrap">
-                <div className="om-sa-cloud-card-title">
-                  <strong>{selectedTable}</strong>
-                  <span className="om-sa-cloud-pill">
-                    {t('{count} rows', { count: filteredTableRows.length })}
-                  </span>
+  return (
+    <div className="om-sa-cloud-stage om-sa-cloud-shell">
+      <nav className="om-sa-cloud-nav" aria-label={t('Cloud navigation')}>
+        <div className="om-sa-cloud-nav-search">
+          <RemixIcon name="search-line" size={13} />
+          <input
+            data-panel-search-input
+            value={navSearch}
+            onChange={e => setNavSearch(e.target.value)}
+            placeholder={t('Search Cloud...')}
+            aria-label={t('Search Cloud modules')}
+          />
+          {navSearch && (
+            <IconButton
+              variant="plain"
+              aria-label={t('Clear')}
+              onClick={() => setNavSearch('')}
+              icon={<RemixIcon name="close-line" size={12} />}
+            />
+          )}
+        </div>
+
+        <div
+          className="om-sa-cloud-nav-scroll"
+          role="tablist"
+          aria-label={t('Cloud modules')}
+          data-scroll-reveal=""
+          onScroll={handleRevealScroll}
+        >
+          <div className="om-sa-cloud-nav-group">
+            {coreNavItems.map(item => (
+              <Button
+                key={item.id}
+                variant="plain"
+                type="button"
+                role="tab"
+                aria-selected={activeSection === item.id}
+                className="om-sa-cloud-nav-item"
+                data-active={activeSection === item.id || undefined}
+                onClick={() => setActiveSection(item.id)}
+              >
+                <RemixIcon name={item.icon} size={15} />
+                <span>{t(item.label)}</span>
+              </Button>
+            ))}
+          </div>
+
+          {platformNavItems.length > 0 && <div className="om-sa-cloud-nav-sep" role="separator" />}
+
+          <div className="om-sa-cloud-nav-group">
+            {platformNavItems.map(item => (
+              <Button
+                key={item.id}
+                variant="plain"
+                type="button"
+                role="tab"
+                aria-selected={activeSection === item.id}
+                className="om-sa-cloud-nav-item"
+                data-active={activeSection === item.id || undefined}
+                onClick={() => setActiveSection(item.id)}
+              >
+                <RemixIcon name={item.icon} size={15} />
+                <span>{t(item.label)}</span>
+                {item.id === 'runtime' && runtime?.state === 'prerequisites_missing' && (
+                  <span className="om-sa-cloud-nav-dot" data-tone="warn" aria-hidden="true" />
+                )}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        <div className="om-sa-cloud-nav-footer">
+          <span className="om-sa-cloud-pill" data-tone="accent">
+            <span className="om-sa-cloud-live-dot" aria-hidden="true" />
+            <span>{t(providerDisplayLabel(status?.provider))}</span>
+          </span>
+          {status?.provider === 'supabase-local' && runtime?.state === 'prerequisites_missing' && (
+            <Button
+              variant="plain"
+              type="button"
+              className="om-sa-cloud-pill om-sa-cloud-pill-btn"
+              data-tone="warn"
+              onClick={() => setActiveSection('runtime')}
+            >
+              <RemixIcon name="error-warning-line" size={12} />
+              <span>{t('Setup Required')}</span>
+            </Button>
+          )}
+          <span className="om-sa-cloud-pill" data-tone={status?.rlsEnabled ? 'ok' : 'warn'}>
+            <RemixIcon name="shield-check-line" size={12} />
+            <span>{status?.rlsEnabled ? t('RLS Active') : t('RLS Off')}</span>
+          </span>
+          {status?.isolationDir && (
+            <span className="om-sa-cloud-pill">
+              <RemixIcon name="folder-line" size={12} />
+              <span>{status.isolationDir}/</span>
+            </span>
+          )}
+        </div>
+      </nav>
+
+      <div className="om-sa-cloud-main">
+        <div className="om-sa-cloud-scroll" data-scroll-reveal="" onScroll={handleRevealScroll}>
+          {(activeSection === 'overview' || activeSection === 'runtime') && runtimeBanner}
+
+          {activeSection === 'overview' && (
+            <div className="om-sa-cloud-section">
+              <div className="om-sa-cloud-page-head">
+                <div>
+                  <h2>{t('Overview')}</h2>
+                  <p className="om-muted">{t('Health, bindings, and quick AI-native Cloud setup for this project.')}</p>
                 </div>
-                <div className="om-sa-cloud-toolbar-right">
-                  {dbSubView !== 'schema' && (
-                    <div className="om-sa-cloud-search">
-                      <RemixIcon name="search-line" size={13} />
-                      <input
-                        type="search"
-                        value={tableSearch}
-                        placeholder={t('Filter rows…')}
-                        onChange={e => setTableSearch(e.target.value)}
-                      />
-                    </div>
-                  )}
-                  <div className="om-sa-cloud-seg" role="group" aria-label={selectedTable}>
-                    {([
-                      { id: 'table' as const, label: 'Table' },
-                      { id: 'schema' as const, label: 'Schema' },
-                      { id: 'json' as const, label: 'JSON' },
-                    ]).map(mode => (
-                      <Button
-                        key={mode.id}
-                        variant="plain"
-                        type="button"
-                        data-active={dbSubView === mode.id || undefined}
-                        className="om-sa-cloud-seg-btn"
-                        onClick={() => setDbSubView(mode.id)}
-                      >
-                        {t(mode.label)}
-                      </Button>
+                <IconButton
+                  variant="ghost"
+                  className="motion-icon-button"
+                  aria-label={t('Refresh')}
+                  disabled={busy}
+                  onClick={() => void refresh(true)}
+                  icon={<RemixIcon name="refresh-line" size={15} />}
+                />
+              </div>
+
+              <div className="om-sa-cloud-kpi-grid">
+                <Button variant="plain" type="button" className="om-sa-cloud-kpi" onClick={() => setActiveSection('users')}>
+                  <span className="om-sa-cloud-kpi-label">{t('Player Accounts')}</span>
+                  <strong className="om-sa-cloud-kpi-value">{status?.counts?.players ?? tables?.player_profiles?.length ?? 0}</strong>
+                </Button>
+                <Button variant="plain" type="button" className="om-sa-cloud-kpi" onClick={() => { setSelectedTable('game_saves'); setActiveSection('database'); }}>
+                  <span className="om-sa-cloud-kpi-label">{t('Cloud Saves')}</span>
+                  <strong className="om-sa-cloud-kpi-value">{status?.counts?.saves ?? tables?.game_saves?.length ?? 0}</strong>
+                </Button>
+                <Button variant="plain" type="button" className="om-sa-cloud-kpi" onClick={() => setActiveSection('storage')}>
+                  <span className="om-sa-cloud-kpi-label">{t('Storage')}</span>
+                  <strong className="om-sa-cloud-kpi-value">{formatBytes(status?.storage?.totalBytes ?? usageSummary?.storageBytes ?? 0)}</strong>
+                </Button>
+                <Button variant="plain" type="button" className="om-sa-cloud-kpi" onClick={() => setActiveSection('ai')}>
+                  <span className="om-sa-cloud-kpi-label">{t('AI requests')}</span>
+                  <strong className="om-sa-cloud-kpi-value">{usageSummary?.aiRequests ?? 0}</strong>
+                </Button>
+              </div>
+
+              <div className="om-sa-cloud-card om-sa-cloud-binding-card">
+                <div className="om-sa-cloud-card-head om-sa-cloud-card-head-plain">
+                  <div className="om-sa-cloud-card-title-stack">
+                    <strong>{t('Project Binding')}</strong>
+                    <small className="om-sa-cloud-binding-id">{gameId} · {status?.projectRef || gameId}</small>
+                  </div>
+                  <Button variant="plain" type="button" className="om-sa-cloud-btn" onClick={() => setActiveSection('agent-integrations')}>
+                    <RemixIcon name="plug-line" size={14} />
+                    <span>{t('CLI & MCP')}</span>
+                  </Button>
+                </div>
+              </div>
+
+              {onSendAgentPrompt && (
+                <div className="om-sa-cloud-cap-row">
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className="om-sa-cloud-btn"
+                    onClick={() => onSendAgentPrompt(`Add player login, cloud saves and verified leaderboard to ${gameTitle} via GameBridge.`)}
+                  >
+                    <RemixIcon name="sparkling-line" size={13} />
+                    <span>{t('Add auth & leaderboard')}</span>
+                  </Button>
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className="om-sa-cloud-btn"
+                    onClick={() => onSendAgentPrompt(`Create a storage bucket and let players upload custom avatars or screenshots in ${gameTitle}.`)}
+                  >
+                    <RemixIcon name="folder-3-line" size={13} />
+                    <span>{t('Add file storage')}</span>
+                  </Button>
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className="om-sa-cloud-btn"
+                    onClick={() => onSendAgentPrompt(`Add AI dynamic hints or NPC reactions to ${gameTitle} using project AI Gateway.`)}
+                  >
+                    <RemixIcon name="robot-line" size={13} />
+                    <span>{t('Add AI features')}</span>
+                  </Button>
+                </div>
+              )}
+
+              {(tables?.player_profiles?.length ?? 0) > 0 && (
+                <div className="om-sa-cloud-card">
+                  <div className="om-sa-cloud-card-head">
+                    <strong>{t('Players')}</strong>
+                    <Button variant="plain" type="button" className="om-sa-cloud-link-btn" onClick={() => setActiveSection('users')}>
+                      <span>{t('View all')}</span>
+                    </Button>
+                  </div>
+                  <div className="om-sa-cloud-flat-list">
+                    {tables!.player_profiles.slice(0, 4).map(player => (
+                      <div key={player.id} className="om-sa-cloud-flat-row">
+                        <div className="om-sa-cloud-row-copy">
+                          <strong>{player.nickname}</strong>
+                          <small>{player.isAnonymous ? t('Guest') : player.email} · {player.platform}</small>
+                        </div>
+                        <span className="om-sa-cloud-badge">{t('Best {score}', { score: player.bestScore })}</span>
+                      </div>
                     ))}
                   </div>
-                  <IconButton
-                    variant="ghost"
-                    className="motion-icon-button"
-                    aria-label={t('Copy')}
-                    onClick={() => void handleCopyText(
-                      dbSubView === 'schema' && tables?.migrationSql
-                        ? tables.migrationSql
-                        : JSON.stringify(filteredTableRows, null, 2),
-                    )}
-                    icon={<RemixIcon name="file-copy-line" size={14} />}
-                  />
-                  {onOpenCodeFile && (
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeSection === 'database' && (
+            <div className="om-sa-cloud-section">
+              <div className="om-sa-cloud-page-head">
+                <div>
+                  <h2>{t('Database')}</h2>
+                  <p className="om-muted">{t('View and manage the data stored in your app.')}</p>
+                </div>
+                <div className="om-sa-cloud-toolbar-right">
+                  {onSendAgentPrompt && (
                     <Button
                       variant="plain"
                       type="button"
                       className="om-sa-cloud-btn"
-                      onClick={() => onOpenCodeFile('supabase/migrations/001_om_game_core.sql')}
+                      onClick={() => onSendAgentPrompt(`Review database schema and indexes for ${gameTitle} (${selectedTable}) and suggest optimizations.`)}
                     >
-                      <RemixIcon name="code-s-slash-line" size={13} />
-                      <span>{t('View SQL')}</span>
+                      <RemixIcon name="sparkling-line" size={14} />
+                      <span>{t('Optimize')}</span>
                     </Button>
                   )}
+                  <Popover
+                    open={manageOpen}
+                    onOpenChange={setManageOpen}
+                    side="bottom"
+                    align="end"
+                    initialFocus={false}
+                    aria-label={t('Manage')}
+                    tooltip={t('Manage')}
+                    className="om-sa-cloud-manage-popover"
+                    trigger={
+                      <Button variant="plain" type="button" className="om-sa-cloud-btn">
+                        <span>{t('Manage')}</span>
+                        <RemixIcon name="arrow-down-s-line" size={13} />
+                      </Button>
+                    }
+                  >
+                    <div className="om-sa-cloud-manage-menu" role="menu">
+                      {onOpenCodeFile && (
+                        <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); onOpenCodeFile(migrationPath); }}>
+                          <RemixIcon name="code-s-slash-line" size={14} />
+                          <span>{t('SQL editor')}</span>
+                        </Button>
+                      )}
+                      <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); setActiveSection('functions'); }}>
+                        <RemixIcon name="flashlight-line" size={14} />
+                        <span>{t('Edge functions')}</span>
+                      </Button>
+                      <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); setActiveSection('security'); }}>
+                        <RemixIcon name="shield-check-line" size={14} />
+                        <span>{t('Policies')}</span>
+                      </Button>
+                      {status?.provider === 'supabase-local' && (
+                        <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); void handleRuntimeAction('reset'); }}>
+                          <RemixIcon name="refresh-line" size={14} />
+                          <span>{t('Reset DB')}</span>
+                        </Button>
+                      )}
+                      <Button variant="plain" type="button" role="menuitem" className="om-sa-cloud-manage-item" onClick={() => { setManageOpen(false); setActiveSection('settings'); }}>
+                        <RemixIcon name="settings-3-line" size={14} />
+                        <span>{t('Settings')}</span>
+                      </Button>
+                    </div>
+                  </Popover>
                 </div>
               </div>
 
-              {dbSubView === 'table' && (
-                filteredTableRows.length > 0 ? (
-                  <div className="om-sa-cloud-table-wrap">
-                    {selectedTable === 'player_profiles' && (
+              <div className="om-sa-cloud-summary-band">
+                <div className="om-sa-cloud-summary-stat">
+                  <span>{t('Number of requests')}</span>
+                  <strong>{usageSummary?.dbRequests ?? 0}</strong>
+                </div>
+                <div className="om-sa-cloud-summary-stat">
+                  <span>{t('Database hours')}</span>
+                  <strong>{usageSummary?.dbHours ?? 0} h</strong>
+                </div>
+              </div>
+
+              <div className="om-sa-cloud-table-pills" role="tablist" aria-label={t('Database tables')}>
+                {tableTabs.map(tbl => (
+                  <Button
+                    key={tbl.key}
+                    variant="plain"
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedTable === tbl.key}
+                    className="om-sa-cloud-table-pill"
+                    data-active={selectedTable === tbl.key || undefined}
+                    onClick={() => setSelectedTable(tbl.key)}
+                  >
+                    <code>{tbl.key}</code>
+                    <span>{tbl.rowsCount}</span>
+                  </Button>
+                ))}
+              </div>
+
+              <div className="om-sa-cloud-card">
+                <div className="om-sa-cloud-card-head om-sa-cloud-card-head-wrap">
+                  <div className="om-sa-cloud-card-title">
+                    <strong>{t(activeSchema.label)}</strong>
+                    <small>{selectedTable}</small>
+                  </div>
+                  <div className="om-sa-cloud-toolbar-right">
+                    <div className="om-sa-cloud-seg" role="group" aria-label={t('Database inspection mode')}>
+                      <Button variant="plain" type="button" className="om-sa-cloud-seg-btn" data-active={databaseSubView === 'table' || undefined} onClick={() => setDatabaseSubView('table')}>
+                        <span>{t('Table')}</span>
+                      </Button>
+                      <Button variant="plain" type="button" className="om-sa-cloud-seg-btn" data-active={databaseSubView === 'schema' || undefined} onClick={() => setDatabaseSubView('schema')}>
+                        <span>{t('Schema')}</span>
+                      </Button>
+                      <Button variant="plain" type="button" className="om-sa-cloud-seg-btn" data-active={databaseSubView === 'json' || undefined} onClick={() => setDatabaseSubView('json')}>
+                        <span>{t('JSON')}</span>
+                      </Button>
+                    </div>
+                    {onOpenCodeFile && (
+                      <Button variant="plain" type="button" className="om-sa-cloud-btn" onClick={() => onOpenCodeFile(migrationPath)}>
+                        <RemixIcon name="code-s-slash-line" size={13} />
+                        <span>{t('View SQL')}</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {databaseSubView === 'table' && (
+                  <>
+                    <div className="om-sa-cloud-search">
+                      <RemixIcon name="search-line" size={14} />
+                      <input
+                        data-panel-search-input
+                        value={tableSearch}
+                        onChange={e => setTableSearch(e.target.value)}
+                        placeholder={t('Filter rows in {table}…', { table: selectedTable })}
+                        aria-label={t('Filter table rows')}
+                      />
+                    </div>
+                    {filteredTableRows.length === 0 ? (
+                      <div className="om-sa-cloud-empty">
+                        <RemixIcon name="stack-line" size={22} />
+                        <strong>{t('No tables yet')}</strong>
+                        <p className="om-muted">{t('Tables appear as soon as your app saves information.')}</p>
+                        {onSendAgentPrompt && (
+                          <Button
+                            variant="plain"
+                            type="button"
+                            className="om-sa-cloud-btn"
+                            onClick={() => onSendAgentPrompt(`Seed sample records and wire ${selectedTable} read/write flows in ${gameTitle}.`)}
+                          >
+                            <RemixIcon name="sparkling-line" size={14} />
+                            <span>{t('Ask Agent')}</span>
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="om-sa-cloud-table-wrap">
+                        {selectedTable === 'player_profiles' && (
+                          <table className="om-sa-cloud-table">
+                            <thead>
+                              <tr>
+                                <th>{t('Nickname')}</th>
+                                <th>{t('Email / Guest ID')}</th>
+                                <th>{t('Platform')}</th>
+                                <th>{t('Best')}</th>
+                                <th>{t('Updated')}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(filteredTableRows as GameBackendTablesResponse['player_profiles']).map(row => (
+                                <tr key={row.id}>
+                                  <td><strong>{row.nickname}</strong></td>
+                                  <td><code>{row.email || row.id.slice(0, 8)}</code></td>
+                                  <td><span className="om-sa-cloud-badge">{row.platform}</span></td>
+                                  <td><strong>{row.bestScore}</strong></td>
+                                  <td>{formatShortTime(row.updatedAt)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
+                        {selectedTable === 'game_saves' && (
+                          <table className="om-sa-cloud-table">
+                            <thead>
+                              <tr>
+                                <th>{t('Player')}</th>
+                                <th>{t('Slot')}</th>
+                                <th>{t('Rev')}</th>
+                                <th>{t('Progress')}</th>
+                                <th>{t('State Fields')}</th>
+                                <th>{t('Updated')}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(filteredTableRows as GameBackendTablesResponse['game_saves']).map(row => {
+                                const player = playerById.get(row.userId);
+                                const kvPairs = summarizePayloadEntries(row.payload ?? {});
+                                return (
+                                  <tr key={`${row.userId}:${row.slot}`}>
+                                    <td><strong>{player?.nickname ?? row.userId.slice(0, 8)}</strong></td>
+                                    <td><code>{row.slot}</code></td>
+                                    <td>v{row.revision}</td>
+                                    <td>Lv.{row.level} · {row.coins}</td>
+                                    <td>
+                                      <div className="om-sa-cloud-kv-list">
+                                        {kvPairs.length === 0 ? <span className="om-muted">—</span> : kvPairs.map(([k, v]) => (
+                                          <span key={k} className="om-sa-cloud-kv-pill"><b>{k}</b>={v}</span>
+                                        ))}
+                                      </div>
+                                    </td>
+                                    <td>{formatShortTime(row.updatedAt)}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        )}
+                        {selectedTable === 'leaderboard_scores' && (
+                          <table className="om-sa-cloud-table">
+                            <thead>
+                              <tr>
+                                <th>#</th>
+                                <th>{t('Player')}</th>
+                                <th>{t('Score')}</th>
+                                <th>{t('Platform')}</th>
+                                <th>{t('Submitted')}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(filteredTableRows as GameBackendTablesResponse['leaderboard_scores']).map(row => (
+                                <tr key={row.id}>
+                                  <td><strong>#{row.rank}</strong></td>
+                                  <td>{row.nickname}</td>
+                                  <td><strong>{row.score}</strong></td>
+                                  <td><span className="om-sa-cloud-badge">{row.platform}</span></td>
+                                  <td>{formatShortTime(row.createdAt)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
+                        {selectedTable === 'game_runs' && (
+                          <table className="om-sa-cloud-table">
+                            <thead>
+                              <tr>
+                                <th>{t('Run ID')}</th>
+                                <th>{t('Player')}</th>
+                                <th>{t('Status')}</th>
+                                <th>{t('Score')}</th>
+                                <th>{t('Duration')}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(filteredTableRows as GameBackendTablesResponse['game_runs']).map(row => (
+                                <tr key={row.id}>
+                                  <td><code>{row.id.slice(0, 8)}</code></td>
+                                  <td>{playerById.get(row.userId)?.nickname ?? row.userId.slice(0, 8)}</td>
+                                  <td><span className="om-sa-cloud-badge" data-tone={row.consumedAt ? 'ok' : 'warn'}>{row.consumedAt ? t('Verified') : t('Active')}</span></td>
+                                  <td><strong>{row.verifiedScore ?? '—'}</strong></td>
+                                  <td>{formatRunDuration(row.startedAt, row.consumedAt)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
+                        {selectedTable === 'game_rooms' && (
+                          <table className="om-sa-cloud-table">
+                            <thead>
+                              <tr>
+                                <th>{t('Room Code')}</th>
+                                <th>{t('Host')}</th>
+                                <th>{t('Status')}</th>
+                                <th>{t('Max Players')}</th>
+                                <th>{t('Updated')}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(filteredTableRows as NonNullable<GameBackendTablesResponse['game_rooms']>).map(row => (
+                                <tr key={row.id}>
+                                  <td><code>{row.code}</code></td>
+                                  <td>{playerById.get(row.hostUserId)?.nickname ?? row.hostUserId.slice(0, 8)}</td>
+                                  <td><span className="om-sa-cloud-badge" data-tone={row.status === 'playing' ? 'ok' : 'neutral'}>{row.status}</span></td>
+                                  <td>{row.maxPlayers}</td>
+                                  <td>{formatShortTime(row.updatedAt)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {databaseSubView === 'schema' && (
+                  <div className="om-sa-cloud-schema-view">
+                    <div className="om-sa-cloud-rls-banner">
+                      <RemixIcon name="shield-check-line" size={14} />
+                      <div>
+                        <strong>{t('Row-Level Security Policy')}</strong>
+                        <p>{activeSchema.rlsPolicy}</p>
+                      </div>
+                    </div>
+                    <div className="om-sa-cloud-table-wrap">
                       <table className="om-sa-cloud-table">
                         <thead>
                           <tr>
-                            <th><span>nickname</span> <code className="om-sa-cloud-col-type">text</code></th>
-                            <th><span>email</span> <code className="om-sa-cloud-col-type">text</code></th>
-                            <th><span>platform</span> <code className="om-sa-cloud-col-type">text</code></th>
-                            <th className="om-sa-cloud-num"><span>best_score</span> <code className="om-sa-cloud-col-type">int4</code></th>
-                            <th><span>created_at</span> <code className="om-sa-cloud-col-type">timestamptz</code></th>
-                            <th><span>id</span> <code className="om-sa-cloud-col-type">uuid</code></th>
+                            <th>{t('Column')}</th>
+                            <th>{t('Type')}</th>
+                            <th>{t('Constraints')}</th>
+                            <th>{t('Purpose')}</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {(filteredTableRows as GameBackendTablesResponse['player_profiles']).slice(0, 50).map(row => (
-                            <tr key={row.id}>
-                              <td>
-                                <div className="om-sa-cloud-player-cell">
-                                  <strong>{row.nickname}</strong>
-                                  {row.isAnonymous && <span className="om-sa-cloud-badge">{t('Guest')}</span>}
-                                </div>
-                              </td>
-                              <td className={row.email ? '' : 'om-sa-cloud-cell-muted'}>
-                                {row.email ?? 'NULL'}
-                              </td>
-                              <td>
-                                <span className="om-sa-cloud-badge">{row.platform}</span>
-                              </td>
-                              <td className="om-sa-cloud-num"><strong>{row.bestScore}</strong></td>
-                              <td className="om-sa-cloud-cell-muted" title={row.createdAt}>{formatShortTime(row.createdAt)}</td>
-                              <td><CopyIdButton value={row.id} onCopied={notifyCopied} /></td>
+                          {activeSchema.columns.map(col => (
+                            <tr key={col.name}>
+                              <td><code>{col.name}</code></td>
+                              <td><code className="om-sa-cloud-col-type">{col.sqlType}</code></td>
+                              <td><small>{col.constraint}</small></td>
+                              <td>{t(col.purpose)}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
-                    )}
-
-                    {selectedTable === 'game_saves' && (
-                      <table className="om-sa-cloud-table">
-                        <thead>
-                          <tr>
-                            <th><span>player</span> <code className="om-sa-cloud-col-type">uuid</code></th>
-                            <th><span>slot</span> <code className="om-sa-cloud-col-type">text</code></th>
-                            <th className="om-sa-cloud-num"><span>rev</span> <code className="om-sa-cloud-col-type">int4</code></th>
-                            <th className="om-sa-cloud-num"><span>level</span> <code className="om-sa-cloud-col-type">int4</code></th>
-                            <th className="om-sa-cloud-num"><span>coins</span> <code className="om-sa-cloud-col-type">int4</code></th>
-                            <th><span>payload</span> <code className="om-sa-cloud-col-type">jsonb</code></th>
-                            <th><span>updated_at</span> <code className="om-sa-cloud-col-type">timestamptz</code></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(filteredTableRows as GameBackendTablesResponse['game_saves']).slice(0, 50).map(row => {
-                            const rowKey = `${row.userId}:${row.slot}`;
-                            const owner = playerById.get(row.userId);
-                            const expanded = expandedSaveKey === rowKey;
-                            const kvPairs = summarizePayloadEntries(row.payload ?? {});
-                            return (
-                              <>
-                                <tr key={rowKey}>
-                                  <td>
-                                    <div className="om-sa-cloud-player-stack">
-                                      <strong>{owner?.nickname ?? t('Unknown player')}</strong>
-                                      <CopyIdButton value={row.userId} onCopied={notifyCopied} />
-                                    </div>
-                                  </td>
-                                  <td><span className="om-sa-cloud-badge">{row.slot}</span></td>
-                                  <td className="om-sa-cloud-num">v{row.revision}</td>
-                                  <td className="om-sa-cloud-num">{row.level}</td>
-                                  <td className="om-sa-cloud-num"><strong>{row.coins}</strong></td>
-                                  <td>
-                                    <div className="om-sa-cloud-payload-cell">
-                                      {kvPairs.map(([k, v]) => (
-                                        <span key={k} className="om-sa-cloud-kv-chip">
-                                          <em>{k}</em>: {v}
-                                        </span>
-                                      ))}
-                                      <Button
-                                        variant="plain"
-                                        type="button"
-                                        className="om-sa-cloud-inline-link"
-                                        onClick={() => setExpandedSaveKey(expanded ? null : rowKey)}
-                                      >
-                                        {t(expanded ? 'Hide' : 'Inspect')}
-                                      </Button>
-                                    </div>
-                                  </td>
-                                  <td className="om-sa-cloud-cell-muted" title={row.updatedAt}>{formatShortTime(row.updatedAt)}</td>
-                                </tr>
-                                {expanded && (
-                                  <tr key={`${rowKey}:detail`} className="om-sa-cloud-expand-row">
-                                    <td colSpan={7}>
-                                      <CodeViewer
-                                        content={JSON.stringify(row.payload, null, 2)}
-                                        language="json"
-                                        compact
-                                        maxHeight={200}
-                                      />
-                                    </td>
-                                  </tr>
-                                )}
-                              </>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    )}
-
-                    {selectedTable === 'leaderboard_scores' && (
-                      <table className="om-sa-cloud-table">
-                        <thead>
-                          <tr>
-                            <th className="om-sa-cloud-num"><span>rank</span> <code className="om-sa-cloud-col-type">int</code></th>
-                            <th><span>player</span> <code className="om-sa-cloud-col-type">text</code></th>
-                            <th className="om-sa-cloud-num"><span>score</span> <code className="om-sa-cloud-col-type">int4</code></th>
-                            <th><span>platform</span> <code className="om-sa-cloud-col-type">text</code></th>
-                            <th><span>created_at</span> <code className="om-sa-cloud-col-type">timestamptz</code></th>
-                            <th><span>user_id</span> <code className="om-sa-cloud-col-type">uuid</code></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(filteredTableRows as GameBackendTablesResponse['leaderboard_scores']).slice(0, 50).map(row => {
-                            const owner = playerById.get(row.userId);
-                            return (
-                              <tr key={row.id}>
-                                <td className="om-sa-cloud-num">
-                                  <span className="om-sa-cloud-rank" data-top={row.rank <= 3 || undefined}>#{row.rank}</span>
-                                </td>
-                                <td>
-                                  <div className="om-sa-cloud-player-stack">
-                                    <strong>{owner?.nickname ?? row.nickname}</strong>
-                                    {owner && owner.nickname !== row.nickname && (
-                                      <small className="om-sa-cloud-cell-muted">{row.nickname}</small>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="om-sa-cloud-num"><strong>{row.score}</strong></td>
-                                <td><span className="om-sa-cloud-badge">{row.platform}</span></td>
-                                <td className="om-sa-cloud-cell-muted" title={row.createdAt}>{formatShortTime(row.createdAt)}</td>
-                                <td><CopyIdButton value={row.userId} onCopied={notifyCopied} /></td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    )}
-
-                    {selectedTable === 'game_runs' && (
-                      <table className="om-sa-cloud-table">
-                        <thead>
-                          <tr>
-                            <th><span>status</span> <code className="om-sa-cloud-col-type">state</code></th>
-                            <th><span>player</span> <code className="om-sa-cloud-col-type">uuid</code></th>
-                            <th className="om-sa-cloud-num"><span>verified_score</span> <code className="om-sa-cloud-col-type">int4</code></th>
-                            <th className="om-sa-cloud-num"><span>duration</span> <code className="om-sa-cloud-col-type">interval</code></th>
-                            <th><span>started_at</span> <code className="om-sa-cloud-col-type">timestamptz</code></th>
-                            <th><span>run_id</span> <code className="om-sa-cloud-col-type">uuid</code></th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(filteredTableRows as GameBackendTablesResponse['game_runs']).slice(0, 50).map(row => {
-                            const owner = playerById.get(row.userId);
-                            const verified = Boolean(row.consumedAt);
-                            return (
-                              <tr key={row.id}>
-                                <td>
-                                  <span className="om-sa-cloud-badge" data-tone={verified ? 'ok' : 'neutral'}>
-                                    {verified ? t('Verified') : t('In Progress')}
-                                  </span>
-                                </td>
-                                <td>
-                                  <div className="om-sa-cloud-player-stack">
-                                    <strong>{owner?.nickname ?? t('Unknown player')}</strong>
-                                    <CopyIdButton value={row.userId} onCopied={notifyCopied} />
-                                  </div>
-                                </td>
-                                <td className="om-sa-cloud-num">
-                                  <strong>{row.verifiedScore ?? '—'}</strong>
-                                </td>
-                                <td className="om-sa-cloud-num om-sa-cloud-cell-muted">
-                                  {formatRunDuration(row.startedAt, row.consumedAt)}
-                                </td>
-                                <td className="om-sa-cloud-cell-muted" title={row.startedAt}>{formatShortTime(row.startedAt)}</td>
-                                <td><CopyIdButton value={row.id} onCopied={notifyCopied} /></td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                ) : (
-                  <p className="om-muted om-sa-cloud-empty">
-                    {activeRawRows.length === 0 ? t('No records in this table yet.') : t('No matching records')}
-                  </p>
-                )
-              )}
-
-              {dbSubView === 'schema' && (
-                <div className="om-sa-cloud-schema-body">
-                  <div className="om-sa-cloud-rls-banner">
-                    <RemixIcon name="shield-check-line" size={14} />
-                    <div>
-                      <strong>{t('Row-Level Security Policy')}</strong>
-                      <p>{t(activeSchema.rlsPolicy)}</p>
                     </div>
-                  </div>
-                  <div className="om-sa-cloud-table-wrap">
-                    <table className="om-sa-cloud-table">
-                      <thead>
-                        <tr>
-                          <th>{t('Column')}</th>
-                          <th>{t('Type')}</th>
-                          <th>{t('Constraints')}</th>
-                          <th>{t('Purpose')}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {activeSchema.columns.map(col => (
-                          <tr key={col.name}>
-                            <td><code className="om-sa-cloud-mono-name">{col.name}</code></td>
-                            <td><code className="om-sa-cloud-col-type">{col.sqlType}</code></td>
-                            <td className="om-sa-cloud-cell-muted">{col.constraint}</td>
-                            <td>{t(col.purpose)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {tables?.migrationSql && (
-                    <CodeViewer
-                      content={tables.migrationSql}
-                      language="sql"
-                      compact
-                      maxHeight={280}
-                    />
-                  )}
-                </div>
-              )}
-
-              {dbSubView === 'json' && (
-                <div className="om-sa-cloud-json-wrap">
-                  <CodeViewer
-                    content={JSON.stringify(filteredTableRows.slice(0, 30), null, 2)}
-                    language="json"
-                    compact
-                    maxHeight={340}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {tab === 'functions' && (
-          <div className="om-sa-cloud-section">
-            <div className="om-sa-cloud-card">
-              <div className="om-sa-cloud-card-head om-sa-cloud-card-head-wrap">
-                <div className="om-sa-cloud-card-title">
-                  <strong>{t('Server Functions')}</strong>
-                </div>
-                <div className="om-sa-cloud-inline-field">
-                  <label className="om-muted" htmlFor={`om-cloud-score-${gameId}`}>{t('Test score')}</label>
-                  <input
-                    id={`om-cloud-score-${gameId}`}
-                    type="number"
-                    className="om-field om-sa-cloud-num-input"
-                    value={testScoreDraft}
-                    onChange={e => setTestScoreDraft(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="om-sa-cloud-flat-list">
-                {SERVER_FUNCTIONS.map(fn => (
-                  <div key={fn.slug} className="om-sa-cloud-flat-row">
-                    <div className="om-sa-cloud-row-copy">
-                      <div className="om-sa-cloud-fn-title">
-                        <strong>{t(fn.title)}</strong>
-                        <code className="om-sa-cloud-col-type">{fn.slug}</code>
-                        <span className="om-sa-cloud-badge" data-tone={fn.verifyJwt ? 'ok' : 'neutral'}>
-                          {fn.verifyJwt ? t('JWT Required') : t('Public')}
-                        </span>
+                    {tables?.migrationSql && (
+                      <div className="om-sa-cloud-sql-block">
+                        <div className="om-sa-cloud-sql-head">
+                          <small>{migrationPath}</small>
+                          <Button variant="plain" type="button" className="om-sa-cloud-btn" onClick={() => void handleCopyText(selectedTable === 'game_rooms' && tables.multiplayerMigrationSql ? tables.multiplayerMigrationSql : tables.migrationSql!)}>
+                            <RemixIcon name="file-copy-line" size={13} />
+                            <span>{t('Copy SQL')}</span>
+                          </Button>
+                        </div>
+                        <CodeViewer content={selectedTable === 'game_rooms' && tables.multiplayerMigrationSql ? tables.multiplayerMigrationSql : tables.migrationSql} language="sql" />
                       </div>
-                      <small>{t(fn.description)}</small>
-                    </div>
-                    <div className="om-sa-cloud-fn-actions">
-                      {onOpenCodeFile && (
-                        <Button
-                          variant="plain"
-                          type="button"
-                          className="om-sa-cloud-btn"
-                          onClick={() => onOpenCodeFile(`supabase/functions/${fn.slug}/index.ts`)}
-                        >
-                          <RemixIcon name="code-s-slash-line" size={13} />
-                          <span>{t('Code')}</span>
-                        </Button>
-                      )}
-                      <Button
-                        variant="plain"
-                        type="button"
-                        className="om-sa-cloud-btn om-sa-cloud-btn-primary"
-                        disabled={invokingSlug === fn.slug}
-                        onClick={() => void handleTestInvoke(fn.slug)}
-                      >
-                        <RemixIcon name="play-circle-line" size={14} />
-                        <span>{invokingSlug === fn.slug ? t('Running…') : t('Test Invoke')}</span>
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {invokeResult && (
-                <div className="om-sa-cloud-invoke-out">
-                  <div className="om-sa-cloud-card-head">
-                    <div className="om-sa-cloud-card-title">
-                      <code className="om-sa-cloud-mono-name">{invokeResult.slug}</code>
-                      <span className="om-sa-cloud-badge" data-tone={invokeResult.ok ? 'ok' : 'fail'}>
-                        HTTP {invokeResult.status}
-                      </span>
-                      <span className="om-muted">{invokeResult.durationMs} ms</span>
-                    </div>
-                    <IconButton
-                      variant="ghost"
-                      className="motion-icon-button"
-                      aria-label={t('Copy')}
-                      onClick={() => void handleCopyText(JSON.stringify(invokeResult.result, null, 2))}
-                      icon={<RemixIcon name="file-copy-line" size={14} />}
-                    />
-                  </div>
-                  <CodeViewer
-                    content={JSON.stringify(invokeResult.result, null, 2)}
-                    language="json"
-                    compact
-                    maxHeight={240}
-                  />
-                </div>
-              )}
-            </div>
-
-            <div className="om-sa-cloud-card">
-              <div className="om-sa-cloud-card-head">
-                <strong>{t('Anti-Cheat Thresholds')}</strong>
-                <Button
-                  variant="plain"
-                  type="button"
-                  className="om-sa-cloud-btn"
-                  disabled={busy}
-                  onClick={() => void handleSaveAntiCheat()}
-                >
-                  {t('Save rules')}
-                </Button>
-              </div>
-              <div className="om-sa-cloud-form-grid">
-                <label className="om-sa-cloud-field">
-                  <span>{t('Min duration (ms)')}</span>
-                  <input
-                    type="number"
-                    className="om-field"
-                    value={minDurationDraft}
-                    onChange={e => setMinDurationDraft(e.target.value)}
-                  />
-                  <small>{t('Rejects runs shorter than this threshold')}</small>
-                </label>
-                <label className="om-sa-cloud-field">
-                  <span>{t('Max score / sec')}</span>
-                  <input
-                    type="number"
-                    className="om-field"
-                    value={maxRateDraft}
-                    onChange={e => setMaxRateDraft(e.target.value)}
-                  />
-                  <small>{t('Maximum plausible points per second')}</small>
-                </label>
-                <label className="om-sa-cloud-field">
-                  <span>{t('Max score')}</span>
-                  <input
-                    type="number"
-                    className="om-field"
-                    value={maxScoreDraft}
-                    onChange={e => setMaxScoreDraft(e.target.value)}
-                  />
-                  <small>{t('Hard score cap per single run')}</small>
-                </label>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {tab === 'connection' && (
-          <div className="om-sa-cloud-section">
-            <div className="om-sa-cloud-card">
-              <div className="om-sa-cloud-card-head">
-                <strong>{t('Backend Provider')}</strong>
-              </div>
-              <div className="om-sa-cloud-form-stack">
-                <Select
-                  label={t('Provider')}
-                  value={providerDraft}
-                  options={[
-                    { value: 'local', label: t('Local Cloud (Zero Config)') },
-                    { value: 'supabase', label: t('Supabase (BYOK)') },
-                  ]}
-                  onCommit={val => setProviderDraft(val as GameBackendProvider)}
-                />
-
-                <div className="om-sa-cloud-provider-cards" role="radiogroup" aria-label={t('Backend Provider')}>
-                  <Button
-                    variant="plain"
-                    type="button"
-                    role="radio"
-                    aria-checked={providerDraft === 'local'}
-                    data-active={providerDraft === 'local' || undefined}
-                    className="om-sa-cloud-provider-card"
-                    onClick={() => setProviderDraft('local')}
-                  >
-                    <strong>{t('Local Cloud (Zero Config)')}</strong>
-                    <small>{t('Stored in per-game .backend/store.json with instant restart')}</small>
-                  </Button>
-                  <Button
-                    variant="plain"
-                    type="button"
-                    role="radio"
-                    aria-checked={providerDraft === 'supabase'}
-                    data-active={providerDraft === 'supabase' || undefined}
-                    className="om-sa-cloud-provider-card"
-                    onClick={() => setProviderDraft('supabase')}
-                  >
-                    <strong>{t('Supabase (BYOK)')}</strong>
-                    <small>{t('Managed Postgres, Auth & Edge Functions in your Supabase project')}</small>
-                  </Button>
-                </div>
-
-                {providerDraft === 'supabase' && (
-                  <div className="om-sa-cloud-byok-box">
-                    <label className="om-sa-cloud-field">
-                      <span>1. {t('Supabase Project URL')}</span>
-                      <input
-                        type="url"
-                        className="om-field"
-                        placeholder="https://xxxx.supabase.co"
-                        value={projectUrlDraft}
-                        onChange={e => setProjectUrlDraft(e.target.value)}
-                      />
-                    </label>
-                    <label className="om-sa-cloud-field">
-                      <span>2. {t('Anon Public Key')}</span>
-                      <input
-                        type="password"
-                        className="om-field"
-                        placeholder={status?.anonKeyConfigured ? t('Configured (leave blank to keep)') : 'eyJ...'}
-                        value={anonKeyDraft}
-                        onChange={e => setAnonKeyDraft(e.target.value)}
-                      />
-                    </label>
-                    <label className="om-sa-cloud-field">
-                      <span>3. {t('Management PAT (stored locally outside project)')}</span>
-                      <input
-                        type="password"
-                        className="om-field"
-                        placeholder={status?.hasManagementToken ? t('Saved in account credentials') : 'sbp_...'}
-                        value={patDraft}
-                        onChange={e => setPatDraft(e.target.value)}
-                      />
-                    </label>
+                    )}
                   </div>
                 )}
 
-                <div className="om-sa-cloud-actions-row">
-                  <Button
-                    variant="plain"
-                    type="button"
-                    className="om-sa-cloud-btn om-sa-cloud-btn-primary"
-                    disabled={busy}
-                    onClick={() => void handleSaveConnection()}
-                  >
-                    {t('Save config')}
+                {databaseSubView === 'json' && (
+                  <div className="om-sa-cloud-json-view">
+                    <CodeViewer content={JSON.stringify(filteredTableRows, null, 2)} language="json" />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeSection === 'users' && (
+            <div className="om-sa-cloud-section">
+              <div className="om-sa-cloud-page-head">
+                <div>
+                  <h2>{t('Users')}</h2>
+                  <p className="om-muted">{t('Guest-first lossless upgrade & player directory.')}</p>
+                </div>
+              </div>
+
+              <div className="om-sa-cloud-card">
+                <div className="om-sa-cloud-card-head">
+                  <strong>{t('Auth Providers')}</strong>
+                  <small className="om-muted">{t('Guest-first lossless upgrade supported')}</small>
+                </div>
+                <div className="om-sa-cloud-flat-list">
+                  {AUTH_PROVIDER_ITEMS.map(item => {
+                    const active = status?.authProviders.includes(item.id) ?? false;
+                    return (
+                      <div key={item.id} className="om-sa-cloud-flat-row">
+                        <div className="om-sa-cloud-row-copy">
+                          <strong>{t(item.label)}</strong>
+                          <small>{t(item.description)}</small>
+                        </div>
+                        <Toggle
+                          label={t(item.label)}
+                          checked={active}
+                          disabled={busy}
+                          onCommit={checked => void handleToggleAuthProvider(item.id, checked)}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="om-sa-cloud-card">
+                <div className="om-sa-cloud-card-head om-sa-cloud-card-head-wrap">
+                  <strong>{t('Players ({count})', { count: filteredPlayers.length })}</strong>
+                  <div className="om-sa-cloud-seg" role="group" aria-label={t('Filter players')}>
+                    {(['all', 'guest', 'registered'] as const).map(filterKey => (
+                      <Button
+                        key={filterKey}
+                        variant="plain"
+                        type="button"
+                        className="om-sa-cloud-seg-btn"
+                        data-active={playerFilter === filterKey || undefined}
+                        onClick={() => setPlayerFilter(filterKey)}
+                      >
+                        <span>{t(filterKey === 'all' ? 'All' : filterKey === 'guest' ? 'Guests' : 'Registered')}</span>
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+                <div className="om-sa-cloud-search">
+                  <RemixIcon name="search-line" size={14} />
+                  <input
+                    data-panel-search-input
+                    value={playerSearch}
+                    onChange={e => setPlayerSearch(e.target.value)}
+                    placeholder={t('Search player nickname, email or ID…')}
+                    aria-label={t('Search players')}
+                  />
+                </div>
+                {filteredPlayers.length === 0 ? (
+                  <div className="om-sa-cloud-empty">
+                    <RemixIcon name="group-line" size={22} />
+                    <strong>{t('No matching players yet.')}</strong>
+                    <p className="om-muted">{t('Players appear as soon as someone signs in or starts a guest session.')}</p>
+                    {onSendAgentPrompt && (
+                      <Button variant="plain" type="button" className="om-sa-cloud-btn" onClick={() => onSendAgentPrompt(`Add sign-up and sign-in modal UI wired to GameBridge auth in ${gameTitle}.`)}>
+                        <RemixIcon name="sparkling-line" size={14} />
+                        <span>{t('Ask Agent')}</span>
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="om-sa-cloud-flat-list">
+                    {filteredPlayers.map(player => (
+                      <div key={player.id} className="om-sa-cloud-flat-row">
+                        <div className="om-sa-cloud-row-copy">
+                          <strong>{player.nickname}</strong>
+                          <small>{player.isAnonymous ? `${t('Guest')} · ${player.id.slice(0, 8)}` : `${player.email} · ${player.id.slice(0, 8)}`}</small>
+                        </div>
+                        <span className="om-sa-cloud-badge">{t('Best {score}', { score: player.bestScore })}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeSection === 'storage' && (
+            <GameCloudStorageView
+              gameId={gameId}
+              gameTitle={gameTitle}
+              onNotify={onNotify}
+              onSendAgentPrompt={onSendAgentPrompt}
+              onOpenSecurity={() => setActiveSection('security')}
+              onOpenSettings={() => setActiveSection('settings')}
+            />
+          )}
+
+          {activeSection === 'ai' && (
+            <GameCloudAiView
+              gameId={gameId}
+              status={status}
+              busy={busy}
+              onNotify={onNotify}
+              onSendAgentPrompt={onSendAgentPrompt}
+              onUpdateConfig={handleUpdateConfig}
+              onOpenIntegrations={() => setActiveSection('agent-integrations')}
+            />
+          )}
+
+          {(activeSection === 'agent-integrations' || activeSection === 'secrets') && (
+            <GameCloudIntegrationsView
+              mode={activeSection}
+              gameId={gameId}
+              status={status}
+              onNotify={onNotify}
+              onCopy={textToCopy => void handleCopyText(textToCopy)}
+            />
+          )}
+
+          {activeSection === 'functions' && (
+            <div className="om-sa-cloud-section">
+              <div className="om-sa-cloud-page-head">
+                <div>
+                  <h2>{t('Edge functions')}</h2>
+                  <p className="om-muted">{t('Deploy edge functions to handle complex business logic with real-time verification.')}</p>
+                </div>
+              </div>
+
+              <div className="om-sa-cloud-card">
+                <div className="om-sa-cloud-card-head">
+                  <strong>{t('Server Functions')}</strong>
+                  <small className="om-muted">{t('Isolated Edge Functions')}</small>
+                </div>
+                <div className="om-sa-cloud-flat-list">
+                  {SERVER_FUNCTIONS.map(fn => (
+                    <div key={fn.slug} className="om-sa-cloud-flat-row">
+                      <div className="om-sa-cloud-row-copy">
+                        <div className="om-sa-cloud-fn-title">
+                          <strong>{fn.slug}</strong>
+                          <span className="om-sa-cloud-badge" data-tone={fn.verifyJwt ? 'ok' : 'warn'}>
+                            {fn.verifyJwt ? 'JWT' : t('Bridge')}
+                          </span>
+                        </div>
+                        <small>{t(fn.description)}</small>
+                      </div>
+                      <div className="om-sa-cloud-fn-actions">
+                        {fn.slug === 'submit-score-verify' && (
+                          <input
+                            className="om-sa-cloud-mini-input"
+                            type="number"
+                            value={testScoreDraft}
+                            onChange={e => setTestScoreDraft(e.target.value)}
+                            aria-label={t('Test score')}
+                          />
+                        )}
+                        {onOpenCodeFile && (
+                          <Button variant="plain" type="button" className="om-sa-cloud-btn" onClick={() => onOpenCodeFile(`backend/supabase/functions/${fn.slug}/index.ts`)}>
+                            <span>{t('Code')}</span>
+                          </Button>
+                        )}
+                        <Button variant="plain" type="button" className="om-sa-cloud-btn om-sa-cloud-btn-primary" disabled={invokingSlug === fn.slug} onClick={() => void handleTestInvoke(fn.slug)}>
+                          <span>{invokingSlug === fn.slug ? t('Running…') : t('Test Invoke')}</span>
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {invokeResult && (
+                  <div className="om-sa-cloud-invoke-result">
+                    <div className="om-sa-cloud-sql-head">
+                      <small>{invokeResult.slug} · HTTP {invokeResult.status} · {invokeResult.durationMs}ms</small>
+                    </div>
+                    <div className="om-sa-cloud-code-frame">
+                      <CodeViewer content={JSON.stringify(invokeResult.result, null, 2)} language="json" compact maxHeight={240} />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="om-sa-cloud-card">
+                <div className="om-sa-cloud-card-head">
+                  <strong>{t('Anti-Cheat Verification Rules')}</strong>
+                  <Button variant="plain" type="button" className="om-sa-cloud-btn om-sa-cloud-btn-primary" disabled={busy} onClick={() => void handleSaveAntiCheat()}>
+                    <span>{t('Update Rules')}</span>
                   </Button>
-                  {providerDraft === 'supabase' && status?.provider === 'supabase' && (
-                    <Button
-                      variant="plain"
-                      type="button"
-                      className="om-sa-cloud-btn"
-                      disabled={busy}
-                      onClick={() => void handlePushSupabase()}
-                    >
-                      <RemixIcon name="upload-line" size={14} />
-                      <span>{t('Push Schema & Functions')}</span>
+                </div>
+                <div className="om-sa-cloud-card-body">
+                  <div className="om-sa-cloud-anti-grid">
+                    <label className="om-sa-cloud-field">
+                      <span>{t('Min Run Duration (ms)')}</span>
+                      <input type="number" min={0} value={minDurationDraft} onChange={e => setMinDurationDraft(e.target.value)} />
+                    </label>
+                    <label className="om-sa-cloud-field">
+                      <span>{t('Max Score / Sec')}</span>
+                      <input type="number" min={1} value={maxRateDraft} onChange={e => setMaxRateDraft(e.target.value)} />
+                    </label>
+                    <label className="om-sa-cloud-field">
+                      <span>{t('Max Single Score')}</span>
+                      <input type="number" min={1} value={maxScoreDraft} onChange={e => setMaxScoreDraft(e.target.value)} />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeSection === 'security' && (
+            <div className="om-sa-cloud-section">
+              <div className="om-sa-cloud-page-head">
+                <div>
+                  <h2>{t('Security')}</h2>
+                  <p className="om-muted">{t('Row-level security policies, secret leak scans, and compliance checks.')}</p>
+                </div>
+              </div>
+
+              {checkReport && (
+                <div className="om-sa-cloud-card">
+                  <div className="om-sa-cloud-card-head">
+                    <strong>{t('Compliance & Security Checks')}</strong>
+                    <span className="om-sa-cloud-badge" data-tone={checkReport.ok ? 'ok' : 'warn'}>
+                      {checkReport.ok ? t('Ready') : t('Review')}
+                    </span>
+                  </div>
+                  <div className="om-sa-cloud-flat-list">
+                    {checkReport.checks.map(chk => (
+                      <div key={chk.id} className="om-sa-cloud-flat-row">
+                        <div className="om-sa-cloud-row-copy">
+                          <div className="om-sa-cloud-check-title">
+                            <span className="om-sa-cloud-badge" data-tone={chk.status}>
+                              {chk.status === 'pass' ? t('Pass') : chk.status === 'warn' ? t('Warn') : t('Fail')}
+                            </span>
+                            <strong>{t(chk.label)}</strong>
+                          </div>
+                          <small>{chk.detail}</small>
+                        </div>
+                        {chk.fixPrompt && onSendAgentPrompt && (
+                          <Button variant="plain" type="button" className="om-sa-cloud-btn" onClick={() => onSendAgentPrompt(chk.fixPrompt!)}>
+                            <span>{t('Fix with Agent')}</span>
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeSection === 'runtime' && (
+            <div className="om-sa-cloud-section">
+              <div className="om-sa-cloud-page-head">
+                <div>
+                  <h2>{t('OS & Runtime')}</h2>
+                  <p className="om-muted">{t('Isolated backend workspace, local stack lifecycle, ports, and diagnostics.')}</p>
+                </div>
+              </div>
+
+              <div className="om-sa-cloud-card">
+                <div className="om-sa-cloud-card-head">
+                  <strong>{t('Isolated Environment')}</strong>
+                  <span className="om-sa-cloud-badge" data-tone={osStatus?.runtimeState === 'running' ? 'ok' : 'neutral'}>
+                    {osStatus?.runtimeState ?? status?.runtime?.state ?? 'stopped'}
+                  </span>
+                </div>
+                <div className="om-sa-cloud-flat-list">
+                  <div className="om-sa-cloud-flat-row">
+                    <div className="om-sa-cloud-row-copy">
+                      <strong>{t('Project Slug & Workdir')}</strong>
+                      <small><code>{osStatus?.projectSlug || status?.projectRef}</code> · <code>{osStatus?.isolationDir || status?.isolationDir || 'backend'}/</code></small>
+                    </div>
+                  </div>
+                  <div className="om-sa-cloud-flat-row">
+                    <div className="om-sa-cloud-row-copy">
+                      <strong>{t('Host Runtime')}</strong>
+                      <small>Node {osStatus?.nodeVersion ?? '—'} · {osStatus?.platform ?? '—'} ({osStatus?.arch ?? '—'})</small>
+                    </div>
+                  </div>
+                  {osStatus?.ports && (
+                    <div className="om-sa-cloud-flat-row">
+                      <div className="om-sa-cloud-row-copy">
+                        <strong>{t('Isolated Ports')}</strong>
+                        <small>API: {osStatus.ports.api} · Postgres: {osStatus.ports.db} · Studio: {osStatus.ports.studio}</small>
+                      </div>
+                    </div>
+                  )}
+                  <div className="om-sa-cloud-flat-row">
+                    <div className="om-sa-cloud-row-copy">
+                      <strong>{t('Prerequisites')}</strong>
+                      <small>
+                        Supabase CLI: {osStatus?.cliInstalled ? t('Installed') : t('Missing')} · Docker: {osStatus?.dockerRunning ? t('Running') : t('Stopped')}
+                      </small>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeSection === 'usage' && (
+            <div className="om-sa-cloud-section">
+              <div className="om-sa-cloud-page-head">
+                <div>
+                  <h2>{t('Usage')}</h2>
+                  <p className="om-muted">{t('Metered requests, storage capacity, Edge calls, MCP invocations, and AI credits.')}</p>
+                </div>
+              </div>
+
+              <div className="om-sa-cloud-kpi-grid">
+                <div className="om-sa-cloud-metric-card">
+                  <span className="om-sa-cloud-kpi-label">{t('DB Requests')}</span>
+                  <strong className="om-sa-cloud-kpi-value">{usageSummary?.dbRequests ?? 0}</strong>
+                </div>
+                <div className="om-sa-cloud-metric-card">
+                  <span className="om-sa-cloud-kpi-label">{t('Storage Used')}</span>
+                  <strong className="om-sa-cloud-kpi-value">{formatBytes(usageSummary?.storageBytes ?? 0)}</strong>
+                </div>
+                <div className="om-sa-cloud-metric-card">
+                  <span className="om-sa-cloud-kpi-label">{t('Function Calls')}</span>
+                  <strong className="om-sa-cloud-kpi-value">{usageSummary?.functionCalls ?? 0}</strong>
+                </div>
+                <div className="om-sa-cloud-metric-card">
+                  <span className="om-sa-cloud-kpi-label">{t('MCP Calls')}</span>
+                  <strong className="om-sa-cloud-kpi-value">{usageSummary?.mcpCalls ?? 0}</strong>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeSection === 'settings' && (
+            <div className="om-sa-cloud-section">
+              <div className="om-sa-cloud-page-head">
+                <div>
+                  <h2>{t('Settings')}</h2>
+                  <p className="om-muted">{t('Provider connections, Supabase BYOK, custom endpoints, and multiplayer transport.')}</p>
+                </div>
+              </div>
+
+              <div className="om-sa-cloud-card">
+                <div className="om-sa-cloud-card-head">
+                  <div className="om-sa-cloud-card-title-stack">
+                    <strong>{t('Cloud Provider & Connection')}</strong>
+                    <small className="om-muted">{t('Switch cleanly between Local Supabase, Remote Supabase BYOK, or your own Custom Cloud.')}</small>
+                  </div>
+                </div>
+                <div className="om-sa-cloud-form">
+                  <div className="om-sa-cloud-field">
+                    <span>{t('Backend Engine')}</span>
+                    <Select
+                      label={t('Backend Engine')}
+                      value={providerDraft}
+                      onCommit={value => setProviderDraft(value as GameBackendProvider)}
+                      options={[
+                        { value: 'supabase-local', label: t('Local Supabase (Isolated per game)') },
+                        { value: 'supabase', label: t('Supabase (Remote BYOK)') },
+                        { value: 'custom', label: t('Custom Cloud / Self-Hosted') },
+                      ]}
+                    />
+                  </div>
+                  {providerDraft === 'supabase' && (
+                    <>
+                      <label className="om-sa-cloud-field">
+                        <span>{t('Supabase Project URL')}</span>
+                        <input type="url" value={projectUrlDraft} onChange={e => setProjectUrlDraft(e.target.value)} placeholder="https://xxxxx.supabase.co" />
+                      </label>
+                      <label className="om-sa-cloud-field">
+                        <span>{t('Supabase Anon Key')}</span>
+                        <input type="password" value={anonKeyDraft} onChange={e => setAnonKeyDraft(e.target.value)} placeholder={status?.anonKeyConfigured ? '•••••••• (configured)' : 'eyJ...'} />
+                      </label>
+                      <label className="om-sa-cloud-field">
+                        <span>{t('Supabase Personal Access Token (optional)')}</span>
+                        <input type="password" value={patDraft} onChange={e => setPatDraft(e.target.value)} placeholder={status?.hasManagementToken ? '•••••••• (configured)' : 'sbp_...'} />
+                      </label>
+                    </>
+                  )}
+                  {providerDraft === 'custom' && (
+                    <>
+                      <label className="om-sa-cloud-field">
+                        <span>{t('Custom Cloud API URL')}</span>
+                        <input type="url" value={customApiUrlDraft} onChange={e => setCustomApiUrlDraft(e.target.value)} placeholder="https://api.example.com" />
+                      </label>
+                      <label className="om-sa-cloud-field">
+                        <span>{t('Custom Realtime / WebSocket URL (optional)')}</span>
+                        <input type="url" value={customRealtimeUrlDraft} onChange={e => setCustomRealtimeUrlDraft(e.target.value)} placeholder="wss://realtime.example.com" />
+                      </label>
+                      <label className="om-sa-cloud-field">
+                        <span>{t('Custom Cloud API Key (optional)')}</span>
+                        <input type="password" value={customApiKeyDraft} onChange={e => setCustomApiKeyDraft(e.target.value)} placeholder={status?.custom?.apiKey ? '•••••••• (configured)' : 'token...'} />
+                      </label>
+                    </>
+                  )}
+                </div>
+                <div className="om-sa-cloud-conn-actions">
+                  <Button variant="plain" type="button" className="om-sa-cloud-btn om-sa-cloud-btn-primary" disabled={busy} onClick={() => void handleSaveConnection()}>
+                    <span>{t('Save Connection')}</span>
+                  </Button>
+                  {providerDraft === 'supabase' && (
+                    <Button variant="plain" type="button" className="om-sa-cloud-btn" disabled={busy || !status?.projectUrl} onClick={() => void handlePushSupabase()}>
+                      <span>{t('Push to Supabase')}</span>
                     </Button>
                   )}
                 </div>
               </div>
-            </div>
 
-            {checkReport && (
               <div className="om-sa-cloud-card">
                 <div className="om-sa-cloud-card-head">
-                  <strong>{t('Compliance & Security Checks')}</strong>
+                  <div className="om-sa-cloud-card-title-stack">
+                    <strong>{t('Multiplayer Room Transport')}</strong>
+                    <small className="om-muted">{t('Matchmaking rooms, presence sync & authoritative state channel')}</small>
+                  </div>
+                  <Toggle
+                    label={t('Enable Multiplayer Transport')}
+                    checked={multiplayerEnabledDraft}
+                    disabled={busy}
+                    onCommit={checked => setMultiplayerEnabledDraft(checked)}
+                  />
                 </div>
-                <div className="om-sa-cloud-flat-list">
-                  {checkReport.checks.map(item => (
-                    <div key={item.id} className="om-sa-cloud-flat-row">
-                      <div className="om-sa-cloud-row-copy">
-                        <span className="om-sa-cloud-check-title">
-                          <RemixIcon
-                            name={item.status === 'pass' ? 'check-line' : item.status === 'warn' ? 'alert-line' : 'error-warning-line'}
-                            size={14}
-                          />
-                          <strong>{t(item.label)}</strong>
-                          <span
-                            className="om-sa-cloud-badge"
-                            data-tone={item.status === 'pass' ? 'ok' : item.status === 'warn' ? 'warn' : 'fail'}
-                          >
-                            {item.status === 'pass' ? t('Pass') : item.status === 'warn' ? t('Warn') : t('Fail')}
-                          </span>
-                        </span>
-                        <small>{item.detail}</small>
-                      </div>
-                      {item.fixPrompt && onSendAgentPrompt && (
-                        <Button
-                          variant="plain"
-                          type="button"
-                          className="om-sa-cloud-btn"
-                          onClick={() => onSendAgentPrompt(item.fixPrompt!)}
-                        >
-                          <RemixIcon name="sparkling-line" size={13} />
-                          <span>{t('Fix with Agent')}</span>
-                        </Button>
-                      )}
-                    </div>
-                  ))}
+                <div className="om-sa-cloud-form">
+                  <div className="om-sa-cloud-field">
+                    <span>{t('Transport Mode')}</span>
+                    <Select
+                      label={t('Multiplayer Transport')}
+                      value={multiplayerTransportDraft}
+                      onCommit={value => setMultiplayerTransportDraft(value as GameMultiplayerTransport)}
+                      options={[
+                        { value: 'none', label: t('Disabled') },
+                        { value: 'supabase-realtime', label: t('Supabase Realtime (Phoenix Channels + game_rooms)') },
+                        { value: 'openmotion-ws', label: t('OpenMotion Room WebSocket (/rooms/:id)') },
+                        { value: 'custom-ws', label: t('Custom WebSocket Server') },
+                      ]}
+                    />
+                  </div>
+                  <div className="om-sa-cloud-anti-grid">
+                    <label className="om-sa-cloud-field">
+                      <span>{t('Max Players per Room')}</span>
+                      <input type="number" min={2} max={32} value={multiplayerMaxPlayersDraft} onChange={e => setMultiplayerMaxPlayersDraft(e.target.value)} />
+                    </label>
+                    {multiplayerTransportDraft === 'custom-ws' && (
+                      <label className="om-sa-cloud-field">
+                        <span>{t('Custom WebSocket URL')}</span>
+                        <input type="url" value={multiplayerRoomUrlDraft} onChange={e => setMultiplayerRoomUrlDraft(e.target.value)} placeholder="wss://rooms.example.com" />
+                      </label>
+                    )}
+                  </div>
+                </div>
+                <div className="om-sa-cloud-conn-actions">
+                  <Button variant="plain" type="button" className="om-sa-cloud-btn om-sa-cloud-btn-primary" disabled={busy} onClick={() => void handleSaveMultiplayer()}>
+                    <span>{t('Save Multiplayer Config')}</span>
+                  </Button>
                 </div>
               </div>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
