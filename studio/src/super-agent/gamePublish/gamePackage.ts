@@ -238,22 +238,30 @@ function moduleReferences(source: string): Array<{ start: number; end: number; r
   return refs.sort((a, b) => b.start - a.start);
 }
 
-/** Where `import.meta.url` appears: a data: URL module cannot serve as a base for relative URLs. */
-function importMetaUrlRanges(source: string): Array<[number, number]> {
+/** Where `import.meta.url` appears; `new URL('./x.png', import.meta.url)` also names a file next to the module. */
+function importMetaUrlUses(source: string): Array<{ start: number; end: number; asset?: string }> {
   let program: Node;
   try { program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }); } catch { return []; }
-  const ranges: Array<[number, number]> = [];
-  const pending: Node[] = [program];
+  type Loose = Node & { object?: Loose; meta?: { name?: string }; property?: { name?: string }; computed?: boolean; callee?: Loose & { name?: string }; arguments?: Loose[]; value?: unknown };
+  const isMetaUrl = (node?: Loose) => node?.type === 'MemberExpression' && !node.computed && node.object?.type === 'MetaProperty'
+    && node.object.meta?.name === 'import' && node.property?.name === 'url';
+  const uses: Array<{ start: number; end: number; asset?: string }> = [];
+  const pending: Loose[] = [program as Loose];
   while (pending.length) {
-    const node = pending.pop()! as Node & { object?: Node & { meta?: { name?: string } }; property?: { name?: string }; computed?: boolean };
-    if (node.type === 'MemberExpression' && !node.computed && node.object?.type === 'MetaProperty'
-      && node.object.meta?.name === 'import' && node.property?.name === 'url') { ranges.push([node.start, node.end]); continue; }
+    const node = pending.pop()!;
+    const [first, second] = node.arguments ?? [];
+    if (node.type === 'NewExpression' && node.callee?.type === 'Identifier' && node.callee.name === 'URL'
+      && first?.type === 'Literal' && typeof first.value === 'string' && isMetaUrl(second) && node.arguments!.length === 2) {
+      uses.push({ start: node.start, end: node.end, asset: first.value });
+      continue;
+    }
+    if (isMetaUrl(node)) { uses.push({ start: node.start, end: node.end }); continue; }
     for (const value of Object.values(node)) {
       const children = Array.isArray(value) ? value : [value];
-      for (const child of children) if (child && typeof child === 'object' && typeof child.type === 'string') pending.push(child as Node);
+      for (const child of children) if (child && typeof child === 'object' && typeof child.type === 'string') pending.push(child as Loose);
     }
   }
-  return ranges.sort((a, b) => b[0] - a[0]);
+  return uses.sort((a, b) => b.start - a.start);
 }
 
 const JSON_MODULE_DATA_PREFIX = 'data:application/json;base64,';
@@ -483,7 +491,7 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
     return prefix?.[1] ?? null;
   };
   const resolveMapped = (ref: string, parent: URL) => {
-    const specifiers = [ref, new URL(ref, parent).href];
+    const specifiers = /^(?:\.{1,2}\/|\/)/.test(ref) ? [ref, new URL(ref, parent).href] : [ref];
     for (const map of gameMaps) {
       const scopes = Object.entries(map.scopes ?? {}).map(([scope, table]) => [mapKey(scope), table] as const).sort((a, b) => b[0].length - a[0].length);
       for (const [scope, table] of scopes) if (parent.href.startsWith(scope)) { const target = lookup(table, specifiers); if (target != null) return target; }
@@ -494,15 +502,23 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
   };
   const rewriteModule = async (text: string, parent: URL): Promise<string> => {
     for (const { start, end, ref } of moduleReferences(text)) {
-      if (!isLocal(ref) || !/^(?:\.{1,2}\/|\/)/.test(ref)) continue;
+      if (!isLocal(ref)) continue;
+      const relative = /^(?:\.{1,2}\/|\/)/.test(ref);
       const mapped = resolveMapped(ref, parent);
+      // An unmapped bare name still resolves through the game's top-level imports at runtime.
+      if (!relative && mapped == null) continue;
       // A mapped data: or remote target is already loadable as is; a local one is bundled like any module.
       const replacement = mapped != null && !isLocal(mapped) ? mapped : await addModule(new URL(mapped ?? ref, mapped != null ? pageUrl : parent));
       text = text.slice(0, start) + JSON.stringify(replacement) + text.slice(end);
     }
     // Keep import.meta.url a valid base that points where the file sat relative to the page.
     const metaUrl = `new URL(${JSON.stringify(fileName(parent))}, document.baseURI).href`;
-    for (const [start, end] of importMetaUrlRanges(text)) text = text.slice(0, start) + `(${metaUrl})` + text.slice(end);
+    for (const { start, end, asset } of importMetaUrlUses(text)) {
+      // A file named next to the module is read from the module's directory, not the page's.
+      const uri = asset != null && isLocal(asset) ? await readDataUri(new URL(asset, parent).href) : null;
+      const replacement = uri ? `new URL(${JSON.stringify(uri)})` : asset != null ? `new URL(${JSON.stringify(asset)}, ${metaUrl})` : `(${metaUrl})`;
+      text = text.slice(0, start) + replacement + text.slice(end);
+    }
     // Resource strings such as image.src load against the page, not the module file.
     return inlineAssets(text, 'module');
   };

@@ -247,6 +247,22 @@ describe('gamePackage', () => {
     expect(modules).toContain(JSON.stringify(mapped));
   });
 
+  it('resolves scoped bare names and files named next to a nested module', async () => {
+    const fixture = moduleFixture();
+    fixture.files['index.html'] = `<html><head><script type="importmap">${JSON.stringify({ scopes: { './nested/': { logic: './nested/extra.js' } } })}</script></head><body><script type="module" src="./nested/client.js"></script></body></html>`;
+    fixture.files['nested/client.js'] = `import 'logic'; window.__icon = new URL('./icon.png', import.meta.url).href;`;
+    fixture.files['nested/extra.js'] = `export const extra = 1;`;
+    fixture.files['icon.png'] = 'root';
+    fixture.files['nested/icon.png'] = 'nested';
+    const result = await loadGameHtml('modules', fixture.fetcher);
+    const modules = Object.values(embeddedModules(result.html));
+    expect(result.missing).toEqual([]);
+    expect(modules).toContain(fixture.files['nested/extra.js']);
+    expect(modules.join('\n')).not.toContain(`'logic'`);
+    expect(fixture.reads).toContain('nested/icon.png');
+    expect(fixture.reads).not.toContain('icon.png');
+  });
+
   it('keeps an unparseable module without rejecting the export', async () => {
     const fixture = moduleFixture();
     fixture.files['client.js?v=1'] = 'const unsupported = ;';
