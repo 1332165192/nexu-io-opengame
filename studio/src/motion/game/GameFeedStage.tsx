@@ -36,7 +36,6 @@ import { GITHUB_REPOSITORY, readRepositoryStars } from '../githubRepository';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
 import { GameEarningsNews } from './GameEarningsNews';
-import { reportGameClick } from './gameTracking';
 import {
   reactionToApiValue,
   resolveEffectiveGameReaction,
@@ -95,6 +94,20 @@ function renderLikeBurstLayer(burstId: number) {
       ))}
     </span>
   );
+}
+
+/** Reads `?info=news` once and drops it from the URL, so later games in the feed do not reopen Game info. */
+function consumeNewsDeepLink(): boolean {
+  if (typeof location === 'undefined') return false;
+  const url = new URL(location.href);
+  if (url.searchParams.get('info') !== 'news') return false;
+  url.searchParams.delete('info');
+  try {
+    history.replaceState(history.state, '', url);
+  } catch {
+    /* The open card still works when history cannot be rewritten. */
+  }
+  return true;
 }
 
 function readBoolStorage(key: string): boolean {
@@ -161,7 +174,8 @@ export interface GameFeedStageProps {
   onPrevious: () => void;
   onNext: () => void;
   onReplay: () => void;
-  onRemix?: () => void;
+  /** Remix this game; `area` attributes the click (the rail is `game_detail`). */
+  onRemix?: (area?: 'game_detail' | 'game_news') => void;
   onShare?: () => void;
   onGameUpdated?: (game: GameCard) => void;
   children?: ReactNode;
@@ -205,7 +219,7 @@ export function GameFeedStage({
   const isExternalGame = Boolean(game.external);
   const [moreOpen, setMoreOpen] = useState(false);
   // `?info=news` deep-links straight to the earnings news in game info, for the first game only.
-  const [newsDeepLink] = useState(() => typeof location !== 'undefined' && new URLSearchParams(location.search).get('info') === 'news');
+  const [newsDeepLink] = useState(consumeNewsDeepLink);
   const [infoOpen, setInfoOpen] = useState(newsDeepLink);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [fallbackFullscreen, setFallbackFullscreen] = useState(false);
@@ -792,7 +806,7 @@ export function GameFeedStage({
             <GameEarningsNews
               game={game}
               focusOnMount={newsDeepLink && game.id === initialGameId}
-              onRemix={canRemix && onRemix ? () => { reportGameClick('game_news', 'remix_game', game); onRemix(); } : undefined}
+              onRemix={canRemix && onRemix ? () => onRemix('game_news') : undefined}
             />
 
             {isExternalGame ? (
@@ -965,7 +979,7 @@ export function GameFeedStage({
                   className="om-gf-action-btn"
                   data-variant="remix"
                   aria-label={t('Remix')}
-                  onClick={onRemix}
+                  onClick={() => onRemix()}
                 >
                   <RemixIcon name="sparkling-line" size={17} />
                   <span className="om-gf-dock-inline-label">{t('Remix')}</span>

@@ -30,6 +30,9 @@ const qualifierTemplates: Record<GameEarningItem['qualifier'], string> = {
   per_year: '{amount}/year',
 };
 
+// Survives the info card closing and reopening, so each game is counted once per page load.
+const reportedNewsGames = new Set<string>();
+
 export type GameEarningsNewsProps = {
   game: GameCard;
   /** Scroll the block into view on mount (deep link `?info=news`). */
@@ -43,20 +46,19 @@ export function GameEarningsNews({ game, focusOnMount = false, onRemix }: GameEa
   const rootRef = useRef<HTMLElement>(null);
   const [sample] = useState(() => sampleEarningsEnabled());
   const items = useMemo(() => earningsForGame(game, { sample }), [game, sample]);
-  const reportedForRef = useRef<string | null>(null);
   const lang = locale === 'zh-CN' ? 'zh-CN' : 'en';
 
   useEffect(() => {
     if (focusOnMount) rootRef.current?.scrollIntoView?.({ block: 'start' });
   }, [focusOnMount]);
 
-  // One exposure per game once at least half of the block is visible.
+  // One exposure per game per page load, once at least half of the block is visible.
   useEffect(() => {
     const node = rootRef.current;
-    if (!node || reportedForRef.current === game.id) return;
+    if (!node || reportedNewsGames.has(game.id)) return;
     const report = () => {
-      if (reportedForRef.current === game.id) return;
-      reportedForRef.current = game.id;
+      if (reportedNewsGames.has(game.id)) return;
+      reportedNewsGames.add(game.id);
       reportGameNewsShown(game, items.length, items.some(item => item.sample));
     };
     if (typeof IntersectionObserver === 'undefined') {
@@ -64,7 +66,7 @@ export function GameEarningsNews({ game, focusOnMount = false, onRemix }: GameEa
       return;
     }
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) {
+      if (entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.5)) {
         report();
         observer.disconnect();
       }
