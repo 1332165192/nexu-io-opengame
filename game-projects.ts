@@ -1,4 +1,5 @@
 /** Shared local Game Studio service. HTTP and MCP operate on the same projects. */
+import { syncPrismGameTemplates } from './shared/prism-game-templates.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile, rename, rm, lstat, realpath, copyFile, access, rmdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -1149,14 +1150,37 @@ export class GameProjects {
   runtimeRoot: string = pluginRoot;
   private pending: Promise<unknown> = Promise.resolve();
   private readonly hosted: HostedGameTemplates;
+  private readonly prismEnvironment?: string;
+  private prismRefresh?: Promise<string>;
+  private lastPrismDirectory?: string;
+  private prismRefreshAt = 0;
   private readonly prewarmQueue: string[] = [];
   private readonly prewarmQueued = new Set<string>();
   private readonly prewarmActive = new Set<string>();
   private readonly prewarmDone = new Set<string>();
   private foregroundActiveCount = 0;
-  constructor(workspace: string, templates = templatesRoot, kits = kitsRoot) {
+  constructor(workspace: string, templates = process.env.OPENGAME_PRISM_TEMPLATE_DIR || templatesRoot, kits = kitsRoot) {
     this.root = path.resolve(workspace, 'games'); this.templates = templates; this.kits = kits;
-    this.hosted = new HostedGameTemplates(path.join(templates, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'));
+    this.prismEnvironment = templates === templatesRoot ? process.env.OPENGAME_PRISM_ENV : undefined;
+    const indexRoot = this.prismEnvironment ? path.join(this.root, '.prism', 'games') : templates;
+    this.hosted = new HostedGameTemplates(path.join(indexRoot, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'), { usePrismBundleIndex: !this.prismEnvironment });
+  }
+  private templateDirectory(): Promise<string> {
+    if (!this.prismEnvironment) return Promise.resolve(this.templates);
+    if (!this.prismRefresh || Date.now() >= this.prismRefreshAt) {
+      this.prismRefreshAt = Infinity;
+      this.prismRefresh = syncPrismGameTemplates(this.prismEnvironment, path.join(this.root, '.prism'))
+        .then(release => {
+          this.prismRefreshAt = Date.now() + 60_000;
+          this.lastPrismDirectory = release.templates;
+          return release.templates;
+        }, error => {
+          this.prismRefreshAt = Date.now() + 5_000;
+          if (this.lastPrismDirectory) return this.lastPrismDirectory;
+          throw error;
+        });
+    }
+    return this.prismRefresh;
   }
   private async runForegroundTemplateDownload<T>(task: () => Promise<T>): Promise<T> {
     this.foregroundActiveCount += 1;
@@ -1241,8 +1265,9 @@ export class GameProjects {
     idPart(id);
     const lower = id.toLowerCase();
     const templateCandidates = lower !== id ? [lower, id] : [id];
-    for (const [root, source] of [[this.root, 'mine'], [this.templates, 'template']] as const) {
+    for (const source of ['mine', 'template'] as const) {
       if (source === 'template' && mineOnly) continue;
+      const root = source === 'mine' ? this.root : await this.templateDirectory();
       for (const candidate of source === 'template' ? templateCandidates : [id]) {
         if (source === 'template' && !isListedGameTemplate(candidate)) continue;
         const dir = path.join(root, candidate);
@@ -1267,17 +1292,21 @@ export class GameProjects {
   }
   async catalog(): Promise<GameCatalog> {
     const games: GameCard[] = [], issues: GameCatalogIssue[] = [];
-    for (const root of [this.templates, this.root]) {
+    const templates = await this.templateDirectory();
+    for (const root of [templates, this.root]) {
       const entries = await readdir(root, { withFileTypes: true }).catch(e => { if (e.code === 'ENOENT') return []; throw e; });
       // One unreadable folder (an interrupted create, a malformed game.json) is reported, not allowed to hide every other game.
       for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith('.')) {
-        if (root === this.templates && !isListedGameTemplate(entry.name)) continue;
+        if (root === templates && !isListedGameTemplate(entry.name)) continue;
         try { games.push(await this.get(entry.name)); }
         catch (error) { issues.push({ id: entry.name, message: (error as Error).message }); }
       }
     }
     games.sort(compareGameCatalogOrder);
-    return issues.length ? { games, issues } : { games };
+    const catalog: GameCatalog = { games };
+    if (issues.length) catalog.issues = issues;
+    if (this.prismEnvironment) catalog.templateSource = 'prism';
+    return catalog;
   }
   /** Run a project-creating step; a failure removes the partly written folder so it never becomes an orphan. */
   private async populate<T>(dir: string, run: () => Promise<T>): Promise<T> {
