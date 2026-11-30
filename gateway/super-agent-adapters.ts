@@ -669,7 +669,8 @@ async function runSingleAcpAttempt(
     });
 
     child.once('error', err => fail(err));
-    child.once('exit', code => {
+    // Wait for `close` instead of `exit` so stderr finishes draining before building the error message.
+    child.once('close', code => {
       void queue.then(() => {
         if (settled) return;
         const msg = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ');
@@ -683,7 +684,7 @@ async function runSingleAcpAttempt(
         protocolVersion: 1,
         clientInfo: { name: 'openmotion_super_agent', version: '1.0.0' },
         clientCapabilities: {},
-      }, 20_000);
+      }, 45_000);
       const caps = initResult?.agentCapabilities ?? {};
       const canLoad = Boolean(caps.loadSession || caps.load_session || caps.sessionCapabilities?.load || caps.sessionCapabilities?.resume);
 
@@ -692,7 +693,7 @@ async function runSingleAcpAttempt(
         replaySuppress = true;
         try {
           const loadMethod = caps.sessionCapabilities?.resume ? 'session/resume' : 'session/load';
-          sessionResult = await request(loadMethod, { sessionId: threadId, cwd, mcpServers }, 20_000);
+          sessionResult = await request(loadMethod, { sessionId: threadId, cwd, mcpServers }, 30_000);
           acpSessionId = threadId;
         } catch {
           acpSessionId = null;
@@ -703,7 +704,7 @@ async function runSingleAcpAttempt(
 
       const isFreshSession = !acpSessionId;
       if (!acpSessionId) {
-        sessionResult = await request('session/new', { cwd, mcpServers }, 25_000);
+        sessionResult = await request('session/new', { cwd, mcpServers }, 45_000);
         acpSessionId = String(sessionResult?.sessionId || '');
         if (!acpSessionId) throw new Error(`${opts.agentDef.label} ACP did not return a sessionId`);
         await callbacks.onThreadId(acpSessionId);

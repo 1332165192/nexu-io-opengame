@@ -6,7 +6,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { execFile, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
-import { adoptAgentProcess, agentInvocation, cmdShellInvocation, resolveCmdShim } from '../gateway/agent-discovery.ts';
+import { adoptAgentProcess, agentInvocation, claudeCliInvocation, cmdShellInvocation, resolveCmdShim } from '../gateway/agent-discovery.ts';
 
 // Verbatim Windows wrappers written by npm's cmd-shim (npm 7+, npm 6, npm 5/yarn classic) and pnpm.
 const NPM7_SHIM = [
@@ -260,4 +260,48 @@ test('cmd.exe fallback children stop their whole process tree on Windows only', 
   const exited = Object.assign(fake(), { pid: 7, exitCode: 0, kill: () => { fallbackKills++; return false; } }) as unknown as ChildProcess;
   adoptAgentProcess(exited, { windowsVerbatimArguments: true }, 'win32', pid => { killed.push(pid); }).kill();
   assert.deepEqual(killed, [4321]);
+});
+
+test('cmd-shim resolves Scoop absolute executables and nested bundled-Node wrappers without cmd.exe', async t => {
+  const root = await fixture(t, [
+    'apps/claude/current/claude.exe',
+    'versions/2026.11/node.exe',
+    'versions/2026.11/index.js',
+  ]);
+  const scoopExe = path.join(root, 'apps', 'claude', 'current', 'claude.exe');
+  const scoopShim = await writeShim(root, 'claude.cmd', `@"${scoopExe}" %*\r\n`);
+  assert.deepEqual(await agentInvocation(scoopShim, ['--version'], { allowShell: true }), {
+    bin: scoopExe,
+    args: ['--version'],
+  });
+
+  const nestedNodeShim = await writeShim(
+    root,
+    'cursor-agent.cmd',
+    '@echo off\r\n"%~dp0\\versions\\2026.11\\node.exe" "%~dp0\\versions\\2026.11\\index.js" %*\r\n',
+  );
+  assert.deepEqual(await agentInvocation(nestedNodeShim, ['acp'], { allowShell: true }), {
+    bin: process.execPath,
+    args: [path.join(root, 'versions', '2026.11', 'index.js'), 'acp'],
+  });
+});
+
+test('claudeCliInvocation keeps --append-system-prompt on standard shims and moves multi-line instructions to stdin on custom Windows wrappers', async t => {
+  const root = await fixture(t, ['node_modules/@anthropic-ai/claude-code/cli.js']);
+  const standardShim = await writeShim(root, 'claude.cmd', NPM5_SHIM);
+  const instructions = 'Line 1 instructions\nLine 2 with 100% accuracy!';
+  const baseArgs = ['-p', '--output-format', 'stream-json'];
+
+  const standard = await claudeCliInvocation(standardShim, baseArgs, instructions, 'Build a puzzle game');
+  assert.equal(standard.command.bin, process.execPath);
+  assert.equal(standard.command.spawnOptions, undefined);
+  assert.ok(standard.command.args.includes('--append-system-prompt'));
+  assert.equal(standard.stdinPrompt, 'Build a puzzle game');
+
+  // Custom CALL wrapper cannot be unwrapped statically and forces the cmd.exe fallback, which rejects multi-line argv.
+  const customShim = await writeShim(root, 'custom-claude.cmd', '@echo off\r\ncall "C:\\Tools\\claude\\run.bat" %*\r\n');
+  const fallback = await claudeCliInvocation(customShim, baseArgs, instructions, 'Build a puzzle game');
+  assert.deepEqual(fallback.command.spawnOptions, { windowsVerbatimArguments: true });
+  assert.ok(!fallback.command.args.join(' ').includes('--append-system-prompt'));
+  assert.match(fallback.stdinPrompt, /<openmotion-system-instructions>[\s\S]*Line 2 with 100% accuracy![\s\S]*<\/openmotion-system-instructions>\n\nBuild a puzzle game/);
 });

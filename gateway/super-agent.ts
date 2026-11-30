@@ -98,7 +98,7 @@ import { resolveProviderSetupEntry, type ProviderSetupEntry } from '../shared/wo
 import { getWorkflow, workflowNames, workflowSections } from '../shared/workflow.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { accountMediaState } from './account-media.ts';
-import { adoptAgentProcess, agentInvocation, normalizeAgentModels } from './agent-discovery.ts';
+import { adoptAgentProcess, agentInvocation, claudeCliInvocation, normalizeAgentModels } from './agent-discovery.ts';
 import { agentRuntimesFor, isLocalDirectEnabled } from './agent-runtimes.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
@@ -1534,6 +1534,8 @@ function upsertChatArtifact(
   return stored;
 }
 
+const STALE_THREAD_RESUME_RE = /(?:thread|session|conversation|rollout).*(?:not found|missing|does not exist|expired|invalid|unknown)|(?:no conversation found|no rollout found|could not resume|failed to resume|cannot resume)/i;
+
 const defaultClaudeRunner: ClaudeTurnRunner = async ({
   bin,
   cwd,
@@ -1547,7 +1549,7 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
   signal,
 }) => {
   signal.throwIfAborted();
-  const args = [
+  const baseArgs = [
     '-p',
     '--output-format', 'stream-json',
     '--verbose',
@@ -1555,13 +1557,14 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
     '--mcp-config', mcpConfigPath,
     '--strict-mcp-config',
     '--allowedTools', 'mcp__openmotion__*',
-    '--append-system-prompt', instructions,
     ...(model ? ['--model', model] : []),
     ...(reasoning && reasoning !== 'default' ? ['--effort', reasoning] : []),
     ...(threadId ? ['--resume', threadId] : []),
   ];
   // Windows npm installs expose claude.cmd, which Node refuses to spawn directly (spawn EINVAL).
-  const command = await agentInvocation(bin, args, { allowShell: true });
+  // Custom batch wrappers that fall back to cmd.exe cannot pass multi-line `--append-system-prompt`,
+  // so `claudeCliInvocation` transparently carries instructions on stdin on that fallback path.
+  const { command, stdinPrompt } = await claudeCliInvocation(bin, baseArgs, instructions, prompt);
   signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
     const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
@@ -1623,7 +1626,7 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
       }, fail);
     });
     child.stdin.on('error', () => {});
-    child.stdin.end(prompt);
+    child.stdin.end(stdinPrompt);
   });
 };
 
@@ -3694,9 +3697,29 @@ export class SuperAgentConversations {
       carriedHistory = conversationDigest(active.chat);
       active.chat.threadId = undefined;
     }
-    const result = active.chat.threadId
-      ? await resumeThreadWithRetry()
-      : await rpc.request('thread/start', { ...options, dynamicTools });
+    let result: any;
+    if (active.chat.threadId) {
+      try {
+        result = await resumeThreadWithRetry();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const category = superAgentError(error);
+        const canRestartFresh = !active.stopped
+          && !signal?.aborted
+          && STALE_THREAD_RESUME_RE.test(message)
+          && category !== 'ABORTED'
+          && category !== 'AUTH_ERROR'
+          && category !== 'RATE_LIMITED'
+          && category !== 'PROCESS_EXITED'
+          && category !== 'SPAWN_FAILED';
+        if (!canRestartFresh) throw error;
+        carriedHistory = conversationDigest(active.chat);
+        active.chat.threadId = undefined;
+        result = await rpc.request('thread/start', { ...options, dynamicTools });
+      }
+    } else {
+      result = await rpc.request('thread/start', { ...options, dynamicTools });
+    }
     if (!result || active.stopped) {
       rpc.close();
       return;
@@ -4404,21 +4427,30 @@ export class SuperAgentConversations {
       activeReasoningStart = 0;
     };
 
-    try {
+    const executeClaude = async (resumeThreadId: string | undefined, turnPrompt: string) => {
+      let sawProgress = false;
       const runner = this.options.runClaude ?? defaultClaudeRunner;
-      await runner({
-        bin,
-        cwd,
-        prompt: fullPrompt,
-        model: active.chat.model && active.chat.model !== 'default' ? active.chat.model : undefined,
-        reasoning: active.chat.reasoning && active.chat.reasoning !== 'default' ? active.chat.reasoning : undefined,
-        threadId: active.chat.threadId,
-        mcpConfigPath,
-        instructions: isCoding ? CODING_AGENT_INSTRUCTIONS : CLAUDE_SUPER_AGENT_INSTRUCTIONS,
-        signal: active.abortController!.signal,
-        onEvent: async event => {
-          if (active.stopped || active.deleted) return;
-          if (event.type === 'system' && typeof event.session_id === 'string') {
+      try {
+        await runner({
+          bin,
+          cwd,
+          prompt: turnPrompt,
+          model: active.chat.model && active.chat.model !== 'default' ? active.chat.model : undefined,
+          reasoning: active.chat.reasoning && active.chat.reasoning !== 'default' ? active.chat.reasoning : undefined,
+          threadId: resumeThreadId,
+          mcpConfigPath,
+          instructions: isCoding ? CODING_AGENT_INSTRUCTIONS : CLAUDE_SUPER_AGENT_INSTRUCTIONS,
+          signal: active.abortController!.signal,
+          onEvent: async event => {
+            if (active.stopped || active.deleted) return;
+            if (
+              event.type === 'assistant'
+              || (event.type === 'stream_event' && (event.event?.type === 'content_block_start' || event.event?.type === 'content_block_delta'))
+              || event.type === 'user'
+            ) {
+              sawProgress = true;
+            }
+            if (event.type === 'system' && typeof event.session_id === 'string') {
             active.chat.threadId = event.session_id;
             this.updateActivity(active, { phase: 'thinking' }, false);
             void this.persist(active, true);
@@ -4622,6 +4654,26 @@ export class SuperAgentConversations {
           }
         },
       });
+      } catch (error) {
+        if (!sawProgress && resumeThreadId && !active.stopped && !active.abortController?.signal.aborted) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (STALE_THREAD_RESUME_RE.test(message)) {
+            const digest = conversationDigest(active.chat);
+            active.chat.threadId = undefined;
+            await this.persist(active, true);
+            const fallbackPrompt = digest
+              ? `<openmotion-compacted-history>\nThis conversation continues in a new Agent session because the previous session could not be resumed. Earlier messages:\n${digest}\n</openmotion-compacted-history>\n\n${turnPrompt}`
+              : turnPrompt;
+            await executeClaude(undefined, fallbackPrompt);
+            return;
+          }
+        }
+        throw error;
+      }
+    };
+
+    try {
+      await executeClaude(active.chat.threadId, fullPrompt);
       if (!active.stopped) {
         await this.stop(active.chat.id, undefined, 'idle');
       }
@@ -6069,7 +6121,8 @@ export class SuperAgentConversations {
     active.abortController?.abort();
     const initialRpc = active.rpc;
     const rpcClosePromise = closeRpcAndWait(initialRpc);
-    if (!error && state === 'idle' && !active.deleted) {
+    const isTimeout = Boolean(error) && superAgentError(error) === 'TIMEOUT';
+    if (((!error && state === 'idle') || isTimeout) && !active.deleted) {
       const games = gameProjectsFor(this.store.directory);
       const candidateGameIds = new Set<string>([
         ...(active.writtenGameCodeIds ?? []),
@@ -6081,10 +6134,12 @@ export class SuperAgentConversations {
         const wroteRunnable = Boolean(active.writtenGameCodeIds?.has(gameId));
         const wroteAnyFiles = Boolean(active.wroteGameFilesIds?.has(gameId));
         const alreadyPresentedThisTurn = Boolean(active.presentedArtifactIds?.has(artifactId));
+        // On timeout, only promote/present games that actually received runnable code or updates during this turn.
+        if (isTimeout && !wroteRunnable && !alreadyPresentedThisTurn && !(wroteAnyFiles && Boolean(existing))) continue;
         let game = await games.get(gameId).catch(() => null);
         if (!game) continue;
-        // Promote workspace games left in `building` only when this turn wrote runnable code, explicitly presented the game, or wrote follow-up files to an existing delivered game.
-        if (game.source === 'mine' && game.status === 'building' && (wroteRunnable || alreadyPresentedThisTurn || (wroteAnyFiles && Boolean(existing)))) {
+        // Promote workspace games left in `draft` or `building` only when this turn wrote runnable code, explicitly presented the game, or wrote follow-up files to an existing delivered game.
+        if (game.source === 'mine' && (game.status === 'building' || game.status === 'draft') && (wroteRunnable || alreadyPresentedThisTurn || (wroteAnyFiles && Boolean(existing)))) {
           game = await games.status(gameId, 'ready').catch(() => game);
         }
         if (!wroteRunnable && existing && existing.revision === String(game.updatedAt || '') && existing.buildPhase === 'ready') continue;
