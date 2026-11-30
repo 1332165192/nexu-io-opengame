@@ -3,8 +3,10 @@ import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameCard } from '../../../../shared/game-contract';
+import { attributedEntryId, currentProductId } from '../../../../shared/product-identity';
 import { I18nProvider } from '../../i18n/I18n';
-import { GameFeedStage } from './GameFeedStage';
+import { BLACK_FRIDAY_ENDS_AT, BLACK_FRIDAY_STARTS_AT } from '../campaignAttribution';
+import { FEED_HIGH_INTENT_PLAY_MS, GameFeedStage } from './GameFeedStage';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -612,6 +614,131 @@ describe('GameFeedStage', () => {
       }
       vi.useRealTimers();
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('unlocks 1-Click Remix & Sign In and Black Friday 50% Off countdown nudges after sustained play or switching games', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BLACK_FRIDAY_STARTS_AT + 60 * 60 * 1000);
+    const iframeRef = createRef<HTMLIFrameElement>();
+    const onRemix = vi.fn();
+
+    try {
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={sampleGame({ id: 'feed-first', source: 'template', external: undefined })}
+              totalPoolCount={120}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              canRemix
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+              onRemix={onRemix}
+            >
+              <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+      });
+
+      // Advance past high-intent play threshold (15s) -> conversion slides unlock
+      await act(async () => {
+        vi.advanceTimersByTime(FEED_HIGH_INTENT_PLAY_MS + 100);
+      });
+
+      const carousel = container.querySelector<HTMLElement>('.om-gf-nudge-carousel');
+      expect(carousel).not.toBeNull();
+      const dots = [...carousel!.querySelectorAll<HTMLButtonElement>('.om-gf-nudge-dot')];
+      expect(dots.length).toBeGreaterThanOrEqual(4);
+
+      // Select Remix conversion slide -> label + clicking invokes onRemix
+      const remixDot = dots.find(dot => dot.getAttribute('aria-label') === '1-Click Remix & Sign In')!;
+      expect(remixDot).toBeTruthy();
+      await act(async () => {
+        remixDot.click();
+      });
+      expect(carousel?.getAttribute('data-nudge-id')).toBe('remix-convert');
+      expect(carousel?.getAttribute('data-tone')).toBe('accent');
+      expect(carousel?.textContent).toContain('1-Click Remix & Sign In');
+      await act(async () => {
+        carousel!.querySelector<HTMLButtonElement>('button.om-gf-nudge-slide')!.click();
+      });
+      expect(onRemix).toHaveBeenCalledTimes(1);
+
+      // Select Black Friday countdown slide -> carries canonical campaignAttribution params & live HH:MM:SS badge
+      const bfDot = dots.find(dot => dot.getAttribute('aria-label') === 'Black Friday 50% Off')!;
+      expect(bfDot).toBeTruthy();
+      await act(async () => {
+        bfDot.click();
+      });
+      expect(carousel?.getAttribute('data-nudge-id')).toBe('black-friday');
+      expect(carousel?.getAttribute('data-tone')).toBe('campaign');
+      const bfLink = carousel!.querySelector<HTMLAnchorElement>('a.om-gf-nudge-slide')!;
+      expect(bfLink).toBeTruthy();
+      expect(bfLink.querySelector('.om-gf-nudge-badge')?.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+      const parsed = new URL(bfLink.href);
+      expect(parsed.origin + parsed.pathname).toBe('https://open-design.ai/pricing/');
+      expect(parsed.searchParams.get('od_origin')).toBe(currentProductId());
+      expect(parsed.searchParams.get('od_entry_source')).toBe('bf_banner');
+      expect(parsed.searchParams.get('od_placement_id')).toBe('gui__studio__game__all');
+      expect(parsed.searchParams.get('od_campaign_id')).toBe('black_friday_2026');
+      const entryParam = parsed.searchParams.get('od_entry_id')!;
+      const rawUuid = currentProductId() === 'opengame' ? entryParam.slice('opengame-'.length) : entryParam;
+      expect(entryParam).toBe(attributedEntryId(rawUuid));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('unlocks conversion nudges on game switch and hides the Black Friday slide after BLACK_FRIDAY_ENDS_AT', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BLACK_FRIDAY_ENDS_AT + 1000);
+    const iframeRef = createRef<HTMLIFrameElement>();
+    const onRemix = vi.fn();
+
+    try {
+      const renderGame = async (id: string) => {
+        await act(async () => {
+          root.render(
+            <I18nProvider initialLocale="en">
+              <GameFeedStage
+                game={sampleGame({ id, source: 'template', external: undefined })}
+                totalPoolCount={120}
+                transitionDirection={null}
+                iframeRef={iframeRef}
+                canRemix
+                onNext={() => {}}
+                onPrevious={() => {}}
+                onReplay={() => {}}
+                onRemix={onRemix}
+              >
+                <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+              </GameFeedStage>
+            </I18nProvider>,
+          );
+          await Promise.resolve();
+        });
+      };
+
+      await renderGame('feed-game-a');
+      await act(async () => {
+        vi.advanceTimersByTime(2300);
+      });
+      // Switch to a second game -> immediately unlocks Remix nudge without waiting 15s
+      await renderGame('feed-game-b');
+
+      const carousel = container.querySelector<HTMLElement>('.om-gf-nudge-carousel')!;
+      expect(carousel).not.toBeNull();
+      const dotLabels = [...carousel.querySelectorAll<HTMLButtonElement>('.om-gf-nudge-dot')]
+        .map(dot => dot.getAttribute('aria-label'));
+      expect(dotLabels).toContain('1-Click Remix & Sign In');
+      expect(dotLabels).not.toContain('Black Friday 50% Off');
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

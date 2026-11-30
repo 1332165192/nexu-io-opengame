@@ -966,7 +966,7 @@
   background: var(--motion-raised);
   color: var(--motion-strong);
   box-shadow: var(--motion-shadow-md);
-  max-width: min(312px, calc(100% - 24px));
+  max-width: min(360px, calc(100% - 24px));
   transition:
     background var(--motion-duration-normal) var(--motion-ease-out),
     color var(--motion-duration-normal) var(--motion-ease-out);
@@ -984,6 +984,11 @@
 
 .om-gf-nudge-carousel[data-tone="accent"] {
   background: color-mix(in srgb, var(--motion-accent) 14%, var(--motion-raised));
+  color: var(--motion-strong);
+}
+
+.om-gf-nudge-carousel[data-tone="campaign"] {
+  background: color-mix(in srgb, var(--motion-warning) 16%, var(--motion-raised));
   color: var(--motion-strong);
 }
 

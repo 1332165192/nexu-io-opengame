@@ -31,7 +31,11 @@
     "Loading external game…": "正在加载外部游戏…",
     "First-time download · cached after load": "首次游玩需下载，加载后本地缓存",
     "Retrying download…": "正在重新尝试下载…",
-    "External site may be slow or unreachable": "外部站点可能响应较慢或暂不可达"
+    "External site may be slow or unreachable": "外部站点可能响应较慢或暂不可达",
+    "1-Click Remix & Sign In": "一键复刻并登录",
+    "1-Click Remix": "一键复刻",
+    "Sign in to save & remix": "登录以保存并复刻",
+    "Black Friday 50% Off · Ends in {time}": "黑五 5 折 · 距结束 {time}"
   },
   "ja": {
     "Previous game": "前のゲーム",
@@ -65,7 +69,11 @@
     "Loading external game…": "外部ゲームを読み込み中…",
     "First-time download · cached after load": "初回のみダウンロード・次回以降はキャッシュを使用",
     "Retrying download…": "ダウンロードを再試行中…",
-    "External site may be slow or unreachable": "外部サイトの応答が遅いか接続できない可能性があります"
+    "External site may be slow or unreachable": "外部サイトの応答が遅いか接続できない可能性があります",
+    "1-Click Remix & Sign In": "ワンクリックでリミックス＆サインイン",
+    "1-Click Remix": "ワンクリックリミックス",
+    "Sign in to save & remix": "サインインして保存・リミックス",
+    "Black Friday 50% Off · Ends in {time}": "ブラックフライデー 50% オフ · 終了まで {time}"
   },
   "ko": {
     "Previous game": "이전 게임",
@@ -99,7 +107,11 @@
     "Loading external game…": "외부 게임 불러오는 중…",
     "First-time download · cached after load": "첫 실행 시 다운로드 · 이후 로컬 캐시 사용",
     "Retrying download…": "다운로드 다시 시도 중…",
-    "External site may be slow or unreachable": "외부 사이트 응답이 느리거나 연결할 수 없습니다"
+    "External site may be slow or unreachable": "외부 사이트 응답이 느리거나 연결할 수 없습니다",
+    "1-Click Remix & Sign In": "원클릭 리믹스 및 로그인",
+    "1-Click Remix": "원클릭 리믹스",
+    "Sign in to save & remix": "로그인하여 저장 및 리믹스",
+    "Black Friday 50% Off · Ends in {time}": "블랙프라이데이 50% 할인 · 종료까지 {time}"
   },
   "de": {
     "Previous game": "Vorheriges Spiel",
@@ -133,7 +145,11 @@
     "Loading external game…": "Externes Spiel wird geladen…",
     "First-time download · cached after load": "Erstmaliger Download · danach zwischengespeichert",
     "Retrying download…": "Download wird erneut versucht…",
-    "External site may be slow or unreachable": "Externe Seite ist möglicherweise langsam oder nicht erreichbar"
+    "External site may be slow or unreachable": "Externe Seite ist möglicherweise langsam oder nicht erreichbar",
+    "1-Click Remix & Sign In": "1-Klick-Remix & Anmelden",
+    "1-Click Remix": "1-Klick-Remix",
+    "Sign in to save & remix": "Zum Speichern & Remixen anmelden",
+    "Black Friday 50% Off · Ends in {time}": "Black Friday 50 % Rabatt · Endet in {time}"
   },
   "fr": {
     "Previous game": "Jeu précédent",
@@ -167,7 +183,11 @@
     "Loading external game…": "Chargement du jeu externe…",
     "First-time download · cached after load": "Premier téléchargement · mis en cache ensuite",
     "Retrying download…": "Nouvelle tentative de téléchargement…",
-    "External site may be slow or unreachable": "Le site externe peut être lent ou inaccessible"
+    "External site may be slow or unreachable": "Le site externe peut être lent ou inaccessible",
+    "1-Click Remix & Sign In": "Remix en 1 clic et connexion",
+    "1-Click Remix": "Remix en 1 clic",
+    "Sign in to save & remix": "Connectez-vous pour enregistrer et remixer",
+    "Black Friday 50% Off · Ends in {time}": "Black Friday -50 % · Fin dans {time}"
   },
   "ru": {
     "Previous game": "Предыдущая игра",
@@ -201,7 +221,11 @@
     "Loading external game…": "Загрузка внешней игры…",
     "First-time download · cached after load": "Первая загрузка · затем кэшируется локально",
     "Retrying download…": "Повторная попытка загрузки…",
-    "External site may be slow or unreachable": "Внешний сайт отвечает медленно или недоступен"
+    "External site may be slow or unreachable": "Внешний сайт отвечает медленно или недоступен",
+    "1-Click Remix & Sign In": "Ремикс в 1 клик и вход",
+    "1-Click Remix": "Ремикс в 1 клик",
+    "Sign in to save & remix": "Войдите, чтобы сохранить и ремиксить",
+    "Black Friday 50% Off · Ends in {time}": "Чёрная пятница −50% · До конца {time}"
   },
   "es": {
     "Previous game": "Juego anterior",
@@ -235,7 +259,11 @@
     "Loading external game…": "Cargando juego externo…",
     "First-time download · cached after load": "Primera descarga · se guarda en caché después",
     "Retrying download…": "Reintentando descarga…",
-    "External site may be slow or unreachable": "El sitio externo puede ser lento o inaccesible"
+    "External site may be slow or unreachable": "El sitio externo puede ser lento o inaccesible",
+    "1-Click Remix & Sign In": "Remix en 1 clic e iniciar sesión",
+    "1-Click Remix": "Remix en 1 clic",
+    "Sign in to save & remix": "Inicia sesión para guardar y remixar",
+    "Black Friday 50% Off · Ends in {time}": "Black Friday 50 % dto. · Termina en {time}"
   },
   "pt-BR": {
     "Previous game": "Jogo anterior",
@@ -269,7 +297,11 @@
     "Loading external game…": "Carregando jogo externo…",
     "First-time download · cached after load": "Primeiro download · fica em cache depois",
     "Retrying download…": "Tentando baixar novamente…",
-    "External site may be slow or unreachable": "O site externo pode estar lento ou inacessível"
+    "External site may be slow or unreachable": "O site externo pode estar lento ou inacessível",
+    "1-Click Remix & Sign In": "Remix em 1 clique e entrar",
+    "1-Click Remix": "Remix em 1 clique",
+    "Sign in to save & remix": "Entre para salvar e remixar",
+    "Black Friday 50% Off · Ends in {time}": "Black Friday 50% off · Termina em {time}"
   },
   "it": {
     "Previous game": "Gioco precedente",
@@ -303,7 +335,11 @@
     "Loading external game…": "Caricamento gioco esterno…",
     "First-time download · cached after load": "Primo download · salvato in cache dopo il caricamento",
     "Retrying download…": "Nuovo tentativo di download…",
-    "External site may be slow or unreachable": "Il sito esterno potrebbe essere lento o non raggiungibile"
+    "External site may be slow or unreachable": "Il sito esterno potrebbe essere lento o non raggiungibile",
+    "1-Click Remix & Sign In": "Remix in 1 clic e accedi",
+    "1-Click Remix": "Remix in 1 clic",
+    "Sign in to save & remix": "Accedi per salvare e remixare",
+    "Black Friday 50% Off · Ends in {time}": "Black Friday 50% off · Scade tra {time}"
   },
   "tr": {
     "Previous game": "Önceki oyun",
@@ -337,6 +373,10 @@
     "Loading external game…": "Harici oyun yükleniyor…",
     "First-time download · cached after load": "İlk açılışta indirilir · sonrasında önbellekten açılır",
     "Retrying download…": "İndirme yeniden deneniyor…",
-    "External site may be slow or unreachable": "Harici site yavaş veya erişilemiyor olabilir"
+    "External site may be slow or unreachable": "Harici site yavaş veya erişilemiyor olabilir",
+    "1-Click Remix & Sign In": "Tek Tıkla Kopyala ve Giriş Yap",
+    "1-Click Remix": "Tek Tıkla Kopyala",
+    "Sign in to save & remix": "Kaydetmek ve kopyalamak için giriş yap",
+    "Black Friday 50% Off · Ends in {time}": "Black Friday %50 İndirim · Bitiş {time}"
   }
 }

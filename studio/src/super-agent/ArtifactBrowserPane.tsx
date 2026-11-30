@@ -1097,6 +1097,7 @@ function GameProjectArtifactView({
   onFeedReplay,
   onFeedRemix,
   onFeedShare,
+  onFeedSignIn,
   audioMuted = false,
   audioVolume = 1,
   onChangeAudioPref,
@@ -1132,6 +1133,7 @@ function GameProjectArtifactView({
   onFeedReplay?: () => void;
   onFeedRemix?: () => void;
   onFeedShare?: () => void;
+  onFeedSignIn?: () => void;
   audioMuted?: boolean;
   audioVolume?: number;
   onChangeAudioPref?: (next: GameAudioPref) => void;
@@ -1499,6 +1501,7 @@ function GameProjectArtifactView({
         onReplay={onFeedReplay ?? (() => {})}
         onRemix={onFeedRemix}
         onShare={onFeedShare}
+        onSignIn={onFeedSignIn}
         onGameUpdated={gameFeed.onGameUpdated}
       />
     );
@@ -4301,6 +4304,7 @@ export function ArtifactBrowserPane({
                 }).catch(() => {});
               }
             }}
+            onFeedSignIn={onOpenAccountSettings}
             audioMuted={gameAudioMuted}
             audioVolume={gameAudioVolume}
             onChangeAudioPref={applyGameAudioPref}

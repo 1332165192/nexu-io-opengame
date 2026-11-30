@@ -18,6 +18,7 @@ import { ExecutionTimeline, formatElapsedDuration, SuperAgentLiveProgressDock } 
 import { SimpleMarkdown } from './SimpleMarkdown';
 import { DEFAULT_MODE_COMPOSER_OPTIONS, getModeComposerPlaceholder } from './ModeComposerControls';
 import { SUPER_AGENT_MODES } from './ModeResourceShowcase';
+import { ConversationStream } from './ConversationStream';
 import { ArtifactBrowserPane } from './ArtifactBrowserPane';
 import { resetGamePublishStore } from './gamePublish/gamePublishStore';
 import { clearSuperAgentCache, peekCachedSuperAgentChat } from './superAgentClient';
@@ -4121,65 +4122,46 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
 });
 
-it('forwards explicit composer parameter overrides when remixing a local built-in game template', async () => {
-  const REMIX_CHAT_ID = '22222222-2222-2222-2222-222222222222';
+it('creates a playable copy directly on 1-click Remix from a built-in template tile and from the viewer feed', async () => {
   const REMIXED_GAME_ID = '33333333-3333-3333-3333-333333333333';
+  const FEED_REMIXED_GAME_ID = '44444444-4444-4444-4444-444444444444';
   const localTemplate = {
     id: 'local-lantern-hop',
     title: 'Lantern Hop',
     description: 'Leap across lantern rooftops at dusk.',
-    genre: 'platformer',
-    style: 'illustrated',
-    setting: 'fantasy',
+    genre: 'platformer' as const,
+    style: 'illustrated' as const,
+    setting: 'fantasy' as const,
     multiplayer: false,
     maxPlayers: 1,
-    orientation: 'landscape',
+    orientation: 'landscape' as const,
     playableAd: false,
-    status: 'published',
+    status: 'published' as const,
     cover: '/games/local-lantern-hop/cover.png',
     playUrl: '/motion-api/games/local-lantern-hop/play/index.html',
     plays: 120,
     likes: 12,
     dislikes: 0,
-    reaction: 0,
+    reaction: 0 as const,
     favorite: false,
-    source: 'template',
+    source: 'template' as const,
     remixOf: null,
     controls: '',
     createdAt: '2026-11-22T00:00:00.000Z',
     updatedAt: '2026-11-22T00:00:00.000Z',
   };
   let remixEndpointCalls = 0;
-  let remixRequestBody: any = null;
-  let turnBody: any = null;
-  const createdChat: SuperAgentChat = {
-    id: REMIX_CHAT_ID,
-    title: 'Remix · Lantern Hop',
-    engine: 'codex',
-    model: 'gpt-5',
-    intent: 'game',
-    permissionMode: 'auto',
-    createdAt: 1000,
-    updatedAt: 1000,
-    state: 'idle',
-    messages: [],
-    artifacts: [],
-    approvals: [],
-  };
+  let releaseFirstRemix!: () => void;
+  const firstRemixPending = new Promise<void>(resolve => {
+    releaseFirstRemix = resolve;
+  });
 
   const jsonResponse = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const origFetch = globalThis.fetch;
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method || 'GET').toUpperCase();
-    if (url.includes('/motion-api/super-agent/chats') && method === 'POST' && !url.includes('/turn')) {
-      return jsonResponse({ conversation: createdChat });
-    }
-    if (url.includes(`/motion-api/super-agent/chats/${REMIX_CHAT_ID}/turn`) && method === 'POST') {
-      turnBody = JSON.parse(String(init?.body ?? '{}'));
-      return jsonResponse({ conversation: { ...createdChat, state: 'running' } });
-    }
-    if (url.includes(`/motion-api/super-agent/chats/${REMIX_CHAT_ID}`)) return jsonResponse({ conversation: createdChat });
     if (url.includes('/motion-api/super-agent/chats')) return jsonResponse({ conversations: [] });
     if (url.includes('/motion-api/super-agent/resources')) return jsonResponse({ items: [], counts: { assets: 0, designProjects: 0, motionProjects: 0, brandKits: 0, templates: 0, skills: 0, total: 0 } });
     if (url.includes('/settings/agents')) {
@@ -4200,181 +4182,21 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
     }
     if (url.endsWith('/motion-api/games/local-lantern-hop/remix') && method === 'POST') {
       remixEndpointCalls += 1;
-      remixRequestBody = JSON.parse(String(init?.body ?? '{}'));
+      if (remixEndpointCalls === 1) {
+        await firstRemixPending;
+      }
+      const id = remixEndpointCalls === 1 ? REMIXED_GAME_ID : FEED_REMIXED_GAME_ID;
       return jsonResponse({
         game: {
           ...localTemplate,
-          ...remixRequestBody,
-          id: REMIXED_GAME_ID,
-          source: 'mine',
-          remixOf: localTemplate.id,
-          playUrl: `/motion-api/games/${REMIXED_GAME_ID}/play/index.html`,
-        },
-        agentInstruction: 'Use openmotion_game_* tools to remix Lantern Hop.',
-      });
-    }
-    if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
-    return jsonResponse({});
-  });
-
-  await act(async () => {
-    root.render(
-      <I18nProvider initialLocale="en">
-        <SuperAgentWorkspace
-          active
-          chatId={null}
-          requestedMode="game"
-          onChatIdChange={vi.fn()}
-          onOpenDesignProject={vi.fn()}
-          onOpenMotionProject={vi.fn()}
-          onOpenAsset={vi.fn()}
-          onOpenBrandKit={vi.fn()}
-          onOpenAgentSettings={vi.fn()}
-          onOpenMcp={vi.fn()}
-        />
-      </I18nProvider>,
-    );
-  });
-  await flush();
-  await flush();
-
-  // Filter to Platformer so the local template is immediately visible and click Remix
-  const platformerTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
-    .find(tab => tab.textContent?.includes('Platformer'))!;
-  await act(async () => platformerTab.click());
-  await flush();
-
-  const localRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-remix[aria-label="Remix: Lantern Hop"]')!;
-  expect(localRemixBtn).toBeTruthy();
-  await act(async () => localRemixBtn.click());
-  await flush();
-
-  // Top bar stays neutral until the user explicitly chooses overrides
-  const topBar = container.querySelector('.om-sa-composer-top-bar')!;
-  expect(topBar.querySelectorAll('[data-active]').length).toBe(0);
-
-  // Pick Art style = Pixel art and Screen layout = Portrait as remix overrides
-  const styleTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Art style'))!;
-  await act(async () => styleTrigger.click());
-  await flush();
-  const pixelOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-art-option')].find(b => b.textContent?.includes('Pixel art'))!;
-  await act(async () => pixelOption.click());
-  await flush();
-
-  const layoutTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Screen layout'))!;
-  await act(async () => layoutTrigger.click());
-  await flush();
-  const portraitOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-choice-row')].find(b => b.textContent?.includes('Portrait'))!;
-  await act(async () => portraitOption.click());
-  await flush();
-
-  // Send the editable default prompt and forward explicit overrides in the hidden instructions and context tags.
-  const sendBtn = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
-  expect(sendBtn.disabled).toBe(false);
-  await act(async () => sendBtn.click());
-  await flush();
-
-  expect(remixEndpointCalls).toBe(1);
-  expect(remixRequestBody).toEqual({ style: 'pixel', orientation: 'portrait' });
-  expect(turnBody?.text).toBe('Make a game based on Lantern Hop.');
-  expect(turnBody?.hiddenInstructions).toContain('Requested remix overrides: Style: Pixel art, Layout: Portrait (9:16).');
-  expect(turnBody?.hiddenInstructions).toContain('style=pixel');
-  expect(turnBody?.hiddenInstructions).toContain('orientation=portrait 9:16');
-  expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toContain('Pixel art');
-  expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toContain('9:16');
-  expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toContain('Remix · Lantern Hop');
-});
-
-it('sends built-in template instant-delivery vs in-place-edit inference signals when remixing without custom overrides', async () => {
-  const REMIXED_GAME_ID = 'remixed-sky-lantern-as-is';
-  const localTemplate = {
-    id: 'local-sky-lantern-dash',
-    title: 'Sky Lantern Dash',
-    description: 'Bounce between glowing paper lanterns.',
-    controls: 'Tap or press Space to jump between lanterns.',
-    genre: 'platformer' as const,
-    style: '3d' as const,
-    setting: 'fantasy' as const,
-    orientation: 'landscape' as const,
-    multiplayer: false,
-    maxPlayers: 1,
-    status: 'published' as const,
-    cover: '/games/local-sky-lantern-dash/cover.png',
-    playUrl: '/motion-api/games/local-sky-lantern-dash/play/index.html',
-    plays: 120,
-    likes: 12,
-    dislikes: 0,
-    reaction: 0 as const,
-    favorite: false,
-    source: 'template' as const,
-    remixOf: null,
-    createdAt: '2026-11-20T00:00:00.000Z',
-    updatedAt: '2026-11-20T00:00:00.000Z',
-  };
-  let turnBody: any = null;
-  let remixRequestBody: any = null;
-  const createdChat: SuperAgentChat = {
-    id: CHAT_ID,
-    title: 'Remix · Sky Lantern Dash',
-    engine: 'codex',
-    model: 'gpt-5',
-    intent: 'game',
-    permissionMode: 'auto',
-    createdAt: 1000,
-    updatedAt: 1000,
-    state: 'idle',
-    messages: [],
-    artifacts: [],
-    approvals: [],
-  };
-
-  const jsonResponse = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    const method = (init?.method || 'GET').toUpperCase();
-    if (url.includes('/motion-api/super-agent/chats') && method === 'POST' && !url.includes('/turn')) {
-      return jsonResponse({ conversation: createdChat }, 201);
-    }
-    if (url.includes(`/motion-api/super-agent/chats/${CHAT_ID}/turn`) && method === 'POST') {
-      turnBody = JSON.parse(String(init?.body ?? '{}'));
-      return jsonResponse({ conversation: { ...createdChat, state: 'running' } });
-    }
-    if (url.includes(`/motion-api/super-agent/chats/${CHAT_ID}`)) return jsonResponse({ conversation: createdChat });
-    if (url.includes('/motion-api/super-agent/chats')) return jsonResponse({ conversations: [] });
-    if (url.includes('/motion-api/super-agent/resources')) {
-      return jsonResponse({ items: [], counts: { assets: 0, designProjects: 0, motionProjects: 0, brandKits: 0, templates: 0, skills: 0, total: 0 } });
-    }
-    if (url.includes('/settings/agents')) {
-      return jsonResponse({ agents: [{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [{ id: 'gpt-5', label: 'GPT-5', reasoning: ['medium'] }] }] });
-    }
-    if (url.includes('/agent-runtimes')) {
-      return jsonResponse({
-        localDirectAvailable: true,
-        runtimes: [{
-          id: 'local-direct',
-          kind: 'local-direct',
-          name: 'This computer',
-          status: 'online',
-          agents: [{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [] }],
-          runnableAgentIds: ['codex'],
-        }],
-      });
-    }
-    if (url.endsWith('/motion-api/games/local-sky-lantern-dash/remix') && method === 'POST') {
-      remixRequestBody = JSON.parse(String(init?.body ?? '{}'));
-      return jsonResponse({
-        game: {
-          ...localTemplate,
-          id: REMIXED_GAME_ID,
+          id,
           source: 'mine',
           status: 'draft',
           remixOf: localTemplate.id,
-          playUrl: `/motion-api/games/${REMIXED_GAME_ID}/play/index.html`,
+          playUrl: `/motion-api/games/${id}/play/index.html`,
         },
-        agentInstruction: `This workspace game ${REMIXED_GAME_ID} is a remix game copied from a complete, playable built-in template.`,
-      });
+        agentInstruction: 'Use openmotion_game_* tools to remix Lantern Hop.',
+      }, 201);
     }
     if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
     return jsonResponse({});
@@ -4402,13 +4224,158 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
     await flush();
     await flush();
 
+    // Filter to Platformer so the local template is immediately visible and click Remix
     const platformerTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
       .find(tab => tab.textContent?.includes('Platformer'))!;
     await act(async () => platformerTab.click());
     await flush();
 
-    const localRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-remix[aria-label="Remix: Sky Lantern Dash"]')!;
-    await act(async () => localRemixBtn.click());
+    const localRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-remix[aria-label="Remix: Lantern Hop"]')!;
+    expect(localRemixBtn).toBeTruthy();
+
+    // Click Remix: enters busy/disabled state immediately and ignores double-clicks while creating the copy.
+    await act(async () => {
+      localRemixBtn.click();
+    });
+    expect(localRemixBtn.disabled).toBe(true);
+    expect(localRemixBtn.getAttribute('data-busy')).toBe('true');
+    await act(async () => {
+      localRemixBtn.click();
+    });
+    expect(remixEndpointCalls).toBe(1);
+
+    // Resolve the remix request -> toasts, opens the new playable copy in the viewer, and updates "My games".
+    await act(async () => {
+      releaseFirstRemix();
+      await Promise.resolve();
+    });
+    await flush();
+    await flush();
+
+    expect(remixEndpointCalls).toBe(1);
+    expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
+    expect(container.querySelector('.om-sa-viewer')?.textContent).toContain('Lantern Hop');
+    expect(document.body.textContent).toContain('Remixed into your games: Lantern Hop');
+
+    // "My games" tab appears immediately with the new remixed copy without needing a reload.
+    const myGamesTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
+      .find(tab => tab.textContent?.includes('My games'));
+    expect(myGamesTab).toBeTruthy();
+
+    // Play the original built-in template in the viewer and click Remix in the viewer/feed -> also creates a real copy directly.
+    const templateCover = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-cover[aria-label="Try game: Lantern Hop"]')!;
+    await act(async () => templateCover.click());
+    await flush();
+    await flush();
+    const viewerRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-viewer .om-sa-game-use-btn')!;
+    expect(viewerRemixBtn).toBeTruthy();
+    await act(async () => viewerRemixBtn.click());
+    await flush();
+    await flush();
+    expect(remixEndpointCalls).toBe(2);
+    expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+it('sends built-in template instant-delivery vs in-place-edit inference signals when composer has a seeded template', async () => {
+  const REMIXED_GAME_ID = 'remixed-sky-lantern-as-is';
+  const localTemplate = {
+    id: 'local-sky-lantern-dash',
+    title: 'Sky Lantern Dash',
+    description: 'Bounce between glowing paper lanterns.',
+    controls: 'Tap or press Space to jump between lanterns.',
+    genre: 'platformer' as const,
+    style: '3d' as const,
+    setting: 'fantasy' as const,
+    orientation: 'landscape' as const,
+    multiplayer: false,
+    maxPlayers: 1,
+    status: 'published' as const,
+    cover: '/games/local-sky-lantern-dash/cover.png',
+    playUrl: '/motion-api/games/local-sky-lantern-dash/play/index.html',
+    plays: 120,
+    likes: 12,
+    dislikes: 0,
+    reaction: 0 as const,
+    favorite: false,
+    source: 'template' as const,
+    remixOf: null,
+    createdAt: '2026-11-20T00:00:00.000Z',
+    updatedAt: '2026-11-20T00:00:00.000Z',
+  };
+  let turnPayload: any = null;
+  let remixRequestBody: any = null;
+
+  const jsonResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method || 'GET').toUpperCase();
+    if (url.endsWith('/motion-api/games/local-sky-lantern-dash/remix') && method === 'POST') {
+      remixRequestBody = JSON.parse(String(init?.body ?? '{}'));
+      return jsonResponse({
+        game: {
+          ...localTemplate,
+          id: REMIXED_GAME_ID,
+          source: 'mine',
+          status: 'draft',
+          remixOf: localTemplate.id,
+          playUrl: `/motion-api/games/${REMIXED_GAME_ID}/play/index.html`,
+        },
+        agentInstruction: `This workspace game ${REMIXED_GAME_ID} is a remix game copied from a complete, playable built-in template.`,
+      });
+    }
+    if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
+    return jsonResponse({});
+  });
+
+  try {
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <ConversationStream
+            active
+            chat={null}
+            requestedMode="game"
+            loading={false}
+            loadFailed={false}
+            sending={false}
+            sidebarOpen={false}
+            viewerOpen={false}
+            counts={null}
+            attachments={[]}
+            gameTemplateSeed={{ id: 1, game: localTemplate }}
+            agents={[{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [{ id: 'gpt-5', label: 'GPT-5', reasoning: ['medium'] }] }]}
+            selection={{ engine: 'codex', model: 'gpt-5', reasoning: 'medium' }}
+            permissionMode="auto"
+            onRetryLoad={vi.fn()}
+            onOpenSidebar={vi.fn()}
+            onToggleViewer={vi.fn()}
+            onRenameChat={vi.fn()}
+            onChangeSelection={vi.fn()}
+            onChangePermissionMode={vi.fn()}
+            onSend={async (text, meta) => {
+              turnPayload = { text, ...meta };
+              return true;
+            }}
+            onStop={vi.fn()}
+            onApprove={vi.fn()}
+            onAttachmentsChange={vi.fn()}
+            onOpenArtifactId={vi.fn()}
+            onOpenFilePath={vi.fn()}
+            onOpenWebUrl={vi.fn()}
+            onCopyText={vi.fn()}
+            onOpenAgentSettings={vi.fn()}
+            onOpenMcp={vi.fn()}
+            onError={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    await flush();
     await flush();
 
     const sendBtn = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
@@ -4416,14 +4383,14 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
     await flush();
 
     expect(remixRequestBody).toEqual({});
-    expect(turnBody?.text).toBe('Make a game based on Sky Lantern Dash.');
-    expect(turnBody?.hiddenInstructions).toContain('No template parameters were overridden.');
-    expect(turnBody?.hiddenInstructions).toContain('The user did not write custom modification text in this turn.');
-    expect(turnBody?.hiddenInstructions).toContain('Controls: Tap or press Space to jump between lanterns.');
-    expect(turnBody?.hiddenInstructions).toContain(`openmotion_game_set_status(id="${REMIXED_GAME_ID}", status="ready")`);
-    expect(turnBody?.hiddenInstructions).toContain(`openmotion_present_artifact(kind="game-project", projectId="${REMIXED_GAME_ID}", title="Sky Lantern Dash")`);
-    expect(turnBody?.hiddenInstructions).not.toContain('Proceed directly to building and testing');
-    expect(turnBody?.hiddenInstructions).not.toContain('Additional user notes:');
+    expect(turnPayload?.text).toBe('Make a game based on Sky Lantern Dash.');
+    expect(turnPayload?.hiddenInstructions).toContain('No template parameters were overridden.');
+    expect(turnPayload?.hiddenInstructions).toContain('The user did not write custom modification text in this turn.');
+    expect(turnPayload?.hiddenInstructions).toContain('Controls: Tap or press Space to jump between lanterns.');
+    expect(turnPayload?.hiddenInstructions).toContain(`openmotion_game_set_status(id="${REMIXED_GAME_ID}", status="ready")`);
+    expect(turnPayload?.hiddenInstructions).toContain(`openmotion_present_artifact(kind="game-project", projectId="${REMIXED_GAME_ID}", title="Sky Lantern Dash")`);
+    expect(turnPayload?.hiddenInstructions).not.toContain('Proceed directly to building and testing');
+    expect(turnPayload?.hiddenInstructions).not.toContain('Additional user notes:');
   } finally {
     globalThis.fetch = origFetch;
   }
