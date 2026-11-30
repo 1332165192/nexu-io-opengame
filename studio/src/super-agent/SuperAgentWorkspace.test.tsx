@@ -2951,6 +2951,8 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     scroller.scrollTo = scrollToSpy;
     const shooterBadge = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-game-genre-card')]
       .find(card => card.textContent?.includes('Shooter'))!;
+    const genrePicker = topBar.querySelector<HTMLButtonElement>('.om-sa-composer-top-pill')!;
+    expect(genrePicker.textContent).toBe('Genre');
     await act(async () => {
       shooterBadge.click();
       await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
@@ -2959,7 +2961,10 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     // Picking a genre figure only sets the brief's genre: the template list and scroll position stay put.
     expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('All games');
     expect(scrollToSpy).not.toHaveBeenCalled();
-    expect(topBar.querySelector('.om-sa-game-genre-chip')?.textContent).toContain('Shooter');
+    expect(genrePicker.textContent).toBe('Shooter');
+    const shooterFigure = shooterBadge.querySelector('img')?.getAttribute('src');
+    expect(shooterFigure).toBeTruthy();
+    expect(genrePicker.querySelector('img')?.getAttribute('src')).toBe(shooterFigure);
     expect(composerSlot.dataset.position).toBe('inline');
     expect(composer.textContent).toBe('A wave shooter where you defend a space station');
     expect(composer.getAttribute('data-placeholder')).toBe('Describe the game you want to make');
@@ -2976,13 +2981,20 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('Playable ad');
     expect(container.querySelectorAll('.om-sa-game-showcase-card[data-orientation="landscape"]')).toHaveLength(0);
     expect(topBar.textContent).toContain('Screen layout');
-    expect(topBar.querySelector('.om-sa-game-genre-chip button[aria-label="Remove genre"]')).toBeTruthy();
     expect(adSwitch.getAttribute('aria-checked')).toBe('true');
 
-    // The chip's remove button clears the genre; clicking a picked figure again clears it too.
-    await act(async () => topBar.querySelector<HTMLButtonElement>('.om-sa-game-genre-chip button[aria-label="Remove genre"]')!.click());
+    await act(async () => genrePicker.click());
+    const genreChoices = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-art-option')];
+    expect(genreChoices.map(choice => choice.textContent)).toEqual(genreCards.map(card => card.textContent));
+    const racing = genreChoices.find(choice => choice.textContent === 'Racing')!;
+    await act(async () => racing.click());
+    expect(genrePicker.textContent).toBe('Racing');
+    expect([...selectedShortcuts()].map(card => card.textContent)).toEqual(['Racing']);
+    await act(async () => genrePicker.click());
+    const clearGenre = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-popover-pill')].find(btn => btn.textContent === 'Any genre')!;
+    await act(async () => clearGenre.click());
     expect([...selectedShortcuts()]).toEqual([]);
-    expect(topBar.querySelector('.om-sa-game-genre-chip')).toBeNull();
+    expect(genrePicker.textContent).toBe('Genre');
     await act(async () => shooterBadge.click());
     expect(shooterBadge.getAttribute('aria-pressed')).toBe('true');
     await act(async () => shooterBadge.click());
@@ -2991,10 +3003,9 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(composer.textContent).toBe('');
 
     expect(topBar).toBeTruthy();
-    // Mode-specific options sit above the composer box, while the bottom bar keeps attach, mode, model, settings, and send aligned.
-    expect(topBar.closest('.om-sa-composer')).toBeNull();
-    expect(topBar.nextElementSibling?.classList.contains('om-sa-composer')).toBe(true);
-    expect(topBar.querySelector('.om-sa-game-genre-chip')).toBeNull();
+    expect(topBar.parentElement).toBe(composer.closest('.om-sa-composer'));
+    expect(topBar.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(genrePicker.textContent).toBe('Genre');
     expect(topBar.textContent).not.toContain('Shooter');
     expect(topBar.textContent).toContain('Art style');
     expect(topBar.textContent).toContain('Setting');
@@ -3903,10 +3914,12 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await flush();
   await flush();
 
-  // Auto-switched into Game mode with fanned hero, search input, sort combobox, and masonry waterfall
+  // Auto-switched into Game mode with a two-row cover gallery, search input, sort combobox, and masonry waterfall
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
-  expect(container.querySelectorAll('.om-sa-game-float-item img').length).toBeGreaterThan(0);
-  expect(container.querySelector('.om-sa-game-float')?.getAttribute('aria-hidden')).toBe('true');
+  expect(container.querySelectorAll('.om-sa-game-cover-grid img')).toHaveLength(8);
+  expect(container.querySelector('.om-sa-game-cover-grid video')).toBeNull();
+  expect(container.querySelectorAll('.om-sa-game-cover-grid figcaption')).toHaveLength(4);
+  expect(container.querySelector('.om-sa-game-cover-column > :last-child figcaption')).toBeNull();
   expect(container.querySelector('.om-sa-game-search input')).toBeTruthy();
   expect(container.querySelector('.om-sa-game-sort [role="combobox"]')).toBeTruthy();
   const landscapeCover = container.querySelector<HTMLElement>('.om-sa-game-tile[data-orientation="landscape"] .om-sa-game-tile-cover');
@@ -3946,7 +3959,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(gameInput.textContent).toBe('Make a game based on The Little Prince: Star Journey.');
   expect((container.querySelector('.om-sa-send-btn') as HTMLButtonElement).disabled).toBe(false);
   const topBarAfterRemix = container.querySelector('.om-sa-composer-top-bar')!;
-  expect(topBarAfterRemix.querySelector('.om-sa-game-genre-chip')).toBeNull();
+  expect(topBarAfterRemix.querySelector('.om-sa-composer-top-pill')?.textContent).toBe('Genre');
   expect(topBarAfterRemix.textContent).toContain('Art style');
   expect(topBarAfterRemix.textContent).toContain('Screen layout');
   expect(topBarAfterRemix.querySelectorAll('[data-active]').length).toBe(0);
@@ -3964,7 +3977,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await act(async () => epicKey.click());
   await flush();
   expect(epicKey.getAttribute('aria-checked')).toBe('true');
-  expect(container.querySelector('.om-sa-game-float')?.getAttribute('data-theme')).toBe('epic');
+  expect(container.querySelectorAll('.om-sa-game-cover-stage img')).toHaveLength(7);
   expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
   await act(async () => moneyKey.click());
   await flush();
@@ -4123,11 +4136,11 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await closeAllPreviewTabs();
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
 
-  // Clicking "Surprise me" opens the right-hand viewer directly on a game from the feed pool without creating a chat,
+  // Random play from the template toolbar opens the right-hand viewer directly on a game from the feed pool without creating a chat,
   // and clicking "Next game" switches in-place cleanly without stacking extra tabs.
-  const surpriseHeroBtn = container.querySelector<HTMLButtonElement>('[data-surprise-me-trigger]')!;
-  expect(surpriseHeroBtn).toBeTruthy();
-  await act(async () => surpriseHeroBtn.click());
+  const randomPlay = container.querySelector<HTMLButtonElement>('.om-sa-game-bar-controls .om-sa-game-bar-surprise')!;
+  expect(randomPlay.textContent).toBe('Play a random game');
+  await act(async () => randomPlay.click());
   await flush();
 
   const feedViewer = container.querySelector('.om-sa-viewer');

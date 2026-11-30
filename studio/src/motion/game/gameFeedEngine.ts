@@ -479,7 +479,6 @@ export interface GameFeedController {
   totalPoolCount: number;
   transitionDirection: FeedTransitionDirection;
   cycledNotice: boolean;
-  previewCovers: string[];
   syncExternalGame: (game: GameCard) => void;
   pickSurpriseGame: (avoidGameId?: string | null) => GameCard | null;
   goNext: () => GameCard | null;
@@ -901,11 +900,6 @@ export function useGameFeedController({
     return () => window.clearTimeout(timer);
   }, [enabled, currentGameId, poolIndex.totalCount, adjacentGames.next?.id, adjacentGames.prev?.id]);
 
-  const previewCovers = useMemo(
-    () => buildCuratedSurpriseCoverUrls(poolIndex, 3),
-    [poolIndex],
-  );
-
   return {
     poolIndex,
     currentGame,
@@ -916,7 +910,6 @@ export function useGameFeedController({
     totalPoolCount: poolIndex.totalCount,
     transitionDirection,
     cycledNotice,
-    previewCovers,
     syncExternalGame,
     pickSurpriseGame,
     goNext,
