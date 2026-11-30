@@ -26,6 +26,7 @@ import { designClient } from '../design/designClient';
 import { setClientCacheOverrideForTest } from '../utils/clientCacheMode';
 import { setFollowUpBehavior } from '../utils/superAgentPreferences';
 import { resetAccountHandoffSessions } from './useAccountHandoff';
+import { requestGameMarketEntry } from './gameMarketEntry';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -2937,13 +2938,12 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     const composerGroup = container.querySelector('.om-sa-mode-composer-group')!;
     const composerSlot = composerGroup.querySelector<HTMLElement>('.om-sa-dock-slot')!;
     expect(composerGroup.previousElementSibling?.classList.contains('om-sa-mode-hero')).toBe(true);
-    // The Claude Fable 5.2 spotlight sits between the composer and the template market.
-    expect(composerGroup.nextElementSibling?.classList.contains('om-sa-fable-spotlight')).toBe(true);
-    expect(composerGroup.nextElementSibling?.nextElementSibling?.classList.contains('om-sa-showcase-panel')).toBe(true);
-    // Fable 5.2 is a model topic, not a genre tab: the spotlight opens it, genre counts follow it, and it can be exited.
+    expect(composerGroup.nextElementSibling?.classList.contains('om-sa-showcase-panel')).toBe(true);
+    expect(container.querySelector('.om-sa-fable-spotlight')).toBeNull();
+    // Fable 5.2 is a model topic, not a genre tab: an entry from Explore opens it, genre counts follow it, and it can be exited.
     const tabLabels = () => Array.from(container.querySelectorAll('.om-sa-showcase-tab')).map(tab => tab.textContent ?? '');
     expect(tabLabels().some(label => label.includes('Fable'))).toBe(false);
-    await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-fable-secondary')!.click());
+    await act(async () => requestGameMarketEntry({ topic: 'fable' }));
     const strip = container.querySelector('.om-sa-fable-strip');
     expect(strip).toBeTruthy();
     expect(tabLabels().some(label => label.includes('Fable'))).toBe(false);

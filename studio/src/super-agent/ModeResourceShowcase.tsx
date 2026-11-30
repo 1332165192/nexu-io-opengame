@@ -15,7 +15,8 @@ import { VideoFrameThumbnail } from '../components/ui/VideoFrameThumbnail';
 import { ScaledPreviewThumb } from '../design/ScaledPreviewThumb';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
-import { FableSpotlight, FableTopicStrip } from './FableSpotlight';
+import { FableTopicStrip } from './FableSpotlight';
+import { onGameMarketEntry, readGameMarketEntry, settleGameMarketEntry } from './gameMarketEntry';
 import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData';
 import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
@@ -1313,6 +1314,28 @@ export function ModeResourceShowcase({
     setVisibleCount(PAGE_BATCH_SIZE);
   }, [mode.id]);
 
+  // Entries handed over from elsewhere (the Explore Fable 5.2 spotlight): open a model topic or prefill a brief.
+  // Applying is idempotent, so a remount or a repeated effect within the entry's short lifetime simply re-applies it.
+  useEffect(() => {
+    // Only the visible market takes the entry; hidden instances (other routes kept mounted) leave it parked.
+    if (mode.id !== 'game' || !active) return;
+    const apply = () => {
+      const read = readGameMarketEntry();
+      if (!read) return;
+      settleGameMarketEntry(read.id);
+      const { entry } = read;
+      if (entry.topic === 'fable') {
+        setActiveFilter('all');
+        setGameModel('fable');
+        requestAnimationFrame(() => scrollToShowcase('templates'));
+      }
+      if (entry.prompt) onPickPrompt(entry.prompt);
+    };
+    apply();
+    return onGameMarketEntry(apply);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode.id, active]);
+
   // Sync Video showcase filter when switching between AI Video and Motion Graphics.
   useEffect(() => {
     if (!isVideoMode) return;
@@ -2007,19 +2030,6 @@ export function ModeResourceShowcase({
         </div>
         )}
       </div>
-
-      {mode.id === 'game' && fableGames.length > 0 && (
-        <FableSpotlight
-          games={fableGames}
-          count={fableGames.length}
-          onBrowse={() => {
-            setActiveFilter('all');
-            setGameModel('fable');
-            requestAnimationFrame(() => scrollToShowcase('templates'));
-          }}
-          onStartWithFable={() => onPickPrompt(t('Use Claude Fable 5.2 to build a polished, playable 3D browser game: '))}
-        />
-      )}
 
       {mode.id !== 'coding' && (
       <section ref={showcaseSectionRef} className="om-sa-showcase-panel" aria-labelledby={templateHeadingId}>

@@ -44,6 +44,20 @@ afterEach(async () => {
 });
 
 describe('FableSpotlight', () => {
+  it('keeps a game-market entry readable briefly so a remounting market still applies it', async () => {
+    vi.useFakeTimers();
+    try {
+      const { readGameMarketEntry, requestGameMarketEntry } = await import('./gameMarketEntry');
+      requestGameMarketEntry({ topic: 'fable' });
+      expect(readGameMarketEntry()?.entry).toEqual({ topic: 'fable' });
+      expect(readGameMarketEntry()?.entry).toEqual({ topic: 'fable' });
+      vi.advanceTimersByTime(4001);
+      expect(readGameMarketEntry()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('sends free and signed-out users to Pricing, attributed to the Fable 5.2 spotlight', async () => {
     plan = 'free';
     await render();
@@ -53,9 +67,9 @@ describe('FableSpotlight', () => {
     const url = new URL(link.href);
     expect(url.pathname).toMatch(/\/pricing\/$/);
     expect(url.searchParams.get('od_entry_source')).toBe('fable52_spotlight');
-    expect(url.searchParams.get('od_placement_id')).toBe('gui__studio__game__all');
+    expect(url.searchParams.get('od_placement_id')).toBe('gui__studio__explore__all');
     await act(async () => link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
-    expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({ area: 'campaign_banner', element: 'claim_offer', hook_id: 'fable52_spotlight', studio_id: 'game' }));
+    expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({ page_name: 'explore', area: 'campaign_banner', element: 'claim_offer', hook_id: 'fable52_spotlight' }));
     expect(onStart).not.toHaveBeenCalled();
   });
 
@@ -92,6 +106,6 @@ describe('FableSpotlight', () => {
     expect(new URL(link.href).searchParams.get('od_entry_source')).toBe('fable52_spotlight');
     await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-fable-strip-exit')!.click());
     expect(onExit).toHaveBeenCalledTimes(1);
-    expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({ area: 'game_market', element: 'filter_clear', hook_id: 'fable52_spotlight' }));
+    expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({ page_name: 'creative_studio', studio_id: 'game', area: 'game_market', element: 'filter_clear', hook_id: 'fable52_spotlight' }));
   });
 });

@@ -5,16 +5,17 @@ import { useAccountSummary } from '../motion/AccountSettings';
 import { readAccountPlan, useCheckoutReturnRefresh } from '../motion/entitlementAttribution';
 import { campaignPricingUrl, newCampaignEntryId, pricingLinkTargetProps } from '../motion/campaignAttribution';
 import { trackMotion } from '../motion/tracking';
+import './FableSpotlight.css';
 
 /** Plans that include Claude Fable 5.2 (metered on Pro and Max). */
 const FABLE_PLANS = new Set(['pro', 'max']);
 const HOOK_ID = 'fable52_spotlight' as const;
-const studio = { page_name: 'creative_studio', studio_id: 'game' } as const;
+type FablePage = 'explore' | 'creative_studio';
 
 export type FableSpotlightGame = { id: string; title: string; cover: string | null };
 
 /**
- * Game-market spotlight for Claude Fable 5.2: a wall of community games made with it, a way into the Fable 5.2
+ * Explore spotlight for Claude Fable 5.2: a wall of community games made with it, a way into the Fable 5.2
  * filter, and the route to using the model — straight into the composer on Pro/Max, Pricing otherwise.
  */
 type FableArea = 'campaign_banner' | 'game_market';
@@ -23,24 +24,26 @@ type FableArea = 'campaign_banner' | 'game_market';
  * The paid route to Claude Fable 5.2, shared by the home spotlight and the Fable 5.2 topic strip: Pricing for free
  * and signed-out users (attributed to hook_id fable52_spotlight), a Fable 5.2 brief in the composer on Pro/Max.
  */
-export function useFableModelCta(area: FableArea, onStartWithFable: () => void) {
+export function useFableModelCta(page: FablePage, area: FableArea, onStartWithFable: () => void) {
+  const fields = page === 'explore' ? { page_name: 'explore' } as const : { page_name: 'creative_studio', studio_id: 'game' } as const;
+  const context = { studioId: page === 'explore' ? 'explore' : 'game', modality: 'all' } as const;
   const { t, locale } = useI18n();
   const { account } = useAccountSummary();
   const plan = readAccountPlan(account);
   const canUseFable = Boolean(plan && FABLE_PLANS.has(plan));
   const [entryId, setEntryId] = useState(() => newCampaignEntryId());
-  const markCheckoutReturn = useCheckoutReturnRefresh('creative_studio', HOOK_ID, { studioId: 'game', modality: 'all' });
-  const pricingHref = campaignPricingUrl(locale, 'opengame_fable52_spotlight', entryId, { studioId: 'game', modality: 'all' });
+  const markCheckoutReturn = useCheckoutReturnRefresh(page, HOOK_ID, context);
+  const pricingHref = campaignPricingUrl(locale, 'opengame_fable52_spotlight', entryId, context);
   const click = (element: 'claim_offer' | 'start_use' | 'category_select' | 'filter_clear', detail: number, id = entryId) =>
     void trackMotion('ui_click', {
-      ...studio, area, element, hook_id: HOOK_ID, entry_id: id,
+      ...fields, area, element, hook_id: HOOK_ID, entry_id: id,
       interaction_method: detail === 0 ? 'keyboard' : 'pointer',
     });
   const openPricing = (event: MouseEvent<HTMLAnchorElement>) => {
     const clickedId = entryId;
     markCheckoutReturn(clickedId);
     click('claim_offer', event.detail, clickedId);
-    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_fable52_spotlight', clickedId, { studioId: 'game', modality: 'all' });
+    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_fable52_spotlight', clickedId, context);
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
   };
   const primary = (className: string) => canUseFable ? (
@@ -56,7 +59,7 @@ export function useFableModelCta(area: FableArea, onStartWithFable: () => void) 
 }
 
 /**
- * Game-market spotlight for Claude Fable 5.2: a wall of community games made with it, a way into the Fable 5.2
+ * Explore spotlight for Claude Fable 5.2: a wall of community games made with it, a way into the Fable 5.2
  * topic, and the route to using the model — straight into the composer on Pro/Max, Pricing otherwise.
  */
 export function FableSpotlight({ games, count, onBrowse, onStartWithFable }: {
@@ -66,7 +69,7 @@ export function FableSpotlight({ games, count, onBrowse, onStartWithFable }: {
   onStartWithFable: () => void;
 }) {
   const { t } = useI18n();
-  const { canUseFable, entryId, click, primary } = useFableModelCta('campaign_banner', onStartWithFable);
+  const { canUseFable, entryId, click, primary } = useFableModelCta('explore', 'campaign_banner', onStartWithFable);
   const rootRef = useRef<HTMLElement | null>(null);
   const reportedRef = useRef(false);
 
@@ -80,7 +83,7 @@ export function FableSpotlight({ games, count, onBrowse, onStartWithFable }: {
       if (reportedRef.current || !entries.some(entry => entry.intersectionRatio >= 0.5)) return;
       reportedRef.current = true;
       observer.disconnect();
-      void trackMotion('surface_view', { ...studio, area: 'campaign_banner', element: 'banner', hook_id: HOOK_ID, entry_id: entryId });
+      void trackMotion('surface_view', { page_name: 'explore', area: 'campaign_banner', element: 'banner', hook_id: HOOK_ID, entry_id: entryId });
     }, { threshold: [0.5] });
     observer.observe(node);
     return () => observer.disconnect();
@@ -116,7 +119,7 @@ export function FableSpotlight({ games, count, onBrowse, onStartWithFable }: {
 /** Topic strip above the market grid while the model filter is on Claude Fable 5.2. */
 export function FableTopicStrip({ count, onExit, onStartWithFable }: { count: number; onExit: () => void; onStartWithFable: () => void }) {
   const { t } = useI18n();
-  const { click, primary } = useFableModelCta('game_market', onStartWithFable);
+  const { click, primary } = useFableModelCta('creative_studio', 'game_market', onStartWithFable);
   return (
     <div className="om-sa-fable-strip" role="status">
       <span className="om-sa-fable-strip-mark">FABLE 5.2</span>

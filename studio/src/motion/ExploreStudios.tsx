@@ -28,6 +28,9 @@ import { ClaudeStories, ExploreHighlights, GameStories, ModelCollection } from '
 import { gptImageStory, seedanceStory } from './exploreModelStories';
 import { ExploreSpotlight, featuredSceneIds } from './ExploreSpotlight';
 import { ExploreBlackFridayHero } from './ExploreBlackFridayHero';
+import { FableSpotlight } from '../super-agent/FableSpotlight';
+import { requestGameMarketEntry } from '../super-agent/gameMarketEntry';
+import { communityGames, coverUrl, isFableGame, isMarketGame } from './game/gameCatalog';
 import { ExploreBlackFridaySpotlight } from './ExploreBlackFridaySpotlight';
 import type { ExploreCampaign } from './campaignAttribution';
 import { SkillMedia } from './SkillMedia';
@@ -494,6 +497,14 @@ function ExploreCollection({ community, root, firstPages, blackFridayHero, ...pr
         onBuildGameInSuperAgent();
       }
     : undefined, [onBuildGameInSuperAgent]);
+  // Claude Fable 5.2 spotlight: both actions land in the Super Agent game market (topic or a prefilled brief).
+  const fableGames = useMemo(() => communityGames.filter(game => isMarketGame(game) && isFableGame(game))
+    .map(game => ({ id: game.id, title: game.title, cover: coverUrl(game) ?? null })), []);
+  const enterGameMarket = (entry: Parameters<typeof requestGameMarketEntry>[0]) => {
+    requestGameMarketEntry(entry);
+    if (onBuildGameInSuperAgent) onBuildGameInSuperAgent();
+    else openGameStudio();
+  };
   const studioSection = (studio: CreativeStudio) => <StudioCollection key={studio.id} active={active} studio={studio} medium={medium}
     onSelectDesignScene={props.onSelectDesignScene} onOpenDesignProject={props.onOpenDesignProject}
     onNavigate={onNavigate} onChooseStudio={onChooseStudio} onSkill={onSkill} playback={playback} />;
@@ -517,6 +528,14 @@ function ExploreCollection({ community, root, firstPages, blackFridayHero, ...pr
       {!blackFridayHero && initialLoading && <CoverPlaceholder className="om-featured-template-skeleton" />}
     </div>}
     {home && <>
+      {fableGames.length > 0 && (
+        <FableSpotlight
+          games={fableGames}
+          count={fableGames.length}
+          onBrowse={() => enterGameMarket({ topic: 'fable' })}
+          onStartWithFable={() => enterGameMarket({ prompt: t('Use Claude Fable 5.2 to build a polished, playable 3D browser game: ') })}
+        />
+      )}
       {props.onStartScenario && props.onOpenScenarioHub && (
         <ScenarioHighlights onStartScenario={props.onStartScenario} onOpenHub={props.onOpenScenarioHub} />
       )}

@@ -803,7 +803,10 @@ it('shows mixed media in one Explore feed and opens templates and editing preset
   await mount(); await click('Explore');
   const explore = container.querySelector('.om-explore')!;
   expect(explore.querySelector('nav[aria-label="Communities"], [aria-label="Media type"]')).toBeNull();
-  const sections = [...explore.querySelector('.om-explore-sections')!.children];
+  const allSections = [...explore.querySelector('.om-explore-sections')!.children];
+  // The Claude Fable 5.2 spotlight sits right below the featured row; the rest keep their order.
+  expect(allSections[1].classList.contains('om-sa-fable-spotlight')).toBe(true);
+  const sections = allSections.filter(section => !section.classList.contains('om-sa-fable-spotlight'));
   expect(sections[0].classList.contains('om-explore-features')).toBe(true);
   expect(sections[0].querySelector('.om-featured-caption strong')?.textContent).toBe('Product Promo');
   expect(sections[1].getAttribute('aria-labelledby')).toBe('explore-workflows');
@@ -1413,9 +1416,9 @@ it('recovers community templates and opens the library from the community headin
   expect(container.querySelector('.om-feed-group [data-scene="music"]')).not.toBeNull();
   await click('Retry');
   expect(spotlight.querySelector('.om-featured-caption strong')?.textContent).toBe('first');
-  const sections = [...container.querySelector('.om-explore-sections')!.children].slice(0, 9);
+  const sections = [...container.querySelector('.om-explore-sections')!.children].slice(0, 10);
   expect(sections.map(section => section.getAttribute('aria-labelledby') ?? section.getAttribute('data-studio') ?? section.className))
-    .toEqual(['om-explore-features', 'explore-workflows', 'explore-highlights', 'explore-games', 'explore-claude', 'explore-community', 'explore-seedance', 'image', 'design']);
+    .toEqual(['om-explore-features', 'om-sa-fable-spotlight', 'explore-workflows', 'explore-highlights', 'explore-games', 'explore-claude', 'explore-community', 'explore-seedance', 'image', 'design']);
   for (const id of ['explore-seedance', 'explore-gpt-image']) {
     const heading = container.querySelector(`#${id}`)!;
     expect(heading.previousElementSibling).toBeNull();
