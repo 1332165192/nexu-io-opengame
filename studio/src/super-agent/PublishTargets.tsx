@@ -34,11 +34,27 @@ const adTargets = (): Target[] => PLAYABLE_NETWORKS.filter(network => network.id
   key: network.id, name: network.short ?? network.name, translate: false, src: network.icon && designSystemAsset(platformIcons[network.icon]), badge: network.badge,
 }));
 
-const MARK = 32;
-const GAP = 10;
+/** Geometry read from `.om-game-targets` (publishTargets.css), so the sheet is the one source for both. */
+export interface TrayGeometry { width: number; label: number; mark: number; gap: number }
 
-/** How many marks fit in `width` px when each takes MARK plus GAP before it. */
-const fit = (width: number) => Math.max(0, Math.floor((width + GAP) / (MARK + GAP)));
+/**
+ * Splits the marks for one line after the label: publish platforms first, then ad networks. When they do not all
+ * fit, the last slot becomes "+N" and the marks after it are hidden, so ad networks drop before publish platforms.
+ */
+export function partitionTargets<T>(geometry: TrayGeometry, stores: readonly T[], ads: readonly T[]) {
+  const { width, label, mark, gap } = geometry;
+  const all = [...stores, ...ads];
+  // Each mark takes its size plus the gap before it; the first gap follows the label.
+  const slots = Math.max(0, Math.floor((width - label) / (mark + gap)));
+  const shownCount = slots >= all.length ? all.length : Math.max(0, slots - 1);
+  return {
+    stores: stores.slice(0, shownCount),
+    ads: ads.slice(0, Math.max(0, shownCount - stores.length)),
+    hidden: all.slice(shownCount),
+  };
+}
+
+const px = (value: string, fallback: number) => Number.isFinite(parseFloat(value)) ? parseFloat(value) : fallback;
 
 /**
  * One line of marks after a single label: publish platforms, then ad networks. When the line is too narrow, the marks
@@ -51,17 +67,19 @@ export function PublishTargets() {
   const ads = useMemo(adTargets, []);
   const root = useRef<HTMLDivElement>(null);
   const storeLabel = useRef<HTMLSpanElement>(null);
-  // Content width and label width, measured after layout; the label is observed so a language change recomputes.
-  const [size, setSize] = useState({ width: Infinity, label: 0 });
+  // Content width, label width and mark geometry, measured after layout; the label is observed so a language change recomputes.
+  const [geometry, setGeometry] = useState<TrayGeometry>({ width: Infinity, label: 0, mark: 32, gap: 10 });
 
   useLayoutEffect(() => {
     const node = root.current;
     if (!node) return;
     const measure = () => {
       const style = getComputedStyle(node);
-      setSize({
+      setGeometry({
         width: node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
         label: storeLabel.current?.offsetWidth ?? 0,
+        mark: px(style.getPropertyValue('--om-game-target-mark-size'), 32),
+        gap: px(style.getPropertyValue('--om-game-target-gap'), 10),
       });
     };
     measure();
@@ -70,13 +88,7 @@ export function PublishTargets() {
     return () => observer.disconnect();
   }, []);
 
-  // Publish platforms first, then ad networks; when they do not all fit, the last slot becomes "+N".
-  const all = [...stores, ...ads];
-  const slots = fit(size.width - size.label - GAP);
-  const shownCount = slots >= all.length ? all.length : Math.max(0, slots - 1);
-  const shownStores = stores.slice(0, shownCount);
-  const shownAds = ads.slice(0, Math.max(0, shownCount - stores.length));
-  const hidden = all.slice(shownCount);
+  const { stores: shownStores, ads: shownAds, hidden } = partitionTargets(geometry, stores, ads);
 
   const name = (target: Target) => target.translate ? t(target.name) : target.name;
   const glyph = (target: Target) => target.src

@@ -1,12 +1,13 @@
 /* Publish targets: a tray hanging from the bottom edge of the Game Studio home composer. One line of marks, names on
-   hover; marks that do not fit collapse into a "+N" mark (see PublishTargets.tsx, which mirrors the 32px mark and 10px gap). */
-.om-game-targets { position: relative; display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 10px; overflow: hidden;
+   hover; marks that do not fit collapse into a "+N" button. PublishTargets.tsx reads the two geometry properties below. */
+.om-game-targets { --om-game-target-mark-size: var(--motion-control); --om-game-target-gap: var(--motion-space-10);
+  position: relative; display: flex; flex-wrap: nowrap; align-items: center; justify-content: center; gap: var(--om-game-target-gap); overflow: hidden;
   align-self: center; width: calc(100% - 2 * var(--motion-space-32)); margin-top: calc(-1 * var(--motion-space-12)); padding: var(--motion-space-10) var(--motion-space-16);
   border-radius: 0 0 var(--motion-radius-xl) var(--motion-radius-xl); background: var(--motion-inset); }
 .om-game-targets-label { flex-shrink: 0; color: var(--motion-text); font-size: var(--motion-text-sm); white-space: nowrap; }
-.om-game-targets ul { display: flex; flex-wrap: nowrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.om-game-targets ul { display: flex; flex-wrap: nowrap; gap: var(--om-game-target-gap); margin: 0; padding: 0; list-style: none; }
 .om-game-target { display: flex; flex-shrink: 0; }
-.om-game-target-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--motion-radius-full); background: color-mix(in srgb, var(--motion-text) 8%, transparent); transition: background var(--motion-duration-fast) var(--motion-ease-out); }
+.om-game-target-mark { display: inline-grid; place-items: center; width: var(--om-game-target-mark-size); height: var(--om-game-target-mark-size); border-radius: var(--motion-radius-full); background: color-mix(in srgb, var(--motion-text) 8%, transparent); transition: background var(--motion-duration-fast) var(--motion-ease-out); }
 .om-game-target-mark:hover { background: color-mix(in srgb, var(--motion-text) 14%, transparent); }
 .om-game-target-more { min-width: 0; min-height: 0; padding: 0; border: 0; color: var(--motion-muted); font-size: var(--motion-text-xs); font-weight: var(--motion-weight-semibold); }
 .om-game-target img, .om-game-target-badge { width: 22px; height: 22px; border-radius: var(--motion-radius-full); }
