@@ -37,6 +37,7 @@ export const hostAppAgents: Readonly<Record<string, { label: string; engines: re
   // Apps without a local CLI Agent: guidance only, never a preselect.
   workbuddy: { label: 'WorkBuddy', engines: [] },
   chatgpt: { label: 'ChatGPT', engines: [] },
+  zcode: { label: 'ZCode', engines: [] },
 };
 
 /** The host app label for guidance, or null when the caller is unknown or not a named app. */
