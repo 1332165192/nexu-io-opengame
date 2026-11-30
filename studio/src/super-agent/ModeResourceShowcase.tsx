@@ -35,12 +35,13 @@ import {
   localizedGameTitle,
   toGameResourceAttachment,
 } from '../motion/game/gameSuperAgent';
-import aaaCityArt from '../motion/game/hero-art/aaa-city.webp';
-import aaaFantasyArt from '../motion/game/hero-art/aaa-fantasy.webp';
-import aaaHorrorArt from '../motion/game/hero-art/aaa-horror.webp';
-import aaaMythArt from '../motion/game/hero-art/aaa-myth.webp';
-import aaaSpyArt from '../motion/game/hero-art/aaa-spy.webp';
-import aaaWuxiaArt from '../motion/game/hero-art/aaa-wuxia.webp';
+import blackMythWukongArt from '../motion/game/hero-art/black-myth-wukong.webp';
+import forzaHorizon5Art from '../motion/game/hero-art/forza-horizon-5.webp';
+import gtaViArt from '../motion/game/hero-art/gta-vi.webp';
+import oriArt from '../motion/game/hero-art/ori.webp';
+import seaOfStarsArt from '../motion/game/hero-art/sea-of-stars.webp';
+import silksongArt from '../motion/game/hero-art/silksong.webp';
+import zeldaArt from '../motion/game/hero-art/zelda.webp';
 import moneyBallMatchArt from '../motion/game/hero-art/money-ball-match.webp';
 import moneyBlockBlastArt from '../motion/game/hero-art/money-block-blast.webp';
 import moneyCatchPiggyArt from '../motion/game/hero-art/money-catch-piggy.webp';
@@ -438,8 +439,10 @@ type HeroFloatCard = { id: string; src: string; focus?: string };
 /**
  * Hero display cards, by slot: 0-5 around the headline (1, 3 and 5 portrait), 6 the large
  * centerpiece above the switch. Money-making cards show popular viral templates (bundled art keeps the
- * hero look stable when template covers change); viral-game cards are original key art
- * generated for OpenDesign (no third-party game art) plus a 3D template. `focus` keeps the subject in frame.
+ * hero look stable when template covers change); viral-game cards are
+ * official third-party art of well-known hit games (GTA VI, Black Myth: Wukong, Zelda, Ori, Sea of Stars,
+ * Silksong, Forza Horizon 5; Forza is a Steam store screenshot), used by product decision on 2026-11-30 and
+ * owned by their publishers. `focus` keeps the subject in frame.
  */
 const MONEY_HERO_CARDS: ({ id: string; focus?: string; src?: undefined } | HeroFloatCard)[] = [
   { id: 'ball-match', src: moneyBallMatchArt },
@@ -451,13 +454,13 @@ const MONEY_HERO_CARDS: ({ id: string; focus?: string; src?: undefined } | HeroF
   { id: 'snow-dash-runner', focus: '50% 40%' },
 ];
 const EPIC_HERO_CARDS: ({ id: string; focus?: string; src?: undefined } | HeroFloatCard)[] = [
-  { id: 'aaa-myth', src: aaaMythArt, focus: '45% 40%' },
-  { id: 'aaa-horror', src: aaaHorrorArt },
-  { id: 'daily-drift-3d' },
-  { id: 'aaa-wuxia', src: aaaWuxiaArt },
-  { id: 'aaa-fantasy', src: aaaFantasyArt, focus: '40% 45%' },
-  { id: 'aaa-spy', src: aaaSpyArt },
-  { id: 'aaa-city', src: aaaCityArt, focus: '50% 55%' },
+  { id: 'black-myth-wukong', src: blackMythWukongArt, focus: '15% 30%' },
+  { id: 'ori', src: oriArt },
+  { id: 'forza-horizon-5', src: forzaHorizon5Art },
+  { id: 'silksong', src: silksongArt },
+  { id: 'zelda', src: zeldaArt, focus: '35% 8%' },
+  { id: 'sea-of-stars', src: seaOfStarsArt },
+  { id: 'gta-vi', src: gtaViArt, focus: '0% 40%' },
 ];
 
 /** Hero batch for a theme: money-making templates for "money", everything else for "epic". */
