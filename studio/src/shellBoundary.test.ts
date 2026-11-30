@@ -165,6 +165,7 @@ describe("Studio entry shell dependency boundary", () => {
       "utils/studioHelpers.ts",
       "i18n/sourceCatalog.ts",
       "i18n/skill-library/index.ts",
+      "i18n/mcp-ui/index.ts",
       ...LAZY_PAGE_MODULE_PATHS,
     ];
     for (const rel of forbiddenEditorModules) {

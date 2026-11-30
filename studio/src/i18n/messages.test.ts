@@ -6,7 +6,7 @@ import errorUi from './error-ui.json';
 import settingsUi from './settings-ui.json';
 import templateUi from './template-ui.json';
 import superAgentUi from './super-agent-ui.json';
-import mcpUi from './mcp-ui.json';
+import mcpUi from './mcp-ui';
 import studioNavigationUi from './studio-navigation-ui.json';
 import gameStudioUi from './game-studio-ui.json';
 import { gameGenreLabels } from '../../../shared/game-contract';

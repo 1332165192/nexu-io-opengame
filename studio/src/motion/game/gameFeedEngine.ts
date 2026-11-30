@@ -18,6 +18,7 @@ import {
   readAllStoredGameReactions,
   type GameReactionKind,
 } from './gameReactions';
+import { isDeferredP2Error } from '../p2Deferred';
 
 const FEED_BATCH_SIZE = 24;
 const PREFETCH_THRESHOLD = 6;
@@ -515,6 +516,7 @@ export function useGameFeedController({
 
   const [transitionDirection, setTransitionDirection] = useState<FeedTransitionDirection>(null);
   const [cycledNotice, setCycledNotice] = useState(false);
+  const [serviceDeferred, setServiceDeferred] = useState(false);
   const [adjacentGames, setAdjacentGames] = useState<{
     prev: GameCard | null;
     next: GameCard | null;
@@ -608,7 +610,10 @@ export function useGameFeedController({
         forwardQueueRef.current = forwardQueueRef.current.map(item => byId.get(item.id) ?? item);
         syncAdjacentGames();
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        if (!cancelled && isDeferredP2Error(error)) {
+          setServiceDeferred(true);
+        }
         /* Keep bundled + community index working smoothly offline. */
       });
     return () => {
@@ -833,7 +838,7 @@ export function useGameFeedController({
 
   // Idle preload cover images, server ZIP caches (?warm=1), and external origins for upcoming feed games.
   useEffect(() => {
-    if (!enabled || typeof window === 'undefined') return;
+    if (!enabled || serviceDeferred || typeof window === 'undefined') return;
     const seen = new Set<string>(currentGameId ? [currentGameId] : []);
     const candidates: GameCard[] = [];
     const pushUnique = (item: GameCard | null | undefined) => {
@@ -899,7 +904,7 @@ export function useGameFeedController({
     }
     const timer = window.setTimeout(preload, delayMs);
     return () => window.clearTimeout(timer);
-  }, [enabled, currentGameId, poolIndex.totalCount, adjacentGames.next?.id, adjacentGames.prev?.id]);
+  }, [enabled, serviceDeferred, currentGameId, poolIndex.totalCount, adjacentGames.next?.id, adjacentGames.prev?.id]);
 
   const previewCovers = useMemo(
     () => buildCuratedSurpriseCoverUrls(poolIndex, 3),

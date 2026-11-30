@@ -7,12 +7,22 @@ import { validateInput } from '../../shared/phase1-tools.ts';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
 import { agentGuide, buildCloudIntegrationInfo } from '../../shared/integration.ts';
 import { cloudMcpCapabilities, cloudMcpClientComparison, cloudMcpFaq } from '../../studio/src/motion/mcpCloudGuide.ts';
+import { NON_ENGLISH_LOCALES } from '../../studio/src/i18n/manifest.ts';
+
+function loadMcpUiTranslations(): Record<string, Record<string, string>> {
+  return Object.fromEntries(
+    NON_ENGLISH_LOCALES.map(locale => [
+      locale,
+      JSON.parse(readFileSync(new URL(`../../studio/src/i18n/mcp-ui/${locale}.json`, import.meta.url), 'utf8')),
+    ]),
+  );
+}
 
 const cloudTools = cloudPhase1Tools('https://motion.example.com');
 
 test('cloud clip move example uses the public edit contract in the handbook and guide', () => {
   const card = cloudMcpCapabilities.find(item => item.id === 'clip-move')!;
-  const locales = JSON.parse(readFileSync(new URL('../../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const locales = loadMcpUiTranslations();
   for (const strings of Object.values(locales) as Record<string, string>[]) {
     for (const key of [card.title, card.description, card.prompt]) assert.ok(strings[key]);
   }
@@ -49,7 +59,7 @@ test('the single-file handbook example covers pinned pages, syncing and download
   assert.equal(files[3].atFileVersion, '<target fileVersion>');
   assert.match(card.prompt, /baseline.*before applying the patches in order/);
   assert.match(card.prompt, /link expires.*same atFileVersion/);
-  const translations = JSON.parse(readFileSync(new URL('../../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   for (const values of Object.values(translations) as Record<string, string>[]) {
     for (const key of [card.title, card.description, card.prompt]) assert.ok(values[key]?.trim() && values[key] !== key);
   }
@@ -76,7 +86,7 @@ test('Streamable HTTP client comparison and final-video recovery are localized a
   const answer = cloudMcpFaq.find(([question]) => question === 'What if the final video cannot load?')![1];
   const matrix = cloudMcpClientComparison.find(([capability]) => capability === 'Inline template cards and final video')!;
   const connectionRow = cloudMcpClientComparison.find(([capability]) => capability === 'Connection')!;
-  const translations = JSON.parse(readFileSync(new URL('../../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   assert.match(connectionRow[1], /Streamable HTTP \(\/mcp\)/);
   assert.match(connectionRow[3], /HTTPS \+ OAuth 2\.1/);
   assert.match(answer, /Codex normally shows it in the final reply/);
@@ -93,7 +103,7 @@ test('Streamable HTTP client comparison and final-video recovery are localized a
 test('media example uses unified OpenDesign Model Gateway and preserves setup continuation across languages', () => {
   const media = cloudMcpCapabilities.find(capability => capability.id === 'media')!;
   const assets = cloudMcpCapabilities.find(capability => capability.id === 'assets')!;
-  const translations = JSON.parse(readFileSync(new URL('../../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   assert.match(media.prompt, /inspect/);
   assert.match(media.prompt, /Plus or above/);
   assert.match(media.prompt, /mediaEntitlement/);
