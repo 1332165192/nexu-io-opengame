@@ -218,6 +218,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
         why: 'Uploading needs your TapTap developer account.',
         todo: [
           'Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description',
+          'If players can download or play it, TapTap\'s material rules also ask for a gameplay video of 15 seconds or more',
           'Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game',
           'Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it',
         ],
@@ -230,7 +231,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
         why: 'TapTap only lets you submit for review yourself.',
         todo: [
           'Open Store, then Mini Game, then Qualifications, and fill them in',
-          'Without in-app purchases you can go without a license number, choosing Live (trial version) or Playable',
+          'Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable',
           'Open the development version, click Submit for review, set the status and launch time, then submit',
         ],
         links: [TAPTAP_CONSOLE],

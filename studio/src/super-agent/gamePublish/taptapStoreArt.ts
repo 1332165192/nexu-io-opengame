@@ -119,15 +119,8 @@ const canvasRasterize: Rasterize = async (source, width, height, type, quality) 
   canvas.height = height;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas is not available');
-  // Average colour of the cover as the background, so the icon is never transparent, white or black behind the art.
-  const probe = document.createElement('canvas');
-  probe.width = 1;
-  probe.height = 1;
-  const probeContext = probe.getContext('2d');
-  probeContext?.drawImage(source, 0, 0, 1, 1);
-  const [r, g, b] = probeContext ? Array.from(probeContext.getImageData(0, 0, 1, 1).data) : [40, 40, 48];
-  context.fillStyle = `rgb(${r}, ${g}, ${b})`;
-  context.fillRect(0, 0, width, height);
+  // The cover stretched to the full frame underneath, so the image is never transparent behind the cropped art.
+  context.drawImage(source, 0, 0, width, height);
   const crop = coverCrop(source.width, source.height, width, height);
   context.imageSmoothingQuality = 'high';
   context.drawImage(source, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, width, height);

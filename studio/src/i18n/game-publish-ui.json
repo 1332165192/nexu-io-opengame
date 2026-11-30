@@ -718,7 +718,6 @@
     "Fill in qualifications, then submit for review": "填写资质，再提交审核",
     "TapTap only lets you submit for review yourself.": "TapTap 只能由你本人提审。",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "打开「商店 → 小游戏管理 → 小游戏资质」并填写",
-    "Without in-app purchases you can go without a license number, choosing Live (trial version) or Playable": "没有内购可以不要版号，上线状态选「正式上线（试玩版）」或「提供游玩」",
     "Open the development version, click Submit for review, set the status and launch time, then submit": "打开开发版本，点「提审」，设好状态和上线时间后提交",
     "You submitted it to TapTap": "你已在 TapTap 提交审核",
     "A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center": "新游戏首次审核一般 1–3 天，结果在 TapTap 开发者中心查看",
@@ -745,7 +744,9 @@
     "{size} · over 2 MB": "{size} · 超过 2 MB",
     "The icon edges are mostly white; TapTap rejects white backgrounds, so use a cover with art to the edges": "图标边缘大多是白色；TapTap 不收白底图标，请换一张画面铺满边缘的封面",
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "图标边缘大多是黑色；TapTap 不收黑底图标，请换一张画面铺满边缘的封面",
-    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "图标边缘大多是透明；TapTap 不收透明底图标，请换一张画面铺满边缘的封面"
+    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "图标边缘大多是透明；TapTap 不收透明底图标，请换一张画面铺满边缘的封面",
+    "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "在「资质认证」里确认是否需要版号（有内购或文字剧情模拟都可能需要）；不需要时，上线状态选「正式上线（试玩版）」或「提供游玩」",
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "如果开放下载或试玩，TapTap 素材规范还要求 15 秒以上的实机录屏"
   },
   "ja": {
     "WeChat Mini Game": "WeChat ミニゲーム",
@@ -1466,7 +1467,6 @@
     "Fill in qualifications, then submit for review": "資格情報を入力して審査を申請",
     "TapTap only lets you submit for review yourself.": "TapTap の審査申請はご自身でのみ行えます。",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "「商店 → 小游戏管理 → 小游戏资质」（資格情報）を開いて入力",
-    "Without in-app purchases you can go without a license number, choosing Live (trial version) or Playable": "アプリ内課金がなければ版号なしで、「正式上线（试玩版）」または「提供游玩」を選べます",
     "Open the development version, click Submit for review, set the status and launch time, then submit": "開発バージョンを開き、「提审」をクリックしてステータスと公開日時を設定して申請",
     "You submitted it to TapTap": "TapTap に審査を申請しました",
     "A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center": "新規ゲームの初回審査は通常 1–3 日で、結果は TapTap 開発者センターに表示されます",
@@ -1493,7 +1493,9 @@
     "{size} · over 2 MB": "{size} · 2 MB 超過",
     "The icon edges are mostly white; TapTap rejects white backgrounds, so use a cover with art to the edges": "アイコンの縁の大半が白です。TapTap は白背景を受け付けないため、端まで絵のあるカバーにしてください",
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "アイコンの縁の大半が黒です。TapTap は黒背景を受け付けないため、端まで絵のあるカバーにしてください",
-    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "アイコンの縁の大半が透明です。TapTap は透明背景を受け付けないため、端まで絵のあるカバーにしてください"
+    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "アイコンの縁の大半が透明です。TapTap は透明背景を受け付けないため、端まで絵のあるカバーにしてください",
+    "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "「资质认证」（資格認証）で版号が必要か確認してください（アプリ内課金や文字ストーリーのシミュレーションがあると必要になる場合があります）。不要なら「正式上线（试玩版）」または「提供游玩」を選択",
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "ダウンロードやプレイを提供する場合、TapTap の素材ルールでは 15 秒以上のプレイ動画も必要です"
   },
   "ko": {
     "WeChat Mini Game": "WeChat 미니게임",
@@ -2214,7 +2216,6 @@
     "Fill in qualifications, then submit for review": "자격 정보를 입력한 뒤 심사 제출",
     "TapTap only lets you submit for review yourself.": "TapTap 심사는 본인만 제출할 수 있습니다.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "「商店 → 小游戏管理 → 小游戏资质」(자격 정보)를 열어 입력",
-    "Without in-app purchases you can go without a license number, choosing Live (trial version) or Playable": "인앱 결제가 없으면 판호 없이 「正式上线（试玩版）」 또는 「提供游玩」을 선택할 수 있습니다",
     "Open the development version, click Submit for review, set the status and launch time, then submit": "개발 버전을 열고 「提审」을 눌러 상태와 출시 시간을 정한 뒤 제출",
     "You submitted it to TapTap": "TapTap에 심사를 제출했습니다",
     "A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center": "새 게임 첫 심사는 보통 1–3일 걸리며, 결과는 TapTap 개발자 센터에 표시됩니다",
@@ -2241,7 +2242,9 @@
     "{size} · over 2 MB": "{size} · 2MB 초과",
     "The icon edges are mostly white; TapTap rejects white backgrounds, so use a cover with art to the edges": "아이콘 가장자리 대부분이 흰색입니다. TapTap은 흰색 배경을 받지 않으니 가장자리까지 그림이 있는 커버로 바꾸세요",
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "아이콘 가장자리 대부분이 검은색입니다. TapTap은 검은색 배경을 받지 않으니 가장자리까지 그림이 있는 커버로 바꾸세요",
-    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "아이콘 가장자리 대부분이 투명입니다. TapTap은 투명 배경을 받지 않으니 가장자리까지 그림이 있는 커버로 바꾸세요"
+    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "아이콘 가장자리 대부분이 투명입니다. TapTap은 투명 배경을 받지 않으니 가장자리까지 그림이 있는 커버로 바꾸세요",
+    "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "「资质认证」(자격 인증)에서 판호가 필요한지 확인하세요(인앱 결제나 텍스트 스토리 시뮬레이션이 있으면 필요할 수 있음). 필요 없으면 「正式上线（试玩版）」 또는 「提供游玩」 선택",
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "다운로드나 플레이를 제공하면 TapTap 소재 규정상 15초 이상의 플레이 영상도 필요합니다"
   },
   "de": {
     "WeChat Mini Game": "WeChat-Minispiel",
@@ -2962,7 +2965,6 @@
     "Fill in qualifications, then submit for review": "Qualifikationen ausfüllen und zur Prüfung einreichen",
     "TapTap only lets you submit for review yourself.": "Bei TapTap kannst nur du selbst zur Prüfung einreichen.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Öffne „商店 → 小游戏管理 → 小游戏资质“ (Qualifikationen) und fülle sie aus",
-    "Without in-app purchases you can go without a license number, choosing Live (trial version) or Playable": "Ohne In-App-Käufe geht es ohne Lizenznummer; wähle dann „正式上线（试玩版）“ (Testversion) oder „提供游玩“ (spielbar)",
     "Open the development version, click Submit for review, set the status and launch time, then submit": "Öffne die Entwicklungsversion, klicke auf „提审“, lege Status und Startzeit fest und reiche ein",
     "You submitted it to TapTap": "Du hast es bei TapTap zur Prüfung eingereicht",
     "A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center": "Ein neues Spiel wird meist in 1–3 Tagen geprüft; das Ergebnis steht im TapTap-Entwicklerzentrum",
@@ -2989,7 +2991,9 @@
     "{size} · over 2 MB": "{size} · über 2 MB",
     "The icon edges are mostly white; TapTap rejects white backgrounds, so use a cover with art to the edges": "Die Ränder des Icons sind überwiegend weiß; TapTap lehnt weiße Hintergründe ab, nimm ein Cover mit Motiv bis zum Rand",
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "Die Ränder des Icons sind überwiegend schwarz; TapTap lehnt schwarze Hintergründe ab, nimm ein Cover mit Motiv bis zum Rand",
-    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Die Ränder des Icons sind überwiegend transparent; TapTap lehnt transparente Hintergründe ab, nimm ein Cover mit Motiv bis zum Rand"
+    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Die Ränder des Icons sind überwiegend transparent; TapTap lehnt transparente Hintergründe ab, nimm ein Cover mit Motiv bis zum Rand",
+    "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Prüfe unter „资质认证“ (Qualifikationen), ob du eine Lizenznummer brauchst (In-App-Käufe oder Textgeschichten-Simulation können eine erfordern); ohne Lizenz wähle „正式上线（试玩版）“ (Testversion) oder „提供游玩“ (spielbar)",
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Wenn Spieler es herunterladen oder spielen können, verlangen die TapTap-Grafikregeln auch ein Gameplay-Video von mindestens 15 Sekunden"
   },
   "fr": {
     "WeChat Mini Game": "Mini-jeu WeChat",
@@ -3710,7 +3714,6 @@
     "Fill in qualifications, then submit for review": "Remplir les qualifications, puis soumettre à la validation",
     "TapTap only lets you submit for review yourself.": "Sur TapTap, vous seul pouvez soumettre à la validation.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Ouvrez « 商店 → 小游戏管理 → 小游戏资质 » (Qualifications) et remplissez-les",
-    "Without in-app purchases you can go without a license number, choosing Live (trial version) or Playable": "Sans achats intégrés, vous pouvez vous passer de numéro de licence en choisissant « 正式上线（试玩版） » (version d'essai) ou « 提供游玩 » (jouable)",
     "Open the development version, click Submit for review, set the status and launch time, then submit": "Ouvrez la version de développement, cliquez sur « 提审 », réglez le statut et l'heure de lancement, puis soumettez",
     "You submitted it to TapTap": "Vous l'avez soumis à TapTap",
     "A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center": "Un nouveau jeu est généralement examiné en 1 à 3 jours ; le résultat s'affiche dans le centre développeur TapTap",
@@ -3737,7 +3740,9 @@
     "{size} · over 2 MB": "{size} · plus de 2 Mo",
     "The icon edges are mostly white; TapTap rejects white backgrounds, so use a cover with art to the edges": "Les bords de l'icône sont surtout blancs ; TapTap refuse les fonds blancs, utilisez une couverture illustrée jusqu'aux bords",
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "Les bords de l'icône sont surtout noirs ; TapTap refuse les fonds noirs, utilisez une couverture illustrée jusqu'aux bords",
-    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Les bords de l'icône sont surtout transparents ; TapTap refuse les fonds transparents, utilisez une couverture illustrée jusqu'aux bords"
+    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Les bords de l'icône sont surtout transparents ; TapTap refuse les fonds transparents, utilisez une couverture illustrée jusqu'aux bords",
+    "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Vérifiez dans « 资质认证 » (Qualifications) si un numéro de licence est nécessaire (achats intégrés ou simulation d'histoire textuelle peuvent l'exiger) ; sinon, choisissez « 正式上线（试玩版） » (version d'essai) ou « 提供游玩 » (jouable)",
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Si les joueurs peuvent le télécharger ou y jouer, les règles de TapTap demandent aussi une vidéo de gameplay d'au moins 15 secondes"
   },
   "ru": {
     "WeChat Mini Game": "Мини-игра WeChat",
@@ -4458,7 +4463,6 @@
     "Fill in qualifications, then submit for review": "Заполните квалификации и отправьте на проверку",
     "TapTap only lets you submit for review yourself.": "В TapTap отправить на проверку можете только вы.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Откройте «商店 → 小游戏管理 → 小游戏资质» (квалификации) и заполните их",
-    "Without in-app purchases you can go without a license number, choosing Live (trial version) or Playable": "Без встроенных покупок можно обойтись без номера лицензии, выбрав «正式上线（试玩版）» (пробная версия) или «提供游玩» (доступна для игры)",
     "Open the development version, click Submit for review, set the status and launch time, then submit": "Откройте версию разработки, нажмите «提审», задайте статус и время запуска и отправьте",
     "You submitted it to TapTap": "Вы отправили игру на проверку в TapTap",
     "A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center": "Новую игру обычно проверяют 1–3 дня; результат виден в центре разработчиков TapTap",
@@ -4485,7 +4489,9 @@
     "{size} · over 2 MB": "{size} · больше 2 МБ",
     "The icon edges are mostly white; TapTap rejects white backgrounds, so use a cover with art to the edges": "Края иконки в основном белые; TapTap не принимает белый фон — возьмите обложку с рисунком до краёв",
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "Края иконки в основном чёрные; TapTap не принимает чёрный фон — возьмите обложку с рисунком до краёв",
-    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Края иконки в основном прозрачные; TapTap не принимает прозрачный фон — возьмите обложку с рисунком до краёв"
+    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Края иконки в основном прозрачные; TapTap не принимает прозрачный фон — возьмите обложку с рисунком до краёв",
+    "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Проверьте в «资质认证» (квалификации), нужен ли номер лицензии (его могут потребовать встроенные покупки или текстовая сюжетная симуляция); без него выберите «正式上线（试玩版）» (пробная версия) или «提供游玩» (доступна для игры)",
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Если игру можно скачать или запустить, правила TapTap также требуют видео геймплея не короче 15 секунд"
   },
   "es": {
     "WeChat Mini Game": "Minijuego de WeChat",
@@ -5206,7 +5212,6 @@
     "Fill in qualifications, then submit for review": "Rellena las cualificaciones y envía a revisión",
     "TapTap only lets you submit for review yourself.": "En TapTap solo tú puedes enviar a revisión.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Abre «商店 → 小游戏管理 → 小游戏资质» (Cualificaciones) y rellénalas",
-    "Without in-app purchases you can go without a license number, choosing Live (trial version) or Playable": "Sin compras integradas puedes prescindir del número de licencia eligiendo «正式上线（试玩版）» (versión de prueba) o «提供游玩» (jugable)",
     "Open the development version, click Submit for review, set the status and launch time, then submit": "Abre la versión de desarrollo, haz clic en «提审», define el estado y la hora de lanzamiento y envía",
     "You submitted it to TapTap": "Lo enviaste a revisión en TapTap",
     "A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center": "Un juego nuevo suele revisarse en 1–3 días; el resultado aparece en el centro de desarrolladores de TapTap",
@@ -5233,7 +5238,9 @@
     "{size} · over 2 MB": "{size} · más de 2 MB",
     "The icon edges are mostly white; TapTap rejects white backgrounds, so use a cover with art to the edges": "Los bordes del icono son sobre todo blancos; TapTap rechaza los fondos blancos, usa una portada con arte hasta los bordes",
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "Los bordes del icono son sobre todo negros; TapTap rechaza los fondos negros, usa una portada con arte hasta los bordes",
-    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Los bordes del icono son sobre todo transparentes; TapTap rechaza los fondos transparentes, usa una portada con arte hasta los bordes"
+    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Los bordes del icono son sobre todo transparentes; TapTap rechaza los fondos transparentes, usa una portada con arte hasta los bordes",
+    "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Comprueba en «资质认证» (Cualificaciones) si necesitas número de licencia (las compras integradas o la simulación de historia textual pueden exigirlo); si no, elige «正式上线（试玩版）» (versión de prueba) o «提供游玩» (jugable)",
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Si se puede descargar o jugar, las reglas de TapTap también piden un vídeo de juego de 15 segundos o más"
   },
   "pt-BR": {
     "WeChat Mini Game": "Minijogo do WeChat",
@@ -5954,7 +5961,6 @@
     "Fill in qualifications, then submit for review": "Preencha as qualificações e envie para revisão",
     "TapTap only lets you submit for review yourself.": "Na TapTap só você pode enviar para revisão.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Abra “商店 → 小游戏管理 → 小游戏资质” (Qualificações) e preencha",
-    "Without in-app purchases you can go without a license number, choosing Live (trial version) or Playable": "Sem compras no app dá para ficar sem número de licença, escolhendo “正式上线（试玩版）” (versão de teste) ou “提供游玩” (jogável)",
     "Open the development version, click Submit for review, set the status and launch time, then submit": "Abra a versão de desenvolvimento, clique em “提审”, defina o status e a hora de lançamento e envie",
     "You submitted it to TapTap": "Você enviou para revisão na TapTap",
     "A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center": "Um jogo novo costuma ser revisado em 1–3 dias; o resultado aparece no centro de desenvolvedores da TapTap",
@@ -5981,7 +5987,9 @@
     "{size} · over 2 MB": "{size} · acima de 2 MB",
     "The icon edges are mostly white; TapTap rejects white backgrounds, so use a cover with art to the edges": "As bordas do ícone são quase todas brancas; a TapTap recusa fundo branco, use uma capa com arte até as bordas",
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "As bordas do ícone são quase todas pretas; a TapTap recusa fundo preto, use uma capa com arte até as bordas",
-    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "As bordas do ícone são quase todas transparentes; a TapTap recusa fundo transparente, use uma capa com arte até as bordas"
+    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "As bordas do ícone são quase todas transparentes; a TapTap recusa fundo transparente, use uma capa com arte até as bordas",
+    "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Confira em “资质认证” (Qualificações) se precisa de número de licença (compras no app ou simulação de história em texto podem exigir); sem ele, escolha “正式上线（试玩版）” (versão de teste) ou “提供游玩” (jogável)",
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Se for possível baixar ou jogar, as regras da TapTap também pedem um vídeo de gameplay de 15 segundos ou mais"
   },
   "it": {
     "WeChat Mini Game": "Minigioco WeChat",
@@ -6702,7 +6710,6 @@
     "Fill in qualifications, then submit for review": "Compila le qualifiche, poi invia in revisione",
     "TapTap only lets you submit for review yourself.": "Su TapTap puoi inviare in revisione solo tu.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Apri «商店 → 小游戏管理 → 小游戏资质» (Qualifiche) e compilale",
-    "Without in-app purchases you can go without a license number, choosing Live (trial version) or Playable": "Senza acquisti in-app puoi fare a meno del numero di licenza scegliendo «正式上线（试玩版）» (versione di prova) o «提供游玩» (giocabile)",
     "Open the development version, click Submit for review, set the status and launch time, then submit": "Apri la versione di sviluppo, fai clic su «提审», imposta stato e ora di lancio, poi invia",
     "You submitted it to TapTap": "L'hai inviato in revisione su TapTap",
     "A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center": "Un nuovo gioco viene di solito esaminato in 1–3 giorni; l'esito compare nel centro sviluppatori TapTap",
@@ -6729,7 +6736,9 @@
     "{size} · over 2 MB": "{size} · oltre 2 MB",
     "The icon edges are mostly white; TapTap rejects white backgrounds, so use a cover with art to the edges": "I bordi dell'icona sono per lo più bianchi; TapTap rifiuta gli sfondi bianchi, usa una copertina con il disegno fino ai bordi",
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "I bordi dell'icona sono per lo più neri; TapTap rifiuta gli sfondi neri, usa una copertina con il disegno fino ai bordi",
-    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "I bordi dell'icona sono per lo più trasparenti; TapTap rifiuta gli sfondi trasparenti, usa una copertina con il disegno fino ai bordi"
+    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "I bordi dell'icona sono per lo più trasparenti; TapTap rifiuta gli sfondi trasparenti, usa una copertina con il disegno fino ai bordi",
+    "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Verifica in «资质认证» (Qualifiche) se serve un numero di licenza (acquisti in-app o simulazione di storia testuale possono richiederlo); senza, scegli «正式上线（试玩版）» (versione di prova) o «提供游玩» (giocabile)",
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Se si può scaricare o giocare, le regole TapTap chiedono anche un video di gameplay di almeno 15 secondi"
   },
   "tr": {
     "WeChat Mini Game": "WeChat Mini Oyunu",
@@ -7450,7 +7459,6 @@
     "Fill in qualifications, then submit for review": "Yeterlilikleri doldurun, ardından incelemeye gönderin",
     "TapTap only lets you submit for review yourself.": "TapTap'te incelemeye yalnızca siz gönderebilirsiniz.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "“商店 → 小游戏管理 → 小游戏资质” (Yeterlilikler) sayfasını açıp doldurun",
-    "Without in-app purchases you can go without a license number, choosing Live (trial version) or Playable": "Uygulama içi satın alma yoksa lisans numarası olmadan “正式上线（试玩版）” (deneme sürümü) veya “提供游玩” (oynanabilir) seçebilirsiniz",
     "Open the development version, click Submit for review, set the status and launch time, then submit": "Geliştirme sürümünü açın, “提审” düğmesine tıklayın, durumu ve yayın zamanını ayarlayıp gönderin",
     "You submitted it to TapTap": "TapTap'te incelemeye gönderdiniz",
     "A new game is usually reviewed in 1–3 days; the result shows in the TapTap developer center": "Yeni bir oyun genellikle 1–3 günde incelenir; sonuç TapTap geliştirici merkezinde görünür",
@@ -7477,6 +7485,8 @@
     "{size} · over 2 MB": "{size} · 2 MB üzeri",
     "The icon edges are mostly white; TapTap rejects white backgrounds, so use a cover with art to the edges": "Simge kenarları çoğunlukla beyaz; TapTap beyaz arka planı kabul etmez, kenarlara kadar görsel içeren bir kapak kullanın",
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "Simge kenarları çoğunlukla siyah; TapTap siyah arka planı kabul etmez, kenarlara kadar görsel içeren bir kapak kullanın",
-    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Simge kenarları çoğunlukla saydam; TapTap saydam arka planı kabul etmez, kenarlara kadar görsel içeren bir kapak kullanın"
+    "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Simge kenarları çoğunlukla saydam; TapTap saydam arka planı kabul etmez, kenarlara kadar görsel içeren bir kapak kullanın",
+    "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "“资质认证” (Yeterlilikler) bölümünde lisans numarası gerekip gerekmediğini kontrol edin (uygulama içi satın alma veya metin hikâye simülasyonu gerektirebilir); gerekmiyorsa “正式上线（试玩版）” (deneme sürümü) veya “提供游玩” (oynanabilir) seçin",
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Oyuncular indirip oynayabiliyorsa TapTap görsel kuralları 15 saniye veya daha uzun bir oynanış videosu da ister"
   }
 }
