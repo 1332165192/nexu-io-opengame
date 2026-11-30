@@ -722,6 +722,12 @@ Game detail openings report `surface_view` (`area=game_detail`, `element=detail`
 `open_trailer_project`), and Assets game entries report `ui_click` (`page_name=assets`, `area=assets_library`,
 `element=open_game|view_all_games|open_game_studio`).
 
+The earnings news block inside Game info reports `surface_view` (`area=game_news`, `element=news`) once per game when at
+least half of it is visible, with `news_item_count` and `news_sample` (sample placeholders shown with `?earnings=sample`).
+Opening a source link reports `ui_click` (`area=game_news`, `element=open_news_source`) with `news_item_id`, `position` and
+`news_source_type` (`primary`, `reported`, `estimate` or `sample`); Remix from that block reports `ui_click`
+(`area=game_news`, `element=remix_game`). Names, amounts, headlines and source URLs are never sent.
+
 The shared cloud-share popover (Design, Game and Super Agent artifacts) reports `ui_click`
 (`area=web_publish`, `element=open_publish`) when it opens and one `web_publish_result` per operation: `publish`,
 `resume`, `new_link`, `stop`, a user-initiated `copy_link`, and `sign_in` started from sharing. `copied` marks a publish

@@ -35,6 +35,8 @@ import {
 import { GITHUB_REPOSITORY, readRepositoryStars } from '../githubRepository';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
+import { GameEarningsNews } from './GameEarningsNews';
+import { reportGameClick } from './gameTracking';
 import {
   reactionToApiValue,
   resolveEffectiveGameReaction,
@@ -202,7 +204,9 @@ export function GameFeedStage({
   const audioPref = controlledAudioPref ?? internalAudioPref;
   const isExternalGame = Boolean(game.external);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [infoOpen, setInfoOpen] = useState(false);
+  // `?info=news` deep-links straight to the earnings news in game info, for the first game only.
+  const [newsDeepLink] = useState(() => typeof location !== 'undefined' && new URLSearchParams(location.search).get('info') === 'news');
+  const [infoOpen, setInfoOpen] = useState(newsDeepLink);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [fallbackFullscreen, setFallbackFullscreen] = useState(false);
   const fullscreenFallbackTimerRef = useRef<number | null>(null);
@@ -264,6 +268,7 @@ export function GameFeedStage({
     resolveEffectiveGameReaction(game),
   );
   const currentGameIdRef = useRef<string>(game.id);
+  const [initialGameId] = useState(game.id);
 
   const clearLikeBurstTimer = useCallback(() => {
     if (likeBurstTimerRef.current !== null) {
@@ -783,6 +788,12 @@ export function GameFeedStage({
                 <p className="om-gf-info-controls">{localizedControls}</p>
               </div>
             )}
+
+            <GameEarningsNews
+              game={game}
+              focusOnMount={newsDeepLink && game.id === initialGameId}
+              onRemix={canRemix && onRemix ? () => { reportGameClick('game_news', 'remix_game', game); onRemix(); } : undefined}
+            />
 
             {isExternalGame ? (
               <div className="om-gf-audio-external" role="note">

@@ -1430,6 +1430,211 @@
   text-decoration: underline;
 }
 
+/* Earnings news inside Game Info: tonal fills only, no nested borders */
+.om-gf-news {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scroll-margin-top: 8px;
+}
+
+.om-gf-news-hero {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--motion-radius-lg);
+  background: var(--motion-badge-top-bg);
+  color: var(--motion-badge-top-fg);
+}
+
+.om-gf-news-hero-icon {
+  flex-shrink: 0;
+}
+
+.om-gf-news-hero-text {
+  margin: 0;
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: var(--motion-text-sm);
+  font-weight: var(--motion-weight-semibold);
+  line-height: var(--motion-leading-tight);
+}
+
+.om-gf-news-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.om-gf-news-head .om-gf-info-controls-label {
+  margin-bottom: 0;
+}
+
+.om-gf-news-count {
+  font-size: var(--motion-text-xs);
+  color: var(--motion-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.om-gf-news-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.om-gf-news-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: var(--motion-radius-lg);
+  background: var(--motion-inset);
+}
+
+.om-gf-news-item[data-sample] {
+  background: color-mix(in srgb, var(--motion-warning) 8%, var(--motion-inset));
+}
+
+.om-gf-news-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.om-gf-news-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: var(--motion-radius-full);
+  background: color-mix(in srgb, var(--motion-text) 7%, transparent);
+  color: var(--motion-muted);
+  font-size: var(--motion-text-xs);
+  font-weight: var(--motion-weight-medium);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.om-gf-news-tag[data-tone="draft"] {
+  background: color-mix(in srgb, var(--motion-badge-top-fg) 14%, transparent);
+  color: var(--motion-badge-top-fg);
+}
+
+.om-gf-news-tag[data-tone="sample"],
+.om-gf-news-tag[data-tone="estimate"] {
+  background: var(--motion-warning-soft);
+  color: var(--motion-warning);
+  font-weight: var(--motion-weight-semibold);
+}
+
+.om-gf-news-headline {
+  margin: 0;
+  font-size: var(--motion-text-sm);
+  font-weight: var(--motion-weight-semibold);
+  color: var(--motion-strong);
+  line-height: var(--motion-leading-body);
+}
+
+.om-gf-news-meta {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+}
+
+.om-gf-news-meta > div {
+  min-width: 0;
+}
+
+.om-gf-news-meta dt {
+  font-size: var(--motion-text-xs);
+  color: var(--motion-muted);
+}
+
+.om-gf-news-meta dd {
+  margin: 0;
+  font-size: var(--motion-text-xs);
+  color: var(--motion-text);
+  overflow-wrap: anywhere;
+}
+
+.om-gf-news-meta dd.om-gf-news-amount {
+  font-size: var(--motion-text-sm);
+  font-weight: var(--motion-weight-semibold);
+  color: var(--motion-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.om-gf-news-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--motion-text-xs);
+  color: var(--motion-attribution-link);
+  text-decoration: none;
+}
+
+.om-gf-news-source span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.om-gf-news-source:hover {
+  text-decoration: underline;
+}
+
+.om-gf-news-source svg {
+  flex-shrink: 0;
+}
+
+.om-gf-news-empty,
+.om-gf-news-note {
+  margin: 0;
+  font-size: var(--motion-text-xs);
+  line-height: var(--motion-leading-body);
+  color: var(--motion-muted);
+}
+
+.om-gf-news-remix.om-gf-news-remix {
+  align-self: flex-start;
+  height: var(--motion-control);
+  min-height: var(--motion-control);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-action);
+  color: var(--motion-on-action);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  font-size: var(--motion-text-sm);
+  font-weight: var(--motion-weight-medium);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.om-gf-news-remix.om-gf-news-remix:hover {
+  background: color-mix(in srgb, var(--motion-action) 88%, var(--motion-text));
+}
+
+.om-gf-news-remix:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.om-gf-news-remix:focus-visible,
+.om-gf-news-source:focus-visible {
+  outline: 2px solid var(--motion-accent);
+  outline-offset: 2px;
+}
+
 /* Short desktop split pane: compact scrollable right rail */
 @container om-game-feed (min-width: 520px) and (max-height: 520px) {
   .om-gf-rail {

@@ -195,6 +195,7 @@ describe('GameFeedStage', () => {
     expect(infoRegion).not.toBeNull();
     expect(infoRegion!.textContent).toContain('Swipe left or right');
     expect(infoRegion!.textContent).toContain('291 games in library');
+    expect(infoRegion!.querySelector('[data-game-news]')?.textContent).toContain('Earnings news');
     expect(infoRegion!.querySelector('.om-gf-info-pill-count')?.textContent).toBe(incrementedLabel);
 
     // Dislike clears Like cleanly, and clicking Info Like pill bursts inside the Info card without double counting
