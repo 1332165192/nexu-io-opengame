@@ -39,7 +39,7 @@ Production reads a prebuilt browser bundle, three integrity-locked builtin MP4 p
 | openmotion_capability_discover | Unified Capability Center (`shared/capability-registry.ts` + `gateway/capability-center.ts`) | Shared GUI/MCP capability menu (`list`), dynamic control & reference schema (`describe`), provider entitlement/handoff (`providers`) and raw model discovery (`models`) |
 | openmotion_capability_run | Unified Capability Center, Model Gateway, Transcription & Script executors | Capability-first execution (`capabilityId`, with raw `model` fallback), hot-swappable model/service/script routing, idempotent `requestId`, and `capabilityId`/`capabilityOptions` provenance recorded on Workspace Assets |
 | openmotion_job_manage | Shared Model Gateway job queue | Unified `list/status/cancel/retry_save/resume` across Workspace Asset and project media jobs without regenerating paid requests |
-| openmotion_asset_manage | Workspace Asset Library & Brand Kits | Pure `list/get/read/import/update/import_to_project/brand_kit` decoupled from generation and job polling |
+| openmotion_asset_manage | Workspace Asset Library & Brand Kits | `list/get/read/import/update/import_to_project/brand_kit/present_asset/browse_models/search_models/acquire_model`. Browse or search free game assets by dimension and query, paginate with the returned cursor, or acquire a downloadable item into the selected conversation. [Catalog usage](assets.md#finding-free-game-assets). To present a file or version, supply `conversationId` and a relative `path` or pinned `assetId` and `versionId`. For a specific GLB clip, pass its exact name in `animation`. |
 | openmotion_manage_project | Shared project management and review services | Manage local projects and revision-guarded time/element review comments |
 | openmotion_project_archive | Shared project archive service | Export selected/all projects and import ZIP copies with bounded validation and request deduplication; see [Project archives](project-archives.md) |
 | openmotion_assets_use | Workspace assets, Brand Kits and Model Gateway | Style-only Brand Kit commands, list/get, bounded media read, upload, generate/jobs/status/cancel/retry_save, rename/trash/restore, immutable versions/references and explicit version import into projects; see [Assets](assets.md) |
@@ -187,6 +187,8 @@ openmotion_edit_project and openmotion_restore_version accept the same optional 
 返回 projectId、version、revision、changed、changedFiles、previewSync。无内容变化返回 changed=false，不造空版本。Studio 已打开时返回 file_watcher_notified，这不是已观测到每个画面刷新完成的证明。路径/类型/体积/并发失败时拒绝或回滚整批；恢复冲突保留现场并阻塞覆盖。
 
 ### openmotion_export_request
+
+Failed MCP jobs may return `lintFindings` beside `error` when queried by `projectId` and `exportJobId`. Failed preflight uses existing Studio findings. After a nonzero render exit, the worker inspects the selected snapshot entry using the native CLI lint policy. Findings guide guarded edits and one retry. See [recovery](../skills/openmotion-video/references/shared/verification.md#recover-a-failed-mcp-render).
 
 默认 action=request，必填 projectId、requestId、expectedRevision、versionId，可选 audio=required/silent/optional。仅允许导出当前经双重校验的版本；先恢复历史版本，再导出它。局部文件冻结成私有快照，外部 URL 仍是外部依赖。
 

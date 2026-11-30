@@ -1,7 +1,38 @@
 // @vitest-environment happy-dom
+import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { buildPlatformZip, buildPlayable, loadGameHtml, rewritePlayableHtml, splitInlineScripts, zipStore } from './gamePackage';
+import {
+  buildPlatformPackage,
+  buildPlatformZip,
+  buildPlayable,
+  loadGameDirectory,
+  loadGameHtml,
+  reassemblePartFiles,
+  rewritePlayableHtml,
+  splitInlineScripts,
+  zipDeflate,
+  zipStore,
+} from './gamePackage';
 import { PLAYABLE_NETWORKS, playableNetwork } from './playableNetworks';
+
+function readZipEntries(zip: Uint8Array): Map<string, { method: number; text: string; bytes: Uint8Array }> {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const decoder = new TextDecoder('utf-8');
+  const out = new Map<string, { method: number; text: string; bytes: Uint8Array }>();
+  let offset = 0;
+  while (offset + 30 <= zip.byteLength && view.getUint32(offset, true) === 0x04034b50) {
+    const method = view.getUint16(offset + 8, true);
+    const compSize = view.getUint32(offset + 18, true);
+    const nameLen = view.getUint16(offset + 26, true);
+    const extraLen = view.getUint16(offset + 28, true);
+    const name = decoder.decode(zip.subarray(offset + 30, offset + 30 + nameLen));
+    const raw = zip.subarray(offset + 30 + nameLen + extraLen, offset + 30 + nameLen + extraLen + compSize);
+    const bytes = method === 8 ? new Uint8Array(inflateRawSync(raw)) : new Uint8Array(raw);
+    out.set(name, { method, text: decoder.decode(bytes), bytes });
+    offset += 30 + nameLen + extraLen + compSize;
+  }
+  return out;
+}
 
 const GAME = '<!DOCTYPE html><html><head><title>t</title></head><body><button onclick="openStore(1)">x</button><script>function openStore(s){window.mraid&&mraid.open("a")}</script></body></html>';
 const loaded = { html: GAME, inlined: 2, missing: [] };
@@ -85,5 +116,76 @@ describe('gamePackage', () => {
     expect(result.html).toContain('data:image/svg+xml;base64,');
     expect(result.html).not.toContain('src="client.js"');
     expect(buildPlatformZip(result, 'itch', 'g').checks).toContainEqual(expect.objectContaining({ label: 'Local files', tone: 'fail' }));
+  });
+
+  it('compresses compressible assets with Deflate (method 8) and keeps already-compressed binaries stored', async () => {
+    const repetitive = JSON.stringify({ level: Array.from({ length: 400 }, (_, i) => ({ id: i, kind: 'tile' })) });
+    const fakePng = new Uint8Array(300).fill(0x89);
+    const zip = await zipDeflate([
+      { name: 'assets/level.json', data: repetitive },
+      { name: 'assets/icon.png', data: fakePng },
+    ]);
+    const entries = readZipEntries(zip);
+    expect(entries.get('assets/level.json')?.method).toBe(8);
+    expect(entries.get('assets/level.json')?.text).toBe(repetitive);
+    expect(entries.get('assets/icon.png')?.method).toBe(0);
+    expect(entries.get('assets/icon.png')?.bytes).toEqual(fakePng);
+    expect(zip.byteLength).toBeLessThan(repetitive.length);
+  });
+
+  it('reassembles split .part0/.part1 files and clears the chunk shim map in index.html', () => {
+    const enc = new TextEncoder();
+    const map = new Map<string, Uint8Array>([
+      ['index.html', enc.encode('<script>var MAP={"assets/big.json":["big.json.part0","big.json.part1"]};</script>')],
+      ['assets/big.json.part1', enc.encode(',"ok":true}')],
+      ['assets/big.json.part0', enc.encode('{"part":1')],
+    ]);
+    const count = reassemblePartFiles(map);
+    expect(count).toBe(1);
+    expect(map.has('assets/big.json.part0')).toBe(false);
+    expect(map.has('assets/big.json.part1')).toBe(false);
+    expect(new TextDecoder().decode(map.get('assets/big.json'))).toBe('{"part":1,"ok":true}');
+    expect(new TextDecoder().decode(map.get('index.html'))).toContain('var MAP={};');
+  });
+
+  it('packages multi-file game directories with chunk reassembly and non-colliding Xiaohongshu scripts', async () => {
+    const indexHtml = '<!DOCTYPE html><html><head><title>3D</title></head><body><script>var MAP={"assets/internal/0f.json":["0f.json.part0","0f.json.part1"]};window.boot=1;</script><script src="script-1.js"></script></body></html>';
+    const disk: Record<string, string> = {
+      'index.html': indexHtml,
+      'script-1.js': 'console.log("existing");',
+      'assets/internal/0f.json.part0': '{"mesh":[',
+      'assets/internal/0f.json.part1': '1,2,3]}',
+      'game.json': '{"meta":true}',
+      'publish/ignore.txt': 'ignored',
+    };
+    const fetchMock: typeof fetch = async input => {
+      const url = String(input);
+      if (url.endsWith('/files')) {
+        return new Response(JSON.stringify({
+          files: Object.keys(disk).map(path => ({ path, bytes: disk[path].length })),
+        }), { headers: { 'content-type': 'application/json' } });
+      }
+      const rel = decodeURIComponent(url.split('/play/')[1] ?? '');
+      return rel in disk
+        ? new Response(disk[rel], { headers: { 'content-type': 'application/octet-stream' } })
+        : new Response('', { status: 404 });
+    };
+
+    const dir = await loadGameDirectory('game-3d', fetchMock);
+    expect(dir).not.toBeNull();
+    expect(dir!.missing).toEqual([]);
+    expect(dir!.files.has('game.json')).toBe(false);
+    expect(dir!.files.has('publish/ignore.txt')).toBe(false);
+    expect(dir!.files.has('assets/internal/0f.json')).toBe(true);
+
+    const pkg = await buildPlatformPackage('game-3d', 'xiaohongshu', 'goose-3d', fetchMock);
+    expect(pkg.fileName).toBe('goose-3d-xiaohongshu.zip');
+    expect(pkg.checks.some(c => c.tone === 'fail')).toBe(false);
+    const entries = readZipEntries(new Uint8Array(await pkg.blob.arrayBuffer()));
+    // Existing script-1.js must remain intact; extracted inline script uses script-2.js.
+    expect(entries.get('script-1.js')?.text).toBe('console.log("existing");');
+    expect(entries.get('script-2.js')?.text).toContain('var MAP={};');
+    expect(entries.get('index.html')?.text).toContain('src="script-2.js"');
+    expect(entries.get('assets/internal/0f.json')?.text).toBe('{"mesh":[1,2,3]}');
   });
 });
