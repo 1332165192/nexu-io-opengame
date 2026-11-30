@@ -46,12 +46,14 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
   const upgradeLabel = campaign ? t('Upgrade · 50% OFF') : t('Upgrade to Plus');
   // A pricing anchor (user gesture, so popup blockers allow it) instead of a button for upgrade CTAs.
   let plansAnchor: string | undefined;
-  const openedPlansDialog = useRef(false);
+  const reopenPlans = (event: MouseEvent<HTMLAnchorElement>) => {
+    const stored = new URL(event.currentTarget.href).searchParams.get('od_entry_id')?.replace(/^[a-z]+-(?=[0-9a-f]{8}-)/, '');
+    if (stored) routeUpgradeClick(event, 'opengame_agent_upgrade', stored, { studioId: 'game', modality: 'all' }, true);
+  };
   // The plans anchor shows only to a signed-in Free/Go account, so it opens the console plans dialog directly.
   const openPricing = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!pricingUrl) return;
     const destination = routeUpgradeClick(event, 'opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' }, true);
-    openedPlansDialog.current = destination === 'amr_plans';
     reportEntitlementGateClick('creative_studio', 'open_pricing', hookId, { studio_id: 'game', entry_id: entryId, destination, ...campaignFields });
     openPlans(pricingUrl);
   };
@@ -68,6 +70,7 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
   const retryAction = () => { track(signIn ? 'start_sign_in' : 'open_pricing', beginAttempt()); void retry(); };
   let secondary: 'cancel' | 'refresh' | 'settings' | undefined;
   let link: string | undefined;
+  let linkOpensPlans = false;
   let disabled = false;
 
   switch (state.status) {
@@ -101,9 +104,9 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
     case 'awaiting_upgrade':
       title = t('Plans opened in your browser');
       description = t("Upgrade to Plus and I'll continue generating here.");
-      // The plans dialog opened through the local service: the stored Pricing address is not where the account pays,
-      // so the card offers Check again (and Reopen plans after a timeout) instead of a Pricing link.
-      label = ''; link = openedPlansDialog.current ? undefined : state.planUrl; secondary = 'refresh';
+      // Only a signed-in account reaches this state, so "Continue in browser" reopens the plans dialog through the
+      // local service with the entry the stored Pricing address carries, falling back to that address.
+      label = ''; link = state.planUrl; linkOpensPlans = true; secondary = 'refresh';
       break;
     case 'resuming':
     case 'done':
@@ -164,7 +167,8 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
         </a>
       )}
       {link && (
-        <a className="om-sa-deliverable-btn om-sa-action-card-btn" href={link} target="_blank" rel="noreferrer">
+        <a className="om-sa-deliverable-btn om-sa-action-card-btn" href={link} target="_blank" rel="noreferrer"
+          onClick={linkOpensPlans ? reopenPlans : undefined} onAuxClick={linkOpensPlans ? event => { if (event.button === 1) reopenPlans(event); } : undefined}>
           {t('Continue in browser')}
         </a>
       )}
