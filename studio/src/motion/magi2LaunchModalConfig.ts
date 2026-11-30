@@ -13,6 +13,11 @@ export const MAGI2_MODAL_SEEN_COOKIE = 'od_bf_magi2_modal_seen';
 export const MAGI2_MODAL_SEEN_PARAM = 'od_bf_seen';
 export const MAGI2_MODAL_DISMISSED_STORAGE_NAME = 'od_bf_magi2_modal_seen';
 export const MAGI2_MODAL_OPEN_EVENT = 'om:magi2-modal-change';
+/** Long-lived marker that this browser has opened OpenGame before (cookies ignore the Studio's changing port). */
+export const OPENGAME_FIRST_VISIT_COOKIE = 'od_og_first_visit';
+/** Marks the current browser session as the device's first OpenGame session. */
+export const OPENGAME_FIRST_SESSION_STORAGE_NAME = 'od_og_first_session';
+const OPENGAME_FIRST_VISIT_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
 export const MAGI2_MODAL_VIDEO_URL = 'https://open-design.ai/black-friday-modal/magi2-planet-6s.mp4';
 export const DEFAULT_CONSOLE_PLAN_URL = 'https://open-design.ai/cloud/dashboard?billing=plan';
 
@@ -123,16 +128,50 @@ export function readMagi2SeenCookie(cookieSource?: string): boolean {
   }
 }
 
+function cookieScopeAttrs(): string {
+  const host = window.location.hostname || '';
+  const domainAttr = /(^|\.)open-design\.ai$/i.test(host) ? '; domain=.open-design.ai' : '';
+  const secureAttr = window.location.protocol === 'https:' ? '; Secure' : '';
+  return `; path=/${domainAttr}; SameSite=Lax${secureAttr}`;
+}
+
 export function writeMagi2SeenCookie(): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   try {
-    const host = window.location.hostname || '';
-    const domainAttr = /(^|\.)open-design\.ai$/i.test(host) ? '; domain=.open-design.ai' : '';
-    const secureAttr = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${MAGI2_MODAL_SEEN_COOKIE}=1; path=/${domainAttr}; SameSite=Lax${secureAttr}`;
+    document.cookie = `${MAGI2_MODAL_SEEN_COOKIE}=1${cookieScopeAttrs()}`;
   } catch {
     // Ignore cookie write errors in restricted browser contexts.
   }
+}
+
+/**
+ * OpenGame keeps a new device's first session free of the full-screen MAGI-2 modal so the first
+ * action is creating a game; the Black Friday top banner still shows. Later sessions keep the modal.
+ * The first call in a session decides: without the long-lived visit cookie, this session is the
+ * device's first one, so the cookie is written and the session is remembered as first. Returns
+ * false for other products.
+ */
+export function isOpenGameFirstSession(product: string = currentProductId()): boolean {
+  if (product !== 'opengame' || typeof window === 'undefined' || typeof document === 'undefined') return false;
+  try {
+    if (window.sessionStorage.getItem(OPENGAME_FIRST_SESSION_STORAGE_NAME) === '1') return true;
+  } catch {
+    // Ignore storage unavailability.
+  }
+  let returning = false;
+  try {
+    returning = new RegExp(`(?:^|;\\s*)${OPENGAME_FIRST_VISIT_COOKIE}=`).test(document.cookie || '');
+  } catch {
+    returning = false;
+  }
+  if (returning) return false;
+  try {
+    document.cookie = `${OPENGAME_FIRST_VISIT_COOKIE}=${Date.now()}; max-age=${OPENGAME_FIRST_VISIT_MAX_AGE_SECONDS}${cookieScopeAttrs()}`;
+  } catch {
+    // Ignore cookie write errors in restricted browser contexts.
+  }
+  try { window.sessionStorage.setItem(OPENGAME_FIRST_SESSION_STORAGE_NAME, '1'); } catch { /* ignore */ }
+  return true;
 }
 
 export function isMagi2SuppressedByFatigue(): boolean {
