@@ -13,7 +13,7 @@ import { hasStudioHome, scenesForStudio, studioDestination, studioDraftKey, type
 import type { AssetDraft } from './AssetComposer';
 import type { SkillParameters } from './skillCatalog';
 import { findCinemaTemplate } from './cinemaTemplates';
-import { useState, useRef, useCallback, useEffect, useTransition, type ReactNode } from 'react';
+import { useState, useRef, useCallback, useEffect, useSyncExternalStore, useTransition, type ReactNode } from 'react';
 import { useInRouterContext, useLocation } from 'react-router';
 import { queueSuperAgentHandoff } from './superAgentHandoff';
 import type { SuperAgentHandoffPayload } from '../../../shared/capability-hub';
@@ -35,7 +35,9 @@ import { trackMotion } from './tracking';
 import { ApplicationHeader, WorkspaceUtilityActions } from './ApplicationChrome';
 import { BlackFridayTopBanner } from './BlackFridayTopBanner';
 import { Magi2LaunchModal } from './Magi2LaunchModal';
+import { isMagi2ModalOpen, MAGI2_MODAL_OPEN_EVENT } from './magi2LaunchModalConfig';
 import { MonetizationGateModal } from './monetization/MonetizationGateModal';
+import { useMonetizationGate } from './monetization/monetizationGateBus';
 import { WorkspaceCollabProvider, useOptionalWorkspaceCollab } from './WorkspaceCollabContext';
 import { WorkspaceCollabBanner, resolvePriorityBanner } from './collab/WorkspaceTopBanner';
 import { WorkspaceRemovalBoundary } from './collab/WorkspaceRemovalBoundary';
@@ -760,6 +762,11 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   </WorkspaceChromeContext.Provider>;
 }
 
+function subscribeMagi2Modal(listener: () => void) {
+  window.addEventListener(MAGI2_MODAL_OPEN_EVENT, listener);
+  return () => window.removeEventListener(MAGI2_MODAL_OPEN_EVENT, listener);
+}
+
 function GrowthFrameBridge({
   isHomeSurface,
   onNavigateInternal,
@@ -772,8 +779,10 @@ function GrowthFrameBridge({
   children: ReactNode;
 }) {
   const collab = useOptionalWorkspaceCollab();
+  const magi2ModalOpen = useSyncExternalStore(subscribeMagi2Modal, isMagi2ModalOpen, () => false);
+  const monetizationGate = useMonetizationGate();
   const higherModalOpen = Boolean(
-    collab?.snapshot?.removedFromWorkspace ||
+    magi2ModalOpen || monetizationGate || collab?.snapshot?.removedFromWorkspace ||
       collab?.billingGate ||
       collab?.inviteDialogOpen ||
       collab?.teamMembersDialogOpen ||
