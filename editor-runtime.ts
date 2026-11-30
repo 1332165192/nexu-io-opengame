@@ -66,11 +66,17 @@ export async function editorRequest(registry: EditorRegistry, route: string, bod
   if (!response.ok) throw Object.assign(new Error(result.error || '编辑器请求失败'), { status: response.status, code: result.code });
   return result;
 }
-export async function ensureEditor(directory: string, mcpTool?: string): Promise<EditorRegistry> {
+export async function ensureEditor(
+  directory: string,
+  mcpTool?: string,
+  options: { retirementTimeoutMs?: number; startDaemon?: (data: string, runtime: string) => Promise<void> } = {},
+): Promise<EditorRegistry> {
   const { data, runtime } = await editorDirectory(directory);
   const broker = process.env.CODEBUDDY_SANDBOX_BROKER_IPC_ADDRESS;
   const brokerId = brokerIdentity(broker);
   let retiring: string | undefined;
+  let retiringDeadline = 0;
+  let customStarted = false;
   let launcher: ReturnType<typeof spawn> | undefined;
   for (let attempt = 0; attempt < 600; attempt++) {
     const registry = await readEditor(data);
@@ -83,21 +89,29 @@ export async function ensureEditor(directory: string, mcpTool?: string): Promise
           // When upgrading from legacy MCP to OpenDesign Kernel v2, safely retire an idle older daemon
           // so the user does not hit an upgrade cliff. The daemon itself rejects shutdown with HTTP 409
           // whenever any export, generation job, or tool call is active, so active work is never interrupted.
-          if (health.protocol === protocol && mcpTool?.startsWith('opendesign_') && retiring !== registry.instanceId) {
-            try {
-              await editorRequest(registry, '/editor-api/shutdown', {}, 5_000);
-              retiring = registry.instanceId;
-              await pause(100);
-              continue;
-            } catch (shutdownError) {
-              if ((shutdownError as { status?: number }).status === 409) {
-                throw Object.assign(
-                  new Error('An older local editor backend is still running active work (such as an export or generation job). Wait for it to finish and retry; active work was not interrupted.'),
-                  { terminal: true, code: 'EDITOR_RUNTIME_INCOMPATIBLE', details: {
-                    dataDirectory: data, expected: { protocol, version, build: editorBuild },
-                    actual: { protocol: health.protocol, version: health.version, build: health.build },
-                  } },
-                );
+          if (health.protocol === protocol && mcpTool?.startsWith('opendesign_')) {
+            if (retiring === registry.instanceId) {
+              if (Date.now() < retiringDeadline) {
+                await pause(100);
+                continue;
+              }
+            } else {
+              try {
+                await editorRequest(registry, '/editor-api/shutdown', {}, 5_000);
+                retiring = registry.instanceId;
+                retiringDeadline = Date.now() + (options.retirementTimeoutMs ?? 10_000);
+                await pause(100);
+                continue;
+              } catch (shutdownError) {
+                if ((shutdownError as { status?: number }).status === 409) {
+                  throw Object.assign(
+                    new Error('An older local editor backend is still running active work (such as an export or generation job). Wait for it to finish and retry; active work was not interrupted.'),
+                    { terminal: true, code: 'EDITOR_RUNTIME_INCOMPATIBLE', details: {
+                      dataDirectory: data, expected: { protocol, version, build: editorBuild },
+                      actual: { protocol: health.protocol, version: health.version, build: health.build },
+                    } },
+                  );
+                }
               }
             }
           }
@@ -121,7 +135,12 @@ export async function ensureEditor(directory: string, mcpTool?: string): Promise
         return { ...registry, version: health.version, build: health.build, mcp: health.mcp };
       } catch (error) { if ((error as any).terminal || (error as any).status) throw error; }
     }
-    if (!launcher || launcher.exitCode !== null || launcher.signalCode !== null) {
+    if (options.startDaemon) {
+      if (!customStarted) {
+        customStarted = true;
+        await options.startDaemon(data, runtime);
+      }
+    } else if (!launcher || launcher.exitCode !== null || launcher.signalCode !== null) {
       // Refuse a pre-runtime server for this workspace instead of starting a second editor.
       try {
         const old = JSON.parse(await readFile(path.join(data, 'preview.json'), 'utf8'));

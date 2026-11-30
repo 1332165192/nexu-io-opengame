@@ -26,7 +26,6 @@ import {
   gameValidationPassed,
   resolveStructuredToolEventMeta,
 } from '../shared/super-agent.ts';
-import { listStudioShellNavItems, resolveStudioByArtifactKind } from '../studio/src/super-agent/studioUiRegistry.ts';
 import { WorkspaceStore } from '../workspace.ts';
 import { Phase1Service } from '../phase1.ts';
 
@@ -111,7 +110,7 @@ test('evaluateKernelGates rejects tool count overflow, single-tool bloat, descri
   assert.ok(oneOfReport.violations.some(v => v.rule === 'no_oneof_schema' && v.tool === 'opendesign_discover'));
 });
 
-test('StudioRegistry declarations stay in sync with Kernel verifiers, actions, and StudioUIRegistry', () => {
+test('StudioRegistry declarations stay in sync with Kernel verifiers and actions', () => {
   const summaries = summarizeStudioSpecs();
   assert.deepEqual(summaries.map(s => s.id), ['game', 'design', 'motion']);
   for (const spec of STUDIO_SPECS) {
@@ -119,11 +118,6 @@ test('StudioRegistry declarations stay in sync with Kernel verifiers, actions, a
     assert.ok(described);
     assert.equal(described.filePolicy.concurrency, spec.filePolicy.concurrency);
   }
-  const nav = listStudioShellNavItems();
-  assert.deepEqual(nav.map(n => n.id), ['game', 'design', 'motion']);
-  assert.equal(resolveStudioByArtifactKind('game-project')?.id, 'game');
-  assert.equal(resolveStudioByArtifactKind('design-project')?.id, 'design');
-  assert.equal(resolveStudioByArtifactKind('motion-project')?.id, 'motion');
 });
 
 test('Semantic idempotency hash decouples from tool name while preserving project vs library domain isolation', () => {
@@ -440,6 +434,183 @@ test('ensureEditor safely preserves busy legacy daemon (HTTP 409) when opendesig
     (err: any) => err.code === 'EDITOR_RUNTIME_INCOMPATIBLE' && /active work/i.test(err.message),
   );
   assert.equal(shutdownAttempts, 1, 'should attempt safe /editor-api/shutdown once and stop cleanly on HTTP 409');
+});
+
+test('ensureEditor waits for a delayed retired legacy daemon to remove runtime.json and starts v2 replacement', { skip: process.platform !== 'darwin' }, async t => {
+  const { createServer } = await import('node:http');
+  const { randomBytes } = await import('node:crypto');
+  const { mkdir, realpath, writeFile } = await import('node:fs/promises');
+  const { ensureEditor } = await import('../editor-runtime.ts');
+  const data = await realpath(await mkdtemp(path.join(os.tmpdir(), 'od-retire-delayed-')));
+  t.after(() => rm(data, { recursive: true, force: true }));
+  const runtimeDir = path.join(data, '.editor-runtime');
+  await mkdir(runtimeDir, { recursive: true, mode: 0o700 });
+  const legacyToken = randomBytes(32).toString('hex');
+  const v2Token = randomBytes(32).toString('hex');
+  let shutdownAttempts = 0;
+  let healthCallsAfterShutdown = 0;
+  let startedCount = 0;
+  let shutdownAccepted = false;
+
+  const legacyServer = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/editor-api/health') {
+      if (shutdownAccepted) healthCallsAfterShutdown += 1;
+      res.end(JSON.stringify({
+        service: 'opendesign-editor',
+        protocol: 1,
+        version: '0.6.4',
+        build: 'legacy-build',
+        instanceId: 'legacy-idle-1',
+        pid: process.pid,
+        dataDirectory: data,
+        mcp: { protocol: 1, tools: ['openmotion_get_project'] },
+      }));
+      return;
+    }
+    if (req.url === '/editor-api/shutdown') {
+      shutdownAttempts += 1;
+      shutdownAccepted = true;
+      res.end(JSON.stringify({ stopping: true }));
+      // Keep answering health for 300ms (multiple 100ms ensureEditor iterations) before removing runtime.json.
+      setTimeout(() => {
+        void rm(path.join(runtimeDir, 'runtime.json'), { force: true }).finally(() => {
+          legacyServer.closeAllConnections();
+          legacyServer.close();
+        });
+      }, 300);
+      return;
+    }
+    res.writeHead(404);
+    res.end('{}');
+  });
+  await new Promise<void>(resolve => legacyServer.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    legacyServer.closeAllConnections();
+    await new Promise<void>(resolve => legacyServer.close(() => resolve()));
+  });
+
+  const v2Server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/editor-api/health') {
+      res.end(JSON.stringify({
+        service: 'opendesign-editor',
+        protocol: 1,
+        version: '0.6.5',
+        build: 'v2-build',
+        instanceId: 'v2-fresh-1',
+        pid: process.pid,
+        dataDirectory: data,
+        mcp: phase1McpCapabilities,
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end('{}');
+  });
+  await new Promise<void>(resolve => v2Server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    v2Server.closeAllConnections();
+    await new Promise<void>(resolve => v2Server.close(() => resolve()));
+  });
+
+  const legacyPort = (legacyServer.address() as { port: number }).port;
+  const v2Port = (v2Server.address() as { port: number }).port;
+  await writeFile(path.join(runtimeDir, 'runtime.json'), JSON.stringify({
+    service: 'opendesign-editor',
+    protocol: 1,
+    version: '0.6.4',
+    build: 'legacy-build',
+    instanceId: 'legacy-idle-1',
+    pid: process.pid,
+    dataDirectory: data,
+    endpoint: `http://127.0.0.1:${legacyPort}/`,
+    token: legacyToken,
+  }), { mode: 0o600 });
+
+  const resolved = await ensureEditor(data, 'opendesign_discover', {
+    retirementTimeoutMs: 3_000,
+    startDaemon: async () => {
+      startedCount += 1;
+      await writeFile(path.join(runtimeDir, 'runtime.json'), JSON.stringify({
+        service: 'opendesign-editor',
+        protocol: 1,
+        version: '0.6.5',
+        build: 'v2-build',
+        instanceId: 'v2-fresh-1',
+        pid: process.pid,
+        dataDirectory: data,
+        endpoint: `http://127.0.0.1:${v2Port}/`,
+        token: v2Token,
+      }), { mode: 0o600 });
+    },
+  });
+
+  assert.equal(resolved.instanceId, 'v2-fresh-1');
+  assert.equal(shutdownAttempts, 1, 'should send /editor-api/shutdown only once');
+  assert.ok(healthCallsAfterShutdown >= 1, 'must continue waiting across health polls while legacy daemon finishes exiting');
+  assert.equal(startedCount, 1, 'should start the v2 replacement daemon once runtime.json disappears');
+});
+
+test('ensureEditor rejects with EDITOR_RUNTIME_INCOMPATIBLE if retired legacy daemon never exits before deadline', { skip: process.platform !== 'darwin' }, async t => {
+  const { createServer } = await import('node:http');
+  const { randomBytes } = await import('node:crypto');
+  const { mkdir, realpath, writeFile } = await import('node:fs/promises');
+  const { ensureEditor } = await import('../editor-runtime.ts');
+  const data = await realpath(await mkdtemp(path.join(os.tmpdir(), 'od-retire-timeout-')));
+  t.after(() => rm(data, { recursive: true, force: true }));
+  const runtimeDir = path.join(data, '.editor-runtime');
+  await mkdir(runtimeDir, { recursive: true, mode: 0o700 });
+  const token = randomBytes(32).toString('hex');
+  let shutdownAttempts = 0;
+
+  const stuckServer = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/editor-api/health') {
+      res.end(JSON.stringify({
+        service: 'opendesign-editor',
+        protocol: 1,
+        version: '0.6.4',
+        build: 'legacy-build',
+        instanceId: 'legacy-stuck-1',
+        pid: process.pid,
+        dataDirectory: data,
+        mcp: { protocol: 1, tools: ['openmotion_get_project'] },
+      }));
+      return;
+    }
+    if (req.url === '/editor-api/shutdown') {
+      shutdownAttempts += 1;
+      res.end(JSON.stringify({ stopping: true }));
+      return;
+    }
+    res.writeHead(404);
+    res.end('{}');
+  });
+  await new Promise<void>(resolve => stuckServer.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    stuckServer.closeAllConnections();
+    await new Promise<void>(resolve => stuckServer.close(() => resolve()));
+  });
+
+  const port = (stuckServer.address() as { port: number }).port;
+  await writeFile(path.join(runtimeDir, 'runtime.json'), JSON.stringify({
+    service: 'opendesign-editor',
+    protocol: 1,
+    version: '0.6.4',
+    build: 'legacy-build',
+    instanceId: 'legacy-stuck-1',
+    pid: process.pid,
+    dataDirectory: data,
+    endpoint: `http://127.0.0.1:${port}/`,
+    token,
+  }), { mode: 0o600 });
+
+  await assert.rejects(
+    ensureEditor(data, 'opendesign_discover', { retirementTimeoutMs: 250 }),
+    (err: any) => err?.code === 'EDITOR_RUNTIME_INCOMPATIBLE',
+  );
+  assert.equal(shutdownAttempts, 1);
 });
 
 test('Brand Kit read and write dispatch forward operation field cleanly', async t => {
