@@ -14,6 +14,7 @@ import type { GamePublishDevToolId } from './devTools';
 import { sessionPublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
 import { playableNetwork, type PlayableNetworkId } from './playableNetworks';
 import { queueSuperAgentHandoff } from '../../motion/superAgentHandoff';
+import type { SuperAgentArtifact } from '../../../../shared/super-agent';
 import { startBackgroundSuperAgentTask } from '../backgroundSuperAgentTask';
 import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, stopSuperAgentChat, trackSilentPublishChat } from '../superAgentClient';
 import { wechatClient, type WechatConfirmStepKey, type WechatPublishStatus } from './wechatClient';
@@ -75,6 +76,8 @@ export interface GamePublishWechatState {
 export interface GamePublishSession {
   artifactId: string;
   chatId: string | null;
+  /** The game as the preview shows it (see GamePublishOpenInput.artifact). */
+  artifact?: Partial<SuperAgentArtifact>;
   gameId: string;
   gameTitle: string;
   orientation?: 'portrait' | 'landscape';
@@ -325,7 +328,11 @@ function enterStep(artifactId: string, platform: GamePublishPlatform, index: num
   if (step.kind === 'package' && step.packageTarget && !hasCleanPackage) void gamePublishActions.buildPackage(artifactId);
 }
 
-export interface GamePublishOpenInput { artifactId: string; chatId: string | null; gameId: string; gameTitle: string; orientation?: 'portrait' | 'landscape'; link?: GamePublishLinkTarget }
+export interface GamePublishOpenInput {
+  artifactId: string; chatId: string | null; gameId: string; gameTitle: string; orientation?: 'portrait' | 'landscape'; link?: GamePublishLinkTarget;
+  /** The game as the preview shows it; a handoff from a standalone preview starts a conversation that already holds it. */
+  artifact?: Partial<SuperAgentArtifact>;
+}
 
 export interface GamePublishChooseOptions { signedIn?: boolean; deferLink?: boolean; network?: PlayableNetworkId }
 
@@ -335,7 +342,7 @@ export const gamePublishActions = {
     if (existing) {
       // A checkpoint result (steps still to go) stays; a final result goes back to the list.
       const view: GamePublishView = existing.view === 'result' && !stepInProgress(existing) ? 'list' : existing.view === 'list' && stepInProgress(existing) ? 'step' : existing.view;
-      update(input.artifactId, { open: true, view: existing.platformId === 'wechat' && view !== 'list' ? 'step' : view, chatId: input.chatId, link: input.link ?? existing.link });
+      update(input.artifactId, { open: true, view: existing.platformId === 'wechat' && view !== 'list' ? 'step' : view, chatId: input.chatId ?? existing.chatId, link: input.link ?? existing.link, artifact: input.artifact ?? existing.artifact });
       if (existing.platformId === 'wechat' && existing.wechat) gamePublishActions.watchWechat(input.artifactId);
       return;
     }
@@ -354,6 +361,16 @@ export const gamePublishActions = {
     emit();
   },
   close(artifactId: string) { update(artifactId, { open: false }); },
+  /** The conversation a chat-less publish run now lives in (created by an Agent handoff from a standalone preview). */
+  bindChat(artifactId: string, chatId: string) {
+    const session = sessions.get(artifactId);
+    if (!session || session.chatId) return;
+    update(artifactId, { chatId });
+  },
+  /** A deleted conversation can no longer receive publish handoffs; the next one starts a conversation with the game. */
+  unbindChat(chatId: string) {
+    for (const [artifactId, session] of sessions) if (session.chatId === chatId) update(artifactId, { chatId: null });
+  },
   /** Show the panel again for a game that already has publish state (e.g. from a conversation card). */
   reopen(artifactId: string) {
     const session = sessions.get(artifactId);
@@ -703,7 +720,11 @@ export const gamePublishActions = {
       mode: 'game',
       newChat: !session.chatId,
       autoSend: true,
-      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+      // The panel may reopen outside its conversation (game library, standalone preview): go back to it.
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
+      // From a standalone preview (no conversation) the new conversation is created with the game in it, so the
+      // preview and the publish panel stay beside the Agent's steps.
+      ...(!session.chatId && session.artifact ? { initialArtifact: { ...session.artifact, id: session.artifactId }, title: session.gameTitle } : {}),
     });
   },
   /** On-demand Agent help for a manual console step when the user explicitly requests assistance. */
@@ -729,7 +750,7 @@ export const gamePublishActions = {
       mode: 'game',
       newChat: !session.chatId,
       autoSend: true,
-      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
     });
   },
   /**
@@ -1100,7 +1121,7 @@ export const gamePublishActions = {
       mode: 'game',
       newChat: !session.chatId,
       autoSend: true,
-      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
     });
   },
   async createWechatPreview(artifactId: string): Promise<boolean> {
