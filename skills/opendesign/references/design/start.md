@@ -1,19 +1,10 @@
----
-name: opendesign-design
-description: >-
-  Author, edit, annotate, version-restore, export, and publish HTML Design Studio deliverables using the
-  15-tool opendesign_* MCP kernel. Covers responsive web/mobile UI prototypes, widescreen interactive slide decks,
-  printable documents, website rebuilds, live data dashboards, and WebGL2 canvases. Exclude browser games
-  (opendesign-game), editable motion films (opendesign-motion), and standalone media runs (opendesign-media).
----
-
 # OpenDesign Design Studio
 
-Author, iterate, annotate, version, and export HTML design deliverables through the unified `opendesign_*` MCP kernel.
+Author, iterate, annotate, version, and export HTML design deliverables through the unified `opendesign_*` MCP kernel. Always pass explicit `studio="design"` on project, file, verify, studio_action, and present calls.
 
 ## Supported scenarios
 
-| Scenario (`params.scenario`) | Deliverable |
+| Scenario (`scenario`) | Deliverable |
 | --- | --- |
 | `prototype` | Responsive interactive HTML web app (`index.html`) |
 | `mobile-app` | Mobile-first interactive HTML app prototype |
@@ -28,7 +19,7 @@ Author, iterate, annotate, version, and export HTML design deliverables through 
 1. **Discover templates & design systems (optional)**:
    - `opendesign_catalog(kind="templates"|"design_systems"|"skills", action="list"|"search"|"get", studio="design", scenario?, query?)`.
 2. **Create or inspect project**:
-   - Create: `opendesign_project_write(action="create", studio="design", title, requestId, params={ scenario, title?, templateId?, designSystemId? })`.
+   - Create (flat fields accepted directly—no nested `params` required): `opendesign_project_write(action="create", studio="design", scenario, title, requestId, templateId?, designSystemId?)`.
    - Inspect existing project (always read latest `revision` before editing): `opendesign_project_read(action="get"|"list"|"versions", studio="design", projectId?)`.
 3. **Read before editing**:
    - `opendesign_file_read(studio="design", projectId, path?, offset?, length?)`.
@@ -47,5 +38,5 @@ Author, iterate, annotate, version, and export HTML design deliverables through 
 
 ## Hard invariants
 
-- **Never omit `expectedRevision`** on Design file writes, comment mutations, or version restores; re-read via `opendesign_project_read(action="get")` if a revision conflict occurs.
+- **Never omit `expectedRevision`** on Design file writes, comment mutations, or version restores; re-read via `opendesign_project_read(action="get", studio="design", projectId)` if a revision conflict occurs.
 - **L2 craft guides on demand**: Read `opendesign://workflow/design/<section>` (`scenarios`, `iterate`, `export`, `systems`) when specific deck protocol, annotation anchors, or export details are needed.

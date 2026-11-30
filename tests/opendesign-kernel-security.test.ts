@@ -222,20 +222,20 @@ test('Full HTTP scope="read" per-action authorization matrix blocks every write/
 
   const readToken = await gateway.tokenStore.create('Read Only Token', 'read', `${origin}${MCP_HTTP_PATH}`);
 
-  // All allowed read-only tools & per-action read-only sub-actions
+  // All allowed read-only tools & read-only publish/comment sub-actions
   const allowedCalls: Array<[string, Record<string, unknown>]> = [
     ['opendesign_discover', { target: 'workspace' }],
     ['opendesign_catalog', { kind: 'workflows', action: 'list' }],
     ['opendesign_project_read', { action: 'list' }],
-    ['opendesign_file_read', { projectId: 'demo-1' }],
+    ['opendesign_file_read', { studio: 'game', projectId: 'demo-1' }],
     ['opendesign_asset_read', { action: 'list' }],
-    ['opendesign_verify', { projectId: 'demo-1', verifier: 'validate' }],
+    ['opendesign_verify', { studio: 'game', projectId: 'demo-1', verifier: 'validate' }],
     ['opendesign_present', { target: 'workspace_surface', surface: 'explore' }],
-    ['opendesign_job', { action: 'list' }],
-    ['opendesign_job', { action: 'status', jobId: 'job-1' }],
-    ['opendesign_studio_action', { projectId: 'demo-1', studio: 'game', action: 'wechat', params: { subAction: 'status' } }],
+    ['opendesign_job_read', { action: 'list' }],
+    ['opendesign_job_read', { action: 'status', jobId: 'job-1' }],
     ['opendesign_studio_action', { projectId: 'demo-1', studio: 'design', action: 'comments', params: { subAction: 'list' } }],
-    ['opendesign_publish', { target: 'cloud_web', action: 'deploy_status', projectId: 'demo-1' }],
+    ['opendesign_publish', { target: 'wechat_minigame', action: 'status', studio: 'game', projectId: 'demo-1' }],
+    ['opendesign_publish', { target: 'cloud_web', action: 'deploy_status', studio: 'design', projectId: 'demo-1' }],
   ];
 
   for (const [toolName, toolArgs] of allowedCalls) {
@@ -251,19 +251,18 @@ test('Full HTTP scope="read" per-action authorization matrix blocks every write/
 
   // All blocked mutations, paid runs, cancels, uploads, and publishes -> MUST return -32003 with 0 backend invocations
   const blockedCalls: Array<[string, Record<string, unknown>]> = [
-    ['opendesign_project_write', { action: 'create', studio: 'game', params: { prompt: 'x' } }],
-    ['opendesign_file_write', { action: 'write', projectId: 'demo-1', files: [{ path: 'a.txt', content: 'hi' }] }],
+    ['opendesign_project_write', { action: 'create', studio: 'game', prompt: 'x' }],
+    ['opendesign_file_write', { action: 'write', studio: 'game', projectId: 'demo-1', files: [{ path: 'a.txt', content: 'hi' }] }],
     ['opendesign_asset_write', { action: 'import', requestId: 'r1', sourcePath: '/tmp/a.png' }],
     ['opendesign_capability_run', { requestId: 'r2', capabilityId: 'text-to-image', prompt: 'cat' }],
-    ['opendesign_job', { action: 'cancel', jobId: 'job-1' }],
-    ['opendesign_job', { action: 'retry_save', jobId: 'job-1', requestId: 'r3' }],
-    ['opendesign_job', { action: 'resume', jobId: 'job-1', requestId: 'r4' }],
+    ['opendesign_job_write', { action: 'cancel', jobId: 'job-1' }],
+    ['opendesign_job_write', { action: 'retry_save', jobId: 'job-1', requestId: 'r3' }],
+    ['opendesign_job_write', { action: 'resume', jobId: 'job-1', requestId: 'r4' }],
     ['opendesign_studio_action', { projectId: 'demo-1', studio: 'game', action: 'capture_cover' }],
-    ['opendesign_studio_action', { projectId: 'demo-1', studio: 'game', action: 'wechat', params: { subAction: 'upload' } }],
     ['opendesign_studio_action', { projectId: 'demo-1', studio: 'design', action: 'comments', params: { subAction: 'create', text: 'hi' } }],
-    ['opendesign_publish', { target: 'local_market', projectId: 'demo-1' }],
-    ['opendesign_publish', { target: 'cloud_web', action: 'deploy', projectId: 'demo-1' }],
-    ['opendesign_automation', { kind: 'trigger', command: 'fire' }],
+    ['opendesign_publish', { target: 'local_market', studio: 'game', projectId: 'demo-1' }],
+    ['opendesign_publish', { target: 'wechat_minigame', action: 'upload', studio: 'game', projectId: 'demo-1' }],
+    ['opendesign_publish', { target: 'cloud_web', action: 'deploy', studio: 'design', projectId: 'demo-1' }],
   ];
 
   const callsBeforeBlocked = backendCalls;

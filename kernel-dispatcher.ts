@@ -66,26 +66,35 @@ function schemaRecoveryError(
   });
 }
 
-async function resolveProjectStudio(
-  store: WorkspaceStore,
-  projectId: string,
-  hint?: string,
-): Promise<StudioId> {
-  if (hint === 'game' || hint === 'design' || hint === 'motion') return hint;
-  // 1. Check Motion catalog first (synchronous in-memory index)
-  const motionCatalog = store.projectCatalog();
-  if (motionCatalog.projects.some(p => p.id === projectId)) return 'motion';
-  // 2. Check Design Studio
-  const designProject = await designProjectsFor(store.directory).get(projectId).catch(() => null);
-  if (designProject) return 'design';
-  // 3. Check Game Studio
-  const gameProject = await gameProjectsFor(store.directory).get(projectId).catch(() => null);
-  if (gameProject) return 'game';
-  throw schemaRecoveryError(
-    `Project "${projectId}" was not found in Game, Design, or Motion studios. Pass studio explicitly or verify projectId via opendesign_project_read(action="list").`,
-    'PROJECT_NOT_FOUND',
+function requireExplicitStudio(studio: unknown, toolName: string): StudioId {
+  if (studio === 'game' || studio === 'design' || studio === 'motion') return studio;
+  throw new ToolInputError(
+    `Explicit studio ("game" | "design" | "motion") is required for ${toolName}; cross-studio reverse lookup by projectId is disabled.`,
+    'studio',
+    'missing',
   );
 }
+
+const FLAT_CREATE_FIELDS_BY_STUDIO: Readonly<Record<StudioId, readonly string[]>> = {
+  game: ['prompt', 'genre', 'style', 'setting', 'orientation', 'playableAd', 'multiplayer'],
+  design: ['scenario', 'title', 'templateId', 'designSystemId'],
+  motion: ['projectType', 'title', 'requirements', 'namingLanguage', 'sessionId', 'templateId', 'referenceVideoId', 'referenceUrl'],
+};
+
+const FLAT_VERIFY_FIELDS = [
+  'clients',
+  'players',
+  'durationMs',
+  'maxTicks',
+  'room',
+  'movementThreshold',
+  'expectedPhase',
+  'waitForReadyMs',
+  'scripts',
+] as const;
+
+const FLAT_WECHAT_FIELDS = ['appid', 'step', 'version', 'desc', 'confirmMissing', 'present'] as const;
+const WECHAT_SUB_ACTIONS = new Set(['status', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload']);
 
 export async function dispatchKernelTool(
   phase1: Phase1Service,
@@ -252,7 +261,7 @@ export async function dispatchKernelTool(
       if (!args.projectId) {
         throw new ToolInputError(`projectId is required for action=${action}`, 'projectId', 'missing');
       }
-      const studio = await resolveProjectStudio(store, args.projectId, args.studio);
+      const studio = requireExplicitStudio(args.studio, `opendesign_project_read(action=${action})`);
       const spec = getStudioSpec(studio)!;
 
       if (action === 'versions') {
@@ -282,7 +291,7 @@ export async function dispatchKernelTool(
     }
 
     case 'opendesign_file_read': {
-      const studio = await resolveProjectStudio(store, args.projectId, args.studio);
+      const studio = requireExplicitStudio(args.studio, 'opendesign_file_read');
       if (!args.path) {
         if (studio === 'game') {
           const card: any = await dispatchGameTool('motion_game_get', { id: args.projectId }, store.directory, phase1.runtimeRoot);
@@ -337,7 +346,7 @@ export async function dispatchKernelTool(
     }
 
     case 'opendesign_verify': {
-      const studio = await resolveProjectStudio(store, args.projectId, args.studio);
+      const studio = requireExplicitStudio(args.studio, 'opendesign_verify');
       const spec = getStudioSpec(studio)!;
       const verifier = args.verifier as string;
       const op = spec.verifiers[verifier];
@@ -348,7 +357,12 @@ export async function dispatchKernelTool(
           { availableActions: Object.keys(spec.verifiers) },
         );
       }
-      const params = (args.params && typeof args.params === 'object' ? args.params : {}) as Record<string, unknown>;
+      const nestedParams = (args.params && typeof args.params === 'object' ? args.params : {}) as Record<string, unknown>;
+      const flatParams: Record<string, unknown> = {};
+      for (const key of FLAT_VERIFY_FIELDS) {
+        if (args[key] !== undefined) flatParams[key] = args[key];
+      }
+      const params: Record<string, unknown> = { ...nestedParams, ...flatParams };
       if (studio === 'game') {
         if (verifier === 'validate') return dispatchGameTool('motion_game_validate', { id: args.projectId }, store.directory, phase1.runtimeRoot);
         if (verifier === 'simulate') return dispatchGameTool('motion_game_simulate', { id: args.projectId, ...params }, store.directory, phase1.runtimeRoot);
@@ -382,16 +396,15 @@ export async function dispatchKernelTool(
       const params = (args.params && typeof args.params === 'object' ? args.params : {}) as Record<string, any>;
 
       if (action === 'create') {
-        const studio = args.studio as StudioId | undefined;
-        if (!studio) {
-          throw schemaRecoveryError('studio ("game" | "design" | "motion") is required for create', 'INVALID_ARGUMENT', {
-            expectedSchema: { studio: { enum: ['game', 'design', 'motion'] }, params: 'object matching studio createConfigSchema' },
-          });
-        }
+        const studio = requireExplicitStudio(args.studio, 'opendesign_project_write(action=create)');
         const spec = getStudioSpec(studio)!;
-        const merged = {
+        const flatCreate: Record<string, unknown> = {};
+        for (const key of FLAT_CREATE_FIELDS_BY_STUDIO[studio]) {
+          if (args[key] !== undefined) flatCreate[key] = args[key];
+        }
+        const merged: Record<string, any> = {
           ...params,
-          ...(studio !== 'game' && args.title && !params.title ? { title: args.title } : {}),
+          ...flatCreate,
         };
         try {
           validateInput(spec.createConfigSchema, merged);
@@ -404,8 +417,9 @@ export async function dispatchKernelTool(
           return phase1.runSerialized(async () => {
             const created: any = await dispatchGameTool('motion_game_create', merged, store.directory, phase1.runtimeRoot);
             const createdId = created?.id ?? created?.game?.id;
-            if (typeof args.title === 'string' && args.title.trim() && createdId) {
-              const trimmed = args.title.trim();
+            const requestedTitle = typeof args.title === 'string' ? args.title : typeof params.title === 'string' ? params.title : '';
+            if (requestedTitle.trim() && createdId) {
+              const trimmed = requestedTitle.trim();
               await dispatchGameTool('motion_game_update_meta', { id: createdId, title: trimmed }, store.directory, phase1.runtimeRoot);
               if (created.game && typeof created.game === 'object') created.game.title = trimmed;
               created.title = trimmed;
@@ -427,7 +441,7 @@ export async function dispatchKernelTool(
         // studio === 'motion'
         if (!args.requestId) {
           throw schemaRecoveryError('requestId is required when creating a Motion project', 'INVALID_ARGUMENT', {
-            expectedSchema: { requestId: 'stable string id', params: spec.createConfigSchema },
+            expectedSchema: { requestId: 'stable string id', ...spec.createConfigSchema },
           });
         }
         return phase1.runSerialized(async () => {
@@ -437,7 +451,7 @@ export async function dispatchKernelTool(
       }
 
       if (!args.projectId) throw new ToolInputError(`projectId is required for action=${action}`, 'projectId', 'missing');
-      const studio = await resolveProjectStudio(store, args.projectId, args.studio);
+      const studio = requireExplicitStudio(args.studio, `opendesign_project_write(action=${action})`);
 
       if (action === 'set_status') {
         if (studio !== 'game') throw schemaRecoveryError(`set_status is only supported for game studio (got "${studio}")`, 'INVALID_ARGUMENT');
@@ -505,7 +519,7 @@ export async function dispatchKernelTool(
     }
 
     case 'opendesign_file_write': {
-      const studio = await resolveProjectStudio(store, args.projectId, args.studio);
+      const studio = requireExplicitStudio(args.studio, 'opendesign_file_write');
       const spec = getStudioSpec(studio)!;
       const params = (args.params && typeof args.params === 'object' ? args.params : {}) as Record<string, any>;
 
@@ -648,16 +662,14 @@ export async function dispatchKernelTool(
     case 'opendesign_studio_action': {
       const action = args.action as string;
       const params = (args.params && typeof args.params === 'object' ? args.params : {}) as Record<string, any>;
-      const studio: StudioId = args.projectId
-        ? await resolveProjectStudio(store, args.projectId, args.studio)
-        : (args.studio as StudioId | undefined) ?? (action === 'import' ? 'design' : action === 'archive' ? 'motion' : (() => {
-            throw new ToolInputError('projectId or studio is required for opendesign_studio_action', 'projectId', 'missing');
-          })());
+      const studio = requireExplicitStudio(args.studio, 'opendesign_studio_action');
       const spec = getStudioSpec(studio)!;
       const opSpec = spec.actions[action];
       if (!opSpec) {
         throw schemaRecoveryError(
-          `Action "${action}" is not registered on studio "${studio}".`,
+          action === 'wechat'
+            ? 'WeChat Mini Game publishing moved to opendesign_publish(target="wechat_minigame") for a clean high-risk release boundary.'
+            : `Action "${action}" is not registered on studio "${studio}".`,
           'UNKNOWN_STUDIO_ACTION',
           { availableActions: Object.keys(spec.actions) },
         );
@@ -673,14 +685,6 @@ export async function dispatchKernelTool(
             throw schemaRecoveryError('trailer requires params.subAction ("start" | "status")', 'INVALID_ARGUMENT', { expectedSchema: opSpec.inputSchema });
           }
           return phase1.runSerialized(() => dispatchGameTool('motion_game_trailer', { id: args.projectId, action: sub }, store.directory, phase1.runtimeRoot));
-        }
-        if (action === 'wechat') {
-          const sub = params.subAction ?? params.action;
-          if (!sub) {
-            throw schemaRecoveryError('wechat requires params.subAction', 'INVALID_ARGUMENT', { expectedSchema: opSpec.inputSchema });
-          }
-          const { subAction: _s, ...rest } = params;
-          return phase1.runSerialized(() => dispatchGameTool('motion_game_wechat', { id: args.projectId, action: sub, ...rest }, store.directory, phase1.runtimeRoot));
         }
       }
 
@@ -756,18 +760,11 @@ export async function dispatchKernelTool(
       }
     }
 
-    case 'opendesign_job': {
-      // Check Motion export jobs first when studio==='motion' or jobId matches a Motion export job
-      if (args.jobId && (args.studio === 'motion' || (args.action === 'status' || args.action === 'cancel'))) {
+    case 'opendesign_job_read': {
+      if (args.jobId && (args.studio === 'motion' || args.action === 'status')) {
         const maybeExport = await store.status(args.jobId).catch(() => null);
-        if (maybeExport?.exportJob) {
-          if (args.action === 'status') {
-            return { kind: 'motion_export', job: await phase1.motion.publicJob(args.jobId) };
-          }
-          if (args.action === 'cancel') {
-            const projectId = args.projectId ?? maybeExport.exportJob.projectId;
-            return phase1.runSerialized(() => phase1.motion.cancelExport({ projectId, jobId: args.jobId, requestId: args.requestId }));
-          }
+        if (maybeExport?.exportJob && args.action === 'status') {
+          return { kind: 'motion_export', job: await phase1.motion.publicJob(args.jobId) };
         }
       }
       return jobManage(
@@ -788,24 +785,68 @@ export async function dispatchKernelTool(
       );
     }
 
+    case 'opendesign_job_write': {
+      if (args.jobId && (args.studio === 'motion' || args.action === 'cancel')) {
+        const maybeExport = await store.status(args.jobId).catch(() => null);
+        if (maybeExport?.exportJob && args.action === 'cancel') {
+          const projectId = args.projectId ?? maybeExport.exportJob.projectId;
+          return phase1.runSerialized(() => phase1.motion.cancelExport({ projectId, jobId: args.jobId, requestId: args.requestId }));
+        }
+      }
+      return jobManage(
+        store,
+        {
+          action: args.action,
+          ...(args.jobId ? { jobId: args.jobId } : {}),
+          ...(args.requestId ? { requestId: args.requestId } : {}),
+          ...(args.projectId ? { projectId: args.projectId } : {}),
+          ...(args.conversationId ? { conversationId: args.conversationId } : {}),
+        },
+        tracking,
+        channel,
+        host,
+        mcpChannel,
+        emitUpgradeLinkResult,
+      );
+    }
+
     case 'opendesign_publish': {
       const params = (args.params && typeof args.params === 'object' ? args.params : {}) as Record<string, any>;
       if (args.target === 'local_market') {
         if (!args.projectId) throw new ToolInputError('projectId is required for local_market publish', 'projectId', 'missing');
         return phase1.runSerialized(() => dispatchGameTool('motion_game_publish', { id: args.projectId }, store.directory, phase1.runtimeRoot));
       }
-      // target === 'cloud_web'
-      if (args.projectId) {
-        const studio = await resolveProjectStudio(store, args.projectId, args.studio).catch(() => args.studio as StudioId | undefined);
-        if (studio === 'design') {
-          const designAction = args.action === 'publish' || !args.action ? 'deploy' : args.action;
-          return phase1.runSerialized(() => dispatchDesignTool(
-            'motion_design_project',
-            { action: designAction, projectId: args.projectId, requestId: args.requestId, ...params },
-            store.directory,
-            origin,
-          ));
+      if (args.target === 'wechat_minigame') {
+        if (!args.projectId) throw new ToolInputError('projectId is required for wechat_minigame publish', 'projectId', 'missing');
+        const sub = args.action ?? params.subAction ?? params.action;
+        if (typeof sub !== 'string' || !WECHAT_SUB_ACTIONS.has(sub)) {
+          throw schemaRecoveryError(
+            'wechat_minigame requires action ("status"|"set_appid"|"confirm"|"confirm_upload"|"ip_check"|"preview"|"upload")',
+            'INVALID_ARGUMENT',
+            { availableActions: [...WECHAT_SUB_ACTIONS] },
+          );
         }
+        const { subAction: _s, action: _a, ...rest } = params;
+        const flatWechat: Record<string, unknown> = {};
+        for (const key of FLAT_WECHAT_FIELDS) {
+          if (args[key] !== undefined) flatWechat[key] = args[key];
+        }
+        return phase1.runSerialized(() => dispatchGameTool(
+          'motion_game_wechat',
+          { id: args.projectId, action: sub, ...rest, ...flatWechat },
+          store.directory,
+          phase1.runtimeRoot,
+        ));
+      }
+      // target === 'cloud_web'
+      if (args.projectId && args.studio === 'design') {
+        const designAction = args.action === 'publish' || !args.action ? 'deploy' : args.action;
+        return phase1.runSerialized(() => dispatchDesignTool(
+          'motion_design_project',
+          { action: designAction, projectId: args.projectId, requestId: args.requestId, ...params },
+          store.directory,
+          origin,
+        ));
       }
       const command = args.action === 'deploy' || !args.action ? 'publish' : args.action;
       return phase1.runSerialized(() => webPublishOperation(store, { command, requestId: args.requestId, ...params }, origin));
@@ -848,8 +889,8 @@ export async function dispatchKernelTool(
       if (!args.projectId && !args.sessionId) {
         throw new ToolInputError('projectId, sessionId, or assetId is required for target=artifact', 'projectId', 'missing');
       }
-      const studio = args.projectId
-        ? await resolveProjectStudio(store, args.projectId, args.studio)
+      const studio: StudioId = args.projectId
+        ? requireExplicitStudio(args.studio, 'opendesign_present(target=artifact)')
         : (args.studio as StudioId | undefined) ?? 'motion';
       if (studio === 'design') {
         return dispatchDesignTool('motion_design_project', { action: 'open', projectId: args.projectId }, store.directory, origin);

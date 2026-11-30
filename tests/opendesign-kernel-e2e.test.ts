@@ -91,9 +91,19 @@ test('E2E stdio MCP: Kernel v2 handshake, 15-tool budget, 3-scheme resources/rea
   const list = await plain.request('tools/list');
   const tools = list.result.tools;
   assert.equal(tools.length, 15);
-  assert.equal(evaluateKernelGates(tools).ok, true);
+  assert.equal(evaluateKernelGates(tools, init.result.instructions).ok, true);
+  assert.equal(tools.find((tool: any) => tool.name === 'opendesign_job_read')?.annotations?.readOnlyHint, true);
+  assert.equal(tools.find((tool: any) => tool.name === 'opendesign_job_write')?.annotations?.readOnlyHint, false);
+  assert.equal(tools.some((tool: any) => tool.name === 'opendesign_automation'), false);
   assert.equal(tools.some((tool: any) => tool.name === opendesignShowVideoTool.name), false);
   assert.equal(tools.some((tool: any) => tool.name === OPENDESIGN_TEMPLATE_APP_NAME), false);
+
+  // Opt-in automation exposes opendesign_automation outside the 15 base slots
+  const autoClient = await spawnStdioMcp(dir, { OPENDESIGN_MCP_KERNEL: 'v2', OPENDESIGN_ENABLE_AUTOMATION: '1' });
+  t.after(() => autoClient.close());
+  await autoClient.request('initialize', { protocolVersion: '2025-11-25', capabilities: {} });
+  const autoList = await autoClient.request('tools/list');
+  assert.equal(autoList.result.tools.some((tool: any) => tool.name === 'opendesign_automation'), true);
 
   // Resources use opendesign:// scheme and accept opendesign://, openmotion://, and opengame:// reads
   const resources = await plain.request('resources/list');
@@ -223,32 +233,34 @@ test('E2E Streamable HTTP MCP: Full Game + Design + Motion lifecycles, workflow 
   assert.equal(wfDoc.workflow, 'game');
   assert.ok(wfDoc.content.length > 100);
 
-  // 1. Game Studio Full Lifecycle (Create -> Auto-Studio Read -> Write -> File Read -> Validate -> Meta -> Status -> Present)
+  // 1. Game Studio Full Lifecycle (Flat Create -> Explicit Studio Read/Write/Verify -> Meta -> Status -> WeChat Status via Publish -> Present)
   const gameCreated = await callTool('opendesign_project_write', {
     action: 'create',
     studio: 'game',
-    params: { prompt: 'Minimal arcade dodge game for E2E verification', orientation: 'landscape' },
+    prompt: 'Minimal arcade dodge game for E2E verification',
+    orientation: 'landscape',
   });
   const gameId = gameCreated.game.id;
   assert.ok(gameId);
 
-  // Omit studio -> Kernel auto-resolves studio from projectId!
-  const gameRead = await callTool('opendesign_project_read', { action: 'get', projectId: gameId });
+  const gameRead = await callTool('opendesign_project_read', { action: 'get', studio: 'game', projectId: gameId });
   assert.equal(gameRead.studio, 'game');
 
   await callTool('opendesign_file_write', {
     action: 'write',
+    studio: 'game',
     projectId: gameId,
     files: [{ path: 'index.html', content: '<!doctype html><html><body><canvas id="c"></canvas><script>window.__ok=1;</script></body></html>' }],
   });
-  const gameFile = await callTool('opendesign_file_read', { projectId: gameId, path: 'index.html' });
+  const gameFile = await callTool('opendesign_file_read', { studio: 'game', projectId: gameId, path: 'index.html' });
   assert.match(gameFile.content, /window\.__ok=1/);
 
-  const gameVal = await callTool('opendesign_verify', { projectId: gameId, verifier: 'validate' });
+  const gameVal = await callTool('opendesign_verify', { studio: 'game', projectId: gameId, verifier: 'validate' });
   assert.equal(typeof gameVal.passed, 'boolean');
 
   const gameMeta = await callTool('opendesign_project_write', {
     action: 'update_meta',
+    studio: 'game',
     projectId: gameId,
     title: 'E2E Arcade Dodge',
     params: { description: 'Clean E2E arcade game', controls: 'Arrow keys to move' },
@@ -257,20 +269,30 @@ test('E2E Streamable HTTP MCP: Full Game + Design + Motion lifecycles, workflow 
 
   const gameReady = await callTool('opendesign_project_write', {
     action: 'set_status',
+    studio: 'game',
     projectId: gameId,
     status: 'ready',
   });
   assert.equal(gameReady.status, 'ready');
 
-  const gamePresent = await callTool('opendesign_present', { target: 'artifact', projectId: gameId });
+  const wechatStatus = await callTool('opendesign_publish', {
+    target: 'wechat_minigame',
+    action: 'status',
+    studio: 'game',
+    projectId: gameId,
+  });
+  assert.ok(wechatStatus);
+
+  const gamePresent = await callTool('opendesign_present', { target: 'artifact', studio: 'game', projectId: gameId });
   assert.match(gamePresent.previewUrl, /\/game\?id=/);
 
-  // 2. Design Studio Full Lifecycle (Create -> Revision-Locked Write -> Comments -> Versions -> Restore -> Verify -> Present)
+  // 2. Design Studio Full Lifecycle (Flat Create -> Revision-Locked Write -> Comments -> Versions -> Restore -> Verify -> Present)
   const designCreated = await callTool('opendesign_project_write', {
     action: 'create',
     studio: 'design',
     requestId: 'e2e-design-create',
-    params: { scenario: 'prototype', title: 'E2E Prototype' },
+    scenario: 'prototype',
+    title: 'E2E Prototype',
   });
   const designId = designCreated.project.id;
   const rev1 = designCreated.project.revision;
@@ -278,6 +300,7 @@ test('E2E Streamable HTTP MCP: Full Game + Design + Motion lifecycles, workflow 
 
   const designWrite = await callTool('opendesign_file_write', {
     action: 'write',
+    studio: 'design',
     projectId: designId,
     requestId: 'e2e-design-write-1',
     expectedRevision: rev1,
@@ -288,6 +311,7 @@ test('E2E Streamable HTTP MCP: Full Game + Design + Motion lifecycles, workflow 
   assert.ok(rev2 && rev2 !== rev1);
 
   const commentRes = await callTool('opendesign_studio_action', {
+    studio: 'design',
     projectId: designId,
     action: 'comments',
     requestId: 'e2e-comment-1',
@@ -301,36 +325,40 @@ test('E2E Streamable HTTP MCP: Full Game + Design + Motion lifecycles, workflow 
   assert.ok(commentRes.comment?.id);
 
   const commentsListed = await callTool('opendesign_studio_action', {
+    studio: 'design',
     projectId: designId,
     action: 'comments',
     params: { subAction: 'list' },
   });
   assert.equal(commentsListed.comments.length, 1);
 
-  const designVersions = await callTool('opendesign_project_read', { action: 'versions', projectId: designId });
+  const designVersions = await callTool('opendesign_project_read', { action: 'versions', studio: 'design', projectId: designId });
   assert.ok(designVersions.versions.length >= 2);
   const firstVersionId = designVersions.versions.at(-1).id ?? designVersions.versions.at(-1).versionId;
 
   await callTool('opendesign_project_write', {
     action: 'restore_version',
+    studio: 'design',
     projectId: designId,
     requestId: 'e2e-design-restore-1',
     expectedRevision: rev2,
     versionId: firstVersionId,
   });
 
-  const designCheck = await callTool('opendesign_verify', { projectId: designId, verifier: 'check' });
+  const designCheck = await callTool('opendesign_verify', { studio: 'design', projectId: designId, verifier: 'check' });
   assert.equal(designCheck.ok, true);
 
-  const designPresent = await callTool('opendesign_present', { target: 'artifact', projectId: designId });
+  const designPresent = await callTool('opendesign_present', { target: 'artifact', studio: 'design', projectId: designId });
   assert.ok(designPresent.previewUrl);
 
-  // 3. Motion Studio Full Lifecycle (Create -> Semantic Replay -> Dual-Lock Write -> Versions -> Archive -> Restore)
+  // 3. Motion Studio Full Lifecycle (Flat Create -> Semantic Replay -> Dual-Lock Write -> Versions -> Archive -> Restore)
   const motionArgs = {
     action: 'create',
     studio: 'motion',
     requestId: 'e2e-motion-create',
-    params: { projectType: 'natural_language', title: 'E2E Motion Opener', requirements: 'Clean title sequence' },
+    projectType: 'natural_language',
+    title: 'E2E Motion Opener',
+    requirements: 'Clean title sequence',
   };
   const motionCreated = await callTool('opendesign_project_write', motionArgs);
   const motionId = motionCreated.projectId;
@@ -343,6 +371,7 @@ test('E2E Streamable HTTP MCP: Full Game + Design + Motion lifecycles, workflow 
 
   const motionEdited = await callTool('opendesign_file_write', {
     action: 'write',
+    studio: 'motion',
     projectId: motionId,
     requestId: 'e2e-motion-write-1',
     expectedRevision: motionCreated.revision,
@@ -352,16 +381,18 @@ test('E2E Streamable HTTP MCP: Full Game + Design + Motion lifecycles, workflow 
   });
   assert.ok(motionEdited.revision && motionEdited.revision !== motionCreated.revision);
 
-  const motionVersions = await callTool('opendesign_project_read', { action: 'versions', projectId: motionId });
+  const motionVersions = await callTool('opendesign_project_read', { action: 'versions', studio: 'motion', projectId: motionId });
   assert.ok(motionVersions.versions.length >= 2);
 
   await callTool('opendesign_project_write', {
     action: 'archive',
+    studio: 'motion',
     projectId: motionId,
     requestId: 'e2e-motion-archive',
   });
   await callTool('opendesign_project_write', {
     action: 'restore',
+    studio: 'motion',
     projectId: motionId,
     requestId: 'e2e-motion-restore',
   });

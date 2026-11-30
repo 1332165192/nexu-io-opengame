@@ -145,29 +145,8 @@ const gameStudioSpec: StudioSpec = {
       inputSchema: obj({ subAction: { enum: ['start', 'status'] } }, ['subAction']),
       responseEnvelope: 'json',
     },
-    wechat: {
-      id: 'wechat',
-      summary: 'WeChat Mini Game publishing workflow (never request key text/paths; status is read-only; upload requires authorization).',
-      readOnly: false,
-      schemaMode: 'inline',
-      approvalPolicy: 'external_action',
-      readOnlySubActions: ['status'],
-      inputSchema: obj(
-        {
-          subAction: { enum: ['status', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload'] },
-          appid: { type: 'string', pattern: '^wx[0-9a-fA-F]{16}$' },
-          step: { enum: ['account', 'testers', 'category', 'review', 'filing', 'release'] },
-          version: { type: 'string', pattern: '^\\d+\\.\\d+\\.\\d+$' },
-          desc: { type: 'string', maxLength: 200 },
-          confirmMissing: { type: 'boolean' },
-          present: { type: 'boolean' },
-        },
-        ['subAction'],
-      ),
-      responseEnvelope: 'json',
-    },
   },
-  workflow: { startUri: 'opendesign://workflow/game/start', skillSlug: 'opendesign-game' },
+  workflow: { startUri: 'opendesign://workflow/game/start', skillSlug: 'opendesign' },
   runtime: { engineId: 'game-runtime', startup: 'lazy' },
   shellGui: {
     routePrefix: '/game',
@@ -272,7 +251,7 @@ const designStudioSpec: StudioSpec = {
       responseEnvelope: 'json',
     },
   },
-  workflow: { startUri: 'opendesign://workflow/design/start', skillSlug: 'opendesign-design' },
+  workflow: { startUri: 'opendesign://workflow/design/start', skillSlug: 'opendesign' },
   runtime: { engineId: 'design-runtime', startup: 'lazy' },
   shellGui: {
     routePrefix: '/design',
@@ -426,7 +405,7 @@ const motionStudioSpec: StudioSpec = {
       responseEnvelope: 'json',
     },
   },
-  workflow: { startUri: 'opendesign://workflow/production/start', skillSlug: 'opendesign-motion' },
+  workflow: { startUri: 'opendesign://workflow/motion/start', skillSlug: 'opendesign' },
   runtime: { engineId: 'hyperframes', startup: 'lazy' },
   shellGui: {
     routePrefix: '/motion',

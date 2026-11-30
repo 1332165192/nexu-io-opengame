@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   OPENDESIGN_KERNEL_TOOLS,
   evaluateKernelGates,
+  kernelInstructions,
   kernelToolAnnotations,
 } from '../shared/opendesign-kernel-tools.ts';
 import { phase1Tools, phase1McpCapabilities, phase1TransportTool } from '../shared/phase1-tools.ts';
@@ -44,19 +45,25 @@ async function createIsolatedService(t: test.TestContext) {
   return { dir, store, phase1 };
 }
 
-test('OpenDesign Kernel v2 satisfies all CI budget gates and cuts tools/list payload by > 75% vs legacy', () => {
-  const report = evaluateKernelGates(OPENDESIGN_KERNEL_TOOLS);
+test('OpenDesign Kernel v2 (Arm B) satisfies all CI budget gates including instructions <= 2 KB, zero oneOf, and tool-level readOnlyHint on job_read', () => {
+  const report = evaluateKernelGates(OPENDESIGN_KERNEL_TOOLS, kernelInstructions());
   assert.equal(report.ok, true, `Unexpected violations: ${JSON.stringify(report.violations)}`);
   assert.equal(report.baseToolCount, 15);
   assert.ok(report.maxSingleToolBytes <= KERNEL_GATE_LIMITS.maxSingleToolBytes);
   assert.ok(report.totalPayloadBytes <= KERNEL_GATE_LIMITS.maxTotalPayloadBytes);
+  assert.ok(report.instructionsBytes <= KERNEL_GATE_LIMITS.maxInstructionsBytes);
+  const jobRead = OPENDESIGN_KERNEL_TOOLS.find(t => t.name === 'opendesign_job_read');
+  const jobWrite = OPENDESIGN_KERNEL_TOOLS.find(t => t.name === 'opendesign_job_write');
+  assert.equal(jobRead?.annotations.readOnlyHint, true);
+  assert.equal(jobWrite?.annotations.readOnlyHint, false);
+  assert.equal(OPENDESIGN_KERNEL_TOOLS.some(t => t.name === 'opendesign_automation'), false, 'automation must be optional outside 15 base slots');
 
   const legacyBytes = Buffer.byteLength(JSON.stringify(phase1Tools));
   const reduction = 1 - report.totalPayloadBytes / legacyBytes;
   assert.ok(reduction > 0.75, `Expected >75% reduction, got ${(reduction * 100).toFixed(1)}% (${report.totalPayloadBytes} vs ${legacyBytes})`);
 });
 
-test('evaluateKernelGates rejects tool count overflow, single-tool bloat, description bloat, and total payload overflow', () => {
+test('evaluateKernelGates rejects tool count overflow, single-tool bloat, description bloat, total payload overflow, instructions bloat, and oneOf schemas', () => {
   // 16th tool triggers max_base_tools
   const extra = [...OPENDESIGN_KERNEL_TOOLS, { ...OPENDESIGN_KERNEL_TOOLS[0], name: 'opendesign_extra' }];
   const overCount = evaluateKernelGates(extra);
@@ -73,17 +80,30 @@ test('evaluateKernelGates rejects tool count overflow, single-tool bloat, descri
 
   // Regular description > 700 triggers max_description_chars
   const longRegular = OPENDESIGN_KERNEL_TOOLS.map(t =>
-    t.name === 'opendesign_file_read' ? { ...t, description: 'a'.repeat(705) } : t,
+    t.name === 'opendesign_studio_action' ? { ...t, description: 'a'.repeat(705) } : t,
   );
   const overDesc = evaluateKernelGates(longRegular);
   assert.equal(overDesc.ok, false);
-  assert.ok(overDesc.violations.some(v => v.rule === 'max_description_chars' && v.tool === 'opendesign_file_read'));
+  assert.ok(overDesc.violations.some(v => v.rule === 'max_description_chars' && v.tool === 'opendesign_studio_action'));
 
   // Redline tool <= 1200 passes, > 1200 fails
   const longRedline = OPENDESIGN_KERNEL_TOOLS.map(t =>
     t.name === 'opendesign_capability_run' ? { ...t, description: 'r'.repeat(1205) } : t,
   );
   assert.equal(evaluateKernelGates(longRedline).ok, false);
+
+  // Oversized initialize.instructions > 2 KB triggers max_instructions_bytes
+  const overInstructions = evaluateKernelGates(OPENDESIGN_KERNEL_TOOLS, 'i'.repeat(2100));
+  assert.equal(overInstructions.ok, false);
+  assert.ok(overInstructions.violations.some(v => v.rule === 'max_instructions_bytes'));
+
+  // Schema with oneOf triggers no_oneof_schema
+  const withOneOf = OPENDESIGN_KERNEL_TOOLS.map((t, i) =>
+    i === 0 ? { ...t, inputSchema: { type: 'object', oneOf: [{ required: ['target'] }] } } : t,
+  );
+  const oneOfReport = evaluateKernelGates(withOneOf);
+  assert.equal(oneOfReport.ok, false);
+  assert.ok(oneOfReport.violations.some(v => v.rule === 'no_oneof_schema' && v.tool === 'opendesign_discover'));
 });
 
 test('StudioRegistry declarations stay in sync with Kernel verifiers, actions, and StudioUIRegistry', () => {
@@ -213,49 +233,66 @@ test('Structured SuperAgentToolEvent isolates verify:validate vs verify:simulate
   const fields = buildStructuredToolFields(classified, false, { verifier: 'validate' });
   assert.deepEqual(fields.validation, { passed: false, verifier: 'validate' });
 
-  // Per-action annotations keep polling read-only and mutations write-scoped
-  assert.equal(kernelToolAnnotations('opendesign_job', { action: 'status' })?.readOnlyHint, true);
-  assert.equal(kernelToolAnnotations('opendesign_job', { action: 'cancel' })?.readOnlyHint, false);
-  assert.equal(kernelToolAnnotations('opendesign_studio_action', { action: 'wechat', params: { subAction: 'status' } })?.readOnlyHint, true);
-  assert.equal(kernelToolAnnotations('opendesign_studio_action', { action: 'wechat', params: { subAction: 'upload' } })?.readOnlyHint, false);
+  // Tool-level job read/write split and publish/wechat boundaries
+  assert.equal(kernelToolAnnotations('opendesign_job_read', { action: 'status' })?.readOnlyHint, true);
+  assert.equal(kernelToolAnnotations('opendesign_job_write', { action: 'cancel' })?.readOnlyHint, false);
+  assert.equal(kernelToolAnnotations('opendesign_publish', { target: 'wechat_minigame', action: 'status' })?.readOnlyHint, true);
+  assert.equal(kernelToolAnnotations('opendesign_publish', { target: 'wechat_minigame', action: 'upload' })?.readOnlyHint, false);
 });
 
-test('Kernel 1-hop schema recovery and declarative filePolicy lock enforcement work cleanly', async t => {
+test('Kernel 1-hop schema recovery, explicit studio enforcement, flat create params, and declarative filePolicy locks work cleanly', async t => {
   const { phase1 } = await createIsolatedService(t);
 
   // Missing required create field returns expectedSchema
   await assert.rejects(
-    phase1.callKernel('opendesign_project_write', { action: 'create', studio: 'game', params: {} }),
+    phase1.callKernel('opendesign_project_write', { action: 'create', studio: 'game' }),
     (err: any) => err.code === 'INVALID_CREATE_PARAMS' && Boolean(err.expectedSchema?.properties?.prompt),
   );
 
-  // Design write without expectedRevision declares requiredLockFields
+  // Design create with flat fields (no nested params required)
   const designCreated: any = await phase1.callKernel('opendesign_project_write', {
     action: 'create',
     studio: 'design',
     requestId: 'd-create-1',
-    params: { scenario: 'prototype', title: 'Lock Test' },
+    scenario: 'prototype',
+    title: 'Lock Test',
   });
   const designId = designCreated.project?.id ?? designCreated.id;
+
+  // Missing explicit studio on file_write MUST fail at validation boundary (no cross-store scan)
   await assert.rejects(
     phase1.callKernel('opendesign_file_write', {
       action: 'write',
       projectId: designId,
       files: [{ path: 'index.html', content: '<html></html>' }],
     }),
+    /studio/i,
+  );
+
+  // Design write with explicit studio but without expectedRevision declares requiredLockFields
+  await assert.rejects(
+    phase1.callKernel('opendesign_file_write', {
+      action: 'write',
+      studio: 'design',
+      projectId: designId,
+      files: [{ path: 'index.html', content: '<html></html>' }],
+    }),
     (err: any) => err.code === 'VERSION_CONFLICT' && Array.isArray(err.requiredLockFields) && err.requiredLockFields.includes('expectedRevision'),
   );
 
-  // Motion write without expectedVersionId declares both requiredLockFields
+  // Motion create with flat fields (no nested params required) & write without expectedVersionId
   const motionCreated: any = await phase1.callKernel('opendesign_project_write', {
     action: 'create',
     studio: 'motion',
     requestId: 'm-create-1',
-    params: { projectType: 'natural_language', title: 'Lock Motion', requirements: 'Short opener' },
+    projectType: 'natural_language',
+    title: 'Lock Motion',
+    requirements: 'Short opener',
   });
   await assert.rejects(
     phase1.callKernel('opendesign_file_write', {
       action: 'write',
+      studio: 'motion',
       projectId: motionCreated.projectId,
       requestId: 'm-write-1',
       expectedRevision: motionCreated.revision,
@@ -266,6 +303,17 @@ test('Kernel 1-hop schema recovery and declarative filePolicy lock enforcement w
       && Array.isArray(err.requiredLockFields)
       && err.requiredLockFields.includes('expectedRevision')
       && err.requiredLockFields.includes('expectedVersionId'),
+  );
+
+  // WeChat action is rejected on opendesign_studio_action (must use opendesign_publish)
+  await assert.rejects(
+    phase1.callKernel('opendesign_studio_action', {
+      studio: 'game',
+      projectId: 'demo-1',
+      action: 'wechat',
+      params: { subAction: 'status' },
+    }),
+    /action|wechat/i,
   );
 });
 
@@ -281,13 +329,13 @@ test('phase1TransportTool preserves protocol 1 downgrade safety against older ba
   assert.equal(phase1TransportTool(oldBackendHealth, 'openmotion_get_project'), 'openmotion_get_project');
 });
 
-test('OpenDesign L0/L1 workflow resources serve Kernel v2 Skills and game create accepts top-level title', async t => {
+test('OpenDesign single top-level Skill references serve Kernel v2 workflow resources and game create accepts flat fields', async t => {
   const { readWorkflowResource } = await import('../shared/workflow.ts');
   for (const [uri, expectedDoc] of [
-    ['opendesign://workflow/game/start', 'skills/opendesign-game/SKILL.md'],
-    ['opendesign://workflow/design/start', 'skills/opendesign-design/SKILL.md'],
-    ['opendesign://workflow/motion/start', 'skills/opendesign-motion/SKILL.md'],
-    ['opendesign://workflow/media/start', 'skills/opendesign-media/SKILL.md'],
+    ['opendesign://workflow/game/start', 'skills/opendesign/references/game/start.md'],
+    ['opendesign://workflow/design/start', 'skills/opendesign/references/design/start.md'],
+    ['opendesign://workflow/motion/start', 'skills/opendesign/references/motion/start.md'],
+    ['opendesign://workflow/media/start', 'skills/opendesign/references/media/start.md'],
   ] as const) {
     const res = await readWorkflowResource(uri, '/unused');
     const body = JSON.parse(res.text);
@@ -311,7 +359,8 @@ test('OpenDesign L0/L1 workflow resources serve Kernel v2 Skills and game create
     action: 'create',
     studio: 'game',
     title: 'Neon Parry Test',
-    params: { prompt: 'Portrait neon parry rhythm game', orientation: 'portrait' },
+    prompt: 'Portrait neon parry rhythm game',
+    orientation: 'portrait',
   });
   assert.equal(created.studio, 'game');
   assert.equal(created.title, 'Neon Parry Test');

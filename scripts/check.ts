@@ -10,7 +10,7 @@ import { checkI18n } from './check-i18n.ts';
 import { checkRouting } from './check-routing.ts';
 import { checkGameDownloadIndex } from './game-template-publication.ts';
 import { getWorkflow, markdownAnchors, markdownHrefs, workflowLinkAnchors, workflowRegistry, phase1WorkflowNames, packagedSkills, opendesignKernelSkills } from '../shared/workflow.ts';
-import { evaluateKernelGates, OPENDESIGN_KERNEL_TOOLS } from '../shared/opendesign-kernel-tools.ts';
+import { evaluateKernelGates, kernelInstructions, OPENDESIGN_KERNEL_TOOLS } from '../shared/opendesign-kernel-tools.ts';
 import { STUDIO_SPECS } from '../shared/registries/studio-registry.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -84,18 +84,21 @@ export async function check() {
     assert.ok(content.length <= 8000, `${thinEntry} exceeds thin-router budget (${content.length} > 8000 chars)`);
   }
 
-  // OpenDesign Kernel v2 Skills must never reference legacy openmotion_* tool names.
+  // OpenDesign Kernel v2 Skill and its references must never reference legacy openmotion_* tool names.
   for (const skill of opendesignKernelSkills) {
-    const content = await readFile(path.join(root, 'skills', skill, 'SKILL.md'), 'utf8');
-    assert.doesNotMatch(content, /\bopenmotion_[a-z_]+\b/, `skills/${skill}/SKILL.md must use only opendesign_* Kernel tools`);
+    const skillRoot = path.join(root, 'skills', skill);
+    const skillDocs = (await readdir(skillRoot, { recursive: true }))
+      .filter(file => typeof file === 'string' && file.endsWith('.md'))
+      .map(file => file.split('\\').join('/'));
+    for (const rel of skillDocs) {
+      const content = await readFile(path.join(skillRoot, rel), 'utf8');
+      assert.doesNotMatch(content, /\bopenmotion_[a-z_]+\b/, `skills/${skill}/${rel} must use only opendesign_* Kernel tools`);
+    }
   }
 
   // Enforce strict L1 Skill DAG: media Skills have zero cross-Skill links, and creative domains never cross-link each other.
-  const creativeDomains = new Set([
-    'openmotion-video', 'openmotion-game', 'openmotion-design',
-    'opendesign-motion', 'opendesign-game', 'opendesign-design',
-  ]);
-  const selfContainedMediaSkills = new Set(['openmotion-media', 'opendesign-media']);
+  const creativeDomains = new Set(['openmotion-video', 'openmotion-game', 'openmotion-design']);
+  const selfContainedMediaSkills = new Set(['openmotion-media']);
   for (const skill of topSkills) {
     const skillDir = path.join(root, 'skills', skill);
     const mdFiles = (await readdir(skillDir, { recursive: true }))
@@ -147,8 +150,9 @@ export async function check() {
     }
   }
   // OpenDesign Kernel v2 hard budget gates: <= 15 base tools, <= 4.5 KB per tool,
-  // <= 700 / <= 1200 tiered descriptions, <= 28 KB total tools/list payload, and Registry parity.
-  const kernelGates = evaluateKernelGates(OPENDESIGN_KERNEL_TOOLS);
+  // <= 700 / <= 1200 tiered descriptions, <= 28 KB total tools/list payload,
+  // <= 2 KB initialize.instructions, zero oneOf schemas, and Registry parity.
+  const kernelGates = evaluateKernelGates(OPENDESIGN_KERNEL_TOOLS, kernelInstructions());
   assert.equal(kernelGates.ok, true, `OpenDesign Kernel v2 CI gate failed:\n${kernelGates.violations.map(v => v.detail).join('\n')}`);
   const verifyEnum = ((OPENDESIGN_KERNEL_TOOLS.find(t => t.name === 'opendesign_verify')?.inputSchema as any)?.properties?.verifier?.enum ?? []) as string[];
   const studioActionEnum = ((OPENDESIGN_KERNEL_TOOLS.find(t => t.name === 'opendesign_studio_action')?.inputSchema as any)?.properties?.action?.enum ?? []) as string[];

@@ -79,9 +79,9 @@ export const KERNEL_GATE_LIMITS = Object.freeze({
   maxRegularDescriptionChars: 700,
   maxRedlineDescriptionChars: 1200,
   maxTotalPayloadBytes: 28 * 1024,
+  maxInstructionsBytes: 2 * 1024,
   redlineTools: Object.freeze([
     'opendesign_capability_run',
-    'opendesign_studio_action',
     'opendesign_publish',
   ] as const),
 });
@@ -99,6 +99,7 @@ export type KernelGateReport = {
   baseToolCount: number;
   totalPayloadBytes: number;
   maxSingleToolBytes: number;
+  instructionsBytes: number;
   perTool: Array<{
     name: string;
     bytes: number;

@@ -712,16 +712,24 @@ export function resolveStructuredToolEventMeta(
       case 'opendesign_studio_action': {
         const params = args.params && typeof args.params === 'object' ? args.params as Record<string, unknown> : {};
         const sub = typeof params.subAction === 'string' ? params.subAction : typeof params.action === 'string' ? params.action : '';
-        const readOnly = action === 'open_in' || (action === 'wechat' && sub === 'status') || (action === 'trailer' && sub === 'status') || (action === 'comments' && sub === 'list');
+        const readOnly = action === 'open_in' || (action === 'trailer' && sub === 'status') || (action === 'comments' && sub === 'list');
         const op = sub ? `${action}:${sub}` : action || 'action';
-        return { domain: studio || (['capture_cover', 'trailer', 'wechat'].includes(action) ? 'game' : action === 'comments' ? 'design' : 'motion'), operation: op, readOnly, progressKey: `studio_action:${action || 'action'}`, healKey: `studio_action:${op}` };
+        return { domain: studio || (['capture_cover', 'trailer'].includes(action) ? 'game' : action === 'comments' ? 'design' : 'motion'), operation: op, readOnly, progressKey: `studio_action:${action || 'action'}`, healKey: `studio_action:${op}` };
       }
       case 'opendesign_capability_run':
         return { domain: 'media', operation: typeof args.capabilityId === 'string' ? args.capabilityId : 'run', readOnly: args.dryRun === true, progressKey: 'capability_run', healKey: `capability_run:${typeof args.capabilityId === 'string' ? args.capabilityId : 'model'}` };
-      case 'opendesign_job':
-        return { domain: 'media', operation: action || 'status', readOnly: action === 'list' || action === 'status', progressKey: `job:${action || 'status'}`, healKey: `job:${action || 'status'}` };
+      case 'opendesign_job_read':
+        return { domain: studio || 'media', operation: action || 'status', readOnly: true, progressKey: `job_read:${action || 'status'}`, healKey: `job_read:${action || 'status'}` };
+      case 'opendesign_job_write':
+        return { domain: studio || 'media', operation: action || 'cancel', readOnly: false, progressKey: `job_write:${action || 'cancel'}`, healKey: `job_write:${action || 'cancel'}` };
       case 'opendesign_publish':
-        return { domain: target === 'local_market' ? 'game' : studio || 'design', operation: action || target || 'publish', readOnly: action === 'deploy_status' || action === 'list', progressKey: `publish:${target || 'publish'}`, healKey: `publish:${target || 'publish'}:${action || 'publish'}` };
+        return {
+          domain: target === 'local_market' || target === 'wechat_minigame' ? 'game' : studio || 'design',
+          operation: action || target || 'publish',
+          readOnly: action === 'deploy_status' || action === 'list' || (target === 'wechat_minigame' && action === 'status'),
+          progressKey: `publish:${target || 'publish'}`,
+          healKey: `publish:${target || 'publish'}:${action || 'publish'}`,
+        };
       case 'opendesign_present':
         return { domain: studio || 'workspace', operation: target || 'present', readOnly: true, progressKey: `present:${target || 'artifact'}`, healKey: `present:${target || 'artifact'}` };
       case 'opendesign_automation':
@@ -804,13 +812,17 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
       case 'opendesign_asset_write':
         return action === 'acquire_catalog' ? 'Acquired catalog asset' : action === 'brand_kit_write' ? 'Updated brand kit' : 'Updated workspace asset';
       case 'opendesign_studio_action':
-        return action === 'capture_cover' ? 'Captured game cover' : action === 'wechat' ? 'Updated WeChat Mini Game step' : action === 'comments' ? 'Updated design annotations' : action === 'export' ? 'Requested export' : `Ran studio action (${action || 'action'})`;
+        return action === 'capture_cover' ? 'Captured game cover' : action === 'comments' ? 'Updated design annotations' : action === 'export' ? 'Requested export' : `Ran studio action (${action || 'action'})`;
       case 'opendesign_capability_run':
         return args?.dryRun ? 'Quoted capability execution' : 'Ran multimodal capability';
-      case 'opendesign_job':
-        return action === 'cancel' ? 'Cancelled background job' : action === 'resume' ? 'Resumed background job' : 'Checked background job';
+      case 'opendesign_job_read':
+        return action === 'list' ? 'Listed background jobs' : 'Checked background job';
+      case 'opendesign_job_write':
+        return action === 'cancel' ? 'Cancelled background job' : action === 'resume' ? 'Resumed background job' : 'Saved background job output';
       case 'opendesign_publish':
-        return action === 'deploy_status' ? 'Checked live deployment status' : 'Published project';
+        return target === 'wechat_minigame'
+          ? (action === 'status' ? 'Checked WeChat Mini Game status' : 'Updated WeChat Mini Game release')
+          : (action === 'deploy_status' ? 'Checked live deployment status' : 'Published project');
       case 'opendesign_present':
         return target === 'workspace_surface' ? 'Opened workspace settings' : 'Prepared live preview';
       case 'opendesign_automation':

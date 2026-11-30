@@ -150,15 +150,15 @@ export const phase1WorkflowNames = ['video', 'production', 'director', 'template
 export const phase1Skills = ['openmotion-video'];
 export const supportingSkills = ['openmotion-media', 'openmotion-design', 'openmotion-game'];
 export const packagedSkills = [...phase1Skills, ...supportingSkills];
-export const opendesignKernelSkills = ['opendesign', 'opendesign-game', 'opendesign-design', 'opendesign-motion', 'opendesign-media'] as const;
+export const opendesignKernelSkills = ['opendesign'] as const;
 export type WorkflowUriScheme = 'openmotion' | 'opendesign' | 'opengame';
 
 const opendesignStartSkillByDomain: Readonly<Record<string, string>> = {
-  game: 'skills/opendesign-game/SKILL.md',
-  design: 'skills/opendesign-design/SKILL.md',
-  motion: 'skills/opendesign-motion/SKILL.md',
-  video: 'skills/opendesign-motion/SKILL.md',
-  media: 'skills/opendesign-media/SKILL.md',
+  game: 'skills/opendesign/references/game/start.md',
+  design: 'skills/opendesign/references/design/start.md',
+  motion: 'skills/opendesign/references/motion/start.md',
+  video: 'skills/opendesign/references/motion/start.md',
+  media: 'skills/opendesign/references/media/start.md',
 };
 
 export function workflowResources(scheme: WorkflowUriScheme = 'openmotion') {

@@ -10,7 +10,7 @@ import { projectManagementTool } from './project-management.ts';
 import { assetLibraryTool, workspaceAssetUseTool } from './asset-tools.ts';
 import { capabilityMetaTools } from './capability-tools.ts';
 import { designTools } from './design-tools.ts';
-import { OPENDESIGN_KERNEL_TOOLS, isKernelToolName } from './opendesign-kernel-tools.ts';
+import { OPENDESIGN_KERNEL_TOOLS, isKernelToolName, opendesignAutomationTool } from './opendesign-kernel-tools.ts';
 import { providerSetupEntries } from './workspace-url.ts';
 import { canvasPresets } from './composition-canvas.ts';
 const providerEntry = { enum: [...providerSetupEntries], description: 'Optional entry reason when target=providers (for example agent_media_signed_out, agent_media_upgrade_free, agent_media_upgrade_go, agent_media_balance_low, agent_media_key_rejected, agent_media_handbook); defaults to agent_providers.' } as const;
@@ -78,7 +78,7 @@ export const phase1McpCapabilities = {
   protocol: 1,
   tools: phase1Tools.map(tool => tool.name),
   kernelVersion: 2,
-  kernelTools: OPENDESIGN_KERNEL_TOOLS.map(tool => tool.name),
+  kernelTools: [...OPENDESIGN_KERNEL_TOOLS.map(tool => tool.name), opendesignAutomationTool.name],
 };
 
 export function phase1TransportTool(health: { mcp?: { protocol?: unknown; tools?: unknown; kernelTools?: unknown } }, tool?: string): string | undefined {

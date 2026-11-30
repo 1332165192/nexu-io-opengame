@@ -35,10 +35,12 @@ import {
   OPENDESIGN_KERNEL_TOOLS,
   OPENDESIGN_TEMPLATE_APP_NAME,
   getKernelTool,
+  isAutomationEnabled,
   isKernelToolName,
   isKernelV2Enabled,
   kernelInstructions,
   kernelToolAnnotations,
+  opendesignAutomationTool,
   opendesignShowVideoTool,
   resolveKernelEnvelope,
 } from './shared/opendesign-kernel-tools.ts';
@@ -268,6 +270,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
   const v2Tools = isV2
     ? [
       ...OPENDESIGN_KERNEL_TOOLS,
+      ...(isAutomationEnabled() ? [opendesignAutomationTool] : []),
       ...(opendesignTemplateAppTool(clientState) ? [opendesignTemplateAppTool(clientState)!] : []),
       ...(hasVideoApp ? [opendesignShowVideoTool] : []),
     ]

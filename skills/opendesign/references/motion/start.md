@@ -1,15 +1,6 @@
----
-name: opendesign-motion
-description: >-
-  Plan, create, locally edit, template-adapt, recreate, lint-verify, version-restore, preview, and export editable
-  Hyperframes motion videos and motion graphics in OpenDesign Motion Studio using the unified opendesign_* MCP
-  kernel. Do not use for standalone media assets (opendesign-media), HTML prototypes/decks (opendesign-design),
-  or playable games (opendesign-game).
----
-
 # OpenDesign Motion Studio
 
-Create, locally edit, template-adapt, verify, and export editable Hyperframes HTML/GSAP motion compositions through the unified `opendesign_*` MCP kernel.
+Create, locally edit, template-adapt, verify, and export editable Hyperframes HTML/GSAP motion compositions through the unified `opendesign_*` MCP kernel. Always pass explicit `studio="motion"` on project, file, verify, studio_action, and present calls.
 
 ## Choose the right motion route
 
@@ -27,7 +18,7 @@ Create, locally edit, template-adapt, verify, and export editable Hyperframes HT
    - Projects & version history: `opendesign_project_read(action="list"|"get"|"versions", studio="motion", projectId?)`.
    - Catalog templates & vertical video skills: `opendesign_catalog(kind="templates"|"skills", action="list"|"search"|"get", studio="motion", id?, query?)`.
 2. **Create a Motion project**:
-   - `opendesign_project_write(action="create", studio="motion", title, requestId, params={ projectType: "natural_language"|"template"|"reference_video", title, requirements, templateId?, referenceUrl?, namingLanguage? })`.
+   - Flat fields accepted directly—no nested `params` required: `opendesign_project_write(action="create", studio="motion", projectType: "natural_language"|"template"|"reference_video", title, requirements, requestId, templateId?, referenceUrl?, namingLanguage?)`.
    - Always capture the returned `projectId`, `revision`, and `currentVersionId`.
 3. **Read before editing**:
    - `opendesign_file_read(studio="motion", projectId, path?, offset?, length?)`. Always inspect `index.html` (and related files) before making scoped edits so untouched scenes, timings, and structure remain intact.
@@ -37,11 +28,12 @@ Create, locally edit, template-adapt, verify, and export editable Hyperframes HT
 5. **Verify timeline and composition before delivery/export**:
    - Lint HTML/GSAP composition: `opendesign_verify(studio="motion", projectId, verifier="lint")`.
    - Inspect duration/tracks metadata: `opendesign_verify(studio="motion", projectId, verifier="info")`.
-   - Fix any lint errors and re-run `opendesign_verify(verifier="lint")` before declaring source files clean.
+   - Fix any lint errors and re-run `opendesign_verify(studio="motion", verifier="lint")` before declaring source files clean.
 6. **Version restore, studio actions, export, and preview**:
    - Restore version / rename / archive: `opendesign_project_write(action="restore_version"|"update_meta"|"archive", studio="motion", projectId, expectedRevision?, versionId?, requestId)`.
    - Aspect ratio / captions / MP4 export: `opendesign_studio_action(studio="motion", projectId, action="canvas"|"captions"|"export", requestId, params={ ... })`.
-   - Track or cancel async MP4 exports: `opendesign_job(action="status"|"list"|"cancel", studio="motion", projectId, jobId?)`.
+   - Poll async MP4 exports (read-only, approval-free): `opendesign_job_read(action="status"|"list", studio="motion", projectId, jobId?)`.
+   - Cancel async MP4 exports: `opendesign_job_write(action="cancel", studio="motion", projectId, jobId, requestId)`.
    - Present preview: `opendesign_present(target="artifact", studio="motion", projectId, expectedRevision?, expectedVersionId?)`.
 
 ## Hard invariants
