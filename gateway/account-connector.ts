@@ -48,6 +48,39 @@ export class ConnectorUnavailable extends Error {
 
 /** The private installation, outside the application so it survives upgrades and needs nothing on PATH. */
 export const connectorRuntime = (dataDirectory: string) => path.join(dataDirectory, 'account', 'runtime');
+export const DEFAULT_NPM_REGISTRY = 'https://registry.npmjs.org';
+export const CONNECTOR_FALLBACK_REGISTRIES = [
+  DEFAULT_NPM_REGISTRY,
+  'https://registry.npmmirror.com',
+] as const;
+
+function normalizeRegistryUrl(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^https?:\/\//i.test(trimmed)) return null;
+  return trimmed.replace(/\/+$/, '').toLowerCase();
+}
+
+function buildInstallRegistryAttempts(
+  env: NodeJS.ProcessEnv,
+  registries?: readonly string[],
+): Array<{ registry?: string }> {
+  if (registries?.length) {
+    return registries.map(registry => ({ registry }));
+  }
+  const configured = normalizeRegistryUrl(env.npm_config_registry ?? env.NPM_CONFIG_REGISTRY);
+  // Respect an explicitly configured non-default registry (e.g. corporate mirror) without redirecting to a public mirror.
+  if (configured && configured !== DEFAULT_NPM_REGISTRY) {
+    return [{ registry: undefined }];
+  }
+  // Try the active default/npmrc registry first, then fall back to npmmirror for regions where registry.npmjs.org stalls.
+  return [
+    { registry: undefined },
+    ...CONNECTOR_FALLBACK_REGISTRIES
+      .filter(registry => normalizeRegistryUrl(registry) !== DEFAULT_NPM_REGISTRY)
+      .map(registry => ({ registry })),
+  ];
+}
+
 const installArgs = (root: string) => ['install', '--prefix', root, '--include=optional', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', `${connectorPackage}@${connectorVersion}`];
 /** What a person can run in a terminal when automatic installation keeps failing. POSIX shells expand `$` and backticks in double quotes. */
 export function manualInstallCommand(root: string, platform = process.platform) {
@@ -89,7 +122,16 @@ export async function verifyConnector(from: string) {
 }
 
 /** Installs the locked connector into `root` with lifecycle scripts disabled; reuses an installation that already works. */
-export async function installConnector(root: string, options: { signal?: AbortSignal; timeoutMs?: number; findNpm?: () => Promise<string | undefined> } = {}): Promise<string> {
+export async function installConnector(
+  root: string,
+  options: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    findNpm?: () => Promise<string | undefined>;
+    env?: NodeJS.ProcessEnv;
+    registries?: readonly string[];
+  } = {},
+): Promise<string> {
   try {
     return await withProcessLock(root + '.install.lock', () => installLocked(root, options), options.timeoutMs ?? 300_000);
   } catch (error) {
@@ -105,15 +147,55 @@ async function installLocked(root: string, options: Parameters<typeof installCon
   if (!npmCli) throw new ConnectorUnavailable('npm_missing', 'npm was not found next to ' + process.execPath + ' or on PATH');
   try {
     await mkdir(root, { recursive: true, mode: 0o700 });
-    // npm install can report "up to date" even when an installed vela.exe is missing.
-    // A managed lockfile allows npm ci to restore the private runtime from its pinned packages.
-    const args = installArgs(root);
-    const locked = await readFile(path.join(root, 'package-lock.json'), 'utf8').then(text => JSON.parse(text).packages?.['']?.dependencies?.[connectorPackage] === connectorVersion).catch(() => false);
-    const command = locked ? ['ci', '--prefix', root, '--include=optional', '--ignore-scripts', '--no-audit', '--no-fund'] : args;
-    await execute(process.execPath, [npmCli, ...command], { timeout: options.timeoutMs ?? 300_000, maxBuffer: 1024 * 1024, signal: options.signal, windowsHide: true });
   } catch (error) {
-    const timedOut = (error as { killed?: boolean }).killed && !options.signal?.aborted;
-    throw new ConnectorUnavailable(timedOut ? 'install_timeout' : 'install_failed', error);
+    throw new ConnectorUnavailable('install_failed', error);
+  }
+  // npm install can report "up to date" even when an installed vela.exe is missing.
+  // A managed lockfile allows npm ci to restore the private runtime from its pinned packages.
+  const args = installArgs(root);
+  const locked = await readFile(path.join(root, 'package-lock.json'), 'utf8').then(text => JSON.parse(text).packages?.['']?.dependencies?.[connectorPackage] === connectorVersion).catch(() => false);
+  const baseEnv = options.env ?? process.env;
+  const attempts = buildInstallRegistryAttempts(baseEnv, options.registries);
+  const totalTimeoutMs = options.timeoutMs ?? 300_000;
+  const deadline = Date.now() + totalTimeoutMs;
+  let lastError: unknown;
+  let installed = false;
+  for (const [index, attempt] of attempts.entries()) {
+    options.signal?.throwIfAborted();
+    const remainingAttempts = attempts.length - index;
+    const remainingMs = Math.max(1000, deadline - Date.now());
+    const attemptTimeout = remainingAttempts > 1 ? Math.max(1000, Math.floor(remainingMs / remainingAttempts)) : remainingMs;
+    const command = attempt.registry
+      ? [...args, '--registry', attempt.registry, ...(locked ? ['--no-package-lock'] : [])]
+      : locked
+        ? ['ci', '--prefix', root, '--include=optional', '--ignore-scripts', '--no-audit', '--no-fund']
+        : args;
+    const attemptEnv: NodeJS.ProcessEnv = { ...baseEnv };
+    if (attempts.length > 1 && attemptEnv.npm_config_fetch_retries === undefined) {
+      attemptEnv.npm_config_fetch_retries = '0';
+    }
+    if (attempt.registry) {
+      delete attemptEnv.NPM_CONFIG_REGISTRY;
+      attemptEnv.npm_config_registry = attempt.registry;
+    }
+    try {
+      await execute(process.execPath, [npmCli, ...command], {
+        env: attemptEnv,
+        timeout: attemptTimeout,
+        maxBuffer: 1024 * 1024,
+        signal: options.signal,
+        windowsHide: true,
+      });
+      installed = true;
+      break;
+    } catch (error) {
+      lastError = error;
+      if (options.signal?.aborted) break;
+    }
+  }
+  if (!installed) {
+    const timedOut = Boolean((lastError as { killed?: boolean })?.killed) && !options.signal?.aborted;
+    throw new ConnectorUnavailable(timedOut ? 'install_timeout' : 'install_failed', lastError);
   }
   try { return await verifyConnector(manifest); } catch (error) { throw new ConnectorUnavailable('start_failed', error); }
 }

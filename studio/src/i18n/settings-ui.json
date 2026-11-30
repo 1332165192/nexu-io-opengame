@@ -120,6 +120,9 @@
     "Connecting to OpenDesign. Please wait…": "正在连接 OpenDesign，请稍候…",
     "Continue in browser": "在浏览器中继续",
     "Didn't open? Click here": "没有自动打开？点这里",
+    "Copy sign-in link": "复制登录链接",
+    "Sign-in link copied": "登录链接已复制",
+    "Or copy this link to open it in another browser:": "或者复制下方链接，在其他浏览器中手动打开：",
     "Finishing sign-in": "正在完成登录",
     "Authorized. Syncing your account…": "已授权，正在同步账户信息…",
     "Sign out": "退出登录",
@@ -578,7 +581,10 @@
     "The OpenDesign sign-in component does not support this Node platform and architecture. Install a supported Node runtime, then select Retry.": "OpenDesign のログイン用コンポーネントは、現在の Node.js のプラットフォームとアーキテクチャに対応していません。対応する Node.js ランタイムをインストールし、「再試行」を選択してください。",
     "The sign-in component installation timed out. Check your connection and select Retry.": "ログイン用コンポーネントのインストールがタイムアウトしました。接続を確認して再試行してください。",
     "Connection to OpenDesign timed out. Check your network or proxy, then try again.": "OpenDesign への接続がタイムアウトしました。ネットワークまたはプロキシを確認して再試行してください。",
-    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "サインインが連続して即座に失敗しました。少し待ってから、ネットワークまたはセキュリティ設定を確認して再試行してください。"
+    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "サインインが連続して即座に失敗しました。少し待ってから、ネットワークまたはセキュリティ設定を確認して再試行してください。",
+    "Copy sign-in link": "サインインリンクをコピー",
+    "Sign-in link copied": "サインインリンクをコピーしました",
+    "Or copy this link to open it in another browser:": "またはこのリンクをコピーして別のブラウザで開いてください："
   },
   "ko": {
     "Go back": "뒤로",
@@ -648,7 +654,10 @@
     "The OpenDesign sign-in component does not support this Node platform and architecture. Install a supported Node runtime, then select Retry.": "OpenDesign 로그인 구성 요소는 현재 Node.js 플랫폼과 아키텍처를 지원하지 않습니다. 지원되는 Node.js 런타임을 설치한 후 다시 시도를 선택하세요.",
     "The sign-in component installation timed out. Check your connection and select Retry.": "로그인 구성 요소 설치 시간이 초과되었습니다. 연결을 확인하고 다시 시도하세요.",
     "Connection to OpenDesign timed out. Check your network or proxy, then try again.": "OpenDesign 연결 시간이 초과되었습니다. 네트워크 또는 프록시를 확인한 후 다시 시도하세요.",
-    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "로그인이 연속으로 즉시 실패했습니다. 잠시 후 네트워크 또는 보안 설정을 확인하고 다시 시도하세요."
+    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "로그인이 연속으로 즉시 실패했습니다. 잠시 후 네트워크 또는 보안 설정을 확인하고 다시 시도하세요.",
+    "Copy sign-in link": "로그인 링크 복사",
+    "Sign-in link copied": "로그인 링크가 복사되었습니다",
+    "Or copy this link to open it in another browser:": "또는 이 링크를 복사해 다른 브라우저에서 열어 보세요:"
   },
   "de": {
     "Go back": "Zurück",
@@ -718,7 +727,10 @@
     "The OpenDesign sign-in component does not support this Node platform and architecture. Install a supported Node runtime, then select Retry.": "Die OpenDesign-Anmeldekomponente unterstützt diese Node.js-Plattform und -Architektur nicht. Installieren Sie eine unterstützte Node.js-Laufzeit und wählen Sie „Erneut versuchen“.",
     "The sign-in component installation timed out. Check your connection and select Retry.": "Die Installation der Anmeldekomponente dauerte zu lange. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
     "Connection to OpenDesign timed out. Check your network or proxy, then try again.": "Zeitüberschreitung bei der Verbindung zu OpenDesign. Prüfen Sie Ihr Netzwerk oder Ihren Proxy und versuchen Sie es erneut.",
-    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "Die Anmeldung ist wiederholt sofort fehlgeschlagen. Warten Sie einen Moment, prüfen Sie Ihre Netzwerk- oder Sicherheitseinstellungen und versuchen Sie es erneut."
+    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "Die Anmeldung ist wiederholt sofort fehlgeschlagen. Warten Sie einen Moment, prüfen Sie Ihre Netzwerk- oder Sicherheitseinstellungen und versuchen Sie es erneut.",
+    "Copy sign-in link": "Anmeldelink kopieren",
+    "Sign-in link copied": "Anmeldelink kopiert",
+    "Or copy this link to open it in another browser:": "Oder kopiere diesen Link, um ihn in einem anderen Browser zu öffnen:"
   },
   "fr": {
     "Go back": "Retour",
@@ -788,7 +800,10 @@
     "The OpenDesign sign-in component does not support this Node platform and architecture. Install a supported Node runtime, then select Retry.": "Le composant de connexion OpenDesign ne prend pas en charge cette plateforme et cette architecture Node.js. Installez un environnement Node.js compatible, puis sélectionnez « Réessayer ».",
     "The sign-in component installation timed out. Check your connection and select Retry.": "Le délai d’installation du composant de connexion a expiré. Vérifiez votre connexion et réessayez.",
     "Connection to OpenDesign timed out. Check your network or proxy, then try again.": "La connexion à OpenDesign a expiré. Vérifiez votre réseau ou votre proxy, puis réessayez.",
-    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "La connexion a échoué immédiatement à plusieurs reprises. Patientez un instant, vérifiez votre réseau ou vos paramètres de sécurité, puis réessayez."
+    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "La connexion a échoué immédiatement à plusieurs reprises. Patientez un instant, vérifiez votre réseau ou vos paramètres de sécurité, puis réessayez.",
+    "Copy sign-in link": "Copier le lien de connexion",
+    "Sign-in link copied": "Lien de connexion copié",
+    "Or copy this link to open it in another browser:": "Ou copiez ce lien pour l’ouvrir dans un autre navigateur :"
   },
   "ru": {
     "Go back": "Назад",
@@ -858,7 +873,10 @@
     "The OpenDesign sign-in component does not support this Node platform and architecture. Install a supported Node runtime, then select Retry.": "Компонент входа OpenDesign не поддерживает текущую платформу и архитектуру Node.js. Установите совместимую среду выполнения Node.js и нажмите «Повторить».",
     "The sign-in component installation timed out. Check your connection and select Retry.": "Время установки компонента входа истекло. Проверьте подключение и повторите попытку.",
     "Connection to OpenDesign timed out. Check your network or proxy, then try again.": "Превышено время ожидания подключения к OpenDesign. Проверьте сеть или прокси и повторите попытку.",
-    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "Вход несколько раз подряд завершился мгновенной ошибкой. Подождите немного, проверьте настройки сети или безопасности и повторите попытку."
+    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "Вход несколько раз подряд завершился мгновенной ошибкой. Подождите немного, проверьте настройки сети или безопасности и повторите попытку.",
+    "Copy sign-in link": "Копировать ссылку для входа",
+    "Sign-in link copied": "Ссылка для входа скопирована",
+    "Or copy this link to open it in another browser:": "Или скопируйте эту ссылку, чтобы открыть её в другом браузере:"
   },
   "es": {
     "Go back": "Volver",
@@ -928,7 +946,10 @@
     "The OpenDesign sign-in component does not support this Node platform and architecture. Install a supported Node runtime, then select Retry.": "El componente de inicio de sesión de OpenDesign no admite esta plataforma y arquitectura de Node.js. Instala un entorno de ejecución de Node.js compatible y selecciona «Reintentar».",
     "The sign-in component installation timed out. Check your connection and select Retry.": "La instalación del componente de acceso agotó el tiempo de espera. Comprueba la conexión y vuelve a intentarlo.",
     "Connection to OpenDesign timed out. Check your network or proxy, then try again.": "Se agotó el tiempo de conexión con OpenDesign. Revisa tu red o proxy e inténtalo de nuevo.",
-    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "El inicio de sesión falló de inmediato varias veces. Espera un momento, revisa tu red o la configuración de seguridad e inténtalo de nuevo."
+    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "El inicio de sesión falló de inmediato varias veces. Espera un momento, revisa tu red o la configuración de seguridad e inténtalo de nuevo.",
+    "Copy sign-in link": "Copiar enlace de inicio de sesión",
+    "Sign-in link copied": "Enlace de inicio de sesión copiado",
+    "Or copy this link to open it in another browser:": "O copia este enlace para abrirlo en otro navegador:"
   },
   "pt-BR": {
     "Go back": "Voltar",
@@ -998,7 +1019,10 @@
     "The OpenDesign sign-in component does not support this Node platform and architecture. Install a supported Node runtime, then select Retry.": "O componente de login do OpenDesign não oferece suporte a esta plataforma e arquitetura do Node.js. Instale um ambiente de execução do Node.js compatível e selecione “Tentar novamente”.",
     "The sign-in component installation timed out. Check your connection and select Retry.": "A instalação do componente de login excedeu o tempo limite. Verifique a conexão e tente novamente.",
     "Connection to OpenDesign timed out. Check your network or proxy, then try again.": "A conexão com a OpenDesign expirou. Verifique sua rede ou proxy e tente novamente.",
-    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "O login falhou imediatamente várias vezes seguidas. Aguarde um momento, verifique sua rede ou as configurações de segurança e tente novamente."
+    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "O login falhou imediatamente várias vezes seguidas. Aguarde um momento, verifique sua rede ou as configurações de segurança e tente novamente.",
+    "Copy sign-in link": "Copiar link de login",
+    "Sign-in link copied": "Link de login copiado",
+    "Or copy this link to open it in another browser:": "Ou copie este link para abri-lo em outro navegador:"
   },
   "it": {
     "Go back": "Indietro",
@@ -1068,7 +1092,10 @@
     "The OpenDesign sign-in component does not support this Node platform and architecture. Install a supported Node runtime, then select Retry.": "Il componente di accesso di OpenDesign non supporta questa piattaforma e architettura di Node.js. Installa un runtime Node.js compatibile, quindi seleziona «Riprova».",
     "The sign-in component installation timed out. Check your connection and select Retry.": "Installazione del componente di accesso scaduta. Controlla la connessione e riprova.",
     "Connection to OpenDesign timed out. Check your network or proxy, then try again.": "Connessione a OpenDesign scaduta. Controlla la rete o il proxy e riprova.",
-    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "L’accesso non è riuscito immediatamente più volte di seguito. Attendi un momento, controlla la rete o le impostazioni di sicurezza e riprova."
+    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "L’accesso non è riuscito immediatamente più volte di seguito. Attendi un momento, controlla la rete o le impostazioni di sicurezza e riprova.",
+    "Copy sign-in link": "Copia link di accesso",
+    "Sign-in link copied": "Link di accesso copiato",
+    "Or copy this link to open it in another browser:": "Oppure copia questo link per aprirlo in un altro browser:"
   },
   "tr": {
     "Go back": "Geri",
@@ -1138,6 +1165,9 @@
     "The OpenDesign sign-in component does not support this Node platform and architecture. Install a supported Node runtime, then select Retry.": "OpenDesign oturum açma bileşeni bu Node.js platformunu ve mimarisini desteklemiyor. Desteklenen bir Node.js çalışma zamanı yükleyip Yeniden dene seçeneğini seçin.",
     "The sign-in component installation timed out. Check your connection and select Retry.": "Oturum açma bileşeninin kurulumu zaman aşımına uğradı. Bağlantınızı kontrol edip yeniden deneyin.",
     "Connection to OpenDesign timed out. Check your network or proxy, then try again.": "OpenDesign bağlantısı zaman aşımına uğradı. Ağınızı veya proxy ayarlarınızı kontrol edip yeniden deneyin.",
-    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "Oturum açma işlemi art arda hemen başarısız oldu. Bir süre bekleyin, ağ veya güvenlik ayarlarınızı kontrol edip yeniden deneyin."
+    "Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.": "Oturum açma işlemi art arda hemen başarısız oldu. Bir süre bekleyin, ağ veya güvenlik ayarlarınızı kontrol edip yeniden deneyin.",
+    "Copy sign-in link": "Giriş bağlantısını kopyala",
+    "Sign-in link copied": "Giriş bağlantısı kopyalandı",
+    "Or copy this link to open it in another browser:": "Veya bu bağlantıyı kopyalayıp başka bir tarayıcıda açın:"
   }
 }

@@ -613,6 +613,71 @@ writeFileSync(path.join(pkg, 'index.js'), 'exports.resolveVelaCliBin = () => __d
   });
 });
 
+test('the connector installer falls back to npmmirror on primary registry failure and respects custom registries', { skip: process.platform === 'win32' }, async () => {
+  await fixture(async store => {
+    const npm = path.join(store.directory, 'fake-npm-registry.mjs');
+    await writeFile(npm, `import { mkdirSync, writeFileSync, chmodSync, appendFileSync } from 'node:fs'; import path from 'node:path';
+const prefix = process.argv[process.argv.indexOf('--prefix') + 1];
+const registryIdx = process.argv.indexOf('--registry');
+const cliRegistry = registryIdx >= 0 ? process.argv[registryIdx + 1] : '';
+const envRegistry = process.env.npm_config_registry || '';
+appendFileSync(path.join(path.dirname(prefix), 'registries.log'), JSON.stringify({ cliRegistry, envRegistry, fetchRetries: process.env.npm_config_fetch_retries || '' }) + '\\n');
+if (envRegistry !== 'https://registry.npmmirror.com') {
+  console.error('npm error code ETIMEDOUT');
+  process.exit(1);
+}
+const pkg = path.join(prefix, 'node_modules/@powerformer/vela-cli'); mkdirSync(pkg, { recursive: true });
+writeFileSync(path.join(prefix, 'package.json'), '{}');
+writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@powerformer/vela-cli', main: 'index.js' }));
+writeFileSync(path.join(pkg, 'vela'), '#!/bin/sh\\necho 0.1.10\\n'); chmodSync(path.join(pkg, 'vela'), 0o755);
+writeFileSync(path.join(pkg, 'index.js'), 'exports.resolveVelaCliBin = () => __dirname + "/vela";');`);
+
+    // Primary attempt fails with ETIMEDOUT; fallback automatically switches to registry.npmmirror.com and succeeds.
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.npm_config_registry;
+    delete cleanEnv.NPM_CONFIG_REGISTRY;
+    delete cleanEnv.npm_config_fetch_retries;
+    const fallbackBinary = await installConnector(path.join(store.directory, 'fallback', 'runtime'), {
+      findNpm: async () => npm,
+      env: cleanEnv,
+    });
+    assert.match(fallbackBinary, /vela$/);
+    const fallbackLog = (await readFile(path.join(store.directory, 'fallback', 'registries.log'), 'utf8'))
+      .trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(fallbackLog.length, 2);
+    assert.equal(fallbackLog[0].envRegistry, '');
+    assert.equal(fallbackLog[0].cliRegistry, '');
+    assert.equal(fallbackLog[0].fetchRetries, '0');
+    assert.equal(fallbackLog[1].envRegistry, 'https://registry.npmmirror.com');
+    assert.equal(fallbackLog[1].cliRegistry, 'https://registry.npmmirror.com');
+
+    // Explicit non-default custom registry is respected without redirecting to public npmmirror.
+    const customErr = await installConnector(path.join(store.directory, 'custom', 'runtime'), {
+      findNpm: async () => npm,
+      env: { ...cleanEnv, npm_config_registry: 'https://npm.corp.example' },
+    }).then(() => assert.fail('expected custom registry failure'), error => error as ConnectorUnavailable);
+    assert.ok(customErr instanceof ConnectorUnavailable);
+    assert.equal(customErr.problem, 'install_failed');
+    const customLog = (await readFile(path.join(store.directory, 'custom', 'registries.log'), 'utf8'))
+      .trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(customLog.length, 1);
+    assert.equal(customLog[0].envRegistry, 'https://npm.corp.example');
+
+    // Aborted signal stops immediately without running npm at all.
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(
+      installConnector(path.join(store.directory, 'aborted', 'runtime'), {
+        findNpm: async () => npm,
+        env: cleanEnv,
+        signal: controller.signal,
+      }),
+      error => error instanceof ConnectorUnavailable && error.problem === 'install_failed',
+    );
+    await assert.rejects(readFile(path.join(store.directory, 'aborted', 'registries.log'), 'utf8'), { code: 'ENOENT' });
+  });
+});
+
 test('cancelling account authorization cannot register a provider from a late completion', t => fixture(async store => {
   await chmod(binary, 0o755); const account = new OpenDesignAccount(store.directory, { binary }); t.after(() => account.close());
   await account.login(); await until(async () => Boolean((await account.summary()).authorizationUrl));
@@ -769,6 +834,59 @@ test('persistent TLS timeout surfaces clear network guidance and rapid failures 
   await writeFile(path.join(account.home, 'authorize'), 'yes');
   await until(async () => (await account.summary()).state === 'signed-in');
   assert.equal(records.at(-1)?.outcome, 'success');
+}));
+
+test('closing the account service during an active sign-in records shutdown cancellation instead of failure', t => fixture(async store => {
+  await chmod(binary, 0o755);
+  const records: SignInRecord[] = [];
+  const account = new OpenDesignAccount(store.directory, { binary, log: () => {}, track: record => records.push(record) });
+  t.after(() => account.close());
+  await account.login();
+  await until(async () => Boolean((await account.summary()).authorizationUrl));
+  account.close();
+  // Calling close() twice must remain idempotent and never emit a second record.
+  account.close();
+  await delay(60);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].outcome, 'cancelled');
+  assert.equal(records[0].cancel_source, 'shutdown');
+  assert.equal(records[0].error_code, undefined);
+  assert.equal(records[0].interruption, undefined);
+  assert(validProperties(omEvents, 'account_sign_in_result', records[0]), JSON.stringify(records[0]));
+  const summary = await account.summary();
+  assert.equal(summary.state, 'signed-out');
+  assert.equal(summary.authorizationUrl, undefined);
+}));
+
+test('rapid 0s pre-link interrupted (exit 130) failures also trigger backoff cooldown', t => fixture(async store => {
+  await chmod(binary, 0o755);
+  const records: SignInRecord[] = [];
+  const account = new OpenDesignAccount(store.directory, {
+    binary,
+    createRetryLimit: 0,
+    rapidFailureThresholdMs: 5_000,
+    rapidFailureCooldownMs: 200,
+    log: () => {},
+    track: record => records.push(record),
+  });
+  t.after(() => account.close());
+  await mkdir(account.home, { recursive: true });
+  await writeFile(path.join(account.home, 'fixture-mode'), 'login-interrupted');
+
+  await account.login();
+  await until(async () => (await account.summary()).state !== 'authorizing');
+  assert.equal((await account.summary()).errorCode, 'interrupted');
+  assert.equal(records.length, 1);
+
+  await account.login();
+  await until(async () => (await account.summary()).state !== 'authorizing');
+  assert.equal(records.length, 2);
+
+  // Third immediate call during cooldown is blocked without spawning another connector or emitting duplicate failure telemetry.
+  const blocked = await account.login();
+  assert.equal(blocked.state, 'signed-out');
+  assert.equal(blocked.error, 'Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.');
+  assert.equal(records.length, 2);
 }));
 
 test('an interrupted sign-in is confirmed by the next attempt, or replaced by a new authorization once the service refuses it', t => fixture(async store => {

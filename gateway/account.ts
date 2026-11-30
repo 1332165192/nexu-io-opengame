@@ -488,7 +488,7 @@ export class OpenDesignAccount {
     });
   }
   /** Support logs omit identities; only successful telemetry may carry the confirmed account ID. */
-  private finish(attempt: AccountAttempt, outcome: SignInRecord['outcome'], errorCode?: AccountErrorCode, amrUserId?: string, connector?: ConnectorUnavailable, cancelSource?: 'app' | 'browser') {
+  private finish(attempt: AccountAttempt, outcome: SignInRecord['outcome'], errorCode?: AccountErrorCode, amrUserId?: string, connector?: ConnectorUnavailable, cancelSource?: SignInRecord['cancel_source']) {
     if (this.reported.has(attempt)) return;
     this.reported.add(attempt);
     const durationMs = this.clock ? Math.round(performance.now() - this.clock.start) : undefined;
@@ -500,7 +500,7 @@ export class OpenDesignAccount {
       const isRapidPreLinkFailure = durationMs !== undefined
         && durationMs < rapidThresholdMs
         && this.clock?.link === undefined
-        && (errorCode === 'setup_failed' || errorCode === 'connector_unavailable');
+        && (errorCode === 'setup_failed' || errorCode === 'connector_unavailable' || errorCode === 'interrupted');
       if (isRapidPreLinkFailure) {
         this.consecutiveRapidFailures++;
         if (this.consecutiveRapidFailures >= 2) {
@@ -1087,14 +1087,14 @@ export class OpenDesignAccount {
     return { url, opened };
   }
   async cancel() {
-    const connecting = this.connecting, generation = ++this.generation;
+    const connecting = this.connecting, attempt = this.attempt, generation = ++this.generation;
     this.retryAbort?.abort(); this.retryAbort = undefined;
+    if (connecting && attempt) this.finish(attempt, 'cancelled', undefined, undefined, undefined, 'app');
     const child = this.child; this.child = undefined;
     if (child && child.exitCode === null) {
       await new Promise<void>(resolve => { child.once('close', () => { clearTimeout(timer); resolve(); }); const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(); }, 3000); child.kill(); });
     }
     if (connecting) {
-      if (this.attempt) this.finish(this.attempt, 'cancelled', undefined, undefined, undefined, 'app');
       await this.commit(generation, async () => {
         await writeSettings(path.join(this.root, 'session.json'), {});
         await writeSettings(path.join(this.root, 'models.json'), []);
@@ -1548,5 +1548,14 @@ export class OpenDesignAccount {
       return assetFrom(task);
     }, signal, download => progress('downloading', undefined, download), this.options.download);
   }
-  close() { this.generation++; this.retryAbort?.abort(); this.retryAbort = undefined; this.child?.kill(); this.closing.abort(); }
+  close() {
+    const connecting = this.connecting, attempt = this.attempt;
+    this.generation++;
+    this.retryAbort?.abort(); this.retryAbort = undefined;
+    const child = this.child; this.child = undefined;
+    if (connecting && attempt) this.finish(attempt, 'cancelled', undefined, undefined, undefined, 'shutdown');
+    this.connecting = false; this.syncing = false; this.authorizationUrl = undefined; this.userCode = undefined;
+    child?.kill();
+    this.closing.abort();
+  }
 }
