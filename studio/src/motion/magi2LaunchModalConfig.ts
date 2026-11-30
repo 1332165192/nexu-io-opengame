@@ -13,11 +13,6 @@ export const MAGI2_MODAL_SEEN_COOKIE = 'od_bf_magi2_modal_seen';
 export const MAGI2_MODAL_SEEN_PARAM = 'od_bf_seen';
 export const MAGI2_MODAL_DISMISSED_STORAGE_NAME = 'od_bf_magi2_modal_seen';
 export const MAGI2_MODAL_OPEN_EVENT = 'om:magi2-modal-change';
-/** Long-lived marker that this browser has opened OpenGame before (cookies ignore the Studio's changing port). */
-export const OPENGAME_FIRST_VISIT_COOKIE = 'od_og_first_visit';
-/** Session cookie (no expiry) marking the current browser session as the device's first; shared by tabs and ports. */
-export const OPENGAME_FIRST_SESSION_COOKIE = 'od_og_first_session';
-const OPENGAME_FIRST_VISIT_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
 export const MAGI2_MODAL_VIDEO_URL = 'https://open-design.ai/black-friday-modal/magi2-planet-6s.mp4';
 export const DEFAULT_CONSOLE_PLAN_URL = 'https://open-design.ai/cloud/dashboard?billing=plan';
 
@@ -135,42 +130,20 @@ function cookieScopeAttrs(): string {
   return `; path=/${domainAttr}; SameSite=Lax${secureAttr}`;
 }
 
+/** Next local midnight: the modal shows at most once per device per calendar day. */
+export function endOfLocalDay(now: Date = new Date()): Date {
+  const end = new Date(now.getTime());
+  end.setHours(24, 0, 0, 0);
+  return end;
+}
+
+/** Cap the modal at once per device per day; the cookie survives browser restarts until local midnight. */
 export function writeMagi2SeenCookie(): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   try {
-    document.cookie = `${MAGI2_MODAL_SEEN_COOKIE}=1${cookieScopeAttrs()}`;
+    document.cookie = `${MAGI2_MODAL_SEEN_COOKIE}=1; expires=${endOfLocalDay().toUTCString()}${cookieScopeAttrs()}`;
   } catch {
     // Ignore cookie write errors in restricted browser contexts.
-  }
-}
-
-/**
- * OpenGame keeps a new device's first session free of the full-screen MAGI-2 modal so the first
- * action is creating a game; the Black Friday top banner still shows. Later sessions keep the modal.
- * Without the long-lived visit cookie, this browser session is the device's first: both the visit
- * cookie and a session cookie are written. Cookies ignore the localhost port and are shared by
- * tabs, so new tabs and port changes in the same session stay suppressed. Returns false for other
- * products.
- */
-export function isOpenGameFirstSession(product: string = currentProductId()): boolean {
-  if (product !== 'opengame' || typeof window === 'undefined' || typeof document === 'undefined') return false;
-  let cookies = '';
-  try {
-    cookies = document.cookie || '';
-  } catch {
-    cookies = '';
-  }
-  const has = (name: string) => new RegExp(`(?:^|;\\s*)${name}=`).test(cookies);
-  if (has(OPENGAME_FIRST_SESSION_COOKIE)) return true;
-  if (has(OPENGAME_FIRST_VISIT_COOKIE)) return false;
-  try {
-    const scope = cookieScopeAttrs();
-    document.cookie = `${OPENGAME_FIRST_VISIT_COOKIE}=${Date.now()}; max-age=${OPENGAME_FIRST_VISIT_MAX_AGE_SECONDS}${scope}`;
-    document.cookie = `${OPENGAME_FIRST_SESSION_COOKIE}=1${scope}`;
-    // Without working cookies every visit would look like a first one; keep the existing modal behavior then.
-    return new RegExp(`(?:^|;\\s*)${OPENGAME_FIRST_SESSION_COOKIE}=`).test(document.cookie || '');
-  } catch {
-    return false;
   }
 }
 

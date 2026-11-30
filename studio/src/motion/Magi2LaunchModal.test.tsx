@@ -10,9 +10,8 @@ import {
   MAGI2_MODAL_DISMISSED_STORAGE_NAME,
   MAGI2_MODAL_SEEN_COOKIE,
   MAGI2_MODAL_VIDEO_URL,
-  OPENGAME_FIRST_SESSION_COOKIE,
-  OPENGAME_FIRST_VISIT_COOKIE,
   buildMagi2ConsolePlanUrl,
+  endOfLocalDay,
   isMagi2ModalOpen,
   readMagi2CountdownParts,
   resolveMagi2ModalCopy,
@@ -54,17 +53,11 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
 let root: Root;
 
-function clearAllCookies() {
+function clearCookies() {
   for (const cookie of document.cookie.split(';')) {
     const name = cookie.split('=')[0]?.trim();
     if (name) document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
   }
-}
-
-// Existing behavior tests model a returning OpenGame device; the first-session rule has its own block.
-function clearCookies() {
-  clearAllCookies();
-  document.cookie = `${OPENGAME_FIRST_VISIT_COOKIE}=1; path=/`;
 }
 
 function renderWithI18n(node: React.ReactNode, locale: Locale = 'zh-CN') {
@@ -383,76 +376,33 @@ describe('OpenGame Magi2LaunchModal runtime behavior', () => {
   });
 });
 
-describe('OpenGame first session without the MAGI-2 modal', () => {
-  const productGlobal = globalThis as { __OM_SOURCE_PRODUCT__?: string };
-
-  beforeEach(() => {
-    clearAllCookies();
+describe('MAGI-2 modal daily cap', () => {
+  function newBrowserSession() {
+    // A browser restart drops sessionStorage and session cookies but keeps cookies that have an expiry.
     window.sessionStorage.clear();
-  });
-
-  afterEach(() => {
-    delete productGlobal.__OM_SOURCE_PRODUCT__;
-  });
-
-  function remount() {
     act(() => root.unmount());
     root = createRoot(host);
-    renderWithI18n(<Magi2LaunchModal trackingPage="creative_studio" />);
-    act(() => vi.advanceTimersToNextFrame());
   }
 
-  it('keeps a new OpenGame device first session free of the modal and its exposure event', () => {
-    productGlobal.__OM_SOURCE_PRODUCT__ = 'opengame';
-    renderWithI18n(<Magi2LaunchModal trackingPage="creative_studio" />);
-    act(() => vi.advanceTimersToNextFrame());
-    expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeNull();
-    expect(isMagi2ModalOpen()).toBe(false);
-    expect(vi.mocked(trackMotion)).not.toHaveBeenCalledWith('surface_view', expect.objectContaining({ element: 'modal' }));
-    expect(document.cookie).toContain(`${OPENGAME_FIRST_VISIT_COOKIE}=`);
-    expect(document.cookie).not.toContain(`${MAGI2_MODAL_SEEN_COOKIE}=1`);
-    expect(document.cookie).toContain(`${OPENGAME_FIRST_SESSION_COOKIE}=1`);
-
-    // Navigating within the same first session keeps it suppressed.
-    remount();
-    expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeNull();
+  it('computes the next local midnight', () => {
+    const end = endOfLocalDay(new Date(2026, 10, 30, 13, 45, 10));
+    expect([end.getFullYear(), end.getMonth(), end.getDate(), end.getHours(), end.getMinutes()]).toEqual([2026, 11, 1, 0, 0]);
   });
 
-  it('keeps a new tab or a new localhost port in the same first session suppressed', () => {
-    productGlobal.__OM_SOURCE_PRODUCT__ = 'opengame';
+  it('shows once, stays closed after a browser restart the same day, and shows again the next day', () => {
+    vi.setSystemTime(new Date(2026, 10, 28, 10, 0, 0));
     renderWithI18n(<Magi2LaunchModal trackingPage="creative_studio" />);
-    expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeNull();
-
-    // A new tab or port starts with empty sessionStorage but shares the session cookies.
-    window.sessionStorage.clear();
-    remount();
-    expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeNull();
-  });
-
-  it('shows the modal again in a later session of the same OpenGame device', () => {
-    productGlobal.__OM_SOURCE_PRODUCT__ = 'opengame';
-    renderWithI18n(<Magi2LaunchModal trackingPage="creative_studio" />);
-    expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeNull();
-
-    // A new browser session keeps the long-lived cookie but drops session cookies and sessionStorage.
-    document.cookie = `${OPENGAME_FIRST_SESSION_COOKIE}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
-    window.sessionStorage.clear();
-    remount();
     expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeTruthy();
-  });
+    expect(document.cookie).toContain(`${MAGI2_MODAL_SEEN_COOKIE}=1`);
 
-  it('leaves OpenMotion first sessions unchanged', () => {
-    productGlobal.__OM_SOURCE_PRODUCT__ = 'openmotion';
-    renderWithI18n(<Magi2LaunchModal trackingPage="explore" />);
-    expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeTruthy();
-    expect(document.cookie).not.toContain(`${OPENGAME_FIRST_VISIT_COOKIE}=`);
-  });
-
-  it('still honours ?bf_modal_preview=1 on an OpenGame first session', () => {
-    productGlobal.__OM_SOURCE_PRODUCT__ = 'opengame';
-    window.history.replaceState({}, '', '/?bf_modal_preview=1');
+    vi.setSystemTime(new Date(2026, 10, 28, 22, 0, 0));
+    newBrowserSession();
     renderWithI18n(<Magi2LaunchModal trackingPage="creative_studio" />);
-    act(() => vi.advanceTimersByTime(150));
+    expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeNull();
+
+    vi.setSystemTime(new Date(2026, 10, 29, 9, 0, 0));
+    newBrowserSession();
+    renderWithI18n(<Magi2LaunchModal trackingPage="creative_studio" />);
     expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeTruthy();
   });
 });

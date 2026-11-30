@@ -12,7 +12,6 @@ import {
   buildMagi2ConsolePlanUrl,
   isMagi2PreviewForced,
   isMagi2SuppressedByFatigue,
-  isOpenGameFirstSession,
   markMagi2ModalSeen,
   readMagi2CountdownParts,
   resolveMagi2ModalCopy,
@@ -39,15 +38,13 @@ export function Magi2LaunchModal({
   const { locale, t } = useI18n();
   const forcePreview = isMagi2PreviewForced();
   const [initiallySuppressed] = useState(() => (forcePreview ? false : isMagi2SuppressedByFatigue()));
-  // OpenGame: a new device's first session shows only the top banner, not this full-screen modal.
-  const [firstSessionSuppressed] = useState(() => (forcePreview ? false : isOpenGameFirstSession()));
   const [dismissed, setDismissed] = useState(initiallySuppressed);
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [entryId, setEntryId] = useState(newCampaignEntryId);
 
-  const externallySuppressed = suppressed || firstSessionSuppressed || (!forcePreview && !blackFridayActive());
+  const externallySuppressed = suppressed || (!forcePreview && !blackFridayActive());
   const canOpen = !dismissed && !externallySuppressed;
   const markCheckoutReturn = useCheckoutReturnRefresh(trackingPage, 'bf_banner');
 
