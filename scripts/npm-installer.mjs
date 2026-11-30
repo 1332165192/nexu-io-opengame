@@ -174,6 +174,9 @@ export async function setup(options) {
       // Before registration, so a host starting the service right away does not run a second npm into the same directory.
       await prepareAccountConnector(appRoot, dataDirectory);
       await plan.register();
+      if (previous) {
+        await retireIdleBackendOnUpgrade(appRoot, dataDirectory);
+      }
       if (plan.host === 'deepseek' && previous?.hosts?.deepseek?.bundleDirectory) {
         console.error('OpenMotion: previous Harness bundle retained at ' + previous.hosts.deepseek.bundleDirectory + '. Refresh host Tools/Skills; remove this old bundle only after the host has stopped.');
       }
@@ -194,6 +197,7 @@ export async function setup(options) {
         await attribution.recordInstallation(dataDirectory, plan.host, options.utmSource);
       } catch (error) { console.error('OpenMotion: installation attribution unavailable: ' + error.message); }
       return { ...state, publicSkill, host: plan.host, hostInstallation: plan.metadata, nativeDependencies: 'background-preparation; status and retry available in Studio',
+        ...(plan.warnings?.length ? { warnings: plan.warnings } : {}),
         ...(plan.agentRegistration ? { agentRegistration: { ...plan.agentRegistration, instructions: agentRegistrationInstructions } } : {}), onboarding };
     } catch (error) {
       if (plan.host === 'deepseek') {
@@ -218,6 +222,18 @@ export async function setup(options) {
     } finally { for (const item of directories) if (item.stage) await rm(item.stage, { recursive: true, force: true }); }
 
   });
+}
+
+async function retireIdleBackendOnUpgrade(appRoot, dataDirectory) {
+  try {
+    const updater = await import(pathToFileURL(path.join(appRoot, 'shared/source-update.ts')).href);
+    const outcome = await updater.defaultShutdownIdleBackend(dataDirectory);
+    if (outcome?.deferred) {
+      console.error('OpenDesign: an older local backend is currently busy with active work and was left running; the upgraded backend will take effect once active work finishes.');
+    }
+  } catch {
+    // Best-effort only; active jobs or minimal test fixtures never block setup completion.
+  }
 }
 
 /**
@@ -299,8 +315,15 @@ export async function diagnose(options) {
     const { state, connection, home } = await installedConnection(options);
     stage = 'mcp_probe';
     const profiles = await readJSON(path.join(state.appRoot, 'shared/mcp-profiles.json'));
-    const kernelMode = (process.env.OPENDESIGN_MCP_KERNEL || 'v2').trim().toLowerCase();
-    const useLegacy = kernelMode === 'legacy' || kernelMode === '1' || kernelMode === 'openmotion';
+    const explicitMode = process.env.OPENDESIGN_MCP_KERNEL?.trim().toLowerCase();
+    let useLegacy = explicitMode === 'legacy' || explicitMode === '1' || explicitMode === 'openmotion';
+    if (!explicitMode) {
+      const anyV2Host = Object.values(state.hosts ?? {}).some(entry => entry?.serverName === 'opendesign');
+      if (!anyV2Host) {
+        const launcherSource = await readFile(state.launcher, 'utf8').catch(() => '');
+        if (!launcherSource.includes('OPENDESIGN_MCP_KERNEL')) useLegacy = true;
+      }
+    }
     const expectedTools = useLegacy ? profiles.phase1.tools : (profiles.opendesign?.tools || profiles.phase1.tools);
     const checked = checkTransport(connection, state.version, { expectedTools, dataDirectory: state.dataDirectory, kernelMode: useLegacy ? 'legacy' : 'v2' });
     return { status: 'passed', host, ...checked, hostSessionVerified: false, directAccess: directAccess(home, host, state.appRoot, options),

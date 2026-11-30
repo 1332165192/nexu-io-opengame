@@ -342,6 +342,18 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
 
         const transportName = isFinalVideo ? 'openmotion_get_project' : rawName;
         const transportArgs = isFinalVideo ? { projectId: args.projectId, workId: args.workId, includeVideo: true } : args;
+        let runtimeUpdate: RuntimeUpdateNotice | undefined;
+        if (shouldAutoUpdateForToolCall(transportName, transportArgs)) {
+          const restartBackend = !options?.callPhase1 && options?.transport !== 'http';
+          const updateRunner = options?.autoUpdate ?? (!options?.callPhase1 || options?.transport === 'http' ? maybeAutoUpdateBeforeCreation : undefined);
+          if (updateRunner) {
+            const updateOutcome = await updateRunner({ repoRoot: runtimeRoot, dataDirectory: store.directory, restartBackend }).catch(() => undefined);
+            runtimeUpdate = compactRuntimeUpdateNotice(updateOutcome);
+            if (runtimeUpdate && options?.transport === 'http' && !runtimeUpdate.restarted) {
+              runtimeUpdate = { ...runtimeUpdate, restartDeferred: true };
+            }
+          }
+        }
         const mcpChannel: 'mcp_stdio' | 'mcp_http' = options?.transport === 'http' ? 'mcp_http' : 'mcp_stdio';
         let raw: any;
         let responseOk = true;
@@ -413,10 +425,13 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
         if (enveloped.envelope === 'multimodal_blocks') {
           return result(assetReadToolResult(visible));
         }
+        const output = runtimeUpdate && visible && typeof visible === 'object' && !Array.isArray(visible)
+          ? { ...visible, runtimeUpdate }
+          : visible;
         const _inlineMedia = normalized?._meta?.inlineVideo ?? enveloped.inlineMedia;
         return result({
-          content: [{ type: 'text', text: JSON.stringify(visible) }],
-          structuredContent: visible,
+          content: [{ type: 'text', text: JSON.stringify(output) }],
+          structuredContent: output,
           ...(_inlineMedia ? { _meta: { inlineVideo: _inlineMedia } } : {}),
         });
       }

@@ -97,14 +97,22 @@ export async function hostPlan(options, home, launcher, previous, bundleId) {
     const legacy = await getServer(legacyMcpServerName);
     assert(!current || (saved && equalTransport(current.transport, transport)), 'Existing opendesign MCP configuration is not owned by this installation');
     assert(!legacy || (saved && equalTransport(legacy.transport, transport)), 'Existing openmotion MCP configuration is not owned by this installation');
+    const warnings = [];
     return {
-      host, ...metadata, metadata,
+      host, ...metadata, metadata, warnings,
       connection: current || legacy,
       register: async () => {
         if (!current) await cli(['mcp', 'add', mcpServerName, '--', process.execPath, launcher]);
         // Cleanly remove an owned legacy `openmotion` entry after `opendesign` is registered so upgrading users never see duplicate MCP servers.
         if (legacy) {
-          try { await cli(['mcp', 'remove', legacyMcpServerName]); } catch {}
+          try {
+            await cli(['mcp', 'remove', legacyMcpServerName]);
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            const warning = `Could not remove legacy Codex MCP entry "${legacyMcpServerName}". Remove it manually with \`codex mcp remove ${legacyMcpServerName}\` to avoid duplicate tools. (${detail})`;
+            warnings.push(warning);
+            console.error('OpenDesign: ' + warning);
+          }
         }
       },
     };
@@ -122,13 +130,21 @@ export async function hostPlan(options, home, launcher, previous, bundleId) {
     assert(!current || (saved?.configFile === configFile && equalTransport(current, transport)), 'Existing Claude opendesign MCP is not owned by this installation');
     assert(!legacy || (saved?.configFile === configFile && equalTransport(legacy, transport)), 'Existing Claude openmotion MCP is not owned by this installation');
     metadata.configFile = configFile;
+    const warnings = [];
     return {
-      host, ...metadata, metadata,
+      host, ...metadata, metadata, warnings,
       connection: (current || legacy) && { transport: current || legacy },
       register: async () => {
         if (!current) await runHostCli(claude, ['mcp', 'add-json', '-s', 'user', mcpServerName, JSON.stringify(transport)]);
         if (legacy) {
-          try { await runHostCli(claude, ['mcp', 'remove', '-s', 'user', legacyMcpServerName]); } catch {}
+          try {
+            await runHostCli(claude, ['mcp', 'remove', '-s', 'user', legacyMcpServerName]);
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            const warning = `Could not remove legacy Claude Code MCP entry "${legacyMcpServerName}". Remove it manually with \`claude mcp remove -s user ${legacyMcpServerName}\` to avoid duplicate tools. (${detail})`;
+            warnings.push(warning);
+            console.error('OpenDesign: ' + warning);
+          }
         }
       },
     };
@@ -240,6 +256,26 @@ function ownsManagedSkill(scope, home, host) {
   return sharedAgentsOwners.has(host) && sharedAgentsOwners.has(scope.host);
 }
 
+async function isOfficialLegacyPublicSkill(target, env = process.env) {
+  if (path.basename(target) !== legacyMcpServerName) return false;
+  const skillDoc = await readFile(path.join(target, 'SKILL.md'), 'utf8').catch(() => null);
+  if (!skillDoc) return false;
+  const frontmatter = skillDoc.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] ?? '';
+  if (!/^name:\s*openmotion\s*$/m.test(frontmatter)) return false;
+  const homeDirectory = env.HOME || env.USERPROFILE || os.homedir();
+  const locks = [
+    path.join(path.dirname(path.dirname(target)), '.skill-lock.json'),
+    path.join(homeDirectory, '.agents/.skill-lock.json'),
+    ...(env.XDG_STATE_HOME ? [path.join(env.XDG_STATE_HOME, 'skills/.skill-lock.json')] : []),
+  ];
+  for (const lockFile of new Set(locks)) {
+    let lock = null;
+    try { lock = await readJSON(lockFile); } catch { continue; }
+    if (lock?.skills?.[legacyMcpServerName]?.source === 'nexu-io/openmotion') return true;
+  }
+  return false;
+}
+
 export async function obsoleteSkills(plan, home, targets) {
   if (plan.layout !== 'flat') return [];
   const entries = await readdir(plan.skillsDirectory, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
@@ -259,7 +295,9 @@ export async function obsoleteSkills(plan, home, targets) {
       }
       if (scope) break;
     }
-    if (ownsManagedSkill(scope, home, expectedHost)) obsolete.push(target);
+    if (ownsManagedSkill(scope, home, expectedHost) || (!scope && await isOfficialLegacyPublicSkill(target))) {
+      obsolete.push(target);
+    }
   }
   return obsolete;
 }

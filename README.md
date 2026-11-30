@@ -389,7 +389,7 @@ Choose your agent to connect the local OpenGame MCP server and Skills:
 }
 ```
 
-> Keep `MOTION_DATA_DIR` outside the git checkout so your games, generated assets, and provider keys stay cleanly separated from repository updates. See the [full setup guide](docs/opengame-setup.md) and [architecture reference](docs/opengame-architecture.md).
+> Keep `MOTION_DATA_DIR` outside the git checkout so your games, generated assets, and provider keys stay cleanly separated from repository updates. To use the unified 15-tool OpenDesign Kernel v2 (`opendesign_*`) from a source checkout (enabled by default in package-managed `openmotion setup`), add `"OPENDESIGN_MCP_KERNEL": "v2"` to `env` and install `--skill opendesign`. See the [full setup guide](docs/opengame-setup.md) and [architecture reference](docs/opengame-architecture.md).
 
 ### 12 Dedicated Game MCP Tools
 

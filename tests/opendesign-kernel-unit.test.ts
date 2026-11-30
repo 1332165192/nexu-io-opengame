@@ -381,3 +381,63 @@ test('OpenDesign single top-level Skill references serve Kernel v2 workflow reso
   assert.equal(created.studio, 'game');
   assert.equal(created.title, 'Neon Parry Test');
 });
+
+test('ensureEditor safely preserves busy legacy daemon (HTTP 409) when opendesign_* is called', { skip: process.platform !== 'darwin' }, async t => {
+  const { createServer } = await import('node:http');
+  const { randomBytes } = await import('node:crypto');
+  const { mkdir, realpath, writeFile } = await import('node:fs/promises');
+  const { ensureEditor } = await import('../editor-runtime.ts');
+  const data = await realpath(await mkdtemp(path.join(os.tmpdir(), 'od-busy-legacy-')));
+  t.after(() => rm(data, { recursive: true, force: true }));
+  const runtimeDir = path.join(data, '.editor-runtime');
+  await mkdir(runtimeDir, { recursive: true, mode: 0o700 });
+  const token = randomBytes(32).toString('hex');
+  let shutdownAttempts = 0;
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/editor-api/health') {
+      res.end(JSON.stringify({
+        service: 'opendesign-editor',
+        protocol: 1,
+        version: '0.6.4',
+        build: 'legacy-build',
+        instanceId: 'legacy-busy-1',
+        pid: process.pid,
+        dataDirectory: data,
+        mcp: { protocol: 1, tools: ['openmotion_get_project'] },
+      }));
+      return;
+    }
+    if (req.url === '/editor-api/shutdown') {
+      shutdownAttempts += 1;
+      res.writeHead(409);
+      res.end(JSON.stringify({ error: 'Editor has active work' }));
+      return;
+    }
+    res.writeHead(404);
+    res.end('{}');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  const port = (server.address() as { port: number }).port;
+  await writeFile(path.join(runtimeDir, 'runtime.json'), JSON.stringify({
+    service: 'opendesign-editor',
+    protocol: 1,
+    version: '0.6.4',
+    build: 'legacy-build',
+    instanceId: 'legacy-busy-1',
+    pid: process.pid,
+    dataDirectory: data,
+    endpoint: `http://127.0.0.1:${port}/`,
+    token,
+  }), { mode: 0o600 });
+
+  await assert.rejects(
+    ensureEditor(data, 'opendesign_discover'),
+    (err: any) => err.code === 'EDITOR_RUNTIME_INCOMPATIBLE' && /active work/i.test(err.message),
+  );
+  assert.equal(shutdownAttempts, 1, 'should attempt safe /editor-api/shutdown once and stop cleanly on HTTP 409');
+});

@@ -389,7 +389,7 @@ openmotion-game を使って、霧深い夕暮れの竹林の崖を舞台にし�
 }
 ```
 
-> 制作したゲーム、生成アセット、API キーをリポジトリ更新から安全に分離するため、`MOTION_DATA_DIR` は Git チェックアウト外のパスに配置してください。詳細は [セットアップガイド](opengame-setup.md) · [アーキテクチャ解説](opengame-architecture.md) をご覧ください。
+> 制作したゲーム、生成アセット、API キーをリポジトリ更新から安全に分離するため、`MOTION_DATA_DIR` は Git チェックアウト外のパスに配置してください。ソースチェックアウトで統合 15 ツールの OpenDesign Kernel v2（`opendesign_*`、インストーラー `openmotion setup` では既定で有効）を使う場合は `env` に `"OPENDESIGN_MCP_KERNEL": "v2"` を追加し、`--skill opendesign` を導入してください。詳細は [セットアップガイド](opengame-setup.md) · [アーキテクチャ解説](opengame-architecture.md) をご覧ください。
 
 ### 12 個のゲーム専用 MCP ツール
 

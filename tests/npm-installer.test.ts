@@ -987,3 +987,64 @@ for await(const line of createInterface({input:process.stdin})){
   assert.deepEqual(result.tools, legacyTools);
   assert.match(result.nextAction, /openmotion_get_project/);
 });
+
+test('diagnose auto-detects un-upgraded pre-v2 installations without OPENDESIGN_MCP_KERNEL=legacy', { skip: process.platform === 'win32' }, async t => {
+  const options = await setupFixture(t), installed = await setup(options);
+  const legacyTools = JSON.parse(await readFile(new URL('../shared/mcp-profiles.json', import.meta.url), 'utf8')).phase1.tools;
+  // Simulate a pre-v2 install.json (no serverName: 'opendesign') and legacy launcher without OPENDESIGN_MCP_KERNEL.
+  const stateFile = path.join(options.home, 'install.json');
+  const state = JSON.parse(await readFile(stateFile, 'utf8'));
+  delete state.hosts.codex.serverName;
+  await writeJSON(stateFile, state);
+  const cfg = JSON.parse(await readFile(options.config, 'utf8'));
+  cfg.openmotion = cfg.opendesign;
+  delete cfg.opendesign;
+  await writeJSON(options.config, cfg);
+  await writeFile(installed.launcher, `import {createInterface} from 'node:readline';
+for await(const line of createInterface({input:process.stdin})){
+ const q=JSON.parse(line);if(q.id===undefined)continue;
+ const result=q.id===1?{serverInfo:{name:'openmotion',version:'1.2.3'}}:q.id===2?{tools:${JSON.stringify(legacyTools)}.map(name=>({name}))}:{structuredContent:{dataDirectory:${JSON.stringify(installed.dataDirectory)}}};
+ console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,result}));
+}`);
+  const prev = process.env.OPENDESIGN_MCP_KERNEL;
+  delete process.env.OPENDESIGN_MCP_KERNEL;
+  t.after(() => { if (prev === undefined) delete process.env.OPENDESIGN_MCP_KERNEL; else process.env.OPENDESIGN_MCP_KERNEL = prev; });
+  const result = await diagnose({ home: options.home, host: 'codex', codex: options.codex });
+  assert.equal(result.status, 'passed', JSON.stringify(result));
+  assert.deepEqual(result.tools, legacyTools);
+  assert.match(result.nextAction, /openmotion_get_project/);
+});
+
+test('upgrade retires official Skills CLI-locked openmotion Skill and surfaces non-silent warning if legacy MCP removal fails', { skip: process.platform === 'win32' }, async t => {
+  const options = await setupFixture(t);
+  const canonicalHome = await canonical(options.home);
+  const launcher = path.join(canonicalHome, 'run-mcp.mjs');
+  const dataDir = path.join(canonicalHome, 'data');
+  await mkdir(dataDir, { recursive: true });
+  await writeFile(launcher, '// legacy launcher');
+  const transport = { type: 'stdio', command: process.execPath, args: [launcher] };
+  await writeJSON(options.config, { openmotion: { transport } });
+  await writeJSON(path.join(canonicalHome, 'install.json'), {
+    managedBy: '@openmotion/installer', version: '1.0.0', templateEnvironment: 'prod',
+    appRoot: path.join(canonicalHome, 'apps/old'), dataDirectory: dataDir, launcher,
+    hosts: { codex: { skillsDirectory: await canonical(options.skillsDirectory), layout: 'codex' } },
+  });
+  // Place an official Skills CLI-locked `openmotion` entry next to the skills dir.
+  await mkdir(path.join(options.skillsDirectory, 'openmotion'), { recursive: true });
+  await writeFile(path.join(options.skillsDirectory, 'openmotion/SKILL.md'), '---\nname: openmotion\ndescription: legacy entry\n---\n');
+  await writeJSON(path.join(path.dirname(options.skillsDirectory), '.skill-lock.json'), {
+    version: 3, skills: { openmotion: { source: 'nexu-io/openmotion' } },
+  });
+  // Make mock codex fail ONLY on `mcp remove` so we verify non-silent warning reporting.
+  const cliBody = await readFile(options.codex, 'utf8');
+  await writeFile(options.codex, cliBody.replace(
+    "else if(args[1]==='remove'){delete state[args[2]];fs.writeFileSync(file,JSON.stringify(state));}",
+    "else if(args[1]==='remove'){console.error('simulated remove denied');process.exit(1);}",
+  ), { mode: 0o755 });
+
+  const upgraded: any = await setup(options);
+  assert.match(await readFile(path.join(options.skillsDirectory, 'opendesign/SKILL.md'), 'utf8'), /Fixture opendesign/);
+  await assert.rejects(readdir(path.join(options.skillsDirectory, 'openmotion')), { code: 'ENOENT' });
+  assert.ok(Array.isArray(upgraded.warnings) && upgraded.warnings.length === 1);
+  assert.match(upgraded.warnings[0], /codex mcp remove openmotion/);
+});
