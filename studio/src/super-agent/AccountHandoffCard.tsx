@@ -48,7 +48,9 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
   let plansAnchor: string | undefined;
   const reopenPlans = (event: MouseEvent<HTMLAnchorElement>) => {
     const stored = new URL(event.currentTarget.href).searchParams.get('od_entry_id')?.replace(/^[a-z]+-(?=[0-9a-f]{8}-)/, '');
-    if (stored) routeUpgradeClick(event, 'opengame_agent_upgrade', stored, { studioId: 'game', modality: 'all' }, true);
+    if (!stored) return;
+    const destination = routeUpgradeClick(event, 'opengame_agent_upgrade', stored, { studioId: 'game', modality: 'all' }, true);
+    reportEntitlementGateClick('creative_studio', 'open_pricing', hookId, { studio_id: 'game', entry_id: stored, destination, ...campaignFields });
   };
   // The plans anchor shows only to a signed-in Free/Go account, so it opens the console plans dialog directly.
   const openPricing = (event: MouseEvent<HTMLAnchorElement>) => {

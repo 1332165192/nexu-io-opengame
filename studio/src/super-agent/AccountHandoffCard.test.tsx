@@ -155,6 +155,7 @@ describe('AccountHandoffCard', () => {
     const reopened = request.mock.calls.filter(call => call[0] === 'settings/account/subscription');
     expect(reopened).toHaveLength(opened.length + 1);
     expect(reopened.at(-1)![2]).toEqual(opened.at(-1)![2]);
+    expect(reportEntitlementGateClick).toHaveBeenLastCalledWith('creative_studio', 'open_pricing', 'studio_free_gate', { studio_id: 'game', entry_id: (opened.at(-1)![2] as { entryId: string }).entryId, destination: 'amr_plans', campaign_id: 'black_friday_2026' });
   });
   it('signs a signed-out upgrade card in locally before offering plans', async () => {
     await render({ ...card, kind: 'upgrade_free' });
