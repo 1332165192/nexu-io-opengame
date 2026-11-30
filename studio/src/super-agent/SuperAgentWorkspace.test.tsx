@@ -9622,3 +9622,56 @@ it('keeps background SSE connected while a running chat is hidden (e.g. visiting
   expect(chatFetchCount).toBeGreaterThan(fetchesBeforeSettings);
   expect(container.textContent).toContain('Game finished in background.');
 });
+
+it('displays localized reasoning level in the model picker trigger including before model metadata loads', async () => {
+  clearSuperAgentCache();
+  const chatId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const chatWithReasoning: SuperAgentChat = {
+    ...sampleChat,
+    id: chatId,
+    title: 'Reasoning display test',
+    engine: 'codex',
+    model: 'custom-reasoning-model',
+    reasoning: 'medium',
+    state: 'idle',
+    approvals: [],
+    messages: [{ id: 'u1', role: 'user', text: 'Hello', createdAt: 1000 }],
+    artifacts: [],
+  };
+
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (url === `${SUPER_AGENT_API}/chats` && (!init?.method || init.method === 'GET')) {
+      return json({ conversations: [summarizeSuperAgentChat(chatWithReasoning)] });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${chatId}` && (!init?.method || init.method === 'GET')) {
+      return json({ conversation: chatWithReasoning });
+    }
+    return baseFetch(input, init);
+  }) as typeof fetch;
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="zh-CN">
+        <SuperAgentWorkspace
+          active
+          chatId={chatId}
+          onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()}
+          onOpenMotionProject={vi.fn()}
+          onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()}
+          onOpenAgentSettings={vi.fn()}
+          onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  const zhBadge = container.querySelector<HTMLElement>('.om-sa-model-trigger-sub[data-tone="reasoning"]');
+  expect(zhBadge).toBeTruthy();
+  expect(zhBadge?.textContent).toBe('中等');
+});

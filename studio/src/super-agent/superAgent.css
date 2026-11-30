@@ -2113,6 +2113,7 @@
   border-radius: 999px;
   font-weight: var(--motion-weight-medium);
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .om-sa-model-trigger-sub[data-tone='reasoning'] {
@@ -7257,7 +7258,7 @@
     max-width: 118px;
   }
 
-  .om-sa-model-trigger-sub {
+  .om-sa-model-trigger-sub:not([data-tone='reasoning']) {
     display: none;
   }
 }
