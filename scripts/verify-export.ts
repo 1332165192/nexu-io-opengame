@@ -118,24 +118,28 @@ export async function verifyExport(filename: string, expectation: number | Expor
   check('duration', withinTolerance(seconds) && (!hasContainerDuration || withinTolerance(containerSeconds)),
     `actual=${seconds}s; expected=${expectedDuration}s; tolerance=${tolerance}s${containerDetails}`);
 
+  let seekFrameCount = Math.max(1, Math.ceil(expectedDuration * fps - 1e-8));
   try {
     const decoded = await checkedRun(binaries.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-err_detect', 'explode',
       '-i', report.file, '-map', '0:v:0', '-map', '0:a?', '-fps_mode', 'passthrough', '-progress', 'pipe:1', '-f', 'null', '-']);
     if (decoded.stderr.trim()) throw new Error(decoded.stderr);
     const counts = [...decoded.stdout.matchAll(/^frame=(\d+)\s*$/gm)];
     const count = Number(counts.at(-1)?.[1]);
+    // Seek inside the encoded video even when its duration differs within tolerance.
+    const decodedDurationMatches = count > 0 && withinTolerance(count / fps);
+    if (decodedDurationMatches) seekFrameCount = count;
     check('full-decode', count > 0, `${count} video frames and all audio streams decoded without reported errors.`, 'no_frames');
-    check('decoded-duration', count > 0 && Math.abs(count / fps - expectedDuration) <= tolerance + 1e-6,
+    check('decoded-duration', decodedDurationMatches,
       `${count} decoded frames; expected=${Math.ceil(expectedDuration * fps - 1e-8)}`);
   } catch (error) { failure('full-decode', error); }
 
-  const targets = [0, Math.floor(expectedDuration * fps / 2) / fps, Math.max(0, Math.ceil(expectedDuration * fps - 1e-8) - 1) / fps];
+  const targets = [0, Math.floor(seekFrameCount / 2) / fps, (seekFrameCount - 1) / fps];
   for (const [index, time] of targets.entries()) {
     try {
       const result = await checkedRun(binaries.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-xerror', '-err_detect', 'explode',
         '-ss', String(time), '-i', report.file, '-map', '0:v:0', '-frames:v', '1', '-an', '-f', 'framemd5', 'pipe:1']);
       if (result.stderr.trim()) throw new Error(result.stderr);
-      check(['seek-first', 'seek-middle', 'seek-last'][index], /^\s*\d+,/m.test(result.stdout), `Seek and decode at ${time.toFixed(6)}s.`);
+      check(['seek-first', 'seek-middle', 'seek-last'][index], /^\s*\d+,/m.test(result.stdout), `Seek and decode at ${time.toFixed(6)}s.`, 'no_frames');
     } catch (error) { failure(['seek-first', 'seek-middle', 'seek-last'][index], error); }
   }
   try {
