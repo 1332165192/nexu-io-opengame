@@ -179,16 +179,19 @@ const RAW_ARTIFACT_SUBTITLES = new Set([
   'motion studio',
 ]);
 
-const MODEL_ROUTING_PREFIX_RE = /^(?:account|opendesign|cloud|fal|atlascloud|openai|google|bytedance|elevenlabs|minimax|kling|runway|luma|vidu|suno|codex|custom):/i;
+const MODEL_ROUTING_PREFIX_RE = /^(?:account|opendesign|cloud|fal|atlascloud|openai|google|bytedance|elevenlabs|minimax|kling|runway|luma|vidu|suno|codex|custom|script|service):/i;
 const INLINE_AUDIO_EVENT = 'om-sa-inline-audio-play';
 
 function cleanArtifactModelPart(raw: string): string {
-  const display = modelDisplayLabel(undefined, raw) ?? raw;
+  const stripped = raw.replace(/^(?:script|service):/i, '');
+  const display = modelDisplayLabel(undefined, stripped) ?? stripped;
   return display
     .replace(/\bGpt\b/g, 'GPT')
     .replace(/\bTts\b/g, 'TTS')
     .replace(/\bAsr\b/g, 'ASR')
     .replace(/\bHd\b/g, 'HD')
+    .replace(/\b3d\b/gi, '3D')
+    .replace(/\bOpendesign\b/gi, 'OpenDesign')
     .replace(/\bElevenlabs\b/gi, 'ElevenLabs')
     .replace(/\bV(\d)/g, 'v$1');
 }
@@ -899,7 +902,13 @@ export function SupportingAssetRow({
     if (!mediaDownloadUrl || downloadBusy) return;
     setDownloadBusy(true);
     try {
-      const ext = artifact.kind === 'asset-video' ? 'mp4' : artifact.kind === 'asset-audio' ? 'mp3' : 'png';
+      const ext = artifact.kind === 'asset-video'
+        ? 'mp4'
+        : artifact.kind === 'asset-audio'
+          ? 'mp3'
+          : artifact.kind === 'asset-3d'
+            ? 'glb'
+            : 'png';
       const filename = await triggerFetchDownload(mediaDownloadUrl, `${safeFilenameSlug(artifact.title, artifact.id)}.${ext}`);
       onNotify?.(t('Downloaded {name}', { name: filename }), 'info');
     } catch (error) {

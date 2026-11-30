@@ -11,6 +11,7 @@ import {
   type SuperAgentFeedbackReason,
   type SuperAgentFeedbackScene,
   type SuperAgentFileOperation,
+  type SuperAgentLiveMediaJob,
   type SuperAgentMessage,
   type SuperAgentPromptSegment,
   type SuperAgentResourceAttachment,
@@ -99,7 +100,7 @@ function isFailedGameValidation(event?: SuperAgentToolEvent): boolean {
 }
 
 function resolveLiveTurnStatusText(
-  t: (key: string, vars?: Record<string, string | number>) => string,
+  t: Translate,
   options: { chat: SuperAgentChat | null; sending?: boolean; engineLabel?: string },
 ): string {
   if (options.sending && options.chat?.state !== 'running' && options.chat?.state !== 'waiting') {
@@ -109,9 +110,15 @@ function resolveLiveTurnStatusText(
   const phase = activity?.phase ?? 'thinking';
   const targetLabel = activity?.label || options.engineLabel || 'Super Agent';
   if (phase === 'connecting') return t('Connecting to {agent}…', { agent: targetLabel });
-  if (phase === 'tool') return t(activity?.label || 'Running {tool}…', { tool: activity?.activeToolName || 'tool' });
-  if (phase === 'streaming') return t('Writing response…');
   if (phase === 'waiting_approval') return t('Waiting for approval…');
+  if (phase === 'streaming') return t('Writing response…');
+  const activeMediaJob = [...(activity?.liveMediaJobs ?? [])].reverse().find(
+    job => job.state === 'running' || job.state === 'queued',
+  );
+  if (activeMediaJob) {
+    return `${formatLiveMediaStageLabel(t, activeMediaJob)} · ${activeMediaJob.title}`;
+  }
+  if (phase === 'tool') return t(activity?.label || 'Running {tool}…', { tool: activity?.activeToolName || 'tool' });
   return t('Thinking…');
 }
 
@@ -687,6 +694,250 @@ function presentProgressiveToolStatus(
   }
 }
 
+const LIVE_MEDIA_AUDIO_EVENT = 'om-sa-inline-audio-play';
+
+function formatLiveMediaClock(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+function liveMediaModalityIcon(modality: SuperAgentLiveMediaJob['modality']): string {
+  switch (modality) {
+    case '3d':
+      return 'stack-line';
+    case 'audio':
+      return 'music-2-line';
+    case 'video':
+      return 'film-line';
+    default:
+      return 'image-line';
+  }
+}
+
+function formatLiveMediaStageLabel(t: Translate, job: SuperAgentLiveMediaJob): string {
+  if (job.state === 'completed') return t('Ready');
+  if (job.state === 'failed') {
+    return job.superseded ? t('Switched approach') : t('Generation failed');
+  }
+  const stage = job.stage || (job.state === 'queued' ? 'queued' : 'generating');
+  let base: string;
+  switch (stage) {
+    case 'uploading':
+      base = t('Uploading reference…');
+      break;
+    case 'submitting':
+      base = job.modality === '3d' ? t('Starting 3D model…') : t('Starting generation…');
+      break;
+    case 'queued':
+      base = t('Queued…');
+      break;
+    case 'base':
+      base = t('Building 3D mesh…');
+      break;
+    case 'rig':
+      base = t('Rigging skeleton…');
+      break;
+    case 'retarget':
+      base = t('Retargeting animations…');
+      break;
+    case 'postprocess':
+      base = t('Optimizing 3D textures…');
+      break;
+    case 'world':
+      base = t('Building 3D scene…');
+      break;
+    case 'downloading':
+      base = job.modality === '3d' ? t('Downloading 3D model…') : t('Downloading asset…');
+      break;
+    case 'saving':
+      base = t('Saving asset…');
+      break;
+    case 'reconnecting':
+      base = t('Reconnecting…');
+      break;
+    default:
+      if (job.modality === '3d') base = t('Generating 3D model…');
+      else if (job.modality === 'video') base = t('Generating video…');
+      else if (job.modality === 'audio') {
+        if (job.capabilityId === 'music') base = t('Generating music…');
+        else if (job.capabilityId === 'sound-effects') base = t('Generating sound effect…');
+        else if (job.capabilityId === 'speech') base = t('Generating voiceover…');
+        else base = t('Generating audio…');
+      } else {
+        base = t('Generating image…');
+      }
+      break;
+  }
+  if (typeof job.progress === 'number' && job.progress > 0 && job.progress < 100) {
+    return `${base} ${job.progress}%`;
+  }
+  return base;
+}
+
+function LiveMediaJobCard({
+  job,
+  onOpenArtifactId,
+}: {
+  job: SuperAgentLiveMediaJob;
+  onOpenArtifactId: (artifactId: string) => void;
+}) {
+  const { t } = useI18n();
+  const isActive = job.state === 'queued' || job.state === 'running';
+  const liveElapsedMs = useLiveElapsedMs(job.startedAt, isActive);
+  const elapsedMs = isActive
+    ? liveElapsedMs
+    : Math.max(0, (job.finishedAt ?? job.updatedAt) - job.startedAt);
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const [audioPlaying, setAudioPlaying] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const isReadyAudio = job.state === 'completed' && job.modality === 'audio' && Boolean(job.previewUrl);
+  const isReadyImage = job.state === 'completed' && job.modality === 'image' && Boolean(job.previewUrl) && !thumbFailed;
+  const canOpenViewer = job.state === 'completed' && Boolean(job.artifactId) && !isReadyAudio;
+
+  useEffect(() => {
+    if (!isReadyAudio) return;
+    const el = audioRef.current;
+    const onOtherPlay = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      const target = audioRef.current ?? el;
+      if (detail !== job.id && target && !target.paused) {
+        target.pause();
+      }
+    };
+    window.addEventListener(LIVE_MEDIA_AUDIO_EVENT, onOtherPlay);
+    return () => {
+      window.removeEventListener(LIVE_MEDIA_AUDIO_EVENT, onOtherPlay);
+      (audioRef.current ?? el)?.pause();
+    };
+  }, [job.id, isReadyAudio]);
+
+  const toggleAudio = async () => {
+    const el = audioRef.current;
+    if (!el) {
+      if (job.artifactId) onOpenArtifactId(job.artifactId);
+      return;
+    }
+    if (!el.paused) {
+      el.pause();
+      return;
+    }
+    window.dispatchEvent(new CustomEvent<string>(LIVE_MEDIA_AUDIO_EVENT, { detail: job.id }));
+    try {
+      await el.play();
+    } catch {
+      if (job.artifactId) onOpenArtifactId(job.artifactId);
+    }
+  };
+
+  const stageText = formatLiveMediaStageLabel(t, job);
+  const clockText = formatLiveMediaClock(elapsedMs);
+  const thumbContent = (
+    <span className="om-sa-live-media-thumb" data-state={job.state} data-modality={job.modality}>
+      {isReadyImage ? (
+        <img src={job.previewUrl} alt={job.title} onError={() => setThumbFailed(true)} />
+      ) : isReadyAudio ? (
+        <RemixIcon name={audioPlaying ? 'pause-fill' : 'play-fill'} size={15} />
+      ) : job.state === 'failed' ? (
+        <RemixIcon name="error-warning-line" size={15} />
+      ) : (
+        <RemixIcon name={liveMediaModalityIcon(job.modality)} size={15} />
+      )}
+    </span>
+  );
+
+  const bodyContent = (
+    <>
+      {thumbContent}
+      <span className="om-sa-live-media-meta">
+        <span className="om-sa-live-media-title">{job.title}</span>
+        <span className="om-sa-live-media-stage" data-state={job.state}>
+          {stageText}
+        </span>
+      </span>
+      <span className="om-sa-live-media-trailing">
+        <span className="om-sa-live-media-timer">{clockText}</span>
+        {canOpenViewer && <RemixIcon name="arrow-right-up-line" size={13} className="om-sa-live-media-open-icon" />}
+      </span>
+    </>
+  );
+
+  if (isReadyAudio) {
+    return (
+      <>
+        <Button
+          variant="plain"
+          type="button"
+          className="om-sa-live-media-card"
+          data-state={job.state}
+          data-modality={job.modality}
+          data-playing={audioPlaying || undefined}
+          data-interactive="true"
+          aria-pressed={audioPlaying}
+          onClick={() => void toggleAudio()}
+        >
+          {bodyContent}
+        </Button>
+        <audio
+          ref={audioRef}
+          src={job.previewUrl}
+          preload="none"
+          onPlay={() => setAudioPlaying(true)}
+          onPause={() => setAudioPlaying(false)}
+          onEnded={() => setAudioPlaying(false)}
+          hidden
+        />
+      </>
+    );
+  }
+
+  if (canOpenViewer && job.artifactId) {
+    return (
+      <Button
+        variant="plain"
+        type="button"
+        className="om-sa-live-media-card"
+        data-state={job.state}
+        data-modality={job.modality}
+        data-interactive="true"
+        onClick={() => onOpenArtifactId(job.artifactId!)}
+      >
+        {bodyContent}
+      </Button>
+    );
+  }
+
+  return (
+    <div
+      className="om-sa-live-media-card"
+      data-state={job.state}
+      data-modality={job.modality}
+      data-superseded={job.superseded || undefined}
+    >
+      {bodyContent}
+    </div>
+  );
+}
+
+function LiveMediaShelf({
+  jobs,
+  onOpenArtifactId,
+}: {
+  jobs: readonly SuperAgentLiveMediaJob[];
+  onOpenArtifactId: (artifactId: string) => void;
+}) {
+  const { t } = useI18n();
+  if (!jobs.length) return null;
+  return (
+    <div className="om-sa-live-media-shelf" role="region" aria-label={t('Live media generation')}>
+      {jobs.map(job => (
+        <LiveMediaJobCard key={job.id} job={job} onOpenArtifactId={onOpenArtifactId} />
+      ))}
+    </div>
+  );
+}
+
 function resolveConsumerLiveActivity(
   t: Translate,
   options: { chat: SuperAgentChat; turn: TurnGroup; sending?: boolean; engineLabel?: string },
@@ -709,6 +960,16 @@ function resolveConsumerLiveActivity(
   }
   if (phase === 'streaming') {
     return { icon: 'edit-line', spinning: false, text: t('Writing response…') };
+  }
+  const activeMediaJob = [...(activity?.liveMediaJobs ?? [])].reverse().find(
+    job => job.state === 'running' || job.state === 'queued',
+  );
+  if (activeMediaJob) {
+    return {
+      icon: 'loader-4-line',
+      spinning: true,
+      text: `${formatLiveMediaStageLabel(t, activeMediaJob)} · ${activeMediaJob.title}`,
+    };
   }
   const runningTools = turn.workItems
     .map(item => (item.role === 'tool' ? item.toolEvent : undefined))
@@ -1124,8 +1385,9 @@ function WorkLogSection({
 
   const expanded = userToggled ?? shouldAutoExpand;
   const showInlineLive = isActiveTurn && !hasPendingApproval && !hideInlineStatus;
+  const liveMediaJobs = isActiveTurn ? (effectiveActivity?.liveMediaJobs ?? []) : [];
 
-  if (!turn.workItems.length && !showInlineLive) return null;
+  if (!turn.workItems.length && !showInlineLive && !liveMediaJobs.length) return null;
 
   const toolCount = turn.workItems.filter(m => m.role === 'tool').length;
   const stepCount = turn.workItems.length;
@@ -1293,6 +1555,12 @@ function WorkLogSection({
             </span>
           </div>
         </div>
+      )}
+      {liveMediaJobs.length > 0 && (
+        <LiveMediaShelf
+          jobs={liveMediaJobs}
+          onOpenArtifactId={onOpenArtifactId}
+        />
       )}
       {expanded && (
         <div className="om-sa-work-items">
@@ -2213,6 +2481,7 @@ export function ExecutionTimeline({
                 'asset-image',
                 'asset-audio',
                 'asset-video',
+                'asset-3d',
               ]);
               const primaryArtifacts = deliverableArtifacts.filter(artifact => primaryKinds.has(artifact.kind));
               const hasPrimaryProject = primaryArtifacts.length > 0;

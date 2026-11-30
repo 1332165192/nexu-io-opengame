@@ -3546,7 +3546,7 @@ it('auto-opens and re-opens the right Artifact Viewer tab whenever a game artifa
   expect(viewer).toBeTruthy();
   let iframe = viewer.querySelector('iframe');
   expect(iframe?.getAttribute('src')).toContain(`/motion-api/games/${GAME_ID}/play/index.html`);
-  expect(iframe?.getAttribute('src')).toContain('p=5000');
+  expect(iframe?.getAttribute('src')).toContain('rev=rev-1');
 
   // User closes the Artifact Viewer pane manually.
   const closeBtn = viewer.querySelector('button[aria-label="Close viewer"]') as HTMLButtonElement;
@@ -3570,7 +3570,7 @@ it('auto-opens and re-opens the right Artifact Viewer tab whenever a game artifa
   });
   expect(document.querySelector('.om-sa-viewer')).toBeNull();
 
-  // Explicit presentation / turn-end completion advances presentedAt -> automatically re-opens the side pane and reloads iframe.
+  // Explicit presentation / turn-end completion advances presentedAt -> automatically re-opens the side pane with the latest revision.
   await emitChat({
     ...presentedOnce,
     state: 'idle',
@@ -3587,7 +3587,7 @@ it('auto-opens and re-opens the right Artifact Viewer tab whenever a game artifa
   viewer = document.querySelector('.om-sa-viewer')!;
   expect(viewer).toBeTruthy();
   iframe = viewer.querySelector('iframe');
-  expect(iframe?.getAttribute('src')).toContain('p=7000');
+  expect(iframe?.getAttribute('src')).toContain('rev=rev-2');
 });
 
 it.each([

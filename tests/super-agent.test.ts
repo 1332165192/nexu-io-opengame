@@ -4580,3 +4580,494 @@ test('Super Agent preserves running state when an active external process lease 
     await service.close();
   }
 }));
+
+test('OPEND-5975: validates runnable game to unlock early playable preview, ignores unchanged metadata steps, and advances playableRevision silently on gameplay fixes', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+
+  const playableHtmlV1 = [
+    '<!doctype html>',
+    '<html lang="en"><head><meta charset="utf-8"><title>Duck Dash</title></head>',
+    '<body>',
+    '<canvas id="stage" width="800" height="450"></canvas>',
+    '<script type="module" src="./game.js"></script>',
+    '</body></html>',
+  ].join('\n');
+  const playableJsV1 = Array.from({ length: 28 }, (_, idx) => `const lane${idx} = ${idx * 12};`).join('\n')
+    + '\nwindow.addEventListener("keydown", () => { document.body.dataset.played = "1"; });\n'
+    + 'const ctx = document.getElementById("stage").getContext("2d");\n'
+    + 'ctx.fillStyle = "#facc15"; ctx.fillRect(0, 0, 800, 450);\n';
+  const playableJsV2 = playableJsV1 + '\n// Polish pass: boost jump height and duck trail\nconst jumpBoost = 1.35;\n';
+
+  let createdGameId = '';
+  let turnNum = 0;
+  let serviceRef!: SuperAgentConversations;
+  let chatId = '';
+  const snapshots: Record<string, {
+    count: number;
+    activeArtifactId?: string;
+    buildPhase?: string;
+    playableRevision?: string;
+    presentedAt?: number;
+  }> = {};
+
+  const capture = async (key: string) => {
+    const snap = await serviceRef.get(chatId);
+    const art = snap.artifacts.find(item => item.kind === 'game-project');
+    snapshots[key] = {
+      count: snap.artifacts.length,
+      activeArtifactId: snap.activeArtifactId,
+      buildPhase: art?.buildPhase,
+      playableRevision: art?.playableRevision,
+      presentedAt: art?.presentedAt,
+    };
+  };
+
+  class ProgressiveGameRpc {
+    onNotification: (msg: any) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) {
+      this.onNotification = onNotification;
+    }
+    async request(method: string) {
+      if (method === 'initialize') return {};
+      if (method === 'thread/start' || method === 'thread/resume') return { thread: { id: 'thread-progressive-game' } };
+      if (method === 'turn/start') {
+        turnNum += 1;
+        if (turnNum === 1) {
+          queueMicrotask(() => {
+            this.onNotification({
+              id: 501,
+              method: 'item/tool/call',
+              params: {
+                callId: 'pg-create',
+                tool: 'openmotion_game_create',
+                arguments: { prompt: 'Yellow duck casual runner', genre: 'casual', orientation: 'landscape', multiplayer: false },
+              },
+            });
+          });
+        } else {
+          queueMicrotask(() => {
+            this.onNotification({
+              id: 520,
+              method: 'item/tool/call',
+              params: {
+                callId: 'pg-turn2-write',
+                tool: 'openmotion_game_write_files',
+                arguments: {
+                  id: createdGameId,
+                  files: [{ path: 'game.js', content: playableJsV2 + '\nconst turnTwoExtra = true;\n' }],
+                },
+              },
+            });
+          });
+        }
+        return { turn: { id: `turn-pg-${turnNum}` } };
+      }
+      return {};
+    }
+    send(payload: any) {
+      const next = async (label: string, msg: any) => {
+        await capture(label);
+        this.onNotification(msg);
+      };
+      if (payload.id === 501) {
+        const parsed = JSON.parse(payload.result?.contentItems?.[0]?.text ?? '{}');
+        createdGameId = parsed.game?.id ?? '';
+        void next('after_create', {
+          id: 502,
+          method: 'item/tool/call',
+          params: { callId: 'pg-val-starter', tool: 'openmotion_game_validate', arguments: { id: createdGameId } },
+        });
+      } else if (payload.id === 502) {
+        void next('after_starter_validate', {
+          id: 503,
+          method: 'item/tool/call',
+          params: {
+            callId: 'pg-write-v1',
+            tool: 'openmotion_game_write_files',
+            arguments: {
+              id: createdGameId,
+              files: [
+                { path: 'index.html', content: playableHtmlV1 },
+                { path: 'game.js', content: playableJsV1 },
+              ],
+            },
+          },
+        });
+      } else if (payload.id === 503) {
+        void next('after_write_v1', {
+          id: 504,
+          method: 'item/tool/call',
+          params: { callId: 'pg-val-v1', tool: 'openmotion_game_validate', arguments: { id: createdGameId } },
+        });
+      } else if (payload.id === 504) {
+        void next('after_val_v1', {
+          id: 505,
+          method: 'item/tool/call',
+          params: {
+            callId: 'pg-meta',
+            tool: 'openmotion_game_update_meta',
+            arguments: { id: createdGameId, title: 'Duck Dash Deluxe', description: 'Arcade runner' },
+          },
+        });
+      } else if (payload.id === 505) {
+        void next('after_meta', {
+          id: 506,
+          method: 'item/tool/call',
+          params: { callId: 'pg-val-unchanged', tool: 'openmotion_game_validate', arguments: { id: createdGameId } },
+        });
+      } else if (payload.id === 506) {
+        void next('after_val_unchanged', {
+          id: 507,
+          method: 'item/tool/call',
+          params: {
+            callId: 'pg-write-v2',
+            tool: 'openmotion_game_write_files',
+            arguments: { id: createdGameId, files: [{ path: 'game.js', content: playableJsV2 }] },
+          },
+        });
+      } else if (payload.id === 507) {
+        void next('after_write_v2', {
+          id: 508,
+          method: 'item/tool/call',
+          params: { callId: 'pg-val-v2', tool: 'openmotion_game_validate', arguments: { id: createdGameId } },
+        });
+      } else if (payload.id === 508) {
+        void next('after_val_v2', {
+          id: 509,
+          method: 'item/tool/call',
+          params: { callId: 'pg-ready', tool: 'openmotion_game_set_status', arguments: { id: createdGameId, status: 'ready' } },
+        });
+      } else if (payload.id === 509) {
+        void next('after_ready', {
+          method: 'turn/completed',
+          params: { turn: { id: 'turn-pg-1', status: 'completed' } },
+        });
+      } else if (payload.id === 520) {
+        void next('after_turn2_write', {
+          method: 'turn/completed',
+          params: { turn: { id: 'turn-pg-2', status: 'completed' } },
+        });
+      }
+    }
+    close() {}
+  }
+
+  serviceRef = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/codex',
+    rpc: ProgressiveGameRpc as unknown as typeof AssetAgentRpc,
+  });
+
+  try {
+    const chat = await serviceRef.create({ engine: 'codex', intent: 'game', permissionMode: 'auto' });
+    chatId = chat.id;
+    await serviceRef.start(chat.id, { requestId: 'req-pg-1', mode: 'game', text: 'Build a yellow duck runner game' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => phase1,
+    });
+    const done1 = await serviceRef.waitForChat(chat.id);
+    assert.equal(done1.state, 'idle');
+    assert.ok(createdGameId);
+
+    // Unmodified starter kit validation must NOT present prematurely.
+    assert.equal(snapshots.after_starter_validate.count, 0);
+
+    // Passing validate right after writing runnable code unlocks early playable preview immediately.
+    assert.equal(snapshots.after_val_v1.activeArtifactId, `game:${createdGameId}`);
+    assert.equal(snapshots.after_val_v1.buildPhase, 'playable_preview');
+    assert.ok(snapshots.after_val_v1.playableRevision);
+    assert.equal(typeof snapshots.after_val_v1.presentedAt, 'number');
+
+    // Metadata update + re-validate with unchanged gameplay files must keep the exact same playableRevision and presentedAt.
+    assert.equal(snapshots.after_val_unchanged.playableRevision, snapshots.after_val_v1.playableRevision);
+    assert.equal(snapshots.after_val_unchanged.presentedAt, snapshots.after_val_v1.presentedAt);
+
+    // Gameplay edit + validate advances playableRevision silently without bumping presentedAt.
+    assert.notEqual(snapshots.after_val_v2.playableRevision, snapshots.after_val_v1.playableRevision);
+    assert.equal(snapshots.after_val_v2.buildPhase, 'playable_preview');
+    assert.equal(snapshots.after_val_v2.presentedAt, snapshots.after_val_v1.presentedAt);
+
+    // Final set_status(ready) promotes buildPhase to ready silently when already presented this turn.
+    assert.equal(snapshots.after_ready.buildPhase, 'ready');
+    assert.equal(snapshots.after_ready.playableRevision, snapshots.after_val_v2.playableRevision);
+    assert.equal(snapshots.after_ready.presentedAt, snapshots.after_val_v1.presentedAt);
+
+    // Follow-up edit turn (which demotes game.status back to building) must keep playable_preview instead of regressing to building.
+    await serviceRef.start(chat.id, { requestId: 'req-pg-2', mode: 'game', text: 'Add double jump' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => phase1,
+    });
+    const done2 = await serviceRef.waitForChat(chat.id);
+    assert.equal(done2.state, 'idle');
+    assert.equal(snapshots.after_turn2_write.buildPhase, 'playable_preview');
+  } finally {
+    await serviceRef.close();
+  }
+}));
+
+test('OPEND-5974: streams real capability progress into liveMediaJobs, marks superseded failures, unlocks asset-3d silently, and keeps game focus', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const lib = new AssetLibrary(store);
+  const asyncImgPath = path.join(store.directory, 'sky-backdrop.png');
+  const pngRes = await execute(
+    verificationBinaries().ffmpeg,
+    ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=32x24', '-frames:v', '1', '-y', asyncImgPath],
+    store.directory,
+    20_000,
+  );
+  assert.equal(pngRes.code, 0, pngRes.stderr);
+  const importedImg = await lib.importFile(asyncImgPath, { requestId: 'sa-live-img', name: 'Sky Backdrop' });
+
+  // Register deterministic script executors for failure -> 3D fallback with live progress telemetry.
+  const failScriptId = 'test-live-fail-image';
+  const duck3dScriptId = 'test-live-duck-3d';
+  const observedLiveJobs: Array<{ stage?: string; progress?: number; state?: string; superseded?: boolean; modality?: string }> = [];
+
+  registerCapabilityScriptExecutor(failScriptId, async () => {
+    throw new Error('Upstream provider rejected prompt');
+  });
+  registerCapabilityScriptExecutor(duck3dScriptId, async ctx => {
+    ctx.reportStage?.('uploading', { provider: 'opendesign-3d' });
+    await new Promise(resolve => setTimeout(resolve, 15));
+    ctx.reportStage?.('polling', { provider: 'opendesign-3d', pipelineStep: 'base', progress: 45 });
+    await new Promise(resolve => setTimeout(resolve, 15));
+    const jsonChunk = Buffer.from('{"asset":{"version":"2.0"}} ', 'utf8');
+    const header = Buffer.alloc(20);
+    header.write('glTF', 0, 4, 'ascii');
+    header.writeUInt32LE(2, 4);
+    header.writeUInt32LE(20 + jsonChunk.length, 8);
+    header.writeUInt32LE(jsonChunk.length, 12);
+    header.write('JSON', 16, 4, 'ascii');
+    const glbPath = path.join(store.directory, 'yellow-duck.glb');
+    await writeFile(glbPath, Buffer.concat([header, jsonChunk]));
+    return { sourcePath: glbPath, name: 'Yellow Duck 3D' };
+  });
+
+  await saveCapabilityOverrides(store, [
+    { id: 'text-to-image', executor: { kind: 'script', scriptId: failScriptId } },
+    { id: '3d-asset', executor: { kind: 'script', scriptId: duck3dScriptId } },
+  ]);
+
+  let statusPollCount = 0;
+  const wrappedPhase1: any = {
+    call: async (name: string, args: any) => {
+      if (name === 'openmotion_capability_run' && args.capabilityId === 'sound-effects') {
+        return { capabilityId: 'sound-effects', job: { id: 'job-sfx-live', state: 'queued', modality: 'audio', title: 'Quack SFX' } };
+      }
+      if (name === 'openmotion_job_manage' && args.action === 'status' && args.jobId === 'job-sfx-live') {
+        statusPollCount += 1;
+        if (statusPollCount === 1) {
+          return { job: { id: 'job-sfx-live', state: 'running', modality: 'audio', title: 'Quack SFX' } };
+        }
+        return {
+          job: {
+            id: 'job-sfx-live',
+            state: 'completed',
+            modality: 'image',
+            title: 'Sky Backdrop',
+            libraryAssets: [{ assetId: importedImg.id, versionId: importedImg.currentVersionId }],
+          },
+        };
+      }
+      return phase1.call(name, args);
+    },
+  };
+
+  let serviceRef!: SuperAgentConversations;
+  let chatId = '';
+  const seenStagesDuringRun = new Set<string>();
+  const seenProgressDuringRun = new Set<number>();
+
+  class LiveMediaRpc {
+    onNotification: (msg: any) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) {
+      this.onNotification = onNotification;
+    }
+    async request(method: string) {
+      if (method === 'initialize') return {};
+      if (method === 'thread/start') return { thread: { id: 'thread-live-media' } };
+      if (method === 'turn/start') {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 601,
+            method: 'item/tool/call',
+            params: {
+              callId: 'lm-fail-1',
+              tool: 'openmotion_capability_run',
+              arguments: { capabilityId: 'text-to-image', prompt: 'yellow duck sprite', name: 'Duck Sprite' },
+            },
+          });
+        });
+        return { turn: { id: 'turn-live-media' } };
+      }
+      return {};
+    }
+    send(payload: any) {
+      if (payload.id === 601) {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 602,
+            method: 'item/tool/call',
+            params: {
+              callId: 'lm-3d-1',
+              tool: 'openmotion_capability_run',
+              arguments: { capabilityId: '3d-asset', prompt: 'cute yellow duck 3d model', name: 'Yellow Duck 3D' },
+            },
+          });
+        });
+      } else if (payload.id === 602) {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 603,
+            method: 'item/tool/call',
+            params: {
+              callId: 'lm-async-1',
+              tool: 'openmotion_capability_run',
+              arguments: { capabilityId: 'sound-effects', prompt: 'cartoon duck quack', name: 'Quack SFX' },
+            },
+          });
+        });
+      } else if (payload.id === 603) {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 604,
+            method: 'item/tool/call',
+            params: {
+              callId: 'lm-async-status',
+              tool: 'openmotion_job_manage',
+              arguments: { action: 'status', jobId: 'job-sfx-live' },
+            },
+          });
+        });
+      } else if (payload.id === 604) {
+        void (async () => {
+          const snap = await serviceRef.get(chatId);
+          for (const job of snap.turnActivity?.liveMediaJobs ?? []) {
+            observedLiveJobs.push({
+              stage: job.stage,
+              progress: job.progress,
+              state: job.state,
+              superseded: job.superseded,
+              modality: job.modality,
+            });
+          }
+          this.onNotification({
+            method: 'turn/completed',
+            params: { turn: { id: 'turn-live-media', status: 'completed' } },
+          });
+        })();
+      }
+    }
+    close() {}
+  }
+
+  serviceRef = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/codex',
+    rpc: LiveMediaRpc as unknown as typeof AssetAgentRpc,
+    statusPollWaitMs: 3_000,
+  });
+
+  try {
+    const gameCreated = await gameProjectsFor(store.directory).create({
+      prompt: 'Duck pond game',
+      genre: 'casual',
+      orientation: 'landscape',
+      multiplayer: false,
+    });
+    const gameArtifactId = `game:${gameCreated.game.id}`;
+    const chat = await serviceRef.create({
+      engine: 'codex',
+      intent: 'game',
+      permissionMode: 'auto',
+      initialArtifact: {
+        id: gameArtifactId,
+        kind: 'game-project',
+        projectId: gameCreated.game.id,
+        title: 'Duck Pond',
+        url: `/motion-api/games/${gameCreated.game.id}/play/index.html`,
+        buildPhase: 'playable_preview',
+        playableRevision: 'fp-init',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        presentedAt: Date.now(),
+      },
+    });
+    chatId = chat.id;
+
+    const closeListeners: Array<() => void> = [];
+    const mockSseRes: any = {
+      destroyed: false,
+      writableEnded: false,
+      writableLength: 0,
+      writeHead: () => {},
+      write: (chunk: string) => {
+        for (const line of String(chunk).split('\n')) {
+          if (!line.startsWith('data: ')) continue;
+          try {
+            const parsed = JSON.parse(line.slice(6)) as SuperAgentChat;
+            for (const job of parsed.turnActivity?.liveMediaJobs ?? []) {
+              if (job.stage) seenStagesDuringRun.add(job.stage);
+              if (typeof job.progress === 'number') seenProgressDuringRun.add(job.progress);
+            }
+          } catch { /* ignore non-JSON keepalives */ }
+        }
+        return true;
+      },
+      end: () => { mockSseRes.writableEnded = true; },
+      on: (event: string, fn: () => void) => {
+        if (event === 'close') closeListeners.push(fn);
+      },
+      once: (event: string, fn: () => void) => {
+        if (event === 'close') closeListeners.push(fn);
+      },
+    };
+    await serviceRef.subscribe(chat.id, mockSseRes);
+    const unsub = () => {
+      mockSseRes.writableEnded = true;
+      for (const fn of closeListeners) fn();
+    };
+
+    try {
+      await serviceRef.start(chat.id, { requestId: 'req-live-media-1', mode: 'game', text: 'Replace hero with a 3D yellow duck' }, {
+        origin: 'http://127.0.0.1:4173',
+        phase1: () => wrappedPhase1,
+      });
+      const done = await serviceRef.waitForChat(chat.id);
+      assert.equal(done.state, 'idle');
+
+      // Real 3D capability progress streamed live into turnActivity.liveMediaJobs.
+      assert.ok(seenStagesDuringRun.has('base'), `expected 'base' stage in ${[...seenStagesDuringRun].join(', ')}`);
+      assert.ok(seenProgressDuringRun.has(45), `expected progress 45 in ${[...seenProgressDuringRun].join(', ')}`);
+
+      // Earlier failed attempt was marked superseded once the fallback 3D job started; async job was deduplicated into 3 total entries.
+      assert.equal(observedLiveJobs.length, 3);
+      assert.equal(observedLiveJobs[0]?.state, 'failed');
+      assert.equal(observedLiveJobs[0]?.superseded, true);
+      assert.equal(observedLiveJobs[1]?.modality, '3d');
+      assert.equal(observedLiveJobs[1]?.state, 'completed');
+      assert.equal(observedLiveJobs[2]?.state, 'completed');
+
+      // Completed 3D and image artifacts were added silently WITHOUT hijacking activeArtifactId away from the live game.
+      assert.equal(done.activeArtifactId, gameArtifactId);
+      assert.ok(done.artifacts.some(item => item.kind === 'asset-3d' && item.title === 'Yellow Duck 3D'));
+      assert.ok(done.artifacts.some(item => item.kind === 'asset-image' && item.assetId === importedImg.id));
+    } finally {
+      unsub();
+    }
+  } finally {
+    unregisterCapabilityScriptExecutor(failScriptId);
+    unregisterCapabilityScriptExecutor(duck3dScriptId);
+    await serviceRef.close();
+  }
+}));

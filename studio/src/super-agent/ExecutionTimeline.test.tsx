@@ -1214,4 +1214,244 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
     const completedReasoning = container.querySelector('.om-sa-reasoning-label');
     expect(completedReasoning?.classList.contains('om-sa-shimmer-text')).toBe(false);
   });
+
+  it('OPEND-5974: renders LiveMediaShelf with real stages, superseded failures, clickable image/3D previews, inline audio, and asset-3d supporting rows', async () => {
+    const now = Date.now();
+    const onOpenArtifactId = vi.fn();
+    const audioPlaySpy = vi.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+      this.dispatchEvent(new Event('play'));
+      return Promise.resolve();
+    });
+    const audioPauseSpy = vi.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: HTMLMediaElement) {
+      this.dispatchEvent(new Event('pause'));
+    });
+
+    try {
+      const runningMediaChat: SuperAgentChat = {
+        id: 'chat-live-media-shelf',
+        title: 'Yellow Duck Remix',
+        intent: 'game',
+        engine: 'codex',
+        model: 'default',
+        permissionMode: 'auto',
+        state: 'running',
+        createdAt: now - 35_000,
+        updatedAt: now,
+        turnActivity: {
+          phase: 'tool',
+          activeToolName: 'openmotion_capability_run',
+          label: 'Waiting for media generation…',
+          startedAt: now - 35_000,
+          updatedAt: now,
+          liveMediaJobs: [
+            {
+              id: 'job-failed-1',
+              modality: 'image',
+              title: 'Duck Sprite',
+              capabilityId: 'text-to-image',
+              state: 'failed',
+              stage: 'failed',
+              superseded: true,
+              startedAt: now - 30_000,
+              updatedAt: now - 25_000,
+              finishedAt: now - 25_000,
+            },
+            {
+              id: 'job-3d-running',
+              modality: '3d',
+              title: 'Yellow Duck 3D',
+              capabilityId: '3d-asset',
+              state: 'running',
+              stage: 'base',
+              progress: 45,
+              startedAt: now - 20_000,
+              updatedAt: now,
+            },
+            {
+              id: 'job-img-ready',
+              modality: 'image',
+              title: 'Pond Backdrop',
+              capabilityId: 'text-to-image',
+              state: 'completed',
+              stage: 'completed',
+              artifactId: 'asset:img-1:v1',
+              previewUrl: '/motion-api/assets/img-1/versions/v1/file',
+              startedAt: now - 18_000,
+              updatedAt: now - 10_000,
+              finishedAt: now - 10_000,
+            },
+            {
+              id: 'job-3d-ready',
+              modality: '3d',
+              title: 'Rubber Duck Model',
+              capabilityId: '3d-asset',
+              state: 'completed',
+              stage: 'completed',
+              artifactId: 'asset:glb-1:v1',
+              previewUrl: '/motion-api/assets/glb-1/versions/v1/file',
+              startedAt: now - 15_000,
+              updatedAt: now - 5_000,
+              finishedAt: now - 5_000,
+            },
+            {
+              id: 'job-audio-ready',
+              modality: 'audio',
+              title: 'Quack SFX',
+              capabilityId: 'sound-effects',
+              state: 'completed',
+              stage: 'completed',
+              artifactId: 'asset:aud-1:v1',
+              previewUrl: '/motion-api/assets/aud-1/versions/v1/file',
+              startedAt: now - 12_000,
+              updatedAt: now - 4_000,
+              finishedAt: now - 4_000,
+            },
+          ],
+        },
+        messages: [
+          { id: 'u1', role: 'user', text: 'Replace the goose with a 3D yellow duck', createdAt: now - 35_000 },
+          {
+            id: 'tool:run-3d',
+            role: 'tool',
+            text: 'openmotion_capability_run',
+            createdAt: now - 20_000,
+            toolEvent: {
+              callId: 'run-3d',
+              tool: 'openmotion_capability_run',
+              label: 'Ran media capability',
+              status: 'running',
+              startedAt: now - 20_000,
+            },
+          },
+        ],
+        artifacts: [],
+        approvals: [],
+      };
+
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+
+      await act(async () => {
+        root!.render(
+          <I18nProvider initialLocale="en">
+            <ExecutionTimeline
+              chat={runningMediaChat}
+              busy
+              sending={false}
+              engineLabel="Codex"
+              onOpenArtifactId={onOpenArtifactId}
+              onPreviewAttachment={vi.fn()}
+              onApprove={vi.fn()}
+              onCopyText={vi.fn()}
+            />
+          </I18nProvider>,
+        );
+      });
+
+      const shelf = container.querySelector('.om-sa-live-media-shelf');
+      expect(shelf).toBeTruthy();
+      const cards = Array.from(shelf!.querySelectorAll('.om-sa-live-media-card'));
+      expect(cards).toHaveLength(5);
+
+      // 1. Live activity header shows active 3D stage + numeric progress instead of static generic label.
+      expect(container.textContent).toContain('Building 3D mesh… 45% · Yellow Duck 3D');
+      expect(container.textContent).not.toContain('Waiting for media generation…');
+
+      // 2. Superseded failed attempt is de-emphasized and non-interactive (<div>, not <button>).
+      expect(cards[0]?.tagName).toBe('DIV');
+      expect(cards[0]?.getAttribute('data-superseded')).toBe('true');
+      expect(cards[0]?.textContent).toContain('Switched approach');
+
+      // 3. Running 3D card shows real stage + progress and stays non-interactive.
+      expect(cards[1]?.tagName).toBe('DIV');
+      expect(cards[1]?.textContent).toContain('Building 3D mesh… 45%');
+
+      // 4. Completed image card shows real thumbnail and opens artifact viewer on click.
+      expect(cards[2]?.tagName).toBe('BUTTON');
+      expect(cards[2]?.querySelector('img')?.getAttribute('src')).toBe('/motion-api/assets/img-1/versions/v1/file');
+      await act(async () => {
+        (cards[2] as HTMLButtonElement).click();
+      });
+      expect(onOpenArtifactId).toHaveBeenCalledWith('asset:img-1:v1');
+
+      // 5. Completed 3D card opens 3D model viewer on click.
+      onOpenArtifactId.mockClear();
+      expect(cards[3]?.tagName).toBe('BUTTON');
+      await act(async () => {
+        (cards[3] as HTMLButtonElement).click();
+      });
+      expect(onOpenArtifactId).toHaveBeenCalledWith('asset:glb-1:v1');
+
+      // 6. Completed audio card plays inline without hijacking the right viewer pane.
+      onOpenArtifactId.mockClear();
+      expect(cards[4]?.tagName).toBe('BUTTON');
+      await act(async () => {
+        (cards[4] as HTMLButtonElement).click();
+      });
+      expect(audioPlaySpy).toHaveBeenCalledTimes(1);
+      expect(onOpenArtifactId).not.toHaveBeenCalled();
+
+      // 7. After turn finishes, completed asset-3d renders in SupportingAssetRow alongside primary game-project.
+      const finishedChat: SuperAgentChat = {
+        ...runningMediaChat,
+        state: 'idle',
+        turnActivity: undefined,
+        messages: [
+          { id: 'u1', role: 'user', text: 'Replace the goose with a 3D yellow duck', createdAt: now - 35_000 },
+          { id: 'a1', role: 'assistant', text: 'Your 3D yellow duck game is ready!', createdAt: now, artifactIds: ['game:duck-pond', 'asset:glb-1:v1'] },
+        ],
+        artifacts: [
+          {
+            id: 'game:duck-pond',
+            kind: 'game-project',
+            projectId: 'duck-pond',
+            title: 'Duck Pond',
+            url: '/motion-api/games/duck-pond/play/index.html',
+            buildPhase: 'ready',
+            playableRevision: 'fp-final',
+            createdAt: now - 20_000,
+            updatedAt: now,
+            presentedAt: now,
+          },
+          {
+            id: 'asset:glb-1:v1',
+            kind: 'asset-3d',
+            assetId: 'glb-1',
+            versionId: 'v1',
+            title: 'Rubber Duck Model',
+            subtitle: '3d',
+            url: '/motion-api/assets/glb-1/versions/v1/file',
+            createdAt: now - 5_000,
+            updatedAt: now - 5_000,
+          },
+        ],
+      };
+
+      await act(async () => {
+        root!.render(
+          <I18nProvider initialLocale="en">
+            <ExecutionTimeline
+              chat={finishedChat}
+              busy={false}
+              sending={false}
+              engineLabel="Codex"
+              onOpenArtifactId={onOpenArtifactId}
+              onPreviewAttachment={vi.fn()}
+              onApprove={vi.fn()}
+              onCopyText={vi.fn()}
+            />
+          </I18nProvider>,
+        );
+      });
+
+      expect(container.querySelector('.om-sa-live-media-shelf')).toBeNull();
+      const supportingRow = container.querySelector('.om-sa-supporting-row');
+      expect(supportingRow).toBeTruthy();
+      expect(supportingRow?.textContent).toContain('Rubber Duck Model');
+    } finally {
+      audioPlaySpy.mockRestore();
+      audioPauseSpy.mockRestore();
+    }
+  });
 });

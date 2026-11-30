@@ -189,6 +189,34 @@ export type SuperAgentArtifactKind =
   | 'model-catalog'
   | 'web';
 
+export type SuperAgentGameBuildPhase = 'building' | 'playable_preview' | 'ready';
+
+export type SuperAgentLiveMediaModality = 'image' | 'audio' | 'video' | '3d';
+export type SuperAgentLiveMediaState = 'queued' | 'running' | 'completed' | 'failed';
+
+export type SuperAgentLiveMediaJob = {
+  id: string;
+  modality: SuperAgentLiveMediaModality;
+  title: string;
+  capabilityId?: string;
+  state: SuperAgentLiveMediaState;
+  /** Real backend stage identifier (e.g. queued, generating, uploading, base, rig, retarget, postprocess, downloading, saving, completed, failed). */
+  stage?: string;
+  /** Optional real upstream numeric progress (0..100); omitted when upstream does not report one. */
+  progress?: number;
+  startedAt: number;
+  updatedAt: number;
+  finishedAt?: number;
+  artifactId?: string;
+  assetId?: string;
+  versionId?: string;
+  previewUrl?: string;
+  mimeType?: string;
+  /** True when a failed attempt was superseded by another active or completed asset in the same turn. */
+  superseded?: boolean;
+  errorSummary?: string;
+};
+
 export type SuperAgentArtifact = {
   id: string;
   kind: SuperAgentArtifactKind;
@@ -202,6 +230,10 @@ export type SuperAgentArtifact = {
   scenario?: string;
   entry?: string;
   revision?: string;
+  /** Playable game lifecycle stage inside an active Super Agent build turn. */
+  buildPhase?: SuperAgentGameBuildPhase;
+  /** Revision token advanced only when runnable game files pass validation or reach ready/published. */
+  playableRevision?: string;
   assetId?: string;
   versionId?: string;
   animation?: string;
@@ -276,6 +308,7 @@ export type SuperAgentTurnActivity = {
   activeToolName?: string;
   plan?: SuperAgentPlanEntry[];
   usage?: SuperAgentUsage;
+  liveMediaJobs?: SuperAgentLiveMediaJob[];
 };
 
 export type SuperAgentActionCardKind =
