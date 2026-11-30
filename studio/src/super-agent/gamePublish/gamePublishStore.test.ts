@@ -474,6 +474,26 @@ describe('gamePublishStore', () => {
     await settle();
   });
 
+  it('has the Agent shoot landscape TapTap screenshots itself with one playtest', async () => {
+    gamePublishActions.open({ ...input, orientation: 'landscape' });
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    const payload = handoff.mock.calls[0][0] as { hiddenInstructions: string };
+    expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 0 (landscape)');
+    expect(payload.hiddenInstructions).toContain('one openmotion_game_playtest whose script captures 3 clearly different moments');
+    expect(payload.hiddenInstructions).not.toContain('ask the user to take 3 portrait screenshots');
+    await settle();
+  });
+
+  it('offers both screenshot paths when the TapTap game orientation is unknown', async () => {
+    gamePublishActions.open(input);
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    const payload = handoff.mock.calls[0][0] as { hiddenInstructions: string };
+    expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: unknown');
+    expect(payload.hiddenInstructions).toContain('check the orientation first; landscape: one openmotion_game_playtest whose script captures 3 clearly different moments');
+    expect(payload.hiddenInstructions).toContain('portrait: the playtest only shoots landscape 1280 × 720, so ask the user to take 3 portrait screenshots');
+    await settle();
+  });
+
   it('starts a conversation that holds the game when TapTap is chosen from a standalone preview', async () => {
     const artifact = { id: input.artifactId, kind: 'game-project' as const, title: 'Coin Jar', projectId: input.gameId };
     gamePublishActions.open({ ...input, chatId: null, artifact });
