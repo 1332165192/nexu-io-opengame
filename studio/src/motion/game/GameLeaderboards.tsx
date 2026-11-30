@@ -49,19 +49,21 @@ function LeaderboardColumn({ board, getTitle, onOpen }: {
   const { t } = useI18n();
   const copy = boardCopy[board.id];
   const ref = useRef<HTMLElement>(null);
-  // Exposure: at least half of the column on screen for one second, once per visit.
+  // Exposure: at least half of the column on screen for one second while the page is visible, once per visit.
   useEffect(() => {
     const node = ref.current;
     if (!node || typeof IntersectionObserver === 'undefined') return;
-    let timer = 0, reported = false;
-    const observer = new IntersectionObserver(([entry]) => {
+    let timer = 0, reported = false, inView = false;
+    const schedule = () => {
       window.clearTimeout(timer);
-      // The callback also fires when the column drops back below half, so check the ratio, not just intersection.
-      if (reported || !entry?.isIntersecting || entry.intersectionRatio < 0.5) return;
+      if (reported || !inView || document.visibilityState !== 'visible') return;
       timer = window.setTimeout(() => { reported = true; reportLeaderboardShown(board); observer.disconnect(); }, 1000);
-    }, { threshold: 0.5 });
+    };
+    // The callback also fires when the column drops back below half, so check the ratio, not just intersection.
+    const observer = new IntersectionObserver(([entry]) => { inView = Boolean(entry?.isIntersecting && entry.intersectionRatio >= 0.5); schedule(); }, { threshold: 0.5 });
     observer.observe(node);
-    return () => { window.clearTimeout(timer); observer.disconnect(); };
+    document.addEventListener('visibilitychange', schedule);
+    return () => { window.clearTimeout(timer); observer.disconnect(); document.removeEventListener('visibilitychange', schedule); };
   }, [board.id, board.data]);
   return <section ref={ref} className="om-game-board" data-board={board.id} data-data={board.data} aria-label={t(copy.title)}>
     <header className="om-game-board-header">
