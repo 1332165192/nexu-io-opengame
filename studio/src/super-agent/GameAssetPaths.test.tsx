@@ -170,7 +170,7 @@ it('resolves local asset-library disk paths (POSIX, file://, Windows, and spaces
 
   // Existing session artifact (even without stored versionId field) resolves directly to the artifact
   expect(resolveInternalArtifactRoute(
-    `/Users/mason/Library/Application Support/OpenDesign-dev/asset-library/files/${assetId}/${versionId}/media.glb`,
+    `/data/Library/Application Support/OpenDesign-dev/asset-library/files/${assetId}/${versionId}/media.glb`,
     artifacts,
     origin,
   )).toEqual({
@@ -180,7 +180,7 @@ it('resolves local asset-library disk paths (POSIX, file://, Windows, and spaces
 
   // file:// URL with %20-encoded spaces resolves cleanly
   expect(resolveInternalArtifactRoute(
-    `file:///Users/mason/Library/Application%20Support/OpenDesign-dev/asset-library/files/${assetId}/${versionId}/media.glb`,
+    `file:///data/Library/Application%20Support/OpenDesign-dev/asset-library/files/${assetId}/${versionId}/media.glb`,
     artifacts,
     origin,
   )).toEqual({
@@ -190,7 +190,7 @@ it('resolves local asset-library disk paths (POSIX, file://, Windows, and spaces
 
   // Unlisted library asset (and Windows backslash path) resolves to canonical library-asset media endpoint
   expect(resolveInternalArtifactRoute(
-    `C:\\Users\\mason\\AppData\\Roaming\\OpenDesign\\asset-library\\files\\${sfxId}\\${sfxVer}\\media.mp3`,
+    `D:\\Data\\AppData\\Roaming\\OpenDesign\\asset-library\\files\\${sfxId}\\${sfxVer}\\media.mp3`,
     artifacts,
     origin,
   )).toEqual({
@@ -207,7 +207,7 @@ it('resolves local asset-library disk paths (POSIX, file://, Windows, and spaces
     await act(async () => root.render(
       <PreviewLinkContext.Provider value={{ chatId: 'chat-1' }}>
         <SimpleMarkdown
-          content={`[白天鹅 3D 模型](</Users/mason/Library/Application Support/OpenDesign-dev/asset-library/files/${assetId}/${versionId}/media.glb>)`}
+          content={`[白天鹅 3D 模型](</data/Library/Application Support/OpenDesign-dev/asset-library/files/${assetId}/${versionId}/media.glb>)`}
           onOpenFilePath={vi.fn()}
         />
       </PreviewLinkContext.Provider>,
