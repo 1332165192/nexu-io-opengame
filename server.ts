@@ -352,7 +352,9 @@ async function invokePhase1WithTracking(
     mcpChannel,
     emitUpgradeLinkResult,
   });
-  if (host.host_agent !== 'unknown' && context.tracking?.enabled() && (result.previewUrl || result.previewHandoff)) {
+  // The page context also tells Studio which app opened it so it can preselect that app's Agent.
+  // It stays in memory on this machine; events and sign-in attribution still require tracking consent.
+  if (host.host_agent !== 'unknown' && (result.previewUrl || result.previewHandoff)) {
     const hosts = context.trackingHosts ??= new Map();
     for (const [key, value] of hosts) if (Date.now() - value.createdAt > 86_400_000) hosts.delete(key);
     let token = uuid.test(data.trackingContext) ? data.trackingContext : crypto.randomUUID();
@@ -1314,6 +1316,10 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       return json(res, 200, { enabled: context.tracking?.enabled() ?? false, preference: trackingPreference(directory), locked: reason !== null, reason });
     }
     if (motionRequest && url.pathname === '/api/tracking' && req.method === 'GET') return json(res, 200, { enabled: context.tracking?.enabled() ?? false });
+    // Which app opened this page (codex, claude, ...). Only the closed host bucket is returned.
+    if (motionRequest && url.pathname === '/api/launch-host' && req.method === 'GET') {
+      return json(res, 200, { hostAgent: resolveTrackingHost(context, url.searchParams.get('context'))?.host_agent ?? null });
+    }
     if (motionRequest && url.pathname === '/api/tracking' && req.method === 'POST') {
       if (!context.tracking?.enabled()) return json(res, 200, { accepted: 0, enabled: false });
       const data = await input(req, 64 * 1024);
@@ -1460,7 +1466,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           ?? url.searchParams.get('tracking_context')
           ?? url.searchParams.get('context')
           ?? attribution.trackingContext;
-        const hostContext = resolveTrackingHost(context, trackingToken);
+        const hostContext = context.tracking?.enabled() ? resolveTrackingHost(context, trackingToken) : undefined;
         return json(res, 200, await gateway.account.login({
           hookId: attribution.hookId,
           entryId: attribution.entryId,

@@ -74,6 +74,8 @@ import { inspectBridgeAgent, notifyRuntimesChanged } from '../motion/useAgentRun
 import { notifyAgentsChanged } from '../motion/useLocalAgents';
 import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
+import { HostAppHandoff } from './HostAppHandoff';
+import { hostAppLabel } from '../../../shared/host-default-agent';
 import { compactDirLabel, isInternalManagedStorageDir } from './ChangedFilesTree';
 import type { AccountHandoffResume } from './useAccountHandoff';
 import { ApprovalCard, ExecutionTimeline, type SuperAgentTurnFeedbackSubmit } from './ExecutionTimeline';
@@ -241,6 +243,8 @@ export function ConversationStream({
   agentsLoaded = true,
   runtimes,
   localDirectAvailable = true,
+  launchHostAgent = null,
+  onHostPromptCopied,
   selection,
   permissionMode,
   followUpBehavior = 'steer',
@@ -321,6 +325,9 @@ export function ConversationStream({
   agentsLoaded?: boolean;
   runtimes?: AgentRuntimeInfo[];
   localDirectAvailable?: boolean;
+  /** The app (host_agent bucket) whose MCP call opened this page, when known. */
+  launchHostAgent?: string | null;
+  onHostPromptCopied?: (copied: boolean) => void;
   selection: AgentSelection;
   permissionMode: SuperAgentPermissionMode;
   followUpBehavior?: SuperAgentFollowUpMode;
@@ -651,6 +658,9 @@ export function ConversationStream({
     : '';
   const hasGameStudioBrief = activeMode?.id === 'game' && !hasAttachedGameProject && Boolean(modeOptions.gameTemplate || gameBrief);
   const hasInlineMentions = inlineMentions.length > 0;
+  // Local machine only: a Bridge or hosted runtime is not fixed by going back to the launching app.
+  const showHostHandoff = Boolean(hostAppLabel(launchHostAgent))
+    && localDirectAvailable && (!activeRuntime || activeRuntime.kind === 'local-direct');
   const hasDraft = Boolean(text.trim()) || hasInlineMentions || hasBrowserAnnotation || hasGameStudioBrief;
   const canSubmit = hasDraft && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
 
@@ -2021,7 +2031,15 @@ export function ConversationStream({
             )}
           </div>
         )}
-        {agentsLoaded && !runnableEngines.length && (
+        {agentsLoaded && !runnableEngines.length && showHostHandoff && launchHostAgent && (
+          <HostAppHandoff
+            hostAgent={launchHostAgent}
+            idea={gameBrief || text}
+            onCopied={copied => onHostPromptCopied?.(copied)}
+            onConfigure={onOpenAgentSettings}
+          />
+        )}
+        {agentsLoaded && !runnableEngines.length && !showHostHandoff && (
           <div className="om-sa-agent-banner">
             <RemixIcon name="plug-line" size={15} />
             <span>
@@ -2455,6 +2473,7 @@ export function ConversationStream({
                 runtimes={runtimes}
                 runtimeOnline={runtimeOnline}
                 engineChoices={engineChoices}
+                noRunnableAgent={agentsLoaded && runnableEngines.length === 0}
                 browsingEngine={browsingEngine}
                 inspectingEngine={inspectingEngine}
                 onBrowseEngine={setBrowsingEngine}

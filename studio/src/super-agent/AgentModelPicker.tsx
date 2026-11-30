@@ -149,6 +149,7 @@ export function AgentModelPicker({
   runtimes,
   runtimeOnline,
   engineChoices,
+  noRunnableAgent = false,
   browsingEngine,
   inspectingEngine,
   onBrowseEngine,
@@ -165,6 +166,8 @@ export function AgentModelPicker({
   runtimes?: AgentRuntimeInfo[];
   runtimeOnline: boolean;
   engineChoices: EngineChoice[];
+  /** Nothing can run here: show a neutral placeholder instead of an uninstalled Agent. */
+  noRunnableAgent?: boolean;
   browsingEngine: SuperAgentEngine;
   inspectingEngine: SuperAgentEngine | null;
   onBrowseEngine: (engine: SuperAgentEngine) => void;
@@ -349,20 +352,25 @@ export function AgentModelPicker({
           className="om-sa-model-trigger"
           disabled={disabled}
           title={
-            activeReasoningMatched
-              ? `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel} · ${formatReasoningLabel(activeReasoningMatched, t)}`
-              : `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel}`
+            noRunnableAgent
+              ? t('No Agent connected')
+              : activeReasoningMatched
+                ? `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel} · ${formatReasoningLabel(activeReasoningMatched, t)}`
+                : `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel}`
           }
+          data-unavailable={noRunnableAgent || undefined}
         >
-          <span className="om-sa-model-avatar" data-engine={selection.engine} aria-hidden="true">
+          {noRunnableAgent ? (
+            <span className="om-sa-model-avatar" aria-hidden="true"><RemixIcon name="plug-line" size={14} /></span>
+          ) : <span className="om-sa-model-avatar" data-engine={selection.engine} aria-hidden="true">
             {selection.model !== 'default' ? (
               <ModelAvatar name={triggerPrimaryLabel} modelId={selection.model} provider={activeProviderRef} />
             ) : (
               <ProviderAvatar name={activeAgent?.label ?? selection.engine} provider={activeProviderRef} />
             )}
-          </span>
-          <span className="om-sa-model-trigger-name">{triggerPrimaryLabel}</span>
-          {triggerSecondaryLabel && (
+          </span>}
+          <span className="om-sa-model-trigger-name">{noRunnableAgent ? t('No Agent connected') : triggerPrimaryLabel}</span>
+          {!noRunnableAgent && triggerSecondaryLabel && (
             <span className="om-sa-model-trigger-sub" data-tone={triggerSecondaryTone}>
               {triggerSecondaryLabel}
             </span>
