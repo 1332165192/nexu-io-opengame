@@ -253,3 +253,17 @@ it('deduplicates recent runs per sub-workflow and caps the mega-menu recent stri
   expect(visible.map(r => r.id)).toEqual(['r1', 'r3', 'r4']);
   expect(hiddenCount).toBe(2);
 });
+
+function studioSlotLabels() {
+  const slots = [...container.querySelectorAll<HTMLElement>('.om-creative-strip > [data-nav-slot]')];
+  const start = slots.findIndex(slot => slot.hasAttribute('data-studio-start'));
+  return slots.slice(start).map(slot => slot.querySelector<HTMLButtonElement>('button')?.getAttribute('aria-label'));
+}
+
+it('leads the studio group with Game Studio and keeps every other studio after it', async () => {
+  await renderNav();
+  const labels = studioSlotLabels();
+  expect(labels.slice(0, 3)).toEqual(['Game Studio', 'Design Studio', 'Motion Studio']);
+  expect(labels.filter(label => label === 'Game Studio')).toHaveLength(1);
+  expect(labels).toContain('Cinema Studio');
+});
