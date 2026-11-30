@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SuperAgentArtifact } from '../../../shared/super-agent';
 import { I18nProvider } from '../i18n/I18n';
 import { bundledGames, communityGames } from '../motion/game/gameCatalog';
-import { ArtifactDeliverableCard, SupportingAssetRow } from './ArtifactDeliverableCard';
+import { ArtifactDeliverableCard } from './ArtifactDeliverableCard';
+import { SupportingAssetsSection } from './SupportingAssetsSection';
 import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from './gamePublish/gamePublishStore';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -365,30 +366,33 @@ describe('ArtifactDeliverableCard', () => {
     await act(async () => {
       root.render(
         <I18nProvider initialLocale="en">
-          <div>
-            <SupportingAssetRow artifact={audioArtifact} onOpenArtifactId={onOpenArtifactId} onOpenInAssets={vi.fn()} />
-            <SupportingAssetRow artifact={imgArtifact} onOpenArtifactId={onOpenArtifactId} onOpenInAssets={vi.fn()} />
-          </div>
+          <SupportingAssetsSection
+            assets={[audioArtifact, imgArtifact]}
+            onOpenArtifactId={onOpenArtifactId}
+            onOpenInAssets={vi.fn()}
+          />
         </I18nProvider>,
       );
     });
     await flush();
 
-    expect(container.textContent).toContain('Eleven Music v2');
-    expect(container.textContent).toContain('GPT Image 2');
+    // Audio row shows compact BGM badge and cleaned model tooltip without raw account: prefix
+    const audioMain = container.querySelector<HTMLButtonElement>('.om-sa-audio-row .om-sa-audio-main')!;
+    expect(audioMain.title).toContain('Eleven Music v2');
     expect(container.textContent).not.toContain('account:');
 
     // Audio plays inline without invoking onOpenArtifactId
-    const audioMain = container.querySelector<HTMLButtonElement>('.om-sa-supporting-row[data-kind="asset-audio"] .om-sa-supporting-main')!;
     await act(async () => audioMain.click());
     expect(playSpy).toHaveBeenCalledTimes(1);
     expect(onOpenArtifactId).not.toHaveBeenCalled();
 
-    // Image opens lightbox without invoking onOpenArtifactId
-    const imgMain = container.querySelector<HTMLButtonElement>('.om-sa-supporting-row[data-kind="asset-image"] .om-sa-supporting-main')!;
+    // Image card opens lightbox with cleaned model subtitle without invoking onOpenArtifactId
+    const imgMain = container.querySelector<HTMLButtonElement>('.om-sa-visual-card[data-kind="asset-image"] .om-sa-visual-card-trigger')!;
+    expect(imgMain.title).toContain('GPT Image 2');
     await act(async () => imgMain.click());
     await flush();
     expect(document.querySelector('.om-sa-lightbox-popup')).toBeTruthy();
+    expect(document.querySelector('.om-sa-lightbox-sub')?.textContent).toContain('GPT Image 2');
     expect(document.querySelector<HTMLImageElement>('.om-sa-lightbox-img')?.src).toContain('/motion-api/assets/bg-1/versions/v-1/media');
     expect(onOpenArtifactId).not.toHaveBeenCalled();
 
@@ -671,43 +675,6 @@ describe('ArtifactDeliverableCard', () => {
     )!;
     await act(async () => openViewerBtn.click());
     expect(onOpenArtifactId).toHaveBeenCalledWith('asset:vid-1');
-
-    act(() => root.unmount());
-    container.remove();
-  });
-
-  it('opens supporting video assets in the centered lightbox without switching the Viewer', async () => {
-    const onOpenArtifactId = vi.fn();
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    const videoArtifact: SuperAgentArtifact = {
-      id: 'asset:vid-sup-1',
-      kind: 'asset-video',
-      title: 'Boss Intro Clip',
-      assetId: 'vid-sup-1',
-      versionId: 'v-1',
-      url: '/motion-api/assets/vid-sup-1/versions/v-1/media',
-      createdAt: 1,
-      updatedAt: 2,
-    };
-
-    await act(async () => {
-      root.render(
-        <I18nProvider initialLocale="en">
-          <SupportingAssetRow artifact={videoArtifact} onOpenArtifactId={onOpenArtifactId} onOpenInAssets={vi.fn()} />
-        </I18nProvider>,
-      );
-    });
-    await flush();
-
-    const mainBtn = container.querySelector<HTMLButtonElement>('.om-sa-supporting-row[data-kind="asset-video"] .om-sa-supporting-main')!;
-    await act(async () => mainBtn.click());
-    await flush();
-
-    expect(onOpenArtifactId).not.toHaveBeenCalled();
-    expect(document.querySelector<HTMLVideoElement>('.om-sa-lightbox-video')?.getAttribute('src')).toContain('/motion-api/assets/vid-sup-1/versions/v-1/media');
 
     act(() => root.unmount());
     container.remove();

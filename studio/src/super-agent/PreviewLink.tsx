@@ -1,6 +1,6 @@
 import { createContext, useContext, type MouseEvent, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
-import { assetMediaUrl } from '../../../shared/asset-library';
+import { assetMediaUrl, parseLibraryAssetRef } from '../../../shared/asset-library';
 import { SUPER_AGENT_API, type SuperAgentArtifact } from '../../../shared/super-agent';
 import type { LocalPreviewFile } from '../../../shared/platform-host';
 import { getDesktopBridge } from '../utils/platformHost';
@@ -20,7 +20,7 @@ function linkedFile(href: string, chatId?: string | null): LocalPreviewFile | un
   if (typeof window === 'undefined') return;
   const url = new URL(href, window.location.origin);
   if (url.origin !== window.location.origin) return;
-  const asset = /^\/(?:motion-api|api)\/assets\/([\w-]+)\/versions\/([\w-]+)\/file$/.exec(url.pathname);
+  const asset = /^\/(?:motion-api|api)\/assets\/([\w-]+)\/versions\/([\w-]+)\/(?:file|media)$/.exec(url.pathname);
   if (asset) return { kind: 'library-asset', assetId: asset[1], versionId: asset[2] };
   if (!chatId || !/^\/(?:motion-api|api)\/super-agent\/file-content$/.test(url.pathname)
     || url.searchParams.get('chatId') !== chatId || url.searchParams.get('raw') !== '1') return;
@@ -46,8 +46,13 @@ export function PreviewLink({ children, href, filePath, artifact, onOpen, classN
   const path = resolved?.replace(/^(?:\.[\\/])+/, '');
   const windowsDrive = path && /^[a-z]:[\\/]/i.test(path);
   const isLocalPath = path && !/^[\\/]{2}|[\x00-\x1f]/.test(path) && (windowsDrive || !/^[a-z][a-z\d+.-]*:/i.test(path));
+  const origin = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const libraryRef = (path ? parseLibraryAssetRef(path, origin) : null)
+    ?? (href ? parseLibraryAssetRef(href, origin) : null);
   if (artifact?.assetId && artifact.versionId) {
     target = { href: assetMediaUrl(artifact.assetId, artifact.versionId), file: { kind: 'library-asset', assetId: artifact.assetId, versionId: artifact.versionId } };
+  } else if (libraryRef) {
+    target = { href: assetMediaUrl(libraryRef.assetId, libraryRef.versionId), file: { kind: 'library-asset', assetId: libraryRef.assetId, versionId: libraryRef.versionId } };
   } else if (isLocalPath && (chatId || workingDir)) {
     const params = new URLSearchParams({ path, raw: '1' });
     if (chatId) params.set('chatId', chatId);
