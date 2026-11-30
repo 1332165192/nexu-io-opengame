@@ -3983,7 +3983,9 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await act(async () => epicKey.click());
   await flush();
   expect(epicKey.getAttribute('aria-checked')).toBe('true');
-  expect(container.querySelectorAll('.om-sa-game-cover-stage img')).toHaveLength(7);
+  expect(container.querySelectorAll('.om-sa-game-cover-stage figure')).toHaveLength(7);
+  expect(container.querySelector('.om-sa-game-cover-stage img, .om-sa-game-cover-stage video[poster]')).toBeNull();
+  expect(container.querySelectorAll('.om-sa-game-cover-stage video[autoplay]')).toHaveLength(7);
   expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
   await act(async () => moneyKey.click());
   await flush();

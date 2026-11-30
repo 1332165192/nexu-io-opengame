@@ -42,13 +42,6 @@ import {
 } from '../motion/game/gameSuperAgent';
 import { reportGameClick, reportGameSearch } from '../motion/game/gameTracking';
 import { newTrackingId, optionId as optionFilter } from '../motion/reporting';
-import blackMythWukongArt from '../motion/game/hero-art/black-myth-wukong.webp';
-import forzaHorizon5Art from '../motion/game/hero-art/forza-horizon-5.webp';
-import gtaViArt from '../motion/game/hero-art/gta-vi.webp';
-import oriArt from '../motion/game/hero-art/ori.webp';
-import seaOfStarsArt from '../motion/game/hero-art/sea-of-stars.webp';
-import silksongArt from '../motion/game/hero-art/silksong.webp';
-import zeldaArt from '../motion/game/hero-art/zelda.webp';
 import { gamePreviewUrl } from '../motion/game/gamePreviewUrl';
 import moneyBallMatchArt from '../../../templates/games/ball-match/cover.webp';
 import moneyBlockBlastArt from '../motion/game/hero-art/money-block-blast.webp';
@@ -447,7 +440,6 @@ export const GAME_HERO_TITLES: Record<GameHeroTheme, string> = {
 };
 
 type MoneyGameCover = { id: string; src: string; genre?: string };
-type EpicGameCover = { id: string; src: string; focus?: string };
 const MONEY_HERO_COLUMNS: [MoneyGameCover, MoneyGameCover][] = [
   [
     { id: 'screw-puzzle', src: moneyScrewPuzzleArt, genre: 'Screw puzzle' },
@@ -466,27 +458,20 @@ const MONEY_HERO_COLUMNS: [MoneyGameCover, MoneyGameCover][] = [
     { id: 'catch-fish', src: moneyCatchFishArt },
   ],
 ];
-/**
- * The epic stage centers GTA VI. The official game art, selected on 2026-11-30, belongs
- * to the publishers. The Forza Horizon 5 image is a Steam store screenshot.
- */
-const EPIC_HERO_CARDS: EpicGameCover[] = [
-  { id: 'silksong', src: silksongArt, focus: '78% 50%' },
-  { id: 'ori', src: oriArt },
-  { id: 'forza-horizon-5', src: forzaHorizon5Art },
-  { id: 'gta-vi', src: gtaViArt, focus: '56% 40%' },
-  { id: 'black-myth-wukong', src: blackMythWukongArt, focus: '15% 30%' },
-  { id: 'zelda', src: zeldaArt, focus: '35% 8%' },
-  { id: 'sea-of-stars', src: seaOfStarsArt },
+const EPIC_HERO_IDS = [
+  'silksong', 'ori', 'forza-horizon-5', 'gta-vi', 'black-myth-wukong', 'zelda', 'sea-of-stars',
 ];
 
 function useGameHeroPlayback() {
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const visible = useNearViewport(stage, '0px');
-  const [allowPlayback, setAllowPlayback] = useState(false);
+  const [playback, setPlayback] = useState<'hidden' | 'still' | 'play'>('hidden');
   useEffect(() => {
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const syncPlayback = () => setAllowPlayback(!document.hidden && !reducedMotion?.matches);
+    const syncPlayback = () => {
+      if (document.hidden) setPlayback('hidden');
+      else setPlayback(reducedMotion?.matches ? 'still' : 'play');
+    };
     syncPlayback();
     document.addEventListener('visibilitychange', syncPlayback);
     reducedMotion?.addEventListener('change', syncPlayback);
@@ -495,7 +480,7 @@ function useGameHeroPlayback() {
       reducedMotion?.removeEventListener('change', syncPlayback);
     };
   }, []);
-  return { setStage, canPlay: visible && allowPlayback };
+  return { setStage, playback: visible ? playback : 'hidden' };
 }
 
 function GameHeroHighlight({ id }: { id: string }) {
@@ -505,7 +490,7 @@ function GameHeroHighlight({ id }: { id: string }) {
 
 function MoneyGameCoverGallery() {
   const { t } = useI18n();
-  const { setStage, canPlay } = useGameHeroPlayback();
+  const { setStage, playback } = useGameHeroPlayback();
   return (
     <div className="om-sa-game-cover-grid" ref={setStage}>
       {MONEY_HERO_COLUMNS.map(column => (
@@ -513,7 +498,7 @@ function MoneyGameCoverGallery() {
           {column.map(card => (
             <figure key={card.id} className="om-sa-game-hero-cover" data-cover-id={card.id}>
               <img src={card.src} alt="" />
-              {canPlay && <GameHeroHighlight id={card.id} />}
+              {playback === 'play' && <GameHeroHighlight id={card.id} />}
               {card.genre && <figcaption>{t(card.genre)}</figcaption>}
             </figure>
           ))}
@@ -524,13 +509,15 @@ function MoneyGameCoverGallery() {
 }
 
 function EpicGameCoverStage() {
-  const { setStage, canPlay } = useGameHeroPlayback();
+  const { setStage, playback } = useGameHeroPlayback();
   return (
     <div className="om-sa-game-cover-stage" ref={setStage} aria-hidden="true">
-      {EPIC_HERO_CARDS.map(card => (
-        <figure key={card.id} className="om-sa-game-hero-cover">
-          <img src={card.src} alt="" style={{ objectPosition: card.focus }} />
-          {canPlay && <GameHeroHighlight id={card.id} />}
+      {EPIC_HERO_IDS.map(id => (
+        <figure key={id} className="om-sa-game-hero-cover">
+          {playback !== 'hidden' && (
+            <video key={playback} className="om-sa-game-highlight" src={gamePreviewUrl(`hero-${id}`)}
+              autoPlay={playback === 'play'} muted loop playsInline preload="auto" />
+          )}
         </figure>
       ))}
     </div>

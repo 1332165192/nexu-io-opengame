@@ -13857,6 +13857,7 @@
 /* Reserve the same space for either gallery so the switch stays under the pointer. */
 .om-sa-game-cover-slot {
   order: -1;
+  margin-block-end: calc(0px - var(--motion-space-24) - var(--motion-space-6));
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   justify-items: center;
