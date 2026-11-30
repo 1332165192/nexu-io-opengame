@@ -100,7 +100,7 @@ it('shows top-bar SourceUpdateNotice when /api/update/status reports an update, 
   });
 
   vi.mocked(gatewayRequest).mockImplementation(async (path: string, method?: string) => {
-    if (path === 'update/status') {
+    if (path === 'update/status?automatic=1') {
       return {
         status: 'update_available',
         checked: true,
@@ -129,9 +129,12 @@ it('shows top-bar SourceUpdateNotice when /api/update/status reports an update, 
     );
     await settle();
 
+    expect(gatewayRequest).toHaveBeenCalledWith('update/status?automatic=1');
     const notice = document.querySelector<HTMLElement>('.om-header-update-notice');
     expect(notice).not.toBeNull();
     expect(notice?.textContent).toContain('Update available');
+    // Registered ri-arrow-up-line glyph (must not fall back to ri-question-line)
+    expect(notice?.querySelector('.om-header-update-icon path')?.getAttribute('d')).toContain('M13.0001 7.82843V20');
 
     // Copy update command button copies `npm run update`
     await click(notice!.querySelector('button[aria-label="Copy update command"]'));
@@ -168,14 +171,74 @@ it('shows top-bar SourceUpdateNotice when /api/update/status reports an update, 
   }
 });
 
-it('keeps SourceUpdateNotice hidden when local checkout is already up to date', async () => {
+it('keeps SourceUpdateNotice hidden when local checkout is already up to date or auto-update is disabled', async () => {
   vi.mocked(gatewayRequest).mockImplementation(async (path: string) => {
-    if (path === 'update/status') {
+    if (path === 'update/status?automatic=1') {
       return { status: 'up_to_date', checked: true, updateAvailable: false };
     }
     return { version: 'test' };
   });
 
+  mountHost(
+    <I18nProvider initialLocale="en">
+      <SourceUpdateNotice />
+    </I18nProvider>,
+  );
+  await settle();
+  expect(document.querySelector('.om-header-update-notice')).toBeNull();
+
+  cleanupMounted();
+  vi.mocked(gatewayRequest).mockImplementation(async (path: string) => {
+    if (path === 'update/status?automatic=1') {
+      return { status: 'disabled', checked: false, updateAvailable: false, reason: 'disabled_by_env' };
+    }
+    return { version: 'test' };
+  });
+  mountHost(
+    <I18nProvider initialLocale="en">
+      <SourceUpdateNotice />
+    </I18nProvider>,
+  );
+  await settle();
+  expect(document.querySelector('.om-header-update-notice')).toBeNull();
+});
+
+it('re-shows SourceUpdateNotice on a new session when skipped_ttl reports differing cached commits, and stays hidden when commits match', async () => {
+  vi.mocked(gatewayRequest).mockImplementation(async (path: string) => {
+    if (path === 'update/status?automatic=1') {
+      return {
+        status: 'skipped_ttl',
+        checked: false,
+        updateAvailable: false,
+        currentCommit: 'aaaa111',
+        remoteCommit: 'bbbb222',
+      };
+    }
+    return { version: 'test' };
+  });
+
+  mountHost(
+    <I18nProvider initialLocale="en">
+      <SourceUpdateNotice />
+    </I18nProvider>,
+  );
+  await settle();
+  expect(document.querySelector('.om-header-update-notice')?.textContent).toContain('Update available');
+
+  // Matching cached commits under skipped_ttl remain hidden.
+  cleanupMounted();
+  vi.mocked(gatewayRequest).mockImplementation(async (path: string) => {
+    if (path === 'update/status?automatic=1') {
+      return {
+        status: 'skipped_ttl',
+        checked: false,
+        updateAvailable: false,
+        currentCommit: 'bbbb222',
+        remoteCommit: 'bbbb222',
+      };
+    }
+    return { version: 'test' };
+  });
   mountHost(
     <I18nProvider initialLocale="en">
       <SourceUpdateNotice />

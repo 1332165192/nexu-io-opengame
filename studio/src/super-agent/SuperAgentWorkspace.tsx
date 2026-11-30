@@ -1776,9 +1776,13 @@ export function SuperAgentWorkspace({
     if (next) void handleSwitchFeedGame(next);
   }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
 
+  const remixInFlightRef = useRef(false);
+
   const handleRemixGame = useCallback(async (game: GameCard): Promise<GameCard | null> => {
+    if (remixInFlightRef.current) return null;
+    remixInFlightRef.current = true;
     try {
-      const created = await gameApi.remix(game.id);
+      const created = await gameApi.remix(game.id, { ready: true });
       setLatestRemixedGame(created.game);
       updateGameRecord(created.game);
       showToast(t('Remixed into your games: {title}', { title: localizedGameTitle(created.game, locale) }), 'info', 'feedback');
@@ -1787,6 +1791,8 @@ export function SuperAgentWorkspace({
     } catch {
       showToast(t('Could not remix template'), 'error');
       return null;
+    } finally {
+      remixInFlightRef.current = false;
     }
   }, [handlePlayGame, locale, showToast, t, updateGameRecord]);
 

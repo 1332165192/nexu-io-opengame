@@ -6,6 +6,7 @@ import type { GameCard } from '../../../../shared/game-contract';
 import { attributedEntryId, currentProductId } from '../../../../shared/product-identity';
 import { I18nProvider } from '../../i18n/I18n';
 import { BLACK_FRIDAY_ENDS_AT, BLACK_FRIDAY_STARTS_AT } from '../campaignAttribution';
+import { setMotionSignedIn } from '../trackingContext';
 import { FEED_HIGH_INTENT_PLAY_MS, GameFeedStage } from './GameFeedStage';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -738,6 +739,106 @@ describe('GameFeedStage', () => {
       expect(dotLabels).toContain('1-Click Remix & Sign In');
       expect(dotLabels).not.toContain('Black Friday 50% Off');
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows 1-Click Remix for signed-in users, gates remix/sign-in nudges off owned games, and offers sign-in fallback only on non-mine games', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BLACK_FRIDAY_ENDS_AT + 1000);
+    const iframeRef = createRef<HTMLIFrameElement>();
+    const onRemix = vi.fn();
+    const onSignIn = vi.fn();
+
+    try {
+      // 1) Signed-in state inferred from shared motion sign-in context when isSignedIn prop is omitted
+      setMotionSignedIn(true);
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={sampleGame({ id: 'feed-signed-in', source: 'template', external: undefined })}
+              totalPoolCount={120}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              canRemix
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+              onRemix={onRemix}
+              onSignIn={onSignIn}
+            >
+              <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(FEED_HIGH_INTENT_PLAY_MS + 100);
+      });
+      let dotLabels = [...container.querySelectorAll<HTMLButtonElement>('.om-gf-nudge-dot')]
+        .map(dot => dot.getAttribute('aria-label'));
+      expect(dotLabels).toContain('1-Click Remix');
+      expect(dotLabels).not.toContain('1-Click Remix & Sign In');
+
+      // 2) User's own game (source === 'mine'): never shows 1-Click Remix or Sign in to save & remix
+      setMotionSignedIn(false);
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={sampleGame({ id: 'owned-game', source: 'mine', external: undefined })}
+              totalPoolCount={120}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              canRemix={false}
+              isSignedIn={false}
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+              onRemix={onRemix}
+              onSignIn={onSignIn}
+            >
+              <iframe ref={iframeRef} title="Owned Game" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+      });
+      dotLabels = [...container.querySelectorAll<HTMLButtonElement>('.om-gf-nudge-dot')]
+        .map(dot => dot.getAttribute('aria-label'));
+      expect(dotLabels).not.toContain('1-Click Remix');
+      expect(dotLabels).not.toContain('1-Click Remix & Sign In');
+      expect(dotLabels).not.toContain('Sign in to save & remix');
+
+      // 3) Signed-out user playing a non-mine non-remixable game sees Sign in to save & remix
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={sampleGame({ id: 'community-game', source: 'community' })}
+              totalPoolCount={120}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              canRemix={false}
+              isSignedIn={false}
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+              onSignIn={onSignIn}
+            >
+              <iframe ref={iframeRef} title="Community Game" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+      });
+      dotLabels = [...container.querySelectorAll<HTMLButtonElement>('.om-gf-nudge-dot')]
+        .map(dot => dot.getAttribute('aria-label'));
+      expect(dotLabels).toContain('Sign in to save & remix');
+    } finally {
+      setMotionSignedIn(undefined);
       vi.useRealTimers();
     }
   });

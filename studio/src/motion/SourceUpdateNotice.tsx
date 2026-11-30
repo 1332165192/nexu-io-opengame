@@ -71,6 +71,17 @@ function shortCommit(hash: string | undefined): string {
   return typeof hash === 'string' && hash.trim() ? hash.trim().slice(0, 7) : '';
 }
 
+function hasPendingSourceUpdate(
+  result: SourceUpdateStatusResponse | null | undefined,
+): result is SourceUpdateStatusResponse {
+  if (!result || typeof result !== 'object') return false;
+  if (result.updateAvailable === true) return true;
+  if (result.status !== 'skipped_ttl') return false;
+  const current = result.currentCommit?.trim();
+  const remote = result.remoteCommit?.trim();
+  return Boolean(current && remote && current !== remote);
+}
+
 function copyTextFallback(text: string): boolean {
   try {
     const textarea = document.createElement('textarea');
@@ -104,9 +115,9 @@ export function SourceUpdateNotice({
   useEffect(() => {
     if (desktopApp) return;
     let cancelled = false;
-    void gatewayRequest<SourceUpdateStatusResponse>('update/status')
+    void gatewayRequest<SourceUpdateStatusResponse>('update/status?automatic=1')
       .then(result => {
-        if (!cancelled && result && typeof result === 'object' && result.updateAvailable === true) {
+        if (!cancelled && hasPendingSourceUpdate(result)) {
           setStatus(result);
         }
       })
@@ -176,7 +187,7 @@ export function SourceUpdateNotice({
     onNotify?.(t('Copied update command: {command}', { command: SOURCE_UPDATE_COMMAND }), 'info');
   }, [onNotify, t]);
 
-  if (desktopApp || !status?.updateAvailable) return null;
+  if (desktopApp || !hasPendingSourceUpdate(status)) return null;
 
   const updateToken = status.remoteCommit || 'available';
   if (phase !== 'applied' && dismissedToken === updateToken) return null;
@@ -196,7 +207,7 @@ export function SourceUpdateNotice({
       <Tooltip label={versionDetail ? `${t('Update available')} (${versionDetail})` : t('Update available')} side="bottom">
         <span className="om-header-update-label">
           <RemixIcon
-            name={phase === 'applied' ? 'check-line' : 'arrow-up-circle-line'}
+            name={phase === 'applied' ? 'check-line' : 'arrow-up-line'}
             size={14}
             className="om-header-update-icon"
           />

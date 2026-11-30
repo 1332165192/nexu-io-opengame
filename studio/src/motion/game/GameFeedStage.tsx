@@ -43,6 +43,8 @@ import {
   useBlackFridayActive,
 } from '../campaignAttribution';
 import { useCheckoutReturnRefresh } from '../entitlementAttribution';
+import { useAccountSummary } from '../AccountSettings';
+import { getMotionSignedIn } from '../trackingContext';
 import { send as sendMotionReport } from '../reporting';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
@@ -202,12 +204,17 @@ export function GameFeedStage({
   onReplay,
   onRemix,
   onShare,
-  isSignedIn = false,
+  isSignedIn: isSignedInProp,
   onSignIn,
   onGameUpdated,
   children,
 }: GameFeedStageProps) {
   const { t, locale } = useI18n();
+  const { account: resolvedAccount } = useAccountSummary({
+    eager: isSignedInProp === undefined && getMotionSignedIn() === undefined,
+  });
+  const isSignedIn = isSignedInProp
+    ?? (resolvedAccount ? resolvedAccount.state === 'signed-in' : Boolean(getMotionSignedIn()));
   const stageRootRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const poolIframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -706,24 +713,26 @@ export function GameFeedStage({
   const nudgeItems = useMemo<FeedNudgeItem[]>(() => {
     const list: FeedNudgeItem[] = [];
     if (highIntentReached) {
-      if (canRemix && onRemix) {
-        list.push({
-          id: 'remix-convert',
-          icon: 'sparkling-fill',
-          label: t(isSignedIn ? '1-Click Remix' : '1-Click Remix & Sign In'),
-          badge: t('Remix'),
-          tone: 'accent',
-          onAction: onRemix,
-        });
-      } else if (!isSignedIn && onSignIn) {
-        list.push({
-          id: 'remix-convert',
-          icon: 'sparkling-fill',
-          label: t('Sign in to save & remix'),
-          badge: t('Sign in'),
-          tone: 'accent',
-          onAction: onSignIn,
-        });
+      if (game.source !== 'mine') {
+        if (canRemix && onRemix) {
+          list.push({
+            id: 'remix-convert',
+            icon: 'sparkling-fill',
+            label: t(isSignedIn ? '1-Click Remix' : '1-Click Remix & Sign In'),
+            badge: t('Remix'),
+            tone: 'accent',
+            onAction: onRemix,
+          });
+        } else if (!isSignedIn && onSignIn) {
+          list.push({
+            id: 'remix-convert',
+            icon: 'sparkling-fill',
+            label: t('Sign in to save & remix'),
+            badge: t('Sign in'),
+            tone: 'accent',
+            onAction: onSignIn,
+          });
+        }
       }
       if (bfActive) {
         const countdownText = `${bfCountdown.hours}:${bfCountdown.minutes}:${bfCountdown.seconds}`;
@@ -769,6 +778,7 @@ export function GameFeedStage({
     bfPricingHref,
     canRemix,
     extraNudges,
+    game.source,
     githubStarsLabel,
     handleBlackFridayClick,
     handleReact,

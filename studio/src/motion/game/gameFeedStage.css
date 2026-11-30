@@ -802,8 +802,12 @@
   transform: translateY(-1.5px) rotate(-8deg);
 }
 
-.om-gf-action-btn[data-nudging="true"] {
+.om-gf-action-btn[data-variant="like"][data-nudging="true"] {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--motion-danger) 28%, transparent);
+}
+
+.om-gf-action-btn[data-variant="remix"][data-nudging="true"] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--motion-accent) 32%, transparent);
 }
 
 .om-gf-action-btn[data-nudging="true"] .om-gf-like-icon {

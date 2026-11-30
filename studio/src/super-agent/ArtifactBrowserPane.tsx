@@ -66,6 +66,8 @@ import {
   type GameAudioPref,
 } from '../motion/game/gameAudioPref';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
+import { useAccountSummary } from '../motion/AccountSettings';
+import { getMotionSignedIn } from '../motion/trackingContext';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
 import { isMultiplayerGameArtifact } from '../motion/game/gameSuperAgent';
 import { diagnosticsActive, recordBrowserDiagnostic } from '../motion/diagnostics';
@@ -1139,6 +1141,12 @@ function GameProjectArtifactView({
   onChangeAudioPref?: (next: GameAudioPref) => void;
 }) {
   const { t } = useI18n();
+  const { account: feedAccount } = useAccountSummary({
+    eager: isTrial && Boolean(gameFeed) && getMotionSignedIn() === undefined,
+  });
+  const feedSignedIn = feedAccount
+    ? feedAccount.state === 'signed-in'
+    : Boolean(getMotionSignedIn());
   const projectId = artifact.projectId || '';
   const presentedKey = artifact.presentedAt ?? '';
   const revisionKey = `${artifact.revision ?? ''}:${presentedKey}:${reloadKey}`;
@@ -1501,6 +1509,7 @@ function GameProjectArtifactView({
         onReplay={onFeedReplay ?? (() => {})}
         onRemix={onFeedRemix}
         onShare={onFeedShare}
+        isSignedIn={feedSignedIn}
         onSignIn={onFeedSignIn}
         onGameUpdated={gameFeed.onGameUpdated}
       />

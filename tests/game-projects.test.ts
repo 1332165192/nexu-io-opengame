@@ -1549,6 +1549,13 @@ test('built-in published template remixes keep a clean title and emit dual-path 
   assert.doesNotMatch(plain.agentInstruction,/Explicit parameter overrides vs template defaults/);
   assert.equal((await service.handoff(plain.game.id)).agentInstruction,plain.agentInstruction);
 
+  // 1-click remix promotes a pristine ready built-in template copy straight to ready, while overridden/WIP copies stay draft.
+  const oneClick=await service.remix('ball-match',{ready:true});
+  assert.equal(oneClick.game.status,'ready');
+  assert.equal((await service.get(oneClick.game.id)).status,'ready');
+  const overriddenReadyReq=await service.remix('ball-match',{ready:true,style:'pixel'});
+  assert.equal(overriddenReadyReq.game.status,'draft');
+
   // Once a template copy's files are edited (even while still in draft), handoff must fall back to the full build/verify workflow.
   await service.write(plain.game.id,[{path:'index.html',content:'<!doctype html><title>Half-edited</title>'}]);
   assert.equal((await service.get(plain.game.id)).status,'draft');
@@ -1573,7 +1580,8 @@ test('built-in published template remixes keep a clean title and emit dual-path 
   await mkdir(draftTplDir,{recursive:true});
   await writeFile(path.join(draftTplDir,'game.json'),JSON.stringify({...draft,id:'wip-template',title:'WIP Template',status:'draft',source:'template'}));
   await writeFile(path.join(draftTplDir,'index.html'),'<!doctype html><title>WIP</title>');
-  const wipRemix=await service.remix('wip-template');
+  const wipRemix=await service.remix('wip-template',{ready:true});
+  assert.equal(wipRemix.game.status,'draft');
   assert.match(wipRemix.game.title,/ remix$/);
   assert.doesNotMatch(wipRemix.agentInstruction,/deliver immediately with zero rebuild/);
 

@@ -2216,9 +2216,16 @@ export function ModeResourceShowcase({
                   ? Boolean(mineAttachment && selectedKeys.has(resourceKey(mineAttachment)))
                   : modeOptions?.gameTemplate?.id === game.id;
                 const isPlaying = playingGameId === game.id;
-                // A template the workspace can copy is a real remix target. Community cards are games
-                // living on their creator's site, so they keep the composer-brief path instead.
-                const copiesIntoWorkspace = !isMine && !game.external && Boolean(onRemixGame);
+                // A template the workspace can copy is a real 1-click remix target unless the user has
+                // already chosen explicit composer overrides (genre/style/setting/orientation) that differ
+                // from the template, in which case we keep the composer-parameterized remix path.
+                const hasComposerOverrides = Boolean(
+                  (modeOptions?.gameGenre && modeOptions.gameGenre !== game.genre)
+                  || (modeOptions?.gameStyle && modeOptions.gameStyle !== game.style)
+                  || (modeOptions?.gameSetting && modeOptions.gameSetting !== game.setting)
+                  || (modeOptions?.gameOrientation && modeOptions.gameOrientation !== (game.orientation ?? 'landscape')),
+                );
+                const copiesIntoWorkspace = !isMine && !game.external && Boolean(onRemixGame) && !hasComposerOverrides;
                 const status = isMine ? GAME_STATUS_LABELS[game.status] : undefined;
                 const isTopEarning = isTopEarningGame(game);
 
