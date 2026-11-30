@@ -3,7 +3,7 @@ import type { CapabilityResourceRef } from '../../../../shared/capability-hub';
 import type { GameCard, GameGenre, GameSetting, GameStyle } from '../../../../shared/game-contract';
 import type { GameReskinPreset } from '../../../../shared/game-reskin';
 import type { SuperAgentArtifact, SuperAgentContextTag, SuperAgentResourceAttachment } from '../../../../shared/super-agent';
-import { communityRemixPrompt, coverUrl, genreLabels, isEditableSourceTemplate, settingLabels, styleLabels } from './gameCatalog';
+import { communityRemixPrompt, coverUrl, gameApi, genreLabels, isEditableSourceTemplate, settingLabels, styleLabels } from './gameCatalog';
 
 export function gamePlayPath(id: string): string {
   return `/motion-api/games/${encodeURIComponent(id)}/play/index.html`;
@@ -220,6 +220,20 @@ export type GameReskinSubmission = {
   customPrompt: string;
   referenceAttachment: SuperAgentResourceAttachment | null;
 };
+
+export function createGameReskinDraft({ template, preset }: GameReskinSubmission) {
+  if (!template.external) {
+    return gameApi.remix(template.id, preset ? { style: preset.style, setting: preset.setting } : undefined);
+  }
+  return gameApi.create({
+    prompt: communityRemixPrompt(template),
+    genre: template.genre,
+    style: preset?.style ?? template.style,
+    setting: preset?.setting ?? template.setting,
+    multiplayer: false,
+    orientation: template.orientation ?? 'landscape',
+  });
+}
 
 export function buildGameReskinUserPrompt(
   submission: GameReskinSubmission,

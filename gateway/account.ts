@@ -783,10 +783,11 @@ export class OpenDesignAccount {
     if (generation !== this.generation) return this.summary();
     const rejected = signedIn && this.rejectedKeyId === profile!.controlKeyId;
     const browser = this.attempt?.stages.find(entry => entry.startsWith('browser_open_result:'))?.split(':')[1];
+    const syncing = this.syncing || this.attempt?.stages.includes('device_authorization_result:success');
     return { state: this.connecting ? 'authorizing' : rejected ? 'reauth-required' : signedIn ? 'signed-in' : 'signed-out',
       ...(signedIn ? { user: { name: profile?.user?.name, email: profile?.user?.email }, ...(rejected || this.billingUnavailable || this.billing?.keyId !== profile!.controlKeyId ? {} : { plan: this.billing!.plan, balance: this.billing!.balance }), billingUnavailable: this.billingUnavailable, ...(this.billingError ? { billingError: { ...this.billingError } } : {}) } : {}),
       ...(signedIn && !rejected && this.quota?.keyId === profile!.controlKeyId ? { quota: { ...this.quota!.value } } : {}),
-      ...(this.connecting ? { authorizationUrl: this.authorizationUrl, userCode: this.userCode, ...(browser ? { browserOpened: browser === 'success' } : {}), ...(this.syncing ? { syncing: true } : {}) } : {}),
+      ...(this.connecting ? { signInEntryId: this.clock?.entryId, ...(syncing ? { syncing: true } : { authorizationUrl: this.authorizationUrl, userCode: this.userCode }), ...(browser ? { browserOpened: browser === 'success' } : {}) } : {}),
       ...(this.attempt ? { attempt: { ...this.attempt, stages: [...this.attempt.stages] } } : {}),
       error: this.error, errorCode: this.errorCode, consoleUrl,
       // An explicit connector path is used as is, so installing into the private directory would not help it.
@@ -1626,14 +1627,20 @@ export class OpenDesignAccount {
     references: NonNullable<ProviderContext['references']> = [],
     onResult?: (data: Record<string, unknown>, remoteTerminal?: boolean) => Promise<void>,
   ) {
-    const kind = job.modality, params = resolveGenerationParameters(job.model, job.parameters, !!reference || references.length > 0);
+    const kind = job.modality;
+    const invalidLocalParam = (error: unknown) => withErrorMeta(error instanceof Error ? error : new Error(String(error)), { upstreamCode: 'invalid_request', errorSource: 'local' });
+    let params: Record<string, unknown>;
+    try {
+      params = resolveGenerationParameters(job.model, job.parameters, !!reference || references.length > 0);
+    } catch (error) {
+      throw invalidLocalParam(error);
+    }
     if (job.providerOrigin !== await this.identity() || (await this.summary()).state !== 'signed-in') throw new Error(jobMessages.accountChangedBeforeSubmit);
-    const invalidLocalParam = (error: Error) => withErrorMeta(error, { upstreamCode: 'invalid_request', errorSource: 'local' });
     if ((reference || references.length) && kind !== 'image' && kind !== 'video') throw invalidLocalParam(new Error('Account reference images are supported for image editing and video first frames only'));
     try {
       assertOpenDesignMediaRequestParameters(job.model, params, job.prompt);
     } catch (error) {
-      throw invalidLocalParam(error instanceof Error ? error : new Error(String(error)));
+      throw invalidLocalParam(error);
     }
     // Recovery never submits again, even when the draft or reference file has changed.
     let submitted: { task_id?: unknown };
@@ -1643,7 +1650,9 @@ export class OpenDesignAccount {
       const access = await this.mediaAccess();
       if (!access) throw withErrorMeta(new Error(requestMessages.unauthorized), { errorSource: 'local' });
       if (job.providerOrigin !== await this.identity()) throw new Error(jobMessages.accountChangedBeforeSubmit);
-      if (kind === 'image') cloudImageParameters(params);
+      if (kind === 'image') {
+        try { cloudImageParameters(params); } catch (error) { throw invalidLocalParam(error); }
+      }
       const inputReferences = kind === 'audio'
         ? []
         : kind === 'video'

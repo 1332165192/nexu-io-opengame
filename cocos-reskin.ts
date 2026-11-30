@@ -304,14 +304,14 @@ function addSpriteFrameMapping(map: Map<string, Set<string>>, textureUuid: strin
  */
 async function scanBundleImportMetadata(bundleDir: string, index: BundleSemanticIndex): Promise<void> {
   const importDir = path.join(bundleDir, 'import');
-  if (!(await exists(importDir))) return;
+  if (!(await lstat(importDir).catch(() => null))?.isDirectory()) return;
   const jsonFiles: string[] = [];
   await walkFiles(importDir, importDir, jsonFiles, 3000);
 
   for (const rel of jsonFiles) {
     if (!rel.endsWith('.json')) continue;
     const full = path.join(importDir, rel);
-    const stem = path.basename(rel, '.json').toLowerCase();
+    const stem = decodeCocosUuid(path.basename(rel, '.json'));
     const stat = await lstat(full).catch(() => null);
     if (!stat || !stat.isFile() || stat.size > 4 * 1024 * 1024) continue;
     let rawText: string;
@@ -393,16 +393,15 @@ async function scanBundleImportMetadata(bundleDir: string, index: BundleSemantic
   }
 }
 
-async function buildBundleSemanticIndex(gameDir: string, bundle: string): Promise<BundleSemanticIndex> {
+async function buildBundleSemanticIndex(bundleDir: string): Promise<BundleSemanticIndex> {
   const index: BundleSemanticIndex = {
     namesByUuid: new Map(),
     spriteFramesByTextureUuid: new Map(),
     audioMetaByUuid: new Map(),
     prefabCount: 0,
   };
-  const bundleDir = path.join(gameDir, 'assets', bundle);
   const configPath = path.join(bundleDir, 'config.json');
-  if (await exists(configPath)) {
+  if ((await lstat(configPath).catch(() => null))?.isFile()) {
     try {
       const cfg = JSON.parse(await readFile(configPath, 'utf8')) as {
         uuids?: string[];
@@ -753,24 +752,32 @@ export async function inspectCocosGameAssets(options: {
   const sharp = loadSharp(options.runtimeRoot);
   const detected = await detectCocosEngine(options.gameDir);
   const assetsRoot = path.join(options.gameDir, 'assets');
-  const bundles: string[] = [];
-  if (await exists(assetsRoot)) {
+  const sources: { bundle: string; bundleDir: string; nativeDir: string }[] = [];
+  if ((await lstat(assetsRoot).catch(() => null))?.isDirectory()) {
     const entries = await readdir(assetsRoot, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name.toLowerCase() === 'internal' || entry.name.toLowerCase() === 'playtests') continue;
-      bundles.push(entry.name);
+      const bundleDir = path.join(assetsRoot, entry.name);
+      sources.push({ bundle: entry.name, bundleDir, nativeDir: path.join(bundleDir, 'native') });
     }
   }
-  bundles.sort();
+  sources.sort((a, b) => a.bundle.localeCompare(b.bundle));
+  if (detected.engine === 'cocos-2') {
+    const bundleDir = path.join(options.gameDir, 'res');
+    const nativeDir = path.join(bundleDir, 'raw-assets');
+    if ((await lstat(bundleDir).catch(() => null))?.isDirectory()) {
+      sources.push({ bundle: 'res', bundleDir, nativeDir });
+    }
+  }
+  const bundles = sources.map(source => source.bundle);
 
   const assets: CocosAssetEntry[] = [];
   let prefabCount = 0;
 
-  for (const bundle of bundles) {
-    const index = await buildBundleSemanticIndex(options.gameDir, bundle);
+  for (const { bundle, bundleDir, nativeDir } of sources) {
+    const index = await buildBundleSemanticIndex(bundleDir);
     prefabCount += index.prefabCount;
-    const nativeDir = path.join(assetsRoot, bundle, 'native');
-    if (!(await exists(nativeDir))) continue;
+    if (!(await lstat(nativeDir).catch(() => null))?.isDirectory()) continue;
     const files: string[] = [];
     await walkFiles(nativeDir, options.gameDir, files, 4000);
     files.sort();
@@ -783,8 +790,9 @@ export async function inspectCocosGameAssets(options: {
       const fullPath = path.join(options.gameDir, rel);
       const stat = await lstat(fullPath).catch(() => null);
       if (!stat || !stat.isFile()) continue;
-      const fileStem = path.basename(rel, ext).toLowerCase();
-      const uuid = STANDARD_UUID_RE.test(fileStem) ? fileStem : fileStem;
+      const fileStem = path.parse(rel).name;
+      const decoded = decodeCocosUuid(fileStem);
+      const uuid = STANDARD_UUID_RE.test(decoded) ? decoded : fileStem.toLowerCase();
       const framesSet = index.spriteFramesByTextureUuid.get(uuid);
       const spriteFrameNames = framesSet ? [...framesSet].sort() : undefined;
       const isSpriteSheet = Boolean(spriteFrameNames && spriteFrameNames.length > 1);

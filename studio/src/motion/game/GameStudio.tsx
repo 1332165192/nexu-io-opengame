@@ -46,7 +46,7 @@ import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage } from './GameFeedStage';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
 import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG } from './gameCatalog';
-import { buildGameContextTags, buildGameHiddenInstructions, buildGameReskinContextTags, buildGameReskinHiddenInstructions, buildGameReskinUserPrompt, buildGameUserPrompt, readGameReskinCount, recordGameReskinRun, toGameArtifact, toGameCapabilityRef, type GameReskinSubmission } from './gameSuperAgent';
+import { buildGameContextTags, buildGameHiddenInstructions, buildGameReskinContextTags, buildGameReskinHiddenInstructions, buildGameReskinUserPrompt, buildGameUserPrompt, createGameReskinDraft, readGameReskinCount, recordGameReskinRun, toGameArtifact, toGameCapabilityRef, type GameReskinSubmission } from './gameSuperAgent';
 import { GameReskinDrawer } from '../../super-agent/GameReskinDrawer';
 import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
@@ -460,19 +460,7 @@ export function GameStudio({
     if (submittingReskin) return;
     setSubmittingReskin(true);
     try {
-      const overrides = submission.preset
-        ? { style: submission.preset.style, setting: submission.preset.setting }
-        : undefined;
-      const created = submission.template.external
-        ? await gameApi.create({
-            prompt: communityRemixPrompt(submission.template),
-            genre: submission.template.genre,
-            style: submission.preset?.style ?? submission.template.style,
-            setting: submission.preset?.setting ?? submission.template.setting,
-            multiplayer: false,
-            orientation: submission.template.orientation ?? 'landscape',
-          })
-        : await gameApi.remix(submission.template.id, overrides);
+      const created = await createGameReskinDraft(submission);
       rememberInstruction(created.game.id, created.agentInstruction);
       statuses.current.set(created.game.id, created.game.status);
       setGames(list => [created.game, ...list.filter(item => item.id !== created.game.id)]);
@@ -494,11 +482,10 @@ export function GameStudio({
         const mergedAttachments = submission.referenceAttachment
           ? [submission.referenceAttachment, ...(handoff.attachments ?? [])]
           : handoff.attachments;
-        recordGameReskinRun();
         chrome.openInSuperAgent({ ...handoff, attachments: mergedAttachments, title: ready ? displayTitle : undefined });
+        recordGameReskinRun();
         reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: submission.template });
       } else {
-        recordGameReskinRun();
         setOpenId(created.game.id);
         reportGameCreate('remix', { game: created.game, handoff: 'detail' }, { source: submission.template });
       }

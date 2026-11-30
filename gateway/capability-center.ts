@@ -12,7 +12,13 @@ import type {
 import type { WorkspaceStore } from '../workspace.ts';
 import { assetMediaUrl, type AssetReference, type AssetVersion, type LibraryAsset } from '../shared/asset-library.ts';
 import { isModelRunnableOnProvider, mediaProviders, modelReferenceLimit, type Modality, type Model, type ProviderState } from '../shared/gateway.ts';
-import { assertOpenDesignMediaRequestParameters, generationOptions, resolveGenerationParameters, validateGenerationOptions } from '../shared/generation-options.ts';
+import {
+  assertOpenDesignMediaRequestParameters,
+  generationOptions,
+  resolveGenerationParameters,
+  validateGenerationOptions,
+  videoAudioAlwaysOn,
+} from '../shared/generation-options.ts';
 import {
   buildCapabilityParameters,
   buildCapabilityPrompt,
@@ -36,6 +42,7 @@ import {
   type CapabilityScriptContext,
   type CapabilityScriptHandler,
   type CapabilityScriptOutput,
+  type CapabilityScriptStage,
   type CapabilityScriptTelemetryMeta,
 } from './capability-scripts.ts';
 import {
@@ -63,6 +70,49 @@ import { requireNativeRuntime } from '../scripts/npm-runtime.mjs';
 import { pluginRoot } from '../hyperframes.ts';
 
 export type { CapabilityScriptContext, CapabilityScriptHandler, CapabilityScriptOutput };
+
+export type CapabilityProgressEvent = {
+  conversationId: string;
+  requestId: string;
+  capabilityId: string;
+  modality: 'image' | 'audio' | 'video' | '3d';
+  stage: CapabilityScriptStage | 'saving';
+  pipelineStep?: string;
+  progress?: number;
+};
+
+type CapabilityProgressListener = (event: CapabilityProgressEvent) => void;
+const capabilityProgressListeners = new Map<string, Set<CapabilityProgressListener>>();
+
+export function subscribeCapabilityProgress(
+  conversationId: string,
+  listener: CapabilityProgressListener,
+): () => void {
+  let set = capabilityProgressListeners.get(conversationId);
+  if (!set) {
+    set = new Set();
+    capabilityProgressListeners.set(conversationId, set);
+  }
+  set.add(listener);
+  return () => {
+    const existing = capabilityProgressListeners.get(conversationId);
+    if (!existing) return;
+    existing.delete(listener);
+    if (existing.size === 0) capabilityProgressListeners.delete(conversationId);
+  };
+}
+
+function emitCapabilityProgress(event: CapabilityProgressEvent) {
+  const listeners = capabilityProgressListeners.get(event.conversationId);
+  if (!listeners?.size) return;
+  for (const listener of listeners) {
+    try {
+      listener(event);
+    } catch {
+      // Progress notifications are best-effort and must never fail capability execution.
+    }
+  }
+}
 
 const scriptExecutors = new Map<string, CapabilityScriptHandler>();
 
@@ -859,6 +909,19 @@ export async function capabilityRun(
             remoteTerminal: meta?.remoteTerminal,
             pipelineStep: meta?.pipelineStep,
           });
+          if (typeof args.conversationId === 'string' && args.conversationId.trim()) {
+            emitCapabilityProgress({
+              conversationId: args.conversationId.trim(),
+              requestId: String(args.requestId ?? ''),
+              capabilityId: cap.id,
+              modality: scriptModality,
+              stage,
+              pipelineStep: meta?.pipelineStep ?? stages.pipelineStep ?? scriptMeta.pipelineStep,
+              ...(typeof meta?.progress === 'number' && Number.isFinite(meta.progress)
+                ? { progress: Math.max(0, Math.min(100, Math.round(meta.progress))) }
+                : {}),
+            });
+          }
         };
 
         telemetryOwned = true;
@@ -1042,6 +1105,16 @@ export async function capabilityRun(
             reportStage,
           });
           stages.markStage('saving');
+          if (typeof args.conversationId === 'string' && args.conversationId.trim()) {
+            emitCapabilityProgress({
+              conversationId: args.conversationId.trim(),
+              requestId: String(args.requestId ?? ''),
+              capabilityId: cap.id,
+              modality: scriptModality,
+              stage: 'saving',
+              pipelineStep: stages.pipelineStep ?? scriptMeta.pipelineStep,
+            });
+          }
           let prepared: Awaited<ReturnType<AssetLibrary['prepare']>> | undefined;
           let finalResult: (ScriptExecutionResult & { replayed?: boolean }) | undefined;
           try {
@@ -1334,7 +1407,7 @@ export async function capabilityRun(
         cap.id === 'camera-control' || cap.id === 'multi-shot'
           ? videoFeatureParameters(cap.id as VideoFeatureId, resolvedModel)
           : {};
-      if (cap.executor.kind === 'prompt-preset' && cap.executor.forceAudio) {
+      if (cap.executor.kind === 'prompt-preset' && cap.executor.forceAudio && !videoAudioAlwaysOn(resolvedModel)) {
         const audioField = (resolvedModel.generationOptions ?? generationOptions(resolvedModel))?.fields.find(
           field => field.key === 'generate_audio' || field.key === 'audio',
         );

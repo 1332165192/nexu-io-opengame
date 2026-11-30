@@ -623,6 +623,7 @@ async function submitAndWaitTask(
   config.telemetry?.report('polling', { pipelineStep, mode, remoteId: taskId });
   const deadline = Date.now() + config.taskTimeoutMs;
   const pollController = new AbortController();
+  let lastReportedProgress: number | undefined;
   while (Date.now() < deadline) {
     const polled = await retryRead(
       () => tripoJson<any>(fetcher, config, `${taskBasePath}/${encodeURIComponent(taskId)}`),
@@ -631,6 +632,14 @@ async function submitAndWaitTask(
       async () => { config.telemetry?.report('reconnecting', { pipelineStep, mode, remoteId: taskId }); },
       async () => { config.telemetry?.report('polling', { pipelineStep, mode, remoteId: taskId }); },
     );
+    const rawProgress = typeof polled.progress === 'number' ? polled.progress : Number(polled.progress);
+    if (Number.isFinite(rawProgress) && rawProgress >= 0 && rawProgress <= 100) {
+      const normalizedProgress = Math.round(rawProgress);
+      if (normalizedProgress !== lastReportedProgress) {
+        lastReportedProgress = normalizedProgress;
+        config.telemetry?.report('polling', { pipelineStep, mode, remoteId: taskId, progress: normalizedProgress });
+      }
+    }
     const status = String(polled.status ?? polled.state ?? '').toLowerCase();
     if (status === 'succeeded' || status === 'completed' || status === 'success') {
       const artifacts = Array.isArray(polled.artifacts) ? polled.artifacts : [];

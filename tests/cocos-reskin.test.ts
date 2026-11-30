@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { decodeCocosUuid, inspectCocosGameAssets } from '../cocos-reskin.ts';
+import { decodeCocosUuid, inspectCocosGameAssets, stylizeCocosGameAssets } from '../cocos-reskin.ts';
 import { dispatchGameTool, GameProjects, gameProjectsFor } from '../game-projects.ts';
-import { gameToolAnnotations, gameTools } from '../shared/game-tools.ts';
+import { gameTools } from '../shared/game-tools.ts';
 import { validateInput } from '../shared/phase1-tools.ts';
 
 const req = createRequire(import.meta.url);
@@ -15,6 +15,14 @@ const sharp = req('sharp');
 
 function sha256(buf: Buffer): string {
   return createHash('sha256').update(buf).digest('hex');
+}
+
+async function snapshotFiles(dir: string) {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  return Object.fromEntries(await Promise.all(entries.filter(entry => entry.isFile()).map(async entry => {
+    const filename = path.join(entry.parentPath, entry.name);
+    return [path.relative(dir, filename), sha256(await readFile(filename))];
+  })));
 }
 
 /**
@@ -68,7 +76,7 @@ async function createSyntheticCocos3Template(templatesDir: string, id = 'synthet
     '<svg xmlns="http://www.w3.org/2000/svg" width="170" height="70"><text x="85" y="48" text-anchor="middle" font-family="sans-serif" font-size="34" font-weight="700" fill="#ffffff" stroke="#111111" stroke-width="3">PLAY</text></svg>',
   )).png().toBuffer();
 
-  await writeFile(path.join(dir, `assets/resources/native/03/${yunUuid}.png`), yunPng);
+  await writeFile(path.join(dir, 'assets/resources/native/03/03nPpwv95IIpBRtcpxwzW0.png'), yunPng);
   await writeFile(path.join(dir, `assets/resources/native/0e/${bgUuid}.png`), bgPng);
   await writeFile(path.join(dir, `assets/resources/native/1a/${pinUuid}.png`), pinPng);
   await writeFile(path.join(dir, `assets/resources/native/2b/${fangUuid}.png`), fangPng);
@@ -138,19 +146,21 @@ async function createSyntheticCocos3Template(templatesDir: string, id = 'synthet
 }
 
 /** Create a synthetic Cocos 2.x bundle whose config.paths is empty and SpriteFrames live in packed import JSON. */
-async function createSyntheticCocos2Bundle(rootDir: string) {
-  await mkdir(path.join(rootDir, 'assets/main/native/02'), { recursive: true });
-  await mkdir(path.join(rootDir, 'assets/main/import/06'), { recursive: true });
+async function createSyntheticCocos2Bundle(rootDir: string, bundleDir = 'assets/main', nativeFolder = 'native') {
+  const nativePath = path.join(bundleDir, nativeFolder, '02');
+  await mkdir(path.join(rootDir, nativePath), { recursive: true });
+  await mkdir(path.join(rootDir, bundleDir, 'import/06'), { recursive: true });
   await writeFile(path.join(rootDir, 'cocos2d-js-min.js'), '// cocos 2.x runtime\n');
-  await writeFile(path.join(rootDir, 'assets/main/config.json'), JSON.stringify({ uuids: ['02/B1J4CpIn4ooMDaMEX8S'], paths: {} }));
+  await writeFile(path.join(rootDir, bundleDir, 'config.json'), JSON.stringify({ uuids: ['02/B1J4CpIn4ooMDaMEX8S'], paths: {} }));
 
   const texUuid = decodeCocosUuid('02/B1J4CpIn4ooMDaMEX8S');
   const atlasPng = await sharp(Buffer.from(
     '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="64"><circle cx="32" cy="32" r="24" fill="#ff5555"/><rect x="72" y="12" width="40" height="40" rx="8" fill="#55aaff"/></svg>',
   )).png().toBuffer();
-  await writeFile(path.join(rootDir, `assets/main/native/${texUuid.slice(0, 2)}/${texUuid}.png`), atlasPng);
+  const assetPath = path.join(nativePath, `${texUuid}.png`);
+  await writeFile(path.join(rootDir, assetPath), atlasPng);
   await writeFile(
-    path.join(rootDir, 'assets/main/import/06/06384c5da.json'),
+    path.join(rootDir, bundleDir, 'import/06/06384c5da.json'),
     JSON.stringify([
       1,
       ['02/B1J4CpIn4ooMDaMEX8S'],
@@ -163,7 +173,7 @@ async function createSyntheticCocos2Bundle(rootDir: string) {
       ],
     ]),
   );
-  return { texUuid };
+  return { assetPath };
 }
 
 test('decodeCocosUuid decodes Cocos 3.x (22-char + subasset), 2.x (22/23-char), and 36-char UUIDs', () => {
@@ -255,13 +265,31 @@ test('inspectCocosGameAssets recovers packed SpriteFrame atlas names in Cocos 2.
   }
 });
 
+test('Cocos 2.x raw assets retain atlas metadata and participate in batch styling', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'om-cocos-raw-assets-'));
+  try {
+    const { assetPath } = await createSyntheticCocos2Bundle(root, 'res', 'raw-assets');
+    const inspected = await inspectCocosGameAssets({ gameDir: root, generateContactSheet: false });
+    assert.equal(inspected.assets.length, 1);
+    assert.equal(inspected.assets[0].path, assetPath.split(path.sep).join('/'));
+    assert.equal(inspected.assets[0].isSpriteSheet, true);
+    const styled = await stylizeCocosGameAssets({ gameDir: root, stylePreset: 'meme-doodle' });
+    assert.equal(styled.totalStylized, 1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('end-to-end lossless Cocos reskin preserves dimensions, alpha silhouettes, runtime, and passes validate', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'om-cocos-reskin-e2e-'));
   const templatesDir = path.join(root, 'templates');
   const workspace = path.join(root, 'workspace');
   try {
-    await createSyntheticCocos3Template(templatesDir, 'synthetic-screw-3x');
+    const { dir: templateDir } = await createSyntheticCocos3Template(templatesDir, 'synthetic-screw-3x');
+    const templateBefore = await snapshotFiles(templateDir);
     const service = new GameProjects(workspace, templatesDir);
+    const sourceInspection = await service.cocosAssets('synthetic-screw-3x', { action: 'inspect' });
+    assert.equal(sourceInspection.contactSheetPath, null);
     const remixed = await service.remix('synthetic-screw-3x');
     const gameId = remixed.game.id;
     assert.equal(remixed.game.reskinnable, false);
@@ -272,8 +300,7 @@ test('end-to-end lossless Cocos reskin preserves dimensions, alpha silhouettes, 
     assert.ok(tool);
     validateInput(tool.inputSchema, { id: gameId, action: 'inspect' });
     validateInput(tool.inputSchema, { id: gameId, action: 'stylize_batch', stylePreset: 'meme-doodle' });
-    assert.equal(gameToolAnnotations('openmotion_game_cocos_assets', { id: gameId, action: 'inspect' })?.readOnlyHint, true);
-    assert.equal(gameToolAnnotations('openmotion_game_cocos_assets', { id: gameId, action: 'replace' })?.readOnlyHint, false);
+    assert.equal(tool.annotations.readOnlyHint, false);
 
     // Snapshot Cocos runtime & prefab hashes before reskin
     const gameDir = (await service.locate(gameId, true)).dir;
@@ -427,6 +454,7 @@ test('end-to-end lossless Cocos reskin preserves dimensions, alpha silhouettes, 
       service.cocosAssets('synthetic-screw-3x', { action: 'stylize_batch', stylePreset: 'meme-doodle' }),
       /Game not found/,
     );
+    assert.deepEqual(await snapshotFiles(templateDir), templateBefore, 'Reskin must leave every source template file unchanged');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

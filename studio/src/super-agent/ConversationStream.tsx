@@ -66,6 +66,7 @@ import {
   buildGameReskinContextTags,
   buildGameReskinHiddenInstructions,
   buildGameReskinUserPrompt,
+  createGameReskinDraft,
   buildGameUserPrompt,
   isBuiltInTemplateCopyInstruction,
   planRemixCopySend,
@@ -77,6 +78,7 @@ import {
   toGameResourceAttachment,
   type GameReskinSubmission,
 } from '../motion/game/gameSuperAgent';
+import { reportGameCreate } from '../motion/game/gameTracking';
 import type { AppToast } from '../utils/studioHelpers';
 import { GameReskinDrawer } from './GameReskinDrawer';
 import { gatewayRequest } from '../motion/gatewayClient';
@@ -1279,6 +1281,24 @@ export function ConversationStream({
         const selectedTemplate = pickedTemplate?.multiplayer ? null : pickedTemplate;
         setScaffoldingGame(true);
         let gameScaffoldSent = false;
+        const trackedCreate = {
+          ...(selectedTemplate ? { source: selectedTemplate } : {}),
+          brief: {
+            genre: activeModeOptions.gameGenre ?? selectedTemplate?.genre ?? null,
+            style: activeModeOptions.gameStyle ?? selectedTemplate?.style ?? null,
+            setting: activeModeOptions.gameSetting ?? selectedTemplate?.setting ?? null,
+            orientation: (
+              activeModeOptions.gameOrientation
+              ?? (selectedTemplate?.external
+                ? (isPlayableAd(activeModeOptions) ? 'portrait' : selectedTemplate.orientation ?? 'landscape')
+                : effectiveGameOrientation(activeModeOptions) ?? selectedTemplate?.orientation ?? 'landscape')
+            ) as 'landscape' | 'portrait',
+            multiplayer: false,
+            playableAd: isPlayableAd(activeModeOptions),
+            hasPrompt: Boolean(snapText.trim()),
+          },
+        };
+        const createRoute = selectedTemplate ? 'remix' as const : 'brief' as const;
         try {
           const localRemixOverrides = selectedTemplate && !selectedTemplate.external
             ? {
@@ -1314,6 +1334,7 @@ export function ConversationStream({
                       playableAd: isPlayableAd(activeModeOptions),
                     },
               );
+          reportGameCreate(createRoute, { game: created.game, handoff: 'super_agent' }, trackedCreate);
           rememberInstruction(created.game.id, created.agentInstruction);
           const displayTitle = localizedGameTitle(created.game, locale);
           const ready = created.game.status === 'ready' || created.game.status === 'published';
@@ -1400,11 +1421,12 @@ export function ConversationStream({
             restoreComposerDraft(draftSnapshot);
           }
           return;
-        } catch {
+        } catch (error) {
           if (gameScaffoldSent) {
             restoreComposerDraft(draftSnapshot);
             return;
           }
+          reportGameCreate(createRoute, { error: error instanceof TypeError ? 'service_unavailable' : 'rejected' }, trackedCreate);
           // Fall back to prompt prefix when offline or local game service is unavailable.
         } finally {
           setScaffoldingGame(false);
@@ -1634,22 +1656,7 @@ export function ConversationStream({
     submittingRef.current = true;
     setSubmittingReskin(true);
     try {
-      const overrides = submission.preset
-        ? {
-            style: submission.preset.style,
-            setting: submission.preset.setting,
-          }
-        : undefined;
-      const created = submission.template.external
-        ? await gameApi.create({
-            prompt: communityRemixPrompt(submission.template),
-            genre: submission.template.genre,
-            style: submission.preset?.style ?? submission.template.style,
-            setting: submission.preset?.setting ?? submission.template.setting,
-            multiplayer: false,
-            orientation: submission.template.orientation ?? 'landscape',
-          })
-        : await gameApi.remix(submission.template.id, overrides);
+      const created = await createGameReskinDraft(submission);
       rememberInstruction(created.game.id, created.agentInstruction);
       const displayTitle = localizedGameTitle(created.game, locale);
       const ready = created.game.status === 'ready' || created.game.status === 'published';

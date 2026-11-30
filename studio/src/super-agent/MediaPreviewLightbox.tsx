@@ -69,10 +69,10 @@ export type InlineAudioPlayerState = {
   hasProgress: boolean;
   progressPct: number;
   toggle: () => Promise<void>;
-  seek: (nextSeconds: number) => void;
+  seek: (nextSeconds: number, options?: { play?: boolean }) => void;
   audioProps: {
     onPlay: () => void;
-    onPause: () => void;
+    onPause: (event: SyntheticEvent<HTMLAudioElement>) => void;
     onEnded: () => void;
     onLoadedMetadata: (event: SyntheticEvent<HTMLAudioElement>) => void;
     onDurationChange: (event: SyntheticEvent<HTMLAudioElement>) => void;
@@ -87,20 +87,36 @@ export type InlineAudioPlayerState = {
 export function useInlineAudioPlayer(options: {
   artifactId: string;
   enabled: boolean;
+  initialDuration?: number;
+  autoPlay?: boolean;
   onFallbackOpen?: () => void;
   onPlaybackError?: () => void;
 }): InlineAudioPlayerState {
-  const { artifactId, enabled, onFallbackOpen, onPlaybackError } = options;
+  const { artifactId, enabled, initialDuration, autoPlay = false, onFallbackOpen, onPlaybackError } = options;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState(() => (
+    typeof initialDuration === 'number' && Number.isFinite(initialDuration) && initialDuration > 0
+      ? initialDuration
+      : 0
+  ));
 
   useEffect(() => {
     setPlaying(false);
     setTime(0);
-    setDuration(0);
+    setDuration(
+      typeof initialDuration === 'number' && Number.isFinite(initialDuration) && initialDuration > 0
+        ? initialDuration
+        : 0,
+    );
   }, [artifactId, enabled]);
+
+  useEffect(() => {
+    if (typeof initialDuration === 'number' && Number.isFinite(initialDuration) && initialDuration > 0) {
+      setDuration(prev => (prev > 0 ? prev : initialDuration));
+    }
+  }, [initialDuration]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -119,6 +135,14 @@ export function useInlineAudioPlayer(options: {
     };
   }, [artifactId, enabled]);
 
+  useEffect(() => {
+    if (!enabled || !autoPlay) return;
+    const el = audioRef.current;
+    if (!el) return;
+    window.dispatchEvent(new CustomEvent<string>(INLINE_AUDIO_EVENT, { detail: artifactId }));
+    void el.play().catch(() => {});
+  }, [artifactId, autoPlay, enabled]);
+
   const toggle = useCallback(async () => {
     const el = audioRef.current;
     if (!enabled || !el) {
@@ -128,6 +152,14 @@ export function useInlineAudioPlayer(options: {
     if (!el.paused) {
       el.pause();
       return;
+    }
+    if (el.ended || (Number.isFinite(el.duration) && el.duration > 0 && el.currentTime >= el.duration - 0.02)) {
+      try {
+        el.currentTime = 0;
+      } catch {
+        /* ignore reset errors before metadata loads */
+      }
+      setTime(0);
     }
     window.dispatchEvent(new CustomEvent<string>(INLINE_AUDIO_EVENT, { detail: artifactId }));
     try {
@@ -142,7 +174,7 @@ export function useInlineAudioPlayer(options: {
     }
   }, [artifactId, enabled, onFallbackOpen, onPlaybackError]);
 
-  const seek = useCallback((nextSeconds: number) => {
+  const seek = useCallback((nextSeconds: number, seekOptions?: { play?: boolean }) => {
     const el = audioRef.current;
     if (!el || !Number.isFinite(nextSeconds)) return;
     const maxTime = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration;
@@ -153,7 +185,11 @@ export function useInlineAudioPlayer(options: {
       /* ignore seek errors before metadata loads */
     }
     setTime(clamped);
-  }, [duration]);
+    if (seekOptions?.play && el.paused) {
+      window.dispatchEvent(new CustomEvent<string>(INLINE_AUDIO_EVENT, { detail: artifactId }));
+      void el.play().catch(() => {});
+    }
+  }, [artifactId, duration]);
 
   const syncDuration = useCallback((event: SyntheticEvent<HTMLAudioElement>) => {
     const dur = event.currentTarget.duration;
@@ -173,7 +209,12 @@ export function useInlineAudioPlayer(options: {
     seek,
     audioProps: {
       onPlay: () => setPlaying(true),
-      onPause: () => setPlaying(false),
+      onPause: event => {
+        setPlaying(false);
+        if (event.currentTarget.ended) {
+          setTime(0);
+        }
+      },
       onEnded: () => {
         setPlaying(false);
         setTime(0);
@@ -181,8 +222,13 @@ export function useInlineAudioPlayer(options: {
       onLoadedMetadata: syncDuration,
       onDurationChange: syncDuration,
       onTimeUpdate: event => {
-        setTime(event.currentTarget.currentTime);
+        const target = event.currentTarget;
         syncDuration(event);
+        if (target.ended) {
+          setTime(0);
+          return;
+        }
+        setTime(target.currentTime);
       },
     },
   };
