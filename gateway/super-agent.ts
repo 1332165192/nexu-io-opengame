@@ -90,10 +90,10 @@ import { resolveProviderSetupEntry, type ProviderSetupEntry } from '../shared/wo
 import { getWorkflow, workflowNames, workflowSections } from '../shared/workflow.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { accountMediaState } from './account-media.ts';
-import { normalizeAgentModels } from './agent-discovery.ts';
+import { adoptAgentProcess, agentInvocation, normalizeAgentModels } from './agent-discovery.ts';
 import { agentRuntimesFor, isLocalDirectEnabled } from './agent-runtimes.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
-import { AssetAgentRpc } from './asset-chat.ts';
+import { AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
 import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
 import { acquireCatalogFile, catalogDimension, catalogQuery } from './model-catalog.ts';
@@ -1162,8 +1162,11 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
     ...(reasoning && reasoning !== 'default' ? ['--effort', reasoning] : []),
     ...(threadId ? ['--resume', threadId] : []),
   ];
+  // Windows npm installs expose claude.cmd, which Node refuses to spawn directly (spawn EINVAL).
+  const command = await agentInvocation(bin, args, { allowShell: true });
+  signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(bin, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
     let buffer = '';
     let stderr = '';
     let settled = false;
@@ -1968,7 +1971,8 @@ export class SuperAgentConversations {
   }
 
   private autoPresentDevServerSync(active: ActiveSuperAgentChat, text: string, ownOrigin?: string): { id?: string; changed: boolean } {
-    if (!text) return { changed: false };
+    // Game Studio uses its managed game preview. Shell output can contain short-lived playtest servers.
+    if (!text || active.chat.intent === 'game') return { changed: false };
     const url = extractLocalDevServerUrl(text, ownOrigin);
     if (!url) return { changed: false };
     active.devServerUrls ??= new Set();
@@ -3064,8 +3068,11 @@ export class SuperAgentConversations {
       }
     }
 
+    // Windows npm installs expose codex.cmd, which Node refuses to spawn directly (spawn EINVAL).
+    const command = await agentInvocation(bin, codexAppServerArgs, { allowShell: true });
+    if (active.stopped) return;
     const rpc = new (this.options.rpc ?? AssetAgentRpc)(
-      bin,
+      command.bin,
       cwd,
       message => {
         if (!active.stopped && this.active.get(active.chat.id) === active) {
@@ -3081,6 +3088,8 @@ export class SuperAgentConversations {
           void this.stop(active.chat.id, error.message);
         }
       },
+      command.args,
+      command.spawnOptions,
     );
     active.rpc = rpc;
     const initialized = await rpc.request('initialize', {

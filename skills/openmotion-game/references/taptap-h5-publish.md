@@ -41,6 +41,8 @@ Choosing the TapTap card in the publish panel sends "Publish “<title>” to Ta
 2. Unzip it into one folder named after the game slug. Delete the export's offline-play helpers (`serve.mjs`, `Start-Mac.command`, `Start-Windows.bat`, `PLAY-README.txt`) only when the game's own file list (`GET <origin>/motion-api/games/<gameId>/files`) does not contain them; a file the game ships itself stays. Then zip that folder so the archive root holds only it, with `index.html` directly inside.
 3. Run the preflight in step 5 below on that zip before uploading.
 
+For a user-facing preview, use the existing Game Studio game card or its Studio play URL (`<origin>/motion-api/games/<gameId>/play/`). The Studio preview shows the current project. If you test the exported ZIP with a temporary server, keep that address internal and report the result separately.
+
 For store art, render a 512 × 512 icon and a 1920 × 1080 image with the game name from the cover when your tools can; otherwise ask the user to download the store art from the panel's Store art step and tell you where it is.
 
 
