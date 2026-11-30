@@ -1968,7 +1968,8 @@ export class SuperAgentConversations {
   }
 
   private autoPresentDevServerSync(active: ActiveSuperAgentChat, text: string, ownOrigin?: string): { id?: string; changed: boolean } {
-    if (!text) return { changed: false };
+    // Game Studio uses its managed game preview. Shell output can contain short-lived playtest servers.
+    if (!text || active.chat.intent === 'game') return { changed: false };
     const url = extractLocalDevServerUrl(text, ownOrigin);
     if (!url) return { changed: false };
     active.devServerUrls ??= new Set();
