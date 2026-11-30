@@ -85,11 +85,14 @@ Inspect `version.result.glb` / `version.result.boneNames` (or run `node scripts/
   ```js
   import { createVfxDirector, VfxPreset, TrailRibbon, BeamEffect } from './vendor/VfxKit.js';
 
-  const vfx = createVfxDirector({ scene }).registerAll({
-    sparks: VfxPreset.BULLET_IMPACT, slash: VfxPreset.MELEE_IMPACT,
-    smoke: VfxPreset.IMPACT_DUST, block: VfxPreset.BLOCK_SPARK, ring: VfxPreset.SHOCK_RING,
+  const vfx = createVfxDirector({
+    presets: {
+      sparks: VfxPreset.BULLET_IMPACT, slash: VfxPreset.MELEE_IMPACT,
+      smoke: VfxPreset.IMPACT_DUST, block: VfxPreset.BLOCK_SPARK, ring: VfxPreset.SHOCK_RING,
+    },
   });
-  const trail = new TrailRibbon({ maxPoints: 18, width: 0.35, color: 0x7ce8ff });
+  scene.add(vfx.container);
+  const trail = new TrailRibbon({ segments: 18, width: 0.35, color: 0x7ce8ff });
   scene.add(trail.object3D);
   // On hit: vfx.play('sparks', { position: [x, y, z], count: 14 });
   // Each frame: vfx.update(dt, camera); trail.push(bladeTipVec3, camera);

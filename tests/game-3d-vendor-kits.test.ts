@@ -29,7 +29,10 @@ test('VfxKit runs pooled particles, beams, and trail ribbons headlessly against 
   camera.position.set(0, 2, 6);
   camera.updateMatrixWorld(true);
 
-  const director = createVfxDirector({ scene, presets: VfxPreset });
+  const director = createVfxDirector({ presets: VfxPreset });
+  scene.add(director.container);
+  assert.equal(director.container.parent, scene, 'VfxDirector container must be attached to the scene graph');
+  assert.ok(director.container.children.length > 0, 'Registered VFX systems must be mounted inside director.container');
   director.play('BLOCK_SPARK', { position: [0, 1, 0], count: 16 });
   director.play('SMOKE_PLUME', { position: [1, 0.5, 0], count: 8 });
   director.update(0.05, camera);
@@ -54,7 +57,8 @@ test('VfxKit runs pooled particles, beams, and trail ribbons headlessly against 
   assert.equal(beam.getState().activeCount, 0);
   beam.dispose();
 
-  const trail = new TrailRibbon({ maxPoints: 12, width: 0.25 });
+  const trail = new TrailRibbon({ segments: 12, width: 0.25 });
+  assert.equal(trail.segments, 12, 'TrailRibbon must apply the segments option');
   scene.add(trail.object3D);
   trail.reset(new THREE.Vector3(0, 1, 0));
   trail.push(new THREE.Vector3(0.5, 1.1, -0.5), camera);
@@ -267,4 +271,55 @@ export { createVfxDirector, VfxPreset, CollisionProbe, FeedbackController, Camer
     const validation = await service.validate(game.id);
     assert.equal(validation.passed, true, JSON.stringify(validation.diagnostics));
     assert.equal(validation.diagnostics.length, 0);
+  }));
+
+test('validate triggers 3D kinematics advisories when a non-3d game imports any vendor/*.js kit', () =>
+  withWorkspace(async (_workspace, service) => {
+    const visualKitSource = await readFile(path.resolve('templates/game-kits/vendor/VisualKit.js'), 'utf8');
+    const createClientWithSnap = (vendorImport: string) => `
+import * as kit from '${vendorImport}';
+export function updateBones(sk, rest) {
+  sk['mixamorig:RightArm'].quaternion.copy(rest['mixamorig:RightArm']);
+  return kit;
+}`;
+
+    const visualOnly = await service.create({
+      prompt: 'Minimal arena prototype',
+      genre: 'shooter',
+      style: null,
+      setting: null,
+      multiplayer: false,
+    });
+    assert.notEqual(visualOnly.game.style, '3d');
+    await service.write(visualOnly.game.id, [
+      { path: 'vendor/VisualKit.js', content: visualKitSource },
+      { path: 'index.html', content: '<!doctype html><canvas id="game"></canvas><script type="module" src="./client.js"></script>' },
+      { path: 'client.js', content: createClientWithSnap('./vendor/VisualKit.js') },
+    ]);
+    const visualValidation = await service.validate(visualOnly.game.id);
+    assert.equal(visualValidation.passed, true, JSON.stringify(visualValidation.diagnostics));
+    assert.ok(
+      visualValidation.warnings.some((warning) => /3D kinematics risk in client\.js:.*quaternion\.copy/i.test(warning)),
+      `Expected 3D kinematics warning when importing only vendor/VisualKit.js, got: ${JSON.stringify(visualValidation.warnings)}`,
+    );
+
+    const customKit = await service.create({
+      prompt: 'Minimal arena prototype with future vendor helper',
+      genre: 'shooter',
+      style: null,
+      setting: null,
+      multiplayer: false,
+    });
+    assert.notEqual(customKit.game.style, '3d');
+    await service.write(customKit.game.id, [
+      { path: 'vendor/FutureKit.js', content: 'export const version = 1;\n' },
+      { path: 'index.html', content: '<!doctype html><canvas id="game"></canvas><script type="module" src="./client.js"></script>' },
+      { path: 'client.js', content: createClientWithSnap('./vendor/FutureKit.js') },
+    ]);
+    const customValidation = await service.validate(customKit.game.id);
+    assert.equal(customValidation.passed, true, JSON.stringify(customValidation.diagnostics));
+    assert.ok(
+      customValidation.warnings.some((warning) => /3D kinematics risk in client\.js:.*quaternion\.copy/i.test(warning)),
+      `Expected 3D kinematics warning when importing a generic vendor/*.js kit, got: ${JSON.stringify(customValidation.warnings)}`,
+    );
   }));
