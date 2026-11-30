@@ -480,25 +480,7 @@ const EPIC_HERO_CARDS: EpicGameCover[] = [
   { id: 'sea-of-stars', src: seaOfStarsArt },
 ];
 
-function MoneyGameCoverGallery() {
-  const { t } = useI18n();
-  return (
-    <div className="om-sa-game-cover-grid">
-      {MONEY_HERO_COLUMNS.map(column => (
-        <div className="om-sa-game-cover-column" key={column[0].id}>
-          {column.map(card => (
-            <figure key={card.id} className="om-sa-game-hero-cover" data-cover-id={card.id}>
-              <img src={card.src} alt="" />
-              {card.genre && <figcaption>{t(card.genre)}</figcaption>}
-            </figure>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function EpicGameCoverStage() {
+function useGameHeroPlayback() {
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const visible = useNearViewport(stage, '0px');
   const [allowPlayback, setAllowPlayback] = useState(false);
@@ -513,17 +495,44 @@ function EpicGameCoverStage() {
       reducedMotion?.removeEventListener('change', syncPlayback);
     };
   }, []);
+  return { setStage, canPlay: visible && allowPlayback };
+}
+
+function GameHeroHighlight({ id }: { id: string }) {
+  const clip = gamePreviewUrl(`hero-${id}`);
+  return clip ? <AssetHoverVideo src={clip} className="om-sa-game-highlight" /> : null;
+}
+
+function MoneyGameCoverGallery() {
+  const { t } = useI18n();
+  const { setStage, canPlay } = useGameHeroPlayback();
+  return (
+    <div className="om-sa-game-cover-grid" ref={setStage}>
+      {MONEY_HERO_COLUMNS.map(column => (
+        <div className="om-sa-game-cover-column" key={column[0].id}>
+          {column.map(card => (
+            <figure key={card.id} className="om-sa-game-hero-cover" data-cover-id={card.id}>
+              <img src={card.src} alt="" />
+              {canPlay && <GameHeroHighlight id={card.id} />}
+              {card.genre && <figcaption>{t(card.genre)}</figcaption>}
+            </figure>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function EpicGameCoverStage() {
+  const { setStage, canPlay } = useGameHeroPlayback();
   return (
     <div className="om-sa-game-cover-stage" ref={setStage} aria-hidden="true">
-      {EPIC_HERO_CARDS.map(card => {
-        const clip = gamePreviewUrl(`hero-${card.id}`);
-        return (
-          <figure key={card.id} className="om-sa-game-hero-cover">
-            <img src={card.src} alt="" style={{ objectPosition: card.focus }} />
-            {visible && allowPlayback && clip && <AssetHoverVideo src={clip} className="om-sa-game-highlight" />}
-          </figure>
-        );
-      })}
+      {EPIC_HERO_CARDS.map(card => (
+        <figure key={card.id} className="om-sa-game-hero-cover">
+          <img src={card.src} alt="" style={{ objectPosition: card.focus }} />
+          {canPlay && <GameHeroHighlight id={card.id} />}
+        </figure>
+      ))}
     </div>
   );
 }
