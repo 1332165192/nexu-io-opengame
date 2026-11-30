@@ -253,6 +253,8 @@ export function ConversationStream({
   onChangeRequestedMode,
   onPlayGame,
   onDeployGame,
+  onRemixGame,
+  latestRemixedGame = null,
   onSurpriseMe,
   onPreloadGameFeed,
   surprisePreviewCovers,
@@ -331,6 +333,8 @@ export function ConversationStream({
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
   onPlayGame?: (game: GameCard) => void;
   onDeployGame?: (game: GameCard) => void;
+  onRemixGame?: (game: GameCard) => void | Promise<GameCard | null | void>;
+  latestRemixedGame?: GameCard | null;
   onSurpriseMe?: () => void;
   onPreloadGameFeed?: () => void;
   surprisePreviewCovers?: string[];
@@ -1856,6 +1860,8 @@ export function ConversationStream({
               onToggleAttachment={toggleResourceAttachment}
               onPlayGame={onPlayGame}
               onDeployGame={onDeployGame}
+              onRemixGame={onRemixGame}
+              latestRemixedGame={latestRemixedGame}
               onSurpriseMe={onSurpriseMe}
               onPreloadGameFeed={onPreloadGameFeed}
               surprisePreviewCovers={surprisePreviewCovers}

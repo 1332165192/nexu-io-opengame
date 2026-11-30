@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { GitHubMark } from '../../../../packages/design-system/react/GitHubMark';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 
-export type FeedNudgeTone = 'like' | 'github' | 'accent' | 'neutral';
+export type FeedNudgeTone = 'like' | 'github' | 'accent' | 'campaign' | 'neutral';
 
 export interface FeedNudgeItem {
   id: string;
@@ -15,6 +15,7 @@ export interface FeedNudgeItem {
   tone: FeedNudgeTone;
   href?: string;
   onAction?: () => void;
+  onLinkClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
   ariaLabel?: string;
 }
 
@@ -105,6 +106,10 @@ export function GameFeedNudgeCarousel({
           target="_blank"
           rel="noopener noreferrer"
           aria-label={activeItem.ariaLabel ?? activeItem.label}
+          onClick={activeItem.onLinkClick}
+          onAuxClick={event => {
+            if (event.button === 1) activeItem.onLinkClick?.(event);
+          }}
         >
           {slideContent}
         </a>

@@ -27,6 +27,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { CreativeNavigation, type CreativeNavigationProps } from './CreativeNavigation';
 import { PricingEntry } from './PricingEntry';
+import { SourceUpdateNotice } from './SourceUpdateNotice';
 import { StartEntry } from './StartEntry';
 import { BalanceMenuItem, quotaShare } from './BalanceEntry';
 import { notifyProvidersChanged } from './useProviderDirectory';
@@ -162,6 +163,7 @@ export function ApplicationHeader({
       )}
       {!signedInHub && <PricingEntry trackingPage={navigation.trackingPage} />}
       {signedInHub && <ProductionCampaignBadge />}
+      <SourceUpdateNotice onNotify={onNotify} />
       <MessageCenterPopover />
       <ApplicationAccountMenu settings={settings} openSettings={openSettings} trackingPage={navigation.trackingPage} />
       {desktopChrome?.customWindowControls && desktopBridge && (
