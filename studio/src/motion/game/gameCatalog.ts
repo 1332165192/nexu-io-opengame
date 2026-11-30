@@ -70,6 +70,8 @@ for (const item of (Object.values(moreGameFiles)[0] ?? []).filter(item => item.u
   communityGames.push({ ...game, plays: 0, style: item.style ?? game.style, i18n: item.zh ? { 'zh-CN': { title: item.zh.title, description: item.zh.description } } : undefined });
   moreViews.set(game.id, item.views?.value ?? 0);
 }
+/** Views on each social-media game's original X post (2026-11-20), read by the leaderboards. */
+export const communityPostViews: ReadonlyMap<string, number> = moreViews;
 // One ranking for every social-media game: views on the creator's original X post (2026-11-20).
 communityGames.sort((a, b) => (moreViews.get(b.id) ?? 0) - (moreViews.get(a.id) ?? 0));
 // Only games that play inside OpenMotion are listed; ones that run solely on the creator's site are left out for now.

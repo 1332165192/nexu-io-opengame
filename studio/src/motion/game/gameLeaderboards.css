@@ -1,0 +1,35 @@
+/* Leaderboards: side-by-side ranked columns, one per dimension. Columns share the width on wide screens and scroll
+   sideways with snapping on narrow ones; each column is a borderless tonal surface. */
+.om-game-boards { display: grid; gap: var(--motion-space-12); min-width: 0; }
+.om-game-boards-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--motion-space-4) var(--motion-space-12); }
+.om-game-boards-header h2 { display: flex; align-items: center; gap: var(--motion-space-8); margin: 0; }
+.om-game-boards-header p { margin: 0; font-size: var(--motion-text-sm); }
+.om-game-boards-scroll { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: var(--motion-space-12);
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: thin; padding-block-end: var(--motion-space-4); }
+.om-game-board { display: grid; align-content: start; gap: var(--motion-space-4); min-width: 0; padding: var(--motion-space-12) var(--motion-space-8) var(--motion-space-8);
+  border: 0; border-radius: var(--motion-radius-xl); background: var(--motion-inset); scroll-snap-align: start; }
+.om-game-board-header { display: flex; align-items: center; justify-content: space-between; gap: var(--motion-space-8); padding-inline: var(--motion-space-8); }
+.om-game-board-header h3 { display: flex; align-items: center; gap: var(--motion-space-6); margin: 0; min-width: 0; font-size: var(--motion-text-body); font-weight: var(--motion-weight-semibold); white-space: nowrap; }
+.om-game-board[data-board="hot"] .om-game-board-header svg, .om-game-board[data-board="origin_earn"] .om-game-board-header svg { color: var(--motion-warning); }
+.om-game-board-mock { flex-shrink: 0; padding: var(--motion-space-2) var(--motion-space-8); border-radius: var(--motion-radius-full);
+  background: color-mix(in srgb, var(--motion-warning) 14%, transparent); color: var(--motion-warning); font-size: var(--motion-text-xs); font-weight: var(--motion-weight-medium); white-space: nowrap; cursor: help; }
+.om-game-board-mock:focus-visible { outline: 1px solid var(--motion-accent); outline-offset: 2px; }
+.om-game-board-formula { margin: 0 0 var(--motion-space-4); padding-inline: var(--motion-space-8); color: var(--motion-muted); font-size: var(--motion-text-xs); line-height: 1.4; min-height: 2.8em; }
+.om-game-board-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.om-game-board-row { display: grid; grid-template-columns: 20px 40px minmax(0, 1fr); align-items: center; gap: var(--motion-space-8); width: 100%;
+  min-height: 52px; padding: var(--motion-space-6) var(--motion-space-8); border: 0; border-radius: var(--motion-radius-lg); background: transparent;
+  color: var(--motion-text); font: inherit; text-align: start; cursor: pointer; transition: background-color var(--motion-duration-fast) var(--motion-ease-out); }
+.om-game-board-row:hover { background: var(--motion-hover); }
+.om-game-board-row:focus-visible { outline: 1px solid var(--motion-accent); outline-offset: -1px; }
+.om-game-board-rank { color: var(--motion-dim); font-size: var(--motion-text-sm); font-weight: var(--motion-weight-semibold); font-variant-numeric: tabular-nums; text-align: center; }
+.om-game-board-row[data-top] .om-game-board-rank { color: var(--motion-warning); font-weight: var(--motion-weight-bold); }
+.om-game-board-thumb { width: 40px; height: 40px; overflow: hidden; border-radius: var(--motion-radius-md); background: var(--motion-panel); }
+.om-game-board-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.om-game-board-name { display: grid; min-width: 0; gap: 1px; }
+.om-game-board-name strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--motion-text-sm); font-weight: var(--motion-weight-medium); }
+.om-game-board-metric { overflow: hidden; color: var(--motion-muted); font-size: var(--motion-text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; text-overflow: ellipsis; }
+.om-game-board[data-data="mock"] .om-game-board-metric { color: var(--motion-dim); }
+@media (max-width: 720px) {
+  .om-game-boards-scroll { grid-auto-columns: 84%; }
+}
+@media (prefers-reduced-motion: reduce) { .om-game-board-row { transition: none; } }

@@ -18,6 +18,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData';
 import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
+import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
 import {
   bundledGames,
@@ -1959,6 +1960,10 @@ export function ModeResourceShowcase({
         </div>
         )}
       </div>
+
+      {mode.id === 'game' && gameCatalogSettled && (
+        <GameLeaderboards games={gameCatalog} getTitle={game => localizedGameTitle(game, locale)} onOpen={playShowcaseGame} />
+      )}
 
       {mode.id !== 'coding' && (
       <section ref={showcaseSectionRef} className="om-sa-showcase-panel" aria-labelledby={templateHeadingId}>

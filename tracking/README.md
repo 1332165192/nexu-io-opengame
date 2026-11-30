@@ -722,6 +722,13 @@ Game detail openings report `surface_view` (`area=game_detail`, `element=detail`
 `open_trailer_project`), and Assets game entries report `ui_click` (`page_name=assets`, `area=assets_library`,
 `element=open_game|view_all_games|open_game_studio`).
 
+The market leaderboards (side-by-side ranked columns above the templates) report `surface_view`
+(`area=game_leaderboard`, `element=leaderboard`) once per column per visit when at least half of the column is on
+screen for a second, and `ui_click` (`area=game_leaderboard`, `element=open_game`) with the game fields when a ranked
+game is opened. Both carry `leaderboard_id` (`new`, `social`, `origin_earn`, `hot`, `remix`) and `leaderboard_data`
+(`live` for boards built from real catalogue data, `mock` for boards still showing sample values); the click's
+`position` is the game's 1-based rank in that column. Analyses must exclude or separate `leaderboard_data=mock` clicks.
+
 The shared cloud-share popover (Design, Game and Super Agent artifacts) reports `ui_click`
 (`area=web_publish`, `element=open_publish`) when it opens and one `web_publish_result` per operation: `publish`,
 `resume`, `new_link`, `stop`, a user-initiated `copy_link`, and `sign_in` started from sharing. `copied` marks a publish
