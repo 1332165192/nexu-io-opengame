@@ -85,24 +85,33 @@ const slides: FeaturedSlide[] = [{
 }];
 
 function FeaturedClip({ src, poster, playing }: { src: string; poster: string; playing: boolean }) {
-  const player = useRef<HTMLVideoElement>(null);
+  const player = useRef<HTMLVideoElement | null>(null);
+  const mountedVideo = useRef<HTMLVideoElement | null>(null);
   const [failed, setFailed] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [readySource, setReadySource] = useState<string | null>(null);
   const videoSource = useSkillPreview(src, playing && !failed);
+  const ready = Boolean(videoSource) && readySource === videoSource;
   useEffect(() => {
     const video = player.current;
     if (!video || !videoSource || failed) return;
+    mountedVideo.current = video;
+    if (video.getAttribute('src') !== videoSource) {
+      video.setAttribute('src', videoSource);
+    }
     if (playing) void video.play().catch(() => { /* The poster remains available if autoplay is blocked. */ });
     else video.pause();
   }, [playing, videoSource, failed]);
   useEffect(() => {
-    const video = player.current;
-    return () => {
-      setReady(false);
-      releaseMediaElement(video);
-    };
+    if (!videoSource || failed) {
+      releaseMediaElement(mountedVideo.current);
+      mountedVideo.current = null;
+    }
   }, [videoSource, failed]);
-  return !failed ? (
+  useEffect(() => () => {
+    releaseMediaElement(mountedVideo.current);
+    mountedVideo.current = null;
+  }, []);
+  return videoSource && !failed ? (
     <video
       ref={player}
       src={videoSource}
@@ -113,8 +122,13 @@ function FeaturedClip({ src, poster, playing }: { src: string; poster: string; p
       preload="none"
       aria-hidden="true"
       style={{ opacity: ready ? 1 : 0 }}
-      onPlaying={() => setReady(true)}
-      onError={() => { setReady(false); setFailed(true); }}
+      onPlaying={() => {
+        if (videoSource) setReadySource(videoSource);
+      }}
+      onError={() => {
+        setReadySource(null);
+        setFailed(true);
+      }}
     />
   ) : null;
 }
