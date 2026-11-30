@@ -178,7 +178,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
     id: 'taptap',
     group: 'China',
     name: 'TapTap',
-    effort: 'Package and store art built here · upload in the TapTap developer center',
+    effort: 'The Agent publishes it with TapTap CLI in the conversation · steps also here',
     badge: 'Tap',
     steps: [
       {
@@ -220,7 +220,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
           'Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description',
           'If players can download or play it, TapTap\'s material rules also ask for a gameplay video of 15 seconds or more',
           'Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game',
-          'Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it',
+          'The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link',
         ],
         links: [TAPTAP_CONSOLE, TAPTAP_CLI_DOCS],
         cta: 'I uploaded it',

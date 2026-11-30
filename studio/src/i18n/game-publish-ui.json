@@ -695,7 +695,6 @@
     "Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.": "自动压缩后仍超出上限，可让 Agent 在对话中协助精简大图、音频或 3D 模型。",
     "Still failing after automatic repair. The game may rely on browser APIs unsupported in WeChat Mini Games; ask the Agent in chat to adjust it.": "自动修复后仍存在兼容报错，游戏可能依赖小游戏不支持的浏览器能力，可让 Agent 在对话中协助调整。",
     "TapTap": "TapTap",
-    "Package and store art built here · upload in the TapTap developer center": "包和商店素材在这里生成 · 到 TapTap 开发者中心上传",
     "Verify your developer account and create the game": "完成开发者认证并创建游戏",
     "Only a verified TapTap developer can submit for review, and only you can verify your identity.": "只有完成认证的 TapTap 开发者才能提审，身份认证只能由你本人完成。",
     "Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)": "登录 TapTap 开发者中心，完成开发者认证（个人用身份证，企业用营业执照）",
@@ -714,7 +713,6 @@
     "Uploading needs your TapTap developer account.": "上传需要你的 TapTap 开发者账号。",
     "Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description": "打开「商店 → 商店资料」：上传图标、16:9 宣传图、3 张以上截图，粘贴简介",
     "Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game": "打开「商店 → 小游戏管理 → 包体管理」：点「上传包体」，选 H5 zip，屏幕方向和游戏一致",
-    "Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it": "或者登录 TapTap CLI 后，在对话里让 Agent 帮你上传",
     "Fill in qualifications, then submit for review": "填写资质，再提交审核",
     "TapTap only lets you submit for review yourself.": "TapTap 只能由你本人提审。",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "打开「商店 → 小游戏管理 → 小游戏资质」并填写",
@@ -746,7 +744,10 @@
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "图标边缘大多是黑色；TapTap 不收黑底图标，请换一张画面铺满边缘的封面",
     "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "图标边缘大多是透明；TapTap 不收透明底图标，请换一张画面铺满边缘的封面",
     "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "在「资质认证」里确认是否需要版号（有内购或文字剧情模拟都可能需要）；不需要时，上线状态选「正式上线（试玩版）」或「提供游玩」",
-    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "如果开放下载或试玩，TapTap 素材规范还要求 15 秒以上的实机录屏"
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "如果开放下载或试玩，TapTap 素材规范还要求 15 秒以上的实机录屏",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent 在对话里用 TapTap CLI 帮你上架 · 这里也有分步说明",
+    "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "对话里的 Agent 正在用 TapTap CLI 做这一步；它发来登录链接时，登录授权即可",
+    "Publish “{title}” to TapTap": "把「{title}」上架到 TapTap"
   },
   "ja": {
     "WeChat Mini Game": "WeChat ミニゲーム",
@@ -1444,7 +1445,6 @@
     "Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.": "自動圧縮後も上限を超えています。チャットで Agent に画像・音声・3D モデルの削減を相談してください。",
     "Still failing after automatic repair. The game may rely on browser APIs unsupported in WeChat Mini Games; ask the Agent in chat to adjust it.": "自動修復後もテストに失敗します。WeChat 非対応のブラウザ API を利用している可能性があるため、チャットで Agent に調整を依頼してください。",
     "TapTap": "TapTap",
-    "Package and store art built here · upload in the TapTap developer center": "パッケージとストア素材はここで作成 · TapTap 開発者センターでアップロード",
     "Verify your developer account and create the game": "開発者認証を済ませてゲームを作成",
     "Only a verified TapTap developer can submit for review, and only you can verify your identity.": "審査を申請できるのは認証済みの TapTap 開発者だけで、本人確認はご自身にしかできません。",
     "Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)": "TapTap 開発者センターにサインインし、開発者認証を完了（個人は身分証、法人は営業許可証）",
@@ -1463,7 +1463,6 @@
     "Uploading needs your TapTap developer account.": "アップロードにはご自身の TapTap 開発者アカウントが必要です。",
     "Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description": "「商店 → 商店资料」（ストア → ストア情報）を開き、アイコン、16:9 画像、3 枚以上のスクリーンショットをアップロードし、説明を貼り付け",
     "Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game": "「商店 → 小游戏管理 → 包体管理」（パッケージ管理）を開き、「上传包体」をクリックして H5 zip とゲームと同じ画面の向きを選択",
-    "Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it": "または TapTap CLI にサインイン後、会話で Agent にアップロードを依頼",
     "Fill in qualifications, then submit for review": "資格情報を入力して審査を申請",
     "TapTap only lets you submit for review yourself.": "TapTap の審査申請はご自身でのみ行えます。",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "「商店 → 小游戏管理 → 小游戏资质」（資格情報）を開いて入力",
@@ -1495,7 +1494,10 @@
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "アイコンの縁の大半が黒です。TapTap は黒背景を受け付けないため、端まで絵のあるカバーにしてください",
     "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "アイコンの縁の大半が透明です。TapTap は透明背景を受け付けないため、端まで絵のあるカバーにしてください",
     "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "「资质认证」（資格認証）で版号が必要か確認してください（アプリ内課金や文字ストーリーのシミュレーションがあると必要になる場合があります）。不要なら「正式上线（试玩版）」または「提供游玩」を選択",
-    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "ダウンロードやプレイを提供する場合、TapTap の素材ルールでは 15 秒以上のプレイ動画も必要です"
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "ダウンロードやプレイを提供する場合、TapTap の素材ルールでは 15 秒以上のプレイ動画も必要です",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent が会話で TapTap CLI を使って公開 · 手順はここにも",
+    "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "会話の Agent が TapTap CLI でこの手順を進めています。ログインリンクが届いたらサインインしてください",
+    "Publish “{title}” to TapTap": "「{title}」を TapTap に公開"
   },
   "ko": {
     "WeChat Mini Game": "WeChat 미니게임",
@@ -2193,7 +2195,6 @@
     "Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.": "자동 압축 후에도 제한을 초과합니다. 대화에서 Agent와 함께 큰 이미지·오디오·3D 모델을 줄여 보세요.",
     "Still failing after automatic repair. The game may rely on browser APIs unsupported in WeChat Mini Games; ask the Agent in chat to adjust it.": "자동 복구 후에도 테스트에 실패합니다. WeChat에서 지원하지 않는 브라우저 API를 사용할 수 있으니 대화에서 Agent에게 조정을 요청하세요.",
     "TapTap": "TapTap",
-    "Package and store art built here · upload in the TapTap developer center": "패키지와 스토어 이미지는 여기서 생성 · TapTap 개발자 센터에서 업로드",
     "Verify your developer account and create the game": "개발자 인증을 마치고 게임 만들기",
     "Only a verified TapTap developer can submit for review, and only you can verify your identity.": "심사 제출은 인증된 TapTap 개발자만 할 수 있고, 본인 인증은 직접 해야 합니다.",
     "Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)": "TapTap 개발자 센터에 로그인해 개발자 인증 완료(개인은 신분증, 기업은 사업자 등록증)",
@@ -2212,7 +2213,6 @@
     "Uploading needs your TapTap developer account.": "업로드하려면 본인의 TapTap 개발자 계정이 필요합니다.",
     "Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description": "「商店 → 商店资料」(스토어 → 스토어 정보)에서 아이콘, 16:9 이미지, 스크린샷 3장 이상을 올리고 설명 붙여넣기",
     "Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game": "「商店 → 小游戏管理 → 包体管理」(패키지 관리)에서 「上传包体」를 누르고 H5 zip과 게임과 같은 화면 방향 선택",
-    "Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it": "또는 TapTap CLI에 로그인한 뒤 대화에서 Agent에게 업로드 요청",
     "Fill in qualifications, then submit for review": "자격 정보를 입력한 뒤 심사 제출",
     "TapTap only lets you submit for review yourself.": "TapTap 심사는 본인만 제출할 수 있습니다.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "「商店 → 小游戏管理 → 小游戏资质」(자격 정보)를 열어 입력",
@@ -2244,7 +2244,10 @@
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "아이콘 가장자리 대부분이 검은색입니다. TapTap은 검은색 배경을 받지 않으니 가장자리까지 그림이 있는 커버로 바꾸세요",
     "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "아이콘 가장자리 대부분이 투명입니다. TapTap은 투명 배경을 받지 않으니 가장자리까지 그림이 있는 커버로 바꾸세요",
     "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "「资质认证」(자격 인증)에서 판호가 필요한지 확인하세요(인앱 결제나 텍스트 스토리 시뮬레이션이 있으면 필요할 수 있음). 필요 없으면 「正式上线（试玩版）」 또는 「提供游玩」 선택",
-    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "다운로드나 플레이를 제공하면 TapTap 소재 규정상 15초 이상의 플레이 영상도 필요합니다"
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "다운로드나 플레이를 제공하면 TapTap 소재 규정상 15초 이상의 플레이 영상도 필요합니다",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent가 대화에서 TapTap CLI로 출시 · 단계는 여기에도 있음",
+    "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "대화의 Agent가 TapTap CLI로 이 단계를 진행 중입니다. 로그인 링크가 오면 로그인하세요",
+    "Publish “{title}” to TapTap": "「{title}」을(를) TapTap에 출시"
   },
   "de": {
     "WeChat Mini Game": "WeChat-Minispiel",
@@ -2942,7 +2945,6 @@
     "Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.": "Auch nach automatischer Komprimierung über dem Limit. Bitte den Agent im Chat, große Bilder, Audio- oder 3D-Modelle zu reduzieren.",
     "Still failing after automatic repair. The game may rely on browser APIs unsupported in WeChat Mini Games; ask the Agent in chat to adjust it.": "Schlägt auch nach automatischer Reparatur fehl. Bitte den Agent im Chat, nicht unterstützte Browser-APIs anzupassen.",
     "TapTap": "TapTap",
-    "Package and store art built here · upload in the TapTap developer center": "Paket und Store-Grafiken entstehen hier · Hochladen im TapTap-Entwicklerzentrum",
     "Verify your developer account and create the game": "Entwicklerkonto verifizieren und Spiel anlegen",
     "Only a verified TapTap developer can submit for review, and only you can verify your identity.": "Nur verifizierte TapTap-Entwickler können zur Prüfung einreichen, und nur du kannst deine Identität bestätigen.",
     "Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)": "Melde dich im TapTap-Entwicklerzentrum an und schließe die Entwicklerverifizierung ab (Ausweis für Einzelpersonen, Gewerbeschein für Unternehmen)",
@@ -2961,7 +2963,6 @@
     "Uploading needs your TapTap developer account.": "Zum Hochladen brauchst du dein TapTap-Entwicklerkonto.",
     "Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description": "Öffne „商店 → 商店资料“ (Store → Store-Infos): Icon, 16:9-Bild, mindestens 3 Screenshots hochladen und die Beschreibung einfügen",
     "Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game": "Öffne „商店 → 小游戏管理 → 包体管理“ (Paketverwaltung): auf „上传包体“ klicken, die H5-ZIP und dieselbe Ausrichtung wie das Spiel wählen",
-    "Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it": "Oder melde dich bei der TapTap-CLI an und bitte den Agent im Gespräch, es hochzuladen",
     "Fill in qualifications, then submit for review": "Qualifikationen ausfüllen und zur Prüfung einreichen",
     "TapTap only lets you submit for review yourself.": "Bei TapTap kannst nur du selbst zur Prüfung einreichen.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Öffne „商店 → 小游戏管理 → 小游戏资质“ (Qualifikationen) und fülle sie aus",
@@ -2993,7 +2994,10 @@
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "Die Ränder des Icons sind überwiegend schwarz; TapTap lehnt schwarze Hintergründe ab, nimm ein Cover mit Motiv bis zum Rand",
     "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Die Ränder des Icons sind überwiegend transparent; TapTap lehnt transparente Hintergründe ab, nimm ein Cover mit Motiv bis zum Rand",
     "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Prüfe unter „资质认证“ (Qualifikationen), ob du eine Lizenznummer brauchst (In-App-Käufe oder Textgeschichten-Simulation können eine erfordern); ohne Lizenz wähle „正式上线（试玩版）“ (Testversion) oder „提供游玩“ (spielbar)",
-    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Wenn Spieler es herunterladen oder spielen können, verlangen die TapTap-Grafikregeln auch ein Gameplay-Video von mindestens 15 Sekunden"
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Wenn Spieler es herunterladen oder spielen können, verlangen die TapTap-Grafikregeln auch ein Gameplay-Video von mindestens 15 Sekunden",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Der Agent veröffentlicht es im Gespräch mit der TapTap-CLI · Schritte auch hier",
+    "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "Der Agent im Gespräch erledigt das mit der TapTap-CLI; melde dich an, wenn er dir den Link schickt",
+    "Publish “{title}” to TapTap": "„{title}“ auf TapTap veröffentlichen"
   },
   "fr": {
     "WeChat Mini Game": "Mini-jeu WeChat",
@@ -3691,7 +3695,6 @@
     "Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.": "Toujours au-delà de la limite après compression automatique. Demandez à l’Agent dans le chat d’alléger les images, sons ou modèles 3D.",
     "Still failing after automatic repair. The game may rely on browser APIs unsupported in WeChat Mini Games; ask the Agent in chat to adjust it.": "Toujours en échec après réparation automatique. Demandez à l’Agent dans le chat d’adapter les API navigateur non prises en charge.",
     "TapTap": "TapTap",
-    "Package and store art built here · upload in the TapTap developer center": "Paquet et visuels de la boutique créés ici · à téléverser dans le centre développeur TapTap",
     "Verify your developer account and create the game": "Vérifier votre compte développeur et créer le jeu",
     "Only a verified TapTap developer can submit for review, and only you can verify your identity.": "Seul un développeur TapTap vérifié peut soumettre à la validation, et vous seul pouvez vérifier votre identité.",
     "Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)": "Connectez-vous au centre développeur TapTap et terminez la vérification (pièce d'identité pour un particulier, licence commerciale pour une entreprise)",
@@ -3710,7 +3713,6 @@
     "Uploading needs your TapTap developer account.": "Le téléversement nécessite votre compte développeur TapTap.",
     "Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description": "Ouvrez « 商店 → 商店资料 » (Boutique → Infos boutique) : téléversez l'icône, l'image 16:9, au moins 3 captures, et collez la description",
     "Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game": "Ouvrez « 商店 → 小游戏管理 → 包体管理 » (Gestion des paquets) : cliquez sur « 上传包体 », choisissez le zip H5 et la même orientation que le jeu",
-    "Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it": "Ou connectez-vous à TapTap CLI et demandez à l'Agent dans la conversation de le téléverser",
     "Fill in qualifications, then submit for review": "Remplir les qualifications, puis soumettre à la validation",
     "TapTap only lets you submit for review yourself.": "Sur TapTap, vous seul pouvez soumettre à la validation.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Ouvrez « 商店 → 小游戏管理 → 小游戏资质 » (Qualifications) et remplissez-les",
@@ -3742,7 +3744,10 @@
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "Les bords de l'icône sont surtout noirs ; TapTap refuse les fonds noirs, utilisez une couverture illustrée jusqu'aux bords",
     "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Les bords de l'icône sont surtout transparents ; TapTap refuse les fonds transparents, utilisez une couverture illustrée jusqu'aux bords",
     "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Vérifiez dans « 资质认证 » (Qualifications) si un numéro de licence est nécessaire (achats intégrés ou simulation d'histoire textuelle peuvent l'exiger) ; sinon, choisissez « 正式上线（试玩版） » (version d'essai) ou « 提供游玩 » (jouable)",
-    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Si les joueurs peuvent le télécharger ou y jouer, les règles de TapTap demandent aussi une vidéo de gameplay d'au moins 15 secondes"
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Si les joueurs peuvent le télécharger ou y jouer, les règles de TapTap demandent aussi une vidéo de gameplay d'au moins 15 secondes",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "L'Agent le publie dans la conversation avec TapTap CLI · étapes aussi ici",
+    "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "L'Agent de la conversation s'en charge avec TapTap CLI ; connectez-vous quand il vous envoie le lien",
+    "Publish “{title}” to TapTap": "Publier « {title} » sur TapTap"
   },
   "ru": {
     "WeChat Mini Game": "Мини-игра WeChat",
@@ -4440,7 +4445,6 @@
     "Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.": "Превышение лимита сохраняется после автосжатия. Попросите агента в чате сократить тяжёлые изображения, аудио или 3D-модели.",
     "Still failing after automatic repair. The game may rely on browser APIs unsupported in WeChat Mini Games; ask the Agent in chat to adjust it.": "Тест всё ещё не пройден после автоисправления. Попросите агента в чате адаптировать неподдерживаемые API браузера.",
     "TapTap": "TapTap",
-    "Package and store art built here · upload in the TapTap developer center": "Пакет и графика для магазина создаются здесь · загрузка в центре разработчиков TapTap",
     "Verify your developer account and create the game": "Подтвердите аккаунт разработчика и создайте игру",
     "Only a verified TapTap developer can submit for review, and only you can verify your identity.": "Отправить на проверку может только подтверждённый разработчик TapTap, а подтвердить личность можете только вы.",
     "Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)": "Войдите в центр разработчиков TapTap и пройдите верификацию (паспорт для частных лиц, лицензия для компаний)",
@@ -4459,7 +4463,6 @@
     "Uploading needs your TapTap developer account.": "Для загрузки нужен ваш аккаунт разработчика TapTap.",
     "Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description": "Откройте «商店 → 商店资料» (магазин → данные магазина): загрузите иконку, изображение 16:9, не менее 3 скриншотов и вставьте описание",
     "Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game": "Откройте «商店 → 小游戏管理 → 包体管理» (управление пакетами): нажмите «上传包体», выберите H5 zip и ту же ориентацию, что у игры",
-    "Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it": "Или войдите в TapTap CLI и попросите Agent в разговоре загрузить пакет",
     "Fill in qualifications, then submit for review": "Заполните квалификации и отправьте на проверку",
     "TapTap only lets you submit for review yourself.": "В TapTap отправить на проверку можете только вы.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Откройте «商店 → 小游戏管理 → 小游戏资质» (квалификации) и заполните их",
@@ -4491,7 +4494,10 @@
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "Края иконки в основном чёрные; TapTap не принимает чёрный фон — возьмите обложку с рисунком до краёв",
     "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Края иконки в основном прозрачные; TapTap не принимает прозрачный фон — возьмите обложку с рисунком до краёв",
     "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Проверьте в «资质认证» (квалификации), нужен ли номер лицензии (его могут потребовать встроенные покупки или текстовая сюжетная симуляция); без него выберите «正式上线（试玩版）» (пробная версия) или «提供游玩» (доступна для игры)",
-    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Если игру можно скачать или запустить, правила TapTap также требуют видео геймплея не короче 15 секунд"
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Если игру можно скачать или запустить, правила TapTap также требуют видео геймплея не короче 15 секунд",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent публикует игру в разговоре через TapTap CLI · шаги есть и здесь",
+    "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "Agent в разговоре делает это через TapTap CLI; войдите, когда он пришлёт ссылку",
+    "Publish “{title}” to TapTap": "Опубликовать «{title}» в TapTap"
   },
   "es": {
     "WeChat Mini Game": "Minijuego de WeChat",
@@ -5189,7 +5195,6 @@
     "Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.": "Sigue superando el límite tras la compresión automática. Pide al agente en el chat que ayude a reducir imágenes, audio o modelos 3D pesados.",
     "Still failing after automatic repair. The game may rely on browser APIs unsupported in WeChat Mini Games; ask the Agent in chat to adjust it.": "Sigue fallando tras la reparación automática. Pide al agente en el chat que ajuste las APIs del navegador no compatibles.",
     "TapTap": "TapTap",
-    "Package and store art built here · upload in the TapTap developer center": "Paquete e imágenes de tienda creados aquí · súbelos en el centro de desarrolladores de TapTap",
     "Verify your developer account and create the game": "Verifica tu cuenta de desarrollador y crea el juego",
     "Only a verified TapTap developer can submit for review, and only you can verify your identity.": "Solo un desarrollador verificado de TapTap puede enviar a revisión, y solo tú puedes verificar tu identidad.",
     "Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)": "Inicia sesión en el centro de desarrolladores de TapTap y completa la verificación (documento de identidad para particulares, licencia comercial para empresas)",
@@ -5208,7 +5213,6 @@
     "Uploading needs your TapTap developer account.": "Para subirlo necesitas tu cuenta de desarrollador de TapTap.",
     "Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description": "Abre «商店 → 商店资料» (Tienda → Información): sube el icono, la imagen 16:9, 3 o más capturas y pega la descripción",
     "Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game": "Abre «商店 → 小游戏管理 → 包体管理» (Gestión de paquetes): haz clic en «上传包体», elige el zip H5 y la misma orientación que el juego",
-    "Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it": "O inicia sesión en TapTap CLI y pide al Agent en la conversación que lo suba",
     "Fill in qualifications, then submit for review": "Rellena las cualificaciones y envía a revisión",
     "TapTap only lets you submit for review yourself.": "En TapTap solo tú puedes enviar a revisión.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Abre «商店 → 小游戏管理 → 小游戏资质» (Cualificaciones) y rellénalas",
@@ -5240,7 +5244,10 @@
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "Los bordes del icono son sobre todo negros; TapTap rechaza los fondos negros, usa una portada con arte hasta los bordes",
     "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Los bordes del icono son sobre todo transparentes; TapTap rechaza los fondos transparentes, usa una portada con arte hasta los bordes",
     "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Comprueba en «资质认证» (Cualificaciones) si necesitas número de licencia (las compras integradas o la simulación de historia textual pueden exigirlo); si no, elige «正式上线（试玩版）» (versión de prueba) o «提供游玩» (jugable)",
-    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Si se puede descargar o jugar, las reglas de TapTap también piden un vídeo de juego de 15 segundos o más"
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Si se puede descargar o jugar, las reglas de TapTap también piden un vídeo de juego de 15 segundos o más",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "El Agent lo publica en la conversación con TapTap CLI · pasos también aquí",
+    "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "El Agent de la conversación lo hace con TapTap CLI; inicia sesión cuando te envíe el enlace",
+    "Publish “{title}” to TapTap": "Publicar «{title}» en TapTap"
   },
   "pt-BR": {
     "WeChat Mini Game": "Minijogo do WeChat",
@@ -5938,7 +5945,6 @@
     "Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.": "Ainda acima do limite após a compressão automática. Peça ao agente no chat para reduzir imagens, áudio ou modelos 3D pesados.",
     "Still failing after automatic repair. The game may rely on browser APIs unsupported in WeChat Mini Games; ask the Agent in chat to adjust it.": "Ainda falhando após o reparo automático. Peça ao agente no chat para ajustar APIs do navegador sem suporte no WeChat.",
     "TapTap": "TapTap",
-    "Package and store art built here · upload in the TapTap developer center": "Pacote e imagens da loja criados aqui · envie no centro de desenvolvedores da TapTap",
     "Verify your developer account and create the game": "Verifique sua conta de desenvolvedor e crie o jogo",
     "Only a verified TapTap developer can submit for review, and only you can verify your identity.": "Só um desenvolvedor verificado da TapTap pode enviar para revisão, e só você pode verificar sua identidade.",
     "Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)": "Entre no centro de desenvolvedores da TapTap e conclua a verificação (documento de identidade para pessoas, licença comercial para empresas)",
@@ -5957,7 +5963,6 @@
     "Uploading needs your TapTap developer account.": "Para enviar você precisa da sua conta de desenvolvedor da TapTap.",
     "Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description": "Abra “商店 → 商店资料” (Loja → Informações): envie o ícone, a imagem 16:9, 3 ou mais capturas e cole a descrição",
     "Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game": "Abra “商店 → 小游戏管理 → 包体管理” (Gerenciar pacotes): clique em “上传包体”, escolha o zip H5 e a mesma orientação do jogo",
-    "Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it": "Ou entre na TapTap CLI e peça ao Agent na conversa para enviar",
     "Fill in qualifications, then submit for review": "Preencha as qualificações e envie para revisão",
     "TapTap only lets you submit for review yourself.": "Na TapTap só você pode enviar para revisão.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Abra “商店 → 小游戏管理 → 小游戏资质” (Qualificações) e preencha",
@@ -5989,7 +5994,10 @@
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "As bordas do ícone são quase todas pretas; a TapTap recusa fundo preto, use uma capa com arte até as bordas",
     "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "As bordas do ícone são quase todas transparentes; a TapTap recusa fundo transparente, use uma capa com arte até as bordas",
     "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Confira em “资质认证” (Qualificações) se precisa de número de licença (compras no app ou simulação de história em texto podem exigir); sem ele, escolha “正式上线（试玩版）” (versão de teste) ou “提供游玩” (jogável)",
-    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Se for possível baixar ou jogar, as regras da TapTap também pedem um vídeo de gameplay de 15 segundos ou mais"
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Se for possível baixar ou jogar, as regras da TapTap também pedem um vídeo de gameplay de 15 segundos ou mais",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "O Agent publica na conversa com a TapTap CLI · passos também aqui",
+    "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "O Agent da conversa está fazendo isso com a TapTap CLI; entre quando ele enviar o link",
+    "Publish “{title}” to TapTap": "Publicar “{title}” na TapTap"
   },
   "it": {
     "WeChat Mini Game": "Minigioco WeChat",
@@ -6687,7 +6695,6 @@
     "Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.": "Ancora oltre il limite dopo la compressione automatica. Chiedi all’agente in chat di ridurre immagini, audio o modelli 3D pesanti.",
     "Still failing after automatic repair. The game may rely on browser APIs unsupported in WeChat Mini Games; ask the Agent in chat to adjust it.": "Continua a fallire dopo la riparazione automatica. Chiedi all’agente in chat di adattare le API browser non supportate.",
     "TapTap": "TapTap",
-    "Package and store art built here · upload in the TapTap developer center": "Pacchetto e immagini dello store creati qui · caricali nel centro sviluppatori TapTap",
     "Verify your developer account and create the game": "Verifica l'account sviluppatore e crea il gioco",
     "Only a verified TapTap developer can submit for review, and only you can verify your identity.": "Solo uno sviluppatore TapTap verificato può inviare in revisione, e solo tu puoi verificare la tua identità.",
     "Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)": "Accedi al centro sviluppatori TapTap e completa la verifica (documento d'identità per privati, licenza commerciale per aziende)",
@@ -6706,7 +6713,6 @@
     "Uploading needs your TapTap developer account.": "Per caricare serve il tuo account sviluppatore TapTap.",
     "Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description": "Apri «商店 → 商店资料» (Store → Info store): carica icona, immagine 16:9, almeno 3 screenshot e incolla la descrizione",
     "Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game": "Apri «商店 → 小游戏管理 → 包体管理» (Gestione pacchetti): fai clic su «上传包体», scegli lo zip H5 e lo stesso orientamento del gioco",
-    "Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it": "Oppure accedi a TapTap CLI e chiedi all'Agent nella conversazione di caricarlo",
     "Fill in qualifications, then submit for review": "Compila le qualifiche, poi invia in revisione",
     "TapTap only lets you submit for review yourself.": "Su TapTap puoi inviare in revisione solo tu.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "Apri «商店 → 小游戏管理 → 小游戏资质» (Qualifiche) e compilale",
@@ -6738,7 +6744,10 @@
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "I bordi dell'icona sono per lo più neri; TapTap rifiuta gli sfondi neri, usa una copertina con il disegno fino ai bordi",
     "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "I bordi dell'icona sono per lo più trasparenti; TapTap rifiuta gli sfondi trasparenti, usa una copertina con il disegno fino ai bordi",
     "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "Verifica in «资质认证» (Qualifiche) se serve un numero di licenza (acquisti in-app o simulazione di storia testuale possono richiederlo); senza, scegli «正式上线（试玩版）» (versione di prova) o «提供游玩» (giocabile)",
-    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Se si può scaricare o giocare, le regole TapTap chiedono anche un video di gameplay di almeno 15 secondi"
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Se si può scaricare o giocare, le regole TapTap chiedono anche un video di gameplay di almeno 15 secondi",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "L'Agent lo pubblica nella conversazione con TapTap CLI · passaggi anche qui",
+    "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "L'Agent nella conversazione lo sta facendo con TapTap CLI; accedi quando ti invia il link",
+    "Publish “{title}” to TapTap": "Pubblica «{title}» su TapTap"
   },
   "tr": {
     "WeChat Mini Game": "WeChat Mini Oyunu",
@@ -7436,7 +7445,6 @@
     "Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.": "Otomatik sıkıştırmadan sonra hâlâ sınırı aşıyor. Büyük görsel, ses veya 3D modelleri küçültmesi için sohbette Agent’a sor.",
     "Still failing after automatic repair. The game may rely on browser APIs unsupported in WeChat Mini Games; ask the Agent in chat to adjust it.": "Otomatik onarımdan sonra hâlâ başarısız. Desteklenmeyen tarayıcı API’lerini uyarlaması için sohbette Agent’a sor.",
     "TapTap": "TapTap",
-    "Package and store art built here · upload in the TapTap developer center": "Paket ve mağaza görselleri burada hazırlanır · TapTap geliştirici merkezinde yükleyin",
     "Verify your developer account and create the game": "Geliştirici hesabını doğrulayın ve oyunu oluşturun",
     "Only a verified TapTap developer can submit for review, and only you can verify your identity.": "İncelemeye yalnızca doğrulanmış TapTap geliştiricileri gönderebilir; kimliğinizi yalnızca siz doğrulayabilirsiniz.",
     "Sign in to the TapTap developer center and finish developer verification (ID card for individuals, business license for companies)": "TapTap geliştirici merkezinde oturum açın ve geliştirici doğrulamasını tamamlayın (bireyler için kimlik kartı, şirketler için işletme ruhsatı)",
@@ -7455,7 +7463,6 @@
     "Uploading needs your TapTap developer account.": "Yüklemek için TapTap geliştirici hesabınız gerekir.",
     "Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description": "“商店 → 商店资料” (Mağaza → Mağaza bilgileri) sayfasını açın: simgeyi, 16:9 görseli, en az 3 ekran görüntüsünü yükleyin ve açıklamayı yapıştırın",
     "Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game": "“商店 → 小游戏管理 → 包体管理” (Paket yönetimi) sayfasını açın: “上传包体” düğmesine tıklayın, H5 zip'i ve oyunla aynı yönü seçin",
-    "Or ask the Agent in the conversation to upload it with TapTap CLI after you sign in to it": "Ya da TapTap CLI'de oturum açıp sohbette Agent'tan yüklemesini isteyin",
     "Fill in qualifications, then submit for review": "Yeterlilikleri doldurun, ardından incelemeye gönderin",
     "TapTap only lets you submit for review yourself.": "TapTap'te incelemeye yalnızca siz gönderebilirsiniz.",
     "Open Store, then Mini Game, then Qualifications, and fill them in": "“商店 → 小游戏管理 → 小游戏资质” (Yeterlilikler) sayfasını açıp doldurun",
@@ -7487,6 +7494,9 @@
     "The icon edges are mostly black; TapTap rejects black backgrounds, so use a cover with art to the edges": "Simge kenarları çoğunlukla siyah; TapTap siyah arka planı kabul etmez, kenarlara kadar görsel içeren bir kapak kullanın",
     "The icon edges are mostly transparent; TapTap rejects transparent backgrounds, so use a cover with art to the edges": "Simge kenarları çoğunlukla saydam; TapTap saydam arka planı kabul etmez, kenarlara kadar görsel içeren bir kapak kullanın",
     "Check in Qualifications whether you need a license number (in-app purchases or text story simulation can require one); without one, choose Live (trial version) or Playable": "“资质认证” (Yeterlilikler) bölümünde lisans numarası gerekip gerekmediğini kontrol edin (uygulama içi satın alma veya metin hikâye simülasyonu gerektirebilir); gerekmiyorsa “正式上线（试玩版）” (deneme sürümü) veya “提供游玩” (oynanabilir) seçin",
-    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Oyuncular indirip oynayabiliyorsa TapTap görsel kuralları 15 saniye veya daha uzun bir oynanış videosu da ister"
+    "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Oyuncular indirip oynayabiliyorsa TapTap görsel kuralları 15 saniye veya daha uzun bir oynanış videosu da ister",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent sohbette TapTap CLI ile yayınlar · adımlar burada da var",
+    "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "Sohbetteki Agent bunu TapTap CLI ile yapıyor; bağlantıyı gönderdiğinde giriş yapın",
+    "Publish “{title}” to TapTap": "“{title}” oyununu TapTap'te yayınla"
   }
 }

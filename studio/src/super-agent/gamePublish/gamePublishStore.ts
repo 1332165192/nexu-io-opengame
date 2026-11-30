@@ -7,7 +7,7 @@
  * packages, and WeChat local-service actions (gateway/wechat-minigame.ts).
  */
 import { useSyncExternalStore } from 'react';
-import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, type GamePackageResult, type GamePackageTarget } from './gamePackage';
+import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, taptapFolderName, type GamePackageResult, type GamePackageTarget } from './gamePackage';
 import { buildTaptapStoreArt } from './taptapStoreArt';
 import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
@@ -105,6 +105,8 @@ export interface GamePublishSession {
 }
 
 const sessions = new Map<string, GamePublishSession>();
+/** Games whose TapTap publish was already handed to the Agent in this page session. */
+const taptapHandoffs = new Set<string>();
 const listeners = new Set<() => void>();
 /** Monotonically bumped whenever a platform run starts or cancels, so stale async work can never touch a newer run. */
 const platformRuns = new Map<string, number>();
@@ -437,6 +439,12 @@ export const gamePublishActions = {
       gamePublishActions.startWechat(artifactId);
       return;
     }
+    if (platform.id === 'taptap') {
+      // The Agent publishes with TapTap's CLI in the conversation; the panel keeps the same steps for reference.
+      enterStep(artifactId, platform, 0);
+      gamePublishActions.startTaptapAgent(artifactId);
+      return;
+    }
     if (platform.devTool) {
       update(artifactId, { toolCheck: { toolId: platform.devTool, state: 'missing' } });
       return;
@@ -663,6 +671,36 @@ export const gamePublishActions = {
     if (step.kind === 'package' && step.packageTarget && !targetHasCleanPackage) {
       void gamePublishActions.buildPackage(artifactId);
     }
+  },
+  /**
+   * TapTap: choosing the card hands the whole publish to the Agent in the game's conversation (a new one when the
+   * game has none). The Agent follows skills/openmotion-game/references/taptap-h5-publish.md with TapTap's official
+   * CLI: installs it, sends the sign-in link, creates the game, builds and uploads the H5 package, binds it and fills
+   * the store fields. Sent once per game per page session; choosing TapTap again keeps the existing conversation.
+   */
+  startTaptapAgent(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session || taptapHandoffs.has(artifactId)) return;
+    taptapHandoffs.add(artifactId);
+    const slug = gameSlug(session.gameTitle, session.gameId);
+    const folder = taptapFolderName(slug);
+    const origin = typeof location === 'undefined' ? '' : location.origin;
+    const orientation = session.orientation === 'landscape' ? '0 (landscape)' : session.orientation === 'portrait' ? '1 (portrait)' : 'unknown: ask the user or check the game';
+    update(artifactId, { status: { tone: 'running', key: 'The Agent is guiding you in the conversation' } });
+    queueSuperAgentHandoff({
+      prompt: say('Publish “{title}” to TapTap', { title: session.gameTitle }),
+      hiddenInstructions: [
+        `The user chose TapTap in the publish panel for “${session.gameTitle}” (game ID ${session.gameId}). Publish it on TapTap China with TapTap's official CLI, following the openmotion-game reference references/taptap-h5-publish.md (openmotion_read_workflow(workflow="game", section="taptap")) step by step.`,
+        'Choosing TapTap is the user\'s request to publish there: if taptap-cli is missing, install the official @taptap/cli automatically without asking, then continue.',
+        `Build the H5 package yourself: download ${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/export, unzip it into a folder named ${folder}, delete serve.mjs, Start-Mac.command, Start-Windows.bat and PLAY-README.txt from it, and zip that folder as ${slug}-taptap.zip so the zip root holds only ${folder}/ with index.html directly inside. Screen orientation for the upload: ${orientation}.`,
+        `Store art: build a 512 × 512 icon and a 1920 × 1080 16:9 image from the game cover (${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/play/assets/cover.png or the cover listed by openmotion_game_get), with the game name on the 16:9 image and no other slogans; the description comes from the game metadata (zh-CN first). If you cannot render images, ask the user to download the store art from the publish panel and tell you where it is.`,
+        'Agree the scope once (new game name and category, or the existing app ID), then dry-run and run each write without asking again. Never handle the user\'s codes or tokens, never accept TapTap agreements, never answer qualification facts and never submit for review for the user. Finish by reporting what TapTap returned and what is still missing, exactly as analyze-status returns it.',
+      ].join('\n'),
+      mode: 'game',
+      newChat: !session.chatId,
+      autoSend: true,
+      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+    });
   },
   /** On-demand Agent help for a manual console step when the user explicitly requests assistance. */
   askAgentForHelp(artifactId: string) {
@@ -1181,6 +1219,7 @@ export function resetGamePublishStore() {
   for (const key of [...autoFixCleanups.keys()]) cancelAutoFix(key);
   for (const key of [...wechatPolls.keys()]) stopWechatPoll(key);
   sessions.clear();
+  taptapHandoffs.clear();
   platformRuns.clear();
   emit();
 }

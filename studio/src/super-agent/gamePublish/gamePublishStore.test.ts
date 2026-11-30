@@ -408,6 +408,27 @@ describe('gamePublishStore', () => {
     await settle();
   });
 
+  it('hands TapTap publishing to the Agent once when the TapTap card is chosen', async () => {
+    gamePublishActions.open({ ...input, orientation: 'portrait' });
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ platformId: 'taptap', view: 'step', stepIndex: 0 });
+    expect(handoff).toHaveBeenCalledTimes(1);
+    const payload = handoff.mock.calls[0][0] as { prompt: string; hiddenInstructions: string; existingChatId?: string; newChat: boolean; autoSend: boolean; mode: string };
+    expect(payload).toMatchObject({ existingChatId: input.chatId, newChat: false, autoSend: true, mode: 'game' });
+    expect(payload.prompt).toContain('TapTap');
+    expect(payload.hiddenInstructions).toContain('references/taptap-h5-publish.md');
+    expect(payload.hiddenInstructions).toContain(`/motion-api/games/${input.gameId}/export`);
+    expect(payload.hiddenInstructions).toContain('install the official @taptap/cli automatically');
+    expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
+    expect(payload.hiddenInstructions).toContain('never submit for review');
+
+    // Choosing TapTap again (or another platform and back) keeps the conversation that is already publishing.
+    gamePublishActions.choose(input.artifactId, 'itch', { signedIn: false });
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    expect(handoff).toHaveBeenCalledTimes(1);
+    await settle();
+  });
+
   it('silently adapts blocking package errors in the background and rebuilds cleanly without touching the user chat', async () => {
     let fixed = false;
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
