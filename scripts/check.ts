@@ -9,7 +9,7 @@ import { checkDesign } from './design-check.ts';
 import { checkI18n } from './check-i18n.ts';
 import { checkRouting } from './check-routing.ts';
 import { checkGameDownloadIndex } from './game-template-publication.ts';
-import { getWorkflow, markdownAnchors, markdownHrefs, workflowLinkAnchors, workflowRegistry, phase1WorkflowNames, packagedSkills } from '../shared/workflow.ts';
+import { getWorkflow, markdownAnchors, markdownHrefs, workflowLinkAnchors, workflowRegistry, phase1WorkflowNames, packagedSkills, opendesignKernelSkills } from '../shared/workflow.ts';
 import { evaluateKernelGates, OPENDESIGN_KERNEL_TOOLS } from '../shared/opendesign-kernel-tools.ts';
 import { STUDIO_SPECS } from '../shared/registries/studio-registry.ts';
 
@@ -70,17 +70,32 @@ export async function check() {
     .filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
     .map(entry => entry.name)
     .sort();
-  assert.deepEqual(topSkills, ['opengame', 'openmotion', ...packagedSkills].sort(),
-    'Top-level skills/ must contain only the public entries (opengame, openmotion) plus packagedSkills');
+  assert.deepEqual(topSkills, ['opengame', 'openmotion', ...packagedSkills, ...opendesignKernelSkills].sort(),
+    'Top-level skills/ must contain only the public entries (opengame, openmotion), packagedSkills, and opendesignKernelSkills');
 
   // Thin routers must remain concise so future changes do not inline full playbooks into entry prompts.
-  for (const thinEntry of ['skills/opengame/SKILL.md', 'skills/openmotion/SKILL.md', 'skills/openmotion-video/SKILL.md']) {
+  for (const thinEntry of [
+    'skills/opengame/SKILL.md',
+    'skills/openmotion/SKILL.md',
+    'skills/openmotion-video/SKILL.md',
+    ...opendesignKernelSkills.map(skill => `skills/${skill}/SKILL.md`),
+  ]) {
     const content = await readFile(path.join(root, thinEntry), 'utf8');
     assert.ok(content.length <= 8000, `${thinEntry} exceeds thin-router budget (${content.length} > 8000 chars)`);
   }
 
-  // Enforce strict L1 Skill DAG: openmotion-media has zero cross-Skill links, and creative domains never cross-link each other.
-  const creativeDomains = new Set(['openmotion-video', 'openmotion-game', 'openmotion-design']);
+  // OpenDesign Kernel v2 Skills must never reference legacy openmotion_* tool names.
+  for (const skill of opendesignKernelSkills) {
+    const content = await readFile(path.join(root, 'skills', skill, 'SKILL.md'), 'utf8');
+    assert.doesNotMatch(content, /\bopenmotion_[a-z_]+\b/, `skills/${skill}/SKILL.md must use only opendesign_* Kernel tools`);
+  }
+
+  // Enforce strict L1 Skill DAG: media Skills have zero cross-Skill links, and creative domains never cross-link each other.
+  const creativeDomains = new Set([
+    'openmotion-video', 'openmotion-game', 'openmotion-design',
+    'opendesign-motion', 'opendesign-game', 'opendesign-design',
+  ]);
+  const selfContainedMediaSkills = new Set(['openmotion-media', 'opendesign-media']);
   for (const skill of topSkills) {
     const skillDir = path.join(root, 'skills', skill);
     const mdFiles = (await readdir(skillDir, { recursive: true }))
@@ -96,8 +111,8 @@ export async function check() {
         if (resolved.startsWith('..')) continue; // Outside skills/ (e.g. docs/)
         const targetSkill = resolved.split('/')[0];
         if (targetSkill === skill) continue;
-        if (skill === 'openmotion-media') {
-          assert.fail(`DAG violation: openmotion-media must stay self-contained without cross-Skill link (${docRel} -> ${resolved})`);
+        if (selfContainedMediaSkills.has(skill)) {
+          assert.fail(`DAG violation: ${skill} must stay self-contained without cross-Skill link (${docRel} -> ${resolved})`);
         }
         if (creativeDomains.has(skill) && creativeDomains.has(targetSkill)) {
           assert.fail(`DAG violation: creative domain ${skill} must not cross-link ${targetSkill} (${docRel} -> ${resolved})`);

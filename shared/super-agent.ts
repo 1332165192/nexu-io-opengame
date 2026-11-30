@@ -340,12 +340,19 @@ export type SuperAgentPromptSegment =
   | { type: 'text'; text: string }
   | { type: 'mention'; attachmentKey: string; label: string; kind: SuperAgentResourceKind };
 
+export type SuperAgentMessagePhase = 'commentary' | 'partial_answer' | 'final_answer';
+
+export function normalizeSuperAgentMessagePhase(raw: unknown): SuperAgentMessagePhase | undefined {
+  return raw === 'commentary' || raw === 'partial_answer' || raw === 'final_answer' ? raw : undefined;
+}
+
 export type SuperAgentMessage = {
   id: string;
   role: 'user' | 'assistant' | 'tool' | 'reasoning';
   text: string;
   createdAt: number;
   status?: 'streaming' | 'completed';
+  phase?: SuperAgentMessagePhase;
   durationMs?: number;
   attachments?: SuperAgentResourceAttachment[];
   segments?: SuperAgentPromptSegment[];

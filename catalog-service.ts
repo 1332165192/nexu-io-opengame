@@ -58,8 +58,12 @@ export async function dispatchCatalogQuery(
       const parts = id.split('/');
       const domain = parts[0];
       const section = parts[1] ?? 'start';
-      const doc = await getWorkflow(section, domain);
-      return { uri: `opendesign://workflow/${domain}/${section}`, ...doc };
+      const uri = `opendesign://workflow/${domain}/${section}`;
+      const res = await readWorkflowResource(uri, store.directory);
+      if (res.mimeType === 'application/json') {
+        return { uri: res.uri, ...JSON.parse(res.text) };
+      }
+      return { uri: res.uri, mimeType: res.mimeType, content: res.text };
     }
     const items = Object.entries(workflowRegistry)
       .filter(([wf]) => phase1WorkflowNames.includes(wf))

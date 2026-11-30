@@ -280,3 +280,39 @@ test('phase1TransportTool preserves protocol 1 downgrade safety against older ba
   assert.equal(phase1TransportTool(oldBackendHealth, 'opendesign_discover'), undefined);
   assert.equal(phase1TransportTool(oldBackendHealth, 'openmotion_get_project'), 'openmotion_get_project');
 });
+
+test('OpenDesign L0/L1 workflow resources serve Kernel v2 Skills and game create accepts top-level title', async t => {
+  const { readWorkflowResource } = await import('../shared/workflow.ts');
+  for (const [uri, expectedDoc] of [
+    ['opendesign://workflow/game/start', 'skills/opendesign-game/SKILL.md'],
+    ['opendesign://workflow/design/start', 'skills/opendesign-design/SKILL.md'],
+    ['opendesign://workflow/motion/start', 'skills/opendesign-motion/SKILL.md'],
+    ['opendesign://workflow/media/start', 'skills/opendesign-media/SKILL.md'],
+  ] as const) {
+    const res = await readWorkflowResource(uri, '/unused');
+    const body = JSON.parse(res.text);
+    assert.equal(body.documentId, expectedDoc);
+    assert.doesNotMatch(body.content, /\bopenmotion_[a-z_]+\b/);
+  }
+  const legacyGame = JSON.parse((await readWorkflowResource('openmotion://workflow/game/start', '/unused')).text);
+  assert.equal(legacyGame.documentId, 'skills/openmotion-game/SKILL.md');
+
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'od-game-title-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new WorkspaceStore(dir);
+  const phase1 = new Phase1Service(store, process.cwd(), {
+    origin: () => 'http://127.0.0.1:4310',
+    nativeUrl: id => `http://127.0.0.1:4310/projects/${id}`,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => false,
+  });
+  const created: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'game',
+    title: 'Neon Parry Test',
+    params: { prompt: 'Portrait neon parry rhythm game', orientation: 'portrait' },
+  });
+  assert.equal(created.studio, 'game');
+  assert.equal(created.title, 'Neon Parry Test');
+});

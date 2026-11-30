@@ -391,7 +391,7 @@ export async function dispatchKernelTool(
         const spec = getStudioSpec(studio)!;
         const merged = {
           ...params,
-          ...(args.title && !params.title ? { title: args.title } : {}),
+          ...(studio !== 'game' && args.title && !params.title ? { title: args.title } : {}),
         };
         try {
           validateInput(spec.createConfigSchema, merged);
@@ -402,7 +402,14 @@ export async function dispatchKernelTool(
         }
         if (studio === 'game') {
           return phase1.runSerialized(async () => {
-            const created = await dispatchGameTool('motion_game_create', merged, store.directory, phase1.runtimeRoot);
+            const created: any = await dispatchGameTool('motion_game_create', merged, store.directory, phase1.runtimeRoot);
+            const createdId = created?.id ?? created?.game?.id;
+            if (typeof args.title === 'string' && args.title.trim() && createdId) {
+              const trimmed = args.title.trim();
+              await dispatchGameTool('motion_game_update_meta', { id: createdId, title: trimmed }, store.directory, phase1.runtimeRoot);
+              if (created.game && typeof created.game === 'object') created.game.title = trimmed;
+              created.title = trimmed;
+            }
             return { ...(created as Record<string, unknown>), studio: 'game', filePolicy: spec.filePolicy };
           });
         }

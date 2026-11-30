@@ -408,22 +408,31 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
     expect(container.querySelector('.om-sa-work-summary-meta')).toBeNull();
     expect(container.querySelector('.om-sa-work-pill')).toBeNull();
 
+    const liveCommentary = container.querySelector('.om-sa-live-commentary')!;
+    const workLog = container.querySelector('.om-sa-work-log')!;
     const digest = container.querySelector('.om-sa-live-digest')!;
+    expect(liveCommentary).toBeTruthy();
+    expect(workLog).toBeTruthy();
     expect(digest).toBeTruthy();
-    expect(digest.textContent).toContain('我会用游戏创作流程做一款原创竖屏叠牌消除游戏');
-    expect(digest.textContent).not.toContain('OpenMotion 游戏工作流');
-    expect(digest.textContent).not.toContain('用 游戏创作流程');
+    // Opening commentary renders in normal assistant body typography above WorkLogSection (not dimmed inside digest)
+    expect(liveCommentary.compareDocumentPosition(workLog) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(liveCommentary.querySelector('.om-sa-message[data-role="assistant"][data-commentary="live"] .om-sa-assistant-content')).toBeTruthy();
+    expect(liveCommentary.textContent).toContain('我会用游戏创作流程做一款原创竖屏叠牌消除游戏');
+    expect(liveCommentary.textContent).not.toContain('OpenMotion 游戏工作流');
+    expect(liveCommentary.textContent).not.toContain('用 游戏创作流程');
+    expect(digest.textContent).not.toContain('我会用游戏创作流程');
     expect(digest.textContent).toContain('已查阅创作规范与项目上下文');
     expect(digest.textContent).toContain('正在思考…');
     expect(container.textContent).not.toContain('INVALID_ARGUMENT');
     expect(container.textContent).not.toContain('MEMORY.md');
     expect(container.textContent).not.toContain('capability(s)');
 
-    // Expand L2: L1 digest unmounts (no duplicated note), all 21 consecutive prep steps fold into 1 group
+    // Expand L2 while running: L1 digest unmounts, live commentary stays anchored above without duplicating inside work items, and all 21 consecutive prep steps fold into 1 group
     const summaryBtn = container.querySelector<HTMLButtonElement>('.om-sa-work-summary-btn')!;
     await act(async () => summaryBtn.click());
     expect(container.querySelector('.om-sa-live-digest')).toBeNull();
-    expect(container.querySelectorAll('.om-sa-progress-note-row')).toHaveLength(1);
+    expect(container.querySelector('.om-sa-live-commentary')).toBeTruthy();
+    expect(container.querySelectorAll('.om-sa-progress-note-row')).toHaveLength(0);
     const prepGroups = container.querySelectorAll('.om-sa-prep-group');
     expect(prepGroups).toHaveLength(1);
     expect(prepGroups[0].textContent).toContain('21 项检查');
@@ -442,6 +451,217 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
     const summaryValues = [...container.querySelectorAll('.om-sa-tool-summary')].map(el => el.textContent?.trim());
     expect(summaryValues).not.toContain('inspect');
     expect(summaryValues).not.toContain('reference');
+  });
+
+  it('renders chronological Codex commentary as body text while running and archives it into WorkLogSection once final_answer lands', async () => {
+    const now = Date.now();
+    const baseRunning: SuperAgentChat = {
+      id: 'chat-codex-commentary-phases',
+      title: '3D 小黄鸭池塘收集金币小游戏',
+      intent: 'game',
+      engine: 'codex',
+      model: 'gpt-6.2-sol',
+      permissionMode: 'auto',
+      state: 'running',
+      createdAt: now - 30_000,
+      updatedAt: now,
+      turnActivity: {
+        phase: 'thinking',
+        startedAt: now - 30_000,
+        updatedAt: now,
+      },
+      artifacts: [],
+      approvals: [],
+      messages: [
+        { id: 'u1', role: 'user', text: '做一个 3D 小黄鸭池塘收集金币小游戏', createdAt: now - 30_000 },
+        {
+          id: 'a-open',
+          role: 'assistant',
+          phase: 'commentary',
+          text: '我会按 OpenMotion 的游戏制作流程，做一个夏日小鸭池塘，开场就能划动小鸭捡金币。',
+          createdAt: now - 28_000,
+          status: 'completed',
+        },
+      ],
+    };
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    // 1. Before any tool starts, explicit phase='commentary' already stays in the live commentary slot above WorkLogSection.
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="zh-CN">
+          <ExecutionTimeline
+            chat={baseRunning}
+            busy
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onCopyText={vi.fn()}
+            onApprove={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    const initialLive = container.querySelector('.om-sa-live-commentary')!;
+    const initialWorkLog = container.querySelector('.om-sa-work-log')!;
+    expect(initialLive).toBeTruthy();
+    expect(initialLive.compareDocumentPosition(initialWorkLog) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(initialLive.textContent).toContain('我会按游戏创作流程，做一个夏日小鸭池塘');
+    expect(initialLive.textContent).not.toContain('OpenMotion 的游戏制作流程');
+    expect(container.querySelectorAll('.om-sa-message[data-role="assistant"]:not([data-commentary="live"])')).toHaveLength(0);
+
+    // 2. Tools + a second commentary update append chronologically while running without dimming or jumping.
+    const midRunning: SuperAgentChat = {
+      ...baseRunning,
+      messages: [
+        ...baseRunning.messages,
+        {
+          id: 't-create',
+          role: 'tool',
+          text: 'openmotion_game_create',
+          createdAt: now - 20_000,
+          toolEvent: {
+            callId: 'c-create',
+            tool: 'openmotion_game_create',
+            label: 'Created interactive game project',
+            status: 'completed',
+            category: 'mcp',
+            startedAt: now - 20_000,
+            finishedAt: now - 19_000,
+          },
+        },
+        {
+          id: 'a-mid',
+          role: 'assistant',
+          phase: 'commentary',
+          text: '封面和音乐已提交生成，我现在开始搭建 3D 池塘场景与小鸭移动逻辑。',
+          createdAt: now - 10_000,
+          status: 'completed',
+        },
+      ],
+    };
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="zh-CN">
+          <ExecutionTimeline
+            chat={midRunning}
+            busy
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onCopyText={vi.fn()}
+            onApprove={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    const liveNotes = [...container.querySelectorAll('.om-sa-live-commentary .om-sa-message[data-commentary="live"]')];
+    expect(liveNotes).toHaveLength(2);
+    expect(liveNotes[0].textContent).toContain('我会按游戏创作流程');
+    expect(liveNotes[1].textContent).toContain('封面和音乐已提交生成');
+    expect(container.querySelector('.om-sa-live-digest')?.textContent).not.toContain('封面和音乐已提交生成');
+    expect(container.querySelector('.om-sa-live-digest')?.textContent).toContain('正在思考…');
+
+    // 3. Once final_answer lands (even if a late trailing tool exists), commentary archives chronologically into WorkLogSection.
+    const completedChat: SuperAgentChat = {
+      ...midRunning,
+      state: 'idle',
+      turnActivity: undefined,
+      lastTurnDurationMs: 28_000,
+      messages: [
+        ...midRunning.messages,
+        {
+          id: 'a-final',
+          role: 'assistant',
+          phase: 'final_answer',
+          text: '夏日小鸭池塘已经做好，点击下方卡片即可试玩。',
+          createdAt: now - 2_000,
+          status: 'completed',
+        },
+        {
+          id: 't-late',
+          role: 'tool',
+          text: 'openmotion_game_get',
+          createdAt: now - 1_000,
+          toolEvent: {
+            callId: 'c-late',
+            tool: 'openmotion_game_get',
+            label: 'Inspected game files & state',
+            status: 'completed',
+            category: 'mcp',
+            startedAt: now - 1_000,
+            finishedAt: now - 900,
+          },
+        },
+      ],
+    };
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="zh-CN">
+          <ExecutionTimeline
+            chat={completedChat}
+            busy={false}
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onCopyText={vi.fn()}
+            onApprove={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    expect(container.querySelector('.om-sa-live-commentary')).toBeNull();
+    const primaryReplies = [...container.querySelectorAll('.om-sa-message[data-role="assistant"]')];
+    expect(primaryReplies).toHaveLength(1);
+    expect(primaryReplies[0].textContent).toContain('夏日小鸭池塘已经做好');
+
+    // Expanding completed WorkLogSection reveals both archived commentary rows in chronological order.
+    const completedSummaryBtn = container.querySelector<HTMLButtonElement>('.om-sa-work-summary-btn')!;
+    await act(async () => completedSummaryBtn.click());
+    const archivedNotes = [...container.querySelectorAll('.om-sa-progress-note-row')];
+    expect(archivedNotes).toHaveLength(2);
+    expect(archivedNotes[0].textContent).toContain('我会按游戏创作流程');
+    expect(archivedNotes[1].textContent).toContain('封面和音乐已提交生成');
+
+    // 4. Fallback safety: if a turn completes with only commentary (no final_answer), the last note is promoted so the turn is never blank.
+    const commentaryOnlyDone: SuperAgentChat = {
+      ...midRunning,
+      state: 'idle',
+      turnActivity: undefined,
+      lastTurnDurationMs: 25_000,
+    };
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="zh-CN">
+          <ExecutionTimeline
+            chat={commentaryOnlyDone}
+            busy={false}
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onCopyText={vi.fn()}
+            onApprove={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    const fallbackReplies = [...container.querySelectorAll('.om-sa-message[data-role="assistant"]')];
+    expect(fallbackReplies).toHaveLength(1);
+    expect(fallbackReplies[0].textContent).toContain('封面和音乐已提交生成');
   });
 
   it('keeps media-generation status polling out of prep noise and surfaces completed asset milestones in L1', async () => {
