@@ -602,4 +602,109 @@ describe('GameFeedFramePool', () => {
     });
     expect(fetchMock.mock.calls.some(([u, i]) => String(u).includes('/load-reset') && i?.method === 'POST')).toBe(true);
   });
+
+  it('keys active play outcomes to each load attempt across retry and replay', async () => {
+    let phase: 'failed' | 'cached' = 'failed';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/preview-url')) {
+          return Promise.resolve(new Response(JSON.stringify({ url: null }), { status: 200 }));
+        }
+        if (url.includes('/load-reset')) {
+          phase = 'cached';
+          return Promise.resolve(new Response(JSON.stringify({ reset: true }), { status: 200 }));
+        }
+        if (url.includes('/load-status')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                id: 'retry-outcome-game',
+                phase,
+                downloadedBytes: 0,
+                totalBytes: 0,
+                bytesPerSec: 0,
+                attempt: 1,
+                cached: phase === 'cached',
+                ...(phase === 'failed' ? { error: 'Download timed out' } : {}),
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        return Promise.resolve(new Response(JSON.stringify({}), { status: 404 }));
+      }),
+    );
+
+    const active = makeGame('retry-outcome-game', { orientation: 'landscape' });
+    const activeIframeRef = createRef<HTMLIFrameElement | null>() as {
+      current: HTMLIFrameElement | null;
+    };
+    const outcomes: Array<{ id: string; outcome: 'success' | 'failure'; attemptKey: string }> = [];
+    const onActivePlayOutcome = (game: GameCard, outcome: 'success' | 'failure', attemptKey: string) => {
+      outcomes.push({ id: game.id, outcome, attemptKey });
+    };
+
+    const renderPool = async (reloadEpoch: number) => {
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedFramePool
+              activeGame={active}
+              transitionDirection={null}
+              audioPref={{ muted: false, volume: 0.7 }}
+              reloadEpochById={{ 'retry-outcome-game': reloadEpoch }}
+              activeIframeRef={activeIframeRef}
+              onActivePlayOutcome={onActivePlayOutcome}
+            />
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    };
+
+    await renderPool(0);
+    expect(outcomes).toEqual([
+      { id: 'retry-outcome-game', outcome: 'failure', attemptKey: `retry-outcome-game\x00${0}` },
+    ]);
+
+    // Clicking Retry increments internal retrySeq -> fresh attempt key -> load reports success.
+    const retryBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-gf-recovery-btn'))
+      .find(btn => btn.textContent?.includes('Retry'))!;
+    expect(retryBtn).toBeDefined();
+    await act(async () => {
+      retryBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const iframeAfterRetry = container.querySelector<HTMLIFrameElement>(
+      '.om-gf-frame-card[data-slot-game-id="retry-outcome-game"] iframe',
+    )!;
+    await act(async () => {
+      iframeAfterRetry.dispatchEvent(new Event('load'));
+      await Promise.resolve();
+    });
+    expect(outcomes).toEqual([
+      { id: 'retry-outcome-game', outcome: 'failure', attemptKey: `retry-outcome-game\x00${0}` },
+      { id: 'retry-outcome-game', outcome: 'success', attemptKey: `retry-outcome-game\x00${1}` },
+    ]);
+
+    // Bumping reloadEpoch (Replay) must NOT emit a stale success before the reloaded iframe loads.
+    await renderPool(1);
+    expect(outcomes.length).toBe(2);
+    const iframeAfterReplay = container.querySelector<HTMLIFrameElement>(
+      '.om-gf-frame-card[data-slot-game-id="retry-outcome-game"] iframe',
+    )!;
+    await act(async () => {
+      iframeAfterReplay.dispatchEvent(new Event('load'));
+      await Promise.resolve();
+    });
+    expect(outcomes).toEqual([
+      { id: 'retry-outcome-game', outcome: 'failure', attemptKey: `retry-outcome-game\x00${0}` },
+      { id: 'retry-outcome-game', outcome: 'success', attemptKey: `retry-outcome-game\x00${1}` },
+      { id: 'retry-outcome-game', outcome: 'success', attemptKey: `retry-outcome-game\x00${2}` },
+    ]);
+  });
 });

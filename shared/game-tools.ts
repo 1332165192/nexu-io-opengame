@@ -23,7 +23,7 @@ const simulationStep=object({fromTick:{type:'integer',minimum:1,maximum:10000},t
 const simulationRoute={oneOf:[{enum:['idle','reference']},{type:'array',maxItems:1000,items:simulationStep}]};
 export const gameTools = [
   { name:'openmotion_game_create',title:'OpenMotion · Create Game', description:'Create a draft single-player web game in the connected local workspace. Returns GameCreated and a complete Agent brief. Follow openmotion://workflow/game/start. This does not run an Agent or publish.', inputSchema:brief,annotations:writes },
-  { name:'openmotion_game_get',title:'OpenMotion · Get Game',description:'Read a GameCard and its file inventory in this workspace. Templates are read-only; remix through the local market before editing.',inputSchema:object({id},['id']),annotations:reads },
+  { name:'openmotion_game_get',title:'OpenMotion · Get Game',description:'Read a GameCard and its file inventory by id, or omit id (or pass a generic placeholder like "project", "game", or "template") to list available games and templates in this workspace. Templates and external community games are read-only; remix or create an owned draft before editing.',inputSchema:object({id},[]),annotations:reads },
   { name:'openmotion_game_read_file',title:'OpenMotion · Read Game File',description:'Read a game-relative UTF-8 source file (requires the game id in "id" and relative "path"), at most 8 MiB. Paths cannot traverse or follow symlinks.',inputSchema:object({id,path:{type:'string'}},['id','path']),annotations:reads },
   { name:'openmotion_game_write_files',title:'OpenMotion · Write Game Files',description:'Write 1–100 UTF-8 game source files, at most 8 MiB per batch, in a workspace-owned game. Never writes template files or metadata. Editing a ready/published game changes it to building. Source files are directly shared with local play.',inputSchema:object({id,files:{type:'array',minItems:1,maxItems:100,items:object({path:{type:'string'},content:{type:'string'}},['path','content'])}},['id','files']),annotations:writes },
   { name:'openmotion_game_update_meta',title:'OpenMotion · Update Game Metadata',description:'Update an owned game title, description, controls, existing project-relative cover image (at least 960x540 and 16:9 ±5%) and per-locale i18n. Locale fields merge with saved translations; omitted fields and lifecycle status are preserved. Set concise metadata, zh-CN translations and a cover from openmotion_game_capture_cover before publication. Never edits template metadata.',inputSchema:object({id,...metadataText,cover:{type:'string',minLength:1,maxLength:240},i18n:{type:'object',additionalProperties:object(metadataText,[])}},['id']),annotations:{...writes,idempotentHint:true} },
@@ -41,6 +41,25 @@ export const gameTools = [
       version:{type:'string',pattern:'^\\d+\\.\\d+\\.\\d+$'}, desc:{type:'string',maxLength:200},
       confirmMissing:{type:'boolean'}, present:{type:'boolean'} },['id','action']), annotations:{...writes,openWorldHint:true} },
 ];
+
+const GENERIC_GAME_LIST_ALIASES = new Set([
+  'project',
+  'projects',
+  'game',
+  'games',
+  'template',
+  'templates',
+  'catalog',
+  'list',
+  'all',
+]);
+
+/** Treat omitted, blank, or generic placeholder ids (e.g. "project", "game", "template") as catalog list requests. */
+export function isGameCatalogListId(rawId: unknown): boolean {
+  if (typeof rawId !== 'string') return true;
+  const normalized = rawId.trim().toLowerCase();
+  return !normalized || GENERIC_GAME_LIST_ALIASES.has(normalized);
+}
 
 /** MCP discovery describes the most permissive action; authorization uses the actual action. */
 export function gameToolAnnotations(name: string, args: unknown) {

@@ -783,10 +783,11 @@ export class OpenDesignAccount {
     if (generation !== this.generation) return this.summary();
     const rejected = signedIn && this.rejectedKeyId === profile!.controlKeyId;
     const browser = this.attempt?.stages.find(entry => entry.startsWith('browser_open_result:'))?.split(':')[1];
+    const syncing = this.syncing || this.attempt?.stages.includes('device_authorization_result:success');
     return { state: this.connecting ? 'authorizing' : rejected ? 'reauth-required' : signedIn ? 'signed-in' : 'signed-out',
       ...(signedIn ? { user: { name: profile?.user?.name, email: profile?.user?.email }, ...(rejected || this.billingUnavailable || this.billing?.keyId !== profile!.controlKeyId ? {} : { plan: this.billing!.plan, balance: this.billing!.balance }), billingUnavailable: this.billingUnavailable, ...(this.billingError ? { billingError: { ...this.billingError } } : {}) } : {}),
       ...(signedIn && !rejected && this.quota?.keyId === profile!.controlKeyId ? { quota: { ...this.quota!.value } } : {}),
-      ...(this.connecting ? { authorizationUrl: this.authorizationUrl, userCode: this.userCode, ...(browser ? { browserOpened: browser === 'success' } : {}), ...(this.syncing ? { syncing: true } : {}) } : {}),
+      ...(this.connecting ? { signInEntryId: this.clock?.entryId, ...(syncing ? { syncing: true } : { authorizationUrl: this.authorizationUrl, userCode: this.userCode }), ...(browser ? { browserOpened: browser === 'success' } : {}) } : {}),
       ...(this.attempt ? { attempt: { ...this.attempt, stages: [...this.attempt.stages] } } : {}),
       error: this.error, errorCode: this.errorCode, consoleUrl,
       // An explicit connector path is used as is, so installing into the private directory would not help it.

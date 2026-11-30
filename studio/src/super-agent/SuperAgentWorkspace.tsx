@@ -7,7 +7,8 @@ import { LOCAL_DIRECT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/
 import { hostAppLabel, pickDefaultAgent } from '../../../shared/host-default-agent';
 import { defaultEngineForRuntime, effectiveEngineForRuntime } from './runtimeDefaultEngine';
 import type { AgentChoice, LocalAgent } from '../../../shared/local-agents';
-import { assetMediaUrl } from '../../../shared/asset-library';
+import { assetMediaUrl, parseLibraryAssetRef, type LibraryAsset } from '../../../shared/asset-library';
+import { assetRequest } from '../motion/assetClient';
 import { motionApi } from '../motion/useWorkspace';
 import { detectGameAssetPreview } from '../../../shared/game-asset-preview';
 import { assetKindForModality, isMediaArtifact, mediaArtifactAttachment, presentedAssetIds } from './assetPresentation';
@@ -44,6 +45,7 @@ import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAg
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
+import { reportGameAction, reportGameClick, reportGameCreate } from '../motion/game/gameTracking';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
@@ -55,6 +57,7 @@ import { useReadTaskResults } from './useReadTaskResults';
 import { useLaunchHostAgent } from './launchHost';
 import type { ComposerCommandId } from './ComposerMentionMenu';
 import { ConversationStream, type AgentSelection } from './ConversationStream';
+import { SupportingAssetLightbox } from './SupportingAssetsSection';
 import type { SuperAgentCreationModeId } from './ModeResourceShowcase';
 import { resourceKey } from './ResourcePickerDialog';
 import {
@@ -83,6 +86,194 @@ import {
   updateSuperAgentQueuedMessage,
 } from './superAgentClient';
 import './superAgent.css';
+
+type InternalArtifactRoute =
+  | { kind: 'artifact'; artifactId: string }
+  | { kind: 'library-asset'; assetId: string; versionId: string; canonicalUrl: string }
+  | { kind: 'workspace-file'; path: string; rootKey?: string };
+
+function isLoopbackHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === 'localhost' || lower === '127.0.0.1' || lower === '::1' || lower === '[::1]';
+}
+
+function isSameAppOrigin(parsed: URL, currentOrigin?: string): boolean {
+  if (!currentOrigin) return false;
+  try {
+    const current = new URL(currentOrigin);
+    if (parsed.origin === current.origin) return true;
+    return parsed.protocol === current.protocol
+      && parsed.port === current.port
+      && isLoopbackHost(parsed.hostname)
+      && isLoopbackHost(current.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function decodePathSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function parseLibraryAssetPath(pathname: string): { assetId: string; versionId: string } | null {
+  const match = pathname.match(/^\/(?:motion-api|api)\/assets\/([^/?#]+)\/versions\/([^/?#]+)\/(?:file|media)\/?$/i);
+  if (!match) return null;
+  const assetId = decodePathSegment(match[1]);
+  const versionId = decodePathSegment(match[2]);
+  return assetId && versionId ? { assetId, versionId } : null;
+}
+
+function normalizeInternalPathForMatch(rawUrl: string, currentOrigin?: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/')) {
+    return trimmed.split(/[?#]/)[0].replace(/^\/api\//i, '/motion-api/');
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (!isSameAppOrigin(parsed, currentOrigin)) return null;
+      return parsed.pathname.replace(/^\/api\//i, '/motion-api/');
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function matchLibraryAssetRoute(
+  assetRef: { assetId: string; versionId: string },
+  artifacts: readonly SuperAgentArtifact[],
+  currentOrigin?: string,
+): InternalArtifactRoute {
+  const existing =
+    artifacts.find(
+      item => !item.animation && item.assetId === assetRef.assetId && (!item.versionId || item.versionId === assetRef.versionId),
+    )
+    ?? artifacts.find(item => item.id === `asset:${assetRef.assetId}:${assetRef.versionId}`)
+    ?? artifacts.find(item => {
+      if (!item.url) return false;
+      const itemPath = normalizeInternalPathForMatch(item.url, currentOrigin);
+      const itemRef = itemPath ? parseLibraryAssetPath(itemPath) : null;
+      return Boolean(itemRef && itemRef.assetId === assetRef.assetId && itemRef.versionId === assetRef.versionId);
+    });
+  if (existing) return { kind: 'artifact', artifactId: existing.id };
+  return {
+    kind: 'library-asset',
+    assetId: assetRef.assetId,
+    versionId: assetRef.versionId,
+    canonicalUrl: assetMediaUrl(assetRef.assetId, assetRef.versionId),
+  };
+}
+
+export function resolveInternalArtifactRoute(
+  rawTarget: string,
+  artifacts: readonly SuperAgentArtifact[],
+  currentOrigin?: string,
+): InternalArtifactRoute | null {
+  const trimmed = rawTarget.trim();
+  if (!trimmed) return null;
+
+  // Resolve local disk paths under `<dataDir>/asset-library/files/<assetId>/<versionId>/<file>`
+  // (e.g. from tool-output filePath links in assistant Markdown) into native library assets.
+  const directLibraryRef = parseLibraryAssetRef(trimmed, currentOrigin);
+  if (directLibraryRef) {
+    return matchLibraryAssetRoute(directLibraryRef, artifacts, currentOrigin);
+  }
+
+  let parsed: URL;
+  if (trimmed.startsWith('/')) {
+    try {
+      parsed = new URL(trimmed, currentOrigin || 'http://localhost');
+    } catch {
+      return null;
+    }
+  } else if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return null;
+    }
+    if (!isSameAppOrigin(parsed, currentOrigin)) return null;
+  } else {
+    return null;
+  }
+
+  const pathname = parsed.pathname;
+
+  const assetRef = parseLibraryAssetPath(pathname);
+  if (assetRef) {
+    return matchLibraryAssetRoute(assetRef, artifacts, currentOrigin);
+  }
+
+  const fileContentMatch = pathname.match(/^\/(?:motion-api|api)\/super-agent\/file-content\/?$/i);
+  if (fileContentMatch) {
+    const filePath = parsed.searchParams.get('path')?.trim();
+    if (filePath) {
+      const nestedLibraryRef = parseLibraryAssetRef(filePath, currentOrigin);
+      if (nestedLibraryRef) {
+        return matchLibraryAssetRoute(nestedLibraryRef, artifacts, currentOrigin);
+      }
+      const rootKey = parsed.searchParams.get('rootKey')?.trim() || undefined;
+      return { kind: 'workspace-file', path: filePath, rootKey };
+    }
+  }
+
+  const gamePlayMatch = pathname.match(/^\/(?:motion-api|api)\/games\/([^/?#]+)\/play(?:\/(.+))?$/i);
+  if (gamePlayMatch) {
+    const gameId = decodePathSegment(gamePlayMatch[1]);
+    const rawSubpath = gamePlayMatch[2]
+      ? gamePlayMatch[2].split('/').map(decodePathSegment).join('/').replace(/^\/+/, '')
+      : '';
+    if (rawSubpath && detectGameAssetPreview(rawSubpath) !== null) {
+      return { kind: 'workspace-file', path: rawSubpath, rootKey: `game:${gameId}` };
+    }
+    const existing = artifacts.find(
+      item => item.kind === 'game-project' && (item.projectId === gameId || item.id === `game:${gameId}`),
+    );
+    if (existing) return { kind: 'artifact', artifactId: existing.id };
+  }
+
+  const gameMatch = pathname.match(/^\/(?:motion-api|api)\/games\/([^/?#]+)\//i);
+  if (gameMatch) {
+    const gameId = decodePathSegment(gameMatch[1]);
+    const existing = artifacts.find(
+      item => item.kind === 'game-project' && (item.projectId === gameId || item.id === `game:${gameId}`),
+    );
+    if (existing) return { kind: 'artifact', artifactId: existing.id };
+  }
+
+  const designMatch = pathname.match(/^\/(?:motion-api|api)\/design\/raw\/([^/?#]+)\//i);
+  if (designMatch) {
+    const designId = decodePathSegment(designMatch[1]);
+    const existing = artifacts.find(
+      item => item.kind === 'design-project' && (item.projectId === designId || item.id === `design:${designId}`),
+    );
+    if (existing) return { kind: 'artifact', artifactId: existing.id };
+  }
+
+  const normalizedTargetPath = pathname.replace(/^\/api\//i, '/motion-api/');
+  const directMatch = artifacts.find(item => {
+    if (!item.url) return false;
+    const itemPath = normalizeInternalPathForMatch(item.url, currentOrigin);
+    return Boolean(itemPath && itemPath === normalizedTargetPath);
+  });
+  return directMatch ? { kind: 'artifact', artifactId: directMatch.id } : null;
+}
+
+function artifactKindFromContentType(contentType: string | null): 'asset-3d' | 'asset-audio' | 'asset-video' | 'asset-image' | null {
+  if (!contentType) return null;
+  const mime = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (mime === 'model/gltf-binary' || mime === 'model/gltf+json') return 'asset-3d';
+  if (mime.startsWith('audio/')) return 'asset-audio';
+  if (mime.startsWith('video/')) return 'asset-video';
+  if (mime.startsWith('image/')) return 'asset-image';
+  return null;
+}
 
 function modeChatIntent(mode?: SuperAgentCreationModeId | null): SuperAgentIntent | undefined {
   if (mode === 'game') return 'game';
@@ -508,6 +699,15 @@ export function SuperAgentWorkspace({
     const extras = previewArtifacts.filter(item => !existingIds.has(item.id));
     return extras.length ? [...chatArtifacts.artifacts, ...extras] : chatArtifacts.artifacts;
   }, [chatArtifacts.artifacts, previewArtifacts]);
+  const viewerArtifactsRef = useRef<SuperAgentArtifact[]>(viewerArtifacts);
+  viewerArtifactsRef.current = viewerArtifacts;
+  const [inlineLightbox, setInlineLightbox] = useState<{
+    artifactId: string;
+    siblings: SuperAgentArtifact[];
+  } | null>(null);
+  useEffect(() => {
+    setInlineLightbox(null);
+  }, [chatId, active]);
   const [pendingDeployArtifactId, setPendingDeployArtifactId] = useState<string | null>(null);
   const [pendingCodeFile, setPendingCodeFile] = useState<{ artifactId: string; filePath: string; seq: number } | null>(null);
   const handledRequestedGameRef = useRef<string | null>(null);
@@ -1394,6 +1594,7 @@ export function SuperAgentWorkspace({
   };
 
   const handleOpenArtifactId = async (requestedId: string) => {
+    previewNavigationSeqRef.current += 1;
     const artifactId = chatArtifacts.replaced.get(requestedId) ?? requestedId;
     setOpenTabIds(prev => (prev.includes(artifactId) ? prev : [...prev, artifactId]));
     setActiveTabId(artifactId);
@@ -1426,46 +1627,127 @@ export function SuperAgentWorkspace({
     setViewerOpen(true);
   };
 
-  const openLocalPreviewArtifact = useCallback((artifact: SuperAgentArtifact) => {
+  const previewNavigationSeqRef = useRef(0);
+
+  const registerLocalPreviewArtifact = useCallback((artifact: SuperAgentArtifact) => {
     previewArtifactIdsRef.current.add(artifact.id);
     setPreviewArtifacts(prev => {
       const next = prev.filter(entry => entry.id !== artifact.id);
       next.push(artifact);
       return next;
     });
+  }, []);
+
+  const openMediaArtifactInLightbox = useCallback((artifact: SuperAgentArtifact, pool?: readonly SuperAgentArtifact[]) => {
+    const source = pool ?? viewerArtifactsRef.current;
+    const isAudio = artifact.kind === 'asset-audio';
+    const seen = new Set<string>();
+    const siblings: SuperAgentArtifact[] = [];
+    for (const item of source) {
+      if (seen.has(item.id)) continue;
+      const sameGroup = isAudio
+        ? item.kind === 'asset-audio'
+        : (item.kind === 'asset-image' || item.kind === 'asset-3d' || item.kind === 'asset-video');
+      if (!sameGroup) continue;
+      seen.add(item.id);
+      siblings.push(item);
+    }
+    if (!seen.has(artifact.id)) {
+      siblings.unshift(artifact);
+    }
+    setInlineLightbox({ artifactId: artifact.id, siblings });
+  }, []);
+
+  const openLocalPreviewArtifact = useCallback((artifact: SuperAgentArtifact) => {
+    previewNavigationSeqRef.current += 1;
+    registerLocalPreviewArtifact(artifact);
     setOpenTabIds(prev => (prev.includes(artifact.id) ? prev : [...prev, artifact.id]));
     setActiveTabId(artifact.id);
     setViewerOpen(true);
-  }, []);
+  }, [registerLocalPreviewArtifact]);
 
-  const resolveInternalArtifactRouteId = useCallback((rawTarget: string): string | null => {
-    const trimmed = rawTarget.trim();
-    const gameMatch = trimmed.match(/^\/(?:motion-api|api)\/games\/([^/?#]+)\//i);
-    if (gameMatch) {
-      let decoded = gameMatch[1];
-      try { decoded = decodeURIComponent(decoded); } catch { /* keep raw */ }
-      const existing = viewerArtifacts.find(
-        item => item.kind === 'game-project' && (item.projectId === decoded || item.id === `game:${decoded}`),
-      );
-      if (existing) return existing.id;
+  const openLibraryAssetByRef = useCallback(async (assetId: string, versionId: string, canonicalUrl: string) => {
+    const seq = ++previewNavigationSeqRef.current;
+    const now = Date.now();
+    const presentResolved = (resolved: SuperAgentArtifact) => {
+      registerLocalPreviewArtifact(resolved);
+      openMediaArtifactInLightbox(resolved, [...viewerArtifactsRef.current, resolved]);
+    };
+    try {
+      const response = await assetRequest<{ asset?: LibraryAsset }>({ action: 'get', assetId });
+      if (previewNavigationSeqRef.current !== seq) return;
+      const asset = response?.asset;
+      if (asset?.modality) {
+        const version = asset.versions?.find(entry => entry.id === versionId)
+          ?? asset.versions?.find(entry => entry.id === asset.currentVersionId);
+        presentResolved({
+          id: `asset:${assetId}:${versionId}`,
+          kind: assetKindForModality[asset.modality],
+          title: asset.name || asset.modality,
+          subtitle: version?.model || version?.source || asset.modality,
+          assetId,
+          versionId,
+          url: canonicalUrl,
+          downloadUrl: `${canonicalUrl}?download=1`,
+          ...(version?.mimeType ? { mimeType: version.mimeType } : {}),
+          createdAt: now,
+          updatedAt: now,
+          presentedAt: now,
+        });
+        return;
+      }
+    } catch {
+      if (previewNavigationSeqRef.current !== seq) return;
+      // Fall back to lightweight HEAD MIME probing below when asset metadata lookup fails.
     }
-    const designMatch = trimmed.match(/^\/(?:motion-api|api)\/design\/raw\/([^/?#]+)\//i);
-    if (designMatch) {
-      let decoded = designMatch[1];
-      try { decoded = decodeURIComponent(decoded); } catch { /* keep raw */ }
-      const existing = viewerArtifacts.find(
-        item => item.kind === 'design-project' && (item.projectId === decoded || item.id === `design:${decoded}`),
-      );
-      if (existing) return existing.id;
+
+    const catalogMatch = resourcesCatalog?.items.find(item => item.kind === 'asset' && item.id === assetId);
+    if (catalogMatch?.modality) {
+      if (previewNavigationSeqRef.current !== seq) return;
+      presentResolved({
+        id: `asset:${assetId}:${versionId}`,
+        kind: assetKindForModality[catalogMatch.modality],
+        title: catalogMatch.title,
+        subtitle: catalogMatch.subtitle || catalogMatch.modality,
+        assetId,
+        versionId,
+        url: canonicalUrl,
+        downloadUrl: `${canonicalUrl}?download=1`,
+        createdAt: now,
+        updatedAt: now,
+        presentedAt: now,
+      });
+      return;
     }
-    const directMatch = viewerArtifacts.find(item => {
-      if (!item.url) return false;
-      const cleanItemUrl = item.url.split(/[?#]/)[0];
-      const cleanTarget = trimmed.split(/[?#]/)[0];
-      return Boolean(cleanItemUrl && cleanItemUrl === cleanTarget);
-    });
-    return directMatch?.id ?? null;
-  }, [viewerArtifacts]);
+
+    try {
+      const head = await fetch(canonicalUrl, { method: 'HEAD' });
+      if (previewNavigationSeqRef.current !== seq) return;
+      const contentType = head.ok ? head.headers.get('content-type') : null;
+      const inferredKind = artifactKindFromContentType(contentType);
+      if (inferredKind) {
+        presentResolved({
+          id: `asset:${assetId}:${versionId}`,
+          kind: inferredKind,
+          title: inferredKind === 'asset-3d' ? t('3D') : inferredKind === 'asset-audio' ? t('Audio') : inferredKind === 'asset-video' ? t('Video') : t('Image'),
+          assetId,
+          versionId,
+          url: canonicalUrl,
+          downloadUrl: `${canonicalUrl}?download=1`,
+          ...(contentType ? { mimeType: contentType.split(';')[0]?.trim() } : {}),
+          createdAt: now,
+          updatedAt: now,
+          presentedAt: now,
+        });
+        return;
+      }
+    } catch {
+      // Fall through to toast below instead of opening a raw binary stream inside WebBrowser.
+    }
+
+    if (previewNavigationSeqRef.current !== seq) return;
+    showToast(t('Could not preview resource'), 'error', 'feedback');
+  }, [openMediaArtifactInLightbox, registerLocalPreviewArtifact, resourcesCatalog?.items, showToast, t]);
 
   const handleOpenFilePath = useCallback((rawPath: string, label?: string, rootKey?: string) => {
     const trimmed = rawPath.trim().replace(/^file:\/\//i, '');
@@ -1473,38 +1755,54 @@ export function SuperAgentWorkspace({
     const cleanPath = (hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed).trim();
     if (!cleanPath) return;
 
-    const routedArtifactId = resolveInternalArtifactRouteId(cleanPath);
-    if (routedArtifactId) {
-      void handleOpenArtifactId(routedArtifactId);
+    const currentOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
+    const routed = resolveInternalArtifactRoute(cleanPath, viewerArtifacts, currentOrigin);
+    if (routed?.kind === 'artifact') {
+      const resolvedId = chatArtifacts.replaced.get(routed.artifactId) ?? routed.artifactId;
+      const target = viewerArtifacts.find(item => item.id === resolvedId);
+      if (target && isMediaArtifact(target.kind)) {
+        openMediaArtifactInLightbox(target, viewerArtifacts);
+        return;
+      }
+      void handleOpenArtifactId(routed.artifactId);
       return;
     }
+    if (routed?.kind === 'library-asset') {
+      void openLibraryAssetByRef(routed.assetId, routed.versionId, routed.canonicalUrl);
+      return;
+    }
+    if (routed?.kind === 'workspace-file') {
+      rawPath = routed.path;
+      rootKey = routed.rootKey ?? rootKey;
+    }
+    const targetPath = routed?.kind === 'workspace-file' ? routed.path : cleanPath;
 
-    const id = rootKey ? `file:ref:${rootKey}:${cleanPath}` : `file:ref:${cleanPath}`;
+    const id = rootKey ? `file:ref:${rootKey}:${targetPath}` : `file:ref:${targetPath}`;
     const existing = viewerArtifacts.find(item =>
-      item.kind === 'workspace-file' && !item.animation && (!rootKey || rootKey === item.rootKey) && (item.filePath === cleanPath || item.id === id),
+      item.kind === 'workspace-file' && !item.animation && (!rootKey || rootKey === item.rootKey) && (item.filePath === targetPath || item.id === id),
     );
     if (existing) {
       void handleOpenArtifactId(existing.id);
       return;
     }
 
-    const baseName = cleanPath.split(/[\\/]/).filter(Boolean).pop() || cleanPath;
+    const baseName = targetPath.split(/[\\/]/).filter(Boolean).pop() || targetPath;
     const displayTitle = label?.trim() || baseName;
-    const isMarkdown = /\.(?:md|markdown|mdx)$/i.test(cleanPath);
+    const isMarkdown = /\.(?:md|markdown|mdx)$/i.test(targetPath);
     const now = Date.now();
     openLocalPreviewArtifact({
       id,
       kind: 'workspace-file',
       title: displayTitle,
-      subtitle: cleanPath,
-      filePath: cleanPath,
+      subtitle: targetPath,
+      filePath: targetPath,
       rootKey,
       ...(isMarkdown ? { mimeType: 'text/markdown' } : {}),
       createdAt: now,
       updatedAt: now,
       presentedAt: now,
     });
-  }, [viewerArtifacts, openLocalPreviewArtifact, resolveInternalArtifactRouteId]);
+  }, [chatArtifacts.replaced, viewerArtifacts, openLocalPreviewArtifact, openLibraryAssetByRef, openMediaArtifactInLightbox]);
 
   const handleOpenChangedFile = (file: SuperAgentFileOperation) => {
     if (detectGameAssetPreview(file.path)) {
@@ -1527,10 +1825,25 @@ export function SuperAgentWorkspace({
     void handleOpenArtifactId(targetId);
   };
 
-  const handleOpenWebUrl = (url: string) => {
-    const routedArtifactId = resolveInternalArtifactRouteId(url);
-    if (routedArtifactId) {
-      void handleOpenArtifactId(routedArtifactId);
+  const handleOpenWebUrl = async (url: string) => {
+    const currentOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
+    const routed = resolveInternalArtifactRoute(url, viewerArtifacts, currentOrigin);
+    if (routed?.kind === 'artifact') {
+      const resolvedId = chatArtifacts.replaced.get(routed.artifactId) ?? routed.artifactId;
+      const target = viewerArtifacts.find(item => item.id === resolvedId);
+      if (target && isMediaArtifact(target.kind)) {
+        openMediaArtifactInLightbox(target, viewerArtifacts);
+        return;
+      }
+      void handleOpenArtifactId(routed.artifactId);
+      return;
+    }
+    if (routed?.kind === 'workspace-file') {
+      handleOpenFilePath(routed.path, undefined, routed.rootKey);
+      return;
+    }
+    if (routed?.kind === 'library-asset') {
+      await openLibraryAssetByRef(routed.assetId, routed.versionId, routed.canonicalUrl);
       return;
     }
     const trimmed = url.trim();
@@ -1749,6 +2062,7 @@ export function SuperAgentWorkspace({
         setViewerOpen(true);
         return artifactId;
       } catch (error) {
+        reportGameAction('play', 'failure', game);
         showToast(error instanceof Error ? error.message : t('Could not preview resource'));
         return null;
       }
@@ -1816,7 +2130,10 @@ export function SuperAgentWorkspace({
   const handleSurpriseMe = useCallback(() => {
     ArtifactBrowserPane.preload?.();
     const next = pickSurpriseGame(playingGameId);
-    if (next) void handleSwitchFeedGame(next);
+    if (next) {
+      reportGameClick('game_market', 'surprise_me', next);
+      void handleSwitchFeedGame(next);
+    }
   }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
 
   const remixInFlightRef = useRef(false);
@@ -1827,6 +2144,7 @@ export function SuperAgentWorkspace({
     remixInFlightRef.current = true;
     try {
       const created = await gameApi.remix(game.id, { ready: true });
+      reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: game });
       const previousCopyId = remixedCopyIdRef.current;
       remixedCopyIdRef.current = created.game.id;
       setLatestRemixedGame(created.game);
@@ -1841,7 +2159,8 @@ export function SuperAgentWorkspace({
       showToast(t('Remixed into your games: {title}', { title: localizedGameTitle(created.game, locale) }), 'info', 'feedback');
       await handlePlayGame(created.game);
       return created.game;
-    } catch {
+    } catch (error) {
+      reportGameCreate('remix', { error: error instanceof TypeError ? 'service_unavailable' : 'rejected' }, { source: game });
       showToast(t('Could not remix template'), 'error');
       return null;
     } finally {
@@ -2769,6 +3088,22 @@ export function SuperAgentWorkspace({
           </Suspense>
         </div>
       )}
+
+      <SupportingAssetLightbox
+        artifact={
+          inlineLightbox
+            ? (inlineLightbox.siblings.find(item => item.id === inlineLightbox.artifactId)
+              ?? viewerArtifacts.find(item => item.id === inlineLightbox.artifactId)
+              ?? null)
+            : null
+        }
+        siblings={inlineLightbox?.siblings ?? []}
+        onSelectSibling={id => setInlineLightbox(prev => (prev ? { ...prev, artifactId: id } : null))}
+        onClose={() => setInlineLightbox(null)}
+        onOpenArtifactId={id => void handleOpenArtifactId(id)}
+        onNotify={(msg, tone) => showToast(msg, tone === 'error' ? 'error' : 'info', 'feedback')}
+        onOpenInAssets={onOpenAsset}
+      />
 
       <Dialog.Root open={feedbackOpen} onOpenChange={setFeedbackOpen}>
         <Dialog.Portal>

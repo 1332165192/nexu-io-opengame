@@ -86,8 +86,9 @@ describe('TapTap publishing', () => {
   });
 
   it('builds the icon, 16:9 image and store text from the game cover', async () => {
+    let orientation = 'landscape';
     const fetchImpl = vi.fn(async (url: string) => {
-      if (url === '/motion-api/games/g1') return new Response(JSON.stringify({ title: 'Sling Castle', description: '', cover: '/api/games/g1/play/assets/cover.png', orientation: 'landscape' }));
+      if (url === '/motion-api/games/g1') return new Response(JSON.stringify({ title: 'Sling Castle', description: '', cover: '/api/games/g1/play/assets/cover.png', orientation }));
       if (url === '/motion-api/games/g1/play/assets/cover.png') return new Response(new Blob(['png']));
       return new Response('', { status: 404 });
     }) as unknown as typeof fetch;
@@ -107,9 +108,19 @@ describe('TapTap publishing', () => {
     expect(tone('Cover')).toBe('warn');
     expect(tone('Game name')).toBe('ok');
     expect(tone('Description')).toBe('warn');
-    expect(result.checks.find(check => check.label === 'Screenshots')).toMatchObject({ vars: { count: 3, width: 1280, height: 720 }, tone: 'warn', notice: true });
+    // Landscape: the Agent shoots the screenshots, so the panel does not ask the user to.
+    expect(result.checks.find(check => check.label === 'Screenshots')).toMatchObject({ value: 'Not in this zip: the Agent takes {count} gameplay screenshots in the conversation', vars: { count: 3 }, tone: 'ok' });
     // Every reminder the user must act on is shown under the ready package.
     expect(result.checks.filter(check => check.tone === 'warn').every(check => check.notice)).toBe(true);
+
+    // Portrait: the playtest cannot shoot portrait frames, so the user still takes them.
+    orientation = 'portrait';
+    const portrait = await buildTaptapStoreArt({
+      gameId: 'g1', gameTitle: 'Studio title', slug: 'sling-castle', fetchImpl, rasterize,
+      decode: async () => ({ width: 1280, height: 720, close() {} }) as ImageBitmap,
+      iconEdges: async () => 'art',
+    });
+    expect(portrait.checks.find(check => check.label === 'Screenshots')).toMatchObject({ vars: { count: 3, width: 720, height: 1280 }, tone: 'warn', notice: true });
   });
 
   it('classifies white, black and transparent icon borders', () => {

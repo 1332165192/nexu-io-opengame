@@ -186,6 +186,7 @@ afterEach(() => {
 type RenderViewerOptions = {
   studioMode?: 'default' | 'game';
   chatId?: string | null;
+  chatRunning?: boolean;
   localPreviewArtifactIds?: ReadonlySet<string>;
   pendingCodeFile?: { artifactId: string; filePath: string; seq: number } | null;
   onOpenWebUrl?: (url: string) => void;
@@ -193,6 +194,7 @@ type RenderViewerOptions = {
   onAttachBrowserAnnotation?: (attachment: any, sendImmediately?: boolean) => void;
   onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<void>;
   onUseGameInAgent?: (artifact: SuperAgentArtifact) => void;
+  onNotify?: (notice: { tone?: string; title?: string; message: string; key?: string }) => void;
   gameFeed?: GameFeedPaneBridge;
 };
 
@@ -220,19 +222,27 @@ async function renderViewer(
   const defaultCatalogAction = vi.fn(async (_action: { query?: string } | { id: string }) => {});
   const noop = () => {};
   let setTabExternal: ((tabId: string) => void) | null = null;
-  function Harness({ extraOptions }: { extraOptions?: RenderViewerOptions }) {
+  function Harness({
+    extraArtifacts,
+    extraOptions,
+  }: {
+    extraArtifacts?: SuperAgentArtifact[];
+    extraOptions?: RenderViewerOptions;
+  }) {
     const merged = extraOptions ?? options;
+    const activeArtifacts = extraArtifacts ?? artifacts;
     const [activeTabId, setActiveTabId] = useState(initialTabId);
     setTabExternal = setActiveTabId;
     return (
       <ArtifactBrowserPane
         studioMode={merged?.studioMode}
         chatId={merged && 'chatId' in merged ? merged.chatId ?? null : 'chat-game-1'}
+        chatRunning={merged?.chatRunning}
         previewBrowserSessionId="preview-session-1"
         localPreviewArtifactIds={merged?.localPreviewArtifactIds}
         pendingCodeFile={merged?.pendingCodeFile}
-        artifacts={artifacts}
-        openTabIds={artifacts.map(item => item.id)}
+        artifacts={activeArtifacts}
+        openTabIds={activeArtifacts.map(item => item.id)}
         activeTabId={activeTabId}
         expanded={false}
         workspaceItems={[]}
@@ -252,6 +262,7 @@ async function renderViewer(
         onOpenInAssets={noop}
         onOpenInBrandKit={noop}
         onUseGameInAgent={merged?.onUseGameInAgent}
+        onNotify={merged?.onNotify as any}
         gameFeed={merged?.gameFeed}
       />
     );
@@ -271,11 +282,11 @@ async function renderViewer(
         await Promise.resolve();
       });
     },
-    rerenderOptions: async (nextOptions: typeof options) => {
+    rerenderOptions: async (nextOptions: typeof options, nextArtifacts?: SuperAgentArtifact[]) => {
       await act(async () => {
         root.render(
           <I18nProvider initialLocale="en">
-            <Harness extraOptions={nextOptions} />
+            <Harness extraArtifacts={nextArtifacts} extraOptions={nextOptions} />
           </I18nProvider>,
         );
         await Promise.resolve();
@@ -1201,5 +1212,113 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     });
     expect(webCommandSpy).toHaveBeenCalledWith('reload', undefined);
     expect(onOpenWebUrl).not.toHaveBeenCalled();
+  });
+
+  it('OPEND-5975: unlocks early playable preview during building, auto-updates while untouched, and defers reload to topbar pill + toast after user interaction', async () => {
+    const onNotify = vi.fn();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/games/duck-dash')) {
+        return new Response(JSON.stringify({
+          id: 'duck-dash',
+          title: 'Duck Dash',
+          status: 'building',
+          source: 'mine',
+          genre: 'arcade',
+          orientation: 'landscape',
+          playUrl: '/api/games/duck-dash/play/index.html',
+          updatedAt: '2026-11-30T10:00:00.000Z',
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ games: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const gameV1: SuperAgentArtifact = {
+      id: 'game:duck-dash',
+      kind: 'game-project',
+      projectId: 'duck-dash',
+      title: 'Duck Dash',
+      url: '/motion-api/games/duck-dash/play/index.html',
+      revision: '2026-11-30T10:00:00.000Z',
+      buildPhase: 'playable_preview',
+      playableRevision: 'fp-v1',
+      createdAt: 1000,
+      updatedAt: 1000,
+      presentedAt: 1000,
+    };
+
+    const { rerenderOptions } = await renderViewer([gameV1], gameV1.id, {
+      studioMode: 'game',
+      chatRunning: true,
+      onNotify,
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // 1. Early playable preview unlocks iframe immediately even while game status === 'building' and chat is running.
+    const iframeV1 = container.querySelector<HTMLIFrameElement>('iframe[title="Duck Dash"]');
+    expect(iframeV1).toBeTruthy();
+    expect(iframeV1?.getAttribute('src')).toContain('rev=fp-v1');
+    expect(container.querySelector('.om-sa-game-building')).toBeNull();
+    const optimizingPill = container.querySelector('.om-sa-game-update-pill[data-state="optimizing"]');
+    expect(optimizingPill?.textContent).toContain('Optimizing in background…');
+
+    // 2. While user has NOT interacted yet, a newer playableRevision updates silently without showing the refresh CTA.
+    const gameV2: SuperAgentArtifact = {
+      ...gameV1,
+      revision: '2026-11-30T10:01:00.000Z',
+      playableRevision: 'fp-v2',
+      updatedAt: 2000,
+    };
+    await rerenderOptions({ studioMode: 'game', chatRunning: true, onNotify }, [gameV2]);
+    const iframeV2 = container.querySelector<HTMLIFrameElement>('iframe[title="Duck Dash"]');
+    expect(iframeV2?.getAttribute('src')).toContain('rev=fp-v2');
+    expect(container.querySelector('.om-sa-game-update-pill[data-state="ready"]')).toBeNull();
+
+    // 3. User starts playing inside the sandboxed game iframe (reported via preview-bridge postMessage).
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframeV2!.contentWindow,
+        data: { type: 'om:preview-user-interacted' },
+      }));
+    });
+
+    // 4. Subsequent playableRevision + presentedAt update must NOT remount or reload the live game iframe!
+    const gameV3: SuperAgentArtifact = {
+      ...gameV2,
+      revision: '2026-11-30T10:02:00.000Z',
+      buildPhase: 'ready',
+      playableRevision: 'fp-v3',
+      updatedAt: 3000,
+      presentedAt: 3000,
+    };
+    await rerenderOptions({ studioMode: 'game', chatRunning: true, onNotify }, [gameV3]);
+    const iframeAfterBgUpdate = container.querySelector<HTMLIFrameElement>('iframe[title="Duck Dash"]');
+    expect(iframeAfterBgUpdate).toBe(iframeV2);
+    expect(iframeAfterBgUpdate?.getAttribute('src')).toContain('rev=fp-v2');
+
+    // Topbar switches to clickable "New version ready · Refresh" pill.
+    const refreshPill = container.querySelector<HTMLButtonElement>('.om-sa-game-update-pill[data-state="ready"]');
+    expect(refreshPill).toBeTruthy();
+    expect(refreshPill?.textContent).toContain('New version ready · Refresh');
+
+    // 5. Turn completes while user is still playing the older preview -> fires non-layout Toast once.
+    await rerenderOptions({ studioMode: 'game', chatRunning: false, onNotify }, [gameV3]);
+    expect(onNotify).toHaveBeenCalledTimes(1);
+    expect(onNotify.mock.calls[0]?.[0]).toContain('Final version is ready');
+    expect(container.querySelector<HTMLIFrameElement>('iframe[title="Duck Dash"]')?.getAttribute('src')).toContain('rev=fp-v2');
+
+    // 6. Clicking the refresh pill loads fp-v3 and dismisses the pill.
+    await act(async () => {
+      refreshPill!.click();
+    });
+    const iframeV3 = container.querySelector<HTMLIFrameElement>('iframe[title="Duck Dash"]');
+    expect(iframeV3?.getAttribute('src')).toContain('rev=fp-v3');
+    expect(container.querySelector('.om-sa-game-update-pill')).toBeNull();
   });
 });

@@ -57,6 +57,7 @@ export type RouteViewportProps = {
   projectId?: string;
   source: WorkspaceSource | null;
   fromExplore: boolean;
+  fromSuperAgent: boolean;
   hostChrome: boolean;
   templatesPage: boolean;
   connectionsOpen: boolean;
@@ -94,6 +95,7 @@ export type RouteViewportProps = {
   openMotionEditor: (selection: 'first' | 'last') => Promise<void>;
   openMotionProject: (id: string) => Promise<boolean>;
   returnToExplore: () => void;
+  returnToSuperAgent: () => void;
   selectAssetRoute: (assetId: string | null, assetVersion: string | null) => void;
 };
 
@@ -102,6 +104,7 @@ export function RouteViewport({
   projectId,
   source,
   fromExplore,
+  fromSuperAgent,
   hostChrome,
   templatesPage,
   connectionsOpen,
@@ -139,6 +142,7 @@ export function RouteViewport({
   openMotionEditor,
   openMotionProject,
   returnToExplore,
+  returnToSuperAgent,
   selectAssetRoute,
 }: RouteViewportProps) {
   const { t } = useI18n();
@@ -478,6 +482,8 @@ export function RouteViewport({
             routeId={page.assetId}
             routeVersion={page.assetVersion}
             onAssetRoute={selectAssetRoute}
+            backLabel={fromSuperAgent ? t('Back to {studio}', { studio: 'Super Agent' }) : undefined}
+            onBackToSource={fromSuperAgent ? returnToSuperAgent : undefined}
           />
         </RouteSurface>
       </KeepAliveSlot>
@@ -529,7 +535,11 @@ export function RouteViewport({
             }
             onOpenDesignProject={id => navigatePage({ designScene: 'projects', designProject: id, templates: false })}
             onOpenMotionProject={id => { void openMotionProject(id); }}
-            onOpenAsset={(assetId, assetVersion) => navigatePage({ assets: true, assetId, assetVersion: assetVersion ?? null, templates: false })}
+            onOpenAsset={(assetId, assetVersion) => navigatePage(
+              { assets: true, assetId, assetVersion: assetVersion ?? null, templates: false },
+              false,
+              'from-page',
+            )}
             onOpenBrandKit={kitId => navigatePage({ settings: 'brand-kit', brandKit: kitId && !kitId.startsWith('catalog:') ? kitId : null, templates: false })}
             onOpenAgentSettings={() => openSettings('local')}
             onOpenModelSettings={() => openSettings('models')}

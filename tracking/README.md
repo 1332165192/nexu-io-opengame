@@ -781,8 +781,8 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
 - Backend join: `POST /api/settings/account/login` forwards `{ hookId, entryId }` (plus optional `studioId`, `modality`,
   and `entryFrom`) to `account_sign_in_result` and passes `OPEN_DESIGN_AMR_ORIGIN`, `OPEN_DESIGN_AMR_ENTRY_ID`,
   `OPEN_DESIGN_AMR_ENTRY_SOURCE`, `OPEN_DESIGN_AMR_ENTRY_AT`, and `OPEN_DESIGN_AMR_PLACEMENT_ID` into the spawned
-  `vela login` connector process. Local failures, including a device authorization request that fails before a browser opens, retain the click UUID. The pinned 0.1.10 connector only appends attribution to the browser URL for the `open_design` origin, so OpenGame browser-side correlation also requires connector support;
-  `POST /api/settings/account/subscription` forwards the 4D `od_*` query parameters (`od_origin`, `od_entry_source`,
+  `vela login` connector process. Local failures, including a device authorization request that fails before a browser opens, retain the click UUID. The pinned connector forwards the OpenGame origin and valid entry attribution on the activation URL. Reopening a pending authorization from the header reuses its original login `entry_id` on the `open_browser_signin` click. The page can join to the login using the prefixed browser entry ID.
+- `POST /api/settings/account/subscription` forwards the 4D `od_*` query parameters (`od_origin`, `od_entry_source`,
   `od_entry_id` prefixed with `opengame-` in OpenGame builds, `od_entry_at`, and `od_placement_id`) to the OpenDesign
   dashboard billing page without `utm_*` parameters.
 - Return refresh: returning to the window after checkout emits `entitlement_refresh_result` (`hook_id`, `entry_id`,

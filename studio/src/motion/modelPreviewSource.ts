@@ -5,7 +5,7 @@ const offlineMessage = 'Preview requires a GLB with embedded buffers and texture
 /** Inspect the JSON chunk before the renderer can request external files or CDN decoders. */
 export async function loadModelPreviewSource(src: string, signal: AbortSignal) {
   const url = new URL(src, document.baseURI);
-  const assetFile = /^\/motion-api\/assets\/[\w.-]+\/versions\/[\w.-]+\/file$/.test(url.pathname);
+  const assetFile = /^\/(?:motion-api|api)\/assets\/[\w.-]+\/versions\/[\w.-]+\/(?:file|media)$/.test(url.pathname);
   const upload = /^\/motion-api\/super-agent\/uploads\/[\w.-]+$/.test(url.pathname);
   const workspaceFile = url.pathname === '/motion-api/super-agent/file-content' && url.searchParams.get('raw') === '1';
   if (url.origin !== location.origin || !['http:', 'https:'].includes(url.protocol) || url.username || url.password ||

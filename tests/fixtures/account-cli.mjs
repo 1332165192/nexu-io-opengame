@@ -87,7 +87,7 @@ if (args[0] === 'login') {
     stage('device_auth_create_result', 'success');
     console.log('Open this URL to continue:\nhttps://open-design.ai/activate?code=TEST-123\n\nCode: TEST-123');
     stage('activation_ready', 'success'); stage('browser_open_result', 'success');
-    const timer = setInterval(() => {
+    const timer = setInterval(async () => {
       if (!existsSync(path.join(home, 'authorize'))) return;
       clearInterval(timer);
       if (scenario === 'login-denied') {
@@ -96,6 +96,11 @@ if (args[0] === 'login') {
         process.exit(1);
       }
       stage('device_authorization_result', 'success');
+      if (scenario === 'login-pause-after-approval') {
+        while (!existsSync(path.join(home, 'deliver-credentials'))) {
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+      }
       // The connector returns without another stage when issued credentials lack their revocation ID.
       if (scenario === 'login-missing-key-id') process.exit(1);
       // A transient service failure while exchanging the approved authorization stores nothing.
