@@ -20,6 +20,10 @@ test('host app table only names known host buckets and local Agent ids', () => {
     assert((hostAgents as readonly string[]).includes(host), host);
     for (const engine of entry.engines) assert(agentIds.has(engine), `${host} -> ${engine}`);
   }
+  // Every named host bucket is covered; only the catch-all buckets stay unmapped.
+  assert.deepEqual(hostAgents.filter(host => !Object.hasOwn(hostAppAgents, host)), ['other', 'unknown']);
+  // A host whose bucket is also a local Agent id preselects that Agent.
+  for (const host of hostAgents) if (agentIds.has(host)) assert(hostAppAgents[host].engines.includes(host), host);
   assert.equal(hostAppLabel('codex'), 'Codex');
   assert.equal(hostAppLabel('unknown'), null);
   assert.equal(hostAppLabel('other'), null);

@@ -755,7 +755,9 @@ export function SuperAgentWorkspace({
     if (current) {
       // A Bridge or hosted runtime chosen before the launching app was known still follows it for a new conversation.
       if (current.kind === 'local-direct' || activeChat || launchHostAgent === undefined) return;
-      const corrected = autoEngineFor(current);
+      // The Agent-directory pick may be a local Agent this runtime cannot run; fall back to one it can.
+      const corrected = autoEngineFor(current)
+        ?? (current.runnableAgentIds.includes(selection.engine) ? undefined : current.runnableAgentIds[0] ?? current.agents[0]?.id);
       if (corrected && corrected !== selection.engine) {
         setSelection({ runtimeId: current.id, engine: corrected, model: 'default', reasoning: 'default' });
       }
