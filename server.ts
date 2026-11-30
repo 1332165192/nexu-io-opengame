@@ -36,6 +36,7 @@ import { createReadStream } from 'node:fs';
 import { access, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { repairSnapshotFont } from './shared/export-font-repair.ts';
 import { diagnoseFailedRender, exportLintErrors } from './shared/export-lint-diagnostics.ts';
 import { WorkspaceStore, Conflict, createBlankProject, validateProjectTitle, interruptedExport, trackExportResult } from './workspace.ts';
 import type { ExportJob } from './workspace.ts';
@@ -185,7 +186,11 @@ export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tra
     });
     const directory = store.snapshotDirectory(job.id);
     await stage('checking');
-    const lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
+    let lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
+    if (lint.exitCode && Array.isArray(lint.result?.findings)
+      && await repairSnapshotFont(runtimeRoot, directory, lint.result.findings).catch(() => false)) {
+      lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
+    }
     if (lint.exitCode) {
       const findings = lint.result?.findings?.filter((entry: { severity: string }) => entry.severity === 'error');
       if (job.phase1 && findings) lintFindings = exportLintErrors(directory, findings);
@@ -1350,7 +1355,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           ...(availableAnimations ? { availableAnimations } : {}),
           ...(invalid_field ? { invalid_field, validation_rule } : {}),
           ...(settingsHandoff ? { settingsHandoff } : {}),
-          applied: (error as any)?.applied === false || /^(OPENDESIGN_SIGN_IN_REQUIRED|NATIVE_RUNTIME_NOT_READY|INVALID_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH)(?::|$)/.test(message) ? false : 'unknown' });
+          applied: (error as any)?.applied === false || /^(OPENDESIGN_SIGN_IN_REQUIRED|NATIVE_RUNTIME_NOT_READY|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH)(?::|$)/.test(error_code !== 'TOOL_FAILED' ? error_code : message) ? false : 'unknown' });
       }
     }
     if (req.method === 'GET' && ['/api/integration', '/connect/guide', '/connect/config'].includes(url.pathname)) {

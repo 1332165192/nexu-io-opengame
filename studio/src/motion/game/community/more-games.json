@@ -49,54 +49,6 @@
     "cover": "community/uno-com-escada.jpg"
   },
   {
-    "id": "what-the-water-keeps",
-    "title": "What the Water Keeps",
-    "description": "A slow first-person boat ride through eight dreamlike worlds in one night, steering with WASD.",
-    "genre": "story",
-    "style": "3d",
-    "url": "https://what-the-water-keeps.vercel.app/",
-    "author": "@kevin_t_ngo",
-    "postUrl": "https://x.com/kevin_t_ngo/status/2119868968307695818",
-    "model": "Claude Fable 5.2",
-    "views": {
-      "value": 513615,
-      "label": "X 浏览 · 2026-11-20"
-    },
-    "likes": 4278,
-    "postedAt": "Mon Nov 09 19:05:21 +0000 2026",
-    "ipRisk": "无",
-    "embeddable": false,
-    "zh": {
-      "title": "水留下的东西",
-      "description": "第一人称乘小船一夜穿过八个梦境般的场景，WASD 划船转向。"
-    },
-    "cover": "community/what-the-water-keeps.jpg"
-  },
-  {
-    "id": "evensong",
-    "title": "Evensong",
-    "description": "A dark-fantasy souls-like boss fight with roll, block, lock-on and healing flasks.",
-    "genre": "shooter",
-    "style": "3d",
-    "url": "https://evensong-phi.vercel.app/",
-    "author": "@kevin_t_ngo",
-    "postUrl": "https://x.com/kevin_t_ngo/status/2120238844754923874",
-    "model": "Claude Fable 5.2",
-    "views": {
-      "value": 489153,
-      "label": "X 浏览 · 2026-11-20"
-    },
-    "likes": 1801,
-    "postedAt": "Tue Nov 10 19:35:07 +0000 2026",
-    "ipRisk": "玩法模仿魂系（FromSoftware《黑暗之魂》类）Boss 战",
-    "embeddable": false,
-    "zh": {
-      "title": "晚祷",
-      "description": "黑暗奇幻魂系 Boss 战：翻滚、格挡、锁定、喝药。"
-    },
-    "cover": "community/evensong.jpg"
-  },
-  {
     "id": "mirror-earth",
     "title": "Mirror Earth",
     "description": "Pick any real place on Earth and walk, drive or fly a helicopter through it, with live real-world weather; press B to destroy what you look at.",
@@ -240,30 +192,6 @@
       "description": "沙漠战车跑酷：转向、撞击、加速冲过掠夺者，没有任何模型和贴图，全是代码。"
     },
     "cover": "community/maad-maxxing.jpg"
-  },
-  {
-    "id": "gilt-and-gutter",
-    "title": "Gilt & Gutter",
-    "description": "A 1v1 first-person shooter with two playable characters, each with their own weapon.",
-    "genre": "shooter",
-    "style": "3d",
-    "url": "https://gilt-and-gutter.vercel.app/",
-    "author": "@kevin_t_ngo",
-    "postUrl": "https://x.com/kevin_t_ngo/status/2119900487688622171",
-    "model": "Claude Fable 5.2",
-    "views": {
-      "value": 108646,
-      "label": "X 浏览 · 2026-11-20"
-    },
-    "likes": 332,
-    "postedAt": "Mon Nov 09 21:10:36 +0000 2026",
-    "ipRisk": "无",
-    "embeddable": false,
-    "zh": {
-      "title": "镀金与阴沟",
-      "description": "1 对 1 第一人称射击，两名可选角色各有武器。"
-    },
-    "cover": "community/gilt-and-gutter.jpg"
   },
   {
     "id": "papertrails",
@@ -482,5 +410,141 @@
       "description": "卡通 3D 卡丁车，6 个动物车手，漂移、跳台、吃金币攒涡轮，支持单人和多人。"
     },
     "cover": "community/turbo-tails.jpg"
+  },
+  {
+    "id": "crosstown",
+    "title": "CROSSTOWN",
+    "description": "An early playable preview of an open-world city.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://nyc.somethingbig.ai/",
+    "author": "@mattshumer_",
+    "postUrl": "https://x.com/mattshumer_/status/2120282133503820150",
+    "model": "Claude Fable 5.2",
+    "likes": 7513,
+    "embeddable": true,
+    "zh": {
+      "title": "CROSSTOWN 城市探索",
+      "description": "开放世界城市的早期试玩版。"
+    }
+  },
+  {
+    "id": "brushwild",
+    "title": "Brushwild",
+    "description": "A procedural action RPG with explorable towns, dungeons and character progression.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://kevintngo.github.io/procedural-rpg/",
+    "author": "@kevin_t_ngo",
+    "postUrl": "https://x.com/kevin_t_ngo/status/2125321244686029289",
+    "model": "Unknown",
+    "likes": 2697,
+    "embeddable": true,
+    "zh": {
+      "title": "Brushwild 程序化 RPG",
+      "description": "包含城镇、地牢和角色成长的程序化动作 RPG。"
+    }
+  },
+  {
+    "id": "cinderwatch",
+    "title": "Cinderwatch",
+    "description": "An isometric tower defense game with an optional automated commander.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://kevintngo.github.io/cinderwatch/",
+    "author": "@kevin_t_ngo",
+    "postUrl": "https://x.com/kevin_t_ngo/status/2125119969109418333",
+    "model": "Unknown",
+    "likes": 2358,
+    "embeddable": true,
+    "zh": {
+      "title": "Cinderwatch 塔防",
+      "description": "等距视角塔防，可开启自动指挥。"
+    }
+  },
+  {
+    "id": "indiranagar",
+    "title": "1 km² of Indiranagar",
+    "description": "An interactive 3D view of a Bengaluru neighborhood built from map data.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://indiranagar-live.vercel.app",
+    "author": "@anshu4321",
+    "postUrl": "https://x.com/anshu4321/status/2119938067758772403",
+    "model": "Unknown",
+    "likes": 1163,
+    "embeddable": true,
+    "zh": {
+      "title": "1 平方公里的 Indiranagar",
+      "description": "用地图数据呈现的班加罗尔街区 3D 场景。"
+    }
+  },
+  {
+    "id": "voidlight-depths",
+    "title": "Voidlight Depths",
+    "description": "A procedural space dungeon crawler that runs in the browser.",
+    "genre": "horror",
+    "style": "3d",
+    "url": "https://kevintngo.github.io/voidlight/",
+    "author": "@kevin_t_ngo",
+    "postUrl": "https://x.com/kevin_t_ngo/status/2125982976483975534",
+    "model": "Unknown",
+    "likes": 1121,
+    "embeddable": true,
+    "zh": {
+      "title": "Voidlight Depths 太空地牢",
+      "description": "在浏览器运行的程序化太空地牢。"
+    }
+  },
+  {
+    "id": "little-city",
+    "title": "Little City",
+    "description": "A city-building sandbox where blocks grow into a hand-drawn town.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://littlecity.io",
+    "author": "@sprezzyyy",
+    "postUrl": "https://x.com/sprezzyyy/status/2125321545665192054",
+    "model": "Unknown",
+    "likes": 1024,
+    "embeddable": true,
+    "zh": {
+      "title": "小小城市",
+      "description": "放置积木、搭建手绘小镇的沙盒。"
+    }
+  },
+  {
+    "id": "er-6-terrain-explorer",
+    "title": "ER-6 Terrain Explorer",
+    "description": "A 3D terrain simulator featuring a self-driving rover.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://fable-rover.vercel.app",
+    "author": "@DilumSanjaya",
+    "postUrl": "https://x.com/DilumSanjaya/status/2120561077385867663",
+    "model": "Claude Fable 5.2",
+    "likes": 840,
+    "embeddable": true,
+    "zh": {
+      "title": "ER-6 地形探索器",
+      "description": "展示自动驾驶探测车的 3D 地形模拟器。"
+    }
+  },
+  {
+    "id": "ship-42-catch",
+    "title": "Ship 42 Catch",
+    "description": "An interactive 3D replay of a rocket catch with multiple camera views.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://ship-42-catch.netlify.app/",
+    "author": "@emollick",
+    "postUrl": "https://x.com/emollick/status/2122036763468214711",
+    "model": "Unknown",
+    "likes": 739,
+    "embeddable": true,
+    "zh": {
+      "title": "Ship 42 回收演示",
+      "description": "可切换多个镜头观看火箭回收的 3D 演示。"
+    }
   }
 ]

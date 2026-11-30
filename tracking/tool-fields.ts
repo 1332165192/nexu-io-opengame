@@ -313,7 +313,12 @@ export function toolResultFields(tool: string, input: unknown, result: unknown) 
   };
 }
 
-function inspectWrappedCause(error: unknown): 'timeout' | 'provider_unavailable' | 'network' | undefined {
+function isTerminatedTransportText(lower: string): boolean {
+  const trimmed = lower.trim();
+  return trimmed === 'terminated' || /\b(?:stream|connection|socket)\s+terminated\b/.test(trimmed);
+}
+
+function inspectWrappedCause(error: unknown): 'timeout' | 'worker_interrupted' | 'provider_unavailable' | 'network' | undefined {
   let cur: unknown = error && typeof error === 'object' && 'cause' in error ? (error as { cause?: unknown }).cause : undefined;
   for (let depth = 0; depth < 3 && cur && typeof cur === 'object'; depth++) {
     const rec = cur as { name?: unknown; code?: unknown; killed?: unknown; signal?: unknown; message?: unknown; cause?: unknown };
@@ -327,15 +332,24 @@ function inspectWrappedCause(error: unknown): 'timeout' | 'provider_unavailable'
       || msg.includes('timeout')
     ) return 'timeout';
     if (
+      rec.name === 'AbortError'
+      || msg.includes('worker stopped')
+      || msg.includes('worker interrupted')
+      || msg.includes('operation was aborted')
+    ) return 'worker_interrupted';
+    if (
       rec.name === 'ConnectorUnavailable'
       || code === 'ENOENT'
       || msg.includes('connector unavailable')
       || msg.includes('prepare the account service')
     ) return 'provider_unavailable';
     if (
-      /^(ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_)/.test(code)
+      /^(ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ERR_TLS_|ERR_SSL_|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT|SOCKET|CLOSED|DESTROYED))/.test(code)
       || msg.includes('fetch failed')
       || msg.includes('socket hang up')
+      || isTerminatedTransportText(msg)
+      || msg.includes('premature close')
+      || msg.includes('other side closed')
       || msg.includes('econnreset')
       || msg.includes('enotfound')
       || msg.includes('econnrefused')
@@ -418,7 +432,7 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   const text = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   const lower = text.toLowerCase();
   const causeKind = status === undefined && !upstreamCode ? inspectWrappedCause(error) : undefined;
-  if (lower.startsWith('save_not_available:')) return 'SAVE_UNAVAILABLE';
+  if (lower.startsWith('save_not_available:') || lower.includes('asset_media_runtime_not_ready') || lower.includes('native_runtime_not_ready')) return 'SAVE_UNAVAILABLE';
   // Timeouts (local deadline, subprocess kill timeout, or remote timeout/expiry) take precedence over generic phase buckets.
   if (
     upstreamCode === 'timeout'
@@ -435,6 +449,14 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
     || lower.includes('timeout')
     || causeKind === 'timeout'
   ) return 'TIMEOUT';
+  // Explicit graceful shutdown / abort signals take precedence over phase buckets (e.g. polling or saving)
+  // so host shutdowns are attributed as client interruptions rather than upstream or save failures.
+  if (
+    (error instanceof Error && error.name === 'AbortError')
+    || lower.includes('worker stopped')
+    || lower.includes('worker interrupted')
+    || causeKind === 'worker_interrupted'
+  ) return 'WORKER_INTERRUPTED';
   const localCode = error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
     ? (error as { code: string }).code
     : undefined;
@@ -508,7 +530,7 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   if (lower.includes('returned no media') || lower.includes('returned no images') || lower.includes('returned no generated image') || lower.includes('without media output')) return 'EMPTY_OUTPUT';
   if (lower.includes('unsupported media') || lower.includes('could not be decoded') || lower.includes('did not return valid')) return 'INVALID_MEDIA';
   if (lower.includes('download')) return 'DOWNLOAD_FAILED';
-  if (causeKind === 'network' || lower.includes('fetch failed') || lower.includes('econnreset') || lower.includes('enotfound') || lower.includes('econnrefused') || lower.includes('socket hang up') || lower.includes('public dns') || lower.includes('check your connection')) return 'NETWORK_ERROR';
+  if (causeKind === 'network' || lower.includes('fetch failed') || isTerminatedTransportText(lower) || lower.includes('premature close') || lower.includes('other side closed') || lower.includes('econnreset') || lower.includes('enotfound') || lower.includes('econnrefused') || lower.includes('socket hang up') || lower.includes('public dns') || lower.includes('check your connection')) return 'NETWORK_ERROR';
   if (lower.includes('task failed') || lower.includes('remote') || lower.includes('generation failed') || lower.includes('generation cancelled') || lower.includes('generation canceled')) return 'REMOTE_FAILED';
   if (status === 403 && !upstreamCode) return 'AUTH_REJECTED';
   return 'PROVIDER_ERROR';
@@ -618,10 +640,26 @@ const invalidFields = [
   'scenario.target', 'scenario.alt', 'scenario.projectType', 'scenario.requirements', 'scenario.poolItemIds',
   'scenario.poolItemIds[]', 'scenario.projectId', 'scenario.stepIds', 'scenario.stepIds[]',
   'scenario.activeOnly', 'scenario.includeStandaloneHtml', 'scenario.includeMotionSource',
+  // Game tool input fields (kept in sync with shared/game-tools.ts via unit test)
+  'multiplayer', 'genre', 'style', 'setting', 'orientation', 'playableAd',
+  'description', 'controls', 'cover', 'i18n', 'room', 'delayMs', 'waitForReadyMs',
+  'actions', 'actions[]', 'actions[].type', 'actions[].key', 'actions[].event', 'actions[].x', 'actions[].y',
+  'actions[].selector', 'actions[].button', 'actions[].ms', 'actions[].label', 'actions[].count',
+  'actions[].intervalMs', 'actions[].action',
+  'clients', 'durationMs', 'movementThreshold', 'expectedPhase',
+  'scripts', 'scripts[]', 'scripts[][]',
+  'scripts[][].type', 'scripts[][].key', 'scripts[][].event', 'scripts[][].x', 'scripts[][].y',
+  'scripts[][].selector', 'scripts[][].button', 'scripts[][].ms', 'scripts[][].label', 'scripts[][].count',
+  'scripts[][].intervalMs', 'scripts[][].action',
+  'scripts[][].fromTick', 'scripts[][].toTick',
+  'players', 'maxTicks', 'appid', 'step', 'version', 'desc', 'confirmMissing', 'present',
 ] as const;
 export const toolErrorCodes = [
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
   'CAPABILITY_UNAVAILABLE', 'CAPABILITY_MODEL_INCOMPATIBLE',
+  'GAME_NOT_FOUND', 'GAME_BROWSER_UNAVAILABLE', 'GAME_BROWSER_LAUNCH_FAILED', 'GAME_BROWSER_BUSY',
+  'GAME_ROOT_NOT_FOUND', 'GAME_START_TIMEOUT', 'GAME_NO_LOGIC_MODULE', 'GAME_LOGIC_RUNTIME_ERROR',
+  'GAME_SCRIPT_INVALID', 'GAME_VALIDATION_FAILED',
   'COMMENT_TARGET_NOT_FOUND', 'COMMENT_NOT_FOUND', 'COMMENT_CONFLICT', 'COMMENT_LIMIT', 'NOT_FOUND', 'UNSUPPORTED',
   'INVALID_ARGUMENT', 'VERSION_CONFLICT', 'PROJECT_NOT_BOUND', 'PROJECT_NOT_FOUND', 'PROJECT_SESSION_MISMATCH',
   'REQUEST_ID_CONFLICT', 'REQUEST_STATE_UNKNOWN', 'MCP_TOOL_NOT_EXPOSED', 'EXPORT_BUSY', 'EXPORT_NOT_FOUND',
@@ -669,7 +707,7 @@ export function assetImportError(error: unknown) {
 
 export const connectorCauseCodes: readonly string[] = ['ENOENT', 'MODULE_NOT_FOUND', 'EACCES', 'EPERM', 'ENOEXEC', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENOSPC', 'EINTEGRITY', 'VERSION_MISMATCH', 'UNSUPPORTED_PLATFORM', 'NONZERO_EXIT', 'PROCESS_KILLED'];
 export const exportSystemErrorCodes: readonly string[] = ['ENOENT', 'EACCES', 'EPERM', 'ENOEXEC', 'ETIMEDOUT', 'ENOSPC', 'ENOMEM', 'EBUSY', 'EMFILE', 'EIO'];
-export const renderFailureReasons = ['browser_start', 'local_port_denied', 'encoder', 'process_signalled', 'unclassified'] as const;
+export const renderFailureReasons = ['browser_start', 'local_port_denied', 'encoder', 'screenshot_timeout', 'socket_buffer_exhausted', 'memory_exhausted', 'browser_protocol_timeout', 'transient_browser_error', 'page_error', 'zero_duration', 'disk_full', 'file_limit', 'process_signalled', 'unclassified'] as const;
 export const verifyFailureReasons = ['timeout', 'tool_unavailable', 'process_error', 'decoder_error', 'no_frames', 'expectation_mismatch', 'missing_audio', 'unexpected_audio', 'audio_codec', 'io_error'] as const;
 export type VerifyFailureReason = typeof verifyFailureReasons[number];
 export const exportFailureStages = ['queued', 'lint', 'render', 'output', 'verification', 'finalize', 'unknown'] as const;

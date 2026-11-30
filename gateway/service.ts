@@ -4,7 +4,7 @@ import { copyFile, link, lstat, mkdir, open, readFile, readdir, rename, rm, writ
 import path from 'node:path';
 import type { OmTracking } from '../shared/tracking.ts';
 import { WorkspaceStore } from '../workspace.ts';
-import { accountResumableMedia, legacyRemoteTerminal, modelReferenceLimit, resumableJob, mediaProviders, modalities, type Agent, type GenerateInput, type GenerationJob, type GatewayStatus, type Model, type Modality, type ProviderId, type ProviderState } from '../shared/gateway.ts';
+import { accountResumableMedia, isModelRunnableOnProvider, legacyRemoteTerminal, modelReferenceLimit, resumableJob, mediaProviders, modalities, type Agent, type GenerateInput, type GenerationJob, type GatewayStatus, type Model, type Modality, type ProviderId, type ProviderState } from '../shared/gateway.ts';
 import { builtinModels, discoverModels, modelKey, providerIds, providerLabels, validModelId } from './catalog.ts';
 import { detectAgents, generateCodexImage } from './agents.ts';
 import { downloadMedia, mediaType, publicProviderFetch, ProviderError, retryRead, type Fetcher } from './network.ts';
@@ -17,7 +17,7 @@ import { OpenDesignAccount } from './account.ts';
 import { accountMediaState } from './account-media.ts';
 import { AssetLibrary } from './asset-library.ts';
 import { requireLibraryMediaRuntime } from './asset-probe.ts';
-import { generationOptions, resolveGenerationParameters, validateGenerationOptions } from '../shared/generation-options.ts';
+import { assertOpenDesignMediaRequestParameters, generationOptions, resolveGenerationParameters, validateGenerationOptions } from '../shared/generation-options.ts';
 import { loadRegistry, toOpenMotionGenerationOptions } from '../packages/multimodal-models/src/query.ts';
 import { audioAssetTitle, classifyAudioKind } from '../shared/audio-kind.ts';
 import {
@@ -132,6 +132,80 @@ function resolveRegistryGenerationOptions(model: Model) {
     return toOpenMotionGenerationOptions(endpoint);
   } catch {
     return undefined;
+  }
+}
+
+export async function installProjectOutputFile(
+  snapshot: string,
+  target: string,
+  expected: { bytes: number; sha256: string },
+  linkFn: typeof link = link,
+) {
+  const verifyExistingTarget = async () => {
+    const existing = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = await existing.stat();
+      if (!info.isFile() || info.size !== expected.bytes || hash(await existing.readFile()) !== expected.sha256) {
+        throw new Error('Project output changed; refusing to overwrite it');
+      }
+    } finally {
+      await existing.close();
+    }
+  };
+  const writeExclusiveNoLink = async () => {
+    let handle: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      handle = await open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o666);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        await verifyExistingTarget();
+        return;
+      }
+      throw error;
+    }
+    try {
+      const payload = await readFile(snapshot);
+      await handle.writeFile(payload);
+    } catch (writeError) {
+      await handle.close().catch(() => {});
+      await rm(target, { force: true }).catch(() => {});
+      throw writeError;
+    }
+    await handle.close();
+  };
+  const isNoHardlinkCode = (code?: string) => code === 'EPERM' || code === 'ENOSYS' || code === 'ENOTSUP';
+  try {
+    await linkFn(snapshot, target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST') {
+      await verifyExistingTarget();
+    } else if (code === 'EXDEV') {
+      // Stage onto the target filesystem first, then hardlink atomically so a crash/ENOSPC mid-copy
+      // can never leave a truncated file at `target` that permanently breaks retry_save.
+      const staged = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID()}.tmp`);
+      try {
+        await copyFile(snapshot, staged);
+        try {
+          await linkFn(staged, target);
+        } catch (stageError) {
+          const stageCode = (stageError as NodeJS.ErrnoException).code;
+          if (stageCode === 'EEXIST') {
+            await verifyExistingTarget();
+          } else if (isNoHardlinkCode(stageCode)) {
+            await writeExclusiveNoLink();
+          } else {
+            throw stageError;
+          }
+        }
+      } finally {
+        await rm(staged, { force: true });
+      }
+    } else if (isNoHardlinkCode(code)) {
+      await writeExclusiveNoLink();
+    } else {
+      throw error;
+    }
   }
 }
 
@@ -311,11 +385,31 @@ export class ModelGateway {
     }));
     providers.push(...await this.connections.states());
     const accountMedia = accountMediaState(account);
-    providers.push({ id: 'account', label: registeredProvider('account')!.label, enabled: account.state === 'signed-in', configured: account.state === 'signed-in', available: account.state === 'signed-in', credentialSource: 'account', verification: 'unverified', ...accountMedia });
-    const mediaProviders = new Set(providers.filter(p => p.available && !(p.id === 'account' && accountMedia.mediaEntitlement === 'not-included')).map(p => p.id));
+    const fallbackNotIncludedPlan = account.state === 'signed-in' && accountMedia.mediaEntitlement === 'unknown'
+      ? await this.account.confirmedNotIncludedPlan()
+      : undefined;
+    const effectiveAccountMedia = fallbackNotIncludedPlan
+      ? { ...accountMedia, mediaEntitlement: 'not-included' as const }
+      : accountMedia;
+    const entitledAccountModelIds = account.state === 'signed-in' && effectiveAccountMedia.mediaEntitlement === 'not-included'
+      ? await this.account.entitledLiveMediaModelIds(fallbackNotIncludedPlan ?? effectiveAccountMedia.plan)
+      : [];
+    providers.push({
+      id: 'account', label: registeredProvider('account')!.label,
+      enabled: account.state === 'signed-in', configured: account.state === 'signed-in', available: account.state === 'signed-in',
+      credentialSource: 'account', verification: 'unverified',
+      ...effectiveAccountMedia,
+      ...(entitledAccountModelIds.length ? { entitledModelIds: entitledAccountModelIds } : {}),
+    });
     const capabilities = modalities.map(kind => {
-      const available = models.filter(model => model.modality === kind && mediaProviders.has(model.provider));
-      const selected = config.routes[kind] ? available.find(m => m.id === config.routes[kind]) : available.find(m => m.mode.startsWith('text-to-'));
+      const available = models.filter(model => model.modality === kind && isModelRunnableOnProvider(model, providers));
+      const routed = config.routes[kind];
+      const staleAccountRoute = Boolean(routed?.startsWith('account:') && !available.some(m => m.id === routed) && available.some(m => m.provider === 'account'));
+      const selected = routed && !staleAccountRoute
+        ? available.find(m => m.id === routed)
+        : (staleAccountRoute ? available.find(m => m.provider === 'account' && m.mode.startsWith('text-to-')) ?? available.find(m => m.provider === 'account') : undefined)
+          ?? available.find(m => m.mode.startsWith('text-to-'))
+          ?? available[0];
       return { modality: kind, available: available.length > 0, modelIds: available.map(m => m.id), selectedModelId: selected?.id };
     });
     return { providers, agents, routes: config.routes, capabilities };
@@ -468,7 +562,16 @@ export class ModelGateway {
       const status = await this.status();
       const accountProvider = status.providers.find(p => p.id === 'account');
       resolvedAccountPlan = normalizeAccountPlan(accountProvider?.plan);
-      const selected = input.model ?? status.routes[input.modality] ?? status.capabilities.find(c => c.modality === input.modality)?.selectedModelId;
+      const capability = status.capabilities.find(c => c.modality === input.modality);
+      const routed = status.routes[input.modality];
+      const staleAccountRoute = Boolean(
+        routed?.startsWith('account:')
+        && !capability?.modelIds.includes(routed)
+        && capability?.modelIds.some(id => id.startsWith('account:')),
+      );
+      const selected = input.model
+        ?? (staleAccountRoute ? capability?.selectedModelId : routed)
+        ?? capability?.selectedModelId;
       let model = (await this.models()).find(m => m.id === selected && m.modality === input.modality);
       if (!model && typeof selected === 'string') {
         const colon = selected.indexOf(':'), provider = mediaProviders.find(id => id === selected.slice(0, colon)), modelId = selected.slice(colon + 1);
@@ -541,6 +644,7 @@ export class ModelGateway {
         try {
           resolvedParameters = resolveGenerationParameters(model, params, referenceCount > 0);
           validateGenerationOptions(model, resolvedParameters, referenceCount > 0, model.generationOptions);
+          assertOpenDesignMediaRequestParameters(model, resolvedParameters, input.prompt);
         } catch (error) { rejection = { reason: 'OPTIONS_INVALID', category: 'client_validation' }; throw error; }
         // Video sends only a first frame; the project-direct referenceAsset route stays image-only as before.
         const referenceLimit = input.referenceAsset && input.modality !== 'image' ? 0 : modelReferenceLimit(model);
@@ -935,9 +1039,22 @@ export class ModelGateway {
     }
     const timeout = setTimeout(() => controller.abort(new Error('Generation timed out')), (job.modality === 'video' ? 30 : 15) * 60_000);
     let checking = false;
+    let cancelPollFailures = 0;
     const cancelPoll = setInterval(() => {
       if (checking) return; checking = true;
-      void this.getJob(job.id).then(latest => { if (latest.state === 'cancelled') controller.abort(); }).catch(() => controller.abort(new Error('Cancel status poll failed'))).finally(() => { checking = false; });
+      void this.getJob(job.id).then(
+        latest => {
+          cancelPollFailures = 0;
+          if (latest.state === 'cancelled') controller.abort();
+        },
+        error => {
+          const missing = error instanceof Error && error.message === 'Generation job not found';
+          cancelPollFailures++;
+          if (missing || cancelPollFailures >= 5) {
+            controller.abort(new Error('Worker interrupted: cancel status poll failed', { cause: error }));
+          }
+        },
+      ).finally(() => { checking = false; });
     }, 500);
     const progress = async (phase: string, remoteId?: string, download?: GenerationJob['download']) => {
       const now = Date.now();
@@ -959,7 +1076,12 @@ export class ModelGateway {
         if (job.projectId && !this.store.projectCatalog().projects.some(project => project.id === job.projectId)) throw new Error('Project not found');
         key = (await this.credential(job.model.provider)).key;
         const provider = (await this.status()).providers.find(p => p.id === job.model.provider);
-        if (!provider?.available) throw new Error('Provider is no longer available');
+        if (!provider?.available) {
+          if (job.model.provider === 'account') {
+            throw new Error('OpenDesign account sign-in was rejected or signed out; sign in again');
+          }
+          throw new Error('Provider is no longer available');
+        }
         if (job.model.provider === 'opendesign' && job.providerOrigin !== await this.cloudOrigin()) throw new Error('Provider API origin changed; the queued task was not submitted');
         if (job.model.provider !== 'account' && !isGatewayProvider(job.model.provider) && job.providerOrigin !== await this.connections.baseUrl(job.model.provider)) throw new Error('Provider API origin changed; the queued task was not submitted');
         if (job.model.provider !== 'account' && !isGatewayProvider(job.model.provider) && (job.providerRevision !== await this.connections.identity(job.model.provider) || !(await this.connections.mediaModels()).some(model => model.id === job.model.id))) throw new Error('Provider or model configuration changed; the queued task was not submitted');
@@ -1051,15 +1173,7 @@ export class ModelGateway {
               try {
                 const { filename } = await library.resolve(current.libraryAssets[index], true);
                 await copyFile(filename, snapshot);
-                try { await link(snapshot, target); }
-                catch (error) {
-                  if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-                  const existing = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-                  try {
-                    const info = await existing.stat();
-                    if (!info.isFile() || info.size !== file.bytes || hash(await existing.readFile()) !== file.sha256) throw new Error('Project output changed; refusing to overwrite it');
-                  } finally { await existing.close(); }
-                }
+                await installProjectOutputFile(snapshot, target, { bytes: file.bytes, sha256: file.sha256 });
               } finally { await rm(snapshot, { force: true }); }
               current.assets[index] = { path: file.path, mimeType: file.mimeType, bytes: file.bytes };
             }
@@ -1078,6 +1192,10 @@ export class ModelGateway {
         });
       } finally { await Promise.all(prepared.map(file => rm(file.file, { force: true }))); }
     } catch (error) {
+      // Snapshot abort state immediately before awaiting verifyKey / lock so a later gateway.close()
+      // cannot overwrite a job that already timed out or failed with an upstream HTTP error.
+      const abortedAtCatch = controller.signal.aborted;
+      const abortReason = controller.signal.reason;
       // Only mark an API key rejected on confirmed API credential rejections (HTTP 401 or explicit 403 unauthorized) —
       // never on CDN/content download 403, presigned storage PUT 403, model/plan entitlement 403, or empty/unknown 403.
       if (
@@ -1093,19 +1211,26 @@ export class ModelGateway {
         const failedAt = Date.now();
         const finalTimings = stages.finish(failedAt);
         const unavailable = error instanceof Error && error.message.startsWith('SAVE_NOT_AVAILABLE:');
-        current.state = 'failed'; current.phase = unavailable ? 'save_unavailable' : retained ? 'save_failed' : 'failed'; current.savePending = retained && !unavailable; current.updatedAt = failedAt;
-        let message = controller.signal.aborted ? 'Generation stopped or timed out; no automatic retry was made' : error instanceof Error ? error.message : 'Generation failed';
+        const cause = abortedAtCatch && abortReason instanceof Error ? abortReason : error;
+        const interruptedByShutdown = (abortedAtCatch && abortReason instanceof Error && /^Worker (stopped|interrupted)\b/i.test(abortReason.message))
+          || (error instanceof Error && /^Worker (stopped|interrupted)\b/i.test(error.message));
+        current.state = 'failed';
+        current.phase = unavailable ? 'save_unavailable' : retained ? 'save_failed' : interruptedByShutdown ? 'interrupted' : 'failed';
+        current.savePending = retained && !unavailable;
+        current.updatedAt = failedAt;
+        let message = abortedAtCatch ? 'Generation stopped or timed out; no automatic retry was made' : error instanceof Error ? error.message : 'Generation failed';
         if (key) message = message.replaceAll(key, '[redacted]');
         if (resumableJob(current) && current.model.provider === 'opendesign') message += ' Check the original Cloud task with action=resume without paying again.';
         current.error = message.slice(0, 500);
         const failurePhase: MediaGenerationFailurePhase = unavailable
           ? 'save_unavailable'
-          : retained || stages.activeStage === 'saving'
-            ? 'saving'
-            : stages.activeStage === 'remote_task' || current.remoteTerminal
-              ? 'remote_task'
-              : stages.activeStage;
-        const cause = controller.signal.aborted && controller.signal.reason instanceof Error ? controller.signal.reason : error;
+          : interruptedByShutdown
+            ? 'interrupted'
+            : retained || stages.activeStage === 'saving'
+              ? 'saving'
+              : stages.activeStage === 'remote_task' || current.remoteTerminal
+                ? 'remote_task'
+                : stages.activeStage;
         await this.saveResult(current, {
           cause,
           failurePhase,
@@ -1121,7 +1246,13 @@ export class ModelGateway {
       if (!retained && !keepDownload) await rm(dir, { recursive: true, force: true });
     }
   }
-  async close() { this.closed = true; this.account.close(); for (const task of this.active.values()) task.controller.abort(); await Promise.allSettled([...this.active.values()].map(task => task.done)); }
+  async close() {
+    this.closed = true;
+    this.account.close();
+    const shutdownError = new Error('Worker stopped: gateway closed');
+    for (const task of this.active.values()) task.controller.abort(shutdownError);
+    await Promise.allSettled([...this.active.values()].map(task => task.done));
+  }
 }
 const gateways = new WeakMap<WorkspaceStore, ModelGateway>();
 export function gatewayFor(store: WorkspaceStore, tracking?: OmTracking) {

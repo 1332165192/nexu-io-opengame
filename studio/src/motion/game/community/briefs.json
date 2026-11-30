@@ -153,5 +153,85 @@
       "Live game opened 2026-11-20 in headless Chrome: title and chapter select screens observed; free-battle shortcut (?go=free&char=zhaoyun&map=changban) loaded a battle with hundreds of voxel soldiers; after 6 attack presses + 1 charge the HUD showed a 123-hit chain and 26 KOs, captain HP bars and minimap.",
       "Frame rate on real hardware: unverified."
     ]
+  },
+  "crosstown": {
+    "goal": "Make a compact delivery-driving game set in a fictional hillside port.",
+    "controls": "Steer and brake with the keyboard. Provide a reset for a stuck vehicle and touch controls for phones.",
+    "rules": "Deliver three packages in any order. Offer a scenic route and a faster, narrower route with distinct tradeoffs.",
+    "art": "Invent streets, signs, vehicles and skyline geometry. Use a stylized daytime color palette.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "The player can start a run, reach all drop-offs and restart. The first drop-off can be found without outside directions."
+    ]
+  },
+  "brushwild": {
+    "goal": "Build a short original orchard expedition where the player chooses a tool and restores a dormant greenhouse.",
+    "controls": "Support keyboard movement and one primary action. Add a tap-friendly input mode and visible stamina feedback.",
+    "rules": "Let the player choose a tool, gather two resources, finish one cave encounter and return to the greenhouse. Each tool opens a distinct route.",
+    "art": "Invent all characters, environments and symbols. Use carved-print textures and a warm autumn palette.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Either route leads to a playable ending and replay resets the expedition."
+    ]
+  },
+  "cinderwatch": {
+    "goal": "Make a tower defense game about guiding migrating moths around garden obstacles.",
+    "controls": "Tap or click build sites. Provide pause, speed and optional assistant controls with keyboard access.",
+    "rules": "Balance light and shade devices over three waves. A player can toggle a teaching assistant that explains its next placement before applying it.",
+    "art": "Use original garden tiles, paper lantern forms and readable silhouettes. Telegraph paths and device range.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "A manual run and assistant-assisted run can each finish. Toggling assistance never duplicates purchases or interrupts a wave."
+    ]
+  },
+  "indiranagar": {
+    "goal": "Create an interactive walking map of an invented small neighborhood with three places to discover.",
+    "controls": "Provide orbit and street-level movement, predictable zoom, and a return-to-start control.",
+    "rules": "Let players find three distinct civic spaces and reveal a short placard at each. Include a small accessible overview.",
+    "art": "Use original layout, architecture and street names. Render readable forms with simple textures and a clear scale.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Users can locate all three places at the initial view or in walking mode and return to the starting camera."
+    ]
+  },
+  "voidlight-depths": {
+    "goal": "Create a short exploration game in a stranded, original orbiting seed vault.",
+    "controls": "Walk, inspect and toggle a scanner. Make the aim and scan feedback readable with sound muted.",
+    "rules": "Route limited power between doors and a map scanner. Find two seed samples and return to the airlock on every supported map seed.",
+    "art": "Use original panels, signs and ambience. Mark interactable objects with geometry and a distinct outline.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Three fixed seeds can be completed. Losing power gives a clear recovery route or restart."
+    ]
+  },
+  "little-city": {
+    "goal": "Build a tabletop settlement sandbox on a floating archipelago with its own modular architecture.",
+    "controls": "Click or tap to place rooms. Rotate, erase and undo through visible controls.",
+    "rules": "Connect water collectors, gardens and houses with bridges. Adjacent blocks visually connect and visitors appear when a route is complete.",
+    "art": "Use original cut-paper islands and modular forms. Keep placement previews legible from the default camera.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Place, connect, undo and rebuild a route. Reload preserves the board if local storage is available."
+    ]
+  },
+  "er-6-terrain-explorer": {
+    "goal": "Design an interactive survey of a fictional salt flat using a small original field robot.",
+    "controls": "Let the player mark relay points, orbit the terrain and pause or reset the survey.",
+    "rules": "Show a predicted path and score each relay for slope and signal. Finish when the robot connects three safe stations.",
+    "art": "Use original body shapes and procedural layered salt formations. Give slopes a contour view as well as surface shading.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Changing a waypoint updates the route and feedback. Reset returns to the same reproducible terrain."
+    ]
+  },
+  "ship-42-catch": {
+    "goal": "Build an interactive exhibit showing how an invented elevated cargo lift captures a delivery capsule.",
+    "controls": "Provide timeline controls and three labeled camera angles. Add a keyboard-accessible reset.",
+    "rules": "Let viewers inspect approach, alignment and locking at their own pace. Each chapter explains one physical principle.",
+    "art": "Create original industrial designs and geometry, with a diagram mode to show the clearances.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Switching cameras preserves timeline position. Play, pause, scrub and chapter jumps all update the same simulation state."
+    ]
   }
 }

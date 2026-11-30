@@ -727,6 +727,8 @@
 
 /* Platform choice: the export panel's square tiles, three per row so names fit. */
 .om-gp-platforms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--motion-space-6); margin-top: var(--motion-space-8); }
+.om-gp-platform-group { display: grid; margin-top: var(--motion-space-12); }
+.om-gp-platform-group-title { margin: 0; font-size: var(--motion-text-xs); font-weight: var(--motion-weight-semibold); color: var(--motion-muted); }
 .om-gp-badge { font-weight: var(--motion-weight-semibold); }
 
 /* WeChat key file and preview code, under the Agent's message in the conversation. */
@@ -1197,6 +1199,23 @@
 
 .om-gp-file-size { flex: none; font-size: var(--motion-text-xs); color: var(--motion-muted); }
 .om-gp-file-ok { color: var(--motion-success); flex: none; }
+
+/* Upload reminders under a ready package (e.g. TapTap orientation, screenshots). No box: they sit on the step surface. */
+.om-gp-pkg-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--motion-space-6);
+  font-size: var(--motion-text-xs);
+  line-height: 1.5;
+  color: var(--motion-muted);
+}
+.om-gp-pkg-notes li { display: flex; gap: var(--motion-space-6); align-items: flex-start; min-width: 0; }
+.om-gp-pkg-notes li > :first-child { flex: none; margin-top: 2px; color: var(--motion-muted); }
+.om-gp-pkg-notes li[data-tone="warn"] > :first-child { color: var(--motion-warning); }
+.om-gp-pkg-notes strong { color: var(--motion-text); font-weight: var(--motion-weight-medium); }
 
 .om-gp-error-card {
   display: flex;

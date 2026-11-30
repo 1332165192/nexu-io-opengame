@@ -39,7 +39,7 @@ import { useToast } from '../hooks/useToast';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
-import { consumeSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
+import { consumeSuperAgentHandoff, holdSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
@@ -50,7 +50,7 @@ import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
 import { savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
 import { ConversationSidebar } from './ConversationSidebar';
-import { gamePublishActions } from './gamePublish/gamePublishStore';
+import { gamePublishActions, gamePublishSessionFor } from './gamePublish/gamePublishStore';
 import { useReadTaskResults } from './useReadTaskResults';
 import { useLaunchHostAgent } from './launchHost';
 import type { ComposerCommandId } from './ComposerMentionMenu';
@@ -485,6 +485,18 @@ export function SuperAgentWorkspace({
   const presentedChat = useMemo(() => activeChat && chatArtifacts.artifacts !== activeChat.artifacts
     ? { ...activeChat, artifacts: chatArtifacts.artifacts }
     : activeChat, [activeChat, chatArtifacts]);
+  // A publish run started from a standalone preview hands off to a new conversation created with the game in it. Once
+  // that conversation really holds the game (not merely shows it as a preview), keep the run there so later Agent
+  // handoffs reuse it instead of creating another conversation.
+  useEffect(() => {
+    const id = activeChat?.id;
+    if (!id) return;
+    for (const artifact of chatArtifacts.artifacts) {
+      if (artifact.kind !== 'game-project') continue;
+      const publish = gamePublishSessionFor(artifact.id);
+      if (publish && !publish.chatId) gamePublishActions.bindChat(artifact.id, id);
+    }
+  }, [activeChat?.id, chatArtifacts.artifacts]);
   const viewerArtifacts = useMemo(() => {
     if (!previewArtifacts.length) return chatArtifacts.artifacts;
     const existingIds = new Set(chatArtifacts.artifacts.map(item => item.id));
@@ -1005,9 +1017,15 @@ export function SuperAgentWorkspace({
     if (!payload) return;
     const seq = ++handoffSeqRef.current;
     if (payload.existingChatId) {
-      if (payload.autoSend && payload.existingChatId === chatId) {
-        setPendingAutoSends(current => [...current, { id: seq, payload }]);
+      // A publish panel opened outside its conversation (a standalone preview): go there first.
+      if (payload.existingChatId !== chatId) {
+        if (payload.openExistingChat) {
+          holdSuperAgentHandoff(payload);
+          onChatIdChange(payload.existingChatId);
+        }
+        return;
       }
+      if (payload.autoSend) setPendingAutoSends(current => [...current, { id: seq, payload }]);
       return;
     }
     const mergedAttachments = (() => {
@@ -1174,6 +1192,7 @@ export function SuperAgentWorkspace({
         }
       }
       await deleteSuperAgentChat(id);
+      gamePublishActions.unbindChat(id);
       setConversations(prev => prev.filter(item => item.id !== id));
       if (chatId === id) {
         setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game' });
@@ -2078,6 +2097,8 @@ export function SuperAgentWorkspace({
       && runtimesDir.runtimes.some(item => item.status === 'online'),
     );
     if (needsAgentSync || needsRuntimeSync) return;
+    // The routed conversation is still loading: wait for it instead of dropping the task.
+    if (existingChatId && chatId === existingChatId && activeChat?.id !== existingChatId) return;
     if (dispatchedHandoffIdsRef.current.has(pendingAutoSend.id)) return;
     dispatchedHandoffIdsRef.current.add(pendingAutoSend.id);
     setPendingAutoSends(current => current.filter(entry => entry.id !== pendingAutoSend.id));

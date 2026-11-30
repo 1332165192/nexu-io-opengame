@@ -267,7 +267,7 @@ audio/geometry measurements; non-finite or out-of-range values are rejected.
 Every event has `host_agent` and `host_agent_source`. Known declared clients and
 supported local Agents map to a closed `hostAgents` enum (`codex`, `deepseek`
 (DeepSeek Harness/DSH), `claude`, `cursor`, `opencode`, `gemini`, `workbuddy`,
-`chatgpt`, `antigravity`, `hermes`, `qoder`, `trae`, `copilot`, plus the
+`chatgpt`, `antigravity`, `hermes`, `qoder`, `trae`, `copilot`, `zcode`, plus the
 supported local Agents in `shared/local-agents.ts`); any other declared client
 maps to `other`.
 Missing evidence is `unknown`, never inferred from an installed executable,
@@ -281,15 +281,13 @@ host-application version. DSH currently declares its MCP adapter version.
 
 The stdio runtime captures `initialize.params.clientInfo` per connection and also
 recognizes standard per-request `io.modelcontextprotocol/clientInfo` metadata.
-An absent declaration—or a bridge/placeholder declaration (`openmotion-cli`, `om-cli`,
-or `openmotion`, which WorkBuddy desktop sends from the server key) when invoked with a
-recognized `--host` (`OPENMOTION_HOST_AGENT`) or inside a known host shell—falls back to
-`OPENMOTION_HOST_AGENT`, `CODEX_THREAD_ID`, `CLAUDECODE=1`/`CLAUDE_CODE_SESSION_ID`,
+An absent declaration—or any unrecognized declaration (including CLI bridges like `openmotion-cli` / `opengame-cli`, server-key placeholders like `openmotion` / `opengame`, or ad-hoc scripts spawned inside a known host shell)—falls back to
+`OPENGAME_HOST_AGENT` / `OPENMOTION_HOST_AGENT`, `CODEX_THREAD_ID`, `CLAUDECODE=1`/`CLAUDE_CODE_SESSION_ID`,
 `CODEBUDDY_SANDBOX_BROKER_IPC_ADDRESS`/`WORKBUDDY_GPU_DEVICE_NAME`,
 `DSH_WEB_URL`, `CURSOR_TRACE_ID`/`CURSOR_AGENT`, `ANTIGRAVITY_AGENT`,
 `GEMINI_SESSION_ID`/`GEMINI_CLI`, or `OPENCODE`/`OPENCODE_CLIENT` in that MCP process,
 labeled `launch_environment` (retaining the original `mcp_client_name`). When no known
-host signal is present, placeholder declarations fall back to `host_agent: other` so
+host signal is present, unrecognized declarations fall back to `host_agent: other` so
 arbitrary environment values and thread IDs are never reported. Internal transport health
 preflights (`scripts/mcp-client.mjs` workspace checks before another tool and
 `scripts/check-installed-mcp.mjs` install probes) set `_meta['openmotion/internalProbe']=true`,
@@ -372,7 +370,7 @@ Every surface reports one `$ai_generation` event per completed user turn (never 
 #### Daily dashboard mapping contract
 
 For readable, zero-ambiguity daily reports:
-- **MCP Agent distribution**: group by `host_agent` as the primary dimension, and expose CLI bridge vs native MCP as a secondary transport breakdown (`mcp_client_name IN ('openmotion-cli', 'om-cli')` → `cli_bridge`, otherwise `native_mcp`) instead of listing `openmotion-cli` alongside real Agent products. Exclude internal/test probe clients (`openmotion-install-check`, `openmotion-poc-process-test`, `install-probe`, `probe`, `openmotion-smoke`, `om-xuat`) on historical versions prior to `_meta['openmotion/internalProbe']`.
+- **MCP Agent distribution**: group by `host_agent` as the primary dimension, and expose CLI bridge vs native MCP as a secondary transport breakdown (`mcp_client_name IN ('openmotion-cli', 'opengame-cli', 'om-cli')` → `cli_bridge`, otherwise `native_mcp`) instead of listing CLI bridges alongside real Agent products. Exclude internal/test probe clients (`openmotion-install-check`, `opengame-install-check`, `openmotion-poc-process-test`, `install-probe`, `probe`, `openmotion-smoke`, `opengame-smoke`, `om-xuat`) on historical versions prior to `_meta['openmotion/internalProbe']`.
 - **LLM Session traces (`$ai_generation`)**: slice by `trace_surface` (`external_mcp` vs `studio_super_agent`) × `host_agent`, joining distinct `$ai_session_id`, turn counts, `mcp_call_count` / `mcp_failure_count`, `has_completed_export`, `$ai_latency`, and `$ai_input_tokens` / `$ai_output_tokens`.
 
 ## Brand-story discovery and reuse
@@ -722,6 +720,22 @@ Game detail openings report `surface_view` (`area=game_detail`, `element=detail`
 `open_trailer_project`), and Assets game entries report `ui_click` (`page_name=assets`, `area=assets_library`,
 `element=open_game|view_all_games|open_game_studio`).
 
+The Leaderboards tab (right after All games in Discover templates, game mode) reports `surface_view`
+(`area=game_leaderboard`, `element=library`) each time the tab is shown, `ui_click` (`element=collection_tab`) when a
+board chip is pressed, `surface_view` (`element=leaderboard`) once per board per visit under the shared card-impression rule
+applied to the board header (at least half visible, visible tab, no modal, one unbroken second; a whole board is taller
+than short windows), and `ui_click` (`element=open_game`) with the game fields when a ranked
+game is opened. Board events carry `leaderboard_id` (`monetize`, `new`, `social`, `origin_earn`, `hot`, `remix`) and
+`leaderboard_data` (`live` for boards built from real catalogue data, `curated` for the hand-picked WeChat Mini Game
+list, `mock` for boards still showing sample values, which the UI does not label); the click's `position` is the game's
+1-based rank in that board. Analyses must exclude or separate `leaderboard_data=mock` clicks.
+
+The earnings news block inside Game info reports `surface_view` (`area=game_news`, `element=news`) once per game per page load when at
+least half of it is visible, with `news_item_count` and `news_sample` (sample placeholders shown with `?earnings=sample`).
+Opening a source link reports `ui_click` (`area=game_news`, `element=open_news_source`) with `news_item_id`, `position` and
+`news_source_type` (`primary`, `reported`, `estimate` or `sample`); Remix from that block reports `ui_click`
+(`area=game_news`, `element=remix_game`). Names, amounts, headlines and source URLs are never sent.
+
 The shared cloud-share popover (Design, Game and Super Agent artifacts) reports `ui_click`
 (`area=web_publish`, `element=open_publish`) when it opens and one `web_publish_result` per operation: `publish`,
 `resume`, `new_link`, `stop`, a user-initiated `copy_link`, and `sign_in` started from sharing. `copied` marks a publish
@@ -729,6 +743,12 @@ that also copied its link; `error_kind` separates `auth_required` and `conflict`
 popover reports `surface_view` (`area=entitlement_gate`, `element=gate_card`) with `hook_id` (`game_publish_signin` for
 games, `cloud_share_signin` for other targets) and forwards `hookId` + `entryId` into `POST /api/settings/account/login`
 so `account_sign_in_result` joins 1:1 with the triggering click. URLs and titles are never sent.
+
+The game publish wizard (platform tiles beside the game preview) reports `ui_click` (`page_name=creative_studio`,
+`area=game_publish`, `studio_id=game`) with `publish_platform` (`wechat`, `douyin-minigame`, `qq`, `taptap`,
+`xiaohongshu`, `douyin`, `itch`, `telegram`, `playable-ad`): `element=choose_platform` when a platform tile is picked,
+`download_package` when a built package or store art is downloaded, and `open_platform_link` when a console or documentation
+link in the publish step controls is opened (links inside Agent replies are not counted). Platform results (review passed, live) stay in the platform consoles and are never reported.
 
 ### Login & monetization touchpoint attribution (`hook_id` + `entry_id`)
 

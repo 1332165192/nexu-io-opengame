@@ -21,9 +21,8 @@ import { resolveRemoteTaskUpstreamCode } from '../tracking/tool-fields.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
 import { planMediaEntitlement } from './account-media.ts';
 import { registeredProvider } from '../shared/provider-registry.ts';
-import { resolveGenerationParameters } from '../shared/generation-options.ts';
-import { isSfxModel } from '../shared/audio-kind.ts';
-import { apiJson, MAX_MEDIA_BYTES, ProviderError, readCappedBytes, readUpstreamErrorCode, retryRead, streamMedia, withErrorMeta, type Fetcher } from './network.ts';
+import { assertOpenDesignMediaRequestParameters, resolveGenerationParameters } from '../shared/generation-options.ts';
+import { apiJson, MAX_JSON_BYTES, MAX_MEDIA_BYTES, parseRetryAfterMs, ProviderError, readCappedBytes, readCappedText, readUpstreamErrorCode, retryIdempotentSubmit, retryRead, streamMedia, withErrorMeta, type Fetcher } from './network.ts';
 import {
   buildOpenDesignMediaRequest,
   cloudImageParameters,
@@ -326,6 +325,10 @@ export class OpenDesignAccount {
   private rejectedKeyId?: string;
   private cachedModels: DirectoryModel[] = [];
   private cachedIdentity?: string;
+  private cachedCatalogRevision?: string;
+  private catalogPlan?: string;
+  private catalogSyncedKeyId?: string;
+  private catalogBindNextBilling = false;
   private modelRequestId = 0;
   /** In-flight `logout --retry-pending`. The connector rewrites the credentials file, so sign-in and sign-out wait for it. */
   private revoking?: Promise<void>;
@@ -524,7 +527,7 @@ export class OpenDesignAccount {
     const [failedStage, , errorKind] = failedEntry ?? [];
     const browser = attempt.stages.find(entry => entry.startsWith('browser_open_result:'))?.split(':')[1];
     const product = currentProductId();
-    const record = { attempt_id: attempt.id, outcome, error_code: errorCode, diagnostics_version: 1, cancel_source: cancelSource, interruption: attempt.interruption, failed_stage: failedStage, connector_cause: connector?.causeCode, http_status: attempt.httpStatus, network_reason: attempt.networkReason, connector_problem: connector?.problem, connector_version: connectorVersion, resumed: Boolean(attempt.resumed),
+    const record = { attempt_id: attempt.id, outcome, error_code: errorCode, diagnostics_version: 1, ...(attempt.createRetries ? { create_retry_count: attempt.createRetries } : {}), ...(attempt.pollRetries ? { poll_retry_count: attempt.pollRetries } : {}), cancel_source: cancelSource, interruption: attempt.interruption, failed_stage: failedStage, connector_cause: connector?.causeCode, http_status: attempt.httpStatus, network_reason: attempt.networkReason, connector_problem: connector?.problem, connector_version: connectorVersion, resumed: Boolean(attempt.resumed),
       source_product: product, source_detail: this.clock.hookId ?? `${product}_editor_login`,
       ...(this.clock.hookId ? { hook_id: this.clock.hookId } : {}),
       entry_id: this.clock.entryId, entry_occurred_at: this.clock.occurredAt,
@@ -777,6 +780,10 @@ export class OpenDesignAccount {
     if (generation !== this.generation) return;
     const requestId = ++this.billingRequestId;
     const isCurrent = () => generation === this.generation && requestId === this.billingRequestId;
+    // Consume the one-shot login catalog binding upfront so a failed post-login billing read
+    // cannot leave it dangling and later bind a different plan to the sign-in catalog.
+    const bindLoginCatalog = this.catalogBindNextBilling;
+    this.catalogBindNextBilling = false;
     const quota = this.billingQuota(profile);
     try {
       const data = await this.billingSummary(profile);
@@ -788,10 +795,63 @@ export class OpenDesignAccount {
       const plan = tier || 'free';
       // A plan read for another key (another workspace signed in again) is not an upgrade of this one.
       const previous = this.billing?.keyId === profile.controlKeyId ? this.billing?.plan : undefined;
-      const upgraded = planMediaEntitlement(previous) === 'not-included' && planMediaEntitlement(plan) === 'included';
+      const prevNorm = previous?.trim().toLowerCase();
+      const nextNorm = plan.trim().toLowerCase();
+      let session = await this.sessionRecord();
+      if (!isCurrent()) return;
       this.billing = { plan, balance, keyId: profile.controlKeyId };
       this.billingUnavailable = false; this.billingError = undefined; this.rejectedKeyId = undefined;
-      if (upgraded) {
+      if (session.id) {
+        const sid = session.id;
+        const bindSnapshot = bindLoginCatalog
+          && this.catalogSyncedKeyId === profile.controlKeyId
+          && this.catalogPlan === undefined
+          && session.catalogPlan === undefined
+          && session.catalogRevision === this.cachedCatalogRevision;
+        if (bindSnapshot || session.confirmedPlan !== nextNorm) {
+          const expectedRevision = session.catalogRevision;
+          await this.commit(generation, async () => {
+            const latest = await this.sessionRecord();
+            if (latest.id !== sid) return;
+            const canBind = bindSnapshot && latest.catalogRevision === expectedRevision && latest.catalogPlan === undefined;
+            if (canBind) {
+              const snap = await this.catalogSnapshot();
+              if (snap.id === sid && snap.catalogRevision === expectedRevision && Array.isArray(snap.models)) {
+                await writeSettings(path.join(this.root, 'catalog-snapshot.json'), { ...snap, catalogPlan: nextNorm });
+              }
+              this.catalogPlan = nextNorm;
+            }
+            const nextCatalogPlan = canBind ? nextNorm : latest.catalogPlan;
+            await writeSettings(path.join(this.root, 'session.json'), {
+              id: sid,
+              ...(nextCatalogPlan ? { catalogPlan: nextCatalogPlan } : {}),
+              confirmedPlan: nextNorm,
+              ...(latest.catalogRevision ? { catalogRevision: latest.catalogRevision } : {}),
+            });
+          });
+          if (!isCurrent()) return;
+          session = await this.sessionRecord();
+          if (!isCurrent()) return;
+        }
+      }
+      const snapshot = await this.catalogSnapshot();
+      if (!isCurrent()) return;
+      const catalogPlan = snapshot.id && snapshot.id === session.id ? snapshot.catalogPlan : session.catalogPlan;
+      const catalogMismatch = catalogPlan !== nextNorm;
+      let shouldRefreshCatalog = false;
+      if (catalogMismatch && await this.mediaAccess()) {
+        const hasCatalog = this.cachedModels.length > 0
+          || (snapshot.id !== undefined && snapshot.id === session.id)
+          || session.catalogPlan !== undefined
+          || session.catalogRevision !== undefined
+          || await stat(path.join(this.root, 'models.json')).then(info => info.isFile(), () => false);
+        const planUpgraded = prevNorm !== undefined
+          && prevNorm !== nextNorm
+          && (planMediaEntitlement(prevNorm) === 'not-included' || planMediaEntitlement(nextNorm) === 'included');
+        shouldRefreshCatalog = hasCatalog || planUpgraded;
+      }
+      if (!isCurrent()) return;
+      if (shouldRefreshCatalog) {
         const sync = this.models(true).catch(() => {}).finally(() => {
           if (this.billingModelRefresh === sync) this.billingModelRefresh = undefined;
         });
@@ -819,7 +879,7 @@ export class OpenDesignAccount {
       this.error = rapidRetryBackoffMessage;
       return this.summary();
     }
-    this.connecting = true; this.error = undefined; this.errorCode = undefined; this.connectorProblem = undefined; this.cachedModels = [];
+    this.connecting = true; this.error = undefined; this.errorCode = undefined; this.connectorProblem = undefined; this.cachedModels = []; this.cachedIdentity = undefined; this.cachedCatalogRevision = undefined; this.catalogPlan = undefined; this.catalogSyncedKeyId = undefined; this.catalogBindNextBilling = false;
     this.billing = undefined; this.quota = undefined; this.billingModelRefresh = undefined; this.billingUnavailable = false; this.billingError = undefined; this.rejectedKeyId = undefined;
     this.authorizationUrl = undefined; this.userCode = undefined; this.syncing = false;
     const generation = ++this.generation;
@@ -861,6 +921,7 @@ export class OpenDesignAccount {
     await this.commit(generation, async () => {
       await writeSettings(path.join(this.root, 'session.json'), {});
       await writeSettings(path.join(this.root, 'models.json'), []);
+      await writeSettings(path.join(this.root, 'catalog-snapshot.json'), {});
     });
     const binary = await this.prepare().catch(error => {
       throw new SignInFailure('connector_unavailable', error instanceof ConnectorUnavailable ? error : new ConnectorUnavailable('start_failed', error));
@@ -894,6 +955,7 @@ export class OpenDesignAccount {
         finally { if (this.retryAbort === retryAbort) this.retryAbort = undefined; }
         if (generation !== this.generation) return;
       }
+      attempt.createRetries = retry + 1;
       attempt.stages = [];
       delete attempt.httpStatus;
       delete attempt.networkReason;
@@ -921,8 +983,10 @@ export class OpenDesignAccount {
     this.syncing = true;
     await this.commit(generation, () => writeSettings(path.join(this.root, 'session.json'), { id: randomUUID() }));
     if (generation !== this.generation) return;
-    await this.models(true).catch(() => { this.error = 'Signed in, but the model catalogue could not be synced. Retry in Model providers.'; });
+    let syncedAtLogin = false;
+    await this.models(true).then(() => { syncedAtLogin = true; }, () => { this.error = 'Signed in, but the model catalogue could not be synced. Retry in Model providers.'; });
     if (generation !== this.generation) return;
+    if (syncedAtLogin && this.catalogSyncedKeyId && this.catalogPlan === undefined) this.catalogBindNextBilling = true;
     this.connecting = false; this.syncing = false;
     this.finish(attempt, 'success', undefined, profile?.user?.id);
     await this.summary(true);
@@ -955,6 +1019,9 @@ export class OpenDesignAccount {
         try {
           const entry = JSON.parse(line.slice(stagePrefix.length));
           if (entry.auth_attempt_id !== attempt.id || !stageNames.includes(entry.stage) || !['started', 'success', 'failed'].includes(entry.result) || attempt.stages.length >= 20) return;
+          if (entry.stage === 'device_authorization_result' && Number.isSafeInteger(entry.poll_retry_count) && entry.poll_retry_count > 0) {
+            attempt.pollRetries = entry.poll_retry_count;
+          }
           attempt.stages.push([entry.stage, entry.result, ...(typeof entry.error_kind === 'string' && /^[a-z_]{1,40}$/.test(entry.error_kind) ? [entry.error_kind] : [])].join(':'));
           if (entry.stage === 'activation_ready' && entry.result === 'success') clock.link = performance.now();
           if (entry.stage === 'device_authorization_result' && entry.result === 'success') clock.approved = performance.now();
@@ -1098,7 +1165,13 @@ export class OpenDesignAccount {
       await this.commit(generation, async () => {
         await writeSettings(path.join(this.root, 'session.json'), {});
         await writeSettings(path.join(this.root, 'models.json'), []);
+        await writeSettings(path.join(this.root, 'catalog-snapshot.json'), {});
         this.cachedModels = [];
+        this.cachedIdentity = undefined;
+        this.cachedCatalogRevision = undefined;
+        this.catalogPlan = undefined;
+        this.catalogSyncedKeyId = undefined;
+        this.catalogBindNextBilling = false;
       });
     }
     this.connecting = false; this.syncing = false; this.authorizationUrl = undefined; this.userCode = undefined;
@@ -1110,11 +1183,12 @@ export class OpenDesignAccount {
     this.signingOut = true;
     try {
       await this.cancel();
-      this.billing = undefined; this.quota = undefined; this.billingModelRefresh = undefined; this.cachedModels = []; this.error = undefined; this.errorCode = undefined; this.connectorProblem = undefined; this.attempt = undefined;
+      this.billing = undefined; this.quota = undefined; this.billingModelRefresh = undefined; this.cachedModels = []; this.cachedIdentity = undefined; this.cachedCatalogRevision = undefined; this.catalogPlan = undefined; this.catalogSyncedKeyId = undefined; this.catalogBindNextBilling = false; this.error = undefined; this.errorCode = undefined; this.connectorProblem = undefined; this.attempt = undefined;
       this.billingUnavailable = false; this.billingError = undefined; this.rejectedKeyId = undefined;
       await this.commit(this.generation, async () => {
         await writeSettings(path.join(this.root, 'session.json'), {});
         await writeSettings(path.join(this.root, 'models.json'), []);
+        await writeSettings(path.join(this.root, 'catalog-snapshot.json'), {});
       });
       await this.revoking;
       let revocationPending = false;
@@ -1134,12 +1208,33 @@ export class OpenDesignAccount {
     if (!(await this.profile())?.runtimeKey || !identity || generation !== this.generation) return [];
     const access = await this.mediaAccess();
     if (!refresh) {
-      // Another workspace may have signed in again since this catalogue was cached.
-      const stored = this.cachedModels.length && this.cachedIdentity === identity ? this.cachedModels : await readSettings<DirectoryModel[]>(path.join(this.root, 'models.json'), []);
+      // Read the single-file atomic snapshot first so rows and revision always come from the same commit.
+      const snapshot = await this.catalogSnapshot();
       if (generation !== this.generation) return [];
+      const hasSnapshot = snapshot.id === identity && Array.isArray(snapshot.models);
+      const snapshotRevision = hasSnapshot ? snapshot.catalogRevision : undefined;
+      const cacheValid = this.cachedModels.length > 0
+        && this.cachedIdentity === identity
+        && (!hasSnapshot || this.cachedCatalogRevision === snapshotRevision);
+      const stored = cacheValid
+        ? this.cachedModels
+        : hasSnapshot
+          ? snapshot.models!
+          : await readSettings<DirectoryModel[]>(path.join(this.root, 'models.json'), []);
+      if (generation !== this.generation) return [];
+      if (!cacheValid) {
+        this.cachedModels = stored;
+        this.cachedIdentity = identity;
+        this.cachedCatalogRevision = snapshotRevision;
+        this.catalogPlan = hasSnapshot ? snapshot.catalogPlan : undefined;
+      }
       return access ? withBuiltinAudio(stored) : stored.filter(model => model.kind === 'text');
     }
     const requestId = ++this.modelRequestId;
+    // Capture billing before the network fetch so a plan change during the fetch cannot mislabel the returned catalog.
+    const billingAtStart = access && this.billing?.keyId === access.keyId
+      ? { keyId: this.billing.keyId, plan: this.billing.plan.trim().toLowerCase() }
+      : undefined;
     const data = JSON.parse(await this.run(['model', 'list', '--all', '--format', 'json']));
     if (data.source !== 'remote' || !Array.isArray(data.data)) throw new Error('OpenDesign model catalogue is unavailable');
     const models: DirectoryModel[] = data.data.filter((row: any) => typeof row.id === 'string' && /^[\w./:-]{1,180}$/.test(row.id)).map((row: any) => ({
@@ -1161,16 +1256,103 @@ export class OpenDesignAccount {
       }
     }
     if (generation !== this.generation) return [];
+    const billingUnchanged = Boolean(
+      billingAtStart
+      && this.billing?.keyId === billingAtStart.keyId
+      && this.billing.plan.trim().toLowerCase() === billingAtStart.plan,
+    );
+    const syncedPlan = billingUnchanged ? billingAtStart!.plan : undefined;
     await this.commit(generation, async () => {
       // A sync started before the upgrade must not replace the newly entitled catalogue.
       // Nor may a catalogue read before another workspace signed in again replace the new account's.
       if (requestId !== this.modelRequestId || await this.identity() !== identity) return;
-      this.cachedModels = [...new Map(models.map(model => [model.id, model])).values()]; this.cachedIdentity = identity;
+      const catalogRevision = randomUUID();
+      const latestSession = await this.sessionRecord();
+      this.cachedModels = [...new Map(models.map(model => [model.id, model])).values()];
+      this.cachedIdentity = identity;
+      this.cachedCatalogRevision = catalogRevision;
+      if (access) {
+        this.catalogSyncedKeyId = access.keyId;
+        this.catalogPlan = syncedPlan;
+        this.catalogBindNextBilling = false;
+      }
+      // Write models.json for legacy readers, plus an atomic single-file catalog-snapshot.json binding rows and plan together.
       await writeSettings(path.join(this.root, 'models.json'), this.cachedModels);
+      if (access) {
+        await writeSettings(path.join(this.root, 'catalog-snapshot.json'), {
+          id: identity,
+          ...(syncedPlan ? { catalogPlan: syncedPlan } : {}),
+          catalogRevision,
+          models: this.cachedModels,
+        });
+        await writeSettings(path.join(this.root, 'session.json'), {
+          id: identity,
+          ...(syncedPlan ? { catalogPlan: syncedPlan } : {}),
+          ...(latestSession.confirmedPlan ? { confirmedPlan: latestSession.confirmedPlan } : {}),
+          catalogRevision,
+        });
+      }
     });
     return generation === this.generation ? (access ? withBuiltinAudio(this.cachedModels) : this.cachedModels) : [];
   }
-  async identity() { await this.adopt(); return (await readSettings<{ id?: string }>(path.join(this.root, 'session.json'), {})).id; }
+  private async sessionRecord(): Promise<{ id?: string; catalogPlan?: string; confirmedPlan?: string; catalogRevision?: string }> {
+    await this.adopt();
+    return readSettings<{ id?: string; catalogPlan?: string; confirmedPlan?: string; catalogRevision?: string }>(path.join(this.root, 'session.json'), {});
+  }
+  private async catalogSnapshot(): Promise<{ id?: string; catalogPlan?: string; catalogRevision?: string; models?: DirectoryModel[] }> {
+    await this.adopt();
+    return readSettings<{ id?: string; catalogPlan?: string; catalogRevision?: string; models?: DirectoryModel[] }>(path.join(this.root, 'catalog-snapshot.json'), {});
+  }
+  async identity() { return (await this.sessionRecord()).id; }
+  async catalogVerifiedForPlan(plan?: string): Promise<boolean> {
+    const target = plan?.trim().toLowerCase();
+    if (!target) return false;
+    const session = await this.sessionRecord();
+    if (!session.id) return false;
+    const snapshot = await this.catalogSnapshot();
+    return snapshot.id === session.id && snapshot.catalogPlan === target && Array.isArray(snapshot.models);
+  }
+  /**
+   * Returns live account media model IDs from the single-file atomic catalog snapshot
+   * only when the snapshot belongs to the active session and was verified for `plan`.
+   */
+  async entitledLiveMediaModelIds(plan?: string): Promise<string[]> {
+    const target = plan?.trim().toLowerCase();
+    if (!target) return [];
+    const generation = this.generation;
+    const session = await this.sessionRecord();
+    if (!session.id) return [];
+    const access = await this.mediaAccess();
+    if (!access || generation !== this.generation) return [];
+    const snapshot = await this.catalogSnapshot();
+    if (
+      generation !== this.generation
+      || snapshot.id !== session.id
+      || snapshot.catalogPlan !== target
+      || !Array.isArray(snapshot.models)
+    ) {
+      return [];
+    }
+    return snapshot.models
+      .filter(model => model.provider === 'account' && model.source === 'live' && model.kind !== 'text')
+      .map(model => model.id);
+  }
+  /**
+   * Returns the last confirmed non-media-included plan (e.g. 'go' or 'free') for this account so transient
+   * billing outages keep the lower-tier gate intact (never leaking stale Pro rows or built-in audio fallbacks).
+   */
+  async confirmedNotIncludedPlan(): Promise<string | undefined> {
+    const access = await this.mediaAccess();
+    if (!access) return undefined;
+    if (this.billing?.keyId === access.keyId) {
+      const confirmed = this.billing.plan.trim().toLowerCase();
+      return planMediaEntitlement(confirmed) === 'not-included' ? confirmed : undefined;
+    }
+    const session = await this.sessionRecord();
+    if (!session.id || !session.confirmedPlan) return undefined;
+    const confirmed = session.confirmedPlan.trim().toLowerCase();
+    return planMediaEntitlement(confirmed) === 'not-included' ? confirmed : undefined;
+  }
   private async mediaAccess(): Promise<{ baseUrl: string; key: string; keyId: string } | undefined> {
     const profile = await this.profile();
     if (!signedInProfile(profile) || !profile?.controlKey || !profile.controlKeyId) return undefined;
@@ -1256,21 +1438,53 @@ export class OpenDesignAccount {
     if (job.providerOrigin !== await this.identity() || currentAccess?.keyId !== access.keyId) {
       throw new Error(jobMessages.accountChangedBeforeSubmit);
     }
-    let response: Response;
+    let body: { task_id?: unknown; error?: string | { code?: unknown }; code?: unknown } | undefined;
     try {
-      response = await fetcher(api + endpoint, {
-        method: 'POST', headers: { ...headers, ...mediaSubmitHeaders(access.baseUrl, job.id) }, redirect: 'error', signal,
-        body: JSON.stringify(payload),
+      // Safe idempotent submit on official AMR: mediaSubmitHeaders carries Idempotency-Key = job.id,
+      // so a pre-response/mid-body drop retries once and waits out HTTP 409 `request_in_progress` /
+      // `output_recovery_pending` until AMR replays the original 202 `{ task_id }`.
+      body = await retryIdempotentSubmit(async attempt => {
+        const latestAccess = await this.mediaAccess();
+        if (job.providerOrigin !== await this.identity() || latestAccess?.keyId !== access.keyId) {
+          throw new Error(attempt > 1 ? jobMessages.accountChangedAfterSubmit : jobMessages.accountChangedBeforeSubmit);
+        }
+        // Keep submit timeout comfortably above AMR's 30s upstream video creation budget.
+        const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
+        const response = await fetcher(api + endpoint, {
+          method: 'POST', headers: { ...headers, ...mediaSubmitHeaders(access.baseUrl, job.id) }, redirect: 'error', signal: requestSignal,
+          body: JSON.stringify(payload),
+        });
+        // Read the JSON text inside retryIdempotentSubmit so mid-body stream drops (`terminated` / `UND_ERR_SOCKET`)
+        // retry with the same Idempotency-Key; only JSON syntax errors are tolerated.
+        const rawText = await readCappedText(response, MAX_JSON_BYTES);
+        let parsedBody: { task_id?: unknown; error?: string | { code?: unknown }; code?: unknown } | undefined;
+        try {
+          const parsed = rawText ? JSON.parse(rawText) : undefined;
+          parsedBody = parsed && typeof parsed === 'object' ? parsed : undefined;
+        } catch {
+          parsedBody = undefined;
+        }
+        // Only the service error code is kept; the response text can echo the prompt.
+        if (!response.ok) {
+          const code = typeof parsedBody?.error === 'string' ? parsedBody.error : String(parsedBody?.error?.code ?? parsedBody?.code ?? '');
+          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'));
+          const err = withErrorMeta(
+            new Error((Object.hasOwn(requestMessages, code) ? requestMessages[code] : undefined) ?? (response.status === 401 ? requestMessages.unauthorized : response.status === 429 ? requestMessages.tier_limit_exceeded : jobMessages.service)),
+            { status: response.status, upstreamCode: code || undefined, errorSource: 'api' },
+          );
+          if (retryAfterMs !== undefined) (err as Error & { retryAfterMs?: number }).retryAfterMs = retryAfterMs;
+          throw err;
+        }
+        return parsedBody;
+      }, signal, {
+        enabled: access.baseUrl === productionApi,
+        onRetry: () => progress('reconnecting'),
       });
-    } catch (error) { if (signal.aborted) throw error; throw new Error(jobMessages.connection, { cause: error }); }
-    // Only the service error code is kept; the response text can echo the prompt.
-    const body = await response.json().catch(() => undefined) as { task_id?: unknown; error?: string | { code?: unknown }; code?: unknown } | undefined;
-    if (!response.ok) {
-      const code = typeof body?.error === 'string' ? body.error : String(body?.error?.code ?? body?.code ?? '');
-      throw withErrorMeta(
-        new Error((Object.hasOwn(requestMessages, code) ? requestMessages[code] : undefined) ?? (response.status === 401 ? requestMessages.unauthorized : response.status === 429 ? requestMessages.tier_limit_exceeded : jobMessages.service)),
-        { status: response.status, upstreamCode: code || undefined, errorSource: 'api' },
-      );
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (error instanceof Error && (error.message === jobMessages.accountChangedBeforeSubmit || error.message === jobMessages.accountChangedAfterSubmit)) throw error;
+      if ((error as { status?: number })?.status !== undefined) throw error;
+      throw new Error(jobMessages.connection, { cause: error });
     }
     return body ?? {};
   }
@@ -1294,17 +1508,13 @@ export class OpenDesignAccount {
   ) {
     const kind = job.modality, params = resolveGenerationParameters(job.model, job.parameters, !!reference || references.length > 0);
     if (job.providerOrigin !== await this.identity() || (await this.summary()).state !== 'signed-in') throw new Error(jobMessages.accountChangedBeforeSubmit);
-    const music = kind === 'audio' && job.model.mode === 'text-to-audio';
-    const soundEffects = music && isSfxModel(job.model);
-    const speech = kind === 'audio' && !music;
-    if ((reference || references.length) && kind !== 'image' && kind !== 'video') throw new Error('Account reference images are supported for image editing and video first frames only');
-    if ('images' in params) throw new Error('Account reference images must use pinned references');
-    // Speech-only parameters never belong on music or sound-effects models.
-    if (music && 'voice' in params) throw new Error('Unsupported account model parameter');
-    if (soundEffects && job.prompt.trim().length > 450) throw new Error('Sound effects prompt must be at most 450 characters');
-    if (music && !soundEffects && !job.prompt.trim()) throw new Error('Music generation requires a non-empty prompt');
-    if (speech && (typeof params.voice !== 'string' || !params.voice.trim())) throw new Error('Choose a voice in parameters.voice');
-    if (kind === 'video' && params.generate_audio !== undefined && typeof params.generate_audio !== 'boolean') throw new Error('Invalid account model parameter');
+    const invalidLocalParam = (error: Error) => withErrorMeta(error, { upstreamCode: 'invalid_request', errorSource: 'local' });
+    if ((reference || references.length) && kind !== 'image' && kind !== 'video') throw invalidLocalParam(new Error('Account reference images are supported for image editing and video first frames only'));
+    try {
+      assertOpenDesignMediaRequestParameters(job.model, params, job.prompt);
+    } catch (error) {
+      throw invalidLocalParam(error instanceof Error ? error : new Error(String(error)));
+    }
     // Recovery never submits again, even when the draft or reference file has changed.
     let submitted: { task_id?: unknown };
     if (job.remoteId) {
@@ -1344,7 +1554,7 @@ export class OpenDesignAccount {
       try {
         const task = await retryRead(() => apiJson(this.options.fetcher ?? fetch,
           `${access.baseUrl}/api/v1/media/videos/tasks/${encodeURIComponent(taskId)}`,
-          { headers: { Authorization: `Bearer ${access.key}` }, signal }, { timeoutMs: 30_000, maxBytes: 1024 * 1024 }), signal, 3);
+          { headers: { Authorization: `Bearer ${access.key}` }, signal }, { timeoutMs: 30_000, maxBytes: 1024 * 1024 }), signal, 5, () => progress('reconnecting'), () => progress('generating'));
         if (job.providerOrigin !== await this.identity()) throw new Error(jobMessages.accountChangedAfterSubmit);
         if (task.task_id !== taskId || task.model && task.model !== job.model.modelId) throw new Error(jobMessages.resultUnreadable);
         return task;
@@ -1434,7 +1644,7 @@ export class OpenDesignAccount {
       try {
         const task = await retryRead(() => apiJson(this.options.fetcher ?? fetch,
           `${access.baseUrl}/api/v1/media/audio/tasks/${encodeURIComponent(taskId)}`,
-          { headers: { Authorization: `Bearer ${access.key}` }, signal }, { timeoutMs: 15_000, maxBytes: 3 * 1024 * 1024 }), signal, 3);
+          { headers: { Authorization: `Bearer ${access.key}` }, signal }, { timeoutMs: 15_000, maxBytes: 3 * 1024 * 1024 }), signal, 5, () => progress('reconnecting'), () => progress('generating'));
         if (job.providerOrigin !== await this.identity()) throw new Error(jobMessages.accountChangedAfterSubmit);
         if (task.task_id !== taskId || task.model && task.model !== job.model.modelId) throw new Error(jobMessages.resultUnreadable);
         return task;
@@ -1505,7 +1715,7 @@ export class OpenDesignAccount {
       try {
         const task = await retryRead(() => apiJson(this.options.fetcher ?? fetch,
           `${access.baseUrl}/api/v1/media/images/tasks/${encodeURIComponent(taskId)}`,
-          { headers: { Authorization: `Bearer ${access.key}` }, signal }, { timeoutMs: 15_000, maxBytes: 1024 * 1024 }), signal, 3);
+          { headers: { Authorization: `Bearer ${access.key}` }, signal }, { timeoutMs: 15_000, maxBytes: 1024 * 1024 }), signal, 5, () => progress('reconnecting'), () => progress('generating'));
         if (job.providerOrigin !== await this.identity()) throw new Error(jobMessages.accountChangedAfterSubmit);
         if (task.task_id !== taskId || task.model && task.model !== job.model.modelId) throw new Error(jobMessages.resultUnreadable);
         return task;

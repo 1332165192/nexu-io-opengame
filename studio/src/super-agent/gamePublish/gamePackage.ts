@@ -2,13 +2,15 @@
  * Builds real packages in the browser from the game's own files:
  *  - reads /motion-api/games/:id/play/index.html and inlines the local files it references;
  *  - single-file zips for itch.io and Douyin Interactive Space;
+ *  - a TapTap H5 zip: the full game directory inside one top-level folder (TapTap rejects index.html at the root);
  *  - a Xiaohongshu zip with inline scripts moved into files;
  *  - playable ads per network (store button rewritten to the network CTA, network files added).
  * Every check result is measured on the file the user downloads.
  */
+import { parse, type Literal, type Node } from 'acorn';
 import { playableNetwork, type PlayableNetwork } from './playableNetworks';
 
-export type GamePackageTarget = 'itch' | 'douyin' | 'xiaohongshu' | 'playable';
+export type GamePackageTarget = 'itch' | 'douyin' | 'xiaohongshu' | 'taptap' | 'taptap-store' | 'playable';
 
 export interface GamePackageCheck {
   /** English source key. */
@@ -20,6 +22,8 @@ export interface GamePackageCheck {
   fix?: string;
   fixVars?: Record<string, string | number>;
   tone: 'ok' | 'warn' | 'fail';
+  /** Shown under a ready package as something the user must act on when uploading (failures are always shown). */
+  notice?: boolean;
 }
 
 export interface GamePackageResult {
@@ -210,7 +214,97 @@ export async function zipDeflate(files: Array<{ name: string; data: Uint8Array |
 
 // ---- Reading the game ----
 
-const ASSET_REF = /(["'(])((?:\.\/)?[\w\-.]+(?:\/[\w\-.]+)*\.(?:png|jpe?g|gif|webp|svg|mp3|ogg|wav|m4a|json|woff2?|ttf|otf))(["')])/gi;
+const ASSET_REF = /(["'`(])((?:\.{1,2}\/)*[\w\-.]+(?:\/[\w\-.]+)*\.(?:png|jpe?g|gif|webp|svg|mp3|ogg|wav|m4a|json|woff2?|ttf|otf)(?:\?[^"'`()\s]*)?)(["'`)])/gi;
+const MODULE_DATA_PREFIX = 'data:text/javascript;base64,';
+
+/** Parse syntax, not text: comments, strings, regexes and template text are not imports. */
+function moduleReferences(source: string): Array<{ start: number; end: number; ref: string }> {
+  let program: Node;
+  // A file that is not JavaScript (or uses syntax acorn does not know) keeps its text; it has no imports to follow.
+  try { program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }); } catch { return []; }
+  const pending: Node[] = [program];
+  const refs: Array<{ start: number; end: number; ref: string }> = [];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(node.type)) {
+      const literal = (node as Node & { source?: Literal }).source;
+      if (literal?.type === 'Literal' && typeof literal.value === 'string') refs.push({ start: literal.start, end: literal.end, ref: literal.value });
+    }
+    for (const value of Object.values(node)) {
+      const children = Array.isArray(value) ? value : [value];
+      for (const child of children) if (child && typeof child === 'object' && typeof child.type === 'string') pending.push(child as Node);
+    }
+  }
+  return refs.sort((a, b) => b.start - a.start);
+}
+
+/** Where `import.meta.url` appears; `new URL('./x.png', import.meta.url)` also names a file next to the module. */
+function importMetaUrlUses(source: string): Array<{ start: number; end: number; asset?: string }> {
+  let program: Node;
+  try { program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }); } catch { return []; }
+  type Loose = Node & { object?: Loose; meta?: { name?: string }; property?: { name?: string }; computed?: boolean; callee?: Loose & { name?: string }; arguments?: Loose[]; value?: unknown };
+  const isMetaUrl = (node?: Loose) => node?.type === 'MemberExpression' && !node.computed && node.object?.type === 'MetaProperty'
+    && node.object.meta?.name === 'import' && node.property?.name === 'url';
+  const uses: Array<{ start: number; end: number; asset?: string }> = [];
+  const pending: Loose[] = [program as Loose];
+  while (pending.length) {
+    const node = pending.pop()!;
+    const [first, second] = node.arguments ?? [];
+    if (node.type === 'NewExpression' && node.callee?.type === 'Identifier' && node.callee.name === 'URL'
+      && first?.type === 'Literal' && typeof first.value === 'string' && isMetaUrl(second) && node.arguments!.length === 2) {
+      uses.push({ start: node.start, end: node.end, asset: first.value });
+      continue;
+    }
+    if (isMetaUrl(node)) { uses.push({ start: node.start, end: node.end }); continue; }
+    for (const value of Object.values(node)) {
+      const children = Array.isArray(value) ? value : [value];
+      for (const child of children) if (child && typeof child === 'object' && typeof child.type === 'string') pending.push(child as Loose);
+    }
+  }
+  return uses.sort((a, b) => b.start - a.start);
+}
+
+const JSON_MODULE_DATA_PREFIX = 'data:application/json;base64,';
+
+/** Where string and template text sit in a module, so paths written in comments are not treated as files. */
+function stringRanges(source: string): Array<[number, number]> | null {
+  let program: Node;
+  try { program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }); } catch { return null; }
+  const ranges: Array<[number, number]> = [];
+  const pending: Node[] = [program];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if ((node.type === 'Literal' && typeof (node as Literal).value === 'string') || node.type === 'TemplateElement') ranges.push([node.start, node.end]);
+    for (const value of Object.values(node)) {
+      const children = Array.isArray(value) ? value : [value];
+      for (const child of children) if (child && typeof child === 'object' && typeof child.type === 'string') pending.push(child as Node);
+    }
+  }
+  return ranges;
+}
+
+function encodeModule(source: string, id: string, json = false): string {
+  // Distinct source URLs remain distinct modules even when their contents are identical.
+  return (json ? JSON_MODULE_DATA_PREFIX : MODULE_DATA_PREFIX) + bytesToBase64(new TextEncoder().encode(source)) + `#${encodeURIComponent(id)}`;
+}
+
+function isJsonModuleUri(uri: string) { return uri.startsWith(JSON_MODULE_DATA_PREFIX); }
+
+function decodeModule(uri: string): string {
+  const prefix = isJsonModuleUri(uri) ? JSON_MODULE_DATA_PREFIX : MODULE_DATA_PREFIX;
+  return new TextDecoder().decode(Uint8Array.from(atob(uri.slice(prefix.length).split('#')[0]), char => char.charCodeAt(0)));
+}
+
+/** Keep playable rewrites/checks aware of code that now lives inside data URLs. */
+function mapEmbeddedModules(html: string, transform: (source: string) => string): string {
+  return html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, (tag, attrs: string, content: string) => {
+    if (!/\bdata-game-package-modules(?:\s|=|$)/.test(attrs)) return tag;
+    const map = JSON.parse(content) as { imports: Record<string, string> };
+    for (const [id, uri] of Object.entries(map.imports)) if (!isJsonModuleUri(uri)) map.imports[id] = encodeModule(transform(decodeModule(uri)), id);
+    return `<script${attrs}>${JSON.stringify(map)}</script>`;
+  });
+}
+
 const EXCLUDED_GAME_PATH = /^(?:publish|trailer|design|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$)|^game\.json$/i;
 const PART_FILE_RE = /^(.*)\.part(\d+)$/;
 const CHUNK_MAP_RE = /\bvar\s+MAP\s*=\s*(\{[^;\n]*\})\s*;/;
@@ -290,12 +384,14 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
   if (!res.ok) throw new Error(`Could not read the game (${res.status})`);
   const source = await res.text();
   const chunkMap = parseChunkMap(source);
+  const pageUrl = new URL(`${base}index.html`, location.origin);
+  const directoryUrl = new URL('.', pageUrl).href;
   const missing = new Set<string>();
   let inlined = 0;
 
   const readChunkedBytes = async (ref: string): Promise<{ bytes: Uint8Array; type: string } | null> => {
     const normalized = ref.replace(/^\.\//, '');
-    const parts = chunkMap[ref] ?? chunkMap[normalized];
+    const parts = chunkMap[ref] ?? chunkMap[normalized] ?? chunkMap[`./${normalized}`];
     if (!parts?.length) return null;
     const dir = normalized.includes('/') ? normalized.slice(0, normalized.lastIndexOf('/') + 1) : '';
     const buffers: Uint8Array[] = [];
@@ -313,36 +409,149 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
           : normalized.endsWith('.wav')
             ? 'audio/wav'
             : 'application/octet-stream';
-    inlined += 1;
     return { bytes: concatBytes(buffers), type };
   };
 
-  const readText = async (ref: string) => {
-    const chunked = await readChunkedBytes(ref);
-    if (chunked) return new TextDecoder('utf-8').decode(chunked.bytes);
-    const file = await fetchImpl(new URL(ref, new URL(base, location.origin)).toString());
-    if (!file.ok) { missing.add(ref); return null; }
-    inlined += 1;
-    return file.text();
+  const fileName = (url: URL) => url.href.startsWith(directoryUrl) ? url.href.slice(directoryUrl.length) : url.href;
+  const reads = new Map<string, Promise<Response | null>>();
+  const read = (url: URL) => {
+    // Fragments do not participate in HTTP requests; queries do.
+    const request = new URL(url);
+    request.hash = '';
+    let result = reads.get(request.href);
+    if (!result) {
+      result = (async () => {
+        try {
+          const chunked = await readChunkedBytes(fileName(request));
+          let file: Response;
+          if (chunked) {
+            file = new Response(new Uint8Array(chunked.bytes), { headers: { 'content-type': chunked.type } });
+          } else {
+            const response = await fetchImpl(request.href);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            // Buffer once so modules and assets shared by multiple references can reuse the response.
+            file = new Response(await response.arrayBuffer(), { headers: response.headers });
+          }
+          inlined += 1;
+          return file;
+        } catch {
+          missing.add(fileName(request));
+          return null;
+        }
+      })();
+      reads.set(request.href, result);
+    }
+    return result;
   };
+  const readText = async (ref: string) => (await read(new URL(ref, pageUrl)))?.clone().text() ?? null;
   const readDataUri = async (ref: string) => {
-    const chunked = await readChunkedBytes(ref);
-    if (chunked) return `data:${chunked.type};base64,${bytesToBase64(chunked.bytes)}`;
-    const file = await fetchImpl(new URL(ref, new URL(base, location.origin)).toString());
-    if (!file.ok) { missing.add(ref); return null; }
+    const file = (await read(new URL(ref, pageUrl)))?.clone();
+    if (!file) return null;
     const type = file.headers.get('content-type')?.split(';')[0] || 'application/octet-stream';
-    inlined += 1;
     return `data:${type};base64,${bytesToBase64(new Uint8Array(await file.arrayBuffer()))}`;
+  };
+  const inlineAssets = async (text: string, context: 'module' | 'html' | 'text' = 'text') => {
+    // Only string literals count in JavaScript; an unparseable file keeps the plain-text fallback.
+    const ranges = context === 'module' ? stringRanges(text) : null;
+    // Script bodies are handled before serialization, so their comments must not be scanned again.
+    const scripts = context === 'html' ? [...text.matchAll(/<script\b([^>]*)>[\s\S]*?<\/script\s*>/gi)].filter(script => {
+      const type = /\btype\s*=\s*["']([^"']*)["']/i.exec(script[1])?.[1];
+      return !type || /^(?:module|(?:text|application)\/javascript)$/i.test(type);
+    }) : [];
+    const matches = [...text.matchAll(ASSET_REF)].filter(match => (!ranges
+      || ranges.some(([start, end]) => match.index! >= start - 1 && match.index! + match[0].length <= end + 1))
+      && !scripts.some(script => match.index! >= script.index! && match.index! < script.index! + script[0].length));
+    for (const match of matches.reverse()) {
+      const uri = await readDataUri(match[2]);
+      if (uri) text = text.slice(0, match.index) + match[1] + uri + match[3] + text.slice(match.index! + match[0].length);
+    }
+    return text;
   };
 
   const doc = new DOMParser().parseFromString(source, 'text/html');
-  for (const script of Array.from(doc.querySelectorAll('script[src]'))) {
+  // Reserve identities before walking dependencies so cycles and shared imports keep native ESM semantics.
+  let prefix = '@openmotion/game-package/';
+  while (source.includes(prefix)) prefix += '_';
+  const modules = new Map<string, { id: string; source: string; json: boolean }>();
+  // The game's own import maps decide what a specifier means before any file is read.
+  const gameMaps = Array.from(doc.querySelectorAll('script[type="importmap"]')).flatMap(script => {
+    try { return [JSON.parse(script.textContent || '{}') as { imports?: Record<string, string>; scopes?: Record<string, Record<string, string>> }]; } catch { return []; }
+  });
+  const mapKey = (key: string) => /^(?:\.{1,2}\/|\/)/.test(key) ? new URL(key, pageUrl).href : key;
+  const lookup = (table: Record<string, string> | undefined, specifiers: string[]) => {
+    if (!table) return null;
+    let prefix: [number, string] | null = null;
+    for (const [rawKey, target] of Object.entries(table)) {
+      const key = mapKey(rawKey);
+      for (const specifier of specifiers) {
+        if (specifier === key) return target;
+        if (key.endsWith('/') && specifier.startsWith(key) && (!prefix || key.length > prefix[0])) prefix = [key.length, target + specifier.slice(key.length)];
+      }
+    }
+    return prefix?.[1] ?? null;
+  };
+  const resolveMapped = (ref: string, parent: URL) => {
+    const specifiers = /^(?:\.{1,2}\/|\/)/.test(ref) ? [ref, new URL(ref, parent).href] : [ref];
+    for (const map of gameMaps) {
+      const scopes = Object.entries(map.scopes ?? {}).map(([scope, table]) => [new URL(scope, pageUrl).href, table] as const).sort((a, b) => b[0].length - a[0].length);
+      for (const [scope, table] of scopes) if (parent.href.startsWith(scope)) { const target = lookup(table, specifiers); if (target != null) return target; }
+      const target = lookup(map.imports, specifiers);
+      if (target != null) return target;
+    }
+    return null;
+  };
+  const rewriteModule = async (text: string, parent: URL): Promise<string> => {
+    for (const { start, end, ref } of moduleReferences(text)) {
+      // Map first: a name such as '#logic' is only meaningful through the game's import map.
+      const relative = isLocal(ref) && /^(?:\.{1,2}\/|\/)/.test(ref);
+      const mapped = resolveMapped(ref, parent);
+      // An unmapped bare name still resolves through the game's top-level imports at runtime.
+      if (!relative && mapped == null) continue;
+      // A mapped data: or remote target is already loadable as is; a local one is bundled like any module.
+      const replacement = mapped != null && !isLocal(mapped) ? mapped : await addModule(new URL(mapped ?? ref, mapped != null ? pageUrl : parent));
+      text = text.slice(0, start) + JSON.stringify(replacement) + text.slice(end);
+    }
+    // Keep import.meta.url a valid base that points where the file sat relative to the page.
+    const metaUrl = `new URL(${JSON.stringify(fileName(parent))}, document.baseURI).href`;
+    for (const { start, end, asset } of importMetaUrlUses(text)) {
+      // A file named next to the module is read from the module's directory, not the page's.
+      // Directories ('.', './levels/') only need a base; scripts are not resources to embed.
+      const file = asset != null && isLocal(asset) && /[^/.]\.[a-z0-9]+(?:[?#].*)?$/i.test(asset) && !/\.m?js(?:[?#].*)?$/i.test(asset);
+      const target = asset != null ? new URL(asset, parent) : null;
+      const uri = file && target ? await readDataUri(target.href).then(data => data && data + target.hash) : null;
+      const replacement = uri ? `new URL(${JSON.stringify(uri)})` : asset != null ? `new URL(${JSON.stringify(asset)}, ${metaUrl})` : `(${metaUrl})`;
+      text = text.slice(0, start) + replacement + text.slice(end);
+    }
+    // Resource strings such as image.src load against the page, not the module file.
+    return inlineAssets(text, 'module');
+  };
+  const addModule = async (url: URL): Promise<string> => {
+    const existing = modules.get(url.href);
+    if (existing) return existing.id;
+    const module = { id: `${prefix}${modules.size + 1}`, source: '', json: /\.json$/i.test(url.pathname) };
+    modules.set(url.href, module);
+    const text = await readText(url.href);
+    // Missing files still get an identity so failed exports remain structurally inspectable.
+    module.source = text == null ? '' : module.json ? text : await rewriteModule(text, url);
+    return module.id;
+  };
+  for (const script of Array.from(doc.querySelectorAll('script'))) {
     const src = script.getAttribute('src');
-    if (!isLocal(src)) continue;
-    const text = await readText(src);
+    const type = script.getAttribute('type')?.toLowerCase();
+    if (type === 'module') {
+      if (src && !isLocal(src)) continue;
+      script.textContent = src
+        ? `import ${JSON.stringify(await addModule(new URL(src, pageUrl)))};`
+        : (await rewriteModule(script.textContent ?? '', pageUrl)).replace(/<\/script/gi, '<\\/script');
+      script.removeAttribute('src');
+      continue;
+    }
+    if (src && !isLocal(src)) continue;
+    if (!src && type && !/^(?:text|application)\/javascript$/.test(type)) continue;
+    const text = src ? await readText(src) : script.textContent ?? '';
     if (text == null) continue;
     script.removeAttribute('src');
-    script.textContent = text.replace(/<\/script/gi, '<\\/script');
+    script.textContent = (await inlineAssets(text, 'module')).replace(/<\/script/gi, '<\\/script');
   }
   for (const link of Array.from(doc.querySelectorAll('link[rel~="stylesheet"][href]'))) {
     const href = link.getAttribute('href');
@@ -360,15 +569,15 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
     const uri = await readDataUri(ref);
     if (uri) element.setAttribute(attr, uri);
   }
-  let html = `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;
-
-  // Files referenced from scripts and styles (e.g. 'assets/coin.png').
-  const refs = new Set<string>();
-  for (const match of html.matchAll(ASSET_REF)) refs.add(match[2]);
-  for (const ref of refs) {
-    const uri = await readDataUri(ref);
-    if (uri) html = html.split(`${'"'}${ref}${'"'}`).join(`"${uri}"`).split(`'${ref}'`).join(`'${uri}'`).split(`(${ref})`).join(`(${uri})`);
+  if (modules.size) {
+    const map = doc.createElement('script');
+    map.type = 'importmap';
+    map.setAttribute('data-game-package-modules', '');
+    map.textContent = JSON.stringify({ imports: Object.fromEntries([...modules.values()].map(module => [module.id, encodeModule(module.source, module.id, module.json)])) });
+    // Import maps must precede every module entry, including entries in <head>.
+    doc.head.prepend(map);
   }
+  const html = await inlineAssets(`<!DOCTYPE html>\n${doc.documentElement.outerHTML}`, 'html');
   return { html, inlined, missing: [...missing] };
 }
 
@@ -451,10 +660,44 @@ function escapeHtml(text: string) {
 /** Routes the game's store button to the network CTA and adds the files the network asks for. */
 export function rewritePlayableHtml(input: PlayableBuildInput): PlayableRewrite {
   const { network } = input;
-  let html = input.html;
   let rewrites = 0;
-  html = html.replace(/\bfunction\s+openStore\s*\(/g, () => { rewrites += 1; return 'function __omGameOpenStore('; });
-  html = html.replace(/\bwindow\.open\s*\(/g, () => { rewrites += 1; return 'window.__omCta('; });
+  const rewriteCalls = (source: string) => source
+    .replace(/\bfunction\s+openStore\s*\(/g, () => { rewrites += 1; return 'function __omGameOpenStore('; })
+    .replace(/\bwindow\.open\s*\(/g, () => { rewrites += 1; return 'window.__omCta('; });
+  const rewriteModuleCalls = (source: string) => {
+    let program: Node;
+    try { program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }); } catch { return source; }
+    const bodies: Node[] = [];
+    const pending: Node[] = [program];
+    while (pending.length) {
+      const node = pending.pop()!;
+      if (node.type === 'FunctionDeclaration' && (node as Node & { id?: { name: string } }).id?.name === 'openStore') {
+        bodies.push((node as Node & { body: Node }).body);
+        continue;
+      }
+      for (const value of Object.values(node)) {
+        for (const child of Array.isArray(value) ? value : [value]) {
+          if (child && typeof child === 'object' && typeof child.type === 'string') pending.push(child as Node);
+        }
+      }
+    }
+    // Keep the binding, export and async modifier intact for callers in other modules.
+    for (const body of bodies.sort((a, b) => b.start - a.start)) {
+      rewrites += 1;
+      source = source.slice(0, body.start) + '{return window.__omCta();}' + source.slice(body.end);
+    }
+    return source.replace(/\bwindow\.open\s*\(/g, () => { rewrites += 1; return 'window.__omCta('; });
+  };
+  let html = mapEmbeddedModules(input.html, rewriteModuleCalls)
+    .split(/(<script\b[^>]*>[\s\S]*?<\/script\s*>)/gi)
+    .map(fragment => {
+      const script = /^<script\b([^>]*)>([\s\S]*?)<\/script\s*>$/i.exec(fragment);
+      if (!script) return rewriteCalls(fragment);
+      const [, attrs, content] = script;
+      if (/\btype\s*=\s*["']module["']/i.test(attrs)) return `<script${attrs}>${rewriteModuleCalls(content)}</script>`;
+      if (/\btype\s*=\s*["']importmap["']/i.test(attrs)) return fragment;
+      return `<script${attrs}>${rewriteCalls(content)}</script>`;
+    }).join('');
 
   const store = JSON.stringify({ ios: input.ios ?? '', android: input.android ?? '' }).replace(/</g, '\\u003c');
   const shim = `<script>(function(){var s=${store};window.__omStoreUrl=function(){return /android/i.test(navigator.userAgent)?(s.android||s.ios):(s.ios||s.android)};window.__omCta=function(){var url=window.__omStoreUrl();try{${network.ctaCode}}catch(e){}window.__omCtaCount=(window.__omCtaCount||0)+1;};window.openStore=function(){window.__omCta();};})();</script>`;
@@ -489,6 +732,8 @@ export function buildPlayable(loaded: LoadedGameHtml, input: Omit<PlayableBuildI
   if (!network) throw new Error('Unknown ad network');
   const rewrite = rewritePlayableHtml({ ...input, html: loaded.html, network });
   const html = rewrite.html;
+  let inspectedSource = html;
+  mapEmbeddedModules(html, source => { inspectedSource += `\n${source}`; return source; });
   const zipped = network.id === 'google' || network.id === 'tiktok';
   const files: Array<{ name: string; data: string }> = [{ name: 'index.html', data: html }];
   if (network.id === 'tiktok') files.push({ name: 'config.json', data: JSON.stringify({ playable_orientation: input.orientation === 'landscape' ? 2 : 1, playable_languages: ['zh', 'en'] }) });
@@ -516,7 +761,7 @@ export function buildPlayable(loaded: LoadedGameHtml, input: Omit<PlayableBuildI
       ? {
         label: 'Local files',
         value: '{count} file(s) could not be read: {files}',
-        vars: { count: loaded.missing.length, files: loaded.missing.slice(0, 3).join(', ') },
+        vars: { count: loaded.missing.length, files: loaded.missing.join(', ') },
         fix: 'Restore the missing file(s) or fix broken relative paths in index.html, then rebuild.',
         tone: 'fail',
       }
@@ -553,13 +798,13 @@ export function buildPlayable(loaded: LoadedGameHtml, input: Omit<PlayableBuildI
     checks.push({ label: 'TikTok SDK', value: 'Not added; add it as the TikTok console asks', tone: 'warn' });
   }
   if (network.id === 'mintegral') {
-    const hooks = ['gameReady', 'gameEnd', 'gameRetry'].filter(hook => !html.includes(hook));
+    const hooks = ['gameReady', 'gameEnd', 'gameRetry'].filter(hook => !inspectedSource.includes(hook));
     checks.push(hooks.length
       ? { label: 'Mintegral hooks', value: 'Not called by the game: {hooks}', vars: { hooks: hooks.join(', ') }, tone: 'warn' }
       : { label: 'Mintegral hooks', value: 'gameReady, gameEnd and gameRetry are called', tone: 'ok' });
   }
   if (network.id === 'moloco') {
-    const xhr = html.includes('XMLHttpRequest');
+    const xhr = inspectedSource.includes('XMLHttpRequest');
     checks.push({
       label: 'XMLHttpRequest',
       value: xhr ? 'Found; Moloco does not allow it' : 'Not used',
@@ -600,12 +845,13 @@ export function splitInlineScripts(
 const PLATFORM_LIMIT_MB: Partial<Record<GamePackageTarget, number>> = { douyin: 8, xiaohongshu: 8 };
 
 function platformZipChecks(
-  target: Exclude<GamePackageTarget, 'playable'>,
+  target: Exclude<GamePackageTarget, 'playable' | 'taptap-store'>,
   bytes: number,
   html: string,
   fileCount: number,
   missing: string[],
   splitInfo?: { scripts: number; inlineHandlers: number },
+  options: PlatformPackageOptions & { folder?: string } = {},
 ): { checks: GamePackageCheck[]; limitBytes?: number } {
   const checks: GamePackageCheck[] = [];
   const limitMb = PLATFORM_LIMIT_MB[target];
@@ -623,7 +869,14 @@ function platformZipChecks(
       tone: bytes <= limitMb * 1024 * 1024 ? 'ok' : 'fail',
     }
     : { label: 'Package size', value: '{size}', vars: { size: formatBytes(bytes) }, tone: 'ok' });
-  checks.push({ label: 'Entry', value: 'index.html at the root of the zip', tone: 'ok' });
+  if (target === 'taptap') {
+    checks.push({ label: 'Entry', value: '{folder}/index.html: one game folder at the root of the zip', vars: { folder: options.folder ?? '' }, tone: 'ok' });
+    checks.push(options.orientation
+      ? { label: 'Screen orientation', value: options.orientation === 'portrait' ? 'Portrait: choose portrait when uploading' : 'Landscape: choose landscape when uploading', tone: 'ok', notice: true }
+      : { label: 'Screen orientation', value: 'Unknown: choose the one the game is built for when uploading', tone: 'warn', notice: true });
+  } else {
+    checks.push({ label: 'Entry', value: 'index.html at the root of the zip', tone: 'ok' });
+  }
   if (splitInfo) {
     checks.push({ label: 'Inline scripts', value: 'Moved {count} script(s) into files', vars: { count: splitInfo.scripts }, tone: 'ok' });
     if (splitInfo.inlineHandlers) {
@@ -646,14 +899,14 @@ function platformZipChecks(
       label: 'External resources',
       value: 'Still loads from {hosts}',
       vars: { hosts: external.join(', ') },
-      ...(target === 'itch' ? {} : { fix: 'Move external scripts, fonts, or images into local game files so the package runs offline.' }),
-      tone: target === 'itch' ? 'warn' : 'fail',
+      ...(target === 'itch' || target === 'taptap' ? {} : { fix: 'Move external scripts, fonts, or images into local game files so the package runs offline.' }),
+      tone: target === 'itch' || target === 'taptap' ? 'warn' : 'fail',
     }
     : { label: 'External resources', value: 'None', tone: 'ok' });
   return { checks, limitBytes: limitMb ? limitMb * 1024 * 1024 : undefined };
 }
 
-export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePackageTarget, 'playable'>, slug: string): GamePackageResult {
+export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePackageTarget, 'playable' | 'taptap' | 'taptap-store'>, slug: string): GamePackageResult {
   let files: Array<{ name: string; data: string }> = [{ name: 'index.html', data: loaded.html }];
   let splitInfo: { scripts: number; inlineHandlers: number } | undefined;
   if (target === 'xiaohongshu') {
@@ -671,12 +924,33 @@ export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePac
  * multi-file Cocos/Three.js projects and `.partN` chunk reassembly), with automatic fallback to
  * single-HTML inlining when `/files` inventory is unavailable.
  */
+export interface PlatformPackageOptions {
+  orientation?: 'portrait' | 'landscape';
+}
+
+/** Folder name inside the TapTap zip: ASCII, as the upload preflight lists it. */
+export function taptapFolderName(slug: string): string {
+  return slug.replace(/[^a-z0-9-]/gi, '-').replace(/^-+|-+$/g, '') || 'game';
+}
+
+/**
+ * TapTap H5 (`taptap-cli upload-h5-package`, https://developer.taptap.cn/v3/cli/command-reference/): the zip root holds
+ * exactly one game folder with index.html directly inside it; index.html at the root fails parsing with
+ * INVALID_ROOT_DIRECTORY. TapTap publishes no H5 size limit (checked 2026-11-30); its upload preflight reports problems.
+ */
+function inTaptapFolder(entries: Array<{ name: string; data: Uint8Array | string }>, folder: string) {
+  return [{ name: `${folder}/`, data: new Uint8Array() }, ...entries.map(entry => ({ name: `${folder}/${entry.name}`, data: entry.data }))];
+}
+
 export async function buildPlatformPackage(
   gameId: string,
-  target: Exclude<GamePackageTarget, 'playable'>,
+  target: Exclude<GamePackageTarget, 'playable' | 'taptap-store'>,
   slug: string,
   fetchImpl: typeof fetch = fetch,
+  options: PlatformPackageOptions = {},
 ): Promise<GamePackageResult> {
+  const folder = target === 'taptap' ? taptapFolderName(slug) : undefined;
+  const checkOptions = { ...options, folder };
   const directory = await loadGameDirectory(gameId, fetchImpl);
   if (directory) {
     const entries: Array<{ name: string; data: Uint8Array | string }> = [];
@@ -696,8 +970,8 @@ export async function buildPlatformPackage(
       if (rel === 'index.html') continue;
       entries.push({ name: rel, data: bytes });
     }
-    const data = await zipDeflate(entries);
-    const { checks, limitBytes } = platformZipChecks(target, data.length, directory.html, directory.fileCount, directory.missing, splitInfo);
+    const data = await zipDeflate(folder ? inTaptapFolder(entries, folder) : entries);
+    const { checks, limitBytes } = platformZipChecks(target, data.length, directory.html, directory.fileCount, directory.missing, splitInfo, checkOptions);
     return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
   }
 
@@ -709,8 +983,8 @@ export async function buildPlatformPackage(
     files = [{ name: 'index.html', data: split.html }, ...split.scripts];
     splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
   }
-  const data = await zipDeflate(files);
-  const { checks, limitBytes } = platformZipChecks(target, data.length, loaded.html, loaded.inlined, loaded.missing, splitInfo);
+  const data = await zipDeflate(folder ? inTaptapFolder(files, folder) : files);
+  const { checks, limitBytes } = platformZipChecks(target, data.length, loaded.html, loaded.inlined, loaded.missing, splitInfo, checkOptions);
   return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
 }
 

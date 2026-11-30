@@ -198,7 +198,12 @@ export function AgentModelPicker({
 
   const selectedModelMeta = activeAgent?.models.find(m => m.id === selection.model);
   const selectedModelReasoning = selectedModelMeta?.reasoning ?? [];
-  const activeReasoningMatched = matchSupportedReasoning(selectedModelReasoning, selection.reasoning);
+  const explicitReasoning = selection.reasoning && selection.reasoning !== 'default'
+    ? selection.reasoning
+    : null;
+  const activeReasoningMatched = selectedModelMeta
+    ? matchSupportedReasoning(selectedModelReasoning, selection.reasoning)
+    : explicitReasoning;
 
   const activeProviderRef = { id: activeAgent?.icon ?? selection.engine, custom: false };
   const triggerPrimaryLabel = selectedModelMeta?.label
