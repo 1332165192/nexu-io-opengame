@@ -42,6 +42,7 @@ import {
   readBlackFridayCountdown,
   useBlackFridayActive,
 } from '../campaignAttribution';
+import { routeUpgradeClick } from '../upgradeRouting';
 import { useCheckoutReturnRefresh } from '../entitlementAttribution';
 import { useAccountSummary } from '../AccountSettings';
 import { getMotionSignedIn } from '../trackingContext';
@@ -714,6 +715,7 @@ export function GameFeedStage({
   const handleBlackFridayClick = useCallback((event: ReactMouseEvent<HTMLAnchorElement>) => {
     const clickedEntryId = bfEntryId;
     markCheckoutReturn(clickedEntryId);
+    const destination = routeUpgradeClick(event, 'openmotion_bf_banner', clickedEntryId, { studioId: 'game', modality: 'all' });
     sendMotionReport('ui_click', {
       page_name: 'creative_studio',
       area: 'campaign_banner',
@@ -721,6 +723,7 @@ export function GameFeedStage({
       campaign_id: BLACK_FRIDAY_CAMPAIGN,
       hook_id: 'bf_banner',
       entry_id: clickedEntryId,
+      destination,
       studio_id: 'game',
       modality: 'all',
       interaction_method: event.detail === 0 ? 'keyboard' : 'pointer',

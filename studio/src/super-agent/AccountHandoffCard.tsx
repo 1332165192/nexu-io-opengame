@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, type MouseEvent } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { SuperAgentActionCard } from '../../../shared/super-agent';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, useBlackFridayActive } from '../motion/campaignAttribution';
+import { routeUpgradeClick } from '../motion/upgradeRouting';
 import { reportEntitlementGateClick, reportEntitlementGateView } from '../motion/pageTracking';
 import { useAccountHandoff, type AccountHandoffResume } from './useAccountHandoff';
 
@@ -45,9 +46,11 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
   const upgradeLabel = campaign ? t('Upgrade · 50% OFF') : t('Upgrade to Plus');
   // A pricing anchor (user gesture, so popup blockers allow it) instead of a button for upgrade CTAs.
   let plansAnchor: string | undefined;
-  const openPricing = () => {
+  // The plans anchor shows only to a signed-in Free/Go account, so it opens the console plans dialog directly.
+  const openPricing = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!pricingUrl) return;
-    track('open_pricing', entryId);
+    const destination = routeUpgradeClick(event, 'opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' }, true);
+    reportEntitlementGateClick('creative_studio', 'open_pricing', hookId, { studio_id: 'game', entry_id: entryId, destination, ...campaignFields });
     openPlans(pricingUrl);
   };
   let title = t(publish ? 'Sign in to publish online' : signIn ? 'Sign in with OpenDesign' : 'Upgrade to OpenDesign Plus');

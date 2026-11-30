@@ -30,6 +30,7 @@ import {
   shouldSkipExploreHeroIntro,
 } from './magi2LaunchModalConfig';
 import { trackMotion } from './tracking';
+import { routeUpgradeClick } from './upgradeRouting';
 
 const RING_COUNT = 6;
 const FOREGROUND_RING_INDEX = RING_COUNT - 2;
@@ -843,6 +844,7 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
   const claimOffer = (event: MouseEvent<HTMLAnchorElement>) => {
     const clickedId = entryId;
     markHeroCheckoutReturn(clickedId);
+    const destination = routeUpgradeClick(event, 'opengame_explore_bf_hero', clickedId);
     void trackMotion('ui_click', {
       page_name: 'explore',
       area: 'campaign_banner',
@@ -850,6 +852,7 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
       hook_id: 'explore_bf_hero',
       campaign_id: BLACK_FRIDAY_CAMPAIGN,
       entry_id: clickedId,
+      destination,
       interaction_method: event.detail === 0 ? 'keyboard' : 'pointer',
     });
     event.currentTarget.href = campaignPricingUrl(locale, 'opengame_explore_bf_hero', clickedId);

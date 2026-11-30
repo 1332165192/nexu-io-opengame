@@ -785,6 +785,13 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
   `POST /api/settings/account/subscription` forwards the 4D `od_*` query parameters (`od_origin`, `od_entry_source`,
   `od_entry_id` prefixed with `opengame-` in OpenGame builds, `od_entry_at`, and `od_placement_id`) to the OpenDesign
   dashboard billing page without `utm_*` parameters.
+- Signed-in upgrade clicks: every Pricing link (header Pricing/Upgrade, Black Friday banner, Explore hero, model hub
+  pill, game feed banner, Studio Free gate card, game studio gate, monetization gate modal, Agent upgrade cards, game
+  publish "Upgrade to Go+") opens that same dashboard billing page through `POST /api/settings/account/subscription`
+  when the account is signed in, with the link's own `hookId` / `entryId` / `studioId` / `modality`, so
+  `od_entry_source`, `od_entry_id` and `od_placement_id` match the Pricing link. Guests keep public Pricing. The model
+  hub "View plans" button does the same with `hookId=model_hub_upgrade`. Each click reports
+  `destination` (`amr_plans` | `landing_pricing`).
 - Return refresh: returning to the window after checkout emits `entitlement_refresh_result` (`hook_id`, `entry_id`,
   `outcome`, `plan_changed`) through the shared `refreshEntitlementAfterCheckout` helper.
 

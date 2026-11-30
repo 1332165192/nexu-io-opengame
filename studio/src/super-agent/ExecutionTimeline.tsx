@@ -25,6 +25,7 @@ import { useI18n, type Translate } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { WorkingIndicator } from '../motion/AssetCreationVisuals';
 import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, newCampaignEntryId, useBlackFridayActive } from '../motion/campaignAttribution';
+import { routeUpgradeClick } from '../motion/upgradeRouting';
 import { useCheckoutReturnRefresh } from '../motion/entitlementAttribution';
 import { readDirectGameBrief } from '../motion/game/gameSuperAgent';
 import { AccountHandoffCard } from './AccountHandoffCard';
@@ -2733,13 +2734,16 @@ function GateActionCard({
           target="_blank"
           rel="noopener noreferrer"
           aria-describedby={descriptionId}
-          onClick={() => {
+          onClick={event => {
             const clickedId = entryId;
             markCheckoutReturn(clickedId);
+            // Upgrade cards are emitted for a signed-in Free/Go account: open the console plans dialog directly.
+            const destination = routeUpgradeClick(event, 'opengame_agent_upgrade', clickedId, { studioId: 'game', modality: 'all' }, true);
             if (hookId) {
               reportEntitlementGateClick('creative_studio', 'open_pricing', hookId, {
                 studio_id: 'game',
                 entry_id: clickedId,
+                destination,
                 ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
               });
             }

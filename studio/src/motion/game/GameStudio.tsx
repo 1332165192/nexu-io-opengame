@@ -24,6 +24,7 @@ import {
   pricingLinkTargetProps,
   useBlackFridayActive,
 } from '../campaignAttribution';
+import { routeUpgradeClick } from '../upgradeRouting';
 import { setPendingAttribution, useCheckoutReturnRefresh } from '../entitlementAttribution';
 import {
   detectMonetizationGateFromError,
@@ -1232,13 +1233,15 @@ function GameGuestGateCard({
             modality: 'all',
           })}
           {...pricingLinkTargetProps()}
-          onClick={() => {
+          onClick={event => {
             const clickedId = entryId;
             markCheckoutReturn(clickedId);
+            const destination = routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, { studioId: 'game', modality: 'all' });
             reportEntitlementGateClick('creative_studio', 'open_pricing', 'studio_free_gate', {
               entry_id: clickedId,
               studio_id: 'game',
               modality: 'all',
+              destination,
               ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
             });
             window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);

@@ -9,6 +9,7 @@ import {
   pricingLinkTargetProps,
   useBlackFridayActive,
 } from '../campaignAttribution';
+import { routeUpgradeClick } from '../upgradeRouting';
 import { setPendingAttribution, useCheckoutReturnRefresh } from '../entitlementAttribution';
 import * as tracking from '../pageTracking';
 import { send } from '../reporting';
@@ -69,15 +70,17 @@ export function StudioFreeGateCard({
             modality: modality ?? 'all',
           })}
           {...pricingLinkTargetProps()}
-          onClick={() => {
+          onClick={event => {
             const clickedId = entryId;
             markCheckoutReturn(clickedId);
+            const destination = routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, { studioId: effectiveStudioId, modality: modality ?? 'all' });
             send('ui_click', {
               page_name: pageName,
               area: 'asset_create',
               element: 'open_pricing',
               hook_id: 'studio_free_gate',
               entry_id: clickedId,
+              destination,
               ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
               studio_id: effectiveStudioId,
               ...(modality ? { modality } : {}),

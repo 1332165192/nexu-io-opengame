@@ -20,6 +20,7 @@ import { findModelHub, type HubShowcaseCase } from './modelHubs';
 import { HubVideoWall } from './HubVideoWall';
 import { setPendingAttribution, useCheckoutReturnRefresh } from './entitlementAttribution';
 import { reportHubClick, reportHubPageView } from './exploreTracking';
+import { openPlansDialogWith, routeUpgradeClick } from './upgradeRouting';
 import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, newCampaignEntryId, pricingLinkTargetProps, useBlackFridayActive } from './campaignAttribution';
 import { newTrackingId } from './pageTracking';
 import { send, slugField } from './reporting';
@@ -325,6 +326,22 @@ export function ModelHub({ id, onExplore, onProvider, onModel, onUse, onScene, o
   const summaryText = t(hub.summary);
   const primaryCtaText = hub.primaryCta ? t(hub.primaryCta) : t('Open in {studio}', { studio: t('Motion Studio') });
   const pricingHref = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', entryId);
+  // Signed in, "View plans" opens the console plans dialog directly; before, it went to Settings › Subscription first.
+  const viewPlans = () => {
+    const entryId = newTrackingId();
+    if (!signedIn) {
+      setPendingAttribution('sign_in', 'model_hub_signin', entryId);
+      track('hub_availability', 'sign_in', { hookId: 'model_hub_signin', entryId });
+      onSettings('account');
+      return;
+    }
+    track('hub_availability', 'view_plans', { hookId: 'model_hub_upgrade', entryId, destination: 'amr_plans' });
+    void openPlansDialogWith({ hookId: 'model_hub_upgrade', entryId, studioId: 'model_hub', modality: 'all' }).catch(() => {
+      // The local service could not open it: fall back to Settings › Subscription, as before.
+      setPendingAttribution('subscription', 'model_hub_upgrade', entryId);
+      onSettings('subscription');
+    });
+  };
 
   const showcaseTags = Array.from(new Map(
     (hub.cases ?? []).map(item => [item.tag, t(item.tag)])
@@ -360,10 +377,12 @@ export function ModelHub({ id, onExplore, onProvider, onModel, onUse, onScene, o
                           bfPillImpressionEntryRef.current = { hubId: hub.id, entryId: clickedId };
                         }
                         markBfPillCheckoutReturn(clickedId);
+                        const destination = routeUpgradeClick(event, 'opengame_model_hub_bf_pill', clickedId);
                         track('hub_header', 'claim_offer', {
                           hookId: 'model_hub_bf_pill',
                           entryId: clickedId,
                           campaignId: BLACK_FRIDAY_CAMPAIGN,
+                          destination,
                         });
                         event.currentTarget.href = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', clickedId);
                         window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
@@ -785,7 +804,7 @@ export function ModelHub({ id, onExplore, onProvider, onModel, onUse, onScene, o
               {/* Signed-in people are never asked to sign in again; they see what their plan needs instead. */}
               <strong><RemixIcon name="account-circle-line" size={16} />{t(signedIn ? 'Use it with your OpenDesign plan' : 'Sign in and subscribe')}</strong>
               <p>{t(signedIn ? '{model} appears here as soon as OpenDesign serves it on your plan. No API key needed.' : 'Sign in to OpenDesign with a paid plan and use {model} right away. No API key needed.', { model: hub.modelName })}</p>
-              <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => { const entryId = newTrackingId(); const hookId = signedIn ? 'model_hub_upgrade' as const : 'model_hub_signin' as const; setPendingAttribution(signedIn ? 'subscription' : 'sign_in', hookId, entryId); track('hub_availability', signedIn ? 'view_plans' : 'sign_in', { hookId, entryId }); onSettings(signedIn ? 'subscription' : 'account'); }}>{t(signedIn ? 'View plans' : 'Sign in')}<RemixIcon name="arrow-right-line" size={16} /></Button>
+              <Button variant="ghost" className="om-button h-auto" data-primary onClick={viewPlans}>{t(signedIn ? 'View plans' : 'Sign in')}<RemixIcon name="arrow-right-line" size={16} /></Button>
             </div>
             <div className="om-model-hub-path">
               <strong><RemixIcon name="plug-line" size={16} />{t('Connect your own API key')}</strong>

@@ -4,6 +4,7 @@ import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, newCampaignEntryId, pricingL
 import { useCheckoutReturnRefresh } from './entitlementAttribution';
 import type { CreativePage } from './exploreTracking';
 import { trackMotion } from './tracking';
+import { routeUpgradeClick } from './upgradeRouting';
 import { useAccountSummary } from './AccountSettings';
 import styles from './PricingEntry.module.css';
 
@@ -24,8 +25,9 @@ export function PricingEntry({ trackingPage }: { trackingPage: CreativePage }) {
   function open(event: MouseEvent<HTMLAnchorElement>) {
     const clickedEntryId = entryId;
     markCheckoutReturn(clickedEntryId);
+    const destination = routeUpgradeClick(event, 'openmotion_header_pricing', clickedEntryId, { studioId: 'header', modality: 'all' });
     void trackMotion('ui_click', { page_name: trackingPage, area: 'header', element: 'open_pricing', ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}), hook_id: 'header_pricing', entry_id: clickedEntryId,
-      interaction_method: event.detail === 0 ? 'keyboard' : 'pointer' });
+      destination, interaction_method: event.detail === 0 ? 'keyboard' : 'pointer' });
     // Stamp the click time on the address the browser is about to open, then replace the id for the next click.
     event.currentTarget.href = campaignPricingUrl(locale, 'openmotion_header_pricing', clickedEntryId, { studioId: 'header', modality: 'all' });
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);

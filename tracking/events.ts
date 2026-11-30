@@ -158,7 +158,8 @@ export const entitlementHookIds = [
   'game_publish_failed_signin', 'game_publish_post_signin', 'game_publish_telegram_signin',
 ] as const;
 export type EntitlementHookId = (typeof entitlementHookIds)[number];
-const campaign = { campaign_id: ['black_friday_2026'], entry_id: 'uuid', hook_id: entitlementHookIds } as const;
+// `destination`: whether an upgrade click opened the console plans dialog or the website Pricing page.
+const campaign = { campaign_id: ['black_friday_2026'], entry_id: 'uuid', hook_id: entitlementHookIds, destination: ['amr_plans', 'landing_pricing'] } as const;
 // Workspace assets: which shelf the library shows and what kind of media an action is about.
 const assetKind = ['all', 'image', 'video', 'audio', 'trash'] as const;
 const modality = ['image', 'video', 'audio'] as const;
