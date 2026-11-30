@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../tracking', () => ({ trackMotion: mocks.trackMotion }));
+await (await import('../reporting')).loadReportingTransport();
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
