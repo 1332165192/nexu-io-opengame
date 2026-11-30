@@ -334,7 +334,7 @@ describe('GameFeedStage', () => {
       });
       expect(carousel?.getAttribute('data-tone')).toBe('github');
       const ghLink = carousel?.querySelector<HTMLAnchorElement>('a.om-gf-nudge-slide');
-      expect(ghLink?.getAttribute('href')).toBe('https://github.com/nexu-io/openmotion');
+      expect(ghLink?.getAttribute('href')).toBe('https://github.com/nexu-io/opengame');
       expect(ghLink?.textContent).toContain('Star us on GitHub');
 
       // Clicking Like dot switches back and clicking Like slide likes + collapses to GitHub only
