@@ -2457,16 +2457,40 @@ test('spatial discovery cache is scoped to active credentials and drops stale re
   };
 
   try {
+    let statusCalls = 0;
+    const origStatus = gateway.status.bind(gateway);
+    gateway.status = (async (...args: Parameters<typeof gateway.status>) => {
+      statusCalls += 1;
+      return origStatus(...args);
+    }) as typeof gateway.status;
+
     await writeAccountProfile('session-a', 'key-a', 'key-id-a');
     const first = await discoverOpenDesignSpatial(store, false);
     assert.equal(first.live3d.available, true);
     assert.equal(first.liveWorld.available, true);
 
-    // Switch to account B without clearing the discovery cache; must not reuse account A's 60s cache.
+    // Cache hit must not re-run aggregate gateway.status() or re-fetch /api/v1/media/models.
+    const statusCallsAfterFirst = statusCalls;
+    const authCountAfterFirst = seenAuthHeaders.length;
+    const cachedHit = await discoverOpenDesignSpatial(store, false);
+    assert.equal(cachedHit.live3d.available, true);
+    assert.equal(cachedHit.liveWorld.available, true);
+    assert.equal(statusCalls, statusCallsAfterFirst);
+    assert.equal(seenAuthHeaders.length, authCountAfterFirst);
+
+    // Switch to account B without clearing the discovery cache; must not reuse account A's 60s cache
+    // and must evict account A's cached endpoint/key from the map.
     await writeAccountProfile('session-b', 'key-b', 'key-id-b');
     const switched = await discoverOpenDesignSpatial(store, false);
     assert.equal(switched.live3d.available, false);
     assert.equal(switched.liveWorld.available, false);
+
+    // Switching back to account A must re-probe rather than hitting a retained entry for account A.
+    const authCountBeforeReturn = seenAuthHeaders.length;
+    await writeAccountProfile('session-a', 'key-a', 'key-id-a');
+    const returned = await discoverOpenDesignSpatial(store, false);
+    assert.equal(returned.live3d.available, true);
+    assert.ok(seenAuthHeaders.slice(authCountBeforeReturn).includes('Bearer key-a'));
 
     // Sign out without clearing the discovery cache; must immediately report unavailable.
     await writeFile(path.join(account.home, 'config.json'), JSON.stringify({ profiles: {} }));

@@ -139,7 +139,7 @@ function parseProviderModel(rawModel?: string): { provider?: string; modelId?: s
 
 type SpatialCandidate = { provider: 'account' | 'opendesign'; baseUrl: string; key: string };
 
-async function resolveSpatialCandidates(
+async function readSpatialCredentials(
   store: WorkspaceStore,
   requestedProvider?: string,
 ): Promise<{ candidates: SpatialCandidate[]; fingerprint: string }> {
@@ -147,15 +147,9 @@ async function resolveSpatialCandidates(
   const candidates: SpatialCandidate[] = [];
 
   if (!requestedProvider || requestedProvider === 'account') {
-    const status = await gateway.status().catch(() => undefined);
-    const accountState = status?.providers.find(p => p.id === 'account');
-    // Server `/api/v1/media/models` enforces per-user spatial model entitlement; probe whenever signed in.
-    const accountEntitled = !accountState || accountState.available;
-    if (accountEntitled) {
-      const accountAccess = await gateway.account.controlAccess().catch(() => undefined);
-      if (accountAccess) {
-        candidates.push({ provider: 'account', baseUrl: accountAccess.baseUrl, key: accountAccess.key });
-      }
+    const accountAccess = await gateway.account.controlAccess().catch(() => undefined);
+    if (accountAccess) {
+      candidates.push({ provider: 'account', baseUrl: accountAccess.baseUrl, key: accountAccess.key });
     }
   }
   if (!requestedProvider || requestedProvider === 'opendesign') {
@@ -174,11 +168,32 @@ async function resolveSpatialCandidates(
   return { candidates, fingerprint: hash.digest('hex').slice(0, 16) };
 }
 
+async function filterAvailableCandidates(
+  store: WorkspaceStore,
+  candidates: SpatialCandidate[],
+): Promise<SpatialCandidate[]> {
+  if (!candidates.some(candidate => candidate.provider === 'account')) return candidates;
+  const gateway = gatewayFor(store);
+  const status = await gateway.status().catch(() => undefined);
+  const accountState = status?.providers.find(p => p.id === 'account');
+  // Server `/api/v1/media/models` enforces per-user spatial model entitlement; probe whenever signed in.
+  const accountAvailable = !accountState || accountState.available;
+  return accountAvailable ? candidates : candidates.filter(candidate => candidate.provider !== 'account');
+}
+
 function setBoundedCache(
   cache: Map<string, { at: number; result: Resolved3dEndpoint | null }>,
+  keyPrefix: string,
   key: string,
   entry: { at: number; result: Resolved3dEndpoint | null },
 ) {
+  // Release any prior credential's cached endpoint for this workspace/provider scope immediately on account switch or sign-out.
+  const scopePrefix = `${keyPrefix}::`;
+  for (const existingKey of cache.keys()) {
+    if (existingKey !== key && existingKey.startsWith(scopePrefix)) {
+      cache.delete(existingKey);
+    }
+  }
   if (cache.size >= 64) {
     const cutoff = entry.at - DISCOVERY_CACHE_TTL_MS;
     for (const [existingKey, existing] of cache) {
@@ -190,6 +205,11 @@ function setBoundedCache(
     }
   }
   cache.set(key, entry);
+}
+
+function discoveryFromEndpoint(endpoint: Resolved3dEndpoint | null | undefined): OpenDesign3dDiscovery {
+  if (!endpoint) return { available: false, models: [] };
+  return { available: true, provider: endpoint.provider, models: endpoint.models };
 }
 
 async function resolveSpatialEndpoint(
@@ -230,14 +250,16 @@ async function resolveSpatialEndpoint(
   }
   if (requestedProvider === 'env') return null;
 
-  const { candidates, fingerprint } = await resolveSpatialCandidates(store, requestedProvider);
+  const { candidates: rawCandidates, fingerprint } = await readSpatialCredentials(store, requestedProvider);
   const cache = domain === 'world' ? worldDiscoveryCache : discoveryCache;
-  const cacheKey = `${(store.workspaceStore ?? store).directory}::${requestedProvider ?? '*'}::${fingerprint}`;
+  const keyPrefix = `${(store.workspaceStore ?? store).directory}::${requestedProvider ?? '*'}`;
+  const cacheKey = `${keyPrefix}::${fingerprint}`;
   const cached = !refresh ? cache.get(cacheKey) : undefined;
   if (cached && Date.now() - cached.at < DISCOVERY_CACHE_TTL_MS) {
     return cached.result;
   }
 
+  const candidates = await filterAvailableCandidates(store, rawCandidates);
   const fetcher = resolveFetcher(store);
   const loader = domain === 'world' ? cloudWorldModels : cloud3dModels;
   for (const candidate of candidates) {
@@ -251,7 +273,7 @@ async function resolveSpatialEndpoint(
           taskTimeoutMs,
           models,
         };
-        setBoundedCache(cache, cacheKey, { at: Date.now(), result: resolved });
+        setBoundedCache(cache, keyPrefix, cacheKey, { at: Date.now(), result: resolved });
         return resolved;
       }
     } catch {
@@ -259,7 +281,7 @@ async function resolveSpatialEndpoint(
     }
   }
 
-  setBoundedCache(cache, cacheKey, { at: Date.now(), result: null });
+  setBoundedCache(cache, keyPrefix, cacheKey, { at: Date.now(), result: null });
   return null;
 }
 
@@ -268,9 +290,7 @@ export async function discoverOpenDesign3d(
   refresh = false,
   requestedProvider?: string,
 ): Promise<OpenDesign3dDiscovery> {
-  const endpoint = await resolveSpatialEndpoint(store, '3d', refresh, requestedProvider);
-  if (!endpoint) return { available: false, models: [] };
-  return { available: true, provider: endpoint.provider, models: endpoint.models };
+  return discoveryFromEndpoint(await resolveSpatialEndpoint(store, '3d', refresh, requestedProvider));
 }
 
 export async function discoverOpenDesignWorld(
@@ -278,9 +298,7 @@ export async function discoverOpenDesignWorld(
   refresh = false,
   requestedProvider?: string,
 ): Promise<OpenDesign3dDiscovery> {
-  const endpoint = await resolveSpatialEndpoint(store, 'world', refresh, requestedProvider);
-  if (!endpoint) return { available: false, models: [] };
-  return { available: true, provider: endpoint.provider, models: endpoint.models };
+  return discoveryFromEndpoint(await resolveSpatialEndpoint(store, 'world', refresh, requestedProvider));
 }
 
 /** Discover both 3D asset and 3D world availability using one shared catalogue request per configured OpenDesign credential. */
@@ -290,8 +308,9 @@ export async function discoverOpenDesignSpatial(
 ): Promise<{ live3d: OpenDesign3dDiscovery; liveWorld: OpenDesign3dDiscovery }> {
   const env3d = readEnvConfig('OPENMOTION_TRIPO_ENABLED', 'OPENMOTION_TRIPO_API_KEY', 'OPENMOTION_TRIPO_KEY_FILE', 'OPENMOTION_TRIPO_BASE_URL');
   const envWorld = readEnvConfig('OPENMOTION_WORLD_ENABLED', 'OPENMOTION_WORLD_API_KEY', 'OPENMOTION_WORLD_KEY_FILE', 'OPENMOTION_WORLD_BASE_URL');
-  const { candidates, fingerprint } = await resolveSpatialCandidates(store);
-  const cacheKey = `${(store.workspaceStore ?? store).directory}::*::${fingerprint}`;
+  const { candidates: rawCandidates, fingerprint } = await readSpatialCredentials(store);
+  const keyPrefix = `${(store.workspaceStore ?? store).directory}::*`;
+  const cacheKey = `${keyPrefix}::${fingerprint}`;
   const now = Date.now();
   const cached3d = !refresh && !env3d ? discoveryCache.get(cacheKey) : undefined;
   const cachedWorld = !refresh && !envWorld ? worldDiscoveryCache.get(cacheKey) : undefined;
@@ -299,11 +318,12 @@ export async function discoverOpenDesignSpatial(
   const hasFreshWorld = Boolean(envWorld || (cachedWorld && now - cachedWorld.at < DISCOVERY_CACHE_TTL_MS));
   if (hasFresh3d && hasFreshWorld) {
     return {
-      live3d: await discoverOpenDesign3d(store, false),
-      liveWorld: await discoverOpenDesignWorld(store, false),
+      live3d: env3d ? await discoverOpenDesign3d(store, false) : discoveryFromEndpoint(cached3d?.result),
+      liveWorld: envWorld ? await discoverOpenDesignWorld(store, false) : discoveryFromEndpoint(cachedWorld?.result),
     };
   }
 
+  const candidates = await filterAvailableCandidates(store, rawCandidates);
   const taskTimeoutMs = resolveTaskTimeoutMs();
   const fetcher = resolveFetcher(store);
 
@@ -325,8 +345,8 @@ export async function discoverOpenDesignSpatial(
   }
 
   const stamp = Date.now();
-  if (!env3d) setBoundedCache(discoveryCache, cacheKey, { at: stamp, result: resolved3d });
-  if (!envWorld) setBoundedCache(worldDiscoveryCache, cacheKey, { at: stamp, result: resolvedWorld });
+  if (!env3d) setBoundedCache(discoveryCache, keyPrefix, cacheKey, { at: stamp, result: resolved3d });
+  if (!envWorld) setBoundedCache(worldDiscoveryCache, keyPrefix, cacheKey, { at: stamp, result: resolvedWorld });
 
   return {
     live3d: env3d
