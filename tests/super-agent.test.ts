@@ -251,7 +251,9 @@ test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, 
     sent: any[] = [];
     closed = false;
 
-    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void, _onError: (err: Error) => void) {
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void, _onError: (err: Error) => void, args?: string[]) {
+      // Super Agent must forward the resolved launch arguments (Windows .cmd shims rewrite them).
+      assert.deepEqual(args, ['app-server', '--listen', 'stdio://']);
       this.onNotification = onNotification;
     }
 
