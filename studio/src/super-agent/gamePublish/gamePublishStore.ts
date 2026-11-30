@@ -709,7 +709,7 @@ export const gamePublishActions = {
     const gameUrl = `${origin}/motion-api/games/${encodeURIComponent(session.gameId)}`;
     const orientation = session.orientation === 'landscape' ? '0 (landscape)' : session.orientation === 'portrait' ? '1 (portrait)' : 'unknown: ask the user or check the game';
     const landscapeShots = 'one openmotion_game_playtest whose script captures 3 clearly different moments (1280 × 720 each, under 2 MB)';
-    const portraitShots = 'the playtest only shoots landscape 1280 × 720, so ask the user to take 3 portrait screenshots (≥ 720 × 1280) in the preview and tell you where they are';
+    const portraitShots = 'the playtest only shoots landscape 1280 × 720, so ask the user to take 3 portrait screenshots in the preview, each at least 720 × 1280 and under 2 MB, and tell you where they are; check their size and file size, and copy them into the taptap-cli folder as screenshot-1 … screenshot-3 like the playtest frames';
     update(artifactId, { status: { tone: 'running', key: 'The Agent is guiding you in the conversation' } });
     queueSuperAgentHandoff({
       prompt: say('Publish “{title}” to TapTap', { title: session.gameTitle }),
