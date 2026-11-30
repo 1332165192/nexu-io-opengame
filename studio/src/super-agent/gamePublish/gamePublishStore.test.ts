@@ -465,6 +465,7 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain('designed store screenshots with a short selling-point caption');
     expect(payload.hiddenInstructions).toContain('covers at least 50% of every screenshot');
     expect(payload.hiddenInstructions).toContain('their own Agent (local Codex image generation');
+    expect(payload.hiddenInstructions).toContain("overrides the media Skill's rule of choosing the provider yourself");
     expect(payload.hiddenInstructions).toContain('needs OpenDesign Plus');
 
     expect(payload.hiddenInstructions).toContain('answers 413');
