@@ -6,6 +6,7 @@ import {
   BLACK_FRIDAY_STARTS_AT,
   COUNTDOWN_CYCLE_SECONDS,
   blackFridayActive,
+  localDay,
 } from './campaignAttribution';
 
 export const MAGI2_MODAL_CAMPAIGN_ID = BLACK_FRIDAY_CAMPAIGN;
@@ -139,8 +140,7 @@ export function endOfLocalDay(now: Date = new Date()): Date {
 
 /** Local calendar day key (YYYY-MM-DD) stored in sessionStorage so an open tab also resets at midnight. */
 export function localDayKey(now: Date = new Date()): string {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return localDay(now);
 }
 
 /** Cap the modal at once per device per day; the cookie survives browser restarts until local midnight. */
