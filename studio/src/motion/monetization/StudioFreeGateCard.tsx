@@ -70,21 +70,23 @@ export function StudioFreeGateCard({
             modality: modality ?? 'all',
           })}
           {...pricingLinkTargetProps()}
-          onAuxClick={event => { if (event.button === 1) routeUpgradeClick(event, 'opengame_studio_free_gate', entryId, { studioId: effectiveStudioId, modality: modality ?? 'all' }); }}
+          onAuxClick={event => { if (event.button === 1) routeUpgradeClick(event, 'opengame_studio_free_gate', entryId, { context: { studioId: effectiveStudioId, modality: modality ?? 'all' } }); }}
           onClick={event => {
             const clickedId = entryId;
             markCheckoutReturn(clickedId);
-            const destination = routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, { studioId: effectiveStudioId, modality: modality ?? 'all' });
-            send('ui_click', {
-              page_name: pageName,
-              area: 'asset_create',
-              element: 'open_pricing',
-              hook_id: 'studio_free_gate',
-              entry_id: clickedId,
-              destination,
-              ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
-              studio_id: effectiveStudioId,
-              ...(modality ? { modality } : {}),
+            routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, {
+              context: { studioId: effectiveStudioId, modality: modality ?? 'all' },
+              report: destination => send('ui_click', {
+                page_name: pageName,
+                area: 'asset_create',
+                element: 'open_pricing',
+                hook_id: 'studio_free_gate',
+                entry_id: clickedId,
+                destination,
+                ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+                studio_id: effectiveStudioId,
+                ...(modality ? { modality } : {}),
+              }),
             });
             window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
           }}

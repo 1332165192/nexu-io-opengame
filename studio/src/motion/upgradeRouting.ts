@@ -33,20 +33,33 @@ export async function openPlansDialogWith(attribution: { hookId: EntitlementHook
  * Click handler step for an upgrade link whose `href` is the Pricing page. Signed in, it cancels the Pricing navigation
  * and opens the plans dialog instead, so the account does not pick a plan on Pricing and subscribe again; if the
  * service cannot open it, the Pricing link opens as before. A guest keeps the Pricing link. Call it after the link's
- * `href` is final for this click; it returns the destination to report on the click.
+ * `href` is final for this click. `report` receives where the click actually landed: at once for a guest, and once the
+ * request settles for a signed-in account (`landing_pricing` when it fell back to Pricing).
  */
 export function routeUpgradeClick(
   event: MouseEvent<HTMLAnchorElement>,
   source: CampaignEntrySource,
   entryId: string,
-  context?: Pick<CampaignPricingContext, 'studioId' | 'modality'>,
-  /** The entry's own sign-in state when it knows it (a card shown only to signed-in accounts); otherwise the app's. */
-  signedIn?: boolean,
-): UpgradeDestination {
-  if ((signedIn ?? getMotionSignedIn()) !== true) return 'landing_pricing';
+  options: {
+    context?: Pick<CampaignPricingContext, 'studioId' | 'modality'>;
+    /** The entry's own sign-in state when it knows it (a card shown only to signed-in accounts); otherwise the app's. */
+    signedIn?: boolean;
+    report?: (destination: UpgradeDestination) => void;
+  } = {},
+): void {
+  const report = options.report ?? (() => {});
+  if ((options.signedIn ?? getMotionSignedIn()) !== true) {
+    report('landing_pricing');
+    return;
+  }
   const pricingHref = event.currentTarget.href;
   event.preventDefault();
   // The click's own navigation was cancelled, so a failure opens the Pricing link through the host instead.
-  void openPlansDialog(source, entryId, context).catch(() => openExternalUrl(pricingHref));
-  return 'amr_plans';
+  void openPlansDialog(source, entryId, options.context).then(
+    () => report('amr_plans'),
+    () => {
+      report('landing_pricing');
+      return openExternalUrl(pricingHref);
+    },
+  );
 }

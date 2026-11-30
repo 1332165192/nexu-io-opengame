@@ -1233,17 +1233,19 @@ function GameGuestGateCard({
             modality: 'all',
           })}
           {...pricingLinkTargetProps()}
-          onAuxClick={event => { if (event.button === 1) routeUpgradeClick(event, 'opengame_studio_free_gate', entryId, { studioId: 'game', modality: 'all' }); }}
+          onAuxClick={event => { if (event.button === 1) routeUpgradeClick(event, 'opengame_studio_free_gate', entryId, { context: { studioId: 'game', modality: 'all' } }); }}
           onClick={event => {
             const clickedId = entryId;
             markCheckoutReturn(clickedId);
-            const destination = routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, { studioId: 'game', modality: 'all' });
-            reportEntitlementGateClick('creative_studio', 'open_pricing', 'studio_free_gate', {
-              entry_id: clickedId,
-              studio_id: 'game',
-              modality: 'all',
-              destination,
-              ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+            routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, {
+              context: { studioId: 'game', modality: 'all' },
+              report: destination => reportEntitlementGateClick('creative_studio', 'open_pricing', 'studio_free_gate', {
+                entry_id: clickedId,
+                studio_id: 'game',
+                modality: 'all',
+                destination,
+                ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+              }),
             });
             window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
           }}

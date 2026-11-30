@@ -844,8 +844,8 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
   const claimOffer = (event: MouseEvent<HTMLAnchorElement>) => {
     const clickedId = entryId;
     markHeroCheckoutReturn(clickedId);
-    const destination = routeUpgradeClick(event, 'opengame_explore_bf_hero', clickedId);
-    void trackMotion('ui_click', {
+    const interactionMethod = event.detail === 0 ? 'keyboard' as const : 'pointer' as const;
+    routeUpgradeClick(event, 'opengame_explore_bf_hero', clickedId, { report: destination => void trackMotion('ui_click', {
       page_name: 'explore',
       area: 'campaign_banner',
       element: 'claim_offer',
@@ -853,8 +853,8 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
       campaign_id: BLACK_FRIDAY_CAMPAIGN,
       entry_id: clickedId,
       destination,
-      interaction_method: event.detail === 0 ? 'keyboard' : 'pointer',
-    });
+      interaction_method: interactionMethod,
+    }) });
     event.currentTarget.href = campaignPricingUrl(locale, 'opengame_explore_bf_hero', clickedId);
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
   };

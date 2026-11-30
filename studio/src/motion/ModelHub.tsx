@@ -336,13 +336,16 @@ export function ModelHub({ id, onExplore, onProvider, onModel, onUse, onScene, o
       onSettings('account');
       return;
     }
-    track('hub_availability', 'view_plans', { hookId: 'model_hub_upgrade', entryId, destination: 'amr_plans' });
     markPlansCheckoutReturn(entryId);
-    void openPlansDialogWith({ hookId: 'model_hub_upgrade', entryId, studioId: 'model_hub', modality: 'all' }).catch(() => {
-      // The local service could not open it: fall back to Settings › Subscription, as before.
-      setPendingAttribution('subscription', 'model_hub_upgrade', entryId);
-      onSettings('subscription');
-    });
+    void openPlansDialogWith({ hookId: 'model_hub_upgrade', entryId, studioId: 'model_hub', modality: 'all' }).then(
+      () => track('hub_availability', 'view_plans', { hookId: 'model_hub_upgrade', entryId, destination: 'amr_plans' }),
+      () => {
+        // The local service could not open it: fall back to Settings › Subscription, as before (no plans destination).
+        track('hub_availability', 'view_plans', { hookId: 'model_hub_upgrade', entryId });
+        setPendingAttribution('subscription', 'model_hub_upgrade', entryId);
+        onSettings('subscription');
+      },
+    );
   };
 
   const showcaseTags = Array.from(new Map(
@@ -380,13 +383,12 @@ export function ModelHub({ id, onExplore, onProvider, onModel, onUse, onScene, o
                           bfPillImpressionEntryRef.current = { hubId: hub.id, entryId: clickedId };
                         }
                         markBfPillCheckoutReturn(clickedId);
-                        const destination = routeUpgradeClick(event, 'opengame_model_hub_bf_pill', clickedId);
-                        track('hub_header', 'claim_offer', {
+                        routeUpgradeClick(event, 'opengame_model_hub_bf_pill', clickedId, { report: destination => track('hub_header', 'claim_offer', {
                           hookId: 'model_hub_bf_pill',
                           entryId: clickedId,
                           campaignId: BLACK_FRIDAY_CAMPAIGN,
                           destination,
-                        });
+                        }) });
                         event.currentTarget.href = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', clickedId);
                         window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
                       }}

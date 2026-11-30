@@ -192,13 +192,16 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
     const clickedId = upgradeEntryId;
     markCheckoutReturn(clickedId);
     // The upgrade link shows only to a signed-in Free account: open the console plans dialog directly.
-    const destination = routeUpgradeClick(event, 'opengame_publish_unlisted', clickedId, { studioId: 'game', modality: 'all' }, signedIn);
-    reportEntitlementGateClick('creative_studio', 'open_pricing', 'game_publish_unlisted_upgrade', {
-      studio_id: 'game',
-      publish_target: 'game',
-      entry_id: clickedId,
-      destination,
-      ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+    routeUpgradeClick(event, 'opengame_publish_unlisted', clickedId, {
+      context: { studioId: 'game', modality: 'all' },
+      signedIn,
+      report: destination => reportEntitlementGateClick('creative_studio', 'open_pricing', 'game_publish_unlisted_upgrade', {
+        studio_id: 'game',
+        publish_target: 'game',
+        entry_id: clickedId,
+        destination,
+        ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+      }),
     });
     window.setTimeout(() => setUpgradeEntryId(newCampaignEntryId()), 0);
   }

@@ -24,9 +24,7 @@ import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n, type Translate } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { WorkingIndicator } from '../motion/AssetCreationVisuals';
-import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, newCampaignEntryId, useBlackFridayActive } from '../motion/campaignAttribution';
-import { routeUpgradeClick } from '../motion/upgradeRouting';
-import { useCheckoutReturnRefresh } from '../motion/entitlementAttribution';
+import { BLACK_FRIDAY_CAMPAIGN, newCampaignEntryId, useBlackFridayActive } from '../motion/campaignAttribution';
 import { readDirectGameBrief } from '../motion/game/gameSuperAgent';
 import { AccountHandoffCard } from './AccountHandoffCard';
 import type { AccountHandoffResume } from './useAccountHandoff';
@@ -2670,13 +2668,12 @@ function GateActionCard({
   onTrigger?: (card: SuperAgentActionCard) => void;
   onResume?: AccountHandoffResume;
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const descriptionId = useId();
   const meta = actionCardMeta(card.kind);
   const hookId = actionCardHookId(card.kind);
   const campaign = useBlackFridayActive();
   const [entryId, setEntryId] = useState(newCampaignEntryId);
-  const markCheckoutReturn = useCheckoutReturnRefresh('creative_studio', hookId ?? 'studio_free_gate');
   const reportedRef = useRef(false);
 
   useEffect(() => {
@@ -2689,7 +2686,6 @@ function GateActionCard({
     });
   }, [hookId, entryId, campaign]);
 
-  const isDirectUpgrade = card.kind === 'upgrade_free' || card.kind === 'upgrade_go';
   const isTopUp = card.kind === 'top_up';
 
   function handleTrigger() {
@@ -2726,35 +2722,7 @@ function GateActionCard({
         <strong>{t(meta.title)}</strong>
         <p id={descriptionId}>{t(meta.description)}</p>
       </div>
-      {isDirectUpgrade ? (
-        <a
-          className="om-sa-deliverable-btn om-sa-action-card-btn"
-          data-primary
-          href={campaignPricingUrl(locale, 'opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' })}
-          target="_blank"
-          onAuxClick={event => { if (event.button === 1) routeUpgradeClick(event, 'opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' }, true); }}
-          rel="noopener noreferrer"
-          aria-describedby={descriptionId}
-          onClick={event => {
-            const clickedId = entryId;
-            markCheckoutReturn(clickedId);
-            // Upgrade cards are emitted for a signed-in Free/Go account: open the console plans dialog directly.
-            const destination = routeUpgradeClick(event, 'opengame_agent_upgrade', clickedId, { studioId: 'game', modality: 'all' }, true);
-            if (hookId) {
-              reportEntitlementGateClick('creative_studio', 'open_pricing', hookId, {
-                studio_id: 'game',
-                entry_id: clickedId,
-                destination,
-                ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
-              });
-            }
-            window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
-          }}
-        >
-          <span>{campaign ? t('Upgrade · 50% OFF') : t(meta.cta)}</span>
-          <RemixIcon name="external-link-line" size={14} />
-        </a>
-      ) : (isTopUp || onTrigger) && (
+      {(isTopUp || onTrigger) && (
         <Button
           variant="plain"
           type="button"

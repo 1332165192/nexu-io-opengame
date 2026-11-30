@@ -295,13 +295,15 @@ export function MonetizationGateModal() {
   }
 
   function handleOpenPricing(event: MouseEvent<HTMLAnchorElement>) {
-    const destination = routeUpgradeClick(event, source, entryId, { studioId: gate?.studioId ?? 'unknown', modality: gate?.modality ?? 'all' });
-    reportEntitlementModalClick(pageName, 'open_pricing', hookId, {
-      ...(gate?.studioId ? { studio_id: gate.studioId } : {}),
-      ...(gate?.modality ? { modality: gate.modality } : {}),
-      entry_id: entryId,
-      destination,
-      ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+    routeUpgradeClick(event, source, entryId, {
+      context: { studioId: gate?.studioId ?? 'unknown', modality: gate?.modality ?? 'all' },
+      report: destination => reportEntitlementModalClick(pageName, 'open_pricing', hookId, {
+        ...(gate?.studioId ? { studio_id: gate.studioId } : {}),
+        ...(gate?.modality ? { modality: gate.modality } : {}),
+        entry_id: entryId,
+        destination,
+        ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+      }),
     });
     setPolling(true);
   }
