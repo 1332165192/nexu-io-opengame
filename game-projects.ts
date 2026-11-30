@@ -38,7 +38,12 @@ const textExtensions = /\.(html|htm|css|js|mjs|cjs|json|map|txt|md|svg|csv|yaml|
 const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.webm': 'video/webm', '.wasm': 'application/wasm', '.htm': 'text/html; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.cjs': 'text/javascript; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.avif': 'image/avif', '.ttf': 'font/ttf', '.otf': 'font/otf', '.m4a': 'audio/mp4', '.map': 'application/json', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json' };
 export class GameError extends Error {
   status: number;
-  constructor(message: string, status = 400) { super(message); this.status = status; }
+  code?: string;
+  constructor(message: string, status = 400, code?: string) {
+    super(message);
+    this.status = status;
+    if (code) this.code = code;
+  }
 }
 function idPart(value: unknown): string {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$/.test(value)) throw new GameError('Invalid game or room id');
@@ -2214,7 +2219,20 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       if (action === 'favorite') return json(200,await service.interact(id,'favorite',(await input(req,1024))?.favorite));
     }
     return json(404,{ error:'Unknown game endpoint' });
-  } catch (e) { return json(e instanceof GameError ? e.status : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 400,{ error:(e as Error).message }); }
+  } catch (e) {
+    const err = e as { status?: unknown; code?: unknown; message?: unknown };
+    const status = e instanceof GameError
+      ? e.status
+      : typeof err?.status === 'number' && err.status >= 400 && err.status <= 599
+        ? err.status
+        : err?.code === 'ENOENT'
+          ? 404
+          : 400;
+    const code = typeof err?.code === 'string' && err.code !== 'ENOENT' && err.code.trim()
+      ? err.code.trim()
+      : undefined;
+    return json(status, { error: (e as Error).message, ...(code ? { code } : {}) });
+  }
 }
 
 /** Minimal RFC6455 server: masked client text, fragmentation, ping and bounded payloads. */

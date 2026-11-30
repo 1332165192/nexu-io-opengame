@@ -16,7 +16,7 @@ import { useI18n } from '../../i18n/I18n';
 import { useVisibilityPolling } from '../../hooks/useVisibilityPolling';
 import { useDeferredIframeSource } from '../../utils/useDeferredIframeSource';
 import { RemixIcon } from '../../icons/RemixIcons';
-import { upgradePlan, useAccountSummary } from '../AccountSettings';
+import { upgradePlan, useAccountSignIn } from '../AccountSettings';
 import {
   BLACK_FRIDAY_CAMPAIGN,
   campaignPricingUrl,
@@ -25,7 +25,6 @@ import {
   useBlackFridayActive,
 } from '../campaignAttribution';
 import { setPendingAttribution, useCheckoutReturnRefresh } from '../entitlementAttribution';
-import { gatewayRequest } from '../gatewayClient';
 import {
   detectMonetizationGateFromError,
   openMonetizationGate,
@@ -38,7 +37,6 @@ import {
   reportEntitlementModalClick,
   reportEntitlementModalView,
 } from '../pageTracking';
-import { notifyProvidersChanged } from '../useProviderDirectory';
 import { WorkspaceBack } from '../WorkspaceBack';
 import { useOptionalWorkspaceChrome } from '../WorkspaceChromeContext';
 import { MotionIcon } from '../icons';
@@ -169,7 +167,7 @@ export function detectGameMonetizationGate(
   if (planRestricted) {
     return {
       kind: 'balance',
-      reason: 'quota_exceeded',
+      reason: 'plan_not_included',
       hookId: 'studio_free_gate',
       pageName: 'creative_studio',
       studioId: 'game',
@@ -209,7 +207,8 @@ export function GameStudio({
   const chrome = useOptionalWorkspaceChrome();
   const getGameTitle = useGameTitle();
   const toast = useToast();
-  const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: true });
+  const accountSignIn = useAccountSignIn('account', toast.showToast);
+  const { account } = accountSignIn.state;
   const [authRequest, setAuthRequest] = useState<GameAuthRequest | null>(null);
   const [genre, setGenre] = useState<GameGenre | null>('shooter');
   const [style, setStyle] = useState<GameStyle | null>(null);
@@ -655,9 +654,7 @@ export function GameStudio({
     {authRequest && (
       <GameAuthModal
         request={authRequest}
-        account={account}
-        refreshAccount={refreshAccount}
-        setAccount={setAccount}
+        accountSignIn={accountSignIn}
         onClose={() => setAuthRequest(null)}
         onOpenAccount={openAccount}
       />
@@ -1260,28 +1257,25 @@ const VALID_GAME_ID_RE = /^[A-Za-z0-9_.-]{1,128}$/;
 /**
  * In-place OpenDesign sign-in modal triggered automatically when a Game Studio mutation fails with
  * `401 / AUTH_REQUIRED` or when a guest starts sign-in from an inline AI-asset conversion card.
+ * Delegates sign-in, cancellation, and post-login billing refresh to shared `useAccountSignIn`.
  */
 function GameAuthModal({
   request,
-  account,
-  refreshAccount,
-  setAccount,
+  accountSignIn,
   onClose,
   onOpenAccount,
 }: {
   request: GameAuthRequest;
-  account: AccountSummary | null;
-  refreshAccount: (billing?: boolean) => Promise<AccountSummary | undefined>;
-  setAccount: (value: AccountSummary) => void;
+  accountSignIn: ReturnType<typeof useAccountSignIn>;
   onClose: () => void;
   onOpenAccount?: () => void;
 }) {
   const { t } = useI18n();
   const campaign = useBlackFridayActive();
   const [entryId] = useState(newCampaignEntryId);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const signInStartedRef = useRef(false);
   const resumedRef = useRef(false);
+  const { state: { account, refresh: refreshAccount }, busy, action: runAccountAction, refreshBilling, trackBrowserSignIn } = accountSignIn;
   const prevStateRef = useRef<AccountSummary['state'] | undefined>(account?.state);
   const safeGameId = request.gameId && VALID_GAME_ID_RE.test(request.gameId) ? request.gameId : undefined;
 
@@ -1295,28 +1289,28 @@ function GameAuthModal({
     void refreshAccount();
   }, [request.hookId, entryId, safeGameId, campaign, refreshAccount]);
 
-  const finishSignedIn = useCallback(() => {
+  const finishSignedIn = useCallback(async () => {
     if (resumedRef.current) return;
     resumedRef.current = true;
-    notifyProvidersChanged();
-    window.dispatchEvent(new Event('motion:account-changed'));
+    await refreshBilling();
     onClose();
     if (request.onSignedIn) {
       void Promise.resolve(request.onSignedIn()).catch(() => {});
     }
-  }, [onClose, request]);
+  }, [onClose, refreshBilling, request]);
 
   useEffect(() => {
     const nextState = account?.state;
     const prevState = prevStateRef.current;
     prevStateRef.current = nextState;
-    if (nextState === 'signed-in' && prevState && prevState !== 'signed-in') {
-      finishSignedIn();
+    if (nextState === 'signed-in' && (signInStartedRef.current || (prevState && prevState !== 'signed-in'))) {
+      void finishSignedIn();
     }
   }, [account?.state, finishSignedIn]);
 
   const authorizing = account?.state === 'authorizing';
   const reauth = request.reauth || account?.state === 'reauth-required';
+  const accountError = !authorizing && account?.state !== 'signed-in' ? account?.error : undefined;
 
   const handleDismiss = () => {
     reportEntitlementModalClick('creative_studio', 'close_modal', request.hookId, {
@@ -1328,34 +1322,21 @@ function GameAuthModal({
     onClose();
   };
 
-  const handleAccountAction = async (action: 'login' | 'cancel') => {
+  const handleAccountAction = async (kind: 'login' | 'cancel') => {
     if (busy) return;
-    setBusy(true);
-    setError(null);
-    if (action === 'login') {
+    if (kind === 'login') {
+      signInStartedRef.current = true;
       reportEntitlementModalClick('creative_studio', 'start_sign_in', request.hookId, {
         studio_id: 'game',
         entry_id: entryId,
         ...(safeGameId ? { game_id: safeGameId } : {}),
         ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
       });
+      await runAccountAction('login', { hookId: request.hookId, entryId, studioId: 'game' });
+      return;
     }
-    try {
-      const payload = action === 'login'
-        ? { hookId: request.hookId, entryId, studioId: 'game' }
-        : {};
-      const next = await gatewayRequest<AccountSummary>(`settings/account/${action}`, 'POST', payload);
-      setAccount(next);
-      notifyProvidersChanged();
-      window.dispatchEvent(new Event('motion:account-changed'));
-      if (action === 'login' && next.state === 'signed-in') {
-        finishSignedIn();
-      }
-    } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : t('Could not connect OpenDesign account'));
-    } finally {
-      setBusy(false);
-    }
+    signInStartedRef.current = false;
+    await runAccountAction('cancel');
   };
 
   return (
@@ -1404,6 +1385,7 @@ function GameAuthModal({
                     href={account.authorizationUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={trackBrowserSignIn}
                   >
                     {t('Open sign-in page')}
                   </a>
@@ -1411,10 +1393,10 @@ function GameAuthModal({
               </div>
             )}
 
-            {error && (
+            {accountError && (
               <div className="om-mg-status" data-tone="danger" role="alert">
                 <RemixIcon name="error-warning-line" size={15} />
-                <span>{error}</span>
+                <span>{accountError}</span>
               </div>
             )}
           </div>

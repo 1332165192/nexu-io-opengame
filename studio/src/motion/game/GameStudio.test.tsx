@@ -7,6 +7,7 @@ import type { AccountSummary } from '../../../../shared/provider-directory';
 import { currentProductId } from '../../../../shared/product-identity';
 import { I18nProvider } from '../../i18n/I18n';
 import { WorkspaceChromeContext, type WorkspaceChrome } from '../WorkspaceChromeContext';
+import { MonetizationGateModal } from '../monetization/MonetizationGateModal';
 import {
   closeMonetizationGate,
   getMonetizationGateSnapshot,
@@ -14,69 +15,26 @@ import {
 import { detectGameMonetizationGate, GameStudio, isAuthRequiredError } from './GameStudio';
 
 const mocks = vi.hoisted(() => ({
-  catalog: vi.fn(),
-  create: vi.fn(),
-  remix: vi.fn(),
-  play: vi.fn(),
-  react: vi.fn(),
-  favorite: vi.fn(),
-  startTrailer: vi.fn(),
-  trailer: vi.fn(),
-  handoff: vi.fn(),
-  playableUrl: vi.fn(),
-  gatewayRequest: vi.fn(),
-  webPublishGetStatus: vi.fn(),
   trackMotion: vi.fn(async () => 'queued'),
 }));
-
-vi.mock('./gameCatalog', async importOriginal => {
-  const actual = await importOriginal<typeof import('./gameCatalog')>();
-  return {
-    ...actual,
-    playableUrl: mocks.playableUrl,
-    gameApi: {
-      catalog: mocks.catalog,
-      create: mocks.create,
-      remix: mocks.remix,
-      play: mocks.play,
-      react: mocks.react,
-      favorite: mocks.favorite,
-      startTrailer: mocks.startTrailer,
-      trailer: mocks.trailer,
-      handoff: mocks.handoff,
-    },
-  };
-});
-
-vi.mock('../gatewayClient', async importOriginal => {
-  const actual = await importOriginal<typeof import('../gatewayClient')>();
-  return {
-    ...actual,
-    gatewayRequest: mocks.gatewayRequest,
-  };
-});
-
-vi.mock('../../components/webPublishClient', async importOriginal => {
-  const actual = await importOriginal<typeof import('../../components/webPublishClient')>();
-  return {
-    ...actual,
-    webPublishClient: {
-      ...actual.webPublishClient,
-      getStatus: mocks.webPublishGetStatus,
-    },
-  };
-});
 
 vi.mock('../tracking', () => ({ trackMotion: mocks.trackMotion }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-async function flushUi(ticks = 6) {
+async function flushUi(ticks = 8) {
   for (let i = 0; i < ticks; i++) {
     await act(async () => {
       await Promise.resolve();
     });
   }
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
 }
 
 function makeGame(overrides: Partial<GameCard> = {}): GameCard {
@@ -144,10 +102,17 @@ describe('GameStudio error classifiers', () => {
     expect(isAuthRequiredError(new Error('Disk full'))).toBe(false);
   });
 
-  it('classifies balance, quota, concurrency, and Free/Go plan entitlement errors for Game Studio', () => {
+  it('classifies balance, quota, concurrency, and Free/Go plan entitlement errors distinctly for Game Studio', () => {
     expect(detectGameMonetizationGate(Object.assign(new Error('Insufficient credits'), { status: 402 }))).toMatchObject({
       kind: 'balance',
       reason: 'insufficient_balance',
+      pageName: 'creative_studio',
+      studioId: 'game',
+      modality: 'all',
+    });
+    expect(detectGameMonetizationGate(Object.assign(new Error('Quota exceeded'), { code: 'QUOTA_EXCEEDED' }))).toMatchObject({
+      kind: 'balance',
+      reason: 'quota_exceeded',
       pageName: 'creative_studio',
       studioId: 'game',
       modality: 'all',
@@ -161,7 +126,7 @@ describe('GameStudio error classifiers', () => {
     });
     expect(detectGameMonetizationGate(Object.assign(new Error('Requires OpenDesign Plus'), { status: 403, code: 'PLAN_REQUIRED' }))).toMatchObject({
       kind: 'balance',
-      reason: 'quota_exceeded',
+      reason: 'plan_not_included',
       hookId: 'studio_free_gate',
       pageName: 'creative_studio',
       studioId: 'game',
@@ -171,13 +136,16 @@ describe('GameStudio error classifiers', () => {
   });
 });
 
-describe('GameStudio monetization gates, 401 sign-in modal, and cloud share popover', () => {
+describe('GameStudio end-to-end transport: monetization gates, 401 sign-in modal, and cloud share popover', () => {
   let root: Root;
   let container: HTMLDivElement;
   let clipboardWrite: ReturnType<typeof vi.fn>;
+  let fetchMock: ReturnType<typeof vi.fn>;
   let currentAccount: AccountSummary;
+  let refreshedAccount: AccountSummary;
   let templateGame: GameCard;
   let myGame: GameCard;
+  let customFetchHandler: ((url: string, method: string, init?: RequestInit) => Response | Promise<Response> | null) | null;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -193,54 +161,70 @@ describe('GameStudio monetization gates, 401 sign-in modal, and cloud share popo
       user: { name: 'Alex', email: 'alex@example.com' },
       consoleUrl: 'https://open-design.ai',
     };
+    refreshedAccount = { ...currentAccount };
+    customFetchHandler = null;
 
-    mocks.catalog.mockResolvedValue({ games: [templateGame, myGame] });
-    mocks.play.mockImplementation(async (id: string) => (id === myGame.id ? myGame : templateGame));
-    mocks.playableUrl.mockImplementation(
-      async (game: GameCard) => `http://localhost:54123/api/games/${game.id}/play/index.html`,
-    );
-    mocks.gatewayRequest.mockImplementation(async (path: string, method = 'GET') => {
-      if (path.startsWith('settings/account') && method === 'GET') {
-        return currentAccount;
+    fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (customFetchHandler) {
+        const override = await customFetchHandler(url, method, init);
+        if (override) return override;
       }
-      if (path === 'settings/account/login' && method === 'POST') {
+      if (url === '/motion-api/settings/account' && method === 'GET') {
+        return jsonResponse(currentAccount);
+      }
+      if (url === '/motion-api/settings/account?refresh=true' && method === 'GET') {
+        currentAccount = refreshedAccount;
+        return jsonResponse(refreshedAccount);
+      }
+      if (url === '/motion-api/settings/account/login' && method === 'POST') {
+        // Mirror gateway/account.ts login(), which clears cached billing until refresh=true runs.
         currentAccount = {
           state: 'signed-in',
-          plan: 'plus',
           user: { name: 'Alex', email: 'alex@example.com' },
           consoleUrl: 'https://open-design.ai',
         };
-        return currentAccount;
+        return jsonResponse(currentAccount);
       }
-      return {};
+      if (url === '/motion-api/games' && method === 'GET') {
+        return jsonResponse({ games: [templateGame, myGame] });
+      }
+      if (/^\/motion-api\/games\/[^/]+\/preview-url/.test(url) && method === 'GET') {
+        return jsonResponse({ url: null });
+      }
+      if (/^\/motion-api\/games\/[^/]+\/play$/.test(url) && method === 'POST') {
+        return jsonResponse(url.includes(myGame.id) ? myGame : templateGame);
+      }
+      if (url.startsWith('/motion-api/web-publish/game/') && method === 'GET') {
+        const targetId = url.split('/').pop()?.split('?')[0] ?? templateGame.id;
+        return jsonResponse({
+          targetKind: 'game',
+          targetId,
+          projectId: targetId,
+          accountSignedIn: currentAccount.state === 'signed-in',
+          accountState: currentAccount.state,
+          freshness: 'unknown',
+          fileCount: 4,
+          totalBytes: 4096,
+          bundledAssetCount: 1,
+          publications: [],
+          deployments: [],
+          active: null,
+        });
+      }
+      return new Response('<!doctype html><html><body></body></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
     });
-    mocks.webPublishGetStatus.mockImplementation(async (_kind: string, targetId: string) => ({
-      targetKind: 'game',
-      targetId,
-      projectId: targetId,
-      accountSignedIn: currentAccount.state === 'signed-in',
-      accountState: currentAccount.state,
-      freshness: 'unknown',
-      fileCount: 4,
-      totalBytes: 4096,
-      bundledAssetCount: 1,
-      publications: [],
-      deployments: [],
-      active: null,
-    }));
+    vi.stubGlobal('fetch', fetchMock);
 
     clipboardWrite = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: clipboardWrite },
       configurable: true,
     });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('<!doctype html><html><body></body></html>', {
-        status: 200,
-        headers: { 'Content-Type': 'text/html' },
-      })),
-    );
 
     if (typeof globalThis.IntersectionObserver === 'undefined') {
       class MockIntersectionObserver {
@@ -275,13 +259,21 @@ describe('GameStudio monetization gates, 401 sign-in modal, and cloud share popo
     vi.restoreAllMocks();
   });
 
-  it('renders StudioFreeGateCard with opengame-* attribution for Free accounts and opens MonetizationGateModal on 402/plan errors', async () => {
+  it('renders StudioFreeGateCard with opengame-* attribution for Free accounts and opens MonetizationGateModal from real HTTP 402 responses through motionApi', async () => {
+    customFetchHandler = (url, method) => {
+      if (url === '/motion-api/games' && method === 'POST') {
+        return jsonResponse({ error: 'Insufficient balance', code: 'BALANCE_LOW' }, 402);
+      }
+      return null;
+    };
+
     const chrome = makeChrome();
     await act(async () => {
       root.render(
         <I18nProvider initialLocale="en">
           <WorkspaceChromeContext.Provider value={chrome}>
             <GameStudio onExplore={vi.fn()} onOpenMcp={vi.fn()} />
+            <MonetizationGateModal />
           </WorkspaceChromeContext.Provider>
         </I18nProvider>,
       );
@@ -309,8 +301,7 @@ describe('GameStudio monetization gates, 401 sign-in modal, and cloud share popo
     });
     expect(chrome.openSubscriptionSettings).toHaveBeenCalledTimes(1);
 
-    // Submitting a game that hits 402 opens MonetizationGateModal with studioId='game' and no error toast.
-    mocks.create.mockRejectedValueOnce(Object.assign(new Error('Insufficient balance'), { status: 402, code: 'BALANCE_LOW' }));
+    // Submitting a game that hits real HTTP 402 through motionApi opens MonetizationGateModal with studioId='game'.
     const sendBtn = container.querySelector<HTMLButtonElement>('.om-game-hero .om-game-send')!;
     await act(async () => {
       sendBtn.click();
@@ -324,18 +315,33 @@ describe('GameStudio monetization gates, 401 sign-in modal, and cloud share popo
       studioId: 'game',
       modality: 'all',
     });
+    expect(document.querySelector('[data-testid="balance-gate-dialog"]')).not.toBeNull();
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('automatically opens the sign-in modal on 401 / AUTH_REQUIRED instead of showing an error toast, and retries after sign-in', async () => {
+  it('opens the sign-in modal on real HTTP 401 AUTH_REQUIRED, refreshes billing via useAccountSignIn to reveal Free plan gate, and retries create', async () => {
     currentAccount = { state: 'signed-out', consoleUrl: 'https://open-design.ai' };
+    refreshedAccount = {
+      state: 'signed-in',
+      plan: 'free',
+      user: { name: 'Alex', email: 'alex@example.com' },
+      consoleUrl: 'https://open-design.ai',
+    };
     const createdPayload: GameCreated = {
       game: makeGame({ id: 'created-1', title: 'Space Arena', source: 'mine', status: 'draft' }),
       agentInstruction: 'Build Space Arena',
     };
-    mocks.create
-      .mockRejectedValueOnce(Object.assign(new Error('Authentication required'), { status: 401, code: 'AUTH_REQUIRED' }))
-      .mockResolvedValueOnce(createdPayload);
+    let createAttempts = 0;
+    customFetchHandler = (url, method) => {
+      if (url === '/motion-api/games' && method === 'POST') {
+        createAttempts += 1;
+        if (createAttempts === 1) {
+          return jsonResponse({ error: 'Authentication required', code: 'AUTH_REQUIRED' }, 401);
+        }
+        return jsonResponse(createdPayload, 201);
+      }
+      return null;
+    };
 
     const chrome = makeChrome();
     await act(async () => {
@@ -355,7 +361,7 @@ describe('GameStudio monetization gates, 401 sign-in modal, and cloud share popo
     const guestPricingLink = guestGate!.querySelector<HTMLAnchorElement>('a[href*="pricing"]')!;
     expect(new URL(guestPricingLink.href).searchParams.get('od_entry_id')).toMatch(/^opengame-[0-9a-f-]{36}$/i);
 
-    // Triggering create while signed out receives 401 -> opens sign-in modal, no error toast.
+    // Triggering create while signed out receives HTTP 401 -> opens sign-in modal, no error toast.
     const sendBtn = container.querySelector<HTMLButtonElement>('.om-game-hero .om-game-send')!;
     await act(async () => {
       sendBtn.click();
@@ -366,29 +372,39 @@ describe('GameStudio monetization gates, 401 sign-in modal, and cloud share popo
     expect(authModal).not.toBeNull();
     expect(document.body.textContent).not.toContain('The game could not be created');
 
-    // Completing sign-in inside the modal posts settings/account/login and automatically retries create.
+    // Completing sign-in uses useAccountSignIn -> posts settings/account/login, refreshes billing (?refresh=true), reveals Free gate, and retries create.
     const signInSubmit = document.querySelector<HTMLButtonElement>('[data-testid="game-auth-submit"]')!;
     await act(async () => {
       signInSubmit.click();
     });
-    await flushUi();
+    await flushUi(12);
 
-    expect(mocks.gatewayRequest).toHaveBeenCalledWith(
-      'settings/account/login',
-      'POST',
-      expect.objectContaining({
-        hookId: 'session_expired_401',
-        studioId: 'game',
-        entryId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
-      }),
+    const loginCall = fetchMock.mock.calls.find(
+      ([url, init]) => String(url) === '/motion-api/settings/account/login' && (init?.method ?? 'GET').toUpperCase() === 'POST',
     );
+    expect(loginCall).toBeTruthy();
+    expect(JSON.parse(String(loginCall![1]?.body))).toMatchObject({
+      hookId: 'session_expired_401',
+      studioId: 'game',
+      entryId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
+    });
+    expect(
+      fetchMock.mock.calls.some(([url, init]) => String(url) === '/motion-api/settings/account?refresh=true' && (init?.method ?? 'GET').toUpperCase() === 'GET'),
+    ).toBe(true);
     expect(document.querySelector('[data-testid="game-auth-modal"]')).toBeNull();
-    expect(mocks.create).toHaveBeenCalledTimes(2);
+    expect(createAttempts).toBe(2);
+    // Refreshed billing repopulated plan='free', so StudioFreeGateCard is now visible instead of the guest card.
+    expect(container.querySelector('[data-testid="game-studio-free-gate"]')).not.toBeNull();
   });
 
-  it('opens the sign-in modal when favorite/like fails with 401 AUTH_REQUIRED inside GameProject', async () => {
+  it('opens the sign-in modal when favorite fails with real HTTP 401 AUTH_REQUIRED inside GameProject', async () => {
     currentAccount = { state: 'signed-out', consoleUrl: 'https://open-design.ai' };
-    mocks.favorite.mockRejectedValueOnce(Object.assign(new Error('AUTH_REQUIRED'), { status: 401, code: 'AUTH_REQUIRED' }));
+    customFetchHandler = (url, method) => {
+      if (url === `/motion-api/games/${templateGame.id}/favorite` && method === 'POST') {
+        return jsonResponse({ error: 'AUTH_REQUIRED', code: 'AUTH_REQUIRED' }, 401);
+      }
+      return null;
+    };
 
     const chrome = makeChrome();
     await act(async () => {
@@ -505,6 +521,7 @@ describe('GameStudio monetization gates, 401 sign-in modal, and cloud share popo
       user: { name: 'Alex', email: 'alex@example.com' },
       consoleUrl: 'https://open-design.ai',
     };
+    refreshedAccount = { ...currentAccount };
     await act(async () => {
       root.render(
         <I18nProvider initialLocale="en">
@@ -526,6 +543,7 @@ describe('GameStudio monetization gates, 401 sign-in modal, and cloud share popo
       user: { name: 'Alex', email: 'alex@example.com' },
       consoleUrl: 'https://open-design.ai',
     };
+    refreshedAccount = { ...currentAccount };
     await act(async () => {
       root.unmount();
     });
@@ -545,16 +563,20 @@ describe('GameStudio monetization gates, 401 sign-in modal, and cloud share popo
     expect(document.querySelector('[data-testid="game-detail-free-gate"]')).not.toBeNull();
   });
 
-  it('opens MonetizationGateModal on Remix plan/balance error and never copies localhost when offline', async () => {
+  it('opens MonetizationGateModal with plan-upgrade copy (not depleted credits) on HTTP 403 PLAN_REQUIRED remix and never copies localhost when offline', async () => {
     const chrome = makeChrome();
-    mocks.remix.mockRejectedValueOnce(
-      Object.assign(new Error('Requires OpenDesign Plus'), { status: 403, code: 'PLAN_REQUIRED' }),
-    );
+    customFetchHandler = (url, method) => {
+      if (url === `/motion-api/games/${templateGame.id}/remix` && method === 'POST') {
+        return jsonResponse({ error: 'Requires OpenDesign Plus', code: 'PLAN_REQUIRED' }, 403);
+      }
+      return null;
+    };
     await act(async () => {
       root.render(
         <I18nProvider initialLocale="en">
           <WorkspaceChromeContext.Provider value={chrome}>
             <GameStudio onExplore={vi.fn()} onOpenMcp={vi.fn()} initialGameId={templateGame.id} />
+            <MonetizationGateModal />
           </WorkspaceChromeContext.Provider>
         </I18nProvider>,
       );
@@ -572,15 +594,32 @@ describe('GameStudio monetization gates, 401 sign-in modal, and cloud share popo
 
     expect(getMonetizationGateSnapshot()).toMatchObject({
       kind: 'balance',
-      reason: 'quota_exceeded',
+      reason: 'plan_not_included',
       hookId: 'studio_free_gate',
       pageName: 'creative_studio',
       studioId: 'game',
       modality: 'all',
     });
+    const dialog = document.querySelector('[data-testid="balance-gate-dialog"]')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain('Upgrade to Plus');
+    expect(dialog.textContent).toContain('Upgrade to Plus to generate 3D assets, game art, SFX, music, and video.');
+    expect(dialog.textContent).not.toContain('depleted');
+    expect(dialog.textContent).not.toContain('Credits required to continue');
+    const cta = dialog.querySelector<HTMLAnchorElement>('[data-testid="monetization-gate-cta"]')!;
+    expect(cta.textContent).toContain('Upgrade plan');
+    expect(new URL(cta.href).searchParams.get('od_entry_source')).toBe('studio_free_gate');
 
     // When the local service is offline, Share notifies instead of copying a localhost URL.
-    mocks.catalog.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => {
+      closeMonetizationGate();
+    });
+    customFetchHandler = (url, method) => {
+      if (url === '/motion-api/games' && method === 'GET') {
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+      return null;
+    };
     await act(async () => {
       root.unmount();
     });
