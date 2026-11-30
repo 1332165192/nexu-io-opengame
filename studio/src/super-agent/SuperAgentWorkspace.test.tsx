@@ -2907,8 +2907,8 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await flush();
 
     // Verifies Game Studio hero, 6 genre strip buttons, top controls, and game market template cards
-    // New game briefs are regular games: the hero starts on the viral-game side, not the playable ad.
-    expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
+    // The hero opens on the money-making tab, a goal tag for a full game (not the playable ad).
+    expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
     expect(container.querySelector('.om-sa-mode-hero-copy p')).toBeNull();
     const genreCards = [...container.querySelectorAll('.om-sa-game-genre-card')];
     expect(genreCards.length).toBe(6);
@@ -2968,19 +2968,22 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     const adTab = [...filters.querySelectorAll<HTMLButtonElement>('button')]
       .find(tab => tab.textContent?.startsWith('Playable ad'))!;
     const selectedShortcuts = () => container.querySelectorAll('.om-sa-game-genre-card[aria-pressed="true"]');
-    // The money-making game option is picked in the hero switch, not the composer toolbar.
-    expect(topBar.querySelector('[role="switch"]')).toBeNull();
-    const [adSwitch, aaaSwitch] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
-    // The playable ad is opt-in: a new brief starts on the regular-game side.
-    expect(adSwitch.getAttribute('aria-checked')).toBe('false');
-    expect(aaaSwitch.getAttribute('aria-checked')).toBe('true');
+    // The hero tabs are goal tags shown as a removable composer chip; the playable ad is its own composer
+    // switch and stays off unless the user turns it on.
+    const adToggle = () => topBar.querySelector<HTMLElement>('[role="switch"]')!;
+    const goalChip = () => container.querySelector('.om-sa-composer-chips .om-sa-game-goal-chip');
+    expect(adToggle().getAttribute('aria-checked')).toBe('false');
+    const [moneyTab, viralTab] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
+    expect(moneyTab.getAttribute('aria-checked')).toBe('true');
+    expect(viralTab.getAttribute('aria-checked')).toBe('false');
+    expect(goalChip()?.textContent).toContain('Money-making game');
     await act(async () => adTab.click());
     expect([...selectedShortcuts()]).toEqual([shooterBadge]);
     expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('Playable ad');
     expect(container.querySelectorAll('.om-sa-game-showcase-card[data-orientation="landscape"]')).toHaveLength(0);
     expect(topBar.textContent).toContain('Screen layout');
     expect(topBar.querySelector('.om-sa-game-genre-chip button[aria-label="Remove genre"]')).toBeTruthy();
-    expect(adSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(adToggle().getAttribute('aria-checked')).toBe('false');
 
     // The chip's remove button clears the genre; clicking a picked figure again clears it too.
     await act(async () => topBar.querySelector<HTMLButtonElement>('.om-sa-game-genre-chip button[aria-label="Remove genre"]')!.click());
@@ -3027,7 +3030,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(topBar.textContent).toContain('Portrait');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(true);
     // Picking portrait alone does not turn the playable ad on.
-    expect(adSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(adToggle().getAttribute('aria-checked')).toBe('false');
 
     // Select Landscape -> also highlighted as active; clicking Any screen layout clears back to unselected neutral state.
     const portraitTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('Portrait'))!;
@@ -3038,7 +3041,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await flush();
     expect(topBar.textContent).toContain('Landscape');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(true);
-    expect(adSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(adToggle().getAttribute('aria-checked')).toBe('false');
 
     await act(async () => orientationTrigger.click());
     await flush();
@@ -3049,26 +3052,38 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(topBar.textContent).toContain('Screen layout');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(false);
 
-    // The hero switch turns the money-making game option on and off.
-    await act(async () => adSwitch.click());
+    // The goal chip's × removes the tag; neither hero tab stays checked, and picking a tab adds it back.
+    await act(async () => goalChip()!.querySelector<HTMLButtonElement>('.om-sa-chip-remove')!.click());
+    await flush();
+    expect(goalChip()).toBeNull();
+    expect(moneyTab.getAttribute('aria-checked')).toBe('false');
+    expect(viralTab.getAttribute('aria-checked')).toBe('false');
+    await act(async () => viralTab.click());
+    await flush();
+    expect(goalChip()?.textContent).toContain('Viral game');
+
+    // Only the explicit ad switch turns the playable ad on (portrait); it replaces the goal tag.
+    await act(async () => adToggle().click());
     await flush();
     expect(topBar.textContent).toContain('Portrait');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(true);
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
-    // Switching the hero mode leaves the template list on the tab the user picked.
+    expect(adToggle().getAttribute('aria-checked')).toBe('true');
+    expect(goalChip()).toBeNull();
+    // Switching the hero tab leaves the template list on the tab the user picked, and turns the ad off.
     expect(adTab.getAttribute('aria-selected')).toBe('true');
-    await act(async () => aaaSwitch.click());
+    await act(async () => moneyTab.click());
     await flush();
     expect(topBar.textContent).toContain('Screen layout');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(false);
-    expect(adSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(adToggle().getAttribute('aria-checked')).toBe('false');
+    expect(goalChip()?.textContent).toContain('Money-making game');
 
     await typeInComposer(composer, 'Pixel shooter in space', { clear: true });
     await act(async () => shooterBadge.click());
     expect(composer.textContent).toBe('Pixel shooter in space');
-    await act(async () => adSwitch.click());
+    await act(async () => adToggle().click());
     await act(async () => adTab.click());
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(adToggle().getAttribute('aria-checked')).toBe('true');
     expect(topBar.textContent).toContain('Portrait');
     expect([...selectedShortcuts()]).toEqual([shooterBadge]);
     expect(composer.textContent).toBe('Pixel shooter in space');
@@ -3955,26 +3970,26 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(topBarAfterRemix.textContent).toContain('Screen layout');
   expect(topBarAfterRemix.querySelectorAll('[data-active]').length).toBe(0);
 
-  // Removing the Remix chip clears the chip tray and restores the default Game placeholder
-  const removeRemixChip = container.querySelector<HTMLButtonElement>('.om-sa-composer-chips .om-sa-chip-remove')!;
+  // Removing the Remix chip restores the default Game placeholder; the hero's goal tag (hidden while a
+  // template was attached) is the only chip left.
+  const removeRemixChip = container.querySelector<HTMLButtonElement>('.om-sa-composer-chips .om-sa-game-remix-chip .om-sa-chip-remove')!;
   await act(async () => removeRemixChip.click());
   await flush();
-  expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
+  expect(container.querySelector('.om-sa-composer-chips .om-sa-game-remix-chip')).toBeNull();
+  expect([...container.querySelectorAll('.om-sa-composer-chips .om-sa-attachment-chip')].map(chip => chip.textContent)).toEqual(['Money-making game']);
   expect(gameInput.textContent).toBe('');
 
-  // The hero starts on the viral-game side (playable ad is opt-in), switches to the playable ad, then back
+  // The hero switch moves to the AAA headline and display cards, then back
   const [moneyKey, epicKey] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
+  expect(moneyKey.getAttribute('aria-checked')).toBe('true');
+  await act(async () => epicKey.click());
+  await flush();
   expect(epicKey.getAttribute('aria-checked')).toBe('true');
   expect(container.querySelector('.om-sa-game-float')?.getAttribute('data-theme')).toBe('epic');
   expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
   await act(async () => moneyKey.click());
   await flush();
-  expect(moneyKey.getAttribute('aria-checked')).toBe('true');
   expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
-  await act(async () => epicKey.click());
-  await flush();
-  expect(epicKey.getAttribute('aria-checked')).toBe('true');
-  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
 
   // Selecting a gallery template fills an editable draft and preserves user edits across toggles.
   // The list pages its results, so search for this community racer.
@@ -3989,7 +4004,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await act(async () => racingRemixBtn.click());
   expect(gameInput.textContent).toBe(`Make a game based on ${racingGame.title}.`);
   await act(async () => racingRemixBtn.click());
-  expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
+  expect(container.querySelector('.om-sa-composer-chips .om-sa-game-remix-chip')).toBeNull();
   expect(gameInput.textContent).toBe('');
   await act(async () => racingRemixBtn.click());
   await typeInComposer(gameInput, 'Make the race three laps.', { clear: true });
