@@ -1719,7 +1719,7 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
   await service.close();
 }));
 
-test('Claude tool_result and Codex streaming command output auto-present local dev servers', () => fixture(async store => {
+test('Coding tool output auto-presents local dev servers while Game Studio keeps test URLs internal', () => fixture(async store => {
   const phase1: any = { call: async () => ({ ok: true }) };
   const claudeService = new SuperAgentConversations(store, {
     resolveAgent: async () => '/usr/local/bin/claude',
@@ -1803,6 +1803,19 @@ test('Claude tool_result and Codex streaming command output auto-present local d
   }
   const doneCodex = await codexService.get(codexChat.id);
   assert.equal(doneCodex.artifacts.some(a => a.kind === 'web' && a.url === 'http://localhost:5175/'), true);
+
+  const gameChat = await codexService.create({ engine: 'codex', intent: 'game', permissionMode: 'auto' });
+  await codexService.start(gameChat.id, { requestId: 'req-codex-game-dev-1', mode: 'game', text: 'Test the TapTap H5 package' }, {
+    origin: 'http://127.0.0.1:4173',
+    phase1: () => phase1,
+  });
+  for (let i = 0; i < 60; i++) {
+    if ((await codexService.get(gameChat.id)).state === 'idle') break;
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  const doneGame = await codexService.get(gameChat.id);
+  assert.equal(doneGame.state, 'idle');
+  assert.equal(doneGame.artifacts.some(a => a.kind === 'web'), false);
   await codexService.close();
 }));
 
