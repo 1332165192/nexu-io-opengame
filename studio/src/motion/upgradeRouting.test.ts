@@ -54,7 +54,7 @@ it('honours an entry that knows its own sign-in state, and falls back to Pricing
   const pricing = campaignPricingUrl('en', 'opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' });
   expect(routeUpgradeClick(clickOn(pricing), 'opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' }, true)).toBe('amr_plans');
   await flush();
-  expect(window.open).toHaveBeenCalledWith(pricing, '_blank');
+  expect(window.open).toHaveBeenCalledWith(pricing, '_blank', 'noopener,noreferrer');
 });
 
 it('opens the returned address in a new tab when the service could not launch a browser', async () => {
@@ -62,7 +62,7 @@ it('opens the returned address in a new tab when the service could not launch a 
   request.mockResolvedValue({ url: 'https://open-design.ai/login?intentId=abc', opened: false });
   routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_bf_banner', entryId);
   await flush();
-  expect(window.open).toHaveBeenCalledWith('https://open-design.ai/login?intentId=abc', '_blank');
+  expect(window.open).toHaveBeenCalledWith('https://open-design.ai/login?intentId=abc', '_blank', 'noopener,noreferrer');
 });
 
 it('registers destination in the closed click schema', () => {

@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import { campaignPlansAttribution, type CampaignEntrySource, type CampaignPricingContext } from './campaignAttribution';
 import { gatewayRequest } from './gatewayClient';
 import { getMotionSignedIn } from './trackingContext';
+import { openExternalUrl } from '../utils/platformHost';
 import type { EntitlementHookId } from '../../../tracking/events.ts';
 import type { MonetizationModality } from '../../../shared/product-identity';
 
@@ -24,9 +25,8 @@ export async function openPlansDialog(source: CampaignEntrySource, entryId: stri
 export async function openPlansDialogWith(attribution: { hookId: EntitlementHookId; entryId: string; studioId?: string; modality?: MonetizationModality }) {
   const { url, opened } = await gatewayRequest<{ url: string; opened: boolean }>('settings/account/subscription', 'POST', attribution);
   if (opened) return;
-  const page = window.open(url, '_blank');
-  if (page) page.opener = null;
-  else window.location.assign(url);
+  // Through the host (system browser in the desktop app, a new tab otherwise); never navigate the editor itself.
+  await openExternalUrl(url);
 }
 
 /**
@@ -46,11 +46,7 @@ export function routeUpgradeClick(
   if ((signedIn ?? getMotionSignedIn()) !== true) return 'landing_pricing';
   const pricingHref = event.currentTarget.href;
   event.preventDefault();
-  void openPlansDialog(source, entryId, context).catch(() => {
-    // The click's own navigation was cancelled; a blocked new tab must still leave the account somewhere to pay.
-    const page = window.open(pricingHref, '_blank');
-    if (page) page.opener = null;
-    else window.location.assign(pricingHref);
-  });
+  // The click's own navigation was cancelled, so a failure opens the Pricing link through the host instead.
+  void openPlansDialog(source, entryId, context).catch(() => openExternalUrl(pricingHref));
   return 'amr_plans';
 }
