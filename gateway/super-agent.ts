@@ -10,7 +10,8 @@ import { zip } from '../scripts/zip.mjs';
 import { designProjectsFor } from '../design-projects.ts';
 import { GameError, gameProjectsFor } from '../game-projects.ts';
 import type { Phase1Service } from '../phase1.ts';
-import { assetMediaUrl, assetReadToolResult, assetVersion, type AssetReadResult } from '../shared/asset-library.ts';
+import { assetMediaUrl, assetReadToolResult, assetVersion, type AssetReadResult, type AssetVersion, type LibraryAsset } from '../shared/asset-library.ts';
+import { classifyAudioKind, isAudioKind } from '../shared/audio-kind.ts';
 import { webAddress } from '../shared/browser.ts';
 import { designRoutes, isDesignScenario } from '../shared/design-project.ts';
 import { localAgents, type AgentDefinition } from '../shared/local-agents.ts';
@@ -1224,12 +1225,156 @@ function removeChatArtifacts(chat: SuperAgentChat, ids: Set<string>) {
   if (chat.activeArtifactId && ids.has(chat.activeArtifactId)) chat.activeArtifactId = chat.artifacts.at(-1)?.id;
 }
 
+const MAX_CHAT_ARTIFACTS = 80;
+const MAX_LIVE_MEDIA_JOBS = 48;
+
+function artifactEvictionPriority(kind: SuperAgentArtifact['kind']): number {
+  if (kind === 'workspace-file' || kind === 'web' || kind === 'model-catalog') return 0;
+  if (kind === 'game-project' || kind === 'design-project' || kind === 'motion-project' || kind === 'motion-export') return 2;
+  return 1;
+}
+
+function compactArtifactWaveform(waveform: readonly number[] | undefined, targetBars = 24): number[] | undefined {
+  if (!Array.isArray(waveform) || !waveform.length || targetBars <= 0) return undefined;
+  const cleaned = waveform.filter(value => typeof value === 'number' && Number.isFinite(value));
+  if (!cleaned.length) return undefined;
+  const maxVal = Math.max(...cleaned, 1);
+  const normalized = maxVal <= 1.05
+    ? cleaned.map(v => Math.max(0, Math.min(100, v * 100)))
+    : cleaned.map(v => Math.max(0, Math.min(100, v)));
+  if (normalized.length <= targetBars) {
+    return normalized.map(v => Math.max(6, Math.round(v)));
+  }
+  const output: number[] = [];
+  const step = normalized.length / targetBars;
+  for (let i = 0; i < targetBars; i += 1) {
+    const start = Math.floor(i * step);
+    const end = Math.max(start + 1, Math.floor((i + 1) * step));
+    let sum = 0;
+    let peak = 0;
+    for (let j = start; j < end && j < normalized.length; j += 1) {
+      sum += normalized[j];
+      if (normalized[j] > peak) peak = normalized[j];
+    }
+    const mean = sum / Math.max(1, end - start);
+    output.push(Math.max(6, Math.min(100, Math.round(mean * 0.55 + peak * 0.45))));
+  }
+  return output;
+}
+
+function cleanAssetArtifactSubtitle(
+  version: AssetVersion | undefined,
+  modality: LibraryAsset['modality'],
+  capabilityId?: string,
+): string {
+  const rawModel = typeof version?.model === 'string' ? version.model.trim() : '';
+  if (rawModel && !rawModel.startsWith('script:') && !rawModel.startsWith('service:')) {
+    return rawModel;
+  }
+  if (modality === '3d') return 'OpenDesign 3D';
+  return capabilityId || modality;
+}
+
+async function resolveAssetArtifactPreviewUrl(
+  asset: LibraryAsset,
+  version: AssetVersion | undefined,
+  library?: AssetLibrary,
+): Promise<string | undefined> {
+  if (asset.modality !== '3d' || !version?.references?.length || !library) return undefined;
+  for (const ref of version.references) {
+    if (!ref?.assetId || !ref?.versionId) continue;
+    const referenced = await library.get(ref.assetId).catch(() => null);
+    if (referenced?.modality === 'image') {
+      return assetMediaUrl(referenced.id, ref.versionId);
+    }
+  }
+  return undefined;
+}
+
+async function buildLibraryAssetArtifactDraft(
+  asset: LibraryAsset,
+  version: AssetVersion | undefined,
+  now: number,
+  options: { capabilityId?: string; library?: AssetLibrary } = {},
+): Promise<SuperAgentArtifact> {
+  const versionId = version?.id ?? asset.currentVersionId;
+  const url = assetMediaUrl(asset.id, versionId);
+  const kind: SuperAgentArtifact['kind'] =
+    asset.modality === '3d'
+      ? 'asset-3d'
+      : asset.modality === 'video'
+        ? 'asset-video'
+        : asset.modality === 'audio'
+          ? 'asset-audio'
+          : 'asset-image';
+  const resultRecord = version?.result && typeof version.result === 'object'
+    ? version.result as Record<string, unknown>
+    : undefined;
+  const sizeBytes = typeof version?.bytes === 'number' && Number.isFinite(version.bytes) && version.bytes > 0
+    ? version.bytes
+    : typeof resultRecord?.bytes === 'number' && Number.isFinite(resultRecord.bytes) && resultRecord.bytes > 0
+      ? resultRecord.bytes
+      : undefined;
+  const width = typeof version?.width === 'number' && Number.isFinite(version.width) && version.width > 0
+    ? version.width
+    : undefined;
+  const height = typeof version?.height === 'number' && Number.isFinite(version.height) && version.height > 0
+    ? version.height
+    : undefined;
+  const durationSec = typeof version?.duration === 'number' && Number.isFinite(version.duration) && version.duration > 0
+    ? version.duration
+    : undefined;
+  const waveform = asset.modality === 'audio' ? compactArtifactWaveform(version?.waveform, 24) : undefined;
+  const resolvedAudioKind = asset.modality === 'audio'
+    ? (isAudioKind(version?.audioKind)
+      ? version.audioKind
+      : classifyAudioKind(version?.model, options.capabilityId === 'speech' ? 'text-to-speech' : undefined, version?.source))
+    : undefined;
+  const transparent = asset.modality === 'image' && version?.parameters?.background === 'transparent'
+    ? true
+    : undefined;
+  const animationCount = asset.modality === '3d' && typeof resultRecord?.animations === 'number' && resultRecord.animations > 0
+    ? Math.round(resultRecord.animations)
+    : undefined;
+  const triangleCount = asset.modality === '3d' && typeof resultRecord?.triangles === 'number' && resultRecord.triangles > 0
+    ? Math.round(resultRecord.triangles)
+    : undefined;
+  const previewUrl = await resolveAssetArtifactPreviewUrl(asset, version, options.library);
+
+  return {
+    id: `asset:${asset.id}:${versionId}`,
+    kind,
+    title: asset.name,
+    subtitle: cleanAssetArtifactSubtitle(version, asset.modality, options.capabilityId),
+    assetId: asset.id,
+    versionId,
+    url,
+    ...(previewUrl ? { previewUrl } : {}),
+    downloadUrl: `${url}?download=1`,
+    mimeType: version?.mimeType,
+    ...(sizeBytes !== undefined ? { sizeBytes } : {}),
+    ...(width !== undefined && height !== undefined ? { width, height } : {}),
+    ...(durationSec !== undefined ? { durationSec } : {}),
+    ...(waveform ? { waveform } : {}),
+    ...(resolvedAudioKind ? { audioKind: resolvedAudioKind } : {}),
+    ...(transparent ? { transparent } : {}),
+    ...(animationCount !== undefined ? { animationCount } : {}),
+    ...(triangleCount !== undefined ? { triangleCount } : {}),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 function trimChatArtifacts(chat: SuperAgentChat, storedId?: string) {
-  const excess = chat.artifacts.length - 40;
+  const excess = chat.artifacts.length - MAX_CHAT_ARTIFACTS;
   if (excess <= 0) return;
   const oldest = chat.artifacts
     .filter(item => item.id !== storedId && item.id !== chat.activeArtifactId)
-    .sort((a, b) => Math.max(a.presentedAt ?? 0, a.updatedAt) - Math.max(b.presentedAt ?? 0, b.updatedAt))
+    .sort((a, b) => {
+      const priorityDiff = artifactEvictionPriority(a.kind) - artifactEvictionPriority(b.kind);
+      if (priorityDiff !== 0) return priorityDiff;
+      return Math.max(a.presentedAt ?? 0, a.updatedAt) - Math.max(b.presentedAt ?? 0, b.updatedAt);
+    })
     .slice(0, excess);
   removeChatArtifacts(chat, new Set(oldest.map(item => item.id)));
 }
@@ -3011,7 +3156,14 @@ export class SuperAgentConversations {
         }
       }
     }
-    const list = [...active.liveMediaJobs.values()].slice(-16);
+    const allJobs = [...active.liveMediaJobs.values()];
+    const activeJobs = allJobs.filter(item => item.state === 'running' || item.state === 'queued');
+    const settledBudget = Math.max(0, MAX_LIVE_MEDIA_JOBS - activeJobs.length);
+    const settledJobs = settledBudget > 0
+      ? allJobs.filter(item => item.state !== 'running' && item.state !== 'queued').slice(-settledBudget)
+      : [];
+    const retainedIds = new Set([...activeJobs, ...settledJobs].map(item => item.id));
+    const list = allJobs.filter(item => retainedIds.has(item.id));
     this.updateActivity(active, { liveMediaJobs: list }, immediate);
     return nextJob;
   }
@@ -4829,7 +4981,7 @@ export class SuperAgentConversations {
         const artifactId = firstRef?.assetId && firstRef?.versionId
           ? `asset:${firstRef.assetId}:${firstRef.versionId}`
           : undefined;
-        const previewUrl = firstRef?.assetId && firstRef?.versionId
+        const previewUrl = resolvedModality !== '3d' && firstRef?.assetId && firstRef?.versionId
           ? assetMediaUrl(firstRef.assetId, firstRef.versionId)
           : undefined;
         const keyToUpdate = fallbackKey ?? jobId;
@@ -4857,7 +5009,7 @@ export class SuperAgentConversations {
         const asset = rec.asset;
         const versionId = rec.version?.id ?? asset.currentVersionId;
         const modality = inferLiveMediaModality({ modality: asset.modality }, liveMediaModality ?? undefined) ?? liveMediaModality ?? 'image';
-        const url = versionId ? assetMediaUrl(asset.id, versionId) : undefined;
+        const url = modality !== '3d' && versionId ? assetMediaUrl(asset.id, versionId) : undefined;
         this.upsertLiveMediaJob(
           active,
           fallbackKey,
@@ -5354,26 +5506,16 @@ export class SuperAgentConversations {
         const library = new AssetLibrary(this.store);
         const keepGameFocus = active.chat.intent === 'game' || active.chat.artifacts.some(item => item.kind === 'game-project');
         let primary: SuperAgentArtifact | undefined;
-        for (const [idx, ref] of (value.job.libraryAssets as { assetId?: string; versionId?: string }[]).slice(0, 8).entries()) {
+        for (const [idx, ref] of (value.job.libraryAssets as { assetId?: string; versionId?: string }[]).slice(0, 16).entries()) {
           if (!ref?.assetId || !ref?.versionId) continue;
           const asset = await library.get(ref.assetId).catch((): null => null);
           if (!asset) continue;
           const version = assetVersion(asset, ref.versionId);
           if (!version) continue;
-          const url = assetMediaUrl(asset.id, ref.versionId);
-          const draft: SuperAgentArtifact = {
-            id: `asset:${asset.id}:${ref.versionId}`,
-            kind: `asset-${asset.modality}`,
-            title: asset.name,
-            subtitle: version?.model || asset.modality,
-            assetId: asset.id,
-            versionId: ref.versionId,
-            url,
-            downloadUrl: `${url}?download=1`,
-            mimeType: version?.mimeType,
-            createdAt: now,
-            updatedAt: now,
-          };
+          const draft = await buildLibraryAssetArtifactDraft(asset, version, now, {
+            capabilityId: typeof value.capabilityId === 'string' ? value.capabilityId : undefined,
+            library,
+          });
           if (idx === 0 && typeof value.job?.id === 'string') {
             this.upsertLiveMediaJob(
               active,
@@ -5386,7 +5528,7 @@ export class SuperAgentConversations {
                 artifactId: draft.id,
                 assetId: asset.id,
                 versionId: ref.versionId,
-                previewUrl: url,
+                previewUrl: asset.modality === '3d' ? draft.previewUrl : draft.url,
                 mimeType: version?.mimeType,
               },
               false,
@@ -5410,35 +5552,12 @@ export class SuperAgentConversations {
       const asset = value.asset;
       const versionId = value.version?.id ?? asset.currentVersionId;
       if (versionId) {
+        const library = new AssetLibrary(this.store);
         const version = value.version ?? assetVersion(asset, versionId);
-        const url = assetMediaUrl(asset.id, versionId);
-        const artifactKind: SuperAgentArtifact['kind'] =
-          asset.modality === '3d'
-            ? 'asset-3d'
-            : asset.modality === 'video'
-              ? 'asset-video'
-              : asset.modality === 'audio'
-                ? 'asset-audio'
-                : 'asset-image';
-        const rawModelLabel = typeof version?.model === 'string' && version.model.trim() ? version.model.trim() : '';
-        const cleanSubtitle = rawModelLabel && !rawModelLabel.startsWith('script:') && !rawModelLabel.startsWith('service:')
-          ? rawModelLabel
-          : asset.modality === '3d'
-            ? 'OpenDesign 3D'
-            : value.capabilityId || asset.modality;
-        const draft: SuperAgentArtifact = {
-          id: `asset:${asset.id}:${versionId}`,
-          kind: artifactKind,
-          title: asset.name,
-          subtitle: cleanSubtitle,
-          assetId: asset.id,
-          versionId,
-          url,
-          downloadUrl: `${url}?download=1`,
-          mimeType: version?.mimeType,
-          createdAt: now,
-          updatedAt: now,
-        };
+        const draft = await buildLibraryAssetArtifactDraft(asset, version, now, {
+          capabilityId: typeof value.capabilityId === 'string' ? value.capabilityId : undefined,
+          library,
+        });
         const reqKey = typeof args.requestId === 'string' && args.requestId.trim() ? args.requestId.trim() : undefined;
         if (reqKey) {
           this.upsertLiveMediaJob(
@@ -5452,7 +5571,7 @@ export class SuperAgentConversations {
               artifactId: draft.id,
               assetId: asset.id,
               versionId,
-              previewUrl: url,
+              previewUrl: asset.modality === '3d' ? draft.previewUrl : draft.url,
               mimeType: version?.mimeType,
             },
             false,
@@ -5470,22 +5589,14 @@ export class SuperAgentConversations {
     }
 
     if (name === 'openmotion_assets_use' || name === 'openmotion_assets' || name === 'openmotion_asset_manage') {
-      if (args.action === 'import' && value.asset?.id && value.asset.modality !== '3d') {
+      if (args.action === 'import' && value.asset?.id) {
         const asset = value.asset;
         const versionId = asset.currentVersionId;
-        const url = assetMediaUrl(asset.id, versionId);
-        const stored = upsertChatArtifact(active.chat, {
-          id: `asset:${asset.id}:${versionId}`,
-          kind: asset.modality === 'video' ? 'asset-video' : asset.modality === 'audio' ? 'asset-audio' : 'asset-image',
-          title: asset.name,
-          subtitle: asset.modality,
-          assetId: asset.id,
-          versionId,
-          url,
-          downloadUrl: `${url}?download=1`,
-          createdAt: now,
-          updatedAt: now,
-        }, true);
+        const library = new AssetLibrary(this.store);
+        const version = assetVersion(asset, versionId);
+        const draft = await buildLibraryAssetArtifactDraft(asset, version, now, { library });
+        const keepGameFocus = active.chat.intent === 'game' || active.chat.artifacts.some(item => item.kind === 'game-project');
+        const stored = upsertChatArtifact(active.chat, draft, !(asset.modality === '3d' || keepGameFocus));
         await this.persist(active, true);
         return stored;
       }

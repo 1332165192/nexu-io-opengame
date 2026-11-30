@@ -32,7 +32,8 @@ import { AccountHandoffCard } from './AccountHandoffCard';
 import type { AccountHandoffResume } from './useAccountHandoff';
 import { openBalanceGate } from '../motion/monetization/monetizationGateBus';
 import { reportEntitlementGateClick, reportEntitlementGateView } from '../motion/pageTracking';
-import { ArtifactDeliverableCard, SupportingAssetRow } from './ArtifactDeliverableCard';
+import { ArtifactDeliverableCard } from './ArtifactDeliverableCard';
+import { SupportingAssetsSection } from './SupportingAssetsSection';
 import { presentedAssetIds } from './assetPresentation';
 import { FilesChangedCard, UnifiedDiffView } from './ChangedFilesTree';
 import { InlineMentionChip } from './MentionNode';
@@ -696,17 +697,18 @@ function presentProgressiveToolStatus(
 
 const LIVE_MEDIA_AUDIO_EVENT = 'om-sa-inline-audio-play';
 
-function formatLiveMediaClock(ms: number): string {
+function formatLiveMediaDuration(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
+  if (totalSec < 60) return `${totalSec}s`;
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
-  return `${mins}:${String(secs).padStart(2, '0')}`;
+  return `${mins}m ${String(secs).padStart(2, '0')}s`;
 }
 
 function liveMediaModalityIcon(modality: SuperAgentLiveMediaJob['modality']): string {
   switch (modality) {
     case '3d':
-      return 'stack-line';
+      return 'box-3-line';
     case 'audio':
       return 'music-2-line';
     case 'video':
@@ -716,7 +718,11 @@ function liveMediaModalityIcon(modality: SuperAgentLiveMediaJob['modality']): st
   }
 }
 
-function formatLiveMediaStageLabel(t: Translate, job: SuperAgentLiveMediaJob): string {
+function formatLiveMediaStageLabel(
+  t: Translate,
+  job: SuperAgentLiveMediaJob,
+  includeProgress = true,
+): string {
   if (job.state === 'completed') return t('Ready');
   if (job.state === 'failed') {
     return job.superseded ? t('Switched approach') : t('Generation failed');
@@ -770,7 +776,7 @@ function formatLiveMediaStageLabel(t: Translate, job: SuperAgentLiveMediaJob): s
       }
       break;
   }
-  if (typeof job.progress === 'number' && job.progress > 0 && job.progress < 100) {
+  if (includeProgress && typeof job.progress === 'number' && job.progress > 0 && job.progress < 100) {
     return `${base} ${job.progress}%`;
   }
   return base;
@@ -786,14 +792,12 @@ function LiveMediaJobCard({
   const { t } = useI18n();
   const isActive = job.state === 'queued' || job.state === 'running';
   const liveElapsedMs = useLiveElapsedMs(job.startedAt, isActive);
-  const elapsedMs = isActive
-    ? liveElapsedMs
-    : Math.max(0, (job.finishedAt ?? job.updatedAt) - job.startedAt);
+  const hasRealProgress = isActive && typeof job.progress === 'number' && job.progress > 0 && job.progress < 100;
   const [thumbFailed, setThumbFailed] = useState(false);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const isReadyAudio = job.state === 'completed' && job.modality === 'audio' && Boolean(job.previewUrl);
-  const isReadyImage = job.state === 'completed' && job.modality === 'image' && Boolean(job.previewUrl) && !thumbFailed;
+  const isReadyPoster = job.state === 'completed' && (job.modality === 'image' || job.modality === '3d') && Boolean(job.previewUrl) && !thumbFailed;
   const canOpenViewer = job.state === 'completed' && Boolean(job.artifactId) && !isReadyAudio;
 
   useEffect(() => {
@@ -831,14 +835,14 @@ function LiveMediaJobCard({
     }
   };
 
-  const stageText = formatLiveMediaStageLabel(t, job);
-  const clockText = formatLiveMediaClock(elapsedMs);
+  const stageText = formatLiveMediaStageLabel(t, job, !hasRealProgress);
+  const activeElapsedText = isActive ? formatLiveMediaDuration(liveElapsedMs) : null;
   const thumbContent = (
     <span className="om-sa-live-media-thumb" data-state={job.state} data-modality={job.modality}>
-      {isReadyImage ? (
+      {isReadyPoster ? (
         <img src={job.previewUrl} alt={job.title} onError={() => setThumbFailed(true)} />
       ) : isReadyAudio ? (
-        <RemixIcon name={audioPlaying ? 'pause-fill' : 'play-fill'} size={15} />
+        <RemixIcon name={audioPlaying ? 'pause-fill' : 'play-fill'} size={14} className={!audioPlaying ? 'om-sa-audio-play-glyph' : undefined} />
       ) : job.state === 'failed' ? (
         <RemixIcon name="error-warning-line" size={15} />
       ) : (
@@ -847,19 +851,36 @@ function LiveMediaJobCard({
     </span>
   );
 
+  const hasTrailing = Boolean(hasRealProgress || activeElapsedText || canOpenViewer);
   const bodyContent = (
     <>
       {thumbContent}
       <span className="om-sa-live-media-meta">
         <span className="om-sa-live-media-title">{job.title}</span>
         <span className="om-sa-live-media-stage" data-state={job.state}>
-          {stageText}
+          {isActive && <RemixIcon name="loader-4-line" size={11} className="om-sa-spin om-sa-live-media-stage-spinner" />}
+          <span className="om-sa-live-media-stage-text">{stageText}</span>
         </span>
       </span>
-      <span className="om-sa-live-media-trailing">
-        <span className="om-sa-live-media-timer">{clockText}</span>
-        {canOpenViewer && <RemixIcon name="arrow-right-up-line" size={13} className="om-sa-live-media-open-icon" />}
-      </span>
+      {hasTrailing && (
+        <span className="om-sa-live-media-trailing">
+          {hasRealProgress ? (
+            <span className="om-sa-live-media-percent">{job.progress}%</span>
+          ) : activeElapsedText ? (
+            <span className="om-sa-live-media-timer">{activeElapsedText}</span>
+          ) : null}
+          {canOpenViewer && <RemixIcon name="arrow-right-up-line" size={13} className="om-sa-live-media-open-icon" />}
+        </span>
+      )}
+      {isActive && (
+        <span className="om-sa-live-media-progress" aria-hidden="true">
+          <span
+            className="om-sa-live-media-progress-bar"
+            data-indeterminate={!hasRealProgress || undefined}
+            style={hasRealProgress ? { width: `${job.progress}%` } : undefined}
+          />
+        </span>
+      )}
     </>
   );
 
@@ -920,6 +941,9 @@ function LiveMediaJobCard({
   );
 }
 
+const LIVE_MEDIA_FOLD_THRESHOLD = 5;
+const LIVE_MEDIA_VISIBLE_COMPLETED = 3;
+
 function LiveMediaShelf({
   jobs,
   onOpenArtifactId,
@@ -928,12 +952,70 @@ function LiveMediaShelf({
   onOpenArtifactId: (artifactId: string) => void;
 }) {
   const { t } = useI18n();
+  const [settledExpanded, setSettledExpanded] = useState(false);
+
   if (!jobs.length) return null;
+
+  const activeOrFailed = jobs.filter(
+    job => job.state === 'running' || job.state === 'queued' || (job.state === 'failed' && !job.superseded),
+  );
+  const settledCompleted = jobs.filter(job => job.state === 'completed');
+  const settledSuperseded = jobs.filter(job => job.state === 'failed' && job.superseded);
+  const shouldFold = jobs.length > LIVE_MEDIA_FOLD_THRESHOLD && (settledCompleted.length + settledSuperseded.length) > LIVE_MEDIA_VISIBLE_COMPLETED;
+
+  if (!shouldFold) {
+    return (
+      <div className="om-sa-live-media-shelf" role="region" aria-label={t('Live media generation')}>
+        {jobs.map(job => (
+          <LiveMediaJobCard key={job.id} job={job} onOpenArtifactId={onOpenArtifactId} />
+        ))}
+      </div>
+    );
+  }
+
+  const recentCompleted = settledCompleted.slice(-LIVE_MEDIA_VISIBLE_COMPLETED);
+  const foldedSettled = [
+    ...settledCompleted.slice(0, Math.max(0, settledCompleted.length - LIVE_MEDIA_VISIBLE_COMPLETED)),
+    ...settledSuperseded,
+  ];
+  const primaryJobs = [...activeOrFailed, ...recentCompleted];
+
   return (
-    <div className="om-sa-live-media-shelf" role="region" aria-label={t('Live media generation')}>
-      {jobs.map(job => (
-        <LiveMediaJobCard key={job.id} job={job} onOpenArtifactId={onOpenArtifactId} />
-      ))}
+    <div className="om-sa-live-media-shelf-wrap" role="region" aria-label={t('Live media generation')}>
+      <div className="om-sa-live-media-shelf">
+        {primaryJobs.map(job => (
+          <LiveMediaJobCard key={job.id} job={job} onOpenArtifactId={onOpenArtifactId} />
+        ))}
+      </div>
+      {foldedSettled.length > 0 && (
+        <div className="om-sa-live-media-folded">
+          <Button
+            variant="plain"
+            type="button"
+            className="om-sa-live-media-fold-toggle"
+            aria-expanded={settledExpanded}
+            onClick={() => setSettledExpanded(prev => !prev)}
+          >
+            <span>
+              {settledExpanded
+                ? t('Hide {count} earlier assets', { count: foldedSettled.length })
+                : t('{count} earlier assets completed', { count: foldedSettled.length })}
+            </span>
+            <RemixIcon
+              name="arrow-down-s-line"
+              size={13}
+              className={settledExpanded ? 'om-sa-chevron-up' : undefined}
+            />
+          </Button>
+          {settledExpanded && (
+            <div className="om-sa-live-media-shelf om-sa-live-media-shelf--settled">
+              {foldedSettled.map(job => (
+                <LiveMediaJobCard key={job.id} job={job} onOpenArtifactId={onOpenArtifactId} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -2547,22 +2629,12 @@ export function ExecutionTimeline({
                   )}
 
                   {supportingAssets.length > 0 && (
-                    <div className="om-sa-supporting-assets" role="region" aria-label={t('Supporting assets ({count})', { count: supportingAssets.length })}>
-                      <div className="om-sa-supporting-head">
-                        <span>{t('Supporting assets ({count})', { count: supportingAssets.length })}</span>
-                      </div>
-                      <div className="om-sa-supporting-list">
-                        {supportingAssets.map(asset => (
-                          <SupportingAssetRow
-                            key={asset.id}
-                            artifact={asset}
-                            onOpenArtifactId={onOpenArtifactId}
-                            onNotify={onNotify}
-                            onOpenInAssets={onOpenInAssets}
-                          />
-                        ))}
-                      </div>
-                    </div>
+                    <SupportingAssetsSection
+                      assets={supportingAssets}
+                      onOpenArtifactId={onOpenArtifactId}
+                      onNotify={onNotify}
+                      onOpenInAssets={onOpenInAssets}
+                    />
                   )}
                 </div>
               ) : null;

@@ -3077,11 +3077,11 @@ test('Referenced chats (<openmotion-referenced-conversations>), uploaded textExc
   await service.close();
 }));
 
-test('asset presentations keep the most recent 40 artifacts and clean evicted message references', () => fixture(async store => {
+test('asset presentations keep the most recent 80 artifacts and clean evicted message references', () => fixture(async store => {
   const service = new SuperAgentConversations(store);
   const chat = await service.create({ workingDir: store.directory });
   const ids: string[] = [];
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 80; i++) {
     const filename = `image-${i}.png`;
     await writeFile(path.join(store.directory, filename), 'preview');
     ids.push((await service.presentAsset(chat.id, { path: filename })).artifact.id);
@@ -5076,7 +5076,9 @@ test('OPEND-5974: streams real capability progress into liveMediaJobs, marks sup
 
       // Completed 3D and image artifacts were added silently WITHOUT hijacking activeArtifactId away from the live game.
       assert.equal(done.activeArtifactId, gameArtifactId);
-      assert.ok(done.artifacts.some(item => item.kind === 'asset-3d' && item.title === 'Yellow Duck 3D'));
+      const modelArtifact = done.artifacts.find(item => item.kind === 'asset-3d' && item.title === 'Yellow Duck 3D');
+      assert.ok(modelArtifact);
+      assert.ok(!modelArtifact.subtitle?.startsWith('script:'), `expected cleaned 3D subtitle, got ${modelArtifact.subtitle}`);
       assert.ok(done.artifacts.some(item => item.kind === 'asset-image' && item.assetId === importedImg.id));
     } finally {
       unsub();
@@ -5085,5 +5087,198 @@ test('OPEND-5974: streams real capability progress into liveMediaJobs, marks sup
     unregisterCapabilityScriptExecutor(failScriptId);
     unregisterCapabilityScriptExecutor(duck3dScriptId);
     await serviceRef.close();
+  }
+}));
+
+test('supporting asset artifacts propagate dimensions, audio waveform/kind, 3D reference poster, and keep up to 80 artifacts with workspace-file eviction priority', () => fixture(async store => {
+  const library = new AssetLibrary(store);
+  const imgPath = path.join(store.directory, 'duck-ref.png');
+  const glbPath = path.join(store.directory, 'duck-hero.glb');
+  // Valid 1x1 PNG (width=1, height=1)
+  await writeFile(
+    imgPath,
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8b8AAAAASUVORK5CYII=', 'base64'),
+  );
+  const glbJsonChunk = Buffer.from('{"asset":{"version":"2.0"}} ', 'utf8');
+  const glbHeader = Buffer.alloc(20);
+  glbHeader.write('glTF', 0, 4, 'ascii');
+  glbHeader.writeUInt32LE(2, 4);
+  glbHeader.writeUInt32LE(20 + glbJsonChunk.length, 8);
+  glbHeader.writeUInt32LE(glbJsonChunk.length, 12);
+  glbHeader.write('JSON', 16, 4, 'ascii');
+  await writeFile(glbPath, Buffer.concat([glbHeader, glbJsonChunk]));
+  const refImg = await library.importFile(imgPath, { requestId: 'rich-ref-img', name: 'Duck Concept' });
+
+  const richScriptId = `test-rich-3d-${Date.now()}`;
+  registerCapabilityScriptExecutor(richScriptId, async () => ({
+    sourcePath: glbPath,
+    name: 'Duck Hero 3D',
+    result: {
+      bytes: 1_500_000,
+      triangles: 14_200,
+      animations: 3,
+    },
+  }));
+  await saveCapabilityOverrides(store, [
+    { id: '3d-asset', executor: { kind: 'script', scriptId: richScriptId } },
+  ]);
+
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const wrappedPhase1: any = {
+    call: async (name: string, args: any) => {
+      if (name === 'openmotion_capability_run' && args.capabilityId === 'sound-effects') {
+        return {
+          capabilityId: 'sound-effects',
+          asset: {
+            id: 'aud-coin',
+            name: 'Coin Ding',
+            modality: 'audio',
+            currentVersionId: 'v-coin',
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            versions: [
+              {
+                id: 'v-coin',
+                createdAt: Date.now(),
+                source: 'generated',
+                filename: 'coin.mp3',
+                mimeType: 'audio/mpeg',
+                bytes: 24_000,
+                sha256: 'abc',
+                duration: 1.8,
+                audioKind: 'sfx',
+                waveform: Array.from({ length: 64 }, (_, i) => (i * 7) % 100),
+                model: 'account:elevenlabs-sound-v3',
+                references: [],
+              },
+            ],
+          },
+        };
+      }
+      return phase1.call(name, args);
+    },
+  };
+
+  class RichMetaRpc {
+    onNotification: (msg: any) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) {
+      this.onNotification = onNotification;
+    }
+    async request(method: string) {
+      if (method === 'initialize') return {};
+      if (method === 'thread/start') return { thread: { id: 'thread-rich-meta' } };
+      if (method === 'turn/start') {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 701,
+            method: 'item/tool/call',
+            params: {
+              callId: 'rich-3d',
+              tool: 'openmotion_capability_run',
+              arguments: {
+                capabilityId: '3d-asset',
+                prompt: 'yellow duck 3D hero',
+                references: [{ assetId: refImg.id, versionId: refImg.currentVersionId }],
+              },
+            },
+          });
+        });
+        return { turn: { id: 'turn-rich-meta' } };
+      }
+      return {};
+    }
+    send(payload: any) {
+      if (payload.id === 701) {
+        queueMicrotask(() => {
+          this.onNotification({
+            id: 702,
+            method: 'item/tool/call',
+            params: {
+              callId: 'rich-audio',
+              tool: 'openmotion_capability_run',
+              arguments: { capabilityId: 'sound-effects', prompt: 'coin pickup' },
+            },
+          });
+        });
+      } else if (payload.id === 702) {
+        queueMicrotask(() => {
+          this.onNotification({
+            method: 'turn/completed',
+            params: { turn: { id: 'turn-rich-meta', status: 'completed' } },
+          });
+        });
+      }
+    }
+    close() {}
+  }
+
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/codex',
+    rpc: RichMetaRpc as unknown as typeof AssetAgentRpc,
+  });
+
+  try {
+    const chat = await service.create({ engine: 'codex', intent: 'game', permissionMode: 'auto' });
+    // Pre-populate 79 artifacts (30 workspace-file + 49 asset-image) to verify cap=80 evicts workspace-file first.
+    const existing = await service.get(chat.id);
+    for (let i = 1; i <= 30; i += 1) {
+      existing.artifacts.push({
+        id: `file:f-${i}`,
+        kind: 'workspace-file',
+        title: `file-${i}.js`,
+        createdAt: i,
+        updatedAt: i,
+      });
+    }
+    for (let i = 1; i <= 49; i += 1) {
+      existing.artifacts.push({
+        id: `asset:img-${i}:v1`,
+        kind: 'asset-image',
+        title: `Image ${i}`,
+        createdAt: 100 + i,
+        updatedAt: 100 + i,
+      });
+    }
+    await writeFile(
+      path.join(store.directory, 'super-agent', 'chats', `${chat.id}.json`),
+      JSON.stringify(existing, null, 2),
+    );
+
+    await service.start(chat.id, { requestId: 'req-rich-meta', mode: 'game', text: 'Create 3D duck and coin SFX' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => wrappedPhase1,
+    });
+    const done = await service.waitForChat(chat.id);
+    assert.equal(done.state, 'idle');
+
+    // Cap stays at 80 and evicts oldest workspace-file before touching existing media assets.
+    assert.equal(done.artifacts.length, 80);
+    assert.equal(done.artifacts.filter(a => a.kind === 'asset-image').length, 49);
+    assert.equal(done.artifacts.filter(a => a.kind === 'workspace-file').length, 29);
+
+    // 3D artifact carries reference image poster, size/geometry summary, and cleaned subtitle.
+    const modelArt = done.artifacts.find(a => a.kind === 'asset-3d');
+    assert.ok(modelArt);
+    assert.equal(modelArt.previewUrl, `/motion-api/assets/${encodeURIComponent(refImg.id)}/versions/${encodeURIComponent(refImg.currentVersionId)}/file`);
+    assert.equal(modelArt.subtitle, 'OpenDesign 3D');
+    assert.equal(modelArt.animationCount, 3);
+    assert.equal(modelArt.triangleCount, 14_200);
+    assert.ok((modelArt.sizeBytes ?? 0) > 0);
+
+    // Audio artifact carries durationSec, audioKind, and 24-bar downsampled waveform.
+    const audioArt = done.artifacts.find(a => a.kind === 'asset-audio');
+    assert.ok(audioArt);
+    assert.equal(audioArt.durationSec, 1.8);
+    assert.equal(audioArt.audioKind, 'sfx');
+    assert.equal(audioArt.waveform?.length, 24);
+  } finally {
+    unregisterCapabilityScriptExecutor(richScriptId);
+    await service.close();
   }
 }));

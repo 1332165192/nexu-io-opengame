@@ -846,12 +846,12 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
     expect(heroCards[0].textContent).toContain('右侧试玩中');
     expect(heroCards[0].getAttribute('data-portrait-cover')).toBe('true');
 
-    // Supporting media assets live in the quiet secondary strip below Hero (with cleaned model names)
-    const supportingRows = container.querySelectorAll('.om-sa-supporting-row');
-    expect(supportingRows).toHaveLength(2);
+    // Supporting media assets split into visual gallery cards and compact audio rows below Hero
+    expect(container.querySelectorAll('.om-sa-visual-card')).toHaveLength(1);
+    expect(container.querySelectorAll('.om-sa-audio-row')).toHaveLength(1);
     expect(container.querySelector('.om-sa-supporting-assets')?.textContent).toContain('配套素材（2）');
-    expect(container.querySelector('.om-sa-supporting-assets')?.textContent).toContain('GPT Image 2');
-    expect(container.querySelector('.om-sa-supporting-assets')?.textContent).toContain('Eleven Music v2');
+    expect(container.querySelector<HTMLButtonElement>('.om-sa-visual-card-trigger')?.title).toContain('GPT Image 2');
+    expect(container.querySelector<HTMLButtonElement>('.om-sa-audio-main')?.title).toContain('Eleven Music v2');
     expect(container.textContent).not.toContain('account:');
 
     // Deliverables come BEFORE subtle FilesChangedCard on creative turns
@@ -1358,34 +1358,40 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
       expect(container.textContent).toContain('Building 3D mesh… 45% · Yellow Duck 3D');
       expect(container.textContent).not.toContain('Waiting for media generation…');
 
-      // 2. Superseded failed attempt is de-emphasized and non-interactive (<div>, not <button>).
+      // 2. Superseded failed attempt is de-emphasized, non-interactive, and hides ambiguous generation timers.
       expect(cards[0]?.tagName).toBe('DIV');
       expect(cards[0]?.getAttribute('data-superseded')).toBe('true');
       expect(cards[0]?.textContent).toContain('Switched approach');
+      expect(cards[0]?.querySelector('.om-sa-live-media-timer')).toBeNull();
 
-      // 3. Running 3D card shows real stage + progress and stays non-interactive.
+      // 3. Running 3D card highlights stage + real numeric percentage + bottom progress bar and stays non-interactive.
       expect(cards[1]?.tagName).toBe('DIV');
-      expect(cards[1]?.textContent).toContain('Building 3D mesh… 45%');
+      expect(cards[1]?.textContent).toContain('Building 3D mesh…');
+      expect(cards[1]?.querySelector('.om-sa-live-media-percent')?.textContent).toBe('45%');
+      expect((cards[1]?.querySelector('.om-sa-live-media-progress-bar') as HTMLElement | null)?.style.width).toBe('45%');
 
-      // 4. Completed image card shows real thumbnail and opens artifact viewer on click.
+      // 4. Completed image card shows real thumbnail, omits generation timer, and opens artifact viewer on click.
       expect(cards[2]?.tagName).toBe('BUTTON');
+      expect(cards[2]?.querySelector('.om-sa-live-media-timer')).toBeNull();
       expect(cards[2]?.querySelector('img')?.getAttribute('src')).toBe('/motion-api/assets/img-1/versions/v1/file');
       await act(async () => {
         (cards[2] as HTMLButtonElement).click();
       });
       expect(onOpenArtifactId).toHaveBeenCalledWith('asset:img-1:v1');
 
-      // 5. Completed 3D card opens 3D model viewer on click.
+      // 5. Completed 3D card opens 3D model viewer on click and omits generation timer.
       onOpenArtifactId.mockClear();
       expect(cards[3]?.tagName).toBe('BUTTON');
+      expect(cards[3]?.querySelector('.om-sa-live-media-timer')).toBeNull();
       await act(async () => {
         (cards[3] as HTMLButtonElement).click();
       });
       expect(onOpenArtifactId).toHaveBeenCalledWith('asset:glb-1:v1');
 
-      // 6. Completed audio card plays inline without hijacking the right viewer pane.
+      // 6. Completed audio card omits generation timer (never misleading as audio duration) and plays inline without hijacking viewer.
       onOpenArtifactId.mockClear();
       expect(cards[4]?.tagName).toBe('BUTTON');
+      expect(cards[4]?.querySelector('.om-sa-live-media-timer')).toBeNull();
       await act(async () => {
         (cards[4] as HTMLButtonElement).click();
       });
@@ -1446,12 +1452,108 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
       });
 
       expect(container.querySelector('.om-sa-live-media-shelf')).toBeNull();
-      const supportingRow = container.querySelector('.om-sa-supporting-row');
-      expect(supportingRow).toBeTruthy();
-      expect(supportingRow?.textContent).toContain('Rubber Duck Model');
+      const card3d = container.querySelector('.om-sa-visual-card[data-kind="asset-3d"]');
+      expect(card3d).toBeTruthy();
+      expect(card3d?.textContent).toContain('Rubber Duck Model');
+      expect(card3d?.textContent).toContain('3D');
     } finally {
       audioPlaySpy.mockRestore();
       audioPauseSpy.mockRestore();
     }
+  });
+
+  it('folds earlier completed/superseded live media jobs when a turn generates many assets while keeping active jobs pinned', async () => {
+    const now = Date.now();
+    const manyJobsChat: SuperAgentChat = {
+      id: 'chat-many-live-jobs',
+      title: 'Many Assets Turn',
+      intent: 'game',
+      engine: 'codex',
+      model: 'default',
+      permissionMode: 'auto',
+      state: 'running',
+      createdAt: now - 60_000,
+      updatedAt: now,
+      turnActivity: {
+        phase: 'tool',
+        activeToolName: 'openmotion_capability_run',
+        startedAt: now - 60_000,
+        updatedAt: now,
+        liveMediaJobs: [
+          {
+            id: 'superseded-fail',
+            modality: 'image',
+            title: 'Old Attempt',
+            state: 'failed',
+            stage: 'failed',
+            superseded: true,
+            startedAt: now - 55_000,
+            updatedAt: now - 50_000,
+            finishedAt: now - 50_000,
+          },
+          ...Array.from({ length: 6 }, (_, i) => ({
+            id: `done-${i + 1}`,
+            modality: (i % 2 === 0 ? 'image' : 'audio') as 'image' | 'audio',
+            title: `Finished Asset ${i + 1}`,
+            state: 'completed' as const,
+            stage: 'completed',
+            artifactId: `asset:a-${i + 1}:v1`,
+            previewUrl: `/motion-api/assets/a-${i + 1}/versions/v1/file`,
+            startedAt: now - (45 - i * 5) * 1000,
+            updatedAt: now - (40 - i * 5) * 1000,
+            finishedAt: now - (40 - i * 5) * 1000,
+          })),
+          {
+            id: 'active-3d',
+            modality: '3d',
+            title: 'Hero Boss 3D',
+            state: 'running',
+            stage: 'rig',
+            progress: 60,
+            startedAt: now - 10_000,
+            updatedAt: now,
+          },
+        ],
+      },
+      messages: [
+        { id: 'u1', role: 'user', text: 'Build a rich 3D boss rush game', createdAt: now - 60_000 },
+      ],
+      artifacts: [],
+      approvals: [],
+    };
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <ExecutionTimeline
+            chat={manyJobsChat}
+            busy
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onApprove={vi.fn()}
+            onCopyText={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    // Primary shelf pins active 3D job + 3 most recent completed jobs = 4 visible
+    const primaryCards = container.querySelectorAll('.om-sa-live-media-shelf-wrap > .om-sa-live-media-shelf .om-sa-live-media-card');
+    expect(primaryCards).toHaveLength(4);
+    expect(primaryCards[0].textContent).toContain('Hero Boss 3D');
+
+    // Remaining 3 earlier completed + 1 superseded failed = 4 folded behind toggle
+    const toggleBtn = container.querySelector<HTMLButtonElement>('.om-sa-live-media-fold-toggle')!;
+    expect(toggleBtn.textContent).toContain('4 earlier assets completed');
+    expect(container.querySelector('.om-sa-live-media-shelf--settled')).toBeNull();
+
+    await act(async () => toggleBtn.click());
+    expect(container.querySelectorAll('.om-sa-live-media-shelf--settled .om-sa-live-media-card')).toHaveLength(4);
   });
 });

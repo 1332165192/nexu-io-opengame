@@ -1,8 +1,6 @@
-import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
-import { IconButton } from 'open-design-ui/icon-button';
 import { detectGameAssetPreview } from '../../../shared/game-asset-preview';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { DesignExportFormat } from '../../../shared/design-project';
 import { gameGenreLabels, type GameGenre } from '../../../shared/game-contract';
 import { isPlayableAdArtifact, type SuperAgentArtifact } from '../../../shared/super-agent';
@@ -71,7 +69,7 @@ export function artifactDeliverableMeta(artifact: SuperAgentArtifact): ArtifactD
       };
     case 'asset-3d':
       return {
-        icon: 'stack-line',
+        icon: 'box-3-line',
         tone: 'agent',
         typeLabel: '3D',
         primaryActionLabel: 'Preview',
@@ -80,7 +78,7 @@ export function artifactDeliverableMeta(artifact: SuperAgentArtifact): ArtifactD
     case 'workspace-file': {
       const kind = detectGameAssetPreview(artifact.filePath ?? artifact.title);
       return {
-        icon: kind === 'glb' || kind === 'model' ? 'stack-line' : 'file-line',
+        icon: kind === 'glb' || kind === 'model' ? 'box-3-line' : 'file-line',
         tone: 'agent',
         typeLabel: kind === 'glb' || kind === 'model' ? '3D' : 'File',
         primaryActionLabel: 'Preview',
@@ -170,6 +168,7 @@ const RAW_ARTIFACT_SUBTITLES = new Set([
   'video',
   'image',
   'audio',
+  '3d',
   'brand-kit',
   'design-project',
   'motion-project',
@@ -180,9 +179,9 @@ const RAW_ARTIFACT_SUBTITLES = new Set([
 ]);
 
 const MODEL_ROUTING_PREFIX_RE = /^(?:account|opendesign|cloud|fal|atlascloud|openai|google|bytedance|elevenlabs|minimax|kling|runway|luma|vidu|suno|codex|custom|script|service):/i;
-const INLINE_AUDIO_EVENT = 'om-sa-inline-audio-play';
+export const INLINE_AUDIO_EVENT = 'om-sa-inline-audio-play';
 
-function cleanArtifactModelPart(raw: string): string {
+export function cleanArtifactModelPart(raw: string): string {
   const stripped = raw.replace(/^(?:script|service):/i, '');
   const display = modelDisplayLabel(undefined, stripped) ?? stripped;
   return display
@@ -196,7 +195,7 @@ function cleanArtifactModelPart(raw: string): string {
     .replace(/\bV(\d)/g, 'v$1');
 }
 
-function formatAudioClock(seconds: number): string {
+export function formatAudioClock(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
   const total = Math.floor(seconds);
   const mins = Math.floor(total / 60);
@@ -204,7 +203,7 @@ function formatAudioClock(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-function formatArtifactSubDetail(rawSub: string, t: (key: string) => string): string {
+export function formatArtifactSubDetail(rawSub: string, t: (key: string) => string): string {
   if (!rawSub) return '';
   const parts = rawSub
     .split('·')
@@ -221,7 +220,7 @@ function formatArtifactSubDetail(rawSub: string, t: (key: string) => string): st
   return parts.join(' · ');
 }
 
-function safeFilenameSlug(title: string, fallback: string): string {
+export function safeFilenameSlug(title: string, fallback: string): string {
   const cleaned = title
     .toLowerCase()
     .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-')
@@ -230,7 +229,7 @@ function safeFilenameSlug(title: string, fallback: string): string {
   return cleaned || fallback;
 }
 
-function appendDownloadParam(rawUrl: string): string {
+export function appendDownloadParam(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl, window.location.origin);
     if (!parsed.searchParams.has('download')) {
@@ -244,7 +243,7 @@ function appendDownloadParam(rawUrl: string): string {
   }
 }
 
-async function triggerFetchDownload(url: string, fallbackFilename: string): Promise<string> {
+export async function triggerFetchDownload(url: string, fallbackFilename: string): Promise<string> {
   const res = await fetch(url);
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
@@ -812,293 +811,5 @@ export function ArtifactDeliverableCard({
         </>
       )}
     </div>
-  );
-}
-
-export type SupportingAssetRowProps = {
-  artifact: SuperAgentArtifact;
-  onOpenArtifactId: (artifactId: string) => void;
-  onNotify?: (message: string, tone?: 'info' | 'error') => void;
-  onOpenInAssets?: (assetId: string, versionId?: string) => void;
-};
-
-/**
- * Compact secondary row for supporting media assets (background art, BGM, clips)
- * generated alongside a primary project deliverable. Audio plays inline and images
- * open in a lightweight lightbox so neither interrupts the active right-hand Viewer.
- */
-export function SupportingAssetRow({
-  artifact,
-  onOpenArtifactId,
-  onNotify,
-  onOpenInAssets,
-}: SupportingAssetRowProps) {
-  const { t } = useI18n();
-  const [downloadBusy, setDownloadBusy] = useState(false);
-  const [thumbFailed, setThumbFailed] = useState(false);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [audioPlaying, setAudioPlaying] = useState(false);
-  const [audioTime, setAudioTime] = useState(0);
-  const [audioDuration, setAudioDuration] = useState(0);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-
-  const meta = artifactDeliverableMeta(artifact);
-  const rawSub = (artifact.subtitle ?? '').trim();
-  const subDetail = formatArtifactSubDetail(rawSub, t);
-  const subtitleText = subDetail ? `${t(meta.typeLabel)} · ${subDetail}` : t(meta.typeLabel);
-  const isAudio = artifact.kind === 'asset-audio' && Boolean(artifact.url);
-  const isImage = artifact.kind === 'asset-image' && Boolean(artifact.url);
-  const thumbUrl = isImage && !thumbFailed ? artifact.url! : null;
-  const mediaDownloadUrl = artifact.downloadUrl || (artifact.url ? appendDownloadParam(artifact.url) : undefined);
-
-  useEffect(() => {
-    if (!isAudio) return;
-    const el = audioRef.current;
-    const onOtherPlay = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      const target = audioRef.current ?? el;
-      if (detail !== artifact.id && target && !target.paused) {
-        target.pause();
-      }
-    };
-    window.addEventListener(INLINE_AUDIO_EVENT, onOtherPlay);
-    return () => {
-      window.removeEventListener(INLINE_AUDIO_EVENT, onOtherPlay);
-      (audioRef.current ?? el)?.pause();
-    };
-  }, [artifact.id, isAudio]);
-
-  const toggleInlineAudio = async () => {
-    const el = audioRef.current;
-    if (!el) {
-      onOpenArtifactId(artifact.id);
-      return;
-    }
-    if (!el.paused) {
-      el.pause();
-      return;
-    }
-    window.dispatchEvent(new CustomEvent<string>(INLINE_AUDIO_EVENT, { detail: artifact.id }));
-    try {
-      await el.play();
-    } catch {
-      onOpenArtifactId(artifact.id);
-    }
-  };
-
-  const handlePrimaryClick = () => {
-    if (isAudio) {
-      void toggleInlineAudio();
-      return;
-    }
-    if (isImage) {
-      setLightboxOpen(true);
-      return;
-    }
-    onOpenArtifactId(artifact.id);
-  };
-
-  const handleDownload = async () => {
-    if (!mediaDownloadUrl || downloadBusy) return;
-    setDownloadBusy(true);
-    try {
-      const ext = artifact.kind === 'asset-video'
-        ? 'mp4'
-        : artifact.kind === 'asset-audio'
-          ? 'mp3'
-          : artifact.kind === 'asset-3d'
-            ? 'glb'
-            : 'png';
-      const filename = await triggerFetchDownload(mediaDownloadUrl, `${safeFilenameSlug(artifact.title, artifact.id)}.${ext}`);
-      onNotify?.(t('Downloaded {name}', { name: filename }), 'info');
-    } catch (error) {
-      onNotify?.(error instanceof Error ? error.message : t('Download failed'), 'error');
-    } finally {
-      setDownloadBusy(false);
-    }
-  };
-
-  const progressPct = audioDuration > 0 ? Math.min(100, Math.max(0, (audioTime / audioDuration) * 100)) : 0;
-  const showInlinePlayerProgress = isAudio && (audioPlaying || audioTime > 0);
-
-  return (
-    <>
-      <div
-        className="om-sa-supporting-row"
-        data-kind={artifact.kind}
-        data-playing={audioPlaying || undefined}
-      >
-        {isAudio && (
-          <audio
-            ref={audioRef}
-            src={artifact.url}
-            preload="none"
-            onPlay={() => setAudioPlaying(true)}
-            onPause={() => setAudioPlaying(false)}
-            onEnded={() => {
-              setAudioPlaying(false);
-              setAudioTime(0);
-            }}
-            onLoadedMetadata={event => {
-              const dur = event.currentTarget.duration;
-              if (Number.isFinite(dur) && dur > 0) setAudioDuration(dur);
-            }}
-            onTimeUpdate={event => {
-              setAudioTime(event.currentTarget.currentTime);
-              const dur = event.currentTarget.duration;
-              if (Number.isFinite(dur) && dur > 0) setAudioDuration(dur);
-            }}
-          />
-        )}
-
-        <Button
-          variant="plain"
-          type="button"
-          className="om-sa-supporting-main"
-          aria-label={isAudio ? (audioPlaying ? t('Pause') : t('Play')) : t(meta.primaryActionLabel)}
-          onClick={handlePrimaryClick}
-        >
-          <span className="om-sa-supporting-thumb-wrap" data-tone={meta.tone} aria-hidden="true">
-            {thumbUrl ? (
-              <img
-                className="om-sa-supporting-thumb"
-                src={thumbUrl}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onError={() => setThumbFailed(true)}
-              />
-            ) : isAudio ? (
-              <RemixIcon name={audioPlaying ? 'pause-fill' : 'play-fill'} size={15} />
-            ) : (
-              <RemixIcon name={meta.icon} size={16} />
-            )}
-          </span>
-          <span className="om-sa-supporting-meta">
-            <strong title={artifact.title}>{artifact.title}</strong>
-            {showInlinePlayerProgress ? (
-              <span className="om-sa-supporting-audio-bar">
-                <span className="om-sa-supporting-audio-track" aria-hidden="true">
-                  <span className="om-sa-supporting-audio-fill" style={{ width: `${progressPct}%` }} />
-                </span>
-                <span className="om-sa-supporting-audio-time">
-                  {formatAudioClock(audioTime)}
-                  {audioDuration > 0 ? ` / ${formatAudioClock(audioDuration)}` : ''}
-                </span>
-              </span>
-            ) : (
-              <small title={subtitleText}>{subtitleText}</small>
-            )}
-          </span>
-        </Button>
-
-        <div className="om-sa-supporting-actions" role="group" aria-label={t('Artifact actions')}>
-          {isImage && (
-            <IconButton
-              variant="ghost"
-              className="om-sa-supporting-icon-btn"
-              aria-label={t('Preview')}
-              title={t('Preview')}
-              onClick={() => setLightboxOpen(true)}
-              icon={<RemixIcon name="eye-line" size={14} />}
-            />
-          )}
-          {mediaDownloadUrl && (
-            <IconButton
-              variant="ghost"
-              className="om-sa-supporting-icon-btn"
-              aria-label={t('Download')}
-              title={t('Download')}
-              disabled={downloadBusy}
-              onClick={() => void handleDownload()}
-              icon={
-                <RemixIcon
-                  name={downloadBusy ? 'loader-4-line' : 'download-2-line'}
-                  size={14}
-                  className={downloadBusy ? 'om-sa-deliverable-spin' : undefined}
-                />
-              }
-            />
-          )}
-          {artifact.assetId && onOpenInAssets && (
-            <IconButton
-              variant="ghost"
-              className="om-sa-supporting-icon-btn"
-              aria-label={t('Open in Assets')}
-              title={t('Open in Assets')}
-              onClick={() => onOpenInAssets(artifact.assetId!, artifact.versionId)}
-              icon={<RemixIcon name="folder-open-line" size={14} />}
-            />
-          )}
-        </div>
-      </div>
-
-      {isImage && (
-        <Dialog.Root open={lightboxOpen} onOpenChange={setLightboxOpen}>
-          <Dialog.Portal>
-            <Dialog.Backdrop className="om-sa-lightbox-backdrop" />
-            <Dialog.Popup className="om-sa-lightbox-popup" aria-label={artifact.title}>
-              <div className="om-sa-lightbox-head">
-                <div className="om-sa-lightbox-title">
-                  <Dialog.Title className="om-sa-lightbox-heading">{artifact.title}</Dialog.Title>
-                  <span className="om-sa-lightbox-sub">{subtitleText}</span>
-                </div>
-                <div className="om-sa-lightbox-actions">
-                  {mediaDownloadUrl && (
-                    <Button
-                      variant="plain"
-                      type="button"
-                      className="om-sa-deliverable-btn"
-                      disabled={downloadBusy}
-                      onClick={() => void handleDownload()}
-                    >
-                      <RemixIcon name={downloadBusy ? 'loader-4-line' : 'download-2-line'} size={13} className={downloadBusy ? 'om-sa-deliverable-spin' : undefined} />
-                      <span>{t('Download')}</span>
-                    </Button>
-                  )}
-                  {artifact.assetId && onOpenInAssets && (
-                    <Button
-                      variant="plain"
-                      type="button"
-                      className="om-sa-deliverable-btn"
-                      onClick={() => {
-                        setLightboxOpen(false);
-                        onOpenInAssets(artifact.assetId!, artifact.versionId);
-                      }}
-                    >
-                      <RemixIcon name="folder-open-line" size={13} />
-                      <span>{t('Open in Assets')}</span>
-                    </Button>
-                  )}
-                  <Button
-                    variant="plain"
-                    type="button"
-                    className="om-sa-deliverable-btn"
-                    onClick={() => {
-                      setLightboxOpen(false);
-                      onOpenArtifactId(artifact.id);
-                    }}
-                  >
-                    <RemixIcon name="external-link-line" size={13} />
-                    <span>{t('Open in Viewer')}</span>
-                  </Button>
-                  <IconButton
-                    variant="ghost"
-                    className="om-sa-supporting-icon-btn"
-                    aria-label={t('Close preview')}
-                    title={t('Close preview')}
-                    onClick={() => setLightboxOpen(false)}
-                    icon={<RemixIcon name="close-line" size={16} />}
-                  />
-                </div>
-              </div>
-              <div className="om-sa-lightbox-stage">
-                <img className="om-sa-lightbox-img" src={artifact.url} alt={artifact.title} />
-              </div>
-            </Dialog.Popup>
-          </Dialog.Portal>
-        </Dialog.Root>
-      )}
-    </>
   );
 }

@@ -1,3 +1,4 @@
+import type { AudioKind } from './audio-kind.ts';
 import type { BrowserPickedElement, BrowserRect } from './browser.ts';
 import { findDesignScenario, type DesignScenarioId } from './design-project.ts';
 import type { ProviderSetupEntry } from './workspace-url.ts';
@@ -247,6 +248,17 @@ export type SuperAgentArtifact = {
   filePath?: string;
   rootKey?: string;
   sizeBytes?: number;
+  width?: number;
+  height?: number;
+  durationSec?: number;
+  /** Compact amplitude bars (0..100) for inline supporting audio previews. */
+  waveform?: number[];
+  audioKind?: AudioKind;
+  /** True when an image asset was generated with an explicit transparent background. */
+  transparent?: boolean;
+  /** Optional 3D mesh summary extracted from GLB metadata. */
+  animationCount?: number;
+  triangleCount?: number;
   createdAt: number;
   updatedAt: number;
   /** Monotonic timestamp bumped when an artifact is explicitly presented/opened in the Artifact Viewer. */
