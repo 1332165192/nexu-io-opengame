@@ -74,6 +74,28 @@ export function reportGameSearch(searchId: string, query: string, resultCount: n
   });
 }
 
+type Leaderboard = { id: NonNullable<Click['leaderboard_id']>; data: NonNullable<Click['leaderboard_data']> };
+
+/** One leaderboard column became visible (at least half on screen for a second); reported once per column per visit. */
+export function reportLeaderboardShown(board: Leaderboard) {
+  send('surface_view', { ...studio, area: 'game_leaderboard', element: 'leaderboard', leaderboard_id: board.id, leaderboard_data: board.data });
+}
+
+/** A game opened from a leaderboard; `position` is its 1-based rank in that column. */
+export function reportLeaderboardClick(board: Leaderboard, rank: number, game: GameCard) {
+  send('ui_click', { ...studio, area: 'game_leaderboard', element: 'open_game', leaderboard_id: board.id, leaderboard_data: board.data, position: rank, ...gameFields(game) });
+}
+
+/** The Leaderboards tab of Discover templates was opened; reported once each time the tab is shown. */
+export function reportLeaderboardTabShown() {
+  send('surface_view', { ...studio, area: 'game_leaderboard', element: 'library' });
+}
+
+/** A board chip above the leaderboards was pressed to jump to that board. */
+export function reportLeaderboardChipClick(board: Leaderboard) {
+  send('ui_click', { ...studio, area: 'game_leaderboard', element: 'collection_tab', leaderboard_id: board.id, leaderboard_data: board.data });
+}
+
 /** The earnings news block in game info became visible; counts only, never names, amounts or links. */
 export function reportGameNewsShown(game: GameCard, itemCount: number, sample: boolean) {
   send('surface_view', { ...studio, area: 'game_news', element: 'news', ...gameFields(game), news_item_count: itemCount, news_sample: sample });
