@@ -2022,8 +2022,8 @@ export function ModeResourceShowcase({
                   }
                 }}
               >
-                {id === 'top-earning' && <RemixIcon name="sparkling-fill" size={12} />}
-                {id === 'leaderboard' && <RemixIcon name="money-cny-circle-fill" size={14} />}
+                {id === 'top-earning' && <RemixIcon name="money-cny-circle-fill" size={14} />}
+                {id === 'leaderboard' && <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>}
                 <span>{id === 'top-earning' ? TOP_EARNING_TAG : t(label)}</span>
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>

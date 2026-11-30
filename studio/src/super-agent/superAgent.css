@@ -6281,15 +6281,25 @@
   color: var(--motion-warning);
 }
 
-/* A selected featured tab uses the same neutral selected surface as every other tab; only its icon keeps the accent. */
 .om-sa-showcase-tab[data-featured][data-active],
 :root[data-motion-ui][data-motion-studio] .om-sa-showcase-tab[data-featured][data-active]:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--motion-text) 10%, transparent);
-  color: var(--motion-text);
+  background: linear-gradient(135deg, var(--motion-warning), var(--motion-danger));
+  color: var(--motion-bg);
+  box-shadow: var(--motion-shadow-sm);
 }
 
-.om-sa-showcase-tab[data-featured] svg {
-  color: var(--motion-warning);
+/* Ranking icon: three bars with a small sparkle in the top corner. */
+.om-sa-tab-rank-icon {
+  position: relative;
+  display: inline-grid;
+  width: 15px;
+  height: 15px;
+}
+
+.om-sa-tab-rank-icon > svg:last-child {
+  position: absolute;
+  top: -2px;
+  left: -2px;
 }
 
 .om-sa-showcase-tab[data-featured] .om-sa-tab-count {
