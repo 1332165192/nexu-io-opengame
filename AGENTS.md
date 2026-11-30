@@ -77,6 +77,8 @@ Keep technical identifiers needed for setup, supported agent/model names and exp
 
 Use an inline link for a chat reference whose only action opens a file or website. Follow the [UI craft checklist](docs/design-system.md#ui-craft-and-anti-patterns-checklist) for link sizing and preview selection feedback.
 
+Chat links to recognized application routes must navigate within the current app and preserve a return path to the conversation. Do not open Settings or other app pages in the artifact browser. Preserve the current shell presentation instead of applying embed flags from generated handoff links; keep external sites and resource files on their existing preview paths.
+
 Check the [component library registry and contribution guide](packages/open-design-ui/README.md) before adding a shared Studio control. Use the listed source import and update the live example when its recommended usage or behavior changes.
 
 Record an exercised Studio consumer and an explicit adoption decision for each registered control. Follow the [contribution steps](packages/open-design-ui/README.md#contribute-a-control) when deciding whether to enforce reuse.
