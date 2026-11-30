@@ -74,10 +74,10 @@ Inspect every generated image visually and regenerate immediately if **any** ite
 
 ### Step 4: Export WebP (Repo Mode or CMS Mode) & render QA sheet
 
-Use the bundled helper script (`sharp`-backed, zero extra dependencies):
+Use the bundled helper script (requires the workspace `sharp` module installed via `npm ci` without `--omit=optional`; honors `game.json.cover` in repo mode and detects hosted URLs):
 
 ```bash
-# Mode A — Write directly into a local repository template (auto-reads orientation from game.json)
+# Mode A — Write directly to the local cover path declared in game.json (defaults to cover.webp)
 node .agents/skills/opengame-template-cover/scripts/export-cover.mjs export \
   --input /path/to/generated.jpg \
   --template catch-goose-3d
