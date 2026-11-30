@@ -11,7 +11,7 @@ This guide installs the `nexu-io/opengame` checkout and connects its game tools 
 
 ## Install the main OpenGame Skill
 
-The official `opengame` Skill is required before cloning the application, starting Studio or configuring MCP. If the selected agent already has `opengame` installed from `nexu-io/opengame` in the intended profile or project, reuse that installation and continue to [Install and build](#install-and-build). If a different source owns the same Skill name in that scope, stop and report the conflict before running the install command.
+When an agent will drive OpenGame, install the official `opengame` Skill in its scope before the agent clones the application, starts Studio, or configures MCP. Browsing and playing bundled games without an agent can skip this section. If the selected agent already has `opengame` installed from `nexu-io/opengame` in the intended profile or project, reuse that installation and continue to [Install and build](#install-and-build). If a different source owns the same Skill name in that scope, stop and report the conflict before running the install command.
 
 For a fresh setup, install the Skill from the lightweight `skills` branch:
 
