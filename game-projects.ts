@@ -26,6 +26,8 @@ import { lfsPointer } from './shared/repository-template-catalog.ts';
 import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameHandoff, type GameRemixOptions, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { isGameCatalogListId } from './shared/game-tools.ts';
+import { lookupCommunityShowcaseDetail } from './shared/community-games.ts';
 
 const templatesRoot = fileURLToPath(new URL('./templates/games/', import.meta.url));
 const kitsRoot = fileURLToPath(new URL('./templates/game-kits/', import.meta.url));
@@ -1172,7 +1174,7 @@ export class GameProjects {
     const card = await this.locateCard(id);
     if (card.source !== 'template') {
       return {
-        id,
+        id: card.resolvedId,
         phase: 'cached',
         downloadedBytes: 0,
         totalBytes: 0,
@@ -1181,13 +1183,13 @@ export class GameProjects {
         cached: true,
       };
     }
-    return this.hosted.getStatus(id);
+    return this.hosted.getStatus(card.resolvedId);
   }
   /** Abort and clear any active or failed bundle download so the next request starts fresh. */
   async resetLoad(id: string): Promise<boolean> {
     const card = await this.locateCard(id);
     if (card.source !== 'template') return false;
-    return this.hosted.resetDownload(id);
+    return this.hosted.resetDownload(card.resolvedId);
   }
   /** Queue a template id for bounded non-blocking background materialization. */
   prewarm(id: string): void {
@@ -1237,26 +1239,31 @@ export class GameProjects {
   }
   private async locateCard(id: string, mineOnly = false) {
     idPart(id);
+    const lower = id.toLowerCase();
+    const templateCandidates = lower !== id ? [lower, id] : [id];
     for (const [root, source] of [[this.root, 'mine'], [this.templates, 'template']] as const) {
-      if (source === 'template' && (mineOnly || !isListedGameTemplate(id))) continue;
-      const dir = path.join(root, id);
-      try { await safeFile(dir, 'game.json'); return { dir, source }; }
-      catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+      if (source === 'template' && mineOnly) continue;
+      for (const candidate of source === 'template' ? templateCandidates : [id]) {
+        if (source === 'template' && !isListedGameTemplate(candidate)) continue;
+        const dir = path.join(root, candidate);
+        try { await safeFile(dir, 'game.json'); return { dir, source, resolvedId: candidate }; }
+        catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+      }
     }
     throw new GameError('Game not found', 404, 'GAME_NOT_FOUND', false);
   }
   async locate(id: string, mineOnly = false) {
     const card = await this.locateCard(id, mineOnly);
-    return card.source === 'template' ? { ...card, dir: await this.hosted.directory(id, card.dir) } : card;
+    return card.source === 'template' ? { ...card, dir: await this.hosted.directory(card.resolvedId, card.dir) } : card;
   }
   async get(id: string): Promise<GameCard> {
     await this.ensureStorage();
-    const { dir, source } = await this.locateCard(id);
+    const { dir, source, resolvedId } = await this.locateCard(id);
     const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
-    const viewer = (Object.hasOwn(state, id) ? state[id] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
-    const trailer=await this.readTrailer(id);
-    return { ...stored, ...(trailer?{trailer}:{}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${id}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id, source, playUrl: `/api/games/${id}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
+    const viewer = (Object.hasOwn(state, resolvedId) ? state[resolvedId] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
+    const trailer=await this.readTrailer(resolvedId);
+    return { ...stored, ...(trailer?{trailer}:{}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${resolvedId}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id: resolvedId, source, playUrl: `/api/games/${resolvedId}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
   }
   async catalog(): Promise<GameCatalog> {
     const games: GameCard[] = [], issues: GameCatalogIssue[] = [];
@@ -1376,13 +1383,13 @@ export class GameProjects {
     return { gameId: id, status: game.status, agentInstruction: instruction(game, brief, Boolean(stored.remixOf), templateContext) };
   }
   async interact(id: string, kind: 'play'|'reaction'|'favorite', value?: unknown) { return this.mutate(async () => {
-    await this.get(id);
+    const game = await this.get(id);
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
-    const viewer = (Object.hasOwn(state, id) ? state[id] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
+    const viewer = (Object.hasOwn(state, game.id) ? state[game.id] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
     if (kind === 'play') viewer.plays++;
     if (kind === 'reaction') { if (value !== -1 && value !== 0 && value !== 1) throw new GameError('reaction must be -1, 0 or 1'); viewer.reaction = value; }
     if (kind === 'favorite') { if (typeof value !== 'boolean') throw new GameError('favorite must be boolean'); viewer.favorite = value; }
-    state[id] = viewer; await saveJson(path.join(this.root, '.state.json'), state); return this.get(id);
+    state[game.id] = viewer; await saveJson(path.join(this.root, '.state.json'), state); return this.get(game.id);
   }); }
   async delete(id: string) { return this.mutate(async () => {
     const { dir } = await this.locate(id, true); await rm(dir, { recursive: true });
@@ -1442,12 +1449,38 @@ export class GameProjects {
     };
   }
   async detail(id: string) {
-    const game = await this.get(id);
-    const { dir } = await this.locate(id);
+    let card: { dir: string; source: 'mine' | 'template'; resolvedId: string };
+    try {
+      card = await this.locateCard(id);
+    } catch (error) {
+      if (error instanceof GameError && error.code === 'GAME_NOT_FOUND') {
+        const communityDetail = lookupCommunityShowcaseDetail(id);
+        if (communityDetail) return communityDetail;
+      }
+      throw error;
+    }
+    const game = await this.get(card.resolvedId);
+    let dir = card.dir;
+    let bundleReady = true;
+    let bundleError: string | undefined;
+    if (card.source === 'template') {
+      try {
+        dir = await this.hosted.directory(card.resolvedId, card.dir);
+      } catch (error) {
+        // Keep read-only inspection working when a hosted template bundle cannot be downloaded right now.
+        bundleReady = false;
+        bundleError = error instanceof Error ? error.message : String(error);
+      }
+    }
     const files = await inventory(dir);
     const hasLogicFile = files.some(file => file.path === 'logic.js');
-    const hasLogicModule = hasLogicFile ? (await this.inspectLogicModule(id, dir, game)).hasLogicModule : false;
-    return { ...game, hasLogicModule, files };
+    const hasLogicModule = hasLogicFile ? (await this.inspectLogicModule(card.resolvedId, dir, game)).hasLogicModule : false;
+    return {
+      ...game,
+      hasLogicModule,
+      files,
+      ...(!bundleReady ? { bundleReady: false, bundleError } : {}),
+    };
   }
   async exportZip(id: string): Promise<{ filename: string; data: Buffer }> {
     const offlineServeScript = `import http from 'node:http';
@@ -1812,9 +1845,9 @@ server.listen(port, '127.0.0.1', () => {
   }
   private async trailerStorage(id:string,create=false) {
     const located=await this.locateCard(id),workspace=path.dirname(this.root);
-    const root=located.source==='mine'?located.dir:path.join(workspace,'game-trailers',id);
+    const root=located.source==='mine'?located.dir:path.join(workspace,'game-trailers',located.resolvedId);
     if(create){
-      await safeFile(located.source==='mine'?root:workspace,located.source==='mine'?'trailer/job.json':`game-trailers/${id}/trailer/job.json`,true);
+      await safeFile(located.source==='mine'?root:workspace,located.source==='mine'?'trailer/job.json':`game-trailers/${located.resolvedId}/trailer/job.json`,true);
       await mkdir(path.join(root,'trailer'),{recursive:true});
     }
     return root;
@@ -2266,9 +2299,9 @@ server.listen(port, '127.0.0.1', () => {
     if (relative.toLowerCase() === 'game.json' || relative.toLowerCase()==='trailer/job.json' || isPublishRecord(relative)) throw new GameError('Private game metadata', 404);
     const card = await this.locateCard(id);
     const cachedTemplateDir = card.source === 'template' ? this.hosted.cachedDirectory(card.dir) : undefined;
-    const root = relative.startsWith('trailer/') ? await this.trailerStorage(id)
+    const root = relative.startsWith('trailer/') ? await this.trailerStorage(card.resolvedId)
       : card.source === 'template' && relative === 'index.html'
-        ? await this.runForegroundTemplateDownload(() => this.hosted.directory(id, card.dir))
+        ? await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir))
         : cachedTemplateDir ?? card.dir;
     let file: string;
     try { file = await safeFile(root, relative); }
@@ -2285,15 +2318,15 @@ server.listen(port, '127.0.0.1', () => {
         this.hosted.invalidateCachedDirectory(card.dir);
       }
       file = await safeFile(
-        await this.runForegroundTemplateDownload(() => this.hosted.directory(id, card.dir)),
+        await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir)),
         relative,
       );
     }
     let data = await readFile(file);
     if (card.source === 'template' && root === card.dir && lfsPointer(data)) {
-      const directory = await this.runForegroundTemplateDownload(() => this.hosted.directory(id, card.dir));
+      const directory = await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir));
       data = await readFile(await safeFile(directory, relative));
-      if (lfsPointer(data)) throw new GameError(`Missing Git LFS data for ${id}/${relative}`, 503);
+      if (lfsPointer(data)) throw new GameError(`Missing Git LFS data for ${card.resolvedId}/${relative}`, 503);
     }
     return { data, mime: mime[path.extname(file).toLowerCase()] ?? 'application/octet-stream' };
   }
@@ -2378,7 +2411,10 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
   const service = gameProjectsFor(workspace, runtimeRoot);
   switch (name.replace(/^(?:openmotion|motion)_game_/,'')) {
     case 'create': return createSinglePlayerGame(service, args?.brief ?? args);
-    case 'get': return service.detail(args.id);
+    case 'get': {
+      const targetId = typeof args?.id === 'string' ? args.id.trim() : '';
+      return isGameCatalogListId(targetId) ? service.catalog() : service.detail(targetId);
+    }
     case 'read_file': return service.read(args.id,args.path);
     case 'write_files':
       assertSinglePlayerAuthoring((await service.get(args.id)).multiplayer);

@@ -66,7 +66,7 @@ import {
   type GameAudioPref,
 } from '../motion/game/gameAudioPref';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
-import { reportGameClick } from '../motion/game/gameTracking';
+import { reportGameAction, reportGameClick, reportGameDetailShown } from '../motion/game/gameTracking';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
@@ -1407,6 +1407,31 @@ function GameProjectArtifactView({
     return () => window.removeEventListener('message', onMessage);
   }, [effectiveMode, isExternalGame, bridge.iframeRef, syncAudioState]);
 
+  const resolvedFeedGame =
+    (gameFeed?.currentGame && (gameFeed.currentGame.id === projectId || artifact.id === `game:${gameFeed.currentGame.id}`)
+      ? gameFeed.currentGame
+      : null)
+    ?? gameMeta
+    ?? bundledMatch
+    ?? communityMatch
+    ?? null;
+  const detailReportedIdRef = useRef<string | null>(null);
+  const playReportedKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!resolvedFeedGame) return;
+    if (detailReportedIdRef.current === resolvedFeedGame.id) return;
+    detailReportedIdRef.current = resolvedFeedGame.id;
+    reportGameDetailShown(resolvedFeedGame);
+  }, [resolvedFeedGame]);
+
+  const handleReportedPlayOutcome = useCallback((targetGame: GameCard, outcome: 'success' | 'failure', attemptKey?: string) => {
+    const key = attemptKey ?? `${targetGame.id}:${reloadKey}`;
+    if (playReportedKeyRef.current === key) return;
+    playReportedKeyRef.current = key;
+    reportGameAction('play', outcome, targetGame);
+  }, [reloadKey]);
+
   useEffect(() => {
     if (effectiveMode === 'preview' && !annotateActive) {
       pendingFrameFocusRef.current = true;
@@ -1433,7 +1458,10 @@ function GameProjectArtifactView({
             variant="ghost"
             className="om-button h-auto"
             data-primary
-            onClick={() => window.open(communityMatch.external!.url, '_blank', 'noopener,noreferrer')}
+            onClick={() => {
+              handleReportedPlayOutcome(communityMatch, 'success');
+              window.open(communityMatch.external!.url, '_blank', 'noopener,noreferrer');
+            }}
           >
             <RemixIcon name="external-link-line" size={15} />
             <span>{t('Open original')}</span>
@@ -1494,14 +1522,6 @@ function GameProjectArtifactView({
   }
 
   const frameKey = `${projectId || artifact.id}:${artifact.revision ?? ''}:${presentedKey}:${reloadKey}`;
-  const resolvedFeedGame =
-    (gameFeed?.currentGame && (gameFeed.currentGame.id === projectId || artifact.id === `game:${gameFeed.currentGame.id}`)
-      ? gameFeed.currentGame
-      : null)
-    ?? gameMeta
-    ?? bundledMatch
-    ?? communityMatch
-    ?? null;
 
   if (isTrial && effectiveMode === 'preview' && gameFeed && resolvedFeedGame && !nonEmbeddableExternal) {
     return (
@@ -1522,12 +1542,12 @@ function GameProjectArtifactView({
         audioPref={{ muted: audioMuted, volume: audioVolume }}
         onChangeAudioPref={onChangeAudioPref}
         onBackgroundLoadingChange={onBackgroundLoadingChange}
+        onActivePlayOutcome={handleReportedPlayOutcome}
         onPrevious={gameFeed.onPreviousGame}
         onNext={gameFeed.onNextGame}
         onReplay={onFeedReplay ?? (() => {})}
         onRemix={onFeedRemix ? (area => {
-          // The news block's Remix is attributed here; the rail Remix in Super Agent trials is not reported (unchanged).
-          if (area === 'game_news') reportGameClick('game_news', 'remix_game', resolvedFeedGame);
+          reportGameClick(area === 'game_news' ? 'game_news' : 'game_detail', 'remix_game', resolvedFeedGame);
           onFeedRemix();
         }) : undefined}
         onShare={onFeedShare}
@@ -1565,6 +1585,7 @@ function GameProjectArtifactView({
       frameRef={bridge.frameRef}
       iframeRef={bridge.iframeRef}
       onIframeLoad={() => {
+        if (resolvedFeedGame) handleReportedPlayOutcome(resolvedFeedGame, 'success');
         if (canUsePreviewBridge) bridge.syncPickMode();
         if (!isExternalGame) syncAudioState();
         if (pendingFrameFocusRef.current) {

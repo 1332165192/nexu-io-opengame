@@ -44,6 +44,7 @@ import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAg
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
+import { reportGameAction, reportGameClick, reportGameCreate } from '../motion/game/gameTracking';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
@@ -1749,6 +1750,7 @@ export function SuperAgentWorkspace({
         setViewerOpen(true);
         return artifactId;
       } catch (error) {
+        reportGameAction('play', 'failure', game);
         showToast(error instanceof Error ? error.message : t('Could not preview resource'));
         return null;
       }
@@ -1816,7 +1818,10 @@ export function SuperAgentWorkspace({
   const handleSurpriseMe = useCallback(() => {
     ArtifactBrowserPane.preload?.();
     const next = pickSurpriseGame(playingGameId);
-    if (next) void handleSwitchFeedGame(next);
+    if (next) {
+      reportGameClick('game_market', 'surprise_me', next);
+      void handleSwitchFeedGame(next);
+    }
   }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
 
   const remixInFlightRef = useRef(false);
@@ -1827,6 +1832,7 @@ export function SuperAgentWorkspace({
     remixInFlightRef.current = true;
     try {
       const created = await gameApi.remix(game.id, { ready: true });
+      reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: game });
       const previousCopyId = remixedCopyIdRef.current;
       remixedCopyIdRef.current = created.game.id;
       setLatestRemixedGame(created.game);
@@ -1841,7 +1847,8 @@ export function SuperAgentWorkspace({
       showToast(t('Remixed into your games: {title}', { title: localizedGameTitle(created.game, locale) }), 'info', 'feedback');
       await handlePlayGame(created.game);
       return created.game;
-    } catch {
+    } catch (error) {
+      reportGameCreate('remix', { error: error instanceof TypeError ? 'service_unavailable' : 'rejected' }, { source: game });
       showToast(t('Could not remix template'), 'error');
       return null;
     } finally {
