@@ -153,28 +153,12 @@ test('local bridge tokens hash securely on disk, execute Super Agent turns over 
           assert.equal(payload.result?.success, true);
           queueMicrotask(() => {
             void this.onMessage({
-              method: 'item/started',
-              params: { item: { id: 'b-msg-note', type: 'agentMessage', text: '', phase: 'commentary' } },
-            });
-            void this.onMessage({
-              method: 'item/agentMessage/delta',
-              params: { itemId: 'b-msg-note', delta: 'Preparing bridge result.' },
-            });
-            void this.onMessage({
-              method: 'item/completed',
-              params: { item: { id: 'b-msg-note', type: 'agentMessage', text: 'Preparing bridge result.', phase: 'commentary' } },
-            });
-            void this.onMessage({
-              method: 'item/started',
-              params: { item: { id: 'b-msg-1', type: 'agentMessage', text: '', phase: 'final_answer' } },
-            });
-            void this.onMessage({
               method: 'item/agentMessage/delta',
               params: { itemId: 'b-msg-1', delta: 'Executed via local bridge.' },
             });
             void this.onMessage({
               method: 'item/completed',
-              params: { item: { id: 'b-msg-1', type: 'agentMessage', text: 'Executed via local bridge.', phase: 'final_answer' } },
+              params: { item: { id: 'b-msg-1', type: 'agentMessage', text: 'Executed via local bridge.' } },
             });
             void this.onMessage({
               method: 'turn/completed',
@@ -262,8 +246,7 @@ test('local bridge tokens hash securely on disk, execute Super Agent turns over 
 
     assert.equal(finalChat.state, 'idle');
     assert.equal(finalChat.runtimeId, bridgeHandle.runtimeId);
-    assert.ok(finalChat.messages.some((m: any) => m.id === 'b-msg-note' && m.phase === 'commentary' && m.text.includes('Preparing bridge result.')));
-    assert.ok(finalChat.messages.some((m: any) => m.role === 'assistant' && m.phase === 'final_answer' && m.text.includes('Executed via local bridge.')));
+    assert.ok(finalChat.messages.some((m: any) => m.role === 'assistant' && m.text.includes('Executed via local bridge.')));
     assert.ok(finalChat.artifacts.some((a: any) => a.kind === 'web' && a.url === 'https://example.com/'));
 
     // Revoking token disconnects and rejects subsequent bridge auth

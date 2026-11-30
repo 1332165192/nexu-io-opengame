@@ -1468,19 +1468,23 @@
   gap: 1px;
 }
 
-.om-sa-live-commentary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--motion-space-10);
-}
-
 .om-sa-progress-note-row {
   display: flex;
   align-items: flex-start;
-  padding: var(--motion-space-6) var(--motion-space-6) var(--motion-space-6) 0;
-  color: var(--motion-text);
-  font-size: var(--motion-text-sm);
-  line-height: 1.55;
+  gap: var(--motion-space-6);
+  padding: 4px var(--motion-space-6) 4px 0;
+  color: var(--motion-muted);
+  font-size: var(--motion-text-xs);
+  line-height: 1.5;
+}
+
+.om-sa-progress-note-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--motion-dim);
 }
 
 .om-sa-progress-note-body {
@@ -1489,10 +1493,10 @@
 }
 
 .om-sa-progress-note-body .om-sa-markdown {
-  font-size: var(--motion-text-sm);
-  line-height: 1.55;
-  color: var(--motion-text);
-  gap: var(--motion-space-6);
+  font-size: var(--motion-text-xs);
+  line-height: 1.5;
+  color: var(--motion-muted);
+  gap: var(--motion-space-4);
 }
 
 .om-sa-tool-raw-details {

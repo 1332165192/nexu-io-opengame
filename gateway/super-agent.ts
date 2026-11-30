@@ -59,7 +59,6 @@ import {
   isGenericSuperAgentTitle,
   isSuperAgentId,
   modeToSuperAgentIntent,
-  normalizeSuperAgentMessagePhase,
   normalizeSuperAgentTitle,
   summarizeSuperAgentChat,
   type SuperAgentActionCard,
@@ -75,7 +74,6 @@ import {
   type SuperAgentFollowUpMode,
   type SuperAgentIntent,
   type SuperAgentMessage,
-  type SuperAgentMessagePhase,
   type SuperAgentModeId,
   type SuperAgentPermissionMode,
   type SuperAgentPlanEntry,
@@ -168,7 +166,6 @@ interface ActiveSuperAgentChat {
   finish: () => void;
   turnStartedAt: number;
   reasoningStartedAt?: Map<string, number>;
-  codexMessagePhases?: Map<string, SuperAgentMessagePhase>;
   codexToolMeta?: Map<string, { startedAt: number; event: SuperAgentToolEvent }>;
   codexToolOutputs?: Map<string, string>;
   turnId?: string;
@@ -2151,7 +2148,6 @@ export class SuperAgentConversations {
     if (existing) {
       existing.text = msg.text.slice(0, 100_000);
       if (msg.status !== undefined) existing.status = msg.status;
-      if (msg.phase !== undefined) existing.phase = msg.phase;
       if (msg.durationMs !== undefined) existing.durationMs = msg.durationMs;
       if (msg.toolEvent) existing.toolEvent = msg.toolEvent;
       if (msg.artifactIds) existing.artifactIds = msg.artifactIds;
@@ -2350,7 +2346,6 @@ export class SuperAgentConversations {
         finish,
         turnStartedAt: startedAt,
         reasoningStartedAt: new Map(),
-        codexMessagePhases: new Map(),
         codexToolMeta: new Map(),
         codexToolOutputs: new Map(),
         attachedDesignComments: (input.attachments ?? []).flatMap(attachment => {
@@ -3250,29 +3245,23 @@ export class SuperAgentConversations {
         this.updateActivity(active, { usage: ev.usage }, false);
       } else if (ev.type === 'message.delta') {
         const msgId = ev.messageId || fallbackMsgId;
-        const existing = active.chat.messages.find(m => m.id === msgId);
-        const current = existing?.text ?? '';
-        const phase = normalizeSuperAgentMessagePhase(ev.phase) ?? existing?.phase;
+        const current = active.chat.messages.find(m => m.id === msgId)?.text ?? '';
         this.updateActivity(active, { phase: 'streaming' }, false);
         this.pushMessage(active, {
           id: msgId,
           role: 'assistant',
           text: current + (ev.delta ?? ''),
-          createdAt: existing?.createdAt ?? Date.now(),
+          createdAt: Date.now(),
           status: 'streaming',
-          ...(phase ? { phase } : {}),
         });
       } else if (ev.type === 'message.complete') {
         const msgId = ev.messageId || fallbackMsgId;
-        const existing = active.chat.messages.find(m => m.id === msgId);
-        const phase = normalizeSuperAgentMessagePhase(ev.phase) ?? existing?.phase;
         this.pushMessage(active, {
           id: msgId,
           role: 'assistant',
           text: ev.text ?? '',
-          createdAt: existing?.createdAt ?? Date.now(),
+          createdAt: Date.now(),
           status: 'completed',
-          ...(phase ? { phase } : {}),
         }, true);
         if (msgId === fallbackMsgId) {
           fallbackMsgId = randomUUID();
@@ -4137,10 +4126,7 @@ export class SuperAgentConversations {
     } else if (method === 'item/started' && p.item) {
       const item = p.item;
       const itemId = String(item.id || randomUUID());
-      if (item.type === 'agentMessage') {
-        const phase = normalizeSuperAgentMessagePhase(item.phase);
-        if (phase) active.codexMessagePhases?.set(itemId, phase);
-      } else if (item.type === 'reasoning') {
+      if (item.type === 'reasoning') {
         const msgId = `reasoning:${itemId}`;
         // Codex can emit reasoning items without a user-visible summary.
         if (!active.reasoningStartedAt?.has(msgId)) active.reasoningStartedAt?.set(msgId, Date.now());
@@ -4200,33 +4186,25 @@ export class SuperAgentConversations {
         void this.maybeAutoPresentDevServer(active, combined, runtime.origin).catch(() => {});
       }
     } else if (method === 'item/agentMessage/delta') {
-      const msgId = String(p.itemId);
-      const existing = active.chat.messages.find(m => m.id === msgId);
-      const current = existing?.text ?? '';
-      const phase = existing?.phase ?? active.codexMessagePhases?.get(msgId);
+      const current = active.chat.messages.find(m => m.id === p.itemId)?.text ?? '';
       this.updateActivity(active, { phase: 'streaming' }, false);
       this.pushMessage(active, {
-        id: msgId,
+        id: String(p.itemId),
         role: 'assistant',
         text: current + (p.delta ?? ''),
-        createdAt: existing?.createdAt ?? Date.now(),
+        createdAt: Date.now(),
         status: 'streaming',
-        ...(phase ? { phase } : {}),
       });
     } else if (method === 'item/completed' && p.item) {
       const item = p.item;
       const itemId = String(item.id || randomUUID());
       if (item.type === 'agentMessage') {
-        const existing = active.chat.messages.find(m => m.id === itemId);
-        const phase = normalizeSuperAgentMessagePhase(item.phase) ?? existing?.phase ?? active.codexMessagePhases?.get(itemId);
-        active.codexMessagePhases?.delete(itemId);
         this.pushMessage(active, {
           id: itemId,
           role: 'assistant',
           text: item.text ?? '',
-          createdAt: existing?.createdAt ?? Date.now(),
+          createdAt: Date.now(),
           status: 'completed',
-          ...(phase ? { phase } : {}),
         }, true);
       } else if (item.type === 'reasoning') {
         const msgId = `reasoning:${itemId}`;

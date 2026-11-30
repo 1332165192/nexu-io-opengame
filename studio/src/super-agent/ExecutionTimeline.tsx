@@ -44,7 +44,6 @@ type TurnGroup = {
   id: string;
   user?: SuperAgentMessage;
   workItems: SuperAgentMessage[];
-  commentaryItems: SuperAgentMessage[];
   timelineEntries: SuperAgentMessage[];
   assistantItems: SuperAgentMessage[];
   changedFiles: SuperAgentFileOperation[];
@@ -220,17 +219,13 @@ function groupMessagesIntoTurns(chat: SuperAgentChat): TurnGroup[] {
       }
     }
 
-    const explicitFinals = allAssistant.filter(m => m.phase === 'final_answer');
     let assistantItems: SuperAgentMessage[];
     let foldedAssistantIds: Set<string>;
-    if (explicitFinals.length > 0) {
-      assistantItems = explicitFinals;
-      const finalIds = new Set(explicitFinals.map(m => m.id));
-      foldedAssistantIds = new Set(allAssistant.filter(m => !finalIds.has(m.id)).map(m => m.id));
+    if (lastWorkIdx === -1) {
+      assistantItems = allAssistant;
+      foldedAssistantIds = new Set();
     } else {
-      const trailingAssistant = group.rest
-        .slice(lastWorkIdx + 1)
-        .filter(m => m.role === 'assistant' && m.phase !== 'commentary' && (m.text.trim() || !m.artifactIds?.length));
+      const trailingAssistant = group.rest.slice(lastWorkIdx + 1).filter(m => m.role === 'assistant' && (m.text.trim() || !m.artifactIds?.length));
       if (trailingAssistant.length > 0) {
         assistantItems = trailingAssistant;
         const trailingIds = new Set(trailingAssistant.map(m => m.id));
@@ -245,9 +240,6 @@ function groupMessagesIntoTurns(chat: SuperAgentChat): TurnGroup[] {
       }
     }
 
-    const commentaryItems = allAssistant.filter(
-      m => foldedAssistantIds.has(m.id) && Boolean(m.text.trim()),
-    );
     const timelineEntries = group.rest.filter(
       m => isWorkItem(m) || (m.role === 'assistant' && foldedAssistantIds.has(m.id) && Boolean(m.text.trim())),
     );
@@ -339,7 +331,6 @@ function groupMessagesIntoTurns(chat: SuperAgentChat): TurnGroup[] {
       id: turnId,
       user: group.user,
       workItems,
-      commentaryItems,
       timelineEntries,
       assistantItems,
       changedFiles,
@@ -396,8 +387,8 @@ function normalizeInternalJargon(text: string, t: Translate): string {
       idx % 2 === 1
         ? segment
         : segment
-            .replace(/([\u4e00-\u9fff])\s+OpenMotion\s*(?:的\s*)?(?:游戏工作流|游戏制作流程|游戏创作流程|游戏开发流程|游戏技能|工作流)/gi, `$1${replacement}`)
-            .replace(/OpenMotion\s*(?:的\s*)?(?:游戏工作流|游戏制作流程|游戏创作流程|游戏开发流程|游戏技能|工作流)/gi, replacement)
+            .replace(/([\u4e00-\u9fff])\s+OpenMotion\s*(?:游戏工作流|游戏技能|工作流)/gi, `$1${replacement}`)
+            .replace(/OpenMotion\s*(?:游戏工作流|游戏技能|工作流)/gi, replacement)
             .replace(/\bOpenMotion Game (?:Skill|Workflow)\b/gi, replacement)
             .replace(/\bopenmotion-game\b/gi, replacement)
     ))
@@ -936,6 +927,9 @@ function ProgressNoteStepRow({
   if (!cleaned) return null;
   return (
     <div className="om-sa-progress-note-row">
+      <span className="om-sa-progress-note-dot" aria-hidden="true">
+        <RemixIcon name="chat-1-line" size={13} />
+      </span>
       <div className="om-sa-progress-note-body">
         <SimpleMarkdown
           content={cleaned}
@@ -1093,7 +1087,6 @@ function WorkLogSection({
   chat,
   isActiveTurn,
   isConsumerCreativeTurn = false,
-  hideCommentaryEntries = false,
   sending = false,
   hideInlineStatus = false,
   hasPendingApproval = false,
@@ -1108,7 +1101,6 @@ function WorkLogSection({
   chat: SuperAgentChat;
   isActiveTurn: boolean;
   isConsumerCreativeTurn?: boolean;
-  hideCommentaryEntries?: boolean;
   sending?: boolean;
   hideInlineStatus?: boolean;
   hasPendingApproval?: boolean;
@@ -1187,6 +1179,10 @@ function WorkLogSection({
     && turn.assistantItems.length === 0;
 
   const consumerDigest = showConsumerLiveDigest ? (() => {
+    const progressNotes = turn.timelineEntries.filter(
+      entry => entry.role === 'assistant' && Boolean(entry.text.trim()),
+    );
+    const latestNote = progressNotes[progressNotes.length - 1];
     const lastArtifactEntryById = new Map<string, string>();
     for (const entry of turn.workItems) {
       if (entry.toolEvent?.artifactId) {
@@ -1214,6 +1210,7 @@ function WorkLogSection({
     const recentMilestones = [...milestoneByLabel.values()].slice(-3);
     const liveActivity = resolveConsumerLiveActivity(t, { chat, turn, sending, engineLabel });
     return {
+      latestNote,
       recentMilestones,
       showPrepCompleted: recentMilestones.length === 0 && completedPrepCount >= 2,
       liveActivity,
@@ -1250,6 +1247,14 @@ function WorkLogSection({
       </Button>
       {consumerDigest && (
         <div className="om-sa-live-digest">
+          {consumerDigest.latestNote && (
+            <ProgressNoteStepRow
+              message={consumerDigest.latestNote}
+              onCopyText={onCopyText}
+              onOpenWebUrl={onOpenWebUrl}
+              onOpenFilePath={onOpenFilePath}
+            />
+          )}
           {planTotal > 0 ? (
             <LivePlanCard plan={chat.turnActivity?.plan} />
           ) : (
@@ -1302,9 +1307,7 @@ function WorkLogSection({
       {expanded && (
         <div className="om-sa-work-items">
           {(() => {
-            const entries = hideCommentaryEntries
-              ? turn.timelineEntries.filter(entry => entry.role !== 'assistant')
-              : turn.timelineEntries;
+            const entries = turn.timelineEntries;
             const lastArtifactEntryById = new Map<string, string>();
             const selfHealedIds = new Set<string>();
 
@@ -2120,7 +2123,6 @@ export function ExecutionTimeline({
       {turns.map((turn, idx) => {
         const isLastTurn = idx === turns.length - 1;
         const isActiveTurn = (busy || sending) && isLastTurn;
-        const showLiveCommentary = isActiveTurn && turn.commentaryItems.length > 0 && turn.assistantItems.length === 0;
         const combinedAssistantText = turn.assistantItems.map(m => m.text).filter(Boolean).join('\n\n');
 
         return (
@@ -2188,31 +2190,11 @@ export function ExecutionTimeline({
               );
             })()}
 
-            {showLiveCommentary && (
-              <div className="om-sa-live-commentary">
-                {turn.commentaryItems.map(msg => (
-                  <article key={msg.id} className="om-sa-message" data-role="assistant" data-commentary="live">
-                    <div className="om-sa-message-body">
-                      <div className="om-sa-assistant-content">
-                        <SimpleMarkdown
-                          content={normalizeInternalJargon(msg.text.trim(), t)}
-                          onCopyCode={onCopyText}
-                          onOpenWebUrl={onOpenWebUrl}
-                          onOpenFilePath={onOpenFilePath}
-                        />
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-
             <WorkLogSection
               turn={turn}
               chat={chat}
               isActiveTurn={isActiveTurn}
               isConsumerCreativeTurn={Boolean(chat.intent && chat.intent !== 'coding')}
-              hideCommentaryEntries={showLiveCommentary}
               sending={sending}
               hideInlineStatus={hideInlineStatus}
               hasPendingApproval={chat.approvals.length > 0}

@@ -177,6 +177,7 @@ export type MotionServiceHost = {
   mutation: <T>(task: () => Promise<T>) => Promise<T>;
   cancel: (projectId: string, jobId: string) => Promise<unknown>;
   tracking?: OmTracking;
+  detail?: (projectId: string, args?: any) => Promise<any>;
   writeRequest: (name: string, args: any, task: (record: any) => Promise<any>, host?: HostContext) => Promise<any>;
 };
 
@@ -674,7 +675,7 @@ export class MotionProjectService {
     }
     const record = { ...display, projectId: detail.projectId, source: 'host_reported', requestId: args.requestId, recordedAt: Date.now() };
     await atomicJson(path.join(this.store.directory, 'phase1', 'preview-displays', detail.projectId + '.json'), record);
-    const current = await this.detail(detail.projectId);
+    const current = await (this.host.detail ? this.host.detail(detail.projectId) : this.detail(detail.projectId));
     if (current.revision !== detail.revision || current.currentVersionId !== detail.currentVersionId) {
       throw motionVersionConflictError(current.revision, current.currentVersionId, 'Project changed during display confirmation.');
     }
@@ -776,7 +777,7 @@ export class MotionProjectService {
   async openPreviewOrWorkRound(args: any, host?: HostContext) {
     if (args.action === 'record_display') {
       if (!args.projectId || !args.display) throw new ToolInputError('projectId and display are required', !args.projectId ? 'projectId' : 'display', 'missing');
-      const detail = await this.detail(args.projectId);
+      const detail = await (this.host.detail ? this.host.detail(args.projectId) : this.detail(args.projectId));
       if (args.display.revision !== detail.revision || args.display.versionId !== detail.currentVersionId) {
         throw motionVersionConflictError(detail.revision, detail.currentVersionId, 'preview display does not match current version.');
       }

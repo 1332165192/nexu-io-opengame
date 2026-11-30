@@ -70,7 +70,8 @@ export class Phase1Service {
       openProject: projectId => context.openProject(projectId),
       mutation: task => context.mutation(task),
       cancel: (projectId, jobId) => context.cancel(projectId, jobId),
-      tracking: context.tracking,
+      get tracking() { return context.tracking; },
+      detail: (projectId, args) => this.detail(projectId, args),
       writeRequest: (name, args, task, host) => this.writeRequest(name, args, task, host),
     });
   }
