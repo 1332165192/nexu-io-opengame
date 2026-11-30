@@ -661,7 +661,7 @@ export function ConversationStream({
   // Local machine only: a Bridge or hosted runtime is not fixed by going back to the launching app.
   // The copied prompt asks for a game, so other creation modes keep the plain setup notice.
   const showHostHandoff = Boolean(hostAppLabel(launchHostAgent))
-    && (!activeMode || activeMode.id === 'game')
+    && (activeMode ? activeMode.id === 'game' : !chat?.messages.length || chat.intent === 'game')
     && localDirectAvailable && (!activeRuntime || activeRuntime.kind === 'local-direct');
   const hasDraft = Boolean(text.trim()) || hasInlineMentions || hasBrowserAnnotation || hasGameStudioBrief;
   const canSubmit = hasDraft && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
