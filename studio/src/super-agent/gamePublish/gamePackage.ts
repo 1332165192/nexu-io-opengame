@@ -238,6 +238,24 @@ function moduleReferences(source: string): Array<{ start: number; end: number; r
   return refs.sort((a, b) => b.start - a.start);
 }
 
+/** Where `import.meta.url` appears: a data: URL module cannot serve as a base for relative URLs. */
+function importMetaUrlRanges(source: string): Array<[number, number]> {
+  let program: Node;
+  try { program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }); } catch { return []; }
+  const ranges: Array<[number, number]> = [];
+  const pending: Node[] = [program];
+  while (pending.length) {
+    const node = pending.pop()! as Node & { object?: Node & { meta?: { name?: string } }; property?: { name?: string }; computed?: boolean };
+    if (node.type === 'MemberExpression' && !node.computed && node.object?.type === 'MetaProperty'
+      && node.object.meta?.name === 'import' && node.property?.name === 'url') { ranges.push([node.start, node.end]); continue; }
+    for (const value of Object.values(node)) {
+      const children = Array.isArray(value) ? value : [value];
+      for (const child of children) if (child && typeof child === 'object' && typeof child.type === 'string') pending.push(child as Node);
+    }
+  }
+  return ranges.sort((a, b) => b[0] - a[0]);
+}
+
 const JSON_MODULE_DATA_PREFIX = 'data:application/json;base64,';
 
 /** Where string and template text sit in a module, so paths written in comments are not treated as files. */
@@ -447,13 +465,44 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
   let prefix = '@openmotion/game-package/';
   while (source.includes(prefix)) prefix += '_';
   const modules = new Map<string, { id: string; source: string; json: boolean }>();
+  // The game's own import maps decide what a specifier means before any file is read.
+  const gameMaps = Array.from(doc.querySelectorAll('script[type="importmap"]')).flatMap(script => {
+    try { return [JSON.parse(script.textContent || '{}') as { imports?: Record<string, string>; scopes?: Record<string, Record<string, string>> }]; } catch { return []; }
+  });
+  const mapKey = (key: string) => /^(?:\.{1,2}\/|\/)/.test(key) ? new URL(key, pageUrl).href : key;
+  const lookup = (table: Record<string, string> | undefined, specifiers: string[]) => {
+    if (!table) return null;
+    let prefix: [number, string] | null = null;
+    for (const [rawKey, target] of Object.entries(table)) {
+      const key = mapKey(rawKey);
+      for (const specifier of specifiers) {
+        if (specifier === key) return target;
+        if (key.endsWith('/') && specifier.startsWith(key) && (!prefix || key.length > prefix[0])) prefix = [key.length, target + specifier.slice(key.length)];
+      }
+    }
+    return prefix?.[1] ?? null;
+  };
+  const resolveMapped = (ref: string, parent: URL) => {
+    const specifiers = [ref, new URL(ref, parent).href];
+    for (const map of gameMaps) {
+      const scopes = Object.entries(map.scopes ?? {}).map(([scope, table]) => [mapKey(scope), table] as const).sort((a, b) => b[0].length - a[0].length);
+      for (const [scope, table] of scopes) if (parent.href.startsWith(scope)) { const target = lookup(table, specifiers); if (target != null) return target; }
+      const target = lookup(map.imports, specifiers);
+      if (target != null) return target;
+    }
+    return null;
+  };
   const rewriteModule = async (text: string, parent: URL): Promise<string> => {
     for (const { start, end, ref } of moduleReferences(text)) {
-      // Bare specifiers remain owned by the game's existing import map.
       if (!isLocal(ref) || !/^(?:\.{1,2}\/|\/)/.test(ref)) continue;
-      const id = await addModule(new URL(ref, parent));
-      text = text.slice(0, start) + JSON.stringify(id) + text.slice(end);
+      const mapped = resolveMapped(ref, parent);
+      // A mapped data: or remote target is already loadable as is; a local one is bundled like any module.
+      const replacement = mapped != null && !isLocal(mapped) ? mapped : await addModule(new URL(mapped ?? ref, mapped != null ? pageUrl : parent));
+      text = text.slice(0, start) + JSON.stringify(replacement) + text.slice(end);
     }
+    // Keep import.meta.url a valid base that points where the file sat relative to the page.
+    const metaUrl = `new URL(${JSON.stringify(fileName(parent))}, document.baseURI).href`;
+    for (const [start, end] of importMetaUrlRanges(text)) text = text.slice(0, start) + `(${metaUrl})` + text.slice(end);
     // Resource strings such as image.src load against the page, not the module file.
     return inlineAssets(text, 'module');
   };

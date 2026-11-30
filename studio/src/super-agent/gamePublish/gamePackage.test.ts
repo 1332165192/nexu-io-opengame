@@ -223,6 +223,30 @@ describe('gamePackage', () => {
     expect(modules.join('\n')).toContain('window.__omCta(config.store)');
   });
 
+  it('keeps import.meta.url a valid base after modules become data URLs', async () => {
+    const fixture = moduleFixture();
+    fixture.files['client.js?v=1'] = `import './nested/value.js'; window.__base = new URL('.', import.meta.url).href;`;
+    fixture.files['nested/value.js'] = `export const at = import.meta.url;`;
+    const result = await loadGameHtml('modules', fixture.fetcher);
+    const modules = Object.values(embeddedModules(result.html)).join('\n');
+    expect(modules).not.toContain('import.meta.url');
+    expect(modules).toContain('new URL("client.js?v=1", document.baseURI).href');
+    expect(modules).toContain('new URL("nested/value.js", document.baseURI).href');
+  });
+
+  it('resolves relative imports through the game import map before reading files', async () => {
+    const fixture = moduleFixture();
+    const mapped = 'data:text/javascript,export const value = 42;';
+    fixture.files['index.html'] = `<html><head><script type="importmap">${JSON.stringify({ imports: { './lib.js': mapped, './alias/': './nested/' } })}</script></head><body><script type="module" src="./client.js?v=1"></script></body></html>`;
+    fixture.files['client.js?v=1'] = `import { value } from './lib.js'; import { value as other } from './alias/value.js'; window.__v = value + other;`;
+    const result = await loadGameHtml('modules', fixture.fetcher);
+    const modules = Object.values(embeddedModules(result.html)).join('\n');
+    expect(result.missing).toEqual([]);
+    expect(fixture.reads).not.toContain('lib.js');
+    expect(fixture.reads).toContain('nested/value.js');
+    expect(modules).toContain(JSON.stringify(mapped));
+  });
+
   it('keeps an unparseable module without rejecting the export', async () => {
     const fixture = moduleFixture();
     fixture.files['client.js?v=1'] = 'const unsupported = ;';
