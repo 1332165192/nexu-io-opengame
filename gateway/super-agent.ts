@@ -48,6 +48,7 @@ import {
   DEFAULT_SUPER_AGENT_PREFERENCES,
   SUPER_AGENT_FEEDBACK_REASONS,
   artifactToSuperAgentIntent,
+  buildStructuredToolFields,
   classifySuperAgentTool,
   countUnifiedDiffStats,
   describeSuperAgentApproval,
@@ -3866,6 +3867,7 @@ export class SuperAgentConversations {
             label,
             status: 'running',
             category,
+            ...buildStructuredToolFields(classified, undefined, toolArgs),
             ...(command ? { command } : {}),
             ...(fileOp ? { fileOp } : {}),
             ...(files ? { files } : {}),
@@ -3892,6 +3894,7 @@ export class SuperAgentConversations {
         const category = ev.category ?? prevEvent?.category ?? classified.category;
         const startedAt = prevEvent?.startedAt ?? Date.now();
         const finishedAt = Date.now();
+        const validated = gameValidationPassed(ev.tool, ev.output, toolArgs);
         this.pushMessage(active, {
           id: msgId,
           role: 'tool',
@@ -3903,6 +3906,7 @@ export class SuperAgentConversations {
             label,
             status: ev.ok ? 'completed' : 'failed',
             category,
+            ...buildStructuredToolFields(classified, validated, toolArgs),
             ...(command ? { command } : {}),
             ...(ev.exitCode !== undefined ? { exitCode: ev.exitCode } : {}),
             ...(fileOp ? { fileOp } : {}),
@@ -3910,7 +3914,7 @@ export class SuperAgentConversations {
             summary,
             inputPreview: prevEvent?.inputPreview ?? previewJson(toolArgs, 1800),
             outputPreview: previewJson(ev.output, 2400),
-            validationPassed: gameValidationPassed(ev.tool, ev.output),
+            validationPassed: validated,
             ...(artifact ? { artifactId: artifact.id } : prevEvent?.artifactId ? { artifactId: prevEvent.artifactId } : {}),
             ...(actionCard ? { actionCard } : {}),
             startedAt,
@@ -4028,6 +4032,7 @@ export class SuperAgentConversations {
           label: classifiedStart.label,
           status: 'running',
           category: classifiedStart.category,
+          ...buildStructuredToolFields(classifiedStart, undefined, toolArgs),
           ...(classifiedStart.command ? { command: classifiedStart.command } : {}),
           ...(classifiedStart.fileOp ? { fileOp: classifiedStart.fileOp } : {}),
           ...(classifiedStart.files ? { files: classifiedStart.files } : {}),
@@ -4070,19 +4075,21 @@ export class SuperAgentConversations {
 
       const finishedAt = Date.now();
       const actionCard = await this.resolveActionCardFromTool(toolName, toolArgs, storedValue, success);
+      const validated = gameValidationPassed(toolName, storedValue, toolArgs);
       const toolEvent: SuperAgentToolEvent = {
         callId,
         tool: toolName,
         label: classifiedStart.label,
         status: success ? 'completed' : 'failed',
         category: classifiedStart.category,
+        ...buildStructuredToolFields(classifiedStart, validated, toolArgs),
         ...(classifiedStart.command ? { command: classifiedStart.command } : {}),
         ...(classifiedStart.fileOp ? { fileOp: classifiedStart.fileOp } : {}),
         ...(classifiedStart.files ? { files: classifiedStart.files } : {}),
         summary: summarizeToolResult(toolName, storedValue, success) ?? classifiedStart.summary,
         inputPreview: previewJson(toolArgs, 1800),
         outputPreview: previewJson(storedValue, 2400),
-        validationPassed: gameValidationPassed(toolName, storedValue),
+        validationPassed: validated,
         ...(artifact ? { artifactId: artifact.id } : {}),
         ...(actionCard ? { actionCard } : {}),
         startedAt,
@@ -4538,6 +4545,7 @@ export class SuperAgentConversations {
                   label: classified.label,
                   status: 'running',
                   category: classified.category,
+                  ...buildStructuredToolFields(classified, undefined, toolArgs),
                   ...(classified.command ? { command: classified.command } : {}),
                   ...(classified.fileOp ? { fileOp: classified.fileOp } : {}),
                   ...(classified.files ? { files: classified.files } : {}),
@@ -4597,19 +4605,21 @@ export class SuperAgentConversations {
               const actionCard = await this.resolveActionCardFromTool(toolName, toolArgs, parsed, ok) ?? prevEvent?.actionCard;
               const startedAt = prevEvent?.startedAt ?? recorded?.startedAt ?? Date.now();
               const finishedAt = Date.now();
+              const validated = gameValidationPassed(toolName, parsed, toolArgs);
               const toolEvent: SuperAgentToolEvent = {
                 callId: String(block.tool_use_id),
                 tool: toolName,
                 label: prevEvent?.label ?? classified.label,
                 status: ok ? 'completed' : 'failed',
                 category: prevEvent?.category ?? classified.category,
+                ...buildStructuredToolFields(classified, validated, toolArgs),
                 ...(prevEvent?.command ?? classified.command ? { command: prevEvent?.command ?? classified.command } : {}),
                 ...(prevEvent?.fileOp ?? classified.fileOp ? { fileOp: prevEvent?.fileOp ?? classified.fileOp } : {}),
                 ...(prevEvent?.files ?? classified.files ? { files: prevEvent?.files ?? classified.files } : {}),
                 summary: summarizeToolResult(toolName, parsed, ok) ?? prevEvent?.summary ?? classified.summary,
                 inputPreview: prevEvent?.inputPreview,
                 outputPreview: previewJson(parsed, 2400),
-                validationPassed: gameValidationPassed(toolName, parsed),
+                validationPassed: validated,
                 ...(artifactId ? { artifactId } : {}),
                 ...(actionCard ? { actionCard } : {}),
                 startedAt,
@@ -4946,16 +4956,18 @@ export class SuperAgentConversations {
         const actionCard = item.type === 'mcpToolCall'
           ? extractActionCardFromTool(toolName, toolArgs, rawOutput, ok) ?? prev?.event.actionCard
           : undefined;
+        const validated = gameValidationPassed(toolName, item.result, toolArgs);
         const ev: SuperAgentToolEvent = {
           callId: itemId,
           tool: toolName,
           label: prev?.event.label ?? classified.label,
           status: ok ? 'completed' : 'failed',
           category: prev?.event.category ?? classified.category,
+          ...buildStructuredToolFields(classified, validated, toolArgs),
           summary: ok ? classified.summary : String(item.error?.message || item.error || 'Tool failed'),
           inputPreview: prev?.event.inputPreview,
           ...(rawOutput ? { outputPreview: previewJson(rawOutput, 2400) } : {}),
-          validationPassed: gameValidationPassed(toolName, item.result),
+          validationPassed: validated,
           ...(actionCard ? { actionCard } : {}),
           startedAt,
           finishedAt,

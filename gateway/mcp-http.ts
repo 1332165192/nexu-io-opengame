@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { rpc, releaseRegistry, modernMcpServer, type McpRpcOptions } from '../mcp.ts';
+import { isKernelV2Enabled } from '../shared/opendesign-kernel-tools.ts';
 import { hasMcpEnvelope, loadModernMcpSdk, modernMcpVersion } from '../shared/mcp-modern.ts';
 import {
   MCP_HTTP_PATH,
@@ -351,6 +352,7 @@ export class McpHttpGateway {
       return;
     }
 
+    const kernelMode: 'legacy' | 'v2' = isKernelV2Enabled(env) ? 'v2' : 'legacy';
     let auth: { scope: McpTokenScope; tokenId?: string };
     try {
       auth = await this.authenticate(req, options.editorToken, env);
@@ -359,7 +361,7 @@ export class McpHttpGateway {
         res,
         401,
         { error: error instanceof Error ? error.message : 'Unauthorized' },
-        { 'WWW-Authenticate': 'Bearer realm="OpenMotion MCP"' },
+        { 'WWW-Authenticate': `Bearer realm="${kernelMode === 'v2' ? 'OpenDesign MCP' : 'OpenMotion MCP'}"` },
       );
       return;
     }
@@ -376,6 +378,7 @@ export class McpHttpGateway {
       transport: 'http',
       previewOrigin: options.previewOrigin,
       callPhase1: options.invokePhase1,
+      kernelMode,
     };
     const modernHeader = req.headers['mcp-protocol-version'];
     const claimsModern = typeof modernHeader === 'string' && modernHeader >= modernMcpVersion;

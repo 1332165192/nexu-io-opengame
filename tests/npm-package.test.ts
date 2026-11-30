@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { checkReleaseLocks, packageNpm } from '../scripts/package-npm.mjs';
 import { extractArchive, runFile, sha256 } from '../scripts/runtime-assets.mjs';
 import { protocolClient } from '../scripts/smoke-test-package.mjs';
-import { packagedSkills } from '../shared/workflow.ts';
+import { opendesignKernelSkills, packagedSkills } from '../shared/workflow.ts';
 import { mcpRegistry } from '../mcp.ts';
 import { nativeReports } from '../.github/scripts/motion-release.mjs';
 import { onboardingSourceFiles, onboardingTemplateIds } from '../shared/onboarding-templates.ts';
@@ -147,7 +147,8 @@ test('test npm artifacts contain their application, locked manifest and no bundl
     assert.equal(release.runtime.targets['mac-arm64'].minimumOS, undefined);
     assert.equal(release.runtime.targets['win-x64'].minimumOS, 'Windows 11');
     assert.equal(release.mcp.profile, 'phase1'); assert.deepEqual(release.mcp.tools, mcpRegistry().tools.map(tool => tool.name));
-    assert.deepEqual(release.skills, [...packagedSkills].sort());
+    const expectedSkills = [...packagedSkills, ...opendesignKernelSkills].sort();
+    assert.deepEqual(release.skills, expectedSkills);
     assert.equal(release.installer.sha256, await sha256(built.installer)); assert.equal(release.application.sha256, await sha256(built.application));
     assert.match(release.commit, /^[a-f0-9]{40}$/);
     const application = path.join(directory, 'app'), installer = path.join(directory, 'installer');
@@ -248,9 +249,11 @@ test('test npm artifacts contain their application, locked manifest and no bundl
     assert(help.includes('--onboarding-output'), 'The prebuilt installer must expose the no-reload presentation route');
     for (const host of ['codex', 'claude', 'deepseek', 'workbuddy']) assert(help.includes(host), host);
     await readFile(path.join(installer, 'package/LICENSE'));
-    assert.deepEqual((await readdir(path.join(application, 'skills'))).sort(), [...packagedSkills].sort());
-    assert.equal(release.skills.length, packagedSkills.length);
-    assert(release.skills.every((name: string) => name.startsWith('openmotion-')));
+    assert.deepEqual((await readdir(path.join(application, 'skills'))).sort(), expectedSkills);
+    assert.equal(release.skills.length, expectedSkills.length);
+    assert(release.skills.includes('opendesign'));
+    assert(release.skills.every((name: string) => name === 'opendesign' || name.startsWith('openmotion-')));
+    assert.equal(await readFile(path.join(application, 'skills/opendesign/SKILL.md'), 'utf8'), await readFile('skills/opendesign/SKILL.md', 'utf8'));
     assert.match(await readFile(path.join(application, 'skills/openmotion-video/agents/openai.yaml'), 'utf8'), /OpenMotion Video/);
     assert.match(await readFile(path.join(application, 'skills/openmotion-media/agents/openai.yaml'), 'utf8'), /OpenMotion Media/);
     for (const document of ['skills/openmotion-video/SKILL.md', 'skills/openmotion-video/workflows/director.md', 'skills/openmotion-media/SKILL.md', 'skills/openmotion-media/references/materials.md', 'skills/openmotion-video/references/shared/context.md', 'skills/openmotion-video/references/shared/native.md', 'skills/openmotion-video/references/shared/typography.md', 'skills/openmotion-video/references/shared/fonts.md', 'skills/openmotion-video/fonts/catalog.json', 'scripts/prepare-font.ts', 'scripts/font-specimen.ts', 'skills/openmotion-video/references/shared/verification.md', 'skills/openmotion-video/workflows/recreate.md', 'phase1.ts', 'shared/phase1-tools.ts', 'shared/mcp-profiles.json']) {
