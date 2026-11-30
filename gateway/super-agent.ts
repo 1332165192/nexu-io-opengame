@@ -59,7 +59,9 @@ import {
   isGenericSuperAgentTitle,
   isSuperAgentId,
   modeToSuperAgentIntent,
+  normalizeSuperAgentMessagePhase,
   normalizeSuperAgentTitle,
+  resolveArtifactChatIntent,
   summarizeSuperAgentChat,
   type SuperAgentActionCard,
   type SuperAgentApproval,
@@ -78,6 +80,7 @@ import {
   type SuperAgentLiveMediaModality,
   type SuperAgentLiveMediaState,
   type SuperAgentMessage,
+  type SuperAgentMessagePhase,
   type SuperAgentModeId,
   type SuperAgentPermissionMode,
   type SuperAgentPlanEntry,
@@ -170,6 +173,7 @@ interface ActiveSuperAgentChat {
   finish: () => void;
   turnStartedAt: number;
   reasoningStartedAt?: Map<string, number>;
+  codexMessagePhases?: Map<string, SuperAgentMessagePhase>;
   codexToolMeta?: Map<string, { startedAt: number; event: SuperAgentToolEvent }>;
   codexToolOutputs?: Map<string, string>;
   turnId?: string;
@@ -757,6 +761,119 @@ function sameOriginRelativeUrl(raw: unknown): string | undefined {
 
 function stripAnsiEscapes(text: string): string {
   return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '');
+}
+
+export type DevServerToolContext = {
+  category?: SuperAgentToolEvent['category'];
+  tool?: string;
+  command?: string;
+};
+
+const NON_DEV_SERVER_BINARIES = new Set([
+  'sed', 'cat', 'head', 'tail', 'less', 'more', 'awk', 'gawk',
+  'grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'fd', 'find',
+  'ls', 'll', 'dir', 'tree', 'wc', 'stat', 'file', 'nl', 'cut', 'sort', 'uniq', 'tr', 'diff',
+  'pwd', 'echo', 'printf', 'which', 'where', 'type', 'command', 'env', 'printenv', 'id', 'uname',
+  'ps', 'pgrep', 'lsof', 'ss', 'netstat',
+  'curl', 'wget', 'http',
+  'git', 'gh',
+  'vitest', 'jest', 'pytest', 'mocha', 'playwright', 'tsc', 'eslint', 'prettier', 'biome',
+  'cd', 'true', 'false', 'test', '[',
+]);
+
+const NON_DEV_SERVER_SCRIPT_RE = /^(?:test|check|lint|typecheck|format|fmt|build|compile|verify|audit|install|ci|add|remove|uninstall|update|upgrade|pack|publish)(?:[:_-].*)?$/i;
+
+function unwrapShellCommand(raw: string): string {
+  let cmd = raw.trim();
+  // Unwrap outer `/bin/zsh -lc "..."` / `bash -c '...'` wrappers emitted by Codex/Claude runners.
+  for (let depth = 0; depth < 2; depth += 1) {
+    const match = cmd.match(/^(?:(?:\/[\w./-]+\/)?(?:ba|z|da|a)?sh)\s+(?:-[a-zA-Z]+\s+)*-[a-zA-Z]*c\s+([\s\S]+)$/);
+    if (!match) break;
+    let inner = match[1].trim();
+    if ((inner.startsWith('"') && inner.endsWith('"')) || (inner.startsWith("'") && inner.endsWith("'"))) {
+      inner = inner.slice(1, -1);
+    }
+    cmd = inner.trim();
+  }
+  return cmd;
+}
+
+function isNonServerShellSegment(segment: string): boolean {
+  // Inspect only the leading command of a pipeline (`sed ... | head` -> `sed ...`).
+  const head = segment.split('|')[0]?.trim() ?? '';
+  if (!head) return true;
+  const tokens = head.split(/\s+/).filter(Boolean);
+  let idx = 0;
+  // Skip leading env assignments (`FOO=bar`), `env`, `command`, `nohup`, `time`.
+  while (idx < tokens.length) {
+    const tok = tokens[idx];
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
+      idx += 1;
+      continue;
+    }
+    if (tok === 'env' || tok === 'command' || tok === 'time') {
+      idx += 1;
+      continue;
+    }
+    break;
+  }
+  const rawBin = tokens[idx];
+  if (!rawBin) return true;
+  const bin = path.basename(rawBin).toLowerCase();
+  if (NON_DEV_SERVER_BINARIES.has(bin)) return true;
+
+  // Package manager test/lint/build/check invocations (`npm test`, `npm run check`, `pnpm vitest`, etc.)
+  if (bin === 'npm' || bin === 'pnpm' || bin === 'yarn' || bin === 'bun') {
+    const sub = (tokens[idx + 1] ?? '').toLowerCase();
+    if (NON_DEV_SERVER_SCRIPT_RE.test(sub)) return true;
+    if (sub === 'run') {
+      const script = (tokens[idx + 2] ?? '').toLowerCase();
+      if (NON_DEV_SERVER_SCRIPT_RE.test(script)) return true;
+    }
+    if (sub === 'exec' || sub === 'x') {
+      const target = path.basename(tokens[idx + 2] ?? '').toLowerCase();
+      if (NON_DEV_SERVER_BINARIES.has(target)) return true;
+    }
+  }
+  if (bin === 'npx' || bin === 'bunx') {
+    const target = path.basename(tokens[idx + 1] ?? '').toLowerCase();
+    if (NON_DEV_SERVER_BINARIES.has(target)) return true;
+  }
+  const rest = tokens.slice(idx + 1);
+  if ((bin === 'node' || bin === 'python' || bin === 'python3')
+    && (rest.includes('--test') || rest.some((t, i) => t === '-m' && rest[i + 1] === 'pytest'))) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Only shell commands that can plausibly start/run a local server should trigger automatic
+ * `Local dev server` preview cards. File-reading tools (`Read`, `Grep`) and read-only shell
+ * commands (`sed`, `cat`, `grep`, `git diff`, `curl`, test/lint commands) frequently print
+ * localhost URLs from source code or test fixtures and must never create bogus web previews.
+ */
+export function isDevServerEligibleTool(context?: DevServerToolContext): boolean {
+  if (!context) return true;
+  if (context.category && context.category !== 'command') return false;
+  if (context.tool && !context.category) {
+    const lower = context.tool.toLowerCase();
+    if (
+      lower.startsWith('openmotion_')
+      || lower.startsWith('opengame_')
+      || ['read', 'grep', 'glob', 'edit', 'write', 'multiedit', 'ls', 'filechange', 'webfetch', 'websearch'].includes(lower)
+    ) {
+      return false;
+    }
+  }
+  if (typeof context.command === 'string' && context.command.trim()) {
+    const unwrapped = unwrapShellCommand(context.command);
+    const segments = unwrapped.split(/(?:&&|\|\||;|\n)+/).map(s => s.trim()).filter(Boolean);
+    if (segments.length > 0 && segments.every(isNonServerShellSegment)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function extractLocalDevServerUrl(text: string, ownOrigin?: string): string | null {
@@ -1403,7 +1520,7 @@ function upsertChatArtifact(
     stored = artifact;
     chat.artifacts.push(stored);
   }
-  const artIntent = artifactToSuperAgentIntent(stored);
+  const artIntent = resolveArtifactChatIntent(chat.intent, stored);
   if (artIntent && !(stored.kind === 'web' && chat.intent === 'coding')) {
     chat.intent = artIntent;
   }
@@ -1964,7 +2081,7 @@ export class SuperAgentConversations {
         presentedAt,
         updatedAt: presentedAt,
       }, true);
-      const artIntent = artifactToSuperAgentIntent(stored);
+      const artIntent = resolveArtifactChatIntent(chat.intent, stored);
       if (artIntent) chat.intent = artIntent;
     }
     if (patch.removeArtifactId) {
@@ -2246,9 +2363,17 @@ export class SuperAgentConversations {
     return stored;
   }
 
-  private autoPresentDevServerSync(active: ActiveSuperAgentChat, text: string, ownOrigin?: string): { id?: string; changed: boolean } {
+  private autoPresentDevServerSync(
+    active: ActiveSuperAgentChat,
+    text: string,
+    ownOrigin?: string,
+    toolContext?: DevServerToolContext,
+  ): { id?: string; changed: boolean } {
     // Game Studio uses its managed game preview. Shell output can contain short-lived playtest servers.
-    if (!text || active.chat.intent === 'game') return { changed: false };
+    if (!text || active.chat.intent === 'game' || inferSuperAgentIntent(active.chat) === 'game') {
+      return { changed: false };
+    }
+    if (!isDevServerEligibleTool(toolContext)) return { changed: false };
     const url = extractLocalDevServerUrl(text, ownOrigin);
     if (!url) return { changed: false };
     active.devServerUrls ??= new Set();
@@ -2271,8 +2396,13 @@ export class SuperAgentConversations {
     return { id: stored.id, changed: true };
   }
 
-  private async maybeAutoPresentDevServer(active: ActiveSuperAgentChat, text: string, ownOrigin?: string): Promise<string | undefined> {
-    const result = this.autoPresentDevServerSync(active, text, ownOrigin);
+  private async maybeAutoPresentDevServer(
+    active: ActiveSuperAgentChat,
+    text: string,
+    ownOrigin?: string,
+    toolContext?: DevServerToolContext,
+  ): Promise<string | undefined> {
+    const result = this.autoPresentDevServerSync(active, text, ownOrigin, toolContext);
     if (result.changed) {
       await this.persist(active, true);
     }
@@ -2423,6 +2553,7 @@ export class SuperAgentConversations {
     if (existing) {
       existing.text = msg.text.slice(0, 100_000);
       if (msg.status !== undefined) existing.status = msg.status;
+      if (msg.phase !== undefined) existing.phase = msg.phase;
       if (msg.durationMs !== undefined) existing.durationMs = msg.durationMs;
       if (msg.toolEvent) existing.toolEvent = msg.toolEvent;
       if (msg.artifactIds) existing.artifactIds = msg.artifactIds;
@@ -2621,6 +2752,7 @@ export class SuperAgentConversations {
         finish,
         turnStartedAt: startedAt,
         reasoningStartedAt: new Map(),
+        codexMessagePhases: new Map(),
         codexToolMeta: new Map(),
         codexToolOutputs: new Map(),
         attachedDesignComments: (input.attachments ?? []).flatMap(attachment => {
@@ -3278,7 +3410,11 @@ export class SuperAgentConversations {
         const msgId = `tool:${ev.callId}`;
         const existing = active.chat.messages.find(m => m.id === msgId);
         if (ev.outputPreview) {
-          void this.maybeAutoPresentDevServer(active, ev.outputPreview, runtime.origin).catch(() => {});
+          void this.maybeAutoPresentDevServer(active, ev.outputPreview, runtime.origin, {
+            category: ev.category ?? existing?.toolEvent?.category,
+            tool: ev.tool,
+            command: ev.command ?? existing?.toolEvent?.command,
+          }).catch(() => {});
         }
         const merged: SuperAgentToolEvent = {
           ...(existing?.toolEvent ?? ev),
@@ -3305,7 +3441,11 @@ export class SuperAgentConversations {
           typeof rawResult === 'string' ? rawResult : rawResult ? JSON.stringify(rawResult) : '',
         ].filter(Boolean).join('\n');
         const devArtifactId = !artifact && rawText
-          ? await this.maybeAutoPresentDevServer(active, rawText, runtime.origin).catch(() => undefined)
+          ? await this.maybeAutoPresentDevServer(active, rawText, runtime.origin, {
+              category: ev.category ?? existing?.toolEvent?.category,
+              tool: ev.tool,
+              command: ev.command ?? existing?.toolEvent?.command ?? (typeof toolArgs?.command === 'string' ? toolArgs.command : undefined),
+            }).catch(() => undefined)
           : undefined;
         const artifactId = artifact?.id ?? devArtifactId ?? ev.artifactId ?? existing?.toolEvent?.artifactId;
         const actionCard = await this.resolveActionCardFromTool(ev.tool, toolArgs ?? {}, rawResult ?? ev.outputPreview, ok)
@@ -3651,23 +3791,29 @@ export class SuperAgentConversations {
         this.updateActivity(active, { usage: ev.usage }, false);
       } else if (ev.type === 'message.delta') {
         const msgId = ev.messageId || fallbackMsgId;
-        const current = active.chat.messages.find(m => m.id === msgId)?.text ?? '';
+        const existing = active.chat.messages.find(m => m.id === msgId);
+        const current = existing?.text ?? '';
+        const phase = normalizeSuperAgentMessagePhase(ev.phase) ?? existing?.phase;
         this.updateActivity(active, { phase: 'streaming' }, false);
         this.pushMessage(active, {
           id: msgId,
           role: 'assistant',
           text: current + (ev.delta ?? ''),
-          createdAt: Date.now(),
+          createdAt: existing?.createdAt ?? Date.now(),
           status: 'streaming',
+          ...(phase ? { phase } : {}),
         });
       } else if (ev.type === 'message.complete') {
         const msgId = ev.messageId || fallbackMsgId;
+        const existing = active.chat.messages.find(m => m.id === msgId);
+        const phase = normalizeSuperAgentMessagePhase(ev.phase) ?? existing?.phase;
         this.pushMessage(active, {
           id: msgId,
           role: 'assistant',
           text: ev.text ?? '',
-          createdAt: Date.now(),
+          createdAt: existing?.createdAt ?? Date.now(),
           status: 'completed',
+          ...(phase ? { phase } : {}),
         }, true);
         if (msgId === fallbackMsgId) {
           fallbackMsgId = randomUUID();
@@ -4400,14 +4546,18 @@ export class SuperAgentConversations {
               const artifact = ok
                 ? await this.extractArtifactFromTool(active, toolName, toolArgs, parsed, runtime.origin).catch(() => undefined)
                 : undefined;
-              const devArtifactId = ok && !artifact && rawText
-                ? await this.maybeAutoPresentDevServer(active, rawText, runtime.origin).catch(() => undefined)
-                : undefined;
-              const artifactId = artifact?.id ?? devArtifactId;
               const existingMsg = active.chat.messages.find(m => m.id === `tool:${block.tool_use_id}`);
               const prevEvent = existingMsg?.toolEvent;
-              const actionCard = await this.resolveActionCardFromTool(toolName, toolArgs, parsed, ok) ?? prevEvent?.actionCard;
               const classified = classifySuperAgentTool(toolName, toolArgs);
+              const devArtifactId = ok && !artifact && rawText
+                ? await this.maybeAutoPresentDevServer(active, rawText, runtime.origin, {
+                    category: prevEvent?.category ?? classified.category,
+                    tool: toolName,
+                    command: prevEvent?.command ?? classified.command,
+                  }).catch(() => undefined)
+                : undefined;
+              const artifactId = artifact?.id ?? devArtifactId;
+              const actionCard = await this.resolveActionCardFromTool(toolName, toolArgs, parsed, ok) ?? prevEvent?.actionCard;
               const startedAt = prevEvent?.startedAt ?? recorded?.startedAt ?? Date.now();
               const finishedAt = Date.now();
               const toolEvent: SuperAgentToolEvent = {
@@ -4523,7 +4673,10 @@ export class SuperAgentConversations {
     } else if (method === 'item/started' && p.item) {
       const item = p.item;
       const itemId = String(item.id || randomUUID());
-      if (item.type === 'reasoning') {
+      if (item.type === 'agentMessage') {
+        const phase = normalizeSuperAgentMessagePhase(item.phase);
+        if (phase) active.codexMessagePhases?.set(itemId, phase);
+      } else if (item.type === 'reasoning') {
         const msgId = `reasoning:${itemId}`;
         // Codex can emit reasoning items without a user-visible summary.
         if (!active.reasoningStartedAt?.has(msgId)) active.reasoningStartedAt?.set(msgId, Date.now());
@@ -4580,28 +4733,41 @@ export class SuperAgentConversations {
         const prev = active.codexToolOutputs?.get(itemId) ?? '';
         const combined = (prev + p.delta).slice(-4096);
         active.codexToolOutputs?.set(itemId, combined);
-        void this.maybeAutoPresentDevServer(active, combined, runtime.origin).catch(() => {});
+        const cmd = active.codexToolMeta?.get(itemId)?.event.command;
+        void this.maybeAutoPresentDevServer(active, combined, runtime.origin, {
+          category: 'command',
+          tool: 'commandExecution',
+          command: cmd,
+        }).catch(() => {});
       }
     } else if (method === 'item/agentMessage/delta') {
-      const current = active.chat.messages.find(m => m.id === p.itemId)?.text ?? '';
+      const msgId = String(p.itemId);
+      const existing = active.chat.messages.find(m => m.id === msgId);
+      const current = existing?.text ?? '';
+      const phase = existing?.phase ?? active.codexMessagePhases?.get(msgId);
       this.updateActivity(active, { phase: 'streaming' }, false);
       this.pushMessage(active, {
-        id: String(p.itemId),
+        id: msgId,
         role: 'assistant',
         text: current + (p.delta ?? ''),
-        createdAt: Date.now(),
+        createdAt: existing?.createdAt ?? Date.now(),
         status: 'streaming',
+        ...(phase ? { phase } : {}),
       });
     } else if (method === 'item/completed' && p.item) {
       const item = p.item;
       const itemId = String(item.id || randomUUID());
       if (item.type === 'agentMessage') {
+        const existing = active.chat.messages.find(m => m.id === itemId);
+        const phase = normalizeSuperAgentMessagePhase(item.phase) ?? existing?.phase ?? active.codexMessagePhases?.get(itemId);
+        active.codexMessagePhases?.delete(itemId);
         this.pushMessage(active, {
           id: itemId,
           role: 'assistant',
           text: item.text ?? '',
-          createdAt: Date.now(),
+          createdAt: existing?.createdAt ?? Date.now(),
           status: 'completed',
+          ...(phase ? { phase } : {}),
         }, true);
       } else if (item.type === 'reasoning') {
         const msgId = `reasoning:${itemId}`;
@@ -4631,7 +4797,11 @@ export class SuperAgentConversations {
         const out = item.aggregatedOutput ?? item.stdout ?? item.stderr ?? streamedOut ?? '';
         const command = typeof item.command === 'string' ? item.command : prev?.event.command;
         const devArtifactId = ok && out
-          ? this.autoPresentDevServerSync(active, out, runtime.origin).id
+          ? this.autoPresentDevServerSync(active, out, runtime.origin, {
+              category: 'command',
+              tool: 'commandExecution',
+              command,
+            }).id
           : undefined;
         const ev: SuperAgentToolEvent = {
           callId: itemId,

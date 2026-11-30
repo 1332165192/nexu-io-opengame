@@ -373,12 +373,19 @@ export type SuperAgentPromptSegment =
   | { type: 'text'; text: string }
   | { type: 'mention'; attachmentKey: string; label: string; kind: SuperAgentResourceKind };
 
+export type SuperAgentMessagePhase = 'commentary' | 'partial_answer' | 'final_answer';
+
+export function normalizeSuperAgentMessagePhase(value: unknown): SuperAgentMessagePhase | undefined {
+  return value === 'commentary' || value === 'partial_answer' || value === 'final_answer' ? value : undefined;
+}
+
 export type SuperAgentMessage = {
   id: string;
   role: 'user' | 'assistant' | 'tool' | 'reasoning';
   text: string;
   createdAt: number;
   status?: 'streaming' | 'completed';
+  phase?: SuperAgentMessagePhase;
   durationMs?: number;
   attachments?: SuperAgentResourceAttachment[];
   segments?: SuperAgentPromptSegment[];
@@ -559,16 +566,35 @@ export type SuperAgentChatSummary = {
 };
 
 export function superAgentChatPresentation(chat: SuperAgentChat): Pick<SuperAgentChatSummary, 'intent' | 'designScenario' | 'isGeneratedVideo'> {
-  const { intent } = chat;
-  if (intent === 'video') {
-    return { intent, ...(isSuperAgentGeneratedVideo(chat) ? { isGeneratedVideo: true } : {}) };
-  }
-  if (intent && intent !== 'chat' && intent !== 'design' && intent !== 'website' && intent !== 'slides') return { intent };
-
   const prompt = chat.messages.find(message => message.role === 'user');
   const mode = prompt?.contextTags?.find(tag => tag.kind === 'mode');
   if (mode?.icon === 'book-open-line') return { intent: 'research' };
   if (mode?.icon === 'bar-chart-box-line') return { intent: 'visualization' };
+
+  const primaryArtifact = [...chat.artifacts].reverse().find(item => PRIMARY_PROJECT_ARTIFACT_KINDS.has(item.kind));
+  const primaryArtifactIntent = primaryArtifact ? artifactToSuperAgentIntent(primaryArtifact) : undefined;
+  let intent = chat.intent;
+  if (primaryArtifactIntent) {
+    intent = primaryArtifactIntent;
+  } else if (!intent || intent === 'audio' || intent === 'image') {
+    if (chat.projectKind === 'game') {
+      intent = 'game';
+    } else if (chat.projectKind === 'motion') {
+      intent = 'video';
+    } else if (chat.projectKind === 'design') {
+      intent = 'design';
+    } else if (prompt) {
+      const promptIntent = detectIntentFromPrompt(prompt.text, prompt.attachments);
+      if (PRIMARY_PROJECT_INTENTS.has(promptIntent) || promptIntent === 'video') {
+        intent = promptIntent;
+      }
+    }
+  }
+
+  if (intent === 'video') {
+    return { intent, ...(isSuperAgentGeneratedVideo(chat) ? { isGeneratedVideo: true } : {}) };
+  }
+  if (intent && intent !== 'chat' && intent !== 'design' && intent !== 'website' && intent !== 'slides') return { intent };
 
   const projects = chat.artifacts.filter(item => item.kind === 'design-project' && findDesignScenario(item.scenario));
   const project = projects.find(item => item.id === chat.activeArtifactId) ?? projects.at(-1);
@@ -1545,10 +1571,56 @@ export function detectIntentFromPrompt(
   return 'chat';
 }
 
+const PRIMARY_PROJECT_ARTIFACT_KINDS = new Set<SuperAgentArtifactKind>([
+  'game-project',
+  'design-project',
+  'motion-project',
+  'motion-export',
+]);
+
+const PRIMARY_PROJECT_INTENTS = new Set<SuperAgentIntent>([
+  'game',
+  'design',
+  'website',
+  'slides',
+  'coding',
+  'research',
+  'visualization',
+  'brand',
+]);
+
+export function resolveArtifactChatIntent(
+  currentIntent: SuperAgentIntent | undefined,
+  artifact: Pick<SuperAgentArtifact, 'kind' | 'scenario' | 'title'>,
+): SuperAgentIntent | undefined {
+  const artIntent = artifactToSuperAgentIntent(artifact);
+  if (!artIntent) return undefined;
+  if (PRIMARY_PROJECT_ARTIFACT_KINDS.has(artifact.kind)) {
+    if (artifact.kind === 'design-project' && (currentIntent === 'research' || currentIntent === 'visualization')) {
+      return undefined;
+    }
+    return artIntent;
+  }
+  if (currentIntent && (PRIMARY_PROJECT_INTENTS.has(currentIntent) || (currentIntent === 'video' && artifact.kind !== 'asset-video'))) {
+    return undefined;
+  }
+  return artIntent;
+}
+
 export function inferSuperAgentIntent(
   chat: Pick<SuperAgentChat, 'intent' | 'artifacts' | 'messages' | 'title'>,
 ): SuperAgentIntent {
   const artifacts = chat.artifacts ?? [];
+  const primaryProjectArtifact = [...artifacts].reverse().find(a => PRIMARY_PROJECT_ARTIFACT_KINDS.has(a.kind));
+  if (primaryProjectArtifact) {
+    const fromPrimary = artifactToSuperAgentIntent(primaryProjectArtifact);
+    if (fromPrimary) return fromPrimary;
+  }
+
+  if (chat.intent && (PRIMARY_PROJECT_INTENTS.has(chat.intent) || chat.intent === 'video')) {
+    return chat.intent;
+  }
+
   if (artifacts.length > 0) {
     const primary = [...artifacts].reverse().find(a => a.kind !== 'web') ?? artifacts[artifacts.length - 1];
     const fromArtifact = primary ? artifactToSuperAgentIntent(primary) : undefined;

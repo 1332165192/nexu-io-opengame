@@ -408,18 +408,27 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
     expect(container.querySelector('.om-sa-work-summary-meta')).toBeNull();
     expect(container.querySelector('.om-sa-work-pill')).toBeNull();
 
+    const workLog = container.querySelector('.om-sa-work-log')!;
     const digest = container.querySelector('.om-sa-live-digest')!;
+    const liveCommentary = digest.querySelector('.om-sa-message[data-role="assistant"][data-commentary="live"]')!;
+    const prepMilestone = digest.querySelector('.om-sa-live-milestone-row[data-kind="prep"]')!;
+    expect(workLog).toBeTruthy();
     expect(digest).toBeTruthy();
-    expect(digest.textContent).toContain('我会用游戏创作流程做一款原创竖屏叠牌消除游戏');
-    expect(digest.textContent).not.toContain('OpenMotion 游戏工作流');
-    expect(digest.textContent).not.toContain('用 游戏创作流程');
+    expect(liveCommentary).toBeTruthy();
+    expect(prepMilestone).toBeTruthy();
+    // Opening commentary renders in true chronological order inside digest BEFORE the prep milestone that followed it
+    expect(liveCommentary.compareDocumentPosition(prepMilestone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(liveCommentary.querySelector('.om-sa-assistant-content')).toBeTruthy();
+    expect(liveCommentary.textContent).toContain('我会用游戏创作流程做一款原创竖屏叠牌消除游戏');
+    expect(liveCommentary.textContent).not.toContain('OpenMotion 游戏工作流');
+    expect(liveCommentary.textContent).not.toContain('用 游戏创作流程');
     expect(digest.textContent).toContain('已查阅创作规范与项目上下文');
     expect(digest.textContent).toContain('正在思考…');
     expect(container.textContent).not.toContain('INVALID_ARGUMENT');
     expect(container.textContent).not.toContain('MEMORY.md');
     expect(container.textContent).not.toContain('capability(s)');
 
-    // Expand L2: L1 digest unmounts (no duplicated note), all 21 consecutive prep steps fold into 1 group
+    // Expand L2 while running: L1 digest unmounts, commentary renders once chronologically inside work items, and all 21 consecutive prep steps fold into 1 group
     const summaryBtn = container.querySelector<HTMLButtonElement>('.om-sa-work-summary-btn')!;
     await act(async () => summaryBtn.click());
     expect(container.querySelector('.om-sa-live-digest')).toBeNull();
@@ -442,6 +451,267 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
     const summaryValues = [...container.querySelectorAll('.om-sa-tool-summary')].map(el => el.textContent?.trim());
     expect(summaryValues).not.toContain('inspect');
     expect(summaryValues).not.toContain('reference');
+  });
+
+  it('renders chronological Codex commentary as body text while running and archives it into WorkLogSection once the turn finishes', async () => {
+    const now = Date.now();
+    const baseRunning: SuperAgentChat = {
+      id: 'chat-codex-commentary-phases',
+      title: '3D 小黄鸭池塘收集金币小游戏',
+      intent: 'game',
+      engine: 'codex',
+      model: 'gpt-6.2-sol',
+      permissionMode: 'auto',
+      state: 'running',
+      createdAt: now - 30_000,
+      updatedAt: now,
+      turnActivity: {
+        phase: 'thinking',
+        startedAt: now - 30_000,
+        updatedAt: now,
+      },
+      artifacts: [],
+      approvals: [],
+      messages: [
+        { id: 'u1', role: 'user', text: '做一个 3D 小黄鸭池塘收集金币小游戏', createdAt: now - 30_000 },
+        {
+          id: 'a-open',
+          role: 'assistant',
+          phase: 'commentary',
+          text: '我会按 OpenMotion 的游戏制作流程，做一个夏日小鸭池塘，开场就能划动小鸭捡金币。',
+          createdAt: now - 28_000,
+          status: 'completed',
+        },
+      ],
+    };
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="zh-CN">
+          <ExecutionTimeline
+            chat={baseRunning}
+            busy
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onCopyText={vi.fn()}
+            onApprove={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    const initialLive = container.querySelector('.om-sa-live-digest .om-sa-message[data-commentary="live"]')!;
+    const initialWorkLog = container.querySelector('.om-sa-work-log')!;
+    expect(initialLive).toBeTruthy();
+    expect(initialWorkLog.contains(initialLive)).toBe(true);
+    expect(initialLive.textContent).toContain('我会按游戏创作流程，做一个夏日小鸭池塘');
+    expect(initialLive.textContent).not.toContain('OpenMotion 的游戏制作流程');
+    expect(container.querySelectorAll('.om-sa-message[data-role="assistant"]:not([data-commentary="live"])')).toHaveLength(0);
+
+    const midRunning: SuperAgentChat = {
+      ...baseRunning,
+      messages: [
+        ...baseRunning.messages,
+        {
+          id: 't-create',
+          role: 'tool',
+          text: 'openmotion_game_create',
+          createdAt: now - 20_000,
+          toolEvent: {
+            callId: 'c-create',
+            tool: 'openmotion_game_create',
+            label: 'Created interactive game project',
+            status: 'completed',
+            category: 'mcp',
+            startedAt: now - 20_000,
+            finishedAt: now - 19_000,
+          },
+        },
+        {
+          id: 'a-mid',
+          role: 'assistant',
+          phase: 'commentary',
+          text: '封面和音乐已提交生成，我现在开始搭建 3D 池塘场景与小鸭移动逻辑。',
+          createdAt: now - 10_000,
+          status: 'completed',
+        },
+      ],
+    };
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="zh-CN">
+          <ExecutionTimeline
+            chat={midRunning}
+            busy
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onCopyText={vi.fn()}
+            onApprove={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    const liveNotes = [...container.querySelectorAll('.om-sa-live-digest .om-sa-message[data-commentary="live"]')];
+    const milestoneRow = container.querySelector('.om-sa-live-digest .om-sa-live-milestone-row')!;
+    expect(liveNotes).toHaveLength(2);
+    expect(liveNotes[0].textContent).toContain('我会按游戏创作流程');
+    expect(liveNotes[1].textContent).toContain('封面和音乐已提交生成');
+    // True chronological order: opening commentary -> tool milestone -> mid-turn commentary
+    expect(liveNotes[0].compareDocumentPosition(milestoneRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(milestoneRow.compareDocumentPosition(liveNotes[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const completedChat: SuperAgentChat = {
+      ...midRunning,
+      state: 'idle',
+      turnActivity: undefined,
+      lastTurnDurationMs: 28_000,
+      messages: [
+        ...midRunning.messages,
+        {
+          id: 'a-final',
+          role: 'assistant',
+          phase: 'final_answer',
+          text: '夏日小鸭池塘已经做好，点击下方卡片即可试玩。',
+          createdAt: now - 2_000,
+          status: 'completed',
+        },
+        {
+          id: 't-late',
+          role: 'tool',
+          text: 'openmotion_game_get',
+          createdAt: now - 1_000,
+          toolEvent: {
+            callId: 'c-late',
+            tool: 'openmotion_game_get',
+            label: 'Inspected game files & state',
+            status: 'completed',
+            category: 'mcp',
+            startedAt: now - 1_000,
+            finishedAt: now - 900,
+          },
+        },
+      ],
+    };
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="zh-CN">
+          <ExecutionTimeline
+            chat={completedChat}
+            busy={false}
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onCopyText={vi.fn()}
+            onApprove={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    expect(container.querySelector('.om-sa-live-digest .om-sa-message[data-commentary="live"]')).toBeNull();
+    const primaryReplies = [...container.querySelectorAll('.om-sa-message[data-role="assistant"]')];
+    expect(primaryReplies).toHaveLength(1);
+    expect(primaryReplies[0].textContent).toContain('夏日小鸭池塘已经做好');
+
+    const completedSummaryBtn = container.querySelector<HTMLButtonElement>('.om-sa-work-summary-btn')!;
+    await act(async () => completedSummaryBtn.click());
+    const archivedNotes = [...container.querySelectorAll('.om-sa-progress-note-row')];
+    expect(archivedNotes).toHaveLength(2);
+    expect(archivedNotes[0].textContent).toContain('我会按游戏创作流程');
+    expect(archivedNotes[1].textContent).toContain('封面和音乐已提交生成');
+  });
+
+  it('keeps unphased assistant replies uncollapsed across subsequent tool calls and folds them uniformly only when the turn finishes', async () => {
+    const now = Date.now();
+    const makeChat = (state: SuperAgentChat['state'], messages: SuperAgentChat['messages']): SuperAgentChat => ({
+      id: 'chat-unphased-multi-round',
+      title: '3D 小黄鸭池塘收集金币小游戏',
+      intent: 'game',
+      engine: 'codex',
+      model: 'gpt-6.2-sol',
+      permissionMode: 'auto',
+      state,
+      createdAt: now - 30_000,
+      updatedAt: now,
+      ...(state === 'running'
+        ? { turnActivity: { phase: 'thinking' as const, startedAt: now - 30_000, updatedAt: now } }
+        : { lastTurnDurationMs: 28_000 }),
+      artifacts: [],
+      approvals: [],
+      messages,
+    });
+
+    const userMsg = { id: 'u1', role: 'user' as const, text: '做一个 3D 小黄鸭池塘收集金币小游戏', createdAt: now - 30_000 };
+    const reply1 = { id: 'a1', role: 'assistant' as const, text: '我会用小游戏制作流程，先定做竖屏拖动玩法。', createdAt: now - 28_000, status: 'completed' as const };
+    const tool1 = {
+      id: 't1',
+      role: 'tool' as const,
+      text: 'openmotion_game_create',
+      createdAt: now - 25_000,
+      toolEvent: { callId: 'c1', tool: 'openmotion_game_create', label: 'Created interactive game project', status: 'running' as const, category: 'mcp' as const, startedAt: now - 25_000 },
+    };
+    const reply2 = { id: 'a2', role: 'assistant' as const, text: '素材与核心场景已经就绪，接下来开始试玩验证。', createdAt: now - 15_000, status: 'completed' as const };
+    const tool2 = {
+      id: 't2',
+      role: 'tool' as const,
+      text: 'openmotion_game_playtest',
+      createdAt: now - 12_000,
+      toolEvent: { callId: 'c2', tool: 'openmotion_game_playtest', label: 'Playtested game in browser', status: 'completed' as const, category: 'mcp' as const, startedAt: now - 12_000, finishedAt: now - 8_000 },
+    };
+    const reply3 = { id: 'a3', role: 'assistant' as const, text: '《小鸭捞金》已制作完成，可以在右侧试玩。', createdAt: now - 4_000, status: 'completed' as const };
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    const render = async (chat: SuperAgentChat, busy: boolean) => {
+      await act(async () => {
+        root!.render(
+          <I18nProvider initialLocale="zh-CN">
+            <ExecutionTimeline
+              chat={chat}
+              busy={busy}
+              sending={false}
+              engineLabel="Codex"
+              onOpenArtifactId={vi.fn()}
+              onPreviewAttachment={vi.fn()}
+              onCopyText={vi.fn()}
+              onApprove={vi.fn()}
+            />
+          </I18nProvider>,
+        );
+      });
+    };
+
+    await render(makeChat('running', [userMsg, reply1]), true);
+    expect(container.querySelectorAll('.om-sa-live-digest .om-sa-message[data-commentary="live"]')).toHaveLength(1);
+
+    await render(makeChat('running', [userMsg, reply1, tool1]), true);
+    expect(container.querySelectorAll('.om-sa-live-digest .om-sa-message[data-commentary="live"]')).toHaveLength(1);
+
+    await render(makeChat('running', [userMsg, reply1, { ...tool1, toolEvent: { ...tool1.toolEvent, status: 'completed', finishedAt: now - 20_000 } }, reply2]), true);
+    const twoNotes = [...container.querySelectorAll('.om-sa-live-digest .om-sa-message[data-commentary="live"]')];
+    expect(twoNotes).toHaveLength(2);
+    expect(twoNotes[0].textContent).toContain('我会用小游戏制作流程');
+    expect(twoNotes[1].textContent).toContain('素材与核心场景已经就绪');
+
+    await render(makeChat('idle', [userMsg, reply1, { ...tool1, toolEvent: { ...tool1.toolEvent, status: 'completed', finishedAt: now - 20_000 } }, reply2, tool2, reply3]), false);
+    expect(container.querySelector('.om-sa-live-digest .om-sa-message[data-commentary="live"]')).toBeNull();
+    const finalBodies = [...container.querySelectorAll('.om-sa-message[data-role="assistant"]')];
+    expect(finalBodies).toHaveLength(1);
+    expect(finalBodies[0].textContent).toContain('《小鸭捞金》已制作完成');
   });
 
   it('keeps media-generation status polling out of prep noise and surfaces completed asset milestones in L1', async () => {
@@ -1349,51 +1619,58 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
         );
       });
 
-      const shelf = container.querySelector('.om-sa-live-media-shelf');
+      const shelf = container.querySelector('.om-sa-live-media-shelf')!;
       expect(shelf).toBeTruthy();
-      const cards = Array.from(shelf!.querySelectorAll('.om-sa-live-media-card'));
-      expect(cards).toHaveLength(5);
 
       // 1. Live activity header shows active 3D stage + numeric progress instead of static generic label.
       expect(container.textContent).toContain('Building 3D mesh… 45% · Yellow Duck 3D');
       expect(container.textContent).not.toContain('Waiting for media generation…');
 
-      // 2. Superseded failed attempt is de-emphasized, non-interactive, and hides ambiguous generation timers.
-      expect(cards[0]?.tagName).toBe('DIV');
-      expect(cards[0]?.getAttribute('data-superseded')).toBe('true');
-      expect(cards[0]?.textContent).toContain('Switched approach');
-      expect(cards[0]?.querySelector('.om-sa-live-media-timer')).toBeNull();
+      // 2. Visual rail orders active generating card leftmost, completed cards rightward (newest first), and superseded failure at trailing edge.
+      const visualCards = Array.from(shelf.querySelectorAll('.om-sa-visual-rail .om-sa-visual-card'));
+      expect(visualCards).toHaveLength(4);
+      expect(visualCards[0]?.getAttribute('data-live-state')).toBe('running');
+      expect(visualCards[0]?.textContent).toContain('Yellow Duck 3D');
+      expect(visualCards[0]?.textContent).toContain('Building 3D mesh…');
+      expect(visualCards[0]?.querySelector('.om-sa-live-media-percent')?.textContent).toBe('45%');
+      expect((visualCards[0]?.querySelector('.om-sa-live-media-progress-bar') as HTMLElement | null)?.style.width).toBe('45%');
+      expect(visualCards[0]?.querySelector('.om-sa-visual-type-badge')?.textContent?.trim()).toBe('3D');
 
-      // 3. Running 3D card highlights stage + real numeric percentage + bottom progress bar and stays non-interactive.
-      expect(cards[1]?.tagName).toBe('DIV');
-      expect(cards[1]?.textContent).toContain('Building 3D mesh…');
-      expect(cards[1]?.querySelector('.om-sa-live-media-percent')?.textContent).toBe('45%');
-      expect((cards[1]?.querySelector('.om-sa-live-media-progress-bar') as HTMLElement | null)?.style.width).toBe('45%');
+      // Completed 3D (newest) and completed Image follow to the right with unified badges
+      expect(visualCards[1]?.getAttribute('data-live-state')).toBe('completed');
+      expect(visualCards[1]?.textContent).toContain('Rubber Duck Model');
+      expect(visualCards[1]?.querySelector('.om-sa-visual-type-badge')?.textContent?.trim()).toBe('3D');
 
-      // 4. Completed image card shows real thumbnail, omits generation timer, and opens artifact viewer on click.
-      expect(cards[2]?.tagName).toBe('BUTTON');
-      expect(cards[2]?.querySelector('.om-sa-live-media-timer')).toBeNull();
-      expect(cards[2]?.querySelector('img')?.getAttribute('src')).toBe('/motion-api/assets/img-1/versions/v1/file');
+      expect(visualCards[2]?.getAttribute('data-live-state')).toBe('completed');
+      expect(visualCards[2]?.textContent).toContain('Pond Backdrop');
+      expect(visualCards[2]?.querySelector('.om-sa-visual-type-badge')?.textContent?.trim()).toBe('Image');
+      expect(visualCards[2]?.querySelector('img')?.getAttribute('src')).toBe('/motion-api/assets/img-1/versions/v1/file');
+
+      // Superseded failure sits de-emphasized at far right
+      expect(visualCards[3]?.getAttribute('data-superseded')).toBe('true');
+      expect(visualCards[3]?.textContent).toContain('Switched approach');
+      expect(visualCards[3]?.querySelector('.om-sa-live-media-timer')).toBeNull();
+
+      // 3. Clicking completed image opens centered Lightbox without stealing Viewer focus; explicit "Open in Viewer" opens it in right pane.
       await act(async () => {
-        (cards[2] as HTMLButtonElement).click();
+        (visualCards[2]?.querySelector('.om-sa-visual-card-trigger') as HTMLButtonElement).click();
       });
+      expect(document.querySelector('.om-sa-lightbox-popup')).toBeTruthy();
+      expect(onOpenArtifactId).not.toHaveBeenCalled();
+      const openViewerBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.om-sa-lightbox-actions button')).find(
+        btn => btn.textContent?.includes('Open in Viewer'),
+      )!;
+      await act(async () => openViewerBtn.click());
       expect(onOpenArtifactId).toHaveBeenCalledWith('asset:img-1:v1');
 
-      // 5. Completed 3D card opens 3D model viewer on click and omits generation timer.
+      // 4. Audio row renders below visual rail as compact waveform track and plays inline without hijacking viewer.
       onOpenArtifactId.mockClear();
-      expect(cards[3]?.tagName).toBe('BUTTON');
-      expect(cards[3]?.querySelector('.om-sa-live-media-timer')).toBeNull();
+      const audioRow = shelf.querySelector('.om-sa-audio-list .om-sa-audio-row')!;
+      expect(audioRow).toBeTruthy();
+      expect(audioRow.textContent).toContain('Quack SFX');
+      expect(audioRow.querySelectorAll('.om-sa-audio-wave-btn rect')).toHaveLength(20);
       await act(async () => {
-        (cards[3] as HTMLButtonElement).click();
-      });
-      expect(onOpenArtifactId).toHaveBeenCalledWith('asset:glb-1:v1');
-
-      // 6. Completed audio card omits generation timer (never misleading as audio duration) and plays inline without hijacking viewer.
-      onOpenArtifactId.mockClear();
-      expect(cards[4]?.tagName).toBe('BUTTON');
-      expect(cards[4]?.querySelector('.om-sa-live-media-timer')).toBeNull();
-      await act(async () => {
-        (cards[4] as HTMLButtonElement).click();
+        (audioRow.querySelector('.om-sa-audio-play-btn') as HTMLButtonElement).click();
       });
       expect(audioPlaySpy).toHaveBeenCalledTimes(1);
       expect(onOpenArtifactId).not.toHaveBeenCalled();
@@ -1462,7 +1739,7 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
     }
   });
 
-  it('folds earlier completed/superseded live media jobs when a turn generates many assets while keeping active jobs pinned', async () => {
+  it('pins active live media jobs on the left of the horizontal rail, exposes modality filters, and folds excess audio tracks', async () => {
     const now = Date.now();
     const manyJobsChat: SuperAgentChat = {
       id: 'chat-many-live-jobs',
@@ -1491,17 +1768,30 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
             updatedAt: now - 50_000,
             finishedAt: now - 50_000,
           },
-          ...Array.from({ length: 6 }, (_, i) => ({
-            id: `done-${i + 1}`,
-            modality: (i % 2 === 0 ? 'image' : 'audio') as 'image' | 'audio',
-            title: `Finished Asset ${i + 1}`,
+          ...Array.from({ length: 5 }, (_, i) => ({
+            id: `done-img-${i + 1}`,
+            modality: 'image' as const,
+            title: `Finished Image ${i + 1}`,
             state: 'completed' as const,
             stage: 'completed',
-            artifactId: `asset:a-${i + 1}:v1`,
-            previewUrl: `/motion-api/assets/a-${i + 1}/versions/v1/file`,
+            artifactId: `asset:img-${i + 1}:v1`,
+            previewUrl: `/motion-api/assets/img-${i + 1}/versions/v1/file`,
             startedAt: now - (45 - i * 5) * 1000,
             updatedAt: now - (40 - i * 5) * 1000,
             finishedAt: now - (40 - i * 5) * 1000,
+          })),
+          ...Array.from({ length: 5 }, (_, i) => ({
+            id: `done-aud-${i + 1}`,
+            modality: 'audio' as const,
+            title: `Finished Audio ${i + 1}`,
+            capabilityId: i === 0 ? 'music' : 'sound-effects',
+            state: 'completed' as const,
+            stage: 'completed',
+            artifactId: `asset:aud-${i + 1}:v1`,
+            previewUrl: `/motion-api/assets/aud-${i + 1}/versions/v1/file`,
+            startedAt: now - (40 - i * 4) * 1000,
+            updatedAt: now - (35 - i * 4) * 1000,
+            finishedAt: now - (35 - i * 4) * 1000,
           })),
           {
             id: 'active-3d',
@@ -1543,17 +1833,134 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
       );
     });
 
-    // Primary shelf pins active 3D job + 3 most recent completed jobs = 4 visible
-    const primaryCards = container.querySelectorAll('.om-sa-live-media-shelf-wrap > .om-sa-live-media-shelf .om-sa-live-media-card');
-    expect(primaryCards).toHaveLength(4);
-    expect(primaryCards[0].textContent).toContain('Hero Boss 3D');
+    // Visual rail places active 3D job leftmost, followed by completed images (newest first) and superseded failure last
+    const visualCards = Array.from(container.querySelectorAll('.om-sa-live-media-shelf .om-sa-visual-card'));
+    expect(visualCards).toHaveLength(7);
+    expect(visualCards[0].textContent).toContain('Hero Boss 3D');
+    expect(visualCards[0].getAttribute('data-live-state')).toBe('running');
+    expect(visualCards[1].textContent).toContain('Finished Image 5');
+    expect(visualCards[6].textContent).toContain('Old Attempt');
+    expect(visualCards[6].getAttribute('data-superseded')).toBe('true');
 
-    // Remaining 3 earlier completed + 1 superseded failed = 4 folded behind toggle
-    const toggleBtn = container.querySelector<HTMLButtonElement>('.om-sa-live-media-fold-toggle')!;
-    expect(toggleBtn.textContent).toContain('4 earlier assets completed');
-    expect(container.querySelector('.om-sa-live-media-shelf--settled')).toBeNull();
+    // Modality filter bar shows All / Images 6 / 3D 1 / Audio 5
+    const filters = Array.from(container.querySelectorAll('.om-sa-live-media-shelf .om-sa-supporting-filter-pill')).map(
+      el => el.textContent?.trim(),
+    );
+    expect(filters).toEqual(['All', 'Images6', '3D1', 'Audio5']);
 
-    await act(async () => toggleBtn.click());
-    expect(container.querySelectorAll('.om-sa-live-media-shelf--settled .om-sa-live-media-card')).toHaveLength(4);
+    // Audio rows fold past 4 with expand toggle
+    expect(container.querySelectorAll('.om-sa-live-media-shelf .om-sa-audio-row')).toHaveLength(4);
+    const expandAudioBtn = container.querySelector<HTMLButtonElement>('.om-sa-live-media-shelf .om-sa-supporting-expand-btn')!;
+    expect(expandAudioBtn.textContent).toContain('Show 1 more audio');
+    await act(async () => expandAudioBtn.click());
+    expect(container.querySelectorAll('.om-sa-live-media-shelf .om-sa-audio-row')).toHaveLength(5);
+  });
+
+  it('anchors LiveMediaShelf at the bottom and keeps active non-media tools visible in chronological order', async () => {
+    const now = Date.now();
+    const chat: SuperAgentChat = {
+      id: 'chat-chronological-shelf-bottom',
+      title: 'Swan Coin Pond',
+      intent: 'game',
+      engine: 'codex',
+      model: 'default',
+      permissionMode: 'auto',
+      state: 'running',
+      createdAt: now - 90_000,
+      updatedAt: now,
+      turnActivity: {
+        phase: 'tool',
+        activeToolName: 'openmotion_game_playtest',
+        startedAt: now - 90_000,
+        updatedAt: now,
+        liveMediaJobs: [
+          {
+            id: 'bg-3d',
+            modality: '3d',
+            title: 'White Swan Hero 3D',
+            state: 'running',
+            stage: 'generating',
+            progress: 57,
+            startedAt: now - 40_000,
+            updatedAt: now,
+          },
+        ],
+      },
+      messages: [
+        { id: 'u1', role: 'user', text: 'Build a white swan coin pond game', createdAt: now - 90_000 },
+        { id: 'c1', role: 'assistant', phase: 'commentary', text: 'Checking generation capabilities first.', createdAt: now - 85_000 },
+        {
+          id: 't1',
+          role: 'tool',
+          text: 'openmotion_capability_run',
+          createdAt: now - 80_000,
+          toolEvent: {
+            callId: 'c-1',
+            tool: 'openmotion_capability_run',
+            label: 'Generated media',
+            category: 'media',
+            status: 'completed',
+            startedAt: now - 80_000,
+            finishedAt: now - 60_000,
+          },
+        },
+        { id: 'c2', role: 'assistant', phase: 'commentary', text: 'Now playtesting collision bounds while the 3D mesh finishes.', createdAt: now - 30_000 },
+        {
+          id: 't2',
+          role: 'tool',
+          text: 'openmotion_game_playtest',
+          createdAt: now - 20_000,
+          toolEvent: {
+            callId: 'c-2',
+            tool: 'openmotion_game_playtest',
+            label: 'Playtest game',
+            category: 'verify',
+            status: 'running',
+            startedAt: now - 20_000,
+          },
+        },
+      ],
+      artifacts: [],
+      approvals: [],
+    };
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <ExecutionTimeline
+            chat={chat}
+            busy
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onApprove={vi.fn()}
+            onCopyText={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    const digest = container.querySelector('.om-sa-live-digest')!;
+    const shelf = container.querySelector('.om-sa-live-media-shelf')!;
+    expect(digest.compareDocumentPosition(shelf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Active non-media tool takes precedence over background media job in the chronological status line
+    const liveStatus = container.querySelector('.om-sa-live-status-label')!;
+    expect(liveStatus.textContent).toBe('Playtesting game…');
+
+    // Expanding L2 trace keeps LiveMediaShelf anchored below .om-sa-work-items without duplicating commentary
+    await act(async () => {
+      container!.querySelector<HTMLButtonElement>('.om-sa-work-summary-btn')!.click();
+    });
+    const workItems = container.querySelector('.om-sa-work-items')!;
+    const shelfAfterExpand = container.querySelector('.om-sa-live-media-shelf')!;
+    expect(workItems.compareDocumentPosition(shelfAfterExpand) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelectorAll('.om-sa-live-commentary-item')).toHaveLength(0);
+    expect(container.querySelectorAll('.om-sa-progress-note-row')).toHaveLength(2);
   });
 });

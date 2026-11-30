@@ -1,6 +1,7 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { assetMediaUrl } from '../../../shared/asset-library';
 import { ModelAssetPreview } from '../motion/ModelAssetPreview';
 import { ModelCatalogView, type CatalogDimension } from './ModelCatalogView';
 import { GameAssetPreview } from '../motion/gameAssetPreview';
@@ -226,8 +227,10 @@ function ManagedMediaElement({ kind, src }: { kind: 'video' | 'audio'; src: stri
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   useEffect(() => {
     const element = ref.current;
+    if (!element) return;
     // Attach the source after the previous effect has released the player.
-    element?.setAttribute('src', src);
+    element.setAttribute('src', src);
+    element.load();
     return () => releaseMediaElement(element);
   }, [src, kind]);
   return kind === 'video'
@@ -2931,10 +2934,11 @@ export function ArtifactBrowserPane({
           : undefined
     : undefined;
 
+  const resolvedMediaUrl = activeArtifact && isMediaArtifact(activeArtifact.kind)
+    ? (activeArtifact.url || (activeArtifact.assetId && activeArtifact.versionId ? assetMediaUrl(activeArtifact.assetId, activeArtifact.versionId) : undefined))
+    : undefined;
   const downloadHref = activeArtifact?.downloadUrl
-    ?? (activeArtifact && isMediaArtifact(activeArtifact.kind) && activeArtifact.url
-      ? `${activeArtifact.url}?download=1`
-      : undefined);
+    ?? (resolvedMediaUrl ? `${resolvedMediaUrl}?download=1` : undefined);
 
   const isGameStudio = studioMode === 'game';
   const hasModeSwitch = activeArtifact?.kind === 'design-project' || Boolean(activeGameProjectId && !isGameTrial);
@@ -4452,21 +4456,29 @@ export function ArtifactBrowserPane({
           <div className="om-sa-media-stage" data-kind="video">
             <ManagedMediaElement kind="video" src={activeArtifact.downloadUrl} />
           </div>
-        ) : activeArtifact.kind === 'asset-3d' && activeArtifact.url ? (
-          <ModelAssetPreview src={activeArtifact.url} title={activeArtifact.title} animation={activeArtifact.animation} active={active} />
-        ) : activeArtifact.kind === 'asset-image' && activeArtifact.url ? (
-          <ImageArtifactView url={activeArtifact.url} title={activeArtifact.title} />
-        ) : activeArtifact.kind === 'asset-video' && activeArtifact.url ? (
+        ) : activeArtifact.kind === 'asset-3d' && (activeArtifact.url || (activeArtifact.assetId && activeArtifact.versionId)) ? (
+          <ModelAssetPreview
+            src={activeArtifact.url || assetMediaUrl(activeArtifact.assetId!, activeArtifact.versionId!)}
+            title={activeArtifact.title}
+            animation={activeArtifact.animation}
+            active={active}
+          />
+        ) : activeArtifact.kind === 'asset-image' && (activeArtifact.url || (activeArtifact.assetId && activeArtifact.versionId)) ? (
+          <ImageArtifactView
+            url={activeArtifact.url || assetMediaUrl(activeArtifact.assetId!, activeArtifact.versionId!)}
+            title={activeArtifact.title}
+          />
+        ) : activeArtifact.kind === 'asset-video' && (activeArtifact.url || (activeArtifact.assetId && activeArtifact.versionId)) ? (
           <div className="om-sa-media-stage" data-kind="video">
-            <ManagedMediaElement kind="video" src={activeArtifact.url} />
+            <ManagedMediaElement kind="video" src={activeArtifact.url || assetMediaUrl(activeArtifact.assetId!, activeArtifact.versionId!)} />
           </div>
-        ) : activeArtifact.kind === 'asset-audio' && activeArtifact.url ? (
+        ) : activeArtifact.kind === 'asset-audio' && (activeArtifact.url || (activeArtifact.assetId && activeArtifact.versionId)) ? (
           <div className="om-sa-media-stage" data-kind="audio">
             <span className="om-creation-icon" data-tone="audio">
               <RemixIcon name="music-2-line" size={26} />
             </span>
             <strong>{activeArtifact.title}</strong>
-            <ManagedMediaElement kind="audio" src={activeArtifact.url} />
+            <ManagedMediaElement kind="audio" src={activeArtifact.url || assetMediaUrl(activeArtifact.assetId!, activeArtifact.versionId!)} />
           </div>
         ) : activeArtifact.kind === 'brand-kit' ? (
           <BrandKitArtifactView artifact={activeArtifact} reloadKey={reloadKey} />

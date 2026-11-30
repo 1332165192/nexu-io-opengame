@@ -1236,11 +1236,11 @@
     "Navigate assets": "切换素材",
     "Previous asset": "上一个素材",
     "Next asset": "下一个素材",
-    "Show {count} more assets": "展开其余 {count} 个素材",
     "{count} tris": "{count} 面",
     "{count} animations": "{count} 段动画",
-    "{count} earlier assets completed": "已完成另外 {count} 个素材",
-    "Hide {count} earlier assets": "收起另外 {count} 个素材"
+    "Scroll left": "向左滑动",
+    "Scroll right": "向右滑动",
+    "Show {count} more audio": "展开其余 {count} 条音频"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2479,11 +2479,11 @@
     "Navigate assets": "素材を切り替え",
     "Previous asset": "前の素材",
     "Next asset": "次の素材",
-    "Show {count} more assets": "他 {count} 件の素材を表示",
     "{count} tris": "{count} ポリゴン",
     "{count} animations": "{count} アニメーション",
-    "{count} earlier assets completed": "他 {count} 件の素材が完了済み",
-    "Hide {count} earlier assets": "他 {count} 件の素材を折りたたむ"
+    "Scroll left": "左にスクロール",
+    "Scroll right": "右にスクロール",
+    "Show {count} more audio": "他 {count} 件の音声を表示"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3722,11 +3722,11 @@
     "Navigate assets": "에셋 탐색",
     "Previous asset": "이전 에셋",
     "Next asset": "다음 에셋",
-    "Show {count} more assets": "에셋 {count}개 더 보기",
     "{count} tris": "{count} 트라이",
     "{count} animations": "애니메이션 {count}개",
-    "{count} earlier assets completed": "이전 에셋 {count}개 완료됨",
-    "Hide {count} earlier assets": "이전 에셋 {count}개 접기"
+    "Scroll left": "왼쪽으로 스크롤",
+    "Scroll right": "오른쪽으로 스크롤",
+    "Show {count} more audio": "오디오 {count}개 더 보기"
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -4968,11 +4968,11 @@
     "Navigate assets": "Zwischen Assets wechseln",
     "Previous asset": "Vorheriges Asset",
     "Next asset": "Nächstes Asset",
-    "Show {count} more assets": "{count} weitere Assets anzeigen",
     "{count} tris": "{count} Dreiecke",
     "{count} animations": "{count} Animationen",
-    "{count} earlier assets completed": "{count} frühere Assets abgeschlossen",
-    "Hide {count} earlier assets": "{count} frühere Assets ausblenden"
+    "Scroll left": "Nach links scrollen",
+    "Scroll right": "Nach rechts scrollen",
+    "Show {count} more audio": "{count} weitere Audiodateien anzeigen"
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6214,11 +6214,11 @@
     "Navigate assets": "Parcourir les ressources",
     "Previous asset": "Ressource précédente",
     "Next asset": "Ressource suivante",
-    "Show {count} more assets": "Afficher {count} autres ressources",
     "{count} tris": "{count} triangles",
     "{count} animations": "{count} animations",
-    "{count} earlier assets completed": "{count} ressources précédentes terminées",
-    "Hide {count} earlier assets": "Masquer {count} ressources précédentes"
+    "Scroll left": "Faire défiler vers la gauche",
+    "Scroll right": "Faire défiler vers la droite",
+    "Show {count} more audio": "Afficher {count} autres pistes audio"
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7462,11 +7462,11 @@
     "Navigate assets": "Переключение материалов",
     "Previous asset": "Предыдущий материал",
     "Next asset": "Следующий материал",
-    "Show {count} more assets": "Показать ещё {count} материалов",
     "{count} tris": "{count} треуг.",
     "{count} animations": "{count} анимац.",
-    "{count} earlier assets completed": "Завершено ещё {count} материалов",
-    "Hide {count} earlier assets": "Скрыть ещё {count} материалов"
+    "Scroll left": "Прокрутить влево",
+    "Scroll right": "Прокрутить вправо",
+    "Show {count} more audio": "Показать ещё {count} аудио"
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8708,11 +8708,11 @@
     "Navigate assets": "Navegar entre recursos",
     "Previous asset": "Recurso anterior",
     "Next asset": "Siguiente recurso",
-    "Show {count} more assets": "Mostrar {count} recursos más",
     "{count} tris": "{count} triángulos",
     "{count} animations": "{count} animaciones",
-    "{count} earlier assets completed": "{count} recursos anteriores completados",
-    "Hide {count} earlier assets": "Ocultar {count} recursos anteriores"
+    "Scroll left": "Desplazar a la izquierda",
+    "Scroll right": "Desplazar a la derecha",
+    "Show {count} more audio": "Mostrar {count} pistas de audio más"
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -9954,11 +9954,11 @@
     "Navigate assets": "Navegar entre recursos",
     "Previous asset": "Recurso anterior",
     "Next asset": "Próximo recurso",
-    "Show {count} more assets": "Mostrar mais {count} recursos",
     "{count} tris": "{count} triângulos",
     "{count} animations": "{count} animações",
-    "{count} earlier assets completed": "{count} recursos anteriores concluídos",
-    "Hide {count} earlier assets": "Ocultar {count} recursos anteriores"
+    "Scroll left": "Rolar para a esquerda",
+    "Scroll right": "Rolar para a direita",
+    "Show {count} more audio": "Mostrar mais {count} áudios"
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -11200,11 +11200,11 @@
     "Navigate assets": "Sfoglia risorse",
     "Previous asset": "Risorsa precedente",
     "Next asset": "Risorsa successiva",
-    "Show {count} more assets": "Mostra altre {count} risorse",
     "{count} tris": "{count} triangoli",
     "{count} animations": "{count} animazioni",
-    "{count} earlier assets completed": "{count} risorse precedenti completate",
-    "Hide {count} earlier assets": "Nascondi {count} risorse precedenti"
+    "Scroll left": "Scorri a sinistra",
+    "Scroll right": "Scorri a destra",
+    "Show {count} more audio": "Mostra altri {count} audio"
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12443,10 +12443,10 @@
     "Navigate assets": "Varlıklar arasında gezin",
     "Previous asset": "Önceki varlık",
     "Next asset": "Sonraki varlık",
-    "Show {count} more assets": "{count} varlık daha göster",
     "{count} tris": "{count} üçgen",
     "{count} animations": "{count} animasyon",
-    "{count} earlier assets completed": "Önceki {count} varlık tamamlandı",
-    "Hide {count} earlier assets": "Önceki {count} varlığı gizle"
+    "Scroll left": "Sola kaydır",
+    "Scroll right": "Sağa kaydır",
+    "Show {count} more audio": "{count} ses daha göster"
   }
 }

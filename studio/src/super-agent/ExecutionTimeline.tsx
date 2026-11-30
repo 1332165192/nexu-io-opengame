@@ -33,7 +33,7 @@ import type { AccountHandoffResume } from './useAccountHandoff';
 import { openBalanceGate } from '../motion/monetization/monetizationGateBus';
 import { reportEntitlementGateClick, reportEntitlementGateView } from '../motion/pageTracking';
 import { ArtifactDeliverableCard } from './ArtifactDeliverableCard';
-import { SupportingAssetsSection } from './SupportingAssetsSection';
+import { LiveMediaShelf, SupportingAssetsSection, formatLiveMediaStageLabel } from './SupportingAssetsSection';
 import { presentedAssetIds } from './assetPresentation';
 import { FilesChangedCard, UnifiedDiffView } from './ChangedFilesTree';
 import { InlineMentionChip } from './MentionNode';
@@ -45,6 +45,7 @@ type TurnGroup = {
   id: string;
   user?: SuperAgentMessage;
   workItems: SuperAgentMessage[];
+  commentaryItems: SuperAgentMessage[];
   timelineEntries: SuperAgentMessage[];
   assistantItems: SuperAgentMessage[];
   changedFiles: SuperAgentFileOperation[];
@@ -200,14 +201,13 @@ export function countConversationTurns(messages: readonly SuperAgentMessage[] | 
   return splitMessagesIntoRawTurns(messages).length;
 }
 
-function groupMessagesIntoTurns(chat: SuperAgentChat): TurnGroup[] {
+function groupMessagesIntoTurns(chat: SuperAgentChat, isChatActive: boolean): TurnGroup[] {
   const artifactsById = new Map(chat.artifacts.map(a => [a.id, a]));
   const rawTurns = splitMessagesIntoRawTurns(chat.messages);
 
   const claimedArtifactIds = new Set<string>();
-  const chatIsRunning = chat.state === 'running' || chat.state === 'waiting';
   return rawTurns.map((group, idx) => {
-    const isCurrentRunningTurn = chatIsRunning && idx === rawTurns.length - 1;
+    const isCurrentRunningTurn = isChatActive && idx === rawTurns.length - 1;
     const workItems = group.rest.filter(isWorkItem);
     const allAssistant = group.rest.filter(m => m.role === 'assistant' && (m.text.trim() || !m.artifactIds?.length));
 
@@ -219,18 +219,28 @@ function groupMessagesIntoTurns(chat: SuperAgentChat): TurnGroup[] {
       }
     }
 
+    const explicitFinals = allAssistant.filter(m => m.phase === 'final_answer');
     let assistantItems: SuperAgentMessage[];
     let foldedAssistantIds: Set<string>;
-    if (lastWorkIdx === -1) {
-      assistantItems = allAssistant;
-      foldedAssistantIds = new Set();
+    if (explicitFinals.length > 0) {
+      assistantItems = explicitFinals;
+      const finalIds = new Set(explicitFinals.map(m => m.id));
+      foldedAssistantIds = new Set(allAssistant.filter(m => !finalIds.has(m.id)).map(m => m.id));
+    } else if (isCurrentRunningTurn) {
+      // While the turn is still active and no explicit final_answer has arrived,
+      // keep every assistant reply inside timelineEntries so WorkLogSection renders
+      // commentary and tool milestones in true chronological order without jumping.
+      assistantItems = [];
+      foldedAssistantIds = new Set(allAssistant.map(m => m.id));
     } else {
-      const trailingAssistant = group.rest.slice(lastWorkIdx + 1).filter(m => m.role === 'assistant' && (m.text.trim() || !m.artifactIds?.length));
+      const trailingAssistant = group.rest
+        .slice(lastWorkIdx + 1)
+        .filter(m => m.role === 'assistant' && m.phase !== 'commentary' && (m.text.trim() || !m.artifactIds?.length));
       if (trailingAssistant.length > 0) {
         assistantItems = trailingAssistant;
         const trailingIds = new Set(trailingAssistant.map(m => m.id));
         foldedAssistantIds = new Set(allAssistant.filter(m => !trailingIds.has(m.id)).map(m => m.id));
-      } else if (!isCurrentRunningTurn && allAssistant.length > 0) {
+      } else if (allAssistant.length > 0) {
         const fallbackFinal = allAssistant[allAssistant.length - 1];
         assistantItems = [fallbackFinal];
         foldedAssistantIds = new Set(allAssistant.slice(0, -1).map(m => m.id));
@@ -240,6 +250,9 @@ function groupMessagesIntoTurns(chat: SuperAgentChat): TurnGroup[] {
       }
     }
 
+    const commentaryItems = allAssistant.filter(
+      m => foldedAssistantIds.has(m.id) && Boolean(m.text.trim()),
+    );
     const timelineEntries = group.rest.filter(
       m => isWorkItem(m) || (m.role === 'assistant' && foldedAssistantIds.has(m.id) && Boolean(m.text.trim())),
     );
@@ -332,6 +345,7 @@ function groupMessagesIntoTurns(chat: SuperAgentChat): TurnGroup[] {
       id: turnId,
       user: group.user,
       workItems,
+      commentaryItems,
       timelineEntries,
       assistantItems,
       changedFiles,
@@ -388,8 +402,8 @@ function normalizeInternalJargon(text: string, t: Translate): string {
       idx % 2 === 1
         ? segment
         : segment
-            .replace(/([\u4e00-\u9fff])\s+OpenMotion\s*(?:游戏工作流|游戏技能|工作流)/gi, `$1${replacement}`)
-            .replace(/OpenMotion\s*(?:游戏工作流|游戏技能|工作流)/gi, replacement)
+            .replace(/([\u4e00-\u9fff])\s+OpenMotion\s*(?:的)?(?:游戏制作流程|游戏工作流|游戏技能|工作流)/gi, `$1${replacement}`)
+            .replace(/OpenMotion\s*(?:的)?(?:游戏制作流程|游戏工作流|游戏技能|工作流)/gi, replacement)
             .replace(/\bOpenMotion Game (?:Skill|Workflow)\b/gi, replacement)
             .replace(/\bopenmotion-game\b/gi, replacement)
     ))
@@ -695,331 +709,6 @@ function presentProgressiveToolStatus(
   }
 }
 
-const LIVE_MEDIA_AUDIO_EVENT = 'om-sa-inline-audio-play';
-
-function formatLiveMediaDuration(ms: number): string {
-  const totalSec = Math.max(0, Math.floor(ms / 1000));
-  if (totalSec < 60) return `${totalSec}s`;
-  const mins = Math.floor(totalSec / 60);
-  const secs = totalSec % 60;
-  return `${mins}m ${String(secs).padStart(2, '0')}s`;
-}
-
-function liveMediaModalityIcon(modality: SuperAgentLiveMediaJob['modality']): string {
-  switch (modality) {
-    case '3d':
-      return 'box-3-line';
-    case 'audio':
-      return 'music-2-line';
-    case 'video':
-      return 'film-line';
-    default:
-      return 'image-line';
-  }
-}
-
-function formatLiveMediaStageLabel(
-  t: Translate,
-  job: SuperAgentLiveMediaJob,
-  includeProgress = true,
-): string {
-  if (job.state === 'completed') return t('Ready');
-  if (job.state === 'failed') {
-    return job.superseded ? t('Switched approach') : t('Generation failed');
-  }
-  const stage = job.stage || (job.state === 'queued' ? 'queued' : 'generating');
-  let base: string;
-  switch (stage) {
-    case 'uploading':
-      base = t('Uploading reference…');
-      break;
-    case 'submitting':
-      base = job.modality === '3d' ? t('Starting 3D model…') : t('Starting generation…');
-      break;
-    case 'queued':
-      base = t('Queued…');
-      break;
-    case 'base':
-      base = t('Building 3D mesh…');
-      break;
-    case 'rig':
-      base = t('Rigging skeleton…');
-      break;
-    case 'retarget':
-      base = t('Retargeting animations…');
-      break;
-    case 'postprocess':
-      base = t('Optimizing 3D textures…');
-      break;
-    case 'world':
-      base = t('Building 3D scene…');
-      break;
-    case 'downloading':
-      base = job.modality === '3d' ? t('Downloading 3D model…') : t('Downloading asset…');
-      break;
-    case 'saving':
-      base = t('Saving asset…');
-      break;
-    case 'reconnecting':
-      base = t('Reconnecting…');
-      break;
-    default:
-      if (job.modality === '3d') base = t('Generating 3D model…');
-      else if (job.modality === 'video') base = t('Generating video…');
-      else if (job.modality === 'audio') {
-        if (job.capabilityId === 'music') base = t('Generating music…');
-        else if (job.capabilityId === 'sound-effects') base = t('Generating sound effect…');
-        else if (job.capabilityId === 'speech') base = t('Generating voiceover…');
-        else base = t('Generating audio…');
-      } else {
-        base = t('Generating image…');
-      }
-      break;
-  }
-  if (includeProgress && typeof job.progress === 'number' && job.progress > 0 && job.progress < 100) {
-    return `${base} ${job.progress}%`;
-  }
-  return base;
-}
-
-function LiveMediaJobCard({
-  job,
-  onOpenArtifactId,
-}: {
-  job: SuperAgentLiveMediaJob;
-  onOpenArtifactId: (artifactId: string) => void;
-}) {
-  const { t } = useI18n();
-  const isActive = job.state === 'queued' || job.state === 'running';
-  const liveElapsedMs = useLiveElapsedMs(job.startedAt, isActive);
-  const hasRealProgress = isActive && typeof job.progress === 'number' && job.progress > 0 && job.progress < 100;
-  const [thumbFailed, setThumbFailed] = useState(false);
-  const [audioPlaying, setAudioPlaying] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const isReadyAudio = job.state === 'completed' && job.modality === 'audio' && Boolean(job.previewUrl);
-  const isReadyPoster = job.state === 'completed' && (job.modality === 'image' || job.modality === '3d') && Boolean(job.previewUrl) && !thumbFailed;
-  const canOpenViewer = job.state === 'completed' && Boolean(job.artifactId) && !isReadyAudio;
-
-  useEffect(() => {
-    if (!isReadyAudio) return;
-    const el = audioRef.current;
-    const onOtherPlay = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      const target = audioRef.current ?? el;
-      if (detail !== job.id && target && !target.paused) {
-        target.pause();
-      }
-    };
-    window.addEventListener(LIVE_MEDIA_AUDIO_EVENT, onOtherPlay);
-    return () => {
-      window.removeEventListener(LIVE_MEDIA_AUDIO_EVENT, onOtherPlay);
-      (audioRef.current ?? el)?.pause();
-    };
-  }, [job.id, isReadyAudio]);
-
-  const toggleAudio = async () => {
-    const el = audioRef.current;
-    if (!el) {
-      if (job.artifactId) onOpenArtifactId(job.artifactId);
-      return;
-    }
-    if (!el.paused) {
-      el.pause();
-      return;
-    }
-    window.dispatchEvent(new CustomEvent<string>(LIVE_MEDIA_AUDIO_EVENT, { detail: job.id }));
-    try {
-      await el.play();
-    } catch {
-      if (job.artifactId) onOpenArtifactId(job.artifactId);
-    }
-  };
-
-  const stageText = formatLiveMediaStageLabel(t, job, !hasRealProgress);
-  const activeElapsedText = isActive ? formatLiveMediaDuration(liveElapsedMs) : null;
-  const thumbContent = (
-    <span className="om-sa-live-media-thumb" data-state={job.state} data-modality={job.modality}>
-      {isReadyPoster ? (
-        <img src={job.previewUrl} alt={job.title} onError={() => setThumbFailed(true)} />
-      ) : isReadyAudio ? (
-        <RemixIcon name={audioPlaying ? 'pause-fill' : 'play-fill'} size={14} className={!audioPlaying ? 'om-sa-audio-play-glyph' : undefined} />
-      ) : job.state === 'failed' ? (
-        <RemixIcon name="error-warning-line" size={15} />
-      ) : (
-        <RemixIcon name={liveMediaModalityIcon(job.modality)} size={15} />
-      )}
-    </span>
-  );
-
-  const hasTrailing = Boolean(hasRealProgress || activeElapsedText || canOpenViewer);
-  const bodyContent = (
-    <>
-      {thumbContent}
-      <span className="om-sa-live-media-meta">
-        <span className="om-sa-live-media-title">{job.title}</span>
-        <span className="om-sa-live-media-stage" data-state={job.state}>
-          {isActive && <RemixIcon name="loader-4-line" size={11} className="om-sa-spin om-sa-live-media-stage-spinner" />}
-          <span className="om-sa-live-media-stage-text">{stageText}</span>
-        </span>
-      </span>
-      {hasTrailing && (
-        <span className="om-sa-live-media-trailing">
-          {hasRealProgress ? (
-            <span className="om-sa-live-media-percent">{job.progress}%</span>
-          ) : activeElapsedText ? (
-            <span className="om-sa-live-media-timer">{activeElapsedText}</span>
-          ) : null}
-          {canOpenViewer && <RemixIcon name="arrow-right-up-line" size={13} className="om-sa-live-media-open-icon" />}
-        </span>
-      )}
-      {isActive && (
-        <span className="om-sa-live-media-progress" aria-hidden="true">
-          <span
-            className="om-sa-live-media-progress-bar"
-            data-indeterminate={!hasRealProgress || undefined}
-            style={hasRealProgress ? { width: `${job.progress}%` } : undefined}
-          />
-        </span>
-      )}
-    </>
-  );
-
-  if (isReadyAudio) {
-    return (
-      <>
-        <Button
-          variant="plain"
-          type="button"
-          className="om-sa-live-media-card"
-          data-state={job.state}
-          data-modality={job.modality}
-          data-playing={audioPlaying || undefined}
-          data-interactive="true"
-          aria-pressed={audioPlaying}
-          onClick={() => void toggleAudio()}
-        >
-          {bodyContent}
-        </Button>
-        <audio
-          ref={audioRef}
-          src={job.previewUrl}
-          preload="none"
-          onPlay={() => setAudioPlaying(true)}
-          onPause={() => setAudioPlaying(false)}
-          onEnded={() => setAudioPlaying(false)}
-          hidden
-        />
-      </>
-    );
-  }
-
-  if (canOpenViewer && job.artifactId) {
-    return (
-      <Button
-        variant="plain"
-        type="button"
-        className="om-sa-live-media-card"
-        data-state={job.state}
-        data-modality={job.modality}
-        data-interactive="true"
-        onClick={() => onOpenArtifactId(job.artifactId!)}
-      >
-        {bodyContent}
-      </Button>
-    );
-  }
-
-  return (
-    <div
-      className="om-sa-live-media-card"
-      data-state={job.state}
-      data-modality={job.modality}
-      data-superseded={job.superseded || undefined}
-    >
-      {bodyContent}
-    </div>
-  );
-}
-
-const LIVE_MEDIA_FOLD_THRESHOLD = 5;
-const LIVE_MEDIA_VISIBLE_COMPLETED = 3;
-
-function LiveMediaShelf({
-  jobs,
-  onOpenArtifactId,
-}: {
-  jobs: readonly SuperAgentLiveMediaJob[];
-  onOpenArtifactId: (artifactId: string) => void;
-}) {
-  const { t } = useI18n();
-  const [settledExpanded, setSettledExpanded] = useState(false);
-
-  if (!jobs.length) return null;
-
-  const activeOrFailed = jobs.filter(
-    job => job.state === 'running' || job.state === 'queued' || (job.state === 'failed' && !job.superseded),
-  );
-  const settledCompleted = jobs.filter(job => job.state === 'completed');
-  const settledSuperseded = jobs.filter(job => job.state === 'failed' && job.superseded);
-  const shouldFold = jobs.length > LIVE_MEDIA_FOLD_THRESHOLD && (settledCompleted.length + settledSuperseded.length) > LIVE_MEDIA_VISIBLE_COMPLETED;
-
-  if (!shouldFold) {
-    return (
-      <div className="om-sa-live-media-shelf" role="region" aria-label={t('Live media generation')}>
-        {jobs.map(job => (
-          <LiveMediaJobCard key={job.id} job={job} onOpenArtifactId={onOpenArtifactId} />
-        ))}
-      </div>
-    );
-  }
-
-  const recentCompleted = settledCompleted.slice(-LIVE_MEDIA_VISIBLE_COMPLETED);
-  const foldedSettled = [
-    ...settledCompleted.slice(0, Math.max(0, settledCompleted.length - LIVE_MEDIA_VISIBLE_COMPLETED)),
-    ...settledSuperseded,
-  ];
-  const primaryJobs = [...activeOrFailed, ...recentCompleted];
-
-  return (
-    <div className="om-sa-live-media-shelf-wrap" role="region" aria-label={t('Live media generation')}>
-      <div className="om-sa-live-media-shelf">
-        {primaryJobs.map(job => (
-          <LiveMediaJobCard key={job.id} job={job} onOpenArtifactId={onOpenArtifactId} />
-        ))}
-      </div>
-      {foldedSettled.length > 0 && (
-        <div className="om-sa-live-media-folded">
-          <Button
-            variant="plain"
-            type="button"
-            className="om-sa-live-media-fold-toggle"
-            aria-expanded={settledExpanded}
-            onClick={() => setSettledExpanded(prev => !prev)}
-          >
-            <span>
-              {settledExpanded
-                ? t('Hide {count} earlier assets', { count: foldedSettled.length })
-                : t('{count} earlier assets completed', { count: foldedSettled.length })}
-            </span>
-            <RemixIcon
-              name="arrow-down-s-line"
-              size={13}
-              className={settledExpanded ? 'om-sa-chevron-up' : undefined}
-            />
-          </Button>
-          {settledExpanded && (
-            <div className="om-sa-live-media-shelf om-sa-live-media-shelf--settled">
-              {foldedSettled.map(job => (
-                <LiveMediaJobCard key={job.id} job={job} onOpenArtifactId={onOpenArtifactId} />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function resolveConsumerLiveActivity(
   t: Translate,
   options: { chat: SuperAgentChat; turn: TurnGroup; sending?: boolean; engineLabel?: string },
@@ -1043,19 +732,39 @@ function resolveConsumerLiveActivity(
   if (phase === 'streaming') {
     return { icon: 'edit-line', spinning: false, text: t('Writing response…') };
   }
+  const runningTools = turn.workItems
+    .map(item => (item.role === 'tool' ? item.toolEvent : undefined))
+    .filter((ev): ev is SuperAgentToolEvent => Boolean(ev && ev.status === 'running'));
+  const isMediaGenerationTool = (ev: SuperAgentToolEvent): boolean => {
+    const tool = (ev.tool ?? '').replace(/^mcp_+openmotion_+/, '');
+    return tool === 'openmotion_capability_run'
+      || tool === 'openmotion_media_use'
+      || tool === 'openmotion_assets'
+      || tool === 'openmotion_assets_use'
+      || tool === 'openmotion_job_manage';
+  };
+  const runningNonMediaSubstantive = [...runningTools].reverse().find(
+    ev => !isReadOnlyPrepTool(ev, { includeRunning: true, includeFailed: true }) && !isMediaGenerationTool(ev),
+  );
+  if (runningNonMediaSubstantive) {
+    return {
+      icon: 'loader-4-line',
+      spinning: true,
+      text: presentProgressiveToolStatus(t, runningNonMediaSubstantive.tool, runningNonMediaSubstantive),
+    };
+  }
   const activeMediaJob = [...(activity?.liveMediaJobs ?? [])].reverse().find(
     job => job.state === 'running' || job.state === 'queued',
   );
   if (activeMediaJob) {
+    const stageLabel = formatLiveMediaStageLabel(t, activeMediaJob);
+    const title = activeMediaJob.title?.trim();
     return {
       icon: 'loader-4-line',
       spinning: true,
-      text: `${formatLiveMediaStageLabel(t, activeMediaJob)} · ${activeMediaJob.title}`,
+      text: title ? `${stageLabel} · ${title}` : stageLabel,
     };
   }
-  const runningTools = turn.workItems
-    .map(item => (item.role === 'tool' ? item.toolEvent : undefined))
-    .filter((ev): ev is SuperAgentToolEvent => Boolean(ev && ev.status === 'running'));
   if (runningTools.length > 0) {
     const runningSubstantive = [...runningTools].reverse().find(
       ev => !isReadOnlyPrepTool(ev, { includeRunning: true, includeFailed: true }),
@@ -1260,9 +969,6 @@ function ProgressNoteStepRow({
   if (!cleaned) return null;
   return (
     <div className="om-sa-progress-note-row">
-      <span className="om-sa-progress-note-dot" aria-hidden="true">
-        <RemixIcon name="chat-1-line" size={13} />
-      </span>
       <div className="om-sa-progress-note-body">
         <SimpleMarkdown
           content={cleaned}
@@ -1426,6 +1132,8 @@ function WorkLogSection({
   engineLabel,
   activity,
   onOpenArtifactId,
+  onNotify,
+  onOpenInAssets,
   onCopyText,
   onOpenWebUrl,
   onOpenFilePath,
@@ -1440,6 +1148,8 @@ function WorkLogSection({
   engineLabel?: string;
   activity?: SuperAgentChat['turnActivity'];
   onOpenArtifactId: (artifactId: string) => void;
+  onNotify?: (message: string, tone?: 'info' | 'error') => void;
+  onOpenInAssets?: (assetId: string, versionId?: string) => void;
   onCopyText?: (text: string) => void;
   onOpenWebUrl?: (url: string) => void;
   onOpenFilePath?: (filePath: string, label?: string) => void;
@@ -1469,7 +1179,7 @@ function WorkLogSection({
   const showInlineLive = isActiveTurn && !hasPendingApproval && !hideInlineStatus;
   const liveMediaJobs = isActiveTurn ? (effectiveActivity?.liveMediaJobs ?? []) : [];
 
-  if (!turn.workItems.length && !showInlineLive && !liveMediaJobs.length) return null;
+  if (!turn.workItems.length && !turn.commentaryItems.length && !showInlineLive && !liveMediaJobs.length) return null;
 
   const toolCount = turn.workItems.filter(m => m.role === 'tool').length;
   const stepCount = turn.workItems.length;
@@ -1509,14 +1219,15 @@ function WorkLogSection({
   const showConsumerLiveDigest = isConsumerCreativeTurn
     && !expanded
     && isActiveTurn
-    && showInlineLive
-    && turn.assistantItems.length === 0;
+    && turn.assistantItems.length === 0
+    && (showInlineLive || turn.commentaryItems.length > 0);
+
+  type DigestMilestone = { id: string; label: string; artifactId?: string };
+  type ChronologicalDigestBlock =
+    | { kind: 'commentary'; message: SuperAgentMessage }
+    | { kind: 'milestones'; id: string; items: DigestMilestone[]; showPrepCompleted: boolean };
 
   const consumerDigest = showConsumerLiveDigest ? (() => {
-    const progressNotes = turn.timelineEntries.filter(
-      entry => entry.role === 'assistant' && Boolean(entry.text.trim()),
-    );
-    const latestNote = progressNotes[progressNotes.length - 1];
     const lastArtifactEntryById = new Map<string, string>();
     for (const entry of turn.workItems) {
       if (entry.toolEvent?.artifactId) {
@@ -1524,31 +1235,54 @@ function WorkLogSection({
       }
     }
 
-    const milestoneByLabel = new Map<string, { id: string; label: string; artifactId?: string }>();
-    let completedPrepCount = 0;
-    for (const entry of turn.workItems) {
+    const blocks: ChronologicalDigestBlock[] = [];
+    let segMilestones = new Map<string, DigestMilestone>();
+    let segPrepCount = 0;
+    let segFirstId = '';
+
+    const flushToolSegment = () => {
+      const items = [...segMilestones.values()].slice(-3);
+      const showPrepCompleted = items.length === 0 && segPrepCount >= 2;
+      if (items.length > 0 || showPrepCompleted) {
+        blocks.push({
+          kind: 'milestones',
+          id: segFirstId || `seg-${blocks.length}`,
+          items,
+          showPrepCompleted,
+        });
+      }
+      segMilestones = new Map();
+      segPrepCount = 0;
+      segFirstId = '';
+    };
+
+    for (const entry of turn.timelineEntries) {
+      if (entry.role === 'assistant' && entry.text.trim()) {
+        flushToolSegment();
+        blocks.push({ kind: 'commentary', message: entry });
+        continue;
+      }
       if (entry.role !== 'tool' || !entry.toolEvent) continue;
       const ev = entry.toolEvent;
       if (ev.status !== 'completed' || isFailedGameValidation(ev)) continue;
+      if (!segFirstId) segFirstId = entry.id;
       if (isReadOnlyPrepTool(ev)) {
-        completedPrepCount += 1;
+        segPrepCount += 1;
         continue;
       }
       const label = t(ev.label || entry.text);
       const artifactId = ev.artifactId && lastArtifactEntryById.get(ev.artifactId) === entry.id
         ? ev.artifactId
         : undefined;
-      milestoneByLabel.delete(label);
-      milestoneByLabel.set(label, { id: entry.id, label, artifactId });
+      segMilestones.delete(label);
+      segMilestones.set(label, { id: entry.id, label, artifactId });
     }
-    const recentMilestones = [...milestoneByLabel.values()].slice(-3);
-    const liveActivity = resolveConsumerLiveActivity(t, { chat, turn, sending, engineLabel });
-    return {
-      latestNote,
-      recentMilestones,
-      showPrepCompleted: recentMilestones.length === 0 && completedPrepCount >= 2,
-      liveActivity,
-    };
+    flushToolSegment();
+
+    const liveActivity = showInlineLive
+      ? resolveConsumerLiveActivity(t, { chat, turn, sending, engineLabel })
+      : null;
+    return { blocks, liveActivity };
   })() : null;
 
   return (
@@ -1581,68 +1315,81 @@ function WorkLogSection({
       </Button>
       {consumerDigest && (
         <div className="om-sa-live-digest">
-          {consumerDigest.latestNote && (
-            <ProgressNoteStepRow
-              message={consumerDigest.latestNote}
-              onCopyText={onCopyText}
-              onOpenWebUrl={onOpenWebUrl}
-              onOpenFilePath={onOpenFilePath}
-            />
+          {consumerDigest.blocks.map(block => {
+            if (block.kind === 'commentary') {
+              const msg = block.message;
+              return (
+                <article
+                  key={msg.id}
+                  className="om-sa-message om-sa-live-commentary-item"
+                  data-role="assistant"
+                  data-commentary="live"
+                  data-streaming={msg.status === 'streaming' ? 'true' : undefined}
+                >
+                  <div className="om-sa-message-body">
+                    <div className="om-sa-assistant-content">
+                      <SimpleMarkdown
+                        content={normalizeInternalJargon(msg.text.trim(), t)}
+                        onCopyCode={onCopyText}
+                        onOpenWebUrl={onOpenWebUrl}
+                        onOpenFilePath={onOpenFilePath}
+                      />
+                    </div>
+                  </div>
+                </article>
+              );
+            }
+            if (planTotal > 0) return null;
+            return (
+              <div key={block.id} className="om-sa-live-milestone-group">
+                {block.items.map(milestone => (
+                  <div key={milestone.id} className="om-sa-live-milestone-row">
+                    <span className="om-sa-live-milestone-icon" aria-hidden="true">
+                      <RemixIcon name="check-line" size={14} />
+                    </span>
+                    <span className="om-sa-live-milestone-label">{milestone.label}</span>
+                    {milestone.artifactId && (
+                      <Button
+                        variant="plain"
+                        type="button"
+                        className="om-sa-tool-view-btn"
+                        onClick={() => onOpenArtifactId(milestone.artifactId!)}
+                      >
+                        <span>{t('View in Viewer')}</span>
+                        <RemixIcon name="arrow-right-up-line" size={13} />
+                      </Button>
+                    )}
+                  </div>
+                ))}
+                {block.showPrepCompleted && (
+                  <div className="om-sa-live-milestone-row" data-kind="prep">
+                    <span className="om-sa-live-milestone-icon" aria-hidden="true">
+                      <RemixIcon name="book-open-line" size={14} />
+                    </span>
+                    <span className="om-sa-live-milestone-label">
+                      {t('Reviewed workflow guides & project context')}
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {planTotal > 0 && <LivePlanCard plan={chat.turnActivity?.plan} />}
+          {consumerDigest.liveActivity && (
+            <div className="om-sa-live-reply-phase" role="status" aria-live="polite">
+              <span
+                className="om-sa-live-reply-icon"
+                data-spinning={consumerDigest.liveActivity.spinning || undefined}
+                aria-hidden="true"
+              >
+                <RemixIcon name={consumerDigest.liveActivity.icon} size={14} />
+              </span>
+              <span className="om-sa-live-status-label om-sa-shimmer-text">
+                {consumerDigest.liveActivity.text}
+              </span>
+            </div>
           )}
-          {planTotal > 0 ? (
-            <LivePlanCard plan={chat.turnActivity?.plan} />
-          ) : (
-            <>
-              {consumerDigest.recentMilestones.map(milestone => (
-                <div key={milestone.id} className="om-sa-live-milestone-row">
-                  <span className="om-sa-live-milestone-icon" aria-hidden="true">
-                    <RemixIcon name="check-line" size={14} />
-                  </span>
-                  <span className="om-sa-live-milestone-label">{milestone.label}</span>
-                  {milestone.artifactId && (
-                    <Button
-                      variant="plain"
-                      type="button"
-                      className="om-sa-tool-view-btn"
-                      onClick={() => onOpenArtifactId(milestone.artifactId!)}
-                    >
-                      <span>{t('View in Viewer')}</span>
-                      <RemixIcon name="arrow-right-up-line" size={13} />
-                    </Button>
-                  )}
-                </div>
-              ))}
-              {consumerDigest.showPrepCompleted && (
-                <div className="om-sa-live-milestone-row" data-kind="prep">
-                  <span className="om-sa-live-milestone-icon" aria-hidden="true">
-                    <RemixIcon name="book-open-line" size={14} />
-                  </span>
-                  <span className="om-sa-live-milestone-label">
-                    {t('Reviewed workflow guides & project context')}
-                  </span>
-                </div>
-              )}
-            </>
-          )}
-          <div className="om-sa-live-reply-phase" role="status" aria-live="polite">
-            <span
-              className="om-sa-live-reply-icon"
-              data-spinning={consumerDigest.liveActivity.spinning || undefined}
-              aria-hidden="true"
-            >
-              <RemixIcon name={consumerDigest.liveActivity.icon} size={14} />
-            </span>
-            <span className="om-sa-live-status-label om-sa-shimmer-text">
-              {consumerDigest.liveActivity.text}
-            </span>
-          </div>
         </div>
-      )}
-      {liveMediaJobs.length > 0 && (
-        <LiveMediaShelf
-          jobs={liveMediaJobs}
-          onOpenArtifactId={onOpenArtifactId}
-        />
       )}
       {expanded && (
         <div className="om-sa-work-items">
@@ -1762,6 +1509,15 @@ function WorkLogSection({
           )}
           {showInlineLive && <LivePlanCard plan={chat.turnActivity?.plan} />}
         </div>
+      )}
+      {liveMediaJobs.length > 0 && (
+        <LiveMediaShelf
+          jobs={liveMediaJobs}
+          artifacts={chat.artifacts}
+          onOpenArtifactId={onOpenArtifactId}
+          onNotify={onNotify}
+          onOpenInAssets={onOpenInAssets}
+        />
       )}
     </div>
   );
@@ -2442,7 +2198,8 @@ export function ExecutionTimeline({
       }
     }
   };
-  const turns = useMemo(() => groupMessagesIntoTurns(chat), [chat]);
+  const isChatActive = busy || sending;
+  const turns = useMemo(() => groupMessagesIntoTurns(chat, isChatActive), [chat, isChatActive]);
   const explicitIds = useMemo(() => presentedAssetIds(chat), [chat]);
   const lastTurn = turns[turns.length - 1];
   const showInterruptedCard = !busy && !sending && !chat.error && (
@@ -2463,7 +2220,7 @@ export function ExecutionTimeline({
     <div className="om-sa-message-list">
       {turns.map((turn, idx) => {
         const isLastTurn = idx === turns.length - 1;
-        const isActiveTurn = (busy || sending) && isLastTurn;
+        const isActiveTurn = isChatActive && isLastTurn;
         const combinedAssistantText = turn.assistantItems.map(m => m.text).filter(Boolean).join('\n\n');
 
         return (
@@ -2542,6 +2299,8 @@ export function ExecutionTimeline({
               engineLabel={engineLabel}
               activity={isActiveTurn ? chat.turnActivity : undefined}
               onOpenArtifactId={onOpenArtifactId}
+              onNotify={onNotify}
+              onOpenInAssets={onOpenInAssets}
               onCopyText={onCopyText}
               onOpenWebUrl={onOpenWebUrl}
               onOpenFilePath={onOpenFilePath}

@@ -8,13 +8,22 @@ import { I18nProvider } from '../i18n/I18n';
 import {
   SupportingAssetsSection,
   clampSupportingVisualRatio,
-  distributeBalancedColumns,
+  formatSupportingAudioClock,
 } from './SupportingAssetsSection';
+
+const mockUseModelThumbnail = vi.fn((_src?: string, _enabled?: boolean) => ({
+  thumbnailUrl: null as string | null,
+  loading: false,
+}));
 
 vi.mock('../motion/ModelAssetPreview', () => ({
   ModelAssetPreview: ({ src, title, animation }: { src: string; title: string; animation?: string }) => (
     <div data-testid="mock-model-preview" data-model-src={src} data-model-title={title} data-animation={animation ?? ''} />
   ),
+}));
+
+vi.mock('../motion/modelThumbnail', () => ({
+  useModelThumbnail: (src?: string, enabled?: boolean) => mockUseModelThumbnail(src, enabled),
 }));
 
 vi.mock('../components/ui/VideoFrameThumbnail', () => ({
@@ -24,44 +33,33 @@ vi.mock('../components/ui/VideoFrameThumbnail', () => ({
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('SupportingAssetsSection helpers', () => {
-  it('clamps visual aspect ratios to [2/3, 16/9] and uses contain for extreme strips or transparent PNGs', () => {
-    // 9:16 portrait clamps to 2/3
+  it('clamps visual aspect ratios to [2/3, 16/9] and uses contain for extreme strips, transparent PNGs, and 3D', () => {
     const portrait = clampSupportingVisualRatio(1080, 1920, 'asset-image');
     expect(portrait.ratio).toBeCloseTo(2 / 3, 4);
     expect(portrait.fit).toBe('cover');
 
-    // 16:9 stays 16/9
     const landscape = clampSupportingVisualRatio(1920, 1080, 'asset-image');
     expect(landscape.ratio).toBeCloseTo(16 / 9, 4);
     expect(landscape.fit).toBe('cover');
 
-    // 5:1 extreme spritesheet clamps to 16/9 with contain
     const strip = clampSupportingVisualRatio(2000, 400, 'asset-image');
     expect(strip.ratio).toBeCloseTo(16 / 9, 4);
     expect(strip.fit).toBe('contain');
 
-    // Transparent PNG uses contain
     const cutout = clampSupportingVisualRatio(1024, 1024, 'asset-image', true);
     expect(cutout.ratio).toBe(1);
     expect(cutout.fit).toBe('contain');
 
-    // 3D defaults to 1:1 studio stage
-    const model = clampSupportingVisualRatio(undefined, undefined, 'asset-3d');
+    const model = clampSupportingVisualRatio(1920, 1080, 'asset-3d');
     expect(model.ratio).toBe(1);
     expect(model.fit).toBe('contain');
   });
 
-  it('distributes visual cards into balanced shortest-first columns without leaving empty holes', () => {
-    const items = [
-      { id: 'tall-1', h: 1.8 },
-      { id: 'short-1', h: 1.0 },
-      { id: 'short-2', h: 1.0 },
-      { id: 'square-1', h: 1.2 },
-    ];
-    const cols = distributeBalancedColumns(items, 2, item => item.h);
-    expect(cols).toHaveLength(2);
-    expect(cols[0].map(i => i.id)).toEqual(['tall-1', 'square-1']);
-    expect(cols[1].map(i => i.id)).toEqual(['short-1', 'short-2']);
+  it('formats sub-second SFX durations cleanly instead of 0:00', () => {
+    expect(formatSupportingAudioClock(0.48, true)).toBe('0.5s');
+    expect(formatSupportingAudioClock(0.12, true)).toBe('0.1s');
+    expect(formatSupportingAudioClock(24, false)).toBe('0:24');
+    expect(formatSupportingAudioClock(2, false)).toBe('0:02');
   });
 });
 
@@ -78,10 +76,15 @@ describe('SupportingAssetsSection component', () => {
       container.remove();
       container = null;
     }
+    mockUseModelThumbnail.mockReset().mockReturnValue({ thumbnailUrl: null, loading: false });
     vi.restoreAllMocks();
   });
 
-  it('renders visual gallery above compact audio rows, opens centered 3D & navigable image lightboxes, and plays audio inline without stealing Viewer focus', async () => {
+  it('renders horizontal visual rail with unified modality badges, live 3D snapshot, sub-second SFX reset, and centered Lightboxes', async () => {
+    mockUseModelThumbnail.mockReturnValue({
+      thumbnailUrl: 'data:image/png;base64,fake3drender',
+      loading: false,
+    });
     const playSpy = vi.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
       this.dispatchEvent(new Event('play'));
       return Promise.resolve();
@@ -142,7 +145,7 @@ describe('SupportingAssetsSection component', () => {
         assetId: 'sfx-coin',
         versionId: 'v1',
         url: '/motion-api/assets/sfx-coin/versions/v1/file',
-        durationSec: 2,
+        durationSec: 0.48,
         audioKind: 'sfx',
         waveform: [12, 85, 64, 30, 18, 10],
         createdAt: 4,
@@ -181,43 +184,52 @@ describe('SupportingAssetsSection component', () => {
     });
     await flush();
 
-    // 5 assets stay uncollapsed with zero nested scroll box or filter pills
-    expect(container.querySelector('.om-sa-supporting-viewport')?.getAttribute('data-scroll-box')).toBeNull();
-    expect(container.querySelector('.om-sa-supporting-expand-btn')).toBeNull();
+    // 5 assets show no filter pills or audio collapse toggle
     expect(container.querySelector('.om-sa-supporting-filters')).toBeNull();
+    expect(container.querySelector('.om-sa-supporting-expand-btn')).toBeNull();
 
-    // Visual gallery (3 cards) appears above audio list (2 rows)
-    const visualGallery = container.querySelector('.om-sa-visual-gallery')!;
+    // Horizontal visual rail (3 cards) appears above audio list (2 rows)
+    const visualRail = container.querySelector('.om-sa-visual-rail')!;
     const audioList = container.querySelector('.om-sa-audio-list')!;
-    expect(visualGallery.querySelectorAll('.om-sa-visual-card')).toHaveLength(3);
+    expect(visualRail.querySelectorAll('.om-sa-visual-card')).toHaveLength(3);
     expect(audioList.querySelectorAll('.om-sa-audio-row')).toHaveLength(2);
-    expect(visualGallery.compareDocumentPosition(audioList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(visualRail.compareDocumentPosition(audioList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Every visual card renders a top-left modality badge ("图片" for images, "3D" for 3D)
+    const badges = Array.from(visualRail.querySelectorAll('.om-sa-visual-type-badge')).map(el => el.textContent?.trim());
+    expect(badges).toEqual(['图片', '图片', '3D']);
 
     // Raw routing IDs never leak into visible card copy
     expect(container.textContent).not.toContain('script:opendesign-3d');
     expect(container.textContent).not.toContain('account:');
 
-    // 3D card shows poster image, 3D badge, size + animated label
+    // 3D card displays the real offscreen-rendered 3D model snapshot instead of duplicating the 2D reference image
     const card3d = container.querySelector('.om-sa-visual-card[data-kind="asset-3d"]')!;
-    expect(card3d.querySelector('img')?.getAttribute('src')).toBe('/motion-api/assets/img-duck/versions/v1/file');
-    expect(card3d.querySelector('.om-sa-visual-3d-badge')?.textContent).toContain('3D');
+    expect(card3d.querySelector('img.om-sa-visual-3d-render')?.getAttribute('src')).toBe('data:image/png;base64,fake3drender');
     expect(card3d.textContent).toContain('1.4 MB');
     expect(card3d.textContent).toContain('含动画');
 
-    // Audio rows show kind labels, duration, and 20-bar waveform SVG
+    // Sub-second SFX displays "0.5s" instead of "0:00" and resets waveform highlight cleanly on ended
     const audioRows = container.querySelectorAll('.om-sa-audio-row');
     expect(audioRows[0].textContent).toContain('音效');
-    expect(audioRows[0].textContent).toContain('0:02');
+    expect(audioRows[0].textContent).toContain('0.5s');
+    expect(audioRows[0].textContent).not.toContain('0:00');
     expect(audioRows[0].querySelectorAll('.om-sa-audio-wave-btn rect')).toHaveLength(20);
     expect(audioRows[1].textContent).toContain('配乐');
     expect(audioRows[1].textContent).toContain('0:42');
 
-    // Audio plays inline without calling onOpenArtifactId
+    // Play -> ended resets played bars back to 0 (no stuck green waveform)
+    const sfxAudio = audioRows[0].querySelector('audio') as HTMLAudioElement;
     await act(async () => {
       (audioRows[0].querySelector('.om-sa-audio-play-btn') as HTMLButtonElement).click();
     });
     expect(playSpy).toHaveBeenCalledTimes(1);
     expect(onOpenArtifactId).not.toHaveBeenCalled();
+    await act(async () => {
+      sfxAudio.dispatchEvent(new Event('ended'));
+    });
+    expect(audioRows[0].querySelectorAll('.om-sa-audio-bar-played')).toHaveLength(0);
+    expect(audioRows[0].querySelector('.om-sa-audio-time')?.textContent).toBe('0.5s');
 
     // Clicking 3D card opens centered 3D Lightbox with ModelAssetPreview (zero right-pane switch!)
     await act(async () => {
@@ -263,7 +275,7 @@ describe('SupportingAssetsSection component', () => {
     expect(pauseSpy).toHaveBeenCalled();
   });
 
-  it('collapses large batches without nested scroll at rest, activates bounded scroll box on expand, and filters by modality', async () => {
+  it('keeps all visual items in a horizontal scrollable rail with left/right buttons, modality filter pills, and audio folding for large batches', async () => {
     const assets: SuperAgentArtifact[] = [];
     for (let i = 1; i <= 7; i += 1) {
       assets.push({
@@ -317,36 +329,48 @@ describe('SupportingAssetsSection component', () => {
       );
     });
 
-    // At rest: 4 visual + 2 audio visible = 6 shown, 10 hidden, zero nested scroll box
-    expect(container.querySelectorAll('.om-sa-visual-card')).toHaveLength(4);
-    expect(container.querySelectorAll('.om-sa-audio-row')).toHaveLength(2);
-    expect(container.querySelector('.om-sa-supporting-viewport')?.getAttribute('data-scroll-box')).toBeNull();
-    const expandBtn = container.querySelector<HTMLButtonElement>('.om-sa-supporting-expand-btn')!;
-    expect(expandBtn.textContent).toContain('Show 10 more assets');
+    // All 10 visual items sit in the single-row horizontal rail; audio folds to 4 + toggle for remaining 2
+    expect(container.querySelectorAll('.om-sa-visual-card')).toHaveLength(10);
+    expect(container.querySelectorAll('.om-sa-audio-row')).toHaveLength(4);
+    const expandAudioBtn = container.querySelector<HTMLButtonElement>('.om-sa-supporting-expand-btn')!;
+    expect(expandAudioBtn.textContent).toContain('Show 2 more audio');
 
-    // Modality filter bar shows only non-empty buckets (Images, 3D, Audio — no empty Videos pill)
+    // Modality filter pills show only non-empty buckets
     const filterTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-supporting-filter-pill'));
     expect(filterTabs.map(btn => btn.textContent?.trim())).toEqual(['All', 'Images7', '3D3', 'Audio6']);
 
-    // Expand -> reveals all 16 items inside bounded sticky-header scroll container
-    await act(async () => expandBtn.click());
-    expect(container.querySelectorAll('.om-sa-visual-card')).toHaveLength(10);
-    expect(container.querySelectorAll('.om-sa-audio-row')).toHaveLength(6);
-    expect(container.querySelector('.om-sa-supporting-viewport')?.getAttribute('data-scroll-box')).toBe('true');
-    expect(container.querySelector('.om-sa-supporting-head')?.getAttribute('data-sticky')).toBe('true');
-    expect(container.querySelector('.om-sa-supporting-collapse-btn')).toBeTruthy();
+    // Simulate horizontal overflow -> right scroll button appears and scrolls the rail, then left scroll button appears
+    const rail = container.querySelector<HTMLDivElement>('.om-sa-visual-rail')!;
+    const scrollBySpy = vi.fn(({ left }: { left?: number }) => {
+      rail.scrollLeft = Math.max(0, rail.scrollLeft + (left ?? 0));
+      rail.dispatchEvent(new Event('scroll'));
+    });
+    Object.defineProperty(rail, 'clientWidth', { configurable: true, value: 420 });
+    Object.defineProperty(rail, 'scrollWidth', { configurable: true, value: 1800 });
+    (rail as unknown as { scrollBy: typeof scrollBySpy }).scrollBy = scrollBySpy;
 
-    // Filter to Audio -> shows only the 6 audio rows
-    const audioTab = filterTabs.find(btn => btn.textContent?.includes('Audio'))!;
-    await act(async () => audioTab.click());
-    expect(container.querySelectorAll('.om-sa-visual-card')).toHaveLength(0);
-    expect(container.querySelectorAll('.om-sa-audio-row')).toHaveLength(6);
+    await act(async () => {
+      rail.dispatchEvent(new Event('scroll'));
+    });
 
-    // Collapse resets filter back to collapsed preview
-    const collapseBtn = container.querySelector<HTMLButtonElement>('.om-sa-supporting-collapse-btn')!;
-    await act(async () => collapseBtn.click());
-    expect(container.querySelectorAll('.om-sa-visual-card')).toHaveLength(4);
-    expect(container.querySelectorAll('.om-sa-audio-row')).toHaveLength(2);
-    expect(container.querySelector('.om-sa-supporting-viewport')?.getAttribute('data-scroll-box')).toBeNull();
+    const nextBtn = container.querySelector<HTMLButtonElement>('.om-sa-rail-nav--next');
+    expect(nextBtn).toBeTruthy();
+    expect(container.querySelector('.om-sa-rail-nav--prev')).toBeNull();
+
+    await act(async () => nextBtn!.click());
+    expect(scrollBySpy).toHaveBeenCalledTimes(1);
+    expect(rail.scrollLeft).toBeGreaterThan(0);
+    expect(container.querySelector('.om-sa-rail-nav--prev')).toBeTruthy();
+
+    // Expand audio -> reveals all 6 audio tracks inside bounded scrollable list
+    await act(async () => expandAudioBtn.click());
+    expect(container.querySelectorAll('.om-sa-audio-row')).toHaveLength(6);
+    expect(container.querySelector('.om-sa-audio-list')?.getAttribute('data-scrollable')).toBe('true');
+
+    // Filter to 3D -> shows only 3D cards and hides audio rows
+    const tab3d = filterTabs.find(btn => btn.textContent?.includes('3D'))!;
+    await act(async () => tab3d.click());
+    expect(container.querySelectorAll('.om-sa-visual-card')).toHaveLength(3);
+    expect(container.querySelectorAll('.om-sa-audio-row')).toHaveLength(0);
   });
 });

@@ -15,6 +15,7 @@ import {
   collectAllowedAnnotationDirs,
   extractLocalDevServerUrl,
   formatBrowserAnnotationsContext,
+  isDevServerEligibleTool,
   resolveGameArtifactPreviewUrl,
   superAgentConversations,
 } from '../gateway/super-agent.ts';
@@ -84,6 +85,24 @@ test('Super Agent uses distinct task icons for design scenarios, media, and stan
     artifacts: [{ id: 'report', kind: 'design-project', title: 'Report', scenario: 'document', createdAt: 1, updatedAt: 1 }],
     messages: [{ ...firstPrompt, contextTags: [{ kind: 'mode', label: 'Research', icon: 'book-open-line' }] }],
   }), 'book-open-line');
+  assert.equal(icon({
+    intent: 'audio',
+    artifacts: [{ id: 'bgm', kind: 'asset-audio', title: 'Pond BGM', createdAt: 1, updatedAt: 1 }],
+    messages: [{ id: 'u-game', role: 'user', text: '做一个 3D 白天鹅池塘收集金币小游戏，再配一段轻快背景音乐', createdAt: 1 }],
+  }), 'gamepad-line');
+  assert.equal(icon({
+    intent: 'image',
+    artifacts: [
+      { id: 'game:duck', kind: 'game-project', projectId: 'duck', title: 'Duck Pond', createdAt: 1, updatedAt: 1 },
+      { id: 'cover', kind: 'asset-image', title: 'Cover', createdAt: 2, updatedAt: 2 },
+    ],
+    messages: [{ id: 'u-game-2', role: 'user', text: 'hello', createdAt: 1 }],
+  }), 'gamepad-line');
+  assert.equal(icon({
+    intent: 'audio',
+    artifacts: [{ id: 'bgm', kind: 'asset-audio', title: 'Ambient Track', createdAt: 1, updatedAt: 1 }],
+    messages: [{ id: 'u-audio', role: 'user', text: '生成一段轻快背景音乐', createdAt: 1 }],
+  }), 'music-2-line');
 });
 
 test('collectWorkspaceResources and buildResourceContextManifest aggregate workspace inputs and filter cleanly', () => fixture(async store => {
@@ -1819,6 +1838,54 @@ test('Coding tool output auto-presents local dev servers while Game Studio keeps
   assert.equal(doneGame.state, 'idle');
   assert.equal(doneGame.artifacts.some(a => a.kind === 'web'), false);
   await codexService.close();
+
+  // Read-only file inspection / test / VCS commands and non-shell tools never trigger fake dev-server cards
+  assert.equal(isDevServerEligibleTool({ category: 'file', tool: 'Read' }), false);
+  assert.equal(isDevServerEligibleTool({ tool: 'Grep' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: '/bin/zsh -lc "sed -n \'2135,2186p\' tests/super-agent.test.ts"' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: 'cd repo && cat README.md | grep localhost' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: 'git diff HEAD~1' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: 'curl -sS http://127.0.0.1:4173/health' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: 'npm test' }), false);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: 'npm run dev' }), true);
+  assert.equal(isDevServerEligibleTool({ category: 'command', command: '/bin/zsh -lc "cd app && PORT=3000 python3 -m http.server 3000"' }), true);
+
+  const readOnlyClaudeService = new SuperAgentConversations(store, {
+    resolveAgent: async () => '/usr/local/bin/claude',
+    runClaude: async ({ onEvent }) => {
+      await onEvent({
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', id: 'read-1', name: 'Read', input: { file_path: 'tests/super-agent.test.ts' } },
+            { type: 'tool_use', id: 'sed-1', name: 'Bash', input: { command: '/bin/zsh -lc "sed -n \'2135,2186p\' tests/super-agent.test.ts"' } },
+          ],
+        },
+      });
+      await onEvent({
+        type: 'user',
+        message: {
+          content: [
+            { type: 'tool_result', tool_use_id: 'read-1', content: "origin: () => 'http://127.0.0.1:5174'" },
+            { type: 'tool_result', tool_use_id: 'sed-1', content: "origin: () => 'http://127.0.0.1:5175'" },
+          ],
+        },
+      });
+    },
+  });
+  const codingInspectChat = await readOnlyClaudeService.create({ engine: 'claude', intent: 'coding', permissionMode: 'auto' });
+  await readOnlyClaudeService.start(codingInspectChat.id, { requestId: 'req-claude-readonly-1', mode: 'coding', text: 'Inspect test file' }, {
+    origin: 'http://127.0.0.1:4188',
+    phase1: () => phase1,
+  });
+  for (let i = 0; i < 60; i++) {
+    const snap = await readOnlyClaudeService.get(codingInspectChat.id);
+    if (snap.state === 'idle' || snap.state === 'failed') break;
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  const doneInspect = await readOnlyClaudeService.get(codingInspectChat.id);
+  assert.equal(doneInspect.artifacts.some(a => a.kind === 'web'), false);
+  await readOnlyClaudeService.close();
 }));
 
 test('shared preview-bridge injects safely under strict CSP on Design/Game previews and preview-snapshot blocks SSRF paths', () => fixture(async store => {
@@ -5279,6 +5346,122 @@ test('supporting asset artifacts propagate dimensions, audio waveform/kind, 3D r
     assert.equal(audioArt.waveform?.length, 24);
   } finally {
     unregisterCapabilityScriptExecutor(richScriptId);
+    await service.close();
+  }
+}));
+
+test('SuperAgentConversations preserves Codex agentMessage phase across item/started, deltas, and completion', () => fixture(async store => {
+  const streamedSnapshots: Array<{ id: string; phase?: string; status?: string }> = [];
+
+  class FakePhaseRpc {
+    onNotification: (msg: any) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) {
+      this.onNotification = onNotification;
+    }
+
+    async request(method: string) {
+      if (method === 'initialize') return {};
+      if (method === 'thread/start') return { thread: { id: 'codex-phase-thread' } };
+      if (method === 'turn/start') {
+        void (async () => {
+          this.onNotification({
+            method: 'item/started',
+            params: { item: { id: 'msg-commentary', type: 'agentMessage', text: '', phase: 'commentary' } },
+          });
+          this.onNotification({
+            method: 'item/agentMessage/delta',
+            params: { itemId: 'msg-commentary', delta: 'Planning the duck pond.' },
+          });
+          await new Promise(r => setTimeout(r, 80));
+          this.onNotification({
+            method: 'item/completed',
+            params: { item: { id: 'msg-commentary', type: 'agentMessage', text: 'Planning the duck pond.', phase: 'commentary' } },
+          });
+          this.onNotification({
+            method: 'item/started',
+            params: { item: { id: 'msg-final', type: 'agentMessage', text: '', phase: 'final_answer' } },
+          });
+          this.onNotification({
+            method: 'item/agentMessage/delta',
+            params: { itemId: 'msg-final', delta: 'Duck pond game is ready.' },
+          });
+          await new Promise(r => setTimeout(r, 80));
+          this.onNotification({
+            method: 'item/completed',
+            params: { item: { id: 'msg-final', type: 'agentMessage', text: 'Duck pond game is ready.', phase: 'final_answer' } },
+          });
+          this.onNotification({
+            method: 'turn/completed',
+            params: { turn: { id: 'turn-phase-1', status: 'completed' } },
+          });
+        })();
+        return { turn: { id: 'turn-phase-1' } };
+      }
+      return {};
+    }
+
+    send() {}
+    close() {}
+  }
+
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/codex',
+    rpc: FakePhaseRpc as unknown as typeof AssetAgentRpc,
+  });
+
+  try {
+    const chat = await service.create({ engine: 'codex', permissionMode: 'auto' });
+    const closeHandlers: Array<() => void> = [];
+    const fakeRes = {
+      destroyed: false,
+      writableLength: 0,
+      writeHead: () => {},
+      end: () => {},
+      write: (chunk: string) => {
+        for (const line of String(chunk).split('\n')) {
+          if (!line.startsWith('data: ')) continue;
+          const snapshot = JSON.parse(line.slice(6));
+          for (const msg of snapshot.messages ?? []) {
+            if (msg.role === 'assistant' && msg.status === 'streaming') {
+              streamedSnapshots.push({ id: msg.id, phase: msg.phase, status: msg.status });
+            }
+          }
+        }
+      },
+      on: (event: string, fn: () => void) => {
+        if (event === 'close') closeHandlers.push(fn);
+      },
+      once: (event: string, fn: () => void) => {
+        if (event === 'close') closeHandlers.push(fn);
+      },
+    };
+    await service.subscribe(chat.id, fakeRes as any);
+    try {
+      await service.start(chat.id, { requestId: 'req-phase-1', text: 'Make a duck pond game' }, {
+        origin: 'http://127.0.0.1:4173',
+        phase1: () => ({} as any),
+      });
+      for (let i = 0; i < 60; i++) {
+        if ((await service.get(chat.id)).state === 'idle') break;
+        await new Promise(r => setTimeout(r, 15));
+      }
+    } finally {
+      fakeRes.destroyed = true;
+      for (const fn of closeHandlers) fn();
+    }
+
+    assert.ok(
+      streamedSnapshots.some(entry => entry.id === 'msg-commentary' && entry.phase === 'commentary'),
+      'streaming commentary delta should carry phase from item/started',
+    );
+    assert.ok(
+      streamedSnapshots.some(entry => entry.id === 'msg-final' && entry.phase === 'final_answer'),
+      'streaming final delta should carry phase from item/started',
+    );
+    const final = await service.get(chat.id);
+    assert.equal(final.messages.find(m => m.id === 'msg-commentary')?.phase, 'commentary');
+    assert.equal(final.messages.find(m => m.id === 'msg-final')?.phase, 'final_answer');
+  } finally {
     await service.close();
   }
 }));
