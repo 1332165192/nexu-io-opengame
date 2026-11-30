@@ -37,6 +37,8 @@ export function GameShareStatsCard({
   const autoRefreshedRef = useRef<string | null>(null);
   const requestSeqRef = useRef(0);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
 
   useEffect(() => () => {
     if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
@@ -51,13 +53,13 @@ export function GameShareStatsCard({
         refresh: refreshRemote,
       });
       if (seq !== requestSeqRef.current) return;
-      onStatusChange(next);
+      onStatusChangeRef.current(next);
     } catch {
       // Non-fatal: keep existing snapshot when local service or remote refresh is unavailable.
     } finally {
       if (!silent && seq === requestSeqRef.current) setRefreshing(false);
     }
-  }, [gameId, gameTitle, onStatusChange]);
+  }, [gameId, gameTitle]);
 
   // Read cached status on mount or game switch so the card hydrates immediately.
   useEffect(() => {

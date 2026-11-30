@@ -419,10 +419,13 @@ export function WebPublishPopover({
     else setPrepublishEnabled(v => !v);
   };
 
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+
   useEffect(() => {
     if (!status) return;
-    onStatusChange?.(status);
-  }, [onStatusChange, status]);
+    onStatusChangeRef.current?.(status);
+  }, [status]);
 
   const fileCount = status?.fileCount ?? pub?.fileCount ?? 0;
   const bundledAssetCount = status?.bundledAssetCount ?? pub?.bundledAssetCount ?? 0;
@@ -467,7 +470,7 @@ export function WebPublishPopover({
         >
           <RemixIcon name={triggerIcon} size={14} />
           <span className="om-web-publish-trigger-label">{triggerLabel ?? t('Share')}</span>
-          {!compact && triggerPlays > 0 ? (
+          {triggerPlays > 0 ? (
             <span className="om-web-publish-trigger-count" data-testid="web-publish-trigger-count">
               {triggerPlays.toLocaleString(locale)}
             </span>

@@ -15,7 +15,9 @@ import { CompactLink, WechatProgress } from './WechatProgress';
 import { PlatformStepFlow } from './PlatformStepControls';
 import { useOpenDesignPublishSignIn } from './useOpenDesignPublishSignIn';
 import { reportGamePublishClick } from './gamePublishTracking';
+import { GameShareStatsCard } from '../../components/GameShareStatsCard';
 import { WebPublishStatsStrip } from '../../components/WebPublishStatsStrip';
+import type { WebPublishStatusResponse } from '../../../../shared/web-publish';
 import './gamePublish.css';
 
 type Notify = (message: string, tone?: 'info' | 'error') => void;
@@ -34,6 +36,11 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
   const { t } = useI18n();
   const { account, error: accountError } = useAccountSummary();
   const session = useGamePublishSession(artifactId);
+  const [panelShareStatus, setPanelShareStatus] = useState<WebPublishStatusResponse | null>(null);
+
+  useEffect(() => {
+    setPanelShareStatus(null);
+  }, [session?.gameId]);
 
   // Resolve any deferred OpenDesign link decision once the account summary resolves or fails, even after panel reopen.
   useEffect(() => {
@@ -120,6 +127,16 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
             <p>{t('Pick one to start. Steps are shown one at a time.')}</p>
           </div>
         </div>
+        {session.link && (
+          <GameShareStatsCard
+            gameId={session.gameId}
+            gameTitle={session.gameTitle}
+            status={panelShareStatus}
+            onStatusChange={setPanelShareStatus}
+            onOpenShare={() => void gamePublishActions.publishLink(session.artifactId)}
+            onNotify={onNotify}
+          />
+        )}
         {tiles}
         <OpenDesignChoice session={session} onNotify={onNotify} />
       </>

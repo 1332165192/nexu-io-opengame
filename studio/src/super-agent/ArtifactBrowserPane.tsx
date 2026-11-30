@@ -36,6 +36,7 @@ import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { Popover } from '../components/ui/Popover';
 import { MenuPanel } from '../components/ui/MenuPanel';
 import { WebPublishPopover } from '../components/WebPublishPopover';
+import type { WebPublishStatusResponse } from '../../../shared/web-publish';
 import { Select } from '../components/ui/Select';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Tooltip } from '../components/ui/Tooltip';
@@ -1129,6 +1130,7 @@ function GameProjectArtifactView({
     source: GameCard['source'] | null;
     multiplayer: boolean;
     orientation?: GameCard['orientation'];
+    shareStats?: GameCard['shareStats'];
   }) => void;
   onBackgroundLoadingChange?: (loading: boolean) => void;
   gameFeed?: GameFeedPaneBridge;
@@ -1189,6 +1191,7 @@ function GameProjectArtifactView({
         source: instantMeta.source ?? (bundledMatch ? 'template' : 'mine'),
         multiplayer: instantMeta.multiplayer === true,
         orientation: instantMeta.orientation,
+        shareStats: instantMeta.shareStats,
       });
     }
     let cancelled = false;
@@ -1206,6 +1209,7 @@ function GameProjectArtifactView({
           source: found?.source ?? (bundledMatch ? 'template' : 'mine'),
           multiplayer: (found ?? bundledMatch)?.multiplayer === true,
           orientation: (found ?? bundledMatch)?.orientation,
+          shareStats: found?.shareStats,
         });
       })
       .catch(() => {
@@ -2170,6 +2174,11 @@ export function ArtifactBrowserPane({
     source: GameCard['source'] | null;
     multiplayer: boolean;
     orientation?: GameCard['orientation'];
+    shareStats?: GameCard['shareStats'];
+  } | null>(null);
+  const [shareStatusEntry, setShareStatusEntry] = useState<{
+    artifactId: string;
+    status: WebPublishStatusResponse | null;
   } | null>(null);
   const [gameFrameBackgroundLoading, setGameFrameBackgroundLoading] = useState(false);
   const [viewport, setViewport] = useState<DesignViewportId>('desktop');
@@ -3014,6 +3023,16 @@ export function ArtifactBrowserPane({
     </Tooltip>
   ) : null;
 
+  const liveSharePlays = activeArtifact?.kind === 'game-project'
+    ? shareStatusEntry?.artifactId === activeArtifact.id && shareStatusEntry.status
+      ? shareStatusEntry.status.active?.status === 'published'
+        ? (shareStatusEntry.status.active.stats?.plays ?? 0)
+        : undefined
+      : gameMeta?.source === 'mine' && gameMeta.shareStats?.status === 'published'
+        ? gameMeta.shareStats.plays
+        : undefined
+    : undefined;
+
   const sharePopoverNode = canCloudShare && activeArtifact && (activeArtifact.kind === 'game-project' || activeArtifact.kind === 'design-project' || activeArtifact.kind === 'motion-project') ? (
     <WebPublishPopover
       compact
@@ -3026,6 +3045,8 @@ export function ArtifactBrowserPane({
       autoOpen={pendingDeployArtifactId === activeArtifact.id}
       onAutoOpenConsumed={onConsumeDeployRequest}
       revisionKey={activeArtifact.revision ?? String(activeArtifact.updatedAt)}
+      triggerPlaysCount={liveSharePlays}
+      onStatusChange={next => setShareStatusEntry({ artifactId: activeArtifact.id, status: next })}
       onOpenAccount={onOpenAccountSettings}
       onNotify={onNotify}
     />
