@@ -33,6 +33,7 @@ import type { AccountHandoffResume } from './useAccountHandoff';
 import { openBalanceGate } from '../motion/monetization/monetizationGateBus';
 import { reportEntitlementGateClick, reportEntitlementGateView } from '../motion/pageTracking';
 import { ArtifactDeliverableCard } from './ArtifactDeliverableCard';
+import { isLightboxMediaArtifact } from './MediaPreviewLightbox';
 import { LiveMediaShelf, SupportingAssetsSection, formatLiveMediaStageLabel } from './SupportingAssetsSection';
 import { presentedAssetIds } from './assetPresentation';
 import { FilesChangedCard, UnifiedDiffView } from './ChangedFilesTree';
@@ -2337,6 +2338,7 @@ export function ExecutionTimeline({
               const supportingAssets = hasPrimaryProject
                 ? deliverableArtifacts.filter(artifact => supportingKinds.has(artifact.kind))
                 : [];
+              const heroPreviewGallery = heroDeliverables.filter(isLightboxMediaArtifact);
               const useHeroSingleLayout =
                 heroDeliverables.length === 1
                 && (
@@ -2371,6 +2373,7 @@ export function ExecutionTimeline({
                         <ArtifactDeliverableCard
                           key={artifact.id}
                           artifact={artifact}
+                          previewGallery={heroPreviewGallery}
                           chatId={chat.id}
                           layout={useHeroSingleLayout ? 'hero' : 'default'}
                           isActiveInViewer={Boolean(activeViewerArtifactId && activeViewerArtifactId === artifact.id)}

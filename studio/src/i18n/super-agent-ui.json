@@ -1240,7 +1240,10 @@
     "{count} animations": "{count} 段动画",
     "Scroll left": "向左滑动",
     "Scroll right": "向右滑动",
-    "Show {count} more audio": "展开其余 {count} 条音频"
+    "Show {count} more audio": "展开其余 {count} 条音频",
+    "Audio progress": "音频进度",
+    "Could not load video preview": "无法加载视频预览",
+    "Could not play audio": "无法播放音频"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2483,7 +2486,10 @@
     "{count} animations": "{count} アニメーション",
     "Scroll left": "左にスクロール",
     "Scroll right": "右にスクロール",
-    "Show {count} more audio": "他 {count} 件の音声を表示"
+    "Show {count} more audio": "他 {count} 件の音声を表示",
+    "Audio progress": "オーディオの再生位置",
+    "Could not load video preview": "動画プレビューを読み込めませんでした",
+    "Could not play audio": "オーディオを再生できませんでした"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3726,7 +3732,10 @@
     "{count} animations": "애니메이션 {count}개",
     "Scroll left": "왼쪽으로 스크롤",
     "Scroll right": "오른쪽으로 스크롤",
-    "Show {count} more audio": "오디오 {count}개 더 보기"
+    "Show {count} more audio": "오디오 {count}개 더 보기",
+    "Audio progress": "오디오 진행률",
+    "Could not load video preview": "동영상 미리보기를 불러올 수 없습니다",
+    "Could not play audio": "오디오를 재생할 수 없습니다"
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -4972,7 +4981,10 @@
     "{count} animations": "{count} Animationen",
     "Scroll left": "Nach links scrollen",
     "Scroll right": "Nach rechts scrollen",
-    "Show {count} more audio": "{count} weitere Audiodateien anzeigen"
+    "Show {count} more audio": "{count} weitere Audiodateien anzeigen",
+    "Audio progress": "Audio-Fortschritt",
+    "Could not load video preview": "Videovorschau konnte nicht geladen werden",
+    "Could not play audio": "Audio konnte nicht abgespielt werden"
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6218,7 +6230,10 @@
     "{count} animations": "{count} animations",
     "Scroll left": "Faire défiler vers la gauche",
     "Scroll right": "Faire défiler vers la droite",
-    "Show {count} more audio": "Afficher {count} autres pistes audio"
+    "Show {count} more audio": "Afficher {count} autres pistes audio",
+    "Audio progress": "Progression audio",
+    "Could not load video preview": "Impossible de charger l’aperçu vidéo",
+    "Could not play audio": "Impossible de lire l’audio"
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7466,7 +7481,10 @@
     "{count} animations": "{count} анимац.",
     "Scroll left": "Прокрутить влево",
     "Scroll right": "Прокрутить вправо",
-    "Show {count} more audio": "Показать ещё {count} аудио"
+    "Show {count} more audio": "Показать ещё {count} аудио",
+    "Audio progress": "Прогресс аудио",
+    "Could not load video preview": "Не удалось загрузить предпросмотр видео",
+    "Could not play audio": "Не удалось воспроизвести аудио"
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8712,7 +8730,10 @@
     "{count} animations": "{count} animaciones",
     "Scroll left": "Desplazar a la izquierda",
     "Scroll right": "Desplazar a la derecha",
-    "Show {count} more audio": "Mostrar {count} pistas de audio más"
+    "Show {count} more audio": "Mostrar {count} pistas de audio más",
+    "Audio progress": "Progreso de audio",
+    "Could not load video preview": "No se pudo cargar la vista previa del video",
+    "Could not play audio": "No se pudo reproducir el audio"
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -9958,7 +9979,10 @@
     "{count} animations": "{count} animações",
     "Scroll left": "Rolar para a esquerda",
     "Scroll right": "Rolar para a direita",
-    "Show {count} more audio": "Mostrar mais {count} áudios"
+    "Show {count} more audio": "Mostrar mais {count} áudios",
+    "Audio progress": "Progresso do áudio",
+    "Could not load video preview": "Não foi possível carregar a prévia do vídeo",
+    "Could not play audio": "Não foi possível reproduzir o áudio"
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -11204,7 +11228,10 @@
     "{count} animations": "{count} animazioni",
     "Scroll left": "Scorri a sinistra",
     "Scroll right": "Scorri a destra",
-    "Show {count} more audio": "Mostra altri {count} audio"
+    "Show {count} more audio": "Mostra altri {count} audio",
+    "Audio progress": "Avanzamento audio",
+    "Could not load video preview": "Impossibile caricare l’anteprima video",
+    "Could not play audio": "Impossibile riprodurre l’audio"
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12447,6 +12474,9 @@
     "{count} animations": "{count} animasyon",
     "Scroll left": "Sola kaydır",
     "Scroll right": "Sağa kaydır",
-    "Show {count} more audio": "{count} ses daha göster"
+    "Show {count} more audio": "{count} ses daha göster",
+    "Audio progress": "Ses ilerlemesi",
+    "Could not load video preview": "Video önizlemesi yüklenemedi",
+    "Could not play audio": "Ses oynatılamadı"
   }
 }
