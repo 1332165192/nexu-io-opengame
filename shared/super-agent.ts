@@ -700,7 +700,7 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
     case 'openmotion_game_create':
       return 'Created interactive game project';
     case 'openmotion_game_get':
-      return 'Inspected game files & state';
+      return args?.id ? 'Inspected game files & state' : 'Listed workspace games & templates';
     case 'openmotion_game_read_file':
       return 'Read game source file';
     case 'openmotion_game_write_files':

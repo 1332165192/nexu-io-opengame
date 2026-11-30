@@ -44,6 +44,7 @@ import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAg
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
+import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown } from '../motion/game/gameTracking';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
@@ -1716,6 +1717,8 @@ export function SuperAgentWorkspace({
 
   const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean }) => {
     playedGamesRef.current.set(game.id, game);
+    reportGameDetailShown(game);
+    reportGameAction('play', 'success', game);
     if (!options?.skipFeedSync) {
       syncExternalGame(game);
     }
@@ -1769,8 +1772,18 @@ export function SuperAgentWorkspace({
 
   const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
     playedGamesRef.current.set(game.id, game);
+    reportGameDetailShown(game);
     if (game.source !== 'community') {
-      void gameApi.play(game.id).then(updateGameRecord).catch(() => {});
+      void gameApi.play(game.id)
+        .then(updated => {
+          updateGameRecord(updated);
+          reportGameAction('play', 'success', game);
+        })
+        .catch(() => {
+          reportGameAction('play', 'failure', game);
+        });
+    } else {
+      reportGameAction('play', 'success', game);
     }
     const displayTitle = localizedGameTitle(game, locale);
     const patch = toGameArtifact(game, displayTitle);
@@ -1816,7 +1829,10 @@ export function SuperAgentWorkspace({
   const handleSurpriseMe = useCallback(() => {
     ArtifactBrowserPane.preload?.();
     const next = pickSurpriseGame(playingGameId);
-    if (next) void handleSwitchFeedGame(next);
+    if (next) {
+      reportGameClick('game_market', 'surprise_me', next);
+      void handleSwitchFeedGame(next);
+    }
   }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
 
   const remixInFlightRef = useRef(false);
@@ -1827,6 +1843,7 @@ export function SuperAgentWorkspace({
     remixInFlightRef.current = true;
     try {
       const created = await gameApi.remix(game.id, { ready: true });
+      reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: game });
       const previousCopyId = remixedCopyIdRef.current;
       remixedCopyIdRef.current = created.game.id;
       setLatestRemixedGame(created.game);
@@ -1841,7 +1858,8 @@ export function SuperAgentWorkspace({
       showToast(t('Remixed into your games: {title}', { title: localizedGameTitle(created.game, locale) }), 'info', 'feedback');
       await handlePlayGame(created.game);
       return created.game;
-    } catch {
+    } catch (error) {
+      reportGameCreate('remix', { error: error instanceof TypeError ? 'service_unavailable' : 'rejected' }, { source: game });
       showToast(t('Could not remix template'), 'error');
       return null;
     } finally {

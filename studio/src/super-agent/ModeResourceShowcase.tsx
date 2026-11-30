@@ -37,6 +37,8 @@ import {
   localizedGameTitle,
   toGameResourceAttachment,
 } from '../motion/game/gameSuperAgent';
+import { reportGameClick, reportGameSearch } from '../motion/game/gameTracking';
+import { newTrackingId, optionId as optionFilter } from '../motion/reporting';
 import blackMythWukongArt from '../motion/game/hero-art/black-myth-wukong.webp';
 import forzaHorizon5Art from '../motion/game/hero-art/forza-horizon-5.webp';
 import gtaViArt from '../motion/game/hero-art/gta-vi.webp';
@@ -1651,7 +1653,10 @@ export function ModeResourceShowcase({
       onFocusComposer?.();
     }
   };
-  const playShowcaseGame = (game: GameCard) => {
+  const playShowcaseGame = (game: GameCard, options?: { fromLeaderboard?: boolean; position?: number }) => {
+    if (!options?.fromLeaderboard) {
+      reportGameClick('game_market', 'open_game', game, options?.position === undefined ? {} : { position: options.position });
+    }
     if (onPlayGame) onPlayGame(game);
     else selectGameForAgent(game);
   };
@@ -1659,6 +1664,7 @@ export function ModeResourceShowcase({
   // into the user's own games right away, which is what makes this a workbench.
   const remixShowcaseGame = (game: GameCard) => {
     if (!onRemixGame || remixingGameId) return;
+    reportGameClick('game_market', 'remix_game', game);
     setRemixingGameId(game.id);
     void Promise.resolve(onRemixGame(game))
       .then(created => {
@@ -1668,6 +1674,23 @@ export function ModeResourceShowcase({
       })
       .finally(() => setRemixingGameId(null));
   };
+  const lastGameSearchKeyRef = useRef('');
+  useEffect(() => {
+    if (!showGameCards || mode.id !== 'game') return;
+    const trimmed = gameQuery.trim();
+    if (!trimmed) {
+      lastGameSearchKeyRef.current = '';
+      return;
+    }
+    const categoryKey = activeFilter.startsWith('genre:') ? activeFilter.slice(6) : activeFilter;
+    const key = `${trimmed}\0${categoryKey}\0${filteredGames.length}`;
+    if (key === lastGameSearchKeyRef.current) return;
+    const timer = window.setTimeout(() => {
+      lastGameSearchKeyRef.current = key;
+      reportGameSearch(newTrackingId(), trimmed, filteredGames.length, categoryKey);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [showGameCards, mode.id, gameQuery, activeFilter, filteredGames.length]);
   const isImageMode = mode.id === 'image' || (mode.id === 'design' && modeOptions?.designFormat === 'image');
   const showPromptCue = isImageMode || isVideoMode;
   function applyCardPrompt(card: CuratedShowcaseCard) {
@@ -2017,6 +2040,10 @@ export function ModeResourceShowcase({
                 data-featured={id === 'top-earning' || id === 'leaderboard' || undefined}
                 className="om-sa-showcase-tab"
                 onClick={() => {
+                  if (mode.id === 'game' && activeFilter !== id) {
+                    const categoryKey = id.startsWith('genre:') ? id.slice(6) : id;
+                    reportGameClick('game_market', 'category_select', null, optionFilter(categoryKey));
+                  }
                   setActiveFilter(id);
                   if (mode.id === 'game' && id !== 'all') {
                     requestAnimationFrame(() => scrollToShowcase('templates'));
@@ -2106,6 +2133,7 @@ export function ModeResourceShowcase({
                   value={gameQuery}
                   placeholder={t('Search')}
                   aria-label={t('Search games')}
+                  onFocus={() => reportGameClick('game_market', 'search_focus')}
                   onChange={event => { setGameQuery(event.target.value); if (activeFilter === 'leaderboard') setActiveFilter('all'); }}
                 />
                 {gameQuery && (
@@ -2123,7 +2151,11 @@ export function ModeResourceShowcase({
                   <Select
                     label={t('Sort')}
                     value={gameSort}
-                    onCommit={next => { setGameSort(next as GameSort); if (activeFilter === 'leaderboard') setActiveFilter('all'); }}
+                    onCommit={next => {
+                      if (next !== gameSort) reportGameClick('game_market', 'sort_option', null, optionFilter(next));
+                      setGameSort(next as GameSort);
+                      if (activeFilter === 'leaderboard') setActiveFilter('all');
+                    }}
                     options={[
                       { value: 'relevance', label: t('Default sort') },
                       { value: 'plays', label: t('Most played') },
@@ -2204,7 +2236,7 @@ export function ModeResourceShowcase({
         )}
 
         {mode.id === 'game' && activeFilter === 'leaderboard' ? (
-          <GameLeaderboards games={publishedGameTemplates} getTitle={game => localizedGameTitle(game, locale)} onOpen={playShowcaseGame} />
+          <GameLeaderboards games={publishedGameTemplates} getTitle={game => localizedGameTitle(game, locale)} onOpen={game => playShowcaseGame(game, { fromLeaderboard: true })} />
         ) : visibleGames ? (
           visibleGames.length === 0 ? (
             <div className="om-sa-showcase-empty">
@@ -2258,7 +2290,10 @@ export function ModeResourceShowcase({
                       disabled={game.multiplayer && !onPlayGame}
                       onPointerEnter={() => preconnectGame(game)}
                       onFocus={() => preconnectGame(game)}
-                      onClick={() => playShowcaseGame(game)}
+                      onClick={() => {
+                        const position = visibleGames.indexOf(game);
+                        playShowcaseGame(game, position >= 0 ? { position } : undefined);
+                      }}
                     >
                       {cover ? (
                         <img src={cover} alt="" loading="lazy" decoding="async" />
@@ -2320,7 +2355,14 @@ export function ModeResourceShowcase({
                             disabled={copiesIntoWorkspace && remixingGameId !== null}
                             title={`${t(isMine ? 'Attach' : 'Remix')}: ${title}`}
                             aria-label={`${t(isMine ? 'Attach' : 'Remix')}: ${title}`}
-                            onClick={() => (copiesIntoWorkspace ? remixShowcaseGame(game) : selectGameForAgent(game))}
+                            onClick={() => {
+                              if (copiesIntoWorkspace) {
+                                remixShowcaseGame(game);
+                              } else {
+                                if (!isMine && !isSelected) reportGameClick('game_market', 'remix_game', game);
+                                selectGameForAgent(game);
+                              }
+                            }}
                           >
                             <RemixIcon
                               name={remixingGameId === game.id

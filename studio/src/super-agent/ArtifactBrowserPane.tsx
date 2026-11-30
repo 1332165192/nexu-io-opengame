@@ -1526,8 +1526,7 @@ function GameProjectArtifactView({
         onNext={gameFeed.onNextGame}
         onReplay={onFeedReplay ?? (() => {})}
         onRemix={onFeedRemix ? (area => {
-          // The news block's Remix is attributed here; the rail Remix in Super Agent trials is not reported (unchanged).
-          if (area === 'game_news') reportGameClick('game_news', 'remix_game', resolvedFeedGame);
+          reportGameClick(area === 'game_news' ? 'game_news' : 'game_detail', 'remix_game', resolvedFeedGame);
           onFeedRemix();
         }) : undefined}
         onShare={onFeedShare}
