@@ -481,8 +481,11 @@ describe('gamePublishStore', () => {
     }));
     expect((handoff.mock.calls[0][0] as { existingChatId?: string }).existingChatId).toBeUndefined();
 
-    // Opened again from the new conversation, the next handoff goes to that conversation without creating another.
-    gamePublishActions.open({ ...input, chatId: 'chat-new' });
+    // The pane binds the conversation it created; the next handoff goes there without creating another.
+    gamePublishActions.bindChat(input.artifactId, 'chat-new');
+    gamePublishActions.bindChat(input.artifactId, 'chat-other');
+    expect(gamePublishSessionFor(input.artifactId)?.chatId).toBe('chat-new');
+    gamePublishActions.showList(input.artifactId);
     gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
     expect(handoff.mock.calls[1][0]).toMatchObject({ existingChatId: 'chat-new', newChat: false });
     expect((handoff.mock.calls[1][0] as { initialArtifact?: unknown }).initialArtifact).toBeUndefined();

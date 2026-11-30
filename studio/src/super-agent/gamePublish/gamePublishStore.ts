@@ -361,6 +361,12 @@ export const gamePublishActions = {
     emit();
   },
   close(artifactId: string) { update(artifactId, { open: false }); },
+  /** The conversation a chat-less publish run now lives in (created by an Agent handoff from a standalone preview). */
+  bindChat(artifactId: string, chatId: string) {
+    const session = sessions.get(artifactId);
+    if (!session || session.chatId) return;
+    update(artifactId, { chatId });
+  },
   /** Show the panel again for a game that already has publish state (e.g. from a conversation card). */
   reopen(artifactId: string) {
     const session = sessions.get(artifactId);

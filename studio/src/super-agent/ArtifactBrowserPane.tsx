@@ -2251,6 +2251,11 @@ export function ArtifactBrowserPane({
   // Game publish wizard: only local workspace game projects can be packaged/published to platforms.
   const publishGameId = resolvePublishableGameId(activeArtifact, gameMeta?.source);
   const publishSession = useGamePublishSession(publishGameId ? activeArtifact?.id : null);
+  // A publish started from a standalone preview creates a conversation holding this game; keep the run with it so later
+  // Agent handoffs go there instead of creating another conversation.
+  useEffect(() => {
+    if (activeArtifact?.id && chatId && publishSession && !publishSession.chatId) gamePublishActions.bindChat(activeArtifact.id, chatId);
+  }, [activeArtifact?.id, chatId, publishSession]);
   const publishPanelOpen = Boolean(publishGameId && publishSession?.open);
 
   const webState = activeArtifact?.kind === 'web' && webStateEntry?.artifactId === activeArtifact.id
