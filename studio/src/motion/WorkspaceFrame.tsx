@@ -292,7 +292,10 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       duration: Number.isFinite(duration) ? duration : 150,
       easing: 'ease-out',
     });
-    return () => animation.cancel();
+    return () => {
+      void animation.finished.catch(() => {});
+      animation.cancel();
+    };
   }, [page]);
 
   const openHome = useCallback(() => {

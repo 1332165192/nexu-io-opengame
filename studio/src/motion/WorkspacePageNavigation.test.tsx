@@ -1453,15 +1453,15 @@ it('recovers community templates and opens the library from the community headin
   expect(container.querySelector('.om-feed-group [data-scene="music"]')).not.toBeNull();
   await click('Retry');
   expect(spotlight.querySelector('.om-featured-caption strong')?.textContent).toBe('first');
-  const sections = [...container.querySelector('.om-explore-sections')!.children].slice(0, 9);
+  const sections = [...container.querySelector('.om-explore-sections')!.children].slice(0, 10);
   expect(sections.map(section => section.getAttribute('aria-labelledby') ?? section.getAttribute('data-studio') ?? section.className))
-    .toEqual(['om-explore-features', 'explore-workflows', 'explore-highlights', 'explore-games', 'explore-claude', 'explore-community', 'explore-seedance', 'image', 'design']);
+    .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-highlights', 'explore-games', 'explore-claude', 'explore-community', 'explore-seedance', 'image', 'design']);
   for (const id of ['explore-seedance', 'explore-gpt-image']) {
     const heading = container.querySelector(`#${id}`)!;
     expect(heading.previousElementSibling).toBeNull();
     expect(heading.closest('section')!.querySelector('.om-feed-card-label')).toBeNull();
   }
-  expect(sections[6].querySelector('.om-studio-collection-cards .om-feed-card-label')).toBeNull();
+  expect(sections[7].querySelector('.om-studio-collection-cards .om-feed-card-label')).toBeNull();
   const picks = container.querySelector('[aria-labelledby="explore-community"]')!;
   expect([...picks.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'))).toEqual(['second']);
   const communityActions = [...container.querySelectorAll<HTMLButtonElement>('.om-explore-feed > header button')];
@@ -2376,7 +2376,7 @@ it('returns to the originating Super Agent conversation from Assets back action 
   await click('Super Agent');
   expect(location.pathname).toBe(`/agent/${chatId}`);
 
-  // Clicking Super Agent again while already on the conversation starts a fresh Game mode home.
+  // Clicking Super Agent again while already on the conversation opens its general home.
   await click('Super Agent');
-  expect(location.pathname + location.search).toBe('/agent?mode=game');
+  expect(location.pathname + location.search).toBe('/agent');
 });
