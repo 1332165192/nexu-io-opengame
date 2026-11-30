@@ -266,3 +266,24 @@ test('WebMCP schemas traverse local admission and the existing Node sender witho
   assert.equal(tracking.pending(), 0); assert.equal(indexed.length, webMcpToolNames.length * 3);
   tracking.close();
 }, false));
+
+test('Studio can read which app opened the page even when usage reporting is off', () => fixture(async store => {
+  const tracking = createTracker({ registry: omEvents, entrypoint: 'mcp', enabled: false, flushIntervalMs: 0, send: async () => 'accepted' });
+  const request = transport(store, { tracking, runtimeRoot: pluginRoot });
+  const host = identifyHost({ name: 'codex-mcp-client', version: '1.0.0' });
+  const reply = await request('/motion-api/phase1/call', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'motion_open_preview', arguments: { target: 'templates' }, trackingHost: host, trackingContext: crypto.randomUUID() }) }).then(r => r.json());
+  const token = new URL(reply.previewUrl).searchParams.get('tracking_context');
+  assert(token);
+  assert.deepEqual(await request('/motion-api/launch-host?context=' + token).then(r => r.json()), { hostAgent: 'codex' });
+  assert.deepEqual(await request('/motion-api/launch-host?context=' + crypto.randomUUID()).then(r => r.json()), { hostAgent: null });
+  assert.deepEqual(await request('/motion-api/launch-host?context=not-a-token').then(r => r.json()), { hostAgent: null });
+}));
+
+test('every Studio page link keeps the page context; API and asset links do not', () => {
+  const origin = 'http://localhost:4173', token = crypto.randomUUID();
+  const tagged = (path: string) => new URL(previewTrackingContext({ previewUrl: origin + path }, origin, token).previewUrl).searchParams.get('tracking_context');
+  for (const path of ['/', '/editor/p1?session=s1&embed=1#project/p1', '/explore', '/agent?mode=game', '/settings/providers', '/sessions/s1']) assert.equal(tagged(path), token, path);
+  for (const path of ['/motion-api/games/g1/play/index.html', '/api/health', '/editor-assets/app.js']) assert.equal(tagged(path), null, path);
+  assert.equal(new URL(previewTrackingContext({ previewUrl: 'http://other.test/editor' }, origin, token).previewUrl).searchParams.get('tracking_context'), null);
+});

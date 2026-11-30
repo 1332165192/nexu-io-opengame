@@ -66,11 +66,58 @@ async function findLocalAgent(bin: string): Promise<string | null> {
   return null;
 }
 
+type WindowsEnv = Readonly<Record<string, string | undefined>>;
+
+// Layouts inside a Windows app install that may hold the bundled Codex CLI. The macOS app ships it at
+// Resources/codex-cli/bin/codex; these Windows equivalents are inferred from that layout and from
+// Electron's `resources` folder. They are NOT verified against a real Windows install yet.
+const WINDOWS_CODEX_IN_APP = [
+  ['resources', 'codex-cli', 'bin', 'codex.exe'],
+  ['resources', 'codex-cli', 'codex.exe'],
+  ['resources', 'bin', 'codex.exe'],
+  ['resources', 'codex.exe'],
+  ['app', 'resources', 'codex-cli', 'bin', 'codex.exe'],
+  ['app', 'resources', 'bin', 'codex.exe'],
+] as const;
+const WINDOWS_APP_DIRS = ['Codex', 'OpenAI Codex', 'ChatGPT'] as const;
+// Store (MSIX) package folders such as `OpenAI.Codex_1.2.3.0_x64__abc`. Also inferred, not verified.
+const WINDOWS_STORE_PACKAGE = /^OpenAI\.(?:Codex|ChatGPT)[^\\/]*_/i;
+
+/**
+ * Where a Windows Codex or ChatGPT desktop app may keep its bundled `codex.exe`, most specific first.
+ * Pure apart from `listDir`, which reads a directory's entry names and may throw when it is missing
+ * or unreadable (the WindowsApps folder usually is for standard users). Paths use Windows separators.
+ */
+export async function windowsCodexAppCandidates(env: WindowsEnv, listDir: (dir: string) => Promise<string[]>): Promise<string[]> {
+  const win = path.win32;
+  const roots: string[] = [];
+  if (env.LOCALAPPDATA) {
+    // Per-user installers (Squirrel/NSIS) put apps under %LOCALAPPDATA%\Programs\<App> or %LOCALAPPDATA%\<App>.
+    for (const app of WINDOWS_APP_DIRS) roots.push(win.join(env.LOCALAPPDATA, 'Programs', app), win.join(env.LOCALAPPDATA, app));
+  }
+  const programFiles = [...new Set([env.ProgramW6432, env.ProgramFiles].filter((dir): dir is string => Boolean(dir)))];
+  for (const base of programFiles) for (const app of WINDOWS_APP_DIRS) roots.push(win.join(base, app));
+  for (const base of programFiles) {
+    const store = win.join(base, 'WindowsApps');
+    let entries: string[] = [];
+    try { entries = await listDir(store); } catch { /* not listable for standard users */ }
+    for (const entry of entries.filter(name => WINDOWS_STORE_PACKAGE.test(name)).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) roots.push(win.join(store, entry));
+  }
+  const candidates = roots.flatMap(root => WINDOWS_CODEX_IN_APP.map(parts => win.join(root, ...parts)));
+  // The app may also install a per-user execution alias or download the CLI under ~/.codex (inferred).
+  if (env.LOCALAPPDATA) candidates.push(win.join(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'codex.exe'));
+  if (env.USERPROFILE) candidates.push(win.join(env.USERPROFILE, '.codex', 'bin', 'codex.exe'));
+  return candidates;
+}
+
 async function bundledCodex(hostBin: string | undefined): Promise<string | null> {
   const candidates = [hostBin];
   if (process.platform === 'darwin') {
     const bundle = 'ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
     candidates.push(path.join(os.homedir(), 'Applications', bundle), path.join('/Applications', bundle));
+  }
+  if (process.platform === 'win32') {
+    candidates.push(...await windowsCodexAppCandidates(process.env, dir => readdir(dir)));
   }
   for (const candidate of candidates) {
     if (!candidate || !path.isAbsolute(candidate)) continue;
