@@ -715,9 +715,10 @@ test('openmotion_game_get lists catalog when id is omitted and resolves case-ins
     const upperLantern = await dispatchGameTool('openmotion_game_get', { id: 'LANTERNFALL' }, workspace) as { id: string; source: string };
     assert.equal(upperLantern.id, 'community-lanternfall');
 
-    const prince = await dispatchGameTool('openmotion_game_get', { id: 'community-little-prince' }, workspace) as { id: string; source: string };
+    const prince = await dispatchGameTool('openmotion_game_get', { id: 'community-little-prince' }, workspace) as { id: string; source: string; remixBrief?: Record<string, unknown> };
     assert.equal(prince.id, 'community-little-prince');
     assert.equal(prince.source, 'community');
+    assert.ok(prince.remixBrief && typeof prince.remixBrief.goal === 'string');
 
     // Truly unknown game IDs still reject with GAME_NOT_FOUND.
     await assert.rejects(
@@ -766,6 +767,84 @@ test('GameProjects.detail degrades gracefully when a hosted template bundle down
     assert.equal(detail.bundleReady, false);
     assert.match(detail.bundleError ?? '', /Download timed out/);
     assert.ok(detail.files.some(f => f.path === 'cover.webp'));
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test('GameProjects.staticFile, loadStatus, and resetLoad pass canonical resolved template ids to hosted helpers', async () => {
+  const workspace = await mkdtemp(path.join(tmpdir(), 'opengame-resolved-id-'));
+  try {
+    const templatesDir = path.join(workspace, 'templates');
+    const tplDir = path.join(templatesDir, 'offline-tpl');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(tplDir, { recursive: true });
+    await writeFile(path.join(tplDir, 'game.json'), JSON.stringify({
+      id: 'offline-tpl',
+      title: 'Offline Template',
+      description: 'Test template',
+      genre: 'casual',
+      style: '3d',
+      setting: null,
+      multiplayer: false,
+      maxPlayers: 1,
+      status: 'published',
+      cover: null,
+      plays: 0,
+      likes: 0,
+      dislikes: 0,
+      controls: 'Tap',
+      createdAt: '2026-11-29T00:00:00.000Z',
+      updatedAt: '2026-11-29T00:00:00.000Z',
+    }));
+    await writeFile(path.join(tplDir, 'index.html'), '<!doctype html><html><body>ok</body></html>');
+
+    const service = new GameProjects(workspace, templatesDir);
+    const seenDirectoryIds: string[] = [];
+    const seenStatusIds: string[] = [];
+    const seenResetIds: string[] = [];
+    (service as unknown as {
+      hosted: {
+        cachedDirectory: () => undefined;
+        directory: (id: string, dir: string) => Promise<string>;
+        getStatus: (id: string) => Promise<{
+          id: string;
+          phase: 'cached';
+          downloadedBytes: number;
+          totalBytes: number;
+          bytesPerSec: number;
+          attempt: number;
+          cached: boolean;
+        }>;
+        resetDownload: (id: string) => boolean;
+      };
+    }).hosted = {
+      cachedDirectory: () => undefined,
+      directory: async (id: string, dir: string) => {
+        seenDirectoryIds.push(id);
+        return dir;
+      },
+      getStatus: async (id: string) => {
+        seenStatusIds.push(id);
+        return { id, phase: 'cached', downloadedBytes: 0, totalBytes: 0, bytesPerSec: 0, attempt: 0, cached: true };
+      },
+      resetDownload: (id: string) => {
+        seenResetIds.push(id);
+        return true;
+      },
+    };
+
+    const served = await service.staticFile('Offline-Tpl', 'index.html');
+    assert.match(served.data.toString('utf8'), /ok/);
+    assert.deepEqual(seenDirectoryIds, ['offline-tpl']);
+
+    const status = await service.loadStatus('Offline-Tpl');
+    assert.equal(status.id, 'offline-tpl');
+    assert.deepEqual(seenStatusIds, ['offline-tpl']);
+
+    const reset = await service.resetLoad('Offline-Tpl');
+    assert.equal(reset, true);
+    assert.deepEqual(seenResetIds, ['offline-tpl']);
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }
