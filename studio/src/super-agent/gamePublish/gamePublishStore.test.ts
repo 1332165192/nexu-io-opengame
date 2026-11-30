@@ -459,6 +459,11 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain('install the official @taptap/cli automatically');
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
     expect(payload.hiddenInstructions).toContain('never submit for review');
+    // Portrait game: the playtest cannot shoot portrait screenshots, so the Agent asks the user for them.
+    expect(payload.hiddenInstructions).toContain('ask the user to take 3 portrait screenshots');
+    expect(payload.hiddenInstructions).toContain('Never use a generated image as a gameplay screenshot');
+    expect(payload.hiddenInstructions).toContain('Better store visuals with OpenDesign multimodal');
+    expect(payload.hiddenInstructions).toContain('needs OpenDesign Plus');
 
     expect(payload.hiddenInstructions).toContain('answers 413');
 
