@@ -88,6 +88,7 @@ export const mediaGenerationUpstreamErrorCodes = [
   'asset_too_large', 'unsupported_media_type',
   'content_policy_violation', 'safety_blocked', 'rate_limit_exceeded',
   'timeout', 'provider_deadline_exceeded', 'media_link_timeout', 'media_operation_timeout', 'upstream_timeout',
+  'codex_proxy_auth_required', 'codex_auth_required', 'codex_empty_output', 'codex_multiple_images', 'codex_invalid_output', 'codex_exit_nonzero',
   'cancelled', 'internal_error', 'service_unavailable', 'other',
 ] as const;
 export type MediaGenerationUpstreamErrorCode = typeof mediaGenerationUpstreamErrorCodes[number];
@@ -220,6 +221,17 @@ export function extractUpstreamErrorCode(error: unknown): MediaGenerationUpstrea
   const record = error as { upstreamCode?: unknown };
   // Only read explicit upstreamCode attached by gateway/account error parsers; never read Node/undici errno strings.
   return normalizeUpstreamErrorCode(record.upstreamCode);
+}
+
+function extractInvalidReason(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const direct = (error as { invalidReason?: unknown }).invalidReason;
+  if (typeof direct === 'string') return direct;
+  const wrapped = (error as { cause?: unknown }).cause;
+  if (wrapped && typeof wrapped === 'object' && typeof (wrapped as { invalidReason?: unknown }).invalidReason === 'string') {
+    return (wrapped as { invalidReason: string }).invalidReason;
+  }
+  return undefined;
 }
 
 export const toolDimensions = {
@@ -489,8 +501,10 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
     upstreamCode === 'upstream_provider_forbidden'
     || upstreamCode === 'audio_upstream_unavailable'
     || upstreamCode === 'audio_metering_unavailable'
+    || extractInvalidReason(error) === 'model_unavailable'
   ) return 'PROVIDER_UNAVAILABLE';
-  if (upstreamCode === 'unauthorized' || status === 401) return 'AUTH_REJECTED';
+  if (upstreamCode === 'unauthorized' || upstreamCode === 'codex_proxy_auth_required' || upstreamCode === 'codex_auth_required' || status === 401) return 'AUTH_REJECTED';
+  if (upstreamCode === 'codex_invalid_output') return 'INVALID_MEDIA';
   if (upstreamCode === 'invalid_request' || upstreamCode === 'asset_too_large' || upstreamCode === 'unsupported_media_type') return 'INVALID_REQUEST';
   const explicitSafetyRejection = isExplicitSafetyRejectionText(text);
   const allowLooseSafetyText = status === undefined && !isSafetyOutageText(lower)
@@ -527,7 +541,7 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   if (lower.includes('configuration changed') || lower.includes('origin changed') || lower.includes('account changed')) return 'CONFIG_CHANGED';
   if (lower.includes('no longer available') || lower.includes('unavailable')) return 'PROVIDER_UNAVAILABLE';
   if (lower.includes('worker stopped') || lower.includes('interrupted')) return 'WORKER_INTERRUPTED';
-  if (lower.includes('returned no media') || lower.includes('returned no images') || lower.includes('returned no generated image') || lower.includes('without media output')) return 'EMPTY_OUTPUT';
+  if (upstreamCode === 'codex_empty_output' || lower.includes('returned no media') || lower.includes('returned no images') || lower.includes('returned no generated image') || lower.includes('without media output')) return 'EMPTY_OUTPUT';
   if (lower.includes('unsupported media') || lower.includes('could not be decoded') || lower.includes('did not return valid')) return 'INVALID_MEDIA';
   if (lower.includes('download')) return 'DOWNLOAD_FAILED';
   if (causeKind === 'network' || lower.includes('fetch failed') || isTerminatedTransportText(lower) || lower.includes('premature close') || lower.includes('other side closed') || lower.includes('econnreset') || lower.includes('enotfound') || lower.includes('econnrefused') || lower.includes('socket hang up') || lower.includes('public dns') || lower.includes('check your connection')) return 'NETWORK_ERROR';
@@ -630,10 +644,21 @@ const invalidFields = [
   'scenario.changes.pinned', 'scenario.stepId', 'scenario.status', 'scenario.draft', 'scenario.bindings',
   'scenario.activeIterationId', 'scenario.iterationNote', 'scenario.iterationNote.iterationId',
   'scenario.iterationNote.note', 'scenario.items', 'scenario.items[]', 'scenario.items[].ref',
+  'scenario.items[].ref.type', 'scenario.items[].ref.assetId', 'scenario.items[].ref.versionId',
+  'scenario.items[].ref.projectId', 'scenario.items[].ref.revision', 'scenario.items[].ref.sessionId',
+  'scenario.items[].ref.stepId', 'scenario.items[].ref.iterationId',
   'scenario.items[].label', 'scenario.items[].tags', 'scenario.items[].tags[]', 'scenario.items[].stepId',
   'scenario.items[].source', 'scenario.poolItemId', 'scenario.iteration', 'scenario.iteration.source',
   'scenario.iteration.prompt', 'scenario.iteration.settings', 'scenario.iteration.inputs',
   'scenario.iteration.inputs[]', 'scenario.iteration.outputs', 'scenario.iteration.outputs[]',
+  'scenario.iteration.outputs[].type', 'scenario.iteration.outputs[].poolItemId',
+  'scenario.iteration.outputs[].values', 'scenario.iteration.outputs[].text',
+  'scenario.iteration.outputs[].posts', 'scenario.iteration.outputs[].posts[]',
+  'scenario.iteration.outputs[].posts[].id', 'scenario.iteration.outputs[].posts[].platform',
+  'scenario.iteration.outputs[].posts[].title', 'scenario.iteration.outputs[].posts[].text',
+  'scenario.iteration.outputs[].posts[].hashtags', 'scenario.iteration.outputs[].posts[].hashtags[]',
+  'scenario.iteration.outputs[].posts[].mediaPoolItemIds', 'scenario.iteration.outputs[].posts[].mediaPoolItemIds[]',
+  'scenario.iteration.outputs[].posts[].link', 'scenario.iteration.outputs[].posts[].aspect',
   'scenario.iteration.note', 'scenario.iterationId', 'scenario.modality', 'scenario.model', 'scenario.mode',
   'scenario.prompt', 'scenario.parameters', 'scenario.referencePoolItemIds', 'scenario.referencePoolItemIds[]',
   'scenario.scene', 'scenario.templateId', 'scenario.designProjectId', 'scenario.expectedDesignRevision',
@@ -653,6 +678,7 @@ const invalidFields = [
   'scripts[][].intervalMs', 'scripts[][].action',
   'scripts[][].fromTick', 'scripts[][].toTick',
   'players', 'maxTicks', 'appid', 'step', 'version', 'desc', 'confirmMissing', 'present',
+  'skillId',
 ] as const;
 export const toolErrorCodes = [
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
@@ -663,7 +689,7 @@ export const toolErrorCodes = [
   'COMMENT_TARGET_NOT_FOUND', 'COMMENT_NOT_FOUND', 'COMMENT_CONFLICT', 'COMMENT_LIMIT', 'NOT_FOUND', 'UNSUPPORTED',
   'INVALID_ARGUMENT', 'VERSION_CONFLICT', 'PROJECT_NOT_BOUND', 'PROJECT_NOT_FOUND', 'PROJECT_SESSION_MISMATCH',
   'REQUEST_ID_CONFLICT', 'REQUEST_STATE_UNKNOWN', 'MCP_TOOL_NOT_EXPOSED', 'EXPORT_BUSY', 'EXPORT_NOT_FOUND',
-  'EXPORT_NOT_COMPLETED', 'TEMPLATE_NOT_FOUND', 'TEMPLATE_NOT_EDITABLE', 'SOURCE_BATCH_TOO_LARGE',
+  'EXPORT_NOT_COMPLETED', 'TEMPLATE_NOT_FOUND', 'TEMPLATE_NOT_EDITABLE', 'SKILL_NOT_FOUND', 'SOURCE_BATCH_TOO_LARGE',
   'INVALID_FILE_TYPE_OR_RESERVED_PATH', 'PROJECT_VALIDATION_FAILED', 'VERSION_NOT_FOUND',
   'WORK_CLOSED', 'WORK_NOT_FOUND', 'WORK_VERSION_MISMATCH', 'WORK_GENERATION_UNTRACKED', 'GENERATION_CONTENT_UNCHANGED',
   'GENERATION_ARTIFACT_INVALID', 'VERSION_NOT_RESTORABLE', 'REVIEW_VERSION_MISMATCH', 'REVIEW_OBJECT_MISMATCH',

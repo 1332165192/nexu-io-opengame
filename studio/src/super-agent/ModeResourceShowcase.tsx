@@ -71,6 +71,7 @@ import {
 } from './ModeComposerControls';
 import { resourceDisplaySubtitle, resourceDisplayTitle, resourceIcon, resourceKey, type ResourceCategoryTab } from './ResourcePickerDialog';
 import { fetchWorkspaceResources } from './superAgentClient';
+import { PublishTargets } from './PublishTargets';
 
 function preconnectGame(game: GameCard) {
   if (!game.external?.embeddable) return;
@@ -1947,6 +1948,7 @@ export function ModeResourceShowcase({
       </div>
       <div className="om-sa-mode-composer-group">
         {composer}
+        {mode.id === 'game' && <PublishTargets />}
         {mode.id !== 'game' && (
         <div className="om-sa-mode-ideas" data-composer-source>
           {mode.id === 'design' ? (

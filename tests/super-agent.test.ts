@@ -251,7 +251,9 @@ test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, 
     sent: any[] = [];
     closed = false;
 
-    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void, _onError: (err: Error) => void) {
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void, _onError: (err: Error) => void, args?: string[]) {
+      // Super Agent must forward the resolved launch arguments (Windows .cmd shims rewrite them).
+      assert.deepEqual(args, ['app-server', '--listen', 'stdio://']);
       this.onNotification = onNotification;
     }
 
@@ -2525,6 +2527,7 @@ test('Codex and Claude Super Agent prompts share unified gameAssetInstructions w
     assert.match(prompt, /deliver immediately with zero rebuild/);
     assert.match(prompt, /never say you copied a template/i);
     assert.match(prompt, /edit the existing files in place/);
+    assert.match(prompt, /openmotion_game_simulate only when hasLogicModule is true/i);
   }
 });
 

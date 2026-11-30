@@ -22,7 +22,7 @@ import { readSettings, writeSettings } from './settings-storage.ts';
 import { planMediaEntitlement } from './account-media.ts';
 import { registeredProvider } from '../shared/provider-registry.ts';
 import { assertOpenDesignMediaRequestParameters, resolveGenerationParameters } from '../shared/generation-options.ts';
-import { apiJson, MAX_JSON_BYTES, MAX_MEDIA_BYTES, parseRetryAfterMs, ProviderError, readCappedBytes, readCappedText, readUpstreamErrorCode, retryIdempotentSubmit, retryRead, streamMedia, withErrorMeta, type Fetcher } from './network.ts';
+import { apiJson, boundedInvalidParam, classifyInvalidIssueReason, MAX_JSON_BYTES, MAX_MEDIA_BYTES, parseRetryAfterMs, ProviderError, readCappedBytes, readCappedText, readUpstreamErrorCode, retryIdempotentSubmit, retryRead, streamMedia, withErrorMeta, type Fetcher } from './network.ts';
 import {
   buildOpenDesignMediaRequest,
   cloudImageParameters,
@@ -177,33 +177,90 @@ function designPlanQuota(snapshot: unknown, workspaceId: string): AccountSummary
   return tightest;
 }
 
-// Service error codes the connector reports, mapped to fixed (translatable) messages.
-const requestMessages: Record<string, string> = {
-  // A media 401 does not change the account state, so the user has to sign out before signing in again.
-  unauthorized: 'Your OpenDesign sign-in is no longer accepted. Sign out, then sign in again.',
-  invalid_request: 'OpenDesign rejected this request for the selected model. Choose another model or change the options, then try again.',
-  tier_model_not_entitled: 'Your OpenDesign plan does not include this model. Choose another model or upgrade your plan.',
-  tier_request_kind_not_entitled: 'Your OpenDesign plan does not include this model. Choose another model or upgrade your plan.',
-  model_access_denied: 'Your OpenDesign plan does not include this model. Choose another model or upgrade your plan.',
-  insufficient_balance: 'Your OpenDesign balance is too low for this request. Top up, then try again.',
-  tier_limit_exceeded: 'OpenDesign media rate or concurrency limit reached. Wait for running tasks to finish, then try again.',
-  video_concurrency_limit_exceeded: 'OpenDesign media rate or concurrency limit reached. Wait for running tasks to finish, then try again.',
-  provider_error: 'The model provider could not complete this request. Try again later or choose another model.',
-  request_state_unknown: 'OpenDesign could not confirm whether this request ran, so it was not resubmitted. Check your OpenDesign history before retrying.',
-  media_execution_unknown: 'OpenDesign could not confirm whether this request ran, so it was not resubmitted. Check your OpenDesign history before retrying.',
-  asset_too_large: OPEN_DESIGN_UPLOAD_LIMIT_REJECTED_MESSAGE,
-  unsupported_media_type: 'OpenDesign does not accept this reference image format.',
-};
 const jobMessages = {
   connection: 'OpenDesign account request failed. Check your connection and sign in again if needed.',
   service: 'OpenDesign could not complete this request. Try again later, and contact us if this keeps happening.',
   resultUnreadable: 'OpenDesign accepted this task, but its result could not be read. Check the original task before retrying.',
   resultUnauthorized: 'OpenDesign accepted this task, but your sign-in was rejected while reading its result. Sign out, then sign in again, and check the original task before retrying.',
   taskFailed: 'Account media task failed. Check the original task before retrying.',
+  taskBlocked: 'Account media task failed: the prompt or reference was blocked by content safety rules. Adjust your prompt or reference, then try again.',
+  taskBusy: 'Account media task failed: the model service is busy right now. Wait a moment and try again.',
+  taskTimedOut: 'Account media task failed: generation timed out on the model service. Try again or choose a faster model.',
+  taskExpired: 'Account media task failed: the generated output expired before download. Generate a new task to try again.',
   accountChangedBeforeSubmit: 'Account changed; the queued task was not submitted',
   accountChangedAfterSubmit: 'Account changed; check the original task before retrying',
   unknownTaskStatus: 'OpenDesign reported a task status this version does not recognize. Check the original task before retrying.',
 };
+// Service error codes the connector reports, mapped to fixed (translatable) messages.
+const requestMessages: Record<string, string> = {
+  // A media 401 does not change the account state, so the user has to sign out before signing in again.
+  unauthorized: 'Your OpenDesign sign-in is no longer accepted. Sign out, then sign in again.',
+  invalid_request: 'OpenDesign rejected this request for the selected model. Choose another model or change the options, then try again.',
+  model_unavailable_request: 'This model is no longer available on OpenDesign. Refresh models or choose another model.',
+  model_edits_unsupported: 'This model does not support image editing.',
+  tier_model_not_entitled: 'Your OpenDesign plan does not include this model. Choose another model or upgrade your plan.',
+  tier_request_kind_not_entitled: 'Your OpenDesign plan does not include this model. Choose another model or upgrade your plan.',
+  model_access_denied: 'Your OpenDesign plan does not include this model. Choose another model or upgrade your plan.',
+  insufficient_balance: 'Your OpenDesign balance is too low for this request. Top up, then try again.',
+  tier_limit_exceeded: 'OpenDesign media rate or concurrency limit reached. Wait for running tasks to finish, then try again.',
+  video_concurrency_limit_exceeded: 'OpenDesign media rate or concurrency limit reached. Wait for running tasks to finish, then try again.',
+  provider_concurrency_exceeded: 'OpenDesign media rate or concurrency limit reached. Wait for running tasks to finish, then try again.',
+  upstream_rate_limited: 'OpenDesign media rate or concurrency limit reached. Wait for running tasks to finish, then try again.',
+  rate_limit_exceeded: 'OpenDesign media rate or concurrency limit reached. Wait for running tasks to finish, then try again.',
+  provider_error: 'The model provider could not complete this request. Try again later or choose another model.',
+  request_state_unknown: 'OpenDesign could not confirm whether this request ran, so it was not resubmitted. Check your OpenDesign history before retrying.',
+  media_execution_unknown: 'OpenDesign could not confirm whether this request ran, so it was not resubmitted. Check your OpenDesign history before retrying.',
+  audio_outcome_unknown: 'OpenDesign could not confirm whether this request ran, so it was not resubmitted. Check your OpenDesign history before retrying.',
+  asset_too_large: OPEN_DESIGN_UPLOAD_LIMIT_REJECTED_MESSAGE,
+  unsupported_media_type: 'OpenDesign does not accept this reference image format.',
+};
+/** Map a confirmed remote account task error code to a user-actionable, translatable message. */
+export function accountTerminalTaskMessage(code?: string): string {
+  const normalized = code?.trim().toLowerCase();
+  switch (normalized) {
+    case 'content_policy_violation':
+    case 'safety_blocked':
+      return jobMessages.taskBlocked;
+    case 'server_busy':
+    case 'upstream_capacity_unavailable':
+    case 'upstream_rate_limited':
+    case 'provider_concurrency_exceeded':
+    case 'rate_limit_exceeded':
+    case 'tier_limit_exceeded':
+    case 'video_concurrency_limit_exceeded':
+      return jobMessages.taskBusy;
+    case 'timeout':
+    case 'provider_deadline_exceeded':
+    case 'media_link_timeout':
+    case 'media_operation_timeout':
+    case 'upstream_timeout':
+      return jobMessages.taskTimedOut;
+    case 'expired':
+    case 'image_task_expired':
+    case 'video_content_expired':
+    case 'video_task_not_found':
+    case 'content_expired':
+      return jobMessages.taskExpired;
+    case 'insufficient_balance':
+      return requestMessages.insufficient_balance;
+    case 'tier_model_not_entitled':
+    case 'tier_request_kind_not_entitled':
+    case 'model_access_denied':
+      return requestMessages.tier_model_not_entitled;
+    case 'invalid_request':
+      return requestMessages.invalid_request;
+    case 'provider_error':
+    case 'upstream_error':
+    case 'upstream_request_failed':
+      return requestMessages.provider_error;
+    case 'audio_outcome_unknown':
+    case 'request_state_unknown':
+    case 'media_execution_unknown':
+      return requestMessages.request_state_unknown;
+    default:
+      return jobMessages.taskFailed;
+  }
+}
 /** Account media failures from the service or an accepted task (submit validates parameters earlier). Studio translates them by exact text, so each must stay a dictionary key. */
 export const accountMediaMessages = [...new Set([...Object.values(requestMessages), ...Object.values(jobMessages)])];
 /** Connector request failure. Keeps only the HTTP status and service error code; CLI stderr can contain account data. */
@@ -239,8 +296,10 @@ export class AccountRequestError extends Error {
     // Local CLI flag/argument rejections exit without an HTTP status; do not misreport them as connection or sign-in failures.
     const cliInvalid = !status && !code && /(?:^|\n)Error: (?:if any flags in the group |unknown (?:shorthand )?flag:|invalid argument |required flag\(s\) |flag needs an argument:)/.test(stderr);
     const isMediaRequest = options?.media ?? Boolean(media);
+    const normalizedCode = code?.toLowerCase();
     super(
-      (code && requestMessages[code]) || (cliInvalid ? requestMessages.invalid_request : status === 401 ? requestMessages.unauthorized : status === 429 && isMediaRequest ? requestMessages.tier_limit_exceeded : status ? jobMessages.service : jobMessages.connection),
+      (normalizedCode && Object.hasOwn(requestMessages, normalizedCode) ? requestMessages[normalizedCode] : undefined)
+        || (cliInvalid ? requestMessages.invalid_request : status === 401 ? requestMessages.unauthorized : status === 429 && isMediaRequest ? requestMessages.tier_limit_exceeded : status ? jobMessages.service : jobMessages.connection),
       options?.cause !== undefined ? { cause: options.cause } : undefined,
     );
     this.status = status; this.code = code; this.upstreamCode = code;
@@ -1263,35 +1322,37 @@ export class OpenDesignAccount {
     );
     const syncedPlan = billingUnchanged ? billingAtStart!.plan : undefined;
     await this.commit(generation, async () => {
-      // A sync started before the upgrade must not replace the newly entitled catalogue.
-      // Nor may a catalogue read before another workspace signed in again replace the new account's.
-      if (requestId !== this.modelRequestId || await this.identity() !== identity) return;
-      const catalogRevision = randomUUID();
-      const latestSession = await this.sessionRecord();
-      this.cachedModels = [...new Map(models.map(model => [model.id, model])).values()];
-      this.cachedIdentity = identity;
-      this.cachedCatalogRevision = catalogRevision;
-      if (access) {
-        this.catalogSyncedKeyId = access.keyId;
-        this.catalogPlan = syncedPlan;
-        this.catalogBindNextBilling = false;
-      }
-      // Write models.json for legacy readers, plus an atomic single-file catalog-snapshot.json binding rows and plan together.
-      await writeSettings(path.join(this.root, 'models.json'), this.cachedModels);
-      if (access) {
-        await writeSettings(path.join(this.root, 'catalog-snapshot.json'), {
-          id: identity,
-          ...(syncedPlan ? { catalogPlan: syncedPlan } : {}),
-          catalogRevision,
-          models: this.cachedModels,
-        });
-        await writeSettings(path.join(this.root, 'session.json'), {
-          id: identity,
-          ...(syncedPlan ? { catalogPlan: syncedPlan } : {}),
-          ...(latestSession.confirmedPlan ? { confirmedPlan: latestSession.confirmedPlan } : {}),
-          catalogRevision,
-        });
-      }
+      await withProcessLock(path.join(this.root, 'catalog.lock'), async () => {
+        // A sync started before the upgrade must not replace the newly entitled catalogue.
+        // Nor may a catalogue read before another workspace signed in again replace the new account's.
+        if (requestId !== this.modelRequestId || await this.identity() !== identity) return;
+        const catalogRevision = randomUUID();
+        const latestSession = await this.sessionRecord();
+        this.cachedModels = [...new Map(models.map(model => [model.id, model])).values()];
+        this.cachedIdentity = identity;
+        this.cachedCatalogRevision = catalogRevision;
+        if (access) {
+          this.catalogSyncedKeyId = access.keyId;
+          this.catalogPlan = syncedPlan;
+          this.catalogBindNextBilling = false;
+        }
+        // Write models.json for legacy readers, plus an atomic single-file catalog-snapshot.json binding rows and plan together.
+        await writeSettings(path.join(this.root, 'models.json'), this.cachedModels);
+        if (access) {
+          await writeSettings(path.join(this.root, 'catalog-snapshot.json'), {
+            id: identity,
+            ...(syncedPlan ? { catalogPlan: syncedPlan } : {}),
+            catalogRevision,
+            models: this.cachedModels,
+          });
+          await writeSettings(path.join(this.root, 'session.json'), {
+            id: identity,
+            ...(syncedPlan ? { catalogPlan: syncedPlan } : {}),
+            ...(latestSession.confirmedPlan ? { confirmedPlan: latestSession.confirmedPlan } : {}),
+            catalogRevision,
+          });
+        }
+      });
     });
     return generation === this.generation ? (access ? withBuiltinAudio(this.cachedModels) : this.cachedModels) : [];
   }
@@ -1407,17 +1468,22 @@ export class OpenDesignAccount {
       fetcher,
       api,
       headers,
-      job.id,
+      job.submitIdempotencyKey ?? job.id,
       { references, progress, signal },
       resolveOpenDesignUploadConstraints(job, parameters),
     ).catch(error => {
       if (error instanceof ReferencePreparationError) throw error;
       // Only AMR API rejections (ProviderError) map to account messages; presigned storage PUT failures stay storage errors.
       if (error instanceof ProviderError) {
-        if (error.status === 401 || error.status === 403) throw withErrorMeta(new Error(requestMessages.unauthorized), { status: error.status, upstreamCode: error.upstreamCode, errorSource: 'api' });
-        if (error.status === 413) throw withErrorMeta(new Error(requestMessages.asset_too_large), { status: error.status, upstreamCode: error.upstreamCode ?? 'asset_too_large', errorSource: 'api' });
-        if (error.status === 415) throw withErrorMeta(new Error(requestMessages.unsupported_media_type), { status: error.status, upstreamCode: error.upstreamCode ?? 'unsupported_media_type', errorSource: 'api' });
-        throw withErrorMeta(new Error(jobMessages.service), { status: error.status, upstreamCode: error.upstreamCode, errorSource: 'api' });
+        const mapped = error.status === 401 || error.status === 403
+          ? withErrorMeta(new Error(requestMessages.unauthorized), { status: error.status, upstreamCode: error.upstreamCode, errorSource: 'api' })
+          : error.status === 413
+            ? withErrorMeta(new Error(requestMessages.asset_too_large), { status: error.status, upstreamCode: error.upstreamCode ?? 'asset_too_large', errorSource: 'api' })
+            : error.status === 415
+              ? withErrorMeta(new Error(requestMessages.unsupported_media_type), { status: error.status, upstreamCode: error.upstreamCode ?? 'unsupported_media_type', errorSource: 'api' })
+              : withErrorMeta(new Error(error.status === 429 ? requestMessages.tier_limit_exceeded : jobMessages.service), { status: error.status, upstreamCode: error.upstreamCode, errorSource: 'api' });
+        if (error.retryAfterMs !== undefined) (mapped as Error & { retryAfterMs?: number }).retryAfterMs = error.retryAfterMs;
+        throw mapped;
       }
       throw error;
     });
@@ -1451,26 +1517,43 @@ export class OpenDesignAccount {
         // Keep submit timeout comfortably above AMR's 30s upstream video creation budget.
         const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
         const response = await fetcher(api + endpoint, {
-          method: 'POST', headers: { ...headers, ...mediaSubmitHeaders(access.baseUrl, job.id) }, redirect: 'error', signal: requestSignal,
+          method: 'POST', headers: { ...headers, ...mediaSubmitHeaders(access.baseUrl, job.id, job.submitIdempotencyKey ?? job.id) }, redirect: 'error', signal: requestSignal,
           body: JSON.stringify(payload),
         });
         // Read the JSON text inside retryIdempotentSubmit so mid-body stream drops (`terminated` / `UND_ERR_SOCKET`)
         // retry with the same Idempotency-Key; only JSON syntax errors are tolerated.
         const rawText = await readCappedText(response, MAX_JSON_BYTES);
-        let parsedBody: { task_id?: unknown; error?: string | { code?: unknown }; code?: unknown } | undefined;
+        let parsedBody: { task_id?: unknown; error?: string | { code?: unknown; param?: unknown; message?: unknown }; code?: unknown; issues?: Array<{ path?: unknown; message?: unknown }> } | undefined;
         try {
           const parsed = rawText ? JSON.parse(rawText) : undefined;
           parsedBody = parsed && typeof parsed === 'object' ? parsed : undefined;
         } catch {
           parsedBody = undefined;
         }
-        // Only the service error code is kept; the response text can echo the prompt.
+        // Only the service error code, allowlisted parameter name, and fixed reason enum are kept; raw text is never surfaced.
         if (!response.ok) {
           const code = typeof parsedBody?.error === 'string' ? parsedBody.error : String(parsedBody?.error?.code ?? parsedBody?.code ?? '');
-          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'));
+          const normalizedCode = code.trim().toLowerCase();
+          const firstIssue = Array.isArray(parsedBody?.issues) ? parsedBody.issues.find(item => item && typeof item === 'object') : undefined;
+          const errorObj = typeof parsedBody?.error === 'object' && parsedBody.error ? parsedBody.error : undefined;
+          const invalidParam = boundedInvalidParam(firstIssue?.path) ?? boundedInvalidParam(errorObj?.param);
+          const invalidReason = classifyInvalidIssueReason(invalidParam, firstIssue?.message ?? errorObj?.message);
+          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), 60_000);
+          const resolvedMessage = response.status === 400 && normalizedCode === 'invalid_request' && invalidReason === 'model_unavailable'
+            ? requestMessages.model_unavailable_request
+            : response.status === 400 && normalizedCode === 'invalid_request' && invalidReason === 'model_edits_unsupported'
+              ? requestMessages.model_edits_unsupported
+              : (Object.hasOwn(requestMessages, normalizedCode) ? requestMessages[normalizedCode] : undefined)
+                ?? (response.status === 401 ? requestMessages.unauthorized : response.status === 429 ? requestMessages.tier_limit_exceeded : jobMessages.service);
           const err = withErrorMeta(
-            new Error((Object.hasOwn(requestMessages, code) ? requestMessages[code] : undefined) ?? (response.status === 401 ? requestMessages.unauthorized : response.status === 429 ? requestMessages.tier_limit_exceeded : jobMessages.service)),
-            { status: response.status, upstreamCode: code || undefined, errorSource: 'api' },
+            new Error(resolvedMessage),
+            {
+              status: response.status,
+              upstreamCode: code || undefined,
+              errorSource: 'api',
+              ...(invalidParam ? { invalidParam } : {}),
+              ...(invalidReason ? { invalidReason } : {}),
+            },
           );
           if (retryAfterMs !== undefined) (err as Error & { retryAfterMs?: number }).retryAfterMs = retryAfterMs;
           throw err;
@@ -1487,6 +1570,43 @@ export class OpenDesignAccount {
       throw new Error(jobMessages.connection, { cause: error });
     }
     return body ?? {};
+  }
+  /** Remove a media model that AMR confirmed unavailable (`400 invalid_request` / `model_unavailable`) for the same account identity. */
+  async invalidateMediaModel(modelId: string, expectedIdentity?: string): Promise<boolean> {
+    const generation = this.generation;
+    const identity = await this.identity();
+    if (!identity || (expectedIdentity && identity !== expectedIdentity) || generation !== this.generation) return false;
+    const targetId = `account:${modelId}`;
+    // Advance modelRequestId so an older in-flight models(true) cannot resurrect the evicted model.
+    this.modelRequestId++;
+    let removed = false;
+    await this.commit(generation, async () => {
+      await withProcessLock(path.join(this.root, 'catalog.lock'), async () => {
+        if (generation !== this.generation || await this.identity() !== identity) return;
+        const snapshot = await this.catalogSnapshot();
+        const base = snapshot.id === identity && Array.isArray(snapshot.models)
+          ? snapshot.models
+          : this.cachedIdentity === identity && this.cachedModels.length > 0
+            ? this.cachedModels
+            : await readSettings<DirectoryModel[]>(path.join(this.root, 'models.json'), []);
+        const filtered = base.filter(model => !(model.id === targetId && ['image', 'video', 'audio'].includes(model.kind)));
+        if (filtered.length === base.length) return;
+        removed = true;
+        const catalogRevision = randomUUID();
+        this.cachedModels = filtered;
+        this.cachedIdentity = identity;
+        this.cachedCatalogRevision = catalogRevision;
+        await writeSettings(path.join(this.root, 'models.json'), filtered);
+        if (snapshot.id === identity) {
+          await writeSettings(path.join(this.root, 'catalog-snapshot.json'), {
+            ...snapshot,
+            catalogRevision,
+            models: filtered,
+          });
+        }
+      });
+    });
+    return removed;
   }
   async mediaModels(): Promise<Model[]> {
     return (await this.models()).filter(model => model.enabled && ['image', 'video', 'audio'].includes(model.kind)).map(model => {
@@ -1506,14 +1626,20 @@ export class OpenDesignAccount {
     references: NonNullable<ProviderContext['references']> = [],
     onResult?: (data: Record<string, unknown>, remoteTerminal?: boolean) => Promise<void>,
   ) {
-    const kind = job.modality, params = resolveGenerationParameters(job.model, job.parameters, !!reference || references.length > 0);
+    const kind = job.modality;
+    const invalidLocalParam = (error: unknown) => withErrorMeta(error instanceof Error ? error : new Error(String(error)), { upstreamCode: 'invalid_request', errorSource: 'local' });
+    let params: Record<string, unknown>;
+    try {
+      params = resolveGenerationParameters(job.model, job.parameters, !!reference || references.length > 0);
+    } catch (error) {
+      throw invalidLocalParam(error);
+    }
     if (job.providerOrigin !== await this.identity() || (await this.summary()).state !== 'signed-in') throw new Error(jobMessages.accountChangedBeforeSubmit);
-    const invalidLocalParam = (error: Error) => withErrorMeta(error, { upstreamCode: 'invalid_request', errorSource: 'local' });
     if ((reference || references.length) && kind !== 'image' && kind !== 'video') throw invalidLocalParam(new Error('Account reference images are supported for image editing and video first frames only'));
     try {
       assertOpenDesignMediaRequestParameters(job.model, params, job.prompt);
     } catch (error) {
-      throw invalidLocalParam(error instanceof Error ? error : new Error(String(error)));
+      throw invalidLocalParam(error);
     }
     // Recovery never submits again, even when the draft or reference file has changed.
     let submitted: { task_id?: unknown };
@@ -1523,7 +1649,9 @@ export class OpenDesignAccount {
       const access = await this.mediaAccess();
       if (!access) throw withErrorMeta(new Error(requestMessages.unauthorized), { errorSource: 'local' });
       if (job.providerOrigin !== await this.identity()) throw new Error(jobMessages.accountChangedBeforeSubmit);
-      if (kind === 'image') cloudImageParameters(params);
+      if (kind === 'image') {
+        try { cloudImageParameters(params); } catch (error) { throw invalidLocalParam(error); }
+      }
       const inputReferences = kind === 'audio'
         ? []
         : kind === 'video'
@@ -1536,7 +1664,7 @@ export class OpenDesignAccount {
     if (typeof submitted.task_id !== 'string' || !/^[\w-]{1,180}$/.test(submitted.task_id)) throw new Error('Account provider did not return a task ID');
     const taskId = submitted.task_id;
     await progress('submitted', taskId);
-    if (kind === 'image') return [await this.imageResult(job, taskId, directory, signal, progress)];
+    if (kind === 'image') return [await this.imageResult(job, taskId, directory, signal, progress, onResult)];
     if (kind === 'video') return [await this.videoTaskResult(job, taskId, signal, progress, onResult)];
     return [await this.audioTaskResult(job, taskId, directory, signal, progress, onResult)];
   }
@@ -1565,7 +1693,7 @@ export class OpenDesignAccount {
         if (status === 404 && upstreamCode === 'video_task_not_found') {
           await progress('remote_failed');
           await onResult?.({ error: { code: upstreamCode } }, true);
-          throw withErrorMeta(new Error(jobMessages.taskFailed, { cause: error }), { status, upstreamCode, errorSource: 'api' });
+          throw withErrorMeta(new Error(accountTerminalTaskMessage(upstreamCode), { cause: error }), { status, upstreamCode, errorSource: 'api', retryable: false });
         }
         if (status === 401) throw withErrorMeta(new Error(jobMessages.resultUnauthorized, { cause: error }), { status, upstreamCode, errorSource: 'api' });
         throw withErrorMeta(new Error(jobMessages.resultUnreadable, { cause: error }), { status, upstreamCode, errorSource: status !== undefined ? 'api' : undefined });
@@ -1575,9 +1703,10 @@ export class OpenDesignAccount {
       const task = await read();
       if (['failed', 'cancelled', 'canceled', 'expired'].includes(task.status)) {
         const code = resolveRemoteTaskUpstreamCode(task.status, task.error, 'video_content_expired');
+        const retryable = typeof task.error?.retryable === 'boolean' ? task.error.retryable : undefined;
         await progress('remote_failed');
-        await onResult?.({ error: { ...(code ? { code } : {}), ...(typeof task.error?.retryable === 'boolean' ? { retryable: task.error.retryable } : {}) } }, true);
-        throw withErrorMeta(new Error(jobMessages.taskFailed), { upstreamCode: code });
+        await onResult?.({ error: { ...(code ? { code } : {}), ...(retryable !== undefined ? { retryable } : {}) } }, true);
+        throw withErrorMeta(new Error(accountTerminalTaskMessage(code)), { upstreamCode: code, ...(retryable !== undefined ? { retryable } : {}) });
       }
       if (task.status === 'succeeded') break;
       if (!['queued', 'pending', 'running', 'processing', 'submitted'].includes(task.status)) throw new Error(jobMessages.unknownTaskStatus);
@@ -1619,7 +1748,7 @@ export class OpenDesignAccount {
         const code = upstreamCode ?? 'video_content_expired';
         await progress('remote_failed');
         await onResult?.({ error: { code } }, true);
-        throw withErrorMeta(new Error(jobMessages.taskFailed, { cause: error }), { status, upstreamCode: code, errorSource: 'api' });
+        throw withErrorMeta(new Error(accountTerminalTaskMessage(code), { cause: error }), { status, upstreamCode: code, errorSource: 'api', retryable: false });
       }
       if (status === 401 && errorSource !== 'download') {
         throw withErrorMeta(new Error(jobMessages.resultUnauthorized, { cause: error }), { status, upstreamCode, errorSource: errorSource ?? 'api' });
@@ -1668,9 +1797,10 @@ export class OpenDesignAccount {
       const task = await read();
       if (['failed', 'expired', 'cancelled', 'canceled'].includes(task.status)) {
         const code = resolveRemoteTaskUpstreamCode(task.status, task.error, 'expired');
+        const retryable = typeof task.error?.retryable === 'boolean' ? task.error.retryable : undefined;
         await progress('remote_failed');
-        await onResult?.({ error: { ...(code ? { code } : {}), ...(typeof task.error?.retryable === 'boolean' ? { retryable: task.error.retryable } : {}) } }, true);
-        throw withErrorMeta(new Error(jobMessages.taskFailed), { upstreamCode: code });
+        await onResult?.({ error: { ...(code ? { code } : {}), ...(retryable !== undefined ? { retryable } : {}) } }, true);
+        throw withErrorMeta(new Error(accountTerminalTaskMessage(code)), { upstreamCode: code, ...(retryable !== undefined ? { retryable } : {}) });
       }
       if (task.status === 'succeeded') { completedTask = task; break; }
       if (!['queued', 'pending', 'running', 'processing', 'submitted'].includes(task.status)) throw new Error(jobMessages.unknownTaskStatus);
@@ -1684,9 +1814,13 @@ export class OpenDesignAccount {
       return resumableDownload(directory, async () => {
         const task = await read();
         if (['failed', 'expired', 'cancelled', 'canceled'].includes(task.status)) {
+          const code = resolveRemoteTaskUpstreamCode(task.status, task.error, 'expired');
+          const retryable = typeof task.error?.retryable === 'boolean' ? task.error.retryable : undefined;
           await progress('remote_failed');
-          throw withErrorMeta(new Error(jobMessages.taskFailed), {
-            upstreamCode: resolveRemoteTaskUpstreamCode(task.status, task.error, 'expired'),
+          await onResult?.({ error: { ...(code ? { code } : {}), ...(retryable !== undefined ? { retryable } : {}) } }, true);
+          throw withErrorMeta(new Error(accountTerminalTaskMessage(code)), {
+            upstreamCode: code,
+            ...(retryable !== undefined ? { retryable } : {}),
           });
         }
         if (task.status !== 'succeeded') throw new Error(jobMessages.resultUnreadable);
@@ -1706,8 +1840,14 @@ export class OpenDesignAccount {
     if (bytes.length < 24) throw new Error(jobMessages.resultUnreadable);
     return bytes;
   }
-  private async imageResult(job: GenerationJob, taskId: string, directory: string, signal: AbortSignal,
-    progress: (phase: string, id?: string, download?: DownloadProgress) => Promise<void>) {
+  private async imageResult(
+    job: GenerationJob,
+    taskId: string,
+    directory: string,
+    signal: AbortSignal,
+    progress: (phase: string, id?: string, download?: DownloadProgress) => Promise<void>,
+    onResult?: (data: Record<string, unknown>, remoteTerminal?: boolean) => Promise<void>,
+  ) {
     const read = async () => {
       if (job.providerOrigin !== await this.identity()) throw new Error(jobMessages.accountChangedAfterSubmit);
       const access = await this.mediaAccess();
@@ -1737,9 +1877,13 @@ export class OpenDesignAccount {
     for (;;) {
       const task = await read();
       if (['failed', 'expired', 'cancelled', 'canceled'].includes(task.status)) {
+        const code = resolveRemoteTaskUpstreamCode(task.status, task.error, 'expired');
+        const retryable = typeof task.error?.retryable === 'boolean' ? task.error.retryable : undefined;
         await progress('remote_failed');
-        throw withErrorMeta(new Error(jobMessages.taskFailed), {
-          upstreamCode: resolveRemoteTaskUpstreamCode(task.status, task.error, 'expired'),
+        await onResult?.({ error: { ...(code ? { code } : {}), ...(retryable !== undefined ? { retryable } : {}) } }, true);
+        throw withErrorMeta(new Error(accountTerminalTaskMessage(code)), {
+          upstreamCode: code,
+          ...(retryable !== undefined ? { retryable } : {}),
         });
       }
       if (task.status === 'succeeded') break;
@@ -1749,9 +1893,13 @@ export class OpenDesignAccount {
     return resumableDownload(directory, async () => {
       const task = await read();
       if (['failed', 'expired', 'cancelled', 'canceled'].includes(task.status)) {
+        const code = resolveRemoteTaskUpstreamCode(task.status, task.error, 'expired');
+        const retryable = typeof task.error?.retryable === 'boolean' ? task.error.retryable : undefined;
         await progress('remote_failed');
-        throw withErrorMeta(new Error(jobMessages.taskFailed), {
-          upstreamCode: resolveRemoteTaskUpstreamCode(task.status, task.error, 'expired'),
+        await onResult?.({ error: { ...(code ? { code } : {}), ...(retryable !== undefined ? { retryable } : {}) } }, true);
+        throw withErrorMeta(new Error(accountTerminalTaskMessage(code)), {
+          upstreamCode: code,
+          ...(retryable !== undefined ? { retryable } : {}),
         });
       }
       if (task.status !== 'succeeded') throw new Error(jobMessages.resultUnreadable);

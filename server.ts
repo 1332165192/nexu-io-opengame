@@ -188,7 +188,7 @@ export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tra
     await stage('checking');
     let lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
     if (lint.exitCode && Array.isArray(lint.result?.findings)
-      && await repairSnapshotFont(runtimeRoot, directory, lint.result.findings).catch(() => false)) {
+      && await repairSnapshotFont(runtimeRoot, directory, lint.result.findings, job.compositionPath).catch(() => false)) {
       lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
     }
     if (lint.exitCode) {
@@ -357,7 +357,9 @@ async function invokePhase1WithTracking(
     mcpChannel,
     emitUpgradeLinkResult,
   });
-  if (host.host_agent !== 'unknown' && context.tracking?.enabled() && (result.previewUrl || result.previewHandoff)) {
+  // The page context also tells Studio which app opened it so it can preselect that app's Agent.
+  // It stays in memory on this machine; events and sign-in attribution still require tracking consent.
+  if (host.host_agent !== 'unknown' && (result.previewUrl || result.previewHandoff)) {
     const hosts = context.trackingHosts ??= new Map();
     for (const [key, value] of hosts) if (Date.now() - value.createdAt > 86_400_000) hosts.delete(key);
     let token = uuid.test(data.trackingContext) ? data.trackingContext : crypto.randomUUID();
@@ -1319,6 +1321,10 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       return json(res, 200, { enabled: context.tracking?.enabled() ?? false, preference: trackingPreference(directory), locked: reason !== null, reason });
     }
     if (motionRequest && url.pathname === '/api/tracking' && req.method === 'GET') return json(res, 200, { enabled: context.tracking?.enabled() ?? false });
+    // Which app opened this page (codex, claude, ...). Only the closed host bucket is returned.
+    if (motionRequest && url.pathname === '/api/launch-host' && req.method === 'GET') {
+      return json(res, 200, { hostAgent: resolveTrackingHost(context, url.searchParams.get('context'))?.host_agent ?? null });
+    }
     if (motionRequest && url.pathname === '/api/tracking' && req.method === 'POST') {
       if (!context.tracking?.enabled()) return json(res, 200, { accepted: 0, enabled: false });
       const data = await input(req, 64 * 1024);
@@ -1465,7 +1471,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           ?? url.searchParams.get('tracking_context')
           ?? url.searchParams.get('context')
           ?? attribution.trackingContext;
-        const hostContext = resolveTrackingHost(context, trackingToken);
+        const hostContext = context.tracking?.enabled() ? resolveTrackingHost(context, trackingToken) : undefined;
         return json(res, 200, await gateway.account.login({
           hookId: attribution.hookId,
           entryId: attribution.entryId,
@@ -1556,12 +1562,20 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     }
     if (motionRequest && (url.pathname.startsWith('/api/models') || url.pathname.startsWith('/api/generations'))) {
       const gateway = gatewayFor(store, context.tracking);
-      if (url.pathname === '/api/models/capabilities' && req.method === 'GET') return json(res, 200, await gateway.status(url.searchParams.get('refresh') === 'true'));
-      if (url.pathname === '/api/models' && req.method === 'GET') return json(res, 200, await gateway.listModels({
-        provider: url.searchParams.get('provider') ?? undefined, modality: url.searchParams.get('modality') ?? undefined,
-        query: url.searchParams.get('query') ?? '', refresh: url.searchParams.get('refresh') === 'true',
-        offset: Number(url.searchParams.get('offset') ?? 0), limit: Number(url.searchParams.get('limit') ?? 100),
-      }));
+      if (url.pathname === '/api/models/capabilities' && req.method === 'GET') {
+        const result = await gateway.status(url.searchParams.get('refresh') === 'true');
+        res.setHeader('X-Gateway-Catalog-Version', String(gateway.catalogVersion));
+        return json(res, 200, result);
+      }
+      if (url.pathname === '/api/models' && req.method === 'GET') {
+        const result = await gateway.listModels({
+          provider: url.searchParams.get('provider') ?? undefined, modality: url.searchParams.get('modality') ?? undefined,
+          query: url.searchParams.get('query') ?? '', refresh: url.searchParams.get('refresh') === 'true',
+          offset: Number(url.searchParams.get('offset') ?? 0), limit: Number(url.searchParams.get('limit') ?? 100),
+        });
+        res.setHeader('X-Gateway-Catalog-Version', String(gateway.catalogVersion));
+        return json(res, 200, result);
+      }
       const reference = url.pathname.match(/^\/api\/models\/providers\/([a-z0-9-]+)\/reference$/);
       if (reference && req.method === 'GET' && (isMediaProvider(reference[1]) || reference[1] === 'account' || reference[1] === 'compatible')) {
         const guide = await getWorkflow(registeredProvider(reference[1])?.reference ?? 'compatible', 'media');
@@ -1595,7 +1609,11 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         }
         return json(res, 202, { job: await gateway.submit(await input(req), undefined, { entrySurface: 'studio' }) });
       }
-      if (url.pathname === '/api/generations' && req.method === 'GET') return json(res, 200, { jobs: (await gateway.listJobs(url.searchParams.get('projectId') ?? undefined)).slice(0, 50) });
+      if (url.pathname === '/api/generations' && req.method === 'GET') {
+        const jobs = (await gateway.listJobs(url.searchParams.get('projectId') ?? undefined)).slice(0, 50);
+        res.setHeader('X-Gateway-Catalog-Version', String(gateway.catalogVersion));
+        return json(res, 200, { jobs });
+      }
       const generation = url.pathname.match(/^\/api\/generations\/([a-f0-9-]+)(\/cancel)?$/);
       if (generation && req.method === 'GET' && !generation[2]) return json(res, 200, { job: await gateway.getJob(generation[1]) });
       if (generation && req.method === 'POST' && generation[2]) return json(res, 200, { job: await gateway.cancel(generation[1], { source: 'studio' }) });

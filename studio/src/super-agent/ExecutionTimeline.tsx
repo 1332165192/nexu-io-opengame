@@ -32,6 +32,7 @@ import type { AccountHandoffResume } from './useAccountHandoff';
 import { openBalanceGate } from '../motion/monetization/monetizationGateBus';
 import { reportEntitlementGateClick, reportEntitlementGateView } from '../motion/pageTracking';
 import { ArtifactDeliverableCard, SupportingAssetRow } from './ArtifactDeliverableCard';
+import { isLightboxMediaArtifact } from './MediaPreviewLightbox';
 import { presentedAssetIds } from './assetPresentation';
 import { FilesChangedCard, UnifiedDiffView } from './ChangedFilesTree';
 import { InlineMentionChip } from './MentionNode';
@@ -2227,6 +2228,8 @@ export function ExecutionTimeline({
               const supportingAssets = hasPrimaryProject
                 ? deliverableArtifacts.filter(artifact => supportingKinds.has(artifact.kind))
                 : [];
+              const heroPreviewGallery = heroDeliverables.filter(isLightboxMediaArtifact);
+              const supportingPreviewGallery = supportingAssets.filter(isLightboxMediaArtifact);
               const useHeroSingleLayout =
                 heroDeliverables.length === 1
                 && (
@@ -2261,6 +2264,7 @@ export function ExecutionTimeline({
                         <ArtifactDeliverableCard
                           key={artifact.id}
                           artifact={artifact}
+                          previewGallery={heroPreviewGallery}
                           chatId={chat.id}
                           layout={useHeroSingleLayout ? 'hero' : 'default'}
                           isActiveInViewer={Boolean(activeViewerArtifactId && activeViewerArtifactId === artifact.id)}
@@ -2287,6 +2291,7 @@ export function ExecutionTimeline({
                           <SupportingAssetRow
                             key={asset.id}
                             artifact={asset}
+                            previewGallery={supportingPreviewGallery}
                             onOpenArtifactId={onOpenArtifactId}
                             onNotify={onNotify}
                             onOpenInAssets={onOpenInAssets}

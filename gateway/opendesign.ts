@@ -23,9 +23,9 @@ const CLOUD_MODEL_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,179}$/;
 const ACCOUNT_MODEL_ID_PATTERN = /^[\w./:-]{1,180}$/;
 
 /** Custom Cloud gateways keep their existing idempotency protocol. */
-export function mediaSubmitHeaders(baseUrl: string, jobId: string): Record<string, string> {
+export function mediaSubmitHeaders(baseUrl: string, jobId: string, idempotencyKey = jobId): Record<string, string> {
   return {
-    'Idempotency-Key': jobId,
+    'Idempotency-Key': idempotencyKey,
     ...(baseUrl === productionApi ? { 'X-Source-Product': 'openmotion', 'X-OpenMotion-Job-Id': jobId } : {}),
   };
 }
@@ -51,10 +51,17 @@ export function parseOpenDesignMediaCatalog(rows: unknown[], provider: 'opendesi
     }));
 }
 
-export async function cloudModels(baseUrl: string, key: string, fetcher: Fetcher = publicProviderFetch): Promise<Model[]> {
-  const body = await apiJson(fetcher, baseUrl + OPEN_DESIGN_MEDIA_MODELS_PATH, { headers: { Authorization: `Bearer ${key}` } });
+export async function cloudModels(baseUrl: string, key: string, fetcher: Fetcher = publicProviderFetch, signal?: AbortSignal): Promise<Model[]> {
+  const body = await apiJson(
+    fetcher,
+    baseUrl + OPEN_DESIGN_MEDIA_MODELS_PATH,
+    { headers: { Authorization: `Bearer ${key}` }, ...(signal ? { signal } : {}) },
+    { timeoutMs: 15_000 },
+  );
   if (!Array.isArray(body.models)) throw new Error('OpenDesign Cloud catalogue format changed');
-  return parseOpenDesignMediaCatalog(body.models, 'opendesign').map(({ enabled: _enabled, ...model }) => model);
+  return parseOpenDesignMediaCatalog(body.models, 'opendesign')
+    .filter(model => model.enabled)
+    .map(({ enabled: _enabled, ...model }) => model);
 }
 
 export type Cloud3dModelEntry = {
@@ -181,7 +188,7 @@ export function cloudImageParameters(parameters: Record<string, unknown>): Recor
     throw new Error('OpenDesign Cloud image requests require both aspect_ratio and resolution together, or an explicit output object.');
   }
   const { aspect_ratio, resolution, ...rest } = parameters;
-  return { ...rest, output: { aspect_ratio, resolution } };
+  return { ...rest, output: { aspect_ratio: aspect_ratio.trim(), resolution: resolution.trim() } };
 }
 
 /** Three-step Cloud upload: create, PUT the bytes without credentials, then commit.
@@ -271,40 +278,82 @@ export const opendesign: ProviderAdapter = {
     const audio = job.modality === 'audio';
     let remoteId = job.remoteId;
     if (!remoteId) {
-      const parameters = resolveGenerationParameters(job.model, job.parameters, !!ctx.references?.length);
+      let parameters: Record<string, unknown>;
       try {
+        parameters = resolveGenerationParameters(job.model, job.parameters, !!ctx.references?.length);
         assertOpenDesignMediaRequestParameters(job.model, parameters, job.prompt);
+        // Validate image parameter geometry before uploading reference bytes.
+        if (job.modality === 'image') cloudImageParameters(parameters);
       } catch (error) {
         throw withErrorMeta(error instanceof Error ? error : new Error(String(error)), { upstreamCode: 'invalid_request', errorSource: 'local' });
       }
-      // Validate image parameter geometry before uploading reference bytes.
-      if (job.modality === 'image') cloudImageParameters(parameters);
+      const submitKey = job.submitIdempotencyKey ?? job.id;
       const inputs = audio ? [] : await uploadInputs(
         fetcher,
         api,
         headers,
-        job.id,
+        submitKey,
         ctx,
         resolveOpenDesignUploadConstraints(job, parameters),
       );
       await ctx.progress('submitting');
       const { endpoint, payload } = buildOpenDesignMediaRequest(job, parameters, inputs);
-      // On the official AMR origin (`productionApi`), every submission enforces `Idempotency-Key: job.id`,
+      // On the official AMR origin (`productionApi`), every submission enforces `Idempotency-Key`,
       // so retrying a transient network drop and waiting out HTTP 409 `request_in_progress` safely recovers
       // the original task ID without double-charging. Custom third-party origins are never auto-retried.
-      const submitted = await retryIdempotentSubmit(
-        () => apiJson(
-          fetcher,
-          api + endpoint,
-          { method: 'POST', headers: { ...headers, ...mediaSubmitHeaders(ctx.baseUrl!, job.id) }, body: JSON.stringify(payload), signal: ctx.signal },
-          { timeoutMs: 90_000 },
-        ),
-        ctx.signal,
-        {
-          enabled: ctx.baseUrl === productionApi,
-          onRetry: () => ctx.progress('reconnecting'),
-        },
-      );
+      let submitted: Record<string, unknown>;
+      try {
+        submitted = await retryIdempotentSubmit(
+          () => apiJson(
+            fetcher,
+            api + endpoint,
+            { method: 'POST', headers: { ...headers, ...mediaSubmitHeaders(ctx.baseUrl!, job.id, submitKey) }, body: JSON.stringify(payload), signal: ctx.signal },
+            { timeoutMs: 90_000 },
+          ),
+          ctx.signal,
+          {
+            enabled: ctx.baseUrl === productionApi,
+            onRetry: () => ctx.progress('reconnecting'),
+          },
+        );
+      } catch (error) {
+        if (ctx.baseUrl === productionApi && error instanceof ProviderError && error.status === 400 && error.upstreamCode === 'invalid_request') {
+          if (error.invalidReason === 'model_unavailable') {
+            throw new ProviderError(
+              'This model is no longer available on OpenDesign Cloud. Refresh models or choose another model.',
+              error.status,
+              error.upstreamCode,
+              error.errorSource,
+              error.retryAfterMs,
+              error.invalidParam,
+              error.invalidReason,
+            );
+          }
+          if (error.invalidReason === 'model_edits_unsupported') {
+            throw new ProviderError(
+              'This model does not support image editing.',
+              error.status,
+              error.upstreamCode,
+              error.errorSource,
+              error.retryAfterMs,
+              error.invalidParam,
+              error.invalidReason,
+            );
+          }
+          if (error.invalidParam && error.invalidParam !== 'model') {
+            throw new ProviderError(
+              `OpenDesign Cloud rejected the "${error.invalidParam}" parameter for this model. Adjust your options and try again.`,
+              error.status,
+              error.upstreamCode,
+              error.errorSource,
+              error.retryAfterMs,
+              error.invalidParam,
+              error.invalidReason,
+            );
+          }
+        }
+        throw error;
+      }
       if (typeof submitted.task_id !== 'string' || !/^[a-zA-Z0-9_-]{1,180}$/.test(submitted.task_id)) throw new Error('OpenDesign Cloud did not return a task ID');
       remoteId = submitted.task_id;
       await ctx.progress('submitted', remoteId);
@@ -351,9 +400,13 @@ export const opendesign: ProviderAdapter = {
       }
       if (['failed', 'expired', 'cancelled', 'canceled'].includes(result.status)) {
         const code = resolveRemoteTaskUpstreamCode(result.status, result.error, 'expired');
+        const retryable = typeof result.error?.retryable === 'boolean' ? result.error.retryable : undefined;
         await ctx.progress('remote_failed');
-        await ctx.result?.({ error: { ...(code ? { code } : {}), ...(typeof result.error?.retryable === 'boolean' ? { retryable: result.error.retryable } : {}) } }, true);
-        throw withErrorMeta(new Error(`OpenDesign Cloud task ${result.status}${code ? ` (${code})` : ''}; the remote task is terminal`), { upstreamCode: code });
+        await ctx.result?.({ error: { ...(code ? { code } : {}), ...(retryable !== undefined ? { retryable } : {}) } }, true);
+        throw withErrorMeta(
+          new Error(`OpenDesign Cloud task ${result.status}${code ? ` (${code})` : ''}; the remote task is terminal`),
+          { upstreamCode: code, ...(retryable !== undefined ? { retryable } : {}) },
+        );
       }
       if (!['queued', 'pending', 'running', 'processing', 'submitted'].includes(result.status)) throw new Error('OpenDesign Cloud returned an unknown task status');
       await ctx.progress('generating');
