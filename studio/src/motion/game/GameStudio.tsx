@@ -382,6 +382,7 @@ export function GameStudio({
     });
   }, [account?.state]);
 
+  // Handles HTTP 401/402/403 auth & entitlement errors returned by Cloud/gateway proxies on /motion-api/games/*.
   const handleActionError = useCallback((
     error: unknown,
     options: {
@@ -1275,17 +1276,18 @@ function GameAuthModal({
   const [entryId] = useState(newCampaignEntryId);
   const signInStartedRef = useRef(false);
   const resumedRef = useRef(false);
-  const { state: { account, refresh: refreshAccount }, busy, action: runAccountAction, refreshBilling, trackBrowserSignIn } = accountSignIn;
+  const { state: { account, refresh: refreshAccount }, busy, action: runAccountAction, refreshBilling } = accountSignIn;
   const prevStateRef = useRef<AccountSummary['state'] | undefined>(account?.state);
   const safeGameId = request.gameId && VALID_GAME_ID_RE.test(request.gameId) ? request.gameId : undefined;
+  const modalTrackingExtra = {
+    studio_id: 'game' as const,
+    entry_id: entryId,
+    ...(safeGameId ? { game_id: safeGameId } : {}),
+    ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN as 'black_friday_2026' } : {}),
+  };
 
   useEffect(() => {
-    reportEntitlementModalView('creative_studio', request.hookId, {
-      studio_id: 'game',
-      entry_id: entryId,
-      ...(safeGameId ? { game_id: safeGameId } : {}),
-      ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
-    });
+    reportEntitlementModalView('creative_studio', request.hookId, modalTrackingExtra);
     void refreshAccount();
   }, [request.hookId, entryId, safeGameId, campaign, refreshAccount]);
 
@@ -1313,30 +1315,23 @@ function GameAuthModal({
   const accountError = !authorizing && account?.state !== 'signed-in' ? account?.error : undefined;
 
   const handleDismiss = () => {
-    reportEntitlementModalClick('creative_studio', 'close_modal', request.hookId, {
-      studio_id: 'game',
-      entry_id: entryId,
-      ...(safeGameId ? { game_id: safeGameId } : {}),
-      ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
-    });
+    reportEntitlementModalClick('creative_studio', 'close_modal', request.hookId, modalTrackingExtra);
     onClose();
   };
 
   const handleAccountAction = async (kind: 'login' | 'cancel') => {
     if (busy) return;
+    const attribution = { hookId: request.hookId, entryId, studioId: 'game' };
     if (kind === 'login') {
       signInStartedRef.current = true;
-      reportEntitlementModalClick('creative_studio', 'start_sign_in', request.hookId, {
-        studio_id: 'game',
-        entry_id: entryId,
-        ...(safeGameId ? { game_id: safeGameId } : {}),
-        ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
-      });
-      await runAccountAction('login', { hookId: request.hookId, entryId, studioId: 'game' });
+      reportEntitlementModalClick('creative_studio', 'start_sign_in', request.hookId, modalTrackingExtra);
+      await runAccountAction('login', attribution);
       return;
     }
     signInStartedRef.current = false;
-    await runAccountAction('cancel');
+    reportEntitlementModalClick('creative_studio', 'cancel_sign_in', request.hookId, modalTrackingExtra);
+    // Pass attribution so useAccountSignIn skips emitting a settings/account click.
+    await runAccountAction('cancel', attribution);
   };
 
   return (
@@ -1385,7 +1380,7 @@ function GameAuthModal({
                     href={account.authorizationUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={trackBrowserSignIn}
+                    onClick={() => reportEntitlementModalClick('creative_studio', 'open_browser_signin', request.hookId, modalTrackingExtra)}
                   >
                     {t('Open sign-in page')}
                   </a>

@@ -646,4 +646,82 @@ describe('GameStudio end-to-end transport: monetization gates, 401 sign-in modal
     expect(clipboardWrite).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('Start the local game service to publish and share online.');
   });
+
+  it('keeps GameAuthModal open_browser_signin and cancel_sign_in tracking on creative_studio instead of settings', async () => {
+    currentAccount = {
+      state: 'authorizing',
+      userCode: 'ABCD-1234',
+      authorizationUrl: 'https://open-design.ai/activate?code=ABCD-1234',
+      consoleUrl: 'https://open-design.ai',
+    };
+    customFetchHandler = (url, method) => {
+      if (url === '/motion-api/games' && method === 'POST') {
+        return jsonResponse({ error: 'Authentication required', code: 'AUTH_REQUIRED' }, 401);
+      }
+      if (url === '/motion-api/settings/account/cancel' && method === 'POST') {
+        currentAccount = { state: 'signed-out', consoleUrl: 'https://open-design.ai' };
+        return jsonResponse(currentAccount);
+      }
+      return null;
+    };
+
+    const chrome = makeChrome();
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <WorkspaceChromeContext.Provider value={chrome}>
+            <GameStudio onExplore={vi.fn()} onOpenMcp={vi.fn()} />
+          </WorkspaceChromeContext.Provider>
+        </I18nProvider>,
+      );
+    });
+    await flushUi();
+
+    const sendBtn = container.querySelector<HTMLButtonElement>('.om-game-hero .om-game-send')!;
+    await act(async () => {
+      sendBtn.click();
+    });
+    await flushUi();
+
+    mocks.trackMotion.mockClear();
+    const browserLink = document.querySelector<HTMLAnchorElement>('[data-testid="game-auth-authorizing"] a')!;
+    expect(browserLink).not.toBeNull();
+    browserLink.addEventListener('click', event => event.preventDefault());
+    await act(async () => {
+      browserLink.click();
+    });
+
+    const cancelBtn = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="game-auth-modal"] button')].find(btn =>
+      btn.textContent?.includes('Cancel sign-in'),
+    )!;
+    expect(cancelBtn).not.toBeNull();
+    await act(async () => {
+      cancelBtn.click();
+    });
+    await flushUi();
+
+    const uiClicks = mocks.trackMotion.mock.calls
+      .filter(([event]) => event === 'ui_click')
+      .map(([, props]) => props as Record<string, unknown>);
+
+    const browserClick = uiClicks.find(p => p.element === 'open_browser_signin');
+    expect(browserClick).toMatchObject({
+      page_name: 'creative_studio',
+      area: 'entitlement_modal',
+      hook_id: 'session_expired_401',
+      studio_id: 'game',
+      entry_id: expect.stringMatching(/^[0-9a-f-]{36}$/i),
+    });
+
+    const cancelClick = uiClicks.find(p => p.element === 'cancel_sign_in');
+    expect(cancelClick).toMatchObject({
+      page_name: 'creative_studio',
+      area: 'entitlement_modal',
+      hook_id: 'session_expired_401',
+      studio_id: 'game',
+      entry_id: browserClick!.entry_id,
+    });
+
+    expect(uiClicks.some(p => p.page_name === 'settings')).toBe(false);
+  });
 });
