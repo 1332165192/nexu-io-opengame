@@ -2,7 +2,7 @@ import { deleteProjectAsset, readProjectAssetNames } from '../project-asset-name
 import { attachmentDisposition } from './http-header.ts';
 import { FONT_EXT } from './asset-names.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { lstatSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -21,7 +21,7 @@ import { StudioRenderAttempts, StudioRenderBusy } from './studio-render-attempts
 
 import { createFontCatalog, prepareFont, preparedFontResponse } from './studio-fonts.ts';
 import { hasImportedProjectFonts, resolveProjectFont } from './export-font-repair.ts';
-import { createPreviewFontPreparation } from './preview-fonts.ts';
+import { createPreviewFontCache, createPreviewFontPreparation } from './preview-fonts.ts';
 
 export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: string, initialDirectory: string, port: number) {
   const require = createRequire(path.join(runtimeRoot, 'package.json'));
@@ -47,7 +47,7 @@ export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: s
   const { create: parseFont } = require('fontkit');
   const fonts = createFontCatalog(fontDirectories().flatMap(directory => collectFontFileEntries(directory).map(entry => entry.path)), parseFont);
   const studioServerRoot = path.dirname(require.resolve('@hyperframes/studio-server/package.json'));
-  const { createStudioApi, requestSubPath } = await import(pathToFileURL(path.join(studioServerRoot, 'dist/index.js')).href);
+  const { createStudioApi, createProjectSignature, requestSubPath } = await import(pathToFileURL(path.join(studioServerRoot, 'dist/index.js')).href);
   const historyModule = path.join(studioServerRoot, 'dist/history/index.js');
   const { DEFAULT_HISTORY_ROOT } = await import(pathToFileURL(historyModule).href);
   const historyRoot = process.env.HYPERFRAMES_HISTORY_ROOT ?? DEFAULT_HISTORY_ROOT;
@@ -67,14 +67,21 @@ export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: s
         if (closing) throw new Error('Studio is stopping');
         const host = createStudioServer({ projectDir: scoped.projectDirectory, projectName: id,
           origin: () => origin, historyRoot });
+        const previewFont = createPreviewFontCache(async signal => {
+          if (!await hasImportedProjectFonts(scoped.projectDirectory)) return;
+          const checked = await inspectProject(runtimeRoot, scoped.projectDirectory, 'lint', signal);
+          const font = await resolveProjectFont(runtimeRoot, scoped.projectDirectory, checked.result.findings);
+          return font ? font.css : undefined;
+        });
+        const signature = host.adapter.getProjectSignature ?? createProjectSignature;
         const transformPreviewHtml = host.adapter.transformPreviewHtml.bind(host.adapter);
         host.adapter.transformPreviewHtml = async options => {
           let html = options.html;
-          if (options.activeCompositionPath === 'index.html' && await hasImportedProjectFonts(scoped.projectDirectory)) {
-            const font = await inspectProject(runtimeRoot, scoped.projectDirectory, 'lint')
-              .then(checked => resolveProjectFont(runtimeRoot, scoped.projectDirectory, checked.result.findings)).catch(() => null);
+          if (options.activeCompositionPath === 'index.html') {
+            // Studio invalidates its project signature when source, styles, manifests or assets change.
+            const css = await previewFont.get(signature(scoped.projectDirectory));
             // The native preview base must precede relative font URLs in the document.
-            if (font) html = insertBeforeCloseTag(html, 'head', font.css) ?? html;
+            if (css) html = insertBeforeCloseTag(html, 'head', css) ?? html;
           }
           return transformPreviewHtml({ ...options, html: await preparePreviewFonts(html) });
         };
@@ -100,7 +107,7 @@ export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: s
           if (attempt.workId) await workRounds.exported(id, attempt.workId, 'studio');
         });
         const shutdown = host.shutdown.bind(host);
-        host.shutdown = async () => { try { await shutdown(); } finally { attempts.close(); await attempts.flushNotifications(); } };
+        host.shutdown = async () => { previewFont.clear(); try { await shutdown(); } finally { attempts.close(); await attempts.flushNotifications(); } };
         type RenderRequest = { filename?: string; createdAt?: number; requestId?: string; workId?: string; busy?: boolean; fontHtml?: string };
         const renderRequest = new AsyncLocalStorage<RenderRequest>();
         const startRender = host.adapter.startRender.bind(host.adapter);
@@ -109,19 +116,7 @@ export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: s
           if (!request) return startRender(options);
           const title = scoped.projectCatalog().projects.find(project => project.id === id)?.title;
           try {
-            let fontEntry: string | undefined;
-            const release = () => {
-              if (fontEntry) rmSync(path.join(scoped.projectDirectory, fontEntry), { force: true });
-            };
-            const { state, attempt } = attempts.start(options, title, nativeOptions => {
-              if (!request.fontHtml) return startRender(nativeOptions);
-              // Keep relative assets and Studio manual edits in their original project context.
-              const name = '.openmotion-export-' + randomUUID() + '.html';
-              writeFileSync(path.join(scoped.projectDirectory, name), request.fontHtml, { flag: 'wx', mode: 0o600 });
-              fontEntry = name;
-              try { return startRender({ ...nativeOptions, composition: name }); }
-              catch (error) { release(); throw error; }
-            }, request.requestId, request.workId, request.fontHtml ? release : undefined);
+            const { state, attempt } = attempts.start(options, title, startRender, request.requestId, request.workId, request.fontHtml);
             request.filename = attempt.filename;
             request.createdAt = attempt.createdAt;
             return state;
