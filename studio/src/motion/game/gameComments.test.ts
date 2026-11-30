@@ -90,7 +90,7 @@ describe('game comments data layer', () => {
 
   it('shows game-specific official drafts in demo mode as labelled samples without likes', async () => {
     const drafts = await loadCommentDrafts({ id: 'catch-goose-3d' }, 'zh-CN', m => m);
-    expect(drafts?.length).toBe(3);
+    expect(drafts?.length).toBe(1);
     expect(drafts?.every(c => c.sample && c.user.role === 'official' && c.likes === 0)).toBe(true);
     expect(await loadCommentDrafts({ id: 'catch-goose-3d' }, 'en', m => m)).toBeNull();
     const state = await loadGameComments({ id: 'catch-goose-3d', title: 'x' }, 'hot', { demo: true, locale: 'zh-CN' });

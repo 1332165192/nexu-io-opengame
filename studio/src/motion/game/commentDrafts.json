@@ -1,65 +1,77 @@
 {
-  "_note": "Official editorial comment drafts for the OpenGame Editors account (internal demo via ?commentsDemo=1). Written from each game's own description and controls; editors play-check and publish them from the real official account. Never shown as player comments.",
+  "_note": "One official editorial comment per game for the OpenGame Editors account (internal demo via ?commentsDemo=1). Written from each game's own description and controls; editors play-check and publish them from the real official account. Never shown as player comments.",
   "zh-CN": {
     "catch-goose-3d": [
-      { "type": "praise", "text": "编辑推荐｜3D 大盆里堆满立体萌物，凑三消一，越到后面越考眼力。适合排队时来一局，清空全场那下很解压。" },
-      { "type": "guide", "text": "上手提示｜下方槽位是有限的，别见一个点一个：先找能马上凑齐三个的，槽位留出余量，卡住的概率小很多。" },
-      { "type": "remix", "text": "Remix 挑战｜把盆里的萌物换成你家乡的特产或公司周边，做一个「抓 XX」同款，作品晒在这条下面。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜凑三消一，越往后越考眼力。小技巧：别见一个点一个，先凑能马上消掉的。"
+      }
     ],
     "screw-puzzle": [
-      { "type": "praise", "text": "编辑推荐｜拧螺丝、装满同色盒子、整块板子「咣当」掉下去——这个掉落反馈是这款最上头的地方。" },
-      { "type": "guide", "text": "上手提示｜只有没被压住的螺丝能拧。先拧最上层板子的，备用孔位尽量空着留给救急，别一开始就塞满。" },
-      { "type": "help", "text": "官方提问｜你是在第几层开始卡住的？说出板子颜色和位置，作者能据此调整难度曲线。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜板子「咣当」掉下去那一下最解压。备用孔位尽量留空，别一开始就塞满。"
+      }
     ],
     "tile-stack": [
-      { "type": "praise", "text": "编辑推荐｜第 1 关三秒学会，第 2 关开始层层叠叠——标题没骗人。移出、撤回、洗牌三个道具给得很大方。" },
-      { "type": "guide", "text": "上手提示｜底部只有 7 格，凑不齐三张的图案先别急着放；道具留到槽位快满时再用，效果最好。" },
-      { "type": "remix", "text": "Remix 挑战｜把草莓仓鼠换成你喜欢的角色和图案，改一版「第 2 关算你狠」，看谁的第 2 关更狠。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜第 1 关三秒学会，第 2 关真的狠。道具留到槽位快满时再用。"
+      }
     ],
     "haunted-dorm-clash": [
-      { "type": "praise", "text": "编辑推荐｜开局狂奔进宿舍躺床发育，再一路升级铁门和炮塔硬扛猛鬼，节奏紧、反杀爽，竖屏一只手就能玩。" },
-      { "type": "guide", "text": "上手提示｜躺床赚金币是发育的核心，先保证门和发电装置跟得上，再往空地铺炮塔，别把钱一次花光。" },
-      { "type": "help", "text": "官方提问｜你最先升级的是门、炮塔还是发电？说说你的开局顺序，作者在看大家的打法。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜躺床发育、升级铁门硬扛猛鬼，节奏紧又爽。钱别一次花光，先保门。"
+      }
     ],
     "backpack-hero": [
-      { "type": "praise", "text": "编辑推荐｜战前在格子背包里摆放、合成剑弓匕首，再迎战 15 波怪物。每一波前的摆放都在做取舍，很耐玩。" },
-      { "type": "guide", "text": "上手提示｜同级武器拖到一起就能合成进阶；扩容格也是装备，前几波别只顾买武器，背包空间会决定后期上限。" },
-      { "type": "remix", "text": "Remix 挑战｜把剑弓匕首换成厨具、文具或乐器，做一版你自己的「背包英雄」，晒出你的主题。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜每波战前摆背包都是取舍，很耐玩。扩容格别忽视，它决定后期上限。"
+      }
     ],
     "block-blast": [
-      { "type": "praise", "text": "编辑推荐｜8×8 棋盘、奇形怪状的彩块、多行多列同时引爆——「再放一块就睡」是真实写照。" },
-      { "type": "guide", "text": "上手提示｜大块先找能放下的位置，别把棋盘切成零碎小格；尽量凑多行同时消除，连续消除能触发高分。" },
-      { "type": "help", "text": "官方提问｜你觉得哪种形状的方块最难放？说出来，作者可以考虑调整出现概率。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜「再放一块就睡」是真的。大块先找位置，别把棋盘切碎。"
+      }
     ],
     "bus-queue-sort": [
-      { "type": "praise", "text": "编辑推荐｜按乘客颜色调度小巴、清空停车场，规则一眼看懂，清场那一下很爽。" },
-      { "type": "guide", "text": "上手提示｜只有前方没被挡住的大巴能开出。先看队列前几位乘客的颜色，再决定先放哪辆车，候车位别堆满。" },
-      { "type": "remix", "text": "Remix 挑战｜把小巴换成外卖车、登机口或地铁站，做一个你身边场景的「排队上车」同款。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜规则一眼看懂，清场很爽。先看队头乘客颜色再放车。"
+      }
     ],
     "arrow-out-3d": [
-      { "type": "praise", "text": "编辑推荐｜悬浮的 3D 箭头方块阵要转着看才找得到突破口，解压之外还有一点空间推理的烧脑。" },
-      { "type": "guide", "text": "上手提示｜单指拖动可以 360° 转视角。先转一圈看清结构，从最外层、前方完全没有阻挡的箭头开始点。" },
-      { "type": "help", "text": "官方提问｜你会先转视角再点，还是边点边转？说说你的习惯，作者在考虑是否加提示。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜要转着看才找得到突破口。先转一圈，从最外层的箭头开始点。"
+      }
     ],
     "dream-kitchen-chef": [
-      { "type": "praise", "text": "编辑推荐｜下锅、装盘、递给对应顾客，手速和顺序一起考；连击小费和升级厨具让人想再来一单。" },
-      { "type": "guide", "text": "上手提示｜先把赚到的钱投在加快出餐的厨具上，出餐快了连击才接得住，小费会明显变多。" },
-      { "type": "remix", "text": "Remix 挑战｜把餐厅换成奶茶店、火锅店或你家楼下的早餐摊，做一版你最熟悉的「梦幻厨房」。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜手速和顺序一起考。赚的钱先升出餐快的厨具，连击小费会多很多。"
+      }
     ],
     "billiards-3d-pro": [
-      { "type": "praise", "text": "编辑推荐｜3D 物理碰撞加清晰的辅助瞄准线，蓄力推杆手感顺，一杆进洞的反馈很到位。" },
-      { "type": "guide", "text": "上手提示｜拖动桌面调角度，左侧力度条下拉蓄力。近距离的球别拉满力度，轻推更容易控制母球走位。" },
-      { "type": "help", "text": "官方提问｜力度条和瞄准线用起来顺手吗？如果有误触或看不清的地方，选「提个改进」告诉作者。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜辅助线清楚，推杆手感顺。近距离的球别拉满力度。"
+      }
     ],
     "bear-dash-runner": [
-      { "type": "praise", "text": "编辑推荐｜阳光森林配治愈画风，点一下就跳，操作极简，适合想放松几分钟的时候玩。" },
-      { "type": "guide", "text": "上手提示｜看到路障再点就来得及，别连续乱点；沿途的蜂蜜罐会刷新得分，能吃尽量吃。" },
-      { "type": "remix", "text": "Remix 挑战｜把小熊和森林换成你的宠物和你家附近的街道，做一版专属跑酷送给朋友。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜点一下就跳，适合放松几分钟。看到路障再点，别连续乱点。"
+      }
     ],
     "hoop-dunk-master": [
-      { "type": "praise", "text": "编辑推荐｜按住看力度条、找准区间松手，规则一秒学会；连进之后的狂热手感很有街机味。" },
-      { "type": "guide", "text": "上手提示｜盯住右侧力度条的最佳区间再松手，别凭感觉；先求稳定连进，再追求更高分。" },
-      { "type": "help", "text": "官方提问｜你连续投进的最长纪录是几球？晒出来，看看大家的手感。" }
+      {
+        "type": "praise",
+        "text": "编辑推荐｜按住蓄力、找准区间松手，一秒学会。先求稳定连进，再追高分。"
+      }
     ]
   }
 }
