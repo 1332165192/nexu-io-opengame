@@ -724,8 +724,9 @@ Game detail openings report `surface_view` (`area=game_detail`, `element=detail`
 
 The Leaderboards tab (right after All games in Discover templates, game mode) reports `surface_view`
 (`area=game_leaderboard`, `element=library`) each time the tab is shown, `ui_click` (`element=collection_tab`) when a
-board chip is pressed, `surface_view` (`element=leaderboard`) once per board per visit when the board's header is fully
-on screen for a second while the page is visible (a whole board is taller than short windows), and `ui_click` (`element=open_game`) with the game fields when a ranked
+board chip is pressed, `surface_view` (`element=leaderboard`) once per board per visit under the shared card-impression rule
+applied to the board header (at least half visible, visible tab, no modal, one unbroken second; a whole board is taller
+than short windows), and `ui_click` (`element=open_game`) with the game fields when a ranked
 game is opened. Board events carry `leaderboard_id` (`monetize`, `new`, `social`, `origin_earn`, `hot`, `remix`) and
 `leaderboard_data` (`live` for boards built from real catalogue data, `curated` for the hand-picked WeChat Mini Game
 list, `mock` for boards still showing sample values, which the UI does not label); the click's `position` is the game's

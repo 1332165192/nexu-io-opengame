@@ -29,6 +29,7 @@ import {
   genreCovers,
   genreHomeCovers,
   genreLabels,
+  isMarketGame,
   isTopEarningGame,
   TOP_EARNING_TAG,
 } from '../motion/game/gameCatalog';
@@ -1046,7 +1047,7 @@ export function ModeResourceShowcase({
   };
 
   const publishedGameTemplates = useMemo(
-    () => gameCatalog.filter(g => g.source !== 'mine' && g.status === 'published'),
+    () => gameCatalog.filter(isMarketGame),
     [gameCatalog],
   );
   // The hero follows the money-making option; a community template no longer flips it (see isPlayableAd). While a built-in template is attached the option does not apply, so the hero keeps
@@ -2172,7 +2173,7 @@ export function ModeResourceShowcase({
         )}
 
         {mode.id === 'game' && activeFilter === 'leaderboard' ? (
-          <GameLeaderboards games={gameCatalog} getTitle={game => localizedGameTitle(game, locale)} onOpen={playShowcaseGame} />
+          <GameLeaderboards games={publishedGameTemplates} getTitle={game => localizedGameTitle(game, locale)} onOpen={playShowcaseGame} />
         ) : visibleGames ? (
           visibleGames.length === 0 ? (
             <div className="om-sa-showcase-empty">

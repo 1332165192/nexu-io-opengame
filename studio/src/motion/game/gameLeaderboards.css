@@ -13,7 +13,8 @@
 .om-game-board { position: relative; display: flex; flex-direction: column; min-width: 0; padding: var(--motion-space-20) var(--motion-space-12) 0;
   border: 0; border-radius: var(--motion-radius-xl); background: var(--motion-panel); scroll-snap-align: start; }
 .om-game-board-header { display: flex; align-items: center; justify-content: center; gap: var(--motion-space-8); margin-block-end: var(--motion-space-8); }
-.om-game-board-header h3 { display: flex; align-items: center; gap: var(--motion-space-8); margin: 0; min-width: 0; font-size: var(--motion-text-heading); font-weight: var(--motion-weight-bold); white-space: nowrap; }
+.om-game-board-header h3 { display: flex; align-items: center; justify-content: center; gap: var(--motion-space-8); margin: 0; min-width: 0; font-size: var(--motion-text-heading); font-weight: var(--motion-weight-bold); line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+.om-game-board-header h3 svg { flex-shrink: 0; }
 .om-game-board-header h3 svg { color: var(--motion-muted); }
 .om-game-board-list { display: grid; flex: 1; margin: 0; padding: 0; list-style: none; }
 .om-game-board-row { display: grid; grid-template-columns: 28px 72px minmax(0, 1fr); align-items: center; gap: var(--motion-space-12); width: 100%;

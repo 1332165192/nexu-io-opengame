@@ -12,7 +12,7 @@
 // TODO(backend): replace `buildGameLeaderboards` with a fetch of /motion-api/game-rankings once it exists, keeping
 // the local builder as the offline fallback. Seeded like counts are never used for ranking or display.
 import type { GameCard } from '../../../../shared/game-contract';
-import { communityPostViews, isTopEarningGame } from './gameCatalog';
+import { communityPostViews, isMarketGame, isTopEarningGame } from './gameCatalog';
 
 export const leaderboardIds = ['monetize', 'new', 'social', 'origin_earn', 'hot', 'remix'] as const;
 export type LeaderboardId = typeof leaderboardIds[number];
@@ -54,7 +54,7 @@ export const LEADERBOARD_IP_EXCLUDED = new Set([
   'community-maad-maxxing', 'community-starfall-moba', 'community-rambo-dino', 'community-i-would-have-gotten-away', 'community-tennis-go-wild',
 ]);
 
-const listed = (game: GameCard) => game.source !== 'mine' && game.status === 'published' && !LEADERBOARD_IP_EXCLUDED.has(game.id);
+const listed = (game: GameCard) => isMarketGame(game) && !LEADERBOARD_IP_EXCLUDED.has(game.id);
 
 /** A stable pseudo-random order per board so sample columns do not all show the same games. */
 function hashed(id: string, salt: string) {

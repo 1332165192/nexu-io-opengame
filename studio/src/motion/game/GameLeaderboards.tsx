@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { coverUrl, formatPlays, genreCovers, genreLabels } from './gameCatalog';
 import { buildGameLeaderboards, leaderboardAuthor, type GameLeaderboard, type LeaderboardEntry, type LeaderboardId } from './gameLeaderboardData';
+import { useCardImpressions } from '../useTemplateImpressions';
 import { reportLeaderboardChipClick, reportLeaderboardClick, reportLeaderboardShown, reportLeaderboardTabShown } from './gameTracking';
 import './gameLeaderboards.css';
 
@@ -63,25 +64,11 @@ function LeaderboardColumn({ board, getTitle, onOpen }: {
   const { t } = useI18n();
   const copy = boardCopy[board.id];
   const ref = useRef<HTMLElement>(null);
-  // Exposure: the board's header fully on screen for one second while the page is visible, once per visit. A whole
-  // board is taller than short windows, so the header stands in for it.
-  useEffect(() => {
-    const node = ref.current;
-    if (!node || typeof IntersectionObserver === 'undefined') return;
-    let timer = 0, reported = false, inView = false;
-    const schedule = () => {
-      window.clearTimeout(timer);
-      if (reported || !inView || document.visibilityState !== 'visible') return;
-      timer = window.setTimeout(() => { reported = true; reportLeaderboardShown(board); observer.disconnect(); }, 1000);
-    };
-    // The callback also fires when the header leaves the screen, so check the ratio, not just intersection.
-    const observer = new IntersectionObserver(([entry]) => { inView = Boolean(entry?.isIntersecting && entry.intersectionRatio >= 0.99); schedule(); }, { threshold: [0, 0.99] });
-    observer.observe(node);
-    document.addEventListener('visibilitychange', schedule);
-    return () => { window.clearTimeout(timer); observer.disconnect(); document.removeEventListener('visibilitychange', schedule); };
-  }, [board.id, board.data]);
+  // Exposure uses the shared rule: the board header at least half visible, in a visible tab and not under a modal, for
+  // one unbroken second; once per board per visit. A whole board is taller than short windows, so its header stands in.
+  useCardImpressions(ref, board.id, true, board.data, () => { reportLeaderboardShown(board); return true; }, 'data-leaderboard-id');
   return <section className="om-game-board" data-board={board.id} data-data={board.data} aria-label={t(copy.title)}>
-    <header ref={ref} className="om-game-board-header">
+    <header ref={ref} className="om-game-board-header" data-leaderboard-id={board.id}>
       <h3><RemixIcon name="sparkling-line" size={14} />{t(copy.title)}<RemixIcon name="sparkling-line" size={14} /></h3>
     </header>
     <ol className="om-game-board-list">
