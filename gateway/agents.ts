@@ -6,14 +6,20 @@ import path from 'node:path';
 import type { Agent } from '../shared/gateway.ts';
 import { BoundedLruCache } from '../shared/lifecycle.ts';
 import { localAgents } from '../shared/local-agents.ts';
-import { agentInvocation, probeAgent } from './agent-discovery.ts';
+import { adoptAgentProcess, agentInvocation, probeAgent } from './agent-discovery.ts';
 import { mediaType, withErrorMeta } from './network.ts';
 import { isExplicitSafetyRejectionText, type MediaGenerationUpstreamErrorCode } from '../tracking/tool-fields.ts';
+
+const WIN32_BIN_SUFFIXES = ['.exe', '.cmd', '.bat'] as const;
 
 async function findPathAgent(bin: string): Promise<string | null> {
   const override = process.env[`${bin.toUpperCase()}_BIN`];
   const dirs = [...(process.env.PATH || '').split(path.delimiter), path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin'];
-  const candidates = [override, ...dirs.filter(Boolean).map(dir => path.join(dir, bin + (process.platform === 'win32' ? '.exe' : '')))];
+  const suffixes = process.platform === 'win32' ? WIN32_BIN_SUFFIXES : [''];
+  const candidates = [
+    override,
+    ...dirs.filter(Boolean).flatMap(dir => suffixes.map(suffix => path.join(dir, bin + suffix))),
+  ];
   for (const candidate of candidates) {
     if (!candidate || !path.isAbsolute(candidate)) continue;
     try { await access(candidate, constants.X_OK); return candidate; } catch { /* continue */ }
@@ -32,6 +38,25 @@ const resolveCache = new BoundedLruCache<string, { resolved: string | null; expi
 
 export function clearLocalAgentResolveCache(): void {
   resolveCache.clear();
+}
+
+type WindowsEnv = Readonly<Record<string, string | undefined>>;
+
+/** Common per-user Windows CLI shim directories (npm, pnpm, Volta, Cursor, WinGet, Scoop). */
+export function windowsLocalAgentDirs(home: string, env: WindowsEnv): string[] {
+  const win = path.win32;
+  return [
+    ...(env.APPDATA ? [win.join(env.APPDATA, 'npm')] : []),
+    ...(env.LOCALAPPDATA
+      ? [
+          win.join(env.LOCALAPPDATA, 'pnpm'),
+          win.join(env.LOCALAPPDATA, 'Volta', 'bin'),
+          win.join(env.LOCALAPPDATA, 'cursor-agent'),
+          win.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'),
+        ]
+      : []),
+    win.join(home, 'scoop', 'shims'),
+  ];
 }
 
 async function findLocalAgent(bin: string): Promise<string | null> {
@@ -54,9 +79,9 @@ async function findLocalAgent(bin: string): Promise<string | null> {
     path.join(home, '.kiro/bin'),
     '/opt/homebrew/bin',
     '/usr/local/bin',
-    ...(process.platform === 'win32' && process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm')] : []),
+    ...(process.platform === 'win32' ? windowsLocalAgentDirs(home, process.env) : []),
   ];
-  for (const dir of dirs) for (const name of names) for (const suffix of process.platform === 'win32' ? ['.exe', '.cmd'] : ['']) {
+  for (const dir of dirs) for (const name of names) for (const suffix of process.platform === 'win32' ? WIN32_BIN_SUFFIXES : ['']) {
     const file = path.join(dir, name + suffix);
     try {
       await access(file, constants.X_OK);
@@ -65,8 +90,6 @@ async function findLocalAgent(bin: string): Promise<string | null> {
   }
   return null;
 }
-
-type WindowsEnv = Readonly<Record<string, string | undefined>>;
 
 // Layouts inside a Windows app install that may hold the bundled Codex CLI. The macOS app ships it at
 // Resources/codex-cli/bin/codex; these Windows equivalents are inferred from that layout and from
@@ -178,7 +201,7 @@ async function preferNewerCodex(standalone: string | null, hostBin: string | und
 export async function resolveLocalAgent(bin: string): Promise<string | null> {
   const hostCodex = bin === 'codex' ? process.env.CODEX_APP_RUNTIME_CLI_PATH : undefined;
   const override = process.env[`${bin.toUpperCase()}_BIN`];
-  const pathKey = `${bin}\0${process.env.PATH || ''}\0${override ?? ''}\0${hostCodex ?? ''}`;
+  const pathKey = `${bin}\0${process.env.PATH || ''}\0${override ?? ''}\0${hostCodex ?? ''}\0${process.env.APPDATA ?? ''}\0${process.env.LOCALAPPDATA ?? ''}`;
   const now = Date.now();
   const hit = resolveCache.get(pathKey);
   if (hit && hit.expiresAt > now) return hit.resolved;
@@ -201,9 +224,9 @@ const CODEX_PROBE_MAX_BYTES = 256 * 1024;
 
 async function probe(bin: string, args: string[], timeoutMs = CODEX_PROBE_TIMEOUT_MS): Promise<{ ok: boolean; text: string; timedOut: boolean }> {
   try {
-    const command = await agentInvocation(bin, args);
+    const command = await agentInvocation(bin, args, { allowShell: true });
     return await new Promise(resolve => {
-      const child = spawn(command.bin, command.args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
       let text = '';
       let timedOut = false;
       let settled = false;
@@ -353,7 +376,7 @@ export async function generateCodexImage(
   const maxAttempts = Math.max(1, Math.min(2, options.maxAttempts ?? 2));
   const timeoutMs = Math.max(100, options.timeoutMs ?? 10 * 60_000);
   const args = ['exec', '--ephemeral', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-c', 'approval_policy="never"', '-C', directory, ...(referenceImage ? ['--image', referenceImage] : []), '-'];
-  const command = await agentInvocation(bin, args);
+  const command = await agentInvocation(bin, args, { allowShell: true });
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     signal.throwIfAborted();
@@ -377,7 +400,7 @@ export async function generateCodexImage(
       ? 'Your previous run produced no image file. You must invoke the built-in image generation tool now and save the resulting raster image directly as image.png in the current working directory. '
       : '';
     const exitCode = await new Promise<number | null>((resolve, reject) => {
-      const child = spawn(command.bin, command.args, { cwd: directory, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd: directory, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
       child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
         for (const part of chunk.split(/(?<=\n)/)) {

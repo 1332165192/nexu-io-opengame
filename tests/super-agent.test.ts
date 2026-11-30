@@ -43,6 +43,8 @@ import { execute } from '../hyperframes.ts';
 import { verificationBinaries } from '../scripts/verify-export.ts';
 import { AssetAgentRpc } from '../gateway/asset-chat.ts';
 import { buildSuperAgentHandoff } from '../shared/capability-hub.ts';
+import { createTracker, type PendingEvent } from '../tracking/core.ts';
+import { omEvents } from '../tracking/events.ts';
 import { fixture } from './fixtures.ts';
 import { transport } from './http.ts';
 
@@ -5507,3 +5509,292 @@ test('inferLiveMediaModality resolves modality from the capability registry with
   assert.equal(inferLiveMediaModality({}, '3d'), '3d');
   assert.equal(inferLiveMediaModality({ capabilityId: 'unknown-custom-cap' }), null);
 });
+
+test('Super Agent automatically recovers from stale Codex thread/resume and stale Claude --resume sessions', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'worker',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+
+  // 1) Codex stale thread/resume -> automatic fallback to thread/start carrying conversation digest
+  let codexResumeAttempts = 0;
+  let codexStartAttempts = 0;
+  let capturedTurnPrompt = '';
+  class StaleResumeCodexRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) {
+      this.onMessage = onMessage;
+    }
+    send(_payload: any) {}
+    async request(method: string, params: any) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/resume') {
+        codexResumeAttempts++;
+        if (codexResumeAttempts === 1) throw new Error('Thread not found: stale-codex-thread');
+        return { thread: { id: params.threadId } };
+      }
+      if (method === 'thread/start') {
+        codexStartAttempts++;
+        return { thread: { id: `fresh-codex-${codexStartAttempts}` } };
+      }
+      if (method === 'turn/start') {
+        capturedTurnPrompt = String(params?.input?.[0]?.text ?? '');
+        setTimeout(() => {
+          this.onMessage({ method: 'item/completed', params: { item: { id: 'a1', type: 'agentMessage', text: 'Recovered Codex reply' } } });
+          this.onMessage({ method: 'turn/completed', params: { turn: { id: 't1', status: 'completed' } } });
+        }, 5);
+        return { turn: { id: 't1' } };
+      }
+      return {};
+    }
+    close() {}
+  }
+
+  // 2) Claude stale --resume -> retries once without threadId carrying conversation digest; auth error does NOT retry
+  const claudeCalls: Array<{ threadId?: string; prompt: string }> = [];
+  let claudeFailMode: 'stale' | 'auth' = 'stale';
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/agent',
+    rpc: StaleResumeCodexRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+    runClaude: async opts => {
+      claudeCalls.push({ threadId: opts.threadId, prompt: opts.prompt });
+      if (opts.threadId && claudeFailMode === 'stale') {
+        throw new Error(`No conversation found with session ID ${opts.threadId}`);
+      }
+      if (opts.threadId && claudeFailMode === 'auth') {
+        throw new Error('HTTP 401 Unauthorized: please login');
+      }
+      await opts.onEvent({ type: 'system', session_id: 'fresh-claude-sess-2' });
+      await opts.onEvent({ type: 'assistant', message: { content: [{ type: 'text', text: 'Recovered Claude reply' }] } });
+      await opts.onEvent({ type: 'result', subtype: 'success', result: 'Recovered Claude reply' });
+    },
+  });
+
+  try {
+    // Codex turn 1 creates thread, turn 2 hits stale thread/resume and recovers cleanly.
+    const codexChat = await service.create({ engine: 'codex', permissionMode: 'auto' });
+    await service.start(codexChat.id, { requestId: 'codex-r1', text: 'Initial message' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(codexChat.id)).state, 'idle');
+
+    await service.start(codexChat.id, { requestId: 'codex-r2', text: 'Follow up after rotation' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const codexAfter = await service.waitForChat(codexChat.id);
+    assert.equal(codexAfter.state, 'idle');
+    assert.equal(codexResumeAttempts, 1);
+    assert.equal(codexStartAttempts, 2);
+    assert.equal(codexAfter.threadId, 'fresh-codex-2');
+    assert.match(capturedTurnPrompt, /<openmotion-compacted-history>/);
+
+    // Claude turn 1 creates session, turn 2 hits stale --resume and recovers cleanly.
+    const claudeChat = await service.create({ engine: 'claude', permissionMode: 'auto' });
+    await service.start(claudeChat.id, { requestId: 'claude-r1', text: 'First Claude turn' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    assert.equal((await service.waitForChat(claudeChat.id)).state, 'idle');
+
+    await service.start(claudeChat.id, { requestId: 'claude-r2', text: 'Second Claude turn' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const claudeAfter = await service.waitForChat(claudeChat.id);
+    assert.equal(claudeAfter.state, 'idle');
+    assert.equal(claudeCalls.length, 3);
+    assert.equal(claudeCalls[1].threadId, 'fresh-claude-sess-2');
+    assert.equal(claudeCalls[2].threadId, undefined);
+    assert.match(claudeCalls[2].prompt, /<openmotion-compacted-history>/);
+
+    // Auth errors on --resume must NEVER retry blindly.
+    claudeFailMode = 'auth';
+    await service.start(claudeChat.id, { requestId: 'claude-r3', text: 'Third Claude turn' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const claudeAuthFail = await service.waitForChat(claudeChat.id);
+    assert.equal(claudeAuthFail.state, 'failed');
+    assert.equal(claudeCalls.length, 4);
+
+    await tracking.flush();
+    const turnEvents = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(turnEvents.length, 5);
+    assert.equal(turnEvents[4].properties.error_code, 'AUTH_ERROR');
+  } finally {
+    await service.close();
+  }
+}));
+
+test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping untouched scaffolds in building state and emits granular turn telemetry', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'worker',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+
+  let serviceRef!: SuperAgentConversations;
+  let activeChatId = '';
+  let writeRunnableCode = true;
+  let createdGameId = '';
+
+  class TimeoutGameRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) {
+      this.onMessage = onMessage;
+    }
+    send(payload: any) {
+      if (payload?.id === 701) {
+        const text = payload?.result?.contentItems?.[0]?.text ?? '{}';
+        const parsed = JSON.parse(text);
+        createdGameId = String(parsed?.game?.id || '');
+        if (writeRunnableCode) {
+          this.onMessage({
+            id: 702,
+            method: 'item/tool/call',
+            params: {
+              callId: 'timeout-write-1',
+              tool: 'openmotion_game_write_files',
+              arguments: {
+                id: createdGameId,
+                files: [{ path: 'index.html', content: '<!doctype html><canvas id="game"></canvas><script>console.log("ok")</script>' }],
+              },
+            },
+          });
+        } else {
+          setTimeout(() => void serviceRef.stop(activeChatId, 'Agent session timed out. Existing projects and assets remain saved.'), 15);
+        }
+      } else if (payload?.id === 702) {
+        setTimeout(() => void serviceRef.stop(activeChatId, 'Agent session timed out. Existing projects and assets remain saved.'), 15);
+      }
+    }
+    async request(method: string) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/start') return { thread: { id: 'timeout-thread-1' } };
+      if (method === 'turn/start') {
+        setTimeout(() => {
+          this.onMessage({
+            id: 701,
+            method: 'item/tool/call',
+            params: { callId: 'timeout-create-1', tool: 'openmotion_game_create', arguments: { prompt: 'Space dodge arcade game' } },
+          });
+        }, 5);
+        return { turn: { id: 'timeout-turn-1' } };
+      }
+      return {};
+    }
+    close() {}
+  }
+
+  serviceRef = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/codex',
+    rpc: TimeoutGameRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+  });
+
+  try {
+    // 1) Turn wrote runnable game code before timing out -> game promoted to ready & playable card presented.
+    writeRunnableCode = true;
+    const chat1 = await serviceRef.create({ engine: 'codex', intent: 'game', permissionMode: 'auto' });
+    activeChatId = chat1.id;
+    await serviceRef.start(chat1.id, { requestId: 'to-runnable-1', mode: 'game', text: 'Build a space dodge game' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => phase1,
+    });
+    const done1 = await serviceRef.waitForChat(chat1.id);
+    assert.equal(done1.state, 'failed');
+    const game1 = await gameProjectsFor(store.directory).get(createdGameId);
+    assert.equal(game1?.status, 'ready');
+    const card1 = done1.artifacts.find(a => a.id === `game:${createdGameId}`);
+    assert.ok(card1, 'timed-out turn with written runnable code should preserve a playable game artifact card');
+    assert.equal(card1.buildPhase, 'ready');
+
+    // 2) Turn only created an untouched scaffold before timing out -> remains building and is NOT promoted.
+    writeRunnableCode = false;
+    createdGameId = '';
+    const chat2 = await serviceRef.create({ engine: 'codex', intent: 'game', permissionMode: 'auto' });
+    activeChatId = chat2.id;
+    await serviceRef.start(chat2.id, { requestId: 'to-empty-2', mode: 'game', text: 'Build another game' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => phase1,
+    });
+    const done2 = await serviceRef.waitForChat(chat2.id);
+    assert.equal(done2.state, 'failed');
+    const game2 = await gameProjectsFor(store.directory).get(createdGameId);
+    assert.equal(game2?.status, 'draft');
+    assert.equal(done2.artifacts.find(a => a.id === `game:${createdGameId}`)?.buildPhase, undefined);
+
+    await tracking.flush();
+    const timeoutEvents = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(timeoutEvents.length, 2);
+    assert.equal(timeoutEvents[0].properties.error_code, 'TIMEOUT');
+    assert.ok(Number(timeoutEvents[0].properties.artifact_count) >= 1);
+    assert.equal(timeoutEvents[1].properties.error_code, 'TIMEOUT');
+  } finally {
+    await serviceRef.close();
+  }
+}));
+
+test('Super Agent real-process failures emit granular SPAWN_FAILED and PROCESS_EXITED telemetry end-to-end', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'worker',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+
+  // Case A: Real AssetAgentRpc spawn ENOENT -> SPAWN_FAILED
+  const spawnService = new SuperAgentConversations(store, {
+    resolve: async () => path.join(store.directory, 'nonexistent-codex-bin'),
+    tracking,
+  });
+  // Case B: Real Claude CLI process exiting with code 1 -> PROCESS_EXITED
+  const exitService = new SuperAgentConversations(store, {
+    resolve: async () => '/bin/sh',
+    tracking,
+    runClaude: async () => {
+      throw new Error('Claude Code exited with status 1');
+    },
+  });
+  try {
+    const c1 = await spawnService.create({ engine: 'codex', permissionMode: 'auto' });
+    await spawnService.start(c1.id, { requestId: 'real-spawn-1', text: 'Hello' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const d1 = await spawnService.waitForChat(c1.id);
+    assert.equal(d1.state, 'failed');
+    assert.match(d1.error ?? '', /Could not start Agent process \(ENOENT\)/);
+
+    const c2 = await exitService.create({ engine: 'claude', permissionMode: 'auto' });
+    await exitService.start(c2.id, { requestId: 'real-exit-1', text: 'Hello' }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const d2 = await exitService.waitForChat(c2.id);
+    assert.equal(d2.state, 'failed');
+
+    await tracking.flush();
+    const events = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(events.length, 2);
+    assert.equal(events[0].properties.error_code, 'SPAWN_FAILED');
+    assert.equal(events[1].properties.error_code, 'PROCESS_EXITED');
+  } finally {
+    await spawnService.close();
+    await exitService.close();
+  }
+}));

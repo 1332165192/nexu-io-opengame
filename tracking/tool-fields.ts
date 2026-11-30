@@ -115,7 +115,9 @@ export const mediaGenerationResolutions = [
 ] as const;
 export type MediaGenerationResolution = typeof mediaGenerationResolutions[number];
 export const superAgentErrorCodes = [
-  'ABORTED', 'INTERRUPTED', 'TIMEOUT', 'AUTH_ERROR', 'RATE_LIMITED', 'RUNTIME_UNAVAILABLE', 'TURN_FAILED',
+  'ABORTED', 'INTERRUPTED', 'TIMEOUT', 'AUTH_ERROR', 'RATE_LIMITED', 'RUNTIME_UNAVAILABLE',
+  'SPAWN_FAILED', 'PROCESS_EXITED', 'NETWORK_ERROR', 'MODEL_ERROR', 'PROTOCOL_ERROR',
+  'TURN_FAILED',
 ] as const;
 
 // Mirror of `defaultCapabilities.map(c => c.id)` in `shared/capability-registry.ts` (kept local for Studio/WebMCP bundle isolation; pinned by tests).
@@ -576,13 +578,47 @@ export function mediaGenerationErrorCategory(
 
 export function superAgentError(error: unknown, cancelled = false): typeof superAgentErrorCodes[number] {
   if (cancelled) return 'ABORTED';
+  const rawCode = error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code.toUpperCase()
+    : '';
   const text = (error instanceof Error ? error.message : typeof error === 'string' ? error : '').toLowerCase();
-  if (text.includes('abort') || text.includes('cancel')) return 'ABORTED';
+  if (text.includes('abort') || text.includes('cancel') || text.includes('conversation stopped')) return 'ABORTED';
   if (text.includes('restart') || text.includes('interrupted')) return 'INTERRUPTED';
-  if (text.includes('timeout') || text.includes('timed out')) return 'TIMEOUT';
-  if (text.includes('401') || text.includes('403') || text.includes('auth') || text.includes('login') || text.includes('credential') || text.includes('api key')) return 'AUTH_ERROR';
-  if (text.includes('429') || text.includes('rate limit') || text.includes('quota')) return 'RATE_LIMITED';
-  if (text.includes('bridge') || text.includes('offline') || text.includes('unavailable') || text.includes('not installed') || text.includes('not found')) return 'RUNTIME_UNAVAILABLE';
+  if (text.includes('timeout') || text.includes('timed out') || rawCode === 'ETIMEDOUT') return 'TIMEOUT';
+  if (text.includes('401') || text.includes('403') || text.includes('auth') || text.includes('login') || text.includes('sign in to') || text.includes('please sign in') || text.includes('credential') || text.includes('api key') || text.includes('unauthorized') || text.includes('expired token')) return 'AUTH_ERROR';
+  if (text.includes('429') || text.includes('rate limit') || text.includes('too many requests') || text.includes('quota')) return 'RATE_LIMITED';
+  if (
+    rawCode === 'EINVAL' || rawCode === 'EACCES' || rawCode === 'EPERM' || rawCode === 'ENOEXEC'
+    || text.includes('spawn einval') || text.includes('spawn eacces') || text.includes('spawn enoent')
+    || text.includes('unsupported cli shim') || text.includes('not a standard npm/pnpm wrapper')
+    || text.includes('could not start agent process')
+  ) return 'SPAWN_FAILED';
+  if (
+    rawCode === 'ENOENT'
+    || text.includes('bridge') || text.includes('offline') || text.includes('unavailable')
+    || text.includes('not installed') || text.includes('not found') || text.includes('no longer installed')
+    || text.startsWith('install ')
+  ) return 'RUNTIME_UNAVAILABLE';
+  if (
+    rawCode === 'ECONNRESET' || rawCode === 'ECONNREFUSED' || rawCode === 'ENOTFOUND' || rawCode === 'EAI_AGAIN'
+    || text.includes('econnreset') || text.includes('econnrefused') || text.includes('enotfound')
+    || text.includes('fetch failed') || text.includes('socket hang up') || text.includes('network')
+    || text.includes('proxy') || text.includes('tls') || text.includes('ssl')
+    || text.includes('502') || text.includes('503') || text.includes('504')
+  ) return 'NETWORK_ERROR';
+  if (
+    text.includes('invalid model') || text.includes('unsupported model') || text.includes('rejected the selected model')
+    || text.includes('context length') || text.includes('context_length') || text.includes('max_tokens')
+    || text.includes('turn limit') || text.includes('overloaded') || text.includes('invalid_request_error')
+  ) return 'MODEL_ERROR';
+  if (
+    text.includes('invalid agent protocol') || text.includes('did not return a sessionid')
+    || text.includes('json-rpc') || text.includes('parse error') || text.includes('stream output exceeded limit')
+  ) return 'PROTOCOL_ERROR';
+  if (
+    text.includes('exited with') || text.includes('exited (') || text.includes('exited unexpectedly')
+    || text.includes('terminated unexpectedly') || text.includes('agent connection closed')
+  ) return 'PROCESS_EXITED';
   return 'TURN_FAILED';
 }
 
