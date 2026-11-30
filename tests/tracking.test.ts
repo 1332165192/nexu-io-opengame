@@ -1053,6 +1053,11 @@ test('Phase1 export acceptance, display observation and review checks retain cal
 test('renderer telemetry emits bounded reasons instead of renderer output', () => {
   assert.equal(classifyRenderFailure('listen EPERM: operation not permitted 127.0.0.1'), 'local_port_denied');
   assert.equal(classifyRenderFailure('Chrome cannot start'), 'browser_start');
+  assert.equal(classifyRenderFailure('Page.captureScreenshot timed out'), 'screenshot_timeout');
+  assert.equal(classifyRenderFailure('net::ERR_NO_BUFFER_SPACE'), 'socket_buffer_exhausted');
+  assert.equal(classifyRenderFailure('Reached heap limit'), 'memory_exhausted');
+  assert.equal(classifyRenderFailure('prior Chrome cannot start\n@hf-diagnostic {"version":1,"operation":"render","code":"ENOSPC"}'), 'disk_full');
+  assert.equal(classifyRenderFailure('@hf-diagnostic {"version":1,"operation":"render","code":"private-code"}'), 'unclassified');
   assert.equal(classifyRenderFailure('Unknown encoder libx264'), 'encoder');
   assert.equal(classifyRenderFailure('private input.mp4: other failure'), 'unclassified');
 });

@@ -904,6 +904,7 @@ test('sign-in hides the Windows console window and recovers after two TLS handsh
   assert.equal(spawnOptions.length, 3);
   for (const options of spawnOptions) assert.equal(options?.windowsHide, true);
   assert.equal(await readFile(path.join(account.home, 'create-count'), 'utf8'), 'xx');
+  assert.equal(records[0]?.create_retry_count, 2);
   assert.deepEqual(records.map(record => record.outcome), ['success']);
 }));
 
@@ -1121,7 +1122,7 @@ test('finished sign-in reports the confirmed account only on success, without cr
   assert(prepare_ms! <= link_ms! && link_ms! <= approved_ms! && approved_ms! <= duration_ms);
   assert.equal(cancelled.cancel_source, 'app'); assert.equal(failure.cancel_source, 'browser');
   assert.equal(cancelled.error_code, undefined); assert.equal(cancelled.last_stage, 'browser_open_result'); assert.equal(cancelled.approved_ms, undefined);
-  assert.equal(failure.error_code, undefined); assert.equal(failure.failed_stage, 'device_authorization_result'); assert.equal(failure.error_kind, 'oauth_denied');
+  assert.equal(failure.error_code, undefined); assert.equal(failure.failed_stage, 'device_authorization_result'); assert.equal(failure.error_kind, 'oauth_denied'); assert.equal(failure.poll_retry_count, 1);
   assert.equal(failure.last_stage, 'device_authorization_result'); assert.equal(failure.last_result, 'failed'); assert.equal(failure.exit_code, 1);
   assert.equal(cancelled.amr_user_id, undefined); assert.equal(failure.amr_user_id, undefined);
   assert.equal(new Set(records.map(record => record.attempt_id)).size, 3);

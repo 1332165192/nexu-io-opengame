@@ -524,7 +524,7 @@ export class OpenDesignAccount {
     const [failedStage, , errorKind] = failedEntry ?? [];
     const browser = attempt.stages.find(entry => entry.startsWith('browser_open_result:'))?.split(':')[1];
     const product = currentProductId();
-    const record = { attempt_id: attempt.id, outcome, error_code: errorCode, diagnostics_version: 1, cancel_source: cancelSource, interruption: attempt.interruption, failed_stage: failedStage, connector_cause: connector?.causeCode, http_status: attempt.httpStatus, network_reason: attempt.networkReason, connector_problem: connector?.problem, connector_version: connectorVersion, resumed: Boolean(attempt.resumed),
+    const record = { attempt_id: attempt.id, outcome, error_code: errorCode, diagnostics_version: 1, ...(attempt.createRetries ? { create_retry_count: attempt.createRetries } : {}), ...(attempt.pollRetries ? { poll_retry_count: attempt.pollRetries } : {}), cancel_source: cancelSource, interruption: attempt.interruption, failed_stage: failedStage, connector_cause: connector?.causeCode, http_status: attempt.httpStatus, network_reason: attempt.networkReason, connector_problem: connector?.problem, connector_version: connectorVersion, resumed: Boolean(attempt.resumed),
       source_product: product, source_detail: this.clock.hookId ?? `${product}_editor_login`,
       ...(this.clock.hookId ? { hook_id: this.clock.hookId } : {}),
       entry_id: this.clock.entryId, entry_occurred_at: this.clock.occurredAt,
@@ -894,6 +894,7 @@ export class OpenDesignAccount {
         finally { if (this.retryAbort === retryAbort) this.retryAbort = undefined; }
         if (generation !== this.generation) return;
       }
+      attempt.createRetries = retry + 1;
       attempt.stages = [];
       delete attempt.httpStatus;
       delete attempt.networkReason;
@@ -955,6 +956,9 @@ export class OpenDesignAccount {
         try {
           const entry = JSON.parse(line.slice(stagePrefix.length));
           if (entry.auth_attempt_id !== attempt.id || !stageNames.includes(entry.stage) || !['started', 'success', 'failed'].includes(entry.result) || attempt.stages.length >= 20) return;
+          if (entry.stage === 'device_authorization_result' && Number.isSafeInteger(entry.poll_retry_count) && entry.poll_retry_count > 0) {
+            attempt.pollRetries = entry.poll_retry_count;
+          }
           attempt.stages.push([entry.stage, entry.result, ...(typeof entry.error_kind === 'string' && /^[a-z_]{1,40}$/.test(entry.error_kind) ? [entry.error_kind] : [])].join(':'));
           if (entry.stage === 'activation_ready' && entry.result === 'success') clock.link = performance.now();
           if (entry.stage === 'device_authorization_result' && entry.result === 'success') clock.approved = performance.now();
