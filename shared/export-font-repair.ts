@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { importedFontDeclaration } from './import-font.ts';
 import { fontFaces, loadFontParser, readFontFile } from './studio-fonts.ts';
 
 type Finding = { code: string; severity: string; message: string; file?: string };
@@ -33,7 +34,7 @@ export async function repairSnapshotFont(runtimeRoot: string, directory: string,
   const html = await readFile(htmlPath, 'utf8');
   const head = /^\s*(?:<!doctype\s+html\s*>\s*)?(?:<html(?:\s[^<>]*)?>\s*)?<head\s*>/i.exec(html);
   if (!head || /<base\b/i.test(html)) return false;
-  const css = `<style>@font-face{font-family:"${family}";src:url("${fontPath}");font-weight:${face.weight};font-style:${face.style}}</style>`;
+  const css = `<style>${importedFontDeclaration(face, fontPath)}</style>`;
   const temp = path.join(root, '.export-font-' + randomUUID());
   try {
     await writeFile(temp, head[0] + css + html.slice(head[0].length), { flag: 'wx', mode: 0o600 });
