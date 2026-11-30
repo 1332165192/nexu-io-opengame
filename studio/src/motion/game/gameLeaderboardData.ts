@@ -47,7 +47,7 @@ export const LEADERBOARD_SIZE = 10;
 
 /**
  * Games whose name, characters or art imitate a commercial game or film stay in the template grid but are kept off every
- * board until they are renamed or re-skinned (gameplay alone is fine). Source: the IP notes in community/more-games.json
+ * board until they are renamed or re-skinned (gameplay alone is fine). Source: the IP notes in shared/community-more-games.json
  * and the template names, reviewed 2026-11-30. TODO(content): move this to a per-game `ipStatus` field.
  */
 export const LEADERBOARD_IP_EXCLUDED = new Set([
