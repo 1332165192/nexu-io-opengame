@@ -17,13 +17,6 @@ const MAX_RAW_GAME_FILES = 10_000;
 const BUNDLE_CACHE_MAX_ENTRIES = 4;
 const BUNDLE_CACHE_TTL_MS = 120_000;
 const WEBP_COMPRESS_MIN_BYTES = 256 * 1024;
-const COVER_IMAGE_EXT_RE = /\.(?:png|webp|jpe?g|gif|svg)$/i;
-const DEFAULT_GAME_COVER_CANDIDATES = [
-  'assets/cover.png',
-  'assets/cover.webp',
-  'assets/cover.jpg',
-  'assets/cover.jpeg',
-];
 
 export function publishBrandName(product: ProductId = currentProductId()): string {
   return product === 'opengame' ? 'OpenGame' : 'OpenMotion';
@@ -56,29 +49,18 @@ export function defaultGameShareDescription(title: string, product: ProductId = 
     : `Play instantly in your browser — made with ${brand}.`;
 }
 
-export function normalizeSafeOgImage(
-  raw: string | undefined | null,
-  options: { allowRelative?: boolean } = {},
-): string | null {
+export function normalizeSafeOgImage(raw: string | undefined | null): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed || /[\r\n\u0000-\u001f"'<>]/.test(trimmed)) return null;
-  if (/^https:\/\//i.test(trimmed)) {
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
-      return parsed.href;
-    } catch {
-      return null;
-    }
+  if (!/^https:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+    return parsed.href;
+  } catch {
+    return null;
   }
-  if (!options.allowRelative) return null;
-  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(trimmed)) return null;
-  const cleanPath = trimmed.split(/[?#]/, 1)[0]?.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '') ?? '';
-  if (!cleanPath || !COVER_IMAGE_EXT_RE.test(cleanPath)) return null;
-  const normalized = path.posix.normalize(cleanPath);
-  if (!normalized || normalized === '.' || normalized === '..' || normalized.startsWith('../')) return null;
-  return normalized;
 }
 
 function hasMetaTag(html: string, attr: 'name' | 'property', key: string): boolean {
@@ -155,7 +137,7 @@ export function injectGameShareMetadata(
   const safeOgTitle = escapeHtmlAttr(ogTitle);
   const description = sanitizeMetaText(options.description, 240) || defaultGameShareDescription(baseTitle, product);
   const safeDescription = escapeHtmlAttr(description);
-  const ogImage = options.ogImage?.trim() || DEFAULT_SOCIAL_IMAGE_URL;
+  const ogImage = normalizeSafeOgImage(options.ogImage) ?? DEFAULT_SOCIAL_IMAGE_URL;
   const safeOgImage = escapeHtmlAttr(ogImage);
 
   const tagsToInject: string[] = [];
@@ -685,47 +667,14 @@ export async function buildPublishBundle(input: {
 
   if (input.kind === 'game') {
     const gameMeta = input.virtualEntryHtml === undefined ? await readLocalGameMetadata(input.sourcePath) : {};
-    const findFinalFile = (rel: string) => {
-      const lower = rel.toLowerCase();
-      return finalFiles.find(item => item.file === rel || item.file.toLowerCase() === lower);
-    };
-    const findRawFile = (rel: string) => {
-      const lower = rel.toLowerCase();
-      return rawFiles.find(item => item.path === rel || item.path.toLowerCase() === lower);
-    };
 
+    // Open Graph and Twitter Card unfurlers require absolute HTTPS image URLs.
+    // Relative local cover paths have no stable public origin at bundle time, so fall back to the default card image.
     const resolveCoverOgImage = (): string => {
-      const explicitCandidates = [input.coverImage, gameMeta.cover];
-      for (const rawCandidate of explicitCandidates) {
-        const httpsUrl = normalizeSafeOgImage(rawCandidate, { allowRelative: false });
+      for (const rawCandidate of [gameMeta.cover, input.coverImage]) {
+        const httpsUrl = normalizeSafeOgImage(rawCandidate);
         if (httpsUrl) return httpsUrl;
-        const relPath = normalizeSafeOgImage(rawCandidate, { allowRelative: true });
-        if (!relPath) continue;
-        const existingFinal = findFinalFile(relPath);
-        if (existingFinal) return relativePosixPath(input.entryPath, existingFinal.file);
-        const rawCover = findRawFile(relPath);
-        if (rawCover && finalFiles.length < MAX_PUBLISH_FILES && totalBytes + rawCover.data.length <= maxBytes) {
-          finalFiles = [...finalFiles, { file: rawCover.path, data: rawCover.data }].sort((a, b) =>
-            a.file.localeCompare(b.file),
-          );
-          totalBytes += rawCover.data.length;
-          return relativePosixPath(input.entryPath, rawCover.path);
-        }
       }
-
-      for (const defaultRel of DEFAULT_GAME_COVER_CANDIDATES) {
-        const existingFinal = findFinalFile(defaultRel);
-        if (existingFinal) return relativePosixPath(input.entryPath, existingFinal.file);
-        const rawCover = findRawFile(defaultRel);
-        if (rawCover && finalFiles.length < MAX_PUBLISH_FILES && totalBytes + rawCover.data.length <= maxBytes) {
-          finalFiles = [...finalFiles, { file: rawCover.path, data: rawCover.data }].sort((a, b) =>
-            a.file.localeCompare(b.file),
-          );
-          totalBytes += rawCover.data.length;
-          return relativePosixPath(input.entryPath, rawCover.path);
-        }
-      }
-
       return DEFAULT_SOCIAL_IMAGE_URL;
     };
 
@@ -734,9 +683,9 @@ export async function buildPublishBundle(input: {
     if (entryIdx >= 0) {
       const prevEntry = finalFiles[entryIdx];
       const nextHtml = injectGameShareMetadata(prevEntry.data.toString('utf8'), {
-        title: input.title || gameMeta.title,
+        title: gameMeta.title || input.title,
         fallbackTitle: input.targetId,
-        description: input.description || gameMeta.description,
+        description: gameMeta.description || input.description,
         ogImage,
         product,
       });

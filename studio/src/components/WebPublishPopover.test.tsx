@@ -598,9 +598,10 @@ it('does not claim clipboard success when async post-publish copy is rejected, s
   expect(copyBtn.hasAttribute('data-primary')).toBe(true);
   expect(popover.textContent).not.toContain('Share link copied');
 
-  // Share on X link is present with prefilled playable URL and #OpenGame hashtag.
+  // Share on X link is present with prefilled playable URL and #OpenGame hashtag, and stays borderless (no .om-button).
   const shareOnXLink = popover.querySelector('a.om-web-publish-x-link') as HTMLAnchorElement;
   expect(shareOnXLink).toBeTruthy();
+  expect(shareOnXLink.classList.contains('om-button')).toBe(false);
   expect(shareOnXLink.textContent).toContain('Share on X');
   const xIntent = new URL(shareOnXLink.href);
   expect(xIntent.origin + xIntent.pathname).toBe('https://x.com/intent/tweet');

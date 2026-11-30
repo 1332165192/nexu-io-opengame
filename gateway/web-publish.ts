@@ -627,14 +627,12 @@ export class WebPublishService {
 
     let bundle: PublishBundle | null = null;
     if (target.sourcePath || target.virtualEntryHtml !== undefined) {
-      const effectiveTitle = target.title?.trim() || active?.name?.trim();
       bundle = await buildPublishBundle({
         dataDirectory: this.dataDirectory,
         kind: target.kind,
         targetId: target.id,
         sourcePath: target.sourcePath ?? '',
         entryPath: targetEntry,
-        ...(effectiveTitle ? { title: effectiveTitle } : {}),
         ...(target.virtualEntryHtml !== undefined ? { virtualEntryHtml: target.virtualEntryHtml } : {}),
       }).catch(() => null);
     }
@@ -704,14 +702,12 @@ export class WebPublishService {
 
     const existingProjectId = existingPublication?.cloudProjectId || cloudProjectIdFor(target.kind, target.id);
 
-    const bundleTitle = (options.name || target.title)?.trim();
     const bundle = await buildPublishBundle({
       dataDirectory: this.dataDirectory,
       kind: target.kind,
       targetId: target.id,
       sourcePath: target.sourcePath,
       entryPath: filePath,
-      ...(bundleTitle ? { title: bundleTitle } : {}),
     });
 
     const contentMatches =

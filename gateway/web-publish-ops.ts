@@ -87,7 +87,7 @@ export function renderCloudGameWrapperHtml(
   const safeOgTitle = escapeHtmlAttr(ogTitle);
   const description = sanitizeMetaText(options.description, 240) || defaultGameShareDescription(cleanTitle, product);
   const safeDescription = escapeHtmlAttr(description);
-  const ogImage = normalizeSafeOgImage(options.coverImage, { allowRelative: false }) ?? DEFAULT_SOCIAL_IMAGE_URL;
+  const ogImage = normalizeSafeOgImage(options.coverImage) ?? DEFAULT_SOCIAL_IMAGE_URL;
   const safeOgImage = escapeHtmlAttr(ogImage);
   const safeUrl = escapeHtmlAttr(embedUrl);
   return `<!doctype html>
@@ -150,7 +150,8 @@ async function ensureCloudGameWrapper(
   const wrapperDir = path.join(rootDir, 'web-publish-cache', 'games', targetId);
   const indexFile = path.join(wrapperDir, 'index.html');
   const existing = await readFile(indexFile, 'utf8').catch(() => null);
-  const effectiveTitle = title.trim() || extractCloudGameWrapperTitle(existing) || targetId;
+  const existingTitle = extractCloudGameWrapperTitle(existing);
+  const effectiveTitle = (readOnly ? existingTitle || title.trim() : title.trim() || existingTitle) || targetId;
   const html = renderCloudGameWrapperHtml(embedUrl, effectiveTitle, metadata);
   const revision = createHash('sha256').update(html, 'utf8').digest('hex').slice(0, 16);
   if (readOnly) {

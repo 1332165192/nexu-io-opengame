@@ -533,7 +533,7 @@ export function WebPublishPopover({
                   <span>{t(copied ? 'Share link copied' : 'Copy share link')}</span>
                 </Button>
                 <a
-                  className="om-button om-web-publish-full om-web-publish-x-link"
+                  className="om-web-publish-full om-web-publish-x-link"
                   href={buildShareOnXUrl(pub.url, { title: title || status?.title || pub.name, targetKind })}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -643,7 +643,7 @@ export function WebPublishPopover({
                 <span>{t(copied ? 'Share link copied' : 'Copy share link')}</span>
               </Button>
               <a
-                className="om-button om-web-publish-full om-web-publish-x-link"
+                className="om-web-publish-full om-web-publish-x-link"
                 href={buildShareOnXUrl(pub.url, { title: title || status?.title || pub.name, targetKind })}
                 target="_blank"
                 rel="noopener noreferrer"
