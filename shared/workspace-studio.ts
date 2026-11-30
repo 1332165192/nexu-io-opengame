@@ -2,7 +2,7 @@ import { deleteProjectAsset, readProjectAssetNames } from '../project-asset-name
 import { attachmentDisposition } from './http-header.ts';
 import { FONT_EXT } from './asset-names.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { lstatSync } from 'node:fs';
+import { lstatSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -10,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { WorkspaceStore, projectPath } from '../workspace.ts';
-import { HYPERFRAMES_VERSION, repairGeneratedRegistry } from '../hyperframes.ts';
+import { HYPERFRAMES_VERSION, inspectProject, repairGeneratedRegistry } from '../hyperframes.ts';
 import { isMain } from './entry.ts';
 import { withAvailableHistorySteps } from './studio-history-availability.ts';
 import { MAX_ASSET_BYTES } from './asset-limits.ts';
@@ -20,6 +20,7 @@ import { createAppTracking, closeTracking } from './tracking.ts';
 import { StudioRenderAttempts, StudioRenderBusy } from './studio-render-attempts.ts';
 
 import { createFontCatalog, prepareFont, preparedFontResponse } from './studio-fonts.ts';
+import { hasImportedProjectFonts, resolveProjectFont } from './export-font-repair.ts';
 import { createPreviewFontPreparation } from './preview-fonts.ts';
 
 export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: string, initialDirectory: string, port: number) {
@@ -41,6 +42,7 @@ export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: s
   const core = JSON.parse(await readFile(path.join(coreRoot, 'package.json'), 'utf8'));
   const { collectFontFileEntries, fontDirectories } = await import(pathToFileURL(path.join(coreRoot, core.exports['./fonts/system-locator'].import)).href);
   const { injectDeterministicFontFaces } = await import(pathToFileURL(path.join(coreRoot, core.exports['./fonts/embed'].import)).href);
+  const { insertBeforeCloseTag } = await import(pathToFileURL(path.join(coreRoot, core.exports['./compiler'].import)).href);
   const preparePreviewFonts = createPreviewFontPreparation(injectDeterministicFontFaces);
   const { create: parseFont } = require('fontkit');
   const fonts = createFontCatalog(fontDirectories().flatMap(directory => collectFontFileEntries(directory).map(entry => entry.path)), parseFont);
@@ -66,9 +68,16 @@ export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: s
         const host = createStudioServer({ projectDir: scoped.projectDirectory, projectName: id,
           origin: () => origin, historyRoot });
         const transformPreviewHtml = host.adapter.transformPreviewHtml.bind(host.adapter);
-        host.adapter.transformPreviewHtml = async options => transformPreviewHtml({
-          ...options, html: await preparePreviewFonts(options.html),
-        });
+        host.adapter.transformPreviewHtml = async options => {
+          let html = options.html;
+          if (options.activeCompositionPath === 'index.html' && await hasImportedProjectFonts(scoped.projectDirectory)) {
+            const font = await inspectProject(runtimeRoot, scoped.projectDirectory, 'lint')
+              .then(checked => resolveProjectFont(runtimeRoot, scoped.projectDirectory, checked.result.findings)).catch(() => null);
+            // The native preview base must precede relative font URLs in the document.
+            if (font) html = insertBeforeCloseTag(html, 'head', font.css) ?? html;
+          }
+          return transformPreviewHtml({ ...options, html: await preparePreviewFonts(html) });
+        };
         // Keep the upstream catalog, but repair its pinned WebGL 1 material defect.
         // This adapter is shared by Studio registry-install callers.
         const installRegistryBlock = host.adapter.installRegistryBlock?.bind(host.adapter);
@@ -92,14 +101,27 @@ export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: s
         });
         const shutdown = host.shutdown.bind(host);
         host.shutdown = async () => { try { await shutdown(); } finally { attempts.close(); await attempts.flushNotifications(); } };
-        const renderRequest = new AsyncLocalStorage<{ filename?: string; createdAt?: number; requestId?: string; workId?: string; busy?: boolean }>();
+        type RenderRequest = { filename?: string; createdAt?: number; requestId?: string; workId?: string; busy?: boolean; fontHtml?: string };
+        const renderRequest = new AsyncLocalStorage<RenderRequest>();
         const startRender = host.adapter.startRender.bind(host.adapter);
         host.adapter.startRender = (options: { outputPath: string; jobId: string }) => {
           const request = renderRequest.getStore();
           if (!request) return startRender(options);
           const title = scoped.projectCatalog().projects.find(project => project.id === id)?.title;
           try {
-            const { state, attempt } = attempts.start(options, title, startRender, request.requestId, request.workId);
+            let fontEntry: string | undefined;
+            const release = () => {
+              if (fontEntry) rmSync(path.join(scoped.projectDirectory, fontEntry), { force: true });
+            };
+            const { state, attempt } = attempts.start(options, title, nativeOptions => {
+              if (!request.fontHtml) return startRender(nativeOptions);
+              // Keep relative assets and Studio manual edits in their original project context.
+              const name = '.openmotion-export-' + randomUUID() + '.html';
+              writeFileSync(path.join(scoped.projectDirectory, name), request.fontHtml, { flag: 'wx', mode: 0o600 });
+              fontEntry = name;
+              try { return startRender({ ...nativeOptions, composition: name }); }
+              catch (error) { release(); throw error; }
+            }, request.requestId, request.workId, request.fontHtml ? release : undefined);
             request.filename = attempt.filename;
             request.createdAt = attempt.createdAt;
             return state;
@@ -130,7 +152,18 @@ export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: s
             const busy = () => c.json({ code: 'EXPORT_BUSY', applied: false, error: 'An export is already in progress. Check the original task.' }, 409);
             if (attempts.hasActiveWorker()) return busy();
             const body = await c.req.raw.clone().json().catch(() => null);
-            const result: { filename?: string; createdAt?: number; requestId?: string; workId?: string; busy?: boolean } = {};
+            const result: RenderRequest = {};
+            const composition = typeof body?.composition === 'string' && body.composition ? body.composition : 'index.html';
+            const entry = path.resolve(scoped.projectDirectory, composition);
+            const checked = await inspectProject(runtimeRoot, scoped.projectDirectory, 'lint', c.req.raw.signal);
+            const missing = checked.result.findings.find(finding => finding.code === 'font_family_without_font_face'
+              && finding.file && path.resolve(scoped.projectDirectory, finding.file) === entry);
+            if (missing) {
+              const font = await resolveProjectFont(runtimeRoot, scoped.projectDirectory, checked.result.findings,
+                path.relative(scoped.projectDirectory, entry)).catch(() => null);
+              if (!font) return c.json({ code: 'EXPORT_LINT_FAILED', applied: false, error: missing.message, findings: checked.result.findings }, 422);
+              result.fontHtml = font.html;
+            }
             if (typeof body?.requestId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(body.requestId)) result.requestId = body.requestId;
             // Bind to the authored work at request time. Completion retains this
             // identity even when another work round starts while rendering.

@@ -7,6 +7,7 @@ import { fixture } from './fixtures.ts';
 import { Phase1Service } from '../phase1.ts';
 import { inspectProject, pluginRoot, runHyperframes } from '../hyperframes.ts';
 import { diagnoseFailedRender, type ExportLintFinding } from '../shared/export-lint-diagnostics.ts';
+import { startWorkspaceStudio } from '../shared/workspace-studio.ts';
 import { renderNext } from '../server.ts';
 import { repairSnapshotFont } from '../shared/export-font-repair.ts';
 
@@ -220,6 +221,38 @@ test('missing or ambiguous font resources fail exports with actionable lint find
     assert.equal(await readFile(file, 'utf8'), original);
   }));
 });
+
+test('MCP opens a repairable preview and Studio serves its imported face under the preview base', () => fixture(async store => {
+  const directory = store.projectDirectory;
+  const file = path.join(directory, 'index.html');
+  const html = (await readFile(file, 'utf8')).replace('</head>', '<script>const exampleClosingTag = "</head>"</script><style>p{font:32px Orbitron}</style></head>');
+  await writeFile(file, html);
+  await addImportedFont(directory);
+  const studio = await startWorkspaceStudio(pluginRoot, store.directory, directory, 0);
+  let opened = 0;
+  const service = new Phase1Service(store, pluginRoot, {
+    origin: () => studio.origin, nativeUrl: () => undefined, openProject: async () => { opened++; },
+    mutation: async task => task(), cancel: async () => {},
+  });
+  try {
+    const preview = await service.call('openmotion_open_preview', { projectId: store.projectId });
+    assert.equal(preview.preflight.errorCount, 0);
+    assert.ok(preview.preflight.findings.some(item => item.code === 'preview_uses_imported_font'));
+    assert.equal(await readFile(file, 'utf8'), html);
+    const url = studio.origin + '/api/projects/' + store.projectId + '/preview';
+    const response = await fetch(url);
+    const bundled = await response.text();
+    const style = bundled.match(/@font-face\s*\{[^}]*?"Orbitron"[^}]*?url\("([^"]+)"\)/);
+    assert.ok(style, 'the preview must declare the local face');
+    const base = /<base href="([^"]+)"/.exec(bundled);
+    assert.ok(base && base.index < style.index!, 'relative font URLs must follow the Studio preview base');
+    assert.deepEqual(Buffer.from(await (await fetch(new URL(style[1], new URL(base[1], url)))).arrayBuffer()),
+      await readFile(path.join(directory, importedFontPath)));
+    await unlink(path.join(directory, importedFontPath));
+    await assert.rejects(service.call('openmotion_open_preview', { projectId: store.projectId }), /PROJECT_VALIDATION_FAILED/);
+    assert.equal(opened, 1);
+  } finally { await studio.close(); }
+}));
 
 test('font shorthand retains project-wide declarations for mounted compositions', () => fixture(async store => {
   const directory = store.projectDirectory;

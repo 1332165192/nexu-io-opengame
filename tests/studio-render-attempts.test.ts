@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, unlink, rename } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, writeFile, readFile, symlink, rm, unlink, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -101,6 +101,32 @@ async function fixture(run: (context: any) => Promise<void>) {
     });
   } finally { await studio.close(); hosts.delete(project); await rm(root, {recursive: true, force: true}); }
 }
+
+test('Studio renders the corrected entry and releases it for every terminal outcome', () => fixture(async ({project, states, post, request, list}) => {
+  const entry = path.join(project, 'index.html');
+  const html = '<!doctype html><html><head><style>p{font:32px Orbitron}</style></head><body><div data-composition-id="main" data-width="640" data-height="360" data-start="0" data-duration="1" data-no-timeline><p>Test</p></div></body></html>';
+  await writeFile(entry, html);
+  const font = 'assets/fonts/12345678-1234-1234-1234-123456789abc.ttf';
+  await mkdir(path.join(project, 'assets/fonts'), { recursive: true });
+  await copyFile(new URL('./fixtures/fonts/orbitron.ttf', import.meta.url), path.join(project, font));
+  await writeFile(path.join(project, 'motion-assets.json'), JSON.stringify([{path: font, font: {family:'Orbitron'}}]));
+  for (const status of ['complete', 'failed', 'cancelled']) {
+    await post();
+    const state = states().at(-1);
+    const input = path.join(project, state.options.composition);
+    assert.notEqual(input, entry);
+    assert.match(await readFile(input, 'utf8'), /@font-face.*Orbitron/);
+    state.status = status;
+    await list();
+    await assert.rejects(readFile(input), { code: 'ENOENT' });
+    assert.equal(await readFile(entry, 'utf8'), html);
+  }
+  await unlink(path.join(project, font));
+  const refused = await request();
+  assert.equal(refused.status, 422);
+  assert.equal((await refused.json()).code, 'EXPORT_LINT_FAILED');
+  assert.equal(states().length, 3);
+}));
 
 test('refresh reconciles the original native attempt and never classifies a partial video as complete', () => fixture(async ({post, list, states, origin}) => {
   const receipt = await post();

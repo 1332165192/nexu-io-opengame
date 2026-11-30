@@ -45,6 +45,7 @@ export class StudioRenderAttempts {
   readonly directory: string;
   private readonly snapshot: string;
   private readonly saved = new Map<string, SavedAttempt>();
+  private readonly releaseInputs = new Map<string, () => void>();
   private readonly live = new Map<string, NativeState>();
   // Native jobs outlive deletion in the pinned host's private Map.
   private readonly deleted = new Set<string>();
@@ -96,7 +97,7 @@ export class StudioRenderAttempts {
     return [...this.live.values()].some(state => !terminal.has(state.status));
   }
 
-  start<T extends NativeState>(options: RenderOptions, title: string | undefined, startRender: (options: RenderOptions) => T, requestId?: string, workId?: string): { state: T; attempt: StudioRenderAttempt } {
+  start<T extends NativeState>(options: RenderOptions, title: string | undefined, startRender: (options: RenderOptions) => T, requestId?: string, workId?: string, releaseInput?: () => void): { state: T; attempt: StudioRenderAttempt } {
     if (this.hasActiveWorker()) throw new StudioRenderBusy();
     if (!safeId(options.jobId) || this.saved.has(options.jobId) || this.deleted.has(options.jobId)) throw new Error('Render attempt identity already exists or is invalid');
     this.checkDirectory();
@@ -125,6 +126,7 @@ export class StudioRenderAttempts {
         const state = startRender({ ...options, outputPath: path.join(this.directory, filename) });
         started = true;
         this.live.set(attempt.id, state);
+        if (releaseInput) this.releaseInputs.set(attempt.id, releaseInput);
         this.refresh(attempt);
         this.persist();
         this.notifyComplete(attempt);
@@ -152,7 +154,14 @@ export class StudioRenderAttempts {
       if (attempt.status === 'rendering' || attempt.status === 'cancelling') attempt.status = 'unknown';
       return;
     }
-    if (terminal.has(state.status)) attempt.status = state.status as StudioRenderStatus;
+    if (terminal.has(state.status)) {
+      attempt.status = state.status as StudioRenderStatus;
+      const release = this.releaseInputs.get(attempt.id);
+      if (release) {
+        try { release(); this.releaseInputs.delete(attempt.id); }
+        catch { /* Retry cleanup on the next reconciliation without losing the terminal state. */ }
+      }
+    }
     else if (state.status === 'rendering' && attempt.status !== 'cancelling') attempt.status = 'rendering';
     if (Number.isFinite(state.progress)) attempt.progress = state.progress;
     if (state.stage !== undefined) attempt.stage = state.stage;

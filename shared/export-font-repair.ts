@@ -6,8 +6,20 @@ import { fontFaces, loadFontParser, readFontFile } from './studio-fonts.ts';
 
 type Finding = { code: string; severity: string; message: string; file?: string; fixHint?: string };
 
-/** Called only on a job's private project copy. Avoid substituting or downloading a font. */
-export async function repairSnapshotFont(runtimeRoot: string, directory: string, findings: Finding[], compositionPath = 'index.html') {
+async function projectAssets(root: string) {
+  const manifest = path.join(root, 'motion-assets.json');
+  if (await realpath(manifest) !== manifest || (await stat(manifest)).size > 2_000_000) return [];
+  const assets = JSON.parse(await readFile(manifest, 'utf8'));
+  return Array.isArray(assets) ? assets : [];
+}
+
+export async function hasImportedProjectFonts(directory: string) {
+  const assets = await projectAssets(await realpath(directory)).catch(() => []);
+  return assets.some(asset => typeof asset?.font?.family === 'string');
+}
+
+/** Resolve one verified local face without writing to the authored project. */
+export async function resolveProjectFont(runtimeRoot: string, directory: string, findings: Finding[], compositionPath = 'index.html') {
   if (compositionPath !== 'index.html') return false;
   const errors = findings.filter(finding => finding.severity === 'error');
   const finding = errors[0];
@@ -23,10 +35,7 @@ export async function repairSnapshotFont(runtimeRoot: string, directory: string,
 
   if (await realpath(path.resolve(directory, finding.file)) !== htmlPath) return false;
   finding.fixHint = `Import the matching font resource or add an explicit @font-face declaration. Automatic repair requires exactly one valid local font matching "${family}".`;
-  const manifest = path.join(root, 'motion-assets.json');
-  if (await realpath(manifest) !== manifest || (await stat(manifest)).size > 2_000_000) return false;
-  const assets = JSON.parse(await readFile(manifest, 'utf8'));
-  if (!Array.isArray(assets)) return false;
+  const assets = await projectAssets(root);
   const matching = assets.filter(asset => typeof asset?.font?.family === 'string' && asset.font.family.toLowerCase() === family.toLowerCase());
   if (matching.length !== 1) {
     if (matching.length > 1) finding.fixHint = `Found ${matching.length} imported fonts matching "${family}". Choose the intended local font and add an explicit @font-face declaration.`;
@@ -41,10 +50,17 @@ export async function repairSnapshotFont(runtimeRoot: string, directory: string,
   if (faces.length !== 1 || face.family.toLowerCase() !== family.toLowerCase() || !/^\d{1,4}(?: \d{1,4})?$/.test(face.weight)) return false;
 
   const css = `<style>${importedFontDeclaration(face, fontPath)}</style>`;
-  const temp = path.join(root, '.export-font-' + randomUUID());
+  return { css, htmlPath, html: head[0] + css + html.slice(head[0].length) };
+}
+
+/** Called only on a job's private project copy. */
+export async function repairSnapshotFont(runtimeRoot: string, directory: string, findings: Finding[], compositionPath = 'index.html') {
+  const font = await resolveProjectFont(runtimeRoot, directory, findings, compositionPath);
+  if (!font) return false;
+  const temp = path.join(path.dirname(font.htmlPath), '.export-font-' + randomUUID());
   try {
-    await writeFile(temp, head[0] + css + html.slice(head[0].length), { flag: 'wx', mode: 0o600 });
-    await rename(temp, htmlPath);
+    await writeFile(temp, font.html, { flag: 'wx', mode: 0o600 });
+    await rename(temp, font.htmlPath);
   } finally { await rm(temp, { force: true }); }
   return true;
 }
