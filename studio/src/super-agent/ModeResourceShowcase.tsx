@@ -1211,8 +1211,8 @@ export function ModeResourceShowcase({
         const topEarningCount = publishedGameTemplates.filter(isTopEarningGame).length;
         const portraitCount = publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
-          { id: 'leaderboard', label: 'Leaderboards' },
           { id: 'all', label: 'All games', count: publishedGameTemplates.length },
+          { id: 'leaderboard', label: 'Leaderboards' },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
           ...gameGenres.map(g => ({
@@ -2023,7 +2023,7 @@ export function ModeResourceShowcase({
                 }}
               >
                 {id === 'top-earning' && <RemixIcon name="sparkling-fill" size={12} />}
-                {id === 'leaderboard' && <RemixIcon name="bar-chart-box-line" size={13} />}
+                {id === 'leaderboard' && <RemixIcon name="money-cny-circle-fill" size={14} />}
                 <span>{id === 'top-earning' ? TOP_EARNING_TAG : t(label)}</span>
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>

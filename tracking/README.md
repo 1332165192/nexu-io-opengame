@@ -722,7 +722,7 @@ Game detail openings report `surface_view` (`area=game_detail`, `element=detail`
 `open_trailer_project`), and Assets game entries report `ui_click` (`page_name=assets`, `area=assets_library`,
 `element=open_game|view_all_games|open_game_studio`).
 
-The Leaderboards tab (the first tab of Discover templates in game mode) reports `surface_view`
+The Leaderboards tab (right after All games in Discover templates, game mode) reports `surface_view`
 (`area=game_leaderboard`, `element=library`) each time the tab is shown, `ui_click` (`element=collection_tab`) when a
 board chip is pressed, `surface_view` (`element=leaderboard`) once per board per visit when the board's header is fully
 on screen for a second while the page is visible (a whole board is taller than short windows), and `ui_click` (`element=open_game`) with the game fields when a ranked

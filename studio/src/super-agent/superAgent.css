@@ -6281,12 +6281,15 @@
   color: var(--motion-warning);
 }
 
+/* A selected featured tab uses the same neutral selected surface as every other tab; only its icon keeps the accent. */
 .om-sa-showcase-tab[data-featured][data-active],
 :root[data-motion-ui][data-motion-studio] .om-sa-showcase-tab[data-featured][data-active]:is(:hover, :focus-visible) {
-  background: linear-gradient(135deg, var(--motion-warning), var(--motion-danger));
-  border-color: transparent;
-  color: var(--motion-bg);
-  box-shadow: var(--motion-shadow-sm);
+  background: color-mix(in srgb, var(--motion-text) 10%, transparent);
+  color: var(--motion-text);
+}
+
+.om-sa-showcase-tab[data-featured] svg {
+  color: var(--motion-warning);
 }
 
 .om-sa-showcase-tab[data-featured] .om-sa-tab-count {
