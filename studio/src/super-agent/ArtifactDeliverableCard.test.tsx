@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SuperAgentArtifact } from '../../../shared/super-agent';
 import { I18nProvider } from '../i18n/I18n';
 import { bundledGames, communityGames } from '../motion/game/gameCatalog';
-import { ArtifactDeliverableCard } from './ArtifactDeliverableCard';
+import { ArtifactDeliverableCard, SupportingAssetRow } from './ArtifactDeliverableCard';
 import { SupportingAssetsSection } from './SupportingAssetsSection';
 import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from './gamePublish/gamePublishStore';
 
