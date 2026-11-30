@@ -414,7 +414,7 @@ test('account catalogue preserves capabilities and submits video duration and na
     );
     assert.deepEqual(submits.at(-1), { duration: 15, generate_audio: false, model: 'doubao-seedance-2-5-260628', prompt: 'Silent boulevard' });
 
-    // 3. wan-2.7 submits directly over HTTP without injecting generate_audio=false (bypassing vela-cli@0.1.10 entirely).
+    // 3. wan-2.7 submits directly over HTTP without injecting generate_audio=false (bypassing the account CLI entirely).
     await account.generate(
       { id: 'job-wan-3s', model: wan, modality: 'video', prompt: 'Ocean cliff', providerOrigin: 'fixture-session', parameters: { duration: 3 } } as GenerationJob,
       store.directory, new AbortController().signal, async () => {},
@@ -1150,7 +1150,7 @@ test('Magi-2 video compatibility: capabilities, always-on audio, first-frame fix
   assert.equal(defaultVideoAudioEnabled(futureAlwaysOn), true);
   assert.throws(() => validateGenerationOptions(futureAlwaysOn, { duration: 5, generate_audio: false }), /does not support generate_audio=false/);
 
-  // Account magi-2 submits directly via HTTP /videos/tasks (bypassing vela-cli@0.1.10) and never injects generate_audio=false.
+  // Account magi-2 submits directly via HTTP /videos/tasks (bypassing the account CLI) and never injects generate_audio=false.
   const submits: Record<string, unknown>[] = [];
   const account = new OpenDesignAccount(store.directory, {
     pollMs: 0,
