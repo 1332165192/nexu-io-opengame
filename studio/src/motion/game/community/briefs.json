@@ -153,5 +153,305 @@
       "Live game opened 2026-11-20 in headless Chrome: title and chapter select screens observed; free-battle shortcut (?go=free&char=zhaoyun&map=changban) loaded a battle with hundreds of voxel soldiers; after 6 attack presses + 1 charge the HUD showed a 123-hit chain and 26 KOs, captain HP bars and minimap.",
       "Frame rate on real hardware: unverified."
     ]
+  },
+  "crosstown": {
+    "goal": "Make a compact delivery-driving game set in a fictional hillside port.",
+    "controls": "Steer and brake with the keyboard. Provide a reset for a stuck vehicle and touch controls for phones.",
+    "rules": "Deliver three packages in any order. Offer a scenic route and a faster, narrower route with distinct tradeoffs.",
+    "art": "Invent streets, signs, vehicles and skyline geometry. Use a stylized daytime color palette.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "The player can start a run, reach all drop-offs and restart. The first drop-off can be found without outside directions."
+    ]
+  },
+  "brushwild": {
+    "goal": "Build a short original orchard expedition where the player chooses a tool and restores a dormant greenhouse.",
+    "controls": "Support keyboard movement and one primary action. Add a tap-friendly input mode and visible stamina feedback.",
+    "rules": "Let the player choose a tool, gather two resources, finish one cave encounter and return to the greenhouse. Each tool opens a distinct route.",
+    "art": "Invent all characters, environments and symbols. Use carved-print textures and a warm autumn palette.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Either route leads to a playable ending and replay resets the expedition."
+    ]
+  },
+  "cinderwatch": {
+    "goal": "Make a tower defense game about guiding migrating moths around garden obstacles.",
+    "controls": "Tap or click build sites. Provide pause, speed and optional assistant controls with keyboard access.",
+    "rules": "Balance light and shade devices over three waves. A player can toggle a teaching assistant that explains its next placement before applying it.",
+    "art": "Use original garden tiles, paper lantern forms and readable silhouettes. Telegraph paths and device range.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "A manual run and assistant-assisted run can each finish. Toggling assistance never duplicates purchases or interrupts a wave."
+    ]
+  },
+  "indiranagar": {
+    "goal": "Create an interactive walking map of an invented small neighborhood with three places to discover.",
+    "controls": "Provide orbit and street-level movement, predictable zoom, and a return-to-start control.",
+    "rules": "Let players find three distinct civic spaces and reveal a short placard at each. Include a small accessible overview.",
+    "art": "Use original layout, architecture and street names. Render readable forms with simple textures and a clear scale.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Users can locate all three places at the initial view or in walking mode and return to the starting camera."
+    ]
+  },
+  "voidlight-depths": {
+    "goal": "Create a short exploration game in a stranded, original orbiting seed vault.",
+    "controls": "Walk, inspect and toggle a scanner. Make the aim and scan feedback readable with sound muted.",
+    "rules": "Route limited power between doors and a map scanner. Find two seed samples and return to the airlock on every supported map seed.",
+    "art": "Use original panels, signs and ambience. Mark interactable objects with geometry and a distinct outline.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Three fixed seeds can be completed. Losing power gives a clear recovery route or restart."
+    ]
+  },
+  "little-city": {
+    "goal": "Build a tabletop settlement sandbox on a floating archipelago with its own modular architecture.",
+    "controls": "Click or tap to place rooms. Rotate, erase and undo through visible controls.",
+    "rules": "Connect water collectors, gardens and houses with bridges. Adjacent blocks visually connect and visitors appear when a route is complete.",
+    "art": "Use original cut-paper islands and modular forms. Keep placement previews legible from the default camera.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Place, connect, undo and rebuild a route. Reload preserves the board if local storage is available."
+    ]
+  },
+  "er-6-terrain-explorer": {
+    "goal": "Design an interactive survey of a fictional salt flat using a small original field robot.",
+    "controls": "Let the player mark relay points, orbit the terrain and pause or reset the survey.",
+    "rules": "Show a predicted path and score each relay for slope and signal. Finish when the robot connects three safe stations.",
+    "art": "Use original body shapes and procedural layered salt formations. Give slopes a contour view as well as surface shading.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Changing a waypoint updates the route and feedback. Reset returns to the same reproducible terrain."
+    ]
+  },
+  "ship-42-catch": {
+    "goal": "Build an interactive exhibit showing how an invented elevated cargo lift captures a delivery capsule.",
+    "controls": "Provide timeline controls and three labeled camera angles. Add a keyboard-accessible reset.",
+    "rules": "Let viewers inspect approach, alignment and locking at their own pace. Each chapter explains one physical principle.",
+    "art": "Create original industrial designs and geometry, with a diagram mode to show the clearances.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Switching cameras preserves timeline position. Play, pause, scrub and chapter jumps all update the same simulation state."
+    ]
+  },
+  "red-clay-chase": {
+    "goal": "Build an original desert canyon pursuit driving game with responsive drifting and dust trails.",
+    "controls": "Steer, drift and boost with WASD or arrow keys; provide touch steering and a quick-reset button.",
+    "rules": "Outrun three escalating patrol waves across a looping red-rock loop while dodging roadblocks and collecting fuel canisters.",
+    "art": "Create original cel-shaded canyon mesas, stylized low-poly vehicles and warm sunset dust particles.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "The player can complete a full pursuit loop, trigger a chase escalation, and cleanly restart after capture."
+    ]
+  },
+  "fire-in-ice": {
+    "goal": "Create an original interactive elemental sculpture where players shape light and heat inside translucent crystal.",
+    "controls": "Drag to orbit, scroll to zoom, and use a simple slider to adjust heat intensity and ice clarity.",
+    "rules": "Let the player balance flame warmth against frost buildup to reveal three hidden refraction patterns.",
+    "art": "Design original procedural frost textures, ember particles and dramatic dark-stage rim lighting.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Smooth camera orbit and interactive heat controls visibly alter the sculpture with a one-click reset."
+    ]
+  },
+  "cloud-stunt-3d": {
+    "goal": "Make a joyful original sky-acrobatics game where a toy biplane flies through floating rings above clouds.",
+    "controls": "Pitch and roll with arrow keys or mouse/touch drag; hold Space for a short barrel-roll boost.",
+    "rules": "Chain ring gates to build a score multiplier across a 90-second cloud course with wind updrafts.",
+    "art": "Use bright cel-shaded clouds, stylized toy aircraft geometry and cheerful sky-blue palettes.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Rings register cleanly, multipliers reset on miss, and finishing a run shows score with instant replay."
+    ]
+  },
+  "dread-and-district": {
+    "goal": "Create an original parchment-map caravan logistics sim where well-planned supply routes save struggling villages.",
+    "controls": "Click or tap towns to link routes, assign wagons and adjust dispatch speed with clear map tooltips.",
+    "rules": "Balance food, timber and lantern oil deliveries across five original villages before winter arrives.",
+    "art": "Draw an original hand-inked map with watercolor forests, rivers and readable route icons.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Players can create, edit and cancel routes, fulfill village demands, and win or retry a season."
+    ]
+  },
+  "cayley-flight": {
+    "goal": "Build an original alpine glider and light-aircraft flight simulator focused on tactile takeoff and landing.",
+    "controls": "Control pitch, roll, yaw and throttle via keyboard with an optional simplified mouse-steer mode and live airspeed/altitude HUD.",
+    "rules": "Take off from a mountain valley airstrip, fly through three ridge waypoints and land safely back on the runway.",
+    "art": "Craft crisp stylized alpine peaks, clear runway markings and high-contrast aviation gauges.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Takeoff, waypoint flight, touchdown scoring and instant runway reset all work reliably."
+    ]
+  },
+  "fall-line": {
+    "goal": "Create an original downhill mountain bike time-trial game emphasizing jump timing and trail flow.",
+    "controls": "Steer with A/D or arrows, pump/tuck for speed and brake before switchbacks; support touch buttons.",
+    "rules": "Ride down a single mountain run with three checkpoints, jump ramps and rough-rock hazards while chasing a ghost time.",
+    "art": "Use stylized dusk mountain silhouettes, readable dirt-trail contrast and dust spray feedback.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "A rider can finish the trail from start gate to finish arch, see split times and restart immediately."
+    ]
+  },
+  "lumenwake": {
+    "goal": "Build a compact original sky-archipelago action RPG with distinct hero classes and boss encounters.",
+    "controls": "Move with WASD, attack/dodge with mouse or keyboard shortcuts, and include a clear mobile touch layout.",
+    "rules": "Choose from three original classes, clear two floating-island encounters and defeat a guardian boss to earn upgrades.",
+    "art": "Combine warm illustrated parchment UI with vivid floating islands, crisp silhouettes and readable attack telegraphs.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Class selection, combat hit feedback, boss victory and clean run restart all work without reload."
+    ]
+  },
+  "hidden-layers": {
+    "goal": "Design an original interactive botanical diorama where scrolling guides a tiny glowing moth through layered habitats.",
+    "controls": "Scroll or drag vertically to advance along the flight path, with subtle pointer parallax and a chapter jump bar.",
+    "rules": "Transition smoothly across four original micro-habitats with ambient light shifts and short poetic captions.",
+    "art": "Use original procedural foliage, translucent wing shaders and moody macro depth-of-field lighting.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Smooth forward/backward scrolling works on trackpad, wheel and touch without stalling or clipping."
+    ]
+  },
+  "market-order": {
+    "goal": "Make an original neon-twilight city delivery game where a live fictional market index shifts traffic and weather.",
+    "controls": "Drive with WASD/arrows, handbrake drift with Space, and show a compact live chart HUD in the corner.",
+    "rules": "Complete timed courier pickups while adapting to bull-run speed boosts and bear-market rainstorms.",
+    "art": "Build a sleek twilight low-poly skyline with glowing chart-inspired sky ribbons and crisp neon highlights.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Market shifts visibly change city mood and scoring multipliers, and runs can be replayed cleanly."
+    ]
+  },
+  "lanterntown": {
+    "goal": "Create an original twilight village square players can stroll through to light festival lanterns.",
+    "controls": "Walk with WASD and look with mouse/touch drag; click or tap unlit lanterns to ignite them.",
+    "rules": "Find and light eight lanterns around an original courtyard to trigger a gentle midnight chime and sky-lantern release.",
+    "art": "Use warm vertex-lit cobblestone, cozy timber gables, fluttering pennants and soft night-sky ambience.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Players can walk freely around the square, light all lanterns and reset the festival state."
+    ]
+  },
+  "code-planet": {
+    "goal": "Build an original miniature-planet flight exploration game transitioning smoothly from meadow to orbit.",
+    "controls": "Steer pitch and roll with WASD/arrows or mouse drag, and toggle gentle cruise speed.",
+    "rules": "Visit three distinct biomes on a seamless spherical world before ascending into orbit to view the whole planet.",
+    "art": "Craft sunlit meadow grass, drifting blossom petals, atmospheric scattering and a curved horizon.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Seamless surface-to-space flight, smooth camera alignment over the sphere and instant reset all work reliably."
+    ]
+  },
+  "cozy-lisbon": {
+    "goal": "Create an original relaxed sightseeing biplane game over a stylized coastal hillside town.",
+    "controls": "Bank and climb with arrow keys or gentle pointer steering, with an auto-level assist for casual play.",
+    "rules": "Glide through five scenic postcard rings over rooftops and bridges at your own pace with no crash failure.",
+    "art": "Use bold ink-outlined cel-shading, warm terracotta roofs, azure water and crisp postcard lettering.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Players can take off cleanly, pass through rings with chime feedback and restart the scenic route anytime."
+    ]
+  },
+  "sky-islands": {
+    "goal": "Design an original atmospheric gliding experience weaving through floating stone archipelagos above a sea of clouds.",
+    "controls": "Click or tap to take flight, steer with mouse/keyboard and hold Space to catch thermal updrafts.",
+    "rules": "Discover four perched shrines hidden near waterfalls to illuminate lantern beacons across the sky.",
+    "art": "Create golden-hour volumetric clouds, misty waterfall plumes and high-contrast island silhouettes.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Smooth gliding controls, shrine discovery feedback and clean camera reset work at steady frame rate."
+    ]
+  },
+  "tachyon-sprint": {
+    "goal": "Build an original single-circuit GT time-trial racer emphasizing braking zones and apex cornering.",
+    "controls": "Accelerate, brake and steer with WASD/arrows, with live lap timer, speedometer and racing-line cues.",
+    "rules": "Complete three laps on a winding hillside circuit with start-lights countdown and best-lap ghost tracking.",
+    "art": "Render moody overcast asphalt reflections, crisp red-white curbs and readable trackside braking markers.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Start lights, lap counting, off-track slowdown and instant lap restart all function cleanly."
+    ]
+  },
+  "lumina-zombies": {
+    "goal": "Create an original wave-based arctic outpost survival shooter with atmospheric aurora lighting.",
+    "controls": "Move with WASD, aim/fire with mouse and reload with R, plus clear sensitivity and audio toggles.",
+    "rules": "Survive three escalating night waves across a snowy runway while collecting ammo crates and repairing floodlights.",
+    "art": "Pair deep snow-covered airfield silhouettes with glowing emerald aurora skies and high-contrast hazard markers.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Wave progression, hit/damage feedback, victory/game-over summary and instant replay all work reliably."
+    ]
+  },
+  "firefly-jar": {
+    "goal": "Make a warm nostalgic dusk exploration game about collecting fireflies in a countryside meadow before nightfall.",
+    "controls": "Walk with WASD/arrows, look with mouse/touch and click or tap nearby fireflies to scoop them into a jar.",
+    "rules": "Catch twenty glowing fireflies as twilight deepens into starlight, unlocking a lantern-lit ending scene.",
+    "art": "Use warm dusk tall grass, gentle swaying oak silhouettes and soft glowing firefly light trails.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Firefly counter updates cleanly, jar glows brighter as it fills, and players can replay the evening smoothly."
+    ]
+  },
+  "thunder-valley": {
+    "goal": "Build an original stacked-sprite retro arcade chase through a sunlit prehistoric jungle.",
+    "controls": "Steer left/right with arrow keys or touch zones and tap Space to leap over fallen logs.",
+    "rules": "Outrun a pursuing prehistoric predator through winding mossy clearings while grabbing speed berries.",
+    "art": "Render crisp dithered pixel foliage, layered depth slices and dappled emerald jungle sunbeams.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Collision detection, distance scoring, predator proximity cues and instant retry work smoothly."
+    ]
+  },
+  "feed-the-backrooms": {
+    "goal": "Create an original reversed-perspective maze stealth game set in eerie fluorescent-lit corridors.",
+    "controls": "Move with WASD, sprint/lunge with Shift/Click and toggle a sensory pulse to detect footsteps through walls.",
+    "rules": "Track and intercept three wandering explorers across a shifting corridor maze before they reach the exit door.",
+    "art": "Craft gritty yellowed wallpaper, humming overhead fluorescent panels and stark shadow silhouettes.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Sensory pulse cues, patrol AI navigation, round completion and quick restart all work without getting stuck."
+    ]
+  },
+  "sr-71-teardown": {
+    "goal": "Design an original interactive 3D jet-propulsion cutaway exhibit showing airflow and combustion across speed regimes.",
+    "controls": "Drag to orbit, scroll to zoom, and use a single speed slider to transition from subsonic takeoff to supersonic cruise.",
+    "rules": "Highlight key internal assemblies with clickable callouts and animated thermal airflow ribbons.",
+    "art": "Use sleek matte-dark aerospace plating, glowing amber internal heat maps and crisp technical HUD labels.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Slider changes smoothly update airflow visuals and readouts across the full speed range with a camera reset."
+    ]
+  },
+  "windblown": {
+    "goal": "Create an original poetic 3D portal-walking experience connecting four distinct sunlit and twilight vignettes.",
+    "controls": "Walk with WASD/arrows, jump/interact with Space and offer an easy portal selector for revisiting scenes.",
+    "rules": "Step through billowing sunlit doorways to transition seamlessly between cozy rooms and open natural landscapes.",
+    "art": "Use painterly 3D shading, flowing cloth animation, warm window light and gentle ambient wind audio.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Every portal transition loads cleanly without stalling, and players can return to the starting room anytime."
+    ]
+  },
+  "xiyou-x": {
+    "goal": "Build an original ink-wash folklore tower defense game featuring mythic guardian cards and winding mountain paths.",
+    "controls": "Click or tap tiles to deploy hero defenders, draw upgrade cards between waves and toggle 2x speed.",
+    "rules": "Defend a mountain shrine across three distinct stages with unique guardian abilities and wave compositions.",
+    "art": "Style the battlefield on aged parchment with bold black ink brushwork, misty peaks and crimson-gold accents.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Card draws, tower placement, wave clearing and level retry all function reliably."
+    ]
+  },
+  "hitofude": {
+    "goal": "Create an original minimalist sumi-e 2D boss-duel action game where brush slashes paint and cleave ink foes.",
+    "controls": "Move with WASD/arrows, dash with Shift and slash along the pointer/drag direction with responsive ink trails.",
+    "rules": "Face a multi-phase ink spirit that erases terrain; counter-paint glowing weak points to win the duel.",
+    "art": "Use warm cream washi paper, crisp sumi-black brushwork, a pale coral sun and subtle vermilion stamp accents.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Responsive directional slashes, clear attack telegraphs, boss phase transitions and instant rematch all work smoothly."
+    ]
   }
 }

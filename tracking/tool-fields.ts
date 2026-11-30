@@ -88,6 +88,7 @@ export const mediaGenerationUpstreamErrorCodes = [
   'asset_too_large', 'unsupported_media_type',
   'content_policy_violation', 'safety_blocked', 'rate_limit_exceeded',
   'timeout', 'provider_deadline_exceeded', 'media_link_timeout', 'media_operation_timeout', 'upstream_timeout',
+  'codex_proxy_auth_required', 'codex_auth_required', 'codex_empty_output', 'codex_multiple_images', 'codex_invalid_output', 'codex_exit_nonzero',
   'cancelled', 'internal_error', 'service_unavailable', 'other',
 ] as const;
 export type MediaGenerationUpstreamErrorCode = typeof mediaGenerationUpstreamErrorCodes[number];
@@ -313,7 +314,12 @@ export function toolResultFields(tool: string, input: unknown, result: unknown) 
   };
 }
 
-function inspectWrappedCause(error: unknown): 'timeout' | 'provider_unavailable' | 'network' | undefined {
+function isTerminatedTransportText(lower: string): boolean {
+  const trimmed = lower.trim();
+  return trimmed === 'terminated' || /\b(?:stream|connection|socket)\s+terminated\b/.test(trimmed);
+}
+
+function inspectWrappedCause(error: unknown): 'timeout' | 'worker_interrupted' | 'provider_unavailable' | 'network' | undefined {
   let cur: unknown = error && typeof error === 'object' && 'cause' in error ? (error as { cause?: unknown }).cause : undefined;
   for (let depth = 0; depth < 3 && cur && typeof cur === 'object'; depth++) {
     const rec = cur as { name?: unknown; code?: unknown; killed?: unknown; signal?: unknown; message?: unknown; cause?: unknown };
@@ -327,15 +333,24 @@ function inspectWrappedCause(error: unknown): 'timeout' | 'provider_unavailable'
       || msg.includes('timeout')
     ) return 'timeout';
     if (
+      rec.name === 'AbortError'
+      || msg.includes('worker stopped')
+      || msg.includes('worker interrupted')
+      || msg.includes('operation was aborted')
+    ) return 'worker_interrupted';
+    if (
       rec.name === 'ConnectorUnavailable'
       || code === 'ENOENT'
       || msg.includes('connector unavailable')
       || msg.includes('prepare the account service')
     ) return 'provider_unavailable';
     if (
-      /^(ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_)/.test(code)
+      /^(ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ERR_TLS_|ERR_SSL_|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT|SOCKET|CLOSED|DESTROYED))/.test(code)
       || msg.includes('fetch failed')
       || msg.includes('socket hang up')
+      || isTerminatedTransportText(msg)
+      || msg.includes('premature close')
+      || msg.includes('other side closed')
       || msg.includes('econnreset')
       || msg.includes('enotfound')
       || msg.includes('econnrefused')
@@ -418,7 +433,7 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   const text = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   const lower = text.toLowerCase();
   const causeKind = status === undefined && !upstreamCode ? inspectWrappedCause(error) : undefined;
-  if (lower.startsWith('save_not_available:')) return 'SAVE_UNAVAILABLE';
+  if (lower.startsWith('save_not_available:') || lower.includes('asset_media_runtime_not_ready') || lower.includes('native_runtime_not_ready')) return 'SAVE_UNAVAILABLE';
   // Timeouts (local deadline, subprocess kill timeout, or remote timeout/expiry) take precedence over generic phase buckets.
   if (
     upstreamCode === 'timeout'
@@ -435,6 +450,14 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
     || lower.includes('timeout')
     || causeKind === 'timeout'
   ) return 'TIMEOUT';
+  // Explicit graceful shutdown / abort signals take precedence over phase buckets (e.g. polling or saving)
+  // so host shutdowns are attributed as client interruptions rather than upstream or save failures.
+  if (
+    (error instanceof Error && error.name === 'AbortError')
+    || lower.includes('worker stopped')
+    || lower.includes('worker interrupted')
+    || causeKind === 'worker_interrupted'
+  ) return 'WORKER_INTERRUPTED';
   const localCode = error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
     ? (error as { code: string }).code
     : undefined;
@@ -468,7 +491,8 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
     || upstreamCode === 'audio_upstream_unavailable'
     || upstreamCode === 'audio_metering_unavailable'
   ) return 'PROVIDER_UNAVAILABLE';
-  if (upstreamCode === 'unauthorized' || status === 401) return 'AUTH_REJECTED';
+  if (upstreamCode === 'unauthorized' || upstreamCode === 'codex_proxy_auth_required' || upstreamCode === 'codex_auth_required' || status === 401) return 'AUTH_REJECTED';
+  if (upstreamCode === 'codex_invalid_output') return 'INVALID_MEDIA';
   if (upstreamCode === 'invalid_request' || upstreamCode === 'asset_too_large' || upstreamCode === 'unsupported_media_type') return 'INVALID_REQUEST';
   const explicitSafetyRejection = isExplicitSafetyRejectionText(text);
   const allowLooseSafetyText = status === undefined && !isSafetyOutageText(lower)
@@ -505,10 +529,10 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   if (lower.includes('configuration changed') || lower.includes('origin changed') || lower.includes('account changed')) return 'CONFIG_CHANGED';
   if (lower.includes('no longer available') || lower.includes('unavailable')) return 'PROVIDER_UNAVAILABLE';
   if (lower.includes('worker stopped') || lower.includes('interrupted')) return 'WORKER_INTERRUPTED';
-  if (lower.includes('returned no media') || lower.includes('returned no images') || lower.includes('returned no generated image') || lower.includes('without media output')) return 'EMPTY_OUTPUT';
+  if (upstreamCode === 'codex_empty_output' || lower.includes('returned no media') || lower.includes('returned no images') || lower.includes('returned no generated image') || lower.includes('without media output')) return 'EMPTY_OUTPUT';
   if (lower.includes('unsupported media') || lower.includes('could not be decoded') || lower.includes('did not return valid')) return 'INVALID_MEDIA';
   if (lower.includes('download')) return 'DOWNLOAD_FAILED';
-  if (causeKind === 'network' || lower.includes('fetch failed') || lower.includes('econnreset') || lower.includes('enotfound') || lower.includes('econnrefused') || lower.includes('socket hang up') || lower.includes('public dns') || lower.includes('check your connection')) return 'NETWORK_ERROR';
+  if (causeKind === 'network' || lower.includes('fetch failed') || isTerminatedTransportText(lower) || lower.includes('premature close') || lower.includes('other side closed') || lower.includes('econnreset') || lower.includes('enotfound') || lower.includes('econnrefused') || lower.includes('socket hang up') || lower.includes('public dns') || lower.includes('check your connection')) return 'NETWORK_ERROR';
   if (lower.includes('task failed') || lower.includes('remote') || lower.includes('generation failed') || lower.includes('generation cancelled') || lower.includes('generation canceled')) return 'REMOTE_FAILED';
   if (status === 403 && !upstreamCode) return 'AUTH_REJECTED';
   return 'PROVIDER_ERROR';
@@ -608,24 +632,52 @@ const invalidFields = [
   'scenario.changes.pinned', 'scenario.stepId', 'scenario.status', 'scenario.draft', 'scenario.bindings',
   'scenario.activeIterationId', 'scenario.iterationNote', 'scenario.iterationNote.iterationId',
   'scenario.iterationNote.note', 'scenario.items', 'scenario.items[]', 'scenario.items[].ref',
+  'scenario.items[].ref.type', 'scenario.items[].ref.assetId', 'scenario.items[].ref.versionId',
+  'scenario.items[].ref.projectId', 'scenario.items[].ref.revision', 'scenario.items[].ref.sessionId',
+  'scenario.items[].ref.stepId', 'scenario.items[].ref.iterationId',
   'scenario.items[].label', 'scenario.items[].tags', 'scenario.items[].tags[]', 'scenario.items[].stepId',
   'scenario.items[].source', 'scenario.poolItemId', 'scenario.iteration', 'scenario.iteration.source',
   'scenario.iteration.prompt', 'scenario.iteration.settings', 'scenario.iteration.inputs',
   'scenario.iteration.inputs[]', 'scenario.iteration.outputs', 'scenario.iteration.outputs[]',
+  'scenario.iteration.outputs[].type', 'scenario.iteration.outputs[].poolItemId',
+  'scenario.iteration.outputs[].values', 'scenario.iteration.outputs[].text',
+  'scenario.iteration.outputs[].posts', 'scenario.iteration.outputs[].posts[]',
+  'scenario.iteration.outputs[].posts[].id', 'scenario.iteration.outputs[].posts[].platform',
+  'scenario.iteration.outputs[].posts[].title', 'scenario.iteration.outputs[].posts[].text',
+  'scenario.iteration.outputs[].posts[].hashtags', 'scenario.iteration.outputs[].posts[].hashtags[]',
+  'scenario.iteration.outputs[].posts[].mediaPoolItemIds', 'scenario.iteration.outputs[].posts[].mediaPoolItemIds[]',
+  'scenario.iteration.outputs[].posts[].link', 'scenario.iteration.outputs[].posts[].aspect',
   'scenario.iteration.note', 'scenario.iterationId', 'scenario.modality', 'scenario.model', 'scenario.mode',
   'scenario.prompt', 'scenario.parameters', 'scenario.referencePoolItemIds', 'scenario.referencePoolItemIds[]',
   'scenario.scene', 'scenario.templateId', 'scenario.designProjectId', 'scenario.expectedDesignRevision',
   'scenario.target', 'scenario.alt', 'scenario.projectType', 'scenario.requirements', 'scenario.poolItemIds',
   'scenario.poolItemIds[]', 'scenario.projectId', 'scenario.stepIds', 'scenario.stepIds[]',
   'scenario.activeOnly', 'scenario.includeStandaloneHtml', 'scenario.includeMotionSource',
+  // Game tool input fields (kept in sync with shared/game-tools.ts via unit test)
+  'multiplayer', 'genre', 'style', 'setting', 'orientation', 'playableAd',
+  'description', 'controls', 'cover', 'i18n', 'room', 'delayMs', 'waitForReadyMs',
+  'actions', 'actions[]', 'actions[].type', 'actions[].key', 'actions[].event', 'actions[].x', 'actions[].y',
+  'actions[].selector', 'actions[].button', 'actions[].ms', 'actions[].label', 'actions[].count',
+  'actions[].intervalMs', 'actions[].action',
+  'clients', 'durationMs', 'movementThreshold', 'expectedPhase',
+  'scripts', 'scripts[]', 'scripts[][]',
+  'scripts[][].type', 'scripts[][].key', 'scripts[][].event', 'scripts[][].x', 'scripts[][].y',
+  'scripts[][].selector', 'scripts[][].button', 'scripts[][].ms', 'scripts[][].label', 'scripts[][].count',
+  'scripts[][].intervalMs', 'scripts[][].action',
+  'scripts[][].fromTick', 'scripts[][].toTick',
+  'players', 'maxTicks', 'appid', 'step', 'version', 'desc', 'confirmMissing', 'present',
+  'skillId',
 ] as const;
 export const toolErrorCodes = [
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
   'CAPABILITY_UNAVAILABLE', 'CAPABILITY_MODEL_INCOMPATIBLE',
+  'GAME_NOT_FOUND', 'GAME_BROWSER_UNAVAILABLE', 'GAME_BROWSER_LAUNCH_FAILED', 'GAME_BROWSER_BUSY',
+  'GAME_ROOT_NOT_FOUND', 'GAME_START_TIMEOUT', 'GAME_NO_LOGIC_MODULE', 'GAME_LOGIC_RUNTIME_ERROR',
+  'GAME_SCRIPT_INVALID', 'GAME_VALIDATION_FAILED',
   'COMMENT_TARGET_NOT_FOUND', 'COMMENT_NOT_FOUND', 'COMMENT_CONFLICT', 'COMMENT_LIMIT', 'NOT_FOUND', 'UNSUPPORTED',
   'INVALID_ARGUMENT', 'VERSION_CONFLICT', 'PROJECT_NOT_BOUND', 'PROJECT_NOT_FOUND', 'PROJECT_SESSION_MISMATCH',
   'REQUEST_ID_CONFLICT', 'REQUEST_STATE_UNKNOWN', 'MCP_TOOL_NOT_EXPOSED', 'EXPORT_BUSY', 'EXPORT_NOT_FOUND',
-  'EXPORT_NOT_COMPLETED', 'TEMPLATE_NOT_FOUND', 'TEMPLATE_NOT_EDITABLE', 'SOURCE_BATCH_TOO_LARGE',
+  'EXPORT_NOT_COMPLETED', 'TEMPLATE_NOT_FOUND', 'TEMPLATE_NOT_EDITABLE', 'SKILL_NOT_FOUND', 'SOURCE_BATCH_TOO_LARGE',
   'INVALID_FILE_TYPE_OR_RESERVED_PATH', 'PROJECT_VALIDATION_FAILED', 'VERSION_NOT_FOUND',
   'WORK_CLOSED', 'WORK_NOT_FOUND', 'WORK_VERSION_MISMATCH', 'WORK_GENERATION_UNTRACKED', 'GENERATION_CONTENT_UNCHANGED',
   'GENERATION_ARTIFACT_INVALID', 'VERSION_NOT_RESTORABLE', 'REVIEW_VERSION_MISMATCH', 'REVIEW_OBJECT_MISMATCH',

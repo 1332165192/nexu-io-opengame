@@ -20,7 +20,7 @@ import { DEFAULT_MODE_COMPOSER_OPTIONS, getModeComposerPlaceholder } from './Mod
 import { SUPER_AGENT_MODES } from './ModeResourceShowcase';
 import { ConversationStream } from './ConversationStream';
 import { ArtifactBrowserPane } from './ArtifactBrowserPane';
-import { resetGamePublishStore } from './gamePublish/gamePublishStore';
+import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from './gamePublish/gamePublishStore';
 import { clearSuperAgentCache, peekCachedSuperAgentChat } from './superAgentClient';
 import { designClient } from '../design/designClient';
 import { setClientCacheOverrideForTest } from '../utils/clientCacheMode';
@@ -2162,6 +2162,64 @@ it('dispatches existing-chat handoffs only to the matching loaded conversation',
   await flush();
   expect(postToChat).toHaveBeenCalledTimes(1);
   expect(onChatIdChange).not.toHaveBeenCalled();
+});
+
+it('binds a standalone publish session to the conversation holding the game and routes TapTap back to it', async () => {
+  clearSuperAgentCache();
+  resetGamePublishStore();
+  const gameArtifact: SuperAgentArtifact = {
+    id: 'taptap-game-artifact', kind: 'game-project', projectId: 'taptap-game',
+    title: 'Mahjong', url: '/motion-api/games/taptap-game/play/index.html', createdAt: 1000, updatedAt: 1000,
+  };
+  const chat: SuperAgentChat = {
+    ...sampleChat, title: 'Mahjong conversation', intent: 'game', state: 'idle', approvals: [],
+    artifacts: [gameArtifact], activeArtifactId: gameArtifact.id,
+  };
+  const chatPath = `${SUPER_AGENT_API}/chats`;
+  const onChatIdChange = vi.fn();
+  const postToChat = vi.fn();
+  const fallbackFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith(chatPath) && init?.method === 'POST') {
+      postToChat(url, JSON.parse(String(init.body)));
+      return Response.json({ conversation: chat });
+    }
+    if (url === `${chatPath}/${CHAT_ID}`) return Response.json({ conversation: chat });
+    return fallbackFetch(input, init);
+  };
+  const render = (chatId: string | null) => act(async () => root.render(
+    <I18nProvider initialLocale="en">
+      <SuperAgentWorkspace active chatId={chatId} onChatIdChange={onChatIdChange}
+        onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
+        onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()}
+      />
+    </I18nProvider>,
+  ));
+  const title = () => container.querySelector('.om-sa-stream-title')?.textContent;
+  const openPanel = () => gamePublishActions.open({ artifactId: gameArtifact.id, chatId: null, gameId: 'taptap-game', gameTitle: 'Mahjong', artifact: gameArtifact });
+
+  // Opened from a standalone preview: no conversation yet.
+  openPanel();
+  // The conversation that holds the game binds the session.
+  await render(CHAT_ID);
+  await vi.waitFor(() => expect(title()).toBe(chat.title));
+  expect(gamePublishSessionFor(gameArtifact.id)?.chatId).toBe(CHAT_ID);
+
+  // Back in the game library, the panel reopens without a conversation and keeps the binding.
+  await render(null);
+  openPanel();
+  expect(gamePublishSessionFor(gameArtifact.id)?.chatId).toBe(CHAT_ID);
+
+  // Choosing TapTap goes back to that conversation instead of starting another one.
+  await act(async () => gamePublishActions.choose(gameArtifact.id, 'taptap'));
+  expect(onChatIdChange).toHaveBeenCalledWith(CHAT_ID);
+  expect(postToChat).not.toHaveBeenCalledWith(chatPath, expect.anything());
+  await render(CHAT_ID);
+  await vi.waitFor(() => expect(postToChat).toHaveBeenCalledWith(`${chatPath}/${CHAT_ID}/turn`, expect.objectContaining({
+    text: 'Publish “Mahjong” to TapTap', mode: 'game',
+  })));
+  expect(postToChat).toHaveBeenCalledTimes(1);
 });
 
 async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', lookupDelay?: Promise<void>) {

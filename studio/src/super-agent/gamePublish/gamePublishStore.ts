@@ -14,6 +14,7 @@ import type { GamePublishDevToolId } from './devTools';
 import { sessionPublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
 import { playableNetwork, type PlayableNetworkId } from './playableNetworks';
 import { queueSuperAgentHandoff } from '../../motion/superAgentHandoff';
+import type { SuperAgentArtifact } from '../../../../shared/super-agent';
 import { startBackgroundSuperAgentTask } from '../backgroundSuperAgentTask';
 import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, stopSuperAgentChat, trackSilentPublishChat } from '../superAgentClient';
 import { wechatClient, type WechatConfirmStepKey, type WechatPublishStatus } from './wechatClient';
@@ -75,6 +76,8 @@ export interface GamePublishWechatState {
 export interface GamePublishSession {
   artifactId: string;
   chatId: string | null;
+  /** The game as the preview shows it (see GamePublishOpenInput.artifact). */
+  artifact?: Partial<SuperAgentArtifact>;
   gameId: string;
   gameTitle: string;
   orientation?: 'portrait' | 'landscape';
@@ -325,7 +328,11 @@ function enterStep(artifactId: string, platform: GamePublishPlatform, index: num
   if (step.kind === 'package' && step.packageTarget && !hasCleanPackage) void gamePublishActions.buildPackage(artifactId);
 }
 
-export interface GamePublishOpenInput { artifactId: string; chatId: string | null; gameId: string; gameTitle: string; orientation?: 'portrait' | 'landscape'; link?: GamePublishLinkTarget }
+export interface GamePublishOpenInput {
+  artifactId: string; chatId: string | null; gameId: string; gameTitle: string; orientation?: 'portrait' | 'landscape'; link?: GamePublishLinkTarget;
+  /** The game as the preview shows it; a handoff from a standalone preview starts a conversation that already holds it. */
+  artifact?: Partial<SuperAgentArtifact>;
+}
 
 export interface GamePublishChooseOptions { signedIn?: boolean; deferLink?: boolean; network?: PlayableNetworkId }
 
@@ -335,7 +342,7 @@ export const gamePublishActions = {
     if (existing) {
       // A checkpoint result (steps still to go) stays; a final result goes back to the list.
       const view: GamePublishView = existing.view === 'result' && !stepInProgress(existing) ? 'list' : existing.view === 'list' && stepInProgress(existing) ? 'step' : existing.view;
-      update(input.artifactId, { open: true, view: existing.platformId === 'wechat' && view !== 'list' ? 'step' : view, chatId: input.chatId, link: input.link ?? existing.link });
+      update(input.artifactId, { open: true, view: existing.platformId === 'wechat' && view !== 'list' ? 'step' : view, chatId: input.chatId ?? existing.chatId, link: input.link ?? existing.link, artifact: input.artifact ?? existing.artifact });
       if (existing.platformId === 'wechat' && existing.wechat) gamePublishActions.watchWechat(input.artifactId);
       return;
     }
@@ -354,6 +361,16 @@ export const gamePublishActions = {
     emit();
   },
   close(artifactId: string) { update(artifactId, { open: false }); },
+  /** The conversation a chat-less publish run now lives in (created by an Agent handoff from a standalone preview). */
+  bindChat(artifactId: string, chatId: string) {
+    const session = sessions.get(artifactId);
+    if (!session || session.chatId) return;
+    update(artifactId, { chatId });
+  },
+  /** A deleted conversation can no longer receive publish handoffs; the next one starts a conversation with the game. */
+  unbindChat(chatId: string) {
+    for (const [artifactId, session] of sessions) if (session.chatId === chatId) update(artifactId, { chatId: null });
+  },
   /** Show the panel again for a game that already has publish state (e.g. from a conversation card). */
   reopen(artifactId: string) {
     const session = sessions.get(artifactId);
@@ -689,6 +706,7 @@ export const gamePublishActions = {
     const slug = gameSlug(session.gameTitle, session.gameId);
     const folder = taptapFolderName(slug);
     const origin = typeof location === 'undefined' ? '' : location.origin;
+    const gameUrl = `${origin}/motion-api/games/${encodeURIComponent(session.gameId)}`;
     const orientation = session.orientation === 'landscape' ? '0 (landscape)' : session.orientation === 'portrait' ? '1 (portrait)' : 'unknown: ask the user or check the game';
     update(artifactId, { status: { tone: 'running', key: 'The Agent is guiding you in the conversation' } });
     queueSuperAgentHandoff({
@@ -696,14 +714,19 @@ export const gamePublishActions = {
       hiddenInstructions: [
         `The user chose TapTap in the publish panel for “${session.gameTitle}” (game ID ${session.gameId}). Publish it on TapTap China with TapTap's official CLI, following the openmotion-game reference references/taptap-h5-publish.md (openmotion_read_workflow(workflow="game", section="taptap")) step by step.`,
         'Choosing TapTap is the user\'s request to publish there: if taptap-cli is missing, install the official @taptap/cli automatically without asking, then continue.',
-        `Build the H5 package yourself: download ${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/export, unzip it into a folder named ${folder}, delete the export's offline-play helpers (serve.mjs, Start-Mac.command, Start-Windows.bat, PLAY-README.txt) only when the game's own file list (GET ${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/files) does not contain them, and zip that folder as ${slug}-taptap.zip so the zip root holds only ${folder}/ with index.html directly inside. Screen orientation for the upload: ${orientation}. If the export answers 413 (the game is over 64 MiB), stop: tell the user the game is too large to package and suggest compressing large images, audio or 3D models first. Do not build a package from the raw game files instead, because it would miss library assets and keep local Studio URLs.`,
-        `Store art: build a 512 × 512 icon and a 1920 × 1080 16:9 image from the game cover (${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/play/assets/cover.png or the cover listed by openmotion_game_get), with the game name on the 16:9 image and no other slogans; the description comes from the game metadata (zh-CN first). If you cannot render images, ask the user to download the store art from the publish panel and tell you where it is.`,
+        `Build the H5 package yourself: download ${gameUrl}/export, unzip it into a folder named ${folder}, delete the export's offline-play helpers (serve.mjs, Start-Mac.command, Start-Windows.bat, PLAY-README.txt) only when the game's own file list (GET ${gameUrl}/files) does not contain them, and zip that folder as ${slug}-taptap.zip so the zip root holds only ${folder}/ with index.html directly inside. Screen orientation for the upload: ${orientation}. If the export answers 413 (the game is over 64 MiB), stop: tell the user the game is too large to package and suggest compressing large images, audio or 3D models first. Do not build a package from the raw game files instead, because it would miss library assets and keep local Studio URLs.`,
+        `For a user-facing preview, use the existing game card or the Studio play URL at ${gameUrl}/play/. If you use a temporary server to test the exported ZIP, keep that address out of the reply and report the test result instead.`,
+        `Store art: build a 512 × 512 icon and a 1920 × 1080 16:9 image from the game cover (${gameUrl}/play/assets/cover.png or the cover listed by openmotion_game_get), with the game name on the 16:9 image and no other slogans; the description comes from the game metadata (zh-CN first). If you cannot render images, ask the user to download the store art from the publish panel and tell you where it is.`,
         'Agree the scope once (new game name and category, or the existing app ID), then dry-run and run each write without asking again. Never handle the user\'s codes or tokens, never accept TapTap agreements, never answer qualification facts and never submit for review for the user. Finish by reporting what TapTap returned and what is still missing, exactly as analyze-status returns it.',
       ].join('\n'),
       mode: 'game',
       newChat: !session.chatId,
       autoSend: true,
-      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+      // The panel may reopen outside its conversation (game library, standalone preview): go back to it.
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
+      // From a standalone preview (no conversation) the new conversation is created with the game in it, so the
+      // preview and the publish panel stay beside the Agent's steps.
+      ...(!session.chatId && session.artifact ? { initialArtifact: { ...session.artifact, id: session.artifactId }, title: session.gameTitle } : {}),
     });
   },
   /** On-demand Agent help for a manual console step when the user explicitly requests assistance. */
@@ -729,7 +752,7 @@ export const gamePublishActions = {
       mode: 'game',
       newChat: !session.chatId,
       autoSend: true,
-      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
     });
   },
   /**
@@ -1100,7 +1123,7 @@ export const gamePublishActions = {
       mode: 'game',
       newChat: !session.chatId,
       autoSend: true,
-      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
     });
   },
   async createWechatPreview(artifactId: string): Promise<boolean> {

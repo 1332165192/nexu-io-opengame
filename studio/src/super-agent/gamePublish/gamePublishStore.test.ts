@@ -456,6 +456,7 @@ describe('gamePublishStore', () => {
     expect(payload.prompt).toContain('TapTap');
     expect(payload.hiddenInstructions).toContain('references/taptap-h5-publish.md');
     expect(payload.hiddenInstructions).toContain(`/motion-api/games/${input.gameId}/export`);
+    expect(payload.hiddenInstructions).toContain(`Studio play URL at ${location.origin}/motion-api/games/${input.gameId}/play/`);
     expect(payload.hiddenInstructions).toContain('install the official @taptap/cli automatically');
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
     expect(payload.hiddenInstructions).toContain('never submit for review');
@@ -465,6 +466,30 @@ describe('gamePublishStore', () => {
     // Choosing TapTap again hands off again, so a send that failed can be retried from the card.
     gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
     expect(handoff).toHaveBeenCalledTimes(2);
+    await settle();
+  });
+
+  it('starts a conversation that holds the game when TapTap is chosen from a standalone preview', async () => {
+    const artifact = { id: input.artifactId, kind: 'game-project' as const, title: 'Coin Jar', projectId: input.gameId };
+    gamePublishActions.open({ ...input, chatId: null, artifact });
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    expect(handoff).toHaveBeenCalledTimes(1);
+    expect(handoff).toHaveBeenCalledWith(expect.objectContaining({
+      newChat: true,
+      autoSend: true,
+      initialArtifact: expect.objectContaining({ id: input.artifactId, kind: 'game-project', projectId: input.gameId }),
+      title: input.gameTitle,
+    }));
+    expect((handoff.mock.calls[0][0] as { existingChatId?: string }).existingChatId).toBeUndefined();
+
+    // The pane binds the conversation it created; the next handoff goes there without creating another.
+    gamePublishActions.bindChat(input.artifactId, 'chat-new');
+    gamePublishActions.bindChat(input.artifactId, 'chat-other');
+    expect(gamePublishSessionFor(input.artifactId)?.chatId).toBe('chat-new');
+    gamePublishActions.showList(input.artifactId);
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    expect(handoff.mock.calls[1][0]).toMatchObject({ existingChatId: 'chat-new', newChat: false });
+    expect((handoff.mock.calls[1][0] as { initialArtifact?: unknown }).initialArtifact).toBeUndefined();
     await settle();
   });
 
@@ -605,13 +630,24 @@ describe('gamePublishStore', () => {
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ open: true, view: 'step', platformId: 'douyin' });
   });
 
+  it('forgets a deleted conversation so the next handoff starts a new one with the game', () => {
+    gamePublishActions.open(input);
+    gamePublishActions.open({ ...input, chatId: null });
+    expect(gamePublishSessionFor(input.artifactId)?.chatId).toBe(input.chatId);
+    gamePublishActions.unbindChat(input.chatId!);
+    expect(gamePublishSessionFor(input.artifactId)?.chatId).toBeNull();
+    gamePublishActions.choose(input.artifactId, 'taptap');
+    expect((handoff.mock.calls.at(-1)![0] as { existingChatId?: string; newChat: boolean })).toMatchObject({ newChat: true });
+    expect((handoff.mock.calls.at(-1)![0] as { existingChatId?: string }).existingChatId).toBeUndefined();
+  });
+
   it('completes Douyin in the panel alone after opening the same game without its previous chat', async () => {
     publish.mockRejectedValueOnce(new Error('OpenDesign unavailable'));
     gamePublishActions.open(input);
     gamePublishActions.close(input.artifactId);
     gamePublishActions.open({ ...input, chatId: null });
     gamePublishActions.choose(input.artifactId, 'douyin-minigame');
-    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ open: true, chatId: null, view: 'step', stepIndex: 0, linkPublishing: true });
+    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ open: true, chatId: input.chatId, view: 'step', stepIndex: 0, linkPublishing: true });
     await settle();
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ view: 'step', stepIndex: 0, linkError: { message: 'OpenDesign unavailable' } });
     gamePublishActions.completeStep(input.artifactId);

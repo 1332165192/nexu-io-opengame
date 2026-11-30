@@ -10,9 +10,9 @@ import { verificationBinaries } from '../scripts/verify-export.ts';
 import { Phase1Service } from '../phase1.ts';
 import { OpenDesignAccount } from '../gateway/account.ts';
 import { readCappedBytes } from '../gateway/network.ts';
-import { productionApi } from '../gateway/opendesign.ts';
+import { cloudSpatialCatalog, productionApi } from '../gateway/opendesign.ts';
 import { gatewayFor } from '../gateway/service.ts';
-import { clearOpenDesign3dDiscoveryCache, normalizeTripoAnimation } from '../gateway/opendesign-3d.ts';
+import { clearOpenDesign3dDiscoveryCache, discoverOpenDesign3d, discoverOpenDesignSpatial, normalizeTripoAnimation } from '../gateway/opendesign-3d.ts';
 import {
   capabilityRun,
   registerCapabilityQuoteEstimator,
@@ -2010,19 +2010,17 @@ test('direct account sound-effects discovers via control-key probe, enforces 450
       const models = await account.models(true);
       assert.ok(models.some(m => m.id === 'account:elevenlabs-sound-v3' && m.kind === 'audio' && m.mode === 'text-to-audio'));
 
-      // >450-char prompt must fail before submitting any direct account SFX request.
-      const tooLong = await api.call('openmotion_capability_run', {
-        action: 'run',
-        requestId: 'acct-sfx-too-long',
-        capabilityId: 'sound-effects',
-        model: 'account:elevenlabs-sound-v3',
-        prompt: 'x'.repeat(451),
-      });
-      await gateway.tick();
-      await Promise.all([...gateway.active.values()].map(task => task.done));
-      const failedState = await api.call('openmotion_job_manage', { action: 'status', jobId: tooLong.job.id });
-      assert.equal(failedState.job.state, 'failed');
-      assert.match(failedState.job.error ?? '', /450/);
+      // >450-char prompt must reject pre-queue with OPTIONS_INVALID before creating or submitting any account SFX job.
+      await assert.rejects(
+        () => api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'acct-sfx-too-long',
+          capabilityId: 'sound-effects',
+          model: 'account:elevenlabs-sound-v3',
+          prompt: 'x'.repeat(451),
+        }),
+        /450/,
+      );
       assert.equal(sfxPosts.length, 0);
 
       // Valid prompt posts expected payload, polls /audio/tasks/{id}, and completes cleanly.
@@ -2389,3 +2387,117 @@ test('capability discovery and execution unlock live AMR-entitled account models
       await gateway.close();
     }
   }));
+
+test('cloudSpatialCatalog excludes disabled 3D and world models', async () => {
+  const fetcher = (async () => Response.json({
+    models: [
+      { model: 'tripo-3.0', kind: '3d_generations', enabled: false },
+      { model: 'tripo-3.1', kind: '3d_generations', enabled: true },
+      { model: 'worldlabs-atlas', kind: 'world_generations', enabled: false },
+      { model: 'worldlabs-atlas-pro', kind: 'world_generations' },
+    ],
+  })) as typeof fetch;
+
+  const catalog = await cloudSpatialCatalog(productionApi, 'test-token', fetcher);
+  assert.deepEqual(catalog.models3d.map(m => m.modelId), ['tripo-3.1']);
+  assert.deepEqual(catalog.modelsWorld.map(m => m.modelId), ['worldlabs-atlas-pro']);
+});
+
+test('spatial discovery cache is scoped to active credentials and drops stale results on account switch or sign-out', () => fixture(async store => {
+  clearOpenDesign3dDiscoveryCache();
+  const seenAuthHeaders: string[] = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const auth = new Headers(init?.headers).get('authorization') ?? '';
+    seenAuthHeaders.push(auth);
+    if (url.endsWith('/api/v1/billing/summary')) {
+      return Response.json({ membershipTier: auth.includes('key-a') ? 'pro' : 'free', balanceUsd: '10.00' });
+    }
+    if (url.includes('/api/v1/media/models')) {
+      if (auth === 'Bearer key-a') {
+        return Response.json({
+          models: [
+            { model: 'tripo-3.0', kind: '3d_generations', enabled: true },
+            { model: 'worldlabs-atlas', kind: 'world_generations', enabled: true },
+          ],
+        });
+      }
+      return Response.json({ models: [] });
+    }
+    return new Response(`unexpected ${url}`, { status: 404 });
+  }) as typeof fetch;
+
+  const gateway = gatewayFor(store);
+  gateway.options.fetcher = fetcher;
+  const account = gateway.account = new OpenDesignAccount(store.directory, {
+    fetcher,
+    run: async args => {
+      if (args[0] === 'model') return JSON.stringify({ source: 'remote', data: [{ id: 'language-one' }] });
+      return '{}';
+    },
+  });
+
+  await mkdir(account.home, { recursive: true });
+  const writeAccountProfile = async (sessionId: string, controlKey: string, keyId: string) => {
+    await writeFile(path.join(account.root, 'session.json'), JSON.stringify({ id: sessionId }));
+    await writeFile(path.join(account.root, 'models.json'), '[]');
+    await writeFile(path.join(account.home, 'config.json'), JSON.stringify({
+      profiles: {
+        prod: {
+          apiUrl: productionApi,
+          user: { id: `${sessionId}-user` },
+          controlKey,
+          controlKeyId: keyId,
+          runtimeKey: `${controlKey}-runtime`,
+        },
+      },
+    }));
+  };
+
+  try {
+    let statusCalls = 0;
+    const origStatus = gateway.status.bind(gateway);
+    gateway.status = (async (...args: Parameters<typeof gateway.status>) => {
+      statusCalls += 1;
+      return origStatus(...args);
+    }) as typeof gateway.status;
+
+    await writeAccountProfile('session-a', 'key-a', 'key-id-a');
+    const first = await discoverOpenDesignSpatial(store, false);
+    assert.equal(first.live3d.available, true);
+    assert.equal(first.liveWorld.available, true);
+
+    // Cache hit must not re-run aggregate gateway.status() or re-fetch /api/v1/media/models.
+    const statusCallsAfterFirst = statusCalls;
+    const authCountAfterFirst = seenAuthHeaders.length;
+    const cachedHit = await discoverOpenDesignSpatial(store, false);
+    assert.equal(cachedHit.live3d.available, true);
+    assert.equal(cachedHit.liveWorld.available, true);
+    assert.equal(statusCalls, statusCallsAfterFirst);
+    assert.equal(seenAuthHeaders.length, authCountAfterFirst);
+
+    // Switch to account B without clearing the discovery cache; must not reuse account A's 60s cache
+    // and must evict account A's cached endpoint/key from the map.
+    await writeAccountProfile('session-b', 'key-b', 'key-id-b');
+    const switched = await discoverOpenDesignSpatial(store, false);
+    assert.equal(switched.live3d.available, false);
+    assert.equal(switched.liveWorld.available, false);
+
+    // Switching back to account A must re-probe rather than hitting a retained entry for account A.
+    const authCountBeforeReturn = seenAuthHeaders.length;
+    await writeAccountProfile('session-a', 'key-a', 'key-id-a');
+    const returned = await discoverOpenDesignSpatial(store, false);
+    assert.equal(returned.live3d.available, true);
+    assert.ok(seenAuthHeaders.slice(authCountBeforeReturn).includes('Bearer key-a'));
+
+    // Sign out without clearing the discovery cache; must immediately report unavailable.
+    await writeFile(path.join(account.home, 'config.json'), JSON.stringify({ profiles: {} }));
+    const signedOut = await discoverOpenDesign3d(store, false);
+    assert.equal(signedOut.available, false);
+    assert.ok(seenAuthHeaders.includes('Bearer key-a'));
+    assert.ok(seenAuthHeaders.includes('Bearer key-b'));
+  } finally {
+    clearOpenDesign3dDiscoveryCache();
+    await gateway.close();
+  }
+}));

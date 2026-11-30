@@ -18,6 +18,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData';
 import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
+import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
 import {
   bundledGames,
@@ -28,6 +29,7 @@ import {
   genreCovers,
   genreHomeCovers,
   genreLabels,
+  isMarketGame,
   isTopEarningGame,
   TOP_EARNING_TAG,
 } from '../motion/game/gameCatalog';
@@ -69,6 +71,7 @@ import {
 } from './ModeComposerControls';
 import { resourceDisplaySubtitle, resourceDisplayTitle, resourceIcon, resourceKey, type ResourceCategoryTab } from './ResourcePickerDialog';
 import { fetchWorkspaceResources } from './superAgentClient';
+import { PublishTargets } from './PublishTargets';
 
 function preconnectGame(game: GameCard) {
   if (!game.external?.embeddable) return;
@@ -1061,7 +1064,7 @@ export function ModeResourceShowcase({
   };
 
   const publishedGameTemplates = useMemo(
-    () => gameCatalog.filter(g => g.source !== 'mine' && g.status === 'published'),
+    () => gameCatalog.filter(isMarketGame),
     [gameCatalog],
   );
   // The hero follows the money-making option; a community template no longer flips it (see isPlayableAd). While a built-in template is attached the option does not apply, so the hero keeps
@@ -1227,6 +1230,7 @@ export function ModeResourceShowcase({
         const portraitCount = publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
           { id: 'all', label: 'All games', count: publishedGameTemplates.length },
+          { id: 'leaderboard', label: 'Leaderboards' },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
           ...gameGenres.map(g => ({
@@ -1285,7 +1289,7 @@ export function ModeResourceShowcase({
   // Reset active tab when switching mode.
   useEffect(() => {
     if (mode.id !== 'design' && !isVideoMode) {
-      setActiveFilter(filters[0]?.id ?? 'all');
+      setActiveFilter(mode.id === 'game' ? 'all' : filters[0]?.id ?? 'all');
     }
     setActiveSkillCategory('all');
     setDesignQuery('');
@@ -1525,7 +1529,7 @@ export function ModeResourceShowcase({
   const showGameCards = mode.id === 'game' && activeFilter !== 'brand-kit';
 
   const filteredGames = useMemo<GameCard[]>(() => {
-    if (!showGameCards) return [];
+    if (!showGameCards || activeFilter === 'leaderboard') return [];
     const needle = gameQuery.trim();
     const base = activeFilter === 'mine'
       ? myGames
@@ -1944,6 +1948,7 @@ export function ModeResourceShowcase({
       </div>
       <div className="om-sa-mode-composer-group">
         {composer}
+        {mode.id === 'game' && <PublishTargets />}
         {mode.id !== 'game' && (
         <div className="om-sa-mode-ideas" data-composer-source>
           {mode.id === 'design' ? (
@@ -2009,7 +2014,7 @@ export function ModeResourceShowcase({
                 role="tab"
                 aria-selected={activeFilter === id}
                 data-active={activeFilter === id || undefined}
-                data-featured={id === 'top-earning' || undefined}
+                data-featured={id === 'top-earning' || id === 'leaderboard' || undefined}
                 className="om-sa-showcase-tab"
                 onClick={() => {
                   setActiveFilter(id);
@@ -2049,7 +2054,8 @@ export function ModeResourceShowcase({
                   }
                 }}
               >
-                {id === 'top-earning' && <RemixIcon name="sparkling-fill" size={12} />}
+                {id === 'top-earning' && <RemixIcon name="money-cny-circle-fill" size={14} />}
+                {id === 'leaderboard' && <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>}
                 <span>{id === 'top-earning' ? TOP_EARNING_TAG : t(label)}</span>
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
@@ -2100,7 +2106,7 @@ export function ModeResourceShowcase({
                   value={gameQuery}
                   placeholder={t('Search')}
                   aria-label={t('Search games')}
-                  onChange={event => setGameQuery(event.target.value)}
+                  onChange={event => { setGameQuery(event.target.value); if (activeFilter === 'leaderboard') setActiveFilter('all'); }}
                 />
                 {gameQuery && (
                   <IconButton
@@ -2117,7 +2123,7 @@ export function ModeResourceShowcase({
                   <Select
                     label={t('Sort')}
                     value={gameSort}
-                    onCommit={next => setGameSort(next as GameSort)}
+                    onCommit={next => { setGameSort(next as GameSort); if (activeFilter === 'leaderboard') setActiveFilter('all'); }}
                     options={[
                       { value: 'relevance', label: t('Default sort') },
                       { value: 'plays', label: t('Most played') },
@@ -2197,7 +2203,9 @@ export function ModeResourceShowcase({
           </div>
         )}
 
-        {visibleGames ? (
+        {mode.id === 'game' && activeFilter === 'leaderboard' ? (
+          <GameLeaderboards games={publishedGameTemplates} getTitle={game => localizedGameTitle(game, locale)} onOpen={playShowcaseGame} />
+        ) : visibleGames ? (
           visibleGames.length === 0 ? (
             <div className="om-sa-showcase-empty">
               <p className="om-muted">{t('No matching games')}</p>
