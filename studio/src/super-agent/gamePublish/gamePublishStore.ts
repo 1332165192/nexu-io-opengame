@@ -8,6 +8,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, type GamePackageResult, type GamePackageTarget } from './gamePackage';
+import { buildTaptapStoreArt } from './taptapStoreArt';
 import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
 import { gamePublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
@@ -492,8 +493,9 @@ export const gamePublishActions = {
     const step = platform?.steps[session?.stepIndex ?? 0];
     if (!session || !platform || !step?.packageTarget) return;
     if (session.package?.state === 'building' || session.package?.state === 'adapting') return;
-    const allowAutoFix = options?.allowAutoFix ?? true;
     const target = step.packageTarget;
+    // Store art is built from the cover and metadata; changing game files cannot fix its checks.
+    const allowAutoFix = target !== 'taptap-store' && (options?.allowAutoFix ?? true);
     const run = platformRuns.get(artifactId);
     const isCurrent = () => platformRuns.get(artifactId) === run;
     update(artifactId, {
@@ -605,7 +607,9 @@ export const gamePublishActions = {
           orientation: session.orientation,
           buttonText: 'Download',
         })
-        : await buildPlatformPackage(session.gameId, target, slug);
+        : target === 'taptap-store'
+          ? await buildTaptapStoreArt({ gameId: session.gameId, gameTitle: session.gameTitle, orientation: session.orientation, locale: readLocale(), slug })
+          : await buildPlatformPackage(session.gameId, target, slug, fetch, { orientation: session.orientation });
       if (!isCurrent()) return;
       const failedChecks = result.checks.filter(check => check.tone === 'fail');
       if (failedChecks.length > 0) {

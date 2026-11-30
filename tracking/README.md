@@ -730,6 +730,12 @@ popover reports `surface_view` (`area=entitlement_gate`, `element=gate_card`) wi
 games, `cloud_share_signin` for other targets) and forwards `hookId` + `entryId` into `POST /api/settings/account/login`
 so `account_sign_in_result` joins 1:1 with the triggering click. URLs and titles are never sent.
 
+The game publish wizard (platform tiles beside the game preview) reports `ui_click` (`page_name=creative_studio`,
+`area=game_publish`, `studio_id=game`) with `publish_platform` (`wechat`, `douyin-minigame`, `qq`, `taptap`,
+`xiaohongshu`, `douyin`, `itch`, `telegram`, `playable-ad`): `element=choose_platform` when a platform tile is picked,
+`download_package` when a built package or store art is downloaded, and `open_platform_link` when a console or documentation
+link in the publish step controls is opened (links inside Agent replies are not counted). Platform results (review passed, live) stay in the platform consoles and are never reported.
+
 ### Login & monetization touchpoint attribution (`hook_id` + `entry_id`)
 
 All plugin login and upgrade touchpoints share the closed `entitlementHookIds` enum (`hook_id`) and a per-click UUID

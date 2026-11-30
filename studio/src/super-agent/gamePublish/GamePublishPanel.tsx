@@ -13,6 +13,7 @@ import { PlatformIcon } from '../../../../packages/design-system/react/PlatformI
 import { CompactLink, WechatProgress } from './WechatProgress';
 import { PlatformStepFlow } from './PlatformStepControls';
 import { useOpenDesignPublishSignIn } from './useOpenDesignPublishSignIn';
+import { reportGamePublishClick } from './gamePublishTracking';
 import './gamePublish.css';
 
 type Notify = (message: string, tone?: 'info' | 'error') => void;
@@ -75,6 +76,7 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
       ]}
       onChange={id => {
         if (!id) return;
+        reportGamePublishClick('choose_platform', id);
         const options = !account && !accountError ? { deferLink: true } : { signedIn: account?.state === 'signed-in' };
         gamePublishActions.choose(artifactId, id, options);
       }}

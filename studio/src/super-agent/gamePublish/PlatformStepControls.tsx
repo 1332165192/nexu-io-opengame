@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { gamePublishDevTool } from './devTools';
 import { downloadPackage, formatBytes, type GamePackageCheck } from './gamePackage';
+import { reportGamePublishClick } from './gamePublishTracking';
 import { copyGamePublishLink, gamePublishActions, stepBlocked, useGamePublishSession, type GamePublishSession } from './gamePublishStore';
 import { PLAYABLE_NETWORKS, playableNetwork } from './playableNetworks';
 import { gamePublishPlatform, type GamePublishPlatform, type GamePublishStep } from './platforms';
@@ -331,7 +332,7 @@ function ActiveStepCard({ session, platform, step, stepIndex, onNotify }: {
       {secondaryLinks.length > 0 && (
         <div className="om-gp-links">
           {secondaryLinks.map(link => (
-            <a key={link.label} className="om-gp-doc-link" href={link.href} target="_blank" rel="noopener noreferrer">
+            <a key={link.label} className="om-gp-doc-link" href={link.href} target="_blank" rel="noopener noreferrer" onClick={() => reportGamePublishClick('open_platform_link', platform.id)}>
               <span>{t(link.label)}</span>
               <RemixIcon name="external-link-line" size={12} />
             </a>
@@ -352,6 +353,7 @@ function ActiveStepCard({ session, platform, step, stepIndex, onNotify }: {
                 href={primaryLink.href}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => reportGamePublishClick('open_platform_link', platform.id)}
               >
                 <span>{t(primaryLink.label)}</span>
                 <RemixIcon name="external-link-line" size={14} />
@@ -532,6 +534,7 @@ function PackageStepBody({ session, platform, stepRef }: {
             className="om-gp-primary om-gp-btn-full"
             onClick={() => {
               downloadPackage(result);
+              reportGamePublishClick('download_package', session.platformId);
               gamePublishActions.completeStep(session.artifactId, stepRef);
             }}
           >
@@ -554,6 +557,7 @@ function PackageStepBody({ session, platform, stepRef }: {
           className="om-gp-primary om-gp-btn-full"
           onClick={() => {
             downloadPackage(result);
+            reportGamePublishClick('download_package', session.platformId);
             gamePublishActions.completeStep(session.artifactId, stepRef);
           }}
         >
