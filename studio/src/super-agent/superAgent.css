@@ -2113,6 +2113,7 @@
   border-radius: 999px;
   font-weight: var(--motion-weight-medium);
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .om-sa-model-trigger-sub[data-tone='reasoning'] {
@@ -6267,25 +6268,39 @@
   font-weight: var(--motion-weight-semibold);
 }
 
+/* Featured tabs (Leaderboards, TOP赚钱) stand out through colored text only; a fill means selected, so an unselected
+   featured tab must not look selected. */
 .om-sa-showcase-tab[data-featured] {
-  background: color-mix(in srgb, var(--motion-warning) 16%, transparent);
+  background: transparent;
   color: var(--motion-warning);
-  border: 1px solid color-mix(in srgb, var(--motion-warning) 36%, transparent);
   font-weight: var(--motion-weight-semibold);
 }
 
 .om-sa-showcase-tab[data-featured]:hover,
 :root[data-motion-ui][data-motion-studio] .om-sa-showcase-tab[data-featured]:not([data-active]):is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--motion-warning) 24%, transparent);
+  background: color-mix(in srgb, var(--motion-warning) 12%, transparent);
   color: var(--motion-warning);
 }
 
 .om-sa-showcase-tab[data-featured][data-active],
 :root[data-motion-ui][data-motion-studio] .om-sa-showcase-tab[data-featured][data-active]:is(:hover, :focus-visible) {
   background: linear-gradient(135deg, var(--motion-warning), var(--motion-danger));
-  border-color: transparent;
   color: var(--motion-bg);
   box-shadow: var(--motion-shadow-sm);
+}
+
+/* Ranking icon: three bars with a small sparkle in the top corner. */
+.om-sa-tab-rank-icon {
+  position: relative;
+  display: inline-grid;
+  width: 15px;
+  height: 15px;
+}
+
+.om-sa-tab-rank-icon > svg:last-child {
+  position: absolute;
+  top: -2px;
+  left: -2px;
 }
 
 .om-sa-showcase-tab[data-featured] .om-sa-tab-count {
@@ -6562,6 +6577,11 @@
   white-space: nowrap;
   flex: 0 1 auto;
   overflow: hidden;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.om-sa-active-mode-pill:has(.om-sa-mode-select:not(:disabled)):is(:hover, :has([aria-expanded='true'])) {
+  background: color-mix(in srgb, var(--motion-accent) 16%, transparent);
 }
 
 :root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select {
@@ -6572,7 +6592,7 @@
   height: 100%;
   min-height: 0;
   padding-inline: var(--motion-space-10) var(--motion-space-2);
-  gap: var(--motion-space-6);
+  gap: var(--motion-space-4);
   border: 0;
   border-radius: var(--motion-radius-full);
   background: transparent;
@@ -6590,8 +6610,32 @@
   outline: 1px solid var(--motion-focus);
 }
 
-.om-sa-active-mode-pill .om-sa-mode-select > [aria-hidden='true'] {
-  display: none;
+:root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select > [aria-hidden='true'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select [data-select-arrow] {
+  color: currentColor;
+  opacity: 0.72;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select:is(:hover, [aria-expanded='true']) [data-select-arrow] {
+  opacity: 1;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select[aria-expanded='true'] [data-select-arrow] {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .om-sa-active-mode-pill,
+  :root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select [data-select-arrow] {
+    transition: none;
+  }
 }
 
 .om-sa-mode-select:disabled {
@@ -7228,7 +7272,7 @@
     max-width: 118px;
   }
 
-  .om-sa-model-trigger-sub {
+  .om-sa-model-trigger-sub:not([data-tone='reasoning']) {
     display: none;
   }
 }
@@ -7288,7 +7332,7 @@
   }
 
   .om-sa-active-mode-pill {
-    max-width: 120px;
+    max-width: 156px;
   }
 
   .om-sa-model-trigger:not(.om-sa-mode-param-trigger) {
@@ -7361,12 +7405,16 @@
 
 @container sa-stream (max-width: 380px) {
   .om-sa-active-mode-pill {
-    max-width: 96px;
+    max-width: 124px;
   }
 
   :root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select {
     padding-inline: var(--motion-space-8) var(--motion-space-2);
     gap: var(--motion-space-4);
+  }
+
+  :root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select .om-select-icon {
+    display: none;
   }
 
   .om-sa-model-trigger-name {
@@ -13403,6 +13451,8 @@
   }
   .om-sa-mode-hero:has(.om-sa-game-stage) > .om-sa-game-genre-strip {
     width: 100%;
+    /* Three columns only on narrow panes; cap the width so each genre card stays close to its desktop size. */
+    max-width: 432px;
     margin-top: var(--motion-space-4);
     padding: var(--motion-space-10) var(--motion-space-12);
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -13410,6 +13460,14 @@
   }
   .om-sa-mode-hero:has(.om-sa-game-stage) .om-sa-game-genre-art {
     max-width: none;
+  }
+}
+
+/* Mid-width panes still fit all six genres in one row, so keep the desktop strip instead of three oversized columns. */
+@container sa-stream (min-width: 600px) and (max-width: 820px) {
+  .om-sa-mode-hero:has(.om-sa-game-stage) > .om-sa-game-genre-strip {
+    max-width: 780px;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 

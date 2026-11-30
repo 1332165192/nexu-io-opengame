@@ -37,7 +37,7 @@ import { useToast } from '../hooks/useToast';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
-import { consumeSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
+import { consumeSuperAgentHandoff, holdSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
@@ -48,7 +48,7 @@ import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
 import { savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
 import { ConversationSidebar } from './ConversationSidebar';
-import { gamePublishActions } from './gamePublish/gamePublishStore';
+import { gamePublishActions, gamePublishSessionFor } from './gamePublish/gamePublishStore';
 import { useReadTaskResults } from './useReadTaskResults';
 import type { ComposerCommandId } from './ComposerMentionMenu';
 import { ConversationStream, type AgentSelection } from './ConversationStream';
@@ -327,7 +327,7 @@ export function SuperAgentWorkspace({
   requestedGameId?: string | null;
   onBack?: () => void;
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
-  onChatIdChange: (id: string | null, replace?: boolean) => void;
+  onChatIdChange: (id: string | null, replace?: boolean, mode?: SuperAgentCreationModeId | null) => void;
   onOpenDesignProject: (projectId: string) => void;
   onOpenMotionProject: (projectId: string) => void;
   onOpenGameStudio?: (gameId?: string) => void;
@@ -428,9 +428,16 @@ export function SuperAgentWorkspace({
   useEffect(() => {
     if (previousHomeVisit.current === homeVisit) return;
     previousHomeVisit.current = homeVisit;
+    setDraftSeed(null);
     setViewerOpen(false);
     setViewerExpanded(false);
   }, [homeVisit]);
+  // Clear a one-shot mode seed once the route owns that mode so later Browser Back to `/agent` resets to CreationHome.
+  useEffect(() => {
+    if (draftSeed?.mode && requestedMode === draftSeed.mode) {
+      setDraftSeed(null);
+    }
+  }, [draftSeed, requestedMode]);
   const viewerPaneId = useId();
   const [viewerWidth, setViewerWidth] = useState<number | null>(null);
   const [viewerHeight, setViewerHeight] = useState<number | null>(null);
@@ -475,6 +482,18 @@ export function SuperAgentWorkspace({
   const presentedChat = useMemo(() => activeChat && chatArtifacts.artifacts !== activeChat.artifacts
     ? { ...activeChat, artifacts: chatArtifacts.artifacts }
     : activeChat, [activeChat, chatArtifacts]);
+  // A publish run started from a standalone preview hands off to a new conversation created with the game in it. Once
+  // that conversation really holds the game (not merely shows it as a preview), keep the run there so later Agent
+  // handoffs reuse it instead of creating another conversation.
+  useEffect(() => {
+    const id = activeChat?.id;
+    if (!id) return;
+    for (const artifact of chatArtifacts.artifacts) {
+      if (artifact.kind !== 'game-project') continue;
+      const publish = gamePublishSessionFor(artifact.id);
+      if (publish && !publish.chatId) gamePublishActions.bindChat(artifact.id, id);
+    }
+  }, [activeChat?.id, chatArtifacts.artifacts]);
   const viewerArtifacts = useMemo(() => {
     if (!previewArtifacts.length) return chatArtifacts.artifacts;
     const existingIds = new Set(chatArtifacts.artifacts.map(item => item.id));
@@ -979,9 +998,15 @@ export function SuperAgentWorkspace({
     if (!payload) return;
     const seq = ++handoffSeqRef.current;
     if (payload.existingChatId) {
-      if (payload.autoSend && payload.existingChatId === chatId) {
-        setPendingAutoSends(current => [...current, { id: seq, payload }]);
+      // A publish panel opened outside its conversation (a standalone preview): go there first.
+      if (payload.existingChatId !== chatId) {
+        if (payload.openExistingChat) {
+          holdSuperAgentHandoff(payload);
+          onChatIdChange(payload.existingChatId);
+        }
+        return;
       }
+      if (payload.autoSend) setPendingAutoSends(current => [...current, { id: seq, payload }]);
       return;
     }
     const mergedAttachments = (() => {
@@ -1051,7 +1076,7 @@ export function SuperAgentWorkspace({
     window.history.replaceState(window.history.state, '', withoutSuperAgentPromptLink(window.location.href));
     // A prompt link always starts a new chat: leave any routed conversation first
     // so its in-flight load is cancelled and cannot reclaim the composer.
-    if (chatId) onChatIdChange(null, true);
+    if (chatId) onChatIdChange(null, true, link.mode ?? null);
     queueSuperAgentHandoff(link);
   }, [active, chatId, onChatIdChange]);
   useEffect(() => {
@@ -1107,9 +1132,9 @@ export function SuperAgentWorkspace({
     setViewerOpen(false);
     setViewerExpanded(false);
     lastArtifactStateRef.current = { chatId: null, sig: '', artifactIds: [], presentedById: {} };
-    setDraftSeed({ id: ++handoffSeqRef.current, text: '' });
-    if (chatId !== null || requestedMode) {
-      onChatIdChange(null);
+    setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game' });
+    if (chatId !== null || requestedMode !== 'game') {
+      onChatIdChange(null, false, 'game');
     }
     if (sidebarAsDrawer) setSidebarOpen(false);
   };
@@ -1148,9 +1173,11 @@ export function SuperAgentWorkspace({
         }
       }
       await deleteSuperAgentChat(id);
+      gamePublishActions.unbindChat(id);
       setConversations(prev => prev.filter(item => item.id !== id));
       if (chatId === id) {
-        onChatIdChange(null, true);
+        setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game' });
+        onChatIdChange(null, true, 'game');
       }
       showToast(t('Conversation deleted'), 'info', 'feedback');
     } catch (error) {
@@ -2081,6 +2108,8 @@ export function SuperAgentWorkspace({
       && runtimesDir.runtimes.some(item => item.status === 'online'),
     );
     if (needsAgentSync || needsRuntimeSync) return;
+    // The routed conversation is still loading: wait for it instead of dropping the task.
+    if (existingChatId && chatId === existingChatId && activeChat?.id !== existingChatId) return;
     if (dispatchedHandoffIdsRef.current.has(pendingAutoSend.id)) return;
     dispatchedHandoffIdsRef.current.add(pendingAutoSend.id);
     setPendingAutoSends(current => current.filter(entry => entry.id !== pendingAutoSend.id));
@@ -2517,7 +2546,10 @@ export function SuperAgentWorkspace({
             permissionMode={permissionMode}
             followUpBehavior={followUpBehavior}
             onBack={onBack}
-            onChangeRequestedMode={onChangeRequestedMode}
+            onChangeRequestedMode={mode => {
+              setDraftSeed(null);
+              onChangeRequestedMode?.(mode);
+            }}
             onPlayGame={game => void handlePlayGame(game)}
             onDeployGame={game => void handleDeployGame(game)}
             onRemixGame={handleRemixGame}

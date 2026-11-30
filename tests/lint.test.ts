@@ -64,3 +64,27 @@ test('post-render diagnostics inspect the selected entry under the renderer CLI 
   const findings = await diagnoseFailedRender(pluginRoot, directory, 'scenes/scene.html');
   assert.ok(findings.some(item => item.code === 'root_missing_dimensions' && item.file === 'scenes/scene.html'));
 }));
+
+test('a single missing font declaration is repaired only with a matching imported face in the export copy', () => fixture(async store => {
+  const source = store.projectDirectory;
+  const file = path.join(source, 'index.html');
+  const { mkdir, copyFile, writeFile } = await import('node:fs/promises');
+  const { repairSnapshotFont } = await import('../shared/export-font-repair.ts');
+  const original = (await readFile(file, 'utf8')).replace('</head>', '<style>p{font-family:Orbitron}</style></head>');
+  await writeFile(file, original);
+  const job = await store.requestExport((await store.get()).revision);
+  const snapshot = store.snapshotDirectory(job.id);
+  const fontPath = 'assets/fonts/12345678-1234-1234-1234-123456789abc.ttf';
+  await mkdir(path.join(snapshot, 'assets/fonts'), { recursive: true });
+  await copyFile(new URL('./fixtures/fonts/orbitron.ttf', import.meta.url), path.join(snapshot, fontPath));
+  const index = path.join(snapshot, 'motion-assets.json');
+  const record = { path: fontPath, font: { family: 'Orbitron' } };
+  const lint = await inspectProject(pluginRoot, snapshot, 'lint');
+  assert.equal(lint.exitCode, 1);
+  await writeFile(index, JSON.stringify([record, record]));
+  assert.equal(await repairSnapshotFont(pluginRoot, snapshot, lint.result.findings), false);
+  await writeFile(index, JSON.stringify([record]));
+  assert.equal(await repairSnapshotFont(pluginRoot, snapshot, lint.result.findings), true);
+  assert.equal((await inspectProject(pluginRoot, snapshot, 'lint')).exitCode, 0);
+  assert.equal(await readFile(file, 'utf8'), original);
+}));

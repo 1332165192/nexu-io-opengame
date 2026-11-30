@@ -20,7 +20,7 @@ import { DEFAULT_MODE_COMPOSER_OPTIONS, getModeComposerPlaceholder } from './Mod
 import { SUPER_AGENT_MODES } from './ModeResourceShowcase';
 import { ConversationStream } from './ConversationStream';
 import { ArtifactBrowserPane } from './ArtifactBrowserPane';
-import { resetGamePublishStore } from './gamePublish/gamePublishStore';
+import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from './gamePublish/gamePublishStore';
 import { clearSuperAgentCache, peekCachedSuperAgentChat } from './superAgentClient';
 import { designClient } from '../design/designClient';
 import { setClientCacheOverrideForTest } from '../utils/clientCacheMode';
@@ -2164,6 +2164,64 @@ it('dispatches existing-chat handoffs only to the matching loaded conversation',
   expect(onChatIdChange).not.toHaveBeenCalled();
 });
 
+it('binds a standalone publish session to the conversation holding the game and routes TapTap back to it', async () => {
+  clearSuperAgentCache();
+  resetGamePublishStore();
+  const gameArtifact: SuperAgentArtifact = {
+    id: 'taptap-game-artifact', kind: 'game-project', projectId: 'taptap-game',
+    title: 'Mahjong', url: '/motion-api/games/taptap-game/play/index.html', createdAt: 1000, updatedAt: 1000,
+  };
+  const chat: SuperAgentChat = {
+    ...sampleChat, title: 'Mahjong conversation', intent: 'game', state: 'idle', approvals: [],
+    artifacts: [gameArtifact], activeArtifactId: gameArtifact.id,
+  };
+  const chatPath = `${SUPER_AGENT_API}/chats`;
+  const onChatIdChange = vi.fn();
+  const postToChat = vi.fn();
+  const fallbackFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith(chatPath) && init?.method === 'POST') {
+      postToChat(url, JSON.parse(String(init.body)));
+      return Response.json({ conversation: chat });
+    }
+    if (url === `${chatPath}/${CHAT_ID}`) return Response.json({ conversation: chat });
+    return fallbackFetch(input, init);
+  };
+  const render = (chatId: string | null) => act(async () => root.render(
+    <I18nProvider initialLocale="en">
+      <SuperAgentWorkspace active chatId={chatId} onChatIdChange={onChatIdChange}
+        onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
+        onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()}
+      />
+    </I18nProvider>,
+  ));
+  const title = () => container.querySelector('.om-sa-stream-title')?.textContent;
+  const openPanel = () => gamePublishActions.open({ artifactId: gameArtifact.id, chatId: null, gameId: 'taptap-game', gameTitle: 'Mahjong', artifact: gameArtifact });
+
+  // Opened from a standalone preview: no conversation yet.
+  openPanel();
+  // The conversation that holds the game binds the session.
+  await render(CHAT_ID);
+  await vi.waitFor(() => expect(title()).toBe(chat.title));
+  expect(gamePublishSessionFor(gameArtifact.id)?.chatId).toBe(CHAT_ID);
+
+  // Back in the game library, the panel reopens without a conversation and keeps the binding.
+  await render(null);
+  openPanel();
+  expect(gamePublishSessionFor(gameArtifact.id)?.chatId).toBe(CHAT_ID);
+
+  // Choosing TapTap goes back to that conversation instead of starting another one.
+  await act(async () => gamePublishActions.choose(gameArtifact.id, 'taptap'));
+  expect(onChatIdChange).toHaveBeenCalledWith(CHAT_ID);
+  expect(postToChat).not.toHaveBeenCalledWith(chatPath, expect.anything());
+  await render(CHAT_ID);
+  await vi.waitFor(() => expect(postToChat).toHaveBeenCalledWith(`${chatPath}/${CHAT_ID}/turn`, expect.objectContaining({
+    text: 'Publish “Mahjong” to TapTap', mode: 'game',
+  })));
+  expect(postToChat).toHaveBeenCalledTimes(1);
+});
+
 async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', lookupDelay?: Promise<void>) {
   clearSuperAgentCache();
   resetGamePublishStore();
@@ -3535,7 +3593,7 @@ it('auto-opens and re-opens the right Artifact Viewer tab whenever a game artifa
 it.each([
   ['New task', '.om-sa-new-chat-btn'],
   ['the Super Agent sidebar title', 'button[aria-label="Super Agent · Back to home"]'],
-])('clicking %s resets to a clean draft without creating a persisted chat until submission', async (_label, selector) => {
+])('clicking %s resets to a clean Game mode draft without creating a persisted chat until submission', async (_label, selector) => {
   const onChatIdChange = vi.fn();
   const fetchSpy = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
 
@@ -3569,9 +3627,16 @@ it.each([
     ([input, init]) => String(input) === `${SUPER_AGENT_API}/chats` && init?.method === 'POST',
   );
   expect(createCalls).toHaveLength(0);
-  expect(onChatIdChange).toHaveBeenCalledWith(null);
-  expect(document.body.textContent).toContain('What would you like to create today?');
+  expect(onChatIdChange).toHaveBeenCalledWith(null, false, 'game');
+  expect(document.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
+  expect(document.querySelector('.om-sa-active-mode-pill .om-sa-mode-select .om-select-icon')).not.toBeNull();
+  expect(document.querySelector('.om-sa-active-mode-pill .om-sa-mode-select [data-select-arrow]')).not.toBeNull();
   expect(document.querySelector('.om-sa-viewer')).toBeNull();
+
+  // Clearing the active mode from the composer pill returns to the creation home.
+  await act(async () => document.querySelector<HTMLButtonElement>('.om-sa-chip-remove[aria-label="Clear mode"]')!.click());
+  await flush();
+  expect(document.body.textContent).toContain('What would you like to create today?');
 });
 
 it('renders persistent live progress dock, ticking step timers, and Continue recovery card for stopped or failed runs', async () => {
@@ -9614,4 +9679,57 @@ it('keeps background SSE connected while a running chat is hidden (e.g. visiting
   await flush();
   expect(chatFetchCount).toBeGreaterThan(fetchesBeforeSettings);
   expect(container.textContent).toContain('Game finished in background.');
+});
+
+it('displays localized reasoning level in the model picker trigger including before model metadata loads', async () => {
+  clearSuperAgentCache();
+  const chatId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const chatWithReasoning: SuperAgentChat = {
+    ...sampleChat,
+    id: chatId,
+    title: 'Reasoning display test',
+    engine: 'codex',
+    model: 'custom-reasoning-model',
+    reasoning: 'medium',
+    state: 'idle',
+    approvals: [],
+    messages: [{ id: 'u1', role: 'user', text: 'Hello', createdAt: 1000 }],
+    artifacts: [],
+  };
+
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (url === `${SUPER_AGENT_API}/chats` && (!init?.method || init.method === 'GET')) {
+      return json({ conversations: [summarizeSuperAgentChat(chatWithReasoning)] });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${chatId}` && (!init?.method || init.method === 'GET')) {
+      return json({ conversation: chatWithReasoning });
+    }
+    return baseFetch(input, init);
+  }) as typeof fetch;
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="zh-CN">
+        <SuperAgentWorkspace
+          active
+          chatId={chatId}
+          onChatIdChange={vi.fn()}
+          onOpenDesignProject={vi.fn()}
+          onOpenMotionProject={vi.fn()}
+          onOpenAsset={vi.fn()}
+          onOpenBrandKit={vi.fn()}
+          onOpenAgentSettings={vi.fn()}
+          onOpenMcp={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  const zhBadge = container.querySelector<HTMLElement>('.om-sa-model-trigger-sub[data-tone="reasoning"]');
+  expect(zhBadge).toBeTruthy();
+  expect(zhBadge?.textContent).toBe('中等');
 });

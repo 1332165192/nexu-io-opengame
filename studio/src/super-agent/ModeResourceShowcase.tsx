@@ -18,6 +18,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData';
 import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
+import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
 import {
   bundledGames,
@@ -28,6 +29,7 @@ import {
   genreCovers,
   genreHomeCovers,
   genreLabels,
+  isMarketGame,
   isTopEarningGame,
   TOP_EARNING_TAG,
 } from '../motion/game/gameCatalog';
@@ -36,12 +38,13 @@ import {
   localizedGameTitle,
   toGameResourceAttachment,
 } from '../motion/game/gameSuperAgent';
-import aaaCityArt from '../motion/game/hero-art/aaa-city.webp';
-import aaaFantasyArt from '../motion/game/hero-art/aaa-fantasy.webp';
-import aaaHorrorArt from '../motion/game/hero-art/aaa-horror.webp';
-import aaaMythArt from '../motion/game/hero-art/aaa-myth.webp';
-import aaaSpyArt from '../motion/game/hero-art/aaa-spy.webp';
-import aaaWuxiaArt from '../motion/game/hero-art/aaa-wuxia.webp';
+import blackMythWukongArt from '../motion/game/hero-art/black-myth-wukong.webp';
+import forzaHorizon5Art from '../motion/game/hero-art/forza-horizon-5.webp';
+import gtaViArt from '../motion/game/hero-art/gta-vi.webp';
+import oriArt from '../motion/game/hero-art/ori.webp';
+import seaOfStarsArt from '../motion/game/hero-art/sea-of-stars.webp';
+import silksongArt from '../motion/game/hero-art/silksong.webp';
+import zeldaArt from '../motion/game/hero-art/zelda.webp';
 import moneyBallMatchArt from '../motion/game/hero-art/money-ball-match.webp';
 import moneyBlockBlastArt from '../motion/game/hero-art/money-block-blast.webp';
 import moneyCatchPiggyArt from '../motion/game/hero-art/money-catch-piggy.webp';
@@ -439,8 +442,10 @@ type HeroFloatCard = { id: string; src: string; focus?: string };
 /**
  * Hero display cards, by slot: 0-5 around the headline (1, 3 and 5 portrait), 6 the large
  * centerpiece above the switch. Money-making cards show popular viral templates (bundled art keeps the
- * hero look stable when template covers change); viral-game cards are original key art
- * generated for OpenDesign (no third-party game art) plus a 3D template. `focus` keeps the subject in frame.
+ * hero look stable when template covers change); viral-game cards are
+ * official third-party art of well-known hit games (GTA VI, Black Myth: Wukong, Zelda, Ori, Sea of Stars,
+ * Silksong, Forza Horizon 5; Forza is a Steam store screenshot), used by product decision on 2026-11-30 and
+ * owned by their publishers. `focus` keeps the subject in frame.
  */
 const MONEY_HERO_CARDS: ({ id: string; focus?: string; src?: undefined } | HeroFloatCard)[] = [
   { id: 'ball-match', src: moneyBallMatchArt },
@@ -452,13 +457,13 @@ const MONEY_HERO_CARDS: ({ id: string; focus?: string; src?: undefined } | HeroF
   { id: 'snow-dash-runner', focus: '50% 40%' },
 ];
 const EPIC_HERO_CARDS: ({ id: string; focus?: string; src?: undefined } | HeroFloatCard)[] = [
-  { id: 'aaa-myth', src: aaaMythArt, focus: '45% 40%' },
-  { id: 'aaa-horror', src: aaaHorrorArt },
-  { id: 'daily-drift-3d' },
-  { id: 'aaa-wuxia', src: aaaWuxiaArt },
-  { id: 'aaa-fantasy', src: aaaFantasyArt, focus: '40% 45%' },
-  { id: 'aaa-spy', src: aaaSpyArt },
-  { id: 'aaa-city', src: aaaCityArt, focus: '50% 55%' },
+  { id: 'black-myth-wukong', src: blackMythWukongArt, focus: '15% 30%' },
+  { id: 'ori', src: oriArt },
+  { id: 'forza-horizon-5', src: forzaHorizon5Art },
+  { id: 'silksong', src: silksongArt },
+  { id: 'zelda', src: zeldaArt, focus: '35% 8%' },
+  { id: 'sea-of-stars', src: seaOfStarsArt },
+  { id: 'gta-vi', src: gtaViArt, focus: '0% 40%' },
 ];
 
 /** Hero batch for a theme: money-making templates for "money", everything else for "epic". */
@@ -1063,7 +1068,7 @@ export function ModeResourceShowcase({
   };
 
   const publishedGameTemplates = useMemo(
-    () => gameCatalog.filter(g => g.source !== 'mine' && g.status === 'published'),
+    () => gameCatalog.filter(isMarketGame),
     [gameCatalog],
   );
   // The hero follows the money-making option; a community template no longer flips it (see isPlayableAd). While a built-in template is attached the option does not apply, so the hero keeps
@@ -1229,6 +1234,7 @@ export function ModeResourceShowcase({
         const portraitCount = publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
           { id: 'all', label: 'All games', count: publishedGameTemplates.length },
+          { id: 'leaderboard', label: 'Leaderboards' },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
           ...gameGenres.map(g => ({
@@ -1287,7 +1293,7 @@ export function ModeResourceShowcase({
   // Reset active tab when switching mode.
   useEffect(() => {
     if (mode.id !== 'design' && !isVideoMode) {
-      setActiveFilter(filters[0]?.id ?? 'all');
+      setActiveFilter(mode.id === 'game' ? 'all' : filters[0]?.id ?? 'all');
     }
     setActiveSkillCategory('all');
     setDesignQuery('');
@@ -1527,7 +1533,7 @@ export function ModeResourceShowcase({
   const showGameCards = mode.id === 'game' && activeFilter !== 'brand-kit';
 
   const filteredGames = useMemo<GameCard[]>(() => {
-    if (!showGameCards) return [];
+    if (!showGameCards || activeFilter === 'leaderboard') return [];
     const needle = gameQuery.trim();
     const base = activeFilter === 'mine'
       ? myGames
@@ -2015,7 +2021,7 @@ export function ModeResourceShowcase({
                 role="tab"
                 aria-selected={activeFilter === id}
                 data-active={activeFilter === id || undefined}
-                data-featured={id === 'top-earning' || undefined}
+                data-featured={id === 'top-earning' || id === 'leaderboard' || undefined}
                 className="om-sa-showcase-tab"
                 onClick={() => {
                   setActiveFilter(id);
@@ -2055,7 +2061,8 @@ export function ModeResourceShowcase({
                   }
                 }}
               >
-                {id === 'top-earning' && <RemixIcon name="sparkling-fill" size={12} />}
+                {id === 'top-earning' && <RemixIcon name="money-cny-circle-fill" size={14} />}
+                {id === 'leaderboard' && <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>}
                 <span>{id === 'top-earning' ? TOP_EARNING_TAG : t(label)}</span>
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
@@ -2106,7 +2113,7 @@ export function ModeResourceShowcase({
                   value={gameQuery}
                   placeholder={t('Search')}
                   aria-label={t('Search games')}
-                  onChange={event => setGameQuery(event.target.value)}
+                  onChange={event => { setGameQuery(event.target.value); if (activeFilter === 'leaderboard') setActiveFilter('all'); }}
                 />
                 {gameQuery && (
                   <IconButton
@@ -2123,7 +2130,7 @@ export function ModeResourceShowcase({
                   <Select
                     label={t('Sort')}
                     value={gameSort}
-                    onCommit={next => setGameSort(next as GameSort)}
+                    onCommit={next => { setGameSort(next as GameSort); if (activeFilter === 'leaderboard') setActiveFilter('all'); }}
                     options={[
                       { value: 'relevance', label: t('Default sort') },
                       { value: 'plays', label: t('Most played') },
@@ -2203,7 +2210,9 @@ export function ModeResourceShowcase({
           </div>
         )}
 
-        {visibleGames ? (
+        {mode.id === 'game' && activeFilter === 'leaderboard' ? (
+          <GameLeaderboards games={publishedGameTemplates} getTitle={game => localizedGameTitle(game, locale)} onOpen={playShowcaseGame} />
+        ) : visibleGames ? (
           visibleGames.length === 0 ? (
             <div className="om-sa-showcase-empty">
               <p className="om-muted">{t('No matching games')}</p>

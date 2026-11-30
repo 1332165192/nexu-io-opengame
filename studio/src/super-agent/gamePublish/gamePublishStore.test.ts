@@ -63,7 +63,8 @@ async function readBlobText(blob: Blob, zipped: boolean): Promise<string> {
 const { WebPublishApiError } = await import('../../components/webPublishClient');
 const { gamePublishActions, gamePublishSessionFor, copyGamePublishLink, resetGamePublishStore } = await import('./gamePublishStore');
 const { PLAYABLE_NETWORKS } = await import('./playableNetworks');
-const { gamePublishPlatform } = await import('./platforms');
+const { ENABLED_PUBLISH_PLATFORMS, gamePublishPlatform, playableAdPlatform, sessionPublishPlatform } = await import('./platforms');
+const { platformIcons } = await import('../../../../packages/design-system/platform-icons.js');
 
 const GAME_HTML = '<!DOCTYPE html><html><head><title>Coin Jar</title><script src="game.js"></script></head><body><canvas></canvas><script>function openStore(id){window.open("https://example.com")}openStore("x")</script></body></html>';
 const input = {
@@ -346,6 +347,43 @@ describe('gamePublishStore', () => {
     });
   });
 
+  it.each(PLAYABLE_NETWORKS)('opens the $name tile straight at store links and exports that network', async network => {
+    gamePublishActions.open({ ...input, orientation: 'portrait' });
+    gamePublishActions.choose(input.artifactId, 'playable-ad', { network: network.id, signedIn: false });
+    let session = gamePublishSessionFor(input.artifactId)!;
+    const platform = sessionPublishPlatform(session)!;
+    expect(session).toMatchObject({ platformId: 'playable-ad', network: network.id, picked: network.name, stepIndex: 0, view: 'step' });
+    expect(platform.steps.map(step => step.short)).toEqual(['Configure', 'Download']);
+    expect(platform.steps.some(step => step.pick)).toBe(false);
+    expect(platform.steps[0].fields?.length).toBe(2);
+    gamePublishActions.setInput(input.artifactId, 'iOS App Store link', 'https://apps.apple.com/app/id1');
+    gamePublishActions.completeStep(input.artifactId);
+    await settle();
+    session = gamePublishSessionFor(input.artifactId)!;
+    expect(session).toMatchObject({ stepIndex: 1, package: { state: 'ready', target: 'playable' } });
+    expect(session.package!.result!.fileName).toContain(network.id);
+    gamePublishActions.showList(input.artifactId);
+    gamePublishActions.choose(input.artifactId, 'itch', { signedIn: false });
+    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ platformId: 'itch', network: undefined, picked: undefined });
+  });
+
+  it('lists every ad network as its own tile with bundled artwork or a text mark', () => {
+    expect(ENABLED_PUBLISH_PLATFORMS).not.toContain('playable-ad');
+    for (const network of PLAYABLE_NETWORKS) {
+      expect(network.badge).toBeTruthy();
+      if (network.icon) expect(platformIcons[network.icon]).toBeTruthy();
+      const platform = playableAdPlatform(network);
+      expect(platform.resultHref).toBe(network.console.href);
+      expect(platform.steps.at(-1)?.links ?? []).toEqual(network.console.href ? [{ label: network.console.label, href: network.console.href }] : []);
+    }
+  });
+
+  it('ignores an unknown ad network instead of opening an empty playable flow', () => {
+    gamePublishActions.open(input);
+    gamePublishActions.choose(input.artifactId, 'playable-ad', { network: 'nope' as never });
+    expect(gamePublishSessionFor(input.artifactId)?.platformId).toBeUndefined();
+  });
+
   it.each(PLAYABLE_NETWORKS)('passes the selected $name network and both store links to the real exporter', async network => {
     gamePublishActions.open({ ...input, orientation: 'landscape' });
     gamePublishActions.setLinkToo(input.artifactId, false);
@@ -405,6 +443,52 @@ describe('gamePublishStore', () => {
       autoSend: true,
       hiddenInstructions: expect.stringContaining('Create the project in Douyin DevTools and upload'),
     }));
+    await settle();
+  });
+
+  it('hands TapTap publishing to the Agent each time the TapTap card is chosen', async () => {
+    gamePublishActions.open({ ...input, orientation: 'portrait' });
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ platformId: 'taptap', view: 'step', stepIndex: 0 });
+    expect(handoff).toHaveBeenCalledTimes(1);
+    const payload = handoff.mock.calls[0][0] as { prompt: string; hiddenInstructions: string; existingChatId?: string; newChat: boolean; autoSend: boolean; mode: string };
+    expect(payload).toMatchObject({ existingChatId: input.chatId, newChat: false, autoSend: true, mode: 'game' });
+    expect(payload.prompt).toContain('TapTap');
+    expect(payload.hiddenInstructions).toContain('references/taptap-h5-publish.md');
+    expect(payload.hiddenInstructions).toContain(`/motion-api/games/${input.gameId}/export`);
+    expect(payload.hiddenInstructions).toContain('install the official @taptap/cli automatically');
+    expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
+    expect(payload.hiddenInstructions).toContain('never submit for review');
+
+    expect(payload.hiddenInstructions).toContain('answers 413');
+
+    // Choosing TapTap again hands off again, so a send that failed can be retried from the card.
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    expect(handoff).toHaveBeenCalledTimes(2);
+    await settle();
+  });
+
+  it('starts a conversation that holds the game when TapTap is chosen from a standalone preview', async () => {
+    const artifact = { id: input.artifactId, kind: 'game-project' as const, title: 'Coin Jar', projectId: input.gameId };
+    gamePublishActions.open({ ...input, chatId: null, artifact });
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    expect(handoff).toHaveBeenCalledTimes(1);
+    expect(handoff).toHaveBeenCalledWith(expect.objectContaining({
+      newChat: true,
+      autoSend: true,
+      initialArtifact: expect.objectContaining({ id: input.artifactId, kind: 'game-project', projectId: input.gameId }),
+      title: input.gameTitle,
+    }));
+    expect((handoff.mock.calls[0][0] as { existingChatId?: string }).existingChatId).toBeUndefined();
+
+    // The pane binds the conversation it created; the next handoff goes there without creating another.
+    gamePublishActions.bindChat(input.artifactId, 'chat-new');
+    gamePublishActions.bindChat(input.artifactId, 'chat-other');
+    expect(gamePublishSessionFor(input.artifactId)?.chatId).toBe('chat-new');
+    gamePublishActions.showList(input.artifactId);
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    expect(handoff.mock.calls[1][0]).toMatchObject({ existingChatId: 'chat-new', newChat: false });
+    expect((handoff.mock.calls[1][0] as { initialArtifact?: unknown }).initialArtifact).toBeUndefined();
     await settle();
   });
 
@@ -545,13 +629,24 @@ describe('gamePublishStore', () => {
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ open: true, view: 'step', platformId: 'douyin' });
   });
 
+  it('forgets a deleted conversation so the next handoff starts a new one with the game', () => {
+    gamePublishActions.open(input);
+    gamePublishActions.open({ ...input, chatId: null });
+    expect(gamePublishSessionFor(input.artifactId)?.chatId).toBe(input.chatId);
+    gamePublishActions.unbindChat(input.chatId!);
+    expect(gamePublishSessionFor(input.artifactId)?.chatId).toBeNull();
+    gamePublishActions.choose(input.artifactId, 'taptap');
+    expect((handoff.mock.calls.at(-1)![0] as { existingChatId?: string; newChat: boolean })).toMatchObject({ newChat: true });
+    expect((handoff.mock.calls.at(-1)![0] as { existingChatId?: string }).existingChatId).toBeUndefined();
+  });
+
   it('completes Douyin in the panel alone after opening the same game without its previous chat', async () => {
     publish.mockRejectedValueOnce(new Error('OpenDesign unavailable'));
     gamePublishActions.open(input);
     gamePublishActions.close(input.artifactId);
     gamePublishActions.open({ ...input, chatId: null });
     gamePublishActions.choose(input.artifactId, 'douyin-minigame');
-    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ open: true, chatId: null, view: 'step', stepIndex: 0, linkPublishing: true });
+    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ open: true, chatId: input.chatId, view: 'step', stepIndex: 0, linkPublishing: true });
     await settle();
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ view: 'step', stepIndex: 0, linkError: { message: 'OpenDesign unavailable' } });
     gamePublishActions.completeStep(input.artifactId);

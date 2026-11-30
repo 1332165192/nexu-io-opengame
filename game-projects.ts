@@ -230,7 +230,7 @@ async function inspectLocalModuleGraph(
     const baseDir = fromPath === 'index.html' ? '' : path.posix.dirname(fromPath);
     const resolved = path.posix.normalize(baseDir && baseDir !== '.' ? `${baseDir}/${clean}` : clean);
     if (resolved === 'logic.js') importsLogic = true;
-    if (/^vendor\/(?:three\.module(?:\.min)?|GLTFLoader|SkeletonUtils|HumanoidRigController)\.js$/i.test(resolved)) importsThree = true;
+    if (/^vendor\/[^/]+\.m?js$/i.test(resolved)) importsThree = true;
     try {
       const target = await safeFile(dir, resolved);
       if (!(await lstat(target)).isFile()) {

@@ -66,6 +66,7 @@ import {
   type GameAudioPref,
 } from '../motion/game/gameAudioPref';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
+import { reportGameClick } from '../motion/game/gameTracking';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
@@ -1510,7 +1511,11 @@ function GameProjectArtifactView({
         onNext={gameFeed.onNextGame}
         onReplay={onFeedReplay ?? (() => {})}
         onReskin={onFeedReskin}
-        onRemix={onFeedRemix}
+        onRemix={onFeedRemix ? (area => {
+          // The news block's Remix is attributed here; the rail Remix in Super Agent trials is not reported (unchanged).
+          if (area === 'game_news') reportGameClick('game_news', 'remix_game', resolvedFeedGame);
+          onFeedRemix();
+        }) : undefined}
         onShare={onFeedShare}
         isSignedIn={feedSignedIn}
         onSignIn={onFeedSignIn}

@@ -40,6 +40,7 @@ import {
   type AgentToolCallRequest,
   type AgentToolCallResponse,
 } from '../shared/agent-runtimes.ts';
+import { findCapability } from '../shared/capability-registry.ts';
 import type { Modality } from '../shared/gateway.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
 import {
@@ -100,6 +101,7 @@ import { acquireCatalogFile, catalogDimension, catalogQuery } from './model-cata
 import { withProcessLock } from '../shared/process-lock.ts';
 import { readBrandCatalog } from './brand-catalog.ts';
 import { brandKitsFor } from './brand-kits.ts';
+import { loadCapabilityCatalog } from './capability-center.ts';
 import { resolveLocalAgent } from './local-agents.ts';
 import { buildMediaSettingsHandoff, resolveMediaSetupEntry } from './media-use.ts';
 import { gatewayFor } from './service.ts';
@@ -275,6 +277,7 @@ You have access to every capability across OpenMotion:
    - Otherwise, when the user asks to build, remix, update, validate, playtest, or publish a Game Studio game (or passes a Game Studio game id), read openmotion://workflow/game/start (via openmotion_read_workflow(workflow="game", section="start") or MCP resource) and inspect the draft/project with openmotion_game_get(id=...). Always load needed openmotion-game reference sections (especially section="animation" on any 3D brief before asset planning, plus section="gates", "audio", "flow", "style", "review" as applicable) completely through openmotion_read_workflow(workflow="game", section=...) without slicing or bundling them into a single truncated output — NEVER shell-read cached skill files under ~/.codex/plugins/cache/ or other local plugin caches, which may be stale.
    - Create and remix single-player games only. When the user explicitly requests multiplayer, explain that game generation currently supports single-player and ask before adapting the brief. Existing multiplayer projects may be inspected, playtested or opened for local play.
    - Proceed directly when the single-player brief already provides the game idea and relevant options.
+   - For TapTap publishing, read the openmotion-game reference references/taptap-h5-publish.md (openmotion_read_workflow(workflow="game", section="taptap")). The publish panel builds the H5 zip and store art. When the user asks you to publish on TapTap, follow that reference step by step with taptap-cli (install the official @taptap/cli automatically if it is missing, without asking; sign-in link the user authorizes, create the H5 game, package preflight, upload, bind, store images and description): agree the scope (game, package, store fields) once, then --dry-run before every --yes without re-asking inside that scope; never handle their codes or tokens, never accept TapTap agreements, answer qualification facts or submit for review on their behalf, and report what is still missing exactly as analyze-status returns it.
    - For WeChat Mini Game publishing, read the installed openmotion-game reference references/wechat-minigame-port.md and call openmotion_game_wechat(id, action="status") first. Guide one current step at a time in this conversation. The panel shows only progress; the page shows the key-file chooser and the preview QR under your message; never ask for key text or paths. Ask for upload authorization with version/description. An unknown upload may already exist: ask the user to check Version management → Development versions, then confirm_upload(present) before retrying the same version.
    - When building or editing a game, set status to building via openmotion_game_set_status(id=..., status="building"), implement/edit game files with openmotion_game_write_files, update metadata via openmotion_game_update_meta, capture a cover via openmotion_game_capture_cover, validate with openmotion_game_validate, simulate and playtest, set status="ready" (or call openmotion_game_publish when appropriate), and call openmotion_present_artifact(kind="game-project", projectId=...) so the playable game opens and reloads live inside the Browser Artifact Viewer.
    - For playable ads, follow the playable-ad recipe (first-frame play with hand tutorial, rich short-level progression, win/fail end cards with CTA; visuals may stay lightweight while using the standard OpenMotion runtime and assets). ${gameAssetInstructions}
@@ -286,7 +289,7 @@ You have access to every capability across OpenMotion:
    - Call openmotion_present_artifact(kind="motion-project", projectId=...) (or openmotion_open_preview) to display the live Motion Editor in the Artifact Viewer.
 4. Images, Cinema Videos, Music, Sound Effects & Voiceovers (Media Models & Assets):
    - Discover configured models and provider availability with openmotion_asset_models(modality=...) or openmotion_media_use(action="inspect", modality=...). Pass modality ("image", "video", or "audio") when checking setup for a specific asset type so an image-only provider does not hide a missing audio/video handoff.
-   - Check provider availability and mediaEntitlement before generating. When no fitting provider is usable for a planned modality (signed out with no API key, Free/Go mediaEntitlement "not-included", or rejected key) — including Game Studio multimodal-first builds unless the user explicitly requested pure-code output or the turn is a ONE-CLICK VISUAL RESKIN TASK in NON-BLOCKING SYNTHESIZED AUDIO / FALLBACK MODE — you MUST call openmotion_open_preview with the returned modality-scoped settingsHandoff (target="providers", entry=...) so Studio renders an inline sign-in/upgrade action card directly in the chat (and present upgrade.url if returned for Free/Go, explicitly informing signed-in Free/Go users that multimodal generation requires subscribing to OpenDesign Plus), explain concisely, and ask the user to reply once done (then re-check with refreshAccount=true; do not proactively offer or fall back to code-placeholder assets to bypass official multimodal generation unless the user explicitly declines generation or requests pure-code output). Do not pre-block Plus+ accounts on cached hasBalance; if a generation fails with low balance ("balance is too low" / insufficient_balance), stop without retrying, call openmotion_open_preview(target="providers", entry="agent_media_balance_low"), and ask the user to top up and reply to resume.
+   - Check provider availability, mediaEntitlement, and entitledModelIds before generating. If the account provider lists entitledModelIds usable for the planned modality, use those models directly instead of blocking on mediaEntitlement "not-included". When no fitting provider or entitled model is usable for a planned modality (signed out with no API key, Free/Go mediaEntitlement "not-included" without an entitled model for that modality, or rejected key) — including Game Studio multimodal-first builds unless the user explicitly requested pure-code output or the turn is a ONE-CLICK VISUAL RESKIN TASK in NON-BLOCKING SYNTHESIZED AUDIO / FALLBACK MODE — you MUST call openmotion_open_preview with the returned modality-scoped settingsHandoff (target="providers", entry=...) so Studio renders an inline sign-in/upgrade action card directly in the chat (and present upgrade.url if returned for Free/Go, explicitly informing signed-in Free/Go users that multimodal generation requires subscribing to OpenDesign Plus), explain concisely, and ask the user to reply once done (then re-check with refreshAccount=true; do not proactively offer or fall back to code-placeholder assets to bypass official multimodal generation unless the user explicitly declines generation or requests pure-code output). Do not pre-block Plus+ accounts on cached hasBalance; if a generation fails with low balance ("balance is too low" / insufficient_balance), stop without retrying, call openmotion_open_preview(target="providers", entry="agent_media_balance_low"), and ask the user to top up and reply to resume.
    - Generate reusable assets with openmotion_assets_use(action="generate") (Studio manages multimodal generation consent automatically according to the user's workspace setting—running directly by default or prompting via its built-in approval card when manual confirmation is enabled—so skip redundant text spend-consent prompts inside Studio when the asset plan is already clear). Each openmotion_assets_use(action="status", jobId=...) call waits up to ~55s automatically; call action="status" again in sequence until job.state is "completed" or "failed". NEVER call schedule, timers, or shell sleep, and NEVER end your turn while a generation job is still queued or running. Inspect with action="read", import external files with openmotion_import_assets, or adopt into compositions with openmotion_assets_use(action="import_to_project"), and present with openmotion_present_artifact(kind="asset", assetId=..., versionId=...).
    - Never invent completed assets from queued jobs and never automatically resubmit failed paid generations.
 5. Multi-Step Workflows, Batch Content Optimization, Triggers & Captions:
@@ -321,6 +324,7 @@ Use the registered OpenMotion MCP tools (mcp__openmotion__*) and injected <openm
      * Reply voice (BOTH paths): always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize gameplay highlights, any customized features, and real controls, and invite them to play or customize next — never open with passive "opened the preview" / "updated" phrasing, never say you copied a template, returned existing source files, used internal skills, or skipped building/testing, and never fabricate checks you did not run.
    - One-click visual reskin mode: when <openmotion-task-instructions> states "ONE-CLICK VISUAL RESKIN TASK", preserve the template's core gameplay, controls, physics, difficulty, and levels strictly — reskinning visuals, UI, and audio in place via openmotion_game_write_files for editable source templates, or via lossless in-place native asset reskinning (openmotion_game_cocos_assets: inspect -> replace hero backgrounds/logos/UI -> stylize_batch remaining plates/sprites while keeping original Cocos runtime, Box2D physics, and handcrafted prefabs 100% untouched!) for compiled Cocos templates, and only recreating in HTML5/Canvas/Three.js for external community games or if inspect finds zero replaceable images. When the header specifies "NON-BLOCKING SYNTHESIZED AUDIO / FALLBACK MODE" (the first 3 reskin runs), NEVER pause for sign-in, OpenDesign Plus upgrade, API key setup, or missing audio/image providers, NEVER call openmotion_open_preview(target="providers"), and NEVER ask the user to reply 1 or 2 — use an already-usable image provider only if ready without setup, and seamlessly use bespoke SVG/procedural visuals + WebAudio synthesized SFX/BGM (or original Cocos audio) for any unavailable modality so the reskin delivers in one uninterrupted turn. When the header specifies "FULL MULTIMODAL ASSET MODE" (run 4+), follow the standard multimodal-first discovery and OpenDesign Plus upgrade/sign-in handoff normally.
    - Otherwise, for Game Studio projects, call openmotion_read_workflow(workflow="game", section="start") (and section="animation" on any 3D brief before asset planning — read each needed section completely without slicing or bundling into truncated output, and NEVER shell-read stale local plugin cache files under ~/.codex/plugins/cache/) and inspect with openmotion_game_get(id=...). Create and remix single-player games only. When the user explicitly requests multiplayer, explain that game generation currently supports single-player and ask before adapting the brief. Existing multiplayer projects may be inspected, playtested or opened for local play.
+   - For TapTap publishing, read the openmotion-game reference references/taptap-h5-publish.md (openmotion_read_workflow(workflow="game", section="taptap")). The publish panel builds the H5 zip and store art. When the user asks you to publish on TapTap, follow that reference step by step with taptap-cli (install the official @taptap/cli automatically if it is missing, without asking; sign-in link the user authorizes, create the H5 game, package preflight, upload, bind, store images and description): agree the scope (game, package, store fields) once, then --dry-run before every --yes without re-asking inside that scope; never handle their codes or tokens, never accept TapTap agreements, answer qualification facts or submit for review on their behalf, and report what is still missing exactly as analyze-status returns it.
    - For WeChat Mini Game publishing, read the installed openmotion-game reference references/wechat-minigame-port.md and call openmotion_game_wechat(id, action="status") first. Guide one current step at a time in this conversation. The panel shows only progress; the page shows the key-file chooser and the preview QR under your message; never ask for key text or paths. Ask for upload authorization with version/description. An unknown upload may already exist: ask the user to check Version management → Development versions, then confirm_upload(present) before retrying the same version.
    - When building or editing a single-player game whose brief already specifies the concept or options, proceed directly: call openmotion_game_set_status(id, "building"), write files via openmotion_game_write_files, update metadata (openmotion_game_update_meta), capture cover (openmotion_game_capture_cover), validate (openmotion_game_validate), simulate and playtest, set status="ready" (or call openmotion_game_publish when appropriate), and open via openmotion_present_artifact(kind="game-project", projectId=...). Only when the user explicitly requests online cloud deployment/sharing, call openmotion_assets_use(action="web_publish", webPublish={command:"publish", targetKind:"game"|"design", targetId=...}) (or openmotion_design_project(action="deploy", projectId=...) for Design projects); if it fails with OPENDESIGN_SIGN_IN_REQUIRED, do not retry and do not also call openmotion_open_preview(target="providers") or openmotion_present_artifact(kind="web") for /settings/providers — Studio automatically renders the inline publish sign-in card in chat.
    - For playable ads, follow the playable-ad recipe (first-frame play with hand tutorial, rich short-level progression, win/fail end cards with CTA; visuals may stay lightweight while using the standard OpenMotion runtime and assets). ${gameAssetInstructions}
@@ -329,7 +333,7 @@ Use the registered OpenMotion MCP tools (mcp__openmotion__*) and injected <openm
    - When a Motion project ("motion-project") is already attached or open in the conversation, edit/trim/refine it in place with openmotion_edit_project instead of creating a duplicate project. Otherwise create editable film projects with openmotion_create_project, edit HTML/CSS/GSAP timelines with openmotion_edit_project, open preview with openmotion_open_preview, manage versions/archives, and optionally queue MP4 exports with openmotion_export_request.
 4. Images, Cinema Videos, Music, Sound Effects & Voiceovers:
    - Inspect configured models and provider availability with openmotion_media_use(action="inspect", modality=...) or openmotion_asset_models(modality=...). Pass modality ("image", "video", or "audio") when checking setup for a specific asset type so an image-only provider does not hide a missing audio/video handoff.
-   - Check provider availability and mediaEntitlement before generating. When no fitting provider is usable for a planned modality (signed out with no API key, Free/Go mediaEntitlement "not-included", or rejected key) — including Game Studio multimodal-first builds unless the user explicitly requested pure-code output or the turn is a ONE-CLICK VISUAL RESKIN TASK in NON-BLOCKING SYNTHESIZED AUDIO / FALLBACK MODE — you MUST call openmotion_open_preview with the returned modality-scoped settingsHandoff (target="providers", entry=...) so Studio renders an inline sign-in/upgrade action card in the chat (and present upgrade.url if returned for Free/Go, explicitly informing signed-in Free/Go users that multimodal generation requires subscribing to OpenDesign Plus), explain concisely, and ask the user to reply once done (then re-check with refreshAccount=true; do not proactively offer or fall back to code-placeholder assets to bypass official multimodal generation unless the user explicitly declines generation or requests pure-code output). Do not pre-block Plus+ accounts on cached hasBalance; if a generation fails with low balance ("balance is too low" / insufficient_balance), stop without retrying, call openmotion_open_preview(target="providers", entry="agent_media_balance_low"), and ask the user to top up and reply to resume.
+   - Check provider availability, mediaEntitlement, and entitledModelIds before generating. If the account provider lists entitledModelIds usable for the planned modality, use those models directly instead of blocking on mediaEntitlement "not-included". When no fitting provider or entitled model is usable for a planned modality (signed out with no API key, Free/Go mediaEntitlement "not-included" without an entitled model for that modality, or rejected key) — including Game Studio multimodal-first builds unless the user explicitly requested pure-code output or the turn is a ONE-CLICK VISUAL RESKIN TASK in NON-BLOCKING SYNTHESIZED AUDIO / FALLBACK MODE — you MUST call openmotion_open_preview with the returned modality-scoped settingsHandoff (target="providers", entry=...) so Studio renders an inline sign-in/upgrade action card in the chat (and present upgrade.url if returned for Free/Go, explicitly informing signed-in Free/Go users that multimodal generation requires subscribing to OpenDesign Plus), explain concisely, and ask the user to reply once done (then re-check with refreshAccount=true; do not proactively offer or fall back to code-placeholder assets to bypass official multimodal generation unless the user explicitly declines generation or requests pure-code output). Do not pre-block Plus+ accounts on cached hasBalance; if a generation fails with low balance ("balance is too low" / insufficient_balance), stop without retrying, call openmotion_open_preview(target="providers", entry="agent_media_balance_low"), and ask the user to top up and reply to resume.
    - Generate reusable assets with openmotion_assets_use(action="generate") (Studio manages multimodal generation consent automatically according to the user's workspace setting—running directly by default or prompting via its built-in approval card when manual confirmation is enabled—so skip redundant text spend-consent prompts inside Studio when the asset plan is already clear). Each openmotion_assets_use(action="status", jobId=...) call waits up to ~55s automatically; call action="status" again in sequence until job.state is "completed" or "failed" (NEVER call schedule, timers, or shell sleep, and NEVER end your turn while queued or running). Inspect with action="read" and present with openmotion_present_artifact(kind="asset", assetId=..., versionId=...).
    - Never invent completed assets from queued jobs and never automatically resubmit failed paid generations.
 5. Workflows, Batch Content Optimization, Triggers, Captions & Brand Kits:
@@ -4449,13 +4453,14 @@ export class SuperAgentConversations {
       });
       return {
         ...await gateway.listModels({ modality, query, offset, limit }),
-        providers: status.providers.map(({ id, available, reason, mediaEntitlement, plan, hasBalance }) => ({
+        providers: status.providers.map(({ id, available, reason, mediaEntitlement, plan, hasBalance, entitledModelIds }) => ({
           id,
           available,
           reason,
           ...(mediaEntitlement !== undefined ? { mediaEntitlement } : {}),
           ...(plan !== undefined ? { plan } : {}),
           ...(hasBalance !== undefined ? { hasBalance } : {}),
+          ...(entitledModelIds?.length ? { entitledModelIds } : {}),
         })),
         settingsHandoff: buildMediaSettingsHandoff(entry),
       };
@@ -4729,6 +4734,16 @@ export class SuperAgentConversations {
       const payload = unwrapToolPayload(value) ?? record;
       const errorText = extractActionCardErrorText(value);
       const isAccountCall = isOpenDesignAccountMediaCall(args, payload, errorText);
+      const resolveModality = async (): Promise<Modality | undefined> => {
+        if (typeof args.modality === 'string' && ['image', 'video', 'audio'].includes(args.modality)) {
+          return args.modality as Modality;
+        }
+        if (typeof args.capabilityId === 'string' && args.capabilityId.trim()) {
+          const cap = findCapability(args.capabilityId, await loadCapabilityCatalog(this.store).catch(() => undefined));
+          if (cap && ['image', 'video', 'audio'].includes(cap.modality)) return cap.modality as Modality;
+        }
+        return undefined;
+      };
       if (planFailure || (setupFailure && isAccountCall)) {
         const account = await gateway.account.summary(false);
         const media = accountMediaState(account);
@@ -4741,19 +4756,33 @@ export class SuperAgentConversations {
         }
         if (setupFailure && isAccountCall) {
           if (account.state !== 'signed-in') return actionCardForProviderSetupEntry('agent_media_signed_out');
-          if (media.mediaEntitlement === 'not-included' && media.plan === 'go') {
-            return actionCardForProviderSetupEntry('agent_media_upgrade_go');
-          }
-          if (media.mediaEntitlement === 'not-included' && media.plan === 'free') {
-            return actionCardForProviderSetupEntry('agent_media_upgrade_free');
+          const status = await gateway.status(false);
+          const modality = await resolveModality();
+          const accountProvider = status.providers.find(p => p.id === 'account');
+          const rawModel = typeof args.model === 'string' ? args.model.trim() : '';
+          const explicitAccountModel = rawModel
+            ? (rawModel.includes(':') ? (rawModel.startsWith('account:') ? rawModel : undefined) : `account:${rawModel}`)
+            : undefined;
+          const explicitModelEntitled = Boolean(
+            explicitAccountModel && accountProvider?.entitledModelIds?.includes(explicitAccountModel),
+          );
+          const modalityAvailable = modality
+            ? status.capabilities.some(cap => cap.modality === modality && cap.available)
+            : false;
+          const suppressUpgrade = explicitAccountModel ? explicitModelEntitled : modalityAvailable;
+          if (!suppressUpgrade) {
+            if (media.mediaEntitlement === 'not-included' && media.plan === 'go') {
+              return actionCardForProviderSetupEntry('agent_media_upgrade_go');
+            }
+            if (media.mediaEntitlement === 'not-included' && media.plan === 'free') {
+              return actionCardForProviderSetupEntry('agent_media_upgrade_free');
+            }
           }
         }
       }
       if (!setupFailure) return undefined;
       const status = await gateway.status(false);
-      const modality = typeof args.modality === 'string' && ['image', 'video', 'audio'].includes(args.modality)
-        ? args.modality as Modality
-        : undefined;
+      const modality = await resolveModality();
       const entry = resolveMediaSetupEntry(status.providers, {
         ...(modality ? { modality } : {}),
         capabilities: status.capabilities,

@@ -1438,7 +1438,7 @@ it('keeps Agent Skills available while the 3D studio is pending and preserves th
   expect(page()).toMatchObject({ specialty: { id: '3d' }, skill: 'three-js', community: '3d-motion' });
   expect(container.querySelector('.om-studio-coming-soon')).toBeNull();
   expect(container.querySelector('.om-specialty-intro .om-specialty-status')?.textContent).toBe('Coming soon');
-  expect(container.querySelector<HTMLAnchorElement>('.om-specialty-intro .om-coming-soon-actions a')?.href).toBe('https://github.com/nexu-io/openmotion');
+  expect(container.querySelector<HTMLAnchorElement>('.om-specialty-intro .om-coming-soon-actions a')?.href).toBe('https://github.com/nexu-io/opengame');
   expect(container.querySelector('.om-specialty-intro .om-specialty-actions')).toBeNull();
   expect(container.querySelector('.om-studio-template-shelf')).not.toBeNull();
   expect([...container.querySelectorAll('.om-skills-grid [data-skill-id]')].map(node => node.getAttribute('data-skill-id'))).toEqual([
@@ -1844,7 +1844,7 @@ it.each(['text-to-video', 'image-to-video'])('shows Coming soon for a direct 3D 
   expect(container.querySelector('.om-asset-tabs')).toBeNull();
   expect(container.querySelector('[aria-label="Asset draft"]')).toBeNull();
   expect(button('3D Creative Skills')).toBeDefined();
-  expect(container.querySelector<HTMLAnchorElement>('.om-studio-coming-soon a')?.href).toBe('https://github.com/nexu-io/openmotion');
+  expect(container.querySelector<HTMLAnchorElement>('.om-studio-coming-soon a')?.href).toBe('https://github.com/nexu-io/opengame');
   await click('3D Creative Skills');
   expect(page()).toMatchObject({ specialty: { id: '3d' }, skill: null });
   expect(container.querySelector('.om-studio-coming-soon')).toBeNull();
@@ -2191,14 +2191,36 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(location.pathname).toBe('/agent');
 });
 
-it('returns to the Agent home when the top navigation is clicked from Game mode', async () => {
+it('opens Game mode from the top Super Agent navigation and New task while letting Clear mode return to the Agent home', async () => {
   history.replaceState(null, '', '/agent');
   await mount();
-
-  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-game-feature')!.click());
-  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
+  expect(container.querySelector('.om-sa-home')).not.toBeNull();
 
   await click('Super Agent');
+  expect(location.pathname + location.search).toBe('/agent?mode=game');
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
+  expect(container.querySelector('.om-sa-home')).toBeNull();
+  expect(container.querySelector('.om-sa-active-mode-pill .om-sa-mode-select [data-select-arrow]')).not.toBeNull();
+
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-chip-remove[aria-label="Clear mode"]')!.click());
   expect(location.pathname + location.search).toBe('/agent');
   expect(container.querySelector('.om-sa-home')).not.toBeNull();
+
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-new-chat-btn')!.click());
+  expect(location.pathname + location.search).toBe('/agent?mode=game');
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
+
+  // Browser Back from New task returns to `/agent` and must restore CreationHome instead of staying pinned in Game mode.
+  await traverse(-1);
+  expect(location.pathname + location.search).toBe('/agent');
+  expect(container.querySelector('.om-sa-home')).not.toBeNull();
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBeNull();
+
+  await act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.om-sa-starter-card')]
+    .find(card => card.textContent?.includes('Design Studio'))!).click());
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('design');
+
+  await click('Super Agent');
+  expect(location.pathname + location.search).toBe('/agent?mode=game');
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
 });

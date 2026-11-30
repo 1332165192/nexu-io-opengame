@@ -28,9 +28,9 @@ const revoke = () => {
   return false;
 };
 // Mirrors the connector's `jsonl-v1` stage lines, emitted only when the caller asks for them.
-const stage = (name, result, errorKind) => {
+const stage = (name, result, errorKind, retries) => {
   const id = process.env.OPEN_DESIGN_AMR_AUTH_ATTEMPT_ID;
-  if (process.env.OPEN_DESIGN_AMR_AUTH_STAGE_FORMAT === 'jsonl-v1' && id) console.log('OPEN_DESIGN_AMR_AUTH_STAGE\t' + JSON.stringify({ schema_version: 1, auth_attempt_id: id, stage: name, result, ...(errorKind ? { error_kind: errorKind } : {}) }));
+  if (process.env.OPEN_DESIGN_AMR_AUTH_STAGE_FORMAT === 'jsonl-v1' && id) console.log('OPEN_DESIGN_AMR_AUTH_STAGE\t' + JSON.stringify({ schema_version: 1, auth_attempt_id: id, stage: name, result, ...(retries ? { poll_retry_count: retries } : {}), ...(errorKind ? { error_kind: errorKind } : {}) }));
 };
 // A rolled-back attempt queues its issued key for revocation and restores the profile it replaced.
 const rollback = (profile, previous) => {
@@ -92,7 +92,7 @@ if (args[0] === 'login') {
       clearInterval(timer);
       if (scenario === 'login-denied') {
         console.log('OPEN_DESIGN_AMR_AUTH_COMPLETION\tcancelled');
-        stage('device_authorization_result', 'failed', 'oauth_denied');
+        stage('device_authorization_result', 'failed', 'oauth_denied', 1);
         process.exit(1);
       }
       stage('device_authorization_result', 'success');
