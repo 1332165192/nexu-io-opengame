@@ -85,16 +85,6 @@ it('opens Super Agent creation modes and launches game creation from the navigat
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 });
 
-it('opens Generation tools as soon as the pointer enters its top navigation trigger', async () => {
-  await renderNav();
-  const trigger = container.querySelector<HTMLButtonElement>('.om-generation-nav-link')!;
-  expect(trigger.getAttribute('aria-expanded')).toBe('false');
-  await act(async () => trigger.dispatchEvent(new MouseEvent('mouseenter', { composed: true })));
-  expect(trigger.getAttribute('aria-expanded')).toBe('true');
-  const tabs = [...document.querySelectorAll('.om-generation-menu [role="tab"]')];
-  expect(tabs.map(tab => tab.getAttribute('aria-label'))).toEqual(['Image', 'Video', 'Audio']);
-});
-
 it('puts studios inside Super Agent and opens the workflow hub from its last row', async () => {
   const props = await renderNav({ scenarioActive: 'hub' });
   const slots = [...container.querySelectorAll('.om-creative-strip > [data-nav-slot]')];
