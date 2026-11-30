@@ -218,6 +218,20 @@ async function collectDroppedFiles(dataTransfer: DataTransfer | null): Promise<F
   return dataTransfer.files ? Array.from(dataTransfer.files).slice(0, 30) : [];
 }
 
+
+/** True when composer game parameters differ from a game's own genre, style, setting or layout. */
+function gameOptionsDifferFrom(
+  options: { gameGenre?: GameCard['genre'] | null; gameStyle?: GameCard['style'] | null; gameSetting?: GameCard['setting'] | null; gameOrientation?: GameCard['orientation'] | null },
+  game: GameCard,
+): boolean {
+  return Boolean(
+    (options.gameGenre && options.gameGenre !== game.genre)
+    || (options.gameStyle && options.gameStyle !== game.style)
+    || (options.gameSetting && options.gameSetting !== game.setting)
+    || (options.gameOrientation && options.gameOrientation !== (game.orientation ?? 'landscape')),
+  );
+}
+
 export function ConversationStream({
   catalogComposerRef,
   active = true,
@@ -650,7 +664,13 @@ export function ConversationStream({
         multiplayer: false,
       })
     : '';
-  const hasGameStudioBrief = activeMode?.id === 'game' && !hasAttachedGameProject && Boolean(modeOptions.gameTemplate || gameBrief);
+  // Picking a template or new parameters after a one-click copy starts a fresh remix, so it is sendable without text.
+  const copyReplacedByOptions = Boolean(
+    latestRemixedGame
+    && attachments.some(att => att.kind === 'game-project' && att.id === latestRemixedGame.id)
+    && (modeOptions.gameTemplate || gameOptionsDifferFrom(modeOptions, latestRemixedGame)),
+  );
+  const hasGameStudioBrief = activeMode?.id === 'game' && (!hasAttachedGameProject || copyReplacedByOptions) && Boolean(modeOptions.gameTemplate || gameBrief);
   const hasInlineMentions = inlineMentions.length > 0;
   const hasDraft = Boolean(text.trim()) || hasInlineMentions || hasBrowserAnnotation || hasGameStudioBrief;
   const canSubmit = hasDraft && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
@@ -1128,11 +1148,7 @@ export function ConversationStream({
       // A newly picked template, or genre/style/setting/layout changes that only a fresh copy can persist,
       // replace the attached copy: those sends take the parameterized template remix path below.
       const copyNeedsFreshRemix = Boolean(attachedCopy && (
-        activeModeOptions.gameTemplate
-        || (activeModeOptions.gameGenre && activeModeOptions.gameGenre !== attachedCopy.genre)
-        || (activeModeOptions.gameStyle && activeModeOptions.gameStyle !== attachedCopy.style)
-        || (activeModeOptions.gameSetting && activeModeOptions.gameSetting !== attachedCopy.setting)
-        || (activeModeOptions.gameOrientation && activeModeOptions.gameOrientation !== (attachedCopy.orientation ?? 'landscape'))
+        activeModeOptions.gameTemplate || gameOptionsDifferFrom(activeModeOptions, attachedCopy)
       ));
       const remixCopy = attachedCopy && !copyNeedsFreshRemix ? attachedCopy : null;
       const copyTemplate: GameCard | null = attachedCopy && copyNeedsFreshRemix && !activeModeOptions.gameTemplate && attachedCopy.remixOf
@@ -1183,7 +1199,9 @@ export function ConversationStream({
         return;
       }
 
-      if (!editingQueuedId && activeMode?.id === 'game' && !chat?.messages.length && !cappedAttachments.some(att => att.kind === 'game-project')) {
+      // Other attached games stay as references when a replaced copy is remixed again from its template.
+      const freshRemixOfCopy = Boolean(attachedCopy && copyNeedsFreshRemix);
+      if (!editingQueuedId && activeMode?.id === 'game' && !chat?.messages.length && (freshRemixOfCopy || !cappedAttachments.some(att => att.kind === 'game-project'))) {
         const pickedTemplate = activeModeOptions.gameTemplate ?? copyTemplate;
         const selectedTemplate = pickedTemplate?.multiplayer ? null : pickedTemplate;
         setScaffoldingGame(true);
