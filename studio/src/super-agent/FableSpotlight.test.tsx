@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
 import { trackMotion } from '../motion/tracking';
-import { FableSpotlight } from './FableSpotlight';
+import { FableSpotlight, FableTopicStrip } from './FableSpotlight';
 
 let plan: string | undefined;
 vi.mock('../motion/AccountSettings', () => ({
@@ -79,5 +79,19 @@ describe('FableSpotlight', () => {
     // Two covered games, each row repeated twice for the seamless marquee.
     expect(container.querySelectorAll('.om-sa-fable-wall img')).toHaveLength(4);
     expect(container.textContent).toContain('51');
+  });
+
+  it('topic strip offers the paid route and exits the topic', async () => {
+    plan = 'plus';
+    const onExit = vi.fn();
+    await act(async () => root.render(
+      <I18nProvider><FableTopicStrip count={63} onExit={onExit} onStartWithFable={onStart} /></I18nProvider>,
+    ));
+    expect(container.textContent).toContain('63');
+    const link = container.querySelector<HTMLAnchorElement>('a.om-sa-fable-strip-cta')!;
+    expect(new URL(link.href).searchParams.get('od_entry_source')).toBe('fable52_spotlight');
+    await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-fable-strip-exit')!.click());
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(trackMotion).toHaveBeenCalledWith('ui_click', expect.objectContaining({ area: 'game_market', element: 'filter_clear', hook_id: 'fable52_spotlight' }));
   });
 });

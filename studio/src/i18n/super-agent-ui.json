@@ -1212,7 +1212,11 @@
     "Play {count} Fable games": "先玩 {count} 款 Fable 游戏",
     "Included in your plan, billed by usage.": "你的套餐已包含，按用量计费。",
     "Available on Pro and Max, billed by usage.": "Pro / Max 会员可用，按用量计费。",
-    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "用 Claude Fable 5.2 做一个精致、可直接试玩的 3D 网页游戏："
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "用 Claude Fable 5.2 做一个精致、可直接试玩的 3D 网页游戏：",
+    "Model": "模型",
+    "All models": "全部模型",
+    "Topic: {count} games made with Claude Fable 5.2": "专题：{count} 款游戏都是 Claude Fable 5.2 做的",
+    "Exit topic": "退出专题"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2427,7 +2431,11 @@
     "Play {count} Fable games": "Fable ゲーム {count} 本を遊ぶ",
     "Included in your plan, billed by usage.": "ご利用中のプランに含まれ、使用量に応じて課金されます。",
     "Available on Pro and Max, billed by usage.": "Pro / Max で利用でき、使用量に応じて課金されます。",
-    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Claude Fable 5.2 で、完成度の高い遊べる 3D ブラウザゲームを作って："
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Claude Fable 5.2 で、完成度の高い遊べる 3D ブラウザゲームを作って：",
+    "Model": "モデル",
+    "All models": "すべてのモデル",
+    "Topic: {count} games made with Claude Fable 5.2": "特集：Claude Fable 5.2 で作られたゲーム {count} 本",
+    "Exit topic": "特集を閉じる"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3642,7 +3650,11 @@
     "Play {count} Fable games": "Fable 게임 {count}개 플레이",
     "Included in your plan, billed by usage.": "현재 요금제에 포함되며 사용량에 따라 과금됩니다.",
     "Available on Pro and Max, billed by usage.": "Pro / Max에서 사용 가능하며 사용량에 따라 과금됩니다.",
-    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Claude Fable 5.2로 완성도 높은 플레이 가능한 3D 브라우저 게임 만들기: "
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Claude Fable 5.2로 완성도 높은 플레이 가능한 3D 브라우저 게임 만들기: ",
+    "Model": "모델",
+    "All models": "모든 모델",
+    "Topic: {count} games made with Claude Fable 5.2": "특집: Claude Fable 5.2로 만든 게임 {count}개",
+    "Exit topic": "특집 닫기"
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -4860,7 +4872,11 @@
     "Play {count} Fable games": "{count} Fable-Spiele spielen",
     "Included in your plan, billed by usage.": "In deinem Tarif enthalten, Abrechnung nach Nutzung.",
     "Available on Pro and Max, billed by usage.": "Verfügbar in Pro und Max, Abrechnung nach Nutzung.",
-    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Bau mit Claude Fable 5.2 ein ausgefeiltes, spielbares 3D-Browserspiel: "
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Bau mit Claude Fable 5.2 ein ausgefeiltes, spielbares 3D-Browserspiel: ",
+    "Model": "Modell",
+    "All models": "Alle Modelle",
+    "Topic: {count} games made with Claude Fable 5.2": "Thema: {count} Spiele, gebaut mit Claude Fable 5.2",
+    "Exit topic": "Thema verlassen"
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6078,7 +6094,11 @@
     "Play {count} Fable games": "Jouer à {count} jeux Fable",
     "Included in your plan, billed by usage.": "Inclus dans votre forfait, facturé à l’usage.",
     "Available on Pro and Max, billed by usage.": "Disponible avec Pro et Max, facturé à l’usage.",
-    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Crée avec Claude Fable 5.2 un jeu 3D soigné et jouable dans le navigateur : "
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Crée avec Claude Fable 5.2 un jeu 3D soigné et jouable dans le navigateur : ",
+    "Model": "Modèle",
+    "All models": "Tous les modèles",
+    "Topic: {count} games made with Claude Fable 5.2": "Dossier : {count} jeux créés avec Claude Fable 5.2",
+    "Exit topic": "Quitter le dossier"
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7298,7 +7318,11 @@
     "Play {count} Fable games": "Сыграть в {count} игр на Fable",
     "Included in your plan, billed by usage.": "Входит в ваш тариф, оплата по использованию.",
     "Available on Pro and Max, billed by usage.": "Доступно в Pro и Max, оплата по использованию.",
-    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Сделай на Claude Fable 5.2 проработанную играбельную 3D-игру для браузера: "
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Сделай на Claude Fable 5.2 проработанную играбельную 3D-игру для браузера: ",
+    "Model": "Модель",
+    "All models": "Все модели",
+    "Topic: {count} games made with Claude Fable 5.2": "Подборка: {count} игр, сделанных на Claude Fable 5.2",
+    "Exit topic": "Выйти из подборки"
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8516,7 +8540,11 @@
     "Play {count} Fable games": "Jugar {count} juegos Fable",
     "Included in your plan, billed by usage.": "Incluido en tu plan, se cobra por uso.",
     "Available on Pro and Max, billed by usage.": "Disponible en Pro y Max, se cobra por uso.",
-    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Usa Claude Fable 5.2 para crear un juego 3D pulido y jugable en el navegador: "
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Usa Claude Fable 5.2 para crear un juego 3D pulido y jugable en el navegador: ",
+    "Model": "Modelo",
+    "All models": "Todos los modelos",
+    "Topic: {count} games made with Claude Fable 5.2": "Especial: {count} juegos hechos con Claude Fable 5.2",
+    "Exit topic": "Salir del especial"
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -9734,7 +9762,11 @@
     "Play {count} Fable games": "Jogar {count} jogos Fable",
     "Included in your plan, billed by usage.": "Incluído no seu plano, cobrado por uso.",
     "Available on Pro and Max, billed by usage.": "Disponível no Pro e no Max, cobrado por uso.",
-    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Use o Claude Fable 5.2 para criar um jogo 3D caprichado e jogável no navegador: "
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Use o Claude Fable 5.2 para criar um jogo 3D caprichado e jogável no navegador: ",
+    "Model": "Modelo",
+    "All models": "Todos os modelos",
+    "Topic: {count} games made with Claude Fable 5.2": "Especial: {count} jogos feitos com Claude Fable 5.2",
+    "Exit topic": "Sair do especial"
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -10952,7 +10984,11 @@
     "Play {count} Fable games": "Gioca a {count} giochi Fable",
     "Included in your plan, billed by usage.": "Incluso nel tuo piano, addebitato a consumo.",
     "Available on Pro and Max, billed by usage.": "Disponibile con Pro e Max, addebitato a consumo.",
-    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Usa Claude Fable 5.2 per creare un gioco 3D curato e giocabile nel browser: "
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Usa Claude Fable 5.2 per creare un gioco 3D curato e giocabile nel browser: ",
+    "Model": "Modello",
+    "All models": "Tutti i modelli",
+    "Topic: {count} games made with Claude Fable 5.2": "Speciale: {count} giochi creati con Claude Fable 5.2",
+    "Exit topic": "Esci dallo speciale"
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12167,6 +12203,10 @@
     "Play {count} Fable games": "{count} Fable oyununu oyna",
     "Included in your plan, billed by usage.": "Planına dahil, kullanıma göre ücretlendirilir.",
     "Available on Pro and Max, billed by usage.": "Pro ve Max'te kullanılabilir, kullanıma göre ücretlendirilir.",
-    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Claude Fable 5.2 ile özenli, oynanabilir bir 3D tarayıcı oyunu yap: "
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Claude Fable 5.2 ile özenli, oynanabilir bir 3D tarayıcı oyunu yap: ",
+    "Model": "Model",
+    "All models": "Tüm modeller",
+    "Topic: {count} games made with Claude Fable 5.2": "Özel: Claude Fable 5.2 ile yapılmış {count} oyun",
+    "Exit topic": "Özelden çık"
   }
 }

@@ -15,7 +15,7 @@ import { VideoFrameThumbnail } from '../components/ui/VideoFrameThumbnail';
 import { ScaledPreviewThumb } from '../design/ScaledPreviewThumb';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
-import { FableSpotlight } from './FableSpotlight';
+import { FableSpotlight, FableTopicStrip } from './FableSpotlight';
 import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData';
 import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
@@ -867,6 +867,8 @@ function ResourceShowcaseThumb({ item, active = true, children }: { item: SuperA
 }
 
 type GameSort = 'relevance' | 'plays' | 'newest';
+/** Model dimension of the game market, kept apart from the genre/ranking tabs. */
+type GameModelFilter = 'all' | 'fable';
 
 const GAME_STATUS_LABELS: Partial<Record<GameCard['status'], string>> = {
   draft: 'Waiting for your Agent',
@@ -1039,6 +1041,7 @@ export function ModeResourceShowcase({
   const [designQuery, setDesignQuery] = useState('');
   const [gameQuery, setGameQuery] = useState('');
   const [gameSort, setGameSort] = useState<GameSort>('relevance');
+  const [gameModel, setGameModel] = useState<GameModelFilter>('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_BATCH_SIZE);
   const [tabsOverflow, setTabsOverflow] = useState<{ start: boolean; end: boolean }>({ start: false, end: false });
   const gameTitleRef = useRef<HTMLDivElement>(null);
@@ -1072,6 +1075,10 @@ export function ModeResourceShowcase({
   const fableGames = useMemo(
     () => publishedGameTemplates.filter(isFableGame).map(game => ({ id: game.id, title: game.title, cover: coverUrl(game) ?? null })),
     [publishedGameTemplates],
+  );
+  const modelGames = useMemo(
+    () => (gameModel === 'fable' ? publishedGameTemplates.filter(isFableGame) : publishedGameTemplates),
+    [gameModel, publishedGameTemplates],
   );
   // The hero follows the money-making option; a community template no longer flips it (see isPlayableAd). While a built-in template is attached the option does not apply, so the hero keeps
   // the theme it showed when that template was picked.
@@ -1232,22 +1239,21 @@ export function ModeResourceShowcase({
         ];
       }
       case 'game': {
-        const topEarningCount = publishedGameTemplates.filter(isTopEarningGame).length;
-        const portraitCount = publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
-        const fableCount = publishedGameTemplates.filter(isFableGame).length;
+        const topEarningCount = modelGames.filter(isTopEarningGame).length;
+        const portraitCount = modelGames.filter(g => g.orientation === 'portrait').length;
         return [
-          { id: 'all', label: 'All games', count: publishedGameTemplates.length },
+          { id: 'all', label: 'All games', count: modelGames.length },
           { id: 'leaderboard', label: 'Leaderboards' },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
-          ...(fableCount > 0 ? [{ id: 'fable', label: FABLE_TAG, count: fableCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
           ...gameGenres.map(g => ({
             id: `genre:${g}`,
             label: genreLabels[g],
-            count: publishedGameTemplates.filter(item => item.genre === g).length,
+            count: modelGames.filter(item => item.genre === g).length,
           })),
           { id: 'portrait', label: 'Playable ads', count: portraitCount },
-        ];
+          // Inside a model topic, hide genres it has no games for.
+        ].filter(option => gameModel === 'all' || option.count !== 0);
       }
       case 'motion':
       case 'media': {
@@ -1276,7 +1282,7 @@ export function ModeResourceShowcase({
         ];
       }
     }
-  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, coveredMotion.catalog, motionCatalog, motionPurposes, isZh]);
+  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, coveredMotion.catalog, motionCatalog, motionPurposes, isZh, modelGames, gameModel]);
 
   const brandKitList = useShowcaseResourceList('brand-kit', active && filters.some(filter => filter.id === 'brand-kit'));
   const resourceQuery = mode.id === 'design' || mode.id === 'research' || mode.id === 'visualization'
@@ -1303,6 +1309,7 @@ export function ModeResourceShowcase({
     setDesignQuery('');
     setGameQuery('');
     setGameSort('relevance');
+    setGameModel('all');
     setVisibleCount(PAGE_BATCH_SIZE);
   }, [mode.id]);
 
@@ -1542,14 +1549,12 @@ export function ModeResourceShowcase({
     const base = activeFilter === 'mine'
       ? myGames
       : activeFilter === 'top-earning'
-        ? publishedGameTemplates.filter(isTopEarningGame)
-        : activeFilter === 'fable'
-          ? publishedGameTemplates.filter(isFableGame)
+        ? modelGames.filter(isTopEarningGame)
         : activeFilter === 'portrait'
-          ? publishedGameTemplates.filter(g => g.orientation === 'portrait')
+          ? modelGames.filter(g => g.orientation === 'portrait')
           : activeFilter.startsWith('genre:')
-            ? publishedGameTemplates.filter(item => item.genre === (activeFilter.slice(6) as GameGenre))
-            : publishedGameTemplates;
+            ? modelGames.filter(item => item.genre === (activeFilter.slice(6) as GameGenre))
+            : modelGames;
     const ranked = needle
       ? rankSearchResults(base, needle, game => ({
           id: game.id,
@@ -1576,7 +1581,7 @@ export function ModeResourceShowcase({
     if (gameSort === 'newest') return [...matched].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     if (needle) return matched;
     return interleavePortrait(matched);
-  }, [showGameCards, activeFilter, publishedGameTemplates, myGames, gameQuery, gameSort, locale, t]);
+  }, [showGameCards, activeFilter, modelGames, myGames, gameQuery, gameSort, locale, t]);
 
   const totalCount = showGameCards
     ? filteredGames.length
@@ -2008,7 +2013,8 @@ export function ModeResourceShowcase({
           games={fableGames}
           count={fableGames.length}
           onBrowse={() => {
-            setActiveFilter('fable');
+            setActiveFilter('all');
+            setGameModel('fable');
             requestAnimationFrame(() => scrollToShowcase('templates'));
           }}
           onStartWithFable={() => onPickPrompt(t('Use Claude Fable 5.2 to build a polished, playable 3D browser game: '))}
@@ -2077,8 +2083,7 @@ export function ModeResourceShowcase({
               >
                 {id === 'top-earning' && <RemixIcon name="money-cny-circle-fill" size={14} />}
                 {id === 'leaderboard' && <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>}
-                {id === 'fable' && <RemixIcon name="pen-nib-line" size={12} />}
-                <span>{id === 'top-earning' ? TOP_EARNING_TAG : id === 'fable' ? FABLE_TAG : t(label)}</span>
+                <span>{id === 'top-earning' ? TOP_EARNING_TAG : t(label)}</span>
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
             ))}
@@ -2140,6 +2145,28 @@ export function ModeResourceShowcase({
                   />
                 )}
               </span>
+              {activeFilter !== 'mine' && fableGames.length > 0 && (
+                <div className="om-sa-game-sort om-sa-game-model">
+                  <Select
+                    label={t('Model')}
+                    value={gameModel}
+                    onCommit={next => {
+                      setGameModel(next as GameModelFilter);
+                      // A genre the Fable topic has no games for disappears from the tabs, so fall back to all games.
+                      const fableInFilter = publishedGameTemplates.filter(isFableGame).filter(g => activeFilter === 'top-earning'
+                        ? isTopEarningGame(g)
+                        : activeFilter === 'portrait'
+                          ? g.orientation === 'portrait'
+                          : activeFilter.startsWith('genre:') ? g.genre === activeFilter.slice(6) : true);
+                      if (activeFilter === 'leaderboard' || (next === 'fable' && fableInFilter.length === 0)) setActiveFilter('all');
+                    }}
+                    options={[
+                      { value: 'all', label: t('All models') },
+                      { value: 'fable', label: `${FABLE_TAG} · ${fableGames.length}` },
+                    ]}
+                  />
+                </div>
+              )}
               {activeFilter !== 'mine' && (
                 <div className="om-sa-game-sort">
                   <Select
@@ -2223,6 +2250,14 @@ export function ModeResourceShowcase({
               );
             })}
           </div>
+        )}
+
+        {mode.id === 'game' && gameModel === 'fable' && activeFilter !== 'leaderboard' && activeFilter !== 'mine' && (
+          <FableTopicStrip
+            count={fableGames.length}
+            onExit={() => setGameModel('all')}
+            onStartWithFable={() => onPickPrompt(t('Use Claude Fable 5.2 to build a polished, playable 3D browser game: '))}
+          />
         )}
 
         {mode.id === 'game' && activeFilter === 'leaderboard' ? (

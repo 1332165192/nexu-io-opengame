@@ -2940,6 +2940,16 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     // The Claude Fable 5.2 spotlight sits between the composer and the template market.
     expect(composerGroup.nextElementSibling?.classList.contains('om-sa-fable-spotlight')).toBe(true);
     expect(composerGroup.nextElementSibling?.nextElementSibling?.classList.contains('om-sa-showcase-panel')).toBe(true);
+    // Fable 5.2 is a model topic, not a genre tab: the spotlight opens it, genre counts follow it, and it can be exited.
+    const tabLabels = () => Array.from(container.querySelectorAll('.om-sa-showcase-tab')).map(tab => tab.textContent ?? '');
+    expect(tabLabels().some(label => label.includes('Fable'))).toBe(false);
+    await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-fable-secondary')!.click());
+    const strip = container.querySelector('.om-sa-fable-strip');
+    expect(strip).toBeTruthy();
+    expect(tabLabels().some(label => label.includes('Fable'))).toBe(false);
+    expect(Array.from(container.querySelectorAll('.om-sa-game-showcase-card')).every(card => card.textContent?.includes('Fable 5.2'))).toBe(true);
+    await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-fable-strip-exit')!.click());
+    expect(container.querySelector('.om-sa-fable-strip')).toBeNull();
     expect(composerSlot.dataset.position).toBe('inline');
     expect(composerSlot.contains(composer)).toBe(true);
     expect(container.querySelector('.om-sa-stream > .om-sa-composer-placement')).toBeNull();
