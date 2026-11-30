@@ -408,7 +408,7 @@ describe('gamePublishStore', () => {
     await settle();
   });
 
-  it('hands TapTap publishing to the Agent once when the TapTap card is chosen', async () => {
+  it('hands TapTap publishing to the Agent each time the TapTap card is chosen', async () => {
     gamePublishActions.open({ ...input, orientation: 'portrait' });
     gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ platformId: 'taptap', view: 'step', stepIndex: 0 });
@@ -422,10 +422,11 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
     expect(payload.hiddenInstructions).toContain('never submit for review');
 
-    // Choosing TapTap again (or another platform and back) keeps the conversation that is already publishing.
-    gamePublishActions.choose(input.artifactId, 'itch', { signedIn: false });
+    expect(payload.hiddenInstructions).toContain(`/motion-api/games/${input.gameId}/files`);
+
+    // Choosing TapTap again hands off again, so a send that failed can be retried from the card.
     gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
-    expect(handoff).toHaveBeenCalledTimes(1);
+    expect(handoff).toHaveBeenCalledTimes(2);
     await settle();
   });
 

@@ -105,8 +105,6 @@ export interface GamePublishSession {
 }
 
 const sessions = new Map<string, GamePublishSession>();
-/** Games whose TapTap publish was already handed to the Agent in this page session. */
-const taptapHandoffs = new Set<string>();
 const listeners = new Set<() => void>();
 /** Monotonically bumped whenever a platform run starts or cancels, so stale async work can never touch a newer run. */
 const platformRuns = new Map<string, number>();
@@ -676,12 +674,12 @@ export const gamePublishActions = {
    * TapTap: choosing the card hands the whole publish to the Agent in the game's conversation (a new one when the
    * game has none). The Agent follows skills/openmotion-game/references/taptap-h5-publish.md with TapTap's official
    * CLI: installs it, sends the sign-in link, creates the game, builds and uploads the H5 package, binds it and fills
-   * the store fields. Sent once per game per page session; choosing TapTap again keeps the existing conversation.
+   * the store fields. Each explicit choice of the card hands off again, so a failed send can be retried by choosing
+   * TapTap once more (the handoff queue reports no delivery result).
    */
   startTaptapAgent(artifactId: string) {
     const session = sessions.get(artifactId);
-    if (!session || taptapHandoffs.has(artifactId)) return;
-    taptapHandoffs.add(artifactId);
+    if (!session) return;
     const slug = gameSlug(session.gameTitle, session.gameId);
     const folder = taptapFolderName(slug);
     const origin = typeof location === 'undefined' ? '' : location.origin;
@@ -692,7 +690,7 @@ export const gamePublishActions = {
       hiddenInstructions: [
         `The user chose TapTap in the publish panel for “${session.gameTitle}” (game ID ${session.gameId}). Publish it on TapTap China with TapTap's official CLI, following the openmotion-game reference references/taptap-h5-publish.md (openmotion_read_workflow(workflow="game", section="taptap")) step by step.`,
         'Choosing TapTap is the user\'s request to publish there: if taptap-cli is missing, install the official @taptap/cli automatically without asking, then continue.',
-        `Build the H5 package yourself: download ${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/export, unzip it into a folder named ${folder}, delete serve.mjs, Start-Mac.command, Start-Windows.bat and PLAY-README.txt from it, and zip that folder as ${slug}-taptap.zip so the zip root holds only ${folder}/ with index.html directly inside. Screen orientation for the upload: ${orientation}.`,
+        `Build the H5 package yourself: download ${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/export, unzip it into a folder named ${folder}, delete serve.mjs, Start-Mac.command, Start-Windows.bat and PLAY-README.txt from it, and zip that folder as ${slug}-taptap.zip so the zip root holds only ${folder}/ with index.html directly inside. Screen orientation for the upload: ${orientation}. If the export answers 413 (over 64 MiB), build the same folder from the game's file list instead: GET ${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/files, then download each listed path from ${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/play/<path>, skipping design/, trailer/, publish/, wechat-minigame/, assets/playtests/, assets-raw/ and game.json, and joining *.partN chunks back into one file.`,
         `Store art: build a 512 × 512 icon and a 1920 × 1080 16:9 image from the game cover (${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/play/assets/cover.png or the cover listed by openmotion_game_get), with the game name on the 16:9 image and no other slogans; the description comes from the game metadata (zh-CN first). If you cannot render images, ask the user to download the store art from the publish panel and tell you where it is.`,
         'Agree the scope once (new game name and category, or the existing app ID), then dry-run and run each write without asking again. Never handle the user\'s codes or tokens, never accept TapTap agreements, never answer qualification facts and never submit for review for the user. Finish by reporting what TapTap returned and what is still missing, exactly as analyze-status returns it.',
       ].join('\n'),
@@ -1219,7 +1217,6 @@ export function resetGamePublishStore() {
   for (const key of [...autoFixCleanups.keys()]) cancelAutoFix(key);
   for (const key of [...wechatPolls.keys()]) stopWechatPoll(key);
   sessions.clear();
-  taptapHandoffs.clear();
   platformRuns.clear();
   emit();
 }
