@@ -107,13 +107,17 @@ export function cmdShellInvocation(bin: string, args: string[], comspec = proces
  * `child.kill()` on the cmd.exe fallback only stops cmd.exe and leaves the Agent running, so terminate the whole
  * process tree instead. Direct launches are returned unchanged.
  */
-export function adoptAgentProcess<T extends ChildProcess>(child: T, spawnOptions: AgentInvocation['spawnOptions'], platform = process.platform): T {
+const killProcessTree = (pid: number) => {
+  execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 5_000 });
+};
+
+export function adoptAgentProcess<T extends ChildProcess>(child: T, spawnOptions: AgentInvocation['spawnOptions'], platform = process.platform, killTree = killProcessTree): T {
   if (!spawnOptions?.windowsVerbatimArguments || platform !== 'win32') return child;
   const kill = child.kill.bind(child);
   child.kill = ((signal?: NodeJS.Signals | number) => {
     if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
       try {
-        execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 5_000 });
+        killTree(child.pid);
         return true;
       } catch { /* Fall back to stopping cmd.exe when taskkill is unavailable. */ }
     }

@@ -203,4 +203,20 @@ test('cmd.exe fallback children stop their whole process tree on Windows only', 
   assert.notEqual(adopted.kill, windowsKill);
   // Without a pid there is no tree to kill, so it falls back to the original kill.
   assert.equal(adopted.kill(), true);
+
+  const killed: number[] = [];
+  let fallbackKills = 0;
+  const running = Object.assign(fake(), { pid: 4321, kill: () => { fallbackKills++; return true; } }) as unknown as ChildProcess;
+  const tree = adoptAgentProcess(running, { windowsVerbatimArguments: true }, 'win32', pid => { killed.push(pid); });
+  assert.equal(tree.kill(), true);
+  assert.deepEqual(killed, [4321]);
+  assert.equal(fallbackKills, 0);
+
+  const noTaskkill = Object.assign(fake(), { pid: 99, kill: () => { fallbackKills++; return true; } }) as unknown as ChildProcess;
+  adoptAgentProcess(noTaskkill, { windowsVerbatimArguments: true }, 'win32', () => { throw new Error('taskkill missing'); }).kill();
+  assert.equal(fallbackKills, 1);
+
+  const exited = Object.assign(fake(), { pid: 7, exitCode: 0, kill: () => { fallbackKills++; return false; } }) as unknown as ChildProcess;
+  adoptAgentProcess(exited, { windowsVerbatimArguments: true }, 'win32', pid => { killed.push(pid); }).kill();
+  assert.deepEqual(killed, [4321]);
 });
