@@ -36,6 +36,7 @@ import { createReadStream } from 'node:fs';
 import { access, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { repairSnapshotFont } from './shared/export-font-repair.ts';
 import { diagnoseFailedRender, exportLintErrors } from './shared/export-lint-diagnostics.ts';
 import { WorkspaceStore, Conflict, createBlankProject, validateProjectTitle, interruptedExport, trackExportResult } from './workspace.ts';
 import type { ExportJob } from './workspace.ts';
@@ -185,7 +186,11 @@ export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tra
     });
     const directory = store.snapshotDirectory(job.id);
     await stage('checking');
-    const lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
+    let lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
+    if (lint.exitCode && Array.isArray(lint.result?.findings)
+      && await repairSnapshotFont(runtimeRoot, directory, lint.result.findings).catch(() => false)) {
+      lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
+    }
     if (lint.exitCode) {
       const findings = lint.result?.findings?.filter((entry: { severity: string }) => entry.severity === 'error');
       if (job.phase1 && findings) lintFindings = exportLintErrors(directory, findings);
@@ -1288,7 +1293,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const root = context.nativeRoot ?? pluginRoot;
       const directory = (store.workspaceStore ?? store).directory;
       const force = url.searchParams.get('force') === '1' || url.searchParams.get('force') === 'true';
-      return json(res, 200, await checkSourceUpdate({ repoRoot: root, dataDirectory: directory, force, automatic: false }));
+      const automatic = url.searchParams.get('automatic') === '1' || url.searchParams.get('automatic') === 'true';
+      return json(res, 200, await checkSourceUpdate({ repoRoot: root, dataDirectory: directory, force, automatic }));
     }
     if (motionRequest && url.pathname === '/api/update/apply' && req.method === 'POST') {
       if (req.headers['sec-fetch-site'] === 'cross-site') return json(res, 403, { error: 'UPDATE_SCOPE_REJECTED' });

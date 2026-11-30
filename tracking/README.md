@@ -137,7 +137,7 @@ is reported only after the connector completes credential acceptance and the
 local account setup finishes; browser opening or approval alone is not success.
 Successful completion also reports the confirmed account ID as `amr_user_id`,
 so account counts can deduplicate across installations and join AMR account facts.
-For sign-in and export results, `diagnostics_version=1` identifies the reporting producer. Count sign-in failures with `outcome=failure`; both the app cancel action and the connector's browser cancellation receipt emit `cancelled`. Exit 130 alone is an interruption, not evidence of cancellation. `failed_stage` identifies the stage associated with `error_kind` independently of the last observed stage.
+For sign-in and export results, `diagnostics_version=1` identifies the reporting producer. Count sign-in failures with `outcome=failure`; the app cancel action, the connector's browser cancellation receipt, and an active service shutdown emit `cancelled` (`cancel_source` of `app`, `browser`, or `shutdown`). Exit 130 alone is an interruption, not evidence of cancellation. `failed_stage` identifies the stage associated with `error_kind` independently of the last observed stage.
 
 Export requests, worker results and Studio results are separate populations. Use `check_code` for the first failing rule or technical check, `verification_reason` for the observed failure mode, and `render_reason` for recognized renderer signatures. An absent optional diagnostic means the producer had no corresponding evidence. Source paths, command output and activation URLs are excluded.
 
@@ -732,6 +732,12 @@ game is opened. Board events carry `leaderboard_id` (`monetize`, `new`, `social`
 list, `mock` for boards still showing sample values, which the UI does not label); the click's `position` is the game's
 1-based rank in that board. Analyses must exclude or separate `leaderboard_data=mock` clicks.
 
+The earnings news block inside Game info reports `surface_view` (`area=game_news`, `element=news`) once per game per page load when at
+least half of it is visible, with `news_item_count` and `news_sample` (sample placeholders shown with `?earnings=sample`).
+Opening a source link reports `ui_click` (`area=game_news`, `element=open_news_source`) with `news_item_id`, `position` and
+`news_source_type` (`primary`, `reported`, `estimate` or `sample`); Remix from that block reports `ui_click`
+(`area=game_news`, `element=remix_game`). Names, amounts, headlines and source URLs are never sent.
+
 The shared cloud-share popover (Design, Game and Super Agent artifacts) reports `ui_click`
 (`area=web_publish`, `element=open_publish`) when it opens and one `web_publish_result` per operation: `publish`,
 `resume`, `new_link`, `stop`, a user-initiated `copy_link`, and `sign_in` started from sharing. `copied` marks a publish
@@ -739,6 +745,12 @@ that also copied its link; `error_kind` separates `auth_required` and `conflict`
 popover reports `surface_view` (`area=entitlement_gate`, `element=gate_card`) with `hook_id` (`game_publish_signin` for
 games, `cloud_share_signin` for other targets) and forwards `hookId` + `entryId` into `POST /api/settings/account/login`
 so `account_sign_in_result` joins 1:1 with the triggering click. URLs and titles are never sent.
+
+The game publish wizard (platform tiles beside the game preview) reports `ui_click` (`page_name=creative_studio`,
+`area=game_publish`, `studio_id=game`) with `publish_platform` (`wechat`, `douyin-minigame`, `qq`, `taptap`,
+`xiaohongshu`, `douyin`, `itch`, `telegram`, `playable-ad`): `element=choose_platform` when a platform tile is picked,
+`download_package` when a built package or store art is downloaded, and `open_platform_link` when a console or documentation
+link in the publish step controls is opened (links inside Agent replies are not counted). Platform results (review passed, live) stay in the platform consoles and are never reported.
 
 ### Login & monetization touchpoint attribution (`hook_id` + `entry_id`)
 

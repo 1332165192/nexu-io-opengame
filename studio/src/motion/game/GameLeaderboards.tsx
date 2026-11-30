@@ -23,7 +23,8 @@ const firstReleaseBoards: LeaderboardId[] = ['monetize', 'origin_earn', 'social'
 
 /**
  * The Leaderboards tab of Discover templates: a row of board chips above wide side-by-side ranked cards, one per
- * dimension. Boards without real data yet show sample values and say so in the card header.
+ * dimension. Boards without real data yet show sample values; by product decision (2026-11-30) the UI does not label them,
+ * so they must be replaced with real data before release. Tracking tags them `leaderboard_data=mock`.
  */
 export function GameLeaderboards({ games, getTitle, onOpen }: {
   games: GameCard[];
@@ -93,7 +94,7 @@ function LeaderboardRow({ entry, title, onOpen }: { entry: LeaderboardEntry; tit
       <strong>{title}</strong>
       <span className="om-game-board-metric" aria-hidden="true">{metric}</span>
       {/* The creator. Template creators are sample handles until the rankings API returns real authors. */}
-      <span className="om-game-board-author" data-mock={author.mock || undefined} aria-hidden="true">{author.handle}</span>
+      <span className="om-game-board-author" aria-hidden="true">{author.handle}</span>
     </span>
   </Button>;
 }

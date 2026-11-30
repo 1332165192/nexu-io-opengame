@@ -205,7 +205,7 @@ async function inspectLocalModuleGraph(
     const baseDir = fromPath === 'index.html' ? '' : path.posix.dirname(fromPath);
     const resolved = path.posix.normalize(baseDir && baseDir !== '.' ? `${baseDir}/${clean}` : clean);
     if (resolved === 'logic.js') importsLogic = true;
-    if (/^vendor\/(?:three\.module(?:\.min)?|GLTFLoader|SkeletonUtils|HumanoidRigController)\.js$/i.test(resolved)) importsThree = true;
+    if (/^vendor\/[^/]+\.m?js$/i.test(resolved)) importsThree = true;
     try {
       const target = await safeFile(dir, resolved);
       if (!(await lstat(target)).isFile()) {
@@ -357,11 +357,13 @@ function remixOverridesInput(raw: any): GameRemixOptions {
     if (raw[key] != null && !(choices as readonly string[]).includes(raw[key])) throw new GameError(`Invalid ${key}`);
   }
   if (raw.orientation != null && raw.orientation !== 'landscape' && raw.orientation !== 'portrait') throw new GameError('Invalid orientation');
+  if (raw.ready != null && typeof raw.ready !== 'boolean') throw new GameError('Invalid ready');
   return {
     ...(raw.genre != null ? { genre: raw.genre } : {}),
     ...(raw.style != null ? { style: raw.style } : {}),
     ...(raw.setting != null ? { setting: raw.setting } : {}),
     ...(raw.orientation != null ? { orientation: raw.orientation } : {}),
+    ...(raw.ready === true ? { ready: true } : {}),
   };
 }
 function assertSinglePlayerAuthoring(multiplayer: boolean) {
@@ -1147,10 +1149,14 @@ export class GameProjects {
     // A remix preserves the original brief unless explicit overrides update genre, style, setting, or screen layout.
     // Built-in templates keep their clean title so zero-edit deliveries read like a finished game without a "remix" suffix.
     const now = new Date().toISOString();
-    const game: StoredGame = { ...original, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: originalMeta.kit, cover: originalMeta.cover ?? null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: 'draft' as const, plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: id, createdAt: now, updatedAt: now };
+    const templateOverrides = readyBuiltInTemplate
+      ? templateOverrideSummary(originalMeta, { genre, style, setting, orientation, playableAd })
+      : [];
+    const promoteToReady = Boolean(overrides.ready && readyBuiltInTemplate && templateOverrides.length === 0);
+    const game: StoredGame = { ...original, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: originalMeta.kit, cover: originalMeta.cover ?? null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: id, createdAt: now, updatedAt: now };
     await this.save(newId, game);
     const templateContext: TemplateInstructionContext | undefined = readyBuiltInTemplate
-      ? { readyBuiltInTemplate: true, templateOverrides: templateOverrideSummary(originalMeta, game) }
+      ? { readyBuiltInTemplate: true, templateOverrides }
       : undefined;
     return { game: await this.get(newId), agentInstruction: instruction(game, { prompt: rawPrompt ?? original.description, genre, style, setting, multiplayer: original.multiplayer, orientation, playableAd }, true, templateContext) };
     });

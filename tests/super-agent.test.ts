@@ -2504,6 +2504,10 @@ test('Codex and Claude Super Agent prompts share unified gameAssetInstructions w
     assert.doesNotMatch(prompt, /Game Studio no-nag boundary/);
     assert.match(prompt, /including Game Studio multimodal-first builds[\s\S]*MUST call openmotion_open_preview/);
     assert.match(prompt, /requires subscribing to OpenDesign Plus/);
+    assert.doesNotMatch(prompt, /also offer building a code-placeholder prototype first/i);
+    assert.doesNotMatch(prompt, /build a playable code-placeholder prototype first/i);
+    assert.doesNotMatch(prompt, /Pause in one turn with two clear choices/i);
+    assert.match(prompt, /do not proactively offer or fall back to code-placeholder assets to bypass official multimodal generation/i);
     assert.match(prompt, /Built-in template remix fast path/);
     assert.match(prompt, /deliver immediately with zero rebuild/);
     assert.match(prompt, /never say you copied a template/i);

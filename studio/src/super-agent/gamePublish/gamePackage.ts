@@ -2,13 +2,14 @@
  * Builds real packages in the browser from the game's own files:
  *  - reads /motion-api/games/:id/play/index.html and inlines the local files it references;
  *  - single-file zips for itch.io and Douyin Interactive Space;
+ *  - a TapTap H5 zip: the full game directory inside one top-level folder (TapTap rejects index.html at the root);
  *  - a Xiaohongshu zip with inline scripts moved into files;
  *  - playable ads per network (store button rewritten to the network CTA, network files added).
  * Every check result is measured on the file the user downloads.
  */
 import { playableNetwork, type PlayableNetwork } from './playableNetworks';
 
-export type GamePackageTarget = 'itch' | 'douyin' | 'xiaohongshu' | 'playable';
+export type GamePackageTarget = 'itch' | 'douyin' | 'xiaohongshu' | 'taptap' | 'taptap-store' | 'playable';
 
 export interface GamePackageCheck {
   /** English source key. */
@@ -20,6 +21,8 @@ export interface GamePackageCheck {
   fix?: string;
   fixVars?: Record<string, string | number>;
   tone: 'ok' | 'warn' | 'fail';
+  /** Shown under a ready package as something the user must act on when uploading (failures are always shown). */
+  notice?: boolean;
 }
 
 export interface GamePackageResult {
@@ -600,12 +603,13 @@ export function splitInlineScripts(
 const PLATFORM_LIMIT_MB: Partial<Record<GamePackageTarget, number>> = { douyin: 8, xiaohongshu: 8 };
 
 function platformZipChecks(
-  target: Exclude<GamePackageTarget, 'playable'>,
+  target: Exclude<GamePackageTarget, 'playable' | 'taptap-store'>,
   bytes: number,
   html: string,
   fileCount: number,
   missing: string[],
   splitInfo?: { scripts: number; inlineHandlers: number },
+  options: PlatformPackageOptions & { folder?: string } = {},
 ): { checks: GamePackageCheck[]; limitBytes?: number } {
   const checks: GamePackageCheck[] = [];
   const limitMb = PLATFORM_LIMIT_MB[target];
@@ -623,7 +627,14 @@ function platformZipChecks(
       tone: bytes <= limitMb * 1024 * 1024 ? 'ok' : 'fail',
     }
     : { label: 'Package size', value: '{size}', vars: { size: formatBytes(bytes) }, tone: 'ok' });
-  checks.push({ label: 'Entry', value: 'index.html at the root of the zip', tone: 'ok' });
+  if (target === 'taptap') {
+    checks.push({ label: 'Entry', value: '{folder}/index.html: one game folder at the root of the zip', vars: { folder: options.folder ?? '' }, tone: 'ok' });
+    checks.push(options.orientation
+      ? { label: 'Screen orientation', value: options.orientation === 'portrait' ? 'Portrait: choose portrait when uploading' : 'Landscape: choose landscape when uploading', tone: 'ok', notice: true }
+      : { label: 'Screen orientation', value: 'Unknown: choose the one the game is built for when uploading', tone: 'warn', notice: true });
+  } else {
+    checks.push({ label: 'Entry', value: 'index.html at the root of the zip', tone: 'ok' });
+  }
   if (splitInfo) {
     checks.push({ label: 'Inline scripts', value: 'Moved {count} script(s) into files', vars: { count: splitInfo.scripts }, tone: 'ok' });
     if (splitInfo.inlineHandlers) {
@@ -646,14 +657,14 @@ function platformZipChecks(
       label: 'External resources',
       value: 'Still loads from {hosts}',
       vars: { hosts: external.join(', ') },
-      ...(target === 'itch' ? {} : { fix: 'Move external scripts, fonts, or images into local game files so the package runs offline.' }),
-      tone: target === 'itch' ? 'warn' : 'fail',
+      ...(target === 'itch' || target === 'taptap' ? {} : { fix: 'Move external scripts, fonts, or images into local game files so the package runs offline.' }),
+      tone: target === 'itch' || target === 'taptap' ? 'warn' : 'fail',
     }
     : { label: 'External resources', value: 'None', tone: 'ok' });
   return { checks, limitBytes: limitMb ? limitMb * 1024 * 1024 : undefined };
 }
 
-export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePackageTarget, 'playable'>, slug: string): GamePackageResult {
+export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePackageTarget, 'playable' | 'taptap' | 'taptap-store'>, slug: string): GamePackageResult {
   let files: Array<{ name: string; data: string }> = [{ name: 'index.html', data: loaded.html }];
   let splitInfo: { scripts: number; inlineHandlers: number } | undefined;
   if (target === 'xiaohongshu') {
@@ -671,12 +682,33 @@ export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePac
  * multi-file Cocos/Three.js projects and `.partN` chunk reassembly), with automatic fallback to
  * single-HTML inlining when `/files` inventory is unavailable.
  */
+export interface PlatformPackageOptions {
+  orientation?: 'portrait' | 'landscape';
+}
+
+/** Folder name inside the TapTap zip: ASCII, as the upload preflight lists it. */
+export function taptapFolderName(slug: string): string {
+  return slug.replace(/[^a-z0-9-]/gi, '-').replace(/^-+|-+$/g, '') || 'game';
+}
+
+/**
+ * TapTap H5 (`taptap-cli upload-h5-package`, https://developer.taptap.cn/v3/cli/command-reference/): the zip root holds
+ * exactly one game folder with index.html directly inside it; index.html at the root fails parsing with
+ * INVALID_ROOT_DIRECTORY. TapTap publishes no H5 size limit (checked 2026-11-30); its upload preflight reports problems.
+ */
+function inTaptapFolder(entries: Array<{ name: string; data: Uint8Array | string }>, folder: string) {
+  return [{ name: `${folder}/`, data: new Uint8Array() }, ...entries.map(entry => ({ name: `${folder}/${entry.name}`, data: entry.data }))];
+}
+
 export async function buildPlatformPackage(
   gameId: string,
-  target: Exclude<GamePackageTarget, 'playable'>,
+  target: Exclude<GamePackageTarget, 'playable' | 'taptap-store'>,
   slug: string,
   fetchImpl: typeof fetch = fetch,
+  options: PlatformPackageOptions = {},
 ): Promise<GamePackageResult> {
+  const folder = target === 'taptap' ? taptapFolderName(slug) : undefined;
+  const checkOptions = { ...options, folder };
   const directory = await loadGameDirectory(gameId, fetchImpl);
   if (directory) {
     const entries: Array<{ name: string; data: Uint8Array | string }> = [];
@@ -696,8 +728,8 @@ export async function buildPlatformPackage(
       if (rel === 'index.html') continue;
       entries.push({ name: rel, data: bytes });
     }
-    const data = await zipDeflate(entries);
-    const { checks, limitBytes } = platformZipChecks(target, data.length, directory.html, directory.fileCount, directory.missing, splitInfo);
+    const data = await zipDeflate(folder ? inTaptapFolder(entries, folder) : entries);
+    const { checks, limitBytes } = platformZipChecks(target, data.length, directory.html, directory.fileCount, directory.missing, splitInfo, checkOptions);
     return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
   }
 
@@ -709,8 +741,8 @@ export async function buildPlatformPackage(
     files = [{ name: 'index.html', data: split.html }, ...split.scripts];
     splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
   }
-  const data = await zipDeflate(files);
-  const { checks, limitBytes } = platformZipChecks(target, data.length, loaded.html, loaded.inlined, loaded.missing, splitInfo);
+  const data = await zipDeflate(folder ? inTaptapFolder(files, folder) : files);
+  const { checks, limitBytes } = platformZipChecks(target, data.length, loaded.html, loaded.inlined, loaded.missing, splitInfo, checkOptions);
   return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
 }
 

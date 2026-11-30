@@ -95,3 +95,16 @@ export function reportLeaderboardTabShown() {
 export function reportLeaderboardChipClick(board: Leaderboard) {
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'collection_tab', leaderboard_id: board.id, leaderboard_data: board.data });
 }
+
+/** The earnings news block in game info became visible; counts only, never names, amounts or links. */
+export function reportGameNewsShown(game: GameCard, itemCount: number, sample: boolean) {
+  send('surface_view', { ...studio, area: 'game_news', element: 'news', ...gameFields(game), news_item_count: itemCount, news_sample: sample });
+}
+
+/** A source link in the earnings news block was opened. */
+export function reportGameNewsSourceClick(game: GameCard, item: { id: string; sourceType: 'primary' | 'reported' | 'estimate'; sample?: boolean }, position: number) {
+  send('ui_click', {
+    ...studio, area: 'game_news', element: 'open_news_source', ...gameFields(game), position,
+    ...slugField('news_item_id', item.id), news_source_type: item.sample ? 'sample' : item.sourceType, news_sample: Boolean(item.sample),
+  });
+}

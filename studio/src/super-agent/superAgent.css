@@ -2113,6 +2113,7 @@
   border-radius: 999px;
   font-weight: var(--motion-weight-medium);
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .om-sa-model-trigger-sub[data-tone='reasoning'] {
@@ -6576,6 +6577,11 @@
   white-space: nowrap;
   flex: 0 1 auto;
   overflow: hidden;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.om-sa-active-mode-pill:has(.om-sa-mode-select:not(:disabled)):is(:hover, :has([aria-expanded='true'])) {
+  background: color-mix(in srgb, var(--motion-accent) 16%, transparent);
 }
 
 :root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select {
@@ -6586,7 +6592,7 @@
   height: 100%;
   min-height: 0;
   padding-inline: var(--motion-space-10) var(--motion-space-2);
-  gap: var(--motion-space-6);
+  gap: var(--motion-space-4);
   border: 0;
   border-radius: var(--motion-radius-full);
   background: transparent;
@@ -6604,8 +6610,32 @@
   outline: 1px solid var(--motion-focus);
 }
 
-.om-sa-active-mode-pill .om-sa-mode-select > [aria-hidden='true'] {
-  display: none;
+:root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select > [aria-hidden='true'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select [data-select-arrow] {
+  color: currentColor;
+  opacity: 0.72;
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select:is(:hover, [aria-expanded='true']) [data-select-arrow] {
+  opacity: 1;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select[aria-expanded='true'] [data-select-arrow] {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .om-sa-active-mode-pill,
+  :root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select [data-select-arrow] {
+    transition: none;
+  }
 }
 
 .om-sa-mode-select:disabled {
@@ -7242,7 +7272,7 @@
     max-width: 118px;
   }
 
-  .om-sa-model-trigger-sub {
+  .om-sa-model-trigger-sub:not([data-tone='reasoning']) {
     display: none;
   }
 }
@@ -7302,7 +7332,7 @@
   }
 
   .om-sa-active-mode-pill {
-    max-width: 120px;
+    max-width: 156px;
   }
 
   .om-sa-model-trigger:not(.om-sa-mode-param-trigger) {
@@ -7375,12 +7405,16 @@
 
 @container sa-stream (max-width: 380px) {
   .om-sa-active-mode-pill {
-    max-width: 96px;
+    max-width: 124px;
   }
 
   :root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select {
     padding-inline: var(--motion-space-8) var(--motion-space-2);
     gap: var(--motion-space-4);
+  }
+
+  :root[data-motion-ui][data-motion-studio] .om-sa-active-mode-pill .om-sa-mode-select .om-select-icon {
+    display: none;
   }
 
   .om-sa-model-trigger-name {
@@ -11202,6 +11236,22 @@
 .om-sa-game-tile-remix[data-selected] {
   background: var(--motion-accent);
   color: var(--motion-on-action);
+}
+
+/* The copy is being created, so the tile keeps its hover affordance but cannot be clicked twice. */
+.om-sa-game-tile-remix[data-busy] svg {
+  animation: om-sa-spin 0.9s linear infinite;
+}
+
+.om-sa-game-tile-remix:disabled {
+  cursor: progress;
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .om-sa-game-tile-remix[data-busy] svg {
+    animation: none;
+  }
 }
 
 :where(.om-sa-game-tile) :is(.om-sa-game-tile-deploy, .om-sa-game-tile-remix) {

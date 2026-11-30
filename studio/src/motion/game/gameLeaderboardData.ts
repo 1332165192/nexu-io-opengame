@@ -8,7 +8,8 @@
 //   - `new` and `social` use real catalogue data (template createdAt, views on the creator's original X post).
 //   - `origin_earn`, `hot` and `remix` need data that is not collected yet (public chart positions entered by
 //     operations, cloud remix lineage, verified plays). They render deterministic placeholder values marked
-//     `data: 'mock'`, and the UI labels them as sample data.
+//     `data: 'mock'`. The UI does not label them (product decision 2026-11-30); tracking tags their events as mock, and
+//     they must be replaced with real data before release.
 // TODO(backend): replace `buildGameLeaderboards` with a fetch of /motion-api/game-rankings once it exists, keeping
 // the local builder as the offline fallback. Seeded like counts are never used for ranking or display.
 import type { GameCard } from '../../../../shared/game-contract';

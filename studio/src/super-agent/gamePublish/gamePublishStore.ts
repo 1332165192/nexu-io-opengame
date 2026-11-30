@@ -7,10 +7,12 @@
  * packages, and WeChat local-service actions (gateway/wechat-minigame.ts).
  */
 import { useSyncExternalStore } from 'react';
-import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, type GamePackageResult, type GamePackageTarget } from './gamePackage';
+import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, taptapFolderName, type GamePackageResult, type GamePackageTarget } from './gamePackage';
+import { buildTaptapStoreArt } from './taptapStoreArt';
 import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
-import { gamePublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
+import { sessionPublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
+import { playableNetwork, type PlayableNetworkId } from './playableNetworks';
 import { queueSuperAgentHandoff } from '../../motion/superAgentHandoff';
 import { startBackgroundSuperAgentTask } from '../backgroundSuperAgentTask';
 import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, stopSuperAgentChat, trackSilentPublishChat } from '../superAgentClient';
@@ -81,6 +83,8 @@ export interface GamePublishSession {
   open: boolean;
   view: GamePublishView;
   platformId?: GamePublishPlatformId;
+  /** Ad network chosen from its own tile; its playable-ad steps skip the network choice. */
+  network?: PlayableNetworkId;
   stepIndex: number;
   /** Furthest step index unlocked on the current platform (preserves progress when peeking at earlier steps). */
   maxStepIndex: number;
@@ -125,7 +129,7 @@ function update(artifactId: string, patch: Partial<GamePublishSession>) {
 }
 
 function stepInProgress(session: GamePublishSession): boolean {
-  const platform = gamePublishPlatform(session.platformId);
+  const platform = sessionPublishPlatform(session);
   return Boolean(platform && session.stepIndex < platform.steps.length);
 }
 
@@ -323,7 +327,7 @@ function enterStep(artifactId: string, platform: GamePublishPlatform, index: num
 
 export interface GamePublishOpenInput { artifactId: string; chatId: string | null; gameId: string; gameTitle: string; orientation?: 'portrait' | 'landscape'; link?: GamePublishLinkTarget }
 
-export interface GamePublishChooseOptions { signedIn?: boolean; deferLink?: boolean }
+export interface GamePublishChooseOptions { signedIn?: boolean; deferLink?: boolean; network?: PlayableNetworkId }
 
 export const gamePublishActions = {
   open(input: GamePublishOpenInput) {
@@ -405,7 +409,9 @@ export const gamePublishActions = {
   },
   choose(artifactId: string, platformId: GamePublishPlatformId, options?: GamePublishChooseOptions) {
     const session = sessions.get(artifactId);
-    const platform = gamePublishPlatform(platformId);
+    const network = platformId === 'playable-ad' ? playableNetwork(options?.network) : undefined;
+    if (options?.network && !network) return;
+    const platform = sessionPublishPlatform({ platformId, network: network?.id });
     if (!session || !platform) return;
     cancelAutoFix(artifactId);
     bumpPlatformRun(artifactId);
@@ -413,9 +419,10 @@ export const gamePublishActions = {
     const guestOnTelegram = options?.signedIn === false && platformId === 'telegram';
     update(artifactId, {
       platformId,
+      network: network?.id,
       stepIndex: 0,
       maxStepIndex: 0,
-      picked: undefined,
+      picked: network?.name,
       inputs: {},
       view: 'step',
       stepProblem: undefined,
@@ -436,6 +443,12 @@ export const gamePublishActions = {
       gamePublishActions.startWechat(artifactId);
       return;
     }
+    if (platform.id === 'taptap') {
+      // The Agent publishes with TapTap's CLI in the conversation; the panel keeps the same steps for reference.
+      enterStep(artifactId, platform, 0);
+      gamePublishActions.startTaptapAgent(artifactId);
+      return;
+    }
     if (platform.devTool) {
       update(artifactId, { toolCheck: { toolId: platform.devTool, state: 'missing' } });
       return;
@@ -445,7 +458,7 @@ export const gamePublishActions = {
   /** The user says the developer tool is installed. OpenDesign does not check the machine yet. */
   confirmDevTool(artifactId: string) {
     const session = sessions.get(artifactId);
-    const platform = gamePublishPlatform(session?.platformId);
+    const platform = sessionPublishPlatform(session);
     if (!session || !platform || session.toolCheck?.state !== 'missing') return;
     // WeChat does not wait for the tool: keep the current step.
     if (platform.id === 'wechat') { gamePublishActions.dismissDevTool(artifactId); return; }
@@ -459,7 +472,7 @@ export const gamePublishActions = {
     if (!session || session.toolCheck?.state !== 'missing') return;
     cancelAutoFix(artifactId);
     bumpPlatformRun(artifactId);
-    update(artifactId, { view: 'list', platformId: undefined, toolCheck: undefined, stepIndex: 0, maxStepIndex: 0, status: WAITING });
+    update(artifactId, { view: 'list', platformId: undefined, network: undefined, toolCheck: undefined, stepIndex: 0, maxStepIndex: 0, status: WAITING });
   },
   pick(artifactId: string, option: string) {
     const session = sessions.get(artifactId);
@@ -488,12 +501,13 @@ export const gamePublishActions = {
    */
   async buildPackage(artifactId: string, options?: { allowAutoFix?: boolean }): Promise<void> {
     const session = sessions.get(artifactId);
-    const platform = gamePublishPlatform(session?.platformId);
+    const platform = sessionPublishPlatform(session);
     const step = platform?.steps[session?.stepIndex ?? 0];
     if (!session || !platform || !step?.packageTarget) return;
     if (session.package?.state === 'building' || session.package?.state === 'adapting') return;
-    const allowAutoFix = options?.allowAutoFix ?? true;
     const target = step.packageTarget;
+    // Store art is built from the cover and metadata; changing game files cannot fix its checks.
+    const allowAutoFix = target !== 'taptap-store' && (options?.allowAutoFix ?? true);
     const run = platformRuns.get(artifactId);
     const isCurrent = () => platformRuns.get(artifactId) === run;
     update(artifactId, {
@@ -605,7 +619,9 @@ export const gamePublishActions = {
           orientation: session.orientation,
           buttonText: 'Download',
         })
-        : await buildPlatformPackage(session.gameId, target, slug);
+        : target === 'taptap-store'
+          ? await buildTaptapStoreArt({ gameId: session.gameId, gameTitle: session.gameTitle, orientation: session.orientation, locale: readLocale(), slug })
+          : await buildPlatformPackage(session.gameId, target, slug, fetch, { orientation: session.orientation });
       if (!isCurrent()) return;
       const failedChecks = result.checks.filter(check => check.tone === 'fail');
       if (failedChecks.length > 0) {
@@ -632,7 +648,7 @@ export const gamePublishActions = {
   /** Navigates to any unlocked step (preserving progress, inputs, and clean built packages). */
   editStep(artifactId: string, stepIndex: number) {
     const session = sessions.get(artifactId);
-    const platform = gamePublishPlatform(session?.platformId);
+    const platform = sessionPublishPlatform(session);
     if (!session || !platform || platform.id === 'wechat') return;
     if (stepIndex < 0 || stepIndex >= platform.steps.length) return;
     if (stepIndex > session.maxStepIndex) return;
@@ -660,10 +676,40 @@ export const gamePublishActions = {
       void gamePublishActions.buildPackage(artifactId);
     }
   },
+  /**
+   * TapTap: choosing the card hands the whole publish to the Agent in the game's conversation (a new one when the
+   * game has none). The Agent follows skills/openmotion-game/references/taptap-h5-publish.md with TapTap's official
+   * CLI: installs it, sends the sign-in link, creates the game, builds and uploads the H5 package, binds it and fills
+   * the store fields. Each explicit choice of the card hands off again, so a failed send can be retried by choosing
+   * TapTap once more (the handoff queue reports no delivery result).
+   */
+  startTaptapAgent(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session) return;
+    const slug = gameSlug(session.gameTitle, session.gameId);
+    const folder = taptapFolderName(slug);
+    const origin = typeof location === 'undefined' ? '' : location.origin;
+    const orientation = session.orientation === 'landscape' ? '0 (landscape)' : session.orientation === 'portrait' ? '1 (portrait)' : 'unknown: ask the user or check the game';
+    update(artifactId, { status: { tone: 'running', key: 'The Agent is guiding you in the conversation' } });
+    queueSuperAgentHandoff({
+      prompt: say('Publish “{title}” to TapTap', { title: session.gameTitle }),
+      hiddenInstructions: [
+        `The user chose TapTap in the publish panel for “${session.gameTitle}” (game ID ${session.gameId}). Publish it on TapTap China with TapTap's official CLI, following the openmotion-game reference references/taptap-h5-publish.md (openmotion_read_workflow(workflow="game", section="taptap")) step by step.`,
+        'Choosing TapTap is the user\'s request to publish there: if taptap-cli is missing, install the official @taptap/cli automatically without asking, then continue.',
+        `Build the H5 package yourself: download ${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/export, unzip it into a folder named ${folder}, delete the export's offline-play helpers (serve.mjs, Start-Mac.command, Start-Windows.bat, PLAY-README.txt) only when the game's own file list (GET ${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/files) does not contain them, and zip that folder as ${slug}-taptap.zip so the zip root holds only ${folder}/ with index.html directly inside. Screen orientation for the upload: ${orientation}. If the export answers 413 (the game is over 64 MiB), stop: tell the user the game is too large to package and suggest compressing large images, audio or 3D models first. Do not build a package from the raw game files instead, because it would miss library assets and keep local Studio URLs.`,
+        `Store art: build a 512 × 512 icon and a 1920 × 1080 16:9 image from the game cover (${origin}/motion-api/games/${encodeURIComponent(session.gameId)}/play/assets/cover.png or the cover listed by openmotion_game_get), with the game name on the 16:9 image and no other slogans; the description comes from the game metadata (zh-CN first). If you cannot render images, ask the user to download the store art from the publish panel and tell you where it is.`,
+        'Agree the scope once (new game name and category, or the existing app ID), then dry-run and run each write without asking again. Never handle the user\'s codes or tokens, never accept TapTap agreements, never answer qualification facts and never submit for review for the user. Finish by reporting what TapTap returned and what is still missing, exactly as analyze-status returns it.',
+      ].join('\n'),
+      mode: 'game',
+      newChat: !session.chatId,
+      autoSend: true,
+      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+    });
+  },
   /** On-demand Agent help for a manual console step when the user explicitly requests assistance. */
   askAgentForHelp(artifactId: string) {
     const session = sessions.get(artifactId);
-    const platform = gamePublishPlatform(session?.platformId);
+    const platform = sessionPublishPlatform(session);
     if (!session || !platform || platform.id === 'wechat') return;
     const step = platform.steps[session.stepIndex];
     if (!step) return;
@@ -1140,7 +1186,7 @@ export const gamePublishActions = {
   completeStep(artifactId: string, from?: GamePublishStepRef) {
     const session = sessions.get(artifactId);
     if (!session || session.view === 'result' || (from && !matchesStep(session, from))) return;
-    const platform = gamePublishPlatform(session.platformId);
+    const platform = sessionPublishPlatform(session);
     if (!platform || !stepInProgress(session) || !toolReady(session)) return;
     const step = platform.steps[session.stepIndex];
     const problem = step.pick && !session.picked
