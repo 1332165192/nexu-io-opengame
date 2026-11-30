@@ -48,6 +48,9 @@ import { getMotionSignedIn } from '../trackingContext';
 import { send as sendMotionReport } from '../reporting';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
+import { GameCommentsPanel } from './GameCommentsPanel';
+import { COMMENT_MIN_PLAY_MS, type GameComment } from './gameComments';
+import { reportGameCommentClick } from './gameTracking';
 import {
   reactionToApiValue,
   resolveEffectiveGameReaction,
@@ -178,6 +181,8 @@ export interface GameFeedStageProps {
   isSignedIn?: boolean;
   onSignIn?: () => void;
   onGameUpdated?: (game: GameCard) => void;
+  /** Floating feedback from the comment drawer (posted, reported, copied). */
+  onNotify?: (message: string, tone: 'info' | 'error') => void;
   children?: ReactNode;
 }
 
@@ -207,6 +212,7 @@ export function GameFeedStage({
   isSignedIn: isSignedInProp,
   onSignIn,
   onGameUpdated,
+  onNotify,
   children,
 }: GameFeedStageProps) {
   const { t, locale } = useI18n();
@@ -226,6 +232,10 @@ export function GameFeedStage({
   const isExternalGame = Boolean(game.external);
   const [moreOpen, setMoreOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentCount, setCommentCount] = useState<number | null>(null);
+  const [commentUnlockAt, setCommentUnlockAt] = useState<number | null>(null);
+  const commentUnlockByIdRef = useRef<Record<string, number>>({});
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [fallbackFullscreen, setFallbackFullscreen] = useState(false);
   const fullscreenFallbackTimerRef = useRef<number | null>(null);
@@ -319,6 +329,8 @@ export function GameFeedStage({
       setLikeBurst(null);
       setMoreOpen(false);
       setInfoOpen(false);
+      setCommentsOpen(false);
+      setCommentCount(null);
     }
   }, [clearLikeBurstTimer, game.id, game.reaction]);
 
@@ -346,6 +358,22 @@ export function GameFeedStage({
     }, NUDGE_SHOW_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [nudgeDismissed, readyForNudge]);
+
+  // Comment play gate: writing unlocks after COMMENT_MIN_PLAY_MS of play on this game (server re-checks).
+  useEffect(() => {
+    const known = commentUnlockByIdRef.current[game.id];
+    if (known !== undefined) {
+      setCommentUnlockAt(known);
+      return;
+    }
+    if (!readyForNudge) {
+      setCommentUnlockAt(null);
+      return;
+    }
+    const unlockAt = Date.now() + COMMENT_MIN_PLAY_MS;
+    commentUnlockByIdRef.current[game.id] = unlockAt;
+    setCommentUnlockAt(unlockAt);
+  }, [game.id, readyForNudge]);
 
   // Unlock high-intent conversion nudges after sustained play in the feed.
   useEffect(() => {
@@ -457,6 +485,11 @@ export function GameFeedStage({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (commentsOpen) {
+          event.stopPropagation();
+          setCommentsOpen(false);
+          return;
+        }
         if (infoOpen) {
           event.stopPropagation();
           setInfoOpen(false);
@@ -489,7 +522,7 @@ export function GameFeedStage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fallbackFullscreen, infoOpen, moreOpen, toggleMute, triggerNext, triggerPrevious]);
+  }, [commentsOpen, fallbackFullscreen, infoOpen, moreOpen, toggleMute, triggerNext, triggerPrevious]);
 
   const handleReact = useCallback(
     (target: 'like' | 'dislike', surface: 'rail' | 'info' = 'rail') => {
@@ -519,6 +552,23 @@ export function GameFeedStage({
     },
     [clearLikeBurstTimer, game.id, game.source, onGameUpdated, reaction],
   );
+
+  const toggleComments = useCallback(() => {
+    setMoreOpen(false);
+    setInfoOpen(false);
+    reportGameCommentClick(commentsOpen ? 'close_comments' : 'open_comments', game);
+    setCommentsOpen(!commentsOpen);
+  }, [commentsOpen, game]);
+
+  // Start a Remix with the suggestion on the clipboard so the creator can paste it into the brief.
+  const handleRemixWithSuggestion = useCallback((comment: GameComment) => {
+    const copy = navigator.clipboard?.writeText(comment.text);
+    void Promise.resolve(copy)
+      .then(() => onNotify?.(t('Suggestion copied. Paste it into your Remix brief.'), 'info'))
+      .catch(() => undefined);
+    setCommentsOpen(false);
+    onRemix?.();
+  }, [onNotify, onRemix, t]);
 
   const handleToggleFullscreen = useCallback(() => {
     if (fullscreenFallbackTimerRef.current !== null) {
@@ -567,7 +617,7 @@ export function GameFeedStage({
   const handleWheelSwitch = useCallback(
     (event: ReactWheelEvent<HTMLElement>) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest('.om-gf-info-card, .om-gf-more-menu')) return;
+      if (target?.closest('.om-gf-info-card, .om-gf-more-menu, .om-gc-panel')) return;
       if (Math.abs(event.deltaY) < 30 || Math.abs(event.deltaY) < Math.abs(event.deltaX)) {
         return;
       }
@@ -630,6 +680,7 @@ export function GameFeedStage({
   const likeDelta = (isLiked ? 1 : 0) - serverLiked;
   const displayLikes = Math.max(0, seededBaseline + (game.likes || 0) + likeDelta);
   const formattedLikes = formatFeedLikeCount(displayLikes, locale);
+  const commentCountLabel = commentCount ? formatFeedLikeCount(commentCount, locale) : t('Comments');
   const volumePct = audioPref.muted ? 0 : Math.round(clampVolume(audioPref.volume) * 100);
   const audioIcon =
     audioPref.muted || volumePct === 0
@@ -646,6 +697,7 @@ export function GameFeedStage({
     nudgeVisible
     && !nudgeDismissed
     && !infoOpen
+    && !commentsOpen
     && !isFullscreen
     && !activeBackgroundLoading
     && readyForNudge;
@@ -910,6 +962,18 @@ export function GameFeedStage({
           }}
         />
 
+        <GameCommentsPanel
+          game={game}
+          open={commentsOpen}
+          unlockAt={commentUnlockAt}
+          isSignedIn={isSignedIn}
+          onClose={() => setCommentsOpen(false)}
+          onSignIn={onSignIn}
+          onCountChange={setCommentCount}
+          onNotify={onNotify}
+          onRemixWithSuggestion={canRemix && onRemix ? handleRemixWithSuggestion : undefined}
+        />
+
         {infoOpen && (
           <section
             className="om-gf-info-card"
@@ -1110,6 +1174,25 @@ export function GameFeedStage({
             >
               {formattedLikes}
             </span>
+          </div>
+
+          <div className="om-gf-rail-item" data-action="comments">
+            <Tooltip label={t('Comments')} side="left">
+              <Button
+                variant="plain"
+                type="button"
+                className="om-gf-action-btn"
+                data-variant="comments"
+                data-active={commentsOpen || undefined}
+                aria-label={t('Comments')}
+                aria-expanded={commentsOpen}
+                onClick={toggleComments}
+              >
+                <RemixIcon name={commentsOpen ? 'chat-1-fill' : 'chat-1-line'} size={17} />
+                <span className="om-gf-dock-inline-label">{commentCountLabel}</span>
+              </Button>
+            </Tooltip>
+            <span className="om-gf-rail-label">{commentCountLabel}</span>
           </div>
 
           {canRemix && onRemix && (

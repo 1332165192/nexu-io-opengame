@@ -1,0 +1,530 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from 'open-design-ui/button';
+import { IconButton } from 'open-design-ui/icon-button';
+import type { GameCard } from '../../../../shared/game-contract';
+import { useI18n } from '../../i18n/I18n';
+import { RemixIcon } from '../../icons/RemixIcons';
+import {
+  addLocalComment,
+  addLocalReaction,
+  COMMENT_MAX_LENGTH,
+  COMMENT_MIN_PLAY_MS,
+  gameCommentsApi,
+  GAME_QUICK_REACTIONS,
+  isCommentServiceMissing,
+  loadGameComments,
+  orderComments,
+  toggleLocalLike,
+  toSubmitError,
+  WRITABLE_COMMENT_KINDS,
+  type GameComment,
+  type GameCommentFilter,
+  type GameCommentKind,
+  type GameCommentRole,
+  type GameCommentSort,
+  type GameCommentsState,
+  type GameQuickReaction,
+} from './gameComments';
+import { reportGameCommentClick, reportGameCommentResult, reportGameCommentsShown } from './gameTracking';
+import './gameComments.css';
+
+export const COMMENT_KIND_LABELS: Record<GameCommentKind, string> = {
+  praise: 'Praise',
+  suggest: 'Suggest a fix',
+  remix: 'Remix showcase',
+  guide: 'Share a guide',
+  help: 'Ask for help',
+};
+
+const KIND_PLACEHOLDERS: Record<GameCommentKind, string> = {
+  praise: 'Which moment hooked you?',
+  suggest: 'Which level or button felt off? How would you change it?',
+  remix: 'What did you turn it into?',
+  guide: 'How do players get past the hard part? What is your best score?',
+  help: 'Where are you stuck?',
+};
+
+const REACTION_LABELS: Record<GameQuickReaction, string> = {
+  fun: 'Fun',
+  too_hard: 'Too hard',
+  want_update: 'Want an update',
+};
+
+const ROLE_LABELS: Partial<Record<GameCommentRole, string>> = {
+  official: 'Official',
+  author: 'Creator',
+  member: 'Team member',
+};
+
+const FILTERS: readonly GameCommentFilter[] = ['all', 'suggest', 'remix', 'guide', 'help', 'praise'];
+
+export type GameCommentsPanelProps = {
+  game: GameCard;
+  open: boolean;
+  /** Epoch ms when the viewer may write (60 s of play); null while the game has not started. */
+  unlockAt: number | null;
+  isSignedIn: boolean;
+  onClose: () => void;
+  onSignIn?: () => void;
+  onCountChange?: (count: number | null) => void;
+  /** Start a Remix of this game with the suggestion in hand. */
+  onRemixWithSuggestion?: (comment: GameComment) => void;
+  onNotify?: (message: string, tone: 'info' | 'error') => void;
+};
+
+function formatAgo(iso: string, locale: string, now: number) {
+  const diffMin = Math.round((Date.parse(iso) - now) / 60_000);
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  if (Math.abs(diffMin) < 60) return rtf.format(Math.min(0, diffMin), 'minute');
+  const diffHour = Math.round(diffMin / 60);
+  if (Math.abs(diffHour) < 24) return rtf.format(diffHour, 'hour');
+  return rtf.format(Math.round(diffHour / 24), 'day');
+}
+
+export function GameCommentsPanel({
+  game,
+  open,
+  unlockAt,
+  isSignedIn,
+  onClose,
+  onSignIn,
+  onCountChange,
+  onRemixWithSuggestion,
+  onNotify,
+}: GameCommentsPanelProps) {
+  const { t, locale } = useI18n();
+  const [sort, setSort] = useState<GameCommentSort>('hot');
+  const [filter, setFilter] = useState<GameCommentFilter>('all');
+  const [state, setState] = useState<GameCommentsState | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [kind, setKind] = useState<GameCommentKind>('suggest');
+  const [text, setText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const shownRef = useRef<string | null>(null);
+  const localizedTitle = game.i18n?.[locale]?.title || game.title;
+  const loadSeq = useRef(0);
+
+  const load = useCallback(() => {
+    const seq = ++loadSeq.current;
+    setLoadError(false);
+    loadGameComments({ id: game.id, title: localizedTitle }, sort, { t })
+      .then(next => {
+        if (seq !== loadSeq.current) return;
+        setState(next);
+        onCountChange?.(next.total);
+      })
+      .catch(() => {
+        if (seq !== loadSeq.current) return;
+        setLoadError(true);
+        onCountChange?.(null);
+      });
+  }, [game.id, localizedTitle, sort, t, onCountChange]);
+
+  // Reload for each game (the rail shows the count even while the drawer is closed) and each sort.
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    setFilter('all');
+    setText('');
+  }, [game.id]);
+
+  useEffect(() => {
+    if (!open) {
+      shownRef.current = null;
+      return;
+    }
+    if (shownRef.current !== game.id) {
+      shownRef.current = game.id;
+      reportGameCommentsShown(game);
+    }
+  }, [game, open]);
+
+  // Tick the play-gate countdown only while the drawer is open and still locked.
+  const locked = unlockAt === null || now < unlockAt;
+  useEffect(() => {
+    if (!open || !locked) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [locked, open]);
+
+  const source = state?.source ?? 'local';
+  const items = useMemo(() => {
+    const list = state?.items ?? [];
+    return filter === 'all' ? list : list.filter(c => c.type === filter);
+  }, [filter, state]);
+
+  const playedSeconds = unlockAt === null ? 0
+    : Math.max(0, Math.floor((now - (unlockAt - COMMENT_MIN_PLAY_MS)) / 1000));
+  const remainingSeconds = unlockAt === null ? COMMENT_MIN_PLAY_MS / 1000 : Math.max(0, Math.ceil((unlockAt - now) / 1000));
+
+  const updateItems = (fn: (items: GameComment[]) => GameComment[]) => {
+    setState(prev => {
+      if (!prev) return prev;
+      const nextItems = orderComments(fn(prev.items), sort);
+      const counts: GameCommentsState['typeCounts'] = {};
+      for (const c of nextItems) counts[c.type] = (counts[c.type] ?? 0) + 1;
+      const total = prev.source === 'server' ? prev.total + (nextItems.length - prev.items.length) : nextItems.length;
+      onCountChange?.(total);
+      return { ...prev, items: nextItems, total, typeCounts: prev.source === 'server' ? prev.typeCounts : counts };
+    });
+  };
+
+  const handleSubmit = async () => {
+    const body = text.trim();
+    if (!body || submitting) return;
+    const common = { action: 'submit' as const, comment_kind: kind, play_seconds: playedSeconds, text_length: body.length };
+    if (locked) {
+      reportGameCommentResult(game, { ...common, outcome: 'play_too_short', comments_source: source });
+      return;
+    }
+    setSubmitting(true);
+    try {
+      if (source === 'server') {
+        try {
+          const created = await gameCommentsApi.create(game.id, { type: kind, text: body, playSeconds: playedSeconds });
+          updateItems(list => [created, ...list]);
+          reportGameCommentResult(game, { ...common, outcome: 'success', comments_source: 'server' });
+          setText('');
+          onNotify?.(t('Comment posted'), 'info');
+          return;
+        } catch (error) {
+          if (!isCommentServiceMissing(error)) {
+            const reason = toSubmitError(error);
+            reportGameCommentResult(game, { ...common, outcome: reason, comments_source: 'server' });
+            if (reason === 'signin_required') onSignIn?.();
+            onNotify?.(t(reason === 'play_too_short' ? 'Play for at least 60 seconds before commenting.'
+              : reason === 'rate_limited' ? 'You are commenting too fast. Try again later.'
+                : reason === 'rejected' ? 'This comment did not pass review.'
+                  : reason === 'signin_required' ? 'Sign in to comment'
+                    : 'Could not post the comment. Try again.'), 'error');
+            return;
+          }
+        }
+      }
+      const created = addLocalComment(game.id, { type: kind, text: body, playSeconds: playedSeconds });
+      updateItems(list => [created, ...list]);
+      setState(prev => (prev && prev.source === 'server' ? { ...prev, source: 'local' } : prev));
+      reportGameCommentResult(game, { ...common, outcome: 'local_only', comments_source: source === 'demo' ? 'demo' : 'local' });
+      setText('');
+      onNotify?.(t('Saved in this browser only. Comments go public once the comment service launches.'), 'info');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleLike = (comment: GameComment) => {
+    const liked = !comment.liked;
+    reportGameCommentClick('like_comment', game, liked ? 'like' : 'unlike');
+    updateItems(list => list.map(c => (c.id === comment.id ? { ...c, liked, likes: Math.max(0, c.likes + (liked ? 1 : -1)) } : c)));
+    const action = liked ? 'like' as const : 'unlike' as const;
+    if (source !== 'server' || comment.local || comment.sample) {
+      toggleLocalLike(comment.id, liked);
+      reportGameCommentResult(game, { action, outcome: 'local_only', comments_source: source, comment_kind: comment.type });
+      return;
+    }
+    gameCommentsApi.like(comment.id, liked)
+      .then(result => {
+        updateItems(list => list.map(c => (c.id === comment.id ? { ...c, liked: result.liked, likes: result.likes } : c)));
+        reportGameCommentResult(game, { action, outcome: 'success', comments_source: 'server', comment_kind: comment.type });
+      })
+      .catch(() => {
+        updateItems(list => list.map(c => (c.id === comment.id ? comment : c)));
+        reportGameCommentResult(game, { action, outcome: 'failure', comments_source: 'server', comment_kind: comment.type });
+      });
+  };
+
+  const handleReport = (comment: GameComment) => {
+    reportGameCommentClick('report_comment', game, comment.type);
+    if (source !== 'server' || comment.local || comment.sample) {
+      reportGameCommentResult(game, { action: 'report', outcome: 'local_only', comments_source: source, comment_kind: comment.type });
+      onNotify?.(t('Reporting opens when the comment service launches.'), 'info');
+      return;
+    }
+    gameCommentsApi.report(comment.id, 'other')
+      .then(() => {
+        reportGameCommentResult(game, { action: 'report', outcome: 'success', comments_source: 'server', comment_kind: comment.type });
+        onNotify?.(t('Reported. We will review it.'), 'info');
+      })
+      .catch(() => {
+        reportGameCommentResult(game, { action: 'report', outcome: 'failure', comments_source: 'server', comment_kind: comment.type });
+        onNotify?.(t('Could not report the comment. Try again.'), 'error');
+      });
+  };
+
+  const handleReaction = (reaction: GameQuickReaction) => {
+    if (state?.myReactions?.includes(reaction)) return;
+    reportGameCommentClick('quick_reaction', game, reaction);
+    setState(prev => prev && {
+      ...prev,
+      myReactions: [...(prev.myReactions ?? []), reaction],
+      reactions: { ...prev.reactions, [reaction]: (prev.reactions[reaction] ?? 0) + 1 },
+    });
+    if (source !== 'server') {
+      addLocalReaction(game.id, reaction);
+      reportGameCommentResult(game, { action: 'quick_reaction', outcome: 'local_only', comments_source: source, quick_reaction: reaction });
+      return;
+    }
+    gameCommentsApi.react(game.id, reaction)
+      .then(() => reportGameCommentResult(game, { action: 'quick_reaction', outcome: 'success', comments_source: 'server', quick_reaction: reaction }))
+      .catch(() => {
+        addLocalReaction(game.id, reaction);
+        reportGameCommentResult(game, { action: 'quick_reaction', outcome: 'failure', comments_source: 'server', quick_reaction: reaction });
+      });
+  };
+
+  if (!open) return null;
+
+  const total = state?.total ?? 0;
+  const typeCounts = state?.typeCounts ?? {};
+  const visibleFilters = FILTERS.filter(f => f === 'all' || (typeCounts[f] ?? 0) > 0);
+
+  return (
+    <section className="om-gc-panel" aria-label={t('Comments')} data-source={source}>
+      <header className="om-gc-head">
+        <div className="om-gc-title-row">
+          <h3 className="om-gc-title">
+            {t('Comments')} <span className="om-gc-count">{total}</span>
+          </h3>
+          <div className="om-gc-sort" role="group" aria-label={t('Sort comments')}>
+            {(['hot', 'new'] as const).map(value => (
+              <Button
+                key={value}
+                variant="plain"
+                type="button"
+                className="om-gc-chip"
+                aria-pressed={sort === value}
+                onClick={() => {
+                  setSort(value);
+                  reportGameCommentClick('comment_sort', game, value);
+                }}
+              >
+                {t(value === 'hot' ? 'Hot' : 'Newest')}
+              </Button>
+            ))}
+          </div>
+          <IconButton
+            variant="plain"
+            className="om-gc-close"
+            aria-label={t('Close')}
+            onClick={onClose}
+            icon={<RemixIcon name="close-line" size={14} />}
+          />
+        </div>
+
+        {source !== 'server' && (
+          <p className="om-gc-notice" data-tone={source === 'demo' ? 'sample' : 'local'} role="note">
+            {t(source === 'demo'
+              ? 'Sample data for internal review. Not real player comments.'
+              : 'The comment service is not live yet. Comments you write stay in this browser and only you can see them.')}
+          </p>
+        )}
+
+        {visibleFilters.length > 1 && (
+          <div className="om-gc-filters" role="group" aria-label={t('Filter comments')}>
+            {visibleFilters.map(value => (
+              <Button
+                key={value}
+                variant="plain"
+                type="button"
+                className="om-gc-chip"
+                aria-pressed={filter === value}
+                onClick={() => {
+                  setFilter(value);
+                  reportGameCommentClick('comment_filter', game, value);
+                }}
+              >
+                {value === 'all' ? t('All') : `${t(COMMENT_KIND_LABELS[value])} ${typeCounts[value] ?? 0}`}
+              </Button>
+            ))}
+          </div>
+        )}
+
+        <div className="om-gc-reactions" role="group" aria-label={t('Quick reactions')}>
+          {GAME_QUICK_REACTIONS.map(reaction => {
+            const mine = Boolean(state?.myReactions?.includes(reaction));
+            const count = state?.reactions[reaction] ?? 0;
+            return (
+              <Button
+                key={reaction}
+                variant="plain"
+                type="button"
+                className="om-gc-reaction"
+                aria-pressed={mine}
+                onClick={() => handleReaction(reaction)}
+              >
+                <span>{t(REACTION_LABELS[reaction])}</span>
+                {count > 0 && <span className="om-gc-reaction-count">{count}</span>}
+              </Button>
+            );
+          })}
+        </div>
+      </header>
+
+      <div className="om-gc-list" role="list">
+        {loadError ? (
+          <div className="om-gc-empty">
+            <p>{t('Could not load comments.')}</p>
+            <Button variant="plain" type="button" className="om-gc-text-btn" onClick={load}>{t('Retry')}</Button>
+          </div>
+        ) : !state ? (
+          <div className="om-gc-skeleton" aria-hidden="true"><span /><span /><span /></div>
+        ) : items.length === 0 ? (
+          <p className="om-gc-empty">
+            {t(filter === 'all' ? 'No comments yet. Tell the creator what to fix or how to beat it.' : 'No comments of this type yet.')}
+          </p>
+        ) : (
+          items.map(comment => (
+            <article
+              key={comment.id}
+              role="listitem"
+              className="om-gc-item"
+              data-pinned={comment.pinned || undefined}
+              data-official={comment.user.role === 'official' || undefined}
+            >
+              <div className="om-gc-item-head">
+                {comment.pinned && <span className="om-gc-badge" data-tone="pin">{t('Pinned to top')}</span>}
+                <span className="om-gc-name">{comment.local ? t('You') : comment.user.name}</span>
+                {ROLE_LABELS[comment.user.role] && t(ROLE_LABELS[comment.user.role]!) !== comment.user.name && (
+                  <span className="om-gc-badge" data-tone={comment.user.role}>{t(ROLE_LABELS[comment.user.role]!)}</span>
+                )}
+                <span className="om-gc-badge" data-kind={comment.type}>{t(COMMENT_KIND_LABELS[comment.type])}</span>
+                {comment.playSeconds !== null && comment.playSeconds >= 60 && (
+                  <span className="om-gc-meta">{t('Played {minutes} min', { minutes: Math.floor(comment.playSeconds / 60) })}</span>
+                )}
+                {comment.sample && <span className="om-gc-badge" data-tone="sample">{t('Sample data')}</span>}
+                {comment.local && <span className="om-gc-badge" data-tone="sample">{t('Only visible to you')}</span>}
+              </div>
+              <p className="om-gc-text">{comment.text}</p>
+              {comment.remix && (
+                <div className="om-gc-remix">
+                  <RemixIcon name="sparkling-line" size={14} />
+                  <span><strong>{comment.remix.title}</strong> · {t('Remixed from this game')}</span>
+                </div>
+              )}
+              {comment.authorReply && (
+                <div className="om-gc-reply">
+                  <span className="om-gc-reply-label">{t('Creator reply')}</span>
+                  <span>{comment.authorReply.text}</span>
+                  {comment.adopted && (
+                    <span className="om-gc-badge" data-tone="adopted">
+                      <RemixIcon name="check-line" size={11} />
+                      {t('Adopted')}
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className="om-gc-item-foot">
+                <Button
+                  variant="plain"
+                  type="button"
+                  className="om-gc-text-btn"
+                  data-active={comment.liked || undefined}
+                  aria-pressed={comment.liked}
+                  aria-label={t(comment.liked ? 'Liked' : 'Like')}
+                  onClick={() => handleLike(comment)}
+                >
+                  <RemixIcon name={comment.liked ? 'thumb-up-fill' : 'thumb-up-line'} size={13} />
+                  <span>{comment.likes}</span>
+                </Button>
+                <span className="om-gc-meta">{formatAgo(comment.createdAt, locale, now)}</span>
+                {!comment.local && (
+                  <Button variant="plain" type="button" className="om-gc-text-btn" onClick={() => handleReport(comment)}>
+                    {t('Report')}
+                  </Button>
+                )}
+                {comment.type === 'suggest' && onRemixWithSuggestion && (
+                  <Button
+                    variant="plain"
+                    type="button"
+                    className="om-gc-text-btn"
+                    data-accent="true"
+                    onClick={() => {
+                      reportGameCommentClick('suggestion_remix', game, comment.type);
+                      onRemixWithSuggestion(comment);
+                    }}
+                  >
+                    <RemixIcon name="sparkling-line" size={13} />
+                    <span>{t('Remix with this suggestion')}</span>
+                  </Button>
+                )}
+              </div>
+            </article>
+          ))
+        )}
+      </div>
+
+      <footer className="om-gc-composer">
+        {locked ? (
+          <div className="om-gc-gate">
+            <RemixIcon name="time-line" size={15} />
+            <div>
+              <strong>{t('Play a little before commenting')}</strong>
+              <span>{t('You can comment after {seconds} more seconds of play. Use a quick reaction above for now.', { seconds: remainingSeconds })}</span>
+            </div>
+          </div>
+        ) : source === 'server' && !isSignedIn ? (
+          <div className="om-gc-gate">
+            <RemixIcon name="lock-line" size={15} />
+            <div>
+              <strong>{t('Sign in to comment')}</strong>
+            </div>
+            {onSignIn && (
+              <Button variant="plain" type="button" className="om-gc-send" onClick={onSignIn}>{t('Sign in')}</Button>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="om-gc-kinds" role="radiogroup" aria-label={t('Comment type')}>
+              {WRITABLE_COMMENT_KINDS.map(value => (
+                <Button
+                  key={value}
+                  variant="plain"
+                  type="button"
+                  role="radio"
+                  className="om-gc-chip"
+                  aria-checked={kind === value}
+                  aria-pressed={kind === value}
+                  onClick={() => {
+                    setKind(value);
+                    reportGameCommentClick('comment_kind', game, value);
+                  }}
+                >
+                  {t(COMMENT_KIND_LABELS[value])}
+                </Button>
+              ))}
+            </div>
+            <div className="om-gc-input-row">
+              <textarea
+                className="om-gc-input"
+                aria-label={t('Comment')}
+                placeholder={t(KIND_PLACEHOLDERS[kind])}
+                maxLength={COMMENT_MAX_LENGTH}
+                rows={2}
+                value={text}
+                onChange={event => setText(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                    event.preventDefault();
+                    void handleSubmit();
+                  }
+                }}
+              />
+              <IconButton
+                variant="plain"
+                className="om-gc-send"
+                aria-label={t('Post comment')}
+                disabled={!text.trim() || submitting}
+                onClick={() => void handleSubmit()}
+                icon={<RemixIcon name="arrow-up-line" size={16} />}
+              />
+            </div>
+            <p className="om-gc-hint">{t('Links show as plain text. Comments are reviewed before they appear in Hot.')}</p>
+          </>
+        )}
+      </footer>
+    </section>
+  );
+}
