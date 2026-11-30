@@ -139,6 +139,8 @@ const game = { game_id: 'code', game_source: ['template', 'community', 'mine'], 
 // The earnings news block in game info: how many sourced items it showed and which source a user opened. Never titles, names or URLs.
 const gameNews = { news_item_count: 'integer', news_item_id: 'slug', news_source_type: ['primary', 'reported', 'estimate', 'sample'], news_sample: 'boolean' } as const;
 const webPublishTargets = ['design', 'game', 'motion', 'html'] as const;
+/** Game publish wizard targets (studio/src/super-agent/gamePublish/platforms.ts GamePublishPlatformId). */
+export const gamePublishPlatforms = ['wechat', 'douyin-minigame', 'qq', 'taptap', 'xiaohongshu', 'douyin', 'itch', 'telegram', 'playable-ad'] as const;
 const generationOffer = { offer_kind: ['sign_in', 'upgrade'], offer_visit_id: 'uuid' } as const;
 // A site campaign or login/upgrade touchpoint shown in the application chrome or studio surfaces.
 // hook_id identifies which product touchpoint triggered the flow; entry_id joins the click to sign-in, Pricing visit and payment.
@@ -361,7 +363,7 @@ export const omEvents = {
       'project_manager', 'version_history',
       'creative_nav', 'explore_tabs', 'explore_spotlight', 'explore_featured', 'explore_feed', 'explore_collection', 'capability_index', 'studio_bar', 'model_overview',
       'hub_header', 'hub_hero', 'hub_videos', 'hub_video_detail', 'hub_availability', 'campaign_banner',
-      'game_composer', 'game_market', 'game_detail', 'game_news', 'game_handoff', 'game_sidebar', 'web_publish',
+      'game_composer', 'game_market', 'game_detail', 'game_news', 'game_handoff', 'game_sidebar', 'web_publish', 'game_publish',
       'command_palette', 'template_zero_result_skills', 'entitlement_modal', 'entitlement_gate'],
     element: ['new_creation', 'recent_session', 'open_project', 'select_template', 'copy_template',
       'select_work', 'select_chapter', 'browse_timeline', 'expand_learning', 'compare_brands',
@@ -395,7 +397,7 @@ export const omEvents = {
       'claim_offer', 'close_banner', 'open_pricing', 'start_sign_in', 'open_balance',
       'submit_game', 'game_option', 'open_game', 'remix_game', 'favorite_game', 'like_game', 'dislike_game', 'copy_game_link', 'edit_in_agent', 'continue_in_agent',
       'open_in_codex', 'open_external', 'reload_game', 'fullscreen_game', 'game_tab', 'open_publish', 'toggle_link_access', 'publish_link', 'new_link', 'copy_publish_link',
-      'create_trailer', 'regenerate_trailer', 'open_trailer_project', 'open_game_studio', 'view_all_games', 'open_news_source',
+      'create_trailer', 'regenerate_trailer', 'open_trailer_project', 'open_game_studio', 'view_all_games', 'open_news_source', 'choose_platform', 'open_platform_link',
       'open_palette', 'select_result', 'scope_tab', 'popular_topic', 'ask_super_agent',
       'open_skill_fallback', 'toggle_options', 'toggle_instruction', 'run_super_agent',
       'close_modal', 'check_balance',
@@ -415,7 +417,7 @@ export const omEvents = {
     doc_id: ['mcp_tools', 'skills', 'agent_adapters', 'docs_home', 'repository'], section_id: 'slug', faq_index: 'integer',
     search_scope: paletteScope, palette_item_kind: paletteItemKind, palette_action: paletteAction, resource_id: 'slug',
     ...workspacePages, modality: attributionModality, ...creative, ...modelHub, ...campaign, ...generationOffer,
-    ...game, game_option_kind: ['genre', 'style', 'setting', 'orientation', 'playable_ad', 'multiplayer'], game_view: ['preview', 'code', 'trailer'], ...gameNews, publish_target: webPublishTargets },
+    ...game, game_option_kind: ['genre', 'style', 'setting', 'orientation', 'playable_ad', 'multiplayer'], game_view: ['preview', 'code', 'trailer'], ...gameNews, publish_target: webPublishTargets, publish_platform: gamePublishPlatforms },
     required: ['page_name', 'area', 'element'] },
   // Studio UI exports run in the editor's own render pipeline, not the worker that owns export_result.
   studio_export_request_result: { producers: ['studio'], fields: { export_id: 'uuid', diagnostics_version: 'integer', outcome: ['accepted', 'rejected', 'unknown'], ...exportSettings,
