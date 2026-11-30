@@ -394,7 +394,7 @@ export const omEvents = {
       'submit_game', 'game_option', 'open_game', 'remix_game', 'favorite_game', 'like_game', 'dislike_game', 'copy_game_link', 'edit_in_agent', 'continue_in_agent',
       'open_in_codex', 'open_external', 'reload_game', 'fullscreen_game', 'game_tab', 'open_publish', 'toggle_link_access', 'publish_link', 'new_link', 'copy_publish_link',
       'create_trailer', 'regenerate_trailer', 'open_trailer_project', 'open_game_studio', 'view_all_games',
-      'open_comments', 'close_comments', 'comment_sort', 'comment_filter', 'comment_kind', 'quick_reaction', 'like_comment', 'report_comment', 'suggestion_remix',
+      'open_comments', 'close_comments', 'comment_sort', 'comment_filter', 'comment_kind', 'quick_reaction', 'like_comment', 'comment_emoji', 'insert_emoji', 'report_comment', 'suggestion_remix',
       'open_palette', 'select_result', 'scope_tab', 'popular_topic', 'ask_super_agent',
       'open_skill_fallback', 'toggle_options', 'toggle_instruction', 'run_super_agent',
       'close_modal', 'check_balance',
@@ -516,12 +516,13 @@ export const omEvents = {
   game_action_result: { producers: ['studio'], fields: { page_name: ['creative_studio'], studio_id: creative.studio_id,
     action: ['play', 'favorite', 'unfavorite', 'like', 'dislike', 'clear_reaction', 'copy_link', 'copy_instruction', 'start_trailer', 'regenerate_trailer', 'open_trailer_project'],
     outcome: ['success', 'failure', 'unavailable'], ...game }, required: ['page_name', 'action', 'outcome'] },
-  // Game play-page comments. One per settled comment operation (submit, like, report, quick reaction).
+  // Game play-page comments. One per settled comment operation (submit, like, emoji, report, quick reaction).
   // `comments_source` separates the real service from the local-only fallback and labelled demo samples.
   game_comment_result: { producers: ['studio'], fields: { page_name: ['creative_studio'], studio_id: creative.studio_id,
-    action: ['submit', 'like', 'unlike', 'report', 'quick_reaction'],
+    action: ['submit', 'like', 'unlike', 'emoji', 'unemoji', 'report', 'quick_reaction'],
     outcome: ['success', 'failure', 'local_only', 'play_too_short', 'rate_limited', 'rejected', 'signin_required'],
     comment_kind: ['praise', 'suggest', 'remix', 'guide', 'help'], quick_reaction: ['fun', 'too_hard', 'want_update'],
+    comment_emoji: ['laugh', 'love', 'fire', 'clap', 'wow', 'cry'],
     comments_source: ['server', 'local', 'demo'], play_seconds: 'integer', text_length: 'integer', ...game },
     required: ['page_name', 'action', 'outcome', 'comments_source'] },
   // Game Studio market search. One per settled query, never per keystroke.

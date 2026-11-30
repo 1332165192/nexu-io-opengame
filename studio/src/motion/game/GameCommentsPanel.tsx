@@ -7,15 +7,21 @@ import { RemixIcon } from '../../icons/RemixIcons';
 import {
   addLocalComment,
   addLocalReaction,
+  COMMENT_EMOJI_GLYPH,
+  COMMENT_EMOJIS,
   COMMENT_MAX_LENGTH,
+  COMPOSER_EMOJIS,
   COMMENT_MIN_PLAY_MS,
   gameCommentsApi,
   GAME_QUICK_REACTIONS,
   loadGameComments,
   orderComments,
+  toggleLocalEmoji,
   toggleLocalLike,
   toSubmitError,
+  withEmoji,
   WRITABLE_COMMENT_KINDS,
+  type CommentEmoji,
   type GameComment,
   type GameCommentFilter,
   type GameCommentKind,
@@ -49,10 +55,14 @@ const REACTION_LABELS: Record<GameQuickReaction, string> = {
   want_update: 'Want an update',
 };
 
+const REACTION_GLYPHS: Record<GameQuickReaction, string> = {
+  fun: '😆',
+  too_hard: '😵',
+  want_update: '🙏',
+};
+
 const ROLE_LABELS: Partial<Record<GameCommentRole, string>> = {
-  official: 'Official',
   author: 'Creator',
-  member: 'Team member',
 };
 
 const FILTERS: readonly GameCommentFilter[] = ['all', 'suggest', 'remix', 'guide', 'help', 'praise'];
@@ -100,6 +110,11 @@ export function GameCommentsPanel({
   const [kind, setKind] = useState<GameCommentKind>('suggest');
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Which comment's emoji tray is open (one at a time), and whether the composer's emoji tray is open.
+  const [emojiTrayFor, setEmojiTrayFor] = useState<string | null>(null);
+  const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const emojiSeqRef = useRef(new Map<string, number>());
   const [, setTick] = useState(0);
   const shownRef = useRef<string | null>(null);
   const localizedTitle = game.i18n?.[locale]?.title || game.title;
@@ -152,6 +167,9 @@ export function GameCommentsPanel({
     setState(null);
     likeSeqRef.current.clear();
     likeConfirmedRef.current.clear();
+    emojiSeqRef.current.clear();
+    setEmojiTrayFor(null);
+    setComposerEmojiOpen(false);
     setFilter('all');
     setText('');
   }, [game.id]);
@@ -274,6 +292,54 @@ export function GameCommentsPanel({
         const confirmed = likeConfirmedRef.current.get(comment.id) ?? { liked: comment.liked, likes: comment.likes };
         if (latest()) updateItems(list => list.map(c => (c.id === comment.id ? { ...c, ...confirmed } : c)), owner);
       });
+  };
+
+  // Emoji reactions on a comment: one tap, no play gate. Toggling the same emoji again removes it.
+  const handleEmoji = (comment: GameComment, emoji: CommentEmoji) => {
+    if (!state) return;
+    const owner = game.id;
+    const on = !(comment.myEmojis ?? []).includes(emoji);
+    const key = `${comment.id}:${emoji}`;
+    const seq = (emojiSeqRef.current.get(key) ?? 0) + 1;
+    emojiSeqRef.current.set(key, seq);
+    setEmojiTrayFor(null);
+    reportGameCommentClick('comment_emoji', game, emoji);
+    updateItems(list => list.map(c => (c.id === comment.id ? withEmoji(c, emoji, on) : c)), owner);
+    const action = on ? 'emoji' as const : 'unemoji' as const;
+    if (state.source !== 'server' || comment.local || comment.sample) {
+      toggleLocalEmoji(comment.id, emoji, on);
+      reportGameCommentResult(game, { action, outcome: 'local_only', comments_source: state.source, comment_kind: comment.type, comment_emoji: emoji });
+      return;
+    }
+    const latest = () => emojiSeqRef.current.get(key) === seq;
+    gameCommentsApi.emoji(comment.id, emoji, on)
+      .then(result => {
+        reportGameCommentResult(game, { action, outcome: 'success', comments_source: 'server', comment_kind: comment.type, comment_emoji: emoji });
+        if (latest()) {
+          updateItems(list => list.map(c => (c.id === comment.id ? { ...c, emojis: result.emojis ?? {}, myEmojis: result.myEmojis ?? [] } : c)), owner);
+        }
+      })
+      .catch(error => {
+        const reason = toSubmitError(error);
+        reportGameCommentResult(game, { action, outcome: reason, comments_source: 'server', comment_kind: comment.type, comment_emoji: emoji });
+        if (latest()) updateItems(list => list.map(c => (c.id === comment.id ? withEmoji(c, emoji, !on) : c)), owner);
+        if (reason === 'signin_required' && isCurrent(owner)) onSignIn?.();
+      });
+  };
+
+  // Insert an emoji at the caret, within the length limit.
+  const insertEmoji = (glyph: string) => {
+    const input = inputRef.current;
+    const start = input?.selectionStart ?? text.length;
+    const end = input?.selectionEnd ?? text.length;
+    const next = text.slice(0, start) + glyph + text.slice(end);
+    if (next.length > COMMENT_MAX_LENGTH) return;
+    setText(next);
+    reportGameCommentClick('insert_emoji', game);
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(start + glyph.length, start + glyph.length);
+    });
   };
 
   const handleReport = (comment: GameComment) => {
@@ -410,6 +476,7 @@ export function GameCommentsPanel({
                 aria-pressed={mine}
                 onClick={() => handleReaction(reaction)}
               >
+                <span aria-hidden="true">{REACTION_GLYPHS[reaction]}</span>
                 <span>{t(REACTION_LABELS[reaction])}</span>
                 {count > 0 && <span className="om-gc-reaction-count">{count}</span>}
               </Button>
@@ -437,7 +504,6 @@ export function GameCommentsPanel({
               role="listitem"
               className="om-gc-item"
               data-pinned={comment.pinned || undefined}
-              data-official={comment.user.role === 'official' || undefined}
             >
               <div className="om-gc-item-head">
                 {comment.pinned && <span className="om-gc-badge" data-tone="pin">{t('Pinned to top')}</span>}
@@ -471,6 +537,53 @@ export function GameCommentsPanel({
                   )}
                 </div>
               )}
+              <div className="om-gc-emojis" role="group" aria-label={t('Emoji reactions')}>
+                {COMMENT_EMOJIS.filter(({ key }) => (comment.emojis?.[key] ?? 0) > 0).map(({ key, glyph }) => {
+                  const mine = Boolean(comment.myEmojis?.includes(key));
+                  return (
+                    <Button
+                      key={key}
+                      variant="plain"
+                      type="button"
+                      className="om-gc-emoji"
+                      aria-pressed={mine}
+                      onClick={() => handleEmoji(comment, key)}
+                    >
+                      <span aria-hidden="true">{glyph}</span>
+                      <span>{comment.emojis?.[key]}</span>
+                    </Button>
+                  );
+                })}
+                <Button
+                  variant="plain"
+                  type="button"
+                  className="om-gc-emoji"
+                  data-add="true"
+                  aria-label={t('Add a reaction')}
+                  aria-expanded={emojiTrayFor === comment.id}
+                  onClick={() => setEmojiTrayFor(current => (current === comment.id ? null : comment.id))}
+                >
+                  <span aria-hidden="true">🙂</span>
+                  <RemixIcon name="add-line" size={11} />
+                </Button>
+                {emojiTrayFor === comment.id && (
+                  <div className="om-gc-emoji-tray" role="group" aria-label={t('Add a reaction')}>
+                    {COMMENT_EMOJIS.map(({ key, glyph }) => (
+                      <Button
+                        key={key}
+                        variant="plain"
+                        type="button"
+                        className="om-gc-emoji-pick"
+                        aria-pressed={Boolean(comment.myEmojis?.includes(key))}
+                        aria-label={glyph}
+                        onClick={() => handleEmoji(comment, key)}
+                      >
+                        {COMMENT_EMOJI_GLYPH[key]}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className="om-gc-item-foot">
                 <Button
                   variant="plain"
@@ -556,8 +669,28 @@ export function GameCommentsPanel({
                 </Button>
               ))}
             </div>
+            {composerEmojiOpen && (
+              <div className="om-gc-emoji-tray" data-place="composer" role="group" aria-label={t('Insert emoji')}>
+                {COMPOSER_EMOJIS.map(glyph => (
+                  <Button key={glyph} variant="plain" type="button" className="om-gc-emoji-pick" aria-label={glyph} onClick={() => insertEmoji(glyph)}>
+                    {glyph}
+                  </Button>
+                ))}
+              </div>
+            )}
             <div className="om-gc-input-row">
+              <Button
+                variant="plain"
+                type="button"
+                className="om-gc-emoji-toggle"
+                aria-label={t('Insert emoji')}
+                aria-expanded={composerEmojiOpen}
+                onClick={() => setComposerEmojiOpen(value => !value)}
+              >
+                <span aria-hidden="true">🙂</span>
+              </Button>
               <textarea
+                ref={inputRef}
                 className="om-gc-input"
                 aria-label={t('Comment')}
                 placeholder={t(KIND_PLACEHOLDERS[kind])}

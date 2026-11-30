@@ -86,6 +86,6 @@ export function reportGameCommentsShown(game: GameCard) {
 }
 
 export function reportGameCommentResult(game: GameCard, result: Pick<CommentResult, 'action' | 'outcome' | 'comments_source'>
-  & Partial<Pick<CommentResult, 'comment_kind' | 'quick_reaction' | 'play_seconds' | 'text_length'>>) {
+  & Partial<Pick<CommentResult, 'comment_kind' | 'quick_reaction' | 'comment_emoji' | 'play_seconds' | 'text_length'>>) {
   send('game_comment_result', { ...studio, ...result, ...gameFields(game) });
 }

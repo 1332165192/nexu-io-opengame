@@ -125,8 +125,7 @@
   background: var(--motion-inset);
 }
 
-.om-gc-item[data-pinned],
-.om-gc-item[data-official] {
+.om-gc-item[data-pinned] {
   background: color-mix(in srgb, var(--motion-accent) 8%, var(--motion-inset));
 }
 
@@ -161,16 +160,10 @@
   white-space: nowrap;
 }
 
-.om-gc-badge[data-tone="official"],
 .om-gc-badge[data-tone="pin"],
 .om-gc-badge[data-tone="author"] {
   background: color-mix(in srgb, var(--motion-accent) 16%, transparent);
   color: var(--motion-accent);
-}
-
-.om-gc-badge[data-tone="member"] {
-  background: color-mix(in srgb, var(--motion-text) 12%, transparent);
-  color: var(--motion-text);
 }
 
 .om-gc-badge[data-kind="suggest"],
@@ -360,6 +353,107 @@
 @media (prefers-reduced-motion: reduce) {
   .om-gc-chip,
   .om-gc-reaction {
+    transition: none;
+  }
+}
+
+/* Emoji reactions on a comment: borderless tonal pills; the viewer's own pick gets the stronger tone. */
+.om-gc-emojis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.om-gc-emoji {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--motion-radius-full);
+  background: color-mix(in srgb, var(--motion-text) 6%, transparent);
+  color: var(--motion-muted);
+  font-size: var(--motion-text-xs);
+  white-space: nowrap;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.om-gc-emoji:hover {
+  background: color-mix(in srgb, var(--motion-text) 12%, transparent);
+  color: var(--motion-text);
+}
+
+.om-gc-emoji[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--motion-accent) 16%, transparent);
+  color: var(--motion-strong);
+}
+
+.om-gc-emoji[data-add] {
+  background: transparent;
+  padding: 0 6px;
+}
+
+.om-gc-emoji[data-add]:hover,
+.om-gc-emoji[data-add][aria-expanded="true"] {
+  background: color-mix(in srgb, var(--motion-text) 10%, transparent);
+}
+
+.om-gc-emoji-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-panel);
+}
+
+.om-gc-emoji-tray[data-place="composer"] {
+  border-radius: var(--motion-radius-lg);
+  margin-bottom: 6px;
+}
+
+.om-gc-emoji-pick {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--motion-radius-full);
+  background: transparent;
+  font-size: 16px;
+  line-height: 1;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.om-gc-emoji-pick:hover,
+.om-gc-emoji-pick[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--motion-text) 12%, transparent);
+}
+
+.om-gc-emoji-toggle {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--motion-radius-full);
+  background: transparent;
+  font-size: 17px;
+  line-height: 1;
+}
+
+.om-gc-emoji-toggle:hover,
+.om-gc-emoji-toggle[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--motion-text) 10%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .om-gc-emoji,
+  .om-gc-emoji-pick {
     transition: none;
   }
 }

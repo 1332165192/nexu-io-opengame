@@ -92,6 +92,24 @@ describe('GameCommentsPanel', () => {
 
     const submit = results().find(row => row.action === 'submit');
     expect(submit).toMatchObject({ outcome: 'local_only', comment_kind: 'suggest', text_length: 20, play_seconds: 61, comments_source: 'local' });
+
+    // Emoji reaction on the comment: one tap from the tray adds a pill; tapping the pill removes it.
+    await act(async () => { (item.querySelector('[aria-label="Add a reaction"]') as HTMLButtonElement).click(); });
+    await act(async () => { (item.querySelector('[aria-label="😂"]') as HTMLButtonElement).click(); });
+    const pill = () => [...container.querySelectorAll('.om-gc-emoji')].find(b => b.textContent?.includes('😂')) as HTMLButtonElement | undefined;
+    expect(pill()?.textContent).toContain('1');
+    expect(pill()?.getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector('.om-gc-emoji-tray')).toBeNull();
+    expect(results().find(row => row.action === 'emoji')).toMatchObject({ outcome: 'local_only', comment_emoji: 'laugh', comments_source: 'local' });
+    await act(async () => { pill()!.click(); });
+    expect(pill()).toBeUndefined();
+    expect(results().find(row => row.action === 'unemoji')).toMatchObject({ comment_emoji: 'laugh' });
+
+    // The composer inserts emoji into the draft.
+    await act(async () => { (container.querySelector('[aria-label="Insert emoji"]') as HTMLButtonElement).click(); });
+    await act(async () => { (container.querySelector('.om-gc-emoji-tray[data-place="composer"] [aria-label="🔥"]') as HTMLButtonElement).click(); });
+    expect((container.querySelector('textarea') as HTMLTextAreaElement).value).toBe('🔥');
+
     for (const row of sent) expect(validProperties(studioEvents, row.event, row.properties), `${row.event} ${JSON.stringify(row.properties)}`).toBe(true);
     expect(JSON.stringify(sent)).not.toMatch(/Move the jump button|Secret Title/);
   });
@@ -112,6 +130,13 @@ describe('GameCommentsPanel', () => {
     await act(async () => { buttonByText('Fun')!.click(); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(buttonByText('Fun')!.getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => { (container.querySelector('[aria-label="Add a reaction"]') as HTMLButtonElement).click(); });
+    await act(async () => { (container.querySelector('[aria-label="🔥"]') as HTMLButtonElement).click(); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect([...container.querySelectorAll('.om-gc-emoji')].some(b => b.textContent?.includes('🔥'))).toBe(false);
+    expect(mocks.motionApi.mock.calls.some(([path]) => String(path).endsWith('/comments/s1/emoji'))).toBe(true);
+    expect(results().find(row => row.action === 'emoji')).toMatchObject({ outcome: 'failure', comments_source: 'server', comment_emoji: 'fire' });
 
     const textarea = container.querySelector('textarea')!;
     await act(async () => {

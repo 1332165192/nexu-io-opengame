@@ -3,13 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addLocalComment,
   buildSampleComments,
-  loadCommentDrafts,
   commentsDemoEnabled,
+  emojiTotal,
   gameCommentsApi,
   isCommentServiceMissing,
   loadGameComments,
   orderComments,
+  toggleLocalEmoji,
   toSubmitError,
+  withEmoji,
   type GameComment,
 } from './gameComments';
 
@@ -30,15 +32,37 @@ function apiWith(list: typeof gameCommentsApi.list): typeof gameCommentsApi {
 beforeEach(() => localStorage.clear());
 
 describe('game comments data layer', () => {
-  it('orders pinned, then official, then by likes (hot) or recency (new)', () => {
+  it('orders pinned first, then by likes plus emoji (hot) or recency (new)', () => {
     const items = [
       comment({ id: 'old-popular', likes: 9, createdAt: '2026-11-29T00:00:00.000Z' }),
       comment({ id: 'new', likes: 1, createdAt: '2026-11-30T10:00:00.000Z' }),
-      comment({ id: 'official', user: { id: 'o', name: 'O', avatar: null, role: 'official' } }),
+      comment({ id: 'emoji-loved', likes: 2, emojis: { laugh: 6, fire: 3 }, createdAt: '2026-11-29T12:00:00.000Z' }),
       comment({ id: 'pinned', pinned: true }),
     ];
-    expect(orderComments(items, 'hot').map(c => c.id)).toEqual(['pinned', 'official', 'old-popular', 'new']);
-    expect(orderComments(items, 'new').map(c => c.id)).toEqual(['pinned', 'official', 'new', 'old-popular']);
+    expect(orderComments(items, 'hot').map(c => c.id)).toEqual(['pinned', 'emoji-loved', 'old-popular', 'new']);
+    expect(orderComments(items, 'new').map(c => c.id)).toEqual(['pinned', 'new', 'emoji-loved', 'old-popular']);
+  });
+
+  it('toggles an emoji once per viewer and keeps counts non-negative', () => {
+    const base = comment({ emojis: { laugh: 2 } });
+    const added = withEmoji(base, 'laugh', true);
+    expect(added).toMatchObject({ emojis: { laugh: 3 }, myEmojis: ['laugh'] });
+    expect(withEmoji(added, 'laugh', true)).toBe(added);
+    const removed = withEmoji(added, 'laugh', false);
+    expect(removed).toMatchObject({ emojis: { laugh: 2 }, myEmojis: [] });
+    expect(withEmoji(comment({}), 'fire', false).emojis).toBeUndefined();
+    expect(emojiTotal(comment({ emojis: { laugh: 2, cry: 1 } }))).toBe(3);
+  });
+
+  it('keeps emoji on local comments across reloads', async () => {
+    const api = apiWith(vi.fn(async () => { throw Object.assign(new Error('Not found'), { status: 404 }); }));
+    const mine = addLocalComment('g-1', { type: 'praise', text: 'So fun', playSeconds: 90 });
+    toggleLocalEmoji(mine.id, 'fire', true);
+    const state = await loadGameComments(game, 'hot', { demo: false, api });
+    expect(state.items[0]).toMatchObject({ emojis: { fire: 1 }, myEmojis: ['fire'] });
+    toggleLocalEmoji(mine.id, 'fire', false);
+    const after = await loadGameComments(game, 'hot', { demo: false, api });
+    expect(after.items[0].myEmojis ?? []).toEqual([]);
   });
 
   it('uses the server page when the comment service answers', async () => {
@@ -86,21 +110,13 @@ describe('game comments data layer', () => {
     expect(state.items.length).toBeGreaterThan(0);
     expect(state.items.every(c => c.sample)).toBe(true);
     expect(state.items[0].pinned).toBe(true);
+    expect(state.items.every(c => c.user.role !== ('official' as string))).toBe(true);
   });
 
-  it('shows game-specific official drafts in demo mode as labelled samples without likes', async () => {
-    const drafts = await loadCommentDrafts({ id: 'catch-goose-3d' }, 'zh-CN', m => m);
-    expect(drafts?.length).toBe(1);
-    expect(drafts?.every(c => c.sample && c.user.role === 'official' && c.likes === 0)).toBe(true);
-    expect(await loadCommentDrafts({ id: 'catch-goose-3d' }, 'en', m => m)).toBeNull();
-    const state = await loadGameComments({ id: 'catch-goose-3d', title: 'x' }, 'hot', { demo: true, locale: 'zh-CN' });
-    expect(state.items.map(c => c.id)).toContain('draft-catch-goose-3d-0');
-    expect(state.reactions).toEqual({});
-  });
-
-  it('fills the editorial sample from the game title through the translator', () => {
-    const samples = buildSampleComments(game, (message, values) => message.replace('{title}', String(values?.title ?? '')));
-    expect(samples.find(c => c.user.role === 'official')?.text).toContain('Neon Drifter');
+  it('builds samples from players and the creator only, never an official account', () => {
+    const samples = buildSampleComments(game, m => m);
+    expect(samples.every(c => c.user.role === 'user' || c.user.role === 'author')).toBe(true);
+    expect(samples.some(c => emojiTotal(c) > 0)).toBe(true);
   });
 
   it('reads the demo flag from the search or hash query only when set to 1', () => {
