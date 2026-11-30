@@ -4419,6 +4419,15 @@ it('edits the 1-click remix copy in place when the user sends a change instead o
     await flush();
     expect(container.querySelector('.om-sa-composer-chips')?.textContent).toContain('Lantern Hop');
 
+    // A layout picked after the copy was made is a requested change to that copy.
+    const topBar = container.querySelector('.om-sa-composer-top-bar')!;
+    const layoutTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Screen layout'))!;
+    await act(async () => layoutTrigger.click());
+    await flush();
+    const portraitOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-choice-row')].find(b => b.textContent?.includes('Portrait'))!;
+    await act(async () => portraitOption.click());
+    await flush();
+
     await typeInComposer(getComposerEditor(), 'Swap the hero for a rubber duck');
     await flush();
     const sendBtn = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
@@ -4434,6 +4443,8 @@ it('edits the 1-click remix copy in place when the user sends a change instead o
     expect(turnBody?.hiddenInstructions).toContain(fastPathInstruction);
     expect(turnBody?.hiddenInstructions).toContain('keep the copy playable while you work');
     expect(turnBody?.hiddenInstructions).toContain('The user wrote custom text in this turn');
+    expect(turnBody?.hiddenInstructions).toContain('Requested remix overrides: Layout: Portrait (9:16).');
+    expect(turnBody?.hiddenInstructions).toContain('orientation=portrait 9:16');
   } finally {
     globalThis.fetch = origFetch;
   }

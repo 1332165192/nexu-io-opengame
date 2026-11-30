@@ -1121,7 +1121,7 @@ export function ConversationStream({
 
       // A one-click remix copy is attached to the composer: the next prompt edits that playable copy in place
       // instead of scaffolding a new game, and the copy stays open in the preview while the Agent works.
-      const remixCopy = !editingQueuedId && latestRemixedGame && !latestRemixedGame.multiplayer
+      const remixCopy = !editingQueuedId && activeMode?.id === 'game' && latestRemixedGame && !latestRemixedGame.multiplayer
         && cappedAttachments.some(att => att.kind === 'game-project' && att.id === latestRemixedGame.id)
         ? latestRemixedGame
         : null;
@@ -1136,29 +1136,55 @@ export function ConversationStream({
         const trimmedInput = snapText.trim();
         const hasCustomInputText = Boolean(trimmedInput) && !matchesDefaultGameDescription(remixCopy, trimmedInput);
         const displayTitle = localizedGameTitle(remixCopy, locale);
+        // Parameters chosen in the composer after the copy was made are requested changes to that copy.
+        const copyOverrideParts = [
+          activeModeOptions.gameGenre && activeModeOptions.gameGenre !== remixCopy.genre
+            ? `Genre: ${genreLabels[activeModeOptions.gameGenre]}` : '',
+          activeModeOptions.gameStyle && activeModeOptions.gameStyle !== remixCopy.style
+            ? `Style: ${styleLabels[activeModeOptions.gameStyle]}` : '',
+          activeModeOptions.gameSetting && activeModeOptions.gameSetting !== remixCopy.setting
+            ? `Setting: ${settingLabels[activeModeOptions.gameSetting]}` : '',
+          activeModeOptions.gameOrientation && activeModeOptions.gameOrientation !== (remixCopy.orientation ?? 'landscape')
+            ? `Layout: ${activeModeOptions.gameOrientation === 'portrait' ? 'Portrait (9:16)' : 'Landscape (16:9)'}` : '',
+        ].filter(Boolean);
+        const targetOrientation = activeModeOptions.gameOrientation ?? remixCopy.orientation;
+        const targetGame: GameCard = {
+          ...remixCopy,
+          genre: activeModeOptions.gameGenre ?? remixCopy.genre,
+          style: activeModeOptions.gameStyle ?? remixCopy.style,
+          setting: activeModeOptions.gameSetting ?? remixCopy.setting,
+          orientation: targetOrientation,
+          playableAd: targetOrientation === 'landscape' ? false : remixCopy.playableAd,
+        };
+        const copyUserNotes = copyOverrideParts.length > 0
+          ? `Requested remix overrides: ${copyOverrideParts.join(', ')}.`
+          : undefined;
         const hiddenInstructions = instruction
           ? buildGameHiddenInstructions(
-              remixCopy,
+              targetGame,
               instruction,
-              undefined,
+              copyUserNotes,
               isBuiltInTemplateCopyInstruction(instruction, remixCopy.id)
                 ? {
                     builtInTemplateRemix: true,
                     hasUserPromptText: hasCustomInputText,
+                    parameterOverrides: copyOverrideParts,
                     hasExtraAttachments: cappedAttachments.length > 1,
                     locale,
                   }
                 : undefined,
             )
           : undefined;
+        const effectiveFollowUp = isRunning ? (overrideBehavior ?? followUpBehavior) : undefined;
         clearComposerAfterSubmit({ clearAttachments: true, resetMode: true });
         followRef.current = true;
         const ok = await onSend(trimmedInput || buildGameUserPrompt(remixCopy, locale), {
           ...(outgoingSegments ? { segments: outgoingSegments } : {}),
           ...(hiddenInstructions ? { hiddenInstructions } : {}),
-          contextTags: buildGameContextTags(remixCopy, t),
+          contextTags: buildGameContextTags(targetGame, t),
           mode: 'game',
           overrideAttachments: cappedAttachments,
+          ...(effectiveFollowUp ? { followUpBehavior: effectiveFollowUp } : {}),
           initialArtifact: toGameArtifact(remixCopy, displayTitle),
         });
         if (!ok) restoreComposerDraft(draftSnapshot);

@@ -1794,10 +1794,11 @@ export function SuperAgentWorkspace({
       updateGameRecord(created.game);
       // Attach the playable copy so the next prompt edits it in place instead of starting a new game.
       const copyAttachment = toGameResourceAttachment(created.game, localizedGameTitle(created.game, locale));
+      // Reserve a slot so the copy is never trimmed by the 30-attachment cap.
       setAttachments(prev => [
-        ...prev.filter(att => !(att.kind === 'game-project' && (att.id === previousCopyId || att.id === created.game.id))),
+        ...prev.filter(att => !(att.kind === 'game-project' && (att.id === previousCopyId || att.id === created.game.id))).slice(0, 29),
         copyAttachment,
-      ].slice(0, 30));
+      ]);
       showToast(t('Remixed into your games: {title}', { title: localizedGameTitle(created.game, locale) }), 'info', 'feedback');
       await handlePlayGame(created.game);
       return created.game;
