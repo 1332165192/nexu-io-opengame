@@ -83,11 +83,14 @@ type ResultTelemetry = LiveTimings & {
 /** Queued input-image snapshot; the first keeps its historical name for older jobs. */
 const referenceFile = (index: number, mimeType: string) => (index ? `reference-${index}.` : 'reference.') + (mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1]);
 
-type Options = { tracking?: OmTracking; fetcher?: Fetcher; detect?: () => Promise<Agent[]>; codex?: typeof generateCodexImage; download?: typeof downloadMedia; pollMs?: number; maxConcurrentJobs?: number };
+type Options = { tracking?: OmTracking; fetcher?: Fetcher; detect?: () => Promise<Agent[]>; codex?: typeof generateCodexImage; download?: typeof downloadMedia; pollMs?: number; maxConcurrentJobs?: number; maxQueueDepth?: number };
 // 4 keeps OpenDesign Cloud/account batches 2x faster than the previous cap of 2 while staying below Cloud's 5-concurrent per-tier limit.
 // Other providers (local Codex CLI and BYOK APIs without verified higher concurrency limits) remain capped at 2.
 const DEFAULT_MAX_CONCURRENT_JOBS = 4;
 const DEFAULT_MAX_CONCURRENT_OTHER_JOBS = 2;
+// Game asset batches routinely enqueue dozens of images and audio cues at once while active workers stay bounded by concurrency slots.
+export const DEFAULT_MAX_QUEUE_DEPTH = 100;
+const MAX_CONFIGURED_QUEUE_DEPTH = 500;
 const isOpenDesignConcurrencyProvider = (provider: string) => provider === 'opendesign' || provider === 'account';
 type SavedOutput = { path: string; mimeType: string; bytes: number; sha256: string };
 const saveUnavailable = 'SAVE_NOT_AVAILABLE: retained outputs are missing, changed or unreadable; no model request was made';
@@ -150,6 +153,11 @@ export class ModelGateway {
     this.store = store; this.options = options; this.root = path.join(store.directory, 'model-gateway');
     this.connections = new ProviderConnections(store, options.fetcher ?? publicProviderFetch);
     this.account = new OpenDesignAccount(store.directory);
+  }
+  private maxQueueDepth(): number {
+    const configured = this.options.maxQueueDepth;
+    if (typeof configured !== 'number' || !Number.isFinite(configured)) return DEFAULT_MAX_QUEUE_DEPTH;
+    return Math.max(1, Math.min(MAX_CONFIGURED_QUEUE_DEPTH, Math.floor(configured)));
   }
   config(): Promise<GatewayConfig> { return this.connections.gatewayConfig(); }
   private credential(id: ProviderId) { return this.connections.resolveCredential(id); }
@@ -561,7 +569,8 @@ export class ModelGateway {
           if (existingAsset.modality !== input.modality) failSubmit('LIBRARY_INVALID', 'client_validation', 'Asset versions must have the same media type');
         }
         const activeQueueDepth = jobs.filter(j => j.state === 'queued' || j.state === 'running').length;
-        if (activeQueueDepth >= 20) failSubmit('QUEUE_FULL', 'queue_full', 'Generation queue is full (20 jobs)');
+        const queueLimit = this.maxQueueDepth();
+        if (activeQueueDepth >= queueLimit) failSubmit('QUEUE_FULL', 'queue_full', `Generation queue is full (${queueLimit} jobs)`);
         const storedParameters = model.mode === 'text-to-speech' && typeof resolvedParameters.voice === 'string' && !params.voice
           ? { ...params, voice: resolvedParameters.voice }
           : params;
@@ -713,7 +722,8 @@ export class ModelGateway {
           if (job.providerOrigin !== await this.account.identity()) throw new Error('Account changed; the original task was not resumed');
         } else if (job.providerOrigin !== await this.cloudOrigin()) throw new Error('Provider API origin changed; the original task was not resumed');
         if (job.model.provider === 'opendesign' && !(await this.credential('opendesign')).key || !(await this.status()).providers.find(provider => provider.id === job.model.provider)?.available) throw new Error('Provider is no longer available');
-        if ((await this.listJobs()).filter(item => ['queued', 'running'].includes(item.state)).length >= 20) throw new Error('Generation queue is full (20 jobs)');
+        const queueLimit = this.maxQueueDepth();
+        if ((await this.listJobs()).filter(item => ['queued', 'running'].includes(item.state)).length >= queueLimit) throw new Error(`Generation queue is full (${queueLimit} jobs)`);
       } catch (error) {
         this.recordRetryRejection(job, 'resume', error);
         throw error;

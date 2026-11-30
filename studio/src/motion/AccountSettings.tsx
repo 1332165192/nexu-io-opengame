@@ -24,6 +24,7 @@ import { ReferralEntryCard } from './collab/ReferralEntryCard';
 import offerStyles from './GenerationOffer.module.css';
 import { consumePendingAttribution, evaluateEntitlementRefresh, readAccountPlan, resolveSettingsAttribution, type EntryAttribution } from './entitlementAttribution';
 import { setMotionSignedIn } from './trackingContext';
+import { copyTextToClipboard } from '../utils/clipboard';
 
 type GuideArea = 'account' | 'provider_detail' | StudioDestination;
 type ShowToast = ReturnType<typeof useToast>['showToast'];
@@ -234,8 +235,21 @@ export function AccountStatus({ account, busy, action, showToast, renderSignIn, 
   renderSignIn?: () => ReactNode; onOpenBrowserSignIn?: () => void;
 }) {
   const { t } = useI18n();
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copyTimerRef = useRef<number | undefined>(undefined);
   const signedIn = account.state === 'signed-in', pending = account.state === 'authorizing', expired = account.state === 'reauth-required';
   const syncing = pending && account.syncing, failure = !pending && !signedIn ? account.errorCode : undefined;
+  const authUrl = pending && !syncing ? account.authorizationUrl : undefined;
+  useEffect(() => {
+    setLinkCopied(false);
+    if (copyTimerRef.current !== undefined) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = undefined;
+    }
+  }, [authUrl]);
+  useEffect(() => () => {
+    if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
+  }, []);
   const retry = failure === 'setup_failed' || failure === 'connector_unavailable';
   const signInIcon = expired || failure
     ? <RemixIcon name={retry ? 'refresh-line' : 'login-box-line'} size={17} />
@@ -248,14 +262,32 @@ export function AccountStatus({ account, busy, action, showToast, renderSignIn, 
     try { await navigator.clipboard.writeText(command!); showToast(t('Command copied'), 'info'); }
     catch { showToast(t('Copy failed. Check clipboard permissions and try again.'), 'error'); }
   }
+  async function copyAuthorizationUrl() {
+    if (!authUrl) return;
+    const copied = await copyTextToClipboard(authUrl);
+    if (copied) {
+      setLinkCopied(true);
+      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setLinkCopied(false);
+        copyTimerRef.current = undefined;
+      }, 2500);
+      showToast(t('Sign-in link copied'), 'info');
+      return;
+    }
+    setLinkCopied(false);
+    showToast(t('Could not copy. Select and copy the text manually.'), 'error');
+  }
   // The connector opens the activation page itself; the link is the fallback, and leads only when opening failed.
-  const browserLink = account.authorizationUrl && !syncing && <a className="om-button" data-primary={account.browserOpened === false || undefined} href={account.authorizationUrl} target="_blank" rel="noreferrer" onClick={() => (onOpenBrowserSignIn ? onOpenBrowserSignIn() : tracking.reportSettingsClick('account', 'open_browser_signin'))}>{t(account.browserOpened === false ? 'Continue in browser' : "Didn't open? Click here")}<RemixIcon name="external-link-line" size={15} /></a>;
+  const browserLink = authUrl && <a className="om-button" data-primary={account.browserOpened === false || undefined} href={authUrl} target="_blank" rel="noreferrer" onClick={() => (onOpenBrowserSignIn ? onOpenBrowserSignIn() : tracking.reportSettingsClick('account', 'open_browser_signin'))}>{t(account.browserOpened === false ? 'Continue in browser' : "Didn't open? Click here")}<RemixIcon name="external-link-line" size={15} /></a>;
+  const copyAuthLinkButton = authUrl && <Button variant="ghost" className="om-button h-auto" onClick={() => void copyAuthorizationUrl()}><RemixIcon name={linkCopied ? 'check-line' : 'file-copy-line'} size={15} />{t(linkCopied ? 'Sign-in link copied' : 'Copy sign-in link')}</Button>;
   if (!signedIn && !pending && !expired && !failure) return renderSignIn ? renderSignIn() : <SignInGuide action={signIn} />;
   return <section className="om-card om-account-summary"><div><h2 className="om-subtitle">{t(signedIn ? 'Connected to OpenDesign' : syncing ? 'Finishing sign-in' : pending ? 'Complete sign-in in your browser' : expired ? 'OpenDesign sign-in expired' : 'Sign in to OpenDesign')}</h2><p className="om-muted">{t(signedIn ? 'Account models and your own providers can be selected side by side.' : expired ? 'Sign in again to keep using your account models, subscription and usage.' : 'Sign in with OpenDesign to sync your models, subscription and usage.')}</p>
     {pending && <p className="om-muted" role="status">{t(syncing ? 'Authorized. Syncing your account…' : account.authorizationUrl ? 'Waiting for browser authorization…' : 'Connecting to OpenDesign. Please wait…')}{account.userCode && !syncing && <strong className="om-account-code">{account.userCode}</strong>}</p>}
+    {authUrl && <><p className="om-muted">{t('Or copy this link to open it in another browser:')}</p><pre className="om-code-block" data-account-auth-url>{authUrl}</pre></>}
     {account.error && <p className="om-muted" role="alert">{t(account.error)}</p>}
     {command && <pre className="om-code-block">{command}</pre>}</div>
-    <div className="om-settings-actions">{signedIn ? <Button variant="ghost" className="om-button h-auto" onClick={() => void action('logout')} disabled={busy}>{t('Sign out')}</Button> : pending ? <>{browserLink}<Button variant="ghost" className="om-button h-auto" disabled={busy || syncing} onClick={() => void action('cancel')}>{t('Cancel')}</Button></> : expired ? <>{signIn}<Button variant="ghost" className="om-button h-auto" onClick={() => void action('logout')} disabled={busy}>{t('Sign out')}</Button></> : <>{signIn}{command && <Button variant="ghost" className="om-button h-auto" onClick={() => void copyCommand()}>{t('Copy command')}</Button>}{failure === 'credentials_rejected' && <a className="om-button" href={`${PRODUCT_REPOSITORY}/issues/new/choose`} target="_blank" rel="noreferrer">{t('Report an issue')}<RemixIcon name="external-link-line" size={15} /></a>}</>}</div>
+    <div className="om-settings-actions">{signedIn ? <Button variant="ghost" className="om-button h-auto" onClick={() => void action('logout')} disabled={busy}>{t('Sign out')}</Button> : pending ? <>{browserLink}{copyAuthLinkButton}<Button variant="ghost" className="om-button h-auto" disabled={busy || syncing} onClick={() => void action('cancel')}>{t('Cancel')}</Button></> : expired ? <>{signIn}<Button variant="ghost" className="om-button h-auto" onClick={() => void action('logout')} disabled={busy}>{t('Sign out')}</Button></> : <>{signIn}{command && <Button variant="ghost" className="om-button h-auto" onClick={() => void copyCommand()}>{t('Copy command')}</Button>}{failure === 'credentials_rejected' && <a className="om-button" href={`${PRODUCT_REPOSITORY}/issues/new/choose`} target="_blank" rel="noreferrer">{t('Report an issue')}<RemixIcon name="external-link-line" size={15} /></a>}</>}</div>
   </section>;
 }
 

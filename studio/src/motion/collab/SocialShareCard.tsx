@@ -9,6 +9,7 @@ import { openExternalUrl } from '../../utils/platformHost';
 export type SocialShareCardProps = {
   title?: string;
   shareUrl?: string | null;
+  includeX?: boolean;
   onNotify?: (message: string, variant?: 'info' | 'error') => void;
   onShared?: (platform: SocialSharePlatform) => void;
 };
@@ -16,12 +17,14 @@ export type SocialShareCardProps = {
 export function SocialShareCard({
   title,
   shareUrl,
+  includeX = true,
   onNotify,
   onShared,
 }: SocialShareCardProps) {
   const { t, locale } = useI18n();
   const toast = useToast();
   const payload = buildSocialSharePayload({ title, shareUrl, locale });
+  const platforms = includeX ? payload.platforms : payload.platforms.filter(target => target.platform !== 'x');
 
   const emitNotice = (message: string, variant: 'info' | 'error') => {
     if (onNotify) {
@@ -62,7 +65,7 @@ export function SocialShareCard({
         <p className="om-social-share-preview">{payload.copyText}</p>
 
         <div className="om-social-share-grid" role="group" aria-label={t('Social platforms')}>
-          {payload.platforms.map(target => (
+          {platforms.map(target => (
             <Button
               key={target.platform}
               variant="plain"
