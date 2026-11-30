@@ -48,7 +48,7 @@ import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
 import { savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
 import { ConversationSidebar } from './ConversationSidebar';
-import { gamePublishActions } from './gamePublish/gamePublishStore';
+import { gamePublishActions, gamePublishSessionFor } from './gamePublish/gamePublishStore';
 import { useReadTaskResults } from './useReadTaskResults';
 import type { ComposerCommandId } from './ComposerMentionMenu';
 import { ConversationStream, type AgentSelection } from './ConversationStream';
@@ -481,6 +481,18 @@ export function SuperAgentWorkspace({
   const presentedChat = useMemo(() => activeChat && chatArtifacts.artifacts !== activeChat.artifacts
     ? { ...activeChat, artifacts: chatArtifacts.artifacts }
     : activeChat, [activeChat, chatArtifacts]);
+  // A publish run started from a standalone preview hands off to a new conversation created with the game in it. Once
+  // that conversation really holds the game (not merely shows it as a preview), keep the run there so later Agent
+  // handoffs reuse it instead of creating another conversation.
+  useEffect(() => {
+    const id = activeChat?.id;
+    if (!id) return;
+    for (const artifact of chatArtifacts.artifacts) {
+      if (artifact.kind !== 'game-project') continue;
+      const publish = gamePublishSessionFor(artifact.id);
+      if (publish && !publish.chatId) gamePublishActions.bindChat(artifact.id, id);
+    }
+  }, [activeChat?.id, chatArtifacts.artifacts]);
   const viewerArtifacts = useMemo(() => {
     if (!previewArtifacts.length) return chatArtifacts.artifacts;
     const existingIds = new Set(chatArtifacts.artifacts.map(item => item.id));
