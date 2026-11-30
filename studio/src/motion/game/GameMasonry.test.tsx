@@ -6,7 +6,7 @@ import repositoryMedia from '../../../../repository-media.json';
 import type { GameCard } from '../../../../shared/game-contract';
 import {
   GameMasonry,
-  SCROLL_SETTLE_MS,
+  VIEWPORT_PREVIEW_SCROLL_SETTLE_MS,
   VIEWPORT_AFTER_SCROLL_DELAY_MS,
   VIEWPORT_AUTOPLAY_DELAY_MS,
   VIEWPORT_STAGGER_STEP_MS,
@@ -146,7 +146,7 @@ it('cascades visible viewport cards sequentially along scroll direction and unmo
   globalThis.IntersectionObserver = FakeIntersectionObserver as unknown as typeof IntersectionObserver;
 
   const scroller = document.body.appendChild(document.createElement('div'));
-  scroller.className = 'om-sa-messages';
+  scroller.style.overflowY = 'auto';
   const container = scroller.appendChild(document.createElement('div'));
   const root = createRoot(container);
   const oldActEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT;
@@ -223,7 +223,7 @@ it('cascades visible viewport cards sequentially along scroll direction and unmo
       { target: card('catch-goose-3d'), isIntersecting: true, intersectionRatio: 0.9, boundingClientRect: { top: 380, left: 0 } },
     ]);
     // Nothing mounts while scroll is still settling.
-    await act(async () => vi.advanceTimersByTime(SCROLL_SETTLE_MS + VIEWPORT_AFTER_SCROLL_DELAY_MS - 50));
+    await act(async () => vi.advanceTimersByTime(VIEWPORT_PREVIEW_SCROLL_SETTLE_MS + VIEWPORT_AFTER_SCROLL_DELAY_MS - 50));
     expect(playingSrcs()).toHaveLength(0);
 
     // After settle + post-scroll lead delay, the bottom card ignites FIRST when scrolling upward!

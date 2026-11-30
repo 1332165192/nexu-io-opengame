@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import type { GameCard } from '../../../../shared/game-contract';
 import repositoryMedia from '../../../../repository-media.json';
+import { findScrollContainer } from '../../utils/scrollActivity';
 import { AssetHoverVideo } from '../AssetHoverVideo';
 
 const previewDirectory = 'library/game-previews/';
@@ -39,7 +40,8 @@ function getCoverAspectRatio(game: GameCard) {
 export const VIEWPORT_AUTOPLAY_DELAY_MS = 650;
 export const VIEWPORT_AFTER_SCROLL_DELAY_MS = 300;
 export const VIEWPORT_STAGGER_STEP_MS = 60;
-export const SCROLL_SETTLE_MS = 90;
+/** Snappier than the global 160ms scrollActivity settle so post-scroll preview waves start without feeling sluggish. */
+export const VIEWPORT_PREVIEW_SCROLL_SETTLE_MS = 90;
 export const HOVER_AUTOPLAY_DELAY_MS = 150;
 export const MAX_CONCURRENT_PREVIEWS = 12;
 
@@ -226,7 +228,7 @@ export function GameMasonry({
       clearAllViewportPreviews();
       return;
     }
-    const scrollRoot = container.closest<HTMLElement>('.om-game-scroll, .om-sa-messages') ?? null;
+    const scrollRoot = findScrollContainer(container);
     const readScrollTop = () => (scrollRoot ? scrollRoot.scrollTop : window.scrollY);
     lastScrollTop.current = readScrollTop();
 
@@ -289,7 +291,7 @@ export function GameMasonry({
           resting.push({ id, top: rect.top, left: rect.left });
         }
         scheduleCascade(resting, VIEWPORT_AFTER_SCROLL_DELAY_MS);
-      }, SCROLL_SETTLE_MS);
+      }, VIEWPORT_PREVIEW_SCROLL_SETTLE_MS);
     };
     const scrollTarget: EventTarget = scrollRoot ?? window;
     scrollTarget.addEventListener('scroll', trackScroll, { passive: true });

@@ -31,7 +31,7 @@ export function AssetHoverVideo({ src, className = 'om-asset-hover-video' }: { s
     style={{
       visibility: playing && !failed ? 'visible' : 'hidden',
       opacity: playing && !failed ? 1 : 0,
-      transition: 'opacity 220ms ease-out',
+      transition: 'opacity var(--motion-duration-normal) var(--motion-ease-out)',
     }}
     onPlaying={() => setPlaying(true)} onError={() => setFailed(true)} />;
 }
