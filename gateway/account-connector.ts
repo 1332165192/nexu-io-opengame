@@ -82,6 +82,41 @@ function buildInstallRegistryAttempts(
 }
 
 const installArgs = (root: string) => ['install', '--prefix', root, '--include=optional', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', `${connectorPackage}@${connectorVersion}`];
+const ciArgs = (root: string) => ['ci', '--prefix', root, '--include=optional', '--ignore-scripts', '--no-audit', '--no-fund'];
+
+const NON_FALLBACK_INSTALL_CODES = new Set([
+  'EACCES', 'EPERM', 'ENOENT', 'ENOEXEC', 'ENOSPC', 'EROFS',
+  'EINTEGRITY', 'EUSAGE', 'EINVALIDTAGNAME', 'EJSONPARSE',
+  'EEXIST', 'EISDIR', 'ENOTDIR', 'EMFILE', 'EBUSY',
+  'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
+]);
+const FALLBACK_INSTALL_CODES = new Set([
+  'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNREFUSED',
+  'ECONNABORTED', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH',
+  'EHOSTUNREACH', 'EHOSTDOWN', 'FETCH_ERROR', 'ERR_SOCKET_TIMEOUT',
+  'E408', 'E429',
+]);
+
+function isFallbackEligibleInstallError(error: unknown): boolean {
+  const err = error as (NodeJS.ErrnoException & { killed?: boolean; stderr?: unknown }) | undefined;
+  if (!err || typeof err !== 'object') return false;
+  const code = typeof err.code === 'string' ? err.code.toUpperCase() : undefined;
+  const stderr = typeof err.stderr === 'string' ? err.stderr : '';
+  const npmCode = /^npm (?:error|ERR!) code ([A-Z0-9_]+)$/mi.exec(stderr)?.[1]?.toUpperCase();
+  if ((code && NON_FALLBACK_INSTALL_CODES.has(code)) || (npmCode && NON_FALLBACK_INSTALL_CODES.has(npmCode))) {
+    return false;
+  }
+  if (err.killed) return true;
+  if ((code && (FALLBACK_INSTALL_CODES.has(code) || /^E5\d\d$/.test(code)))
+    || (npmCode && (FALLBACK_INSTALL_CODES.has(npmCode) || /^E5\d\d$/.test(npmCode)))) {
+    return true;
+  }
+  if (/^npm (?:error|ERR!) network\b/mi.test(stderr)) return true;
+  if (/\b(?:ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|ECONNABORTED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|socket hang up|network timeout|FetchError)\b/i.test(stderr)) {
+    return true;
+  }
+  return false;
+}
 /** What a person can run in a terminal when automatic installation keeps failing. POSIX shells expand `$` and backticks in double quotes. */
 export function manualInstallCommand(root: string, platform = process.platform) {
   const quoted = platform === 'win32' ? `"${root}"` : `'${root.replaceAll("'", `'\\''`)}'`;
@@ -152,13 +187,15 @@ async function installLocked(root: string, options: Parameters<typeof installCon
   }
   // npm install can report "up to date" even when an installed vela.exe is missing.
   // A managed lockfile allows npm ci to restore the private runtime from its pinned packages.
-  const args = installArgs(root);
   const locked = await readFile(path.join(root, 'package-lock.json'), 'utf8').then(text => JSON.parse(text).packages?.['']?.dependencies?.[connectorPackage] === connectorVersion).catch(() => false);
+  const baseCommand = locked ? ciArgs(root) : installArgs(root);
   const baseEnv = options.env ?? process.env;
   const attempts = buildInstallRegistryAttempts(baseEnv, options.registries);
   const totalTimeoutMs = options.timeoutMs ?? 300_000;
   const deadline = Date.now() + totalTimeoutMs;
+  let primaryError: unknown;
   let lastError: unknown;
+  let anyTimedOut = false;
   let installed = false;
   for (const [index, attempt] of attempts.entries()) {
     options.signal?.throwIfAborted();
@@ -166,10 +203,8 @@ async function installLocked(root: string, options: Parameters<typeof installCon
     const remainingMs = Math.max(1000, deadline - Date.now());
     const attemptTimeout = remainingAttempts > 1 ? Math.max(1000, Math.floor(remainingMs / remainingAttempts)) : remainingMs;
     const command = attempt.registry
-      ? [...args, '--registry', attempt.registry, ...(locked ? ['--no-package-lock'] : [])]
-      : locked
-        ? ['ci', '--prefix', root, '--include=optional', '--ignore-scripts', '--no-audit', '--no-fund']
-        : args;
+      ? [...baseCommand, '--registry', attempt.registry]
+      : baseCommand;
     const attemptEnv: NodeJS.ProcessEnv = { ...baseEnv };
     if (attempts.length > 1 && attemptEnv.npm_config_fetch_retries === undefined) {
       attemptEnv.npm_config_fetch_retries = '0';
@@ -189,13 +224,20 @@ async function installLocked(root: string, options: Parameters<typeof installCon
       installed = true;
       break;
     } catch (error) {
+      if (primaryError === undefined) primaryError = error;
       lastError = error;
+      if (Boolean((error as { killed?: boolean })?.killed) && !options.signal?.aborted) {
+        anyTimedOut = true;
+      }
       if (options.signal?.aborted) break;
+      if (!isFallbackEligibleInstallError(error)) break;
     }
   }
   if (!installed) {
-    const timedOut = Boolean((lastError as { killed?: boolean })?.killed) && !options.signal?.aborted;
-    throw new ConnectorUnavailable(timedOut ? 'install_timeout' : 'install_failed', lastError);
+    const aborted = Boolean(options.signal?.aborted);
+    const reportedError = aborted ? lastError : (primaryError ?? lastError);
+    const timedOut = !aborted && anyTimedOut;
+    throw new ConnectorUnavailable(timedOut ? 'install_timeout' : 'install_failed', reportedError);
   }
   try { return await verifyConnector(manifest); } catch (error) { throw new ConnectorUnavailable('start_failed', error); }
 }

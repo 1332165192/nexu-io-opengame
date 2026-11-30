@@ -795,5 +795,27 @@ test('Codex adapter recovers nested images, inline image_generation_call payload
     const work5 = path.join(store.directory, 'codex-timeout-work'); await mkdir(work5);
     await script(`process.stdin.resume(); setInterval(() => {}, 1000);`);
     await assert.rejects(generateCodexImage('Slow sprite', work5, new AbortController().signal, undefined, { timeoutMs: 120 }), /timed out/);
+
+    // 6. Chunked >128 KB inline image_generation_call lines are captured without rescanning, and the line marker resets on newline.
+    const work6 = path.join(store.directory, 'codex-large-inline-work'); await mkdir(work6);
+    await script(`process.stdin.resume(); process.stdin.on('end', () => {
+      const payload = JSON.stringify({ type: 'item.completed', item: { type: 'image_generation_call', result: '${png.toString('base64')}', padding: 'a'.repeat(180 * 1024) } }) + '\\n';
+      for (let i = 0; i < payload.length; i += 4096) process.stdout.write(payload.slice(i, i + 4096));
+    });`);
+    assert.deepEqual(await generateCodexImage('Large chunked inline sprite', work6, new AbortController().signal), png);
+
+    const work7 = path.join(store.directory, 'codex-newline-reset-work'); await mkdir(work7);
+    await script(`process.stdin.resume(); process.stdin.on('end', () => {
+      const line1 = JSON.stringify({ type: 'item.completed', item: { type: 'image_generation_call', result: '', padding: 'a'.repeat(160 * 1024) } }) + '\\n';
+      const line2 = JSON.stringify({ type: 'error', padding: 'b'.repeat(160 * 1024), message: 'LEAKED_OVER_LIMIT_LINE' }) + '\\n';
+      for (const line of [line1, line2]) {
+        for (let i = 0; i < line.length; i += 4096) process.stdout.write(line.slice(i, i + 4096));
+      }
+      process.exit(1);
+    });`);
+    await assert.rejects(
+      generateCodexImage('Oversized non-image line after image call', work7, new AbortController().signal),
+      error => error instanceof Error && /exited \(1\)/.test(error.message) && !error.message.includes('LEAKED_OVER_LIMIT_LINE'),
+    );
   } finally { if (previous === undefined) delete process.env.CODEX_BIN; else process.env.CODEX_BIN = previous; }
 }, false));

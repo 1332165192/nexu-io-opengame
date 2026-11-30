@@ -252,7 +252,7 @@ export async function generateCodexImage(
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     signal.throwIfAborted();
     const existing = await snapshotDirectoryFiles(directory);
-    let failure = '', finalMessage = '', stdout = '', stderr = '', skipping = false;
+    let failure = '', finalMessage = '', stdout = '', stderr = '', skipping = false, hasImageCall = false;
     let inlineImageBase64 = '';
     // Keep only bounded, relevant diagnostics. Never persist the CLI transcript or stderr.
     const consume = (line: string) => {
@@ -275,10 +275,15 @@ export async function generateCodexImage(
       child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
         for (const part of chunk.split(/(?<=\n)/)) {
-          if (!skipping) stdout += part;
-          if (stdout.length > 128 * 1024 && !stdout.includes('"image_generation_call"')) { stdout = ''; skipping = true; }
-          if (stdout.length > CODEX_IMAGE_MAX_BYTES * 1.5) { stdout = ''; skipping = true; }
-          if (part.endsWith('\n')) { if (!skipping) consume(stdout); stdout = ''; skipping = false; }
+          if (!skipping) {
+            stdout += part;
+            if (!hasImageCall && stdout.length > 128 * 1024) {
+              if (stdout.includes('"image_generation_call"')) hasImageCall = true;
+              else { stdout = ''; skipping = true; }
+            }
+            if (!skipping && stdout.length > CODEX_IMAGE_MAX_BYTES * 1.5) { stdout = ''; skipping = true; }
+          }
+          if (part.endsWith('\n')) { if (!skipping) consume(stdout); stdout = ''; skipping = false; hasImageCall = false; }
         }
       });
       child.stderr.on('data', (chunk: string) => {

@@ -15,7 +15,7 @@ import { ProviderConnections, connectionBaseUrl } from '../gateway/connections.t
 import { AccountRequestError, OpenDesignAccount, systemBrowserCommand, type SignInRecord } from '../gateway/account.ts';
 import { productionApi } from '../gateway/opendesign.ts';
 import { accountDirectory, sharedAccountDirectory } from '../gateway/account-directory.ts';
-import { ConnectorUnavailable, findNpmCli, installConnector, manualInstallCommand, npmCliCandidates } from '../gateway/account-connector.ts';
+import { connectorAdvice, connectorPackage, ConnectorUnavailable, connectorVersion, findNpmCli, installConnector, manualInstallCommand, npmCliCandidates } from '../gateway/account-connector.ts';
 import { createTracker, validProperties } from '../tracking/core.ts';
 import { createPosthogSender } from '../tracking/node.ts';
 import { omEvents } from '../tracking/events.ts';
@@ -675,6 +675,122 @@ writeFileSync(path.join(pkg, 'index.js'), 'exports.resolveVelaCliBin = () => __d
       error => error instanceof ConnectorUnavailable && error.problem === 'install_failed',
     );
     await assert.rejects(readFile(path.join(store.directory, 'aborted', 'registries.log'), 'utf8'), { code: 'ENOENT' });
+  });
+});
+
+test('the connector installer keeps npm ci lockfile integrity on mirror fallback, preserves primary failure classification, and skips mirror on local errors', { skip: process.platform === 'win32' }, async () => {
+  await fixture(async store => {
+    const npm = path.join(store.directory, 'fake-npm-modes.mjs');
+    await writeFile(npm, `import { mkdirSync, writeFileSync, chmodSync, appendFileSync } from 'node:fs'; import path from 'node:path';
+const args = process.argv.slice(2);
+const prefix = args[args.indexOf('--prefix') + 1];
+const subcommand = args[0];
+const registryIdx = args.indexOf('--registry');
+const cliRegistry = registryIdx >= 0 ? args[registryIdx + 1] : '';
+const mode = process.env.FAKE_NPM_MODE || '';
+appendFileSync(path.join(path.dirname(prefix), 'attempts.log'), JSON.stringify({ subcommand, args, cliRegistry, envRegistry: process.env.npm_config_registry || '' }) + '\\n');
+if (mode === 'locked-fallback') {
+  if (cliRegistry !== 'https://registry.npmmirror.com') {
+    console.error('npm error code ETIMEDOUT');
+    process.exit(1);
+  }
+  const pkg = path.join(prefix, 'node_modules/@powerformer/vela-cli'); mkdirSync(pkg, { recursive: true });
+  writeFileSync(path.join(prefix, 'package.json'), '{}');
+  writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@powerformer/vela-cli', main: 'index.js' }));
+  writeFileSync(path.join(pkg, 'vela'), '#!/bin/sh\\necho 0.1.10\\n'); chmodSync(path.join(pkg, 'vela'), 0o755);
+  writeFileSync(path.join(pkg, 'index.js'), 'exports.resolveVelaCliBin = () => __dirname + "/vela";');
+  process.exit(0);
+}
+if (mode === 'timeout-then-refused') {
+  if (!cliRegistry) {
+    setInterval(() => {}, 1000);
+  } else {
+    console.error('npm error code ECONNREFUSED');
+    process.exit(1);
+  }
+} else if (mode === 'etimedout-then-refused') {
+  console.error(cliRegistry ? 'npm error code ECONNREFUSED' : 'npm error code ETIMEDOUT');
+  process.exit(1);
+} else if (mode === 'eacces' || mode === 'eusage' || mode === 'eintegrity') {
+  console.error('npm error code ' + mode.toUpperCase());
+  process.exit(1);
+} else {
+  process.exit(1);
+}`);
+
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.npm_config_registry;
+    delete cleanEnv.NPM_CONFIG_REGISTRY;
+    delete cleanEnv.npm_config_fetch_retries;
+
+    const writeManagedLockfile = async (runtimeDir: string) => {
+      await mkdir(runtimeDir, { recursive: true });
+      await writeFile(path.join(runtimeDir, 'package.json'), JSON.stringify({ dependencies: { [connectorPackage]: connectorVersion } }));
+      await writeFile(path.join(runtimeDir, 'package-lock.json'), JSON.stringify({
+        lockfileVersion: 3,
+        packages: { '': { dependencies: { [connectorPackage]: connectorVersion } } },
+      }));
+    };
+
+    // 1. Locked runtime keeps `npm ci` (never `--no-package-lock`) when falling back to npmmirror.
+    const lockedRuntime = path.join(store.directory, 'locked-fallback', 'runtime');
+    await writeManagedLockfile(lockedRuntime);
+    const lockedBinary = await installConnector(lockedRuntime, {
+      findNpm: async () => npm,
+      env: { ...cleanEnv, FAKE_NPM_MODE: 'locked-fallback' },
+    });
+    assert.match(lockedBinary, /vela$/);
+    const lockedAttempts = (await readFile(path.join(store.directory, 'locked-fallback', 'attempts.log'), 'utf8'))
+      .trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(lockedAttempts.length, 2);
+    assert.equal(lockedAttempts[0].subcommand, 'ci');
+    assert.equal(lockedAttempts[0].cliRegistry, '');
+    assert.ok(!lockedAttempts[0].args.includes('--no-package-lock'));
+    assert.equal(lockedAttempts[1].subcommand, 'ci');
+    assert.equal(lockedAttempts[1].cliRegistry, 'https://registry.npmmirror.com');
+    assert.ok(!lockedAttempts[1].args.includes('--no-package-lock'));
+
+    // 2. Primary attempt timeout classification and advice are preserved even if fallback fails with ECONNREFUSED.
+    const timeoutErr = await installConnector(path.join(store.directory, 'timeout-then-refused', 'runtime'), {
+      findNpm: async () => npm,
+      env: { ...cleanEnv, FAKE_NPM_MODE: 'timeout-then-refused' },
+      timeoutMs: 2200,
+    }).then(() => assert.fail('expected timeout failure'), error => error as ConnectorUnavailable);
+    assert.ok(timeoutErr instanceof ConnectorUnavailable);
+    assert.equal(timeoutErr.problem, 'install_timeout');
+    assert.equal(timeoutErr.causeCode, 'PROCESS_KILLED');
+    assert.equal(timeoutErr.advice, connectorAdvice.installTimeout);
+    const timeoutAttempts = (await readFile(path.join(store.directory, 'timeout-then-refused', 'attempts.log'), 'utf8'))
+      .trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(timeoutAttempts.length, 2);
+
+    // 3. Primary network error cause is preserved instead of overwritten by fallback failure cause.
+    const etimedoutErr = await installConnector(path.join(store.directory, 'etimedout-then-refused', 'runtime'), {
+      findNpm: async () => npm,
+      env: { ...cleanEnv, FAKE_NPM_MODE: 'etimedout-then-refused' },
+    }).then(() => assert.fail('expected install failure'), error => error as ConnectorUnavailable);
+    assert.ok(etimedoutErr instanceof ConnectorUnavailable);
+    assert.equal(etimedoutErr.problem, 'install_failed');
+    assert.equal(etimedoutErr.causeCode, 'ETIMEDOUT');
+    const etimedoutAttempts = (await readFile(path.join(store.directory, 'etimedout-then-refused', 'attempts.log'), 'utf8'))
+      .trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(etimedoutAttempts.length, 2);
+
+    // 4. Local permission, lockfile usage, and integrity errors do not retry against the public mirror.
+    for (const [mode, expectedCause] of [['eacces', 'EACCES'], ['eusage', 'NONZERO_EXIT'], ['eintegrity', 'EINTEGRITY']] as const) {
+      const runtimeDir = path.join(store.directory, `local-${mode}`, 'runtime');
+      if (mode !== 'eacces') await writeManagedLockfile(runtimeDir);
+      const err = await installConnector(runtimeDir, {
+        findNpm: async () => npm,
+        env: { ...cleanEnv, FAKE_NPM_MODE: mode },
+      }).then(() => assert.fail(`expected ${mode} failure`), error => error as ConnectorUnavailable);
+      assert.ok(err instanceof ConnectorUnavailable);
+      assert.equal(err.problem, 'install_failed');
+      assert.equal(err.causeCode, expectedCause);
+      const attempts = (await readFile(path.join(store.directory, `local-${mode}`, 'attempts.log'), 'utf8'))
+        .trim().split('\n').map(line => JSON.parse(line));
+      assert.equal(attempts.length, 1, `${mode} should not retry against fallback mirror`);
+    }
   });
 });
 
