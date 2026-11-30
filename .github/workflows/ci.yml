@@ -312,7 +312,8 @@ jobs:
             tests/webmcp.test.ts tests/preview-handoff.test.ts tests/adapters.test.ts tests/template-delivery.test.ts tests/library-install.test.mjs \
             tests/recreate-measure.test.ts tests/workflow.test.ts tests/catalog.test.ts tests/prism-templates.test.ts tests/fuzzy-search.test.ts \
             tests/inline-video.test.ts tests/extension-boundary.test.ts tests/connections.test.ts tests/readme-resources.test.ts \
-            tests/motion-design-remix.test.ts tests/motion-package.test.ts tests/account-quota.test.ts tests/explore-preview.test.ts
+            tests/motion-design-remix.test.ts tests/motion-package.test.ts tests/account-quota.test.ts tests/explore-preview.test.ts \
+            tests/opendesign-kernel-unit.test.ts tests/opendesign-kernel-security.test.ts tests/opendesign-kernel-e2e.test.ts
       - name: Game model sourcing adapter regression
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         run: python3 -B tests/test_game_model_tools.py

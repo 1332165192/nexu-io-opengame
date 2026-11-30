@@ -16,8 +16,10 @@ import {
   superAgentIntentMeta,
 } from '../shared/super-agent.ts';
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
-import { resolveAcpModelAndEffort } from '../gateway/super-agent-adapters.ts';
-import { AssetAgentRpc } from '../gateway/asset-chat.ts';
+import { resolveAcpModelAndEffort, runAcpAdapter } from '../gateway/super-agent-adapters.ts';
+import { AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
+import { superAgentError } from '../tracking/tool-fields.ts';
+import { localAgents } from '../shared/local-agents.ts';
 import { fixture } from './fixtures.ts';
 
 function fakePhase1(store: any) {
@@ -477,6 +479,29 @@ test('detectIntentFromPrompt, inferSuperAgentIntent, generateSuperAgentTitle, an
     }),
     'website',
   );
+  // Supporting media assets generated for a game must never hijack its game intent before or after game-project lands
+  assert.equal(
+    inferSuperAgentIntent({
+      intent: 'game',
+      artifacts: [
+        { id: 'bgm', kind: 'asset-audio', title: 'Pond BGM', createdAt: 1, updatedAt: 1 },
+        { id: 'cover', kind: 'asset-image', title: 'Pond Cover', createdAt: 2, updatedAt: 2 },
+      ],
+      messages: [{ id: 'm1', role: 'user', text: '做一个 3D 白天鹅池塘收集金币小游戏，再配一段轻快背景音乐', createdAt: 1 }],
+    }),
+    'game',
+  );
+  assert.equal(
+    inferSuperAgentIntent({
+      intent: 'audio',
+      artifacts: [
+        { id: 'game:swan', kind: 'game-project', projectId: 'swan', title: 'Swan Pond', createdAt: 1, updatedAt: 1 },
+        { id: 'bgm', kind: 'asset-audio', title: 'Pond BGM', createdAt: 2, updatedAt: 2 },
+      ],
+      messages: [{ id: 'm1', role: 'user', text: '做一个 3D 白天鹅池塘收集金币小游戏', createdAt: 1 }],
+    }),
+    'game',
+  );
   // Coding tool execution classifies unlabeled turns as coding
   assert.equal(
     inferSuperAgentIntent({
@@ -728,3 +753,119 @@ test('SuperAgentConversations forwards model and reasoning to Claude, Codex turn
     await service.close();
   }
 }));
+
+test('AssetAgentRpc classifies spawn failures, exit codes, and private stderr without leaking raw stderr text', async () => {
+  // Unit checks for privacy-preserving close error classification.
+  const secretToken = 'sk-secret-token-never-expose-999';
+  const authErr = classifyAgentCloseError({ exitCode: 1, privateStderr: `HTTP 401 Unauthorized for ${secretToken}` });
+  assert.equal(superAgentError(authErr), 'AUTH_ERROR');
+  assert.ok(!authErr.message.includes(secretToken));
+
+  const rateErr = classifyAgentCloseError({ exitCode: 1, privateStderr: `429 Too Many Requests: ${secretToken}` });
+  assert.equal(superAgentError(rateErr), 'RATE_LIMITED');
+  assert.ok(!rateErr.message.includes(secretToken));
+
+  const netErr = classifyAgentCloseError({ exitCode: 1, privateStderr: `fetch failed ECONNRESET ${secretToken}` });
+  assert.equal(superAgentError(netErr), 'NETWORK_ERROR');
+  assert.ok(!netErr.message.includes(secretToken));
+
+  const modelErr = classifyAgentCloseError({ exitCode: 1, privateStderr: `model not found: secret-model-${secretToken}` });
+  assert.equal(superAgentError(modelErr), 'MODEL_ERROR');
+  assert.ok(!modelErr.message.includes(secretToken));
+
+  const exitErr = classifyAgentCloseError({ exitCode: 2, privateStderr: `internal stack ${secretToken}` });
+  assert.equal(exitErr.message, 'Agent process exited unexpectedly (code 2)');
+  assert.equal(superAgentError(exitErr), 'PROCESS_EXITED');
+  assert.ok(!exitErr.message.includes(secretToken));
+
+  assert.equal(classifyAgentCloseError({ intentional: true, exitCode: 1, privateStderr: '401' }).message, 'Agent connection closed');
+
+  // Real spawned child process: stderr flush on immediate non-zero exit must classify safely and never leak raw stderr.
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'openmotion-rpc-close-'));
+  try {
+    const authCloseErr = await new Promise<Error>(resolve => {
+      new AssetAgentRpc(
+        process.execPath,
+        tempDir,
+        () => {},
+        err => resolve(err),
+        ['-e', `process.stderr.write("401 Unauthorized ${secretToken}\\n"); process.exit(1);`],
+      );
+    });
+    assert.equal(superAgentError(authCloseErr), 'AUTH_ERROR');
+    assert.ok(!authCloseErr.message.includes(secretToken));
+
+    const exitCloseErr = await new Promise<Error>(resolve => {
+      new AssetAgentRpc(
+        process.execPath,
+        tempDir,
+        () => {},
+        err => resolve(err),
+        ['-e', 'process.exit(7);'],
+      );
+    });
+    assert.equal(exitCloseErr.message, 'Agent process exited unexpectedly (code 7)');
+    assert.equal(superAgentError(exitCloseErr), 'PROCESS_EXITED');
+
+    // Real ENOENT spawn error produces SPAWN_FAILED instead of opaque "Agent connection closed".
+    const spawnCloseErr = await new Promise<Error>(resolve => {
+      new AssetAgentRpc(
+        path.join(tempDir, 'missing-codex-binary'),
+        tempDir,
+        () => {},
+        err => resolve(err),
+        ['--version'],
+      );
+    });
+    assert.match(spawnCloseErr.message, /Could not start Agent process \(ENOENT\)/);
+    assert.equal(superAgentError(spawnCloseErr), 'SPAWN_FAILED');
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('runAcpAdapter waits for stderr flush on immediate non-zero exit so auth errors are not truncated to blackbox crashes', async () => {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'openmotion-acp-stderr-'));
+  try {
+    const scriptPath = path.join(tempDir, 'fail-acp.mjs');
+    await writeFile(
+      scriptPath,
+      'process.stderr.write("Authentication required: please run login first\\n"); process.exit(1);\n',
+      { mode: 0o755 },
+    );
+    const dshDef = localAgents.find(a => a.id === 'deepseek-harness')!;
+    const ac = new AbortController();
+    let caught: Error | undefined;
+    try {
+      await runAcpAdapter({
+        agentDef: { ...dshDef, acpArgs: [scriptPath], acpFallbacks: [] },
+        bin: process.execPath,
+        cwd: tempDir,
+        prompt: 'hello',
+        permissionMode: 'auto',
+        mcpServers: [],
+        signal: ac.signal,
+        callbacks: {
+          onStatus: async () => {},
+          onThreadId: async () => {},
+          onReasoningDelta: async () => {},
+          onReasoningComplete: async () => {},
+          onPlanUpdate: async () => {},
+          onUsageUpdate: async () => {},
+          onMessageDelta: async () => {},
+          onMessageComplete: async () => {},
+          onToolStart: async () => {},
+          onToolFinish: async () => {},
+          onApproval: async () => true,
+        },
+      });
+    } catch (error) {
+      caught = error as Error;
+    }
+    assert.ok(caught, 'expected ACP failure');
+    assert.match(caught.message, /Authentication required/i);
+    assert.equal(superAgentError(caught), 'AUTH_ERROR');
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+});

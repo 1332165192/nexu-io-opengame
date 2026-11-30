@@ -17,7 +17,22 @@ import { preloadAllWorkspacePages } from '../router/lazyPages';
 import { resetBannerDismissal } from './campaignAttribution';
 
 const editor = vi.hoisted(() => ({ mounts: 0, fail: false, wait: async () => {} }));
-vi.mock('./AssetsPage', () => ({ AssetsPage: ({ studio }: { studio?: StudioCreation }) => <input aria-label="Asset draft" defaultValue={studio?.initialDraft?.prompt ?? 'Asset prompt'} /> }));
+vi.mock('./AssetsPage', () => ({
+  AssetsPage: ({
+    studio,
+    backLabel,
+    onBackToSource,
+  }: {
+    studio?: StudioCreation;
+    backLabel?: string;
+    onBackToSource?: () => void;
+  }) => (
+    <>
+      <input aria-label="Asset draft" defaultValue={studio?.initialDraft?.prompt ?? 'Asset prompt'} />
+      {onBackToSource && <button type="button" onClick={onBackToSource}>{backLabel ?? 'Back'}</button>}
+    </>
+  ),
+}));
 vi.mock('./tracking', () => ({ trackMotion: vi.fn() }));
 vi.mock('./ArtifactViewer', () => ({ ArtifactViewer: ({ artifact }: { artifact: { projectId: string } }) => {
   const { registerEditor } = useWorkspaceChrome();
@@ -2284,4 +2299,84 @@ it('opens the general Super Agent home from the top navigation and preserves exp
   expect(location.pathname + location.search).toBe('/agent');
   expect(container.querySelector('.om-sa-home')).not.toBeNull();
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBeNull();
+});
+
+it('returns to the originating Super Agent conversation from Assets back action and top-nav Super Agent', async () => {
+  const chatId = '33333333-3333-4333-8333-333333333333';
+  const assetId = '44444444-4444-4444-8444-444444444444';
+  const versionId = '55555555-5555-4555-8555-555555555555';
+  const mockChat = {
+    id: chatId,
+    title: 'Swan Coin Pond',
+    intent: 'game',
+    engine: 'codex',
+    model: 'default',
+    reasoning: 'default',
+    permissionMode: 'auto',
+    state: 'idle',
+    createdAt: 1000,
+    updatedAt: 2000,
+    messages: [
+      { id: 'u1', role: 'user', text: 'Make a white swan game', createdAt: 1000 },
+      { id: 'a1', role: 'assistant', text: 'Done.', createdAt: 2000 },
+    ],
+    artifacts: [
+      {
+        id: 'game:swan',
+        kind: 'game-project',
+        title: 'Swan Coin Pond',
+        gameId: 'swan',
+        createdAt: 1400,
+        updatedAt: 1400,
+      },
+      {
+        id: `asset:${assetId}:${versionId}`,
+        kind: 'asset-image',
+        title: 'Swan Reference',
+        assetId,
+        versionId,
+        previewUrl: `/motion-api/assets/${assetId}/versions/${versionId}/file`,
+        createdAt: 1500,
+        updatedAt: 1500,
+      },
+    ],
+    approvals: [],
+  };
+  const baseFetcher = fetcher.getMockImplementation()!;
+  fetcher.mockImplementation(async (input: string, init?: RequestInit) => {
+    const url = new URL(input, location.origin);
+    if (url.pathname.endsWith(`/super-agent/chats/${chatId}`)) return Response.json({ conversation: mockChat });
+    if (url.pathname.endsWith('/super-agent/chats')) return Response.json({ conversations: [mockChat] });
+    return baseFetcher(input, init);
+  });
+
+  history.replaceState(null, '', `/agent/${chatId}`);
+  await mount();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+
+  // Open an asset directly from the supporting assets card in the Super Agent conversation.
+  const openInAssetsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Open in Assets"]');
+  expect(openInAssetsBtn).toBeTruthy();
+  await act(async () => { openInAssetsBtn!.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(location.pathname).toBe(`/assets/${assetId}`);
+  expect(new URLSearchParams(location.search).get('version')).toBe(versionId);
+
+  // Clicking the in-page back button returns directly to the originating conversation.
+  const backToAgentBtn = button('Back to Super Agent');
+  expect(backToAgentBtn).toBeTruthy();
+  await act(async () => { backToAgentBtn.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(location.pathname).toBe(`/agent/${chatId}`);
+
+  // Navigating away to Assets and clicking top-nav Super Agent also restores the last active conversation.
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('button[aria-label="Open in Assets"]')!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(location.pathname).toBe(`/assets/${assetId}`);
+  await click('Super Agent');
+  expect(location.pathname).toBe(`/agent/${chatId}`);
+
+  // Clicking Super Agent again while already on the conversation starts a fresh Game mode home.
+  await click('Super Agent');
+  expect(location.pathname + location.search).toBe('/agent?mode=game');
 });
