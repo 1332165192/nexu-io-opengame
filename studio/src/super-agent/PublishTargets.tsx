@@ -1,6 +1,7 @@
 import { brand, designSystemAsset, platformIcons } from '../../../packages/design-system/index.js';
 import { Button } from 'open-design-ui/button';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Popover } from '../components/ui/Popover';
 import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { ENABLED_PUBLISH_PLATFORMS, gamePublishPlatform } from './gamePublish/platforms';
@@ -81,12 +82,31 @@ export function PublishTargets() {
   const glyph = (target: Target) => target.src
     ? <img src={target.src} alt="" draggable={false} />
     : <span className="om-game-target-badge" aria-hidden="true">{target.badge}</span>;
-  const mark = (target: Target) => <li key={target.key} className="om-game-target"><Tooltip label={name(target)} side="top"><span className="om-game-target-mark" role="img" aria-label={name(target)}>
+  const mark = (target: Target) => <li key={target.key} className="om-game-target"><Tooltip label={name(target)} side="top" delay={0}><span className="om-game-target-mark" role="img" aria-label={name(target)}>
     {glyph(target)}
   </span></Tooltip></li>;
-  // The rest, shown above the "+N" mark with their marks and names.
-  const rest = <span className="om-game-targets-rest">{hidden.map(target => <span key={target.key} className="om-game-target">{glyph(target)}{name(target)}</span>)}</span>;
-  const more = hidden.length > 0 && <li className="om-game-target"><Tooltip label={t('More platforms')} preview={rest} side="top"><Button variant="plain" type="button" className="om-game-target-mark om-game-target-more" aria-label={`${t('More platforms')}: ${hidden.map(name).join(', ')}`}>+{hidden.length}</Button></Tooltip></li>;
+  // A click pins the list open even when hovering already opened it; outside press or Escape closes it.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const pinned = useRef(false);
+  const changeMore = (next: boolean, details?: { reason?: string }) => {
+    if (details?.reason === 'trigger-press') { pinned.current = true; setMoreOpen(true); return; }
+    if (!next && pinned.current && details?.reason === 'trigger-hover') return;
+    if (!next) pinned.current = false;
+    setMoreOpen(next);
+  };
+
+  // The rest, shown above the "+N" button with their marks and names: on hover, and pinned open on click or keyboard.
+  const more = hidden.length > 0 && <li className="om-game-target"><Popover
+    side="top"
+    openOnHover
+    open={moreOpen}
+    onOpenChange={changeMore}
+    initialFocus={false}
+    aria-label={t('More platforms')}
+    trigger={<Button variant="plain" type="button" className="om-game-target-mark om-game-target-more" aria-label={`${t('More platforms')}: ${hidden.map(name).join(', ')}`}>+{hidden.length}</Button>}
+  >
+    <span className="om-game-targets-rest">{hidden.map(target => <span key={target.key} className="om-game-target">{glyph(target)}{name(target)}</span>)}</span>
+  </Popover></li>;
 
   return <div ref={root} className="om-game-targets">
     <span ref={storeLabel} className="om-game-targets-label">{t('Publish and earn on')}</span>
