@@ -67,6 +67,8 @@ import {
 } from '../motion/game/gameAudioPref';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
 import { reportGameClick } from '../motion/game/gameTracking';
+import { useAccountSummary } from '../motion/AccountSettings';
+import { getMotionSignedIn } from '../motion/trackingContext';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
 import { isMultiplayerGameArtifact } from '../motion/game/gameSuperAgent';
 import { diagnosticsActive, recordBrowserDiagnostic } from '../motion/diagnostics';
@@ -1098,6 +1100,7 @@ function GameProjectArtifactView({
   onFeedReplay,
   onFeedRemix,
   onFeedShare,
+  onFeedSignIn,
   audioMuted = false,
   audioVolume = 1,
   onChangeAudioPref,
@@ -1133,11 +1136,18 @@ function GameProjectArtifactView({
   onFeedReplay?: () => void;
   onFeedRemix?: () => void;
   onFeedShare?: () => void;
+  onFeedSignIn?: () => void;
   audioMuted?: boolean;
   audioVolume?: number;
   onChangeAudioPref?: (next: GameAudioPref) => void;
 }) {
   const { t } = useI18n();
+  const { account: feedAccount } = useAccountSummary({
+    eager: isTrial && Boolean(gameFeed) && getMotionSignedIn() === undefined,
+  });
+  const feedSignedIn = feedAccount
+    ? feedAccount.state === 'signed-in'
+    : Boolean(getMotionSignedIn());
   const projectId = artifact.projectId || '';
   const presentedKey = artifact.presentedAt ?? '';
   const revisionKey = `${artifact.revision ?? ''}:${presentedKey}:${reloadKey}`;
@@ -1504,6 +1514,8 @@ function GameProjectArtifactView({
           onFeedRemix();
         }) : undefined}
         onShare={onFeedShare}
+        isSignedIn={feedSignedIn}
+        onSignIn={onFeedSignIn}
         onGameUpdated={gameFeed.onGameUpdated}
       />
     );
@@ -4304,6 +4316,7 @@ export function ArtifactBrowserPane({
                 }).catch(() => {});
               }
             }}
+            onFeedSignIn={onOpenAccountSettings}
             audioMuted={gameAudioMuted}
             audioVolume={gameAudioVolume}
             onChangeAudioPref={applyGameAudioPref}

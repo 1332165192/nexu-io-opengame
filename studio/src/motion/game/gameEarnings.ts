@@ -3,9 +3,8 @@
 // source, are never shown. Sample items are placeholders for the future OpenGame creator cases and only
 // appear when the page is opened with ?earnings=sample.
 //
-// TODO(backend): serve these from `GET /motion-api/games/:id/earnings` (see GameEarningsResponse) so
-// operations can add, verify and retire items without a Studio release. Until then the list below is the
-// whole data source and fetchGameEarnings resolves it locally.
+// TODO(backend): serve these from `GET /motion-api/games/:id/earnings` so operations can add, verify and
+// retire items without a Studio release. Until then the bundled list below is the whole data source.
 import type { GameCard } from '../../../../shared/game-contract';
 import earningsData from './game-earnings.json';
 
@@ -39,9 +38,6 @@ export type GameEarningItem = {
   /** Placeholder content that must never be read as a real result. */
   sample?: boolean;
 };
-
-/** The planned response of `GET /motion-api/games/:id/earnings`. */
-export type GameEarningsResponse = { gameId: string; items: GameEarningItem[]; updatedAt: string };
 
 const items = earningsData as GameEarningItem[];
 
@@ -82,11 +78,6 @@ export function earningsForGame(game: Pick<GameCard, 'id'>, options: { sample?: 
     .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
   if (!options.sample) return real;
   return [...real, { ...SAMPLE_ITEM, id: `sample-${game.id}`.slice(0, 120), gameId: game.id }];
-}
-
-/** Async seam for the future API; resolves the bundled list today. */
-export async function fetchGameEarnings(game: Pick<GameCard, 'id'>, options: { sample?: boolean } = {}): Promise<GameEarningItem[]> {
-  return earningsForGame(game, options);
 }
 
 /** A compact amount in the item's own currency, such as "$50K" or "US$5万". */

@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
@@ -33,6 +34,18 @@ import {
   type FeedTransitionDirection,
 } from './gameFeedEngine';
 import { GITHUB_REPOSITORY, readRepositoryStars } from '../githubRepository';
+import {
+  BLACK_FRIDAY_CAMPAIGN,
+  blackFridayActive,
+  campaignPricingUrl,
+  newCampaignEntryId,
+  readBlackFridayCountdown,
+  useBlackFridayActive,
+} from '../campaignAttribution';
+import { useCheckoutReturnRefresh } from '../entitlementAttribution';
+import { useAccountSummary } from '../AccountSettings';
+import { getMotionSignedIn } from '../trackingContext';
+import { send as sendMotionReport } from '../reporting';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
 import { GameEarningsNews } from './GameEarningsNews';
@@ -50,6 +63,7 @@ const LIKE_BURST_DURATION_MS = 760;
 const NEXT_TIP_SEEN_KEY = 'om.game-feed.next-tip.v1';
 const NUDGE_DISMISSED_SESSION_KEY = 'om.game-feed.nudge-dismissed.v1';
 const NUDGE_SHOW_DELAY_MS = 2200;
+export const FEED_HIGH_INTENT_PLAY_MS = 15_000;
 
 type LikeBurstParticle = {
   dx: string;
@@ -96,26 +110,21 @@ function renderLikeBurstLayer(burstId: number) {
   );
 }
 
-// The game that `?info=news` points at. The parameter is read once and dropped from the URL, so later games in the
-// feed do not reopen Game info, while a remount of the same game (route settling, layout change) still honours it.
-let newsDeepLinkGameId: string | null | undefined;
-
-function isNewsDeepLinkTarget(gameId: string): boolean {
-  if (newsDeepLinkGameId === undefined) {
-    newsDeepLinkGameId = null;
-    if (typeof location === 'undefined') return false;
-    const url = new URL(location.href);
-    if (url.searchParams.get('info') === 'news') {
-      newsDeepLinkGameId = url.searchParams.get('game') ?? gameId;
-      url.searchParams.delete('info');
-      try {
-        history.replaceState(history.state, '', url);
-      } catch {
-        /* The open card still works when history cannot be rewritten. */
-      }
-    }
+// Consume `?info=news` once for the matching game and drop it from the URL so closing the card or
+// remounting the stage never reopens it, and a missing game never transfers it to another title.
+function consumeNewsDeepLink(gameId: string): boolean {
+  if (typeof location === 'undefined') return false;
+  const url = new URL(location.href);
+  if (url.searchParams.get('info') !== 'news') return false;
+  const requested = url.searchParams.get('game');
+  if (requested && requested !== gameId) return false;
+  url.searchParams.delete('info');
+  try {
+    history.replaceState(history.state, '', url);
+  } catch {
+    /* The open card still works when history cannot be rewritten. */
   }
-  return newsDeepLinkGameId === gameId;
+  return true;
 }
 
 function readBoolStorage(key: string): boolean {
@@ -185,6 +194,8 @@ export interface GameFeedStageProps {
   /** Remix this game; `area` attributes the click (the rail is `game_detail`). */
   onRemix?: (area?: 'game_detail' | 'game_news') => void;
   onShare?: () => void;
+  isSignedIn?: boolean;
+  onSignIn?: () => void;
   onGameUpdated?: (game: GameCard) => void;
   children?: ReactNode;
 }
@@ -212,10 +223,17 @@ export function GameFeedStage({
   onReplay,
   onRemix,
   onShare,
+  isSignedIn: isSignedInProp,
+  onSignIn,
   onGameUpdated,
   children,
 }: GameFeedStageProps) {
   const { t, locale } = useI18n();
+  const { account: resolvedAccount } = useAccountSummary({
+    eager: isSignedInProp === undefined && getMotionSignedIn() === undefined,
+  });
+  const isSignedIn = isSignedInProp
+    ?? (resolvedAccount ? resolvedAccount.state === 'signed-in' : Boolean(getMotionSignedIn()));
   const stageRootRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const poolIframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -227,7 +245,7 @@ export function GameFeedStage({
   const isExternalGame = Boolean(game.external);
   const [moreOpen, setMoreOpen] = useState(false);
   // `?info=news` deep-links straight to the earnings news in game info, for the first game only.
-  const [newsDeepLink] = useState(() => isNewsDeepLinkTarget(game.id));
+  const [newsDeepLink] = useState(() => consumeNewsDeepLink(game.id));
   const [infoOpen, setInfoOpen] = useState(newsDeepLink);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [fallbackFullscreen, setFallbackFullscreen] = useState(false);
@@ -244,6 +262,16 @@ export function GameFeedStage({
   );
   const [activeNudgeId, setActiveNudgeId] = useState<string | null>(null);
   const [githubStars, setGithubStars] = useState<number | null>(null);
+  const initialGameIdRef = useRef<string>(game.id);
+  const [highIntentReached, setHighIntentReached] = useState(false);
+  const bfWindowActive = useBlackFridayActive();
+  const [bfExpired, setBfExpired] = useState(false);
+  const [bfCountdown, setBfCountdown] = useState(() => readBlackFridayCountdown());
+  const [bfEntryId, setBfEntryId] = useState(newCampaignEntryId);
+  const markCheckoutReturn = useCheckoutReturnRefresh('creative_studio', 'bf_banner', {
+    studioId: 'game',
+    modality: 'all',
+  });
   const [activeBackgroundLoading, setActiveBackgroundLoading] = useState(false);
   const [activeLoaded, setActiveLoaded] = useState(!useWarmFramePool);
   const [localReloadById, setLocalReloadById] = useState<Record<string, number>>({});
@@ -306,6 +334,9 @@ export function GameFeedStage({
     setReaction(resolved);
     if (currentGameIdRef.current !== game.id) {
       currentGameIdRef.current = game.id;
+      if (game.id !== initialGameIdRef.current) {
+        setHighIntentReached(true);
+      }
       clearLikeBurstTimer();
       setLikeBurst(null);
       setMoreOpen(false);
@@ -337,6 +368,19 @@ export function GameFeedStage({
     }, NUDGE_SHOW_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [nudgeDismissed, readyForNudge]);
+
+  // Unlock high-intent conversion nudges after sustained play in the feed.
+  useEffect(() => {
+    if (highIntentReached || !readyForNudge) return;
+    const timer = window.setTimeout(() => {
+      setHighIntentReached(true);
+    }, FEED_HIGH_INTENT_PLAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [highIntentReached, readyForNudge]);
+
+  useEffect(() => {
+    if (bfWindowActive) setBfExpired(false);
+  }, [bfWindowActive]);
 
   // Sync Web Audio / media volume & mute state with embedded iframe bridge (legacy non-pool slot).
   useEffect(() => {
@@ -398,12 +442,14 @@ export function GameFeedStage({
 
   const triggerNext = useCallback(() => {
     dismissNextTip();
+    setHighIntentReached(true);
     onNext();
   }, [dismissNextTip, onNext]);
 
   const triggerPrevious = useCallback(() => {
     if (!canGoPrevious) return;
     dismissNextTip();
+    setHighIntentReached(true);
     onPrevious();
   }, [canGoPrevious, dismissNextTip, onPrevious]);
 
@@ -618,8 +664,112 @@ export function GameFeedStage({
     ? undefined
     : new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(githubStars);
 
+  const carouselVisible =
+    nudgeVisible
+    && !nudgeDismissed
+    && !infoOpen
+    && !isFullscreen
+    && !activeBackgroundLoading
+    && readyForNudge;
+
+  const bfActive = bfWindowActive && !bfExpired && blackFridayActive();
+
+  useEffect(() => {
+    if (!carouselVisible || !highIntentReached || !bfActive) return;
+    let timer: number | undefined;
+    const stopTimer = () => {
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+    };
+    const tick = () => {
+      if (document.hidden) {
+        stopTimer();
+        return;
+      }
+      if (!blackFridayActive()) {
+        stopTimer();
+        setBfExpired(true);
+        return;
+      }
+      setBfCountdown(readBlackFridayCountdown());
+      if (timer === undefined) {
+        timer = window.setInterval(tick, 1000);
+      }
+    };
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      stopTimer();
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [bfActive, carouselVisible, highIntentReached]);
+
+  const bfPricingHref = useMemo(
+    () => campaignPricingUrl(locale, 'openmotion_bf_banner', bfEntryId, { studioId: 'game', modality: 'all' }),
+    [bfEntryId, locale],
+  );
+
+  const handleBlackFridayClick = useCallback((event: ReactMouseEvent<HTMLAnchorElement>) => {
+    const clickedEntryId = bfEntryId;
+    markCheckoutReturn(clickedEntryId);
+    sendMotionReport('ui_click', {
+      page_name: 'creative_studio',
+      area: 'campaign_banner',
+      element: 'claim_offer',
+      campaign_id: BLACK_FRIDAY_CAMPAIGN,
+      hook_id: 'bf_banner',
+      entry_id: clickedEntryId,
+      studio_id: 'game',
+      modality: 'all',
+      interaction_method: event.detail === 0 ? 'keyboard' : 'pointer',
+    });
+    event.currentTarget.href = campaignPricingUrl(locale, 'openmotion_bf_banner', clickedEntryId, {
+      studioId: 'game',
+      modality: 'all',
+    });
+    window.setTimeout(() => setBfEntryId(newCampaignEntryId()), 0);
+  }, [bfEntryId, locale, markCheckoutReturn]);
+
   const nudgeItems = useMemo<FeedNudgeItem[]>(() => {
     const list: FeedNudgeItem[] = [];
+    if (highIntentReached) {
+      if (game.source !== 'mine') {
+        if (canRemix && onRemix) {
+          list.push({
+            id: 'remix-convert',
+            icon: 'sparkling-fill',
+            label: t(isSignedIn ? '1-Click Remix' : '1-Click Remix & Sign In'),
+            badge: t('Remix'),
+            tone: 'accent',
+            onAction: onRemix,
+          });
+        } else if (!isSignedIn && onSignIn) {
+          list.push({
+            id: 'remix-convert',
+            icon: 'sparkling-fill',
+            label: t('Sign in to save & remix'),
+            badge: t('Sign in'),
+            tone: 'accent',
+            onAction: onSignIn,
+          });
+        }
+      }
+      if (bfActive) {
+        const countdownText = `${bfCountdown.hours}:${bfCountdown.minutes}:${bfCountdown.seconds}`;
+        list.push({
+          id: 'black-friday',
+          icon: 'flashlight-fill',
+          label: t('Black Friday 50% Off'),
+          badge: countdownText,
+          tone: 'campaign',
+          href: bfPricingHref,
+          onLinkClick: handleBlackFridayClick,
+          ariaLabel: t('Black Friday 50% Off · Ends in {time}', { time: countdownText }),
+        });
+      }
+    }
     if (!isLiked) {
       list.push({
         id: 'like',
@@ -642,7 +792,25 @@ export function GameFeedStage({
       list.push(...extraNudges);
     }
     return list;
-  }, [extraNudges, githubStarsLabel, handleReact, isLiked, t]);
+  }, [
+    bfActive,
+    bfCountdown.hours,
+    bfCountdown.minutes,
+    bfCountdown.seconds,
+    bfPricingHref,
+    canRemix,
+    extraNudges,
+    game.source,
+    githubStarsLabel,
+    handleBlackFridayClick,
+    handleReact,
+    highIntentReached,
+    isLiked,
+    isSignedIn,
+    onRemix,
+    onSignIn,
+    t,
+  ]);
 
   const legacyOrientation =
     viewportOverride === 'tablet'
@@ -651,14 +819,8 @@ export function GameFeedStage({
         ? 'portrait'
         : 'landscape';
 
-  const carouselVisible =
-    nudgeVisible
-    && !nudgeDismissed
-    && !infoOpen
-    && !isFullscreen
-    && !activeBackgroundLoading
-    && readyForNudge;
   const isLikeNudgeActive = carouselVisible && activeNudgeId === 'like' && !isLiked;
+  const isRemixNudgeActive = carouselVisible && activeNudgeId === 'remix-convert';
 
   return (
     <div className="om-gf-anchor">
@@ -986,6 +1148,7 @@ export function GameFeedStage({
                   type="button"
                   className="om-gf-action-btn"
                   data-variant="remix"
+                  data-nudging={isRemixNudgeActive ? 'true' : undefined}
                   aria-label={t('Remix')}
                   onClick={() => onRemix()}
                 >

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { currentProductId, type ProductId } from '../shared/product-identity.ts';
 import type { WebPublishOptimizationSummary, WebPublishTargetKind } from '../shared/web-publish.ts';
 import { WorkspaceStore } from '../workspace.ts';
 import { AssetLibrary } from './asset-library.ts';
@@ -9,11 +10,210 @@ import { optimizeGlbTexturesForPublish, transcodeRasterToWebp } from './glb-opti
 
 export const MAX_PUBLISH_FILES = 500;
 export const MAX_PUBLISH_BYTES = 50 * 1024 * 1024;
+export const DEFAULT_SOCIAL_IMAGE_URL =
+  'https://releases.open-design.ai/open-motion/media/sha256/730e1d6235820d39ba8adde42810d1165377992136a3b20290ad5d504abb527b.jpg';
 const MAX_RAW_COLLECT_BYTES = 200 * 1024 * 1024;
 const MAX_RAW_GAME_FILES = 10_000;
 const BUNDLE_CACHE_MAX_ENTRIES = 4;
 const BUNDLE_CACHE_TTL_MS = 120_000;
 const WEBP_COMPRESS_MIN_BYTES = 256 * 1024;
+
+export function publishBrandName(product: ProductId = currentProductId()): string {
+  return product === 'opengame' ? 'OpenGame' : 'OpenMotion';
+}
+
+export function escapeHtmlAttr(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+export function sanitizeMetaText(value: string | undefined | null, maxLength = 200): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength)
+    .trim();
+}
+
+export function defaultGameShareDescription(title: string, product: ProductId = currentProductId()): string {
+  const brand = publishBrandName(product);
+  const clean = sanitizeMetaText(title, 100);
+  return clean
+    ? `Play ${clean} instantly in your browser — made with ${brand}.`
+    : `Play instantly in your browser — made with ${brand}.`;
+}
+
+export function normalizeSafeOgImage(raw: string | undefined | null): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\r\n\u0000-\u001f"'<>]/.test(trimmed)) return null;
+  if (!/^https:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+function hasMetaTag(html: string, attr: 'name' | 'property', key: string): boolean {
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`<meta\\b[^>]*\\b${attr}\\s*=\\s*["']${escapedKey}["'][^>]*>`, 'i');
+  return re.test(html);
+}
+
+function ensureViewportFitCover(html: string): { html: string; addedTag: string | null } {
+  const viewportRe = /<meta\b[^>]*\bname\s*=\s*["']viewport["'][^>]*>/i;
+  const match = html.match(viewportRe);
+  if (!match) {
+    return {
+      html,
+      addedTag: '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />',
+    };
+  }
+  const tag = match[0];
+  if (/\bviewport-fit\s*=/i.test(tag)) {
+    return { html, addedTag: null };
+  }
+  const contentRe = /(\bcontent\s*=\s*)(["'])([^"']*)\2/i;
+  if (contentRe.test(tag)) {
+    const updatedTag = tag.replace(contentRe, (_full, prefix: string, quote: string, val: string) => {
+      const next = val.trim() ? `${val.trim().replace(/,\s*$/, '')}, viewport-fit=cover` : 'width=device-width, initial-scale=1, viewport-fit=cover';
+      return `${prefix}${quote}${next}${quote}`;
+    });
+    return { html: html.replace(tag, updatedTag), addedTag: null };
+  }
+  const updatedTag = tag.replace(/\/?>$/, ' content="width=device-width, initial-scale=1, viewport-fit=cover" />');
+  return { html: html.replace(tag, updatedTag), addedTag: null };
+}
+
+function extractExistingHtmlTitle(html: string): string | null {
+  const match = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  if (!match) return null;
+  const decoded = match[1]
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&gt;/g, '>')
+    .replace(/&lt;/g, '<')
+    .replace(/&amp;/g, '&');
+  return sanitizeMetaText(decoded.replace(/\s+·\s+(?:OpenDesign|OpenGame|OpenMotion)\s*$/i, ''), 140) || null;
+}
+
+export function injectGameShareMetadata(
+  html: string,
+  options: {
+    title?: string;
+    fallbackTitle?: string;
+    description?: string;
+    ogImage?: string | null;
+    product?: ProductId;
+  } = {},
+): string {
+  const product = options.product ?? currentProductId();
+  const brand = publishBrandName(product);
+  const safeBrand = escapeHtmlAttr(brand);
+
+  let nextHtml = html.replace(
+    /<title\b[^>]*>([\s\S]*?)\s+·\s+OpenDesign\s*<\/title>/i,
+    (_full, rawTitle: string) => `<title>${rawTitle.trim()} · ${safeBrand}</title>`,
+  );
+
+  const viewport = ensureViewportFitCover(nextHtml);
+  nextHtml = viewport.html;
+
+  const baseTitle =
+    sanitizeMetaText(options.title, 140)
+    || extractExistingHtmlTitle(nextHtml)
+    || sanitizeMetaText(options.fallbackTitle, 140)
+    || brand;
+  const ogTitle = baseTitle.endsWith(`· ${brand}`) ? baseTitle : `${baseTitle} · ${brand}`;
+  const safeOgTitle = escapeHtmlAttr(ogTitle);
+  const description = sanitizeMetaText(options.description, 240) || defaultGameShareDescription(baseTitle, product);
+  const safeDescription = escapeHtmlAttr(description);
+  const ogImage = normalizeSafeOgImage(options.ogImage) ?? DEFAULT_SOCIAL_IMAGE_URL;
+  const safeOgImage = escapeHtmlAttr(ogImage);
+
+  const tagsToInject: string[] = [];
+  if (viewport.addedTag) {
+    tagsToInject.push(viewport.addedTag);
+  }
+  if (!/<title\b[^>]*>[\s\S]*?<\/title>/i.test(nextHtml)) {
+    tagsToInject.push(`<title>${safeOgTitle}</title>`);
+  }
+  if (!hasMetaTag(nextHtml, 'property', 'og:type')) {
+    tagsToInject.push('<meta property="og:type" content="website" />');
+  }
+  if (!hasMetaTag(nextHtml, 'property', 'og:site_name')) {
+    tagsToInject.push(`<meta property="og:site_name" content="${safeBrand}" />`);
+  }
+  if (!hasMetaTag(nextHtml, 'property', 'og:title')) {
+    tagsToInject.push(`<meta property="og:title" content="${safeOgTitle}" />`);
+  }
+  if (!hasMetaTag(nextHtml, 'property', 'og:description')) {
+    tagsToInject.push(`<meta property="og:description" content="${safeDescription}" />`);
+  }
+  if (!hasMetaTag(nextHtml, 'property', 'og:image')) {
+    tagsToInject.push(`<meta property="og:image" content="${safeOgImage}" />`);
+  }
+  if (!hasMetaTag(nextHtml, 'name', 'twitter:card')) {
+    tagsToInject.push('<meta name="twitter:card" content="summary_large_image" />');
+  }
+  if (!hasMetaTag(nextHtml, 'name', 'twitter:title')) {
+    tagsToInject.push(`<meta name="twitter:title" content="${safeOgTitle}" />`);
+  }
+  if (!hasMetaTag(nextHtml, 'name', 'twitter:description')) {
+    tagsToInject.push(`<meta name="twitter:description" content="${safeDescription}" />`);
+  }
+  if (!hasMetaTag(nextHtml, 'name', 'twitter:image')) {
+    tagsToInject.push(`<meta name="twitter:image" content="${safeOgImage}" />`);
+  }
+
+  if (tagsToInject.length === 0) return nextHtml;
+  const block = tagsToInject.join('\n');
+
+  if (/<\/head>/i.test(nextHtml)) {
+    return nextHtml.replace(/<\/head>/i, match => `${block}\n${match}`);
+  }
+  if (/<head\b[^>]*>/i.test(nextHtml)) {
+    return nextHtml.replace(/<head\b[^>]*>/i, match => `${match}\n${block}`);
+  }
+  if (/<html\b[^>]*>/i.test(nextHtml)) {
+    return nextHtml.replace(/<html\b[^>]*>/i, match => `${match}\n<head>\n${block}\n</head>`);
+  }
+  if (/<!doctype[^>]*>/i.test(nextHtml)) {
+    return nextHtml.replace(/<!doctype[^>]*>/i, match => `${match}\n<head>\n${block}\n</head>`);
+  }
+  return `<head>\n${block}\n</head>\n${nextHtml}`;
+}
+
+type LocalGameMetadata = {
+  title?: string;
+  description?: string;
+  cover?: string;
+};
+
+async function readLocalGameMetadata(sourcePath: string): Promise<LocalGameMetadata> {
+  if (!sourcePath) return {};
+  try {
+    const resolved = path.resolve(sourcePath);
+    const raw = await readFile(path.join(resolved, 'game.json'), 'utf8');
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      title: typeof parsed.title === 'string' ? parsed.title : undefined,
+      description: typeof parsed.description === 'string' ? parsed.description : undefined,
+      cover: typeof parsed.cover === 'string' ? parsed.cover : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
 
 async function maybeCompressRasterForPublish(
   sourcePath: string,
@@ -136,7 +336,7 @@ async function computeSourceStatSignature(
         continue;
       }
       const relPosix = relDir ? `${relDir}/${entry.name}` : entry.name;
-      if (kind === 'game' && /^(?:game\.json$|(?:trailer|design|publish|assets\/playtests|assets-raw)(?:\/|$))/i.test(relPosix)) {
+      if (kind === 'game' && /^(?:trailer|design|publish|assets\/playtests|assets-raw)(?:\/|$)/i.test(relPosix)) {
         continue;
       }
       const info = await lstat(path.join(resolvedRoot, relPosix));
@@ -249,8 +449,12 @@ export async function buildPublishBundle(input: {
   entryPath: string;
   virtualEntryHtml?: string;
   maxBytes?: number;
+  title?: string;
+  description?: string;
+  coverImage?: string;
 }): Promise<PublishBundle> {
   const maxBytes = input.maxBytes ?? MAX_PUBLISH_BYTES;
+  const product = currentProductId();
   const shouldUseCache = input.kind === 'game' && input.virtualEntryHtml === undefined && Boolean(input.sourcePath);
   const statSig = shouldUseCache ? await computeSourceStatSignature(input.sourcePath, input.kind).catch(() => null) : null;
   const cacheKey = shouldUseCache && statSig
@@ -260,6 +464,10 @@ export async function buildPublishBundle(input: {
         path.resolve(input.sourcePath),
         input.entryPath,
         maxBytes,
+        product,
+        input.title ?? '',
+        input.description ?? '',
+        input.coverImage ?? '',
         process.env.CWEBP_PATH ?? '',
         process.env.HYPERFRAMES_FFMPEG_PATH ?? '',
         statSig,
@@ -454,6 +662,48 @@ export async function buildPublishBundle(input: {
     }
     if (totalBytes > maxBytes) {
       throw new Error(`INVALID_ARGUMENT: Publication exceeds ${maxBytes / (1024 * 1024)} MiB limit`);
+    }
+  }
+
+  if (input.kind === 'game') {
+    const gameMeta = input.virtualEntryHtml === undefined ? await readLocalGameMetadata(input.sourcePath) : {};
+
+    // Open Graph and Twitter Card unfurlers require absolute HTTPS image URLs.
+    // Relative local cover paths have no stable public origin at bundle time, so fall back to the default card image.
+    const resolveCoverOgImage = (): string => {
+      for (const rawCandidate of [gameMeta.cover, input.coverImage]) {
+        const httpsUrl = normalizeSafeOgImage(rawCandidate);
+        if (httpsUrl) return httpsUrl;
+      }
+      return DEFAULT_SOCIAL_IMAGE_URL;
+    };
+
+    const ogImage = resolveCoverOgImage();
+    const entryIdx = finalFiles.findIndex(item => item.file === input.entryPath);
+    if (entryIdx >= 0) {
+      const prevEntry = finalFiles[entryIdx];
+      const nextHtml = injectGameShareMetadata(prevEntry.data.toString('utf8'), {
+        title: gameMeta.title || input.title,
+        fallbackTitle: input.targetId,
+        description: gameMeta.description || input.description,
+        ogImage,
+        product,
+      });
+      const nextEntryBuf = Buffer.from(nextHtml, 'utf8');
+      const delta = nextEntryBuf.length - prevEntry.data.length;
+      if (delta !== 0 && totalBytes + delta <= maxBytes) {
+        finalFiles = finalFiles.map((item, idx) => (idx === entryIdx ? { file: item.file, data: nextEntryBuf } : item));
+        totalBytes += delta;
+      }
+    }
+
+    if (optimization) {
+      optimization = {
+        ...optimization,
+        optimizedFileCount: finalFiles.length,
+        optimizedBytes: totalBytes,
+        savedBytes: Math.max(0, originalBytes - totalBytes),
+      };
     }
   }
 
