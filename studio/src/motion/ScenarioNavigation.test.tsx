@@ -260,10 +260,10 @@ function studioSlotLabels() {
   return slots.slice(start).map(slot => slot.querySelector<HTMLButtonElement>('button')?.getAttribute('aria-label'));
 }
 
-it('leads the studio group with Game Studio and keeps every other studio after it', async () => {
+it('leads the studio group with Game Studio then Motion Studio and keeps every other studio after them', async () => {
   await renderNav();
   const labels = studioSlotLabels();
-  expect(labels.slice(0, 3)).toEqual(['Game Studio', 'Design Studio', 'Motion Studio']);
-  expect(labels.filter(label => label === 'Game Studio')).toHaveLength(1);
+  expect(labels.slice(0, 3)).toEqual(['Game Studio', 'Motion Studio', 'Design Studio']);
+  expect(labels.filter(label => label === 'Game Studio' || label === 'Motion Studio')).toHaveLength(2);
   expect(labels).toContain('Cinema Studio');
 });
