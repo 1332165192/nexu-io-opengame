@@ -316,11 +316,16 @@ async function runSheet(flags) {
     }
   } else if (flags.items) {
     const raw = JSON.parse(fs.readFileSync(path.resolve(String(flags.items)), 'utf8'));
+    const resolveItemOrientation = (explicit, fallback) => (
+      explicit !== undefined && explicit !== null && explicit !== ''
+        ? normalizeOrientation(String(explicit))
+        : (fallback === 'portrait' ? 'portrait' : 'landscape')
+    );
     items = raw.map(it => {
       if (it.path) {
         return {
           label: it.label || it.id || path.basename(it.path),
-          orientation: it.orientation === 'portrait' ? 'portrait' : 'landscape',
+          orientation: resolveItemOrientation(it.orientation, 'landscape'),
           path: path.resolve(it.path),
         };
       }
@@ -332,7 +337,7 @@ async function runSheet(flags) {
       }
       return {
         label: it.label || it.id,
-        orientation: it.orientation === 'portrait' ? 'portrait' : (meta.orientation === 'portrait' ? 'portrait' : 'landscape'),
+        orientation: resolveItemOrientation(it.orientation, meta.orientation),
         path: resolveInside(dir, rawCover),
       };
     });
