@@ -1,0 +1,279 @@
+import { Button } from 'open-design-ui/button';
+import { IconButton } from 'open-design-ui/icon-button';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { WebPublishStatusResponse } from '../../../shared/web-publish';
+import { useI18n } from '../i18n/I18n';
+import { RemixIcon } from '../icons/RemixIcons';
+import { buildShareOnXUrl } from './WebPublishPopover';
+import { formatPlayDuration } from './WebPublishStatsStrip';
+import { webPublishClient } from './webPublishClient';
+import './webPublishPopover.css';
+
+export interface GameShareStatsCardProps {
+  gameId: string;
+  gameTitle: string;
+  status: WebPublishStatusResponse | null;
+  onStatusChange: (next: WebPublishStatusResponse | null) => void;
+  onOpenShare: () => void;
+  onNotify?: (message: string, tone?: 'info' | 'error') => void;
+}
+
+/**
+ * Always-visible creator telemetry card in Game Studio's left detail rail.
+ * Keeps live play counts and zero-player share hooks immediately visible without
+ * requiring the creator to open the Share popover first.
+ */
+export function GameShareStatsCard({
+  gameId,
+  gameTitle,
+  status,
+  onStatusChange,
+  onOpenShare,
+  onNotify,
+}: GameShareStatsCardProps) {
+  const { t, locale } = useI18n();
+  const [refreshing, setRefreshing] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const autoRefreshedRef = useRef<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+  }, []);
+
+  const loadStatus = useCallback(async (refreshRemote: boolean, silent = false) => {
+    const seq = ++requestSeqRef.current;
+    if (!silent) setRefreshing(true);
+    try {
+      const next = await webPublishClient.getStatus('game', gameId, {
+        title: gameTitle,
+        refresh: refreshRemote,
+      });
+      if (seq !== requestSeqRef.current) return;
+      onStatusChange(next);
+    } catch {
+      // Non-fatal: keep existing snapshot when local service or remote refresh is unavailable.
+    } finally {
+      if (!silent && seq === requestSeqRef.current) setRefreshing(false);
+    }
+  }, [gameId, gameTitle, onStatusChange]);
+
+  // Read cached status on mount or game switch so the card hydrates immediately.
+  useEffect(() => {
+    autoRefreshedRef.current = null;
+    void loadStatus(false, true);
+  }, [gameId, loadStatus]);
+
+  const pub = status?.active ?? null;
+  const isPublished = pub?.status === 'published' && Boolean(pub.url);
+  const signedIn = status?.accountSignedIn ?? false;
+
+  // Stale-while-revalidate remote stats once per game view when published and older than 60s.
+  useEffect(() => {
+    if (!signedIn || !isPublished || !pub) return;
+    const key = `${gameId}:${pub.slug}`;
+    if (autoRefreshedRef.current === key) return;
+    const stale = !pub.statsFetchedAt || Date.now() - pub.statsFetchedAt > 60_000;
+    if (!stale) return;
+    autoRefreshedRef.current = key;
+    void loadStatus(true, true);
+  }, [gameId, isPublished, loadStatus, pub, signedIn]);
+
+  const handleCopy = async () => {
+    if (!pub?.url) return;
+    try {
+      await navigator.clipboard.writeText(pub.url);
+      setCopied(true);
+      onNotify?.(t('Share link copied'), 'info');
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => setCopied(false), 1800);
+    } catch {
+      onNotify?.(t('Could not copy share link'), 'error');
+    }
+  };
+
+  // State 1: Not yet published (or stopped) — invite creator to publish and unlock live tracking.
+  if (!isPublished || !pub?.url) {
+    return (
+      <section className="om-game-share-card" data-testid="game-share-stats-card" data-state="unpublished" aria-label={t('Live play data')}>
+        <div className="om-game-share-card-head">
+          <span className="om-game-share-card-title">
+            <RemixIcon name="bar-chart-box-line" size={14} />
+            <strong>{t('Live play data')}</strong>
+          </span>
+        </div>
+        <p className="om-game-share-card-copy">
+          {t('Publish a play link to track live players, plays, and average session time here.')}
+        </p>
+        <div className="om-game-share-card-actions">
+          <Button variant="plain" type="button" className="om-game-share-card-cta" onClick={onOpenShare}>
+            <RemixIcon name="share-forward-line" size={14} />
+            <span>{t('Publish & track')}</span>
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
+  const stats = pub.stats;
+
+  // State 2: Published with zero plays — hook copy encouraging the creator to share for their first players.
+  if (!stats || stats.plays === 0) {
+    return (
+      <section className="om-game-share-card" data-testid="game-share-stats-card" data-state="waiting" aria-label={t('Live play data')}>
+        <div className="om-game-share-card-head">
+          <span className="om-game-share-card-title">
+            <span className="om-web-publish-dot" aria-hidden="true" />
+            <strong>{t('Live play data')}</strong>
+          </span>
+          <span className="om-game-share-card-head-tools">
+            <span className="om-game-share-card-pill">{t('Waiting for player #1')}</span>
+            <IconButton
+              variant="plain"
+              className="om-game-share-card-icon-btn"
+              aria-label={t('Refresh status')}
+              title={t('Refresh status')}
+              disabled={refreshing}
+              onClick={() => void loadStatus(true, false)}
+              icon={<RemixIcon name="refresh-line" size={14} className={refreshing ? 'om-web-publish-spin' : undefined} />}
+            />
+          </span>
+        </div>
+        <p className="om-game-share-card-copy">
+          {t('Your link is live. Send it to a friend or share it — live players and play duration will light up right here.')}
+        </p>
+        <div className="om-game-share-card-preview-slots" aria-hidden="true">
+          <div className="om-game-share-card-slot">
+            <span className="om-game-share-card-slot-val">—</span>
+            <span className="om-game-share-card-slot-lbl">{t('Players')}</span>
+          </div>
+          <div className="om-game-share-card-slot">
+            <span className="om-game-share-card-slot-val">—</span>
+            <span className="om-game-share-card-slot-lbl">{t('Plays')}</span>
+          </div>
+          <div className="om-game-share-card-slot">
+            <span className="om-game-share-card-slot-val">—</span>
+            <span className="om-game-share-card-slot-lbl">{t('Avg time')}</span>
+          </div>
+        </div>
+        <div className="om-game-share-card-actions">
+          <Button variant="plain" type="button" className="om-game-share-card-cta" onClick={() => void handleCopy()}>
+            <RemixIcon name={copied ? 'check-line' : 'file-copy-line'} size={14} />
+            <span>{t(copied ? 'Share link copied' : 'Copy share link')}</span>
+          </Button>
+          <a
+            className="om-game-share-card-link-btn"
+            href={buildShareOnXUrl(pub.url, { title: gameTitle, targetKind: 'game' })}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <RemixIcon name="share-forward-line" size={14} />
+            <span>{t('Share on X')}</span>
+          </a>
+        </div>
+      </section>
+    );
+  }
+
+  // State 3: Published with active player stats — 2x2 borderless tonal creator dashboard.
+  const avgDuration = stats.avgDurationSec !== null ? formatPlayDuration(stats.avgDurationSec) : '—';
+  const mobilePct = stats.mobileRatio !== null ? Math.round(stats.mobileRatio * 100) : null;
+
+  return (
+    <section className="om-game-share-card" data-testid="game-share-stats-card" data-state="active" aria-label={t('Live play data')}>
+      <div className="om-game-share-card-head">
+        <span className="om-game-share-card-title">
+          <span className="om-web-publish-dot" aria-hidden="true" />
+          <strong>{t('Live play data')}</strong>
+        </span>
+        <span className="om-game-share-card-head-tools">
+          <IconButton
+            variant="plain"
+            className="om-game-share-card-icon-btn"
+            aria-label={t(copied ? 'Share link copied' : 'Copy share link')}
+            title={t(copied ? 'Share link copied' : 'Copy share link')}
+            onClick={() => void handleCopy()}
+            icon={<RemixIcon name={copied ? 'check-line' : 'file-copy-line'} size={14} />}
+          />
+          <a
+            className="om-game-share-card-icon-btn"
+            href={pub.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t('Open in new window')}
+            title={t('Open in new window')}
+          >
+            <RemixIcon name="external-link-line" size={14} />
+          </a>
+          <IconButton
+            variant="plain"
+            className="om-game-share-card-icon-btn"
+            aria-label={t('Refresh status')}
+            title={t('Refresh status')}
+            disabled={refreshing}
+            onClick={() => void loadStatus(true, false)}
+            icon={<RemixIcon name="refresh-line" size={14} className={refreshing ? 'om-web-publish-spin' : undefined} />}
+          />
+        </span>
+      </div>
+
+      <div className="om-game-share-card-grid">
+        <div className="om-game-share-card-kpi" data-testid="game-share-kpi-players">
+          <span className="om-game-share-card-kpi-label">
+            <RemixIcon name="group-line" size={12} />
+            <span>{t('Players')}</span>
+          </span>
+          <strong className="om-game-share-card-kpi-value">{stats.uniquePlayers.toLocaleString(locale)}</strong>
+          <span className="om-game-share-card-kpi-sub">
+            {t('7d · {count}', { count: stats.last7dUniquePlayers.toLocaleString(locale) })}
+          </span>
+        </div>
+
+        <div className="om-game-share-card-kpi" data-testid="game-share-kpi-plays">
+          <span className="om-game-share-card-kpi-label">
+            <RemixIcon name="play-circle-line" size={12} />
+            <span>{t('Plays')}</span>
+          </span>
+          <strong className="om-game-share-card-kpi-value">{stats.plays.toLocaleString(locale)}</strong>
+          <span className="om-game-share-card-kpi-sub">
+            {t('7d · {count}', { count: stats.last7dPlays.toLocaleString(locale) })}
+          </span>
+        </div>
+
+        <div className="om-game-share-card-kpi" data-testid="game-share-kpi-duration">
+          <span className="om-game-share-card-kpi-label">
+            <RemixIcon name="time-line" size={12} />
+            <span>{t('Avg time')}</span>
+          </span>
+          <strong className="om-game-share-card-kpi-value">{avgDuration}</strong>
+          <span className="om-game-share-card-kpi-sub">{t('Per session')}</span>
+        </div>
+
+        <div className="om-game-share-card-kpi" data-testid="game-share-kpi-mobile">
+          <span className="om-game-share-card-kpi-label">
+            <RemixIcon name="smartphone-line" size={12} />
+            <span>{t('Mobile')}</span>
+          </span>
+          <strong className="om-game-share-card-kpi-value">
+            {mobilePct !== null ? `${mobilePct}%` : '—'}
+          </strong>
+          {mobilePct !== null ? (
+            <span className="om-game-share-card-bar" aria-hidden="true">
+              <span className="om-game-share-card-bar-fill" style={{ width: `${mobilePct}%` }} />
+            </span>
+          ) : (
+            <span className="om-game-share-card-kpi-sub">{t('Device split')}</span>
+          )}
+        </div>
+      </div>
+
+      {stats.errorCount > 0 && (
+        <div className="om-game-share-card-alert" data-testid="game-share-card-errors" role="status">
+          <RemixIcon name="error-warning-line" size={13} />
+          <span>{t('{count} load errors detected', { count: stats.errorCount.toLocaleString(locale) })}</span>
+        </div>
+      )}
+    </section>
+  );
+}

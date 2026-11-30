@@ -13,6 +13,7 @@ import type {
   WebPublishFreshness,
   WebPublishListResponse,
   WebPublishMode,
+  WebPublishStats,
   WebPublishStatusResponse,
   WebPublishTarget,
   WebPublishTargetKind,
@@ -186,6 +187,55 @@ export function shareViewerUrlForTarget(
   } catch {
     return url;
   }
+}
+
+export function parseShareStatsFromRecord(raw: unknown): WebPublishStats | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const nonNegInt = (val: unknown): number | null =>
+    typeof val === 'number' && Number.isSafeInteger(val) && val >= 0 ? val : null;
+  const nullableNonNegInt = (val: unknown): number | null | undefined => {
+    if (val === null || val === undefined) return null;
+    return nonNegInt(val) ?? undefined;
+  };
+  const plays = nonNegInt(obj.plays);
+  const uniquePlayers = nonNegInt(obj.uniquePlayers);
+  const last7dPlays = nonNegInt(obj.last7dPlays);
+  const last7dUniquePlayers = nonNegInt(obj.last7dUniquePlayers);
+  const errorCount = nonNegInt(obj.errorCount);
+  const avgDurationSec = nullableNonNegInt(obj.avgDurationSec);
+  const lastPlayedAt = nullableNonNegInt(obj.lastPlayedAt);
+  const updatedAt = nullableNonNegInt(obj.updatedAt);
+  const mobileRatio =
+    obj.mobileRatio === null || obj.mobileRatio === undefined
+      ? null
+      : typeof obj.mobileRatio === 'number' && Number.isFinite(obj.mobileRatio) && obj.mobileRatio >= 0 && obj.mobileRatio <= 1
+        ? obj.mobileRatio
+        : undefined;
+  if (
+    plays === null
+    || uniquePlayers === null
+    || last7dPlays === null
+    || last7dUniquePlayers === null
+    || errorCount === null
+    || avgDurationSec === undefined
+    || mobileRatio === undefined
+    || lastPlayedAt === undefined
+    || updatedAt === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    plays,
+    uniquePlayers,
+    last7dPlays,
+    last7dUniquePlayers,
+    avgDurationSec,
+    mobileRatio,
+    errorCount,
+    lastPlayedAt,
+    updatedAt,
+  };
 }
 
 export function parseShareLinkFromRecord(
@@ -600,12 +650,17 @@ export class WebPublishService {
               target.kind,
               parseShareLinkFromRecord(remote, remoteProjectId, current.slug) ?? current.url,
             );
+            const refreshedStats = parseShareStatsFromRecord(remote.stats);
             await withProcessLock(this.lockFile(target.kind, target.id), async () => {
               const latest = await this.readState(target.kind, target.id);
               const entry = latest.publications[targetEntry];
               if (entry && entry.slug === current.slug) {
                 entry.status = nextStatus;
                 entry.url = refreshedUrl;
+                if (refreshedStats) {
+                  entry.stats = refreshedStats;
+                  entry.statsFetchedAt = Date.now();
+                }
                 entry.updatedAt = Date.now();
                 await this.saveState(target.kind, target.id, latest);
               }
@@ -954,6 +1009,7 @@ export class WebPublishService {
         await this.stopPublication(existingPublication, existingProjectId);
       }
 
+      const wasExisting = Boolean(existingPublication && existingPublication.slug === reservation.slug);
       const record: WebPublicationRecord = {
         schemaVersion: 1,
         targetKind: target.kind,
@@ -983,9 +1039,11 @@ export class WebPublishService {
         contentFingerprint: bundle.contentFingerprint,
         ...(target.multiplayer !== undefined ? { multiplayer: target.multiplayer } : {}),
         sourceRevision: target.sourceRevision,
+        ...(wasExisting && existingPublication?.stats ? { stats: existingPublication.stats } : {}),
+        ...(wasExisting && existingPublication?.statsFetchedAt !== undefined
+          ? { statsFetchedAt: existingPublication.statsFetchedAt }
+          : {}),
       };
-
-      const wasExisting = Boolean(existingPublication && existingPublication.slug === reservation.slug);
       await withProcessLock(this.lockFile(target.kind, target.id), async () => {
         const latest = await this.readState(target.kind, target.id);
         latest.publications[filePath] = record;

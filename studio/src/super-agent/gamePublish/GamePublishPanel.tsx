@@ -15,6 +15,7 @@ import { CompactLink, WechatProgress } from './WechatProgress';
 import { PlatformStepFlow } from './PlatformStepControls';
 import { useOpenDesignPublishSignIn } from './useOpenDesignPublishSignIn';
 import { reportGamePublishClick } from './gamePublishTracking';
+import { WebPublishStatsStrip } from '../../components/WebPublishStatsStrip';
 import './gamePublish.css';
 
 type Notify = (message: string, tone?: 'info' | 'error') => void;
@@ -168,6 +169,11 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
   const isPaidPlan = signedIn && Boolean(plan) && plan !== 'free';
   const needsSignIn = Boolean(account && !signedIn && (session.linkToo || session.linkError?.authRequired));
 
+  useEffect(() => {
+    if (!signedIn || !session.link) return;
+    void gamePublishActions.refreshLinkStats(session.artifactId);
+  }, [signedIn, session.artifactId, session.link?.targetId, session.linkUrl]);
+
   // Report gate impression once per distinct state.
   useEffect(() => {
     if (needsSignIn && reportedGateRef.current !== 'signin') {
@@ -204,11 +210,14 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
   return (
     <div className="om-gp-od-block">
       {session.linkUrl ? (
-        <div className="om-gp-od-line" data-done>
-          <RemixIcon name="checkbox-circle-fill" size={14} />
-          <span className="om-gp-od-line-text">{t('Live on OpenDesign')}</span>
-          <CompactLink url={session.linkUrl} onNotify={onNotify} />
-        </div>
+        <>
+          <div className="om-gp-od-line" data-done>
+            <RemixIcon name="checkbox-circle-fill" size={14} />
+            <span className="om-gp-od-line-text">{t('Live on OpenDesign')}</span>
+            <CompactLink url={session.linkUrl} onNotify={onNotify} />
+          </div>
+          <WebPublishStatsStrip stats={session.linkStats} isLive compact />
+        </>
       ) : (
         <div className="om-gp-od-line" data-failed={session.linkError ? true : undefined}>
           <label className="om-gp-od-line-text">

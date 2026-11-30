@@ -7,9 +7,10 @@
  * packages, and WeChat local-service actions (gateway/wechat-minigame.ts).
  */
 import { useSyncExternalStore } from 'react';
+import type { WebPublishStats } from '../../../../shared/web-publish';
 import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, taptapFolderName, type GamePackageResult, type GamePackageTarget } from './gamePackage';
 import { buildTaptapStoreArt } from './taptapStoreArt';
-import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
+import { describeLinkError, fetchGameLinkStatus, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
 import { sessionPublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
 import { playableNetwork, type PlayableNetworkId } from './playableNetworks';
@@ -97,6 +98,7 @@ export interface GamePublishSession {
   stepProblem?: string;
   status: GamePublishStatus;
   linkUrl?: string;
+  linkStats?: WebPublishStats;
   linkPublishing: boolean;
   /** OpenDesign is selected by default: picking a platform also publishes the OpenDesign play link. */
   linkToo: boolean;
@@ -417,11 +419,28 @@ export const gamePublishActions = {
     }
     update(artifactId, { linkPublishing: true, linkDeferred: false, linkError: undefined });
     try {
-      const { url } = await publishGameLink(session.link);
-      update(artifactId, { linkUrl: url, linkPublishing: false });
+      const { url, stats } = await publishGameLink(session.link);
+      update(artifactId, { linkUrl: url, ...(stats ? { linkStats: stats } : {}), linkPublishing: false });
     } catch (error) {
       const linkError = describeLinkError(error);
       update(artifactId, { linkPublishing: false, linkError });
+    }
+  },
+  /** Refreshes existing OpenDesign play link URL and stats quietly when available. */
+  async refreshLinkStats(artifactId: string): Promise<void> {
+    const session = sessions.get(artifactId);
+    if (!session?.link || session.linkPublishing) return;
+    try {
+      const latest = await fetchGameLinkStatus(session.link, true);
+      if (!latest) return;
+      const current = sessions.get(artifactId);
+      if (!current) return;
+      update(artifactId, {
+        ...(!current.linkUrl && latest.url ? { linkUrl: latest.url } : {}),
+        ...(latest.stats ? { linkStats: latest.stats } : {}),
+      });
+    } catch {
+      // Non-fatal: keep existing link state when stats refresh is unavailable.
     }
   },
   choose(artifactId: string, platformId: GamePublishPlatformId, options?: GamePublishChooseOptions) {

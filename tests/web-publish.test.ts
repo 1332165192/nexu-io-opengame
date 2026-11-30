@@ -9,6 +9,7 @@ import { AccountRequestError, OpenDesignAccount, type OpenDesignWorkspaceInfo } 
 import { AssetLibrary, atomicAssetJson } from '../gateway/asset-library.ts';
 import {
   cloudProjectIdFor,
+  parseShareStatsFromRecord,
   shareViewerUrlForTarget,
   WebPublishService,
   type WebPublishAccountClient,
@@ -1349,6 +1350,111 @@ test('WebPublishService freshness ignores caller display title and custom publis
     await service.publish(baseTarget);
     const afterRepublish = await service.status({ ...baseTarget, title: 'Another Locale Title' });
     assert.equal(afterRepublish.freshness, 'fresh');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('WebPublishService parses, caches, preserves, and resets share stats across refresh and link rotation', async () => {
+  assert.equal(parseShareStatsFromRecord(null), undefined);
+  assert.equal(parseShareStatsFromRecord({ plays: -1 }), undefined);
+  assert.deepEqual(
+    parseShareStatsFromRecord({
+      plays: 25,
+      uniquePlayers: 12,
+      last7dPlays: 10,
+      last7dUniquePlayers: 7,
+      avgDurationSec: 92,
+      mobileRatio: 0.5,
+      errorCount: 1,
+      lastPlayedAt: 1764484800000,
+      updatedAt: 1764485100000,
+    }),
+    {
+      plays: 25,
+      uniquePlayers: 12,
+      last7dPlays: 10,
+      last7dUniquePlayers: 7,
+      avgDurationSec: 92,
+      mobileRatio: 0.5,
+      errorCount: 1,
+      lastPlayedAt: 1764484800000,
+      updatedAt: 1764485100000,
+    },
+  );
+
+  const root = await mkdtemp(path.join(os.tmpdir(), 'om-web-publish-stats-'));
+  try {
+    const dataDir = path.join(root, 'data');
+    const gameDir = path.join(root, 'game-stats');
+    await mkdir(gameDir, { recursive: true });
+    await writeFile(
+      path.join(gameDir, 'index.html'),
+      '<!doctype html><html><head><title>Stats Arena</title></head><body><canvas></canvas></body></html>',
+    );
+
+    const { client: baseClient } = createMockWebPublishAccount();
+    let remoteStats: Record<string, unknown> | undefined = {
+      plays: 42,
+      uniquePlayers: 19,
+      last7dPlays: 18,
+      last7dUniquePlayers: 11,
+      avgDurationSec: 135,
+      mobileRatio: 0.68,
+      errorCount: 2,
+      lastPlayedAt: 1764484800000,
+      updatedAt: 1764485100000,
+    };
+    const client: WebPublishAccountClient = {
+      ...baseClient,
+      async runWithEnv(args, extraEnv, options) {
+        if (args[0] === 'share' && args[1] === 'status') {
+          const slug = args[2];
+          const projectId = args[args.indexOf('--project-id') + 1];
+          return JSON.stringify({
+            projectId,
+            slug,
+            status: 'active',
+            url: `https://open-design.app/artifact/${projectId}/${slug}`,
+            ...(remoteStats ? { stats: remoteStats } : {}),
+          });
+        }
+        return baseClient.runWithEnv(args, extraEnv, options);
+      },
+    };
+
+    const service = new WebPublishService(dataDir, client);
+    const target = {
+      kind: 'game' as const,
+      id: 'stats-arena',
+      title: 'Stats Arena',
+      entryPath: 'index.html',
+      sourceRevision: 'rev-1',
+      sourcePath: gameDir,
+    };
+
+    await service.publish(target);
+    const refreshed = await service.status(target, { refresh: true });
+    assert.deepEqual(refreshed.active?.stats, remoteStats);
+    assert.equal(typeof refreshed.active?.statsFetchedAt, 'number');
+
+    // Local status read returns the persisted stats snapshot without hitting remote.
+    const cached = await service.status(target, { refresh: false });
+    assert.deepEqual(cached.active?.stats, remoteStats);
+
+    // Updating the same slug preserves cached stats until the next remote refresh.
+    await writeFile(
+      path.join(gameDir, 'index.html'),
+      '<!doctype html><html><head><title>Stats Arena v2</title></head><body><canvas></canvas></body></html>',
+    );
+    clearPublishBundleCache();
+    const updated = await service.publish({ ...target, sourceRevision: 'rev-2' });
+    assert.deepEqual(updated.publication.stats, remoteStats);
+
+    // Rotating to a brand-new link clears stats from the previous slug.
+    remoteStats = undefined;
+    const rotated = await service.publish({ ...target, sourceRevision: 'rev-3' }, { mode: 'new_link' });
+    assert.equal(rotated.publication.stats, undefined);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

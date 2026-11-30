@@ -3,11 +3,18 @@ import { inflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const publish = vi.fn();
+const getStatus = vi.fn();
 vi.mock('../../components/webPublishClient', () => {
   class WebPublishApiError extends Error {
     constructor(readonly code: string, message: string, readonly status: number) { super(message); }
   }
-  return { WebPublishApiError, webPublishClient: { publish: (...args: unknown[]) => publish(...args) } };
+  return {
+    WebPublishApiError,
+    webPublishClient: {
+      publish: (...args: unknown[]) => publish(...args),
+      getStatus: (...args: unknown[]) => getStatus(...args),
+    },
+  };
 });
 
 const wx = {
@@ -110,6 +117,8 @@ describe('gamePublishStore', () => {
     resetGamePublishStore();
     publish.mockReset();
     publish.mockResolvedValue({ url: 'https://play.opendesign.app/g/abc', updated: false, publication: {}, deployment: {} });
+    getStatus.mockReset();
+    getStatus.mockResolvedValue({ active: null });
     mockGameFiles();
     for (const fn of Object.values(wx)) fn.mockReset();
     handoff.mockReset();
@@ -756,5 +765,55 @@ describe('gamePublishStore', () => {
       linkDeferred: false,
       linkUrl: 'https://play.opendesign.app/g/abc',
     });
+  });
+
+  it('hydrates and preserves OpenDesign share stats via publishLink and refreshLinkStats', async () => {
+    const initialStats = {
+      plays: 12,
+      uniquePlayers: 5,
+      last7dPlays: 8,
+      last7dUniquePlayers: 4,
+      avgDurationSec: 75,
+      mobileRatio: 0.5,
+      errorCount: 0,
+      lastPlayedAt: 1764484800000,
+      updatedAt: 1764485100000,
+    };
+    const refreshedStats = {
+      ...initialStats,
+      plays: 29,
+      uniquePlayers: 14,
+      errorCount: 1,
+    };
+    publish.mockResolvedValueOnce({
+      url: 'https://play.opendesign.app/g/abc',
+      updated: false,
+      publication: { stats: initialStats },
+      deployment: { stats: initialStats },
+    });
+    getStatus.mockResolvedValueOnce({
+      active: {
+        status: 'published',
+        url: 'https://play.opendesign.app/g/abc',
+        stats: refreshedStats,
+      },
+    });
+
+    gamePublishActions.open(input);
+    await gamePublishActions.publishLink(input.artifactId);
+    expect(gamePublishSessionFor(input.artifactId)?.linkStats).toEqual(initialStats);
+
+    await gamePublishActions.refreshLinkStats(input.artifactId);
+    expect(getStatus).toHaveBeenCalledWith('game', 'abc12345', expect.objectContaining({
+      filePath: 'index.html',
+      title: 'Coin Jar',
+      refresh: true,
+    }));
+    expect(gamePublishSessionFor(input.artifactId)?.linkStats).toEqual(refreshedStats);
+
+    // Remote refresh failure degrades silently and preserves the previous stats snapshot.
+    getStatus.mockRejectedValueOnce(new Error('network offline'));
+    await gamePublishActions.refreshLinkStats(input.artifactId);
+    expect(gamePublishSessionFor(input.artifactId)?.linkStats).toEqual(refreshedStats);
   });
 });

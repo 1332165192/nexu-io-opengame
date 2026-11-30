@@ -49,6 +49,23 @@
   flex-shrink: 0;
 }
 
+.om-web-publish-trigger-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--motion-radius-full);
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit;
+  font-size: 11px;
+  font-weight: var(--motion-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
 .om-web-publish-popover {
   width: 348px;
   max-width: calc(100vw - 24px);
@@ -409,6 +426,281 @@
 .om-web-publish-opt-summary > svg {
   flex-shrink: 0;
   color: var(--motion-accent);
+}
+
+.om-web-publish-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--motion-space-6);
+  padding: var(--motion-space-6) var(--motion-space-10);
+  border: 0;
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-inset);
+  color: var(--motion-text);
+  font-size: var(--motion-text-xs);
+  line-height: 1.35;
+}
+
+.om-web-publish-stats--compact {
+  padding: var(--motion-space-4) var(--motion-space-8);
+}
+
+.om-web-publish-stats-icon {
+  flex-shrink: 0;
+  color: var(--motion-muted);
+}
+
+.om-web-publish-stats--hook {
+  background: color-mix(in srgb, var(--motion-accent) 7%, var(--motion-inset));
+  color: var(--motion-text);
+}
+
+.om-web-publish-stats-hook-icon {
+  flex-shrink: 0;
+  color: var(--motion-accent);
+}
+
+.om-web-publish-stats-summary {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.om-web-publish-stats-errors {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 1px var(--motion-space-6);
+  border: 0;
+  border-radius: var(--motion-radius-full);
+  background: color-mix(in srgb, var(--motion-danger) 10%, transparent);
+  color: var(--motion-danger);
+  font-weight: var(--motion-weight-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Always-visible creator share stats card in Game Studio left detail rail */
+.om-game-share-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--motion-space-10);
+  padding: var(--motion-space-12);
+  border: 0;
+  border-radius: var(--motion-radius-xl);
+  background: var(--motion-inset);
+  color: var(--motion-text);
+}
+
+.om-game-share-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--motion-space-8);
+  min-height: 24px;
+}
+
+.om-game-share-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--motion-space-6);
+  min-width: 0;
+  color: var(--motion-strong);
+  font-size: var(--motion-text-xs);
+}
+
+.om-game-share-card-title > strong {
+  font-weight: var(--motion-weight-semibold);
+}
+
+.om-game-share-card-head-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.om-game-share-card-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--motion-space-8);
+  border: 0;
+  border-radius: var(--motion-radius-full);
+  background: color-mix(in srgb, var(--motion-accent) 12%, transparent);
+  color: var(--motion-accent);
+  font-size: 11px;
+  font-weight: var(--motion-weight-medium);
+  white-space: nowrap;
+}
+
+.om-game-share-card-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--motion-radius-md);
+  background: transparent;
+  color: var(--motion-muted);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.om-game-share-card-icon-btn:hover {
+  background: color-mix(in srgb, var(--motion-text) 9%, transparent);
+  color: var(--motion-strong);
+}
+
+.om-game-share-card-copy {
+  margin: 0;
+  font-size: var(--motion-text-xs);
+  line-height: 1.45;
+  color: var(--motion-muted);
+}
+
+.om-game-share-card-preview-slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--motion-space-6);
+}
+
+.om-game-share-card-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--motion-space-8);
+  border: 0;
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-panel);
+}
+
+.om-game-share-card-slot-val {
+  font-size: var(--motion-text-body);
+  font-weight: var(--motion-weight-semibold);
+  color: var(--motion-muted);
+  line-height: 1.2;
+}
+
+.om-game-share-card-slot-lbl {
+  font-size: 11px;
+  color: var(--motion-muted);
+}
+
+.om-game-share-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--motion-space-8);
+}
+
+.om-game-share-card-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: var(--motion-space-8) var(--motion-space-10);
+  border: 0;
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-panel);
+}
+
+.om-game-share-card-kpi-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--motion-muted);
+}
+
+.om-game-share-card-kpi-value {
+  font-size: var(--motion-text-heading);
+  font-weight: var(--motion-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--motion-strong);
+}
+
+.om-game-share-card-kpi-sub {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--motion-muted);
+}
+
+.om-game-share-card-bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-inset);
+  overflow: hidden;
+}
+
+.om-game-share-card-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-accent);
+  transition: width var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.om-game-share-card-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--motion-space-6);
+}
+
+.om-game-share-card-cta,
+.om-game-share-card-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--motion-control);
+  min-height: var(--motion-control);
+  padding: 0 var(--motion-space-10);
+  gap: var(--motion-space-6);
+  border: 0;
+  border-radius: var(--motion-radius-md);
+  background: color-mix(in srgb, var(--motion-text) 9%, transparent);
+  color: var(--motion-strong);
+  font-size: var(--motion-text-xs);
+  font-weight: var(--motion-weight-medium);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.om-game-share-card-cta:hover,
+.om-game-share-card-link-btn:hover {
+  background: color-mix(in srgb, var(--motion-text) 14%, transparent);
+}
+
+.om-game-share-card-alert {
+  display: flex;
+  align-items: center;
+  gap: var(--motion-space-6);
+  padding: var(--motion-space-6) var(--motion-space-8);
+  border: 0;
+  border-radius: var(--motion-radius-md);
+  background: color-mix(in srgb, var(--motion-danger) 10%, var(--motion-panel));
+  color: var(--motion-danger);
+  font-size: var(--motion-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.om-game-tile-live-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .om-web-publish-meta {
