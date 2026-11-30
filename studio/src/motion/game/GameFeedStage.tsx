@@ -49,7 +49,7 @@ import { send as sendMotionReport } from '../reporting';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
 import { GameCommentsPanel } from './GameCommentsPanel';
-import { COMMENT_MIN_PLAY_MS, type GameComment } from './gameComments';
+import type { GameComment } from './gameComments';
 import { reportGameCommentClick } from './gameTracking';
 import {
   reactionToApiValue,
@@ -234,8 +234,9 @@ export function GameFeedStage({
   const [infoOpen, setInfoOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentCount, setCommentCount] = useState<number | null>(null);
-  const [commentUnlockAt, setCommentUnlockAt] = useState<number | null>(null);
-  const commentUnlockByIdRef = useRef<Record<string, number>>({});
+  // Active play time per game for the comment gate: counts only while the game is loaded and the tab is visible.
+  const playMsByIdRef = useRef<Record<string, number>>({});
+  const playSinceRef = useRef<{ id: string; since: number } | null>(null);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [fallbackFullscreen, setFallbackFullscreen] = useState(false);
   const fullscreenFallbackTimerRef = useRef<number | null>(null);
@@ -359,21 +360,35 @@ export function GameFeedStage({
     return () => window.clearTimeout(timer);
   }, [nudgeDismissed, readyForNudge]);
 
-  // Comment play gate: writing unlocks after COMMENT_MIN_PLAY_MS of play on this game (server re-checks).
+  // Comment play gate: accumulate active play per game; pause while switched away or hidden.
   useEffect(() => {
-    const known = commentUnlockByIdRef.current[game.id];
-    if (known !== undefined) {
-      setCommentUnlockAt(known);
-      return;
-    }
-    if (!readyForNudge) {
-      setCommentUnlockAt(null);
-      return;
-    }
-    const unlockAt = Date.now() + COMMENT_MIN_PLAY_MS;
-    commentUnlockByIdRef.current[game.id] = unlockAt;
-    setCommentUnlockAt(unlockAt);
+    const flush = () => {
+      const active = playSinceRef.current;
+      if (!active) return;
+      playMsByIdRef.current[active.id] = (playMsByIdRef.current[active.id] ?? 0) + (Date.now() - active.since);
+      playSinceRef.current = null;
+    };
+    const start = () => {
+      if (readyForNudge && !document.hidden && !playSinceRef.current) playSinceRef.current = { id: game.id, since: Date.now() };
+    };
+    const onVisibility = () => (document.hidden ? flush() : start());
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      flush();
+    };
   }, [game.id, readyForNudge]);
+
+  const closeComments = useCallback(() => {
+    reportGameCommentClick('close_comments', game);
+    setCommentsOpen(false);
+  }, [game]);
+
+  const getCommentPlayMs = useCallback(() => {
+    const active = playSinceRef.current;
+    return (playMsByIdRef.current[game.id] ?? 0) + (active && active.id === game.id ? Date.now() - active.since : 0);
+  }, [game.id]);
 
   // Unlock high-intent conversion nudges after sustained play in the feed.
   useEffect(() => {
@@ -487,7 +502,7 @@ export function GameFeedStage({
       if (event.key === 'Escape') {
         if (commentsOpen) {
           event.stopPropagation();
-          setCommentsOpen(false);
+          closeComments();
           return;
         }
         if (infoOpen) {
@@ -522,7 +537,7 @@ export function GameFeedStage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [commentsOpen, fallbackFullscreen, infoOpen, moreOpen, toggleMute, triggerNext, triggerPrevious]);
+  }, [closeComments, commentsOpen, fallbackFullscreen, infoOpen, moreOpen, toggleMute, triggerNext, triggerPrevious]);
 
   const handleReact = useCallback(
     (target: 'like' | 'dislike', surface: 'rail' | 'info' = 'rail') => {
@@ -560,12 +575,16 @@ export function GameFeedStage({
     setCommentsOpen(!commentsOpen);
   }, [commentsOpen, game]);
 
-  // Start a Remix with the suggestion on the clipboard so the creator can paste it into the brief.
-  const handleRemixWithSuggestion = useCallback((comment: GameComment) => {
-    const copy = navigator.clipboard?.writeText(comment.text);
-    void Promise.resolve(copy)
-      .then(() => onNotify?.(t('Suggestion copied. Paste it into your Remix brief.'), 'info'))
-      .catch(() => undefined);
+  // Start a Remix only once the suggestion is on the clipboard, so the creator can paste it into the brief.
+  const handleRemixWithSuggestion = useCallback(async (comment: GameComment) => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(comment.text);
+    } catch {
+      onNotify?.(t('Could not copy the suggestion. Copy it by hand, then Remix.'), 'error');
+      return;
+    }
+    onNotify?.(t('Suggestion copied. Paste it into your Remix brief.'), 'info');
     setCommentsOpen(false);
     onRemix?.();
   }, [onNotify, onRemix, t]);
@@ -965,9 +984,9 @@ export function GameFeedStage({
         <GameCommentsPanel
           game={game}
           open={commentsOpen}
-          unlockAt={commentUnlockAt}
+          getPlayedMs={getCommentPlayMs}
           isSignedIn={isSignedIn}
-          onClose={() => setCommentsOpen(false)}
+          onClose={closeComments}
           onSignIn={onSignIn}
           onCountChange={setCommentCount}
           onNotify={onNotify}

@@ -250,8 +250,6 @@ function applyLocalLikes(items: GameComment[], storage = safeStorage()): GameCom
 export async function loadGameComments(game: Pick<GameCard, 'id' | 'title'>, sort: GameCommentSort,
   options: { demo?: boolean; t?: CommentTranslate; storage?: Storage | null; api?: typeof gameCommentsApi } = {}): Promise<GameCommentsState> {
   const { demo = commentsDemoEnabled(), t = (m: string) => m, storage = safeStorage(), api = gameCommentsApi } = options;
-  const local = readLocalComments(game.id, storage);
-  const myReactions = readLocalReactions(game.id, storage);
   if (!demo) {
     try {
       const page = await api.list(game.id, { sort });
@@ -260,6 +258,9 @@ export async function loadGameComments(game: Pick<GameCard, 'id' | 'title'>, sor
       if (!isCommentServiceMissing(error)) throw error;
     }
   }
+  // Read the local store only after falling back, so comments written while the request was pending are kept.
+  const local = readLocalComments(game.id, storage);
+  const myReactions = readLocalReactions(game.id, storage);
   const samples = demo ? buildSampleComments(game, t) : [];
   const items = orderComments(applyLocalLikes([...samples, ...local], storage), sort);
   const sampleReactions = demo ? SAMPLE_REACTIONS : {};

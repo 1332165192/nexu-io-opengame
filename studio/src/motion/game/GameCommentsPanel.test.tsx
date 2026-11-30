@@ -41,11 +41,11 @@ afterEach(() => {
   container.remove();
 });
 
-async function render(unlockAt: number | null, onCountChange = vi.fn()) {
+async function render(playedMs: number, onCountChange = vi.fn()) {
   await act(async () => {
     root.render(
       <I18nProvider initialLocale="en">
-        <GameCommentsPanel game={game} open unlockAt={unlockAt} isSignedIn={false} onClose={() => undefined} onCountChange={onCountChange} />
+        <GameCommentsPanel game={game} open getPlayedMs={() => playedMs} isSignedIn={false} onClose={() => undefined} onCountChange={onCountChange} />
       </I18nProvider>,
     );
   });
@@ -58,7 +58,7 @@ const results = () => sent.filter(row => row.event === 'game_comment_result').ma
 
 describe('GameCommentsPanel', () => {
   it('says the service is not live, shows no fabricated comments and keeps the play gate', async () => {
-    const onCount = await render(Date.now() + 45_000);
+    const onCount = await render(15_000);
     expect(container.textContent).toContain('The comment service is not live yet.');
     expect(container.textContent).toContain('No comments yet.');
     expect(container.querySelector('.om-gc-item')).toBeNull();
@@ -72,7 +72,7 @@ describe('GameCommentsPanel', () => {
   });
 
   it('posts a typed comment locally after the gate opens and reports counts only', async () => {
-    const onCount = await render(Date.now() - 1_000);
+    const onCount = await render(61_000);
     await act(async () => { buttonByText('Suggest a fix')!.click(); });
     const textarea = container.querySelector('textarea')!;
     await act(async () => {
@@ -89,7 +89,7 @@ describe('GameCommentsPanel', () => {
     expect(onCount).toHaveBeenLastCalledWith(1);
 
     const submit = results().find(row => row.action === 'submit');
-    expect(submit).toMatchObject({ outcome: 'local_only', comment_kind: 'suggest', text_length: 20, comments_source: 'local' });
+    expect(submit).toMatchObject({ outcome: 'local_only', comment_kind: 'suggest', text_length: 20, play_seconds: 61, comments_source: 'local' });
     for (const row of sent) expect(validProperties(studioEvents, row.event, row.properties), `${row.event} ${JSON.stringify(row.properties)}`).toBe(true);
     expect(JSON.stringify(sent)).not.toMatch(/Move the jump button|Secret Title/);
   });

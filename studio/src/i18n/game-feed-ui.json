@@ -94,7 +94,8 @@
     "Which moment hooked you?": "哪个瞬间最上头？",
     "You are commenting too fast. Try again later.": "评论太频繁了，请稍后再试。",
     "You can comment after {seconds} more seconds of play. Use a quick reaction above for now.": "再玩 {seconds} 秒就能评论。先用上面的快捷反应表个态。",
-    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "评论服务还没上线：你发的评论只保存在本机浏览器，只有你能看到。"
+    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "评论服务还没上线：你发的评论只保存在本机浏览器，只有你能看到。",
+    "Could not copy the suggestion. Copy it by hand, then Remix.": "没能复制这条建议，请手动复制后再做同款。"
   },
   "ja": {
     "Previous game": "前のゲーム",
@@ -191,7 +192,8 @@
     "Which moment hooked you?": "どの瞬間にハマりましたか？",
     "You are commenting too fast. Try again later.": "コメントが多すぎます。しばらくしてからお試しください。",
     "You can comment after {seconds} more seconds of play. Use a quick reaction above for now.": "あと {seconds} 秒遊ぶとコメントできます。まずは上のクイックリアクションでどうぞ。",
-    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "コメント機能はまだ公開されていません。書いたコメントはこのブラウザにのみ保存され、あなただけに表示されます。"
+    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "コメント機能はまだ公開されていません。書いたコメントはこのブラウザにのみ保存され、あなただけに表示されます。",
+    "Could not copy the suggestion. Copy it by hand, then Remix.": "提案をコピーできませんでした。手動でコピーしてからリミックスしてください。"
   },
   "ko": {
     "Previous game": "이전 게임",
@@ -288,7 +290,8 @@
     "Which moment hooked you?": "어느 순간에 빠져들었나요?",
     "You are commenting too fast. Try again later.": "댓글을 너무 빨리 쓰고 있어요. 잠시 후 다시 시도해 주세요.",
     "You can comment after {seconds} more seconds of play. Use a quick reaction above for now.": "{seconds}초 더 플레이하면 댓글을 쓸 수 있어요. 지금은 위의 빠른 반응을 눌러 보세요.",
-    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "댓글 서비스가 아직 열리지 않았어요. 작성한 댓글은 이 브라우저에만 저장되고 나만 볼 수 있어요."
+    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "댓글 서비스가 아직 열리지 않았어요. 작성한 댓글은 이 브라우저에만 저장되고 나만 볼 수 있어요.",
+    "Could not copy the suggestion. Copy it by hand, then Remix.": "제안을 복사하지 못했어요. 직접 복사한 뒤 리믹스하세요."
   },
   "de": {
     "Previous game": "Vorheriges Spiel",
@@ -385,7 +388,8 @@
     "Which moment hooked you?": "Welcher Moment hat dich gepackt?",
     "You are commenting too fast. Try again later.": "Du kommentierst zu schnell. Versuch es später erneut.",
     "You can comment after {seconds} more seconds of play. Use a quick reaction above for now.": "Noch {seconds} Sekunden spielen, dann kannst du kommentieren. Nutze bis dahin oben eine schnelle Reaktion.",
-    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "Der Kommentardienst ist noch nicht live. Deine Kommentare bleiben in diesem Browser und nur du siehst sie."
+    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "Der Kommentardienst ist noch nicht live. Deine Kommentare bleiben in diesem Browser und nur du siehst sie.",
+    "Could not copy the suggestion. Copy it by hand, then Remix.": "Vorschlag konnte nicht kopiert werden. Kopiere ihn von Hand und remixe dann."
   },
   "fr": {
     "Previous game": "Jeu précédent",
@@ -482,7 +486,8 @@
     "Which moment hooked you?": "Quel moment vous a accroché ?",
     "You are commenting too fast. Try again later.": "Vous commentez trop vite. Réessayez plus tard.",
     "You can comment after {seconds} more seconds of play. Use a quick reaction above for now.": "Encore {seconds} secondes de jeu avant de commenter. En attendant, utilisez une réaction rapide ci-dessus.",
-    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "Le service de commentaires n’est pas encore en ligne. Vos commentaires restent dans ce navigateur et vous seul les voyez."
+    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "Le service de commentaires n’est pas encore en ligne. Vos commentaires restent dans ce navigateur et vous seul les voyez.",
+    "Could not copy the suggestion. Copy it by hand, then Remix.": "Impossible de copier la suggestion. Copiez-la à la main, puis remixez."
   },
   "ru": {
     "Previous game": "Предыдущая игра",
@@ -579,7 +584,8 @@
     "Which moment hooked you?": "Какой момент зацепил?",
     "You are commenting too fast. Try again later.": "Слишком частые комментарии. Попробуйте позже.",
     "You can comment after {seconds} more seconds of play. Use a quick reaction above for now.": "Ещё {seconds} с игры — и можно комментировать. Пока оставьте быструю реакцию выше.",
-    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "Комментарии ещё не запущены. Ваши комментарии хранятся в этом браузере, и видите их только вы."
+    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "Комментарии ещё не запущены. Ваши комментарии хранятся в этом браузере, и видите их только вы.",
+    "Could not copy the suggestion. Copy it by hand, then Remix.": "Не удалось скопировать совет. Скопируйте его вручную и сделайте ремикс."
   },
   "es": {
     "Previous game": "Juego anterior",
@@ -676,7 +682,8 @@
     "Which moment hooked you?": "¿Qué momento te enganchó?",
     "You are commenting too fast. Try again later.": "Estás comentando demasiado rápido. Inténtalo más tarde.",
     "You can comment after {seconds} more seconds of play. Use a quick reaction above for now.": "Podrás comentar tras {seconds} segundos más de juego. Mientras, usa una reacción rápida arriba.",
-    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "El servicio de comentarios aún no está activo. Tus comentarios se quedan en este navegador y solo tú los ves."
+    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "El servicio de comentarios aún no está activo. Tus comentarios se quedan en este navegador y solo tú los ves.",
+    "Could not copy the suggestion. Copy it by hand, then Remix.": "No se pudo copiar la sugerencia. Cópiala a mano y luego haz el remix."
   },
   "pt-BR": {
     "Previous game": "Jogo anterior",
@@ -773,7 +780,8 @@
     "Which moment hooked you?": "Qual momento te fisgou?",
     "You are commenting too fast. Try again later.": "Você está comentando rápido demais. Tente mais tarde.",
     "You can comment after {seconds} more seconds of play. Use a quick reaction above for now.": "Você poderá comentar após mais {seconds} segundos de jogo. Por enquanto, use uma reação rápida acima.",
-    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "O serviço de comentários ainda não está no ar. Seus comentários ficam neste navegador e só você os vê."
+    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "O serviço de comentários ainda não está no ar. Seus comentários ficam neste navegador e só você os vê.",
+    "Could not copy the suggestion. Copy it by hand, then Remix.": "Não foi possível copiar a sugestão. Copie manualmente e depois faça o remix."
   },
   "it": {
     "Previous game": "Gioco precedente",
@@ -870,7 +878,8 @@
     "Which moment hooked you?": "Quale momento ti ha preso?",
     "You are commenting too fast. Try again later.": "Stai commentando troppo in fretta. Riprova più tardi.",
     "You can comment after {seconds} more seconds of play. Use a quick reaction above for now.": "Potrai commentare dopo altri {seconds} secondi di gioco. Intanto usa una reazione rapida qui sopra.",
-    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "Il servizio commenti non è ancora attivo. I tuoi commenti restano in questo browser e li vedi solo tu."
+    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "Il servizio commenti non è ancora attivo. I tuoi commenti restano in questo browser e li vedi solo tu.",
+    "Could not copy the suggestion. Copy it by hand, then Remix.": "Impossibile copiare il suggerimento. Copialo a mano, poi fai il remix."
   },
   "tr": {
     "Previous game": "Önceki oyun",
@@ -967,6 +976,7 @@
     "Which moment hooked you?": "Hangi an seni yakaladı?",
     "You are commenting too fast. Try again later.": "Çok hızlı yorum yapıyorsun. Daha sonra tekrar dene.",
     "You can comment after {seconds} more seconds of play. Use a quick reaction above for now.": "{seconds} saniye daha oynayınca yorum yapabilirsin. Şimdilik yukarıdaki hızlı tepkileri kullan.",
-    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "Yorum hizmeti henüz yayında değil. Yazdığın yorumlar bu tarayıcıda kalır ve yalnızca sen görürsün."
+    "The comment service is not live yet. Comments you write stay in this browser and only you can see them.": "Yorum hizmeti henüz yayında değil. Yazdığın yorumlar bu tarayıcıda kalır ve yalnızca sen görürsün.",
+    "Could not copy the suggestion. Copy it by hand, then Remix.": "Öneri kopyalanamadı. Elle kopyalayıp sonra remix yap."
   }
 }

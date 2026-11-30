@@ -62,6 +62,16 @@ describe('game comments data layer', () => {
     expect(withMine.items.some(c => c.sample)).toBe(false);
   });
 
+  it('keeps local comments written while the list request was still pending', async () => {
+    let fail!: (error: unknown) => void;
+    const api = apiWith(vi.fn(() => new Promise<never>((_, reject) => { fail = reject; })));
+    const pending = loadGameComments(game, 'hot', { demo: false, api });
+    addLocalComment('g-1', { type: 'help', text: 'Written mid-request', playSeconds: 80 });
+    fail(Object.assign(new Error('Not found'), { status: 404 }));
+    const state = await pending;
+    expect(state.items.map(c => c.text)).toEqual(['Written mid-request']);
+  });
+
   it('propagates real server errors instead of hiding them behind the local fallback', async () => {
     const failure = Object.assign(new Error('boom'), { status: 500 });
     await expect(loadGameComments(game, 'hot', { demo: false, api: apiWith(vi.fn(async () => { throw failure; })) })).rejects.toBe(failure);

@@ -61,14 +61,14 @@ const FILTERS: readonly GameCommentFilter[] = ['all', 'suggest', 'remix', 'guide
 export type GameCommentsPanelProps = {
   game: GameCard;
   open: boolean;
-  /** Epoch ms when the viewer may write (60 s of play); null while the game has not started. */
-  unlockAt: number | null;
+  /** Active play time on this game so far (pauses while hidden or switched away). Writing unlocks at 60 s. */
+  getPlayedMs: () => number;
   isSignedIn: boolean;
   onClose: () => void;
   onSignIn?: () => void;
   onCountChange?: (count: number | null) => void;
   /** Start a Remix of this game with the suggestion in hand. */
-  onRemixWithSuggestion?: (comment: GameComment) => void;
+  onRemixWithSuggestion?: (comment: GameComment) => void | Promise<void>;
   onNotify?: (message: string, tone: 'info' | 'error') => void;
 };
 
@@ -84,7 +84,7 @@ function formatAgo(iso: string, locale: string, now: number) {
 export function GameCommentsPanel({
   game,
   open,
-  unlockAt,
+  getPlayedMs,
   isSignedIn,
   onClose,
   onSignIn,
@@ -100,10 +100,12 @@ export function GameCommentsPanel({
   const [kind, setKind] = useState<GameCommentKind>('suggest');
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  const [, setTick] = useState(0);
   const shownRef = useRef<string | null>(null);
   const localizedTitle = game.i18n?.[locale]?.title || game.title;
   const loadSeq = useRef(0);
+  const gameIdRef = useRef(game.id);
+  gameIdRef.current = game.id;
 
   const load = useCallback(() => {
     const seq = ++loadSeq.current;
@@ -126,7 +128,9 @@ export function GameCommentsPanel({
     load();
   }, [load]);
 
+  // Drop the previous game's comments at once so they never show (or get acted on) under the next game.
   useEffect(() => {
+    setState(null);
     setFilter('all');
     setText('');
   }, [game.id]);
@@ -142,13 +146,15 @@ export function GameCommentsPanel({
     }
   }, [game, open]);
 
-  // Tick the play-gate countdown only while the drawer is open and still locked.
-  const locked = unlockAt === null || now < unlockAt;
+  // Re-render once a second while open: the play-gate countdown and relative times read live values.
   useEffect(() => {
-    if (!open || !locked) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    if (!open) return;
+    const timer = window.setInterval(() => setTick(value => value + 1), 1000);
     return () => window.clearInterval(timer);
-  }, [locked, open]);
+  }, [open]);
+  const now = Date.now();
+  const playedMs = getPlayedMs();
+  const locked = playedMs < COMMENT_MIN_PLAY_MS;
 
   const source = state?.source ?? 'local';
   const items = useMemo(() => {
@@ -156,13 +162,13 @@ export function GameCommentsPanel({
     return filter === 'all' ? list : list.filter(c => c.type === filter);
   }, [filter, state]);
 
-  const playedSeconds = unlockAt === null ? 0
-    : Math.max(0, Math.floor((now - (unlockAt - COMMENT_MIN_PLAY_MS)) / 1000));
-  const remainingSeconds = unlockAt === null ? COMMENT_MIN_PLAY_MS / 1000 : Math.max(0, Math.ceil((unlockAt - now) / 1000));
+  const remainingSeconds = Math.max(0, Math.ceil((COMMENT_MIN_PLAY_MS - playedMs) / 1000));
 
+  // Handlers close over the game they were created for; a late response for a previous game is dropped.
   const updateItems = (fn: (items: GameComment[]) => GameComment[]) => {
+    const owner = game.id;
     setState(prev => {
-      if (!prev) return prev;
+      if (!prev || gameIdRef.current !== owner) return prev;
       const nextItems = orderComments(fn(prev.items), sort);
       const counts: GameCommentsState['typeCounts'] = {};
       for (const c of nextItems) counts[c.type] = (counts[c.type] ?? 0) + 1;
@@ -175,8 +181,9 @@ export function GameCommentsPanel({
   const handleSubmit = async () => {
     const body = text.trim();
     if (!body || submitting) return;
+    const playedSeconds = Math.floor(getPlayedMs() / 1000);
     const common = { action: 'submit' as const, comment_kind: kind, play_seconds: playedSeconds, text_length: body.length };
-    if (locked) {
+    if (playedSeconds * 1000 < COMMENT_MIN_PLAY_MS) {
       reportGameCommentResult(game, { ...common, outcome: 'play_too_short', comments_source: source });
       return;
     }
@@ -206,7 +213,7 @@ export function GameCommentsPanel({
       }
       const created = addLocalComment(game.id, { type: kind, text: body, playSeconds: playedSeconds });
       updateItems(list => [created, ...list]);
-      setState(prev => (prev && prev.source === 'server' ? { ...prev, source: 'local' } : prev));
+      setState(prev => (prev && gameIdRef.current === created.gameId && prev.source === 'server' ? { ...prev, source: 'local' } : prev));
       reportGameCommentResult(game, { ...common, outcome: 'local_only', comments_source: source === 'demo' ? 'demo' : 'local' });
       setText('');
       onNotify?.(t('Saved in this browser only. Comments go public once the comment service launches.'), 'info');
@@ -443,7 +450,7 @@ export function GameCommentsPanel({
                     data-accent="true"
                     onClick={() => {
                       reportGameCommentClick('suggestion_remix', game, comment.type);
-                      onRemixWithSuggestion(comment);
+                      void onRemixWithSuggestion(comment);
                     }}
                   >
                     <RemixIcon name="sparkling-line" size={13} />
