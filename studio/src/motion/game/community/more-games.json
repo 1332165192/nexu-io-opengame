@@ -716,5 +716,209 @@
       "title": "灯笼古镇广场",
       "description": "以暖色灯笼照亮的中世纪石板夜景古镇 3D 漫步场景。"
     }
+  },
+  {
+    "id": "code-planet",
+    "title": "Code Planet",
+    "description": "A tiny procedural 3D planet where you fly from cherry-blossom meadows up into space.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://planet.tokyoaivisuals.club/",
+    "author": "@KanaWorks_AI",
+    "postUrl": "https://x.com/KanaWorks_AI/status/2121413647213932688",
+    "model": "Unknown",
+    "likes": 198,
+    "embeddable": true,
+    "zh": {
+      "title": "代码星球",
+      "description": "从樱花草地一路飞向太空的程序化 3D 微缩星球。"
+    }
+  },
+  {
+    "id": "cozy-lisbon",
+    "title": "Cozy Lisbon",
+    "description": "A cel-shaded cozy flight game soaring in a little biplane over sunny Lisbon.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://cozylisbon.vercel.app",
+    "author": "@goncalo_canhoto",
+    "postUrl": "https://x.com/goncalo_canhoto/status/2119932946346094690",
+    "model": "Unknown",
+    "likes": 172,
+    "embeddable": true,
+    "zh": {
+      "title": "悠闲里斯本",
+      "description": "驾驶卡通小双翼机飞越阳光里斯本海岸与红桥的治愈飞行游戏。"
+    }
+  },
+  {
+    "id": "sky-islands",
+    "title": "Sky Islands",
+    "description": "A single-file 3D exploration experience flying through floating islands and waterfalls above clouds.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://starknightt.github.io/sky-islands",
+    "author": "@prasenx",
+    "postUrl": "https://x.com/prasenx/status/2125637810011201981",
+    "model": "Unknown",
+    "likes": 152,
+    "embeddable": true,
+    "zh": {
+      "title": "云海浮空岛",
+      "description": "在金色云海、瀑布与浮空群岛间自由穿行的 3D 飞行探索体验。"
+    }
+  },
+  {
+    "id": "tachyon-sprint",
+    "title": "Tachyon Sprint",
+    "description": "A custom WebGPU motorsport racing game with realistic lighting and tight circuit racing.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://satyam-fp.github.io/race/v2/",
+    "author": "@_satyam_ai",
+    "postUrl": "https://x.com/_satyam_ai/status/2123787482747764918",
+    "model": "Claude Fable 5.2",
+    "likes": 140,
+    "embeddable": true,
+    "zh": {
+      "title": "超光速竞速",
+      "description": "自研 WebGPU 引擎打造的写实阴天赛道 GT 竞速游戏。"
+    }
+  },
+  {
+    "id": "lumina-zombies",
+    "title": "Lumina Zombies",
+    "description": "A stylized 3D night-time zombie survival shooter set beneath northern lights.",
+    "genre": "shooter",
+    "style": "3d",
+    "url": "https://luminabench.com/games/lumina-zombies/",
+    "author": "@LuminaBench",
+    "postUrl": "https://x.com/LuminaBench/status/2120660076927099048",
+    "model": "Unknown",
+    "likes": 123,
+    "embeddable": true,
+    "zh": {
+      "title": "极光僵尸防线",
+      "description": "在北极光笼罩的雪地机场展开的 3D 夜间生存射击游戏。"
+    }
+  },
+  {
+    "id": "firefly-jar",
+    "title": "Firefly Jar",
+    "description": "A nostalgic twilight meadow game where you catch glowing fireflies in a glass jar before dark.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://starknightt.github.io/firefly-jar",
+    "author": "@prasenx",
+    "postUrl": "https://x.com/prasenx/status/2125980702336549056",
+    "model": "Unknown",
+    "likes": 122,
+    "embeddable": true,
+    "zh": {
+      "title": "萤火虫玻璃瓶",
+      "description": "在夏夜暮色草地里追逐并收集萤火虫进玻璃瓶的治愈小游戏。"
+    }
+  },
+  {
+    "id": "thunder-valley",
+    "title": "Thunder Valley",
+    "description": "A retro WebGL dinosaur chase game built from stacked 2D pixel slices.",
+    "genre": "racing",
+    "style": "pixel",
+    "url": "https://loktar00.github.io/llm-test-pages/fable52-dino-chase/",
+    "author": "@loktar00",
+    "postUrl": "https://x.com/loktar00/status/2120905457380507991",
+    "model": "Unknown",
+    "likes": 98,
+    "embeddable": true,
+    "zh": {
+      "title": "雷霆山谷恐龙追逐",
+      "description": "用堆叠像素切片打造复古立体丛林的恐龙追逐游戏。"
+    }
+  },
+  {
+    "id": "feed-the-backrooms",
+    "title": "Feed the Backrooms",
+    "description": "A reversed Backrooms 3D horror game where you play as the monster hunting wanderers.",
+    "genre": "horror",
+    "style": "3d",
+    "url": "https://feed-backrooms.vercel.app",
+    "author": "@LexnLin",
+    "postUrl": "https://x.com/LexnLin/status/2119966127149429093",
+    "model": "Unknown",
+    "likes": 96,
+    "embeddable": true,
+    "zh": {
+      "title": "反派视角后室",
+      "description": "反转设定的 3D 后室恐怖游戏：由你扮演怪物在荧光长廊中猎捕闯入者。"
+    }
+  },
+  {
+    "id": "sr-71-teardown",
+    "title": "SR-71 Engine Teardown",
+    "description": "An interactive 3D aerospace cutaway of a Mach 3.2 supersonic jet engine.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://www.airsup.ai/lab/sr-71?mach=3.2",
+    "author": "@konstantinsaifo",
+    "postUrl": "https://x.com/konstantinsaifo/status/2120518933103182193",
+    "model": "Unknown",
+    "likes": 76,
+    "embeddable": true,
+    "zh": {
+      "title": "SR-71 黑鸟引擎剖面",
+      "description": "可实时调节马赫数观察进气道与加力燃烧室变化的 3D 航空引擎交互剖面。"
+    }
+  },
+  {
+    "id": "windblown",
+    "title": "Windblown",
+    "description": "An interactive painterly 3D journey walking through portals across eight dreamlike worlds.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://windblown.vercel.app",
+    "author": "@nan_in_space",
+    "postUrl": "https://x.com/nan_in_space/status/2120212714484330999",
+    "model": "Unknown",
+    "likes": 64,
+    "embeddable": true,
+    "zh": {
+      "title": "风起之境",
+      "description": "穿过传送门漫步八重油画风奇幻世界的 3D 互动体验。"
+    }
+  },
+  {
+    "id": "xiyou-x",
+    "title": "Xiyou X",
+    "description": "A Chinese ink-wash Journey to the West tower defense game with hero cards and multiple levels.",
+    "genre": "casual",
+    "style": "anime",
+    "url": "https://nisen0808-web.github.io/xiyou-td-play/",
+    "author": "@PhyrexNi",
+    "postUrl": "https://x.com/PhyrexNi/status/2122602578978709908",
+    "model": "Unknown",
+    "likes": 59,
+    "embeddable": true,
+    "zh": {
+      "title": "西游水墨塔防",
+      "description": "融合传统水墨画风与英雄抽卡机制的多关卡西游题材塔防游戏。"
+    }
+  },
+  {
+    "id": "hitofude",
+    "title": "HITOFUDE",
+    "description": "A Japanese sumi-e ink-wash action game where your sword is a paintbrush against bosses.",
+    "genre": "shooter",
+    "style": "minimal",
+    "url": "https://shubhu121.github.io/hitdude/play/",
+    "author": "@positronx_",
+    "postUrl": "https://x.com/positronx_/status/2120374208043876422",
+    "model": "Unknown",
+    "likes": 54,
+    "embeddable": true,
+    "zh": {
+      "title": "一笔斩水墨动作",
+      "description": "日本水墨宣纸画风的 2D 动作游戏：你的剑就是画笔，与抹除关卡的 Boss 对决。"
+    }
   }
 ]
