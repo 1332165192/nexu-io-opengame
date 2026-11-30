@@ -699,6 +699,78 @@ test('a rejected authorization start runs the connector once', t => fixture(asyn
   assert.deepEqual(records.map(record => [record.error_code, record.http_status]), [['setup_failed', 401]]);
 }));
 
+test('sign-in hides the Windows console window and recovers after two TLS handshake timeouts', t => fixture(async store => {
+  await chmod(binary, 0o755);
+  const { spawn } = await import('node:child_process');
+  const spawnOptions: Array<Parameters<typeof spawn>[2]> = [];
+  const records: SignInRecord[] = [];
+  const account = new OpenDesignAccount(store.directory, {
+    binary,
+    createRetryDelayMs: 10,
+    track: record => records.push(record),
+    spawn: ((command, args, options) => {
+      spawnOptions.push(options);
+      return spawn(command, args, options);
+    }) as typeof spawn,
+  });
+  t.after(() => account.close());
+  await mkdir(account.home, { recursive: true });
+  await writeFile(path.join(account.home, 'fixture-mode'), 'login-create-fails-twice-timeout');
+  await account.login();
+  await until(async () => Boolean((await account.summary()).authorizationUrl));
+  await writeFile(path.join(account.home, 'authorize'), 'yes');
+  await until(async () => (await account.summary()).state === 'signed-in');
+  assert.equal(spawnOptions.length, 3);
+  for (const options of spawnOptions) assert.equal(options?.windowsHide, true);
+  assert.equal(await readFile(path.join(account.home, 'create-count'), 'utf8'), 'xx');
+  assert.deepEqual(records.map(record => record.outcome), ['success']);
+}));
+
+test('persistent TLS timeout surfaces clear network guidance and rapid failures trip backoff cooldown', t => fixture(async store => {
+  await chmod(binary, 0o755);
+  const records: SignInRecord[] = [];
+  const account = new OpenDesignAccount(store.directory, {
+    binary,
+    createRetryLimit: 0,
+    rapidFailureThresholdMs: 5_000,
+    rapidFailureCooldownMs: 200,
+    log: () => {},
+    track: record => records.push(record),
+  });
+  t.after(() => account.close());
+  await mkdir(account.home, { recursive: true });
+  await writeFile(path.join(account.home, 'fixture-mode'), 'login-create-timeout');
+
+  await account.login();
+  await until(async () => (await account.summary()).state !== 'authorizing');
+  const first = await account.summary();
+  assert.equal(first.errorCode, 'setup_failed');
+  assert.equal(first.error, 'Connection to OpenDesign timed out. Check your network or proxy, then try again.');
+  assert.equal(first.attempt?.networkReason, 'timeout');
+  assert.equal(records.length, 1);
+
+  // Second immediate rapid failure triggers the cooldown circuit breaker.
+  await account.login();
+  await until(async () => (await account.summary()).state !== 'authorizing');
+  assert.equal(records.length, 2);
+
+  // During cooldown, login does not launch the connector or emit duplicate failure telemetry.
+  const blocked = await account.login();
+  assert.equal(blocked.state, 'signed-out');
+  assert.equal(blocked.error, 'Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.');
+  assert.equal(await readFile(path.join(account.home, 'create-count'), 'utf8'), 'xx');
+  assert.equal(records.length, 2);
+
+  // Once the cooldown expires, a fresh sign-in succeeds and clears the backoff state.
+  await delay(230);
+  await writeFile(path.join(account.home, 'fixture-mode'), '');
+  await account.login();
+  await until(async () => Boolean((await account.summary()).authorizationUrl));
+  await writeFile(path.join(account.home, 'authorize'), 'yes');
+  await until(async () => (await account.summary()).state === 'signed-in');
+  assert.equal(records.at(-1)?.outcome, 'success');
+}));
+
 test('an interrupted sign-in is confirmed by the next attempt, or replaced by a new authorization once the service refuses it', t => fixture(async store => {
   await chmod(binary, 0o755);
   const logs: string[] = [], records: SignInRecord[] = [];
