@@ -4,9 +4,6 @@
   align-self: center; width: calc(100% - 2 * var(--motion-space-32)); margin-top: calc(-1 * var(--motion-space-12)); padding: var(--motion-space-10) var(--motion-space-16);
   border-radius: 0 0 var(--motion-radius-xl) var(--motion-radius-xl); background: var(--motion-inset); }
 .om-game-targets-label { flex-shrink: 0; color: var(--motion-text); font-size: var(--motion-text-sm); white-space: nowrap; }
-.om-game-targets-label--ads { margin-left: 10px; }
-/* Kept measurable while the ad networks are all collapsed into +N. */
-.om-game-targets-label--ads[data-off] { position: absolute; visibility: hidden; pointer-events: none; }
 .om-game-targets ul { display: flex; flex-wrap: nowrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .om-game-target { display: flex; flex-shrink: 0; }
 .om-game-target-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--motion-radius-full); background: color-mix(in srgb, var(--motion-text) 8%, transparent); transition: background var(--motion-duration-fast) var(--motion-ease-out); }

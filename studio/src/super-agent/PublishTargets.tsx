@@ -40,9 +40,9 @@ const GAP = 10;
 const fit = (width: number) => Math.max(0, Math.floor((width + GAP) / (MARK + GAP)));
 
 /**
- * One line of marks: publish platforms, then ad networks. When the line is too narrow, the marks that do not fit are
- * replaced by a "+N" mark whose tooltip lists them (ad networks drop first). Each name shows above its mark on hover
- * and is the mark's accessible name.
+ * One line of marks after a single label: publish platforms, then ad networks. When the line is too narrow, the marks
+ * that do not fit are replaced by a "+N" button whose tooltip shows them above (ad networks drop first). Each name
+ * shows above its mark on hover and is the mark's accessible name.
  */
 export function PublishTargets() {
   const { t } = useI18n();
@@ -50,10 +50,8 @@ export function PublishTargets() {
   const ads = useMemo(adTargets, []);
   const root = useRef<HTMLDivElement>(null);
   const storeLabel = useRef<HTMLSpanElement>(null);
-  const adLabel = useRef<HTMLSpanElement>(null);
-  // Content width and both label widths, measured after layout. The labels stay mounted (the ad label only becomes
-  // invisible), so a language change resizes them and the observer recomputes.
-  const [size, setSize] = useState({ width: Infinity, store: 0, ads: 0 });
+  // Content width and label width, measured after layout; the label is observed so a language change recomputes.
+  const [size, setSize] = useState({ width: Infinity, label: 0 });
 
   useLayoutEffect(() => {
     const node = root.current;
@@ -62,29 +60,22 @@ export function PublishTargets() {
       const style = getComputedStyle(node);
       setSize({
         width: node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-        store: storeLabel.current?.offsetWidth ?? 0,
-        ads: adLabel.current?.offsetWidth ?? 0,
+        label: storeLabel.current?.offsetWidth ?? 0,
       });
     };
     measure();
     const observer = new ResizeObserver(measure);
-    for (const target of [node, storeLabel.current, adLabel.current]) if (target) observer.observe(target);
+    for (const target of [node, storeLabel.current]) if (target) observer.observe(target);
     return () => observer.disconnect();
   }, []);
 
-  const total = stores.length + ads.length;
-  const both = fit(size.width - size.store - GAP - size.ads - 2 * GAP);
-  let shownStores = stores;
-  let shownAds = ads;
-  if (both < total) {
-    if (both - 1 > stores.length) shownAds = ads.slice(0, both - 1 - stores.length);
-    else {
-      shownAds = [];
-      const storesOnly = fit(size.width - size.store - GAP);
-      if (storesOnly - 1 < stores.length) shownStores = stores.slice(0, Math.max(0, storesOnly - 1));
-    }
-  }
-  const hidden = [...stores.slice(shownStores.length), ...ads.slice(shownAds.length)];
+  // Publish platforms first, then ad networks; when they do not all fit, the last slot becomes "+N".
+  const all = [...stores, ...ads];
+  const slots = fit(size.width - size.label - GAP);
+  const shownCount = slots >= all.length ? all.length : Math.max(0, slots - 1);
+  const shownStores = stores.slice(0, shownCount);
+  const shownAds = ads.slice(0, Math.max(0, shownCount - stores.length));
+  const hidden = all.slice(shownCount);
 
   const name = (target: Target) => target.translate ? t(target.name) : target.name;
   const glyph = (target: Target) => target.src
@@ -100,7 +91,6 @@ export function PublishTargets() {
   return <div ref={root} className="om-game-targets">
     <span ref={storeLabel} className="om-game-targets-label">{t('Publish and earn on')}</span>
     <ul aria-label={t('Publish and earn on')}>{shownStores.map(mark)}{!shownAds.length && more}</ul>
-    <span ref={adLabel} className="om-game-targets-label om-game-targets-label--ads" data-off={!shownAds.length || undefined} aria-hidden={!shownAds.length || undefined}>{t('Playable ads')}</span>
     {shownAds.length > 0 && <ul aria-label={t('Playable ads')}>{shownAds.map(mark)}{more}</ul>}
   </div>;
 }
