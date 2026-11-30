@@ -342,7 +342,7 @@ export const gamePublishActions = {
     if (existing) {
       // A checkpoint result (steps still to go) stays; a final result goes back to the list.
       const view: GamePublishView = existing.view === 'result' && !stepInProgress(existing) ? 'list' : existing.view === 'list' && stepInProgress(existing) ? 'step' : existing.view;
-      update(input.artifactId, { open: true, view: existing.platformId === 'wechat' && view !== 'list' ? 'step' : view, chatId: input.chatId, link: input.link ?? existing.link, artifact: input.artifact ?? existing.artifact });
+      update(input.artifactId, { open: true, view: existing.platformId === 'wechat' && view !== 'list' ? 'step' : view, chatId: input.chatId ?? existing.chatId, link: input.link ?? existing.link, artifact: input.artifact ?? existing.artifact });
       if (existing.platformId === 'wechat' && existing.wechat) gamePublishActions.watchWechat(input.artifactId);
       return;
     }
@@ -716,7 +716,8 @@ export const gamePublishActions = {
       mode: 'game',
       newChat: !session.chatId,
       autoSend: true,
-      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+      // The panel may reopen outside its conversation (game library, standalone preview): go back to it.
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
       // From a standalone preview (no conversation) the new conversation is created with the game in it, so the
       // preview and the publish panel stay beside the Agent's steps.
       ...(!session.chatId && session.artifact ? { initialArtifact: { ...session.artifact, id: session.artifactId }, title: session.gameTitle } : {}),
@@ -745,7 +746,7 @@ export const gamePublishActions = {
       mode: 'game',
       newChat: !session.chatId,
       autoSend: true,
-      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
     });
   },
   /**
@@ -1116,7 +1117,7 @@ export const gamePublishActions = {
       mode: 'game',
       newChat: !session.chatId,
       autoSend: true,
-      ...(session.chatId ? { existingChatId: session.chatId } : {}),
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
     });
   },
   async createWechatPreview(artifactId: string): Promise<boolean> {

@@ -635,7 +635,7 @@ describe('gamePublishStore', () => {
     gamePublishActions.close(input.artifactId);
     gamePublishActions.open({ ...input, chatId: null });
     gamePublishActions.choose(input.artifactId, 'douyin-minigame');
-    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ open: true, chatId: null, view: 'step', stepIndex: 0, linkPublishing: true });
+    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ open: true, chatId: input.chatId, view: 'step', stepIndex: 0, linkPublishing: true });
     await settle();
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ view: 'step', stepIndex: 0, linkError: { message: 'OpenDesign unavailable' } });
     gamePublishActions.completeStep(input.artifactId);
