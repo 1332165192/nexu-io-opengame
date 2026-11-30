@@ -16,6 +16,9 @@ export interface GamePackageCheck {
   /** English source key, translated with `vars`. */
   value: string;
   vars?: Record<string, string | number>;
+  /** Actionable recovery hint shown when this check fails (English source key). */
+  fix?: string;
+  fixVars?: Record<string, string | number>;
   tone: 'ok' | 'warn' | 'fail';
 }
 
@@ -109,9 +112,166 @@ export function zipStore(files: Array<{ name: string; data: Uint8Array | string 
   return out;
 }
 
+const ALREADY_COMPRESSED_EXT = /\.(?:png|jpe?g|webp|gif|avif|mp3|ogg|m4a|aac|mp4|webm|woff2|zip|gz|br)$/i;
+const DEFLATE_MIN_BYTES = 128;
+
+async function deflateRaw(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof CompressionStream !== 'function') return null;
+  try {
+    const stream = new CompressionStream('deflate-raw');
+    const writer = stream.writable.getWriter();
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    void writer.write(copy).then(() => writer.close(), () => {});
+    const chunks: Uint8Array[] = [];
+    const reader = stream.readable.getReader();
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** Zip archive using Deflate (method 8) when CompressionStream is available and shrinks the file, falling back to store (method 0). */
+export async function zipDeflate(files: Array<{ name: string; data: Uint8Array | string }>): Promise<Uint8Array<ArrayBuffer>> {
+  const encoder = new TextEncoder();
+  const prepared: Array<{ name: Uint8Array; method: number; crc: number; compressed: Uint8Array; rawSize: number }> = [];
+  for (const file of files) {
+    const name = encoder.encode(file.name);
+    const raw = typeof file.data === 'string' ? encoder.encode(file.data) : file.data;
+    const crc = crc32(raw);
+    let method = 0;
+    let payload = raw;
+    if (!ALREADY_COMPRESSED_EXT.test(file.name) && raw.byteLength > DEFLATE_MIN_BYTES) {
+      const deflated = await deflateRaw(raw);
+      if (deflated && deflated.byteLength < raw.byteLength) {
+        method = 8;
+        payload = deflated;
+      }
+    }
+    prepared.push({ name, method, crc, compressed: payload, rawSize: raw.byteLength });
+  }
+  const chunks: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  let offset = 0;
+  const DOS_DATE = (0 << 9) | (1 << 5) | 1; // 1980-01-01
+  for (const entry of prepared) {
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true);
+    local.setUint16(8, entry.method, true);
+    local.setUint16(10, 0, true);
+    local.setUint16(12, DOS_DATE, true);
+    local.setUint32(14, entry.crc, true);
+    local.setUint32(18, entry.compressed.byteLength, true);
+    local.setUint32(22, entry.rawSize, true);
+    local.setUint16(26, entry.name.byteLength, true);
+    local.setUint16(28, 0, true);
+    chunks.push(new Uint8Array(local.buffer), entry.name, entry.compressed);
+    const dir = new DataView(new ArrayBuffer(46));
+    dir.setUint32(0, 0x02014b50, true);
+    dir.setUint16(4, 20, true);
+    dir.setUint16(6, 20, true);
+    dir.setUint16(8, 0x0800, true);
+    dir.setUint16(10, entry.method, true);
+    dir.setUint16(12, 0, true);
+    dir.setUint16(14, DOS_DATE, true);
+    dir.setUint32(16, entry.crc, true);
+    dir.setUint32(20, entry.compressed.byteLength, true);
+    dir.setUint32(24, entry.rawSize, true);
+    dir.setUint16(28, entry.name.byteLength, true);
+    dir.setUint32(42, offset, true);
+    central.push(new Uint8Array(dir.buffer), entry.name);
+    offset += 30 + entry.name.byteLength + entry.compressed.byteLength;
+  }
+  const centralSize = central.reduce((sum, part) => sum + part.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, prepared.length, true);
+  end.setUint16(10, prepared.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, offset, true);
+  const parts = [...chunks, ...central, new Uint8Array(end.buffer)];
+  const out = new Uint8Array(new ArrayBuffer(parts.reduce((sum, part) => sum + part.byteLength, 0)));
+  let at = 0;
+  for (const part of parts) { out.set(part, at); at += part.byteLength; }
+  return out;
+}
+
 // ---- Reading the game ----
 
 const ASSET_REF = /(["'(])((?:\.\/)?[\w\-.]+(?:\/[\w\-.]+)*\.(?:png|jpe?g|gif|webp|svg|mp3|ogg|wav|m4a|json|woff2?|ttf|otf))(["')])/gi;
+const EXCLUDED_GAME_PATH = /^(?:publish|trailer|design|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$)|^game\.json$/i;
+const PART_FILE_RE = /^(.*)\.part(\d+)$/;
+const CHUNK_MAP_RE = /\bvar\s+MAP\s*=\s*(\{[^;\n]*\})\s*;/;
+
+function parseChunkMap(html: string): Record<string, string[]> {
+  const match = CHUNK_MAP_RE.exec(html);
+  if (!match) return {};
+  try {
+    const parsed = JSON.parse(match[1]) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string[]> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(value) && value.every(item => typeof item === 'string')) out[key] = value;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function clearChunkMapInHtml(html: string): string {
+  return html.replace(CHUNK_MAP_RE, 'var MAP={};');
+}
+
+function concatBytes(chunks: Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength; }
+  return out;
+}
+
+/** Reassembles split `.part0` / `.part1` template files back into their real file paths. */
+export function reassemblePartFiles(entries: Map<string, Uint8Array>): number {
+  const groups = new Map<string, Array<{ index: number; key: string; bytes: Uint8Array }>>();
+  for (const [key, bytes] of entries) {
+    const match = PART_FILE_RE.exec(key);
+    if (!match) continue;
+    const base = match[1];
+    const index = Number(match[2]);
+    const list = groups.get(base) ?? [];
+    list.push({ index, key, bytes });
+    groups.set(base, list);
+  }
+  let reassembled = 0;
+  for (const [base, parts] of groups) {
+    parts.sort((a, b) => a.index - b.index);
+    entries.set(base, concatBytes(parts.map(part => part.bytes)));
+    for (const part of parts) entries.delete(part.key);
+    reassembled += 1;
+  }
+  if (reassembled > 0 && entries.has('index.html')) {
+    const html = new TextDecoder('utf-8').decode(entries.get('index.html')!);
+    entries.set('index.html', new TextEncoder().encode(clearChunkMapInHtml(html)));
+  }
+  return reassembled;
+}
+
+function encodeGameRelPath(relative: string): string {
+  return relative.split('/').map(segment => encodeURIComponent(segment)).join('/');
+}
 
 function isLocal(ref: string | null): ref is string {
   return Boolean(ref) && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref!);
@@ -123,21 +283,51 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** Reads the game's index.html and inlines the local files it references. */
+/** Reads the game's index.html and inlines the local files it references (including stitched `.partN` chunks). */
 export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fetch): Promise<LoadedGameHtml> {
   const base = `/motion-api/games/${encodeURIComponent(gameId)}/play/`;
   const res = await fetchImpl(`${base}index.html`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`Could not read the game (${res.status})`);
   const source = await res.text();
+  const chunkMap = parseChunkMap(source);
   const missing = new Set<string>();
   let inlined = 0;
+
+  const readChunkedBytes = async (ref: string): Promise<{ bytes: Uint8Array; type: string } | null> => {
+    const normalized = ref.replace(/^\.\//, '');
+    const parts = chunkMap[ref] ?? chunkMap[normalized];
+    if (!parts?.length) return null;
+    const dir = normalized.includes('/') ? normalized.slice(0, normalized.lastIndexOf('/') + 1) : '';
+    const buffers: Uint8Array[] = [];
+    for (const part of parts) {
+      const partRes = await fetchImpl(new URL(`${dir}${part}`, new URL(base, location.origin)).toString());
+      if (!partRes.ok) return null;
+      buffers.push(new Uint8Array(await partRes.arrayBuffer()));
+    }
+    const type = normalized.endsWith('.json')
+      ? 'application/json'
+      : normalized.endsWith('.svg')
+        ? 'image/svg+xml'
+        : normalized.endsWith('.mp3')
+          ? 'audio/mpeg'
+          : normalized.endsWith('.wav')
+            ? 'audio/wav'
+            : 'application/octet-stream';
+    inlined += 1;
+    return { bytes: concatBytes(buffers), type };
+  };
+
   const readText = async (ref: string) => {
+    const chunked = await readChunkedBytes(ref);
+    if (chunked) return new TextDecoder('utf-8').decode(chunked.bytes);
     const file = await fetchImpl(new URL(ref, new URL(base, location.origin)).toString());
     if (!file.ok) { missing.add(ref); return null; }
     inlined += 1;
     return file.text();
   };
   const readDataUri = async (ref: string) => {
+    const chunked = await readChunkedBytes(ref);
+    if (chunked) return `data:${chunked.type};base64,${bytesToBase64(chunked.bytes)}`;
     const file = await fetchImpl(new URL(ref, new URL(base, location.origin)).toString());
     if (!file.ok) { missing.add(ref); return null; }
     const type = file.headers.get('content-type')?.split(';')[0] || 'application/octet-stream';
@@ -180,6 +370,56 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
     if (uri) html = html.split(`${'"'}${ref}${'"'}`).join(`"${uri}"`).split(`'${ref}'`).join(`'${uri}'`).split(`(${ref})`).join(`(${uri})`);
   }
   return { html, inlined, missing: [...missing] };
+}
+
+export interface LoadedGameDirectory {
+  files: Map<string, Uint8Array>;
+  html: string;
+  fileCount: number;
+  missing: string[];
+}
+
+/**
+ * Loads the complete playable directory via `/motion-api/games/:id/files` + `/play/:path`,
+ * reassembling `.partN` chunks so multi-file Cocos / Three.js games package completely intact.
+ * Returns `null` when the file-inventory endpoint is unavailable so callers can fall back to `loadGameHtml`.
+ */
+export async function loadGameDirectory(gameId: string, fetchImpl: typeof fetch = fetch): Promise<LoadedGameDirectory | null> {
+  const listRes = await fetchImpl(`/motion-api/games/${encodeURIComponent(gameId)}/files`, { cache: 'no-store' }).catch(() => null);
+  if (!listRes?.ok) return null;
+  let payload: unknown;
+  try { payload = await listRes.json(); } catch { return null; }
+  const listed = (payload as { files?: unknown })?.files;
+  if (!Array.isArray(listed)) return null;
+  const paths = listed
+    .map(item => (typeof item === 'object' && item && typeof (item as { path?: unknown }).path === 'string' ? (item as { path: string }).path : ''))
+    .filter(rel => Boolean(rel) && !EXCLUDED_GAME_PATH.test(rel));
+  if (!paths.includes('index.html')) return null;
+
+  const base = `/motion-api/games/${encodeURIComponent(gameId)}/play/`;
+  const files = new Map<string, Uint8Array>();
+  const missing: string[] = [];
+  const CONCURRENCY = 16;
+  let cursor = 0;
+
+  const worker = async () => {
+    while (cursor < paths.length) {
+      const rel = paths[cursor++];
+      try {
+        const res = await fetchImpl(`${base}${encodeGameRelPath(rel)}`, { cache: 'no-store' });
+        if (!res.ok) { missing.push(rel); continue; }
+        files.set(rel, new Uint8Array(await res.arrayBuffer()));
+      } catch {
+        missing.push(rel);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, paths.length) }, () => worker()));
+  if (!files.has('index.html')) return null;
+
+  reassemblePartFiles(files);
+  const html = new TextDecoder('utf-8').decode(files.get('index.html')!);
+  return { files, html, fileCount: files.size, missing };
 }
 
 // ---- Playable ads ----
@@ -256,21 +496,57 @@ export function buildPlayable(loaded: LoadedGameHtml, input: Omit<PlayableBuildI
   const limitBytes = network.limitMb * 1024 * 1024;
   const hasMraidScript = /<script[^>]+src=["'][^"']*mraid\.js["']/i.test(html);
   const checks: GamePackageCheck[] = [
-    { label: 'Package size', value: '{size} of {limit} MB', vars: { size: formatBytes(data.length), limit: network.limitMb }, tone: data.length <= limitBytes ? 'ok' : 'fail' },
+    {
+      label: 'Package size',
+      value: '{size} of {limit} MB',
+      vars: { size: formatBytes(data.length), limit: network.limitMb },
+      ...(data.length > limitBytes
+        ? {
+          fix: 'Compress or remove large images, audio, or assets so the package stays under {limit} MB.',
+          fixVars: { limit: network.limitMb },
+        }
+        : {}),
+      tone: data.length <= limitBytes ? 'ok' : 'fail',
+    },
     rewrite.injectedButton
       ? { label: 'Store button', value: 'The game had no store button; added one that calls {cta}', vars: { cta: network.cta }, tone: 'ok' }
       : { label: 'Store button', value: 'Routed {count} store call(s) to {cta}', vars: { count: rewrite.rewrites, cta: network.cta }, tone: 'ok' },
     { label: 'Store links', value: 'iOS: {ios} · Android: {android}', vars: { ios: input.ios || '—', android: input.android || '—' }, tone: input.ios && input.android ? 'ok' : 'warn' },
     loaded.missing.length
-      ? { label: 'Local files', value: '{count} file(s) could not be read: {files}', vars: { count: loaded.missing.length, files: loaded.missing.slice(0, 3).join(', ') }, tone: 'fail' }
+      ? {
+        label: 'Local files',
+        value: '{count} file(s) could not be read: {files}',
+        vars: { count: loaded.missing.length, files: loaded.missing.slice(0, 3).join(', ') },
+        fix: 'Restore the missing file(s) or fix broken relative paths in index.html, then rebuild.',
+        tone: 'fail',
+      }
       : { label: 'Local files', value: 'Inlined {count} file(s) into the package', vars: { count: loaded.inlined }, tone: 'ok' },
   ];
   const external = externalHosts(html, network.id === 'google' ? [GOOGLE_EXIT_API] : []);
   checks.push(external.length
-    ? { label: 'External resources', value: 'Still loads from {hosts}', vars: { hosts: external.join(', ') }, tone: 'fail' }
+    ? {
+      label: 'External resources',
+      value: 'Still loads from {hosts}',
+      vars: { hosts: external.join(', ') },
+      fix: 'Move external scripts, fonts, or images into local game files so the package runs offline.',
+      tone: 'fail',
+    }
     : { label: 'External resources', value: network.id === 'google' ? 'None besides exitapi.js' : 'None', tone: 'ok' });
-  if (MRAID_REQUIRED.has(network.id)) checks.push({ label: 'mraid.js', value: hasMraidScript ? 'Added as the first script' : 'Missing', tone: hasMraidScript ? 'ok' : 'fail' });
-  else checks.push({ label: 'mraid.js', value: hasMraidScript ? 'Present, but this network does not allow it' : 'Not included', tone: hasMraidScript ? 'fail' : 'ok' });
+  if (MRAID_REQUIRED.has(network.id)) {
+    checks.push({
+      label: 'mraid.js',
+      value: hasMraidScript ? 'Added as the first script' : 'Missing',
+      ...(!hasMraidScript ? { fix: 'Ensure index.html has a valid <head> tag and rebuild so mraid.js can be injected.' } : {}),
+      tone: hasMraidScript ? 'ok' : 'fail',
+    });
+  } else {
+    checks.push({
+      label: 'mraid.js',
+      value: hasMraidScript ? 'Present, but this network does not allow it' : 'Not included',
+      ...(hasMraidScript ? { fix: 'Remove references to mraid.js from the game HTML so {network} accepts the package.', fixVars: { network: network.name } } : {}),
+      tone: hasMraidScript ? 'fail' : 'ok',
+    });
+  }
   if (network.id === 'google') checks.push({ label: 'Google tags', value: 'Added ad.orientation and exitapi.js', tone: 'ok' });
   if (network.id === 'tiktok') {
     checks.push({ label: 'config.json', value: 'Included in the zip', tone: 'ok' });
@@ -284,7 +560,12 @@ export function buildPlayable(loaded: LoadedGameHtml, input: Omit<PlayableBuildI
   }
   if (network.id === 'moloco') {
     const xhr = html.includes('XMLHttpRequest');
-    checks.push({ label: 'XMLHttpRequest', value: xhr ? 'Found; Moloco does not allow it' : 'Not used', tone: xhr ? 'fail' : 'ok' });
+    checks.push({
+      label: 'XMLHttpRequest',
+      value: xhr ? 'Found; Moloco does not allow it' : 'Not used',
+      ...(xhr ? { fix: 'Remove XMLHttpRequest calls from the game code so Moloco accepts the package.' } : {}),
+      tone: xhr ? 'fail' : 'ok',
+    });
   }
   if (network.extra) checks.push({ label: 'Extra assets', value: '{asset} (upload it in the ad console)', vars: { asset: network.extra }, tone: 'warn' });
   const fileName = `${input.slug}-${network.id}.${zipped ? 'zip' : 'html'}`;
@@ -294,13 +575,20 @@ export function buildPlayable(loaded: LoadedGameHtml, input: Omit<PlayableBuildI
 // ---- Platform zips ----
 
 /** Moves inline scripts into files, as Xiaohongshu Mini Tools require. */
-export function splitInlineScripts(html: string): { html: string; scripts: Array<{ name: string; data: string }>; inlineHandlers: number } {
+export function splitInlineScripts(
+  html: string,
+  takenNames: ReadonlySet<string> = new Set(),
+): { html: string; scripts: Array<{ name: string; data: string }>; inlineHandlers: number } {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const scripts: Array<{ name: string; data: string }> = [];
+  const used = new Set(takenNames);
+  let seq = 1;
   for (const script of Array.from(doc.querySelectorAll('script:not([src])'))) {
     const type = script.getAttribute('type');
     if (type && !/^(?:text\/javascript|module|application\/javascript)$/i.test(type)) continue;
-    const name = `script-${scripts.length + 1}.js`;
+    let name = `script-${seq++}.js`;
+    while (used.has(name)) name = `script-${seq++}.js`;
+    used.add(name);
     scripts.push({ name, data: script.textContent ?? '' });
     script.textContent = '';
     script.setAttribute('src', name);
@@ -311,30 +599,151 @@ export function splitInlineScripts(html: string): { html: string; scripts: Array
 
 const PLATFORM_LIMIT_MB: Partial<Record<GamePackageTarget, number>> = { douyin: 8, xiaohongshu: 8 };
 
-export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePackageTarget, 'playable'>, slug: string): GamePackageResult {
+function platformZipChecks(
+  target: Exclude<GamePackageTarget, 'playable'>,
+  bytes: number,
+  html: string,
+  fileCount: number,
+  missing: string[],
+  splitInfo?: { scripts: number; inlineHandlers: number },
+): { checks: GamePackageCheck[]; limitBytes?: number } {
   const checks: GamePackageCheck[] = [];
+  const limitMb = PLATFORM_LIMIT_MB[target];
+  checks.push(limitMb
+    ? {
+      label: 'Package size',
+      value: '{size} of {limit} MB',
+      vars: { size: formatBytes(bytes), limit: limitMb },
+      ...(bytes > limitMb * 1024 * 1024
+        ? {
+          fix: 'Compress or remove large images, audio, or assets so the package stays under {limit} MB.',
+          fixVars: { limit: limitMb },
+        }
+        : {}),
+      tone: bytes <= limitMb * 1024 * 1024 ? 'ok' : 'fail',
+    }
+    : { label: 'Package size', value: '{size}', vars: { size: formatBytes(bytes) }, tone: 'ok' });
+  checks.push({ label: 'Entry', value: 'index.html at the root of the zip', tone: 'ok' });
+  if (splitInfo) {
+    checks.push({ label: 'Inline scripts', value: 'Moved {count} script(s) into files', vars: { count: splitInfo.scripts }, tone: 'ok' });
+    if (splitInfo.inlineHandlers) {
+      checks.push({ label: 'Inline event handlers', value: '{count} onclick-style attribute(s) left; Builder Hub may reject them', vars: { count: splitInfo.inlineHandlers }, tone: 'warn' });
+    }
+    checks.push({ label: 'ES2017', value: 'Not converted; Builder Hub checks it on upload', tone: 'warn' });
+  }
+  checks.push(missing.length
+    ? {
+      label: 'Local files',
+      value: '{count} file(s) could not be read: {files}',
+      vars: { count: missing.length, files: missing.slice(0, 3).join(', ') },
+      fix: 'Restore the missing file(s) or fix broken relative paths in index.html, then rebuild.',
+      tone: 'fail',
+    }
+    : { label: 'Local files', value: 'Inlined {count} file(s) into the package', vars: { count: fileCount }, tone: 'ok' });
+  const external = externalHosts(html, []);
+  checks.push(external.length
+    ? {
+      label: 'External resources',
+      value: 'Still loads from {hosts}',
+      vars: { hosts: external.join(', ') },
+      ...(target === 'itch' ? {} : { fix: 'Move external scripts, fonts, or images into local game files so the package runs offline.' }),
+      tone: target === 'itch' ? 'warn' : 'fail',
+    }
+    : { label: 'External resources', value: 'None', tone: 'ok' });
+  return { checks, limitBytes: limitMb ? limitMb * 1024 * 1024 : undefined };
+}
+
+export function buildPlatformZip(loaded: LoadedGameHtml, target: Exclude<GamePackageTarget, 'playable'>, slug: string): GamePackageResult {
   let files: Array<{ name: string; data: string }> = [{ name: 'index.html', data: loaded.html }];
+  let splitInfo: { scripts: number; inlineHandlers: number } | undefined;
   if (target === 'xiaohongshu') {
     const split = splitInlineScripts(loaded.html);
     files = [{ name: 'index.html', data: split.html }, ...split.scripts];
-    checks.push({ label: 'Inline scripts', value: 'Moved {count} script(s) into files', vars: { count: split.scripts.length }, tone: 'ok' });
-    if (split.inlineHandlers) checks.push({ label: 'Inline event handlers', value: '{count} onclick-style attribute(s) left; Builder Hub may reject them', vars: { count: split.inlineHandlers }, tone: 'warn' });
-    checks.push({ label: 'ES2017', value: 'Not converted; Builder Hub checks it on upload', tone: 'warn' });
+    splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
   }
   const data = zipStore(files);
-  const limitMb = PLATFORM_LIMIT_MB[target];
-  checks.unshift(limitMb
-    ? { label: 'Package size', value: '{size} of {limit} MB', vars: { size: formatBytes(data.length), limit: limitMb }, tone: data.length <= limitMb * 1024 * 1024 ? 'ok' : 'fail' }
-    : { label: 'Package size', value: '{size}', vars: { size: formatBytes(data.length) }, tone: 'ok' });
-  checks.splice(1, 0, { label: 'Entry', value: 'index.html at the root of the zip', tone: 'ok' });
-  checks.push(loaded.missing.length
-    ? { label: 'Local files', value: '{count} file(s) could not be read: {files}', vars: { count: loaded.missing.length, files: loaded.missing.slice(0, 3).join(', ') }, tone: 'fail' }
-    : { label: 'Local files', value: 'Inlined {count} file(s) into the package', vars: { count: loaded.inlined }, tone: 'ok' });
-  const external = externalHosts(loaded.html, []);
-  checks.push(external.length
-    ? { label: 'External resources', value: 'Still loads from {hosts}', vars: { hosts: external.join(', ') }, tone: target === 'itch' ? 'warn' : 'fail' }
-    : { label: 'External resources', value: 'None', tone: 'ok' });
-  return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes: limitMb ? limitMb * 1024 * 1024 : undefined, checks, blob: new Blob([data], { type: 'application/zip' }) };
+  const { checks, limitBytes } = platformZipChecks(target, data.length, loaded.html, loaded.inlined, loaded.missing, splitInfo);
+  return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
+}
+
+/**
+ * Builds a complete, Deflate-compressed platform zip directly from the game directory (supporting
+ * multi-file Cocos/Three.js projects and `.partN` chunk reassembly), with automatic fallback to
+ * single-HTML inlining when `/files` inventory is unavailable.
+ */
+export async function buildPlatformPackage(
+  gameId: string,
+  target: Exclude<GamePackageTarget, 'playable'>,
+  slug: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<GamePackageResult> {
+  const directory = await loadGameDirectory(gameId, fetchImpl);
+  if (directory) {
+    const entries: Array<{ name: string; data: Uint8Array | string }> = [];
+    let html = directory.html;
+    let splitInfo: { scripts: number; inlineHandlers: number } | undefined;
+    if (target === 'xiaohongshu') {
+      const taken = new Set(directory.files.keys());
+      const split = splitInlineScripts(html, taken);
+      html = split.html;
+      entries.push({ name: 'index.html', data: html });
+      for (const script of split.scripts) entries.push({ name: script.name, data: script.data });
+      splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
+    } else {
+      entries.push({ name: 'index.html', data: html });
+    }
+    for (const [rel, bytes] of directory.files) {
+      if (rel === 'index.html') continue;
+      entries.push({ name: rel, data: bytes });
+    }
+    const data = await zipDeflate(entries);
+    const { checks, limitBytes } = platformZipChecks(target, data.length, directory.html, directory.fileCount, directory.missing, splitInfo);
+    return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
+  }
+
+  const loaded = await loadGameHtml(gameId, fetchImpl);
+  let files: Array<{ name: string; data: string }> = [{ name: 'index.html', data: loaded.html }];
+  let splitInfo: { scripts: number; inlineHandlers: number } | undefined;
+  if (target === 'xiaohongshu') {
+    const split = splitInlineScripts(loaded.html);
+    files = [{ name: 'index.html', data: split.html }, ...split.scripts];
+    splitInfo = { scripts: split.scripts.length, inlineHandlers: split.inlineHandlers };
+  }
+  const data = await zipDeflate(files);
+  const { checks, limitBytes } = platformZipChecks(target, data.length, loaded.html, loaded.inlined, loaded.missing, splitInfo);
+  return { fileName: `${slug}-${target}.zip`, bytes: data.length, limitBytes, checks, blob: new Blob([data], { type: 'application/zip' }) };
+}
+
+/** Async playable ad builder using Deflate compression for zipped networks (Google Ads / TikTok). */
+export async function buildPlayablePackage(
+  gameId: string,
+  input: Omit<PlayableBuildInput, 'html' | 'network'> & { networkName: string; slug: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<GamePackageResult> {
+  const loaded = await loadGameHtml(gameId, fetchImpl);
+  const network = playableNetwork(input.networkName);
+  if (!network) throw new Error('Unknown ad network');
+  const zipped = network.id === 'google' || network.id === 'tiktok';
+  const result = buildPlayable(loaded, input);
+  if (!zipped) return result;
+  const rewrite = rewritePlayableHtml({ ...input, html: loaded.html, network });
+  const files: Array<{ name: string; data: string }> = [{ name: 'index.html', data: rewrite.html }];
+  if (network.id === 'tiktok') {
+    files.push({ name: 'config.json', data: JSON.stringify({ playable_orientation: input.orientation === 'landscape' ? 2 : 1, playable_languages: ['zh', 'en'] }) });
+  }
+  const data = await zipDeflate(files);
+  const limitBytes = network.limitMb * 1024 * 1024;
+  const checks = result.checks.map(check => (
+    check.label === 'Package size'
+      ? {
+        ...check,
+        vars: { size: formatBytes(data.length), limit: network.limitMb },
+        tone: (data.length <= limitBytes ? 'ok' : 'fail') as GamePackageCheck['tone'],
+        ...(data.length <= limitBytes ? { fix: undefined, fixVars: undefined } : {}),
+      }
+      : check
+  ));
+  return { ...result, bytes: data.length, checks, blob: new Blob([data], { type: 'application/zip' }) };
 }
 
 export function formatBytes(bytes: number): string {
