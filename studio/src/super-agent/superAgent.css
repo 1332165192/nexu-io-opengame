@@ -1632,6 +1632,65 @@
   background: color-mix(in srgb, var(--motion-text) 14%, transparent);
 }
 
+/* Continue in the launching app: tonal notice with one solid primary and quiet secondary actions. */
+.om-sa-host-handoff {
+  align-items: flex-start;
+  background: color-mix(in srgb, var(--motion-action) 8%, var(--motion-inset));
+}
+
+.om-sa-host-handoff > svg {
+  margin-top: 2px;
+  color: var(--motion-action);
+  flex: 0 0 auto;
+}
+
+.om-sa-agent-banner .om-sa-host-handoff-text {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: grid;
+  gap: var(--motion-space-2);
+}
+
+.om-sa-host-handoff-text strong {
+  color: var(--motion-strong);
+  font-weight: var(--motion-weight-semibold);
+}
+
+.om-sa-host-handoff-text small {
+  color: var(--motion-muted);
+  font-size: var(--motion-text-xs);
+  line-height: 1.5;
+}
+
+.om-sa-agent-banner .om-sa-host-handoff-actions {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--motion-space-6);
+  padding-left: calc(15px + var(--motion-space-8));
+}
+
+.om-sa-host-handoff-actions .om-button {
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
+.om-super-agent .om-sa-agent-banner .om-sa-host-handoff-primary {
+  background: var(--motion-action);
+  color: var(--motion-on-action);
+}
+
+.om-super-agent .om-sa-agent-banner .om-sa-host-handoff-primary:hover {
+  background: color-mix(in srgb, var(--motion-action) 88%, var(--motion-text));
+}
+
+.om-super-agent .om-sa-agent-banner .om-sa-host-handoff-link {
+  background: transparent;
+  color: var(--motion-text);
+}
+
 .om-sa-composer {
   position: relative;
   width: 100%;

@@ -1219,7 +1219,14 @@
     "Generating sound effect…": "正在生成音效…",
     "Generating voiceover…": "正在生成配音…",
     "Generating audio…": "正在生成音频…",
-    "Generating image…": "正在生成图片…"
+    "Generating image…": "正在生成图片…",
+    "Use the OpenGame MCP to build this game, then open its preview in OpenGame:\n\n{idea}": "用 OpenGame MCP 做这个游戏，做好后在 OpenGame 里打开预览：\n\n{idea}",
+    "Use the OpenGame MCP to make a game with me: ask what I want to build, create it in OpenGame, then open its preview.": "用 OpenGame MCP 和我一起做个游戏：先问我想做什么，再在 OpenGame 里做出来并打开预览。",
+    "Continue in {host}": "回到 {host} 里继续",
+    "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "你是从 {host} 打开的 OpenGame。它可以直接用 OpenGame MCP 接着做，不用先装命令行版 Agent。",
+    "Copy prompt for {host}": "复制给 {host} 的提示词",
+    "Prompt copied. Paste it into {host} to continue.": "已复制提示词，粘贴到 {host} 里继续。",
+    "Could not copy the prompt": "无法复制提示词"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2441,7 +2448,14 @@
     "Generating sound effect…": "効果音を生成中…",
     "Generating voiceover…": "音声を生成中…",
     "Generating audio…": "オーディオを生成中…",
-    "Generating image…": "画像を生成中…"
+    "Generating image…": "画像を生成中…",
+    "Use the OpenGame MCP to build this game, then open its preview in OpenGame:\n\n{idea}": "OpenGame MCP でこのゲームを作り、完成したら OpenGame でプレビューを開いてください：\n\n{idea}",
+    "Use the OpenGame MCP to make a game with me: ask what I want to build, create it in OpenGame, then open its preview.": "OpenGame MCP で一緒にゲームを作ってください。作りたいものを聞いてから OpenGame で作成し、プレビューを開いてください。",
+    "Continue in {host}": "{host} で続ける",
+    "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "OpenGame は {host} から開かれました。そのまま OpenGame MCP で制作を続けられるので、先にコマンドライン版の Agent をインストールする必要はありません。",
+    "Copy prompt for {host}": "{host} 用のプロンプトをコピー",
+    "Prompt copied. Paste it into {host} to continue.": "プロンプトをコピーしました。{host} に貼り付けて続けてください。",
+    "Could not copy the prompt": "プロンプトをコピーできませんでした"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3663,7 +3677,14 @@
     "Generating sound effect…": "효과음 생성 중…",
     "Generating voiceover…": "보이스오버 생성 중…",
     "Generating audio…": "오디오 생성 중…",
-    "Generating image…": "이미지 생성 중…"
+    "Generating image…": "이미지 생성 중…",
+    "Use the OpenGame MCP to build this game, then open its preview in OpenGame:\n\n{idea}": "OpenGame MCP로 이 게임을 만들고, 완성되면 OpenGame에서 미리보기를 열어 주세요:\n\n{idea}",
+    "Use the OpenGame MCP to make a game with me: ask what I want to build, create it in OpenGame, then open its preview.": "OpenGame MCP로 저와 함께 게임을 만들어 주세요. 무엇을 만들지 먼저 묻고 OpenGame에서 만든 뒤 미리보기를 열어 주세요.",
+    "Continue in {host}": "{host}에서 계속하기",
+    "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "{host}에서 OpenGame을 열었습니다. OpenGame MCP로 바로 이어서 만들 수 있으므로 명령줄 Agent를 먼저 설치할 필요가 없습니다.",
+    "Copy prompt for {host}": "{host}용 프롬프트 복사",
+    "Prompt copied. Paste it into {host} to continue.": "프롬프트를 복사했습니다. {host}에 붙여 넣어 계속하세요.",
+    "Could not copy the prompt": "프롬프트를 복사할 수 없습니다"
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -4888,7 +4909,14 @@
     "Generating sound effect…": "Soundeffekt wird generiert…",
     "Generating voiceover…": "Sprachausgabe wird generiert…",
     "Generating audio…": "Audio wird generiert…",
-    "Generating image…": "Bild wird generiert…"
+    "Generating image…": "Bild wird generiert…",
+    "Use the OpenGame MCP to build this game, then open its preview in OpenGame:\n\n{idea}": "Nutze das OpenGame MCP, um dieses Spiel zu bauen, und öffne danach die Vorschau in OpenGame:\n\n{idea}",
+    "Use the OpenGame MCP to make a game with me: ask what I want to build, create it in OpenGame, then open its preview.": "Nutze das OpenGame MCP, um mit mir ein Spiel zu machen: Frag, was ich bauen möchte, erstelle es in OpenGame und öffne dann die Vorschau.",
+    "Continue in {host}": "In {host} weitermachen",
+    "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Du hast OpenGame aus {host} geöffnet. Dort kann es mit dem OpenGame MCP weitergehen, du musst also nicht zuerst einen Kommandozeilen-Agent installieren.",
+    "Copy prompt for {host}": "Prompt für {host} kopieren",
+    "Prompt copied. Paste it into {host} to continue.": "Prompt kopiert. Füge ihn in {host} ein, um weiterzumachen.",
+    "Could not copy the prompt": "Prompt konnte nicht kopiert werden"
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6113,7 +6141,14 @@
     "Generating sound effect…": "Génération de l’effet sonore…",
     "Generating voiceover…": "Génération de la voix off…",
     "Generating audio…": "Génération de l’audio…",
-    "Generating image…": "Génération de l’image…"
+    "Generating image…": "Génération de l’image…",
+    "Use the OpenGame MCP to build this game, then open its preview in OpenGame:\n\n{idea}": "Utilise le MCP OpenGame pour créer ce jeu, puis ouvre son aperçu dans OpenGame :\n\n{idea}",
+    "Use the OpenGame MCP to make a game with me: ask what I want to build, create it in OpenGame, then open its preview.": "Utilise le MCP OpenGame pour créer un jeu avec moi : demande-moi ce que je veux faire, crée-le dans OpenGame, puis ouvre son aperçu.",
+    "Continue in {host}": "Continuer dans {host}",
+    "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Vous avez ouvert OpenGame depuis {host}. Il peut continuer avec le MCP OpenGame : inutile d'installer d'abord un Agent en ligne de commande.",
+    "Copy prompt for {host}": "Copier le prompt pour {host}",
+    "Prompt copied. Paste it into {host} to continue.": "Prompt copié. Collez-le dans {host} pour continuer.",
+    "Could not copy the prompt": "Impossible de copier le prompt"
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7340,7 +7375,14 @@
     "Generating sound effect…": "Генерация звукового эффекта…",
     "Generating voiceover…": "Генерация озвучки…",
     "Generating audio…": "Генерация аудио…",
-    "Generating image…": "Генерация изображения…"
+    "Generating image…": "Генерация изображения…",
+    "Use the OpenGame MCP to build this game, then open its preview in OpenGame:\n\n{idea}": "Используй OpenGame MCP, чтобы сделать эту игру, а затем открой её превью в OpenGame:\n\n{idea}",
+    "Use the OpenGame MCP to make a game with me: ask what I want to build, create it in OpenGame, then open its preview.": "Используй OpenGame MCP, чтобы сделать со мной игру: спроси, что я хочу создать, сделай её в OpenGame и открой превью.",
+    "Continue in {host}": "Продолжить в {host}",
+    "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Вы открыли OpenGame из {host}. Там можно продолжить через OpenGame MCP, поэтому сначала устанавливать Agent для командной строки не нужно.",
+    "Copy prompt for {host}": "Скопировать запрос для {host}",
+    "Prompt copied. Paste it into {host} to continue.": "Запрос скопирован. Вставьте его в {host}, чтобы продолжить.",
+    "Could not copy the prompt": "Не удалось скопировать запрос"
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8565,7 +8607,14 @@
     "Generating sound effect…": "Generando efecto de sonido…",
     "Generating voiceover…": "Generando narración…",
     "Generating audio…": "Generando audio…",
-    "Generating image…": "Generando imagen…"
+    "Generating image…": "Generando imagen…",
+    "Use the OpenGame MCP to build this game, then open its preview in OpenGame:\n\n{idea}": "Usa el MCP de OpenGame para crear este juego y luego abre su vista previa en OpenGame:\n\n{idea}",
+    "Use the OpenGame MCP to make a game with me: ask what I want to build, create it in OpenGame, then open its preview.": "Usa el MCP de OpenGame para hacer un juego conmigo: pregúntame qué quiero crear, hazlo en OpenGame y abre su vista previa.",
+    "Continue in {host}": "Continuar en {host}",
+    "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Abriste OpenGame desde {host}. Puede seguir creando con el MCP de OpenGame, así que no necesitas instalar primero un Agent de línea de comandos.",
+    "Copy prompt for {host}": "Copiar prompt para {host}",
+    "Prompt copied. Paste it into {host} to continue.": "Prompt copiado. Pégalo en {host} para continuar.",
+    "Could not copy the prompt": "No se pudo copiar el prompt"
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -9790,7 +9839,14 @@
     "Generating sound effect…": "Gerando efeito sonoro…",
     "Generating voiceover…": "Gerando narração…",
     "Generating audio…": "Gerando áudio…",
-    "Generating image…": "Gerando imagem…"
+    "Generating image…": "Gerando imagem…",
+    "Use the OpenGame MCP to build this game, then open its preview in OpenGame:\n\n{idea}": "Use o MCP do OpenGame para criar este jogo e depois abra a prévia no OpenGame:\n\n{idea}",
+    "Use the OpenGame MCP to make a game with me: ask what I want to build, create it in OpenGame, then open its preview.": "Use o MCP do OpenGame para fazer um jogo comigo: pergunte o que eu quero criar, crie no OpenGame e abra a prévia.",
+    "Continue in {host}": "Continuar no {host}",
+    "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Você abriu o OpenGame pelo {host}. Ele pode continuar criando com o MCP do OpenGame, então não é preciso instalar antes um Agent de linha de comando.",
+    "Copy prompt for {host}": "Copiar prompt para o {host}",
+    "Prompt copied. Paste it into {host} to continue.": "Prompt copiado. Cole no {host} para continuar.",
+    "Could not copy the prompt": "Não foi possível copiar o prompt"
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -11015,7 +11071,14 @@
     "Generating sound effect…": "Generazione effetto sonoro…",
     "Generating voiceover…": "Generazione voce fuori campo…",
     "Generating audio…": "Generazione audio…",
-    "Generating image…": "Generazione immagine…"
+    "Generating image…": "Generazione immagine…",
+    "Use the OpenGame MCP to build this game, then open its preview in OpenGame:\n\n{idea}": "Usa l'MCP di OpenGame per creare questo gioco, poi apri l'anteprima in OpenGame:\n\n{idea}",
+    "Use the OpenGame MCP to make a game with me: ask what I want to build, create it in OpenGame, then open its preview.": "Usa l'MCP di OpenGame per creare un gioco con me: chiedimi cosa voglio fare, crealo in OpenGame e apri l'anteprima.",
+    "Continue in {host}": "Continua in {host}",
+    "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Hai aperto OpenGame da {host}. Può continuare con l'MCP di OpenGame, quindi non serve installare prima un Agent da riga di comando.",
+    "Copy prompt for {host}": "Copia il prompt per {host}",
+    "Prompt copied. Paste it into {host} to continue.": "Prompt copiato. Incollalo in {host} per continuare.",
+    "Could not copy the prompt": "Impossibile copiare il prompt"
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12237,6 +12300,13 @@
     "Generating sound effect…": "Ses efekti üretiliyor…",
     "Generating voiceover…": "Seslendirme üretiliyor…",
     "Generating audio…": "Ses üretiliyor…",
-    "Generating image…": "Görsel üretiliyor…"
+    "Generating image…": "Görsel üretiliyor…",
+    "Use the OpenGame MCP to build this game, then open its preview in OpenGame:\n\n{idea}": "Bu oyunu OpenGame MCP ile yap, ardından önizlemesini OpenGame'de aç:\n\n{idea}",
+    "Use the OpenGame MCP to make a game with me: ask what I want to build, create it in OpenGame, then open its preview.": "OpenGame MCP ile benimle bir oyun yap: önce ne yapmak istediğimi sor, OpenGame'de oluştur ve önizlemesini aç.",
+    "Continue in {host}": "{host} içinde devam et",
+    "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "OpenGame'i {host} üzerinden açtınız. OpenGame MCP ile yapmaya devam edebilir; önce komut satırı Agent'ı kurmanız gerekmez.",
+    "Copy prompt for {host}": "{host} için istemi kopyala",
+    "Prompt copied. Paste it into {host} to continue.": "İstem kopyalandı. Devam etmek için {host} içine yapıştırın.",
+    "Could not copy the prompt": "İstem kopyalanamadı"
   }
 }
