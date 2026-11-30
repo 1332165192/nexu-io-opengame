@@ -243,6 +243,14 @@
   color: var(--motion-accent);
 }
 
+.om-gc-more {
+  align-self: center;
+}
+
+.om-gc-composer[hidden] {
+  display: none;
+}
+
 .om-gc-empty {
   margin: 24px 0;
   display: flex;

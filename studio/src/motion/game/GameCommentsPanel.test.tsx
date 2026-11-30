@@ -12,9 +12,9 @@ import { I18nProvider } from '../../i18n/I18n';
 const sent: { event: string; properties: Record<string, unknown> }[] = [];
 vi.mock('../tracking', () => ({ trackMotion: vi.fn(async (event: string, properties: Record<string, unknown>) => { sent.push({ event, properties }); return 'queued'; }) }));
 // The comment service is not deployed yet: every endpoint answers 404, so the drawer runs in local mode.
-vi.mock('../useWorkspace', () => ({
-  motionApi: vi.fn(async () => { throw Object.assign(new Error('Not found'), { status: 404 }); }),
-}));
+const mocks = vi.hoisted(() => ({ motionApi: vi.fn() }));
+vi.mock('../useWorkspace', () => ({ motionApi: mocks.motionApi }));
+const notFound = async () => { throw Object.assign(new Error('Not found'), { status: 404 }); };
 
 const { GameCommentsPanel } = await import('./GameCommentsPanel');
 await (await import('../reporting')).loadReportingTransport();
@@ -31,6 +31,8 @@ let root: Root;
 beforeEach(() => {
   sent.length = 0;
   localStorage.clear();
+  mocks.motionApi.mockReset();
+  mocks.motionApi.mockImplementation(notFound);
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -41,11 +43,11 @@ afterEach(() => {
   container.remove();
 });
 
-async function render(playedMs: number, onCountChange = vi.fn()) {
+async function render(playedMs: number, onCountChange = vi.fn(), signedIn = false) {
   await act(async () => {
     root.render(
       <I18nProvider initialLocale="en">
-        <GameCommentsPanel game={game} open getPlayedMs={() => playedMs} isSignedIn={false} onClose={() => undefined} onCountChange={onCountChange} />
+        <GameCommentsPanel game={game} open getPlayedMs={() => playedMs} isSignedIn={signedIn} onClose={() => undefined} onCountChange={onCountChange} />
       </I18nProvider>,
     );
   });
@@ -92,5 +94,40 @@ describe('GameCommentsPanel', () => {
     expect(submit).toMatchObject({ outcome: 'local_only', comment_kind: 'suggest', text_length: 20, play_seconds: 61, comments_source: 'local' });
     for (const row of sent) expect(validProperties(studioEvents, row.event, row.properties), `${row.event} ${JSON.stringify(row.properties)}`).toBe(true);
     expect(JSON.stringify(sent)).not.toMatch(/Move the jump button|Secret Title/);
+  });
+
+  it('in server mode keeps the draft on a failed post, rolls back a failed reaction and filters on the server', async () => {
+    const serverComment = {
+      id: 's1', gameId: 'neon-drifter', user: { id: 'u', name: 'Player', avatar: null, role: 'user' }, type: 'help', text: 'How do I jump?',
+      remix: null, likes: 1, liked: false, replyCount: 0, authorReply: null, pinned: false, adopted: false, playSeconds: 120, createdAt: '2026-11-30T00:00:00.000Z',
+    };
+    mocks.motionApi.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (!init) return { items: [serverComment], nextCursor: null, total: 1, typeCounts: { help: 1 }, reactions: {} };
+      throw Object.assign(new Error('Service down'), { status: 503 });
+    });
+    await render(90_000, vi.fn(), true);
+    expect(container.textContent).not.toContain('The comment service is not live yet.');
+    expect(container.textContent).toContain('How do I jump?');
+
+    await act(async () => { buttonByText('Fun')!.click(); });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(buttonByText('Fun')!.getAttribute('aria-pressed')).toBe('false');
+
+    const textarea = container.querySelector('textarea')!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(textarea, 'Keep me');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { (container.querySelector('[aria-label="Post comment"]') as HTMLButtonElement).click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect((container.querySelector('textarea') as HTMLTextAreaElement).value).toBe('Keep me');
+    expect(localStorage.getItem('om.game-comments.local.v1')).toBeNull();
+    expect(results().find(row => row.action === 'submit')).toMatchObject({ outcome: 'failure', comments_source: 'server' });
+
+    await act(async () => { buttonByText('Ask for help')!.click(); });
+    await act(async () => { await Promise.resolve(); });
+    const listCalls = mocks.motionApi.mock.calls.filter(([, init]) => !init).map(([path]) => String(path));
+    expect(listCalls.at(-1)).toContain('type=help');
   });
 });

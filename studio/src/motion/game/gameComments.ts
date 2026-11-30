@@ -61,6 +61,18 @@ export type GameCommentsPage = {
 
 export type GameCommentsState = GameCommentsPage & { source: GameCommentsSource };
 
+// Active play time per game for the comment gate. Module scope so it survives the play page remounting
+// when the viewer switches games; it resets on reload, and the server re-checks against the play session.
+const activePlayMs = new Map<string, number>();
+
+export function addActivePlayMs(gameId: string, ms: number) {
+  if (ms > 0) activePlayMs.set(gameId, (activePlayMs.get(gameId) ?? 0) + ms);
+}
+
+export function readActivePlayMs(gameId: string): number {
+  return activePlayMs.get(gameId) ?? 0;
+}
+
 export type CommentSubmitError = 'play_too_short' | 'rate_limited' | 'rejected' | 'signin_required' | 'failure';
 
 const LOCAL_STORAGE_KEY = 'om.game-comments.local.v1';
@@ -248,11 +260,12 @@ function applyLocalLikes(items: GameComment[], storage = safeStorage()): GameCom
  * local comments (and labelled samples in demo mode). Server errors other than "missing" propagate.
  */
 export async function loadGameComments(game: Pick<GameCard, 'id' | 'title'>, sort: GameCommentSort,
-  options: { demo?: boolean; t?: CommentTranslate; storage?: Storage | null; api?: typeof gameCommentsApi } = {}): Promise<GameCommentsState> {
+  options: { demo?: boolean; t?: CommentTranslate; storage?: Storage | null; api?: typeof gameCommentsApi;
+    type?: GameCommentKind; cursor?: string | null } = {}): Promise<GameCommentsState> {
   const { demo = commentsDemoEnabled(), t = (m: string) => m, storage = safeStorage(), api = gameCommentsApi } = options;
   if (!demo) {
     try {
-      const page = await api.list(game.id, { sort });
+      const page = await api.list(game.id, { sort, ...(options.type ? { type: options.type } : {}), ...(options.cursor ? { cursor: options.cursor } : {}) });
       return { ...page, items: orderComments(page.items ?? [], sort), source: 'server' };
     } catch (error) {
       if (!isCommentServiceMissing(error)) throw error;

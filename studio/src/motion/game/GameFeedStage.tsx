@@ -49,7 +49,7 @@ import { send as sendMotionReport } from '../reporting';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
 import { GameCommentsPanel } from './GameCommentsPanel';
-import type { GameComment } from './gameComments';
+import { addActivePlayMs, readActivePlayMs, type GameComment } from './gameComments';
 import { reportGameCommentClick } from './gameTracking';
 import {
   reactionToApiValue,
@@ -234,8 +234,7 @@ export function GameFeedStage({
   const [infoOpen, setInfoOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentCount, setCommentCount] = useState<number | null>(null);
-  // Active play time per game for the comment gate: counts only while the game is loaded and the tab is visible.
-  const playMsByIdRef = useRef<Record<string, number>>({});
+  // The running stretch of active play for the comment gate; finished stretches go to the module-level total.
   const playSinceRef = useRef<{ id: string; since: number } | null>(null);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [fallbackFullscreen, setFallbackFullscreen] = useState(false);
@@ -365,7 +364,7 @@ export function GameFeedStage({
     const flush = () => {
       const active = playSinceRef.current;
       if (!active) return;
-      playMsByIdRef.current[active.id] = (playMsByIdRef.current[active.id] ?? 0) + (Date.now() - active.since);
+      addActivePlayMs(active.id, Date.now() - active.since);
       playSinceRef.current = null;
     };
     const start = () => {
@@ -387,7 +386,7 @@ export function GameFeedStage({
 
   const getCommentPlayMs = useCallback(() => {
     const active = playSinceRef.current;
-    return (playMsByIdRef.current[game.id] ?? 0) + (active && active.id === game.id ? Date.now() - active.since : 0);
+    return readActivePlayMs(game.id) + (active && active.id === game.id ? Date.now() - active.since : 0);
   }, [game.id]);
 
   // Unlock high-intent conversion nudges after sustained play in the feed.

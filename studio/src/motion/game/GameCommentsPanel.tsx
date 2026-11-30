@@ -11,7 +11,6 @@ import {
   COMMENT_MIN_PLAY_MS,
   gameCommentsApi,
   GAME_QUICK_REACTIONS,
-  isCommentServiceMissing,
   loadGameComments,
   orderComments,
   toggleLocalLike,
@@ -105,25 +104,32 @@ export function GameCommentsPanel({
   const localizedTitle = game.i18n?.[locale]?.title || game.title;
   const loadSeq = useRef(0);
   const gameIdRef = useRef(game.id);
+  const likeSeqRef = useRef(new Map<string, number>());
   gameIdRef.current = game.id;
 
-  const load = useCallback(() => {
+  // Server mode filters by type on the server (paged by cursor); local and demo modes filter in memory.
+  const serverType = filter === 'all' ? undefined : filter;
+  const load = useCallback((cursor?: string | null) => {
     const seq = ++loadSeq.current;
     setLoadError(false);
-    loadGameComments({ id: game.id, title: localizedTitle }, sort, { t })
+    loadGameComments({ id: game.id, title: localizedTitle }, sort, { t, type: serverType, cursor })
       .then(next => {
         if (seq !== loadSeq.current) return;
-        setState(next);
+        setState(prev => {
+          if (!cursor || !prev) return next;
+          const seen = new Set(prev.items.map(c => c.id));
+          return { ...next, items: [...prev.items, ...next.items.filter(c => !seen.has(c.id))] };
+        });
         onCountChange?.(next.total);
       })
       .catch(() => {
         if (seq !== loadSeq.current) return;
         setLoadError(true);
-        onCountChange?.(null);
+        if (!cursor) onCountChange?.(null);
       });
-  }, [game.id, localizedTitle, sort, t, onCountChange]);
+  }, [game.id, localizedTitle, sort, serverType, t, onCountChange]);
 
-  // Reload for each game (the rail shows the count even while the drawer is closed) and each sort.
+  // Reload for each game (the rail shows the count even while the drawer is closed), sort and type.
   useEffect(() => {
     load();
   }, [load]);
@@ -156,6 +162,8 @@ export function GameCommentsPanel({
   const playedMs = getPlayedMs();
   const locked = playedMs < COMMENT_MIN_PLAY_MS;
 
+  // Until the first load settles the source is unknown: nothing can be written or acted on yet.
+  const ready = state !== null;
   const source = state?.source ?? 'local';
   const items = useMemo(() => {
     const list = state?.items ?? [];
@@ -165,88 +173,96 @@ export function GameCommentsPanel({
   const remainingSeconds = Math.max(0, Math.ceil((COMMENT_MIN_PLAY_MS - playedMs) / 1000));
 
   // Handlers close over the game they were created for; a late response for a previous game is dropped.
-  const updateItems = (fn: (items: GameComment[]) => GameComment[]) => {
-    const owner = game.id;
+  const isCurrent = (owner: string) => gameIdRef.current === owner;
+  const updateItems = (fn: (items: GameComment[]) => GameComment[], owner = game.id) => {
     setState(prev => {
-      if (!prev || gameIdRef.current !== owner) return prev;
+      if (!prev || !isCurrent(owner)) return prev;
       const nextItems = orderComments(fn(prev.items), sort);
-      const counts: GameCommentsState['typeCounts'] = {};
-      for (const c of nextItems) counts[c.type] = (counts[c.type] ?? 0) + 1;
-      const total = prev.source === 'server' ? prev.total + (nextItems.length - prev.items.length) : nextItems.length;
+      const delta = nextItems.length - prev.items.length;
+      const typeCounts = { ...prev.typeCounts };
+      for (const c of prev.items) typeCounts[c.type] = (typeCounts[c.type] ?? 0) - 1;
+      for (const c of nextItems) typeCounts[c.type] = (typeCounts[c.type] ?? 0) + 1;
+      const total = Math.max(0, prev.total + delta);
       onCountChange?.(total);
-      return { ...prev, items: nextItems, total, typeCounts: prev.source === 'server' ? prev.typeCounts : counts };
+      return { ...prev, items: nextItems, total, typeCounts };
     });
   };
 
   const handleSubmit = async () => {
     const body = text.trim();
-    if (!body || submitting) return;
+    if (!body || submitting || !state) return;
+    const owner = game.id;
+    const mode = state.source;
     const playedSeconds = Math.floor(getPlayedMs() / 1000);
     const common = { action: 'submit' as const, comment_kind: kind, play_seconds: playedSeconds, text_length: body.length };
     if (playedSeconds * 1000 < COMMENT_MIN_PLAY_MS) {
-      reportGameCommentResult(game, { ...common, outcome: 'play_too_short', comments_source: source });
+      reportGameCommentResult(game, { ...common, outcome: 'play_too_short', comments_source: mode });
+      return;
+    }
+    if (mode !== 'server') {
+      const created = addLocalComment(owner, { type: kind, text: body, playSeconds: playedSeconds });
+      updateItems(list => [created, ...list], owner);
+      reportGameCommentResult(game, { ...common, outcome: 'local_only', comments_source: mode });
+      setText('');
+      onNotify?.(t('Saved in this browser only. Comments go public once the comment service launches.'), 'info');
       return;
     }
     setSubmitting(true);
     try {
-      if (source === 'server') {
-        try {
-          const created = await gameCommentsApi.create(game.id, { type: kind, text: body, playSeconds: playedSeconds });
-          updateItems(list => [created, ...list]);
-          reportGameCommentResult(game, { ...common, outcome: 'success', comments_source: 'server' });
-          setText('');
-          onNotify?.(t('Comment posted'), 'info');
-          return;
-        } catch (error) {
-          if (!isCommentServiceMissing(error)) {
-            const reason = toSubmitError(error);
-            reportGameCommentResult(game, { ...common, outcome: reason, comments_source: 'server' });
-            if (reason === 'signin_required') onSignIn?.();
-            onNotify?.(t(reason === 'play_too_short' ? 'Play for at least 60 seconds before commenting.'
-              : reason === 'rate_limited' ? 'You are commenting too fast. Try again later.'
-                : reason === 'rejected' ? 'This comment did not pass review.'
-                  : reason === 'signin_required' ? 'Sign in to comment'
-                    : 'Could not post the comment. Try again.'), 'error');
-            return;
-          }
-        }
-      }
-      const created = addLocalComment(game.id, { type: kind, text: body, playSeconds: playedSeconds });
-      updateItems(list => [created, ...list]);
-      setState(prev => (prev && gameIdRef.current === created.gameId && prev.source === 'server' ? { ...prev, source: 'local' } : prev));
-      reportGameCommentResult(game, { ...common, outcome: 'local_only', comments_source: source === 'demo' ? 'demo' : 'local' });
+      const created = await gameCommentsApi.create(owner, { type: kind, text: body, playSeconds: playedSeconds });
+      reportGameCommentResult(game, { ...common, outcome: 'success', comments_source: 'server' });
+      if (!isCurrent(owner)) return;
+      updateItems(list => [created, ...list], owner);
       setText('');
-      onNotify?.(t('Saved in this browser only. Comments go public once the comment service launches.'), 'info');
+      onNotify?.(t('Comment posted'), 'info');
+    } catch (error) {
+      // The list came from the server, so a failed post stays a failure: keep the draft, never park it locally.
+      const reason = toSubmitError(error);
+      reportGameCommentResult(game, { ...common, outcome: reason, comments_source: 'server' });
+      if (!isCurrent(owner)) return;
+      if (reason === 'signin_required') onSignIn?.();
+      onNotify?.(t(reason === 'play_too_short' ? 'Play for at least 60 seconds before commenting.'
+        : reason === 'rate_limited' ? 'You are commenting too fast. Try again later.'
+          : reason === 'rejected' ? 'This comment did not pass review.'
+            : reason === 'signin_required' ? 'Sign in to comment'
+              : 'Could not post the comment. Try again.'), 'error');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleLike = (comment: GameComment) => {
+    if (!state) return;
+    const owner = game.id;
     const liked = !comment.liked;
+    const seq = (likeSeqRef.current.get(comment.id) ?? 0) + 1;
+    likeSeqRef.current.set(comment.id, seq);
     reportGameCommentClick('like_comment', game, liked ? 'like' : 'unlike');
-    updateItems(list => list.map(c => (c.id === comment.id ? { ...c, liked, likes: Math.max(0, c.likes + (liked ? 1 : -1)) } : c)));
+    updateItems(list => list.map(c => (c.id === comment.id ? { ...c, liked, likes: Math.max(0, c.likes + (liked ? 1 : -1)) } : c)), owner);
     const action = liked ? 'like' as const : 'unlike' as const;
-    if (source !== 'server' || comment.local || comment.sample) {
+    if (state.source !== 'server' || comment.local || comment.sample) {
       toggleLocalLike(comment.id, liked);
-      reportGameCommentResult(game, { action, outcome: 'local_only', comments_source: source, comment_kind: comment.type });
+      reportGameCommentResult(game, { action, outcome: 'local_only', comments_source: state.source, comment_kind: comment.type });
       return;
     }
+    // Only the latest like/unlike for a comment may settle its state; older responses are ignored.
+    const latest = () => likeSeqRef.current.get(comment.id) === seq;
     gameCommentsApi.like(comment.id, liked)
       .then(result => {
-        updateItems(list => list.map(c => (c.id === comment.id ? { ...c, liked: result.liked, likes: result.likes } : c)));
         reportGameCommentResult(game, { action, outcome: 'success', comments_source: 'server', comment_kind: comment.type });
+        if (latest()) updateItems(list => list.map(c => (c.id === comment.id ? { ...c, liked: result.liked, likes: result.likes } : c)), owner);
       })
       .catch(() => {
-        updateItems(list => list.map(c => (c.id === comment.id ? comment : c)));
         reportGameCommentResult(game, { action, outcome: 'failure', comments_source: 'server', comment_kind: comment.type });
+        if (latest()) updateItems(list => list.map(c => (c.id === comment.id ? { ...c, liked: comment.liked, likes: comment.likes } : c)), owner);
       });
   };
 
   const handleReport = (comment: GameComment) => {
+    if (!state) return;
     reportGameCommentClick('report_comment', game, comment.type);
-    if (source !== 'server' || comment.local || comment.sample) {
-      reportGameCommentResult(game, { action: 'report', outcome: 'local_only', comments_source: source, comment_kind: comment.type });
+    if (state.source !== 'server' || comment.local || comment.sample) {
+      reportGameCommentResult(game, { action: 'report', outcome: 'local_only', comments_source: state.source, comment_kind: comment.type });
       onNotify?.(t('Reporting opens when the comment service launches.'), 'info');
       return;
     }
@@ -261,24 +277,36 @@ export function GameCommentsPanel({
       });
   };
 
-  const handleReaction = (reaction: GameQuickReaction) => {
-    if (state?.myReactions?.includes(reaction)) return;
-    reportGameCommentClick('quick_reaction', game, reaction);
-    setState(prev => prev && {
-      ...prev,
-      myReactions: [...(prev.myReactions ?? []), reaction],
-      reactions: { ...prev.reactions, [reaction]: (prev.reactions[reaction] ?? 0) + 1 },
+  const applyReaction = (reaction: GameQuickReaction, step: 1 | -1, owner: string) => {
+    setState(prev => {
+      if (!prev || !isCurrent(owner)) return prev;
+      const mine = prev.myReactions ?? [];
+      return {
+        ...prev,
+        myReactions: step > 0 ? [...mine, reaction] : mine.filter(r => r !== reaction),
+        reactions: { ...prev.reactions, [reaction]: Math.max(0, (prev.reactions[reaction] ?? 0) + step) },
+      };
     });
-    if (source !== 'server') {
-      addLocalReaction(game.id, reaction);
-      reportGameCommentResult(game, { action: 'quick_reaction', outcome: 'local_only', comments_source: source, quick_reaction: reaction });
+  };
+
+  const handleReaction = (reaction: GameQuickReaction) => {
+    if (!state || state.myReactions?.includes(reaction)) return;
+    const owner = game.id;
+    reportGameCommentClick('quick_reaction', game, reaction);
+    applyReaction(reaction, 1, owner);
+    if (state.source !== 'server') {
+      addLocalReaction(owner, reaction);
+      reportGameCommentResult(game, { action: 'quick_reaction', outcome: 'local_only', comments_source: state.source, quick_reaction: reaction });
       return;
     }
-    gameCommentsApi.react(game.id, reaction)
+    gameCommentsApi.react(owner, reaction)
       .then(() => reportGameCommentResult(game, { action: 'quick_reaction', outcome: 'success', comments_source: 'server', quick_reaction: reaction }))
-      .catch(() => {
-        addLocalReaction(game.id, reaction);
-        reportGameCommentResult(game, { action: 'quick_reaction', outcome: 'failure', comments_source: 'server', quick_reaction: reaction });
+      .catch(error => {
+        // Roll back so the viewer can try again once signed in or the service recovers.
+        applyReaction(reaction, -1, owner);
+        const reason = toSubmitError(error);
+        reportGameCommentResult(game, { action: 'quick_reaction', outcome: reason, comments_source: 'server', quick_reaction: reaction });
+        if (reason === 'signin_required') onSignIn?.();
       });
   };
 
@@ -374,7 +402,7 @@ export function GameCommentsPanel({
         {loadError ? (
           <div className="om-gc-empty">
             <p>{t('Could not load comments.')}</p>
-            <Button variant="plain" type="button" className="om-gc-text-btn" onClick={load}>{t('Retry')}</Button>
+            <Button variant="plain" type="button" className="om-gc-text-btn" onClick={() => load()}>{t('Retry')}</Button>
           </div>
         ) : !state ? (
           <div className="om-gc-skeleton" aria-hidden="true"><span /><span /><span /></div>
@@ -461,10 +489,15 @@ export function GameCommentsPanel({
             </article>
           ))
         )}
+        {state?.nextCursor && !loadError && (
+          <Button variant="plain" type="button" className="om-gc-text-btn om-gc-more" onClick={() => load(state.nextCursor)}>
+            {t('Load more')}
+          </Button>
+        )}
       </div>
 
-      <footer className="om-gc-composer">
-        {locked ? (
+      <footer className="om-gc-composer" hidden={!ready}>
+        {!ready ? null : locked ? (
           <div className="om-gc-gate">
             <RemixIcon name="time-line" size={15} />
             <div>
