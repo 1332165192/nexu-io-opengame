@@ -11,6 +11,8 @@ import {
   type GameFeedPaneBridge,
 } from './ArtifactBrowserPane';
 import { bundledGames } from '../motion/game/gameCatalog';
+import { FEED_HIGH_INTENT_PLAY_MS } from '../motion/game/GameFeedStage';
+import { setMotionSignedIn } from '../motion/trackingContext';
 import { GAME_STUDIO_TAB_REGISTRY } from './GameStudioTopbar';
 import { resetGamePublishStore } from './gamePublish/gamePublishStore';
 
@@ -190,6 +192,7 @@ type RenderViewerOptions = {
   onCloseTab?: (tabId: string) => void;
   onAttachBrowserAnnotation?: (attachment: any, sendImmediately?: boolean) => void;
   onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<void>;
+  onUseGameInAgent?: (artifact: SuperAgentArtifact) => void;
   gameFeed?: GameFeedPaneBridge;
 };
 
@@ -248,6 +251,7 @@ async function renderViewer(
         onOpenInMotionStudio={noop}
         onOpenInAssets={noop}
         onOpenInBrandKit={noop}
+        onUseGameInAgent={merged?.onUseGameInAgent}
         gameFeed={merged?.gameFeed}
       />
     );
@@ -675,6 +679,72 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
       newTabSurprise!.click();
     });
     expect(onSurpriseMe).toHaveBeenCalledTimes(2);
+  });
+
+  it('threads signed-in account state through GameProjectArtifactView into GameFeedStage remix nudges', async () => {
+    const sample = bundledGames[0];
+    const bridge: GameFeedPaneBridge = {
+      currentGame: sample,
+      canGoPrevious: false,
+      totalPoolCount: 10,
+      transitionDirection: null,
+      cycledNotice: false,
+      onNextGame: vi.fn(),
+      onPreviousGame: vi.fn(),
+      onSurpriseMe: vi.fn(),
+    };
+    const artifact: SuperAgentArtifact = {
+      id: `game:${sample.id}`,
+      kind: 'game-project',
+      projectId: sample.id,
+      title: sample.title,
+      url: `/motion-api/games/${sample.id}/play/index.html`,
+      createdAt: 1000,
+      updatedAt: 1000,
+      presentedAt: 1000,
+    };
+
+    try {
+      vi.mocked(globalThis.fetch).mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/settings/account')) {
+          return new Response(JSON.stringify({ state: 'signed-in', email: 'player@example.com' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ games: [sample] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      });
+      setMotionSignedIn(undefined);
+      await renderViewer([artifact], artifact.id, { gameFeed: bridge, onUseGameInAgent: vi.fn() });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const iframe = container.querySelector<HTMLIFrameElement>(`iframe[title="${sample.title}"]`)!;
+      expect(iframe).not.toBeNull();
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent('message', {
+          source: iframe.contentWindow,
+          data: { type: 'opengame:startup', state: 'ready' },
+        }));
+        iframe.dispatchEvent(new Event('load'));
+        await Promise.resolve();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(FEED_HIGH_INTENT_PLAY_MS + 100);
+        await Promise.resolve();
+      });
+      const dotLabels = [...container.querySelectorAll<HTMLButtonElement>('.om-gf-nudge-dot')]
+        .map(dot => dot.getAttribute('aria-label'));
+      expect(dotLabels).toContain('1-Click Remix');
+      expect(dotLabels).not.toContain('1-Click Remix & Sign In');
+    } finally {
+      setMotionSignedIn(undefined);
+    }
   });
 });
 

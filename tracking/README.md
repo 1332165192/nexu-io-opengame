@@ -137,7 +137,7 @@ is reported only after the connector completes credential acceptance and the
 local account setup finishes; browser opening or approval alone is not success.
 Successful completion also reports the confirmed account ID as `amr_user_id`,
 so account counts can deduplicate across installations and join AMR account facts.
-For sign-in and export results, `diagnostics_version=1` identifies the reporting producer. Count sign-in failures with `outcome=failure`; both the app cancel action and the connector's browser cancellation receipt emit `cancelled`. Exit 130 alone is an interruption, not evidence of cancellation. `failed_stage` identifies the stage associated with `error_kind` independently of the last observed stage.
+For sign-in and export results, `diagnostics_version=1` identifies the reporting producer. Count sign-in failures with `outcome=failure`; the app cancel action, the connector's browser cancellation receipt, and an active service shutdown emit `cancelled` (`cancel_source` of `app`, `browser`, or `shutdown`). Exit 130 alone is an interruption, not evidence of cancellation. `failed_stage` identifies the stage associated with `error_kind` independently of the last observed stage.
 
 Export requests, worker results and Studio results are separate populations. Use `check_code` for the first failing rule or technical check, `verification_reason` for the observed failure mode, and `render_reason` for recognized renderer signatures. An absent optional diagnostic means the producer had no corresponding evidence. Source paths, command output and activation URLs are excluded.
 
@@ -721,6 +721,12 @@ Game detail openings report `surface_view` (`area=game_detail`, `element=detail`
 `regenerate_trailer`, `open_trailer_project`) paired with `game_action_result` (`start_trailer`, `regenerate_trailer`,
 `open_trailer_project`), and Assets game entries report `ui_click` (`page_name=assets`, `area=assets_library`,
 `element=open_game|view_all_games|open_game_studio`).
+
+The earnings news block inside Game info reports `surface_view` (`area=game_news`, `element=news`) once per game per page load when at
+least half of it is visible, with `news_item_count` and `news_sample` (sample placeholders shown with `?earnings=sample`).
+Opening a source link reports `ui_click` (`area=game_news`, `element=open_news_source`) with `news_item_id`, `position` and
+`news_source_type` (`primary`, `reported`, `estimate` or `sample`); Remix from that block reports `ui_click`
+(`area=game_news`, `element=remix_game`). Names, amounts, headlines and source URLs are never sent.
 
 The shared cloud-share popover (Design, Game and Super Agent artifacts) reports `ui_click`
 (`area=web_publish`, `element=open_publish`) when it opens and one `web_publish_result` per operation: `publish`,
