@@ -260,3 +260,11 @@ test('Studio can read which app opened the page even when usage reporting is off
   assert.deepEqual(await request('/motion-api/launch-host?context=' + crypto.randomUUID()).then(r => r.json()), { hostAgent: null });
   assert.deepEqual(await request('/motion-api/launch-host?context=not-a-token').then(r => r.json()), { hostAgent: null });
 }));
+
+test('every Studio page link keeps the page context; API and asset links do not', () => {
+  const origin = 'http://localhost:4173', token = crypto.randomUUID();
+  const tagged = (path: string) => new URL(previewTrackingContext({ previewUrl: origin + path }, origin, token).previewUrl).searchParams.get('tracking_context');
+  for (const path of ['/', '/editor/p1?session=s1&embed=1#project/p1', '/explore', '/agent?mode=game', '/settings/providers', '/sessions/s1']) assert.equal(tagged(path), token, path);
+  for (const path of ['/motion-api/games/g1/play/index.html', '/api/health', '/editor-assets/app.js']) assert.equal(tagged(path), null, path);
+  assert.equal(new URL(previewTrackingContext({ previewUrl: 'http://other.test/editor' }, origin, token).previewUrl).searchParams.get('tracking_context'), null);
+});

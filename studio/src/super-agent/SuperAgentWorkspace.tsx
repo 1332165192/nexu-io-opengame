@@ -747,7 +747,8 @@ export function SuperAgentWorkspace({
     const runnableHere = (engine: string | undefined) => (engine && preferred.runnableAgentIds.includes(engine) ? engine : undefined);
     const keptEngine = runnableHere(selection.engine);
     const autoEngine = userPickedEngineRef.current ? undefined
-      : runnableHere(agentDir?.default?.agent)
+      : runnableHere(pickDefaultAgent(agents, agentDir?.default ?? null, launchHostAgent ?? null)?.agent.id)
+        ?? runnableHere(agentDir?.default?.agent)
         ?? (launchHostAgent ? hostAppAgents[launchHostAgent]?.engines.find(engine => runnableHere(engine)) : undefined);
     const firstEngine = autoEngine ?? keptEngine ?? preferred.runnableAgentIds[0] ?? preferred.agents[0]?.id ?? selection.engine;
     setSelection({
@@ -756,7 +757,7 @@ export function SuperAgentWorkspace({
       model: 'default',
       reasoning: 'default',
     });
-  }, [runtimesDir, activeChat, selection.runtimeId, selection.engine, launchHostAgent, agentDir]);
+  }, [runtimesDir, activeChat, selection.runtimeId, selection.engine, launchHostAgent, agentDir, agents]);
 
   useEffect(() => {
     if (!active) {
@@ -2040,13 +2041,20 @@ export function SuperAgentWorkspace({
     const { payload } = pendingAutoSend;
     const existingChatId = payload.existingChatId;
     if (!existingChatId && !agentsLoaded) return;
+    // The default-Agent effect may have just queued a new engine in this same commit; send once it lands.
+    const desiredEngine = !userPickedEngineRef.current && !activeChat && launchHostAgent !== undefined
+      && (!selection.runtimeId || selection.runtimeId === LOCAL_DIRECT_RUNTIME_ID)
+      ? pickDefaultAgent(agents, agentDir?.default ?? null, launchHostAgent)?.agent.id
+      : undefined;
+    const awaitingDefaultEngine = Boolean(desiredEngine && desiredEngine !== selection.engine);
     const needsAgentSync = !existingChatId && agentStatus.ready && Boolean(
       (!lastDefaultKeyRef.current
         && !userPickedEngineRef.current
         && agentDir
         && ((agentDir.default && agents.some(item => item.id === agentDir.default!.agent))
           || (!activeChat && agents.some(item => item.installed && item.auth !== 'signed-out'))))
-      || (launchHostAgent === undefined && !userPickedEngineRef.current && !activeChat),
+      || (launchHostAgent === undefined && !userPickedEngineRef.current && !activeChat)
+      || awaitingDefaultEngine,
     );
     const needsRuntimeSync = !existingChatId && agentStatus.ready && Boolean(
       runtimesDir

@@ -1,3 +1,5 @@
+import { isSpaRoutePath } from '../shared/spa-routes.ts';
+
 export const hostAgents = [
   'codex', 'claude', 'deepseek', 'cursor', 'opencode', 'gemini', 'workbuddy', 'chatgpt',
   'antigravity', 'hermes', 'qoder', 'trae', 'copilot',
@@ -112,12 +114,9 @@ export function previewTrackingContext(value: any, origin: string, token: string
         const url = new URL(child);
         if (
           url.origin === origin
-          && (
-            url.pathname === '/'
-            || url.pathname.startsWith('/sessions/')
-            || url.pathname === '/settings'
-            || url.pathname.startsWith('/settings/')
-          )
+          // Any Studio page (editor, Explore, Super Agent, Settings, ...) keeps the page context so
+          // Studio can attribute it and preselect the launching app's Agent; API and asset URLs do not.
+          && (url.pathname.startsWith('/sessions/') || isSpaRoutePath(url.pathname))
         ) {
           url.searchParams.set('tracking_context', token); return [key, url.href];
         }
