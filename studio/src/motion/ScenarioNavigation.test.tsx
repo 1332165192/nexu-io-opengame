@@ -114,15 +114,27 @@ it('opens Super Agent creation modes and launches game creation from the navigat
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 });
 
-it('places Workflows right after Super Agent without a badge, opens scene tabs over all 5 workflow cards and recent runs', async () => {
+it('opens Generate assets as soon as the pointer enters its top navigation trigger', async () => {
+  await renderNav();
+  const trigger = container.querySelector<HTMLButtonElement>('.om-generation-nav-link')!;
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  await act(async () => trigger.dispatchEvent(new MouseEvent('mouseenter', { composed: true })));
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  expect(document.querySelector('.om-generation-menu')?.textContent).toContain('Generate video');
+});
+
+it('places Workflows after Studios without a badge and opens its scenes and recent runs', async () => {
   const props = await renderNav();
   const slots = [...container.querySelectorAll<HTMLElement>('.om-creative-strip > [data-nav-slot]')];
   const labels = slots.map(slot => {
-    const btn = slot.querySelector<HTMLButtonElement>('button:not([aria-expanded])');
+    const btn = slot.querySelector<HTMLButtonElement>('button:not([aria-expanded]), .om-generation-nav-link');
     return btn?.getAttribute('aria-label') ?? btn?.textContent?.trim();
   });
-  expect(labels.slice(0, 7)).toEqual(['Explore', 'Image', 'Video', 'Audio', 'MCP', 'Super Agent', 'Workflows']);
-  const workflowsSlot = slots[labels.indexOf('Workflows')];
+  expect(labels.slice(0, 5)).toEqual(['Explore', 'Game Studio', 'Generate assets', 'Super Agent', 'MCP']);
+  expect(labels.at(-1)).toBe('Workflows');
+  const workflowsSlot = slots.at(-1)!;
+  expect(workflowsSlot.previousElementSibling?.querySelector('button')?.getAttribute('aria-label')).toBe('Studios');
+  expect(workflowsSlot.nextElementSibling).toBeNull();
 
   const workflowsBtn = workflowsSlot.querySelector<HTMLButtonElement>('button[aria-label="Workflows"]')!;
   expect(workflowsBtn.querySelector('[data-nav-badge]')).toBeNull();
@@ -183,7 +195,7 @@ it('sets aria-current="page" on Workflows for hub and active scenario routes, an
   expect(document.querySelector('[data-scenario-tile="black-friday"]')?.getAttribute('aria-current')).toBeNull();
 });
 
-it('moves Workflows into the More Studio overflow panel on narrow widths and keeps hub navigation working', async () => {
+it('keeps Explore and Game Studio visible on narrow widths and places Workflows last in Studios', async () => {
   const resizeCallbacks: ResizeObserverCallback[] = [];
   vi.stubGlobal(
     'ResizeObserver',
@@ -197,7 +209,7 @@ it('moves Workflows into the More Studio overflow panel on narrow widths and kee
   );
   const originalRect = HTMLElement.prototype.getBoundingClientRect;
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    if (this.hasAttribute('data-nav-slot') || this.querySelector?.('button')?.textContent === 'More Studio') {
+    if (this.hasAttribute('data-nav-slot') || this.querySelector?.('button')?.textContent === 'Studios') {
       return { width: 120, height: 32, top: 0, left: 0, right: 120, bottom: 32, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
     }
     return originalRect.call(this);
@@ -205,23 +217,27 @@ it('moves Workflows into the More Studio overflow panel on narrow widths and kee
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
     configurable: true,
     get() {
-      if (this.classList?.contains('om-creative-navigation')) return 245;
+      if (this.classList?.contains('om-creative-navigation')) return 370;
       return 0;
     },
   });
 
   const props = await renderNav();
   const slots = [...container.querySelectorAll<HTMLElement>('.om-creative-strip > [data-nav-slot]')];
-  // With 245px available and 120px per slot + 120px More trigger, only slot 0 (Explore) stays visible; slot 1 (Workflows) overflows.
-  expect(slots[0].hasAttribute('data-stowed')).toBe(false);
-  expect(slots[1].hasAttribute('data-stowed')).toBe(true);
+  const visibleSlots = slots.filter(slot => !slot.hasAttribute('data-stowed'));
+  expect(visibleSlots.map(slot => slot.querySelector('button')?.getAttribute('aria-label'))).toEqual(['Explore', 'Game Studio']);
+  const gameButton = visibleSlots[1].querySelector<HTMLButtonElement>('button[aria-label="Game Studio"]')!;
+  await act(async () => gameButton.click());
+  expect(props.onChooseStudio).toHaveBeenCalledWith(expect.objectContaining({ id: 'game' }));
 
-  const moreBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.trim() === 'More Studio')!;
-  await act(async () => moreBtn.click());
-  const overflowTools = document.querySelector<HTMLElement>('.om-nav-more-tools')!;
-  expect(overflowTools).not.toBeNull();
-  const overflowWorkflows = overflowTools.querySelector<HTMLButtonElement>('button[aria-label="Workflows"]')!;
+  const moreBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.trim() === 'Studios')!;
+  expect(moreBtn.getAttribute('aria-expanded')).toBe('false');
+  await act(async () => moreBtn.dispatchEvent(new MouseEvent('mouseenter', { composed: true })));
+  expect(moreBtn.getAttribute('aria-expanded')).toBe('true');
+  const overflow = document.querySelector<HTMLElement>('.om-nav-more-panel')!;
+  const overflowWorkflows = overflow.querySelector<HTMLButtonElement>('.om-nav-more-tail button[aria-label="Workflows"]')!;
   expect(overflowWorkflows).not.toBeNull();
+  expect(overflow.lastElementChild?.contains(overflowWorkflows)).toBe(true);
   await act(async () => overflowWorkflows.click());
   expect(props.onOpenScenarioHub).toHaveBeenCalledOnce();
 });
@@ -257,13 +273,15 @@ it('deduplicates recent runs per sub-workflow and caps the mega-menu recent stri
 function studioSlotLabels() {
   const slots = [...container.querySelectorAll<HTMLElement>('.om-creative-strip > [data-nav-slot]')];
   const start = slots.findIndex(slot => slot.hasAttribute('data-studio-start'));
-  return slots.slice(start).map(slot => slot.querySelector<HTMLButtonElement>('button')?.getAttribute('aria-label'));
+  return slots.slice(start).filter(slot => !slot.hasAttribute('data-nav-tail')).map(slot => slot.querySelector<HTMLButtonElement>('button')?.getAttribute('aria-label'));
 }
 
-it('leads the studio group with Game Studio then Motion Studio and keeps every other studio after them', async () => {
+it('places Game Studio after Explore and Design Studio at the start of the studio group', async () => {
   await renderNav();
+  const slots = [...container.querySelectorAll('.om-creative-strip > [data-nav-slot]')];
+  expect(slots.slice(0, 2).map(slot => slot.querySelector('button')?.getAttribute('aria-label'))).toEqual(['Explore', 'Game Studio']);
   const labels = studioSlotLabels();
-  expect(labels.slice(0, 3)).toEqual(['Game Studio', 'Motion Studio', 'Design Studio']);
-  expect(labels.filter(label => label === 'Game Studio' || label === 'Motion Studio')).toHaveLength(2);
+  expect(labels.slice(0, 2)).toEqual(['Design Studio', 'Motion Studio']);
+  expect(labels).not.toContain('Game Studio');
   expect(labels).toContain('Cinema Studio');
 });

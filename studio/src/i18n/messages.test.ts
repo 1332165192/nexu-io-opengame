@@ -38,7 +38,8 @@ describe('editor language resources', () => {
         const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort();
         expect(placeholders(translation), `${locale}: ${message}`).toEqual(placeholders(message));
       }
-      for (const label of [...creativeStudios.map(studio => studio.title), 'More Studio']) {
+      expect(translate(locale, 'Studios'), locale).toBe(entries.Studios);
+      for (const { title: label } of creativeStudios) {
         const translated = translate(locale, label);
         expect(translated.trim(), `${locale}: ${label}`).not.toBe('');
         expect(translated, `${locale}: ${label}`).not.toBe(label);

@@ -459,7 +459,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const openPage = (target: 'explore' | 'mcp' | 'agent', client?: McpClient, example?: string) => {
     if (target === 'explore') { openHome(); return; }
     if (target === 'agent') {
-      navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', settings: null, templates: false, template: null });
+      navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: null, settings: null, templates: false, template: null });
       setAgentHomeVisit(visit => visit + 1);
       return;
     }

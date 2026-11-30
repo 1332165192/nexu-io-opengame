@@ -1,21 +1,16 @@
+import { ScrollArea } from '@base-ui/react/scroll-area';
 import { McpClientAvatar } from './McpClientAvatar';
 import { Button } from 'open-design-ui/button';
 import type { CreativeStudio, MediaStudio, TechniqueStudio } from '../../../shared/studio-catalog';
 import { useLayoutEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { Model, Modality } from '../../../shared/gateway';
+import type { Modality } from '../../../shared/gateway';
 import { Popover } from '../components/ui/Popover';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
-import { creativeStudios, studioIconTone, mediaLabels, modelDestination, sceneDestination, scenesForStudio, supportsScene, type StudioDestination } from './creativeStudios';
+import { creativeStudios, sceneDestination, scenesForStudio, type StudioDestination } from './creativeStudios';
 import { mcpClients, supportsLocalConnection, type McpClient } from './mcpClients';
-import { useMediaCatalog } from './useMediaCatalog';
-import speakerStudio from './scene-art/speaker-studio.webp';
-import { imageScene, menuFamilies, withOpenDesignModels } from './imageMenuModels';
-import { ImageMegaMenu, ModelMenuColumn } from './ImageMegaMenu';
-import { VideoMegaMenu } from './VideoMegaMenu';
-import { sceneExamples } from './sceneShowcase';
+import { MediaGenerationMenu } from './MediaGenerationMenu';
 import { destinationTarget, reportCreativeClick, type CreativePage, type CreativeTarget } from './exploreTracking';
-import { AudioNavMenu } from './AudioNavMenu';
 import type { SoundTabId } from './soundTabs';
 import type { ScenarioId } from '../../../shared/scenarios';
 import { ScenarioMegaMenu } from './ScenarioMegaMenu';
@@ -23,12 +18,9 @@ import { prefetchStudioTarget } from '../router/routePrefetch';
 import { SuperAgentNavMenu } from './SuperAgentNavMenu';
 import type { SuperAgentRouteMode } from './workspacePageRouting';
 
-// The top navigation leads with Game Studio, then Motion Studio; the shared catalog order used by Explore, search and MCP is unchanged.
-const navLeadStudios: readonly string[] = ['game', 'motion'];
-const navStudios = [
-  ...navLeadStudios.flatMap(id => creativeStudios.filter(studio => studio.id === id)),
-  ...creativeStudios.filter(studio => !navLeadStudios.includes(studio.id)),
-];
+const gameStudio = creativeStudios.find(studio => studio.id === 'game')!;
+const navStudios = creativeStudios.filter(studio => studio.id !== 'game');
+const headerHoverDelay = 0;
 
 export type CreativeNavigationProps = {
   onChooseStudio: (studio: CreativeStudio, kind?: Modality) => void;
@@ -50,64 +42,24 @@ export type CreativeNavigationProps = {
   trackingPage: CreativePage;
 };
 
-function MediaChoices({ studio, destination, onNavigate, onSelectModel, catalog }: { destination: StudioDestination | null; onNavigate: (destination: StudioDestination) => void; onSelectModel: (target: StudioDestination) => void; catalog?: ReturnType<typeof useMediaCatalog>['catalog']; studio: MediaStudio }) {
-  const { t } = useI18n();
-  const kind = studio.primaryModality;
-  const scenes = scenesForStudio(studio);
-  const pinned = catalog?.models.find(model => model.id === destination?.model);
-  const landingDestination = destination?.landing ? destination : null;
-  const families = catalog ? menuFamilies(withOpenDesignModels(catalog.models, catalog.status.providers).filter(model => model.modality === kind && scenes.some(scene => supportsScene(model, scene))), catalog.status.providers) : [];
-  return <div className="om-media-mega">
-    <div className="om-media-menu-grid om-media-mega-entries">
-      {scenes.map(scene => {
-        const example = sceneExamples[scene.id][0];
-        return <Button variant="plain" key={scene.id} className="om-scene-tile" aria-current={destination?.landing && destination.scene.id === scene.id ? 'page' : undefined}
-          onClick={() => onNavigate(sceneDestination(scene, landingDestination, pinned && supportsScene(pinned, scene) ? pinned.id : null))}>
-          {scene.id === 'text-to-image' ? (
-            <span className="om-scene-tile-art om-media-demo om-image-demo" aria-hidden="true">
-              <span className="om-media-demo-frame">
-                <img src={example.poster} alt="" />
-                <span className="om-image-demo-input">
-                  <span className="om-image-demo-lines"><i /><i /><i /></span>
-                  <span className="om-image-demo-send">↑</span>
-                </span>
-              </span>
-            </span>
-          ) : scene.id === 'image-edit' ? (
-            <span className="om-scene-tile-art om-media-demo om-edit-demo" aria-hidden="true">
-              <span className="om-media-demo-frame">
-                <img src={speakerStudio} alt="" />
-                <img className="om-edit-demo-result" src={example.poster} alt="" />
-              </span>
-            </span>
-          ) : (
-            <span className="om-scene-tile-art"><img src={example.poster} alt="" style={{ objectPosition: example.posterPosition }} /></span>
-          )}
-          <strong>{t(scene.label)}</strong>
-        </Button>;
-      })}
-    </div>
-    <div className="om-media-mega-columns" data-single>
-      <ModelMenuColumn families={families}
-        onOpen={model => onSelectModel(modelDestination(model, landingDestination))} />
-    </div>
-  </div>;
-}
+type HeaderMenu = 'agent' | 'generate' | 'mcp' | 'workflows';
+type HeaderEntry = Exclude<HeaderMenu, 'workflows'> | 'explore' | 'game';
 
 export function CreativeNavigation({ specialty, onChooseStudio, destination, soundTab, motionActive, designActive, cinemaActive, scenarioActive, onOpenScenario, onOpenScenarioHub, onNavigate, onNavigateSound, currentPage, onOpenPage, onOpenAgentStart, overflowActions, trackingPage }: CreativeNavigationProps & { overflowActions?: (close: () => void) => ReactNode }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState<Modality | 'mcp' | 'workflows' | 'agent' | null>(null);
+  const [open, setOpen] = useState<HeaderMenu | null>(null);
   const [popupHost, setPopupHost] = useState<HTMLElement>();
   const navId = useId();
   const rail = useRef<HTMLElement>(null);
-  const catalog = useMediaCatalog(open === 'image' || open === 'video' || open === 'audio', open === 'image' || open === 'video');
   const trackPage = trackingPage;
   const track = (element: Parameters<typeof reportCreativeClick>[2], target: CreativeTarget) => reportCreativeClick(trackPage, 'creative_nav', element, target);
 
   const [visibleCount, setVisibleCount] = useState(Infinity);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [workflowsVisible, setWorkflowsVisible] = useState(true);
   const strip = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLDivElement>(null);
+  const workflows = useRef<HTMLDivElement>(null);
   const hasWorkflows = Boolean(onOpenScenario && onOpenScenarioHub);
 
   const choose = (action: () => void) => {
@@ -120,73 +72,44 @@ export function CreativeNavigation({ specialty, onChooseStudio, destination, sou
     setMoreOpen(false);
     action();
   };
-  const menuDestinations = [
-    ...creativeStudios.filter((studio): studio is MediaStudio => studio.surface === 'media').map(studio => {
-      const kind = studio.primaryModality;
-      const label = t(mediaLabels[kind]);
-      const studioSceneList = scenesForStudio(studio);
-      const isCurrent = kind === 'audio'
-        ? destination?.scene.modality === 'audio' && Boolean(destination.mediaTab || destination.landing)
-        : Boolean(destination?.landing && destination.studio.id === studio.id);
-      return { id: kind, studio, label, current: isCurrent ? 'location' as const : undefined,
-        menuLabel: label + ' · ' + t('Scenes'), onActivate: () => {
-          if (kind === 'audio') {
-            onChooseStudio(studio, kind);
-            return;
-          }
-          const sameModality = destination?.studio.id === studio.id && destination.scene.modality === kind;
-          const scene = sameModality ? destination.scene : studioSceneList.find(item => item.modality === kind) ?? studioSceneList[0];
-          const model = sameModality ? destination.model : null;
-          onNavigate(sceneDestination(scene, null, model));
-        } };
-    }),
-    { id: 'mcp' as const, studio: null, label: 'MCP', current: currentPage === 'mcp' ? 'page' as const : undefined,
-      menuLabel: 'Generate with Open Design MCP', onActivate: () => onOpenPage('mcp') },
-    ...(hasWorkflows ? [{
-      id: 'workflows' as const,
-      studio: null,
-      label: t('Workflows'),
-      current: scenarioActive ? 'page' as const : undefined,
-      menuLabel: t('Workflows') + ' · ' + t('Topics, campaigns and roles'),
-      onActivate: () => onOpenScenarioHub!(),
-    }] : []),
-  ];
-  // Order: Explore, the media menus and MCP, Super Agent, then Workflows, then the studios.
-  const splitStart = 1;
-  const mediaCount = menuDestinations.length - (hasWorkflows ? 1 : 0);
-  const agentIndex = splitStart + mediaCount;
-  const workflowsIndex = hasWorkflows ? agentIndex + 1 : -1;
-  const studioStart = agentIndex + 1 + (hasWorkflows ? 1 : 0);
-  const destinationAt = (index: number) => menuDestinations[index === workflowsIndex ? menuDestinations.length - 1 : index - splitStart];
-  const indexOfDestination = (id: string) => id === 'workflows' ? workflowsIndex : splitStart + menuDestinations.findIndex(entry => entry.id === id);
+  const headerEntries: HeaderEntry[] = ['explore', 'game', 'generate', 'agent', 'mcp'];
+  const studioStart = headerEntries.length;
   const count = studioStart + navStudios.length;
-  const hasMore = visibleCount < count || Boolean(overflowActions);
+  const workflowsInOverflow = hasWorkflows && !workflowsVisible;
+  const hasOverflowActions = Boolean(overflowActions);
+  const hasMore = visibleCount < count || workflowsInOverflow || hasOverflowActions;
 
   useLayoutEffect(() => {
     const viewport = rail.current!;
     const row = strip.current!;
     const trigger = more.current!;
     setPopupHost(viewport.closest<HTMLElement>('dialog, [data-feedback-modal]') ?? undefined);
-    const items = Array.from(row.querySelectorAll<HTMLElement>(':scope > [data-nav-slot]'));
+    const workflowSlot = workflows.current;
+    const items = Array.from(row.querySelectorAll<HTMLElement>(':scope > [data-nav-slot]:not([data-nav-tail])'));
     const update = () => {
       const available = viewport.clientWidth;
       if (!available) return;
       const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
       const widths = items.map(item => item.getBoundingClientRect().width);
-      // Keep only the first three studios (Game, Motion, Design) in the primary row; place the rest under More.
-      const maxVisible = Math.min(widths.length, studioStart + 3);
+      // Design and Motion can join the primary row after the main navigation.
+      const maxVisible = Math.min(widths.length, studioStart + 2);
       const total = widths.slice(0, maxVisible).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, maxVisible - 1);
       let nextCount = maxVisible;
-      if (maxVisible < widths.length || total > available) {
+      let used = total;
+      if (maxVisible < widths.length || hasOverflowActions || total > available) {
         const compact = getComputedStyle(row).getPropertyValue('--compact-nav').trim() === '1';
         const limit = compact ? Math.min(4, maxVisible) : maxVisible;
-        let used = trigger.getBoundingClientRect().width;
+        used = trigger.getBoundingClientRect().width;
         nextCount = 0;
         while (nextCount < limit && used + gap + widths[nextCount] <= available) {
           used += gap + widths[nextCount++];
         }
       }
       setVisibleCount(nextCount);
+      // Workflows takes the final slot once the higher-priority links fit.
+      if (workflowSlot) {
+        setWorkflowsVisible(nextCount === maxVisible && used + gap + workflowSlot.getBoundingClientRect().width <= available);
+      }
     };
     update();
     let frame: number | null = null;
@@ -199,110 +122,155 @@ export function CreativeNavigation({ specialty, onChooseStudio, destination, sou
     };
     const observer = new ResizeObserver(scheduleUpdate);
     [viewport, trigger, ...items].forEach(element => observer.observe(element));
+    if (workflowSlot) observer.observe(workflowSlot);
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [studioStart]);
+  }, [studioStart, hasWorkflows, hasOverflowActions]);
 
   useLayoutEffect(() => {
     setOpen(null);
     if (!hasMore) setMoreOpen(false);
-  }, [visibleCount, hasMore]);
+  }, [visibleCount, hasMore, workflowsInOverflow]);
 
-  function splitItem(index: number, inPanel: boolean) {
-    const { id, studio, label, current, menuLabel, onActivate } = destinationAt(index);
-    const expanded = open === id && (index >= visibleCount) === inPanel;
+  function menuOpenChange(menu: HeaderMenu, value: boolean, inPanel: boolean) {
+    if (value && !inPanel) setMoreOpen(false);
+    setOpen(previous => value ? menu : previous === menu ? null : previous);
+  }
+
+  function splitItem(id: 'mcp' | 'workflows', expanded: boolean, inPanel: boolean) {
+    const isMcp = id === 'mcp';
+    const label = isMcp ? 'MCP' : t('Workflows');
+    const menuLabel = isMcp ? 'Generate with Open Design MCP' : label + ' · ' + t('Topics, campaigns and roles');
+    const current = isMcp ? currentPage === 'mcp' : Boolean(scenarioActive);
     const where = { navTarget: id, inOverflow: inPanel };
-    const selectScene = (next: StudioDestination) => {
-      track('select_scene', { ...where, ...destinationTarget(next) });
-      choose(() => onNavigate(next));
+    const activate = () => {
+      track(isMcp ? 'nav_mcp' : 'nav_studio', where);
+      choose(isMcp ? () => onOpenPage('mcp') : () => onOpenScenarioHub?.());
     };
-    return <div className="om-nav-row om-creative-split" data-active={Boolean(current)}>
-          <Popover container={popupHost} modal={false} openOnHover={!inPanel} open={expanded}
-            onOpenChange={value => {
-              if (value) prefetchStudioTarget(id);
-              if (value && !inPanel) setMoreOpen(false);
-              setOpen(previous => value ? id : previous === id ? null : previous);
-            }}
-            aria-label={menuLabel} align="start" className={id === 'mcp' ? 'om-selection-panel om-creative-client-menu' : `om-selection-panel om-creative-menu om-creative-mega om-creative-menu-${id}`}
-            primaryAction={<Button variant="plain" className="om-nav-item om-nav-row-link" aria-label={id === 'workflows' ? label : undefined} aria-current={current} onPointerEnter={() => prefetchStudioTarget(id)} onPointerDown={() => prefetchStudioTarget(id)} onFocus={() => prefetchStudioTarget(id)} onClick={() => { track(id === 'mcp' ? 'nav_mcp' : id === 'workflows' ? 'nav_studio' : 'nav_media', where); choose(onActivate); }}>{label}</Button>}
-            trigger={<Button variant="plain" className="om-nav-item om-nav-row-action" aria-label={menuLabel} aria-expanded={expanded}><RemixIcon name="arrow-down-s-line" size={12} /></Button>}>
-            {id === 'mcp' ? <>
-              <h2 lang="en">{menuLabel}</h2>
-              <div className="om-mcp-client-grid">
-                {mcpClients.filter(supportsLocalConnection).map(client => <Button variant="plain" className="om-nav-item" key={client.id} onClick={() => { track('select_client', { ...where, client: client.id }); choose(() => onOpenPage('mcp', client.id)); }}>
-                  <McpClientAvatar client={client} /><span>{t(client.name)}</span>
-                </Button>)}
-              </div>
-            </> : id === 'workflows' ? (onOpenScenario && onOpenScenarioHub && (
-              <ScenarioMegaMenu
-                activeScenarioId={scenarioActive ?? null}
-                onSelect={(scenarioId, runId) => {
-                  track('select_scene', { ...where, studio: scenarioId });
-                  choose(() => onOpenScenario(scenarioId, runId));
-                }}
-                onOpenHub={() => {
-                  track('nav_studio', where);
-                  choose(() => onOpenScenarioHub());
-                }}
-              />
-            )) : studio && (id === 'audio'
-              ? <AudioNavMenu destination={destination} activeSoundTab={soundTab} catalog={catalog.catalog} failed={catalog.failed}
-                  onSelect={(next, nextSoundTab, source) => {
-                    track(source === 'model' ? 'select_model' : 'select_scene', { ...where, ...destinationTarget(next) });
-                    choose(() => (onNavigateSound ? onNavigateSound(next, nextSoundTab) : onNavigate(next)));
-                  }} />
-              : id === 'image'
-                ? <ImageMegaMenu catalog={catalog.catalog} destination={destination} onNavigate={selectScene} />
-                : id === 'video'
-                  ? <VideoMegaMenu catalog={catalog.catalog} destination={destination} onNavigate={selectScene} />
-                  : <MediaChoices catalog={catalog.catalog} studio={studio} destination={destination} onNavigate={selectScene}
-                    onSelectModel={next => { track('select_model', { ...where, ...destinationTarget(next) }); choose(() => onNavigate(next)); }} />)}
-          </Popover>
-        </div>;
+    return <div className="om-nav-row om-creative-split" data-active={current}>
+      <Popover container={popupHost} modal={false} openOnHover={!inPanel} hoverDelay={headerHoverDelay} open={expanded}
+        onOpenChange={value => {
+          if (value) prefetchStudioTarget(id);
+          menuOpenChange(id, value, inPanel);
+        }}
+        aria-label={menuLabel} align="start"
+        className={isMcp ? 'om-selection-panel om-creative-client-menu' : 'om-selection-panel om-creative-menu om-creative-mega om-creative-menu-workflows'}
+        primaryAction={<Button variant="plain" className="om-nav-item om-nav-row-link" aria-label={isMcp ? undefined : label}
+          aria-current={current ? 'page' : undefined} onPointerEnter={() => prefetchStudioTarget(id)}
+          onPointerDown={() => prefetchStudioTarget(id)} onFocus={() => prefetchStudioTarget(id)} onClick={activate}>{label}</Button>}
+        trigger={<Button variant="plain" className="om-nav-item om-nav-row-action" aria-label={menuLabel} aria-expanded={expanded}><RemixIcon name="arrow-down-s-line" size={12} /></Button>}>
+        {isMcp ? <>
+          <h2 lang="en">{menuLabel}</h2>
+          <div className="om-mcp-client-grid">
+            {mcpClients.filter(supportsLocalConnection).map(client => <Button variant="plain" className="om-nav-item" key={client.id}
+              onClick={() => { track('select_client', { ...where, client: client.id }); choose(() => onOpenPage('mcp', client.id)); }}>
+              <McpClientAvatar client={client} /><span>{t(client.name)}</span>
+            </Button>)}
+          </div>
+        </> : onOpenScenario && onOpenScenarioHub && <ScenarioMegaMenu
+          activeScenarioId={scenarioActive ?? null}
+          onSelect={(scenarioId, runId) => {
+            track('select_scene', { ...where, studio: scenarioId });
+            choose(() => onOpenScenario(scenarioId, runId));
+          }}
+          onOpenHub={activate}
+        />}
+      </Popover>
+    </div>;
+  }
+
+  function generationItem(expanded: boolean, inPanel: boolean) {
+    const label = t('Generate assets');
+    const current = destination?.landing || destination?.mediaTab;
+    const generate = (studio: MediaStudio) => {
+      const kind = studio.primaryModality;
+      track('nav_media', { navTarget: kind, inOverflow: inPanel });
+      choose(() => {
+        if (kind === 'audio') {
+          onChooseStudio(studio, kind);
+          return;
+        }
+        const sameModality = destination?.studio.id === studio.id && destination.scene.modality === kind;
+        const scenes = scenesForStudio(studio);
+        const scene = sameModality ? destination.scene : scenes.find(item => item.modality === kind) ?? scenes[0];
+        onNavigate(sceneDestination(scene, null, sameModality ? destination.model : null));
+      });
+    };
+    return <Popover container={popupHost} modal={false} align="start" open={expanded} openOnHover={!inPanel} hoverDelay={headerHoverDelay}
+      initialFocus={openType => openType === 'keyboard'}
+      onOpenChange={value => menuOpenChange('generate', value, inPanel)}
+      aria-label={label} className="om-selection-panel om-creative-menu om-generation-menu"
+      trigger={<Button variant="plain" className="om-nav-item om-generation-nav-link" aria-label={label} aria-current={current ? 'location' : undefined}>
+        {label}<RemixIcon name="arrow-down-s-line" size={14} />
+      </Button>}>
+      <ScrollArea.Root className="om-generation-scroll-area">
+        <ScrollArea.Viewport className="om-generation-scroll-viewport">
+          <ScrollArea.Content style={{ minWidth: 0 }}>
+            <MediaGenerationMenu destination={destination} soundTab={soundTab} onGenerate={generate} onSelect={(next, source, tab) => {
+              const kind = next.scene.modality;
+              track(source === 'model' ? 'select_model' : 'select_scene', { navTarget: kind, inOverflow: inPanel, ...destinationTarget(next) });
+              choose(() => (kind === 'audio' && onNavigateSound ? onNavigateSound(next, tab) : onNavigate(next)));
+            }} />
+          </ScrollArea.Content>
+        </ScrollArea.Viewport>
+        <ScrollArea.Scrollbar className="om-generation-scrollbar" aria-hidden="true">
+          <ScrollArea.Thumb className="om-generation-scrollbar-thumb" />
+        </ScrollArea.Scrollbar>
+      </ScrollArea.Root>
+    </Popover>;
   }
 
   function item(index: number, inPanel = false) {
-    if (index === 0) return <Button variant="plain" className="om-nav-item om-explore-link" aria-label={t('Explore')} title={t('Explore')}
+    const entry = headerEntries[index];
+    const expanded = open === entry && (index >= visibleCount) === inPanel;
+    if (entry === 'explore') return <Button variant="plain" className="om-nav-item om-explore-link" aria-label={t('Explore')} title={t('Explore')}
       aria-current={currentPage === 'explore' ? 'page' : undefined} onPointerEnter={() => prefetchStudioTarget('explore')} onPointerDown={() => prefetchStudioTarget('explore')} onFocus={() => prefetchStudioTarget('explore')} onClick={() => { track('nav_explore', { navTarget: 'explore', inOverflow: inPanel }); choose(() => onOpenPage('explore')); }}>
       <RemixIcon name="global-line" size={17} /><span>{t('Explore')}</span>
     </Button>;
-    if (index < agentIndex || index === workflowsIndex) return splitItem(index, inPanel);
-    if (index === agentIndex) {
-      const expanded = open === 'agent' && (index >= visibleCount) === inPanel;
+    if (entry === 'game') return studioItem(gameStudio, inPanel);
+    if (entry === 'generate') return generationItem(expanded, inPanel);
+    if (entry === 'mcp') return splitItem(entry, expanded, inPanel);
+    if (entry === 'agent') {
       const menuLabel = t('Super Agent') + ' · ' + t('Features');
       return <div className="om-nav-row om-creative-split" data-active={currentPage === 'agent'}>
-        <Popover container={popupHost} modal={false} open={expanded} openOnHover={!inPanel}
-          onOpenChange={value => {
-            if (value && !inPanel) setMoreOpen(false);
-            setOpen(previous => value ? 'agent' : previous === 'agent' ? null : previous);
-          }}
+        <Popover container={popupHost} modal={false} open={expanded} openOnHover={!inPanel} hoverDelay={headerHoverDelay}
+          onOpenChange={value => menuOpenChange('agent', value, inPanel)}
           aria-label={menuLabel} align={inPanel ? 'start' : 'center'}
           className="om-selection-panel om-creative-menu om-creative-mega om-creative-menu-agent"
           primaryAction={<Button variant="plain" type="button" className="om-nav-item om-nav-row-link om-super-agent-nav-link" aria-label={t('Super Agent')}
             aria-current={currentPage === 'agent' ? 'page' : undefined} onPointerEnter={() => prefetchStudioTarget('agent')} onPointerDown={() => prefetchStudioTarget('agent')} onFocus={() => prefetchStudioTarget('agent')} onClick={() => choose(() => onOpenPage('agent'))}>
-            <RemixIcon name="sparkling-fill" size={14} /><span>{t('Super Agent')}</span>
+            {t('Super Agent')}
           </Button>}
           trigger={<Button variant="plain" type="button" className="om-nav-item om-nav-row-action" aria-label={menuLabel} aria-expanded={expanded}><RemixIcon name="arrow-down-s-line" size={12} /></Button>}>
           <SuperAgentNavMenu onSelect={mode => choose(() => onOpenAgentStart(mode))} />
         </Popover>
       </div>;
     }
-    const studio = navStudios[index - studioStart];
+    return studioItem(navStudios[index - studioStart], inPanel);
+  }
+
+  function studioItem(studio: CreativeStudio, inPanel: boolean) {
     const isCurrent = studio.surface === 'editor' ? motionActive
       : (studio.id === 'design' && Boolean(designActive)) || (studio.id === 'cinema' && Boolean(cinemaActive))
         || (studio.id === destination?.studio.id && !destination?.landing && !destination?.mediaTab) || studio.id === specialty?.id;
     const badge = 'navBadge' in studio ? studio.navBadge : undefined;
     const badgeId = badge && studio.id !== '3d' ? navId + '-' + studio.id + (inPanel ? '-more' : '') : undefined;
     const preloadTarget = studio.surface === 'techniques' ? 'skills' : studio.id;
-    return <Button variant="plain" className="om-nav-item" data-coming-soon={badge === 'Coming soon' || undefined} aria-current={isCurrent ? 'page' : undefined}
-      aria-label={t(studio.title)} aria-describedby={badgeId} onPointerEnter={() => prefetchStudioTarget(preloadTarget)} onPointerDown={() => prefetchStudioTarget(preloadTarget)} onFocus={() => prefetchStudioTarget(preloadTarget)} onClick={() => { track('nav_studio', { navTarget: studio.id, studio: studio.id, inOverflow: inPanel }); choose(() => onChooseStudio(studio)); }}>
-      {inPanel && <span className="om-studio-heading-icon" data-tone={studioIconTone(studio)}><RemixIcon name={studio.icon} size={17} /></span>}
-      {t(studio.title)}{badgeId && <span className="om-badge" data-nav-badge={badge} id={badgeId} lang="en">{badge}</span>}
+    const primaryGame = studio.id === 'game' && !inPanel;
+    return <Button variant="plain" className={primaryGame ? 'om-nav-item om-game-nav-link' : 'om-nav-item'} data-coming-soon={badge === 'Coming soon' || undefined} aria-current={isCurrent ? 'page' : undefined}
+      aria-label={t(studio.title)} title={primaryGame ? t(studio.title) : undefined} aria-describedby={badgeId} onPointerEnter={() => prefetchStudioTarget(preloadTarget)} onPointerDown={() => prefetchStudioTarget(preloadTarget)} onFocus={() => prefetchStudioTarget(preloadTarget)} onClick={() => { track('nav_studio', { navTarget: studio.id, studio: studio.id, inOverflow: inPanel }); choose(() => onChooseStudio(studio)); }}>
+      {inPanel && <span className="om-studio-heading-icon"><RemixIcon name={studio.icon} size={17} /></span>}
+      {primaryGame ? <>
+        <span className="om-game-nav-label">{t(studio.title)}</span>
+        <span className="om-game-nav-compact-label">{t('Games')}</span>
+      </> : t(studio.title)}
+      {badgeId && <span className="om-badge" data-nav-badge={badge} id={badgeId} lang="en">{badge}</span>}
     </Button>;
   }
 
+  const studioMenuLabel = t('Studios');
   const indices = Array.from({ length: count }, (_, index) => index);
   const hidden = indices.slice(visibleCount);
   return <nav ref={rail} className="om-creative-navigation" data-compact-actions={overflowActions ? true : undefined} aria-label={t('Creative studio')}>
@@ -310,20 +278,22 @@ export function CreativeNavigation({ specialty, onChooseStudio, destination, sou
       {indices.map(index => <div key={index} data-nav-slot="" data-studio-start={index === studioStart || undefined}
         data-stowed={index >= visibleCount || undefined} inert={index >= visibleCount}>{item(index)}</div>)}
       <div ref={more} data-stowed={!hasMore || undefined} inert={!hasMore}>
-        <Popover container={popupHost} modal={false} align="end" openOnHover open={moreOpen && hasMore}
+        <Popover container={popupHost} modal={false} align="end" openOnHover hoverDelay={headerHoverDelay} open={moreOpen && hasMore}
           onOpenChange={next => {
             if (next) {
               setOpen(null);
             } else {
               setOpen(previous => {
                 if (!previous) return null;
-                const index = previous === 'agent' ? agentIndex : indexOfDestination(previous);
-                return index >= visibleCount ? null : previous;
+                const inOverflow = previous === 'workflows' ? workflowsInOverflow : headerEntries.indexOf(previous) >= visibleCount;
+                return inOverflow ? null : previous;
               });
             }
             setMoreOpen(next);
-          }} aria-label={t('More Studio')} className="om-selection-panel om-nav-more-panel"
-          trigger={<Button variant="plain" type="button" className="om-nav-item">{t('More Studio')}</Button>}>
+          }} aria-label={studioMenuLabel} className="om-selection-panel om-nav-more-panel"
+          trigger={<Button variant="plain" type="button" className="om-nav-item om-creative-more-link" aria-label={studioMenuLabel} title={studioMenuLabel}>
+            <RemixIcon name="more-line" size={17} /><span>{studioMenuLabel}</span>
+          </Button>}>
           {moreOpen && (overflowActions || hidden.some(index => index < studioStart)) && <div className="om-nav-more-tools">
             {overflowActions?.(() => setMoreOpen(false))}
             {hidden.filter(index => index < studioStart).map(index => <div key={index}>{item(index, true)}</div>)}
@@ -331,8 +301,12 @@ export function CreativeNavigation({ specialty, onChooseStudio, destination, sou
           {moreOpen && <section aria-label={t('Studios')}>
             <div className="om-nav-more-studios">{hidden.filter(index => index >= studioStart).map(index => <div key={index}>{item(index, true)}</div>)}</div>
           </section>}
+          {moreOpen && workflowsInOverflow && <div className="om-nav-more-tail">{splitItem('workflows', open === 'workflows', true)}</div>}
         </Popover>
       </div>
+      {hasWorkflows && <div ref={workflows} data-nav-slot="" data-nav-tail="" data-stowed={workflowsInOverflow || undefined} inert={workflowsInOverflow}>
+        {splitItem('workflows', open === 'workflows' && !workflowsInOverflow, false)}
+      </div>}
     </div>
   </nav>;
 }

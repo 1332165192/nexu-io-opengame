@@ -38,6 +38,8 @@ interface PopoverProps extends Omit<ComponentPropsWithoutRef<typeof BasePopover.
   tooltip?: string;
   /** Also reveal a hoverable help panel; activation still pins it open. */
   openOnHover?: boolean;
+  /** Milliseconds the pointer must rest on a hover trigger before the panel opens. */
+  hoverDelay?: number;
   /** Arbitrary content. The popover owns none of its keys. */
   children: ReactNode;
   side?: "top" | "bottom" | "left" | "right";
@@ -72,6 +74,7 @@ export function Popover({
   primaryAction,
   tooltip,
   openOnHover = false,
+  hoverDelay,
   children,
   side = "bottom",
   align = "center",
@@ -93,10 +96,10 @@ export function Popover({
   const inline = useInlinePortal(container);
   const primaryRef = useRef<HTMLButtonElement>(null);
   const menuTrigger = <BasePopover.Trigger render={trigger} openOnHover={openOnHover}
-    delay={primaryAction ? 0 : undefined} aria-describedby={describedBy} />;
+    delay={hoverDelay ?? (primaryAction ? 0 : undefined)} aria-describedby={describedBy} />;
   return (
     <BasePopover.Root {...root} modal={modal}>
-      {primaryAction && <BasePopover.Trigger ref={primaryRef} render={primaryAction} openOnHover delay={0}
+      {primaryAction && <BasePopover.Trigger ref={primaryRef} render={primaryAction} openOnHover delay={hoverDelay ?? 0}
         aria-haspopup={undefined} aria-expanded={undefined} aria-controls={undefined}
         onClick={event => event.preventBaseUIHandler()} />}
       {tooltip === undefined ? menuTrigger : <Tooltip label={tooltip} wrap>{menuTrigger}</Tooltip>}

@@ -776,9 +776,9 @@ export function ConversationStream({
 
   useEffect(() => {
     if (homeVisit !== previousHomeVisit.current) {
-      // Top-nav Super Agent visits reset in-component mode/template state to the requested route mode (defaulting to game).
+      // A fresh visit resets in-component mode and template state to the requested route.
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
-      enterMode(requestedMode ?? 'game', requestedDesignModule);
+      enterMode(requestedMode, requestedDesignModule);
     } else if (requestedMode && !chat?.messages.length) {
       enterMode(requestedMode, requestedDesignModule);
     } else if (!requestedMode && previousRequestedMode.current && !chat?.id && !draftSeed?.mode) {

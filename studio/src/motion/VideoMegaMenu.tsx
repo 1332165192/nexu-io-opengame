@@ -1,5 +1,5 @@
 import { Button } from 'open-design-ui/button';
-import { defaultCapabilities, findCapability, listCapabilitiesForChannel, type CapabilityDefinition } from '../../../shared/capability-registry';
+import { defaultCapabilities, listCapabilitiesForChannel, type CapabilityDefinition } from '../../../shared/capability-registry';
 import { openDesignVideoModels } from '../../../shared/video-features';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -9,8 +9,6 @@ import { MegaMenuColumn } from './ImageMegaMenu';
 import { sceneExamples } from './sceneShowcase';
 import { ModelAvatar } from './settingsPrimitives';
 import type { useMediaCatalog } from './useMediaCatalog';
-import speakerRoom from './scene-art/speaker-room.webp';
-import speakerStudio from './scene-art/speaker-studio.webp';
 
 function MenuBadge({ label }: { label: string }) {
   const { t } = useI18n();
@@ -46,34 +44,37 @@ function VideoTileArt({ kind }: { kind: 'text' | 'first-frame' | 'camera' }) {
   </span>;
 }
 
-export function VideoMegaMenu({ catalog, destination, onNavigate }: {
+export function VideoMegaMenu({ catalog, destination, onNavigate, moreToolsId, showMore = true }: {
   catalog?: ReturnType<typeof useMediaCatalog>['catalog'];
   destination: StudioDestination | null;
   onNavigate: (destination: StudioDestination) => void;
+  moreToolsId?: string;
+  showMore?: boolean;
 }) {
   const { t } = useI18n();
   const capabilities = catalog?.capabilities ?? defaultCapabilities;
   const models = catalog?.models ?? [];
   const providers = catalog?.status.providers ?? [];
-  const families = generationMenuModels(models, providers, textVideoScene);
+  const families = showMore ? generationMenuModels(models, providers, textVideoScene) : [];
   const pinned = models.find(model => model.id === destination?.model);
   // Non-feature scenes keep a compatible pinned model; feature scenes open without a pin so OpenDesign defaults apply.
-  const openScene = (scene: StudioScene) => onNavigate(sceneDestination(scene, destination, pinned && supportsScene(pinned, scene) ? pinned.id : null));
+  const openScene = (scene: StudioScene) => {
+    const model = !catalog && destination?.scene.id === scene.id ? destination.model
+      : pinned && supportsScene(pinned, scene) ? pinned.id : null;
+    onNavigate(sceneDestination(scene, destination, model));
+  };
   const openFeature = (scene: StudioScene) => onNavigate(sceneDestination(scene, destination, null));
 
-  const startEndCap = findCapability('start-end-frames', capabilities);
-  const startEndLive = Boolean(startEndCap && startEndCap.status === 'live' && startEndCap.channels.gui);
-
-  const videoFeatureCaps = listCapabilitiesForChannel(capabilities, 'gui', {
+  const videoFeatureCaps = showMore ? listCapabilitiesForChannel(capabilities, 'gui', {
     modality: 'video',
     includeComingSoon: true,
-  }).filter(cap => !['text-to-video', 'image-to-video', 'camera-control', 'start-end-frames', 'native-audio', 'digital-human'].includes(cap.id));
+  }).filter(cap => !['text-to-video', 'image-to-video', 'camera-control', 'native-audio', 'digital-human'].includes(cap.id)) : [];
   const liveVideoCaps = videoFeatureCaps.filter(cap => cap.status === 'live');
   const upcomingVideoCaps = videoFeatureCaps.filter(cap => cap.status === 'coming_soon');
 
   const anyOpenDesignReady = providers.some(provider => isOpenDesignProvider(provider.id) && provider.available && provider.mediaEntitlement !== 'not-included');
   const presentModelIds = new Set(families.flatMap(family => family.variants.map(variant => variant.modelId)));
-  const pendingOpenDesign = openDesignVideoModels.filter(entry => !presentModelIds.has(entry.modelId));
+  const pendingOpenDesign = showMore ? openDesignVideoModels.filter(entry => !presentModelIds.has(entry.modelId)) : [];
   const modelItems = [
     ...families.map(family => {
       const pending = anyOpenDesignReady && !family.ready;
@@ -94,51 +95,38 @@ export function VideoMegaMenu({ catalog, destination, onNavigate }: {
   ];
 
   return <div className="om-media-mega">
-    <div className="om-media-menu-grid om-media-mega-entries">
+    <div className="om-media-menu-grid om-media-mega-entries om-video-menu-entries">
       {topScenes.map(([scene, art]) => <Button variant="plain" key={scene.id} className="om-scene-tile"
         aria-current={destination?.scene.id === scene.id ? 'page' : undefined}
         onClick={() => scene.id === cameraScene.id ? openFeature(scene) : openScene(scene)}>
         <VideoTileArt kind={art} />
         <strong>{t(scene.label)}</strong>
       </Button>)}
-      <Button variant="plain" className={startEndLive ? 'om-scene-tile' : 'om-scene-tile om-scene-tile-disabled'}
-        disabled={!startEndLive} aria-disabled={!startEndLive || undefined}
-        aria-current={startEndLive && destination?.scene.id === startEndCap!.id ? 'page' : undefined}
-        onClick={startEndLive ? () => openFeature(videoCapabilityScene(startEndCap!)) : undefined}>
-        <span className="om-scene-tile-art om-video-keyframes-demo">
-          {!startEndLive && <MenuBadge label="Soon" />}
-          <span className="om-video-keyframes-pair" aria-hidden="true">
-            <img src={speakerStudio} alt="" />
-            <RemixIcon name="arrow-right-s-fill" size={14} />
-            <img src={speakerRoom} alt="" />
-          </span>
-          <span className="om-video-keyframes-caption" aria-hidden="true">{t('A → B transition')}</span>
-        </span>
-        <strong>{t('Start & end frames')}</strong>
-      </Button>
     </div>
 
-    <div className="om-media-mega-columns">
-      <MegaMenuColumn title={t('Features')} items={[
-        ...liveVideoCaps.map(cap => {
-          const target = videoCapabilityScene(cap);
-          return <Button key={cap.id} variant="plain" className="om-nav-item om-media-mega-row"
-            aria-current={destination?.scene.id === target.id ? 'page' : undefined}
-            onClick={() => openFeature(target)}>
+    <div id={moreToolsId} hidden={!showMore}>
+      {showMore && <div className="om-media-mega-columns">
+        <MegaMenuColumn title={t('Features')} collapsible={false} items={[
+          ...liveVideoCaps.map(cap => {
+            const target = videoCapabilityScene(cap);
+            return <Button key={cap.id} variant="plain" className="om-nav-item om-media-mega-row"
+              aria-current={destination?.scene.id === target.id ? 'page' : undefined}
+              onClick={() => openFeature(target)}>
+              <span className="om-image-menu-icon"><RemixIcon name={cap.icon} size={16} /></span>
+              <span className="om-media-mega-label">{t(cap.title)}</span>
+            </Button>;
+          }),
+          ...upcomingVideoCaps.map(cap => <Button key={cap.id} variant="plain" className="om-nav-item om-media-mega-row" disabled aria-disabled="true">
             <span className="om-image-menu-icon"><RemixIcon name={cap.icon} size={16} /></span>
             <span className="om-media-mega-label">{t(cap.title)}</span>
-          </Button>;
-        }),
-        ...upcomingVideoCaps.map(cap => <Button key={cap.id} variant="plain" className="om-nav-item om-media-mega-row" disabled aria-disabled="true">
-          <span className="om-image-menu-icon"><RemixIcon name={cap.icon} size={16} /></span>
-          <span className="om-media-mega-label">{t(cap.title)}</span>
-          <MenuBadge label="Soon" />
-        </Button>),
-      ]} />
+            <MenuBadge label="Soon" />
+          </Button>),
+        ]} />
 
-      <MegaMenuColumn title={t('Models')} items={modelItems.length > 0 ? modelItems : [
-        <p key="empty" className="om-muted om-media-mega-empty">{t('No models yet. Add a provider to see its models.')}</p>,
-      ]} />
+        <MegaMenuColumn title={t('Models')} items={modelItems.length > 0 ? modelItems : [
+          <p key="empty" className="om-muted om-media-mega-empty">{t('No models yet. Add a provider to see its models.')}</p>,
+        ]} />
+      </div>}
     </div>
   </div>;
 }

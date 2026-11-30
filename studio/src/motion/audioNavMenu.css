@@ -1,10 +1,5 @@
-/* Audio top-navigation hover popover layout, interactive visual demos and theme-aware surfaces.
+/* Audio navigation tools, interactive visual demos and theme-aware surfaces.
  * All interface colors reference packages/design-system tokens (--motion-*). */
-
-.om-creative-menu.om-creative-menu-audio {
-  width: min(760px, calc(100vw - var(--motion-space-24)));
-  padding: var(--motion-space-16);
-}
 
 .om-audio-menu {
   display: grid;
@@ -370,16 +365,7 @@
 /* Tier 2: 2-column audio models directory */
 .om-audio-menu-models {
   display: grid;
-  gap: var(--motion-space-10);
-  padding-top: var(--motion-space-14);
-  border-top: 1px solid var(--motion-border-subtle);
-}
-
-.om-audio-menu-section-label {
-  color: var(--motion-muted);
-  font-size: var(--motion-text-sm);
-  font-weight: var(--motion-weight-medium);
-  padding-inline: var(--motion-space-6);
+  padding-block: var(--motion-space-4);
 }
 
 .om-audio-menu-models-grid {
@@ -538,10 +524,6 @@
 
 /* Responsive layout for narrow viewports */
 @media (max-width: 720px) {
-  .om-creative-menu.om-creative-menu-audio {
-    padding: var(--motion-space-12);
-  }
-
   .om-audio-menu {
     gap: var(--motion-space-12);
   }

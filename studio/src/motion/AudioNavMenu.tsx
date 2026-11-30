@@ -6,6 +6,7 @@ import { findMediaStudio } from '../../../shared/studio-catalog';
 import { Skeleton } from '../components/ui/Skeleton';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import { MediaMenuDisclosure } from './MediaMenuDisclosure';
 import { studioScenes, supportsScene, type StudioDestination } from './creativeStudios';
 import voiceSourceAvatar from './scene-art/voice-source-avatar.webp';
 import voiceTargetAvatar from './scene-art/voice-target-avatar.webp';
@@ -337,9 +338,8 @@ export function AudioNavMenu({ destination, activeSoundTab, catalog, failed, onS
         })}
       </div>
 
-      {(loading || models.length > 0) && (
+      {(loading || models.length > 0) && <MediaMenuDisclosure title={t('Models')}>
         <section className="om-audio-menu-models" aria-label={t('Audio models')}>
-          <span className="om-audio-menu-section-label">{t('Models')}</span>
           {loading ? (
             <div className="om-audio-menu-models-grid" role="status" aria-label={t('Loading audio models…')}>
               {Array.from({ length: 6 }, (_, index) => (
@@ -373,27 +373,27 @@ export function AudioNavMenu({ destination, activeSoundTab, catalog, failed, onS
             </div>
           )}
         </section>
-      )}
 
-      {spotlight && (
-        <Button
-          type="button"
-          variant="plain"
-          className="om-audio-menu-spotlight"
-          data-audio-spotlight={spotlight.model.id}
-          onClick={() => openModel(spotlight.model)}
-        >
-          <span className="om-audio-menu-spotlight-copy">
-            <span className="om-audio-menu-new-pill">{t('NEW')}</span>
-            <strong className="om-audio-menu-spotlight-title">{spotlight.model.label}</strong>
-            <span className="om-audio-menu-spotlight-desc">{t(spotlight.description)}</span>
-          </span>
-          <span className="om-audio-menu-spotlight-cta">
-            <span>{t('Try now')}</span>
-            <RemixIcon name="arrow-right-s-line" size={16} />
-          </span>
-        </Button>
-      )}
+        {spotlight && (
+          <Button
+            type="button"
+            variant="plain"
+            className="om-audio-menu-spotlight"
+            data-audio-spotlight={spotlight.model.id}
+            onClick={() => openModel(spotlight.model)}
+          >
+            <span className="om-audio-menu-spotlight-copy">
+              <span className="om-audio-menu-new-pill">{t('NEW')}</span>
+              <strong className="om-audio-menu-spotlight-title">{spotlight.model.label}</strong>
+              <span className="om-audio-menu-spotlight-desc">{t(spotlight.description)}</span>
+            </span>
+            <span className="om-audio-menu-spotlight-cta">
+              <span>{t('Try now')}</span>
+              <RemixIcon name="arrow-right-s-line" size={16} />
+            </span>
+          </Button>
+        )}
+      </MediaMenuDisclosure>}
     </div>
   );
 }

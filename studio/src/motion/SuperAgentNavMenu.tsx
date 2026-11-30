@@ -24,7 +24,6 @@ const moreModes = [
 export function SuperAgentNavMenu({ onSelect }: { onSelect: (mode: SuperAgentRouteMode) => void }) {
   const { t } = useI18n();
   return <div className="om-agent-nav-menu">
-    <h2>{t('Super Agent')}</h2>
     <div className="om-media-menu-grid om-media-mega-entries">
       {featuredModes.map(({ mode, label, poster }) => (
         <Button type="button" variant="plain" key={mode} className="om-scene-tile" onClick={() => onSelect(mode)}>
@@ -37,7 +36,7 @@ export function SuperAgentNavMenu({ onSelect }: { onSelect: (mode: SuperAgentRou
       ))}
     </div>
     <section className="om-agent-nav-more" aria-label={t('More features')}>
-      <h3>{t('More features')}</h3>
+      <h2>{t('More features')}</h2>
       <div className="om-agent-nav-list">
         {moreModes.map(({ mode, label, icon }) => (
           <Button type="button" variant="plain" key={mode} className="om-nav-item" onClick={() => onSelect(mode)}>

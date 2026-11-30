@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { defaultCapabilities, findCapability, listCapabilitiesForChannel, type CapabilityDefinition } from '../../../shared/capability-registry';
 import type { Model } from '../../../shared/gateway';
@@ -7,31 +7,20 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { capabilityScene, sceneDestination, studioScenes, supportsScene, type StudioDestination, type StudioScene } from './creativeStudios';
 import { sceneExamples } from './sceneShowcase';
 import { editImageScene, generationMenuModels, imageModelBadge, imageScene, type ModelFamily } from './imageMenuModels';
+import { MediaMenuDisclosure } from './MediaMenuDisclosure';
 import { ModelAvatar } from './settingsPrimitives';
 import type { useMediaCatalog } from './useMediaCatalog';
-import lunarStill from './scene-art/lunar-shot-still.webp';
 import sofaCutout from './scene-art/sofa-cutout.webp';
 import speakerRoom from './scene-art/speaker-room.webp';
 import speakerStudio from './scene-art/speaker-studio.webp';
 
-export function MegaMenuColumn({ title, items, footer, visible = 5 }: { title: string; items: ReactNode[]; footer?: ReactNode; visible?: number }) {
-  const { t } = useI18n();
-  const id = useId();
-  const [expanded, setExpanded] = useState(false);
-  // Avoid hiding a lone orphan row behind a "More" toggle; only fold when 2+ items overflow.
-  const collapsible = items.length > visible + 1;
-  const shown = collapsible ? items.slice(0, visible) : items;
+export function MegaMenuColumn({ title, items, collapsible = true }: { title: string; items: ReactNode[]; collapsible?: boolean }) {
+  const list = <div className="om-media-mega-items">{items}</div>;
   return <section aria-label={title}>
-    <h2>{title}</h2>
-    <div className="om-media-mega-items">{shown}</div>
-    {collapsible && <>
-      <div id={id} className="om-media-mega-items" hidden={!expanded}>{expanded && items.slice(visible)}</div>
-      <Button variant="plain" className="om-nav-item om-media-mega-more" aria-label={t('More {category}', { category: title })}
-        aria-controls={id} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {t('More')}<RemixIcon name="arrow-down-s-line" size={15} />
-      </Button>
+    {collapsible ? <MediaMenuDisclosure title={title}>{list}</MediaMenuDisclosure> : <>
+      <h2 className="om-media-mega-heading">{title}</h2>
+      {list}
     </>}
-    {footer}
   </section>;
 }
 
@@ -41,7 +30,7 @@ function MenuBadge({ label }: { label: string }) {
 }
 
 /** Model entries list every model once; ones without a configured provider still open and ask for setup on the page. */
-export function ModelMenuColumn({ families, onOpen }: { families: ModelFamily[]; onOpen: (model: Model) => void }) {
+function ModelMenuColumn({ families, onOpen }: { families: ModelFamily[]; onOpen: (model: Model) => void }) {
   const { t } = useI18n();
   const items = families.length > 0 ? families.map(family => {
     const badge = imageModelBadge(family.representative);
@@ -80,21 +69,27 @@ function capabilityTargetScene(cap: CapabilityDefinition): StudioScene {
   return studioScenes.find(scene => scene.id === cap.id) ?? capabilityScene(cap);
 }
 
-export function ImageMegaMenu({ catalog, destination, onNavigate }: {
+export function ImageMegaMenu({ catalog, destination, onNavigate, moreToolsId, showMore = true }: {
   catalog?: ReturnType<typeof useMediaCatalog>['catalog'];
   destination: StudioDestination | null;
   onNavigate: (destination: StudioDestination) => void;
+  moreToolsId?: string;
+  showMore?: boolean;
 }) {
   const { t } = useI18n();
   const capabilities = catalog?.capabilities ?? defaultCapabilities;
-  const rows = generationMenuModels(catalog?.models ?? [], catalog?.status.providers ?? [], imageScene);
+  const rows = showMore ? generationMenuModels(catalog?.models ?? [], catalog?.status.providers ?? [], imageScene) : [];
   const pinned = catalog?.models.find(model => model.id === destination?.model);
   // Non-feature image scenes keep a compatible pinned model; feature scenes open without a pin so OpenDesign defaults apply.
-  const openScene = (scene: StudioScene) => onNavigate(sceneDestination(scene, destination, pinned && supportsScene(pinned, scene) ? pinned.id : null));
+  const openScene = (scene: StudioScene) => {
+    const model = !catalog && destination?.scene.id === scene.id ? destination.model
+      : pinned && supportsScene(pinned, scene) ? pinned.id : null;
+    onNavigate(sceneDestination(scene, destination, model));
+  };
   const openFeature = (scene: StudioScene) => onNavigate(sceneDestination(scene, destination, null));
 
   const upscaleCap = findCapability('upscale-4k', capabilities);
-  const upscaleLive = Boolean(upscaleCap && upscaleCap.status === 'live' && upscaleCap.channels.gui);
+  const upscaleTarget = upscaleCap?.status === 'live' && upscaleCap.channels.gui ? capabilityTargetScene(upscaleCap) : null;
 
   const imageFeatureCaps = listCapabilitiesForChannel(capabilities, 'gui', {
     modality: 'image',
@@ -104,7 +99,7 @@ export function ImageMegaMenu({ catalog, destination, onNavigate }: {
   const upcomingFeatureCaps = imageFeatureCaps.filter(cap => cap.status === 'coming_soon');
 
   return <div className="om-media-mega">
-    <div className="om-media-menu-grid om-media-mega-entries">
+    <div className="om-media-menu-grid om-media-mega-entries om-image-menu-entries">
       {sceneCards.map(scene => <Button variant="plain" key={scene.id} className="om-scene-tile"
         aria-current={destination?.scene.id === scene.id ? 'page' : undefined} onClick={() => openScene(scene)}>
         <ImageMenuArt scene={scene.id} /><strong>{t(scene.label)}</strong>
@@ -113,40 +108,34 @@ export function ImageMegaMenu({ catalog, destination, onNavigate }: {
         <span className="om-scene-tile-art om-media-demo om-remove-bg-demo" aria-hidden="true"><img src={sofaCutout} alt="" /></span>
         <strong>{t(removeBackgroundScene.label)}</strong>
       </Button>
-      <Button variant="plain" className={upscaleLive ? 'om-scene-tile' : 'om-scene-tile om-scene-tile-disabled'}
-        disabled={!upscaleLive} aria-disabled={!upscaleLive || undefined}
-        aria-current={upscaleLive && destination?.scene.id === upscaleCap!.id ? 'page' : undefined}
-        onClick={upscaleLive ? () => openFeature(capabilityTargetScene(upscaleCap!)) : undefined}>
-        <span className="om-scene-tile-art om-upscale-demo">
-          {!upscaleLive && <MenuBadge label="Soon" />}
-          <span className="om-upscale-split" aria-hidden="true">
-            <img className="om-upscale-low" src={lunarStill} alt="" />
-            <img className="om-upscale-high" src={lunarStill} alt="" />
-            <span className="om-upscale-divider" />
-            <span className="om-upscale-tag" data-side="low">HD</span>
-            <span className="om-upscale-tag" data-side="high">4K</span>
-          </span>
-        </span>
-        <strong>{t('4K upscale')}</strong>
-      </Button>
     </div>
-    <div className="om-media-mega-columns">
-      <MegaMenuColumn title={t('Features')} items={[
-        ...liveFeatureCaps.map(cap => {
-          const target = capabilityTargetScene(cap);
-          return <Button key={cap.id} variant="plain" className="om-nav-item om-media-mega-row"
-            aria-current={destination?.scene.id === target.id ? 'page' : undefined} onClick={() => openFeature(target)}>
+    <div id={moreToolsId} hidden={!showMore}>
+      {showMore && <div className="om-media-mega-columns">
+        <MegaMenuColumn title={t('Features')} collapsible={false} items={[
+          ...liveFeatureCaps.map(cap => {
+            const target = capabilityTargetScene(cap);
+            return <Button key={cap.id} variant="plain" className="om-nav-item om-media-mega-row"
+              aria-current={destination?.scene.id === target.id ? 'page' : undefined} onClick={() => openFeature(target)}>
+              <span className="om-image-menu-icon"><RemixIcon name={cap.icon} size={16} /></span>
+              <span className="om-media-mega-label">{t(cap.title)}</span>
+            </Button>;
+          }),
+          <Button key="upscale-4k" variant="plain" className="om-nav-item om-media-mega-row"
+            disabled={!upscaleTarget} aria-disabled={!upscaleTarget || undefined}
+            aria-current={upscaleTarget && destination?.scene.id === upscaleTarget.id ? 'page' : undefined}
+            onClick={upscaleTarget ? () => openFeature(upscaleTarget) : undefined}>
+            <span className="om-image-menu-icon"><RemixIcon name={upscaleCap?.icon ?? 'fullscreen-line'} size={16} /></span>
+            <span className="om-media-mega-label">{t('4K upscale')}</span>
+            {!upscaleTarget && <MenuBadge label="Soon" />}
+          </Button>,
+          ...upcomingFeatureCaps.map(cap => <Button key={cap.id} variant="plain" className="om-nav-item om-media-mega-row" disabled aria-disabled="true">
             <span className="om-image-menu-icon"><RemixIcon name={cap.icon} size={16} /></span>
             <span className="om-media-mega-label">{t(cap.title)}</span>
-          </Button>;
-        }),
-        ...upcomingFeatureCaps.map(cap => <Button key={cap.id} variant="plain" className="om-nav-item om-media-mega-row" disabled aria-disabled="true">
-          <span className="om-image-menu-icon"><RemixIcon name={cap.icon} size={16} /></span>
-          <span className="om-media-mega-label">{t(cap.title)}</span>
-          <MenuBadge label="Soon" />
-        </Button>),
-      ]} />
-      <ModelMenuColumn families={rows} onOpen={model => onNavigate(sceneDestination(imageScene, destination, model.id))} />
+            <MenuBadge label="Soon" />
+          </Button>),
+        ]} />
+        <ModelMenuColumn families={rows} onOpen={model => onNavigate(sceneDestination(imageScene, destination, model.id))} />
+      </div>}
     </div>
   </div>;
 }

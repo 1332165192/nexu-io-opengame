@@ -23,12 +23,14 @@
 [data-motion-studio] .om-inline-input:disabled { color: var(--motion-control-disabled); }
 [data-motion-studio] .om-nav-item { display: flex; max-inline-size: 100%; overflow-wrap: anywhere; align-items: center; gap: var(--motion-space-8); min-height: var(--motion-space-32); padding: var(--motion-space-6) var(--motion-space-10); border: 0; border-radius: var(--motion-radius-md); background: transparent; color: var(--motion-text); text-align: left; font-size: var(--motion-text-md); cursor: pointer; transition: background-color var(--motion-duration-fast), color var(--motion-duration-fast); }
 [data-motion-studio] .om-nav-item[data-compact] { gap: var(--motion-space-4); padding-inline: var(--motion-space-6); }
+[data-motion-studio] .om-nav-item.om-generation-nav-link { gap: var(--motion-space-4); }
 [data-motion-studio] .om-nav-item:hover { color: var(--motion-strong); background: var(--motion-nav-hover); }
 [data-motion-studio] .om-nav-item[data-popup-open] { color: var(--motion-strong); background: var(--motion-nav-hover); }
 [data-motion-studio] .om-nav-item[aria-current="location"] { color: var(--motion-strong); background: light-dark(var(--motion-nav-hover), var(--motion-chrome-active)); }
 [data-motion-studio] .om-nav-item:is([aria-current="page"], [aria-pressed="true"], [role="tab"][aria-selected="true"]) { color: var(--motion-strong); background: light-dark(var(--motion-hover), var(--motion-chrome-active)); }
 [data-motion-studio] .om-nav-item[aria-current="page"] { font-weight: var(--motion-weight-medium); }
 [data-motion-studio] .om-app-header .om-creative-strip .om-nav-item:is([aria-current="page"], [aria-current="location"]) { font-weight: var(--motion-weight-semibold); }
+[data-motion-studio] .om-creative-strip .om-game-nav-link { color: var(--motion-strong); font-weight: var(--motion-weight-semibold); }
 [data-motion-studio] .om-nav-item:disabled { color: var(--motion-control-disabled); cursor: default; background: transparent; }
 /* Navigation rows with a separate trailing action share one continuous surface. */
 [data-motion-studio] .om-nav-row { border-radius: var(--motion-radius-md); color: var(--motion-muted); transition: background-color var(--motion-duration-fast), color var(--motion-duration-fast); }
@@ -120,6 +122,7 @@
 [data-motion-studio] .om-badge[data-nav-badge="Hot"] { color: var(--motion-warning); background: var(--motion-warning-soft); }
 [data-motion-studio] .om-badge[data-nav-badge="Coming soon"] { color: var(--motion-muted); background: var(--motion-panel); }
 [data-motion-studio] [data-coming-soon] .om-studio-heading-icon { color: var(--motion-muted); }
+[data-motion-studio] .om-nav-more-studios .om-studio-heading-icon { color: var(--motion-muted); }
 [data-motion-studio] .om-nav-more-studios .om-nav-item[aria-current="page"]:not(:hover) { color: var(--motion-strong); background: transparent; }
 [data-motion-studio] .om-studio-coming-soon { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 360px; overflow: hidden; clip-path: inset(0 round var(--motion-radius-lg)); margin-block: 0 var(--motion-space-24); border-radius: var(--motion-radius-lg); background: var(--motion-inset); text-align: start; }
 [data-motion-studio] .om-studio-coming-soon:not(:has(.om-studio-coming-soon-art)) { display: block; }
@@ -473,7 +476,7 @@
 [data-motion-studio] .om-button.om-filter-pill:hover { background: var(--motion-hover); color: var(--motion-strong); }
 [data-motion-studio] .om-button.om-filter-pill[aria-pressed="true"] { background: var(--motion-accent-soft); color: var(--motion-accent); }
 [data-motion-studio] .om-app-header .om-creative-strip > [data-nav-slot] > .om-nav-item[aria-current="page"],
-[data-motion-studio] .om-app-header .om-creative-strip > [data-nav-slot] > .om-creative-split[data-active="true"],
+[data-motion-studio] .om-app-header .om-creative-strip > [data-nav-slot] > .om-creative-split[data-active="true"]:not(:has(> .om-super-agent-nav-link)),
 [data-motion-studio] .om-explore-shelf .om-button.om-filter-pill[aria-pressed="true"] {
   background: light-dark(var(--motion-hover), var(--motion-chrome-active));
   color: var(--motion-accent);

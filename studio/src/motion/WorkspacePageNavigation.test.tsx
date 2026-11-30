@@ -43,6 +43,17 @@ let root: Root, container: HTMLDivElement, fetcher: ReturnType<typeof vi.fn>;
 const page = () => readWorkspacePage(location.search, location.hash, location.pathname);
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(node => node.getAttribute('aria-label') === label || node.textContent?.trim() === label)!;
 const click = async (label: string) => { expect(button(label), label).toBeTruthy(); await act(async () => button(label).click()); };
+async function openAssetMenu() {
+  if (button('Generate assets').getAttribute('aria-expanded') !== 'true') await click('Generate assets');
+}
+async function openMediaTools(label: string) {
+  await openAssetMenu();
+  await click(label + ' · More tools');
+}
+async function openGenerator(label: string) {
+  await openAssetMenu();
+  await click(label);
+}
 async function accountAction(label: string) {
   await click('Account menu');
   const item = [...document.querySelectorAll<HTMLElement>('.om-account-menu [role="menuitem"]')].find(node => node.querySelector('.om-menu-label')?.textContent === label);
@@ -725,8 +736,8 @@ it('shows audio feature cards, selectable models and spotlight in the Audio hove
     return fallback(input, init);
   });
   await mount();
-  await click('Audio · Scenes');
-  const menu = document.querySelector('.om-creative-menu.om-creative-menu-audio')!;
+  await openMediaTools('Generate audio');
+  const menu = document.querySelector('.om-creative-menu-audio:not([hidden])')!;
   expect(menu).toBeTruthy();
   expect(menu.querySelector('[role="img"][aria-label="Narrator"]')).toBeTruthy();
   expect(menu.querySelector('[data-audio-spotlight="voice:read/v2"]')).toBeTruthy();
@@ -741,12 +752,11 @@ it('opens a Video feature scene from Explore under Video without a legacy Cinema
   await mount();
   await click('Explore');
   expect(page().explore).toBe(true);
-  await click('Video · Scenes');
+  await openMediaTools('Generate video');
   await click('Multi-shot');
   expect(page().studio).toMatchObject({ studio: { id: 'cinema' }, scene: { id: 'video-multi-shot', modality: 'video' }, landing: true });
   expect(container.querySelector('.om-studio-bar h1')?.textContent).toBe('Multi-shot');
-  expect(button('Video').getAttribute('aria-current')).toBe('location');
-  expect(button('Image').getAttribute('aria-current')).toBeNull();
+  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
   expect(button('Cinema Studio').getAttribute('aria-current')).toBeNull();
   expect(location.pathname).toBe('/create/video-multi-shot');
   expect(container.querySelector('.om-studio-bar')?.textContent).not.toContain('Open in');
@@ -996,13 +1006,13 @@ it.each([
     expect(header.querySelector('h1')?.textContent).toBe('Create image');
     expect([...header.querySelectorAll('nav button')].map(tab => tab.textContent)).toEqual(['Create image', 'Edit image', 'Remove background', 'Image blend', 'Relight']);
     expect(header.querySelector('[aria-current="page"]')?.textContent).toBe('Create image');
-    expect(button('Image').getAttribute('aria-current')).toBe('location');
+    expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
     expect(button('Design Studio').getAttribute('aria-current')).toBeNull();
     expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain('Photograph an amber glass bottle');
     const editTab = [...header.querySelectorAll<HTMLButtonElement>('nav button')].find(tab => tab.textContent === 'Edit image')!;
     await act(async () => editTab.click());
     expect(location.pathname).toBe('/create/image-edit');
-    expect(button('Image').getAttribute('aria-current')).toBe('location');
+    expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
     expect(container.querySelector('.om-studio-bar h1')?.textContent).toBe('Edit image');
     expect(container.querySelector('.om-studio-bar [aria-current="page"]')?.textContent).toBe('Edit image');
     await traverse(-1);
@@ -1167,7 +1177,7 @@ it('shows every Studio in Explore and opens the selected example or technique', 
   await traverse(-1);
   await select('.om-studio-collection[data-studio="image"] [data-scene="image-edit"]');
   expect(page().studio).toMatchObject({ landing: true, scene: { id: 'image-edit' } });
-  expect(button('Image').getAttribute('aria-current')).toBe('location');
+  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
   expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain('Keep the speaker in place');
   await traverse(-1);
   await select('.om-studio-collection[data-studio="marketing"] .om-scene-tile');
@@ -1351,7 +1361,7 @@ it('browses Cinema templates and opens editable generation drafts without submit
   expect(page()).toMatchObject({ cinemaTemplate: 'drink-splash-slow-motion', studio: { landing: true, scene: { id: 'text-to-video' } } });
   expect(location.pathname).toBe('/create/text-to-video');
   expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({ cinemaTemplate: 'drink-splash-slow-motion' });
-  expect(button('Video').getAttribute('aria-current')).toBe('location');
+  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
   expect(button('Cinema Studio').getAttribute('aria-current')).toBeNull();
   expect(container.querySelector('.om-studio-bar')?.textContent).not.toContain('Open in');
   expect(container.querySelector<HTMLInputElement>('.om-creative-workspace input')?.value).toContain('orange soda bottle');
@@ -1452,34 +1462,61 @@ it('keeps Agent Skills available while the 3D studio is pending and preserves th
   expect(feed.scrollTop).toBe(326);
 });
 
-it('lists each primary destination once in order, with the Image mega menu and the video first frame under Video', async () => {
+it('groups image and video tools under Generate assets while preserving their scene shortcuts', async () => {
   await mount();
   const nav = container.querySelector('.om-app-header nav.om-creative-navigation')!;
-  const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),a')].map(node => node.getAttribute('aria-label') ?? node.textContent?.trim());
-  expect(destinations).toEqual(['Explore', 'Image', 'Video', 'Audio', 'MCP', 'Super Agent', 'Workflows', 'Game Studio', 'Motion Studio', 'Design Studio', 'Cinema Studio', 'Sound Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio', '3D Studio']);
+  const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),.om-generation-nav-link,a')].map(node => node.getAttribute('aria-label') ?? node.textContent?.trim());
+  expect(destinations).toEqual(['Explore', 'Game Studio', 'Generate assets', 'Super Agent', 'MCP', 'Design Studio', 'Motion Studio', 'Cinema Studio', 'Sound Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio', '3D Studio', 'Workflows']);
   const badges = [...nav.querySelectorAll('button[aria-describedby]')].map(node =>
     [node.getAttribute('aria-label'), document.getElementById(node.getAttribute('aria-describedby')!)?.textContent]);
-  expect(badges).toEqual([['Game Studio', 'Hot'], ['Motion Studio', 'Top'], ['Design Studio', 'New'], ['Cinema Studio', 'Hot']]);
-  await click('Image · Scenes');
-  const menu = document.querySelector('.om-creative-menu-image')!;
-  expect([...menu.querySelectorAll('.om-media-mega-columns h2')].map(node => node.textContent)).toEqual(['Features', 'Models']);
-  const entryCards = [...menu.querySelectorAll<HTMLButtonElement>('.om-media-mega-entries > button')];
-  expect(entryCards.map(node => node.querySelector('strong')?.textContent)).toEqual(['Create image', 'Edit image', 'Remove background', '4K upscale']);
-  expect(entryCards.slice(0, 3).map(node => node.disabled)).toEqual([false, false, false]);
-  expect(entryCards[2].textContent).not.toContain('Soon');
+  expect(badges).toEqual([['Game Studio', 'New'], ['Design Studio', 'New'], ['Motion Studio', 'Top'], ['Cinema Studio', 'Hot']]);
+  await openAssetMenu();
+  const assetMenu = document.querySelector('.om-generation-menu')!;
+  expect([...assetMenu.querySelectorAll('.om-media-generation-row > button:first-child')].map(node => node.textContent))
+    .toEqual(['Generate image', 'Generate video', 'Generate audio']);
+  const menu = assetMenu.querySelector('.om-creative-menu-image')!;
+  const entryCards = [...menu.querySelectorAll<HTMLButtonElement>('.om-image-menu-entries > button')];
+  expect(entryCards.map(node => node.querySelector('strong')?.textContent)).toEqual(['Create image', 'Edit image', 'Remove background']);
+  expect(entryCards.every(node => !node.disabled)).toBe(true);
   expect(entryCards[2].querySelector('.om-remove-bg-demo img')).not.toBeNull();
+  const imageTools = document.getElementById(button('Generate image · More tools').getAttribute('aria-controls')!)!;
+  const videoTools = document.getElementById(button('Generate video · More tools').getAttribute('aria-controls')!)!;
+  const audioTools = document.getElementById(button('Generate audio · More tools').getAttribute('aria-controls')!)!;
+  const videoCards = [...assetMenu.querySelectorAll<HTMLButtonElement>('.om-video-menu-entries > button')];
+  expect(videoCards.map(node => node.querySelector('strong')?.textContent)).toEqual(['Create video', 'Image to video', 'Camera control']);
+  expect(videoCards.every(node => !node.disabled && node.querySelector('img'))).toBe(true);
+  expect(imageTools.hidden).toBe(true);
+  expect(videoTools.hidden).toBe(true);
+  expect(audioTools.hidden).toBe(true);
+  expect(menu.textContent).not.toContain('4K upscale');
+  expect(assetMenu.querySelectorAll('.om-media-generation-tools:not([hidden])')).toHaveLength(2);
+
+  await openMediaTools('Generate image');
+  expect(imageTools.hidden).toBe(false);
+  const modelsDisclosure = menu.querySelector<HTMLDetailsElement>('section[aria-label="Models"] details')!;
+  expect(modelsDisclosure.open).toBe(false);
+
+  await openMediaTools('Generate audio');
+  expect(imageTools.hidden).toBe(true);
+  expect(menu.querySelectorAll('.om-image-menu-entries > button')).toHaveLength(3);
+  expect(assetMenu.querySelectorAll('.om-video-menu-entries > button')).toHaveLength(3);
+  expect(assetMenu.querySelectorAll('.om-media-generation-tools:not([hidden])')).toHaveLength(3);
+  await openMediaTools('Generate image');
+  menu.querySelector<HTMLDetailsElement>('section[aria-label="Models"] details')!.open = true;
   expect(menu.textContent).not.toContain('Character reference');
-  expect(entryCards[3].disabled).toBe(true);
-  expect(entryCards[3].textContent).toContain('Soon');
+  const upscale = [...imageTools.querySelectorAll<HTMLButtonElement>('section[aria-label="Features"] button')]
+    .find(node => node.textContent?.includes('4K upscale'))!;
+  expect(upscale.disabled).toBe(true);
+  expect(upscale.textContent).toContain('Soon');
   // Image blend and relighting are live features; 2K resolution stays a Create image option, not a standalone feature.
   expect(menu.textContent).not.toContain('2K HD output');
   for (const label of ['Image blend', 'Relight']) {
     const row = [...menu.querySelectorAll<HTMLButtonElement>('.om-media-mega-row')].find(node => node.textContent === label)!;
     expect(row.disabled, label).toBe(false);
   }
-  // Upcoming feature rows are visible with Soon (6 total features show directly without a 1-item More fold) and non-clickable.
+  // Upcoming feature rows are grouped with the other features and remain non-clickable.
   const imageFeatureLabels = [...menu.querySelectorAll('section[aria-label="Features"] .om-media-mega-label')].map(node => node.textContent);
-  expect(imageFeatureLabels).toEqual(['Image blend', 'Relight', 'Inpaint', 'Expand image', 'Batch', 'Image layers']);
+  expect(imageFeatureLabels).toEqual(['Image blend', 'Relight', '4K upscale', 'Inpaint', 'Expand image', 'Batch', 'Image layers']);
   // Remove background is a top card now, so it is not repeated in the Features list.
   expect(imageFeatureLabels).not.toContain('Remove background');
   const inpainting = [...menu.querySelectorAll<HTMLButtonElement>('.om-media-mega-row')].find(node => node.textContent?.includes('Inpaint'))!;
@@ -1498,16 +1535,13 @@ it('lists each primary destination once in order, with the Image mega menu and t
   await act(async () => entryCards[0].click());
   expect(page().studio).toMatchObject({ studio: { id: 'design' }, scene: { id: 'text-to-image' }, landing: true, model: null });
   expect(button('Design Studio').getAttribute('aria-current')).toBeNull();
-  await click('Video · Scenes');
+  await openMediaTools('Generate video');
   const videoMenu = document.querySelector('.om-creative-menu-video')!;
-  expect([...videoMenu.querySelectorAll('.om-scene-tile')].map(node => node.querySelector('strong')?.textContent)).toEqual(['Create video', 'Image to video', 'Camera control', 'Start & end frames']);
   // Top cards are never duplicated inside the Video Features list, and Omni reference merges image+video references.
   const videoFeatureLabels = [...videoMenu.querySelectorAll('section[aria-label="Features"] .om-media-mega-label')].map(node => node.textContent);
-  expect(videoFeatureLabels).toEqual(['Multi-shot', 'Omni reference', 'Edit video', 'Extend', '4K upscale']);
-  const moreVideoFeatures = videoMenu.querySelector<HTMLButtonElement>('button[aria-label="More Features"]')!;
-  await act(async () => moreVideoFeatures.click());
-  expect(videoMenu.textContent).toContain('Motion control');
-  expect(videoMenu.textContent).toContain('Lip sync');
+  expect(videoFeatureLabels.slice(0, 6)).toEqual(['Multi-shot', 'Start & end frames', 'Omni reference', 'Edit video', 'Extend', '4K upscale']);
+  expect(videoFeatureLabels).toEqual(expect.arrayContaining(['Motion control', 'Lip sync']));
+  expect(videoMenu.querySelector<HTMLDetailsElement>('section[aria-label="Models"] details')!.open).toBe(false);
   const multiShot = [...videoMenu.querySelectorAll<HTMLButtonElement>('.om-media-mega-row')].find(node => node.textContent?.includes('Multi-shot'))!;
   await act(async () => multiShot.click());
   expect(page().studio).toMatchObject({ studio: { id: 'cinema' }, scene: { id: 'video-multi-shot' }, landing: true });
@@ -1518,14 +1552,14 @@ it('lists each primary destination once in order, with the Image mega menu and t
   expect(videoHeader.querySelector('nav button[aria-current="page"]')?.textContent).toBe('Multi-shot');
   expect(videoHeader.querySelectorAll('.om-video-scene-tab > svg')).toHaveLength(4);
   // The Remove background card and the live feature rows open their own landing pages without a pinned model.
-  await click('Image · Scenes');
+  await openAssetMenu();
   const removeBackground = [...document.querySelectorAll<HTMLButtonElement>('.om-creative-menu-image .om-media-mega-entries > button')].find(node => node.querySelector('strong')?.textContent === 'Remove background')!;
   await act(async () => removeBackground.click());
   expect(page().studio).toMatchObject({ scene: { id: 'remove-background' }, landing: true, model: null });
   expect(container.querySelector('.om-studio-bar h1')?.textContent).toBe('Remove background');
   expect(container.querySelector('.om-studio-bar nav button[aria-current="page"]')?.textContent).toBe('Remove background');
   for (const [label, scene] of [['Image blend', 'image-blend'], ['Relight', 'relight']]) {
-    await click('Image · Scenes');
+    await openMediaTools('Generate image');
     const row = [...document.querySelectorAll<HTMLButtonElement>('.om-creative-menu-image .om-media-mega-row')].find(node => node.textContent === label)!;
     await act(async () => row.click());
     expect(page().studio, label).toMatchObject({ scene: { id: scene }, landing: true, model: null });
@@ -1541,22 +1575,22 @@ it('lists each primary destination once in order, with the Image mega menu and t
 it('localizes every top navigation Studio label in Chinese while keeping English badges', async () => {
   await act(async () => root.render(<I18nProvider initialLocale="zh-CN"><MotionApp /></I18nProvider>));
   const nav = container.querySelector('.om-app-header nav.om-creative-navigation')!;
-  const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),a')].map(node => node.getAttribute('aria-label') ?? node.textContent?.trim());
-  expect(destinations).toEqual(['探索', '图片', '视频', '音频', 'MCP', 'Super Agent', '工作流', '游戏工作室', 'Motion 工作室', '设计工作室', '影视工作室', '音频工作室', '短视频工作室', '营销工作室', '讲解视频工作室', '3D 工作室']);
+  const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),.om-generation-nav-link,a')].map(node => node.getAttribute('aria-label') ?? node.textContent?.trim());
+  expect(destinations).toEqual(['探索', '游戏工作室', '生成素材', 'Super Agent', 'MCP', '设计工作室', 'Motion 工作室', '影视工作室', '音频工作室', '短视频工作室', '营销工作室', '讲解视频工作室', '3D 工作室', '工作流']);
   const badges = [...nav.querySelectorAll('button[aria-describedby]')].map(node => {
     const badge = document.getElementById(node.getAttribute('aria-describedby')!);
     return [node.getAttribute('aria-label'), badge?.textContent, badge?.getAttribute('lang')];
   });
-  expect(badges).toEqual([['游戏工作室', 'Hot', 'en'], ['Motion 工作室', 'Top', 'en'], ['设计工作室', 'New', 'en'], ['影视工作室', 'Hot', 'en']]);
+  expect(badges).toEqual([['游戏工作室', 'New', 'en'], ['设计工作室', 'New', 'en'], ['Motion 工作室', 'Top', 'en'], ['影视工作室', 'Hot', 'en']]);
 });
 
 it.each([
-  ['Image', 'design', 'Design Studio', 'text-to-image'],
-  ['Video', 'cinema', 'Cinema Studio', 'text-to-video'],
-  ['Audio', 'sound', 'Sound Studio', 'music'],
+  ['Generate image', 'design', 'Design Studio', 'text-to-image'],
+  ['Generate video', 'cinema', 'Cinema Studio', 'text-to-video'],
+  ['Generate audio', 'sound', 'Sound Studio', 'music'],
 ])('opens the %s focused generator without double-highlighting its Studio and restores history', async (label, studio, studioTitle, scene) => {
   await mount(); await click('Explore');
-  await click(label);
+  await openGenerator(label);
   expect(page().studio).toMatchObject({
     studio: { id: studio },
     scene: { id: scene },
@@ -1565,9 +1599,9 @@ it.each([
   expect(breadcrumb()).toBeNull();
   expect(container.querySelector('.om-studio-bar [aria-label="Back to Explore"]')).toBeNull();
   expect(document.querySelector('.om-creative-menu')).toBeNull();
-  expect(button(label).getAttribute('aria-current')).toBe('location');
+  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
   expect(button(studioTitle).getAttribute('aria-current')).toBeNull();
-  expect(button(label + ' · Scenes').getAttribute('aria-expanded')).toBe('false');
+  expect(button('Generate assets').getAttribute('aria-expanded')).toBe('false');
   await click(studioTitle);
   if (studio === 'design') {
     expect(page().designScene).toBeTruthy();
@@ -1579,22 +1613,22 @@ it.each([
     expect(page().studio?.landing).toBeUndefined();
   }
   expect(button(studioTitle).getAttribute('aria-current')).toBe('page');
-  expect(button(label).getAttribute('aria-current')).toBeNull();
+  expect(button('Generate assets').getAttribute('aria-current')).toBeNull();
   await traverse(-2);
   expect(page().explore).toBe(true);
 });
 
 it.each([
-  ['Video', 'Create video', 'text-to-video'],
-  ['Audio', 'Text to speech', 'speech'],
+  ['Generate video', 'Create video', 'text-to-video'],
+  ['Generate audio', 'Text to speech', 'speech'],
 ])('opens the %s dropdown scene without a breadcrumb', async (label, sceneLabel, scene) => {
   await mount(); await click('Explore');
-  await click(label + ' · Scenes');
+  await openMediaTools(label);
   const shortcut = [...document.querySelectorAll<HTMLButtonElement>('.om-creative-menu button')]
     .find(node => node.querySelector('strong')?.textContent === sceneLabel)!;
   await act(async () => shortcut.click());
   expect(page().studio).toMatchObject({
-    ...(label === 'Audio' ? { mediaTab: true } : { landing: true }),
+    ...(label === 'Generate audio' ? { mediaTab: true } : { landing: true }),
     scene: { id: scene },
   });
   expect(button('Back to Explore')).toBeUndefined();
@@ -1690,9 +1724,9 @@ it('keeps the settings sidebar mounted across MCP, agent and provider sections',
 
 it('keeps the top-level Audio tab and Sound Studio home as independent navigation entries', async () => {
   await mount(); await click('Explore');
-  await click('Audio');
+  await openGenerator('Generate audio');
   expect(location.pathname).toBe('/audio/music');
-  expect(button('Audio').getAttribute('aria-current')).toBe('location');
+  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
   expect(button('Sound Studio').getAttribute('aria-current')).toBeNull();
   expect(container.querySelector('.om-studio-bar h1')?.textContent).toBe('Audio');
   expect(container.querySelector('.om-studio-bar .om-workspace-back')).toBeNull();
@@ -1702,16 +1736,16 @@ it('keeps the top-level Audio tab and Sound Studio home as independent navigatio
   expect(new URLSearchParams(location.search).has('page')).toBe(false);
   expect(new URLSearchParams(location.search).has('home')).toBe(false);
   expect(button('Sound Studio').getAttribute('aria-current')).toBe('page');
-  expect(button('Audio').getAttribute('aria-current')).toBeNull();
+  expect(button('Generate assets').getAttribute('aria-current')).toBeNull();
 });
 
 it.each([
-  ['?page=create&scene=text-to-image', 'Image', 'location', 'Design Studio'],
-  ['?page=create&scene=text-to-video', 'Video', 'location', 'Cinema Studio'],
-  ['?page=audio&scene=music', 'Audio', 'location', 'Sound Studio'],
-  ['?page=design&scene=prototype', 'Design Studio', 'page', 'Image'],
-  ['?page=cinema', 'Cinema Studio', 'page', 'Video'],
-  ['?page=sound&home=1', 'Sound Studio', 'page', 'Audio'],
+  ['?page=create&scene=text-to-image', 'Generate assets', 'location', 'Design Studio'],
+  ['?page=create&scene=text-to-video', 'Generate assets', 'location', 'Cinema Studio'],
+  ['?page=audio&scene=music', 'Generate assets', 'location', 'Sound Studio'],
+  ['?page=design&scene=prototype', 'Design Studio', 'page', 'Generate assets'],
+  ['?page=cinema', 'Cinema Studio', 'page', 'Generate assets'],
+  ['?page=sound&home=1', 'Sound Studio', 'page', 'Generate assets'],
 ])('highlights only the matching top navigation entry for %s', async (search, current, kind, other) => {
   history.replaceState(null, '', '/' + search);
   await mount();
@@ -1725,7 +1759,7 @@ it('rewrites a bookmarked Design Studio image link to the unified Image editor',
   expect(location.pathname).toBe('/create/image-edit');
   expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({ model: 'p:m' });
   expect(page().studio).toMatchObject({ landing: true, scene: { id: 'image-edit' }, model: 'p:m' });
-  expect(button('Image').getAttribute('aria-current')).toBe('location');
+  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
   expect(button('Design Studio').getAttribute('aria-current')).toBeNull();
   expect(container.querySelector('.om-studio-bar h1')?.textContent).toBe('Edit image');
   expect(container.querySelector('[data-design-scene-tabs], .om-design-scene-tabs')).toBeNull();
@@ -1733,21 +1767,21 @@ it('rewrites a bookmarked Design Studio image link to the unified Image editor',
 
 it('retains the active model and scene on same-modality entry and switches modalities cleanly', async () => {
   history.replaceState(null, '', firstUrl.replace('#', '&page=create&scene=speech&model=voice%3Anarrator#'));
-  await mount(); await click('Audio');
+  await mount(); await openGenerator('Generate audio');
   expect(page().studio).toMatchObject({ studio: { id: 'sound' }, scene: { id: 'speech' }, model: 'voice:narrator' });
   await click('Cinema Studio'); await click('Create video');
   expect(page().studio).toMatchObject({ landing: true, scene: { id: 'text-to-video' } });
-  await click('Video · Scenes'); await click('Multi-shot');
+  await openMediaTools('Generate video'); await click('Multi-shot');
   expect(page().studio).toMatchObject({ studio: { id: 'cinema' }, scene: { id: 'video-multi-shot' } });
-  await click('Video');
+  await openGenerator('Generate video');
   expect(page().studio).toMatchObject({ studio: { id: 'cinema' }, scene: { id: 'video-multi-shot' }, model: null });
-  await click('Image');
+  await openGenerator('Generate image');
   expect(page().studio).toMatchObject({ studio: { id: 'design' }, scene: { id: 'text-to-image' }, model: null });
 });
 
 it('opens image editing from its scene shortcut and returns to the same Explore collection', async () => {
   await mount(); await click('Search workspace'); await click('Product films');
-  await click('Image · Scenes');
+  await openAssetMenu();
   const edit = [...document.querySelectorAll<HTMLButtonElement>('.om-creative-menu button')].find(node => node.querySelector('strong')?.textContent === 'Edit image')!;
   await act(async () => edit.click());
   expect(page()).toMatchObject({ community: 'product-films', studio: { landing: true, scene: { id: 'image-edit' } } });
@@ -1785,17 +1819,17 @@ it('opens a technique from the full Explore skill index in its dedicated studio'
 });
 
 it.each([
-  ['Shorts Studio', 'Create a short clip', 'shorts', 'text-to-video', 'Video'],
-  ['Marketing Studio', 'Create a product image', 'marketing', 'text-to-image', 'Image'],
-  ['Marketing Studio', 'Create an ad clip', 'marketing', 'text-to-video', 'Video'],
-  ['Explainer Studio', 'Create an explainer clip', 'explainer', 'text-to-video', 'Video'],
-])('opens %s through %s in the unified editor without selecting a Skill', async (title, action, id, scene, tab) => {
+  ['Shorts Studio', 'Create a short clip', 'shorts', 'text-to-video'],
+  ['Marketing Studio', 'Create a product image', 'marketing', 'text-to-image'],
+  ['Marketing Studio', 'Create an ad clip', 'marketing', 'text-to-video'],
+  ['Explainer Studio', 'Create an explainer clip', 'explainer', 'text-to-video'],
+])('opens %s through %s in the unified editor without selecting a Skill', async (title, action, id, scene) => {
   await mount();
   await click(title);
   await click(action);
   expect(page()).toMatchObject({ studio: { landing: true, scene: { id: scene } }, specialty: null, skill: null });
   expect(location.pathname).toBe(`/create/${scene}`);
-  expect(button(tab).getAttribute('aria-current')).toBe('location');
+  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
   expect(button(title).getAttribute('aria-current')).toBeNull();
   await returnThroughBreadcrumb(title);
   expect(page()).toMatchObject({ specialty: { id }, studio: null, skill: null });
@@ -1818,7 +1852,7 @@ it('keeps Skill brief drafts from different studios apart in the unified editor 
   expect(page()).toMatchObject({ studio: { landing: true, scene: { id: 'text-to-video' } }, skill: explainer });
   const explainerPrompt = draft();
   expect(explainerPrompt).not.toBe(marketingPrompt);
-  await click('Video');
+  await openGenerator('Generate video');
   expect(page()).toMatchObject({ studio: { scene: { id: 'text-to-video' } }, skill: null });
   expect(draft()).toBe('Asset prompt');
   await traverse(-1);
@@ -1980,7 +2014,7 @@ it.each([
   expect(page().soundTab ?? null).toBe(soundTab);
   expect(location.pathname).toBe(`/audio/${soundTab ?? 'music'}`);
   expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({ model: id });
-  expect(button('Audio').getAttribute('aria-current')).toBe('location');
+  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
   await returnThroughBreadcrumb('Model details');
   expect(page().modelOverview).toBe(id);
 });
@@ -2191,17 +2225,20 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(location.pathname).toBe('/agent');
 });
 
-it('opens Game mode from the top Super Agent navigation and New task while letting Clear mode return to the Agent home', async () => {
-  history.replaceState(null, '', '/agent');
+it('opens the general Super Agent home from the top navigation and preserves explicit Game mode', async () => {
+  history.replaceState(null, '', '/agent?mode=game');
   await mount();
-  expect(container.querySelector('.om-sa-home')).not.toBeNull();
-
-  await click('Super Agent');
-  expect(location.pathname + location.search).toBe('/agent?mode=game');
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
   expect(container.querySelector('.om-sa-home')).toBeNull();
   expect(container.querySelector('.om-sa-active-mode-pill .om-sa-mode-select [data-select-arrow]')).not.toBeNull();
 
+  await click('Super Agent');
+  expect(location.pathname + location.search).toBe('/agent');
+  expect(container.querySelector('.om-sa-home')).not.toBeNull();
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBeNull();
+
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-new-chat-btn')!.click());
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
   await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-chip-remove[aria-label="Clear mode"]')!.click());
   expect(location.pathname + location.search).toBe('/agent');
   expect(container.querySelector('.om-sa-home')).not.toBeNull();
@@ -2221,6 +2258,7 @@ it('opens Game mode from the top Super Agent navigation and New task while letti
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('design');
 
   await click('Super Agent');
-  expect(location.pathname + location.search).toBe('/agent?mode=game');
-  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
+  expect(location.pathname + location.search).toBe('/agent');
+  expect(container.querySelector('.om-sa-home')).not.toBeNull();
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBeNull();
 });
