@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { normalizeDesktopHandoffPlanTier } from '../../../shared/desktop-auth-handoff';
 import { isDesktopApp } from '../utils/platformHost';
 import type { CloudAccountSummary } from './AccountSettings';
-import { campaignPricingHref, newCampaignEntryId } from './campaignAttribution';
+import { campaignPricingHref, newCampaignEntryId, productCampaignSource } from './campaignAttribution';
 import { clearPrivateSwrCache } from './swrCache';
 import { trackMotion } from './tracking';
 import { syncMotionTrackingIdentity } from './trackingIdentity';
@@ -23,6 +23,30 @@ export const ONETAP_ANCHOR_TOP_WITH_BANNER_PX = 112;
 export const ONETAP_ANCHOR_TOP_WITHOUT_BANNER_PX = 64;
 
 const CODE_RE = /^[A-Za-z0-9_.-]{1,128}$/;
+
+const CRAWLER_UA_RE = /bot\b|crawler|spider|slurp|yandex|bingpreview|facebookexternalhit|twitterbot|linkedinbot|telegrambot|slackbot|discordbot|applebot|semrush|ahrefs|mj12bot|dotbot|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot/i;
+
+function isTimeoutLikeError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: unknown }).name;
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+function isKnownCrawler(): boolean {
+  try {
+    return typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string' && CRAWLER_UA_RE.test(navigator.userAgent);
+  } catch {
+    return false;
+  }
+}
+
+function isDocumentHidden(): boolean {
+  try {
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  } catch {
+    return false;
+  }
+}
 
 const REGISTERED_LOGIN_ERROR_CODES = new Set([
   'INVALID_ID_TOKEN',
@@ -662,6 +686,18 @@ export function useMotionGoogleOneTap({
   const pageAgeRef = useRef(pageAgeMs);
   pageAgeRef.current = pageAgeMs;
   const [retrySeq, setRetrySeq] = useState(0);
+  const [documentVisible, setDocumentVisible] = useState(() => !isDocumentHidden());
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibilityChange = () => {
+      setDocumentVisible(!isDocumentHidden());
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
 
   // Capture landing attribution on initial mount before user navigates within Studio.
   useEffect(() => {
@@ -708,6 +744,8 @@ export function useMotionGoogleOneTap({
     !isDesktopApp() &&
     typeof window !== 'undefined' &&
     window.parent === window &&
+    !isKnownCrawler() &&
+    documentVisible &&
     !accountError &&
     account !== null &&
     account.state === 'signed-out' &&
@@ -760,6 +798,7 @@ export function useMotionGoogleOneTap({
 
     const generationAtStart = oneTapGeneration;
     let disposed = false;
+    let leavingPage = false;
     let timerId: number | null = null;
     const abortController = new AbortController();
 
@@ -771,9 +810,14 @@ export function useMotionGoogleOneTap({
       }
       abortController.abort();
     };
+    const onPageHide = () => {
+      leavingPage = true;
+      cancelRun();
+    };
     activeCancelHooks.add(cancelRun);
+    window.addEventListener('pagehide', onPageHide);
 
-    const isStale = () => disposed || generationAtStart !== oneTapGeneration;
+    const isStale = () => disposed || leavingPage || generationAtStart !== oneTapGeneration;
     // Business pages prompt no earlier than `delayMs` after the page was entered (an explicit retry prompts at
     // once). The challenge and then the GIS script are fetched right away, so their round trips overlap that wait
     // instead of following it.
@@ -797,11 +841,14 @@ export function useMotionGoogleOneTap({
               message?: string;
               error?: string;
             } | null;
-            void trackMotion('onetap_login_failed', {
-              surface: 'motion_web',
-              attempt_id: attemptId,
-              error_code: normalizeLoginErrorCode(errData?.code ?? 'AUTH_UNAVAILABLE'),
-            });
+            if (!isStale()) {
+              void trackMotion('onetap_prompt_observed', {
+                surface: 'motion_web',
+                attempt_id: attemptId,
+                outcome: 'challenge_failed',
+                reason: normalizeLoginErrorCode(errData?.code ?? 'AUTH_UNAVAILABLE'),
+              });
+            }
             // Prompt was never shown and the user never clicked One Tap; degrade
             // silently without showing a failure alert (ERR-01/06).
           }
@@ -810,10 +857,11 @@ export function useMotionGoogleOneTap({
         const payload = (await challengeRes.json()) as Partial<typeof challenge>;
         if (!payload.challengeId || !payload.nonce || !payload.clientId) {
           if (!isStale()) {
-            void trackMotion('onetap_login_failed', {
+            void trackMotion('onetap_prompt_observed', {
               surface: 'motion_web',
               attempt_id: attemptId,
-              error_code: 'ONE_TAP_UNAVAILABLE',
+              outcome: 'challenge_failed',
+              reason: 'CHALLENGE_INVALID',
             });
           }
           return;
@@ -826,12 +874,12 @@ export function useMotionGoogleOneTap({
         };
       } catch (err) {
         if (!isStale()) {
-          const isTimeout =
-            err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-          void trackMotion('onetap_login_failed', {
+          const isTimeout = isTimeoutLikeError(err);
+          void trackMotion('onetap_prompt_observed', {
             surface: 'motion_web',
             attempt_id: attemptId,
-            error_code: isTimeout ? 'NETWORK_TIMEOUT' : 'AUTH_UNAVAILABLE',
+            outcome: 'challenge_failed',
+            reason: isTimeout ? 'NETWORK_TIMEOUT' : 'AUTH_UNAVAILABLE',
           });
         }
         return;
@@ -933,8 +981,7 @@ export function useMotionGoogleOneTap({
               });
             } catch (err) {
               if (isStale()) return;
-              const isTimeout =
-                err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+              const isTimeout = isTimeoutLikeError(err);
               const errorCode: RegisteredLoginErrorCode = isTimeout ? 'NETWORK_TIMEOUT' : 'AUTH_UNAVAILABLE';
               void trackMotion('onetap_login_failed', {
                 surface: 'motion_web',
@@ -1026,7 +1073,7 @@ export function useMotionGoogleOneTap({
             const useUpgradeHandoff =
               currentAccount?.authMode !== 'dev' && currentAccount?.upgradeHandoffEnabled !== false;
             navigateToPricingRef.current(
-              campaignPricingHref(localeRef.current, 'openmotion_onetap', newCampaignEntryId(), useUpgradeHandoff, {
+              campaignPricingHref(localeRef.current, productCampaignSource('onetap'), newCampaignEntryId(), useUpgradeHandoff, {
                 requireAuth: true,
                 expectedAppUserId: appUserId,
               }),
@@ -1059,6 +1106,7 @@ export function useMotionGoogleOneTap({
     })();
 
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
       activeCancelHooks.delete(cancelRun);
       cancelRun();
     };

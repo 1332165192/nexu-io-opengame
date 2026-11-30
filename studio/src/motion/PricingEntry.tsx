@@ -2,7 +2,7 @@ import { useCloudWebMode } from './entitlementModalBus';
 import { isDesktopApp } from '../utils/platformHost';
 import { useId, useState, type MouseEvent } from 'react';
 import { useI18n } from '../i18n/I18n';
-import { BLACK_FRIDAY_CAMPAIGN, campaignPricingHref, newCampaignEntryId, pricingLinkTargetProps, useBlackFridayActive } from './campaignAttribution';
+import { BLACK_FRIDAY_CAMPAIGN, campaignPricingHref, newCampaignEntryId, pricingLinkTargetProps, productCampaignSource, useBlackFridayActive } from './campaignAttribution';
 import { useCheckoutReturnRefresh } from './entitlementAttribution';
 import type { CreativePage } from './exploreTracking';
 import { trackMotion } from './tracking';
@@ -23,7 +23,7 @@ export function PricingEntry({ trackingPage }: { trackingPage: CreativePage }) {
   const cloudWeb = useCloudWebMode();
   const handoff = cloudWeb && !isDesktopApp() && account?.authMode !== 'dev' && account?.upgradeHandoffEnabled !== false;
   const binding = account?.state === 'signed-in' ? { requireAuth: true, expectedAppUserId: account.appUserId } : undefined;
-  const href = campaignPricingHref(locale, 'openmotion_header_pricing', entryId, handoff, binding);
+  const href = campaignPricingHref(locale, productCampaignSource('header_pricing'), entryId, handoff, binding);
   const label = t(account?.state === 'signed-in' ? 'Upgrade' : 'Pricing');
   const aria = campaign ? t('Pricing · Black Friday up to 50% off').replace(/^Pricing/, label) : label;
 
@@ -33,7 +33,7 @@ export function PricingEntry({ trackingPage }: { trackingPage: CreativePage }) {
     void trackMotion('ui_click', { page_name: trackingPage, area: 'header', element: 'open_pricing', ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}), hook_id: 'header_pricing', entry_id: clickedEntryId,
       interaction_method: event.detail === 0 ? 'keyboard' : 'pointer' });
     // Stamp the click time on the address the browser is about to open, then replace the id for the next click.
-    event.currentTarget.href = campaignPricingHref(locale, 'openmotion_header_pricing', clickedEntryId, handoff, binding);
+    event.currentTarget.href = campaignPricingHref(locale, productCampaignSource('header_pricing'), clickedEntryId, handoff, binding);
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
   }
 

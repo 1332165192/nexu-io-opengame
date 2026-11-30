@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { TracertNode, type FlushResult as TracertFlushResult } from '@powerformer/tracert/node';
 import { isEntitlementHookId, type EntitlementHookId } from '../shared/entitlement-hooks.ts';
+import { resolveNodeProductId } from '../shared/product-identity.ts';
 import {
   CLOUD_ALLOWED_STUDIO_EVENTS,
   CLOUD_BLOCKED_SURFACE_AREAS,
@@ -320,6 +321,7 @@ export function createCloudTracking(
     appVersion,
   });
 
+  const product = resolveNodeProductId({ env });
   const posthogRequested = (flag === '1' || flag === 'true') && /^phc_[A-Za-z0-9_]+$/.test(token) && Boolean(host);
   const eventIdentities = new Map<string, PosthogEventIdentity>();
   const rememberEventIdentity = (eventId: string, identity: PosthogEventIdentity): void => {
@@ -338,7 +340,7 @@ export function createCloudTracking(
         token,
         identity: {
           installation_id: stableDeploymentInstallationId(env, host, token),
-          utm_source: 'openmotion_web',
+          utm_source: `${product}_web`,
           created_at: '2026-01-01T00:00:00.000Z',
         },
         appVersion,
@@ -364,7 +366,7 @@ export function createCloudTracking(
           environment: tracertConfig.environment,
           appVersion: tracertConfig.appVersion ?? appVersion,
           defaultProperties: {
-            product: 'openmotion',
+            product,
             entrypoint: options.serviceEntrypoint ?? 'api',
             env: tracertConfig.environment,
             channel: 'cloud_web',
@@ -593,8 +595,9 @@ export function createCloudTracking(
     },
     trackWebSignInResult({ outcome, hookId, entryId, deviceId, userId, durationMs }) {
       const attemptId = crypto.randomUUID();
-      const safeHook: EntitlementHookId | 'openmotion_editor_login' =
-        sanitizeHookId(hookId) ?? 'openmotion_editor_login';
+      const defaultEditorLogin = product === 'opengame' ? 'opengame_editor_login' : 'openmotion_editor_login';
+      const safeHook: EntitlementHookId | 'openmotion_editor_login' | 'opengame_editor_login' =
+        sanitizeHookId(hookId) ?? defaultEditorLogin;
       const safeEntry = sanitizeEntryId(entryId);
       const safeDeviceId = sanitizeBrowserDeviceId(deviceId);
       const trimmedUserId = sanitizeIdentity(userId);
@@ -610,7 +613,7 @@ export function createCloudTracking(
         properties: {
           attempt_id: attemptId,
           outcome,
-          source_product: 'openmotion',
+          source_product: product,
           source_detail: safeHook,
           ...(safeEntry ? { entry_id: safeEntry } : {}),
           ...(safeAmrUserId ? { amr_user_id: safeAmrUserId } : {}),

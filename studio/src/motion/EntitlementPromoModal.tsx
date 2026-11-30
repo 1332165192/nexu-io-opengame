@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { useI18n } from '../i18n/I18n';
 import { buildLoginUrl } from './AccountSettings';
-import { campaignPricingUrl, newCampaignEntryId, useBlackFridayActive } from './campaignAttribution';
+import { campaignPricingUrl, newCampaignEntryId, productCampaignSource, useBlackFridayActive } from './campaignAttribution';
 import {
   entitlementAttributionFields,
   markExternalCheckoutPending,
@@ -132,7 +132,7 @@ export function EntitlementPromoModal({
       return;
     }
     markExternalCheckoutPending(hookId, entryId, attribution);
-    const pricingUrl = campaignPricingUrl(locale, 'openmotion_header_pricing', entryId);
+    const pricingUrl = campaignPricingUrl(locale, productCampaignSource('header_pricing'), entryId);
     const page = window.open(pricingUrl, '_blank');
     if (page) page.opener = null;
     setBusy(false);

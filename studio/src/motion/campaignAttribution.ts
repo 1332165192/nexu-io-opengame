@@ -109,6 +109,9 @@ export type CampaignEntrySource =
   | 'openmotion_onetap'
   | 'openmotion_bf_banner'
   | 'openmotion_header_pricing'
+  | 'opengame_onetap'
+  | 'opengame_bf_banner'
+  | 'opengame_header_pricing'
   | 'opengame_balance_gate'
   | 'opengame_concurrency_gate'
   | 'opengame_resolution_gate'
@@ -117,11 +120,20 @@ export type CampaignEntrySource =
   | 'opengame_publish_unlisted'
   | 'opengame_model_hub_bf_pill'
   | 'opengame_explore_bf_hero';
+
+/** Product-scoped entry source for shared Studio chrome (One Tap, Black Friday banner, header Pricing). */
+export function productCampaignSource(kind: 'onetap' | 'bf_banner' | 'header_pricing'): CampaignEntrySource {
+  return `${currentProductId()}_${kind}`;
+}
+
 /** Canonical semantic touchpoint (`EntitlementHookId`) for each Pricing link source. */
 const entrySourceHookId: Record<CampaignEntrySource, EntitlementHookId | 'onetap'> = {
   openmotion_onetap: 'onetap',
   openmotion_bf_banner: 'bf_banner',
   openmotion_header_pricing: 'header_pricing',
+  opengame_onetap: 'onetap',
+  opengame_bf_banner: 'bf_banner',
+  opengame_header_pricing: 'header_pricing',
   opengame_balance_gate: 'balance_gate_topup',
   opengame_concurrency_gate: 'concurrency_gate_upgrade',
   opengame_resolution_gate: 'studio_res_gate',
@@ -136,6 +148,9 @@ const defaultStudioForSource: Record<CampaignEntrySource, string> = {
   openmotion_onetap: 'header',
   openmotion_bf_banner: 'header',
   openmotion_header_pricing: 'header',
+  opengame_onetap: 'header',
+  opengame_bf_banner: 'header',
+  opengame_header_pricing: 'header',
   opengame_balance_gate: 'unknown',
   opengame_concurrency_gate: 'unknown',
   opengame_resolution_gate: 'unknown',

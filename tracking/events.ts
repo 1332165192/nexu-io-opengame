@@ -553,7 +553,7 @@ export const omEvents = {
   onetap_prompt_observed: { producers: ['studio'], fields: {
     surface: ['login_page', 'landing', 'motion_web'],
     attempt_id: 'code',
-    outcome: ['displayed', 'dismissed', 'skipped', 'script_load_failed', 'suppressed_after_logout'],
+    outcome: ['displayed', 'dismissed', 'skipped', 'script_load_failed', 'suppressed_after_logout', 'challenge_failed'],
     reason: 'code',
   }, required: ['surface', 'attempt_id', 'outcome', 'reason'] },
   onetap_credential_received: { producers: ['studio'], fields: {

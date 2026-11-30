@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { currentProductId } from '../../../shared/product-identity';
 import {
   captureTracertEvent,
   configureTracert,
@@ -155,7 +156,7 @@ describe('tracertClient adapter', () => {
     expect(calls.setConsent).toEqual(['granted']);
     expect(calls.setContext[0]?.scope).toBe('runtime');
     expect(calls.setContext[0]?.props).toMatchObject({
-      product: 'openmotion',
+      product: currentProductId(),
       entrypoint: 'studio',
       runtime: 'browser',
       capture_source: 'explicit',
@@ -314,7 +315,7 @@ describe('tracertClient adapter', () => {
     expect((captureEnv?.identity as Record<string, unknown>)?.user_id).toBe('app-user-real-1');
     expect((captureEnv?.identity as Record<string, unknown>)?.device_id).toBeTruthy();
     expect(captureEnv?.properties).toMatchObject({
-      product: 'openmotion',
+      product: currentProductId(),
       entrypoint: 'studio',
       env: 'test',
       app_version: '0.1.0-test',
@@ -437,5 +438,26 @@ describe('tracertClient adapter', () => {
     const afterSecondAnonReload = envelopes.find((e) => e.id === afterSecondAnonReloadId)?.identity as Record<string, unknown>;
     expect(afterSecondAnonReload.user_id).toBeNull();
     expect(afterSecondAnonReload.device_id).toBe(afterReloadExpiry.device_id);
+  });
+
+  it('uses dynamic product identity from window.__OM_SOURCE_PRODUCT__ in Tracert runtime context', async () => {
+    const win = window as unknown as { __OM_SOURCE_PRODUCT__?: string };
+    const previous = win.__OM_SOURCE_PRODUCT__;
+    try {
+      win.__OM_SOURCE_PRODUCT__ = 'opengame';
+      const { mod, calls } = createFakeTracertModule();
+      setTracertSdkLoaderForTests(async () => mod);
+      configureTracert({ spmA: 12, environment: 'prod', appVersion: '0.2.0' }, true);
+      await flushTracert();
+
+      expect(calls.setContext[0]?.scope).toBe('runtime');
+      expect(calls.setContext[0]?.props).toMatchObject({
+        product: 'opengame',
+        entrypoint: 'studio',
+      });
+    } finally {
+      if (previous === undefined) delete win.__OM_SOURCE_PRODUCT__;
+      else win.__OM_SOURCE_PRODUCT__ = previous;
+    }
   });
 });
