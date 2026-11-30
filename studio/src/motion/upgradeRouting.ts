@@ -47,8 +47,10 @@ export function routeUpgradeClick(
   const pricingHref = event.currentTarget.href;
   event.preventDefault();
   void openPlansDialog(source, entryId, context).catch(() => {
+    // The click's own navigation was cancelled; a blocked new tab must still leave the account somewhere to pay.
     const page = window.open(pricingHref, '_blank');
     if (page) page.opener = null;
+    else window.location.assign(pricingHref);
   });
   return 'amr_plans';
 }

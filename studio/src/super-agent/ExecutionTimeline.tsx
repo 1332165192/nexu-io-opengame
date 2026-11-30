@@ -2732,6 +2732,7 @@ function GateActionCard({
           data-primary
           href={campaignPricingUrl(locale, 'opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' })}
           target="_blank"
+          onAuxClick={event => { if (event.button === 1) routeUpgradeClick(event, 'opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' }, true); }}
           rel="noopener noreferrer"
           aria-describedby={descriptionId}
           onClick={event => {

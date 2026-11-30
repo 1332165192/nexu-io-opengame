@@ -70,6 +70,7 @@ export function StudioFreeGateCard({
             modality: modality ?? 'all',
           })}
           {...pricingLinkTargetProps()}
+          onAuxClick={event => { if (event.button === 1) routeUpgradeClick(event, 'opengame_studio_free_gate', entryId, { studioId: effectiveStudioId, modality: modality ?? 'all' }); }}
           onClick={event => {
             const clickedId = entryId;
             markCheckoutReturn(clickedId);

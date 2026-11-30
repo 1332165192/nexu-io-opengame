@@ -237,6 +237,7 @@ export function ModelHub({ id, onExplore, onProvider, onModel, onUse, onScene, o
   const isShowcaseHub = Boolean(hub?.cases && hub.cases.length > 0 && hub.videos.length === 0);
   const promoBadgeText = hub?.promoBadge ? t(hub.promoBadge) : undefined;
   const markBfPillCheckoutReturn = useCheckoutReturnRefresh('model_hub', 'model_hub_bf_pill');
+  const markPlansCheckoutReturn = useCheckoutReturnRefresh('model_hub', 'model_hub_upgrade');
   const bfPillReportedRef = useRef<string | null>(null);
   const bfPillImpressionEntryRef = useRef<{ hubId: string; entryId: string } | null>(null);
   const showBfPill = Boolean(hub && isShowcaseHub && bfActive && promoBadgeText);
@@ -336,6 +337,7 @@ export function ModelHub({ id, onExplore, onProvider, onModel, onUse, onScene, o
       return;
     }
     track('hub_availability', 'view_plans', { hookId: 'model_hub_upgrade', entryId, destination: 'amr_plans' });
+    markPlansCheckoutReturn(entryId);
     void openPlansDialogWith({ hookId: 'model_hub_upgrade', entryId, studioId: 'model_hub', modality: 'all' }).catch(() => {
       // The local service could not open it: fall back to Settings › Subscription, as before.
       setPendingAttribution('subscription', 'model_hub_upgrade', entryId);
@@ -371,6 +373,7 @@ export function ModelHub({ id, onExplore, onProvider, onModel, onUse, onScene, o
                       className="om-hub-promo-pill"
                       href={pricingHref}
                       {...pricingLinkTargetProps()}
+                      onAuxClick={event => { if (event.button === 1) routeUpgradeClick(event, 'opengame_model_hub_bf_pill', entryId); }}
                       onClick={event => {
                         const clickedId = entryId;
                         if (bfPillImpressionEntryRef.current?.hubId !== hub.id) {

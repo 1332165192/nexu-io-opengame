@@ -418,6 +418,7 @@ export function MonetizationGateModal() {
               target="_blank"
               rel="noopener noreferrer"
               onClick={handleOpenPricing}
+              onAuxClick={event => { if (event.button === 1) handleOpenPricing(event); }}
               data-testid="monetization-gate-cta"
             >
               <RemixIcon name="sparkling-line" size={15} />

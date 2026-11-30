@@ -1233,6 +1233,7 @@ function GameGuestGateCard({
             modality: 'all',
           })}
           {...pricingLinkTargetProps()}
+          onAuxClick={event => { if (event.button === 1) routeUpgradeClick(event, 'opengame_studio_free_gate', entryId, { studioId: 'game', modality: 'all' }); }}
           onClick={event => {
             const clickedId = entryId;
             markCheckoutReturn(clickedId);

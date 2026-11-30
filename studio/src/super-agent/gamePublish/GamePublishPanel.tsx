@@ -270,6 +270,7 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
             target="_blank"
             rel="noopener noreferrer"
             onClick={handleUpgradeClick}
+            onAuxClick={event => { if (event.button === 1) handleUpgradeClick(event); }}
           >
             <RemixIcon name="sparkling-line" size={13} />
             <span>{campaign ? t('Upgrade · 50% OFF') : t('Upgrade to Go+')}</span>

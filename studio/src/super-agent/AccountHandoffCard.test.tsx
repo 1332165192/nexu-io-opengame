@@ -149,6 +149,8 @@ describe('AccountHandoffCard', () => {
     await openPlansLink('Upgrade · 50% OFF');
     expect(reportEntitlementGateClick).toHaveBeenLastCalledWith('creative_studio', 'open_pricing', 'studio_free_gate', { studio_id: 'game', entry_id: expect.any(String), destination: 'amr_plans', campaign_id: 'black_friday_2026' });
     expect(status()).toBe('awaiting_upgrade');
+    // The plans dialog opened through the local service, so the card does not offer the stored Pricing address.
+    expect(plansLink('Continue in browser')).toBeUndefined();
   });
   it('signs a signed-out upgrade card in locally before offering plans', async () => {
     await render({ ...card, kind: 'upgrade_free' });

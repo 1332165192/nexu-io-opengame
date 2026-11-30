@@ -46,10 +46,12 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
   const upgradeLabel = campaign ? t('Upgrade · 50% OFF') : t('Upgrade to Plus');
   // A pricing anchor (user gesture, so popup blockers allow it) instead of a button for upgrade CTAs.
   let plansAnchor: string | undefined;
+  const openedPlansDialog = useRef(false);
   // The plans anchor shows only to a signed-in Free/Go account, so it opens the console plans dialog directly.
   const openPricing = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!pricingUrl) return;
     const destination = routeUpgradeClick(event, 'opengame_agent_upgrade', entryId, { studioId: 'game', modality: 'all' }, true);
+    openedPlansDialog.current = destination === 'amr_plans';
     reportEntitlementGateClick('creative_studio', 'open_pricing', hookId, { studio_id: 'game', entry_id: entryId, destination, ...campaignFields });
     openPlans(pricingUrl);
   };
@@ -99,7 +101,9 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
     case 'awaiting_upgrade':
       title = t('Plans opened in your browser');
       description = t("Upgrade to Plus and I'll continue generating here.");
-      label = ''; link = state.planUrl; secondary = 'refresh';
+      // The plans dialog opened through the local service: the stored Pricing address is not where the account pays,
+      // so the card offers Check again (and Reopen plans after a timeout) instead of a Pricing link.
+      label = ''; link = openedPlansDialog.current ? undefined : state.planUrl; secondary = 'refresh';
       break;
     case 'resuming':
     case 'done':
@@ -153,6 +157,7 @@ export function AccountHandoffCard({ card, handoffKey, onResume, onOpenSettings 
           rel="noopener noreferrer"
           aria-describedby={description ? descriptionId : undefined}
           onClick={openPricing}
+          onAuxClick={event => { if (event.button === 1) openPricing(event); }}
         >
           <span>{plansAnchor}</span>
           <RemixIcon name="external-link-line" size={14} />
