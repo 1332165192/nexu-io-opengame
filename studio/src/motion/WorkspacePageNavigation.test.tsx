@@ -2210,7 +2210,12 @@ it('opens Game mode from the top Super Agent navigation and New task while letti
   expect(location.pathname + location.search).toBe('/agent?mode=game');
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
 
-  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-chip-remove[aria-label="Clear mode"]')!.click());
+  // Browser Back from New task returns to `/agent` and must restore CreationHome instead of staying pinned in Game mode.
+  await traverse(-1);
+  expect(location.pathname + location.search).toBe('/agent');
+  expect(container.querySelector('.om-sa-home')).not.toBeNull();
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBeNull();
+
   await act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.om-sa-starter-card')]
     .find(card => card.textContent?.includes('Design Studio'))!).click());
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('design');
