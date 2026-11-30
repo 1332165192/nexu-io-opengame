@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -21,7 +22,11 @@ const moreModes = [
   { mode: 'website', label: 'Build a website', icon: 'layout-line' },
 ] as const;
 
-export function SuperAgentNavMenu({ onSelect }: { onSelect: (mode: SuperAgentRouteMode) => void }) {
+export function SuperAgentNavMenu({ onSelect, studios, workflow }: {
+  onSelect: (mode: SuperAgentRouteMode) => void;
+  studios: ReactNode;
+  workflow?: ReactNode;
+}) {
   const { t } = useI18n();
   return <div className="om-agent-nav-menu">
     <div className="om-media-menu-grid om-media-mega-entries">
@@ -35,6 +40,10 @@ export function SuperAgentNavMenu({ onSelect }: { onSelect: (mode: SuperAgentRou
         </Button>
       ))}
     </div>
+    <section className="om-agent-nav-more" aria-label={t('Studios')}>
+      <h2>{t('Studios')}</h2>
+      <div className="om-agent-nav-list">{studios}</div>
+    </section>
     <section className="om-agent-nav-more" aria-label={t('More features')}>
       <h2>{t('More features')}</h2>
       <div className="om-agent-nav-list">
@@ -57,5 +66,6 @@ export function SuperAgentNavMenu({ onSelect }: { onSelect: (mode: SuperAgentRou
         <RemixIcon name="arrow-right-s-line" size={16} />
       </span>
     </Button>
+    {workflow && <div className="om-agent-nav-workflow">{workflow}</div>}
   </div>;
 }

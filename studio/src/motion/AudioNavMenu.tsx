@@ -6,7 +6,6 @@ import { findMediaStudio } from '../../../shared/studio-catalog';
 import { Skeleton } from '../components/ui/Skeleton';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
-import { MediaMenuDisclosure } from './MediaMenuDisclosure';
 import { studioScenes, supportsScene, type StudioDestination } from './creativeStudios';
 import voiceSourceAvatar from './scene-art/voice-source-avatar.webp';
 import voiceTargetAvatar from './scene-art/voice-target-avatar.webp';
@@ -15,7 +14,6 @@ import { findSoundTab, isSfxModel, type SoundLiveTabId, type SoundTabId } from '
 import type { useMediaCatalog } from './useMediaCatalog';
 import './audioNavMenu.css';
 
-const MAX_AUDIO_MENU_MODELS = 8;
 const MAX_NEW_BADGES = 2;
 
 const MUSIC_BARS = [24, 42, 66, 52, 84, 72, 94, 62, 48, 78, 90, 56, 40, 68, 82, 54, 46, 74, 58, 36, 44, 28] as const;
@@ -90,7 +88,6 @@ export function isNewAudioModel(model: Pick<Model, 'id' | 'modelId' | 'label'>):
 
 export function curateAudioMenuModels(
   catalog: ReturnType<typeof useMediaCatalog>['catalog'],
-  limit = MAX_AUDIO_MENU_MODELS,
 ): Model[] {
   if (!catalog) return [];
   const audioScenes = studioScenes.filter(scene => scene.modality === 'audio');
@@ -112,7 +109,7 @@ export function curateAudioMenuModels(
   for (const model of sorted) {
     if (!byLabel.has(model.label)) byLabel.set(model.label, model);
   }
-  return [...byLabel.values()].slice(0, limit);
+  return [...byLabel.values()];
 }
 
 export interface AudioSpotlight {
@@ -338,8 +335,9 @@ export function AudioNavMenu({ destination, activeSoundTab, catalog, failed, onS
         })}
       </div>
 
-      {(loading || models.length > 0) && <MediaMenuDisclosure title={t('Models')}>
+      {(loading || models.length > 0) && <div>
         <section className="om-audio-menu-models" aria-label={t('Audio models')}>
+          <h2 className="om-media-mega-heading">{t('Models')}</h2>
           {loading ? (
             <div className="om-audio-menu-models-grid" role="status" aria-label={t('Loading audio models…')}>
               {Array.from({ length: 6 }, (_, index) => (
@@ -393,7 +391,7 @@ export function AudioNavMenu({ destination, activeSoundTab, catalog, failed, onS
             </span>
           </Button>
         )}
-      </MediaMenuDisclosure>}
+      </div>}
     </div>
   );
 }

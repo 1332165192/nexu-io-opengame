@@ -43,16 +43,38 @@ let root: Root, container: HTMLDivElement, fetcher: ReturnType<typeof vi.fn>;
 const page = () => readWorkspacePage(location.search, location.hash, location.pathname);
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(node => node.getAttribute('aria-label') === label || node.textContent?.trim() === label)!;
 const click = async (label: string) => { expect(button(label), label).toBeTruthy(); await act(async () => button(label).click()); };
+async function openAgentMenu() {
+  if (button('Super Agent · Features').getAttribute('aria-expanded') !== 'true') await click('Super Agent · Features');
+}
+const studioButton = (label: string) => document.querySelector<HTMLButtonElement>(`.om-agent-nav-menu [aria-label="${label}"]`)!;
+async function chooseStudio(label: string) {
+  await openAgentMenu();
+  const item = studioButton(label);
+  expect(item, label).toBeTruthy();
+  await act(async () => item.click());
+}
+async function chooseWorkspaceResource(label: string) {
+  await click('Asset library');
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Asset library"] [role="menuitem"]')]
+    .find(node => node.textContent?.startsWith(label));
+  expect(item, label).toBeTruthy();
+  await act(async () => item!.click());
+}
 async function openAssetMenu() {
-  if (button('Generate assets').getAttribute('aria-expanded') !== 'true') await click('Generate assets');
+  if (button('Generation tools').getAttribute('aria-expanded') !== 'true') await click('Generation tools');
 }
 async function openMediaTools(label: string) {
   await openAssetMenu();
-  await click(label + ' · More tools');
+  const kind = label.replace('Generate ', '');
+  const tab = document.querySelector<HTMLButtonElement>(`.om-generation-menu [role="tab"][data-tab-id="${kind}"]`)!;
+  expect(tab, label).toBeTruthy();
+  await act(async () => tab.click());
 }
 async function openGenerator(label: string) {
-  await openAssetMenu();
-  await click(label);
+  await openMediaTools(label);
+  const shortcut = document.querySelector<HTMLButtonElement>('.om-generation-direct')!;
+  expect(shortcut?.textContent).toBe(label);
+  await act(async () => shortcut.click());
 }
 async function accountAction(label: string) {
   await click('Account menu');
@@ -289,7 +311,7 @@ it('uses browser history across settings, reloads and new navigation branches', 
 
 it('uses browser history between the template gallery, its preview and the originating page', async () => {
   const detail = 'dialog[aria-label="Template preview"]';
-  await mount(); await openMcp(); await click('Explore templates');
+  await mount(); await openMcp(); await click('All 30+ templates');
   const header = container.querySelector('dialog[aria-label="Template library"] header')!;
   expect(header.querySelector('button[aria-label="Back"], button[aria-label="Forward"]')).toBeNull();
   await act(async () => container.querySelector<HTMLButtonElement>('[data-template-id="product-promo"] button')!.click());
@@ -304,7 +326,7 @@ it('uses browser history between the template gallery, its preview and the origi
 });
 
 it('restores template details from a copied link and closes back to the originating MCP page', async () => {
-  await mount(); await openMcp(); await click('Claude Code'); await click('Explore templates');
+  await mount(); await openMcp(); await click('Claude Code'); await click('All 30+ templates');
   expect(page()).toMatchObject({ templates: true, settings: 'mcp' });
   await act(async () => container.querySelector<HTMLButtonElement>('[data-template-id="product-promo"] button')!.click());
   expect(page().template).toBe('product-promo');
@@ -318,25 +340,16 @@ it('restores template details from a copied link and closes back to the originat
   expect(container.querySelector('#mcp-title')?.textContent).toContain('Claude Code');
 });
 
-it('keeps an MCP showcase selection in the URL through history and reloads', async () => {
-  await mount(); await openMcp(); await click('Claude Code');
-  const draft = container.querySelector<HTMLInputElement>('[aria-label="Editor draft"]');
-  await click('Preview template Product Promo');
+it('restores existing standalone MCP template links without opening the full library', async () => {
+  history.replaceState(null, '', firstUrl.replace('#', '&page=mcp&host=claude&template=product-promo#'));
+  await mount();
   expect(page()).toMatchObject({ templates: false, template: 'product-promo', settings: 'mcp', client: 'claude' });
-  expect(container.querySelector('dialog[aria-label="Template preview"] h2')?.textContent).toBe('Product Promo');
-  await traverse(-1);
-  expect(page()).toMatchObject({ templates: false, template: null, settings: 'mcp', client: 'claude' });
-  expect(container.querySelector('dialog[aria-label="Template library"]')).toBeNull();
-  expect(container.querySelector('[aria-label="Editor draft"]')).toBe(draft);
-  expect(editor.mounts).toBe(1);
-  await traverse(1);
   expect(container.querySelector('dialog[aria-label="Template preview"] h2')?.textContent).toBe('Product Promo');
   await mount(1);
   expect(container.querySelector('dialog[aria-label="Template preview"] h2')?.textContent).toBe('Product Promo');
   await click('Close template preview');
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
-  expect(container.querySelector('[data-motion-template-library]')).toBeNull();
   expect(page()).toMatchObject({ templates: false, template: null, settings: 'mcp', client: 'claude' });
+  expect(container.querySelector('dialog[aria-label="Template library"]')).toBeNull();
 });
 
 it.each(['motion', 'marketing'])('opens a card over %s while the full catalogue is pending and restores the trigger', async studio => {
@@ -429,7 +442,7 @@ it('keeps project rows in place while switching, updating selection and reloadin
 });
 
 it('restores a rejected project history entry without losing the later Forward destination', async () => {
-  await mount(); await openMcp(); await click('Motion Studio'); await click('Open Motion Editor');
+  await mount(); await openMcp(); await chooseStudio('Motion Studio'); await click('Open Motion Editor');
   await click('Second project');
   expect(container.querySelector('[data-project]')?.getAttribute('data-project')).toBe(second);
   editor.fail = true;
@@ -453,7 +466,7 @@ it('opens settings without starting the retained project and resolves it only on
   expect(page().explore).toBe(true);
   expect(container.querySelector('.om-app-brand')?.getAttribute('aria-label')).toBe('OpenDesign');
   expect(container.querySelector('.om-app-rail, [data-project]')).toBeNull();
-  await click('Motion Studio'); await click('Open Motion Editor');
+  await chooseStudio('Motion Studio'); await click('Open Motion Editor');
   expect(container.querySelector('[data-project]')?.getAttribute('data-project')).toBe(first);
   expect(fetcher.mock.calls.some(([url]) => url.includes('/preview/open'))).toBe(true);
 });
@@ -488,24 +501,22 @@ it('keeps Assets and editor drafts mounted across page history and restores the 
   await mount();
   const draft = container.querySelector<HTMLInputElement>('[aria-label="Editor draft"]')!;
   draft.value = 'Keep editor draft';
-  const folder = container.querySelector<HTMLButtonElement>('.om-app-header-actions [aria-label="Workspace assets"]')!;
-  const brandKit = container.querySelector<HTMLButtonElement>('.om-app-header-actions [aria-label="Brand Kit"]')!;
-  const actions = [...container.querySelectorAll('.om-app-header-actions button')];
-  expect(actions[actions.indexOf(brandKit) + 1]).toBe(folder);
+  const folder = button('Asset library');
+  expect(container.querySelector('.om-app-header-actions :is([aria-label="Brand Kit"], [aria-label="Search workspace"])')).toBeNull();
   expect(container.querySelector('.om-app-rail :is([aria-label="Brand Kit"], [aria-label="Skills"], [aria-label="Template library"])')).toBeNull();
   expect(container.querySelector('.om-app-rail :is([aria-label="Workspace assets"], [aria-label="MCP · Connect Agent"])')).toBeNull();
-  await act(async () => folder.click());
-  expect(folder.getAttribute('aria-current')).toBe('page');
+  await chooseWorkspaceResource('Workspace assets');
+  expect(folder.getAttribute('aria-current')).toBe('location');
   expect(page().assets).toBe(true);
   const assetDraft = container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')!;
   assetDraft.value = 'Keep asset prompt';
-  await act(async () => brandKit.click());
-  expect(brandKit.getAttribute('aria-current')).toBe('page');
+  await chooseWorkspaceResource('Brand Kit');
+  expect(folder.getAttribute('aria-current')).toBe('location');
   expect(page()).toMatchObject({ assets: false, settings: 'brand-kit' });
   expect(container.querySelector<HTMLElement>('.om-assets-host')?.hidden).toBe(true);
   await click('New Brand Kit');
   expect(page().brandKit).toBe('new');
-  await click('All brand kits'); await click('Close Brand Kit'); await click('Workspace assets');
+  await click('All brand kits'); await click('Close Brand Kit'); await chooseWorkspaceResource('Workspace assets');
   expect(page()).toMatchObject({ assets: true, settings: null, brandKit: null });
   expect(container.querySelector('[aria-label="Asset draft"]')).toBe(assetDraft);
   expect(assetDraft.value).toBe('Keep asset prompt');
@@ -530,7 +541,7 @@ it('keeps Assets and editor drafts mounted across page history and restores the 
 it('switches studios and restores a scene through history while retaining the editor', async () => {
   await mount();
   const draft = container.querySelector<HTMLInputElement>('[aria-label="Editor draft"]')!;
-  await click('Design Studio');
+  await chooseStudio('Design Studio');
   expect(page().designScene).toBe('prototype');
   const designPage = container.querySelector('.om-design-template-page')!;
   expect(designPage.querySelector('.om-studio-landing-hero + section h2')?.textContent).toBe('Design templates');
@@ -543,11 +554,11 @@ it('switches studios and restores a scene through history while retaining the ed
   await click('Slide deck');
   expect(page().designScene).toBe('deck');
   expect(button('Design deck fixture')).toBeTruthy();
-  await click('Cinema Studio');
+  await chooseStudio('Cinema Studio');
   expect(page()).toMatchObject({ cinemaLanding: true, studio: null });
   await traverse(-1);
   expect(page().designScene).toBe('deck');
-  await click('Motion Studio');
+  await chooseStudio('Motion Studio');
   expect(page().motion).toBe(true);
   expect(container.querySelector('main[aria-label="Motion templates"]')).toBeTruthy();
   expect(container.querySelector('.motion-sidebar')).toBeNull();
@@ -586,7 +597,7 @@ it('shows Motion Studio landing from the header, opens templates, and returns to
   await mount();
   const draft = container.querySelector<HTMLInputElement>('[aria-label="Editor draft"]')!;
   draft.value = 'Keep this edit';
-  await click('Motion Studio');
+  await chooseStudio('Motion Studio');
   expect(page()).toMatchObject({ motion: true, templates: false });
   expect(container.querySelector('#om-project-navigation')).toBeNull();
   expect(button('Open project list')).toBeUndefined();
@@ -660,7 +671,7 @@ it('browses the complete Motion catalog in batches and filters by its existing t
   });
   const scrollToShelfEnd = stubShelfScrolling();
   await mount();
-  await click('Motion Studio');
+  await chooseStudio('Motion Studio');
   const shelf = container.querySelector('[aria-label="Motion templates"] .om-explore-shelf')!;
   const cards = () => [...shelf.querySelectorAll('[data-template-id]')];
   expect(shelf.querySelector('[role="status"]')?.textContent).toBe('19 templates');
@@ -722,7 +733,7 @@ it('surfaces a visible error toast when creating a blank project from Motion tem
   expect(toast?.closest('[hidden]')).toBeNull();
   expect(toast?.textContent).toContain('Project workspace is busy');
   await click('Explore');
-  await click('Motion Studio');
+  await chooseStudio('Motion Studio');
   expect(document.querySelectorAll('[role="alert"] .hf-toast-surface')).toHaveLength(1);
 });
 
@@ -756,8 +767,9 @@ it('opens a Video feature scene from Explore under Video without a legacy Cinema
   await click('Multi-shot');
   expect(page().studio).toMatchObject({ studio: { id: 'cinema' }, scene: { id: 'video-multi-shot', modality: 'video' }, landing: true });
   expect(container.querySelector('.om-studio-bar h1')?.textContent).toBe('Multi-shot');
-  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
-  expect(button('Cinema Studio').getAttribute('aria-current')).toBeNull();
+  expect(button('Generation tools').getAttribute('aria-current')).toBe('location');
+  await openAgentMenu();
+  expect(studioButton('Cinema Studio').getAttribute('aria-current')).toBeNull();
   expect(location.pathname).toBe('/create/video-multi-shot');
   expect(container.querySelector('.om-studio-bar')?.textContent).not.toContain('Open in');
   await traverse(-1);
@@ -801,9 +813,8 @@ it('reports Explore once per arrival and its spotlight, index links and top navi
   expect(clicks().at(-1)).toMatchObject({ page_name: 'explore', area: 'capability_index', element: 'open_studio', studio_id: 'cinema' });
   await act(async () => inside('.om-cinema-home', 'Create video').click());
   expect(location.pathname).toBe('/create/text-to-video');
-  const nav = container.querySelector('.om-creative-navigation')!;
-  await act(async () => [...nav.querySelectorAll<HTMLButtonElement>('button')].find(node => node.getAttribute('aria-label') === 'Design Studio')!.click());
-  expect(clicks().at(-1)).toMatchObject({ page_name: 'creative_studio', area: 'creative_nav', element: 'nav_studio', studio_id: 'design', in_overflow: false });
+  await chooseStudio('Design Studio');
+  expect(clicks().at(-1)).toMatchObject({ page_name: 'creative_studio', area: 'creative_nav', element: 'nav_studio', studio_id: 'design', nav_target: 'design', in_overflow: true });
   const { validProperties } = await import('../../../tracking/core.ts');
   const { studioEvents } = await import('../../../tracking/events.ts');
   for (const row of rows()) expect(validProperties(studioEvents, row.event as keyof typeof studioEvents, row.properties), JSON.stringify(row)).toBe(true);
@@ -816,10 +827,12 @@ it('shows mixed media in one Explore feed and opens templates and editing preset
   const sections = [...explore.querySelector('.om-explore-sections')!.children];
   expect(sections[0].classList.contains('om-explore-features')).toBe(true);
   expect(sections[0].querySelector('.om-featured-caption strong')?.textContent).toBe('Product Promo');
-  expect(sections[1].getAttribute('aria-labelledby')).toBe('explore-workflows');
-  expect(sections[1].querySelector('#explore-workflows')?.textContent).toBe('Workflows');
-  expect(sections[1].querySelector('header button')?.textContent).toBe('All workflows');
-  expect(sections[2].getAttribute('aria-labelledby')).toBe('explore-highlights');
+  expect(sections[1].getAttribute('aria-labelledby')).toBe('explore-game-templates');
+  expect(sections[1].querySelectorAll('.om-stories-rail .om-story-card').length).toBeGreaterThan(4);
+  expect(sections[2].getAttribute('aria-labelledby')).toBe('explore-workflows');
+  expect(sections[2].querySelector('#explore-workflows')?.textContent).toBe('Workflows');
+  expect(sections[2].querySelector('header button')?.textContent).toBe('All workflows');
+  expect(sections[3].getAttribute('aria-labelledby')).toBe('explore-highlights');
   const scenes = [...explore.querySelectorAll<HTMLElement>('.om-feed-group [data-scene]')];
   expect(scenes.map(card => card.dataset.scene)).toEqual(expect.arrayContaining(['image-edit', 'image-to-video', 'music', 'speech']));
   await click('Featured · Gemini 4 Neon');
@@ -1006,13 +1019,14 @@ it.each([
     expect(header.querySelector('h1')?.textContent).toBe('Create image');
     expect([...header.querySelectorAll('nav button')].map(tab => tab.textContent)).toEqual(['Create image', 'Edit image', 'Remove background', 'Image blend', 'Relight']);
     expect(header.querySelector('[aria-current="page"]')?.textContent).toBe('Create image');
-    expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
-    expect(button('Design Studio').getAttribute('aria-current')).toBeNull();
+    expect(button('Generation tools').getAttribute('aria-current')).toBe('location');
+    await openAgentMenu();
+    expect(studioButton('Design Studio').getAttribute('aria-current')).toBeNull();
     expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain('Photograph an amber glass bottle');
     const editTab = [...header.querySelectorAll<HTMLButtonElement>('nav button')].find(tab => tab.textContent === 'Edit image')!;
     await act(async () => editTab.click());
     expect(location.pathname).toBe('/create/image-edit');
-    expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
+    expect(button('Generation tools').getAttribute('aria-current')).toBe('location');
     expect(container.querySelector('.om-studio-bar h1')?.textContent).toBe('Edit image');
     expect(container.querySelector('.om-studio-bar [aria-current="page"]')?.textContent).toBe('Edit image');
     await traverse(-1);
@@ -1104,7 +1118,7 @@ it('opens the first project from the Motion Studio banner even if another projec
   history.replaceState(null, '', firstUrl.replaceAll(first, second));
   await mount();
   expect(container.querySelector('[aria-label="Editor draft"]')?.getAttribute('data-project')).toBe(second);
-  await click('Motion Studio');
+  await chooseStudio('Motion Studio');
   await click('Open Motion Editor');
   expect(page()).toMatchObject({ explore: false, motion: false, templates: false });
   expect(container.querySelector('[aria-label="Editor draft"]')?.getAttribute('data-project')).toBe(first);
@@ -1177,7 +1191,7 @@ it('shows every Studio in Explore and opens the selected example or technique', 
   await traverse(-1);
   await select('.om-studio-collection[data-studio="image"] [data-scene="image-edit"]');
   expect(page().studio).toMatchObject({ landing: true, scene: { id: 'image-edit' } });
-  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
+  expect(button('Generation tools').getAttribute('aria-current')).toBe('location');
   expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain('Keep the speaker in place');
   await traverse(-1);
   await select('.om-studio-collection[data-studio="marketing"] .om-scene-tile');
@@ -1350,7 +1364,7 @@ it('opens Black Friday from the third Explore slide and reuses the native Skill 
 it('browses Cinema templates and opens editable generation drafts without submitting', async () => {
   const { trackMotion } = await import('./tracking');
   await mount();
-  await click('Cinema Studio');
+  await chooseStudio('Cinema Studio');
   expect(page()).toMatchObject({ cinemaLanding: true, studio: null });
   expect(container.querySelector('.om-cinema-home .om-discovery-page')?.firstElementChild?.className).toBe('om-discovery-hero');
   const grid = container.querySelector('.om-cinema-home .om-studio-template-grid')!;
@@ -1361,8 +1375,9 @@ it('browses Cinema templates and opens editable generation drafts without submit
   expect(page()).toMatchObject({ cinemaTemplate: 'drink-splash-slow-motion', studio: { landing: true, scene: { id: 'text-to-video' } } });
   expect(location.pathname).toBe('/create/text-to-video');
   expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({ cinemaTemplate: 'drink-splash-slow-motion' });
-  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
-  expect(button('Cinema Studio').getAttribute('aria-current')).toBeNull();
+  expect(button('Generation tools').getAttribute('aria-current')).toBe('location');
+  await openAgentMenu();
+  expect(studioButton('Cinema Studio').getAttribute('aria-current')).toBeNull();
   expect(container.querySelector('.om-studio-bar')?.textContent).not.toContain('Open in');
   expect(container.querySelector<HTMLInputElement>('.om-creative-workspace input')?.value).toContain('orange soda bottle');
   await traverse(-1);
@@ -1384,7 +1399,7 @@ it('browses Cinema templates and opens editable generation drafts without submit
 });
 
 it('carries a community template brief and an audio example into the matching studio without submitting generation', async () => {
-  await mount(); await click('Search workspace'); await click('Product films');
+  await mount(); await chooseWorkspaceResource('Search workspace'); await click('Product films');
   expect(page().community).toBe('product-films');
   const collectionUrl = location.href;
   await click('Use this prompt');
@@ -1441,7 +1456,7 @@ it('recovers community templates and opens the library from the community headin
 });
 
 it('keeps Agent Skills available while the 3D studio is pending and preserves the community feed', async () => {
-  await mount(); await click('Search workspace'); await click('3D motion');
+  await mount(); await chooseWorkspaceResource('Search workspace'); await click('3D motion');
   const feed = container.querySelector<HTMLElement>('.om-explore')!;
   feed.scrollTop = 326;
   await act(async () => feed.querySelector<HTMLButtonElement>('.om-scene-tile')!.click());
@@ -1462,49 +1477,37 @@ it('keeps Agent Skills available while the 3D studio is pending and preserves th
   expect(feed.scrollTop).toBe(326);
 });
 
-it('groups image and video tools under Generate assets while preserving their scene shortcuts', async () => {
+it('groups image and video tools under Generation tools while preserving their scene shortcuts', async () => {
   await mount();
   const nav = container.querySelector('.om-app-header nav.om-creative-navigation')!;
   const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),.om-generation-nav-link,a')].map(node => node.getAttribute('aria-label') ?? node.textContent?.trim());
-  expect(destinations).toEqual(['Explore', 'Game Studio', 'Generate assets', 'Super Agent', 'MCP', 'Design Studio', 'Motion Studio', 'Cinema Studio', 'Sound Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio', '3D Studio', 'Workflows']);
+  expect(destinations).toEqual(['Explore', 'Game Studio', 'Generation tools', 'Super Agent', 'MCP']);
   const badges = [...nav.querySelectorAll('button[aria-describedby]')].map(node =>
     [node.getAttribute('aria-label'), document.getElementById(node.getAttribute('aria-describedby')!)?.textContent]);
-  expect(badges).toEqual([['Game Studio', 'New'], ['Design Studio', 'New'], ['Motion Studio', 'Top'], ['Cinema Studio', 'Hot']]);
+  expect(badges).toEqual([['Game Studio', 'New']]);
   await openAssetMenu();
   const assetMenu = document.querySelector('.om-generation-menu')!;
-  expect([...assetMenu.querySelectorAll('.om-media-generation-row > button:first-child')].map(node => node.textContent))
-    .toEqual(['Generate image', 'Generate video', 'Generate audio']);
-  const menu = assetMenu.querySelector('.om-creative-menu-image')!;
+  expect([...assetMenu.querySelectorAll('[role="tab"]')].map(node => node.getAttribute('aria-label'))).toEqual(['Image', 'Video', 'Audio']);
+  expect(assetMenu.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute('aria-label')).toBe('Image');
+  expect(assetMenu.querySelector('[role="tab"][data-tab-id="image"] .om-generation-featured-model')?.textContent).toBeTruthy();
+  const imageMenu = () => assetMenu.querySelector('.om-creative-menu-image')!;
+  expect(imageMenu().querySelectorAll('section[aria-label="Models"] .om-media-mega-row').length).toBeGreaterThan(0);
+  await openMediaTools('Generate video');
+  const videoCards = [...assetMenu.querySelectorAll<HTMLButtonElement>('.om-video-menu-entries > button')];
+  expect(videoCards.map(node => node.querySelector('strong')?.textContent)).toEqual(['Create video', 'Image to video', 'Camera control']);
+  expect(videoCards.every(node => !node.disabled && node.querySelector('img'))).toBe(true);
+  expect(imageMenu()).toBeNull();
+  await openMediaTools('Generate audio');
+  expect(assetMenu.querySelector('.om-audio-menu-cards')).not.toBeNull();
+  expect(assetMenu.querySelector('.om-video-menu-entries')).toBeNull();
+  await openMediaTools('Generate image');
+  const menu = imageMenu();
   const entryCards = [...menu.querySelectorAll<HTMLButtonElement>('.om-image-menu-entries > button')];
   expect(entryCards.map(node => node.querySelector('strong')?.textContent)).toEqual(['Create image', 'Edit image', 'Remove background']);
   expect(entryCards.every(node => !node.disabled)).toBe(true);
   expect(entryCards[2].querySelector('.om-remove-bg-demo img')).not.toBeNull();
-  const imageTools = document.getElementById(button('Generate image · More tools').getAttribute('aria-controls')!)!;
-  const videoTools = document.getElementById(button('Generate video · More tools').getAttribute('aria-controls')!)!;
-  const audioTools = document.getElementById(button('Generate audio · More tools').getAttribute('aria-controls')!)!;
-  const videoCards = [...assetMenu.querySelectorAll<HTMLButtonElement>('.om-video-menu-entries > button')];
-  expect(videoCards.map(node => node.querySelector('strong')?.textContent)).toEqual(['Create video', 'Image to video', 'Camera control']);
-  expect(videoCards.every(node => !node.disabled && node.querySelector('img'))).toBe(true);
-  expect(imageTools.hidden).toBe(true);
-  expect(videoTools.hidden).toBe(true);
-  expect(audioTools.hidden).toBe(true);
-  expect(menu.textContent).not.toContain('4K upscale');
-  expect(assetMenu.querySelectorAll('.om-media-generation-tools:not([hidden])')).toHaveLength(2);
-
-  await openMediaTools('Generate image');
-  expect(imageTools.hidden).toBe(false);
-  const modelsDisclosure = menu.querySelector<HTMLDetailsElement>('section[aria-label="Models"] details')!;
-  expect(modelsDisclosure.open).toBe(false);
-
-  await openMediaTools('Generate audio');
-  expect(imageTools.hidden).toBe(true);
-  expect(menu.querySelectorAll('.om-image-menu-entries > button')).toHaveLength(3);
-  expect(assetMenu.querySelectorAll('.om-video-menu-entries > button')).toHaveLength(3);
-  expect(assetMenu.querySelectorAll('.om-media-generation-tools:not([hidden])')).toHaveLength(3);
-  await openMediaTools('Generate image');
-  menu.querySelector<HTMLDetailsElement>('section[aria-label="Models"] details')!.open = true;
   expect(menu.textContent).not.toContain('Character reference');
-  const upscale = [...imageTools.querySelectorAll<HTMLButtonElement>('section[aria-label="Features"] button')]
+  const upscale = [...menu.querySelectorAll<HTMLButtonElement>('section[aria-label="Features"] button')]
     .find(node => node.textContent?.includes('4K upscale'))!;
   expect(upscale.disabled).toBe(true);
   expect(upscale.textContent).toContain('Soon');
@@ -1534,14 +1537,15 @@ it('groups image and video tools under Generate assets while preserving their sc
   // Features never pin a model.
   await act(async () => entryCards[0].click());
   expect(page().studio).toMatchObject({ studio: { id: 'design' }, scene: { id: 'text-to-image' }, landing: true, model: null });
-  expect(button('Design Studio').getAttribute('aria-current')).toBeNull();
+  await openAgentMenu();
+  expect(studioButton('Design Studio').getAttribute('aria-current')).toBeNull();
   await openMediaTools('Generate video');
   const videoMenu = document.querySelector('.om-creative-menu-video')!;
   // Top cards are never duplicated inside the Video Features list, and Omni reference merges image+video references.
   const videoFeatureLabels = [...videoMenu.querySelectorAll('section[aria-label="Features"] .om-media-mega-label')].map(node => node.textContent);
   expect(videoFeatureLabels.slice(0, 6)).toEqual(['Multi-shot', 'Start & end frames', 'Omni reference', 'Edit video', 'Extend', '4K upscale']);
   expect(videoFeatureLabels).toEqual(expect.arrayContaining(['Motion control', 'Lip sync']));
-  expect(videoMenu.querySelector<HTMLDetailsElement>('section[aria-label="Models"] details')!.open).toBe(false);
+  expect(videoMenu.querySelector('section[aria-label="Models"] .om-media-mega-row')).not.toBeNull();
   const multiShot = [...videoMenu.querySelectorAll<HTMLButtonElement>('.om-media-mega-row')].find(node => node.textContent?.includes('Multi-shot'))!;
   await act(async () => multiShot.click());
   expect(page().studio).toMatchObject({ studio: { id: 'cinema' }, scene: { id: 'video-multi-shot' }, landing: true });
@@ -1552,7 +1556,7 @@ it('groups image and video tools under Generate assets while preserving their sc
   expect(videoHeader.querySelector('nav button[aria-current="page"]')?.textContent).toBe('Multi-shot');
   expect(videoHeader.querySelectorAll('.om-video-scene-tab > svg')).toHaveLength(4);
   // The Remove background card and the live feature rows open their own landing pages without a pinned model.
-  await openAssetMenu();
+  await openMediaTools('Generate image');
   const removeBackground = [...document.querySelectorAll<HTMLButtonElement>('.om-creative-menu-image .om-media-mega-entries > button')].find(node => node.querySelector('strong')?.textContent === 'Remove background')!;
   await act(async () => removeBackground.click());
   expect(page().studio).toMatchObject({ scene: { id: 'remove-background' }, landing: true, model: null });
@@ -1576,8 +1580,12 @@ it('localizes every top navigation Studio label in Chinese while keeping English
   await act(async () => root.render(<I18nProvider initialLocale="zh-CN"><MotionApp /></I18nProvider>));
   const nav = container.querySelector('.om-app-header nav.om-creative-navigation')!;
   const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),.om-generation-nav-link,a')].map(node => node.getAttribute('aria-label') ?? node.textContent?.trim());
-  expect(destinations).toEqual(['探索', '游戏工作室', '生成素材', 'Super Agent', 'MCP', '设计工作室', 'Motion 工作室', '影视工作室', '音频工作室', '短视频工作室', '营销工作室', '讲解视频工作室', '3D 工作室', '工作流']);
-  const badges = [...nav.querySelectorAll('button[aria-describedby]')].map(node => {
+  expect(destinations).toEqual(['探索', '游戏工作室', '生成工具', 'Super Agent', 'MCP']);
+  await click('Super Agent · 功能');
+  expect([...document.querySelectorAll('.om-agent-nav-menu section[aria-label="工作室"] button')].map(node => node.getAttribute('aria-label')))
+    .toEqual(['设计工作室', 'Motion 工作室', '影视工作室', '音频工作室', '短视频工作室', '营销工作室', '讲解视频工作室', '3D 工作室']);
+  expect(document.querySelector('.om-agent-nav-workflow')?.textContent).toBe('工作流');
+  const badges = [...document.querySelectorAll(':is(.om-creative-navigation, .om-agent-nav-menu) button[aria-describedby]')].map(node => {
     const badge = document.getElementById(node.getAttribute('aria-describedby')!);
     return [node.getAttribute('aria-label'), badge?.textContent, badge?.getAttribute('lang')];
   });
@@ -1599,10 +1607,11 @@ it.each([
   expect(breadcrumb()).toBeNull();
   expect(container.querySelector('.om-studio-bar [aria-label="Back to Explore"]')).toBeNull();
   expect(document.querySelector('.om-creative-menu')).toBeNull();
-  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
-  expect(button(studioTitle).getAttribute('aria-current')).toBeNull();
-  expect(button('Generate assets').getAttribute('aria-expanded')).toBe('false');
-  await click(studioTitle);
+  expect(button('Generation tools').getAttribute('aria-current')).toBe('location');
+  await openAgentMenu();
+  expect(studioButton(studioTitle).getAttribute('aria-current')).toBeNull();
+  expect(button('Generation tools').getAttribute('aria-expanded')).toBe('false');
+  await chooseStudio(studioTitle);
   if (studio === 'design') {
     expect(page().designScene).toBeTruthy();
     expect(page().studio).toBeNull();
@@ -1612,8 +1621,9 @@ it.each([
     expect(page().studio).toMatchObject({ studio: { id: studio }, scene: { id: scene } });
     expect(page().studio?.landing).toBeUndefined();
   }
-  expect(button(studioTitle).getAttribute('aria-current')).toBe('page');
-  expect(button('Generate assets').getAttribute('aria-current')).toBeNull();
+  await openAgentMenu();
+  expect(studioButton(studioTitle).getAttribute('aria-current')).toBe('page');
+  expect(button('Generation tools').getAttribute('aria-current')).toBeNull();
   await traverse(-2);
   expect(page().explore).toBe(true);
 });
@@ -1643,7 +1653,7 @@ it('returns from MCP client and setup tabs to Explore, and clears the source on 
   expect(button('Close settings')).toBeUndefined();
   await click('Claude Code'); await click('Manual setup');
   expect(breadcrumb()?.href).toBe(exploreUrl);
-  expect(container.querySelector('.om-mcp-page > .om-workspace-breadcrumb + .om-mcp-client-row')).not.toBeNull();
+  expect(container.querySelector('.om-mcp-page > .om-workspace-breadcrumb ~ .om-mcp-ambient-wrap .om-mcp-client-dock')).not.toBeNull();
   await mount(1);
   await returnThroughBreadcrumb('Explore');
   expect(location.href).toBe(exploreUrl);
@@ -1722,35 +1732,39 @@ it('keeps the settings sidebar mounted across MCP, agent and provider sections',
   expect(breadcrumb()).toBeNull();
 });
 
-it('keeps the top-level Audio tab and Sound Studio home as independent navigation entries', async () => {
+it('keeps audio generation and Sound Studio home as independent navigation entries', async () => {
   await mount(); await click('Explore');
   await openGenerator('Generate audio');
   expect(location.pathname).toBe('/audio/music');
-  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
-  expect(button('Sound Studio').getAttribute('aria-current')).toBeNull();
+  expect(button('Generation tools').getAttribute('aria-current')).toBe('location');
+  await openAgentMenu();
+  expect(studioButton('Sound Studio').getAttribute('aria-current')).toBeNull();
   expect(container.querySelector('.om-studio-bar h1')?.textContent).toBe('Audio');
   expect(container.querySelector('.om-studio-bar .om-workspace-back')).toBeNull();
 
-  await click('Sound Studio');
+  await chooseStudio('Sound Studio');
   expect(location.pathname).toBe('/sound');
   expect(new URLSearchParams(location.search).has('page')).toBe(false);
   expect(new URLSearchParams(location.search).has('home')).toBe(false);
-  expect(button('Sound Studio').getAttribute('aria-current')).toBe('page');
-  expect(button('Generate assets').getAttribute('aria-current')).toBeNull();
+  await openAgentMenu();
+  expect(studioButton('Sound Studio').getAttribute('aria-current')).toBe('page');
+  expect(button('Generation tools').getAttribute('aria-current')).toBeNull();
 });
 
 it.each([
-  ['?page=create&scene=text-to-image', 'Generate assets', 'location', 'Design Studio'],
-  ['?page=create&scene=text-to-video', 'Generate assets', 'location', 'Cinema Studio'],
-  ['?page=audio&scene=music', 'Generate assets', 'location', 'Sound Studio'],
-  ['?page=design&scene=prototype', 'Design Studio', 'page', 'Generate assets'],
-  ['?page=cinema', 'Cinema Studio', 'page', 'Generate assets'],
-  ['?page=sound&home=1', 'Sound Studio', 'page', 'Generate assets'],
+  ['?page=create&scene=text-to-image', 'Generation tools', 'location', 'Design Studio'],
+  ['?page=create&scene=text-to-video', 'Generation tools', 'location', 'Cinema Studio'],
+  ['?page=audio&scene=music', 'Generation tools', 'location', 'Sound Studio'],
+  ['?page=design&scene=prototype', 'Design Studio', 'page', 'Generation tools'],
+  ['?page=cinema', 'Cinema Studio', 'page', 'Generation tools'],
+  ['?page=sound&home=1', 'Sound Studio', 'page', 'Generation tools'],
 ])('highlights only the matching top navigation entry for %s', async (search, current, kind, other) => {
   history.replaceState(null, '', '/' + search);
   await mount();
-  expect(button(current).getAttribute('aria-current')).toBe(kind);
-  expect(button(other).getAttribute('aria-current')).toBeNull();
+  await openAgentMenu();
+  const navigationButton = (label: string) => label === 'Generation tools' ? button(label) : studioButton(label);
+  expect(navigationButton(current).getAttribute('aria-current')).toBe(kind);
+  expect(navigationButton(other).getAttribute('aria-current')).toBeNull();
 });
 
 it('rewrites a bookmarked Design Studio image link to the unified Image editor', async () => {
@@ -1759,8 +1773,9 @@ it('rewrites a bookmarked Design Studio image link to the unified Image editor',
   expect(location.pathname).toBe('/create/image-edit');
   expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({ model: 'p:m' });
   expect(page().studio).toMatchObject({ landing: true, scene: { id: 'image-edit' }, model: 'p:m' });
-  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
-  expect(button('Design Studio').getAttribute('aria-current')).toBeNull();
+  expect(button('Generation tools').getAttribute('aria-current')).toBe('location');
+  await openAgentMenu();
+  expect(studioButton('Design Studio').getAttribute('aria-current')).toBeNull();
   expect(container.querySelector('.om-studio-bar h1')?.textContent).toBe('Edit image');
   expect(container.querySelector('[data-design-scene-tabs], .om-design-scene-tabs')).toBeNull();
 });
@@ -1769,7 +1784,7 @@ it('retains the active model and scene on same-modality entry and switches modal
   history.replaceState(null, '', firstUrl.replace('#', '&page=create&scene=speech&model=voice%3Anarrator#'));
   await mount(); await openGenerator('Generate audio');
   expect(page().studio).toMatchObject({ studio: { id: 'sound' }, scene: { id: 'speech' }, model: 'voice:narrator' });
-  await click('Cinema Studio'); await click('Create video');
+  await chooseStudio('Cinema Studio'); await click('Create video');
   expect(page().studio).toMatchObject({ landing: true, scene: { id: 'text-to-video' } });
   await openMediaTools('Generate video'); await click('Multi-shot');
   expect(page().studio).toMatchObject({ studio: { id: 'cinema' }, scene: { id: 'video-multi-shot' } });
@@ -1780,7 +1795,7 @@ it('retains the active model and scene on same-modality entry and switches modal
 });
 
 it('opens image editing from its scene shortcut and returns to the same Explore collection', async () => {
-  await mount(); await click('Search workspace'); await click('Product films');
+  await mount(); await chooseWorkspaceResource('Search workspace'); await click('Product films');
   await openAssetMenu();
   const edit = [...document.querySelectorAll<HTMLButtonElement>('.om-creative-menu button')].find(node => node.querySelector('strong')?.textContent === 'Edit image')!;
   await act(async () => edit.click());
@@ -1825,12 +1840,13 @@ it.each([
   ['Explainer Studio', 'Create an explainer clip', 'explainer', 'text-to-video'],
 ])('opens %s through %s in the unified editor without selecting a Skill', async (title, action, id, scene) => {
   await mount();
-  await click(title);
+  await chooseStudio(title);
   await click(action);
   expect(page()).toMatchObject({ studio: { landing: true, scene: { id: scene } }, specialty: null, skill: null });
   expect(location.pathname).toBe(`/create/${scene}`);
-  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
-  expect(button(title).getAttribute('aria-current')).toBeNull();
+  expect(button('Generation tools').getAttribute('aria-current')).toBe('location');
+  await openAgentMenu();
+  expect(studioButton(title).getAttribute('aria-current')).toBeNull();
   await returnThroughBreadcrumb(title);
   expect(page()).toMatchObject({ specialty: { id }, studio: null, skill: null });
 });
@@ -1845,7 +1861,7 @@ it('keeps Skill brief drafts from different studios apart in the unified editor 
   expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({ skill: marketing });
   const marketingPrompt = draft();
   expect(marketingPrompt).toBeTruthy();
-  await click('Explainer Studio');
+  await chooseStudio('Explainer Studio');
   await act(async () => container.querySelector<HTMLElement>(`.om-skills-grid [data-skill-id="${explainer}"]`)!.click());
   expect(page()).toMatchObject({ specialty: { id: 'explainer' }, skill: explainer });
   await click('Create a shot from this brief');
@@ -2014,7 +2030,7 @@ it.each([
   expect(page().soundTab ?? null).toBe(soundTab);
   expect(location.pathname).toBe(`/audio/${soundTab ?? 'music'}`);
   expect(Object.fromEntries(new URLSearchParams(location.search))).toMatchObject({ model: id });
-  expect(button('Generate assets').getAttribute('aria-current')).toBe('location');
+  expect(button('Generation tools').getAttribute('aria-current')).toBe('location');
   await returnThroughBreadcrumb('Model details');
   expect(page().modelOverview).toBe(id);
 });
@@ -2157,24 +2173,24 @@ it.each([
   try {
     history.replaceState(null, '', '/?page=explore');
     await mount();
-    const banner = () => container.querySelector('aside[aria-label="Black Friday campaign banner"]');
+    const banner = () => container.querySelector('.om-campaign-banner-slot[data-visible]:not([inert]) aside[aria-label="Black Friday campaign banner"]');
     expect(Boolean(banner())).toBe(exploreBannerVisible);
     expect(Boolean(container.querySelector('.om-explore-host:not([hidden]) [data-bf-hero]'))).toBe(!exploreBannerVisible);
 
-    await click('Motion Studio');
+    await chooseStudio('Motion Studio');
     expect(banner()).not.toBeNull();
 
     await click('Explore');
     expect(Boolean(banner())).toBe(exploreBannerVisible);
     expect(Boolean(container.querySelector('.om-explore-host:not([hidden]) [data-bf-hero]'))).toBe(!exploreBannerVisible);
 
-    await click('Design Studio');
+    await chooseStudio('Design Studio');
     expect(banner()).not.toBeNull();
 
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Close campaign banner"]')!.click());
     expect(banner()).toBeNull();
 
-    await click('Motion Studio');
+    await chooseStudio('Motion Studio');
     expect(banner()).toBeNull();
   } finally {
     vi.useRealTimers();
@@ -2201,6 +2217,13 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
 
   await clickWorkspaceBack();
   expect(page().explore).toBe(true);
+
+  const gameTemplate = container.querySelector<HTMLButtonElement>('[aria-labelledby="explore-game-templates"] .om-story-card')!;
+  await act(async () => gameTemplate.click());
+  expect(page().specialty?.id).toBe('game');
+  expect(page().gameId).toBeTruthy();
+  expect(page().gameId).not.toMatch(/^community-/);
+  await clickWorkspaceBack();
 
   const gameBand = container.querySelector<HTMLElement>('section[aria-labelledby="explore-games"]')!;
   expect(gameBand).toBeTruthy();

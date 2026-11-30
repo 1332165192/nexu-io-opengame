@@ -157,6 +157,7 @@ function buildSemanticSearchPrompt(rawQuery: string, locale: string): string {
 
 export type WorkspaceSearchProps = {
   onChoose?: () => void;
+  renderTrigger?: (openSearch: () => void, shortcut: string) => ReactNode;
   onSkill: (id: string) => void;
   onScene: (scene: StudioDestination) => void;
   onStudio: (studio: CreativeStudio) => void;
@@ -189,6 +190,7 @@ export function WorkspaceSearch({
   onLibrary,
   onAccount,
   onChoose,
+  renderTrigger,
   onNewAgentChat,
   onAgentChat,
   onOpenDesignScene,
@@ -1395,7 +1397,7 @@ export function WorkspaceSearch({
 
   return (
     <>
-      {onChoose ? triggerButton : (
+      {renderTrigger ? renderTrigger(() => openPalette('pointer'), shortcutLabel) : onChoose ? triggerButton : (
         <Tooltip label={`${t('Search workspace')} (${shortcutLabel})`}>
           {triggerButton}
         </Tooltip>

@@ -72,8 +72,9 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
     }
   }
 
-  return <Button variant="plain" type="button" className={styles.start} disabled={busy} onClick={event => void start(event)}>
+  const label = t(authorizing ? 'Signing in…' : 'Get started');
+  return <Button variant="plain" type="button" className={styles.start} aria-label={label} disabled={busy} onClick={event => void start(event)}>
     <RemixIcon className={styles.icon} name="sparkling-fill" size={14} />
-    <span>{t(authorizing ? 'Signing in…' : 'Get started')}</span>
+    <span>{label}</span>
   </Button>;
 }

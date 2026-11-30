@@ -89,7 +89,9 @@ test('Explore is home and project navigation stays in the workspace', { timeout:
         assert.deepEqual(galleryTitleStyles[0], galleryTitleStyles[1]);
       }
       await page.setViewport({ width: 1440, height: 800 });
-      await page.click('.om-app-header [aria-label="Motion Studio"]');
+      await page.focus('.om-app-header [aria-label="Super Agent · Features"]');
+      await page.keyboard.press('Enter');
+      await page.click('.om-agent-nav-menu [aria-label="Motion Studio"]');
       await page.waitForSelector('main[aria-label="Motion templates"]', { visible: true });
       assert.equal(await page.$('.om-project-navigation'), null);
       const openEditor = await page.waitForSelector('.om-studio-landing-hero button:not(:disabled)', { visible: true });
@@ -288,95 +290,61 @@ test('Design template details keep the project tooltip and clipboard fallback in
   });
 });
 
-test('Top navigation stays stable while generating assets on wide and narrow screens', { timeout: 60_000 }, async () => {
+test('Grouped navigation opens workflows and workspace resources at desktop and mobile widths', { timeout: 25_000 }, async () => {
   await fixture(async store => {
     const running = await startServer(store, 0, { editor: true });
     const browser = await puppeteer.launch({ executablePath: await browserExecutable(), headless: true });
     try {
       const page = await browser.newPage();
-      await page.evaluateOnNewDocument(() => {
-        localStorage.setItem('motion.studio.locale', 'en');
-        localStorage.setItem('hf-studio-ui-preferences', JSON.stringify({ theme: 'system' }));
-      });
-      page.setDefaultTimeout(8000);
-      await page.setViewport({ width: 1560, height: 690 });
-      const url = new URL('/explore', (await running.info()).previewUrl);
-      url.searchParams.set('od_bf_seen', '1');
-      await page.goto(url.href, { waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('.om-creative-navigation', { visible: true });
-      await page.evaluate(() => document.fonts.ready);
-      const assetsTrigger = '.om-creative-strip > [data-nav-slot]:not([data-stowed]) .om-generation-nav-link';
-      const assetsMenu = '.om-generation-menu[data-open]';
-      const studiosTrigger = '.om-creative-more-link';
-      const getImageCards = () => page.$$eval(`${assetsMenu} .om-image-menu-entries .om-scene-tile-art`, images => images.map(image => {
-        const { left, top, width, height } = image.getBoundingClientRect();
-        return { left, top, width, height };
-      }));
-      await page.hover(assetsTrigger);
-      await page.waitForFunction(selector => {
-        const panel = document.querySelector(selector);
-        return panel && getComputedStyle(panel).opacity === '1';
-      }, {}, assetsMenu);
-      const imageCards = await getImageCards();
-      assert.equal(imageCards.length, 3);
-      assert.ok(imageCards.every(card => card.width > 100), 'Featured cards fill their columns');
-      const imageTools = `${assetsMenu} [aria-label="Generate image · More tools"]`;
-      await page.click(imageTools);
-      await page.waitForSelector(`${assetsMenu} .om-generation-scrollbar-thumb`, { visible: true });
-      assert.deepEqual(await getImageCards(), imageCards, 'Expanding tools keeps the featured images in place');
-      await page.click(imageTools);
-      await page.waitForSelector(`${assetsMenu} .om-generation-scrollbar-thumb`, { hidden: true });
-      assert.deepEqual(await getImageCards(), imageCards, 'Collapsing tools keeps the featured images in place');
-      await page.mouse.move(5, 675);
-      await page.waitForSelector(assetsMenu, { hidden: true });
-      assert.equal(new URL(page.url()).pathname, '/explore', 'Hovering a destination preserves the current page');
-      await page.setViewport({ width: 320, height: 690 });
-      await page.waitForSelector('.om-creative-navigation[data-compact-actions]');
-      const activateWithKeyboard = async (selector: string) => {
-        await page.focus(selector);
-        await page.keyboard.press('Enter');
-      };
-      const openAssetsMenu = async (activate: (selector: string) => Promise<void>) => {
-        const direct = await page.$(assetsTrigger);
-        if (!direct && !await page.$('.om-nav-more-panel[data-open]')) await activate(studiosTrigger);
-        const trigger = direct ? assetsTrigger : '.om-nav-more-panel[data-open] .om-generation-nav-link';
-        await page.waitForSelector(trigger, { visible: true });
-        await activate(trigger);
-        const menu = await page.waitForSelector(assetsMenu, { visible: true });
-        assert.ok(await menu!.evaluate(el => el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth));
-      };
-      const generateImage = `${assetsMenu} .om-media-generation-menu > div:first-child .om-media-generation-row > button:first-child`;
-      for (const scheme of ['dark', 'light'] as const) {
-        await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-        await page.mouse.move(5, 675);
-        await openAssetsMenu(activateWithKeyboard);
-        await page.keyboard.press('Escape');
-        await page.waitForSelector(assetsMenu, { hidden: true });
-        await openAssetsMenu(activateWithKeyboard);
-        await activateWithKeyboard(generateImage);
-        await page.waitForFunction(() => location.pathname === '/create/text-to-image');
-        await page.waitForSelector(assetsMenu, { hidden: true });
-        await page.waitForSelector('.om-generation-pickers [aria-label="Generation model"]', { visible: true });
-        await page.goBack();
-        await page.waitForFunction(() => location.pathname === '/explore');
+      page.setDefaultTimeout(5000);
+      await page.evaluateOnNewDocument(() => localStorage.setItem('motion.studio.locale', 'en'));
+      const url = new URL('/studios/game?od_bf_seen=1', (await running.info()).previewUrl);
+      for (const width of [1440, 320]) {
+        const narrow = width === 320;
+        await page.setViewport({ width, height: 800, hasTouch: narrow });
+        await page.goto(url.href, { waitUntil: 'domcontentloaded' });
+        const game = '.om-creative-strip > :not([data-stowed]) [aria-label="Game Studio"]';
+        await page.waitForSelector(game, { visible: true });
+        const more = '.om-creative-strip > :not([data-stowed]) .om-creative-more-link';
+        const generation = narrow ? '.om-nav-more-panel .om-generation-nav-link' : '.om-generation-nav-link';
+        if (narrow) {
+          await page.tap(more);
+          await page.waitForSelector(generation, { visible: true });
+          await page.tap(generation);
+        } else {
+          await page.hover(generation);
+        }
+        const generationMenu = '.om-generation-menu[data-open]';
+        await page.waitForSelector(generationMenu, { visible: true });
+        assert.deepEqual(
+          await page.$$eval(generationMenu + ' [role="tab"]', buttons => buttons.map(button => button.getAttribute('aria-label'))),
+          ['Image', 'Video', 'Audio'],
+        );
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        if (narrow) {
+          await page.waitForSelector(more, { visible: true });
+          await page.tap(more);
+          const agent = await page.waitForSelector('.om-nav-more-panel [aria-label="Super Agent · Features"]', { visible: true });
+          await agent!.tap();
+        } else {
+          await page.waitForSelector('.om-super-agent-nav-link', { visible: true });
+          await page.hover('.om-super-agent-nav-link');
+        }
+        const workflow = '.om-creative-menu-agent[data-open] .om-agent-nav-workflow button';
+        const entry = await page.waitForSelector(workflow, { visible: true });
+        assert.equal(await page.$eval('.om-agent-nav-menu section[aria-label="Studios"] button', button => button.getAttribute('aria-label')), 'Design Studio');
+        await entry!.click();
+        await page.waitForFunction(() => location.pathname === '/scenarios');
+
+        await page.click('.om-app-header [aria-label="Asset library"]');
+        const assets = await page.waitForSelector('::-p-aria([name="Workspace assets"][role="menuitem"])', { visible: true });
+        assert.ok(await assets!.evaluate(el => {
+          const bounds = el.getBoundingClientRect();
+          return bounds.left >= 0 && bounds.right <= innerWidth;
+        }));
+        await assets!.click();
+        await page.waitForFunction(() => location.pathname === '/assets');
       }
-      const more = await page.waitForSelector('::-p-aria([name="Studios"][role="button"])', { visible: true });
-      await more!.focus();
-      await page.keyboard.press('Enter');
-      const folder = await page.waitForSelector('.om-nav-more-panel [aria-label="Workspace assets"]', { visible: true });
-      assert.ok(await folder!.evaluate(el => {
-        const bounds = el.getBoundingClientRect();
-        return bounds.left >= 0 && bounds.right <= innerWidth;
-      }), 'The assets shortcut fits inside the narrow navigation menu');
-      await folder!.click();
-      await page.waitForFunction(() => location.pathname === '/assets');
-      await page.goBack();
-      await page.waitForFunction(() => location.pathname === '/explore');
-      await page.setViewport({ width: 320, height: 690, hasTouch: true });
-      await openAssetsMenu(selector => page.tap(selector));
-      await page.tap(generateImage);
-      await page.waitForFunction(() => location.pathname === '/create/text-to-image');
-      await page.waitForSelector(assetsMenu, { hidden: true });
     } finally {
       await browser.close();
       await running.close();
@@ -398,7 +366,6 @@ test('Studio controls fit their resizable generator and timeline panes', { timeo
       });
       await page.setViewport({ width: 1280, height: 800 });
       const url = new URL('/cinema/text-to-video', (await running.info()).previewUrl);
-      url.searchParams.set('od_bf_seen', '1');
       await page.goto(url.href, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('.om-creator-pane .om-asset-direct > button.om-button', { visible: true });
       await page.evaluate(() => document.fonts.ready);

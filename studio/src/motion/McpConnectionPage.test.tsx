@@ -74,16 +74,17 @@ it('loads Docker discovery through the real hook and enables container setup, co
   vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.includes('template-catalog') ? { items: [] } : docker)));
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
   await mount();
-  expect(document.querySelector('pre')?.textContent).toContain('deploy/README.md');
-  expect(document.querySelector('pre')?.textContent).toContain('welcome and video cards');
-  await act(async () => button('Copy connection instruction').click());
-  expect(copy).toHaveBeenLastCalledWith(expect.stringContaining('existing OpenMotion Docker deployment'));
-  expect([...document.querySelectorAll('a')].find(link => link.textContent?.trim() === 'Connection guide')?.href).toContain('deploy/README.md');
+  await act(async () => button('Copy setup instructions for Codex').click());
+  expect(copy).toHaveBeenLastCalledWith(expect.stringContaining('connect/config?host=codex'));
+  expect(copy).toHaveBeenLastCalledWith(expect.stringContaining('official opengame Skill'));
   for (const [client, host] of [['Codex', 'codex'], ['Claude Code', 'claude'], ['DeepSeek Harness', 'deepseek'], ['Other MCP clients', 'mcp']]) {
     await act(async () => tab(client).click());
-    await act(async () => tab('Manual setup').click());
+    await act(async () => button('Manual setup').click());
     expect(document.body.textContent).not.toContain('Could not load settings');
-    expect(document.querySelector('pre')?.textContent).toContain('docker');
+    expect(document.querySelector<HTMLAnchorElement>('.om-mcp-manual-resources a[target="_blank"]')?.href)
+      .toBe('https://github.com/nexu-io/opengame/blob/main/docs/opengame-setup.md');
+    await act(async () => button('View full configuration').click());
+    expect(document.querySelector('.om-mcp-manual-code')?.textContent).toContain('docker');
     expect(button('Copy configuration').disabled).toBe(false);
     await act(async () => button('Copy configuration').click());
     expect(copy).toHaveBeenLastCalledWith(expect.stringContaining('docker'));
@@ -119,31 +120,33 @@ it.each(['zh-CN', 'en', 'ja'] as const)('links the FAQ and footer to the README 
   }
 });
 
-it('switches client-specific setup, copies exact template instructions and performs no mutations', async () => {
-  await (await import('./reporting')).loadReportingTransport();
-  const fetcher = vi.fn(async (url: string) => Response.json(url.includes('template-catalog') ? { items: [template] } : info));
+it('switches client-specific setup, copies an OpenGame guide and performs no mutations', async () => {
+  const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => Response.json(info));
   vi.stubGlobal('fetch', fetcher);
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
   const { openLibrary, openProviders } = await mount();
   expect(document.querySelector('h1')?.textContent).toContain('Codex');
+  expect(document.querySelector('h1')?.textContent).toContain('OpenGame');
   await act(async () => tab('Claude Code').click());
   expect(document.querySelector('h1')?.textContent).toContain('Claude Code');
-  await act(async () => tab('Manual setup').click());
-  expect(document.querySelector('pre')?.textContent).toContain('claude mcp add');
+  await act(async () => button('Manual setup').click());
+  expect(document.querySelector('.om-mcp-manual-code')?.textContent).toContain('claude mcp add');
   expect(document.querySelector('a[download]')?.getAttribute('href')).toBe('/connect/config?host=claude');
-  await act(async () => button('Copy template prompt').click());
-  expect(copy).toHaveBeenCalledWith(expect.stringContaining('fixture-film'));
+  await act(async () => button('Copy setup instructions for Claude Code').click());
   expect(copy.mock.calls[0][0]).toContain('Claude Code');
-  expect(copy.mock.calls[0][0]).toContain('https://github.com/nexu-io/openmotion#quick-start');
+  expect(copy.mock.calls[0][0]).toContain('https://github.com/nexu-io/opengame/blob/main/docs/opengame-setup.md');
+  expect(copy.mock.calls[0][0]).toContain('openmotion_game_*');
   expect(copy.mock.calls[0][0]).not.toContain('127.0.0.1');
-  expect(document.querySelector('.motion-feedback-layer [role=status]')?.textContent).toContain('Copied to clipboard');
+  expect(document.querySelector('.motion-feedback-layer [role=status]')?.textContent).toContain('Copied');
   expect(document.querySelector('.om-mcp-content [role=status]')).toBeNull();
-  await act(async () => button('View all templates').click()); expect(openLibrary).toHaveBeenCalledOnce();
-  await act(async () => button('Manage providers').click()); expect(openProviders).toHaveBeenCalledOnce();
+  await act(async () => button('All 30+ templates').click());
+  expect(openLibrary).toHaveBeenCalledOnce();
+  await act(async () => button('Manage providers').click());
+  expect(openProviders).toHaveBeenCalledOnce();
   expect(tab('ChatGPT')).toBeUndefined();
-  expect(document.querySelectorAll('.om-mcp-client-row [role=tab]')).toHaveLength(6);
-  expect(fetcher).toHaveBeenCalledTimes(2);
-  for (const [, init] of fetcher.mock.calls as unknown as [string, RequestInit][]) expect(init?.method ?? 'GET').toBe('GET');
+  expect(document.querySelectorAll('.om-mcp-client-dock [role=tab]')).toHaveLength(6);
+  expect(fetcher.mock.calls.map(([url]) => url)).toContain('/motion-api/integration');
+  for (const [, init] of fetcher.mock.calls) expect(init?.method ?? 'GET').toBe('GET');
 });
 
 it('explains unavailable remote connections for existing ChatGPT links', async () => {
@@ -152,94 +155,63 @@ it('explains unavailable remote connections for existing ChatGPT links', async (
   history.replaceState(null, '', '?page=mcp&host=chatgpt');
   try { await mount(); } finally { history.replaceState(null, '', previousUrl); }
   expect(document.body.textContent).toContain('Remote connection unavailable');
-  expect(button('Copy template prompt').disabled).toBe(true);
+  expect(button('Manual setup')).toBeUndefined();
   expect(document.querySelector('a[download]')).toBeNull();
 
 });
 
-it('contains unavailable setup and catalogue independently, retries and reserves failed poster geometry', async () => {
+it('keeps setup instructions and curated previews available while discovery recovers', async () => {
   let broken = true;
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => broken ? Response.json({}, { status: 503 }) : Response.json(url.includes('template-catalog') ? { items: [template] } : info)));
+  vi.stubGlobal('fetch', vi.fn(async () => broken ? Response.json({}, { status: 503 }) : Response.json(info)));
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
   await mount();
-  expect(button('Copy connection instruction').disabled).toBe(false);
-  await act(async () => button('Copy connection instruction').click());
-  expect(copy).toHaveBeenCalledWith(expect.stringContaining('https://github.com/nexu-io/openmotion#quick-start'));
+  expect(button('Copy setup instructions for Codex').disabled).toBe(false);
+  await act(async () => button('Copy setup instructions for Codex').click());
+  expect(copy).toHaveBeenCalledWith(expect.stringContaining('/docs/opengame-setup.md'));
   expect(copy.mock.calls[0][0]).not.toContain('127.0.0.1');
-  await act(async () => tab('Manual setup').click());
-  expect(document.body.textContent).toContain('Could not load settings');
+  await act(async () => button('Manual setup').click());
+  expect(document.querySelector('.om-mcp-manual-pop [role=alert]')?.textContent).toContain('Could not load settings');
   expect(document.querySelector('a[download]')).toBeNull();
-  expect(document.body.textContent).toContain('Templates could not be loaded');
-  expect(document.body.textContent).toContain('Your visual MCP guide');
+  expect(document.querySelector('[data-mcp-gallery-card="glean-agents"] img')).not.toBeNull();
   broken = false;
-  for (const retry of [...document.querySelectorAll<HTMLButtonElement>('button')].filter(node => node.textContent === 'Retry')) await act(async () => retry.click());
-  await act(async () => tab('Let your Agent set it up').click());
-  expect(button('Copy connection instruction').disabled).toBe(false);
-  expect(document.body.textContent).toContain('Fixture film');
-  const poster = document.querySelector('.om-gallery-poster')!;
-  act(() => poster.querySelector('img')!.dispatchEvent(new Event('error')));
-  expect(poster.querySelector('img')).toBeNull();
-  expect(poster.textContent).toBe('Fixture film');
+  await act(async () => document.querySelector<HTMLButtonElement>('.om-mcp-manual-pop [role=alert] button')!.click());
+  expect(document.querySelector('a[download]')?.getAttribute('href')).toBe('/connect/config?host=codex');
 });
 
-it('aborts pending setup and template reads when leaving the page', async () => {
-  const reads: { path: string; signal: AbortSignal | null | undefined }[] = [];
-  vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => {
-    const path = new URL(url, 'http://localhost').pathname;
-    // Tracking initialization can retry between tests; it is not owned by this page.
-    if (path === '/motion-api/tracking') return Promise.resolve(Response.json({ enabled: false }));
-    reads.push({ path, signal: init.signal });
+it('aborts pending integration discovery when leaving the page', async () => {
+  const signals: (AbortSignal | null | undefined)[] = [];
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    if (url.endsWith('/integration')) signals.push(init?.signal);
     return new Promise(() => {});
   }));
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
   await mount();
-  expect(reads.map(read => read.path).sort()).toEqual(['/motion-api/integration', '/motion-api/template-catalog']);
-  for (const { path, signal } of reads) expect(signal?.aborted, path).toBe(false);
-  expect(button('Copy connection instruction').disabled).toBe(false);
-  await act(async () => button('Copy connection instruction').click());
-  expect(copy).toHaveBeenCalledWith(expect.stringContaining('https://github.com/nexu-io/openmotion#quick-start'));
+  expect(signals).toHaveLength(1);
+  expect(signals[0]?.aborted).toBe(false);
+  await act(async () => button('Copy setup instructions for Codex').click());
+  expect(copy).toHaveBeenCalledWith(expect.stringContaining('/docs/opengame-setup.md'));
   expect(document.querySelector('a[download]')).toBeNull();
   act(() => root!.unmount()); root = undefined;
-  for (const { path, signal } of reads) expect(signal?.aborted, path).toBe(true);
+  expect(signals[0]?.aborted).toBe(true);
 });
 
-class PreviewObserver {
-  static latest: PreviewObserver;
-  elements: Element[] = [];
-  constructor(private callback: IntersectionObserverCallback) { PreviewObserver.latest = this; }
-  observe(element: Element) { this.elements.push(element); }
-  disconnect() {}
-  emit(ratio: number) { this.callback(this.elements.map(target => ({ target, isIntersecting: ratio > 0, intersectionRatio: ratio }) as IntersectionObserverEntry), this as unknown as IntersectionObserver); }
-}
-
-it('filters the full catalogue, autoplays only visible cards and hands off the exact template', async () => {
-  const first = { ...template, author: 'Designer', previewUrl: '/first.mp4', uses: ['Product launch'] };
-  const second = { ...first, id: 'brand-film', title: 'Brand film', previewUrl: '/second.mp4', uses: ['Brand promotion'] };
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(!url.includes('template-catalog') ? info : url.includes('offset=60') ? { items: [second], next: null } : { items: [first], next: 60 })));
-  vi.stubGlobal('IntersectionObserver', PreviewObserver);
-  const preference = Object.assign(new EventTarget(), { matches: false });
-  vi.stubGlobal('matchMedia', () => preference);
-  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
-  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
-  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
-  const { openLibrary } = await mount();
-  expect(document.querySelectorAll('video[src]')).toHaveLength(0);
-  await act(async () => PreviewObserver.latest.emit(1));
-  expect(document.querySelectorAll('video[src]')).toHaveLength(2);
-  await act(async () => { preference.matches = true; preference.dispatchEvent(new Event('change')); });
-  expect(document.querySelectorAll('video[src]')).toHaveLength(0);
-  await act(async () => { preference.matches = false; preference.dispatchEvent(new Event('change')); });
-  expect(document.querySelectorAll('video[src]')).toHaveLength(2);
-  await act(async () => tab('Brand & company films').click());
-  expect(document.querySelectorAll('[data-template-id]')).toHaveLength(1);
-  expect(document.querySelector('[data-template-id]')?.getAttribute('data-template-id')).toBe('brand-film');
-  await act(async () => PreviewObserver.latest.emit(1));
-  expect(document.querySelector('video[src]')?.getAttribute('src')).toBe('/second.mp4');
-  await act(async () => button('Preview template Brand film').click());
-  expect(openLibrary).toHaveBeenCalledWith(expect.any(HTMLButtonElement), expect.objectContaining({ id: 'brand-film' }));
-  await act(async () => PreviewObserver.latest.emit(0));
-  expect(document.querySelectorAll('video[src]')).toHaveLength(0);
-  expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+it('filters curated cases, previews a template, and copies its exact ID', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(info)));
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  await mount();
+  const gallery = document.querySelector('#gallery')!;
+  const tabs = [...gallery.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+  const allCount = gallery.querySelectorAll('[data-mcp-gallery-card]').length;
+  expect(allCount).toBeGreaterThan(7);
+  await act(async () => tabs.find(node => node.textContent?.includes('Brand'))!.click());
+  expect(gallery.querySelectorAll('[data-mcp-gallery-card]').length).toBeLessThan(allCount);
+  await act(async () => tabs[0].click());
+  const card = gallery.querySelector('[data-mcp-gallery-card="glean-agents"]')!;
+  await act(async () => card.querySelector<HTMLButtonElement>('.om-mcp-demo-cover')!.click());
+  const preview = document.querySelector('.om-mcp-demo-dialog')!;
+  expect(preview.querySelector('video')).not.toBeNull();
+  await act(async () => preview.querySelector<HTMLButtonElement>('.om-mcp-demo-confirm')!.click());
+  expect(copy).toHaveBeenCalledWith(expect.stringContaining('motion-f6f244d1-c549-4081-8a5d-f0e1e3660044'));
 });
 
 it.each(['en', 'zh-CN'] as const)('copies the complete media onboarding flow in %s', async locale => {

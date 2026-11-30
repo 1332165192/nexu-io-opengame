@@ -1,6 +1,7 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import type { ExploreCommunity } from '../../../shared/studio-catalog';
+import type { ScenarioId } from '../../../shared/scenarios';
 import { BrandLogo } from '../../../packages/design-system/react/BrandLogo';
 import { brand } from '../../../packages/design-system/index.js';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -22,7 +23,7 @@ import { send } from './reporting';
 import { GitHubLink } from './GitHubLink';
 import { repositorySupportLinks } from './githubRepository';
 import type { DesignSceneTarget, SettingsSection } from './workspacePageRouting';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { CreativeNavigation, type CreativeNavigationProps } from './CreativeNavigation';
 import { PricingEntry } from './PricingEntry';
@@ -31,7 +32,6 @@ import { StartEntry } from './StartEntry';
 import { AccountAvatar, BalanceMenuItem, planLabel, quotaShare } from './BalanceEntry';
 import balanceStyles from './BalanceEntry.module.css';
 import { notifyProvidersChanged } from './useProviderDirectory';
-import { WorkspaceResourceActions } from './WorkspaceResourceActions';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { preloadWorkspacePage } from '../router/lazyPages';
 
@@ -53,6 +53,7 @@ export function ApplicationHeader({
   onOpenGame,
   onOpenBrandKit,
   onOpenMcp,
+  onOpenScenario,
   onNotify,
   ...navigation
 }: CreativeNavigationProps & {
@@ -70,23 +71,19 @@ export function ApplicationHeader({
   onOpenGame?: (gameId: string) => void;
   onOpenBrandKit?: (kitId?: string | null) => void;
   onOpenMcp?: () => void;
+  onOpenScenario?: (id: ScenarioId) => void;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
 }) {
   const { t } = useI18n();
-  const { openAssets, openHome } = useWorkspaceChrome();
+  const { assetsOpen, openAssets, openHome } = useWorkspaceChrome();
   const homeHint = atExploreHome ? undefined : t('Back to Explore');
-  const header = useRef<HTMLElement>(null);
   const desktopChrome = useDesktopChrome();
   const desktopBridge = getDesktopBridge();
-  const [compactActions, setCompactActions] = useState(false);
-  useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setCompactActions(entry.contentRect.width <= 560));
-    observer.observe(header.current!);
-    return () => observer.disconnect();
-  }, []);
 
-  function workspaceSearchControl() {
-    return (
+  return <header className="om-app-header">
+    <Tooltip label={homeHint} side="bottom"><Button variant="plain" type="button" className="om-nav-item om-app-brand" onPointerEnter={() => preloadWorkspacePage('explore')} onFocus={() => preloadWorkspacePage('explore')} onClick={openHome} aria-label={homeHint ? `${brand.editorName} · ${homeHint}` : brand.editorName}><BrandLogo variant="editor" compact /></Button></Tooltip>
+    <CreativeNavigation {...navigation} />
+    <div className="om-app-header-actions">
       <WorkspaceSearch
         onSkill={onSkill}
         destination={navigation.destination}
@@ -105,25 +102,29 @@ export function ApplicationHeader({
         onOpenBrandKit={onOpenBrandKit}
         onOpenMcp={onOpenMcp}
         onOpenSettings={openSettings}
-        onOpenScenario={id => navigation.onOpenScenario?.(id)}
+        onOpenScenario={onOpenScenario}
         onOpenScenarioHub={navigation.onOpenScenarioHub}
         onNotify={onNotify}
+        renderTrigger={(openSearch, shortcut) => (
+          <Menu tooltip={t('Asset library')} modal={false} align="end" aria-label={t('Asset library')}
+            className="om-selection-panel om-menu-panel"
+            trigger={<Button variant="plain" type="button" className="om-nav-item om-header-icon"
+              aria-label={t('Asset library')} aria-current={assetsOpen || settings === 'brand-kit' ? 'location' : undefined}>
+              <RemixIcon name={assetsOpen ? 'folder-open-fill' : 'folder-line'} size={17} />
+            </Button>}>
+            <MenuItem icon={<RemixIcon name="folder-line" size={16} />} onClick={openAssets}>
+              {t('Workspace assets')}
+            </MenuItem>
+            <MenuItem icon={<RemixIcon name="palette-line" size={16} />} onClick={() => openSettings('brand-kit')}>
+              {t('Brand Kit')}
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem icon={<RemixIcon name="search-line" size={16} />} shortcut={shortcut} onClick={openSearch}>
+              {t('Search workspace')}
+            </MenuItem>
+          </Menu>
+        )}
       />
-    );
-  }
-
-  function workspaceActions(closeMenu?: () => void) {
-    return (
-      <WorkspaceResourceActions onBrandKit={() => openSettings('brand-kit')} brandKitOpen={settings === 'brand-kit'} closeMenu={closeMenu} />
-    );
-  }
-
-  return <header ref={header} className="om-app-header">
-    <Tooltip label={homeHint} side="bottom"><Button variant="plain" type="button" className="om-nav-item om-app-brand" onPointerEnter={() => preloadWorkspacePage('explore')} onFocus={() => preloadWorkspacePage('explore')} onClick={openHome} aria-label={homeHint ? `${brand.editorName} · ${homeHint}` : brand.editorName}><BrandLogo variant="editor" compact /></Button></Tooltip>
-    <CreativeNavigation {...navigation} overflowActions={compactActions ? workspaceActions : undefined} />
-    <div className="om-app-header-actions">
-      {workspaceSearchControl()}
-      {!compactActions && workspaceActions()}
       <SourceUpdateNotice onNotify={onNotify} />
       <div className="om-app-header-links"><CommunityLink /><GitHubLink /></div>
       <PricingEntry trackingPage={navigation.trackingPage} />

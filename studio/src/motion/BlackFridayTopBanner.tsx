@@ -15,6 +15,25 @@ let impressionReported = false;
 /** Test hook: start a fresh page load. */
 export function resetBlackFridayImpression() { impressionReported = false; }
 
+/** Keep the content in flow until the closing track finishes shrinking. */
+export function BlackFridayBannerSlot({ visible, ...banner }: Parameters<typeof BlackFridayTopBanner>[0] & { visible: boolean }) {
+  const [retained, setRetained] = useState(visible);
+
+  useEffect(() => {
+    if (visible) {
+      setRetained(true);
+      return;
+    }
+    if (!retained) return;
+    const timeout = window.setTimeout(() => setRetained(false), 250);
+    return () => window.clearTimeout(timeout);
+  }, [visible, retained]);
+
+  return <div className="om-campaign-banner-slot" data-visible={visible || undefined} inert={!visible}>
+    <div>{(visible || retained) && <BlackFridayTopBanner {...banner} />}</div>
+  </div>;
+}
+
 /** `onClose` is the visitor's dismissal; `onExpire` hides the banner when the campaign window ends while the page is open. */
 export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onClose: () => void; onExpire?: () => void; trackingPage: CreativePage }) {
   const { locale, t } = useI18n();

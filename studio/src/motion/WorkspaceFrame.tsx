@@ -13,7 +13,7 @@ import { hasStudioHome, scenesForStudio, studioDestination, studioDraftKey, type
 import type { AssetDraft } from './AssetComposer';
 import type { SkillParameters } from './skillCatalog';
 import { findCinemaTemplate } from './cinemaTemplates';
-import { useState, useRef, useCallback, useEffect, useTransition, type ReactNode } from 'react';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect, useTransition, type ReactNode } from 'react';
 import { useInRouterContext, useLocation } from 'react-router';
 import { queueSuperAgentHandoff } from './superAgentHandoff';
 import type { SuperAgentHandoffPayload } from '../../../shared/capability-hub';
@@ -33,7 +33,7 @@ import { discord, feishu } from './CommunityLink';
 import { GITHUB_REPOSITORY } from './githubRepository';
 import { trackMotion } from './tracking';
 import { ApplicationHeader, WorkspaceUtilityActions } from './ApplicationChrome';
-import { BlackFridayTopBanner } from './BlackFridayTopBanner';
+import { BlackFridayBannerSlot } from './BlackFridayTopBanner';
 import { Magi2LaunchModal } from './Magi2LaunchModal';
 import { MonetizationGateModal } from './monetization/MonetizationGateModal';
 import { dismissBannerToday, shouldShowBlackFridayBanner, useExploreCampaign, useMinuteCondition } from './campaignAttribution';
@@ -272,6 +272,28 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       false, entry ? 'from-page' : undefined);
   }, [navigatePage]);
   const applicationRef = useRef<HTMLDivElement>(null);
+  const workspaceView = useRef<HTMLDivElement>(null);
+  const headerDestination = useRef<string | null>(null);
+  const navigateFromHeader = (action: () => void) => {
+    const before = location.href;
+    action();
+    if (location.href !== before) headerDestination.current = location.href;
+  };
+  useLayoutEffect(() => {
+    if (!headerDestination.current) return;
+    const arrivedFromHeader = headerDestination.current === location.href;
+    headerDestination.current = null;
+    if (!arrivedFromHeader || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const view = workspaceView.current;
+    if (!view?.animate) return;
+    const duration = parseFloat(getComputedStyle(view).getPropertyValue('--motion-duration-fast'));
+    const animation = view.animate([{ opacity: .82 }, { opacity: 1 }], {
+      duration: Number.isFinite(duration) ? duration : 150,
+      easing: 'ease-out',
+    });
+    return () => animation.cancel();
+  }, [page]);
+
   const openHome = useCallback(() => {
     navigatePage({ explore: true, community: null, medium: null, templates: false });
     requestAnimationFrame(() => applicationRef.current?.querySelector<HTMLButtonElement>('.om-app-brand')?.focus());
@@ -548,15 +570,15 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     {archives.manager}
     <Dialog.Root open={sidebarOpen && narrow && editorActive} onOpenChange={setSidebarOpen}>
     <div ref={applicationRef} className="om-application" data-embedded={presentation.embedded} data-host-chrome={hostChrome} data-has-bf-banner={bfBannerVisible || undefined} data-navigation-collapsed={navigationCollapsed}>
-      {bfBannerVisible && <BlackFridayTopBanner trackingPage={navTrackingPage} onClose={closeBfBanner} onExpire={expireBfBanner} />}
+      <BlackFridayBannerSlot visible={bfBannerVisible} trackingPage={navTrackingPage} onClose={closeBfBanner} onExpire={expireBfBanner} />
       <ApplicationHeader atExploreHome={navPage.explore && !navPage.community && !navPage.medium && !navConnectionsOpen}
         specialty={navPage.specialty} onChooseStudio={chooseStudio} openSettings={openSettings}
         openAsset={(assetId, assetVersion) => navigatePage({ assets: true, assetId, assetVersion, templates: false })}
         onCommunity={feed => navigatePage({ explore: true, community: feed.id, medium: null, templates: false })} onSkill={openSkill} currentPage={navCurrentPage} trackingPage={navTrackingPage} onOpenPage={openPage} settings={navSettings} destination={navTemplatesPage ? null : navPage.studio} soundTab={navTemplatesPage ? null : navPage.soundTab ?? null} motionActive={!navTemplatesPage && (navPage.motion || navEditorActive)}
-        onOpenAgentStart={openAgentStart}
+        onOpenAgentStart={openAgentStart} onNavigateFromHeader={navigateFromHeader}
         designActive={!navTemplatesPage && Boolean(navPage.designScene)} cinemaActive={!navTemplatesPage && navPage.cinemaLanding}
         scenarioActive={!navTemplatesPage && !navSettings ? (navPage.scenario ?? (navPage.scenarioHub ? 'hub' : null)) : null}
-        onOpenScenario={(id, runId) => openScenario(id, runId)}
+        onOpenScenario={id => openScenario(id)}
         onOpenScenarioHub={() => openScenarioHub()}
         onNewAgentChat={() => {
           navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', settings: null, assets: false, skills: false, templates: false, template: null });
@@ -574,7 +596,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         onOpenMcp={() => openMcp(undefined, undefined, false)}
         onNotify={(msg, tone = 'info') => navigationToast.showToast(msg, tone, 'feedback')}
         onNavigate={openStudio} onNavigateSound={openAudioNav} />
-      <div className="motion-workspace">
+      <div ref={workspaceView} className="motion-workspace">
       {isRoutePending && <div className="motion-route-progress" role="progressbar" aria-hidden="true" />}
       <Dialog.Portal>
         <Dialog.Backdrop className="hf-overlay-backdrop motion-sidebar-backdrop" />

@@ -24,7 +24,7 @@ import { EXPLORE_TEMPLATE_PLAYERS, useTemplatePlaybackActive, useTemplatePlaybac
 import { editingPresets, motionSkills, skillCategories, type SkillCategory, type MotionSkill } from './skillCatalog';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import { ExploreActionLabel, ExploreTemplateCard, TemplatePromptAction, useExploreTemplates, useExploreTemplateShelf, type ExploreTemplateFilter } from './ExploreTemplates';
-import { ClaudeStories, ExploreHighlights, GameStories, ModelCollection } from './ExploreStories';
+import { ClaudeStories, ExploreGameTemplates, ExploreHighlights, GameStories, ModelCollection } from './ExploreStories';
 import { gptImageStory, seedanceStory } from './exploreModelStories';
 import { ExploreSpotlight, featuredSceneIds } from './ExploreSpotlight';
 import { ExploreBlackFridayHero } from './ExploreBlackFridayHero';
@@ -517,6 +517,7 @@ function ExploreCollection({ community, root, firstPages, blackFridayHero, ...pr
       {!blackFridayHero && initialLoading && <CoverPlaceholder className="om-featured-template-skeleton" />}
     </div>}
     {home && <>
+      <ExploreGameTemplates onOpenGame={openGameStudio} />
       {props.onStartScenario && props.onOpenScenarioHub && (
         <ScenarioHighlights onStartScenario={props.onStartScenario} onOpenHub={props.onOpenScenarioHub} />
       )}

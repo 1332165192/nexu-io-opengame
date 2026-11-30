@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { HorizontalRail } from './HorizontalRail';
 import { findTechniqueStudio, type CreativeStudio } from '../../../shared/studio-catalog';
@@ -13,7 +13,7 @@ import { floatingCity, seedanceStory, gptImageStory, storyModels, type ModelStor
 import { animeOpeningScenario, mcpCapabilities } from './mcpCapabilities';
 import { supportsScene, type StudioDestination } from './creativeStudios';
 import { archivedSkillPoster } from './skillCatalog';
-import { communityGames, genreLabels, styleLabels } from './game/gameCatalog';
+import { bundledGames, communityGames, coverUrl, gameApi, genreLabels, styleLabels } from './game/gameCatalog';
 import { localizedGameDescription, localizedGameTitle } from './game/gameSuperAgent';
 import castleValleyPoster from './game/community/omw-castle-valley.jpg';
 
@@ -70,6 +70,40 @@ export const ModelCollection = memo(function ModelCollection({ story, gateway, o
         <Button type="button" variant="secondary" className="om-button" onClick={featured ? () => onModel(featured.id) : openModelSettings}>{t(featured ? 'Model details' : 'Manage providers')}<RemixIcon name="arrow-right-line" size={16} /></Button>}
     </header>
     <ModelStoryGallery story={story} models={models} loading={loading} onNavigate={onNavigate} brandedFallback showLabels={false} />
+  </section>;
+});
+
+const gameTemplateHighlights = bundledGames.slice(0, 8);
+
+export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenGame }: { onOpenGame: (id?: string) => void }) {
+  const { t, locale } = useI18n();
+  const [templates, setTemplates] = useState(gameTemplateHighlights);
+
+  useEffect(() => {
+    let active = true;
+    void gameApi.catalog().then(({ games }) => {
+      if (!active) return;
+      const byId = new Map(games.filter(game => game.source === 'template').map(game => [game.id, game]));
+      setTemplates(gameTemplateHighlights.map(template => byId.get(template.id) ?? template));
+    }).catch(() => {
+      // The bundled templates still open when the local catalog is unavailable.
+    });
+    return () => { active = false; };
+  }, []);
+
+  return <section aria-labelledby="explore-game-templates">
+    <header className="om-discovery-heading">
+      <h2 id="explore-game-templates">{t('Game templates')}</h2>
+      <Button type="button" variant="ghost" className="om-button h-auto" onClick={() => onOpenGame()}>
+        {t('Explore games')}<RemixIcon name="arrow-right-line" size={16} />
+      </Button>
+    </header>
+    <HorizontalRail label="Game templates" className="om-highlights" viewportClassName="om-stories-rail">
+      {templates.map(game => (
+        <StoryCard key={game.id} title={localizedGameTitle(game, locale)} label={t(genreLabels[game.genre])}
+          description="" poster={coverUrl(game) ?? ''} onClick={() => onOpenGame(game.id)} />
+      ))}
+    </HorizontalRail>
   </section>;
 });
 
