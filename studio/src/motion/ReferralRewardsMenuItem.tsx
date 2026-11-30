@@ -22,7 +22,7 @@ export function ReferralRewardsMenuItem({ consoleUrl }: { consoleUrl: string }) 
       <RemixIcon name="group-line" size={16} />
       <span className={styles.identity}>
         <strong>{t('Share OpenDesign · Earn reset cards')}</strong>
-        {progress && <span className={styles.plan}>{t('{invited}/{target} teammates joined · {cards} reset cards ready', {
+        {progress && <span className={styles.plan}>{t('Invite progress: {invited}/{target} · Reset cards available: {cards}', {
           invited: progress.invitedCount,
           target: progress.inviteTarget,
           cards: progress.resetCardsAvailable,

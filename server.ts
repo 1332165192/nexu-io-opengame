@@ -463,7 +463,7 @@ function ensurePhase1(store: WorkspaceStore, context: Service, origin: string) {
 // These GET routes start server-side work (CLI refresh, catalogue refresh, export recovery,
 // captured brand covers), so they follow the same caller rule as the mutating verbs below.
 // /api/models forwards refresh=true into provider discovery, which reads stored keys and rewrites caches.
-const sideEffectingGet = [/^\/api\/settings\/account$/, /^\/api\/models$/, /^\/api\/models\/capabilities$/, /^\/api\/project\/status$/,
+const sideEffectingGet = [/^\/api\/settings\/account(?:\/referral)?$/, /^\/api\/models$/, /^\/api\/models\/capabilities$/, /^\/api\/project\/status$/,
   /^\/api\/publish\/wechat\/(?:state|preview-image)\//,
   /^\/api\/brand-kits\/(?:catalog\/)?[^/]+\/(?:cover|favicon)$/];
 

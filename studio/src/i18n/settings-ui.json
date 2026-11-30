@@ -1,7 +1,7 @@
 {
   "zh-CN": {
     "Share OpenDesign · Earn reset cards": "分享 OpenDesign · 赢取重置卡",
-    "{invited}/{target} teammates joined · {cards} reset cards ready": "已成功邀请 {invited}/{target} 位好友 · 可用 {cards} 张重置卡",
+    "Invite progress: {invited}/{target} · Reset cards available: {cards}": "邀请进度 {invited}/{target} · 可用重置卡 {cards} 张",
     "Go back": "返回",
     "Account": "账户",
     "Account menu": "账户菜单",
@@ -402,7 +402,7 @@
   },
   "ja": {
     "Share OpenDesign · Earn reset cards": "OpenDesign を共有 · リセットカードを獲得",
-    "{invited}/{target} teammates joined · {cards} reset cards ready": "{invited}/{target} 名が参加 · リセットカード {cards} 枚利用可能",
+    "Invite progress: {invited}/{target} · Reset cards available: {cards}": "招待の進捗：{invited}/{target} · 利用可能なリセットカード：{cards} 枚",
     "Go back": "戻る",
     "Local Agents": "ローカル Agent",
     "Default Agent & models": "既定の Agent とモデル",
@@ -572,7 +572,7 @@
   },
   "ko": {
     "Share OpenDesign · Earn reset cards": "OpenDesign 공유 · 리셋 카드 받기",
-    "{invited}/{target} teammates joined · {cards} reset cards ready": "팀원 {invited}/{target}명 합류 · 리셋 카드 {cards}장 보유",
+    "Invite progress: {invited}/{target} · Reset cards available: {cards}": "초대 진행률: {invited}/{target} · 사용 가능한 리셋 카드: {cards}장",
     "Go back": "뒤로",
     "What's new": "새로운 소식",
     "Feedback": "피드백",
@@ -637,7 +637,7 @@
   },
   "de": {
     "Share OpenDesign · Earn reset cards": "OpenDesign teilen · Reset-Karten verdienen",
-    "{invited}/{target} teammates joined · {cards} reset cards ready": "{invited}/{target} Kollegen beigetreten · {cards} Reset-Karten bereit",
+    "Invite progress: {invited}/{target} · Reset cards available: {cards}": "Einladungsfortschritt: {invited}/{target} · Verfügbare Reset-Karten: {cards}",
     "Go back": "Zurück",
     "What's new": "Neuigkeiten",
     "Feedback": "Feedback",
@@ -702,7 +702,7 @@
   },
   "fr": {
     "Share OpenDesign · Earn reset cards": "Partager OpenDesign · Gagner des cartes",
-    "{invited}/{target} teammates joined · {cards} reset cards ready": "{invited}/{target} collègues inscrits · {cards} cartes prêtes",
+    "Invite progress: {invited}/{target} · Reset cards available: {cards}": "Progression des invitations : {invited}/{target} · Cartes de réinitialisation disponibles : {cards}",
     "Go back": "Retour",
     "What's new": "Nouveautés",
     "Feedback": "Commentaires",
@@ -767,7 +767,7 @@
   },
   "ru": {
     "Share OpenDesign · Earn reset cards": "Делитесь OpenDesign · Получайте карты сброса",
-    "{invited}/{target} teammates joined · {cards} reset cards ready": "Присоединились {invited}/{target} · доступно карт: {cards}",
+    "Invite progress: {invited}/{target} · Reset cards available: {cards}": "Прогресс приглашений: {invited}/{target} · Доступно карт сброса: {cards}",
     "Go back": "Назад",
     "What's new": "Что нового",
     "Feedback": "Обратная связь",
@@ -832,7 +832,7 @@
   },
   "es": {
     "Share OpenDesign · Earn reset cards": "Comparte OpenDesign · Gana tarjetas de reinicio",
-    "{invited}/{target} teammates joined · {cards} reset cards ready": "{invited}/{target} unidos · {cards} tarjetas listas",
+    "Invite progress: {invited}/{target} · Reset cards available: {cards}": "Progreso de las invitaciones: {invited}/{target} · Tarjetas de reinicio disponibles: {cards}",
     "Go back": "Volver",
     "What's new": "Novedades",
     "Feedback": "Comentarios",
@@ -897,7 +897,7 @@
   },
   "pt-BR": {
     "Share OpenDesign · Earn reset cards": "Compartilhe OpenDesign · Ganhe cartões",
-    "{invited}/{target} teammates joined · {cards} reset cards ready": "{invited}/{target} entraram · {cards} cartões prontos",
+    "Invite progress: {invited}/{target} · Reset cards available: {cards}": "Progresso dos convites: {invited}/{target} · Cartões de redefinição disponíveis: {cards}",
     "Go back": "Voltar",
     "What's new": "Novidades",
     "Feedback": "Feedback",
@@ -962,7 +962,7 @@
   },
   "it": {
     "Share OpenDesign · Earn reset cards": "Condividi OpenDesign · Guadagna carte reset",
-    "{invited}/{target} teammates joined · {cards} reset cards ready": "{invited}/{target} colleghi uniti · {cards} carte pronte",
+    "Invite progress: {invited}/{target} · Reset cards available: {cards}": "Progresso degli inviti: {invited}/{target} · Carte di ripristino disponibili: {cards}",
     "Go back": "Indietro",
     "What's new": "Novità",
     "Feedback": "Feedback",
@@ -1027,7 +1027,7 @@
   },
   "tr": {
     "Share OpenDesign · Earn reset cards": "OpenDesign Paylaş · Sıfırlama kartı kazan",
-    "{invited}/{target} teammates joined · {cards} reset cards ready": "{invited}/{target} arkadaş katıldı · {cards} sıfırlama kartı hazır",
+    "Invite progress: {invited}/{target} · Reset cards available: {cards}": "Davet ilerlemesi: {invited}/{target} · Kullanılabilir sıfırlama kartları: {cards}",
     "Go back": "Geri",
     "What's new": "Yenilikler",
     "Feedback": "Geri bildirim",

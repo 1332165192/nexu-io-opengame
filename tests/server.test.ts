@@ -47,9 +47,10 @@ test('settings and MCP bookmarks load independently of an unavailable native pro
 }));
 test('cross-origin pages cannot trigger read routes that start server-side work', () => fixture(async store => {
   const request = transport(store);
+  const referralRoute = '/motion-api/settings/account/referral';
   for (const site of ['cross-site', 'same-site', 'unrecognized']) {
     for (const method of ['GET', 'HEAD']) {
-      for (const route of ['/motion-api/settings/account?refresh=true', '/motion-api/models?refresh=true', '/motion-api/models/capabilities?refresh=true',
+      for (const route of ['/motion-api/settings/account?refresh=true', referralRoute, '/motion-api/models?refresh=true', '/motion-api/models/capabilities?refresh=true',
         '/motion-api/project/status', '/motion-api/brand-kits/catalog/example/cover', '/api/project/status', '/design-api/project/status']) {
         assert.equal((await request(route, { method, headers: { 'sec-fetch-site': site } })).status, 403, `${site} ${method} ${route}`);
       }
@@ -57,8 +58,10 @@ test('cross-origin pages cannot trigger read routes that start server-side work'
   }
   // Same-origin readers, direct navigation and non-browser clients keep working.
   assert.notEqual((await request('/motion-api/project/status')).status, 403);
+  assert.equal((await request(referralRoute)).status, 200);
   for (const site of ['same-origin', 'none']) {
     assert.notEqual((await request('/motion-api/settings/account', { headers: { 'sec-fetch-site': site } })).status, 403);
+    assert.equal((await request(referralRoute, { headers: { 'sec-fetch-site': site } })).status, 200);
   }
 }));
 test('wrapper rejects cross-origin mutations and DNS rebinding hosts', () => fixture(async store => {

@@ -30,10 +30,10 @@ afterEach(() => {
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 const click = async (element: Element | null) => { expect(element).not.toBeNull(); act(() => (element as HTMLElement).click()); await settle(); };
 
-it.each([true, false])('links to the Cloud rewards page with available progress %s', async available => {
+it.each([0, 1, 2, null])('links to the Cloud rewards page with reset-card count %s', async cards => {
   accountMock.account = { state: 'signed-in', consoleUrl: 'https://open-design.ai/cloud' };
-  const progress = { invitedCount: 2, inviteTarget: 5, resetCardsAvailable: 1 };
-  vi.mocked(gatewayRequest).mockResolvedValueOnce(available ? progress : null);
+  const progress = cards === null ? null : { invitedCount: 2, inviteTarget: 5, resetCardsAvailable: cards };
+  vi.mocked(gatewayRequest).mockResolvedValueOnce(progress);
   mountHost(<I18nProvider initialLocale="en"><ApplicationAccountMenu settings={null} openSettings={() => {}} /></I18nProvider>);
   expect(gatewayRequest).not.toHaveBeenCalled();
   await click(document.querySelector('[aria-label="Account menu"]'));
@@ -42,7 +42,11 @@ it.each([true, false])('links to the Cloud rewards page with available progress 
   expect(referral?.href).toBe('https://open-design.ai/cloud/reset?entry_source=client_entry');
   expect(referral?.target).toBe('_blank');
   expect(referral?.textContent).toContain('Share OpenDesign · Earn reset cards');
-  expect(referral?.textContent?.includes('2/5 teammates joined · 1 reset cards ready')).toBe(available);
+  if (cards === null) {
+    expect(referral?.textContent).not.toContain('Invite progress:');
+  } else {
+    expect(referral?.textContent).toContain(`Invite progress: 2/5 · Reset cards available: ${cards}`);
+  }
 });
 
 it('keeps the rewards entry and progress request hidden when signed out', async () => {
