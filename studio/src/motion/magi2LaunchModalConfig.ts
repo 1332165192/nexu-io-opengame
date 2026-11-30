@@ -137,6 +137,12 @@ export function endOfLocalDay(now: Date = new Date()): Date {
   return end;
 }
 
+/** Local calendar day key (YYYY-MM-DD) stored in sessionStorage so an open tab also resets at midnight. */
+export function localDayKey(now: Date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 /** Cap the modal at once per device per day; the cookie survives browser restarts until local midnight. */
 export function writeMagi2SeenCookie(): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -162,12 +168,12 @@ export function isMagi2SuppressedByFatigue(): boolean {
   }
   if (fromParam) {
     writeMagi2SeenCookie();
-    try { window.sessionStorage.setItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME, '1'); } catch { /* ignore */ }
+    try { window.sessionStorage.setItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME, localDayKey()); } catch { /* ignore */ }
     return true;
   }
   if (readMagi2SeenCookie()) return true;
   try {
-    if (window.sessionStorage.getItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME) === '1') return true;
+    if (window.sessionStorage.getItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME) === localDayKey()) return true;
   } catch {
     // Ignore storage unavailability.
   }
@@ -176,7 +182,7 @@ export function isMagi2SuppressedByFatigue(): boolean {
 
 export function markMagi2ModalSeen(): void {
   writeMagi2SeenCookie();
-  try { window.sessionStorage.setItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME, '1'); } catch { /* ignore */ }
+  try { window.sessionStorage.setItem(MAGI2_MODAL_DISMISSED_STORAGE_NAME, localDayKey()); } catch { /* ignore */ }
 }
 
 export function isMagi2ModalOpen(): boolean {
