@@ -37,10 +37,15 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
   const { account, error: accountError } = useAccountSummary();
   const session = useGamePublishSession(artifactId);
   const [panelShareStatus, setPanelShareStatus] = useState<WebPublishStatusResponse | null>(null);
+  const [coverFailed, setCoverFailed] = useState(false);
 
   useEffect(() => {
     setPanelShareStatus(null);
   }, [session?.gameId]);
+
+  useEffect(() => {
+    setCoverFailed(false);
+  }, [coverUrl]);
 
   // Resolve any deferred OpenDesign link decision once the account summary resolves or fails, even after panel reopen.
   useEffect(() => {
@@ -121,7 +126,11 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
     body = (
       <>
         <div className="om-gp-hero">
-          {coverUrl ? <img src={coverUrl} alt="" onError={event => { event.currentTarget.style.visibility = 'hidden'; }} /> : <span className="om-gp-hero-placeholder"><RemixIcon name="gamepad-line" size={22} /></span>}
+          {coverUrl && !coverFailed ? (
+            <img src={coverUrl} alt="" onError={() => setCoverFailed(true)} />
+          ) : (
+            <span className="om-gp-hero-placeholder"><RemixIcon name="gamepad-line" size={22} /></span>
+          )}
           <div>
             <strong>{session.gameTitle}</strong>
             <p>{t('Pick one to start. Steps are shown one at a time.')}</p>

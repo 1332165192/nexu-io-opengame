@@ -109,7 +109,7 @@ export function GameShareStatsCard({
           {t('Publish a play link to track live players, plays, and average session time here.')}
         </p>
         <div className="om-game-share-card-actions">
-          <Button variant="plain" type="button" className="om-game-share-card-cta" onClick={onOpenShare}>
+          <Button variant="plain" type="button" className="om-game-share-card-cta" data-primary="true" onClick={onOpenShare}>
             <RemixIcon name="share-forward-line" size={14} />
             <span>{t('Publish & track')}</span>
           </Button>
@@ -160,7 +160,7 @@ export function GameShareStatsCard({
           </div>
         </div>
         <div className="om-game-share-card-actions">
-          <Button variant="plain" type="button" className="om-game-share-card-cta" onClick={() => void handleCopy()}>
+          <Button variant="plain" type="button" className="om-game-share-card-cta" data-primary="true" onClick={() => void handleCopy()}>
             <RemixIcon name={copied ? 'check-line' : 'file-copy-line'} size={14} />
             <span>{t(copied ? 'Share link copied' : 'Copy share link')}</span>
           </Button>
