@@ -1,5 +1,5 @@
 import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, isListedGameTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameGenre, type GameRemixOptions, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
-import { COMMUNITY_GAME_BRIEFS, COMMUNITY_MORE_GAMES, CURATED_COMMUNITY_SHOWCASE, type CommunityShowcaseEntry } from '../../../../shared/community-games';
+import { buildCommunityGameCard, COMMUNITY_GAME_BRIEFS, COMMUNITY_MORE_GAMES, CURATED_COMMUNITY_SHOWCASE, type CommunityShowcaseEntry } from '../../../../shared/community-games';
 import { motionApi } from '../useWorkspace';
 import { injectGameAudioBridgeText } from './gameAudioPref';
 import { isLocalGamePreviewUrl } from '../../../../shared/local-game-preview';
@@ -33,40 +33,8 @@ const folder = (path: string) => path.split('/').slice(-2, -1)[0];
 // Original browser games shared publicly by their creators. They open on the creator's page and are not
 // copied into OpenMotion; covers are frames from the creators' own posts, credited on each card.
 const communityCovers = import.meta.glob('./community/*.jpg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
-const communityCard = (item: CommunityShowcaseEntry): GameCard => {
-  const timestamp = item.createdAt ?? '2026-11-20T00:00:00.000Z';
-  return {
-    id: 'community-' + item.id,
-    title: item.title,
-    description: item.description,
-    genre: item.genre,
-    style: item.style ?? '3d',
-    setting: null,
-    multiplayer: false,
-    maxPlayers: 1,
-    status: 'published',
-    cover: communityCovers[`./community/${item.id}.jpg`] ?? null,
-    playUrl: item.url,
-    plays: 0,
-    likes: 0,
-    dislikes: 0,
-    reaction: 0,
-    favorite: false,
-    source: 'community',
-    external: {
-      url: item.url,
-      author: item.author,
-      postUrl: item.postUrl,
-      model: item.model || 'Unknown',
-      embeddable: Boolean(item.embeddable),
-    },
-    remixOf: null,
-    controls: '',
-    createdAt: timestamp,
-    updatedAt: timestamp,
-    i18n: item.zh ? { 'zh-CN': { title: item.zh.title, description: item.zh.description } } : undefined,
-  };
-};
+const communityCard = (item: CommunityShowcaseEntry): GameCard =>
+  buildCommunityGameCard(item, communityCovers[`./community/${item.id}.jpg`] ?? null);
 export const communityGames: GameCard[] = CURATED_COMMUNITY_SHOWCASE.map(communityCard);
 
 // More viral games collected from social media (shared/community-more-games.json), merged by view count after the curated six.

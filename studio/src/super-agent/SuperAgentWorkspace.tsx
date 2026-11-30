@@ -44,7 +44,7 @@ import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAg
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
-import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown } from '../motion/game/gameTracking';
+import { reportGameAction, reportGameClick, reportGameCreate } from '../motion/game/gameTracking';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
@@ -1717,8 +1717,6 @@ export function SuperAgentWorkspace({
 
   const handlePlayGame = useCallback(async (game: GameCard, options?: { skipFeedSync?: boolean }) => {
     playedGamesRef.current.set(game.id, game);
-    reportGameDetailShown(game);
-    reportGameAction('play', 'success', game);
     if (!options?.skipFeedSync) {
       syncExternalGame(game);
     }
@@ -1752,6 +1750,7 @@ export function SuperAgentWorkspace({
         setViewerOpen(true);
         return artifactId;
       } catch (error) {
+        reportGameAction('play', 'failure', game);
         showToast(error instanceof Error ? error.message : t('Could not preview resource'));
         return null;
       }
@@ -1772,18 +1771,8 @@ export function SuperAgentWorkspace({
 
   const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
     playedGamesRef.current.set(game.id, game);
-    reportGameDetailShown(game);
     if (game.source !== 'community') {
-      void gameApi.play(game.id)
-        .then(updated => {
-          updateGameRecord(updated);
-          reportGameAction('play', 'success', game);
-        })
-        .catch(() => {
-          reportGameAction('play', 'failure', game);
-        });
-    } else {
-      reportGameAction('play', 'success', game);
+      void gameApi.play(game.id).then(updateGameRecord).catch(() => {});
     }
     const displayTitle = localizedGameTitle(game, locale);
     const patch = toGameArtifact(game, displayTitle);

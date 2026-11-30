@@ -1,5 +1,6 @@
 import type { BrowserPickedElement, BrowserRect } from './browser.ts';
 import { findDesignScenario, type DesignScenarioId } from './design-project.ts';
+import { isGameCatalogListId } from './game-tools.ts';
 import type { ProviderSetupEntry } from './workspace-url.ts';
 
 export const SUPER_AGENT_API = '/motion-api/super-agent';
@@ -700,7 +701,7 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
     case 'openmotion_game_create':
       return 'Created interactive game project';
     case 'openmotion_game_get':
-      return args?.id ? 'Inspected game files & state' : 'Listed workspace games & templates';
+      return isGameCatalogListId(args?.id) ? 'Listed workspace games & templates' : 'Inspected game files & state';
     case 'openmotion_game_read_file':
       return 'Read game source file';
     case 'openmotion_game_write_files':

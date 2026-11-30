@@ -1676,7 +1676,7 @@ export function ModeResourceShowcase({
   };
   const lastGameSearchKeyRef = useRef('');
   useEffect(() => {
-    if (!showGameCards || mode.id !== 'game') return;
+    if (!showGameCards || mode.id !== 'game' || activeFilter === 'leaderboard') return;
     const trimmed = gameQuery.trim();
     if (!trimmed) {
       lastGameSearchKeyRef.current = '';

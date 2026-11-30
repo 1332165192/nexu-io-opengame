@@ -26,6 +26,7 @@ import { lfsPointer } from './shared/repository-template-catalog.ts';
 import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameHandoff, type GameRemixOptions, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { isGameCatalogListId } from './shared/game-tools.ts';
 import { lookupCommunityShowcaseDetail } from './shared/community-games.ts';
 
 const templatesRoot = fileURLToPath(new URL('./templates/games/', import.meta.url));
@@ -2412,7 +2413,7 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
     case 'create': return createSinglePlayerGame(service, args?.brief ?? args);
     case 'get': {
       const targetId = typeof args?.id === 'string' ? args.id.trim() : '';
-      return targetId ? service.detail(targetId) : service.catalog();
+      return isGameCatalogListId(targetId) ? service.catalog() : service.detail(targetId);
     }
     case 'read_file': return service.read(args.id,args.path);
     case 'write_files':

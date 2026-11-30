@@ -122,6 +122,16 @@ it('reports Super Agent game market open, filter, search, and remix events match
     }),
   ]);
 
+  // Switching to Leaderboards while a query remains in the search box must NOT emit a spurious search result.
+  const leaderboardTab = tabs.find(tab => /leaderboard/i.test(tab.textContent ?? ''));
+  if (leaderboardTab) {
+    const countBeforeLeaderboard = sent.filter(row => row.event === 'game_search_result').length;
+    await act(async () => { leaderboardTab.click(); });
+    await act(async () => { vi.advanceTimersByTime(450); });
+    const afterLeaderboard = sent.filter(row => row.event === 'game_search_result');
+    expect(afterLeaderboard.length).toBe(countBeforeLeaderboard);
+  }
+
   for (const row of sent) {
     expect(validProperties(studioEvents, row.event, row.properties), `${row.event} ${JSON.stringify(row.properties)}`).toBe(true);
   }

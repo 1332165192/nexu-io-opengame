@@ -149,21 +149,10 @@ for (const entry of COMMUNITY_MORE_GAMES) {
   }
 }
 
-export type CommunityShowcaseDetail = GameCard & {
-  hasLogicModule: false;
-  files: Array<{ path: string; bytes: number }>;
-  remixBrief?: unknown;
-  readOnlyNote: string;
-};
-
-/** Resolve an external community showcase entry (with or without `community-` prefix) as a read-only detail payload. */
-export function lookupCommunityShowcaseDetail(rawId: string): CommunityShowcaseDetail | null {
-  const slug = rawId.trim().toLowerCase().replace(/^community-/, '');
-  if (!slug) return null;
-  const entry = communityShowcaseBySlug.get(slug);
-  if (!entry) return null;
+/** Build a canonical community GameCard shared by Studio market cards and MCP read-only inspection. */
+export function buildCommunityGameCard(entry: CommunityShowcaseEntry, cover: string | null = null): GameCard {
+  const slug = entry.id.trim().toLowerCase().replace(/^community-/, '');
   const timestamp = entry.createdAt ?? '2026-11-20T00:00:00.000Z';
-  const remixBrief = Object.hasOwn(COMMUNITY_GAME_BRIEFS, slug) ? COMMUNITY_GAME_BRIEFS[slug] : undefined;
   return {
     id: `community-${slug}`,
     title: entry.title,
@@ -174,7 +163,7 @@ export function lookupCommunityShowcaseDetail(rawId: string): CommunityShowcaseD
     multiplayer: false,
     maxPlayers: 1,
     status: 'published',
-    cover: null,
+    cover,
     playUrl: entry.url,
     plays: 0,
     likes: 0,
@@ -193,6 +182,26 @@ export function lookupCommunityShowcaseDetail(rawId: string): CommunityShowcaseD
     controls: '',
     createdAt: timestamp,
     updatedAt: timestamp,
+    ...(entry.zh ? { i18n: { 'zh-CN': { title: entry.zh.title, description: entry.zh.description } } } : {}),
+  };
+}
+
+export type CommunityShowcaseDetail = GameCard & {
+  hasLogicModule: false;
+  files: Array<{ path: string; bytes: number }>;
+  remixBrief?: unknown;
+  readOnlyNote: string;
+};
+
+/** Resolve an external community showcase entry (with or without `community-` prefix) as a read-only detail payload. */
+export function lookupCommunityShowcaseDetail(rawId: string): CommunityShowcaseDetail | null {
+  const slug = rawId.trim().toLowerCase().replace(/^community-/, '');
+  if (!slug) return null;
+  const entry = communityShowcaseBySlug.get(slug);
+  if (!entry) return null;
+  const remixBrief = Object.hasOwn(COMMUNITY_GAME_BRIEFS, slug) ? COMMUNITY_GAME_BRIEFS[slug] : undefined;
+  return {
+    ...buildCommunityGameCard(entry),
     hasLogicModule: false,
     files: [],
     ...(remixBrief !== undefined ? { remixBrief } : {}),

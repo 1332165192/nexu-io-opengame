@@ -700,6 +700,13 @@ test('openmotion_game_get lists catalog when id is omitted and resolves case-ins
     assert.ok(Array.isArray(listed.games));
     assert.ok(listed.games.some(g => g.id === 'tidebreaker'));
 
+    // Generic placeholder words (project / game / template / catalog / list / all) fall back to catalog list.
+    for (const placeholder of ['project', 'game', 'template', 'Templates', 'catalog', 'all']) {
+      const placeholderListed = await dispatchGameTool('openmotion_game_get', { id: placeholder }, workspace) as { games: Array<{ id: string }> };
+      assert.ok(Array.isArray(placeholderListed.games), `Expected catalog list for placeholder ${placeholder}`);
+      assert.ok(placeholderListed.games.some(g => g.id === 'tidebreaker'));
+    }
+
     // Mixed-case template ID resolves cleanly to canonical lowercase template.
     const mixed = await dispatchGameTool('openmotion_game_get', { id: 'Tidebreaker' }, workspace) as { id: string; source: string };
     assert.equal(mixed.id, 'tidebreaker');
