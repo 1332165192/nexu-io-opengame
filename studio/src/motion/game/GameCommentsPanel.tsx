@@ -96,6 +96,7 @@ export function GameCommentsPanel({
   const [filter, setFilter] = useState<GameCommentFilter>('all');
   const [state, setState] = useState<GameCommentsState | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [pageError, setPageError] = useState(false);
   const [kind, setKind] = useState<GameCommentKind>('suggest');
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -105,6 +106,8 @@ export function GameCommentsPanel({
   const loadSeq = useRef(0);
   const gameIdRef = useRef(game.id);
   const likeSeqRef = useRef(new Map<string, number>());
+  // Last like state the server confirmed per comment; failed requests roll back to it.
+  const likeConfirmedRef = useRef(new Map<string, { liked: boolean; likes: number }>());
   gameIdRef.current = game.id;
 
   // Server mode filters by type on the server (paged by cursor); local and demo modes filter in memory.
@@ -112,9 +115,15 @@ export function GameCommentsPanel({
   const load = useCallback((cursor?: string | null) => {
     const seq = ++loadSeq.current;
     setLoadError(false);
-    loadGameComments({ id: game.id, title: localizedTitle }, sort, { t, type: serverType, cursor })
+    setPageError(false);
+    loadGameComments({ id: game.id, title: localizedTitle }, sort, { t, locale, type: serverType, cursor })
       .then(next => {
         if (seq !== loadSeq.current) return;
+        // A later page that fell back to local data must not replace a server list.
+        if (cursor && next.source !== 'server') {
+          setPageError(true);
+          return;
+        }
         setState(prev => {
           if (!cursor || !prev) return next;
           const seen = new Set(prev.items.map(c => c.id));
@@ -124,10 +133,14 @@ export function GameCommentsPanel({
       })
       .catch(() => {
         if (seq !== loadSeq.current) return;
+        if (cursor) {
+          setPageError(true);
+          return;
+        }
         setLoadError(true);
-        if (!cursor) onCountChange?.(null);
+        onCountChange?.(null);
       });
-  }, [game.id, localizedTitle, sort, serverType, t, onCountChange]);
+  }, [game.id, localizedTitle, locale, sort, serverType, t, onCountChange]);
 
   // Reload for each game (the rail shows the count even while the drawer is closed), sort and type.
   useEffect(() => {
@@ -137,6 +150,8 @@ export function GameCommentsPanel({
   // Drop the previous game's comments at once so they never show (or get acted on) under the next game.
   useEffect(() => {
     setState(null);
+    likeSeqRef.current.clear();
+    likeConfirmedRef.current.clear();
     setFilter('all');
     setText('');
   }, [game.id]);
@@ -213,7 +228,7 @@ export function GameCommentsPanel({
       reportGameCommentResult(game, { ...common, outcome: 'success', comments_source: 'server' });
       if (!isCurrent(owner)) return;
       updateItems(list => [created, ...list], owner);
-      setText('');
+      setText(current => (current.trim() === body ? '' : current));
       onNotify?.(t('Comment posted'), 'info');
     } catch (error) {
       // The list came from the server, so a failed post stays a failure: keep the draft, never park it locally.
@@ -247,14 +262,17 @@ export function GameCommentsPanel({
     }
     // Only the latest like/unlike for a comment may settle its state; older responses are ignored.
     const latest = () => likeSeqRef.current.get(comment.id) === seq;
+    if (!likeConfirmedRef.current.has(comment.id)) likeConfirmedRef.current.set(comment.id, { liked: comment.liked, likes: comment.likes });
     gameCommentsApi.like(comment.id, liked)
       .then(result => {
         reportGameCommentResult(game, { action, outcome: 'success', comments_source: 'server', comment_kind: comment.type });
+        likeConfirmedRef.current.set(comment.id, { liked: result.liked, likes: result.likes });
         if (latest()) updateItems(list => list.map(c => (c.id === comment.id ? { ...c, liked: result.liked, likes: result.likes } : c)), owner);
       })
       .catch(() => {
         reportGameCommentResult(game, { action, outcome: 'failure', comments_source: 'server', comment_kind: comment.type });
-        if (latest()) updateItems(list => list.map(c => (c.id === comment.id ? { ...c, liked: comment.liked, likes: comment.likes } : c)), owner);
+        const confirmed = likeConfirmedRef.current.get(comment.id) ?? { liked: comment.liked, likes: comment.likes };
+        if (latest()) updateItems(list => list.map(c => (c.id === comment.id ? { ...c, ...confirmed } : c)), owner);
       });
   };
 
@@ -332,6 +350,7 @@ export function GameCommentsPanel({
                 className="om-gc-chip"
                 aria-pressed={sort === value}
                 onClick={() => {
+                  setState(prev => prev && { ...prev, nextCursor: null });
                   setSort(value);
                   reportGameCommentClick('comment_sort', game, value);
                 }}
@@ -367,6 +386,7 @@ export function GameCommentsPanel({
                 className="om-gc-chip"
                 aria-pressed={filter === value}
                 onClick={() => {
+                  setState(prev => prev && { ...prev, nextCursor: null });
                   setFilter(value);
                   reportGameCommentClick('comment_filter', game, value);
                 }}
@@ -491,7 +511,7 @@ export function GameCommentsPanel({
         )}
         {state?.nextCursor && !loadError && (
           <Button variant="plain" type="button" className="om-gc-text-btn om-gc-more" onClick={() => load(state.nextCursor)}>
-            {t('Load more')}
+            {t(pageError ? 'Retry' : 'Load more')}
           </Button>
         )}
       </div>

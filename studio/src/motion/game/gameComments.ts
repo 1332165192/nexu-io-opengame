@@ -260,9 +260,9 @@ function applyLocalLikes(items: GameComment[], storage = safeStorage()): GameCom
  * local comments (and labelled samples in demo mode). Server errors other than "missing" propagate.
  */
 export async function loadGameComments(game: Pick<GameCard, 'id' | 'title'>, sort: GameCommentSort,
-  options: { demo?: boolean; t?: CommentTranslate; storage?: Storage | null; api?: typeof gameCommentsApi;
+  options: { demo?: boolean; t?: CommentTranslate; locale?: string; storage?: Storage | null; api?: typeof gameCommentsApi;
     type?: GameCommentKind; cursor?: string | null } = {}): Promise<GameCommentsState> {
-  const { demo = commentsDemoEnabled(), t = (m: string) => m, storage = safeStorage(), api = gameCommentsApi } = options;
+  const { demo = commentsDemoEnabled(), t = (m: string) => m, locale = 'en', storage = safeStorage(), api = gameCommentsApi } = options;
   if (!demo) {
     try {
       const page = await api.list(game.id, { sort, ...(options.type ? { type: options.type } : {}), ...(options.cursor ? { cursor: options.cursor } : {}) });
@@ -274,9 +274,11 @@ export async function loadGameComments(game: Pick<GameCard, 'id' | 'title'>, sor
   // Read the local store only after falling back, so comments written while the request was pending are kept.
   const local = readLocalComments(game.id, storage);
   const myReactions = readLocalReactions(game.id, storage);
-  const samples = demo ? buildSampleComments(game, t) : [];
+  // Game-specific official drafts come without reaction counts; only the generic samples carry sample counts.
+  const drafts = demo ? await loadCommentDrafts(game, locale, t) : null;
+  const samples = drafts ?? (demo ? buildSampleComments(game, t) : []);
   const items = orderComments(applyLocalLikes([...samples, ...local], storage), sort);
-  const sampleReactions = demo ? SAMPLE_REACTIONS : {};
+  const sampleReactions = demo && !drafts ? SAMPLE_REACTIONS : {};
   const ownReactions = Object.fromEntries(myReactions.map(r => [r, 1]));
   return {
     items,
@@ -333,4 +335,43 @@ export function buildSampleComments(game: Pick<GameCard, 'id' | 'title'>, t: Com
     },
   ];
   return rows.map(row => ({ ...base, ...row }) as GameComment);
+}
+
+type CommentDraft = { type: GameCommentKind; text: string };
+
+/**
+ * Official editorial drafts written for specific games (commentDrafts.json), shown only in demo mode.
+ * They are what the OpenGame Editors account will publish after an editor play-checks the game, so they
+ * carry the official role, a "Sample data" badge and no likes. Returns null when no draft exists.
+ */
+export async function loadCommentDrafts(game: Pick<GameCard, 'id'>, locale: string, t: CommentTranslate,
+  now = Date.now()): Promise<GameComment[] | null> {
+  let drafts: CommentDraft[] | undefined;
+  try {
+    const module = await import('./commentDrafts.json');
+    const byLocale = (module.default as unknown as Record<string, Record<string, CommentDraft[]>>)[locale];
+    drafts = byLocale?.[game.id];
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(drafts) || drafts.length === 0) return null;
+  return drafts
+    .filter(d => (GAME_COMMENT_KINDS as readonly string[]).includes(d.type) && typeof d.text === 'string')
+    .map((d, index) => ({
+      id: `draft-${game.id}-${index}`,
+      gameId: game.id,
+      user: { id: 'opengame-editors', name: t('OpenGame Editors'), avatar: null, role: 'official' as const },
+      type: d.type,
+      text: d.text,
+      remix: null,
+      likes: 0,
+      liked: false,
+      replyCount: 0,
+      authorReply: null,
+      pinned: false,
+      adopted: false,
+      playSeconds: null,
+      createdAt: new Date(now - (index + 1) * 47 * 60_000).toISOString(),
+      sample: true,
+    }));
 }
