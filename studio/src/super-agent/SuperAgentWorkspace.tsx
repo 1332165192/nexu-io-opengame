@@ -327,7 +327,7 @@ export function SuperAgentWorkspace({
   requestedGameId?: string | null;
   onBack?: () => void;
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
-  onChatIdChange: (id: string | null, replace?: boolean) => void;
+  onChatIdChange: (id: string | null, replace?: boolean, mode?: SuperAgentCreationModeId | null) => void;
   onOpenDesignProject: (projectId: string) => void;
   onOpenMotionProject: (projectId: string) => void;
   onOpenGameStudio?: (gameId?: string) => void;
@@ -426,6 +426,7 @@ export function SuperAgentWorkspace({
   useEffect(() => {
     if (previousHomeVisit.current === homeVisit) return;
     previousHomeVisit.current = homeVisit;
+    setDraftSeed(null);
     setViewerOpen(false);
     setViewerExpanded(false);
   }, [homeVisit]);
@@ -1049,7 +1050,7 @@ export function SuperAgentWorkspace({
     window.history.replaceState(window.history.state, '', withoutSuperAgentPromptLink(window.location.href));
     // A prompt link always starts a new chat: leave any routed conversation first
     // so its in-flight load is cancelled and cannot reclaim the composer.
-    if (chatId) onChatIdChange(null, true);
+    if (chatId) onChatIdChange(null, true, link.mode ?? null);
     queueSuperAgentHandoff(link);
   }, [active, chatId, onChatIdChange]);
   useEffect(() => {
@@ -1105,9 +1106,9 @@ export function SuperAgentWorkspace({
     setViewerOpen(false);
     setViewerExpanded(false);
     lastArtifactStateRef.current = { chatId: null, sig: '', artifactIds: [], presentedById: {} };
-    setDraftSeed({ id: ++handoffSeqRef.current, text: '' });
-    if (chatId !== null || requestedMode) {
-      onChatIdChange(null);
+    setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game' });
+    if (chatId !== null || requestedMode !== 'game') {
+      onChatIdChange(null, false, 'game');
     }
     if (sidebarAsDrawer) setSidebarOpen(false);
   };
@@ -1148,7 +1149,8 @@ export function SuperAgentWorkspace({
       await deleteSuperAgentChat(id);
       setConversations(prev => prev.filter(item => item.id !== id));
       if (chatId === id) {
-        onChatIdChange(null, true);
+        setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game' });
+        onChatIdChange(null, true, 'game');
       }
       showToast(t('Conversation deleted'), 'info', 'feedback');
     } catch (error) {
@@ -2446,7 +2448,10 @@ export function SuperAgentWorkspace({
             permissionMode={permissionMode}
             followUpBehavior={followUpBehavior}
             onBack={onBack}
-            onChangeRequestedMode={onChangeRequestedMode}
+            onChangeRequestedMode={mode => {
+              setDraftSeed(null);
+              onChangeRequestedMode?.(mode);
+            }}
             onPlayGame={game => void handlePlayGame(game)}
             onDeployGame={game => void handleDeployGame(game)}
             onSurpriseMe={handleSurpriseMe}
