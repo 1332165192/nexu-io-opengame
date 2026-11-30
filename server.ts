@@ -188,7 +188,7 @@ export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tra
     await stage('checking');
     let lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
     if (lint.exitCode && Array.isArray(lint.result?.findings)
-      && await repairSnapshotFont(runtimeRoot, directory, lint.result.findings).catch(() => false)) {
+      && await repairSnapshotFont(runtimeRoot, directory, lint.result.findings, job.compositionPath).catch(() => false)) {
       lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
     }
     if (lint.exitCode) {
