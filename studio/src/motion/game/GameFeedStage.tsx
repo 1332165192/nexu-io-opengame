@@ -187,7 +187,7 @@ export interface GameFeedStageProps {
   audioPref?: GameAudioPref;
   onChangeAudioPref?: (next: GameAudioPref) => void;
   onBackgroundLoadingChange?: (loading: boolean) => void;
-  onActivePlayOutcome?: (game: GameCard, outcome: 'success' | 'failure') => void;
+  onActivePlayOutcome?: (game: GameCard, outcome: 'success' | 'failure', attemptKey: string) => void;
   extraNudges?: readonly FeedNudgeItem[];
   onPrevious: () => void;
   onNext: () => void;

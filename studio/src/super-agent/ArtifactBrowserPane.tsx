@@ -1425,8 +1425,8 @@ function GameProjectArtifactView({
     reportGameDetailShown(resolvedFeedGame);
   }, [resolvedFeedGame]);
 
-  const handleReportedPlayOutcome = useCallback((targetGame: GameCard, outcome: 'success' | 'failure') => {
-    const key = `${targetGame.id}:${reloadKey}`;
+  const handleReportedPlayOutcome = useCallback((targetGame: GameCard, outcome: 'success' | 'failure', attemptKey?: string) => {
+    const key = attemptKey ?? `${targetGame.id}:${reloadKey}`;
     if (playReportedKeyRef.current === key) return;
     playReportedKeyRef.current = key;
     reportGameAction('play', outcome, targetGame);
