@@ -1203,7 +1203,12 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "你是从 {host} 打开的 OpenGame。它可以直接用 OpenGame MCP 接着做，不用先装命令行版 Agent。",
     "Copy prompt for {host}": "复制给 {host} 的提示词",
     "Prompt copied. Paste it into {host} to continue.": "已复制提示词，粘贴到 {host} 里继续。",
-    "Could not copy the prompt": "无法复制提示词"
+    "Could not copy the prompt": "无法复制提示词",
+    "Previous preview": "上一个预览",
+    "Next preview": "下一个预览",
+    "Audio progress": "音频进度",
+    "Could not load video preview": "无法加载视频预览",
+    "Could not play audio": "无法播放音频"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2409,7 +2414,12 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "OpenGame は {host} から開かれました。そのまま OpenGame MCP で制作を続けられるので、先にコマンドライン版の Agent をインストールする必要はありません。",
     "Copy prompt for {host}": "{host} 用のプロンプトをコピー",
     "Prompt copied. Paste it into {host} to continue.": "プロンプトをコピーしました。{host} に貼り付けて続けてください。",
-    "Could not copy the prompt": "プロンプトをコピーできませんでした"
+    "Could not copy the prompt": "プロンプトをコピーできませんでした",
+    "Previous preview": "前のプレビュー",
+    "Next preview": "次のプレビュー",
+    "Audio progress": "オーディオの再生位置",
+    "Could not load video preview": "動画プレビューを読み込めませんでした",
+    "Could not play audio": "オーディオを再生できませんでした"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3615,7 +3625,12 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "{host}에서 OpenGame을 열었습니다. OpenGame MCP로 바로 이어서 만들 수 있으므로 명령줄 Agent를 먼저 설치할 필요가 없습니다.",
     "Copy prompt for {host}": "{host}용 프롬프트 복사",
     "Prompt copied. Paste it into {host} to continue.": "프롬프트를 복사했습니다. {host}에 붙여 넣어 계속하세요.",
-    "Could not copy the prompt": "프롬프트를 복사할 수 없습니다"
+    "Could not copy the prompt": "프롬프트를 복사할 수 없습니다",
+    "Previous preview": "이전 미리보기",
+    "Next preview": "다음 미리보기",
+    "Audio progress": "오디오 진행률",
+    "Could not load video preview": "동영상 미리보기를 불러올 수 없습니다",
+    "Could not play audio": "오디오를 재생할 수 없습니다"
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -4824,7 +4839,12 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Du hast OpenGame aus {host} geöffnet. Dort kann es mit dem OpenGame MCP weitergehen, du musst also nicht zuerst einen Kommandozeilen-Agent installieren.",
     "Copy prompt for {host}": "Prompt für {host} kopieren",
     "Prompt copied. Paste it into {host} to continue.": "Prompt kopiert. Füge ihn in {host} ein, um weiterzumachen.",
-    "Could not copy the prompt": "Prompt konnte nicht kopiert werden"
+    "Could not copy the prompt": "Prompt konnte nicht kopiert werden",
+    "Previous preview": "Vorherige Vorschau",
+    "Next preview": "Nächste Vorschau",
+    "Audio progress": "Audio-Fortschritt",
+    "Could not load video preview": "Videovorschau konnte nicht geladen werden",
+    "Could not play audio": "Audio konnte nicht abgespielt werden"
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6033,7 +6053,12 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Vous avez ouvert OpenGame depuis {host}. Il peut continuer avec le MCP OpenGame : inutile d'installer d'abord un Agent en ligne de commande.",
     "Copy prompt for {host}": "Copier le prompt pour {host}",
     "Prompt copied. Paste it into {host} to continue.": "Prompt copié. Collez-le dans {host} pour continuer.",
-    "Could not copy the prompt": "Impossible de copier le prompt"
+    "Could not copy the prompt": "Impossible de copier le prompt",
+    "Previous preview": "Aperçu précédent",
+    "Next preview": "Aperçu suivant",
+    "Audio progress": "Progression audio",
+    "Could not load video preview": "Impossible de charger l’aperçu vidéo",
+    "Could not play audio": "Impossible de lire l’audio"
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7244,7 +7269,12 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Вы открыли OpenGame из {host}. Там можно продолжить через OpenGame MCP, поэтому сначала устанавливать Agent для командной строки не нужно.",
     "Copy prompt for {host}": "Скопировать запрос для {host}",
     "Prompt copied. Paste it into {host} to continue.": "Запрос скопирован. Вставьте его в {host}, чтобы продолжить.",
-    "Could not copy the prompt": "Не удалось скопировать запрос"
+    "Could not copy the prompt": "Не удалось скопировать запрос",
+    "Previous preview": "Предыдущий просмотр",
+    "Next preview": "Следующий просмотр",
+    "Audio progress": "Прогресс аудио",
+    "Could not load video preview": "Не удалось загрузить предпросмотр видео",
+    "Could not play audio": "Не удалось воспроизвести аудио"
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8453,7 +8483,12 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Abriste OpenGame desde {host}. Puede seguir creando con el MCP de OpenGame, así que no necesitas instalar primero un Agent de línea de comandos.",
     "Copy prompt for {host}": "Copiar prompt para {host}",
     "Prompt copied. Paste it into {host} to continue.": "Prompt copiado. Pégalo en {host} para continuar.",
-    "Could not copy the prompt": "No se pudo copiar el prompt"
+    "Could not copy the prompt": "No se pudo copiar el prompt",
+    "Previous preview": "Vista previa anterior",
+    "Next preview": "Vista previa siguiente",
+    "Audio progress": "Progreso de audio",
+    "Could not load video preview": "No se pudo cargar la vista previa del video",
+    "Could not play audio": "No se pudo reproducir el audio"
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -9662,7 +9697,12 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Você abriu o OpenGame pelo {host}. Ele pode continuar criando com o MCP do OpenGame, então não é preciso instalar antes um Agent de linha de comando.",
     "Copy prompt for {host}": "Copiar prompt para o {host}",
     "Prompt copied. Paste it into {host} to continue.": "Prompt copiado. Cole no {host} para continuar.",
-    "Could not copy the prompt": "Não foi possível copiar o prompt"
+    "Could not copy the prompt": "Não foi possível copiar o prompt",
+    "Previous preview": "Prévia anterior",
+    "Next preview": "Próxima prévia",
+    "Audio progress": "Progresso do áudio",
+    "Could not load video preview": "Não foi possível carregar a prévia do vídeo",
+    "Could not play audio": "Não foi possível reproduzir o áudio"
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -10871,7 +10911,12 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Hai aperto OpenGame da {host}. Può continuare con l'MCP di OpenGame, quindi non serve installare prima un Agent da riga di comando.",
     "Copy prompt for {host}": "Copia il prompt per {host}",
     "Prompt copied. Paste it into {host} to continue.": "Prompt copiato. Incollalo in {host} per continuare.",
-    "Could not copy the prompt": "Impossibile copiare il prompt"
+    "Could not copy the prompt": "Impossibile copiare il prompt",
+    "Previous preview": "Anteprima precedente",
+    "Next preview": "Anteprima successiva",
+    "Audio progress": "Avanzamento audio",
+    "Could not load video preview": "Impossibile caricare l’anteprima video",
+    "Could not play audio": "Impossibile riprodurre l’audio"
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12077,6 +12122,11 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "OpenGame'i {host} üzerinden açtınız. OpenGame MCP ile yapmaya devam edebilir; önce komut satırı Agent'ı kurmanız gerekmez.",
     "Copy prompt for {host}": "{host} için istemi kopyala",
     "Prompt copied. Paste it into {host} to continue.": "İstem kopyalandı. Devam etmek için {host} içine yapıştırın.",
-    "Could not copy the prompt": "İstem kopyalanamadı"
+    "Could not copy the prompt": "İstem kopyalanamadı",
+    "Previous preview": "Önceki önizleme",
+    "Next preview": "Sonraki önizleme",
+    "Audio progress": "Ses ilerlemesi",
+    "Could not load video preview": "Video önizlemesi yüklenemedi",
+    "Could not play audio": "Ses oynatılamadı"
   }
 }
