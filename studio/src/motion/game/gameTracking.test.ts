@@ -107,6 +107,21 @@ it('reports Game detail/handoff exposures, trailer actions, and Assets game entr
   expectAdmitted();
 });
 
+it('reports leaderboard exposure and clicks with the board, data source and rank', () => {
+  sent.length = 0;
+  tracking.reportLeaderboardShown({ id: 'social', data: 'live' });
+  tracking.reportLeaderboardClick({ id: 'hot', data: 'mock' }, 3, card());
+  expect(of('surface_view')).toEqual([expect.objectContaining({ area: 'game_leaderboard', element: 'leaderboard', leaderboard_id: 'social', leaderboard_data: 'live' })]);
+  const [click] = of('ui_click');
+  expect(click).toEqual(expect.objectContaining({ area: 'game_leaderboard', element: 'open_game', leaderboard_id: 'hot', leaderboard_data: 'mock', position: 3, game_id: 'tennis-go-wild' }));
+  expect(JSON.stringify(click)).not.toContain('Secret Title');
+  tracking.reportLeaderboardTabShown();
+  tracking.reportLeaderboardChipClick({ id: 'monetize', data: 'curated' });
+  expect(of('surface_view').at(-1)).toEqual(expect.objectContaining({ area: 'game_leaderboard', element: 'library' }));
+  expect(of('ui_click').at(-1)).toEqual(expect.objectContaining({ area: 'game_leaderboard', element: 'collection_tab', leaderboard_id: 'monetize', leaderboard_data: 'curated' }));
+  expectAdmitted();
+});
+
 it('reports the earnings news exposure and source clicks without names, amounts or links', () => {
   const template = card({ id: 'flappy-pixel-bird' });
   tracking.reportGameNewsShown(template, 2, false);

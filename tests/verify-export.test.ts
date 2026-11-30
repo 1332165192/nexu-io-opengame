@@ -93,6 +93,16 @@ test('soundtracks are decoded and required/silent audio policies cannot silently
   assert.equal(forbidden.status, 'failed'); assert.equal(forbidden.checks.find(c => c.name === 'audio')?.status, 'failed');
 }));
 
+test('seek checks use encoded frames while duration checks enforce the authored tolerance', { skip: !available }, () => fixture(async directory => {
+  const file = path.join(directory, 'one-second.mp4');
+  clip(file);
+  const within = await verifyExport(file, { ...spec, duration: 1.04 });
+  assert.equal(within.status, 'passed', JSON.stringify(within.checks));
+  const outside = await verifyExport(file, { ...spec, duration: 1.25 });
+  assert.equal(outside.status, 'failed');
+  assert.equal(outside.checks.find(check => check.name === 'decoded-duration')?.status, 'failed');
+}));
+
 test('MP4 duration includes audio beyond the video stream', { skip: !available }, () => fixture(async directory => {
   const expected: ExportExpectation = { ...spec, audio: 'required' };
   const withinTolerance = path.join(directory, 'within-tolerance.mp4');
