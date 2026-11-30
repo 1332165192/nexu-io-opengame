@@ -422,8 +422,7 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
     expect(payload.hiddenInstructions).toContain('never submit for review');
 
-    expect(payload.hiddenInstructions).toContain(`/motion-api/games/${input.gameId}/files`);
-    expect(payload.hiddenInstructions).toContain('var MAP={};');
+    expect(payload.hiddenInstructions).toContain('answers 413');
 
     // Choosing TapTap again hands off again, so a send that failed can be retried from the card.
     gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
