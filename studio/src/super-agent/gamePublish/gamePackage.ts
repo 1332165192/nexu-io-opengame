@@ -493,7 +493,7 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
   const resolveMapped = (ref: string, parent: URL) => {
     const specifiers = /^(?:\.{1,2}\/|\/)/.test(ref) ? [ref, new URL(ref, parent).href] : [ref];
     for (const map of gameMaps) {
-      const scopes = Object.entries(map.scopes ?? {}).map(([scope, table]) => [mapKey(scope), table] as const).sort((a, b) => b[0].length - a[0].length);
+      const scopes = Object.entries(map.scopes ?? {}).map(([scope, table]) => [new URL(scope, pageUrl).href, table] as const).sort((a, b) => b[0].length - a[0].length);
       for (const [scope, table] of scopes) if (parent.href.startsWith(scope)) { const target = lookup(table, specifiers); if (target != null) return target; }
       const target = lookup(map.imports, specifiers);
       if (target != null) return target;
@@ -502,8 +502,8 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
   };
   const rewriteModule = async (text: string, parent: URL): Promise<string> => {
     for (const { start, end, ref } of moduleReferences(text)) {
-      if (!isLocal(ref)) continue;
-      const relative = /^(?:\.{1,2}\/|\/)/.test(ref);
+      // Map first: a name such as '#logic' is only meaningful through the game's import map.
+      const relative = isLocal(ref) && /^(?:\.{1,2}\/|\/)/.test(ref);
       const mapped = resolveMapped(ref, parent);
       // An unmapped bare name still resolves through the game's top-level imports at runtime.
       if (!relative && mapped == null) continue;
@@ -515,7 +515,10 @@ export async function loadGameHtml(gameId: string, fetchImpl: typeof fetch = fet
     const metaUrl = `new URL(${JSON.stringify(fileName(parent))}, document.baseURI).href`;
     for (const { start, end, asset } of importMetaUrlUses(text)) {
       // A file named next to the module is read from the module's directory, not the page's.
-      const uri = asset != null && isLocal(asset) ? await readDataUri(new URL(asset, parent).href) : null;
+      // Directories ('.', './levels/') only need a base; scripts are not resources to embed.
+      const file = asset != null && isLocal(asset) && /[^/.]\.[a-z0-9]+(?:[?#].*)?$/i.test(asset) && !/\.m?js(?:[?#].*)?$/i.test(asset);
+      const target = asset != null ? new URL(asset, parent) : null;
+      const uri = file && target ? await readDataUri(target.href).then(data => data && data + target.hash) : null;
       const replacement = uri ? `new URL(${JSON.stringify(uri)})` : asset != null ? `new URL(${JSON.stringify(asset)}, ${metaUrl})` : `(${metaUrl})`;
       text = text.slice(0, start) + replacement + text.slice(end);
     }

@@ -263,6 +263,23 @@ describe('gamePackage', () => {
     expect(fixture.reads).not.toContain('icon.png');
   });
 
+  it('bundles mapped # names, matches scope keys without ./ and leaves directory URLs alone', async () => {
+    const fixture = moduleFixture();
+    fixture.files['index.html'] = `<html><head><script type="importmap">${JSON.stringify({ imports: { '#logic': './logic.js' }, scopes: { 'nested/': { extra: './nested/extra.js' } } })}</script></head><body><script type="module" src="./nested/client.js"></script></body></html>`;
+    fixture.files['nested/client.js'] = `import '#logic'; import 'extra'; const dir = new URL('.', import.meta.url); const sprite = new URL('./sprite.svg#coin', import.meta.url);`;
+    fixture.files['logic.js'] = `export const logic = 1;`;
+    fixture.files['nested/extra.js'] = `export const extra = 1;`;
+    fixture.files['nested/sprite.svg'] = '<svg/>';
+    const result = await loadGameHtml('modules', fixture.fetcher);
+    const modules = Object.values(embeddedModules(result.html));
+    expect(result.missing).toEqual([]);
+    expect(modules).toContain(fixture.files['logic.js']);
+    expect(modules).toContain(fixture.files['nested/extra.js']);
+    const client = modules.find(source => source.includes('sprite'))!;
+    expect(client).toContain('new URL(".", new URL("nested/client.js", document.baseURI).href)');
+    expect(client).toMatch(/new URL\("data:[^"]+#coin"\)/);
+  });
+
   it('keeps an unparseable module without rejecting the export', async () => {
     const fixture = moduleFixture();
     fixture.files['client.js?v=1'] = 'const unsupported = ;';
