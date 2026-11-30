@@ -94,8 +94,15 @@ function isWorkItem(message: SuperAgentMessage): boolean {
 }
 
 function isFailedGameValidation(event?: SuperAgentToolEvent): boolean {
-  return Boolean(event && event.status !== 'running'
-    && (event.validationPassed ?? gameValidationPassed(event.tool, event.outputPreview)) === false);
+  if (!event || event.status === 'running') return false;
+  if (event.validation !== undefined) return event.validation.passed === false;
+  return (event.validationPassed ?? gameValidationPassed(event.tool, event.outputPreview)) === false;
+}
+
+function toolHealKey(event?: SuperAgentToolEvent): string {
+  if (!event) return '';
+  if (event.healKey) return event.healKey;
+  return (event.tool ?? '').replace(/^mcp_+(?:openmotion|opendesign|opengame)_+/, '');
 }
 
 function resolveLiveTurnStatusText(
@@ -285,13 +292,12 @@ function groupMessagesIntoTurns(chat: SuperAgentChat): TurnGroup[] {
       const failedValidation = isFailedGameValidation(ev);
       const failed = ev.status === 'failed' || failedValidation;
       if (!failed) return false;
-      const normalizedTool = (ev.tool ?? '').replace(/^mcp_+openmotion_+/, '');
-      if (normalizedTool) {
+      const curHealKey = toolHealKey(ev);
+      if (curHealKey) {
         const recoveredLater = workItems.slice(wi + 1).some(later => {
           const lev = later.toolEvent;
           if (!lev) return false;
-          const lTool = (lev.tool ?? '').replace(/^mcp_+openmotion_+/, '');
-          return lTool === normalizedTool && lev.status === 'completed' && !isFailedGameValidation(lev);
+          return toolHealKey(lev) === curHealKey && lev.status === 'completed' && !isFailedGameValidation(lev);
         });
         if (recoveredLater) return false;
       }
@@ -560,8 +566,11 @@ function isReadOnlyPrepTool(
   if (!options.includeRunning && event.status === 'running') return false;
   if (!options.includeFailed && (event.status === 'failed' || isFailedGameValidation(event))) return false;
   if (isAgentMemoryShellCommand(event)) return true;
+  if (event.readOnly === true && event.progressKey !== 'job:status' && !event.progressKey?.startsWith('verify:')) {
+    return true;
+  }
 
-  const tool = (event.tool ?? '').replace(/^mcp_+openmotion_+/, '');
+  const tool = (event.tool ?? '').replace(/^mcp_+(?:openmotion|opendesign|opengame)_+/, '');
   if (
     tool === 'openmotion_read_workflow'
     || tool === 'openmotion_capability_discover'
@@ -1308,13 +1317,12 @@ function WorkLogSection({
                 lastArtifactEntryById.set(ev.artifactId, cur.id);
               }
               if (ev && ev.status === 'failed' && !isFailedGameValidation(ev)) {
-                const curTool = (ev.tool ?? '').replace(/^mcp_+openmotion_+/, '');
+                const curHealKey = toolHealKey(ev);
                 const laterEntries = entries.slice(i + 1);
-                const healedSameTool = Boolean(curTool) && laterEntries.some(later => {
+                const healedSameTool = Boolean(curHealKey) && laterEntries.some(later => {
                   const lev = later.toolEvent;
                   if (!lev) return false;
-                  const lTool = (lev.tool ?? '').replace(/^mcp_+openmotion_+/, '');
-                  return lTool === curTool && lev.status === 'completed' && !isFailedGameValidation(lev);
+                  return toolHealKey(lev) === curHealKey && lev.status === 'completed' && !isFailedGameValidation(lev);
                 });
                 const hasLaterProgress = laterEntries.some(later =>
                   (later.role === 'tool' && later.toolEvent?.status === 'completed' && !isFailedGameValidation(later.toolEvent))

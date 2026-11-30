@@ -10,6 +10,8 @@ import { checkI18n } from './check-i18n.ts';
 import { checkRouting } from './check-routing.ts';
 import { checkGameDownloadIndex } from './game-template-publication.ts';
 import { getWorkflow, markdownAnchors, markdownHrefs, workflowLinkAnchors, workflowRegistry, phase1WorkflowNames, packagedSkills } from '../shared/workflow.ts';
+import { evaluateKernelGates, OPENDESIGN_KERNEL_TOOLS } from '../shared/opendesign-kernel-tools.ts';
+import { STUDIO_SPECS } from '../shared/registries/studio-registry.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -45,12 +47,12 @@ export async function check() {
   assert.equal(mcp.mcpServers.openmotion.cwd, '.');
   assert.ok(!JSON.stringify(mcp).includes('${'), 'MCP launch paths cannot depend on placeholder expansion');
   assert.equal(marketplace.plugins[0].source.path, './');
-  for (const folder of ['web', 'shared', 'scripts', 'tests', 'gateway', 'tracking']) {
+  for (const folder of ['web', 'shared', 'shared/registries', 'scripts', 'tests', 'gateway', 'tracking']) {
     for (const file of await readdir(path.join(root, folder))) {
       if (file.endsWith('.ts')) stripTypeScriptTypes(await readFile(path.join(root, folder, file), 'utf8'), { mode: 'strip' });
     }
   }
-  for (const file of ['server.ts', 'browser.ts', 'workspace.ts', 'mcp.ts', 'mcp-tools.ts', 'editor-runtime.ts', 'phase1.ts', 'phase1-versions.ts', 'project-archive.ts', 'project-management.ts', 'design-projects.ts', 'game-projects.ts', 'inline-video.ts', 'preview.ts', 'hyperframes.ts', 'template-library.ts', 'template-catalog.ts', 'prism-templates.ts', 'editor-server.ts']) stripTypeScriptTypes(await readFile(path.join(root, file), 'utf8'), { mode: 'strip' });
+  for (const file of ['server.ts', 'browser.ts', 'workspace.ts', 'mcp.ts', 'mcp-tools.ts', 'editor-runtime.ts', 'phase1.ts', 'phase1-versions.ts', 'project-archive.ts', 'project-management.ts', 'design-projects.ts', 'game-projects.ts', 'motion-projects.ts', 'catalog-service.ts', 'kernel-dispatcher.ts', 'inline-video.ts', 'preview.ts', 'hyperframes.ts', 'template-library.ts', 'template-catalog.ts', 'prism-templates.ts', 'editor-server.ts']) stripTypeScriptTypes(await readFile(path.join(root, file), 'utf8'), { mode: 'strip' });
   for (const folder of ['skills', 'library/skills']) for (const entry of await readdir(path.join(root, folder), { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
     const document = await readFile(path.join(root, folder, entry.name, 'SKILL.md'), 'utf8');
@@ -129,6 +131,21 @@ export async function check() {
       }
     }
   }
+  // OpenDesign Kernel v2 hard budget gates: <= 15 base tools, <= 4.5 KB per tool,
+  // <= 700 / <= 1200 tiered descriptions, <= 28 KB total tools/list payload, and Registry parity.
+  const kernelGates = evaluateKernelGates(OPENDESIGN_KERNEL_TOOLS);
+  assert.equal(kernelGates.ok, true, `OpenDesign Kernel v2 CI gate failed:\n${kernelGates.violations.map(v => v.detail).join('\n')}`);
+  const verifyEnum = ((OPENDESIGN_KERNEL_TOOLS.find(t => t.name === 'opendesign_verify')?.inputSchema as any)?.properties?.verifier?.enum ?? []) as string[];
+  const studioActionEnum = ((OPENDESIGN_KERNEL_TOOLS.find(t => t.name === 'opendesign_studio_action')?.inputSchema as any)?.properties?.action?.enum ?? []) as string[];
+  for (const studio of STUDIO_SPECS) {
+    for (const verifierId of Object.keys(studio.verifiers)) {
+      assert.ok(verifyEnum.includes(verifierId), `StudioRegistry verifier "${studio.id}.${verifierId}" missing from opendesign_verify enum`);
+    }
+    for (const actionId of Object.keys(studio.actions)) {
+      assert.ok(studioActionEnum.includes(actionId), `StudioRegistry action "${studio.id}.${actionId}" missing from opendesign_studio_action enum`);
+    }
+  }
+
   assert.match(await readFile(path.join(root, 'templates/index.html'), 'utf8'), /data-composition-id/);
   await checkGameDownloadIndex(path.join(root, 'templates/games'), path.join(root, 'templates/game-downloads.json'));
   await checkI18n();

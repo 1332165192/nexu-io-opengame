@@ -1,0 +1,282 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  OPENDESIGN_KERNEL_TOOLS,
+  evaluateKernelGates,
+  kernelToolAnnotations,
+} from '../shared/opendesign-kernel-tools.ts';
+import { phase1Tools, phase1McpCapabilities, phase1TransportTool } from '../shared/phase1-tools.ts';
+import { STUDIO_SPECS, describeStudio, summarizeStudioSpecs } from '../shared/registries/studio-registry.ts';
+import { KERNEL_GATE_LIMITS } from '../shared/registries/types.ts';
+import {
+  resolveIdempotencyScope,
+  semanticIdempotencyHash,
+  semanticOperationKeyForLegacyTool,
+} from '../shared/idempotency-key.ts';
+import { applyProtocolEnvelope, normalizePlayableUrls } from '../shared/protocol-envelope.ts';
+import {
+  buildStructuredToolFields,
+  classifySuperAgentTool,
+  gameValidationPassed,
+  resolveStructuredToolEventMeta,
+} from '../shared/super-agent.ts';
+import { listStudioShellNavItems, resolveStudioByArtifactKind } from '../studio/src/super-agent/studioUiRegistry.ts';
+import { WorkspaceStore } from '../workspace.ts';
+import { Phase1Service } from '../phase1.ts';
+
+const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+
+async function createIsolatedService(t: test.TestContext) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'opendesign-unit-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new WorkspaceStore(dir);
+  const phase1 = new Phase1Service(store, repoRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: task => task(),
+    cancel: async (_pid, jobId) => ({ id: jobId, state: 'cancelled' }),
+  });
+  return { dir, store, phase1 };
+}
+
+test('OpenDesign Kernel v2 satisfies all CI budget gates and cuts tools/list payload by > 75% vs legacy', () => {
+  const report = evaluateKernelGates(OPENDESIGN_KERNEL_TOOLS);
+  assert.equal(report.ok, true, `Unexpected violations: ${JSON.stringify(report.violations)}`);
+  assert.equal(report.baseToolCount, 15);
+  assert.ok(report.maxSingleToolBytes <= KERNEL_GATE_LIMITS.maxSingleToolBytes);
+  assert.ok(report.totalPayloadBytes <= KERNEL_GATE_LIMITS.maxTotalPayloadBytes);
+
+  const legacyBytes = Buffer.byteLength(JSON.stringify(phase1Tools));
+  const reduction = 1 - report.totalPayloadBytes / legacyBytes;
+  assert.ok(reduction > 0.75, `Expected >75% reduction, got ${(reduction * 100).toFixed(1)}% (${report.totalPayloadBytes} vs ${legacyBytes})`);
+});
+
+test('evaluateKernelGates rejects tool count overflow, single-tool bloat, description bloat, and total payload overflow', () => {
+  // 16th tool triggers max_base_tools
+  const extra = [...OPENDESIGN_KERNEL_TOOLS, { ...OPENDESIGN_KERNEL_TOOLS[0], name: 'opendesign_extra' }];
+  const overCount = evaluateKernelGates(extra);
+  assert.equal(overCount.ok, false);
+  assert.ok(overCount.violations.some(v => v.rule === 'max_base_tools'));
+
+  // Oversized single tool triggers max_single_tool_bytes
+  const bloatedTool = OPENDESIGN_KERNEL_TOOLS.map((t, i) =>
+    i === 0 ? { ...t, inputSchema: { type: 'object', properties: { pad: { type: 'string', description: 'x'.repeat(4600) } } } } : t,
+  );
+  const overSingle = evaluateKernelGates(bloatedTool);
+  assert.equal(overSingle.ok, false);
+  assert.ok(overSingle.violations.some(v => v.rule === 'max_single_tool_bytes' && v.tool === 'opendesign_discover'));
+
+  // Regular description > 700 triggers max_description_chars
+  const longRegular = OPENDESIGN_KERNEL_TOOLS.map(t =>
+    t.name === 'opendesign_file_read' ? { ...t, description: 'a'.repeat(705) } : t,
+  );
+  const overDesc = evaluateKernelGates(longRegular);
+  assert.equal(overDesc.ok, false);
+  assert.ok(overDesc.violations.some(v => v.rule === 'max_description_chars' && v.tool === 'opendesign_file_read'));
+
+  // Redline tool <= 1200 passes, > 1200 fails
+  const longRedline = OPENDESIGN_KERNEL_TOOLS.map(t =>
+    t.name === 'opendesign_capability_run' ? { ...t, description: 'r'.repeat(1205) } : t,
+  );
+  assert.equal(evaluateKernelGates(longRedline).ok, false);
+});
+
+test('StudioRegistry declarations stay in sync with Kernel verifiers, actions, and StudioUIRegistry', () => {
+  const summaries = summarizeStudioSpecs();
+  assert.deepEqual(summaries.map(s => s.id), ['game', 'design', 'motion']);
+  for (const spec of STUDIO_SPECS) {
+    const described = describeStudio(spec.id);
+    assert.ok(described);
+    assert.equal(described.filePolicy.concurrency, spec.filePolicy.concurrency);
+  }
+  const nav = listStudioShellNavItems();
+  assert.deepEqual(nav.map(n => n.id), ['game', 'design', 'motion']);
+  assert.equal(resolveStudioByArtifactKind('game-project')?.id, 'game');
+  assert.equal(resolveStudioByArtifactKind('design-project')?.id, 'design');
+  assert.equal(resolveStudioByArtifactKind('motion-project')?.id, 'motion');
+});
+
+test('Semantic idempotency hash decouples from tool name while preserving project vs library domain isolation', () => {
+  const payload = { requestId: 'req-1', title: 'Hello', projectType: 'natural_language', requirements: 'Demo' };
+  const hLegacy = semanticIdempotencyHash({
+    operationKey: semanticOperationKeyForLegacyTool('motion_create_project'),
+    scope: resolveIdempotencyScope(undefined, 'motion'),
+    payload,
+  });
+  const hSemantic = semanticIdempotencyHash({
+    operationKey: 'motion.project.create',
+    scope: 'workspace:motion',
+    payload,
+  });
+  assert.equal(hLegacy, hSemantic);
+
+  const projectScope = semanticIdempotencyHash({
+    operationKey: 'media.generate',
+    scope: resolveIdempotencyScope('proj-a', 'library'),
+    payload: { prompt: 'castle' },
+  });
+  const libraryScope = semanticIdempotencyHash({
+    operationKey: 'media.generate',
+    scope: resolveIdempotencyScope(undefined, 'library'),
+    payload: { prompt: 'castle' },
+  });
+  assert.notEqual(projectScope, libraryScope, 'project-scoped and library-scoped hashes must remain isolated');
+});
+
+test('Phase1Service.writeRequest replays semantically identical Kernel and Legacy calls and blocks conflicting reuse', async t => {
+  const { phase1 } = await createIsolatedService(t);
+  let invocations = 0;
+  const args = { requestId: 'sem-req-001', projectId: 'proj-alpha', value: 42 };
+
+  const first = await phase1.writeRequest('motion_edit_project', args, async () => {
+    invocations += 1;
+    return { saved: true, run: invocations };
+  });
+  assert.equal(invocations, 1);
+  assert.equal(first.saved, true);
+
+  // Retry using semantic operation key directly must replay without re-executing
+  const second = await phase1.writeRequest('motion.file.write', args, async () => {
+    invocations += 1;
+    return { saved: true, run: invocations };
+  });
+  assert.equal(invocations, 1);
+  assert.equal(second.replayed, true);
+
+  // Same requestId under a different projectId scope MUST throw REQUEST_ID_CONFLICT
+  await assert.rejects(
+    phase1.writeRequest('motion.file.write', { ...args, projectId: 'proj-beta' }, async () => ({ saved: true })),
+    /REQUEST_ID_CONFLICT/,
+  );
+  assert.equal(invocations, 1);
+});
+
+test('Protocol envelope strips _upgradeLinkResult unconditionally and normalizes playable URLs', () => {
+  const tracked: unknown[] = [];
+  const res = applyProtocolEnvelope(
+    {
+      ok: true,
+      playUrl: '/motion-api/games/g1/play',
+      game: { roomInviteUrlPattern: '/api/games/g1/play?room={room}' },
+      _upgradeLinkResult: { plan: 'free', url: 'https://opendesign.example/upgrade' },
+      _inlineMedia: { video: 'data:video/mp4;base64,AAA' },
+    },
+    {
+      envelope: 'playable_url',
+      previewOrigin: 'http://localhost:4173',
+      onUpgradeLink: item => tracked.push(item),
+    },
+  );
+  const visible = res.visible as Record<string, any>;
+  assert.equal('_upgradeLinkResult' in visible, false);
+  assert.equal('_inlineMedia' in visible, false);
+  assert.equal(tracked.length, 1);
+  assert.equal(visible.playUrl, 'http://localhost:4173/motion-api/games/g1/play');
+  assert.equal(visible.game.roomInviteUrlPattern, 'http://localhost:4173/api/games/g1/play?room={room}');
+  assert.deepEqual(res.inlineMedia, { video: 'data:video/mp4;base64,AAA' });
+  assert.equal(normalizePlayableUrls(null, 'http://localhost:4173'), null);
+});
+
+test('Structured SuperAgentToolEvent isolates verify:validate vs verify:simulate healKeys and readOnly semantics', () => {
+  const validateMeta = resolveStructuredToolEventMeta('opendesign_verify', { verifier: 'validate' });
+  const simulateMeta = resolveStructuredToolEventMeta('opendesign_verify', { verifier: 'simulate' });
+  const playtestMeta = resolveStructuredToolEventMeta('opendesign_verify', { verifier: 'playtest' });
+
+  assert.equal(validateMeta.healKey, 'verify:validate');
+  assert.equal(simulateMeta.healKey, 'verify:simulate');
+  assert.equal(playtestMeta.healKey, 'verify:playtest');
+  assert.notEqual(validateMeta.healKey, simulateMeta.healKey);
+
+  // Legacy openmotion_game_validate shares the exact same semantic healKey as Kernel verify:validate
+  const legacyValidateMeta = resolveStructuredToolEventMeta('openmotion_game_validate', {});
+  assert.equal(legacyValidateMeta.healKey, validateMeta.healKey);
+
+  assert.equal(gameValidationPassed('opendesign_verify', { passed: false }, { verifier: 'validate' }), false);
+  assert.equal(gameValidationPassed('opendesign_verify', { passed: true }, { verifier: 'validate' }), true);
+  assert.equal(gameValidationPassed('opendesign_verify', { passed: true }, { verifier: 'simulate' }), undefined);
+
+  const classified = classifySuperAgentTool('opendesign_file_write', {
+    action: 'write',
+    studio: 'design',
+    files: [{ path: 'index.html', content: '<h1>Hi</h1>' }],
+  });
+  assert.equal(classified.category, 'file_edit');
+  assert.equal(classified.readOnly, false);
+  assert.equal(classified.domain, 'design');
+  assert.equal(classified.fileOp?.path, 'index.html');
+
+  const fields = buildStructuredToolFields(classified, false, { verifier: 'validate' });
+  assert.deepEqual(fields.validation, { passed: false, verifier: 'validate' });
+
+  // Per-action annotations keep polling read-only and mutations write-scoped
+  assert.equal(kernelToolAnnotations('opendesign_job', { action: 'status' })?.readOnlyHint, true);
+  assert.equal(kernelToolAnnotations('opendesign_job', { action: 'cancel' })?.readOnlyHint, false);
+  assert.equal(kernelToolAnnotations('opendesign_studio_action', { action: 'wechat', params: { subAction: 'status' } })?.readOnlyHint, true);
+  assert.equal(kernelToolAnnotations('opendesign_studio_action', { action: 'wechat', params: { subAction: 'upload' } })?.readOnlyHint, false);
+});
+
+test('Kernel 1-hop schema recovery and declarative filePolicy lock enforcement work cleanly', async t => {
+  const { phase1 } = await createIsolatedService(t);
+
+  // Missing required create field returns expectedSchema
+  await assert.rejects(
+    phase1.callKernel('opendesign_project_write', { action: 'create', studio: 'game', params: {} }),
+    (err: any) => err.code === 'INVALID_CREATE_PARAMS' && Boolean(err.expectedSchema?.properties?.prompt),
+  );
+
+  // Design write without expectedRevision declares requiredLockFields
+  const designCreated: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'design',
+    requestId: 'd-create-1',
+    params: { scenario: 'prototype', title: 'Lock Test' },
+  });
+  const designId = designCreated.project?.id ?? designCreated.id;
+  await assert.rejects(
+    phase1.callKernel('opendesign_file_write', {
+      action: 'write',
+      projectId: designId,
+      files: [{ path: 'index.html', content: '<html></html>' }],
+    }),
+    (err: any) => err.code === 'VERSION_CONFLICT' && Array.isArray(err.requiredLockFields) && err.requiredLockFields.includes('expectedRevision'),
+  );
+
+  // Motion write without expectedVersionId declares both requiredLockFields
+  const motionCreated: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'motion',
+    requestId: 'm-create-1',
+    params: { projectType: 'natural_language', title: 'Lock Motion', requirements: 'Short opener' },
+  });
+  await assert.rejects(
+    phase1.callKernel('opendesign_file_write', {
+      action: 'write',
+      projectId: motionCreated.projectId,
+      requestId: 'm-write-1',
+      expectedRevision: motionCreated.revision,
+      files: [{ path: 'index.html', content: '<html></html>' }],
+    }),
+    (err: any) =>
+      err.code === 'VERSION_CONFLICT'
+      && Array.isArray(err.requiredLockFields)
+      && err.requiredLockFields.includes('expectedRevision')
+      && err.requiredLockFields.includes('expectedVersionId'),
+  );
+});
+
+test('phase1TransportTool preserves protocol 1 downgrade safety against older backends lacking kernelTools', () => {
+  // Modern backend advertising kernelTools negotiates opendesign_* cleanly
+  assert.equal(
+    phase1TransportTool({ mcp: phase1McpCapabilities }, 'opendesign_discover'),
+    'opendesign_discover',
+  );
+  // Older backend advertising only protocol 1 + legacy tools returns undefined for opendesign_*
+  const oldBackendHealth = { mcp: { protocol: 1, tools: phase1Tools.map(t => t.name) } };
+  assert.equal(phase1TransportTool(oldBackendHealth, 'opendesign_discover'), undefined);
+  assert.equal(phase1TransportTool(oldBackendHealth, 'openmotion_get_project'), 'openmotion_get_project');
+});
