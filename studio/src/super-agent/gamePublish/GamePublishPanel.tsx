@@ -16,7 +16,7 @@ import { PlatformStepFlow } from './PlatformStepControls';
 import { useOpenDesignPublishSignIn } from './useOpenDesignPublishSignIn';
 import { reportGamePublishClick } from './gamePublishTracking';
 import { GameShareStatsCard } from '../../components/GameShareStatsCard';
-import { WebPublishStatsStrip } from '../../components/WebPublishStatsStrip';
+import { webPublishClient } from '../../components/webPublishClient';
 import type { WebPublishStatusResponse } from '../../../../shared/web-publish';
 import './gamePublish.css';
 
@@ -27,21 +27,60 @@ type Notify = (message: string, tone?: 'info' | 'error') => void;
  * Fixed position and height; all non-WeChat platforms complete end-to-end inside this panel
  * without touching the conversation stream, while WeChat mirrors local-service progress.
  */
-export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer', onNotify }: {
+export function GamePublishPanel({
+  artifactId,
+  coverUrl,
+  presentation = 'drawer',
+  shareStatus,
+  onShareStatusChange,
+  onOpenShare,
+  onNotify,
+}: {
   artifactId: string;
   coverUrl?: string;
   presentation?: 'drawer' | 'studio';
+  shareStatus?: WebPublishStatusResponse | null;
+  onShareStatusChange?: (next: WebPublishStatusResponse | null) => void;
+  onOpenShare?: () => void;
   onNotify?: Notify;
 }) {
   const { t } = useI18n();
   const { account, error: accountError } = useAccountSummary();
+  const { startSignIn: startCardSignIn } = useOpenDesignPublishSignIn(artifactId, onNotify, 'game_publish_panel_signin', false);
   const session = useGamePublishSession(artifactId);
-  const [panelShareStatus, setPanelShareStatus] = useState<WebPublishStatusResponse | null>(null);
+  const [localShareStatus, setLocalShareStatus] = useState<WebPublishStatusResponse | null>(null);
   const [coverFailed, setCoverFailed] = useState(false);
 
+  const effectiveShareStatus = shareStatus !== undefined ? shareStatus : localShareStatus;
+  const onShareStatusChangeRef = useRef(onShareStatusChange);
+  onShareStatusChangeRef.current = onShareStatusChange;
+  const handleShareStatusChange = (next: WebPublishStatusResponse | null) => {
+    if (onShareStatusChangeRef.current) {
+      onShareStatusChangeRef.current(next);
+    } else {
+      setLocalShareStatus(next);
+    }
+  };
+
   useEffect(() => {
-    setPanelShareStatus(null);
+    setLocalShareStatus(null);
   }, [session?.gameId]);
+
+  useEffect(() => {
+    if (!session?.link || !session.linkUrl || effectiveShareStatus?.active?.status === 'published') return;
+    if (typeof webPublishClient.getStatus !== 'function') return;
+    let cancelled = false;
+    void webPublishClient.getStatus('game', session.gameId, {
+      title: session.gameTitle,
+      refresh: false,
+    }).then(next => {
+      if (!cancelled) {
+        if (onShareStatusChangeRef.current) onShareStatusChangeRef.current(next);
+        else setLocalShareStatus(next);
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [effectiveShareStatus?.active?.status, session?.gameId, session?.gameTitle, session?.link, session?.linkUrl]);
 
   useEffect(() => {
     setCoverFailed(false);
@@ -140,9 +179,23 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
           <GameShareStatsCard
             gameId={session.gameId}
             gameTitle={session.gameTitle}
-            status={panelShareStatus}
-            onStatusChange={setPanelShareStatus}
-            onOpenShare={() => void gamePublishActions.publishLink(session.artifactId)}
+            status={effectiveShareStatus}
+            onStatusChange={handleShareStatusChange}
+            onOpenShare={() => {
+              if (onOpenShare) {
+                onOpenShare();
+                return;
+              }
+              const isSignedOut = effectiveShareStatus
+                ? !effectiveShareStatus.accountSignedIn
+                : Boolean(account && account.state !== 'signed-in');
+              if (isSignedOut) {
+                void startCardSignIn();
+                return;
+              }
+              const deployMode = effectiveShareStatus?.active?.status === 'stopped' ? 'resume' : 'publish';
+              void gamePublishActions.publishLink(session.artifactId, deployMode);
+            }}
             onNotify={onNotify}
           />
         )}
@@ -236,14 +289,11 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
   return (
     <div className="om-gp-od-block">
       {session.linkUrl ? (
-        <>
-          <div className="om-gp-od-line" data-done>
-            <RemixIcon name="checkbox-circle-fill" size={14} />
-            <span className="om-gp-od-line-text">{t('Live on OpenDesign')}</span>
-            <CompactLink url={session.linkUrl} onNotify={onNotify} />
-          </div>
-          <WebPublishStatsStrip stats={session.linkStats} isLive compact />
-        </>
+        <div className="om-gp-od-line" data-done>
+          <RemixIcon name="checkbox-circle-fill" size={14} />
+          <span className="om-gp-od-line-text">{t('Live on OpenDesign')}</span>
+          <CompactLink url={session.linkUrl} onNotify={onNotify} />
+        </div>
       ) : (
         <div className="om-gp-od-line" data-failed={session.linkError ? true : undefined}>
           <label className="om-gp-od-line-text">

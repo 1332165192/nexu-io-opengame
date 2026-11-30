@@ -15,6 +15,7 @@ import type { Page, Browser, ElementHandle, KeyInput } from 'puppeteer-core';
 import { assetHttp } from './gateway/asset-http.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
+import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
 import { WorkspaceStore } from './workspace.ts';
 import { ensureRuntime, execute, pluginRoot, HYPERFRAMES_VERSION } from './hyperframes.ts';
 import { verificationBinaries } from './scripts/verify-export.ts';
@@ -1140,31 +1141,14 @@ export class GameProjects {
     const card = await this.locateCard(id, mineOnly);
     return card.source === 'template' ? { ...card, dir: await this.hosted.directory(id, card.dir) } : card;
   }
-  private async readCachedShareStats(id: string): Promise<GameCard['shareStats']> {
-    type CachedPublication = { status?: string; stats?: { plays?: unknown; uniquePlayers?: unknown } };
-    type CachedPublishFile = { publications?: Record<string, CachedPublication> };
-    const safeId = id.replace(/[^a-zA-Z0-9._-]+/g, '_');
-    const file = path.join(path.dirname(this.root), 'web-publications', `game--${safeId}.json`);
-    const stored = await jsonFile<CachedPublishFile>(file, {}).catch((): CachedPublishFile => ({}));
-    const entries = Object.values(stored.publications ?? {});
-    const active = entries.find(item => item?.status === 'published') ?? entries[0];
-    if (!active || (active.status !== 'published' && active.status !== 'stopped')) return undefined;
-    const plays = typeof active.stats?.plays === 'number' && Number.isSafeInteger(active.stats.plays) && active.stats.plays >= 0
-      ? active.stats.plays
-      : 0;
-    const uniquePlayers = typeof active.stats?.uniquePlayers === 'number' && Number.isSafeInteger(active.stats.uniquePlayers) && active.stats.uniquePlayers >= 0
-      ? active.stats.uniquePlayers
-      : 0;
-    return { status: active.status, plays, uniquePlayers };
-  }
   async get(id: string): Promise<GameCard> {
     await this.ensureStorage();
     const { dir, source } = await this.locateCard(id);
-    const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+    const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, shareStats: _storedShareStats, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
     const viewer = (Object.hasOwn(state, id) ? state[id] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
     const trailer=await this.readTrailer(id);
-    const shareStats = source === 'mine' ? await this.readCachedShareStats(id) : undefined;
+    const shareStats = source === 'mine' ? await readCachedWebPublishShareStats(path.dirname(this.root), 'game', id) : undefined;
     return { ...stored, ...(trailer?{trailer}:{}), ...(shareStats ? { shareStats } : {}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${id}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id, source, playUrl: `/api/games/${id}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
   }
   async catalog(): Promise<GameCatalog> {
@@ -1219,7 +1203,7 @@ export class GameProjects {
   }); }
   private async save(id: string, game: StoredGame) {
     idPart(id);
-    const { reaction: _reaction, favorite: _favorite, trailer:_trailer, ...stored } = game;
+    const { reaction: _reaction, favorite: _favorite, trailer:_trailer, shareStats: _shareStats, ...stored } = game;
     await saveJson(await safeFile(path.join(this.root, id), 'game.json', true), { ...stored, id });
   }
   private async builtInTemplateOrigin(id: string | null | undefined): Promise<StoredGame | null> {

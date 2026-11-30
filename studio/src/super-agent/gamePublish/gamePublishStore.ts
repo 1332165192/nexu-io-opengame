@@ -408,8 +408,8 @@ export const gamePublishActions = {
     if (!session) return;
     update(artifactId, { linkToo: false, linkDeferred: false, linkError: undefined });
   },
-  /** Publishes the game on OpenDesign Cloud, the same way the toolbar Share button does. */
-  async publishLink(artifactId: string): Promise<void> {
+  /** Publishes (or resumes) the game on OpenDesign Cloud, the same way the toolbar Share button does. */
+  async publishLink(artifactId: string, deployMode: 'publish' | 'resume' = 'publish'): Promise<void> {
     const session = sessions.get(artifactId);
     if (!session || session.linkPublishing) return;
     if (!session.link) {
@@ -419,7 +419,7 @@ export const gamePublishActions = {
     }
     update(artifactId, { linkPublishing: true, linkDeferred: false, linkError: undefined });
     try {
-      const { url, stats } = await publishGameLink(session.link);
+      const { url, stats } = await publishGameLink(session.link, deployMode);
       update(artifactId, { linkUrl: url, ...(stats ? { linkStats: stats } : {}), linkPublishing: false });
     } catch (error) {
       const linkError = describeLinkError(error);

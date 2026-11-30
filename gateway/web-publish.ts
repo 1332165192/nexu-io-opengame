@@ -291,10 +291,12 @@ function normalizeStoredRecord(
   record: Partial<WebPublicationRecord>,
   fallbackKind: WebPublishTargetKind,
   fallbackId: string,
+  fallbackFilePath?: string,
 ): WebPublicationRecord {
   const targetKind = record.targetKind ?? fallbackKind;
   const targetId = record.targetId ?? record.projectId ?? fallbackId;
   const cloudProjectId = record.cloudProjectId ?? cloudProjectIdFor(targetKind, targetId);
+  const filePath = record.filePath ?? record.entryPath ?? fallbackFilePath ?? 'index.html';
   return {
     ...(record as WebPublicationRecord),
     schemaVersion: 1,
@@ -302,6 +304,8 @@ function normalizeStoredRecord(
     targetId,
     cloudProjectId,
     projectId: record.projectId ?? targetId,
+    filePath,
+    entryPath: record.entryPath ?? filePath,
   };
 }
 
@@ -367,6 +371,123 @@ function fromLegacyCloudShareRecord(raw: LegacyCloudShareFile): StoredPublishFil
   };
 }
 
+function webPublishStoreRoot(dataDirectory: string): string {
+  return path.join(path.resolve(dataDirectory), 'web-publications');
+}
+
+function stateFilePath(dataDirectory: string, kind: WebPublishTargetKind, targetId: string): string {
+  return path.join(webPublishStoreRoot(dataDirectory), `${storageKey(kind, targetId)}.json`);
+}
+
+function legacyDesignStateFilePath(dataDirectory: string, targetId: string): string {
+  return path.join(path.resolve(dataDirectory), 'design-projects', 'deployments', `${targetId}.json`);
+}
+
+function legacyCloudShareFilePath(dataDirectory: string, kind: WebPublishTargetKind, targetId: string): string | null {
+  if (kind !== 'game' && kind !== 'design') return null;
+  const legacyKind = kind === 'game' ? 'game-project' : 'design-project';
+  const safeKey = Buffer.from(`${legacyKind}:${targetId}`, 'utf8').toString('base64url');
+  return path.join(path.resolve(dataDirectory), 'cloud-shares', `${legacyKind}__${safeKey}.json`);
+}
+
+function parseStoredPublishFile(
+  raw: Partial<StoredPublishFile>,
+  kind: WebPublishTargetKind,
+  targetId: string,
+): StoredPublishFile {
+  const mapSource =
+    raw.publications && typeof raw.publications === 'object'
+      ? raw.publications
+      : raw.deployments && typeof raw.deployments === 'object'
+        ? raw.deployments
+        : {};
+  const publications: Record<string, WebPublicationRecord> = {};
+  for (const [entryKey, item] of Object.entries(mapSource)) {
+    if (item && typeof item === 'object') {
+      publications[entryKey] = normalizeStoredRecord(item, kind, targetId, entryKey);
+    }
+  }
+  return {
+    schemaVersion: 1,
+    reservations: raw.reservations && typeof raw.reservations === 'object' ? { ...raw.reservations } : {},
+    publications,
+  };
+}
+
+async function readStoredPublishState(
+  dataDirectory: string,
+  kind: WebPublishTargetKind,
+  targetId: string,
+): Promise<StoredPublishFile> {
+  const primary = stateFilePath(dataDirectory, kind, targetId);
+  if (!existsSync(primary)) {
+    if (kind === 'design') {
+      const legacyDesign = legacyDesignStateFilePath(dataDirectory, targetId);
+      if (existsSync(legacyDesign)) {
+        const raw = await jsonFile<Partial<StoredPublishFile>>(legacyDesign, {});
+        return parseStoredPublishFile(raw, kind, targetId);
+      }
+    }
+    const legacyCloud = legacyCloudShareFilePath(dataDirectory, kind, targetId);
+    if (legacyCloud && existsSync(legacyCloud)) {
+      const raw = await jsonFile<LegacyCloudShareFile>(legacyCloud, {});
+      return fromLegacyCloudShareRecord(raw) ?? { schemaVersion: 1, reservations: {}, publications: {} };
+    }
+  }
+  const raw = await jsonFile<Partial<StoredPublishFile>>(primary, {});
+  return parseStoredPublishFile(raw, kind, targetId);
+}
+
+/**
+ * Pick the active publication record for a target entry using the exact
+ * precedence rules exposed by `WebPublishService.status()`.
+ */
+export function selectActivePublication(
+  publicationsMap: Record<string, WebPublicationRecord>,
+  targetEntry: string,
+): { active: WebPublicationRecord | null; publications: WebPublicationRecord[] } {
+  const publications = Object.values(publicationsMap).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  const active =
+    publications.find(item => item.filePath === targetEntry && item.status === 'published')
+    ?? publications.find(item => item.status === 'published')
+    ?? publications.find(item => item.filePath === targetEntry)
+    ?? null;
+  return { active, publications };
+}
+
+/**
+ * Read cached play-count summary from the local web-publish store using the
+ * same storage key, legacy fallback, and entry-selection rules as
+ * `WebPublishService.status()`.
+ */
+export async function readCachedWebPublishShareStats(
+  dataDirectory: string,
+  kind: WebPublishTargetKind,
+  targetId: string,
+  entryPath = 'index.html',
+): Promise<{ status: 'published' | 'stopped'; plays: number; uniquePlayers: number } | undefined> {
+  let targetEntry: string;
+  try {
+    targetEntry = normalizeEntryPath(entryPath, 'index.html');
+  } catch {
+    targetEntry = 'index.html';
+  }
+  const state = await readStoredPublishState(dataDirectory, kind, targetId).catch(
+    (): StoredPublishFile => ({ schemaVersion: 1, reservations: {}, publications: {} }),
+  );
+  const { active } = selectActivePublication(state.publications, targetEntry);
+  if (!active || (active.status !== 'published' && active.status !== 'stopped')) {
+    return undefined;
+  }
+  const plays = typeof active.stats?.plays === 'number' && Number.isSafeInteger(active.stats.plays) && active.stats.plays >= 0
+    ? active.stats.plays
+    : 0;
+  const uniquePlayers = typeof active.stats?.uniquePlayers === 'number' && Number.isSafeInteger(active.stats.uniquePlayers) && active.stats.uniquePlayers >= 0
+    ? active.stats.uniquePlayers
+    : 0;
+  return { status: active.status, plays, uniquePlayers };
+}
+
 export class WebPublishService {
   readonly dataDirectory: string;
   readonly storeRoot: string;
@@ -377,7 +498,7 @@ export class WebPublishService {
 
   constructor(dataDirectory: string, account?: WebPublishAccountClient) {
     this.dataDirectory = path.resolve(dataDirectory);
-    this.storeRoot = path.join(this.dataDirectory, 'web-publications');
+    this.storeRoot = webPublishStoreRoot(this.dataDirectory);
     this.legacyDesignRoot = path.join(this.dataDirectory, 'design-projects', 'deployments');
     this.legacyCloudShareRoot = path.join(this.dataDirectory, 'cloud-shares');
     this.hasExplicitAccount = Boolean(account);
@@ -396,18 +517,7 @@ export class WebPublishService {
   }
 
   private stateFile(kind: WebPublishTargetKind, targetId: string): string {
-    return path.join(this.storeRoot, `${storageKey(kind, targetId)}.json`);
-  }
-
-  private legacyStateFile(targetId: string): string {
-    return path.join(this.legacyDesignRoot, `${targetId}.json`);
-  }
-
-  private legacyCloudShareFile(kind: WebPublishTargetKind, targetId: string): string | null {
-    if (kind !== 'game' && kind !== 'design') return null;
-    const legacyKind = kind === 'game' ? 'game-project' : 'design-project';
-    const safeKey = Buffer.from(`${legacyKind}:${targetId}`, 'utf8').toString('base64url');
-    return path.join(this.legacyCloudShareRoot, `${legacyKind}__${safeKey}.json`);
+    return stateFilePath(this.dataDirectory, kind, targetId);
   }
 
   private lockFile(kind: WebPublishTargetKind, targetId: string): string {
@@ -429,44 +539,7 @@ export class WebPublishService {
   }
 
   private async readStoredState(kind: WebPublishTargetKind, targetId: string): Promise<StoredPublishFile> {
-    const primary = this.stateFile(kind, targetId);
-    if (!existsSync(primary)) {
-      if (kind === 'design' && existsSync(this.legacyStateFile(targetId))) {
-        const raw = await jsonFile<Partial<StoredPublishFile>>(this.legacyStateFile(targetId), {});
-        return this.parseStoredPublishFile(raw, kind, targetId);
-      }
-      const legacyCloud = this.legacyCloudShareFile(kind, targetId);
-      if (legacyCloud && existsSync(legacyCloud)) {
-        const raw = await jsonFile<LegacyCloudShareFile>(legacyCloud, {});
-        return fromLegacyCloudShareRecord(raw) ?? { schemaVersion: 1, reservations: {}, publications: {} };
-      }
-    }
-    const raw = await jsonFile<Partial<StoredPublishFile>>(primary, {});
-    return this.parseStoredPublishFile(raw, kind, targetId);
-  }
-
-  private parseStoredPublishFile(
-    raw: Partial<StoredPublishFile>,
-    kind: WebPublishTargetKind,
-    targetId: string,
-  ): StoredPublishFile {
-    const mapSource =
-      raw.publications && typeof raw.publications === 'object'
-        ? raw.publications
-        : raw.deployments && typeof raw.deployments === 'object'
-          ? raw.deployments
-          : {};
-    const publications: Record<string, WebPublicationRecord> = {};
-    for (const [entryKey, item] of Object.entries(mapSource)) {
-      if (item && typeof item === 'object') {
-        publications[entryKey] = normalizeStoredRecord(item, kind, targetId);
-      }
-    }
-    return {
-      schemaVersion: 1,
-      reservations: raw.reservations && typeof raw.reservations === 'object' ? { ...raw.reservations } : {},
-      publications,
-    };
+    return readStoredPublishState(this.dataDirectory, kind, targetId);
   }
 
   private async saveState(kind: WebPublishTargetKind, targetId: string, state: StoredPublishFile): Promise<void> {
@@ -673,12 +746,7 @@ export class WebPublishService {
     }
 
     const updated = await this.readState(target.kind, target.id);
-    const publications = Object.values(updated.publications).sort((a, b) => b.updatedAt - a.updatedAt);
-    const active =
-      publications.find(item => item.filePath === targetEntry && item.status === 'published')
-      ?? publications.find(item => item.status === 'published')
-      ?? publications.find(item => item.filePath === targetEntry)
-      ?? null;
+    const { active, publications } = selectActivePublication(updated.publications, targetEntry);
 
     let bundle: PublishBundle | null = null;
     if (target.sourcePath || target.virtualEntryHtml !== undefined) {

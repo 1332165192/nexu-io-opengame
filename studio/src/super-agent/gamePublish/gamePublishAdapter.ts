@@ -29,11 +29,14 @@ export interface GamePublishLinkError {
   authRequired: boolean;
 }
 
-export async function publishGameLink(target: GamePublishLinkTarget): Promise<{ url: string; updated: boolean; stats?: WebPublishStats }> {
+export async function publishGameLink(
+  target: GamePublishLinkTarget,
+  deployMode: 'publish' | 'resume' = 'publish',
+): Promise<{ url: string; updated: boolean; stats?: WebPublishStats }> {
   const published = await webPublishClient.publish('game', target.targetId, {
     filePath: target.filePath,
     embedUrl: target.embedUrl,
-    deployMode: 'publish',
+    deployMode,
     name: target.title,
   });
   if (!published.url) throw new Error('Published, but no link came back');

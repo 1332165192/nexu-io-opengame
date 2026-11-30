@@ -2180,6 +2180,7 @@ export function ArtifactBrowserPane({
     artifactId: string;
     status: WebPublishStatusResponse | null;
   } | null>(null);
+  const [localShareAutoOpenArtifactId, setLocalShareAutoOpenArtifactId] = useState<string | null>(null);
   const [gameFrameBackgroundLoading, setGameFrameBackgroundLoading] = useState(false);
   const [viewport, setViewport] = useState<DesignViewportId>('desktop');
   const [manualViewport, setManualViewport] = useState<{
@@ -2307,6 +2308,7 @@ export function ArtifactBrowserPane({
       setConsoleFilter('all');
       setGameFrameBackgroundLoading(false);
       setMotionSnapshot(null);
+      setLocalShareAutoOpenArtifactId(null);
     }
     if (!activeArtifact) {
       setAddressDraft('');
@@ -3033,6 +3035,13 @@ export function ArtifactBrowserPane({
         : undefined
     : undefined;
 
+  const handleConsumeShareAutoOpen = useCallback(() => {
+    setLocalShareAutoOpenArtifactId(null);
+    if (pendingDeployArtifactId && pendingDeployArtifactId === activeArtifact?.id) {
+      onConsumeDeployRequest?.();
+    }
+  }, [activeArtifact?.id, onConsumeDeployRequest, pendingDeployArtifactId]);
+
   const sharePopoverNode = canCloudShare && activeArtifact && (activeArtifact.kind === 'game-project' || activeArtifact.kind === 'design-project' || activeArtifact.kind === 'motion-project') ? (
     <WebPublishPopover
       compact
@@ -3042,8 +3051,8 @@ export function ArtifactBrowserPane({
       filePath={activeArtifact.kind === 'game-project' ? gameCloudTarget?.filePath : activeArtifact.entry}
       title={activeArtifact.title}
       triggerClassName="om-sa-share-trigger"
-      autoOpen={pendingDeployArtifactId === activeArtifact.id}
-      onAutoOpenConsumed={onConsumeDeployRequest}
+      autoOpen={pendingDeployArtifactId === activeArtifact.id || localShareAutoOpenArtifactId === activeArtifact.id}
+      onAutoOpenConsumed={handleConsumeShareAutoOpen}
       revisionKey={activeArtifact.revision ?? String(activeArtifact.updatedAt)}
       triggerPlaysCount={liveSharePlays}
       onStatusChange={next => setShareStatusEntry({ artifactId: activeArtifact.id, status: next })}
@@ -4410,6 +4419,9 @@ export function ArtifactBrowserPane({
             artifactId={activeArtifact.id}
             coverUrl={`/motion-api/games/${encodeURIComponent(publishGameId)}/play/assets/cover.png`}
             presentation={isGameStudio ? 'studio' : 'drawer'}
+            shareStatus={shareStatusEntry?.artifactId === activeArtifact.id ? shareStatusEntry.status : null}
+            onShareStatusChange={next => setShareStatusEntry({ artifactId: activeArtifact.id, status: next })}
+            onOpenShare={canCloudShare ? () => setLocalShareAutoOpenArtifactId(activeArtifact.id) : undefined}
             onNotify={onNotify}
           />
         )}
