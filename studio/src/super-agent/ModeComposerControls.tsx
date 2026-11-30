@@ -160,9 +160,8 @@ export function canChoosePlayableAd(options: Partial<Pick<ModeComposerOptions, '
 }
 
 /**
- * A portrait, single-player game brief with the ad option on is built as a playable ad
- * (shown to users as a money-making mini game). New briefs start with the option on and no
- * explicit layout; that unset layout counts as portrait when no template or a community template
+ * A portrait, single-player game brief with the ad option on is built as a playable ad.
+ * New briefs start with the option off and no explicit layout; once the user turns it on, that unset layout counts as portrait when no template or a community template
  * is attached (the Game Studio switch decides the format), so only remixing a built-in template keeps
  * the template's own layout and format.
  */
@@ -248,8 +247,8 @@ export const DEFAULT_MODE_COMPOSER_OPTIONS: ModeComposerOptions = {
   gameStyle: null,
   gameSetting: null,
   gameOrientation: null,
-  // New game briefs start as a money-making mini game (playable ad); users can switch it off.
-  gamePlayableAd: true,
+  // New game briefs are regular games; the playable-ad format is opt-in.
+  gamePlayableAd: false,
   gameTemplate: null,
 
   codingWorkdir: '',
@@ -1055,7 +1054,7 @@ export function buildModeContextTags(
     const playableAd = canChoosePlayableAd(options) ? isPlayableAd(options) : options.gameTemplate?.playableAd;
     tags.push({
       kind: 'param',
-      label: t(playableAd ? 'Ad-revenue game' : 'Single player'),
+      label: t(playableAd ? 'Playable ad' : 'Single player'),
     });
     if (options.gameTemplate) {
       const tplTitle = options.gameTemplate.i18n?.[locale]?.title || options.gameTemplate.title;

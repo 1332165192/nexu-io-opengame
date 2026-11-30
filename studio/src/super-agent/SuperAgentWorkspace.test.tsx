@@ -2907,7 +2907,8 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await flush();
 
     // Verifies Game Studio hero, 6 genre strip buttons, top controls, and game market template cards
-    expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
+    // New game briefs are regular games: the hero starts on the viral-game side, not the playable ad.
+    expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
     expect(container.querySelector('.om-sa-mode-hero-copy p')).toBeNull();
     const genreCards = [...container.querySelectorAll('.om-sa-game-genre-card')];
     expect(genreCards.length).toBe(6);
@@ -2970,14 +2971,16 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     // The money-making game option is picked in the hero switch, not the composer toolbar.
     expect(topBar.querySelector('[role="switch"]')).toBeNull();
     const [adSwitch, aaaSwitch] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
+    // The playable ad is opt-in: a new brief starts on the regular-game side.
+    expect(adSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(aaaSwitch.getAttribute('aria-checked')).toBe('true');
     await act(async () => adTab.click());
     expect([...selectedShortcuts()]).toEqual([shooterBadge]);
     expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('Playable ad');
     expect(container.querySelectorAll('.om-sa-game-showcase-card[data-orientation="landscape"]')).toHaveLength(0);
     expect(topBar.textContent).toContain('Screen layout');
     expect(topBar.querySelector('.om-sa-game-genre-chip button[aria-label="Remove genre"]')).toBeTruthy();
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(adSwitch.getAttribute('aria-checked')).toBe('false');
 
     // The chip's remove button clears the genre; clicking a picked figure again clears it too.
     await act(async () => topBar.querySelector<HTMLButtonElement>('.om-sa-game-genre-chip button[aria-label="Remove genre"]')!.click());
@@ -3023,7 +3026,8 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await flush();
     expect(topBar.textContent).toContain('Portrait');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(true);
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
+    // Picking portrait alone does not turn the playable ad on.
+    expect(adSwitch.getAttribute('aria-checked')).toBe('false');
 
     // Select Landscape -> also highlighted as active; clicking Any screen layout clears back to unselected neutral state.
     const portraitTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('Portrait'))!;
@@ -3113,7 +3117,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
       'Shooter',
       'Pixel art',
       '9:16',
-      'Ad-revenue game',
+      'Playable ad',
     ]);
   } finally {
     await act(async () => root.unmount());
@@ -3958,17 +3962,19 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
   expect(gameInput.textContent).toBe('');
 
-  // The hero switch moves to the AAA headline and display cards, then back
+  // The hero starts on the viral-game side (playable ad is opt-in), switches to the playable ad, then back
   const [moneyKey, epicKey] = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-sa-game-mode-option'));
-  expect(moneyKey.getAttribute('aria-checked')).toBe('true');
-  await act(async () => epicKey.click());
-  await flush();
   expect(epicKey.getAttribute('aria-checked')).toBe('true');
   expect(container.querySelector('.om-sa-game-float')?.getAttribute('data-theme')).toBe('epic');
   expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
   await act(async () => moneyKey.click());
   await flush();
+  expect(moneyKey.getAttribute('aria-checked')).toBe('true');
   expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
+  await act(async () => epicKey.click());
+  await flush();
+  expect(epicKey.getAttribute('aria-checked')).toBe('true');
+  expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Make your next viral game.');
 
   // Selecting a gallery template fills an editable draft and preserves user edits across toggles.
   // The list pages its results, so search for this community racer.

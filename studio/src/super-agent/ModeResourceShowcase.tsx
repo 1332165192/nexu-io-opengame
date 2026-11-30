@@ -1069,9 +1069,9 @@ export function ModeResourceShowcase({
   );
   // The hero follows the money-making option; a community template no longer flips it (see isPlayableAd). While a built-in template is attached the option does not apply, so the hero keeps
   // the theme it showed when that template was picked.
-  const lastGameThemeRef = useRef<GameHeroTheme>('money');
+  const lastGameThemeRef = useRef<GameHeroTheme>('epic');
   const gameTheme: GameHeroTheme = !modeOptions
-    ? 'money'
+    ? 'epic'
     : canChoosePlayableAd(modeOptions)
       ? (isPlayableAd(modeOptions) ? 'money' : 'epic')
       : lastGameThemeRef.current;
