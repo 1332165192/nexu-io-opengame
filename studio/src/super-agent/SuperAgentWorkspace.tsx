@@ -1172,6 +1172,7 @@ export function SuperAgentWorkspace({
         }
       }
       await deleteSuperAgentChat(id);
+      gamePublishActions.unbindChat(id);
       setConversations(prev => prev.filter(item => item.id !== id));
       if (chatId === id) {
         setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game' });

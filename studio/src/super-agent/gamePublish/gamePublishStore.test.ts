@@ -629,6 +629,17 @@ describe('gamePublishStore', () => {
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ open: true, view: 'step', platformId: 'douyin' });
   });
 
+  it('forgets a deleted conversation so the next handoff starts a new one with the game', () => {
+    gamePublishActions.open(input);
+    gamePublishActions.open({ ...input, chatId: null });
+    expect(gamePublishSessionFor(input.artifactId)?.chatId).toBe(input.chatId);
+    gamePublishActions.unbindChat(input.chatId!);
+    expect(gamePublishSessionFor(input.artifactId)?.chatId).toBeNull();
+    gamePublishActions.choose(input.artifactId, 'taptap');
+    expect((handoff.mock.calls.at(-1)![0] as { existingChatId?: string; newChat: boolean })).toMatchObject({ newChat: true });
+    expect((handoff.mock.calls.at(-1)![0] as { existingChatId?: string }).existingChatId).toBeUndefined();
+  });
+
   it('completes Douyin in the panel alone after opening the same game without its previous chat', async () => {
     publish.mockRejectedValueOnce(new Error('OpenDesign unavailable'));
     gamePublishActions.open(input);

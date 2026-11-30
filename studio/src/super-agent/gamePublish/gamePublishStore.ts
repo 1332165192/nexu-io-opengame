@@ -367,6 +367,10 @@ export const gamePublishActions = {
     if (!session || session.chatId) return;
     update(artifactId, { chatId });
   },
+  /** A deleted conversation can no longer receive publish handoffs; the next one starts a conversation with the game. */
+  unbindChat(chatId: string) {
+    for (const [artifactId, session] of sessions) if (session.chatId === chatId) update(artifactId, { chatId: null });
+  },
   /** Show the panel again for a game that already has publish state (e.g. from a conversation card). */
   reopen(artifactId: string) {
     const session = sessions.get(artifactId);
