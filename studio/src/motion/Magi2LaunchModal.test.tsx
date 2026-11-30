@@ -10,7 +10,7 @@ import {
   MAGI2_MODAL_DISMISSED_STORAGE_NAME,
   MAGI2_MODAL_SEEN_COOKIE,
   MAGI2_MODAL_VIDEO_URL,
-  OPENGAME_FIRST_SESSION_STORAGE_NAME,
+  OPENGAME_FIRST_SESSION_COOKIE,
   OPENGAME_FIRST_VISIT_COOKIE,
   buildMagi2ConsolePlanUrl,
   isMagi2ModalOpen,
@@ -411,9 +411,20 @@ describe('OpenGame first session without the MAGI-2 modal', () => {
     expect(vi.mocked(trackMotion)).not.toHaveBeenCalledWith('surface_view', expect.objectContaining({ element: 'modal' }));
     expect(document.cookie).toContain(`${OPENGAME_FIRST_VISIT_COOKIE}=`);
     expect(document.cookie).not.toContain(`${MAGI2_MODAL_SEEN_COOKIE}=1`);
-    expect(window.sessionStorage.getItem(OPENGAME_FIRST_SESSION_STORAGE_NAME)).toBe('1');
+    expect(document.cookie).toContain(`${OPENGAME_FIRST_SESSION_COOKIE}=1`);
 
     // Navigating within the same first session keeps it suppressed.
+    remount();
+    expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeNull();
+  });
+
+  it('keeps a new tab or a new localhost port in the same first session suppressed', () => {
+    productGlobal.__OM_SOURCE_PRODUCT__ = 'opengame';
+    renderWithI18n(<Magi2LaunchModal trackingPage="creative_studio" />);
+    expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeNull();
+
+    // A new tab or port starts with empty sessionStorage but shares the session cookies.
+    window.sessionStorage.clear();
     remount();
     expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeNull();
   });
@@ -423,7 +434,8 @@ describe('OpenGame first session without the MAGI-2 modal', () => {
     renderWithI18n(<Magi2LaunchModal trackingPage="creative_studio" />);
     expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeNull();
 
-    // A new browser session keeps the long-lived cookie but loses sessionStorage.
+    // A new browser session keeps the long-lived cookie but drops session cookies and sessionStorage.
+    document.cookie = `${OPENGAME_FIRST_SESSION_COOKIE}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
     window.sessionStorage.clear();
     remount();
     expect(document.querySelector('[data-testid="magi2-launch-modal"]')).toBeTruthy();

@@ -15,8 +15,8 @@ export const MAGI2_MODAL_DISMISSED_STORAGE_NAME = 'od_bf_magi2_modal_seen';
 export const MAGI2_MODAL_OPEN_EVENT = 'om:magi2-modal-change';
 /** Long-lived marker that this browser has opened OpenGame before (cookies ignore the Studio's changing port). */
 export const OPENGAME_FIRST_VISIT_COOKIE = 'od_og_first_visit';
-/** Marks the current browser session as the device's first OpenGame session. */
-export const OPENGAME_FIRST_SESSION_STORAGE_NAME = 'od_og_first_session';
+/** Session cookie (no expiry) marking the current browser session as the device's first; shared by tabs and ports. */
+export const OPENGAME_FIRST_SESSION_COOKIE = 'od_og_first_session';
 const OPENGAME_FIRST_VISIT_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
 export const MAGI2_MODAL_VIDEO_URL = 'https://open-design.ai/black-friday-modal/magi2-planet-6s.mp4';
 export const DEFAULT_CONSOLE_PLAN_URL = 'https://open-design.ai/cloud/dashboard?billing=plan';
@@ -147,30 +147,29 @@ export function writeMagi2SeenCookie(): void {
 /**
  * OpenGame keeps a new device's first session free of the full-screen MAGI-2 modal so the first
  * action is creating a game; the Black Friday top banner still shows. Later sessions keep the modal.
- * The first call in a session decides: without the long-lived visit cookie, this session is the
- * device's first one, so the cookie is written and the session is remembered as first. Returns
- * false for other products.
+ * Without the long-lived visit cookie, this browser session is the device's first: both the visit
+ * cookie and a session cookie are written. Cookies ignore the localhost port and are shared by
+ * tabs, so new tabs and port changes in the same session stay suppressed. Returns false for other
+ * products.
  */
 export function isOpenGameFirstSession(product: string = currentProductId()): boolean {
   if (product !== 'opengame' || typeof window === 'undefined' || typeof document === 'undefined') return false;
+  let cookies = '';
   try {
-    if (window.sessionStorage.getItem(OPENGAME_FIRST_SESSION_STORAGE_NAME) === '1') return true;
+    cookies = document.cookie || '';
   } catch {
-    // Ignore storage unavailability.
+    cookies = '';
   }
-  let returning = false;
+  const has = (name: string) => new RegExp(`(?:^|;\\s*)${name}=`).test(cookies);
+  if (has(OPENGAME_FIRST_SESSION_COOKIE)) return true;
+  if (has(OPENGAME_FIRST_VISIT_COOKIE)) return false;
   try {
-    returning = new RegExp(`(?:^|;\\s*)${OPENGAME_FIRST_VISIT_COOKIE}=`).test(document.cookie || '');
-  } catch {
-    returning = false;
-  }
-  if (returning) return false;
-  try {
-    document.cookie = `${OPENGAME_FIRST_VISIT_COOKIE}=${Date.now()}; max-age=${OPENGAME_FIRST_VISIT_MAX_AGE_SECONDS}${cookieScopeAttrs()}`;
+    const scope = cookieScopeAttrs();
+    document.cookie = `${OPENGAME_FIRST_VISIT_COOKIE}=${Date.now()}; max-age=${OPENGAME_FIRST_VISIT_MAX_AGE_SECONDS}${scope}`;
+    document.cookie = `${OPENGAME_FIRST_SESSION_COOKIE}=1${scope}`;
   } catch {
     // Ignore cookie write errors in restricted browser contexts.
   }
-  try { window.sessionStorage.setItem(OPENGAME_FIRST_SESSION_STORAGE_NAME, '1'); } catch { /* ignore */ }
   return true;
 }
 
