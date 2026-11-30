@@ -63,7 +63,8 @@ async function readBlobText(blob: Blob, zipped: boolean): Promise<string> {
 const { WebPublishApiError } = await import('../../components/webPublishClient');
 const { gamePublishActions, gamePublishSessionFor, copyGamePublishLink, resetGamePublishStore } = await import('./gamePublishStore');
 const { PLAYABLE_NETWORKS } = await import('./playableNetworks');
-const { gamePublishPlatform } = await import('./platforms');
+const { ENABLED_PUBLISH_PLATFORMS, gamePublishPlatform, playableAdPlatform, sessionPublishPlatform } = await import('./platforms');
+const { platformIcons } = await import('../../../../packages/design-system/platform-icons.js');
 
 const GAME_HTML = '<!DOCTYPE html><html><head><title>Coin Jar</title><script src="game.js"></script></head><body><canvas></canvas><script>function openStore(id){window.open("https://example.com")}openStore("x")</script></body></html>';
 const input = {
@@ -344,6 +345,43 @@ describe('gamePublishStore', () => {
       picked: 'Meta (≤2 MB)',
       package: undefined,
     });
+  });
+
+  it.each(PLAYABLE_NETWORKS)('opens the $name tile straight at store links and exports that network', async network => {
+    gamePublishActions.open({ ...input, orientation: 'portrait' });
+    gamePublishActions.choose(input.artifactId, 'playable-ad', { network: network.id, signedIn: false });
+    let session = gamePublishSessionFor(input.artifactId)!;
+    const platform = sessionPublishPlatform(session)!;
+    expect(session).toMatchObject({ platformId: 'playable-ad', network: network.id, picked: network.name, stepIndex: 0, view: 'step' });
+    expect(platform.steps.map(step => step.short)).toEqual(['Configure', 'Download']);
+    expect(platform.steps.some(step => step.pick)).toBe(false);
+    expect(platform.steps[0].fields?.length).toBe(2);
+    gamePublishActions.setInput(input.artifactId, 'iOS App Store link', 'https://apps.apple.com/app/id1');
+    gamePublishActions.completeStep(input.artifactId);
+    await settle();
+    session = gamePublishSessionFor(input.artifactId)!;
+    expect(session).toMatchObject({ stepIndex: 1, package: { state: 'ready', target: 'playable' } });
+    expect(session.package!.result!.fileName).toContain(network.id);
+    gamePublishActions.showList(input.artifactId);
+    gamePublishActions.choose(input.artifactId, 'itch', { signedIn: false });
+    expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ platformId: 'itch', network: undefined, picked: undefined });
+  });
+
+  it('lists every ad network as its own tile with bundled artwork or a text mark', () => {
+    expect(ENABLED_PUBLISH_PLATFORMS).not.toContain('playable-ad');
+    for (const network of PLAYABLE_NETWORKS) {
+      expect(network.badge).toBeTruthy();
+      if (network.icon) expect(platformIcons[network.icon]).toBeTruthy();
+      const platform = playableAdPlatform(network);
+      expect(platform.resultHref).toBe(network.console.href);
+      expect(platform.steps.at(-1)?.links ?? []).toEqual(network.console.href ? [{ label: network.console.label, href: network.console.href }] : []);
+    }
+  });
+
+  it('ignores an unknown ad network instead of opening an empty playable flow', () => {
+    gamePublishActions.open(input);
+    gamePublishActions.choose(input.artifactId, 'playable-ad', { network: 'nope' as never });
+    expect(gamePublishSessionFor(input.artifactId)?.platformId).toBeUndefined();
   });
 
   it.each(PLAYABLE_NETWORKS)('passes the selected $name network and both store links to the real exporter', async network => {

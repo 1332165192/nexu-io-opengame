@@ -11,7 +11,8 @@ import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, tapt
 import { buildTaptapStoreArt } from './taptapStoreArt';
 import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
-import { gamePublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
+import { sessionPublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
+import { playableNetwork, type PlayableNetworkId } from './playableNetworks';
 import { queueSuperAgentHandoff } from '../../motion/superAgentHandoff';
 import { startBackgroundSuperAgentTask } from '../backgroundSuperAgentTask';
 import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, stopSuperAgentChat, trackSilentPublishChat } from '../superAgentClient';
@@ -82,6 +83,8 @@ export interface GamePublishSession {
   open: boolean;
   view: GamePublishView;
   platformId?: GamePublishPlatformId;
+  /** Ad network chosen from its own tile; its playable-ad steps skip the network choice. */
+  network?: PlayableNetworkId;
   stepIndex: number;
   /** Furthest step index unlocked on the current platform (preserves progress when peeking at earlier steps). */
   maxStepIndex: number;
@@ -126,7 +129,7 @@ function update(artifactId: string, patch: Partial<GamePublishSession>) {
 }
 
 function stepInProgress(session: GamePublishSession): boolean {
-  const platform = gamePublishPlatform(session.platformId);
+  const platform = sessionPublishPlatform(session);
   return Boolean(platform && session.stepIndex < platform.steps.length);
 }
 
@@ -324,7 +327,7 @@ function enterStep(artifactId: string, platform: GamePublishPlatform, index: num
 
 export interface GamePublishOpenInput { artifactId: string; chatId: string | null; gameId: string; gameTitle: string; orientation?: 'portrait' | 'landscape'; link?: GamePublishLinkTarget }
 
-export interface GamePublishChooseOptions { signedIn?: boolean; deferLink?: boolean }
+export interface GamePublishChooseOptions { signedIn?: boolean; deferLink?: boolean; network?: PlayableNetworkId }
 
 export const gamePublishActions = {
   open(input: GamePublishOpenInput) {
@@ -406,7 +409,9 @@ export const gamePublishActions = {
   },
   choose(artifactId: string, platformId: GamePublishPlatformId, options?: GamePublishChooseOptions) {
     const session = sessions.get(artifactId);
-    const platform = gamePublishPlatform(platformId);
+    const network = platformId === 'playable-ad' ? playableNetwork(options?.network) : undefined;
+    if (options?.network && !network) return;
+    const platform = sessionPublishPlatform({ platformId, network: network?.id });
     if (!session || !platform) return;
     cancelAutoFix(artifactId);
     bumpPlatformRun(artifactId);
@@ -414,9 +419,10 @@ export const gamePublishActions = {
     const guestOnTelegram = options?.signedIn === false && platformId === 'telegram';
     update(artifactId, {
       platformId,
+      network: network?.id,
       stepIndex: 0,
       maxStepIndex: 0,
-      picked: undefined,
+      picked: network?.name,
       inputs: {},
       view: 'step',
       stepProblem: undefined,
@@ -452,7 +458,7 @@ export const gamePublishActions = {
   /** The user says the developer tool is installed. OpenDesign does not check the machine yet. */
   confirmDevTool(artifactId: string) {
     const session = sessions.get(artifactId);
-    const platform = gamePublishPlatform(session?.platformId);
+    const platform = sessionPublishPlatform(session);
     if (!session || !platform || session.toolCheck?.state !== 'missing') return;
     // WeChat does not wait for the tool: keep the current step.
     if (platform.id === 'wechat') { gamePublishActions.dismissDevTool(artifactId); return; }
@@ -466,7 +472,7 @@ export const gamePublishActions = {
     if (!session || session.toolCheck?.state !== 'missing') return;
     cancelAutoFix(artifactId);
     bumpPlatformRun(artifactId);
-    update(artifactId, { view: 'list', platformId: undefined, toolCheck: undefined, stepIndex: 0, maxStepIndex: 0, status: WAITING });
+    update(artifactId, { view: 'list', platformId: undefined, network: undefined, toolCheck: undefined, stepIndex: 0, maxStepIndex: 0, status: WAITING });
   },
   pick(artifactId: string, option: string) {
     const session = sessions.get(artifactId);
@@ -495,7 +501,7 @@ export const gamePublishActions = {
    */
   async buildPackage(artifactId: string, options?: { allowAutoFix?: boolean }): Promise<void> {
     const session = sessions.get(artifactId);
-    const platform = gamePublishPlatform(session?.platformId);
+    const platform = sessionPublishPlatform(session);
     const step = platform?.steps[session?.stepIndex ?? 0];
     if (!session || !platform || !step?.packageTarget) return;
     if (session.package?.state === 'building' || session.package?.state === 'adapting') return;
@@ -642,7 +648,7 @@ export const gamePublishActions = {
   /** Navigates to any unlocked step (preserving progress, inputs, and clean built packages). */
   editStep(artifactId: string, stepIndex: number) {
     const session = sessions.get(artifactId);
-    const platform = gamePublishPlatform(session?.platformId);
+    const platform = sessionPublishPlatform(session);
     if (!session || !platform || platform.id === 'wechat') return;
     if (stepIndex < 0 || stepIndex >= platform.steps.length) return;
     if (stepIndex > session.maxStepIndex) return;
@@ -703,7 +709,7 @@ export const gamePublishActions = {
   /** On-demand Agent help for a manual console step when the user explicitly requests assistance. */
   askAgentForHelp(artifactId: string) {
     const session = sessions.get(artifactId);
-    const platform = gamePublishPlatform(session?.platformId);
+    const platform = sessionPublishPlatform(session);
     if (!session || !platform || platform.id === 'wechat') return;
     const step = platform.steps[session.stepIndex];
     if (!step) return;
@@ -1180,7 +1186,7 @@ export const gamePublishActions = {
   completeStep(artifactId: string, from?: GamePublishStepRef) {
     const session = sessions.get(artifactId);
     if (!session || session.view === 'result' || (from && !matchesStep(session, from))) return;
-    const platform = gamePublishPlatform(session.platformId);
+    const platform = sessionPublishPlatform(session);
     if (!platform || !stepInProgress(session) || !toolReady(session)) return;
     const step = platform.steps[session.stepIndex];
     const problem = step.pick && !session.picked

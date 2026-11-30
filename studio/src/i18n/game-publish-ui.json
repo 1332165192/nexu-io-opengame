@@ -747,7 +747,11 @@
     "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "如果开放下载或试玩，TapTap 素材规范还要求 15 秒以上的实机录屏",
     "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent 在对话里用 TapTap CLI 帮你上架 · 这里也有分步说明",
     "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "对话里的 Agent 正在用 TapTap CLI 做这一步；它发来登录链接时，登录授权即可",
-    "Publish “{title}” to TapTap": "把「{title}」上架到 TapTap"
+    "Publish “{title}” to TapTap": "把「{title}」上架到 TapTap",
+    "Game platforms": "游戏平台",
+    "Playable ad networks": "可玩广告平台",
+    "{name} playable ad": "{name} 可玩广告",
+    "Add at least one store link for the download button.": "至少填一个商店链接，下载按钮会跳到这里。"
   },
   "ja": {
     "WeChat Mini Game": "WeChat ミニゲーム",
@@ -1497,7 +1501,11 @@
     "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "ダウンロードやプレイを提供する場合、TapTap の素材ルールでは 15 秒以上のプレイ動画も必要です",
     "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent が会話で TapTap CLI を使って公開 · 手順はここにも",
     "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "会話の Agent が TapTap CLI でこの手順を進めています。ログインリンクが届いたらサインインしてください",
-    "Publish “{title}” to TapTap": "「{title}」を TapTap に公開"
+    "Publish “{title}” to TapTap": "「{title}」を TapTap に公開",
+    "Game platforms": "ゲームプラットフォーム",
+    "Playable ad networks": "プレイアブル広告ネットワーク",
+    "{name} playable ad": "{name} プレイアブル広告",
+    "Add at least one store link for the download button.": "ダウンロードボタン用にストアリンクを 1 つ以上追加してください。"
   },
   "ko": {
     "WeChat Mini Game": "WeChat 미니게임",
@@ -2247,7 +2255,11 @@
     "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "다운로드나 플레이를 제공하면 TapTap 소재 규정상 15초 이상의 플레이 영상도 필요합니다",
     "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent가 대화에서 TapTap CLI로 출시 · 단계는 여기에도 있음",
     "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "대화의 Agent가 TapTap CLI로 이 단계를 진행 중입니다. 로그인 링크가 오면 로그인하세요",
-    "Publish “{title}” to TapTap": "「{title}」을(를) TapTap에 출시"
+    "Publish “{title}” to TapTap": "「{title}」을(를) TapTap에 출시",
+    "Game platforms": "게임 플랫폼",
+    "Playable ad networks": "플레이어블 광고 네트워크",
+    "{name} playable ad": "{name} 플레이어블 광고",
+    "Add at least one store link for the download button.": "다운로드 버튼용 스토어 링크를 하나 이상 추가하세요."
   },
   "de": {
     "WeChat Mini Game": "WeChat-Minispiel",
@@ -2997,7 +3009,11 @@
     "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Wenn Spieler es herunterladen oder spielen können, verlangen die TapTap-Grafikregeln auch ein Gameplay-Video von mindestens 15 Sekunden",
     "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Der Agent veröffentlicht es im Gespräch mit der TapTap-CLI · Schritte auch hier",
     "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "Der Agent im Gespräch erledigt das mit der TapTap-CLI; melde dich an, wenn er dir den Link schickt",
-    "Publish “{title}” to TapTap": "„{title}“ auf TapTap veröffentlichen"
+    "Publish “{title}” to TapTap": "„{title}“ auf TapTap veröffentlichen",
+    "Game platforms": "Spieleplattformen",
+    "Playable ad networks": "Playable-Ad-Netzwerke",
+    "{name} playable ad": "{name}-Playable-Ad",
+    "Add at least one store link for the download button.": "Füge mindestens einen Store-Link für den Download-Button hinzu."
   },
   "fr": {
     "WeChat Mini Game": "Mini-jeu WeChat",
@@ -3747,7 +3763,11 @@
     "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Si les joueurs peuvent le télécharger ou y jouer, les règles de TapTap demandent aussi une vidéo de gameplay d'au moins 15 secondes",
     "The Agent publishes it with TapTap CLI in the conversation · steps also here": "L'Agent le publie dans la conversation avec TapTap CLI · étapes aussi ici",
     "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "L'Agent de la conversation s'en charge avec TapTap CLI ; connectez-vous quand il vous envoie le lien",
-    "Publish “{title}” to TapTap": "Publier « {title} » sur TapTap"
+    "Publish “{title}” to TapTap": "Publier « {title} » sur TapTap",
+    "Game platforms": "Plateformes de jeu",
+    "Playable ad networks": "Réseaux de publicités jouables",
+    "{name} playable ad": "Publicité jouable {name}",
+    "Add at least one store link for the download button.": "Ajoutez au moins un lien de boutique pour le bouton de téléchargement."
   },
   "ru": {
     "WeChat Mini Game": "Мини-игра WeChat",
@@ -4497,7 +4517,11 @@
     "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Если игру можно скачать или запустить, правила TapTap также требуют видео геймплея не короче 15 секунд",
     "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent публикует игру в разговоре через TapTap CLI · шаги есть и здесь",
     "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "Agent в разговоре делает это через TapTap CLI; войдите, когда он пришлёт ссылку",
-    "Publish “{title}” to TapTap": "Опубликовать «{title}» в TapTap"
+    "Publish “{title}” to TapTap": "Опубликовать «{title}» в TapTap",
+    "Game platforms": "Игровые платформы",
+    "Playable ad networks": "Сети playable-рекламы",
+    "{name} playable ad": "Playable-реклама {name}",
+    "Add at least one store link for the download button.": "Добавьте хотя бы одну ссылку на магазин для кнопки загрузки."
   },
   "es": {
     "WeChat Mini Game": "Minijuego de WeChat",
@@ -5247,7 +5271,11 @@
     "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Si se puede descargar o jugar, las reglas de TapTap también piden un vídeo de juego de 15 segundos o más",
     "The Agent publishes it with TapTap CLI in the conversation · steps also here": "El Agent lo publica en la conversación con TapTap CLI · pasos también aquí",
     "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "El Agent de la conversación lo hace con TapTap CLI; inicia sesión cuando te envíe el enlace",
-    "Publish “{title}” to TapTap": "Publicar «{title}» en TapTap"
+    "Publish “{title}” to TapTap": "Publicar «{title}» en TapTap",
+    "Game platforms": "Plataformas de juegos",
+    "Playable ad networks": "Redes de anuncios jugables",
+    "{name} playable ad": "Anuncio jugable de {name}",
+    "Add at least one store link for the download button.": "Añade al menos un enlace de tienda para el botón de descarga."
   },
   "pt-BR": {
     "WeChat Mini Game": "Minijogo do WeChat",
@@ -5997,7 +6025,11 @@
     "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Se for possível baixar ou jogar, as regras da TapTap também pedem um vídeo de gameplay de 15 segundos ou mais",
     "The Agent publishes it with TapTap CLI in the conversation · steps also here": "O Agent publica na conversa com a TapTap CLI · passos também aqui",
     "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "O Agent da conversa está fazendo isso com a TapTap CLI; entre quando ele enviar o link",
-    "Publish “{title}” to TapTap": "Publicar “{title}” na TapTap"
+    "Publish “{title}” to TapTap": "Publicar “{title}” na TapTap",
+    "Game platforms": "Plataformas de jogos",
+    "Playable ad networks": "Redes de anúncios jogáveis",
+    "{name} playable ad": "Anúncio jogável do {name}",
+    "Add at least one store link for the download button.": "Adicione pelo menos um link de loja para o botão de download."
   },
   "it": {
     "WeChat Mini Game": "Minigioco WeChat",
@@ -6747,7 +6779,11 @@
     "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Se si può scaricare o giocare, le regole TapTap chiedono anche un video di gameplay di almeno 15 secondi",
     "The Agent publishes it with TapTap CLI in the conversation · steps also here": "L'Agent lo pubblica nella conversazione con TapTap CLI · passaggi anche qui",
     "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "L'Agent nella conversazione lo sta facendo con TapTap CLI; accedi quando ti invia il link",
-    "Publish “{title}” to TapTap": "Pubblica «{title}» su TapTap"
+    "Publish “{title}” to TapTap": "Pubblica «{title}» su TapTap",
+    "Game platforms": "Piattaforme di gioco",
+    "Playable ad networks": "Reti di annunci giocabili",
+    "{name} playable ad": "Annuncio giocabile {name}",
+    "Add at least one store link for the download button.": "Aggiungi almeno un link allo store per il pulsante di download."
   },
   "tr": {
     "WeChat Mini Game": "WeChat Mini Oyunu",
@@ -7497,6 +7533,10 @@
     "If players can download or play it, TapTap's material rules also ask for a gameplay video of 15 seconds or more": "Oyuncular indirip oynayabiliyorsa TapTap görsel kuralları 15 saniye veya daha uzun bir oynanış videosu da ister",
     "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent sohbette TapTap CLI ile yayınlar · adımlar burada da var",
     "The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link": "Sohbetteki Agent bunu TapTap CLI ile yapıyor; bağlantıyı gönderdiğinde giriş yapın",
-    "Publish “{title}” to TapTap": "“{title}” oyununu TapTap'te yayınla"
+    "Publish “{title}” to TapTap": "“{title}” oyununu TapTap'te yayınla",
+    "Game platforms": "Oyun platformları",
+    "Playable ad networks": "Oynanabilir reklam ağları",
+    "{name} playable ad": "{name} oynanabilir reklamı",
+    "Add at least one store link for the download button.": "İndirme düğmesi için en az bir mağaza bağlantısı ekleyin."
   }
 }

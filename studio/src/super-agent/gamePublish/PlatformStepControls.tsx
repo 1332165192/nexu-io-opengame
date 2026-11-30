@@ -7,7 +7,7 @@ import { downloadPackage, formatBytes, type GamePackageCheck } from './gamePacka
 import { reportGamePublishClick } from './gamePublishTracking';
 import { copyGamePublishLink, gamePublishActions, stepBlocked, useGamePublishSession, type GamePublishSession } from './gamePublishStore';
 import { PLAYABLE_NETWORKS, playableNetwork } from './playableNetworks';
-import { gamePublishPlatform, type GamePublishPlatform, type GamePublishStep } from './platforms';
+import { sessionPublishPlatform, type GamePublishPlatform, type GamePublishStep } from './platforms';
 import { useOpenDesignPublishSignIn } from './useOpenDesignPublishSignIn';
 import { CompactLink } from './WechatProgress';
 import './gamePublish.css';
@@ -25,7 +25,7 @@ export function PlatformStepFlow({ session, onNotify }: {
   onNotify?: Notify;
 }) {
   const { t } = useI18n();
-  const platform = gamePublishPlatform(session.platformId);
+  const platform = sessionPublishPlatform(session);
   if (!platform || platform.id === 'wechat') return null;
 
   const total = platform.steps.length;
