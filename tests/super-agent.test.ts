@@ -15,6 +15,7 @@ import {
   collectAllowedAnnotationDirs,
   extractLocalDevServerUrl,
   formatBrowserAnnotationsContext,
+  inferLiveMediaModality,
   isDevServerEligibleTool,
   resolveGameArtifactPreviewUrl,
   superAgentConversations,
@@ -5465,3 +5466,44 @@ test('SuperAgentConversations preserves Codex agentMessage phase across item/sta
     await service.close();
   }
 }));
+
+test('inferLiveMediaModality resolves modality from the capability registry with exclusions and fallback', () => {
+  // Built-in capabilities whose IDs do not contain their modality name derive modality from the registry.
+  assert.equal(inferLiveMediaModality({ capabilityId: 'inpainting' }), 'image');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'upscale-4k' }), 'image');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'lipsync' }), 'video');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'native-audio' }), 'video');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'music' }), 'audio');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'sound-effects' }), 'audio');
+  assert.equal(inferLiveMediaModality({ capabilityId: '3d-asset' }), '3d');
+  assert.equal(inferLiveMediaModality({ capabilityId: '3d-world' }), '3d');
+
+  // Transcription service capabilities stay excluded from the live media shelf.
+  assert.equal(inferLiveMediaModality({ capabilityId: 'asr-transcribe' }), null);
+
+  // Custom catalog entries and explicit args/fallback modalities still resolve cleanly.
+  assert.equal(
+    inferLiveMediaModality(
+      { capabilityId: 'custom-motion-pass' },
+      undefined,
+      [{
+        id: 'custom-motion-pass',
+        title: 'Custom Motion',
+        summary: 'Custom video pass',
+        modality: 'video',
+        category: 'generate',
+        icon: 'film-line',
+        status: 'live',
+        channels: { gui: true, mcp: true },
+        costTier: 'medium',
+        requiresExplicitApproval: true,
+        input: { promptRequired: true, minReferences: 0, maxReferences: 1 },
+        executor: { kind: 'model', mode: 'text-to-video' },
+      }],
+    ),
+    'video',
+  );
+  assert.equal(inferLiveMediaModality({ modality: 'sfx' }), 'audio');
+  assert.equal(inferLiveMediaModality({}, '3d'), '3d');
+  assert.equal(inferLiveMediaModality({ capabilityId: 'unknown-custom-cap' }), null);
+});

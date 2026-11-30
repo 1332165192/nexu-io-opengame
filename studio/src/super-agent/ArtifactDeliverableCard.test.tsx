@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SuperAgentArtifact } from '../../../shared/super-agent';
 import { I18nProvider } from '../i18n/I18n';
 import { bundledGames, communityGames } from '../motion/game/gameCatalog';
-import { ArtifactDeliverableCard, SupportingAssetRow } from './ArtifactDeliverableCard';
+import { ArtifactDeliverableCard } from './ArtifactDeliverableCard';
 import { SupportingAssetsSection } from './SupportingAssetsSection';
 import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from './gamePublish/gamePublishStore';
 
@@ -675,43 +675,6 @@ describe('ArtifactDeliverableCard', () => {
     )!;
     await act(async () => openViewerBtn.click());
     expect(onOpenArtifactId).toHaveBeenCalledWith('asset:vid-1');
-
-    act(() => root.unmount());
-    container.remove();
-  });
-
-  it('opens supporting video assets in the centered lightbox without switching the Viewer', async () => {
-    const onOpenArtifactId = vi.fn();
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    const videoArtifact: SuperAgentArtifact = {
-      id: 'asset:vid-sup-1',
-      kind: 'asset-video',
-      title: 'Boss Intro Clip',
-      assetId: 'vid-sup-1',
-      versionId: 'v-1',
-      url: '/motion-api/assets/vid-sup-1/versions/v-1/media',
-      createdAt: 1,
-      updatedAt: 2,
-    };
-
-    await act(async () => {
-      root.render(
-        <I18nProvider initialLocale="en">
-          <SupportingAssetRow artifact={videoArtifact} onOpenArtifactId={onOpenArtifactId} onOpenInAssets={vi.fn()} />
-        </I18nProvider>,
-      );
-    });
-    await flush();
-
-    const mainBtn = container.querySelector<HTMLButtonElement>('.om-sa-supporting-row[data-kind="asset-video"] .om-sa-supporting-main')!;
-    await act(async () => mainBtn.click());
-    await flush();
-
-    expect(onOpenArtifactId).not.toHaveBeenCalled();
-    expect(document.querySelector<HTMLVideoElement>('.om-sa-lightbox-video')?.getAttribute('src')).toContain('/motion-api/assets/vid-sup-1/versions/v-1/media');
 
     act(() => root.unmount());
     container.remove();

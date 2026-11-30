@@ -189,7 +189,6 @@ const RAW_ARTIFACT_SUBTITLES = new Set([
 ]);
 
 const MODEL_ROUTING_PREFIX_RE = /^(?:account|opendesign|cloud|fal|atlascloud|openai|google|bytedance|elevenlabs|minimax|kling|runway|luma|vidu|suno|codex|custom|script|service):/i;
-export const INLINE_AUDIO_EVENT = 'om-sa-inline-audio-play';
 
 export function cleanArtifactModelPart(raw: string): string {
   const stripped = raw.replace(/^(?:script|service):/i, '');
@@ -204,8 +203,6 @@ export function cleanArtifactModelPart(raw: string): string {
     .replace(/\bElevenlabs\b/gi, 'ElevenLabs')
     .replace(/\bV(\d)/g, 'v$1');
 }
-
-export { formatAudioClock };
 
 export function formatArtifactSubDetail(rawSub: string, t: (key: string) => string): string {
   if (!rawSub) return '';
@@ -922,192 +919,6 @@ export function ArtifactDeliverableCard({
           resolveDownloadUrl={resolveMediaDownloadUrl}
           downloadBusy={exportBusy}
           onDownload={handleDownloadMediaArtifact}
-          onOpenInAssets={onOpenInAssets}
-          onOpenArtifactId={onOpenArtifactId}
-        />
-      )}
-    </>
-  );
-}
-
-export type SupportingAssetRowProps = {
-  artifact: SuperAgentArtifact;
-  previewGallery?: SuperAgentArtifact[];
-  onOpenArtifactId: (artifactId: string) => void;
-  onNotify?: (message: string, tone?: 'info' | 'error') => void;
-  onOpenInAssets?: (assetId: string, versionId?: string) => void;
-};
-
-/**
- * Compact secondary row for supporting media assets (background art, BGM, clips)
- * generated alongside a primary project deliverable. Audio plays inline while images
- * and video clips open in a centered lightbox so none interrupt the right-hand Viewer.
- */
-export function SupportingAssetRow({
-  artifact,
-  previewGallery,
-  onOpenArtifactId,
-  onNotify,
-  onOpenInAssets,
-}: SupportingAssetRowProps) {
-  const { t } = useI18n();
-  const [downloadBusy, setDownloadBusy] = useState(false);
-  const [thumbFailed, setThumbFailed] = useState(false);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
-
-  const meta = artifactDeliverableMeta(artifact);
-  const subtitleText = formatArtifactCardSubtitle(artifact, t);
-  const isAudio = isInlineAudioArtifact(artifact);
-  const isImage = artifact.kind === 'asset-image' && isLightboxMediaArtifact(artifact);
-  const isVideo = artifact.kind === 'asset-video' && isLightboxMediaArtifact(artifact);
-  const isLightboxMedia = isImage || isVideo;
-  const audioUrl = isAudio ? resolveArtifactMediaUrl(artifact) : null;
-  const thumbUrl = isImage && !thumbFailed ? resolveArtifactMediaUrl(artifact) : null;
-  const mediaDownloadUrl = resolveMediaDownloadUrl(artifact);
-
-  const audio = useInlineAudioPlayer({
-    artifactId: artifact.id,
-    enabled: isAudio,
-    onFallbackOpen: () => onOpenArtifactId(artifact.id),
-    onPlaybackError: () => onNotify?.(t('Could not play audio'), 'error'),
-  });
-
-  const handlePrimaryClick = () => {
-    if (isAudio) {
-      void audio.toggle();
-      return;
-    }
-    if (isLightboxMedia) {
-      setLightboxOpen(true);
-      return;
-    }
-    onOpenArtifactId(artifact.id);
-  };
-
-  const handleDownloadArtifact = async (target: SuperAgentArtifact) => {
-    const url = resolveMediaDownloadUrl(target);
-    if (!url || downloadBusy) return;
-    setDownloadBusy(true);
-    try {
-      const ext = mediaDownloadExtension(target.kind);
-      const filename = await triggerFetchDownload(url, `${safeFilenameSlug(target.title, target.id)}.${ext}`);
-      onNotify?.(t('Downloaded {name}', { name: filename }), 'info');
-    } catch (error) {
-      onNotify?.(error instanceof Error ? error.message : t('Download failed'), 'error');
-    } finally {
-      setDownloadBusy(false);
-    }
-  };
-
-  return (
-    <>
-      <div
-        className="om-sa-supporting-row"
-        data-kind={artifact.kind}
-        data-playing={audio.playing || undefined}
-      >
-        {isAudio && audioUrl && (
-          <audio
-            ref={audio.ref}
-            src={audioUrl}
-            preload="none"
-            onError={() => onNotify?.(t('Could not play audio'), 'error')}
-            {...audio.audioProps}
-          />
-        )}
-
-        <Button
-          variant="plain"
-          type="button"
-          className="om-sa-supporting-main"
-          aria-label={isAudio ? (audio.playing ? t('Pause') : t('Play')) : t(meta.primaryActionLabel)}
-          onClick={handlePrimaryClick}
-        >
-          <span className="om-sa-supporting-thumb-wrap" data-tone={meta.tone} aria-hidden="true">
-            {thumbUrl ? (
-              <img
-                className="om-sa-supporting-thumb"
-                src={thumbUrl}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onError={() => setThumbFailed(true)}
-              />
-            ) : isAudio ? (
-              <RemixIcon name={audio.playing ? 'pause-fill' : 'play-fill'} size={15} />
-            ) : (
-              <RemixIcon name={meta.icon} size={16} />
-            )}
-          </span>
-          <span className="om-sa-supporting-meta">
-            <strong title={artifact.title}>{artifact.title}</strong>
-            {audio.hasProgress ? (
-              <span className="om-sa-supporting-audio-bar">
-                <span className="om-sa-supporting-audio-track" aria-hidden="true">
-                  <span className="om-sa-supporting-audio-fill" style={{ width: `${audio.progressPct}%` }} />
-                </span>
-                <span className="om-sa-supporting-audio-time">
-                  {formatAudioClock(audio.time)}
-                  {audio.duration > 0 ? ` / ${formatAudioClock(audio.duration)}` : ''}
-                </span>
-              </span>
-            ) : (
-              <small title={subtitleText}>{subtitleText}</small>
-            )}
-          </span>
-        </Button>
-
-        <div className="om-sa-supporting-actions" role="group" aria-label={t('Artifact actions')}>
-          {isLightboxMedia && (
-            <IconButton
-              variant="ghost"
-              className="om-sa-supporting-icon-btn"
-              aria-label={t(isVideo ? 'Play' : 'Preview')}
-              title={t(isVideo ? 'Play' : 'Preview')}
-              onClick={() => setLightboxOpen(true)}
-              icon={<RemixIcon name={isVideo ? 'play-fill' : 'eye-line'} size={14} />}
-            />
-          )}
-          {mediaDownloadUrl && (
-            <IconButton
-              variant="ghost"
-              className="om-sa-supporting-icon-btn"
-              aria-label={t('Download')}
-              title={t('Download')}
-              disabled={downloadBusy}
-              onClick={() => void handleDownloadArtifact(artifact)}
-              icon={
-                <RemixIcon
-                  name={downloadBusy ? 'loader-4-line' : 'download-2-line'}
-                  size={14}
-                  className={downloadBusy ? 'om-sa-deliverable-spin' : undefined}
-                />
-              }
-            />
-          )}
-          {artifact.assetId && onOpenInAssets && (
-            <IconButton
-              variant="ghost"
-              className="om-sa-supporting-icon-btn"
-              aria-label={t('Open in Assets')}
-              title={t('Open in Assets')}
-              onClick={() => onOpenInAssets(artifact.assetId!, artifact.versionId)}
-              icon={<RemixIcon name="folder-open-line" size={14} />}
-            />
-          )}
-        </div>
-      </div>
-
-      {isLightboxMedia && (
-        <MediaPreviewLightbox
-          open={lightboxOpen}
-          onOpenChange={setLightboxOpen}
-          artifact={artifact}
-          gallery={previewGallery}
-          formatSubtitle={item => formatArtifactCardSubtitle(item, t)}
-          resolveDownloadUrl={resolveMediaDownloadUrl}
-          downloadBusy={downloadBusy}
-          onDownload={target => void handleDownloadArtifact(target)}
           onOpenInAssets={onOpenInAssets}
           onOpenArtifactId={onOpenArtifactId}
         />

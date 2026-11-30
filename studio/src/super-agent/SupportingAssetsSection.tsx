@@ -23,13 +23,12 @@ import { ModelAssetPreview } from '../motion/ModelAssetPreview';
 import { useModelThumbnail } from '../motion/modelThumbnail';
 import { deterministicWaveform, resampleWaveform } from '../motion/soundPresets';
 import {
-  INLINE_AUDIO_EVENT,
   appendDownloadParam,
   formatArtifactSubDetail,
-  formatAudioClock,
   safeFilenameSlug,
   triggerFetchDownload,
 } from './ArtifactDeliverableCard';
+import { formatAudioClock, useInlineAudioPlayer } from './MediaPreviewLightbox';
 
 export type SupportingModalityFilter = 'all' | 'image' | '3d' | 'video' | 'audio';
 
@@ -207,7 +206,7 @@ function resolveArtifactAudioKind(artifact: SuperAgentArtifact): AudioKind {
 function audioKindLabelKey(kind?: AudioKind): string | null {
   if (kind === 'music') return 'BGM';
   if (kind === 'sfx') return 'SFX';
-  if (kind === 'speech') return 'Voice';
+  if (kind === 'speech') return 'Voiceover';
   return null;
 }
 
@@ -653,7 +652,7 @@ function LiveVisualJobCard({
       style={{ width: `${cardWidth}px` }}
     >
       <div
-        className="om-sa-visual-card-media om-sa-live-visual-media"
+        className="om-sa-visual-card-media"
         data-live-state={job.state}
         style={{ height: `${mediaHeight}px` }}
       >
@@ -718,10 +717,6 @@ function AudioAssetRow({
 }: AudioAssetRowProps) {
   const { t } = useI18n();
   const [downloadBusy, setDownloadBusy] = useState(false);
-  const [audioPlaying, setAudioPlaying] = useState(false);
-  const [audioTime, setAudioTime] = useState(0);
-  const [audioDuration, setAudioDuration] = useState(artifact.durationSec ?? 0);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const mediaDownloadUrl = artifact.downloadUrl || (artifact.url ? appendDownloadParam(artifact.url) : undefined);
   const audioKind = resolveArtifactAudioKind(artifact);
@@ -736,71 +731,24 @@ function AudioAssetRow({
     return deterministicWaveform(artifact.id, WAVEFORM_BARS);
   }, [artifact.id, artifact.waveform]);
 
-  useEffect(() => {
-    if (typeof artifact.durationSec === 'number' && artifact.durationSec > 0) {
-      setAudioDuration(prev => (prev > 0 ? prev : artifact.durationSec!));
-    }
-  }, [artifact.durationSec]);
-
-  useEffect(() => {
-    const el = audioRef.current;
-    const onOtherPlay = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      const target = audioRef.current ?? el;
-      if (detail !== artifact.id && target && !target.paused) {
-        target.pause();
-      }
-    };
-    window.addEventListener(INLINE_AUDIO_EVENT, onOtherPlay);
-    return () => {
-      window.removeEventListener(INLINE_AUDIO_EVENT, onOtherPlay);
-      (audioRef.current ?? el)?.pause();
-    };
-  }, [artifact.id]);
-
-  useEffect(() => {
-    if (!autoPlay || !artifact.url) return;
-    const el = audioRef.current;
-    if (!el) return;
-    window.dispatchEvent(new CustomEvent<string>(INLINE_AUDIO_EVENT, { detail: artifact.id }));
-    void el.play().catch(() => {});
-  }, [autoPlay, artifact.id, artifact.url]);
-
-  const togglePlay = async () => {
-    const el = audioRef.current;
-    if (!el || !artifact.url) {
-      onOpenArtifactId(artifact.id);
-      return;
-    }
-    if (!el.paused) {
-      el.pause();
-      return;
-    }
-    if (el.ended || (Number.isFinite(el.duration) && el.duration > 0 && el.currentTime >= el.duration - 0.02)) {
-      el.currentTime = 0;
-      setAudioTime(0);
-    }
-    window.dispatchEvent(new CustomEvent<string>(INLINE_AUDIO_EVENT, { detail: artifact.id }));
-    try {
-      await el.play();
-    } catch {
-      onOpenArtifactId(artifact.id);
-    }
-  };
+  const audio = useInlineAudioPlayer({
+    artifactId: artifact.id,
+    enabled: Boolean(artifact.url),
+    initialDuration: artifact.durationSec,
+    autoPlay,
+    onFallbackOpen: () => onOpenArtifactId(artifact.id),
+  });
 
   const handleSeek = (event: MouseEvent<HTMLButtonElement>) => {
-    const el = audioRef.current;
+    const el = audio.ref.current;
     if (!el || !artifact.url) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const frac = rect.width > 0 ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) : 0;
-    const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : audioDuration;
+    const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : audio.duration;
     if (dur > 0) {
-      el.currentTime = frac * dur;
-      setAudioTime(frac * dur);
-    }
-    if (el.paused) {
-      window.dispatchEvent(new CustomEvent<string>(INLINE_AUDIO_EVENT, { detail: artifact.id }));
-      void el.play().catch(() => {});
+      audio.seek(frac * dur, { play: true });
+    } else if (el.paused) {
+      void audio.toggle();
     }
   };
 
@@ -820,14 +768,14 @@ function AudioAssetRow({
     }
   };
 
-  const effectiveDuration = audioDuration > 0 ? audioDuration : (artifact.durationSec ?? 0);
+  const effectiveDuration = audio.duration > 0 ? audio.duration : (artifact.durationSec ?? 0);
   const subSecond = effectiveDuration > 0 && effectiveDuration < 1;
-  const progressFrac = effectiveDuration > 0 ? Math.min(1, Math.max(0, audioTime / effectiveDuration)) : 0;
-  const isActiveProgress = audioPlaying || (audioTime > 0 && effectiveDuration > 0 && audioTime < effectiveDuration - 0.02);
+  const progressFrac = effectiveDuration > 0 ? Math.min(1, Math.max(0, audio.time / effectiveDuration)) : 0;
+  const isActiveProgress = audio.playing || (audio.time > 0 && effectiveDuration > 0 && audio.time < effectiveDuration - 0.02);
   const timeText = isActiveProgress
     ? (effectiveDuration > 0
-      ? `${formatSupportingAudioClock(audioTime, subSecond)} / ${formatSupportingAudioClock(effectiveDuration, subSecond)}`
-      : formatSupportingAudioClock(audioTime, subSecond))
+      ? `${formatSupportingAudioClock(audio.time, subSecond)} / ${formatSupportingAudioClock(effectiveDuration, subSecond)}`
+      : formatSupportingAudioClock(audio.time, subSecond))
     : effectiveDuration > 0
       ? formatSupportingAudioClock(effectiveDuration, subSecond)
       : '';
@@ -838,38 +786,14 @@ function AudioAssetRow({
       data-kind="asset-audio"
       data-live-state="completed"
       data-audio-kind={audioKind}
-      data-playing={audioPlaying || undefined}
+      data-playing={audio.playing || undefined}
     >
       {artifact.url && (
         <audio
-          ref={audioRef}
+          ref={audio.ref}
           src={artifact.url}
           preload="metadata"
-          onPlay={() => setAudioPlaying(true)}
-          onPause={event => {
-            setAudioPlaying(false);
-            if (event.currentTarget.ended) {
-              setAudioTime(0);
-            }
-          }}
-          onEnded={() => {
-            setAudioPlaying(false);
-            setAudioTime(0);
-          }}
-          onLoadedMetadata={event => {
-            const dur = event.currentTarget.duration;
-            if (Number.isFinite(dur) && dur > 0) setAudioDuration(dur);
-          }}
-          onTimeUpdate={event => {
-            const target = event.currentTarget;
-            const dur = target.duration;
-            if (Number.isFinite(dur) && dur > 0) setAudioDuration(dur);
-            if (target.ended) {
-              setAudioTime(0);
-              return;
-            }
-            setAudioTime(target.currentTime);
-          }}
+          {...audio.audioProps}
         />
       )}
 
@@ -877,14 +801,14 @@ function AudioAssetRow({
         variant="plain"
         type="button"
         className="om-sa-audio-play-btn"
-        aria-label={audioPlaying ? `${t('Pause')}: ${artifact.title}` : `${t('Play')}: ${artifact.title}`}
-        aria-pressed={audioPlaying}
-        onClick={() => void togglePlay()}
+        aria-label={audio.playing ? `${t('Pause')}: ${artifact.title}` : `${t('Play')}: ${artifact.title}`}
+        aria-pressed={audio.playing}
+        onClick={() => void audio.toggle()}
       >
         <RemixIcon
-          name={audioPlaying ? 'pause-fill' : 'play-fill'}
+          name={audio.playing ? 'pause-fill' : 'play-fill'}
           size={13}
-          className={!audioPlaying ? 'om-sa-audio-play-glyph' : undefined}
+          className={!audio.playing ? 'om-sa-audio-play-glyph' : undefined}
         />
       </Button>
 
@@ -893,7 +817,7 @@ function AudioAssetRow({
         type="button"
         className="om-sa-audio-main"
         title={tooltipText}
-        onClick={() => void togglePlay()}
+        onClick={() => void audio.toggle()}
       >
         <strong className="om-sa-audio-title">{artifact.title}</strong>
         {kindKey && <span className="om-sa-audio-kind">{t(kindKey)}</span>}
@@ -1258,6 +1182,169 @@ export function SupportingAssetLightbox({
   );
 }
 
+type ModalityFilterBucket = Exclude<SupportingModalityFilter, 'all'>;
+
+type ModalityFilterTab = {
+  id: ModalityFilterBucket;
+  label: string;
+  count: number;
+};
+
+function modalityOfLiveJob(job: SuperAgentLiveMediaJob): ModalityFilterBucket {
+  if (job.modality === '3d') return '3d';
+  if (job.modality === 'video') return 'video';
+  if (job.modality === 'audio') return 'audio';
+  return 'image';
+}
+
+function useSupportingMediaFilters<T>(
+  items: readonly T[],
+  getModality: (item: T) => ModalityFilterBucket,
+  t: TranslateFn,
+) {
+  const [activeFilter, setActiveFilter] = useState<SupportingModalityFilter>('all');
+
+  const counts = useMemo(() => {
+    let image = 0;
+    let model3d = 0;
+    let video = 0;
+    let audio = 0;
+    for (const item of items) {
+      const m = getModality(item);
+      if (m === 'image') image += 1;
+      else if (m === '3d') model3d += 1;
+      else if (m === 'video') video += 1;
+      else audio += 1;
+    }
+    return { image, '3d': model3d, video, audio };
+  }, [getModality, items]);
+
+  const filterTabs = useMemo<ModalityFilterTab[]>(() => {
+    const nonEmpty: ModalityFilterTab[] = [];
+    if (counts.image > 0) nonEmpty.push({ id: 'image', label: t('Images'), count: counts.image });
+    if (counts['3d'] > 0) nonEmpty.push({ id: '3d', label: '3D', count: counts['3d'] });
+    if (counts.video > 0) nonEmpty.push({ id: 'video', label: t('Videos'), count: counts.video });
+    if (counts.audio > 0) nonEmpty.push({ id: 'audio', label: t('Audio'), count: counts.audio });
+    return nonEmpty;
+  }, [counts, t]);
+
+  const showFilterBar = items.length >= FILTER_BAR_MIN_TOTAL && filterTabs.length >= 2;
+
+  useEffect(() => {
+    if (activeFilter !== 'all' && !filterTabs.some(tab => tab.id === activeFilter)) {
+      setActiveFilter('all');
+    }
+  }, [activeFilter, filterTabs]);
+
+  const isFiltered = activeFilter !== 'all';
+  const filteredItems = useMemo(
+    () => (isFiltered ? items.filter(item => getModality(item) === activeFilter) : items),
+    [activeFilter, getModality, isFiltered, items],
+  );
+
+  return {
+    activeFilter,
+    setActiveFilter,
+    filterTabs,
+    showFilterBar,
+    isFiltered,
+    filteredItems,
+  };
+}
+
+function useFoldedAudioList<T>(audioItems: readonly T[], isFiltered: boolean) {
+  const [audioExpanded, setAudioExpanded] = useState(false);
+  const canFoldAudio = !isFiltered && audioItems.length > COLLAPSED_AUDIO_LIMIT;
+  const hiddenAudioCount = canFoldAudio ? audioItems.length - COLLAPSED_AUDIO_LIMIT : 0;
+  const visibleAudio = canFoldAudio && !audioExpanded
+    ? audioItems.slice(0, COLLAPSED_AUDIO_LIMIT)
+    : audioItems;
+  const audioScrollable = (audioExpanded && canFoldAudio) || (isFiltered && audioItems.length > COLLAPSED_AUDIO_LIMIT);
+
+  return {
+    audioExpanded,
+    toggleAudioExpanded: useCallback(() => setAudioExpanded(prev => !prev), []),
+    canFoldAudio,
+    hiddenAudioCount,
+    visibleAudio,
+    audioScrollable,
+  };
+}
+
+function ModalityFilterBar({
+  activeFilter,
+  tabs,
+  onSelect,
+}: {
+  activeFilter: SupportingModalityFilter;
+  tabs: readonly ModalityFilterTab[];
+  onSelect: (filter: SupportingModalityFilter) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="om-sa-supporting-filters" role="tablist" aria-label={t('Filter supporting assets')}>
+      <Button
+        variant="plain"
+        type="button"
+        role="tab"
+        aria-selected={activeFilter === 'all'}
+        className="om-sa-supporting-filter-pill"
+        data-active={activeFilter === 'all' || undefined}
+        onClick={() => onSelect('all')}
+      >
+        <span>{t('All')}</span>
+      </Button>
+      {tabs.map(tab => (
+        <Button
+          key={tab.id}
+          variant="plain"
+          type="button"
+          role="tab"
+          aria-selected={activeFilter === tab.id}
+          className="om-sa-supporting-filter-pill"
+          data-active={activeFilter === tab.id || undefined}
+          onClick={() => onSelect(tab.id)}
+        >
+          <span>{tab.label}</span>
+          <span className="om-sa-supporting-filter-count">{tab.count}</span>
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+function AudioFoldToggle({
+  expanded,
+  hiddenCount,
+  onToggle,
+}: {
+  expanded: boolean;
+  hiddenCount: number;
+  onToggle: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Button
+      variant="plain"
+      type="button"
+      className="om-sa-supporting-expand-btn"
+      aria-expanded={expanded}
+      onClick={onToggle}
+    >
+      <span>
+        {expanded
+          ? t('Collapse')
+          : t('Show {count} more audio', { count: hiddenCount })}
+      </span>
+      <RemixIcon
+        name="arrow-down-s-line"
+        size={14}
+        className={expanded ? 'om-sa-chevron-up' : undefined}
+      />
+    </Button>
+  );
+}
+
 export type SupportingAssetsSectionProps = {
   assets: SuperAgentArtifact[];
   onOpenArtifactId: (artifactId: string) => void;
@@ -1279,48 +1366,17 @@ export function SupportingAssetsSection({
   onOpenInAssets,
 }: SupportingAssetsSectionProps) {
   const { t } = useI18n();
-  const [activeFilter, setActiveFilter] = useState<SupportingModalityFilter>('all');
-  const [audioExpanded, setAudioExpanded] = useState(false);
   const [lightboxAssetId, setLightboxAssetId] = useState<string | null>(null);
   const [measuredDims, setMeasuredDims] = useState<Record<string, { width: number; height: number }>>({});
 
-  const counts = useMemo(() => {
-    let image = 0;
-    let model3d = 0;
-    let video = 0;
-    let audio = 0;
-    for (const asset of assets) {
-      const m = modalityOf(asset);
-      if (m === 'image') image += 1;
-      else if (m === '3d') model3d += 1;
-      else if (m === 'video') video += 1;
-      else audio += 1;
-    }
-    return { image, '3d': model3d, video, audio };
-  }, [assets]);
-
-  const filterTabs = useMemo(() => {
-    const nonEmpty: Array<{ id: Exclude<SupportingModalityFilter, 'all'>; label: string; count: number }> = [];
-    if (counts.image > 0) nonEmpty.push({ id: 'image', label: t('Images'), count: counts.image });
-    if (counts['3d'] > 0) nonEmpty.push({ id: '3d', label: '3D', count: counts['3d'] });
-    if (counts.video > 0) nonEmpty.push({ id: 'video', label: t('Videos'), count: counts.video });
-    if (counts.audio > 0) nonEmpty.push({ id: 'audio', label: t('Audio'), count: counts.audio });
-    return nonEmpty;
-  }, [counts, t]);
-
-  const showFilterBar = assets.length >= FILTER_BAR_MIN_TOTAL && filterTabs.length >= 2;
-
-  useEffect(() => {
-    if (activeFilter !== 'all' && !filterTabs.some(tab => tab.id === activeFilter)) {
-      setActiveFilter('all');
-    }
-  }, [activeFilter, filterTabs]);
-
-  const isFiltered = activeFilter !== 'all';
-  const filteredAssets = useMemo(
-    () => (isFiltered ? assets.filter(asset => modalityOf(asset) === activeFilter) : assets),
-    [activeFilter, assets, isFiltered],
-  );
+  const {
+    activeFilter,
+    setActiveFilter,
+    filterTabs,
+    showFilterBar,
+    isFiltered,
+    filteredItems: filteredAssets,
+  } = useSupportingMediaFilters(assets, modalityOf, t);
 
   const visibleVisual = useMemo(
     () => filteredAssets.filter(isVisualSupportingAsset),
@@ -1332,12 +1388,14 @@ export function SupportingAssetsSection({
     [filteredAssets],
   );
 
-  const canFoldAudio = !isFiltered && filteredAudio.length > COLLAPSED_AUDIO_LIMIT;
-  const hiddenAudioCount = canFoldAudio ? filteredAudio.length - COLLAPSED_AUDIO_LIMIT : 0;
-  const visibleAudio = canFoldAudio && !audioExpanded
-    ? filteredAudio.slice(0, COLLAPSED_AUDIO_LIMIT)
-    : filteredAudio;
-  const audioScrollable = (audioExpanded && canFoldAudio) || (isFiltered && filteredAudio.length > COLLAPSED_AUDIO_LIMIT);
+  const {
+    audioExpanded,
+    toggleAudioExpanded,
+    canFoldAudio,
+    hiddenAudioCount,
+    visibleAudio,
+    audioScrollable,
+  } = useFoldedAudioList(filteredAudio, isFiltered);
 
   const handleMeasureDim = useCallback((id: string, width: number, height: number) => {
     setMeasuredDims(prev => {
@@ -1386,34 +1444,7 @@ export function SupportingAssetsSection({
         </div>
 
         {showFilterBar && (
-          <div className="om-sa-supporting-filters" role="tablist" aria-label={t('Filter supporting assets')}>
-            <Button
-              variant="plain"
-              type="button"
-              role="tab"
-              aria-selected={activeFilter === 'all'}
-              className="om-sa-supporting-filter-pill"
-              data-active={activeFilter === 'all' || undefined}
-              onClick={() => setActiveFilter('all')}
-            >
-              <span>{t('All')}</span>
-            </Button>
-            {filterTabs.map(tab => (
-              <Button
-                key={tab.id}
-                variant="plain"
-                type="button"
-                role="tab"
-                aria-selected={activeFilter === tab.id}
-                className="om-sa-supporting-filter-pill"
-                data-active={activeFilter === tab.id || undefined}
-                onClick={() => setActiveFilter(tab.id)}
-              >
-                <span>{tab.label}</span>
-                <span className="om-sa-supporting-filter-count">{tab.count}</span>
-              </Button>
-            ))}
-          </div>
+          <ModalityFilterBar activeFilter={activeFilter} tabs={filterTabs} onSelect={setActiveFilter} />
         )}
       </div>
 
@@ -1457,24 +1488,11 @@ export function SupportingAssetsSection({
             </div>
 
             {canFoldAudio && (
-              <Button
-                variant="plain"
-                type="button"
-                className="om-sa-supporting-expand-btn"
-                aria-expanded={audioExpanded}
-                onClick={() => setAudioExpanded(prev => !prev)}
-              >
-                <span>
-                  {audioExpanded
-                    ? t('Collapse')
-                    : t('Show {count} more audio', { count: hiddenAudioCount })}
-                </span>
-                <RemixIcon
-                  name="arrow-down-s-line"
-                  size={14}
-                  className={audioExpanded ? 'om-sa-chevron-up' : undefined}
-                />
-              </Button>
+              <AudioFoldToggle
+                expanded={audioExpanded}
+                hiddenCount={hiddenAudioCount}
+                onToggle={toggleAudioExpanded}
+              />
             )}
           </div>
         )}
@@ -1582,47 +1600,17 @@ export function LiveMediaShelf({
   onOpenInAssets,
 }: LiveMediaShelfProps) {
   const { t } = useI18n();
-  const [activeFilter, setActiveFilter] = useState<SupportingModalityFilter>('all');
-  const [audioExpanded, setAudioExpanded] = useState(false);
   const [lightboxAssetId, setLightboxAssetId] = useState<string | null>(null);
   const [measuredDims, setMeasuredDims] = useState<Record<string, { width: number; height: number }>>({});
 
-  const counts = useMemo(() => {
-    let image = 0;
-    let model3d = 0;
-    let video = 0;
-    let audio = 0;
-    for (const job of jobs) {
-      if (job.modality === '3d') model3d += 1;
-      else if (job.modality === 'video') video += 1;
-      else if (job.modality === 'audio') audio += 1;
-      else image += 1;
-    }
-    return { image, '3d': model3d, video, audio };
-  }, [jobs]);
-
-  const filterTabs = useMemo(() => {
-    const nonEmpty: Array<{ id: Exclude<SupportingModalityFilter, 'all'>; label: string; count: number }> = [];
-    if (counts.image > 0) nonEmpty.push({ id: 'image', label: t('Images'), count: counts.image });
-    if (counts['3d'] > 0) nonEmpty.push({ id: '3d', label: '3D', count: counts['3d'] });
-    if (counts.video > 0) nonEmpty.push({ id: 'video', label: t('Videos'), count: counts.video });
-    if (counts.audio > 0) nonEmpty.push({ id: 'audio', label: t('Audio'), count: counts.audio });
-    return nonEmpty;
-  }, [counts, t]);
-
-  const showFilterBar = jobs.length >= FILTER_BAR_MIN_TOTAL && filterTabs.length >= 2;
-
-  useEffect(() => {
-    if (activeFilter !== 'all' && !filterTabs.some(tab => tab.id === activeFilter)) {
-      setActiveFilter('all');
-    }
-  }, [activeFilter, filterTabs]);
-
-  const isFiltered = activeFilter !== 'all';
-  const filteredJobs = useMemo(
-    () => (isFiltered ? jobs.filter(job => job.modality === activeFilter) : jobs),
-    [activeFilter, isFiltered, jobs],
-  );
+  const {
+    activeFilter,
+    setActiveFilter,
+    filterTabs,
+    showFilterBar,
+    isFiltered,
+    filteredItems: filteredJobs,
+  } = useSupportingMediaFilters(jobs, modalityOfLiveJob, t);
 
   const orderedVisualJobs = useMemo(
     () => orderLiveJobsActiveFirst(filteredJobs.filter(job => job.modality !== 'audio')),
@@ -1643,12 +1631,14 @@ export function LiveMediaShelf({
     return map;
   }, [artifacts, jobs]);
 
-  const canFoldAudio = !isFiltered && orderedAudioJobs.length > COLLAPSED_AUDIO_LIMIT;
-  const hiddenAudioCount = canFoldAudio ? orderedAudioJobs.length - COLLAPSED_AUDIO_LIMIT : 0;
-  const visibleAudioJobs = canFoldAudio && !audioExpanded
-    ? orderedAudioJobs.slice(0, COLLAPSED_AUDIO_LIMIT)
-    : orderedAudioJobs;
-  const audioScrollable = (audioExpanded && canFoldAudio) || (isFiltered && orderedAudioJobs.length > COLLAPSED_AUDIO_LIMIT);
+  const {
+    audioExpanded,
+    toggleAudioExpanded,
+    canFoldAudio,
+    hiddenAudioCount,
+    visibleAudio: visibleAudioJobs,
+    audioScrollable,
+  } = useFoldedAudioList(orderedAudioJobs, isFiltered);
 
   const activeVisualIdsKey = useMemo(
     () => orderedVisualJobs
@@ -1709,34 +1699,7 @@ export function LiveMediaShelf({
       aria-label={t('Live media generation')}
     >
       {showFilterBar && (
-        <div className="om-sa-supporting-filters" role="tablist" aria-label={t('Filter supporting assets')}>
-          <Button
-            variant="plain"
-            type="button"
-            role="tab"
-            aria-selected={activeFilter === 'all'}
-            className="om-sa-supporting-filter-pill"
-            data-active={activeFilter === 'all' || undefined}
-            onClick={() => setActiveFilter('all')}
-          >
-            <span>{t('All')}</span>
-          </Button>
-          {filterTabs.map(tab => (
-            <Button
-              key={tab.id}
-              variant="plain"
-              type="button"
-              role="tab"
-              aria-selected={activeFilter === tab.id}
-              className="om-sa-supporting-filter-pill"
-              data-active={activeFilter === tab.id || undefined}
-              onClick={() => setActiveFilter(tab.id)}
-            >
-              <span>{tab.label}</span>
-              <span className="om-sa-supporting-filter-count">{tab.count}</span>
-            </Button>
-          ))}
-        </div>
+        <ModalityFilterBar activeFilter={activeFilter} tabs={filterTabs} onSelect={setActiveFilter} />
       )}
 
       {orderedVisualJobs.length > 0 && (
@@ -1794,24 +1757,11 @@ export function LiveMediaShelf({
           </div>
 
           {canFoldAudio && (
-            <Button
-              variant="plain"
-              type="button"
-              className="om-sa-supporting-expand-btn"
-              aria-expanded={audioExpanded}
-              onClick={() => setAudioExpanded(prev => !prev)}
-            >
-              <span>
-                {audioExpanded
-                  ? t('Collapse')
-                  : t('Show {count} more audio', { count: hiddenAudioCount })}
-              </span>
-              <RemixIcon
-                name="arrow-down-s-line"
-                size={14}
-                className={audioExpanded ? 'om-sa-chevron-up' : undefined}
-              />
-            </Button>
+            <AudioFoldToggle
+              expanded={audioExpanded}
+              hiddenCount={hiddenAudioCount}
+              onToggle={toggleAudioExpanded}
+            />
           )}
         </div>
       )}

@@ -41,7 +41,7 @@ import {
   type AgentToolCallRequest,
   type AgentToolCallResponse,
 } from '../shared/agent-runtimes.ts';
-import { findCapability } from '../shared/capability-registry.ts';
+import { findCapability, type CapabilityDefinition } from '../shared/capability-registry.ts';
 import type { Modality } from '../shared/gateway.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
 import {
@@ -1259,16 +1259,21 @@ async function computePlayableGameFingerprint(gameDir: string): Promise<string |
 
 const LIVE_MEDIA_EXCLUDED_CAPABILITIES = new Set(['asr-transcribe']);
 
-function inferLiveMediaModality(
+export function inferLiveMediaModality(
   args: Record<string, unknown>,
   fallback?: string,
+  catalog?: readonly CapabilityDefinition[],
 ): SuperAgentLiveMediaModality | null {
-  const cap = typeof args.capabilityId === 'string' ? args.capabilityId.trim().toLowerCase() : '';
-  if (cap && LIVE_MEDIA_EXCLUDED_CAPABILITIES.has(cap)) return null;
-  if (cap === '3d-asset' || cap === '3d-world' || cap.includes('3d')) return '3d';
-  if (cap === 'music' || cap === 'sound-effects' || cap === 'speech' || cap === 'native-audio') return 'audio';
-  if (cap === 'camera-control' || cap === 'multi-shot' || cap.includes('video')) return 'video';
-  if (cap === 'remove-background' || cap === 'relight' || cap === 'image-blend' || cap.includes('image')) return 'image';
+  const capId = typeof args.capabilityId === 'string' ? args.capabilityId.trim() : '';
+  const capLower = capId.toLowerCase();
+  if (capLower && LIVE_MEDIA_EXCLUDED_CAPABILITIES.has(capLower)) return null;
+  if (capId) {
+    const cap = findCapability(capId, catalog) ?? (capLower !== capId ? findCapability(capLower, catalog) : undefined);
+    if (cap) {
+      if (cap.executor.kind === 'service' && LIVE_MEDIA_EXCLUDED_CAPABILITIES.has(cap.executor.serviceId)) return null;
+      return cap.modality;
+    }
+  }
 
   const rawModality = String(args.modality ?? fallback ?? '').trim().toLowerCase();
   if (rawModality === '3d') return '3d';
@@ -5100,7 +5105,12 @@ export class SuperAgentConversations {
         args.requestId ??= `sa-${assetHash({ conversation: active.chat.id, callId }).slice(0, 48)}`;
       }
     }
-    const liveMediaModality = (isLegacyGenerate || isCapabilityRun) ? inferLiveMediaModality(args) : null;
+    const liveMediaCatalog = isCapabilityRun && typeof args.capabilityId === 'string' && args.capabilityId.trim()
+      ? await loadCapabilityCatalog(this.store).catch(() => undefined)
+      : undefined;
+    const liveMediaModality = (isLegacyGenerate || isCapabilityRun)
+      ? inferLiveMediaModality(args, undefined, liveMediaCatalog)
+      : null;
     const liveMediaKey = liveMediaModality
       ? String(typeof args.requestId === 'string' && args.requestId.trim() ? args.requestId.trim() : callId)
       : undefined;
@@ -5130,6 +5140,7 @@ export class SuperAgentConversations {
         const resolvedModality = inferLiveMediaModality(
           { capabilityId: rec.capabilityId ?? args.capabilityId, modality: job.modality ?? args.modality },
           liveMediaModality ?? undefined,
+          liveMediaCatalog,
         ) ?? liveMediaModality ?? 'image';
         const jobStateRaw = String(job.state ?? '').toLowerCase();
         const state: SuperAgentLiveMediaState =

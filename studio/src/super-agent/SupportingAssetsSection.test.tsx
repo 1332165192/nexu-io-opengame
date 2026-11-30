@@ -373,4 +373,44 @@ describe('SupportingAssetsSection component', () => {
     expect(container.querySelectorAll('.om-sa-visual-card')).toHaveLength(3);
     expect(container.querySelectorAll('.om-sa-audio-row')).toHaveLength(0);
   });
+
+  it('opens supporting video assets in the centered lightbox without switching the Viewer', async () => {
+    const onOpenArtifactId = vi.fn();
+    const videoArtifact: SuperAgentArtifact = {
+      id: 'asset:vid-sup-1',
+      kind: 'asset-video',
+      title: 'Boss Intro Clip',
+      assetId: 'vid-sup-1',
+      versionId: 'v-1',
+      url: '/motion-api/assets/vid-sup-1/versions/v-1/media',
+      createdAt: 1,
+      updatedAt: 2,
+    };
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <SupportingAssetsSection
+            assets={[videoArtifact]}
+            onOpenArtifactId={onOpenArtifactId}
+            onOpenInAssets={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    await flush();
+
+    const trigger = container.querySelector<HTMLButtonElement>('.om-sa-visual-card[data-kind="asset-video"] .om-sa-visual-card-trigger')!;
+    await act(async () => trigger.click());
+    await flush();
+
+    expect(onOpenArtifactId).not.toHaveBeenCalled();
+    expect(document.querySelector<HTMLVideoElement>('.om-sa-lightbox-video')?.getAttribute('src')).toContain(
+      '/motion-api/assets/vid-sup-1/versions/v-1/media',
+    );
+  });
 });

@@ -1675,7 +1675,7 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
       expect(audioPlaySpy).toHaveBeenCalledTimes(1);
       expect(onOpenArtifactId).not.toHaveBeenCalled();
 
-      // 7. After turn finishes, completed asset-3d renders in SupportingAssetRow alongside primary game-project.
+      // 7. After turn finishes, completed asset-3d renders in SupportingAssetsSection alongside primary game-project.
       const finishedChat: SuperAgentChat = {
         ...runningMediaChat,
         state: 'idle',
