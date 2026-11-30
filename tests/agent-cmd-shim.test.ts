@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import type { ChildProcess } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
 import { adoptAgentProcess, agentInvocation, cmdShellInvocation, resolveCmdShim } from '../gateway/agent-discovery.ts';
 
 // Verbatim Windows wrappers written by npm's cmd-shim (npm 7+, npm 6, npm 5/yarn classic) and pnpm.
@@ -166,7 +167,7 @@ test('unrecognised or missing shim targets fall back to an escaped cmd.exe invoc
 });
 
 test('cmd.exe fallback escapes shell metacharacters so arguments cannot run commands', () => {
-  const command = cmdShellInvocation('C:\\Program Files\\Agent (x86)\\agent.cmd', ['hi & calc', '"quoted"', '%PATH%', 'a|b>c', 'trail\\'], 'C:\\Windows\\System32\\cmd.exe');
+  const command = cmdShellInvocation('C:\\Program Files\\Agent (x86)\\agent.cmd', ['hi & calc', '"quoted"', 'a|b>c', 'trail\\'], 'C:\\Windows\\System32\\cmd.exe');
   assert.equal(command.bin, 'C:\\Windows\\System32\\cmd.exe');
   assert.deepEqual(command.spawnOptions, { windowsVerbatimArguments: true });
   const line = command.args[3];
@@ -174,7 +175,6 @@ test('cmd.exe fallback escapes shell metacharacters so arguments cannot run comm
     '"C:\\Program^ Files\\Agent^ ^(x86^)\\agent.cmd',
     '^^^"hi^^^ ^^^&^^^ calc^^^"',
     '^^^"\\^^^"quoted\\^^^"^^^"',
-    '^^^"^^^%PATH^^^%^^^"',
     '^^^"a^^^|b^^^>c^^^"',
     '^^^"trail\\\\^^^""',
   ].join(' '));
@@ -182,6 +182,47 @@ test('cmd.exe fallback escapes shell metacharacters so arguments cannot run comm
   const userPart = line.slice(line.indexOf(' ') + 1, -1);
   assert.doesNotMatch(userPart, /(?<!\^)[&|<>]/);
   assert.throws(() => cmdShellInvocation('C:\\a.cmd', ['line1\nline2']), /multi-line/);
+});
+
+test('cmd.exe fallback rejects expansion characters in arguments and wrapper paths', () => {
+  for (const value of ['%PATH%', '100%', 'a^b', '!PATH!', 'hello!']) {
+    assert.throws(() => cmdShellInvocation('C:\\agent.cmd', [value]), /cannot be passed through cmd\.exe without changing their contents/);
+    assert.throws(() => cmdShellInvocation(`C:\\${value}\\agent.cmd`, ['--version']), /cannot be passed through cmd\.exe without changing their contents/);
+  }
+});
+
+test('real Windows CALL wrappers preserve supported arguments and reject expansion before launch', { skip: process.platform !== 'win32' }, async t => {
+  const root = await fixture(t, []);
+  const echo = path.join(root, 'echo.cjs');
+  await writeFile(echo, 'console.log(JSON.stringify(process.argv.slice(2)))');
+  const args = ['', 'hello world', '中文参数', 'hi & echo CHANGED', 'a|b>c', '"quoted"', 'trail\\'];
+  for (const delayed of ['DisableDelayedExpansion', 'EnableDelayedExpansion']) {
+    const shim = await writeShim(root, `${delayed}.cmd`, `@echo off\r\nsetlocal ${delayed}\r\ncall "${process.execPath}" "${echo}" %*\r\n`);
+    for (const value of ['%PR191_CANARY%', 'a^b', '!PR191_CANARY!']) {
+      await assert.rejects(agentInvocation(shim, [value], { allowShell: true }), /cannot be passed through cmd\.exe without changing their contents/);
+    }
+    const command = await agentInvocation(shim, args, { allowShell: true });
+    const { stdout } = await promisify(execFile)(command.bin, command.args, {
+      ...command.spawnOptions, windowsHide: true, timeout: 10_000,
+      env: { ...process.env, PR191_CANARY: 'EXPANDED_CANARY' },
+    });
+    assert.deepEqual(JSON.parse(stdout), args, delayed);
+  }
+});
+
+test('recognised npm shims bypass fallback restrictions and preserve prompt contents', async t => {
+  const root = await fixture(t, ['node_modules/@openai/codex/bin/codex.js']);
+  const entry = path.join(root, 'node_modules/@openai/codex/bin/codex.js');
+  await writeFile(entry, 'console.log(JSON.stringify(process.argv.slice(2)))');
+  const shim = await writeShim(root, 'codex.cmd', NPM7_SHIM);
+  const args = ['%PATH%', 'a^b', '!PATH!', 'line1\nline2'];
+  const command = await agentInvocation(shim, args, { allowShell: true });
+  assert.deepEqual(command, {
+    bin: process.execPath,
+    args: [entry, ...args],
+  });
+  const { stdout } = await promisify(execFile)(command.bin, command.args, { windowsHide: true, timeout: 10_000 });
+  assert.deepEqual(JSON.parse(stdout), args);
 });
 
 test('cmd-shim parsing ignores comments and statements that do not start with the launcher', async t => {

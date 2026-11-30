@@ -94,10 +94,15 @@ function escapeCmdArgument(value: string) {
   return arg.replace(CMD_META_RE, '^$1');
 }
 
-/** Builds a cmd.exe command line for wrappers that cannot be resolved; arguments are never interpreted by the shell. */
+/** Builds a cmd.exe fallback, rejecting values that a custom wrapper could expand again. */
 export function cmdShellInvocation(bin: string, args: string[], comspec = process.env.ComSpec || process.env.COMSPEC || 'cmd.exe'): AgentInvocation {
   if ([bin, ...args].some(value => /[\r\n\0]/.test(value))) {
     throw new Error(`${path.basename(bin)} is not a standard npm/pnpm wrapper, so multi-line prompts cannot be passed through cmd.exe safely; reinstall the Agent with npm or pnpm, or point OpenGame at its official executable`);
+  }
+  // CALL re-expands percent variables and carets; delayed expansion can consume exclamation marks.
+  // A custom wrapper controls how many times this happens, so more caret escaping cannot preserve these values.
+  if ([bin, ...args].some(value => /[%!^]/.test(value))) {
+    throw new Error(`${path.basename(bin)} is not a standard npm/pnpm wrapper, so paths or arguments containing %, ! or ^ cannot be passed through cmd.exe without changing their contents; reinstall the Agent with npm or pnpm, or point OpenGame at its official executable`);
   }
   const line = [escapeCmdCommand(bin), ...args.map(escapeCmdArgument)].join(' ');
   return { bin: comspec, args: ['/d', '/s', '/c', `"${line}"`], spawnOptions: { windowsVerbatimArguments: true } };
