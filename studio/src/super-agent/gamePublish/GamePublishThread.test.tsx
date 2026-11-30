@@ -4,7 +4,6 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../i18n/I18n';
 import { GamePublishPanel } from './GamePublishPanel';
-import { GamePublishThread } from './GamePublishThread';
 import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from './gamePublishStore';
 
 const handoff = vi.fn();
@@ -18,6 +17,7 @@ const stopChat = vi.fn();
 const deleteChat = vi.fn();
 vi.mock('../superAgentClient', () => ({
   SILENT_PUBLISH_CHAT_PREFIX: '__opengame_publish_bg__:',
+  trackSilentPublishChat: vi.fn(() => () => {}),
   getSuperAgentChat: (...args: unknown[]) => getChat(...args),
   stopSuperAgentChat: (...args: unknown[]) => stopChat(...args),
   deleteSuperAgentChat: (...args: unknown[]) => deleteChat(...args),
@@ -83,29 +83,6 @@ describe('GamePublish right-panel consolidation', () => {
     vi.unstubAllGlobals();
     resetGamePublishStore();
     host.remove();
-  });
-
-  it('keeps the left conversation thread completely clean for all non-WeChat platforms', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url.endsWith('/play/index.html')) {
-        return new Response('<!DOCTYPE html><html><head><title>Farm</title></head><body><script>console.log(1)</script></body></html>', { headers: { 'content-type': 'text/html' } });
-      }
-      return new Response('missing', { status: 404 });
-    }));
-
-    gamePublishActions.open({ artifactId: 'game:farm', chatId: 'chat-1', gameId: 'farm', gameTitle: 'Farm' });
-    gamePublishActions.setLinkToo('game:farm', false);
-    gamePublishActions.choose('game:farm', 'xiaohongshu', { signedIn: false });
-    await settle();
-
-    await act(async () => {
-      root.render(
-        <I18nProvider initialLocale="en">
-          <GamePublishThread chatId="chat-1" onOpenPanel={vi.fn()} />
-        </I18nProvider>,
-      );
-    });
-    expect(host.textContent).toBe('');
   });
 
   it('renders a single top stepper with clickable completed nodes, shows adapting state silently, and hides manual fix/bypass buttons on error', async () => {
@@ -276,15 +253,13 @@ describe('GamePublish right-panel consolidation', () => {
     await act(async () => {
       root.render(
         <I18nProvider initialLocale="en">
-          <GamePublishThread chatId="chat-1" onOpenPanel={vi.fn()} />
           <GamePublishPanel artifactId="game:wx" />
         </I18nProvider>,
       );
     });
 
-    // Conversation thread stays clean and WeChat renders a 3-step stepper inside the panel.
+    // WeChat stays inside the right-hand panel as a 3-step stepper without touching the Agent.
     expect(handoff).not.toHaveBeenCalled();
-    expect(host.querySelector('.om-gp-thread')).toBeNull();
     expect(host.querySelectorAll('.om-gp-stepper-item')).toHaveLength(3);
     expect(host.textContent).toContain('Configure WeChat Mini Game');
     expect(host.textContent).toContain('203.0.113.9');

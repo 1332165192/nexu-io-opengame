@@ -888,8 +888,3 @@ export function LinkQr({ url, size = 132 }: { url: string; size?: number }) {
     </figure>
   );
 }
-
-/** Retained as a no-op export for callers; WeChat controls now live inside the right-hand publish panel. */
-export function WechatInlineControls(_props: { session: GamePublishSession }) {
-  return null;
-}

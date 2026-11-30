@@ -31,8 +31,10 @@ vi.mock('../backgroundSuperAgentTask', () => ({
 const getChat = vi.fn();
 const stopChat = vi.fn();
 const deleteChat = vi.fn();
+const trackSilentChat = vi.fn(() => () => {});
 vi.mock('../superAgentClient', () => ({
   SILENT_PUBLISH_CHAT_PREFIX: '__opengame_publish_bg__:',
+  trackSilentPublishChat: (...args: unknown[]) => trackSilentChat(...args),
   getSuperAgentChat: (...args: unknown[]) => getChat(...args),
   stopSuperAgentChat: (...args: unknown[]) => stopChat(...args),
   deleteSuperAgentChat: (...args: unknown[]) => deleteChat(...args),
@@ -59,7 +61,7 @@ async function readBlobText(blob: Blob, zipped: boolean): Promise<string> {
 }
 
 const { WebPublishApiError } = await import('../../components/webPublishClient');
-const { gamePublishActions, gamePublishSessionFor, gamePublishThreadFor, copyGamePublishLink, resetGamePublishStore } = await import('./gamePublishStore');
+const { gamePublishActions, gamePublishSessionFor, copyGamePublishLink, resetGamePublishStore } = await import('./gamePublishStore');
 const { PLAYABLE_NETWORKS } = await import('./playableNetworks');
 const { gamePublishPlatform } = await import('./platforms');
 
@@ -136,7 +138,6 @@ describe('gamePublishStore', () => {
     expect(handoff).not.toHaveBeenCalled();
     await settle();
     expect(gamePublishSessionFor(input.artifactId)?.linkUrl).toBe('https://play.opendesign.app/g/abc');
-    expect(gamePublishThreadFor('chat-1')).toEqual([]);
   });
 
   it('with OpenDesign unselected, picking WeChat does not publish the link or message the Agent', async () => {
@@ -164,7 +165,6 @@ describe('gamePublishStore', () => {
     let session = gamePublishSessionFor(input.artifactId)!;
     expect(session.linkUrl).toBeUndefined();
     expect(session.linkError).toEqual({ message: 'Sign in first', authRequired: true });
-    expect(gamePublishThreadFor('chat-1')).toEqual([]);
     await gamePublishActions.publishLink(input.artifactId);
     session = gamePublishSessionFor(input.artifactId)!;
     expect(session.linkUrl).toBe('https://play.opendesign.app/g/abc');
@@ -177,7 +177,6 @@ describe('gamePublishStore', () => {
     gamePublishActions.choose(input.artifactId, 'wechat');
     await settle();
     expect(handoff).not.toHaveBeenCalled();
-    expect(gamePublishThreadFor('chat-1')).toEqual([]);
     expect(publish).not.toHaveBeenCalled();
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ view: 'step', platformId: 'wechat', wechat: { status: { current: 'key' } } });
 
@@ -200,7 +199,6 @@ describe('gamePublishStore', () => {
     expect(await gamePublishActions.createWechatPreview(input.artifactId)).toBe(true);
     expect(await gamePublishActions.uploadWechatVersion(input.artifactId, '1.0.0', 'Initial')).toBe(true);
     expect(gamePublishSessionFor(input.artifactId)?.published).toContain('wechat');
-    expect(gamePublishThreadFor('chat-1')).toEqual([]);
   });
 
   it('WeChat progress follows the local service, not the conversation', async () => {
@@ -244,7 +242,6 @@ describe('gamePublishStore', () => {
     await gamePublishActions.saveWechatKey(input.artifactId, ['-----BEGIN', 'RSA PRIVATE KEY-----x-----END', 'RSA PRIVATE KEY-----'].join(' '));
     expect(wx.saveKey).toHaveBeenCalledWith('wx0123456789abcdef', expect.stringContaining('PRIVATE KEY'));
     expect(handoff).not.toHaveBeenCalled();
-    expect(gamePublishThreadFor('chat-1')).toEqual([]);
     expect(gamePublishSessionFor(input.artifactId)?.wechat).toMatchObject({ keySaving: false, status: { current: 'ip' } });
   });
 
@@ -268,7 +265,6 @@ describe('gamePublishStore', () => {
     gamePublishActions.completeStep(input.artifactId, { platformId: 'itch', stepIndex: 0 });
     expect(handoff).not.toHaveBeenCalled();
     expect(gamePublishSessionFor(input.artifactId)?.stepIndex).toBe(1);
-    expect(gamePublishThreadFor('chat-1')).toEqual([]);
   });
 
   it('copying the link reports a failed copy as a failure', async () => {
@@ -295,7 +291,6 @@ describe('gamePublishStore', () => {
     gamePublishActions.choose(input.artifactId, 'qq');
     gamePublishActions.skipDevTool(input.artifactId);
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ view: 'list', platformId: undefined, toolCheck: undefined });
-    expect(gamePublishThreadFor('chat-1')).toEqual([]);
   });
 
   it('builds a real itch.io zip from the game files before the user can continue', async () => {
@@ -374,7 +369,6 @@ describe('gamePublishStore', () => {
     expect(publish).not.toHaveBeenCalled();
     gamePublishActions.completeStep(input.artifactId);
     expect(gamePublishSessionFor(input.artifactId)?.view).toBe('result');
-    expect(gamePublishThreadFor('chat-1')).toEqual([]);
   });
 
   it.each(['xiaohongshu', 'douyin', 'itch'] as const)('builds the package declared by the %s guide', async id => {
@@ -412,7 +406,6 @@ describe('gamePublishStore', () => {
       hiddenInstructions: expect.stringContaining('Create the project in Douyin DevTools and upload'),
     }));
     await settle();
-    expect(gamePublishThreadFor('chat-1')).toEqual([]);
   });
 
   it('silently adapts blocking package errors in the background and rebuilds cleanly without touching the user chat', async () => {
@@ -445,10 +438,30 @@ describe('gamePublishStore', () => {
     }));
     expect(deleteChat).toHaveBeenCalledWith('temp-bg-1');
     expect(handoff).not.toHaveBeenCalled();
-    expect(gamePublishThreadFor('chat-1')).toEqual([]);
     const session = gamePublishSessionFor(input.artifactId)!;
     expect(session.package?.state).toBe('ready');
     expect(session.package?.result?.checks.some(c => c.tone === 'fail')).toBe(false);
+  });
+
+  it('does not trigger silent auto-adapt when reading game files fails with a transient exception', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/play/index.html')) {
+        return new Response('temporarily unavailable', { status: 503 });
+      }
+      return new Response('missing', { status: 404 });
+    }));
+
+    gamePublishActions.open(input);
+    gamePublishActions.setLinkToo(input.artifactId, false);
+    gamePublishActions.choose(input.artifactId, 'xiaohongshu');
+    await settle();
+
+    expect(startBgTask).not.toHaveBeenCalled();
+    expect(gamePublishSessionFor(input.artifactId)?.package).toMatchObject({
+      state: 'failed',
+      target: 'xiaohongshu',
+      error: 'Could not read the game (503)',
+    });
   });
 
   it('settles cleanly to the error state without looping when silent adaptation is unavailable or cannot fix the issue', async () => {
@@ -560,7 +573,6 @@ describe('gamePublishStore', () => {
     expect(session.linkToo).toBe(false);
     expect(session.linkError).toBeUndefined();
     expect(session.package).toMatchObject({ state: 'ready', target: 'xiaohongshu' });
-    expect(gamePublishThreadFor('chat-1').some(entry => entry.kind === 'link-failed')).toBe(false);
   });
 
   it('guest choosing Telegram does not spam a failing link publish before sign-in', async () => {
@@ -568,18 +580,16 @@ describe('gamePublishStore', () => {
     gamePublishActions.choose(input.artifactId, 'telegram', { signedIn: false });
     await settle();
     expect(publish).not.toHaveBeenCalled();
-    expect(gamePublishThreadFor('chat-1').some(entry => entry.kind === 'link-failed')).toBe(false);
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ view: 'step', platformId: 'telegram', stepIndex: 0 });
   });
 
-  it('tracks a failed WeChat link publish in panel state without writing chat failure cards, and dismissLinkError clears it', async () => {
+  it('tracks a failed WeChat link publish in panel state and dismissLinkError clears it', async () => {
     publish.mockRejectedValue(new WebPublishApiError('AUTH_REQUIRED', 'Sign in first', 401));
     gamePublishActions.open(input);
     gamePublishActions.choose(input.artifactId, 'wechat');
     await settle();
     await gamePublishActions.publishLink(input.artifactId);
     expect(gamePublishSessionFor(input.artifactId)?.linkError).toEqual({ message: 'Sign in first', authRequired: true });
-    expect(gamePublishThreadFor('chat-1')).toEqual([]);
     gamePublishActions.dismissLinkError(input.artifactId);
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ linkToo: false, linkError: undefined });
   });
@@ -622,43 +632,34 @@ describe('gamePublishStore', () => {
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ linkDeferred: false, linkToo: true });
   });
 
-  it('tracks OpenDesign link publishing and WeChat key saves inside panel state without polluting the chat stream', async () => {
+  it('tracks OpenDesign link publishing and WeChat key saves inside panel state', async () => {
     let resolvePublish!: (value: { url: string; updated: boolean; publication: object; deployment: object }) => void;
     publish.mockImplementationOnce(() => new Promise(resolve => { resolvePublish = resolve; }));
 
-    gamePublishActions.syncChatTurnCount(input.chatId, 1);
     gamePublishActions.open(input);
     gamePublishActions.choose(input.artifactId, 'wechat');
 
     expect(gamePublishSessionFor(input.artifactId)?.linkPublishing).toBe(true);
     expect(gamePublishSessionFor(input.artifactId)?.linkUrl).toBeUndefined();
-    expect(gamePublishThreadFor(input.chatId)).toEqual([]);
 
-    gamePublishActions.syncChatTurnCount(input.chatId, 2);
     resolvePublish({ url: 'https://play.opendesign.app/g/abc', updated: false, publication: {}, deployment: {} });
     await settle();
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({ linkPublishing: false, linkUrl: 'https://play.opendesign.app/g/abc' });
-    expect(gamePublishThreadFor(input.chatId)).toEqual([]);
 
-    gamePublishActions.syncChatTurnCount(input.chatId, 4);
     wx.saveKey.mockResolvedValue({ appid: 'wx0123456789abcdef', hasKey: true, savedAt: 'now' });
     wx.state.mockResolvedValue(wechatStatus('ip'));
     await gamePublishActions.saveWechatKey(input.artifactId, ['-----BEGIN', 'RSA PRIVATE KEY-----x-----END', 'RSA PRIVATE KEY-----'].join(' '));
     expect(gamePublishSessionFor(input.artifactId)?.wechat?.status?.current).toBe('ip');
-    expect(gamePublishThreadFor(input.chatId)).toEqual([]);
   });
 
-  it('resolves a deferred OpenDesign link cleanly inside panel state after chat turns advance', async () => {
-    gamePublishActions.syncChatTurnCount(input.chatId, 1);
+  it('resolves a deferred OpenDesign link cleanly inside panel state', async () => {
     gamePublishActions.open(input);
     gamePublishActions.choose(input.artifactId, 'wechat', { deferLink: true });
-    gamePublishActions.syncChatTurnCount(input.chatId, 2);
     gamePublishActions.resolveDeferredLink(input.artifactId, true);
     await settle();
     expect(gamePublishSessionFor(input.artifactId)).toMatchObject({
       linkDeferred: false,
       linkUrl: 'https://play.opendesign.app/g/abc',
     });
-    expect(gamePublishThreadFor(input.chatId)).toEqual([]);
   });
 });

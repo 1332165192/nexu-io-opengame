@@ -4,8 +4,7 @@ import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { gamePublishDevTool } from './devTools';
 import { downloadPackage, formatBytes, type GamePackageCheck } from './gamePackage';
-import { copyGamePublishLink, gamePublishActions, stepBlocked, type GamePublishSession } from './gamePublishStore';
-import { GamePublishResultAction, PostPublishSignInHook } from './GamePublishThread';
+import { copyGamePublishLink, gamePublishActions, stepBlocked, useGamePublishSession, type GamePublishSession } from './gamePublishStore';
 import { PLAYABLE_NETWORKS, playableNetwork } from './playableNetworks';
 import { gamePublishPlatform, type GamePublishPlatform, type GamePublishStep } from './platforms';
 import { useOpenDesignPublishSignIn } from './useOpenDesignPublishSignIn';
@@ -635,5 +634,42 @@ function LinkStepBody({ session, onNotify }: { session: GamePublishSession; onNo
         {session.linkPublishing ? t('Publishing on OpenDesign…') : session.linkError ? t('Try again') : t('Publish on OpenDesign')}
       </Button>
     </div>
+  );
+}
+
+/** Gentle post-publish hook for guests: turn the completed game into an instant shareable play link while waiting for platform review. */
+export function PostPublishSignInHook({ artifactId, onNotify }: { artifactId: string; onNotify?: Notify }) {
+  const { t } = useI18n();
+  const session = useGamePublishSession(artifactId);
+  const { account, signedIn, authorizing, signingIn, startSignIn } = useOpenDesignPublishSignIn(artifactId, onNotify, 'game_publish_post_signin', Boolean(session && !session.linkUrl));
+  if (!session || session.linkUrl || !account || signedIn) return null;
+  return (
+    <div className="om-gp-post-signin" data-testid="game-publish-post-signin-hook">
+      <div className="om-gp-post-signin-copy">
+        <strong>{t('Share a live play link while you wait?')}</strong>
+        <span className="om-gp-muted">{t('Sign in to OpenDesign to get an instant web play link—no waiting for platform review.')}</span>
+      </div>
+      <Button
+        variant="plain"
+        type="button"
+        className="om-gp-secondary om-gp-post-signin-btn"
+        disabled={signingIn || authorizing}
+        onClick={() => void startSignIn()}
+      >
+        <RemixIcon name={authorizing ? 'loader-4-line' : 'login-box-line'} size={14} className={authorizing ? 'om-gp-spin' : undefined} />
+        <span>{authorizing ? t('Waiting for sign-in…') : t('Sign in & get play link')}</span>
+      </Button>
+    </div>
+  );
+}
+
+/** Result-card button: opens the platform's official page. */
+export function GamePublishResultAction({ action, href }: { action?: string; href?: string }) {
+  const { t } = useI18n();
+  if (!action || !href) return null;
+  return (
+    <a className="om-gp-primary" href={href} target="_blank" rel="noopener noreferrer">
+      {t(action)} <RemixIcon name="external-link-line" size={12} />
+    </a>
   );
 }

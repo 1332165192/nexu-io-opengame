@@ -13,7 +13,7 @@ import type { GamePublishDevToolId } from './devTools';
 import { gamePublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
 import { queueSuperAgentHandoff } from '../../motion/superAgentHandoff';
 import { startBackgroundSuperAgentTask } from '../backgroundSuperAgentTask';
-import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, stopSuperAgentChat } from '../superAgentClient';
+import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, stopSuperAgentChat, trackSilentPublishChat } from '../superAgentClient';
 import { wechatClient, type WechatConfirmStepKey, type WechatPublishStatus } from './wechatClient';
 import { readLocale, translate } from '../../i18n/I18n';
 import wechatPortGuide from '../../../../skills/openmotion-game/references/wechat-minigame-port.md?raw';
@@ -103,19 +103,7 @@ export interface GamePublishSession {
   wechat?: GamePublishWechatState;
 }
 
-export type GamePublishWorkKind = 'link' | 'package' | 'wechat-key';
-
-export type GamePublishThreadEntry =
-  | { id: string; artifactId: string; anchorTurnIndex?: number; kind: 'user'; key: string; name?: string }
-  | { id: string; artifactId: string; anchorTurnIndex?: number; kind: 'agent'; work: GamePublishWorkKind; title: string; name?: string; lines: Array<{ text: string; vars?: Record<string, string | number>; done: boolean }>; failed?: boolean; packageResult?: GamePackageResult }
-  | { id: string; artifactId: string; anchorTurnIndex?: number; kind: 'link'; state: 'publishing' | 'ready'; url?: string }
-  | { id: string; artifactId: string; anchorTurnIndex?: number; kind: 'result'; title: string; detail: string; vars?: Record<string, string>; action?: string; href?: string; link?: boolean }
-  | { id: string; artifactId: string; anchorTurnIndex?: number; kind: 'link-failed'; message: string; authRequired: boolean }
-  ;
-
 const sessions = new Map<string, GamePublishSession>();
-const threads = new Map<string, GamePublishThreadEntry[]>();
-const chatTurnCounts = new Map<string, number>();
 const listeners = new Set<() => void>();
 /** Monotonically bumped whenever a platform run starts or cancels, so stale async work can never touch a newer run. */
 const platformRuns = new Map<string, number>();
@@ -125,85 +113,15 @@ function bumpPlatformRun(artifactId: string): number {
   platformRuns.set(artifactId, next);
   return next;
 }
-let entrySeq = 0;
 
 function emit() { for (const listener of listeners) listener(); }
 function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
-
-function currentAnchorTurnIndex(session: GamePublishSession, offset: 'current' | 'next' = 'current'): number | undefined {
-  if (!session.chatId) return undefined;
-  const count = chatTurnCounts.get(session.chatId);
-  if (count === undefined) return undefined;
-  if (offset === 'next') return count;
-  return count > 0 ? count - 1 : undefined;
-}
 
 function update(artifactId: string, patch: Partial<GamePublishSession>) {
   const current = sessions.get(artifactId);
   if (!current) return;
   sessions.set(artifactId, { ...current, ...patch });
   emit();
-}
-
-function threadKey(session: GamePublishSession) { return session.chatId ?? `artifact:${session.artifactId}`; }
-
-type NewThreadEntry = GamePublishThreadEntry extends infer E ? E extends GamePublishThreadEntry ? Omit<E, 'id' | 'artifactId'> : never : never;
-
-function pushEntry(session: GamePublishSession, entry: NewThreadEntry): string {
-  const key = threadKey(session);
-  const id = `publish-${++entrySeq}`;
-  threads.set(key, [...(threads.get(key) ?? []), { ...entry, id, artifactId: session.artifactId } as GamePublishThreadEntry]);
-  emit();
-  return id;
-}
-
-function patchEntries(session: GamePublishSession, patch: (entry: GamePublishThreadEntry) => GamePublishThreadEntry) {
-  const key = threadKey(session);
-  threads.set(key, (threads.get(key) ?? []).map(entry => (entry.artifactId === session.artifactId ? patch(entry) : entry)));
-  emit();
-}
-
-function removeEntries(session: GamePublishSession, predicate: (entry: GamePublishThreadEntry) => boolean) {
-  const key = threadKey(session);
-  const current = threads.get(key);
-  if (!current?.length) return;
-  const next = current.filter(entry => !(entry.artifactId === session.artifactId && predicate(entry)));
-  if (next.length !== current.length) {
-    threads.set(key, next);
-    emit();
-  }
-}
-
-function isLinkFailureEntry(entry: GamePublishThreadEntry) {
-  return entry.kind === 'link-failed' || (entry.kind === 'agent' && entry.work === 'link' && Boolean(entry.failed));
-}
-
-function isLinkEntry(entry: GamePublishThreadEntry) {
-  return entry.kind === 'link' || isLinkFailureEntry(entry);
-}
-
-function isPackageWorkEntry(entry: GamePublishThreadEntry) {
-  return entry.kind === 'agent' && entry.work === 'package';
-}
-
-/** All 8 platforms now stay self-contained inside the right-hand publish panel without polluting the chat stream. */
-function usesConversationThread(_session: GamePublishSession | undefined): boolean {
-  return false;
-}
-
-/** A conversation block for real work; lines are added as each part actually finishes. */
-function startWork(artifactId: string, work: GamePublishWorkKind, title: string, name?: string, anchorTurnIndex?: number) {
-  const session = sessions.get(artifactId)!;
-  const resolvedAnchor = anchorTurnIndex ?? currentAnchorTurnIndex(session, 'current');
-  const id = pushEntry(session, { kind: 'agent', work, title, name, lines: [], ...(resolvedAnchor !== undefined ? { anchorTurnIndex: resolvedAnchor } : {}) });
-  const edit = (change: (entry: Extract<GamePublishThreadEntry, { kind: 'agent' }>) => Extract<GamePublishThreadEntry, { kind: 'agent' }>) => {
-    patchEntries(session, entry => (entry.id === id && entry.kind === 'agent' ? change(entry) : entry));
-  };
-  return {
-    line(text: string, vars?: Record<string, string | number>) { edit(entry => ({ ...entry, lines: [...entry.lines, { text, vars, done: true }] })); },
-    fail(text: string, vars?: Record<string, string | number>) { edit(entry => ({ ...entry, failed: true, lines: [...entry.lines, { text, vars, done: false }] })); },
-    attachPackage(result: GamePackageResult) { edit(entry => ({ ...entry, packageResult: result })); },
-  };
 }
 
 function stepInProgress(session: GamePublishSession): boolean {
@@ -378,16 +296,6 @@ function wechatPortInstructions(session: GamePublishSession) {
   ].join('\n');
 }
 
-/** Tells the Agent about the OpenDesign link when the user kept OpenDesign selected; the page publishes it. */
-export function linkNote(session: GamePublishSession) {
-  if (!session.linkToo && !session.linkUrl) return '';
-  // Only claim "published" once the link is live; while it is still publishing (or failed) say what the page shows.
-  const line = session.linkUrl
-    ? '"OpenDesign 试玩链接已发布，可以在下面点打开或复制" (English: "The OpenDesign play link is published; open or copy it below")'
-    : '"OpenDesign 试玩链接正在发布，好了会在下面显示打开和复制" (English: "The OpenDesign play link is being published; Open and Copy link appear below when it is ready")';
-  return `\n\nThe user kept OpenDesign selected. In your first message say only, in the user's language: ${line}. Never write the link or any URL to it, never say who published it or that you will not change it, and do not publish it yourself.`;
-}
-
 function say(key: string, vars?: Record<string, string | number>) {
   return translate(readLocale(), key, vars);
 }
@@ -451,10 +359,6 @@ export const gamePublishActions = {
     if (sessions.get(input.artifactId)?.open) gamePublishActions.close(input.artifactId);
     else gamePublishActions.open(input);
   },
-  syncChatTurnCount(chatId: string | null | undefined, turnCount: number) {
-    if (!chatId) return;
-    chatTurnCounts.set(chatId, turnCount);
-  },
   showList(artifactId: string) { update(artifactId, { view: 'list' }); },
   /** The OpenDesign choice at the top of the platform list (selected by default). */
   setLinkToo(artifactId: string, on: boolean) { update(artifactId, { linkToo: on, linkDeferred: false }); },
@@ -479,14 +383,12 @@ export const gamePublishActions = {
   dismissLinkError(artifactId: string) {
     const session = sessions.get(artifactId);
     if (!session) return;
-    removeEntries(session, isLinkFailureEntry);
     update(artifactId, { linkToo: false, linkDeferred: false, linkError: undefined });
   },
   /** Publishes the game on OpenDesign Cloud, the same way the toolbar Share button does. */
-  async publishLink(artifactId: string, _options?: { anchorTurnIndex?: number }): Promise<void> {
+  async publishLink(artifactId: string): Promise<void> {
     const session = sessions.get(artifactId);
     if (!session || session.linkPublishing) return;
-    removeEntries(session, isLinkEntry);
     if (!session.link) {
       const linkError = { message: 'This game cannot get a share link yet', authRequired: false };
       update(artifactId, { linkError, linkDeferred: false });
@@ -509,8 +411,6 @@ export const gamePublishActions = {
     bumpPlatformRun(artifactId);
     const guestOnNonLinkPlatform = options?.signedIn === false && platformId !== 'telegram';
     const guestOnTelegram = options?.signedIn === false && platformId === 'telegram';
-    // Clear stale link errors and previous package build logs so re-picking a platform never stacks duplicate cards.
-    removeEntries(session, entry => isLinkFailureEntry(entry) || isPackageWorkEntry(entry));
     update(artifactId, {
       platformId,
       stepIndex: 0,
@@ -641,12 +541,14 @@ export const gamePublishActions = {
           return;
         }
         const tempChatId = started.chat.id;
+        const untrackSilentChat = trackSilentPublishChat(tempChatId);
         let cancelled = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const cleanup = (stopRunning: boolean) => {
           cancelled = true;
           if (timer) clearTimeout(timer);
           autoFixCleanups.delete(artifactId);
+          untrackSilentChat();
           if (stopRunning) void stopSuperAgentChat(tempChatId).catch(() => {});
           void deleteSuperAgentChat(tempChatId).catch(() => {});
         };
@@ -721,8 +623,8 @@ export const gamePublishActions = {
     } catch (error) {
       if (!isCurrent()) return;
       const message = error instanceof Error ? error.message : String(error);
-      await runAutoAdapt([message], {
-        package: { state: 'failed', target, error: message, autoFixAttempted: true },
+      update(artifactId, {
+        package: { state: 'failed', target, error: message, autoFixAttempted: !allowAutoFix },
         status: { tone: 'error', key: 'Could not build the package' },
       });
     }
@@ -960,6 +862,7 @@ export const gamePublishActions = {
       if (!started.ok) return { kind: 'no-agent' };
 
       const tempChatId = started.chat.id;
+      const untrackSilentChat = trackSilentPublishChat(tempChatId);
       return await new Promise(resolve => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         let polls = 0;
@@ -975,6 +878,7 @@ export const gamePublishActions = {
           settled = true;
           if (timer) clearTimeout(timer);
           activeCleanup = null;
+          untrackSilentChat();
           if (stopRunning) void stopSuperAgentChat(tempChatId).catch(() => {});
           void deleteSuperAgentChat(tempChatId).catch(() => {});
           resolve(result);
@@ -1262,32 +1166,18 @@ export const gamePublishActions = {
   },
 };
 
-/** Retained for compatibility; all platforms now render exclusively inside the right-hand publish panel. */
-export function usePublishForChat(_chatId: string | null | undefined): GamePublishSession | undefined {
-  return undefined;
-}
-
 export function useGamePublishSession(artifactId: string | null | undefined): GamePublishSession | undefined {
   return useSyncExternalStore(subscribe, () => (artifactId ? sessions.get(artifactId) : undefined));
 }
 
-const EMPTY: GamePublishThreadEntry[] = [];
-export function useGamePublishThread(chatId: string | null | undefined): GamePublishThreadEntry[] {
-  return useSyncExternalStore(subscribe, () => (chatId ? threads.get(chatId) ?? EMPTY : EMPTY));
-}
-
 export function gamePublishSessionFor(artifactId: string): GamePublishSession | undefined { return sessions.get(artifactId); }
-export function gamePublishThreadFor(chatId: string): GamePublishThreadEntry[] { return threads.get(chatId) ?? EMPTY; }
 
 /** Test helper. */
 export function resetGamePublishStore() {
   for (const key of [...autoFixCleanups.keys()]) cancelAutoFix(key);
   for (const key of [...wechatPolls.keys()]) stopWechatPoll(key);
   sessions.clear();
-  threads.clear();
-  chatTurnCounts.clear();
   platformRuns.clear();
-  entrySeq = 0;
   emit();
 }
 
