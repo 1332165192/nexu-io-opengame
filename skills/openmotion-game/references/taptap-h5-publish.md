@@ -31,7 +31,7 @@ The publish panel (TapTap tile) builds, in the browser, from the game's own file
 1. `<slug>-taptap.zip`: the full game directory (engine chunks, packs and assets included) inside one `<folder>/`, with `index.html` directly in it.
 2. `<slug>-taptap-store-art.zip`: `icon-512.png`, `promo-1920x1080.jpg` (both from the cover) and `store-text.txt` (name, description and an upload checklist).
 
-The panel does not build gameplay screenshots. The Agent takes them; see the next section.
+The panel does not build gameplay screenshots. The Agent takes them and designs the store screenshots from them; see the next two sections.
 
 ## Gameplay screenshots
 
@@ -43,25 +43,36 @@ TapTap will not take a store page without at least 3 different screenshots, so w
 4. **Portrait game:** the playtest only shoots landscape 1280 × 720, so it cannot make TapTap's portrait screenshots (≥ 720 × 1280). Tell the user that in one line and ask them to take 3 screenshots in the game preview and say where they saved them. Never crop or stretch landscape frames into portrait.
 5. **Upload them** in step 8 of the sequence below and fill `screenshots` in step 9.
 
-Screenshots must show the real game. Never use a generated or edited image as a gameplay screenshot: TapTap reviews screenshots as real gameplay, and its review standards reject store pages that misrepresent the game. To make the screenshots look better, improve the game itself (next section), then shoot again.
+These raw frames are the floor, not the goal: they are what the store page falls back to, and the source the designed screenshots below are built from.
 
-## Better store visuals with OpenDesign multimodal
+## Designed store screenshots with OpenDesign image generation
 
-Store visuals decide whether players open a game on TapTap. A code-drawn game often has plain shapes, and a cover without art makes a weak 16:9 image. OpenDesign's image generation can fix both without misrepresenting the game. Offer it **once**, in the same message where you agree the publish scope (see the rules for every step below), so it adds no extra stop. Put it in one short line with the two options:
+Raw frames of a small web game look plain next to other TapTap store pages, and the store page is what makes players open the game. So **recommend** OpenDesign image generation as the default way to finish the store visuals: turn the real frames into designed store screenshots with a short selling-point line, and make a 16:9 key art image. Put the recommendation in the same message where you agree the publish scope (see the rules for every step below), so it adds no extra stop.
 
-- **Store key art:** a 1920 × 1080 16:9 image and a 512 × 512 icon generated from the game's look, with the game name on the 16:9 image and no other slogan. These are promotional art, not screenshots, so generated art is allowed here.
-- **Game art upgrade:** generate real sprites, backgrounds or UI art for the game, write them into the game, playtest again, then retake the 3 screenshots. The screenshots then show real gameplay with better art. This changes the game, so it needs the user's yes, and the new version must pass playtest before you package it again.
+TapTap's screenshot rules ([material rules](https://developer.taptap.cn/docs/store/release/publish/material/), section 4.2, checked 2026-11-30) allow designed screenshots within limits. Every generated screenshot must follow them:
+
+| Rule | What it means for generation |
+| --- | --- |
+| Real gameplay is at least 50% of every screenshot | Use the real playtest frame as the reference image and keep it unaltered as the main panel, covering at least half the image. Add the caption, background and frame around it; do not repaint the gameplay. |
+| Concept or promotional images: at most 2, and real-gameplay screenshots come first | Upload the designed screenshots built on real frames first. Pure key-art images count toward the 2. |
+| No scenes the game does not have, no heavy beautification that hides the real art or core play | Do not add characters, effects, levels or UI the game does not have. Show the core play, not only a title or loading screen. |
+| Not only shop, top-up or gacha content | Captions sell the play (what you do, what is fun), not prices or discounts. |
+| Size | Same orientation as the game, ≥ 1280 × 720 (or ≥ 720 × 1280 portrait), under 2 MB each. |
+
+Captions: one short line per screenshot (about 4–12 Chinese characters for the `zh-CN` store), each a different selling point taken from the game's own description and controls, for example the core action, the goal and the twist. Use the game's own palette. Write the line yourself and give it to the model as exact text; read every generated image back. If the text is garbled or wrong, regenerate that image only within the spend the user approved (step 2 asks for one retry per image up front); beyond that, ask before spending more, or put the caption on with local image tools instead.
+
+16:9 key art (1920 × 1080, section 5.1 of the same rules): the game name is the only text; no game icon; not a screenshot or a collage of screenshots; close to the game's real art; no real people or phones. 512 × 512 icon: no white, black or transparent background.
+
+A **game art upgrade** is the deeper option: generate real sprites, backgrounds or UI art, write them into the game, playtest again, rebuild the package and retake the frames before designing the screenshots. It changes the game, so mention it as a second option and do it only on a yes.
 
 How to run it:
 
-1. Before the offer, check what the account can use with `openmotion_media_use(action: "inspect", modality: "image")` (read-only, spends nothing), and follow [openmotion-media](../../openmotion-media/SKILL.md) for models, spend approval and polling.
-2. **Image generation is usable** (the inspect's `settingsHandoff` has no `entry`: Plus or higher, the user's own API key, or another configured image provider): state the planned images (which ones, how many, which model) and ask for spend approval in the same line as the offer. Generate only after a yes.
-3. **No usable image provider** (the inspect's `settingsHandoff` carries an `entry`: `agent_media_upgrade_free` or `agent_media_upgrade_go` for Free or Go, `agent_media_signed_out` when signed out): keep the offer, and say plainly in it that image generation needs OpenDesign Plus (or the user's own API key). When the user picks an option, call `openmotion_open_preview` with that `settingsHandoff`. Studio shows the sign-in or upgrade card in the chat. Share `upgrade.url` if it was returned, then wait for the user. After they reply, run the same inspect again (it re-reads the account), then continue from step 2. If a saved key was rejected (`agent_media_key_rejected`), open that handoff and ask them to replace the key.
+1. Before the recommendation, check what the account can use with `openmotion_media_use(action: "inspect", modality: "image")` (read-only, spends nothing), and follow [openmotion-media](../../openmotion-media/SKILL.md) for models, reference images, spend approval and polling. Pass each real frame as the reference image of its designed screenshot.
+2. **Image generation is usable** (the inspect's `settingsHandoff` has no `entry`: Plus or higher, the user's own API key, or another configured image provider): list the planned images (3 designed screenshots with their captions, the 16:9 key art, the icon if it needs redoing) and the model, say it includes at most one retry per image if its text comes out wrong, and ask for spend approval in the same message. Generate only after a yes.
+3. **No usable image provider** (the inspect's `settingsHandoff` carries an `entry`: `agent_media_upgrade_free` or `agent_media_upgrade_go` for Free or Go, `agent_media_signed_out` when signed out): still recommend it, and say plainly that designed screenshots and key art need OpenDesign Plus (or the user's own API key). When the user agrees, call `openmotion_open_preview` with that `settingsHandoff`. Studio shows the sign-in or upgrade card in the chat. Share `upgrade.url` if it was returned, then wait for the user. After they reply, run the same inspect again (it re-reads the account), then continue from step 2. If a saved key was rejected (`agent_media_key_rejected`), open that handoff and ask them to replace the key.
 4. **Low balance:** if a generation fails with low balance, stop without retrying, call `openmotion_open_preview(target: "providers", entry: "agent_media_balance_low")` and ask the user to top up and reply.
-5. **The user declines, or confirms the scope without picking an option:** continue the publish with the cover-based store art and the real screenshots. Do not offer it again in this publish.
-6. **Order:** run the chosen generation before step 8, so the store images uploaded are the final ones. For a game art upgrade, finish the art, playtest, rebuild the H5 package and retake the screenshots before steps 5–9.
-
-Check generated images like the panel's own: icon square with no white, black or transparent background; 16:9 image ≥ 1920 × 1080 with the game name; each under 2 MB.
+5. **The user declines, or confirms the scope without answering it:** publish with the raw frames and the cover-based store art. Do not recommend it again in this publish.
+6. **Order:** generate before step 8, so the uploaded store images are the final ones. Save the designed screenshots as `screenshot-1` … `screenshot-3` in the CLI folder, in place of the raw frames.
 
 ## When the publish panel hands TapTap to you
 
