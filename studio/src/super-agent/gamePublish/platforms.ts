@@ -196,7 +196,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
       {
         kind: 'package',
         packageTarget: 'taptap',
-        short: 'Package',
+        short: 'Download',
         title: 'Download the H5 package',
         why: 'TapTap takes a zip whose root holds one game folder with index.html directly inside it.',
         todo: ['Download the zip'],

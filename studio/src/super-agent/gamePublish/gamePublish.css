@@ -1198,6 +1198,23 @@
 .om-gp-file-size { flex: none; font-size: var(--motion-text-xs); color: var(--motion-muted); }
 .om-gp-file-ok { color: var(--motion-success); flex: none; }
 
+/* Upload reminders under a ready package (e.g. TapTap orientation, screenshots). No box: they sit on the step surface. */
+.om-gp-pkg-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--motion-space-6);
+  font-size: var(--motion-text-xs);
+  line-height: 1.5;
+  color: var(--motion-muted);
+}
+.om-gp-pkg-notes li { display: flex; gap: var(--motion-space-6); align-items: flex-start; min-width: 0; }
+.om-gp-pkg-notes li > :first-child { flex: none; margin-top: 2px; color: var(--motion-muted); }
+.om-gp-pkg-notes li[data-tone="warn"] > :first-child { color: var(--motion-warning); }
+.om-gp-pkg-notes strong { color: var(--motion-text); font-weight: var(--motion-weight-medium); }
+
 .om-gp-error-card {
   display: flex;
   flex-direction: column;

@@ -107,7 +107,9 @@ describe('TapTap publishing', () => {
     expect(tone('Cover')).toBe('warn');
     expect(tone('Game name')).toBe('ok');
     expect(tone('Description')).toBe('warn');
-    expect(result.checks.find(check => check.label === 'Screenshots')).toMatchObject({ vars: { count: 3, width: 1280, height: 720 }, tone: 'warn' });
+    expect(result.checks.find(check => check.label === 'Screenshots')).toMatchObject({ vars: { count: 3, width: 1280, height: 720 }, tone: 'warn', notice: true });
+    // Every reminder the user must act on is shown under the ready package.
+    expect(result.checks.filter(check => check.tone === 'warn').every(check => check.notice)).toBe(true);
   });
 
   it('classifies white, black and transparent icon borders', () => {

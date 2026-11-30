@@ -200,20 +200,20 @@ export async function buildTaptapStoreArt(input: TaptapStoreArtInput): Promise<G
     icon.size > TAPTAP_IMAGE_LIMIT_BYTES
       ? { label: 'Icon', value: '{size} · over 2 MB', vars: { size: formatBytes(icon.size) }, tone: 'fail' }
       : edge !== 'art'
-        ? { label: 'Icon', value: ICON_EDGE_PROBLEM[edge], tone: 'warn' }
+        ? { label: 'Icon', value: ICON_EDGE_PROBLEM[edge], tone: 'warn', notice: true }
         : { label: 'Icon', value: '{size} · 512 × 512 PNG, square corners, cover colour behind the art', vars: { size: formatBytes(icon.size) }, tone: 'ok' },
     { label: '16:9 image', value: '{size} · 1920 × 1080 JPEG', vars: { size: formatBytes(promo.size) }, tone: promo.size <= TAPTAP_IMAGE_LIMIT_BYTES ? 'ok' : 'fail' },
-    { label: 'Name on the 16:9 image', value: 'TapTap asks for the game name to show clearly and no other slogans; check the cover', tone: 'warn' },
+    { label: 'Name on the 16:9 image', value: 'TapTap asks for the game name to show clearly and no other slogans; check the cover', tone: 'warn', notice: true },
     upscaled
-      ? { label: 'Cover', value: 'The cover is {width} × {height}; scaled up, so check it is sharp enough', vars: { width: cover.width, height: cover.height }, tone: 'warn' }
+      ? { label: 'Cover', value: 'The cover is {width} × {height}; scaled up, so check it is sharp enough', vars: { width: cover.width, height: cover.height }, tone: 'warn', notice: true }
       : { label: 'Cover', value: '{width} × {height}', vars: { width: cover.width, height: cover.height }, tone: 'ok' },
     badSymbols.length
-      ? { label: 'Game name', value: 'TapTap does not allow {symbols} in the name', vars: { symbols: badSymbols.join(' ') }, tone: 'warn' }
+      ? { label: 'Game name', value: 'TapTap does not allow {symbols} in the name', vars: { symbols: badSymbols.join(' ') }, tone: 'warn', notice: true }
       : { label: 'Game name', value: '{title}', vars: { title: meta.title }, tone: 'ok' },
     meta.description
       ? { label: 'Description', value: 'Copied into store-text.txt; keep the key point in the first 50 characters', tone: 'ok' }
-      : { label: 'Description', value: 'The game has no description; write one in store-text.txt', tone: 'warn' },
-    { label: 'Screenshots', value: 'Not built: take {count} different gameplay screenshots, {width} × {height} or larger', vars: { count: TAPTAP_SCREENSHOT_COUNT, width: shot.width, height: shot.height }, tone: 'warn' },
+      : { label: 'Description', value: 'The game has no description; write one in store-text.txt', tone: 'warn', notice: true },
+    { label: 'Screenshots', value: 'Not built: take {count} different gameplay screenshots, {width} × {height} or larger', vars: { count: TAPTAP_SCREENSHOT_COUNT, width: shot.width, height: shot.height }, tone: 'warn', notice: true },
   ];
   return { fileName: `${input.slug}-taptap-store-art.zip`, bytes: data.length, checks, blob: new Blob([data], { type: 'application/zip' }) };
 }

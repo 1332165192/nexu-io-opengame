@@ -21,6 +21,8 @@ export interface GamePackageCheck {
   fix?: string;
   fixVars?: Record<string, string | number>;
   tone: 'ok' | 'warn' | 'fail';
+  /** Shown under a ready package as something the user must act on when uploading (failures are always shown). */
+  notice?: boolean;
 }
 
 export interface GamePackageResult {
@@ -628,8 +630,8 @@ function platformZipChecks(
   if (target === 'taptap') {
     checks.push({ label: 'Entry', value: '{folder}/index.html: one game folder at the root of the zip', vars: { folder: options.folder ?? '' }, tone: 'ok' });
     checks.push(options.orientation
-      ? { label: 'Screen orientation', value: options.orientation === 'portrait' ? 'Portrait: choose portrait when uploading' : 'Landscape: choose landscape when uploading', tone: 'ok' }
-      : { label: 'Screen orientation', value: 'Unknown: choose the one the game is built for when uploading', tone: 'warn' });
+      ? { label: 'Screen orientation', value: options.orientation === 'portrait' ? 'Portrait: choose portrait when uploading' : 'Landscape: choose landscape when uploading', tone: 'ok', notice: true }
+      : { label: 'Screen orientation', value: 'Unknown: choose the one the game is built for when uploading', tone: 'warn', notice: true });
   } else {
     checks.push({ label: 'Entry', value: 'index.html at the root of the zip', tone: 'ok' });
   }

@@ -475,6 +475,7 @@ function PackageStepBody({ session, platform, stepRef }: {
 
   const { result } = pkg;
   const failedChecks = result.checks.filter((check): check is GamePackageCheck => check.tone === 'fail');
+  const notices = result.checks.filter(check => check.notice && check.tone !== 'fail');
 
   if (failedChecks.length > 0) {
     return (
@@ -525,6 +526,17 @@ function PackageStepBody({ session, platform, stepRef }: {
         <span className="om-gp-file-size">{formatBytes(result.bytes)}</span>
         <RemixIcon name="checkbox-circle-fill" size={14} className="om-gp-file-ok" />
       </div>
+
+      {notices.length > 0 && (
+        <ul className="om-gp-pkg-notes">
+          {notices.map(check => (
+            <li key={`${check.label}:${check.value}`} data-tone={check.tone}>
+              <RemixIcon name={check.tone === 'warn' ? 'error-warning-line' : 'information-line'} size={14} />
+              <span><strong>{t(check.label)}</strong>: {t(check.value, check.vars)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {session.maxStepIndex > stepRef.stepIndex && stepRef.stepIndex + 1 < platform.steps.length ? (
         <div className="om-gp-step-actions-row">
