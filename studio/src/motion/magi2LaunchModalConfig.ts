@@ -167,10 +167,11 @@ export function isOpenGameFirstSession(product: string = currentProductId()): bo
     const scope = cookieScopeAttrs();
     document.cookie = `${OPENGAME_FIRST_VISIT_COOKIE}=${Date.now()}; max-age=${OPENGAME_FIRST_VISIT_MAX_AGE_SECONDS}${scope}`;
     document.cookie = `${OPENGAME_FIRST_SESSION_COOKIE}=1${scope}`;
+    // Without working cookies every visit would look like a first one; keep the existing modal behavior then.
+    return new RegExp(`(?:^|;\\s*)${OPENGAME_FIRST_SESSION_COOKIE}=`).test(document.cookie || '');
   } catch {
-    // Ignore cookie write errors in restricted browser contexts.
+    return false;
   }
-  return true;
 }
 
 export function isMagi2SuppressedByFatigue(): boolean {
