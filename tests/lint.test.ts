@@ -130,6 +130,52 @@ test('font shorthand uses the missing-face gate and repairs only the export copy
   }));
 });
 
+test('lint lists each newly missing shorthand family once and refuses a partial repair', async t => {
+  for (const [name, css, families] of [
+    ['two shorthand families', 'p{font:32px Orbitron}b{font:16px MissingFace}i{font:20px ORBITRON}', ['orbitron', 'missingface']],
+    ['longhand and shorthand overlap', 'p{font-family:Orbitron}b{font:24px Orbitron,MissingFace}', ['orbitron', 'missingface']],
+    ['grouped native finding', 'p{font-family:Orbitron,NativeFace}b{font:24px NativeFace,MissingFace}', ['orbitron, nativeface', 'missingface']],
+  ] as const) await t.test(name, () => fixture(async store => {
+    const source = store.projectDirectory;
+    const file = path.join(source, 'index.html');
+    const original = (await readFile(file, 'utf8')).replace('</head>', '<style>' + css + '</style></head>');
+    await writeFile(file, original);
+    await addImportedFont(source);
+    const job = await store.requestExport((await store.get()).revision);
+    const snapshot = store.snapshotDirectory(job.id);
+    const lint = await inspectProject(pluginRoot, snapshot, 'lint');
+    const missing = lint.result.findings.filter((finding: ExportLintFinding) => finding.code === 'font_family_without_font_face');
+    assert.equal(lint.exitCode, 1);
+    assert.equal(lint.result.errorCount, families.length);
+    assert.deepEqual(missing.map((finding: ExportLintFinding) => [path.basename(finding.file || ''), finding.message.split('declaration: ')[1]?.split('. These are')[0]]),
+      families.map(family => ['index.html', family]));
+    assert.equal(await repairSnapshotFont(pluginRoot, snapshot, lint.result.findings), false);
+    assert.equal(await readFile(path.join(snapshot, 'index.html'), 'utf8'), original);
+  }));
+});
+
+test('the lint worker returns native JSON and exit status when optional font analysis fails', () => fixture(async store => {
+  const directory = store.projectDirectory;
+  const runtime = path.join(directory, 'test-runtime');
+  const core = path.join(runtime, 'node_modules/@hyperframes/core');
+  await mkdir(core, { recursive: true });
+  await writeFile(path.join(core, 'lint.mjs'), 'export * from ' + JSON.stringify(import.meta.resolve('@hyperframes/core/lint')));
+  await writeFile(path.join(core, 'package.json'), JSON.stringify({ exports: {
+    './lint': { import: './lint.mjs' }, './fonts/embed': { import: './unavailable.mjs' },
+  } }));
+  const file = path.join(directory, 'index.html');
+  const original = await readFile(file, 'utf8');
+  for (const html of [original, original.replace(/data-width="[0-9]+"/, '')]) {
+    await writeFile(file, html);
+    const native = await lintProject(directory, undefined, { host: 'studio' });
+    const checked = await inspectProject(runtime, directory, 'lint');
+    assert.equal(checked.exitCode, html === original ? 0 : 1);
+    assert.deepEqual(checked.result, { ok: native.totalErrors === 0, errorCount: native.totalErrors,
+      warningCount: native.totalWarnings, infoCount: native.totalInfos, filesScanned: native.results.length,
+      findings: native.results.flatMap(entry => entry.result.findings) });
+  }
+}));
+
 test('font shorthand preserves declared fonts, system stacks and non-CSS text', async t => {
   for (const [name, markup, stylesheet] of [
     ['declared in HTML', `<style>@font-face{font-family:Orbitron;src:url("${importedFontPath}")}p{font:32px Orbitron}</style>`, ''],

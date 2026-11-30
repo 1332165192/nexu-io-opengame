@@ -8,14 +8,22 @@ const coreRoot = path.resolve(runtimeRoot, 'node_modules/@hyperframes/core');
 const core = JSON.parse(await readFile(path.join(coreRoot, 'package.json'), 'utf8'));
 const { lintProject, lintHyperframeHtml, collectExternalStyles } = await import(pathToFileURL(path.join(coreRoot, core.exports['./lint'].import)).href);
 const checked = await lintProject(path.resolve(directory), undefined, { host: 'studio' });
-await addShorthandFontFindings();
-const result = { ok: checked.totalErrors === 0, errorCount: checked.totalErrors, warningCount: checked.totalWarnings,
-  infoCount: checked.totalInfos, findings: checked.results.flatMap(entry => entry.result.findings), filesScanned: checked.results.length };
+const missingFaceCode = 'font_family_without_font_face';
+let additional = [];
+try {
+  additional = await shorthandFontFindings();
+} catch (error) {
+  console.error('Supplemental shorthand font check failed:', error instanceof Error ? error.message : String(error));
+}
+const errorCount = checked.totalErrors + additional.length;
+const result = { ok: errorCount === 0, errorCount, warningCount: checked.totalWarnings,
+  infoCount: checked.totalInfos, findings: checked.results.flatMap(entry => entry.result.findings).concat(additional), filesScanned: checked.results.length };
 process.stdout.write(JSON.stringify(result) + '\n');
 process.exitCode = result.ok ? 0 : 1;
 
-async function addShorthandFontFindings() {
-  if (!checked.results.length) return;
+async function shorthandFontFindings() {
+  const additional = [];
+  if (!checked.results.length) return additional;
   const { iterateFontFamilyDeclarations, parseFontFamilyValue } = await import(pathToFileURL(path.join(coreRoot, core.exports['./fonts/embed'].import)).href);
   const { parseHTMLContent } = await import(pathToFileURL(path.join(coreRoot, core.exports['./compiler'].import)).href);
   const sources = await Promise.all(checked.results.map(async entry => {
@@ -65,21 +73,40 @@ async function addShorthandFontFindings() {
       if (declaration.surface !== 'font') continue;
       for (const family of declaration.families) {
         // Variables and escapes need CSS cascade resolution before they can be repaired.
-        if (/^[\p{L}_-][\p{L}\p{N} _-]{0,99}$/u.test(family)) families.add(family);
+        if (/^[\p{L}_-][\p{L}\p{N} _-]{0,99}$/u.test(family)) families.add(family.toLowerCase());
       }
     }
     if (!families.size) continue;
-    const document = parseHTMLContent(html);
-    const probe = document.createElement('style');
-    probe.textContent = [...families].map(family => `.__export_font_probe{font-family:"${family}"}`).join('');
-    document.head.appendChild(probe);
-    const projected = await lintHyperframeHtml(document.toString(), { host: 'studio', filePath: path.resolve(directory, entry.file), externalStyles, projectFontFamilies: [...projectFontFamilies] });
-    const missing = projected.findings.find(finding => finding.code === 'font_family_without_font_face');
-    if (!missing) continue;
-    if (entry.result.findings.some(finding => finding.code === missing.code && finding.message === missing.message)) continue;
-    entry.result.findings.push({ code: missing.code, severity: missing.severity, message: missing.message, fixHint: missing.fixHint, file: entry.file });
-    entry.result.errorCount++;
-    entry.result.ok = false;
-    checked.totalErrors++;
+    const options = { host: 'studio', filePath: path.resolve(directory, entry.file), externalStyles, projectFontFamilies: [...projectFontFamilies] };
+    const probe = { href: '', content: [...families].map((family, index) => `.__export_font_probe_${index}{font-family:"${family}"}`).join('') };
+    const projected = await lintHyperframeHtml(html, { ...options, externalStyles: [...externalStyles, probe] });
+    const missing = projected.findings.filter(finding => finding.code === missingFaceCode);
+    if (!missing.length) continue;
+
+    // The pinned rule lists missing families in first-use order in one diagnostic.
+    // Appending the probe stylesheet puts newly missing shorthand families last.
+    // Compare under the same project declarations when the file already has a font error.
+    const baseline = entry.result.findings.some(finding => finding.code === missingFaceCode)
+      ? (await lintHyperframeHtml(html, options)).findings.filter(finding => finding.code === missingFaceCode) : [];
+    const existing = baseline.map(finding => missingFamilyList(finding).names);
+    for (const finding of missing) {
+      const { names, detail } = missingFamilyList(finding);
+      if (existing.includes(names)) continue;
+      const prefix = existing.find(group => names.startsWith(group + ', '));
+      const added = prefix ? names.slice(prefix.length + 2) : names;
+      for (const family of added.split(', ')) {
+        if (!families.delete(family)) continue;
+        additional.push({ code: finding.code, severity: finding.severity, file: entry.file, fixHint: finding.fixHint,
+          message: `Font family used without @font-face declaration: ${family}${detail}` });
+      }
+    }
   }
+  return additional;
+}
+
+// Only the names appended by our probes are split; native family names can contain commas.
+function missingFamilyList(finding) {
+  const match = /^Font (?:family|families) used without @font-face declaration: (.+)(\. These are not.*)$/s.exec(finding.message);
+  if (!match) throw new Error('Unrecognized missing-font diagnostic');
+  return { names: match[1], detail: match[2] };
 }
