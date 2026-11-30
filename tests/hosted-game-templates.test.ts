@@ -163,7 +163,13 @@ test('Prism index pins migrated archives and preserves the release origin for ot
   ]);
   const migrated = archive('migrated'), existing = archive('existing');
   const pin = (bytes: Buffer) => ({ sha256: mediaDigest(bytes), bytes: bytes.length });
-  const privateUrl = gameBundleUrl(pin(migrated).sha256, 'prism-internal');
+  const savedOrigin = process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
+  process.env.OPENGAME_PRISM_INTERNAL_ORIGIN = 'https://files.example.test';
+  t.after(() => {
+    if (savedOrigin === undefined) delete process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
+    else process.env.OPENGAME_PRISM_INTERNAL_ORIGIN = savedOrigin;
+  });
+  const privateUrl = 'https://files.example.test/files/' + pin(migrated).sha256;
   const releaseUrl = gameBundleUrl(pin(existing).sha256);
   await writeFile(index, JSON.stringify({ schemaVersion: 1, games: { migrated: pin(existing), existing: pin(existing) } }));
   await writeFile(prismIndex, JSON.stringify({ schemaVersion: 1, games: { migrated: pin(migrated) } }));

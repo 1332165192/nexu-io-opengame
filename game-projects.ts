@@ -1152,7 +1152,7 @@ export class GameProjects {
   private readonly hosted: HostedGameTemplates;
   private readonly prismEnvironment?: string;
   private prismRefresh?: Promise<string>;
-  private lastPrismDirectory?: string;
+  private prismIssues: GameCatalogIssue[] = [];
   private prismRefreshAt = 0;
   private readonly prewarmQueue: string[] = [];
   private readonly prewarmQueued = new Set<string>();
@@ -1171,12 +1171,11 @@ export class GameProjects {
       this.prismRefreshAt = Infinity;
       this.prismRefresh = syncPrismGameTemplates(this.prismEnvironment, path.join(this.root, '.prism'))
         .then(release => {
-          this.prismRefreshAt = Date.now() + 60_000;
-          this.lastPrismDirectory = release.templates;
+          this.prismRefreshAt = Date.now() + (release.issues.length ? 5_000 : 60_000);
+          this.prismIssues = release.issues;
           return release.templates;
         }, error => {
           this.prismRefreshAt = Date.now() + 5_000;
-          if (this.lastPrismDirectory) return this.lastPrismDirectory;
           throw error;
         });
     }
@@ -1292,8 +1291,15 @@ export class GameProjects {
   }
   async catalog(): Promise<GameCatalog> {
     const games: GameCard[] = [], issues: GameCatalogIssue[] = [];
-    const templates = await this.templateDirectory();
+    let templates: string | undefined;
+    try {
+      templates = await this.templateDirectory();
+      issues.push(...this.prismIssues);
+    } catch (error) {
+      issues.push({ id: 'templates', message: (error as Error).message });
+    }
     for (const root of [templates, this.root]) {
+      if (!root) continue;
       const entries = await readdir(root, { withFileTypes: true }).catch(e => { if (e.code === 'ENOENT') return []; throw e; });
       // One unreadable folder (an interrupted create, a malformed game.json) is reported, not allowed to hide every other game.
       for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith('.')) {

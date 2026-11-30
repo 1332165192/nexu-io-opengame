@@ -1,3 +1,4 @@
+import { prismInternalOrigin } from './prism-publication.ts';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -371,7 +372,7 @@ type GameBundleSource = 'release' | 'prism-internal';
 
 export function gameBundleUrl(hash: string, source: GameBundleSource = 'release') {
   assert(/^[a-f0-9]{64}$/.test(hash), 'Invalid game bundle hash');
-  if (source === 'prism-internal') return `https://r-internal.powerformer.net/files/${hash}`;
+  if (source === 'prism-internal') return `${prismInternalOrigin()}/files/${hash}`;
   return `${mediaOrigin}/${gameBundlePrefix}${hash}.zip`;
 }
 
