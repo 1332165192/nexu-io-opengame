@@ -4,7 +4,9 @@ import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { LOCAL_DIRECT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
-import { pickPreferredLocalAgent } from '../../../shared/local-agents';
+import { hostAppLabel, pickDefaultAgent } from '../../../shared/host-default-agent';
+import { defaultEngineForRuntime, effectiveEngineForRuntime } from './runtimeDefaultEngine';
+import type { AgentChoice, LocalAgent } from '../../../shared/local-agents';
 import { assetMediaUrl } from '../../../shared/asset-library';
 import { motionApi } from '../motion/useWorkspace';
 import { detectGameAssetPreview } from '../../../shared/game-asset-preview';
@@ -50,6 +52,7 @@ import { savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '..
 import { ConversationSidebar } from './ConversationSidebar';
 import { gamePublishActions, gamePublishSessionFor } from './gamePublish/gamePublishStore';
 import { useReadTaskResults } from './useReadTaskResults';
+import { useLaunchHostAgent } from './launchHost';
 import type { ComposerCommandId } from './ComposerMentionMenu';
 import { ConversationStream, type AgentSelection } from './ConversationStream';
 import type { SuperAgentCreationModeId } from './ModeResourceShowcase';
@@ -343,6 +346,7 @@ export function SuperAgentWorkspace({
   const { toasts, showToast, dismissToast } = useToast();
   const { data: agentDir, refresh: refreshAgents } = useLocalAgents();
   const { data: runtimesDir, refresh: refreshRuntimes } = useAgentRuntimes();
+  const launchHostAgent = useLaunchHostAgent();
   const agents = agentDir?.agents ?? [];
 
   const availableRuntimes = useMemo<AgentRuntimeInfo[]>(() => {
@@ -652,7 +656,7 @@ export function SuperAgentWorkspace({
     const defaultChangedByUser = prevKey !== null && nextKey !== prevKey;
     lastDefaultKeyRef.current = nextKey;
 
-    if (def && agents.some(item => item.id === def.agent)) {
+    if (def && agents.some(item => item.id === def.agent && item.installed && item.auth !== 'signed-out')) {
       const canAdopt = defaultChangedByUser
         || (!userPickedEngineRef.current && (prevKey === null || !activeChat || activeChat.messages.length === 0));
       const busy = activeChat?.state === 'running' || activeChat?.state === 'waiting';
@@ -667,7 +671,8 @@ export function SuperAgentWorkspace({
       }
     }
     if (userPickedEngineRef.current || activeChat) return;
-    const preferred = pickPreferredLocalAgent(agents, null);
+    // Pick right away so a manual send never uses the initial engine; re-pick once the launching app is known.
+    const preferred = pickDefaultAgent(agents, null, launchHostAgent ?? null)?.agent;
     if (preferred) {
       engineInitialized.current = true;
       setSelection(prev => (
@@ -680,7 +685,7 @@ export function SuperAgentWorkspace({
             }
       ));
     }
-  }, [agentDir, agents, activeChat]);
+  }, [agentDir, agents, activeChat, launchHostAgent]);
 
   const refreshResources = useCallback(() => {
     void fetchWorkspaceResources({ limit: 48 })
@@ -738,27 +743,42 @@ export function SuperAgentWorkspace({
 
   useEffect(() => {
     if (!runtimesDir) return;
-    const online = runtimesDir.runtimes.filter(item => item.status === 'online');
+    // Use the merged view so the local machine's runnable Agents match the Agent directory.
+    const online = availableRuntimes.filter(item => item.status === 'online');
     if (!online.length) return;
     const busy = activeChat?.state === 'running' || activeChat?.state === 'waiting';
     if (busy) return;
 
-    const currentValid = selection.runtimeId && online.some(item => item.id === selection.runtimeId);
-    if (currentValid) return;
+    // A manual pick stays; otherwise the saved default, then the launching app's Agent.
+    const engineFor = (runtime: AgentRuntimeInfo) => effectiveEngineForRuntime(
+      runtime, selection.engine, agents, agentDir?.default ?? null, launchHostAgent ?? null, userPickedEngineRef.current,
+    );
+
+    const current = selection.runtimeId ? online.find(item => item.id === selection.runtimeId) : undefined;
+    if (current) {
+      // A Bridge or hosted runtime chosen before the launching app was known still follows it for a new conversation.
+      if (current.kind === 'local-direct' || activeChat || launchHostAgent === undefined) return;
+      // The Agent-directory pick may be a local Agent this runtime cannot run; fall back to one it can.
+      const corrected = engineFor(current);
+      if (corrected && corrected !== selection.engine) {
+        setSelection({ runtimeId: current.id, engine: corrected, model: 'default', reasoning: 'default' });
+      }
+      return;
+    }
 
     const preferred =
       (runtimesDir.defaultRuntimeId && online.find(item => item.id === runtimesDir.defaultRuntimeId))
       ?? (!runtimesDir.localDirectAvailable ? online.find(item => item.runnableAgentIds.length > 0) ?? online[0] : undefined);
     if (!preferred) return;
 
-    const firstEngine = preferred.runnableAgentIds[0] ?? preferred.agents[0]?.id ?? selection.engine;
+    const firstEngine = engineFor(preferred) ?? selection.engine;
     setSelection({
       runtimeId: preferred.id,
       engine: firstEngine,
       model: 'default',
       reasoning: 'default',
     });
-  }, [runtimesDir, activeChat, selection.runtimeId, selection.engine]);
+  }, [runtimesDir, availableRuntimes, activeChat, selection.runtimeId, selection.engine, launchHostAgent, agentDir, agents]);
 
   useEffect(() => {
     if (!active) {
@@ -2049,12 +2069,26 @@ export function SuperAgentWorkspace({
     const { payload } = pendingAutoSend;
     const existingChatId = payload.existingChatId;
     if (!existingChatId && !agentsLoaded) return;
+    // The default-Agent and runtime effects may have just queued a new engine in this same commit
+    // (including the fallback for a Bridge or hosted runtime that cannot run the pick); send once it lands.
+    const targetRuntime = availableRuntimes.find(item => item.id === (selection.runtimeId ?? LOCAL_DIRECT_RUNTIME_ID));
+    const desiredEngine = !activeChat && launchHostAgent !== undefined && targetRuntime
+      ? targetRuntime.kind === 'local-direct'
+        ? userPickedEngineRef.current ? undefined
+          : defaultEngineForRuntime(targetRuntime, agents, agentDir?.default ?? null, launchHostAgent)
+        : targetRuntime.status === 'online'
+          ? effectiveEngineForRuntime(targetRuntime, selection.engine, agents, agentDir?.default ?? null, launchHostAgent, userPickedEngineRef.current)
+          : undefined
+      : undefined;
+    const awaitingDefaultEngine = Boolean(desiredEngine && desiredEngine !== selection.engine);
     const needsAgentSync = !existingChatId && agentStatus.ready && Boolean(
-      !lastDefaultKeyRef.current
-      && !userPickedEngineRef.current
-      && agentDir
-      && ((agentDir.default && agents.some(item => item.id === agentDir.default!.agent))
-        || (!activeChat && agents.some(item => item.installed && item.auth !== 'signed-out'))),
+      (!lastDefaultKeyRef.current
+        && !userPickedEngineRef.current
+        && agentDir
+        && ((agentDir.default && agents.some(item => item.id === agentDir.default!.agent))
+          || (!activeChat && agents.some(item => item.installed && item.auth !== 'signed-out'))))
+      || (launchHostAgent === undefined && !userPickedEngineRef.current && !activeChat)
+      || awaitingDefaultEngine,
     );
     const needsRuntimeSync = !existingChatId && agentStatus.ready && Boolean(
       runtimesDir
@@ -2182,6 +2216,8 @@ export function SuperAgentWorkspace({
     runtimesDir,
     agentStatus.ready,
     activeChat,
+    launchHostAgent,
+    availableRuntimes,
     selection.runtimeId,
     selection.engine,
     selection.model,
@@ -2496,6 +2532,12 @@ export function SuperAgentWorkspace({
             agentsLoaded={agentsLoaded}
             runtimes={availableRuntimes}
             localDirectAvailable={runtimesDir?.localDirectAvailable ?? true}
+            launchHostAgent={launchHostAgent ?? null}
+            onHostPromptCopied={copied => showToast(
+              t(copied ? 'Prompt copied. Paste it into {host} to continue.' : 'Could not copy the prompt', { host: hostAppLabel(launchHostAgent) ?? '' }),
+              copied ? 'info' : 'error',
+              'feedback',
+            )}
             selection={selection}
             permissionMode={permissionMode}
             followUpBehavior={followUpBehavior}
