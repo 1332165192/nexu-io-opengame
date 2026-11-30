@@ -64,6 +64,7 @@ import {
   buildGameContextTags,
   buildGameHiddenInstructions,
   buildGameUserPrompt,
+  isBuiltInTemplateCopyInstruction,
   localizedGameTitle,
   matchesDefaultGameDescription,
   toGameArtifact,
@@ -1118,6 +1119,52 @@ export function ConversationStream({
         gameTemplate: activeModeOptions.gameTemplate ?? null,
       };
 
+      // A one-click remix copy is attached to the composer: the next prompt edits that playable copy in place
+      // instead of scaffolding a new game, and the copy stays open in the preview while the Agent works.
+      const remixCopy = !editingQueuedId && latestRemixedGame && !latestRemixedGame.multiplayer
+        && cappedAttachments.some(att => att.kind === 'game-project' && att.id === latestRemixedGame.id)
+        ? latestRemixedGame
+        : null;
+      if (remixCopy) {
+        let instruction = '';
+        try {
+          instruction = (await gameApi.handoff(remixCopy.id)).agentInstruction;
+          rememberInstruction(remixCopy.id, instruction);
+        } catch {
+          // Offline handoff lookups fall back to a plain in-place edit; the attachment still names the copy.
+        }
+        const trimmedInput = snapText.trim();
+        const hasCustomInputText = Boolean(trimmedInput) && !matchesDefaultGameDescription(remixCopy, trimmedInput);
+        const displayTitle = localizedGameTitle(remixCopy, locale);
+        const hiddenInstructions = instruction
+          ? buildGameHiddenInstructions(
+              remixCopy,
+              instruction,
+              undefined,
+              isBuiltInTemplateCopyInstruction(instruction, remixCopy.id)
+                ? {
+                    builtInTemplateRemix: true,
+                    hasUserPromptText: hasCustomInputText,
+                    hasExtraAttachments: cappedAttachments.length > 1,
+                    locale,
+                  }
+                : undefined,
+            )
+          : undefined;
+        clearComposerAfterSubmit({ clearAttachments: true, resetMode: true });
+        followRef.current = true;
+        const ok = await onSend(trimmedInput || buildGameUserPrompt(remixCopy, locale), {
+          ...(outgoingSegments ? { segments: outgoingSegments } : {}),
+          ...(hiddenInstructions ? { hiddenInstructions } : {}),
+          contextTags: buildGameContextTags(remixCopy, t),
+          mode: 'game',
+          overrideAttachments: cappedAttachments,
+          initialArtifact: toGameArtifact(remixCopy, displayTitle),
+        });
+        if (!ok) restoreComposerDraft(draftSnapshot);
+        return;
+      }
+
       if (!editingQueuedId && activeMode?.id === 'game' && !chat?.messages.length && !cappedAttachments.some(att => att.kind === 'game-project')) {
         const selectedTemplate = activeModeOptions.gameTemplate?.multiplayer ? null : activeModeOptions.gameTemplate;
         setScaffoldingGame(true);
@@ -1236,7 +1283,8 @@ export function ConversationStream({
             contextTags,
             mode: 'game',
             overrideAttachments: nextAttachments,
-            ...(ready ? { initialArtifact: toGameArtifact(effectiveGameForInstructions, displayTitle) } : {}),
+            // A built-in template copy is playable before the Agent starts editing it, so open it right away.
+            ...(ready || isBuiltInTemplateRemix ? { initialArtifact: toGameArtifact(effectiveGameForInstructions, displayTitle) } : {}),
           });
           if (!ok) {
             restoreComposerDraft(draftSnapshot);

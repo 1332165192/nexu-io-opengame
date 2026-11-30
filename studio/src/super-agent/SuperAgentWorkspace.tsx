@@ -41,7 +41,7 @@ import { consumeSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHa
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
-import { isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
+import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
@@ -451,6 +451,11 @@ export function SuperAgentWorkspace({
   const localPreviewArtifactIds = useMemo(
     () => new Set(previewArtifacts.map(item => item.id)),
     [previewArtifacts],
+  );
+  const activeChatRunning = activeChat?.state === 'running' || activeChat?.state === 'waiting';
+  const gameEditStep = useMemo(
+    () => (activeChatRunning && activeChat ? gameEditProgress(activeChat.messages) : null),
+    [activeChatRunning, activeChat],
   );
   const previewBrowserSessionIdRef = useRef(
     `preview-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -1776,14 +1781,23 @@ export function SuperAgentWorkspace({
   }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
 
   const remixInFlightRef = useRef(false);
+  const remixedCopyIdRef = useRef<string | null>(null);
 
   const handleRemixGame = useCallback(async (game: GameCard): Promise<GameCard | null> => {
     if (remixInFlightRef.current) return null;
     remixInFlightRef.current = true;
     try {
       const created = await gameApi.remix(game.id, { ready: true });
+      const previousCopyId = remixedCopyIdRef.current;
+      remixedCopyIdRef.current = created.game.id;
       setLatestRemixedGame(created.game);
       updateGameRecord(created.game);
+      // Attach the playable copy so the next prompt edits it in place instead of starting a new game.
+      const copyAttachment = toGameResourceAttachment(created.game, localizedGameTitle(created.game, locale));
+      setAttachments(prev => [
+        ...prev.filter(att => !(att.kind === 'game-project' && (att.id === previousCopyId || att.id === created.game.id))),
+        copyAttachment,
+      ].slice(0, 30));
       showToast(t('Remixed into your games: {title}', { title: localizedGameTitle(created.game, locale) }), 'info', 'feedback');
       await handlePlayGame(created.game);
       return created.game;
@@ -2626,7 +2640,8 @@ export function SuperAgentWorkspace({
               chatId={activeChat?.id ?? null}
               previewBrowserSessionId={previewBrowserSessionIdRef.current}
               localPreviewArtifactIds={localPreviewArtifactIds}
-              chatRunning={activeChat?.state === 'running' || activeChat?.state === 'waiting'}
+              chatRunning={activeChatRunning}
+              gameEditStep={gameEditStep}
               workingDir={activeChat?.workingDir}
               artifacts={viewerArtifacts}
               openTabIds={openTabIds}
