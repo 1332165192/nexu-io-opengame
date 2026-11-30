@@ -43,7 +43,7 @@ import {
   useBlackFridayActive,
 } from '../campaignAttribution';
 import { useCheckoutReturnRefresh } from '../entitlementAttribution';
-import { trackMotion } from '../tracking';
+import { send as sendMotionReport } from '../reporting';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
 import {
@@ -685,7 +685,7 @@ export function GameFeedStage({
   const handleBlackFridayClick = useCallback((event: ReactMouseEvent<HTMLAnchorElement>) => {
     const clickedEntryId = bfEntryId;
     markCheckoutReturn(clickedEntryId);
-    void trackMotion('ui_click', {
+    sendMotionReport('ui_click', {
       page_name: 'creative_studio',
       area: 'campaign_banner',
       element: 'claim_offer',
