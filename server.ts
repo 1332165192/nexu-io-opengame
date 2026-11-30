@@ -36,6 +36,7 @@ import { createReadStream } from 'node:fs';
 import { access, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { repairSnapshotFont } from './shared/export-font-repair.ts';
 import { diagnoseFailedRender, exportLintErrors } from './shared/export-lint-diagnostics.ts';
 import { WorkspaceStore, Conflict, createBlankProject, validateProjectTitle, interruptedExport, trackExportResult } from './workspace.ts';
 import type { ExportJob } from './workspace.ts';
@@ -87,7 +88,7 @@ import { scenarioHttp } from './gateway/scenario-http.ts';
 import { designHttp } from './design-projects.ts';
 
 const sharedStore = new WorkspaceStore();
-export type Service = { trackingHosts?: Map<string, { host: HostContext; createdAt: number }>; diagnostics?: { running: boolean; lastExport: number; events: number; window: number }; studio?: Studio; runtimeRoot?: string; nativeRoot?: string; ffmpeg?: boolean; ffmpegPromise?: Promise<boolean>; poller?: AdaptivePoller; switching?: boolean; studioPort?: number; browser?: WorkspaceBrowser; editorToken?: string; ensureStudio?: (projectId?: string) => Promise<Studio>; launchStudio?: (directory: string, port: number) => Promise<Studio>; phase1?: Phase1Service; phase1Mutation?: Promise<void>; tracking?: OmTracking; localGamePreview?: (id: string, search?: string) => string };
+export type Service = { trackingHosts?: Map<string, { host: HostContext; createdAt: number }>; diagnostics?: { running: boolean; lastExport: number; events: number; window: number }; studio?: Studio; runtimeRoot?: string; nativeRoot?: string; ffmpeg?: boolean; ffmpegPromise?: Promise<boolean>; poller?: Pick<AdaptivePoller, 'nudge'>; switching?: boolean; studioPort?: number; browser?: WorkspaceBrowser; editorToken?: string; ensureStudio?: (projectId?: string) => Promise<Studio>; launchStudio?: (directory: string, port: number) => Promise<Studio>; phase1?: Phase1Service; phase1Mutation?: Promise<void>; tracking?: OmTracking; localGamePreview?: (id: string, search?: string) => string };
 const service: Service = {};
 const working = new Set<string>();
 const runningExports = new Map<string, AbortController>();
@@ -185,7 +186,11 @@ export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tra
     });
     const directory = store.snapshotDirectory(job.id);
     await stage('checking');
-    const lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
+    let lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
+    if (lint.exitCode && Array.isArray(lint.result?.findings)
+      && await repairSnapshotFont(runtimeRoot, directory, lint.result.findings).catch(() => false)) {
+      lint = await inspectProject(runtimeRoot, directory, 'lint', control.signal);
+    }
     if (lint.exitCode) {
       const findings = lint.result?.findings?.filter((entry: { severity: string }) => entry.severity === 'error');
       if (job.phase1 && findings) lintFindings = exportLintErrors(directory, findings);
@@ -1047,12 +1052,13 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         }
       }
       const saBrowser = url.pathname.match(/^\/api\/super-agent\/chats\/([^/]+)\/browser\/([a-z0-9-]{1,80})(?:\/(events|command|resize|input|inspect|screenshot|console))?$/);
-      if (saBrowser) {
-        const [, chatId, tabId, action] = saBrowser;
-        await superAgent.get(chatId);
+      const saPreviewBrowser = saBrowser ? null : url.pathname.match(/^\/api\/super-agent\/browser\/([a-z0-9-]{1,80})\/([a-z0-9-]{1,80})(?:\/(events|command|resize|input|inspect|screenshot|console))?$/);
+      if (saBrowser || saPreviewBrowser) {
+        const [, sessionKey, tabId, action] = (saBrowser ?? saPreviewBrowser)!;
+        if (saBrowser) await superAgent.get(sessionKey);
         if (!context.runtimeRoot) throw new Error('浏览器服务尚未就绪');
         const browser = context.browser ??= new WorkspaceBrowser(context.runtimeRoot);
-        const browserSession = `sa-${chatId}`;
+        const browserSession = saBrowser ? `sa-${sessionKey}` : `sa-preview-${sessionKey}`;
         if (!action && req.method === 'POST') {
           const data = await input(req);
           return json(res, 200, (await browser.open(browserSession, tabId, data.url, { width: data.width, height: data.height, dpr: data.dpr })).state);
@@ -1096,6 +1102,29 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           return;
         }
         return json(res, 405, { error: 'Unsupported Super Agent annotation request' });
+      }
+      const saPreviewAnnotations = url.pathname.match(/^\/api\/super-agent\/preview-annotations\/([a-z0-9-]{1,80})(?:\/([a-z0-9-]{1,80}\.png))?$/);
+      if (saPreviewAnnotations) {
+        const [, sessionId, filename] = saPreviewAnnotations;
+        if (!filename && req.method === 'POST') {
+          const data = await input(req, 12 * 1024 * 1024);
+          const rawUrl = typeof data.dataUrl === 'string' ? data.dataUrl : '';
+          const matched = /^data:image\/png;base64,([a-z0-9+/=]+)$/i.exec(rawUrl);
+          if (!matched) throw new Error('无效标注截图格式');
+          const saved = await superAgent.savePreviewAnnotationImage(sessionId, Buffer.from(matched[1], 'base64'));
+          return json(res, 200, {
+            id: saved.id,
+            screenshotUrl: `/motion-api/super-agent/preview-annotations/${encodeURIComponent(sessionId)}/${saved.filename}`,
+            screenshotPath: saved.path,
+          });
+        }
+        if (filename && req.method === 'GET') {
+          const buf = await superAgent.readPreviewAnnotationImage(sessionId, filename);
+          res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600' });
+          res.end(buf);
+          return;
+        }
+        return json(res, 405, { error: 'Unsupported Super Agent preview annotation request' });
       }
       const saPreviewSnapshot = url.pathname.match(/^\/api\/super-agent\/chats\/([^/]+)\/preview-snapshot$/);
       if (saPreviewSnapshot) {
@@ -1264,7 +1293,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const root = context.nativeRoot ?? pluginRoot;
       const directory = (store.workspaceStore ?? store).directory;
       const force = url.searchParams.get('force') === '1' || url.searchParams.get('force') === 'true';
-      return json(res, 200, await checkSourceUpdate({ repoRoot: root, dataDirectory: directory, force, automatic: false }));
+      const automatic = url.searchParams.get('automatic') === '1' || url.searchParams.get('automatic') === 'true';
+      return json(res, 200, await checkSourceUpdate({ repoRoot: root, dataDirectory: directory, force, automatic }));
     }
     if (motionRequest && url.pathname === '/api/update/apply' && req.method === 'POST') {
       if (req.headers['sec-fetch-site'] === 'cross-site') return json(res, 403, { error: 'UPDATE_SCOPE_REJECTED' });
@@ -1869,6 +1899,18 @@ export async function startServer(store = sharedStore, port = Number(process.env
     phase1: () => ensurePhase1(store, context, origin),
     runtimeRoot,
   });
+  // A model, transcript or automation tick can wait on a remote service. Keep
+  // claiming exports independently so that an unrelated tick cannot starve them.
+  const renderPoller = new AdaptivePoller({
+    activeIntervalMs: 500,
+    idleIntervalsMs: [1500, 3500, 5000],
+    unref: true,
+    run: async () => {
+      await renderNext(store, runtimeRoot, context.tracking);
+      return runningExports.size > 0;
+    },
+    onError: error => console.error('Export queue could not be processed', error),
+  });
   const poller = new AdaptivePoller({
     activeIntervalMs: 500,
     idleIntervalsMs: [1500, 3500, 5000],
@@ -1876,7 +1918,6 @@ export async function startServer(store = sharedStore, port = Number(process.env
     run: async () => {
       let triggeredCount = 0;
       await Promise.allSettled([
-        renderNext(store, runtimeRoot, context.tracking).catch(error => console.error(error.message)),
         gateway.tick().catch(() => console.error('Model gateway queue could not be processed')),
         transcriptsFor(store).tick().catch(() => console.error('Transcription queue could not be processed')),
         (async () => {
@@ -1889,7 +1930,8 @@ export async function startServer(store = sharedStore, port = Number(process.env
       return working.size > 0 || runningExports.size > 0 || gateway.active.size > 0 || triggeredCount > 0;
     },
   });
-  context.poller = poller;
+  context.poller = { nudge() { renderPoller.nudge(); poller.nudge(); } };
+  renderPoller.start();
   poller.start();
 
   const rootDir = (store.workspaceStore ?? store).directory;
@@ -1924,6 +1966,7 @@ export async function startServer(store = sharedStore, port = Number(process.env
       };
     },
     close: async () => {
+      renderPoller.stop();
       poller.stop();
       if (warmupTimer) {
         clearTimeout(warmupTimer);

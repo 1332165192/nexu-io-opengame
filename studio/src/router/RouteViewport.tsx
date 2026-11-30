@@ -509,13 +509,19 @@ export function RouteViewport({
                 !gameStudioActive && mode === null,
               );
             }}
-            onChatIdChange={(chat, replace) =>
+            onChatIdChange={(chat, replace, mode) =>
               navigatePage(
                 {
                   superAgent: true,
                   superAgentChat: chat,
-                  superAgentMode: chat ? null : (gameStudioActive ? null : page.superAgentMode ?? null),
-                  superAgentDesignModule: chat ? null : (gameStudioActive ? null : (page.superAgentMode === 'design' ? page.superAgentDesignModule ?? null : null)),
+                  superAgentMode: chat
+                    ? null
+                    : (mode !== undefined ? mode : (gameStudioActive ? null : page.superAgentMode ?? null)),
+                  superAgentDesignModule: chat
+                    ? null
+                    : (mode !== undefined
+                      ? null
+                      : (gameStudioActive ? null : (page.superAgentMode === 'design' ? page.superAgentDesignModule ?? null : null))),
                   templates: false,
                 },
                 replace,

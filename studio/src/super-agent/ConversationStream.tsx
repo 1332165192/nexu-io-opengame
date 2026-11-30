@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import { designRoutes, findDesignScenario, isDesignScenario } from '../../../shared/design-project';
 import { designClient } from '../design/designClient';
@@ -76,7 +76,7 @@ import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
 import { compactDirLabel, isInternalManagedStorageDir } from './ChangedFilesTree';
 import type { AccountHandoffResume } from './useAccountHandoff';
-import { ApprovalCard, countConversationTurns, ExecutionTimeline, type SuperAgentTurnFeedbackSubmit } from './ExecutionTimeline';
+import { ApprovalCard, ExecutionTimeline, type SuperAgentTurnFeedbackSubmit } from './ExecutionTimeline';
 import {
   ResourceThumbImage,
   resourceIcon,
@@ -108,8 +108,6 @@ import {
   type ModeComposerOptions,
 } from './ModeComposerControls';
 import { CreationHome } from './CreationHome';
-import { GamePublishThread, GamePublishTurnEntries, partitionPublishEntries } from './gamePublish/GamePublishThread';
-import { gamePublishActions, useGamePublishThread, usePublishForChat } from './gamePublish/gamePublishStore';
 
 export function resolveCreationModeEntry(
   mode: SuperAgentCreationModeId | null,
@@ -250,6 +248,11 @@ export function ConversationStream({
   onChangeRequestedMode,
   onPlayGame,
   onDeployGame,
+  onRemixGame,
+  latestRemixedGame = null,
+  onSurpriseMe,
+  onPreloadGameFeed,
+  surprisePreviewCovers,
   onRetryLoad,
   onOpenSidebar,
   onToggleViewer,
@@ -325,6 +328,11 @@ export function ConversationStream({
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
   onPlayGame?: (game: GameCard) => void;
   onDeployGame?: (game: GameCard) => void;
+  onRemixGame?: (game: GameCard) => void | Promise<GameCard | null | void>;
+  latestRemixedGame?: GameCard | null;
+  onSurpriseMe?: () => void;
+  onPreloadGameFeed?: () => void;
+  surprisePreviewCovers?: string[];
   onRetryLoad: () => void;
   onOpenSidebar: () => void;
   onToggleViewer: () => void;
@@ -387,13 +395,6 @@ export function ConversationStream({
   onError: (message: string) => void;
 }) {
   const { t, locale } = useI18n();
-  // Publish activity counts as conversation: show it instead of the welcome page.
-  const publishEntries = useGamePublishThread(chat?.id);
-  const activePublish = usePublishForChat(chat?.id);
-  const handleOpenPublishPanel = useCallback((artifactId: string) => {
-    onOpenArtifactId(artifactId);
-    gamePublishActions.reopen(artifactId);
-  }, [onOpenArtifactId]);
   const [text, setText] = useState('');
   const [segments, setSegments] = useState<SuperAgentPromptSegment[]>([]);
   const [inlineMentions, setInlineMentions] = useState<SuperAgentResourceAttachment[]>([]);
@@ -436,24 +437,6 @@ export function ConversationStream({
     contextTags?: SuperAgentContextTag[];
     startedAt: number;
   } | null>(null);
-  const turnCount = useMemo(() => {
-    const baseMessages = chat?.messages ?? [];
-    const hasOptimisticNewTurn = Boolean(
-      pendingSubmission && (
-        baseMessages.length === 0
-        || baseMessages[baseMessages.length - 1]?.role !== 'user'
-        || baseMessages[baseMessages.length - 1]?.text.trim() !== pendingSubmission.text.trim()
-      ),
-    );
-    return countConversationTurns(baseMessages) + (hasOptimisticNewTurn ? 1 : 0);
-  }, [chat?.messages, pendingSubmission]);
-  useLayoutEffect(() => {
-    gamePublishActions.syncChatTurnCount(chat?.id, turnCount);
-  }, [chat?.id, turnCount]);
-  const { byTurn: publishEntriesByTurn, tail: tailPublishEntries } = useMemo(
-    () => partitionPublishEntries(publishEntries, turnCount),
-    [publishEntries, turnCount],
-  );
   const [previewingChipKey, setPreviewingChipKey] = useState<string | null>(null);
   const mediaModelsRef = useRef<Model[]>([]);
   const mediaRoutesRef = useRef<GatewayStatus['routes']>({});
@@ -538,11 +521,11 @@ export function ConversationStream({
     composerRef.current?.setPlainText(draftSeed.text);
     pendingHiddenInstructionsRef.current = draftSeed.hiddenInstructions?.trim() || undefined;
     pendingContextTagsRef.current = draftSeed.contextTags?.length ? draftSeed.contextTags : undefined;
+    setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
     if (draftSeed.mode && !chat?.messages.length) {
       enterMode(draftSeed.mode, draftSeed.designModule);
     } else if (!draftSeed.mode) {
       setActiveModeId(null);
-      setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
     }
     requestAnimationFrame(() => composerRef.current?.focus());
   }, [draftSeed, chat?.messages.length, enterMode]);
@@ -758,9 +741,9 @@ export function ConversationStream({
 
   useEffect(() => {
     if (homeVisit !== previousHomeVisit.current) {
-      // A starter card can change the mode without changing the home URL.
-      setActiveModeId(null);
+      // Top-nav Super Agent visits reset in-component mode/template state to the requested route mode (defaulting to game).
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
+      enterMode(requestedMode ?? 'game', requestedDesignModule);
     } else if (requestedMode && !chat?.messages.length) {
       enterMode(requestedMode, requestedDesignModule);
     } else if (!requestedMode && previousRequestedMode.current && !chat?.id && !draftSeed?.mode) {
@@ -1521,7 +1504,7 @@ export function ConversationStream({
   };
 
   const hasModeLanding = Boolean(activeMode && !chat?.messages.length && !pendingSubmission && !loading && !loadFailed);
-  const hasGameLanding = activeMode?.id === 'game' && hasModeLanding && publishEntries.length === 0;
+  const hasGameLanding = activeMode?.id === 'game' && hasModeLanding;
   const changeLandingOptions = (patch: Partial<ModeComposerOptions>) => {
     const hasRemix = Boolean(modeOptionsRef.current.gameTemplate);
     updateModeOptions(patch);
@@ -1564,9 +1547,8 @@ export function ConversationStream({
   const artifactCount = chat?.artifacts.length ?? 0;
 
 
-  // Mode options bar: above the composer for most modes, inside the composer toolbar for Game Studio.
-  // The Game Studio hero (landing page only) puts its options inside the composer toolbar.
-  const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission && !publishEntries.length;
+  // Mode options bar sits above the composer for every active creation mode (including Game Studio landing).
+  const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission;
   // Inside a Game Studio conversation the composer stays plain (attach, agent, send): the game's options
   // were picked on the landing page and still travel with each message.
   const gameConversation = activeMode?.id === 'game' && !gameHeroOnScreen;
@@ -1835,7 +1817,7 @@ export function ConversationStream({
           })();
           return (
           <div key={displayChat?.id ?? (activeMode?.id ?? 'welcome')} className="om-sa-stream-transition">
-            {!displayChat?.messages.length && !publishEntries.length ? (
+            {!displayChat?.messages.length ? (
               activeMode ? (
             <ModeResourceShowcase
               active={active}
@@ -1847,6 +1829,11 @@ export function ConversationStream({
               onToggleAttachment={toggleResourceAttachment}
               onPlayGame={onPlayGame}
               onDeployGame={onDeployGame}
+              onRemixGame={onRemixGame}
+              latestRemixedGame={latestRemixedGame}
+              onSurpriseMe={onSurpriseMe}
+              onPreloadGameFeed={onPreloadGameFeed}
+              surprisePreviewCovers={surprisePreviewCovers}
               composer={activeMode.id === 'coding'
                 ? <div className="om-sa-composer-placement" ref={mountComposer} />
                 : <DockableModeComposer ref={dockRef} scrollRef={listRef} mountEditor={mountComposer}
@@ -1909,27 +1896,8 @@ export function ConversationStream({
             onOpenInBrandKit={onOpenInBrandKit}
             onApprove={onApprove}
             onContinue={() => void onSend(t('Continue from where you stopped and finish the task.'))}
-            renderTurnFooter={turnIndex => {
-              const anchored = publishEntriesByTurn.get(turnIndex);
-              if (!anchored?.length) return null;
-              return (
-                <GamePublishTurnEntries
-                  entries={anchored}
-                  activeInline={Boolean(activePublish)}
-                  onOpenPanel={handleOpenPublishPanel}
-                  onNotify={onNotify}
-                />
-              );
-            }}
           />
           )}
-          <GamePublishThread
-            chatId={chat?.id}
-            messages={displayChat?.messages}
-            entries={tailPublishEntries}
-            onOpenPanel={handleOpenPublishPanel}
-            onNotify={onNotify}
-          />
           </>
             )}
           </div>
@@ -2081,8 +2049,8 @@ export function ConversationStream({
           </div>
         )}
 
-        {/* Game Studio options live inside the composer's toolbar (see below); other modes keep the top bar. */}
-        {activeMode && activeMode.id !== 'game' && modeTopBar}
+        {/* Mode-specific options sit above the composer across all active creation modes. */}
+        {activeMode && !gameConversation && modeTopBar}
 
         <div
           ref={composerShellRef}
@@ -2466,8 +2434,6 @@ export function ConversationStream({
                   />
                 </span>
               )}
-
-              {gameHeroOnScreen && modeTopBar}
 
               {activeMode && !gameConversation && (
                 <ModeComposerControls

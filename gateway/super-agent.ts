@@ -253,7 +253,7 @@ You have access to every capability across OpenMotion:
    - Call openmotion_present_artifact(kind="motion-project", projectId=...) (or openmotion_open_preview) to display the live Motion Editor in the Artifact Viewer.
 4. Images, Cinema Videos, Music, Sound Effects & Voiceovers (Media Models & Assets):
    - Discover configured models and provider availability with openmotion_asset_models(modality=...) or openmotion_media_use(action="inspect", modality=...). Pass modality ("image", "video", or "audio") when checking setup for a specific asset type so an image-only provider does not hide a missing audio/video handoff.
-   - Check provider availability and mediaEntitlement before generating. When no fitting provider is usable for a planned modality (signed out with no API key, Free/Go mediaEntitlement "not-included", or rejected key) — including Game Studio multimodal-first builds unless the user explicitly requested pure-code output — you MUST call openmotion_open_preview with the returned modality-scoped settingsHandoff (target="providers", entry=...) so Studio renders an inline sign-in/upgrade action card directly in the chat (and present upgrade.url if returned for Free/Go, explicitly informing signed-in Free/Go users that multimodal generation requires subscribing to OpenDesign Plus), explain concisely, and ask the user to reply once done (then re-check with refreshAccount=true; in Game Studio also offer building a code-placeholder prototype first). Do not pre-block Plus+ accounts on cached hasBalance; if a generation fails with low balance ("balance is too low" / insufficient_balance), stop without retrying, call openmotion_open_preview(target="providers", entry="agent_media_balance_low"), and ask the user to top up and reply to resume.
+   - Check provider availability and mediaEntitlement before generating. When no fitting provider is usable for a planned modality (signed out with no API key, Free/Go mediaEntitlement "not-included", or rejected key) — including Game Studio multimodal-first builds unless the user explicitly requested pure-code output — you MUST call openmotion_open_preview with the returned modality-scoped settingsHandoff (target="providers", entry=...) so Studio renders an inline sign-in/upgrade action card directly in the chat (and present upgrade.url if returned for Free/Go, explicitly informing signed-in Free/Go users that multimodal generation requires subscribing to OpenDesign Plus), explain concisely, and ask the user to reply once done (then re-check with refreshAccount=true; do not proactively offer or fall back to code-placeholder assets to bypass official multimodal generation unless the user explicitly declines generation or requests pure-code output). Do not pre-block Plus+ accounts on cached hasBalance; if a generation fails with low balance ("balance is too low" / insufficient_balance), stop without retrying, call openmotion_open_preview(target="providers", entry="agent_media_balance_low"), and ask the user to top up and reply to resume.
    - Generate reusable assets with openmotion_assets_use(action="generate") (Studio manages multimodal generation consent automatically according to the user's workspace setting—running directly by default or prompting via its built-in approval card when manual confirmation is enabled—so skip redundant text spend-consent prompts inside Studio when the asset plan is already clear). Each openmotion_assets_use(action="status", jobId=...) call waits up to ~55s automatically; call action="status" again in sequence until job.state is "completed" or "failed". NEVER call schedule, timers, or shell sleep, and NEVER end your turn while a generation job is still queued or running. Inspect with action="read", import external files with openmotion_import_assets, or adopt into compositions with openmotion_assets_use(action="import_to_project"), and present with openmotion_present_artifact(kind="asset", assetId=..., versionId=...).
    - Never invent completed assets from queued jobs and never automatically resubmit failed paid generations.
 5. Multi-Step Workflows, Batch Content Optimization, Triggers & Captions:
@@ -295,7 +295,7 @@ Use the registered OpenMotion MCP tools (mcp__openmotion__*) and injected <openm
    - When a Motion project ("motion-project") is already attached or open in the conversation, edit/trim/refine it in place with openmotion_edit_project instead of creating a duplicate project. Otherwise create editable film projects with openmotion_create_project, edit HTML/CSS/GSAP timelines with openmotion_edit_project, open preview with openmotion_open_preview, manage versions/archives, and optionally queue MP4 exports with openmotion_export_request.
 4. Images, Cinema Videos, Music, Sound Effects & Voiceovers:
    - Inspect configured models and provider availability with openmotion_media_use(action="inspect", modality=...) or openmotion_asset_models(modality=...). Pass modality ("image", "video", or "audio") when checking setup for a specific asset type so an image-only provider does not hide a missing audio/video handoff.
-   - Check provider availability and mediaEntitlement before generating. When no fitting provider is usable for a planned modality (signed out with no API key, Free/Go mediaEntitlement "not-included", or rejected key) — including Game Studio multimodal-first builds unless the user explicitly requested pure-code output — you MUST call openmotion_open_preview with the returned modality-scoped settingsHandoff (target="providers", entry=...) so Studio renders an inline sign-in/upgrade action card in the chat (and present upgrade.url if returned for Free/Go, explicitly informing signed-in Free/Go users that multimodal generation requires subscribing to OpenDesign Plus), explain concisely, and ask the user to reply once done (then re-check with refreshAccount=true; in Game Studio also offer building a code-placeholder prototype first). Do not pre-block Plus+ accounts on cached hasBalance; if a generation fails with low balance ("balance is too low" / insufficient_balance), stop without retrying, call openmotion_open_preview(target="providers", entry="agent_media_balance_low"), and ask the user to top up and reply to resume.
+   - Check provider availability and mediaEntitlement before generating. When no fitting provider is usable for a planned modality (signed out with no API key, Free/Go mediaEntitlement "not-included", or rejected key) — including Game Studio multimodal-first builds unless the user explicitly requested pure-code output — you MUST call openmotion_open_preview with the returned modality-scoped settingsHandoff (target="providers", entry=...) so Studio renders an inline sign-in/upgrade action card in the chat (and present upgrade.url if returned for Free/Go, explicitly informing signed-in Free/Go users that multimodal generation requires subscribing to OpenDesign Plus), explain concisely, and ask the user to reply once done (then re-check with refreshAccount=true; do not proactively offer or fall back to code-placeholder assets to bypass official multimodal generation unless the user explicitly declines generation or requests pure-code output). Do not pre-block Plus+ accounts on cached hasBalance; if a generation fails with low balance ("balance is too low" / insufficient_balance), stop without retrying, call openmotion_open_preview(target="providers", entry="agent_media_balance_low"), and ask the user to top up and reply to resume.
    - Generate reusable assets with openmotion_assets_use(action="generate") (Studio manages multimodal generation consent automatically according to the user's workspace setting—running directly by default or prompting via its built-in approval card when manual confirmation is enabled—so skip redundant text spend-consent prompts inside Studio when the asset plan is already clear). Each openmotion_assets_use(action="status", jobId=...) call waits up to ~55s automatically; call action="status" again in sequence until job.state is "completed" or "failed" (NEVER call schedule, timers, or shell sleep, and NEVER end your turn while queued or running). Inspect with action="read" and present with openmotion_present_artifact(kind="asset", assetId=..., versionId=...).
    - Never invent completed assets from queued jobs and never automatically resubmit failed paid generations.
 5. Workflows, Batch Content Optimization, Triggers, Captions & Brand Kits:
@@ -787,26 +787,48 @@ export function extractLocalDevServerUrl(text: string, ownOrigin?: string): stri
 }
 
 const ANNOTATION_FILENAME_RE = /^[a-z0-9-]{1,80}\.png$/;
+const PREVIEW_SESSION_ID_RE = /^[a-z0-9-]{1,80}$/;
+const PREVIEW_ANNOTATION_REL_RE = /^preview-[a-z0-9-]{1,80}[\\/]annotations[\\/][a-z0-9-]{1,80}\.png$/;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-function sanitizeAnnotationScreenshotPath(rawPath: unknown, allowedDir?: string): string | undefined {
+function sanitizeAnnotationScreenshotPath(rawPath: unknown, allowedDir?: string | readonly string[]): string | undefined {
   if (typeof rawPath !== 'string') return undefined;
   const trimmed = rawPath.trim();
   if (!trimmed || trimmed.includes('\0')) return undefined;
   const base = path.basename(trimmed);
   if (!ANNOTATION_FILENAME_RE.test(base)) return undefined;
   if (allowedDir) {
-    const resolvedDir = path.resolve(allowedDir);
     const resolvedTarget = path.resolve(trimmed);
-    if (resolvedTarget !== path.join(resolvedDir, base)) return undefined;
-    return resolvedTarget;
+    const dirs = Array.isArray(allowedDir) ? allowedDir : [allowedDir];
+    const matched = dirs.some(dir => resolvedTarget === path.join(path.resolve(dir), base));
+    return matched ? resolvedTarget : undefined;
   }
   if (trimmed.split(/[\\/]+/).includes('..')) return undefined;
   return trimmed;
 }
 
+export function collectAllowedAnnotationDirs(
+  scratchCwd: string,
+  annotations: readonly SuperAgentResourceAttachment[],
+): string[] {
+  const workRoot = path.resolve(path.dirname(scratchCwd));
+  const allowedDirs = [path.join(scratchCwd, 'annotations')];
+  for (const item of annotations) {
+    const candidate = item.annotation?.screenshotPath;
+    if (typeof candidate !== 'string' || !candidate.trim()) continue;
+    const resolvedCandidate = path.resolve(candidate);
+    const rel = path.relative(workRoot, resolvedCandidate);
+    if (PREVIEW_ANNOTATION_REL_RE.test(rel)) {
+      const dir = path.dirname(resolvedCandidate);
+      if (!allowedDirs.includes(dir)) allowedDirs.push(dir);
+    }
+  }
+  return allowedDirs;
+}
+
 export function formatBrowserAnnotationsContext(
   annotations: SuperAgentResourceAttachment[],
-  allowedAnnotationsDir?: string,
+  allowedAnnotationsDir?: string | readonly string[],
 ): string {
   const entries = annotations
     .filter(item => item.kind === 'browser-annotation' && item.annotation)
@@ -1715,10 +1737,8 @@ export class SuperAgentConversations {
     if (workDir) await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 
-  async saveAnnotationImage(chatId: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
-    await this.get(chatId);
-    const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    if (pngBuffer.length < 8 || !pngBuffer.subarray(0, 8).equals(sig)) {
+  private async writeValidatedAnnotationPng(relativeDir: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
+    if (pngBuffer.length < 8 || !pngBuffer.subarray(0, 8).equals(PNG_SIGNATURE)) {
       throw new Error('Invalid PNG image payload');
     }
     if (pngBuffer.length > 8 * 1024 * 1024) {
@@ -1726,19 +1746,44 @@ export class SuperAgentConversations {
     }
     const id = randomUUID().toLowerCase();
     const filename = `${id}.png`;
-    const dir = await this.store.safePath(`work/${chatId}/annotations`, this.root);
+    const dir = await this.store.safePath(relativeDir, this.root);
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    const filePath = await this.store.safePath(`work/${chatId}/annotations/${filename}`, this.root);
+    const filePath = await this.store.safePath(`${relativeDir}/${filename}`, this.root);
     await writeFile(filePath, pngBuffer, { mode: 0o600 });
     return { id, filename, path: filePath };
   }
 
+  async saveAnnotationImage(chatId: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
+    await this.get(chatId);
+    return this.writeValidatedAnnotationPng(`work/${chatId}/annotations`, pngBuffer);
+  }
+
   async readAnnotationImage(chatId: string, filename: string): Promise<Buffer> {
     await this.get(chatId);
-    if (!/^[a-z0-9-]{1,80}\.png$/.test(filename)) {
+    if (!ANNOTATION_FILENAME_RE.test(filename)) {
       throw new Error('Invalid annotation filename');
     }
     const filePath = await this.store.safePath(`work/${chatId}/annotations/${filename}`, this.root);
+    return readFile(filePath);
+  }
+
+  /** Save a PNG annotation or screenshot captured in a standalone preview session before a chat exists. */
+  async savePreviewAnnotationImage(sessionId: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
+    if (!PREVIEW_SESSION_ID_RE.test(sessionId)) {
+      throw new Error('Invalid preview session id');
+    }
+    return this.writeValidatedAnnotationPng(`work/preview-${sessionId}/annotations`, pngBuffer);
+  }
+
+  /** Read a previously saved standalone preview annotation PNG by session id and filename. */
+  async readPreviewAnnotationImage(sessionId: string, filename: string): Promise<Buffer> {
+    if (!PREVIEW_SESSION_ID_RE.test(sessionId)) {
+      throw new Error('Invalid preview session id');
+    }
+    if (!ANNOTATION_FILENAME_RE.test(filename)) {
+      throw new Error('Invalid annotation filename');
+    }
+    const filePath = await this.store.safePath(`work/preview-${sessionId}/annotations/${filename}`, this.root);
     return readFile(filePath);
   }
 
@@ -2980,7 +3025,8 @@ export class SuperAgentConversations {
     if (referencedChatsBlock) {
       blocks.push(referencedChatsBlock);
     }
-    const annotationBlock = formatBrowserAnnotationsContext(browserAnnotations, path.join(scratchCwd, 'annotations'));
+    const allowedAnnotationDirs = collectAllowedAnnotationDirs(scratchCwd, browserAnnotations);
+    const annotationBlock = formatBrowserAnnotationsContext(browserAnnotations, allowedAnnotationDirs);
     if (annotationBlock) {
       blocks.push(annotationBlock);
     }

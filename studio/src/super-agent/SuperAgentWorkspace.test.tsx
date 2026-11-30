@@ -18,6 +18,7 @@ import { ExecutionTimeline, formatElapsedDuration, SuperAgentLiveProgressDock } 
 import { SimpleMarkdown } from './SimpleMarkdown';
 import { DEFAULT_MODE_COMPOSER_OPTIONS, getModeComposerPlaceholder } from './ModeComposerControls';
 import { SUPER_AGENT_MODES } from './ModeResourceShowcase';
+import { ConversationStream } from './ConversationStream';
 import { ArtifactBrowserPane } from './ArtifactBrowserPane';
 import { resetGamePublishStore } from './gamePublish/gamePublishStore';
 import { clearSuperAgentCache, peekCachedSuperAgentChat } from './superAgentClient';
@@ -31,7 +32,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock('../motion/WebBrowser', async () => {
   const React = await import('react');
   const WebBrowser = React.forwardRef(function MockWebBrowser(
-    { url, onState }: { url: string; onState?: (state: any) => void },
+    { url, endpoint, onState }: { url: string; endpoint?: string; onState?: (state: any) => void },
     ref: React.ForwardedRef<any>,
   ) {
     const imgRef = React.useRef<HTMLImageElement>(null);
@@ -91,7 +92,7 @@ vi.mock('../motion/WebBrowser', async () => {
       clearConsole: async () => undefined,
     }));
     return (
-      <div data-testid="mock-web-browser">
+      <div data-testid="mock-web-browser" data-endpoint={endpoint ?? ''}>
         <img ref={imgRef} alt={url} />
         {url}
       </div>
@@ -1825,11 +1826,16 @@ it('opens clickable Markdown files and web links from Reasoning & Assistant in r
   expect(container.querySelector('.om-sa-deliverables')).toBeNull();
   expect(patchBodies.some(b => Boolean(b.addArtifact))).toBe(false);
 
-  // Click web Markdown link directly in Assistant message -> opens in right Viewer
+  // Click web Markdown link directly in Assistant message -> opens in right Viewer locally without mutating chat artifacts
   const assistantLink = container.querySelector<HTMLAnchorElement>('.om-sa-assistant-content a[href="https://example.com/guide"]')!;
   await act(async () => assistantLink.click());
   await flush();
-  expect(patchBodies.some(b => b.addArtifact?.kind === 'web' && b.addArtifact?.url === 'https://example.com/guide')).toBe(true);
+  await vi.waitFor(async () => {
+    await flush();
+    expect(container.querySelector('[data-testid="mock-web-browser"]')?.textContent).toContain('https://example.com/guide');
+  }, { timeout: 5000 });
+  expect(patchBodies.some(b => Boolean(b.addArtifact))).toBe(false);
+  expect(container.querySelector('.om-sa-deliverables')).toBeNull();
 });
 
 it('enters pure Coding mode from Explore more and renders sidebar/header intent icons', async () => {
@@ -2224,53 +2230,18 @@ async function openDouyinPublishPanel(lookup: 'linked' | 'empty' | 'failed', loo
   return { render, panel, chatPath, linkedChat, onChatIdChange, lookupChat, loadLinkedChat, postToChat };
 }
 
-it('routes Douyin publishing to the original game conversation before queuing the AppID guide', async () => {
-  const { render, panel, chatPath, linkedChat, onChatIdChange, lookupChat, loadLinkedChat, postToChat } = await openDouyinPublishPanel('linked');
-  expect(lookupChat).toHaveBeenCalledTimes(1);
-  expect(loadLinkedChat).toHaveBeenCalled();
-  expect(onChatIdChange).toHaveBeenCalledExactlyOnceWith(linkedChat.id);
-  expect(postToChat).not.toHaveBeenCalled();
-
-  await render(linkedChat.id);
-  await vi.waitFor(() => {
-    expect(container.querySelector('.om-sa-stream-title')?.textContent).toBe(linkedChat.title);
-    expect(panel()?.querySelector('h2')?.textContent).toBe('Douyin Mini Game');
-    expect(postToChat).toHaveBeenCalledExactlyOnceWith(`${chatPath}/${linkedChat.id}/turn`, expect.objectContaining({
-      text: 'Publish “Sling Castle” to Douyin Mini Game',
-      hiddenInstructions: expect.stringContaining('Get a Mini Game AppID'),
-      followUpBehavior: 'queue',
-    }));
-  });
-});
-
-it.each(['empty', 'failed'] as const)('keeps Douyin publishing in the panel for a %s conversation lookup', async lookup => {
-  const { panel, onChatIdChange, lookupChat, loadLinkedChat, postToChat } = await openDouyinPublishPanel(lookup);
-  expect(lookupChat).toHaveBeenCalledTimes(1);
+it('completes Douyin Mini Game publishing directly inside the right-hand panel without switching chats or posting turns', async () => {
+  const { panel, onChatIdChange, lookupChat, loadLinkedChat, postToChat } = await openDouyinPublishPanel('linked');
+  expect(lookupChat).not.toHaveBeenCalled();
   expect(loadLinkedChat).not.toHaveBeenCalled();
+  expect(onChatIdChange).not.toHaveBeenCalled();
+  expect(postToChat).not.toHaveBeenCalled();
+  expect(panel()?.querySelector('h2')?.textContent).toBe('Douyin Mini Game');
   expect(panel()?.textContent).toContain('Get a Mini Game AppID');
-  if (lookup === 'failed') {
-    expect(document.body.textContent).toContain('Could not load the game’s conversation. Continue in the publish panel.');
-    expect(document.body.textContent).not.toContain('Lookup service unavailable');
-  }
-  const done = [...panel()!.querySelectorAll('button')].find(button => button.textContent === 'Done');
-  expect(done).toBeTruthy();
-  await act(async () => done!.click());
+  const nextStep = [...panel()!.querySelectorAll('button')].find(button => button.textContent === 'Next step');
+  expect(nextStep).toBeTruthy();
+  await act(async () => nextStep!.click());
   expect(panel()?.textContent).toContain('I uploaded it');
-  expect(onChatIdChange).not.toHaveBeenCalled();
-  expect(postToChat).not.toHaveBeenCalled();
-});
-
-it('ignores the Douyin conversation lookup if the publish panel closes while it is loading', async () => {
-  const lookup = Promise.withResolvers<void>();
-  const { panel, onChatIdChange, lookupChat, loadLinkedChat, postToChat } = await openDouyinPublishPanel('linked', lookup.promise);
-  expect(lookupChat).toHaveBeenCalledTimes(1);
-  const close = panel()!.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
-  expect(close).toBeTruthy();
-  await act(async () => close!.click());
-  await act(async () => lookup.resolve());
-  expect(panel()).toBeNull();
-  expect(loadLinkedChat).not.toHaveBeenCalled();
-  expect(onChatIdChange).not.toHaveBeenCalled();
   expect(postToChat).not.toHaveBeenCalled();
 });
 
@@ -2484,13 +2455,11 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(stage?.getAttribute('data-viewport')).toBe('desktop');
   expect(document.querySelector('.om-sa-device-menu')).toBeNull();
 
-  const viewModeBtn = viewer.querySelector('.om-sa-view-mode-trigger') as HTMLButtonElement;
-  expect(viewModeBtn).toBeTruthy();
-  await act(async () => viewModeBtn.click());
-  await flush();
-  const codeBtn = [...document.querySelectorAll('.om-sa-view-mode-popover button')].find(b => b.textContent?.trim() === 'Code') as HTMLButtonElement;
-  expect(codeBtn).toBeTruthy();
-  await act(async () => codeBtn.click());
+  // Game Studio mode uses a single-row header with direct Preview/Code/Publish tabs
+  expect(viewer.querySelector('.om-sa-viewer-tabs-bar')).toBeNull();
+  const codeTabBtn = viewer.querySelector('.om-sa-game-studio-tabs [role="tab"][data-tab-id="code"]') as HTMLButtonElement;
+  expect(codeTabBtn).toBeTruthy();
+  await act(async () => codeTabBtn.click());
   await vi.waitFor(async () => {
     await flush();
     expect(viewer.textContent).toContain('<canvas id="dodge"></canvas>');
@@ -2964,8 +2933,9 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(composer.textContent).toBe('');
 
     expect(topBar).toBeTruthy();
-    // The hero's genre figures pick the genre; the composer toolbar only shows a picked genre as a chip.
-    expect(topBar.closest('.om-sa-composer')).toBeTruthy();
+    // Mode-specific options sit above the composer box, while the bottom bar keeps attach, mode, model, settings, and send aligned.
+    expect(topBar.closest('.om-sa-composer')).toBeNull();
+    expect(topBar.nextElementSibling?.classList.contains('om-sa-composer')).toBe(true);
     expect(topBar.querySelector('.om-sa-game-genre-chip')).toBeNull();
     expect(topBar.textContent).not.toContain('Shooter');
     expect(topBar.textContent).toContain('Art style');
@@ -3565,7 +3535,7 @@ it('auto-opens and re-opens the right Artifact Viewer tab whenever a game artifa
 it.each([
   ['New task', '.om-sa-new-chat-btn'],
   ['the Super Agent sidebar title', 'button[aria-label="Super Agent · Back to home"]'],
-])('clicking %s resets to a clean draft without creating a persisted chat until submission', async (_label, selector) => {
+])('clicking %s resets to a clean Game mode draft without creating a persisted chat until submission', async (_label, selector) => {
   const onChatIdChange = vi.fn();
   const fetchSpy = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
 
@@ -3599,9 +3569,16 @@ it.each([
     ([input, init]) => String(input) === `${SUPER_AGENT_API}/chats` && init?.method === 'POST',
   );
   expect(createCalls).toHaveLength(0);
-  expect(onChatIdChange).toHaveBeenCalledWith(null);
-  expect(document.body.textContent).toContain('What would you like to create today?');
+  expect(onChatIdChange).toHaveBeenCalledWith(null, false, 'game');
+  expect(document.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
+  expect(document.querySelector('.om-sa-active-mode-pill .om-sa-mode-select .om-select-icon')).not.toBeNull();
+  expect(document.querySelector('.om-sa-active-mode-pill .om-sa-mode-select [data-select-arrow]')).not.toBeNull();
   expect(document.querySelector('.om-sa-viewer')).toBeNull();
+
+  // Clearing the active mode from the composer pill returns to the creation home.
+  await act(async () => document.querySelector<HTMLButtonElement>('.om-sa-chip-remove[aria-label="Clear mode"]')!.click());
+  await flush();
+  expect(document.body.textContent).toContain('What would you like to create today?');
 });
 
 it('renders persistent live progress dock, ticking step timers, and Continue recovery card for stopped or failed runs', async () => {
@@ -3886,7 +3863,13 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(viewer).toBeTruthy();
   expect(viewer?.textContent).toContain('The Little Prince: Star Journey');
   expect(viewer?.querySelector('.om-sa-publish-trigger')).toBeNull();
-  expect(viewer?.querySelector<HTMLInputElement>('input[aria-label="Artifact address bar"]')?.value).toBe('littleprince.dev');
+  const targetTrigger = viewer?.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  expect(targetTrigger?.textContent).toContain('The Little Prince: Star Journey');
+  await act(async () => targetTrigger.click());
+  await flush();
+  expect(document.querySelector<HTMLInputElement>('.om-sa-game-switcher-popover input[aria-label="Artifact address bar"]')?.value).toBe('littleprince.dev');
+  await act(async () => targetTrigger.click());
+  await flush();
   expect(chatCreateCalls).toBe(0);
 
   // Clicking "Remix" in the Artifact Viewer adds a template chip and editable prompt.
@@ -3961,18 +3944,18 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await flush();
 
   // Clicking a masonry card cover opens it directly in the viewer (with preconnect on focus)
-  const evensong = communityGames.find(game => game.id === 'community-evensong')!;
-  const evensongCover = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile-cover[aria-label="Try game: ${evensong.title}"]`)!;
-  expect(evensongCover.closest('.om-sa-game-tile')?.querySelector(`a[href="${evensong.external!.postUrl}"]`)).toBeNull();
-  const origin = new URL(evensong.external!.url).origin;
-  await act(async () => evensongCover.focus());
+  const sampleCommunity = communityGames.find(game => game.id === 'community-tennis-go-wild')!;
+  const communityCover = container.querySelector<HTMLButtonElement>(`.om-sa-game-tile-cover[aria-label="Try game: ${sampleCommunity.title}"]`)!;
+  expect(communityCover.closest('.om-sa-game-tile')?.querySelector(`a[href="${sampleCommunity.external!.postUrl}"]`)).toBeNull();
+  const origin = new URL(sampleCommunity.external!.url).origin;
+  await act(async () => communityCover.focus());
   expect(document.head.querySelector(`link[rel="preconnect"][href="${origin}"]`)).toBeTruthy();
 
-  await act(async () => evensongCover.click());
-  const gameFrame = () => container.querySelector<HTMLIFrameElement>(`iframe[title="${evensong.title}"]`);
+  await act(async () => communityCover.click());
+  const gameFrame = () => container.querySelector<HTMLIFrameElement>(`iframe[title="${sampleCommunity.title}"]`);
   const originalFrame = gameFrame();
-  expect(originalFrame?.getAttribute('src')).toBe(evensong.external!.url);
-  expect(evensongCover.closest('.om-sa-game-tile')?.querySelector('.om-sa-game-tile-play-meta [data-playing]')?.textContent).toBe('Playing');
+  expect(originalFrame?.getAttribute('src')).toBe(sampleCommunity.external!.url);
+  expect(communityCover.closest('.om-sa-game-tile')?.querySelector('.om-sa-game-tile-play-meta [data-playing]')?.textContent).toBe('Playing');
 
   const browserOptions = viewer!.querySelector<HTMLButtonElement>('button[aria-label="Browser options"]')!;
   await act(async () => browserOptions.click());
@@ -3981,14 +3964,14 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const openExternal = [...menu.querySelectorAll('[role="menuitem"]')]
     .find(item => item.textContent === 'Open external')!;
   const credit = openExternal.nextElementSibling;
-  expect(credit?.textContent).toBe(`Original author · ${evensong.external!.author}`);
-  expect(credit?.getAttribute('href')).toBe(evensong.external!.postUrl);
+  expect(credit?.textContent).toBe(`Original author · ${sampleCommunity.external!.author}`);
+  expect(credit?.getAttribute('href')).toBe(sampleCommunity.external!.postUrl);
   expect(credit?.getAttribute('target')).toBe('_blank');
   expect(menu.lastElementChild).toBe(credit);
   await act(async () => browserOptions.click());
   await flush();
 
-  await act(async () => evensongCover.click());
+  await act(async () => communityCover.click());
   expect(gameFrame()).toBe(originalFrame);
 
   const reload = container.querySelector<HTMLButtonElement>('.om-sa-viewer button[aria-label="Reload"]')!;
@@ -4022,13 +4005,280 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(trialFrame?.closest('.om-sa-iframe-stage')?.getAttribute('data-viewport')).toBe('desktop');
   expect(viewer?.querySelector('iframe[title="Gate Legion"]')).toBe(trialFrame);
 
-  // Closing the last game preview tab collapses the split viewer back to the full homepage
-  while (container.querySelector<HTMLButtonElement>('.om-sa-viewer-tab-close')) {
-    const closeTab = container.querySelector<HTMLButtonElement>('.om-sa-viewer-tab-close')!;
-    await act(async () => closeTab.click());
+  // Switching to New tab inside Game mode keeps data-stage-viewer & studioMode locked, and typing a URL opens a local web tab without jumping or mutating the left chat/composer
+  expect(container.querySelector('.om-super-agent')?.getAttribute('data-stage-viewer')).toBe('true');
+  await typeInComposer(gameInput, 'Keep my draft intact', { clear: true });
+  const switcherForNewTab = viewer!.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcherForNewTab.click());
+  await flush();
+  const newTabBtn = document.querySelector<HTMLButtonElement>('.om-sa-game-newtab-action')!;
+  expect(newTabBtn).toBeTruthy();
+  await act(async () => newTabBtn.click());
+  await flush();
+  expect(container.querySelector('.om-super-agent')?.getAttribute('data-stage-viewer')).toBe('true');
+  expect(viewer?.getAttribute('data-studio-mode')).toBe('game');
+
+  const newTabSearchInput = viewer!.querySelector<HTMLInputElement>('.om-sa-newtab-search input')!;
+  expect(newTabSearchInput).toBeTruthy();
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(newTabSearchInput, 'example.com');
+    newTabSearchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    newTabSearchInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await flush();
+  await vi.waitFor(async () => {
     await flush();
-  }
+    expect(viewer?.querySelector('[data-testid="mock-web-browser"]')?.textContent).toContain('https://example.com/');
+  }, { timeout: 5000 });
+  expect(viewer?.querySelector('[data-testid="mock-web-browser"]')?.getAttribute('data-endpoint')).toContain('/motion-api/super-agent/browser/');
+  expect(chatCreateCalls).toBe(0);
+  expect(gameInput.textContent).toBe('Keep my draft intact');
+  expect(container.querySelector('.om-sa-deliverables')).toBeNull();
+
+  // Can switch back to the open game tab from the switcher without losing tabs
+  const switcherOnWebTab = viewer!.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcherOnWebTab.click());
+  await flush();
+  const gameTabOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-tab-select')].find(b => b.textContent?.includes('Gate Legion'))!;
+  expect(gameTabOption).toBeTruthy();
+  await act(async () => gameTabOption.click());
+  await flush();
+  expect(viewer?.querySelector('iframe[title="Gate Legion"]')).toBeTruthy();
+
+  // Closing the last game preview tab via the switcher collapses the split viewer back to the full homepage
+  const closeAllPreviewTabs = async () => {
+    for (let i = 0; i < 10; i++) {
+      if (!container.querySelector('.om-sa-viewer')) break;
+      if (!document.querySelector('.om-sa-game-tab-close')) {
+        const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]');
+        if (!switcher) break;
+        await act(async () => switcher.click());
+        await flush();
+      }
+      const closeTab = document.querySelector<HTMLButtonElement>('.om-sa-game-tab-close');
+      if (!closeTab) break;
+      await act(async () => closeTab.click());
+      await flush();
+    }
+  };
+  await closeAllPreviewTabs();
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
+
+  // Clicking "Surprise me" opens the right-hand viewer directly on a game from the feed pool without creating a chat,
+  // and clicking "Next game" switches in-place cleanly without stacking extra tabs.
+  const surpriseHeroBtn = container.querySelector<HTMLButtonElement>('[data-surprise-me-trigger]')!;
+  expect(surpriseHeroBtn).toBeTruthy();
+  await act(async () => surpriseHeroBtn.click());
+  await flush();
+
+  const feedViewer = container.querySelector('.om-sa-viewer');
+  expect(feedViewer).toBeTruthy();
+  expect(feedViewer?.querySelector('[data-game-feed-stage]')).toBeTruthy();
+  expect(chatCreateCalls).toBe(0);
+  const firstFeedGameId = feedViewer?.querySelector('[data-game-feed-stage]')?.getAttribute('data-game-id');
+  expect(firstFeedGameId).toBeTruthy();
+  expect(feedViewer?.querySelector('.om-sa-game-tab-count')).toBeNull();
+
+  const nextFeedBtn = feedViewer?.querySelector<HTMLButtonElement>('button[aria-label="Next game"]')!;
+  expect(nextFeedBtn).toBeTruthy();
+  await act(async () => nextFeedBtn.click());
+  await flush();
+
+  const secondFeedGameId = feedViewer?.querySelector('[data-game-feed-stage]')?.getAttribute('data-game-id');
+  expect(secondFeedGameId).toBeTruthy();
+  expect(secondFeedGameId).not.toBe(firstFeedGameId);
+  expect(feedViewer?.querySelector('.om-sa-game-tab-count')).toBeNull();
+
+  await closeAllPreviewTabs();
+  expect(container.querySelector('.om-sa-viewer')).toBeNull();
+});
+
+it('creates a playable copy directly on 1-click Remix from a built-in template tile and from the viewer feed', async () => {
+  const REMIXED_GAME_ID = '33333333-3333-3333-3333-333333333333';
+  const FEED_REMIXED_GAME_ID = '44444444-4444-4444-4444-444444444444';
+  const localTemplate = {
+    id: 'local-lantern-hop',
+    title: 'Lantern Hop',
+    description: 'Leap across lantern rooftops at dusk.',
+    genre: 'platformer' as const,
+    style: 'illustrated' as const,
+    setting: 'fantasy' as const,
+    multiplayer: false,
+    maxPlayers: 1,
+    orientation: 'landscape' as const,
+    playableAd: false,
+    status: 'published' as const,
+    cover: '/games/local-lantern-hop/cover.png',
+    playUrl: '/motion-api/games/local-lantern-hop/play/index.html',
+    plays: 120,
+    likes: 12,
+    dislikes: 0,
+    reaction: 0 as const,
+    favorite: false,
+    source: 'template' as const,
+    remixOf: null,
+    controls: '',
+    createdAt: '2026-11-22T00:00:00.000Z',
+    updatedAt: '2026-11-22T00:00:00.000Z',
+  };
+  let remixEndpointCalls = 0;
+  const remixBodies: unknown[] = [];
+  const catalogGames: GameCard[] = [localTemplate];
+  let releaseFirstRemix!: () => void;
+  const firstRemixPending = new Promise<void>(resolve => {
+    releaseFirstRemix = resolve;
+  });
+  let releaseSecondRemix!: () => void;
+  const secondRemixPending = new Promise<void>(resolve => {
+    releaseSecondRemix = resolve;
+  });
+
+  const jsonResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method || 'GET').toUpperCase();
+    if (url.includes('/motion-api/super-agent/chats')) return jsonResponse({ conversations: [] });
+    if (url.includes('/motion-api/super-agent/resources')) return jsonResponse({ items: [], counts: { assets: 0, designProjects: 0, motionProjects: 0, brandKits: 0, templates: 0, skills: 0, total: 0 } });
+    if (url.includes('/settings/agents')) {
+      return jsonResponse({ agents: [{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [{ id: 'gpt-5', label: 'GPT-5', reasoning: ['medium'] }] }] });
+    }
+    if (url.includes('/agent-runtimes')) {
+      return jsonResponse({
+        localDirectAvailable: true,
+        runtimes: [{
+          id: 'local-direct',
+          kind: 'local-direct',
+          name: 'This computer',
+          status: 'online',
+          agents: [{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [] }],
+          runnableAgentIds: ['codex'],
+        }],
+      });
+    }
+    if (url.endsWith('/motion-api/games/local-lantern-hop/remix') && method === 'POST') {
+      remixEndpointCalls += 1;
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      remixBodies.push(body);
+      if (remixEndpointCalls === 1) {
+        await firstRemixPending;
+      } else if (remixEndpointCalls === 2) {
+        await secondRemixPending;
+      }
+      const id = remixEndpointCalls === 1 ? REMIXED_GAME_ID : FEED_REMIXED_GAME_ID;
+      const createdGame: GameCard = {
+        ...localTemplate,
+        id,
+        source: 'mine',
+        status: body.ready ? 'ready' : 'draft',
+        remixOf: localTemplate.id,
+        playUrl: `/motion-api/games/${id}/play/index.html`,
+      };
+      catalogGames.unshift(createdGame);
+      return jsonResponse({
+        game: createdGame,
+        agentInstruction: 'Use openmotion_game_* tools to remix Lantern Hop.',
+      }, 201);
+    }
+    if (url.includes('/motion-api/games')) return jsonResponse({ games: [...catalogGames] });
+    return jsonResponse({});
+  });
+
+  try {
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <SuperAgentWorkspace
+            active
+            chatId={null}
+            requestedMode="game"
+            onChatIdChange={vi.fn()}
+            onOpenDesignProject={vi.fn()}
+            onOpenMotionProject={vi.fn()}
+            onOpenAsset={vi.fn()}
+            onOpenBrandKit={vi.fn()}
+            onOpenAgentSettings={vi.fn()}
+            onOpenMcp={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    await flush();
+    await flush();
+
+    // Filter to Platformer so the local template is immediately visible and click Remix
+    const platformerTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
+      .find(tab => tab.textContent?.includes('Platformer'))!;
+    await act(async () => platformerTab.click());
+    await flush();
+
+    const localRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-remix[aria-label="Remix: Lantern Hop"]')!;
+    expect(localRemixBtn).toBeTruthy();
+
+    // Click Remix: enters busy/disabled state immediately and ignores double-clicks while creating the copy.
+    await act(async () => {
+      localRemixBtn.click();
+    });
+    expect(localRemixBtn.disabled).toBe(true);
+    expect(localRemixBtn.getAttribute('data-busy')).toBe('true');
+    await act(async () => {
+      localRemixBtn.click();
+    });
+    expect(remixEndpointCalls).toBe(1);
+
+    // Resolve the remix request -> toasts, opens the new playable copy in the viewer, and updates "My games".
+    await act(async () => {
+      releaseFirstRemix();
+      await Promise.resolve();
+    });
+    await flush();
+    await flush();
+
+    expect(remixEndpointCalls).toBe(1);
+    expect(remixBodies[0]).toEqual({ ready: true });
+    expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
+    expect(container.querySelector('.om-sa-viewer')?.textContent).toContain('Lantern Hop');
+    expect(document.body.textContent).toContain('Remixed into your games: Lantern Hop');
+
+    // "My games" tab appears immediately with the new remixed copy promoted to ready (not stuck in draft).
+    const myGamesTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
+      .find(tab => tab.textContent?.includes('My games'))!;
+    expect(myGamesTab).toBeTruthy();
+    await act(async () => myGamesTab.click());
+    await flush();
+    const myGameStatus = container.querySelector('.om-sa-game-tile .om-sa-game-status');
+    expect(myGameStatus?.getAttribute('data-tone')).toBe('ready');
+    expect(myGameStatus?.textContent).not.toContain('Waiting for your Agent');
+
+    // Switch back to Platformer, play the original built-in template, and double-click Remix in the viewer/feed ->
+    // in-flight guard creates only a single ready copy.
+    await act(async () => platformerTab.click());
+    await flush();
+    const templateCover = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-cover[aria-label="Try game: Lantern Hop"]')!;
+    await act(async () => templateCover.click());
+    await flush();
+    await flush();
+    const viewerRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-viewer .om-sa-game-use-btn')!;
+    expect(viewerRemixBtn).toBeTruthy();
+    await act(async () => {
+      viewerRemixBtn.click();
+      viewerRemixBtn.click();
+    });
+    expect(remixEndpointCalls).toBe(2);
+    await act(async () => {
+      releaseSecondRemix();
+      await Promise.resolve();
+    });
+    await flush();
+    await flush();
+    expect(remixEndpointCalls).toBe(2);
+    expect(remixBodies[1]).toEqual({ ready: true });
+    expect(container.querySelector('.om-sa-composer-chips')).toBeNull();
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
 
 it('forwards explicit composer parameter overrides when remixing a local built-in game template', async () => {
@@ -4038,22 +4288,22 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
     id: 'local-lantern-hop',
     title: 'Lantern Hop',
     description: 'Leap across lantern rooftops at dusk.',
-    genre: 'platformer',
-    style: 'illustrated',
-    setting: 'fantasy',
+    genre: 'platformer' as const,
+    style: 'illustrated' as const,
+    setting: 'fantasy' as const,
     multiplayer: false,
     maxPlayers: 1,
-    orientation: 'landscape',
+    orientation: 'landscape' as const,
     playableAd: false,
-    status: 'published',
+    status: 'published' as const,
     cover: '/games/local-lantern-hop/cover.png',
     playUrl: '/motion-api/games/local-lantern-hop/play/index.html',
     plays: 120,
     likes: 12,
     dislikes: 0,
-    reaction: 0,
+    reaction: 0 as const,
     favorite: false,
-    source: 'template',
+    source: 'template' as const,
     remixOf: null,
     controls: '',
     createdAt: '2026-11-22T00:00:00.000Z',
@@ -4079,6 +4329,7 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
 
   const jsonResponse = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const origFetch = globalThis.fetch;
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method || 'GET').toUpperCase();
@@ -4117,173 +4368,11 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
           ...remixRequestBody,
           id: REMIXED_GAME_ID,
           source: 'mine',
-          remixOf: localTemplate.id,
-          playUrl: `/motion-api/games/${REMIXED_GAME_ID}/play/index.html`,
-        },
-        agentInstruction: 'Use openmotion_game_* tools to remix Lantern Hop.',
-      });
-    }
-    if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
-    return jsonResponse({});
-  });
-
-  await act(async () => {
-    root.render(
-      <I18nProvider initialLocale="en">
-        <SuperAgentWorkspace
-          active
-          chatId={null}
-          requestedMode="game"
-          onChatIdChange={vi.fn()}
-          onOpenDesignProject={vi.fn()}
-          onOpenMotionProject={vi.fn()}
-          onOpenAsset={vi.fn()}
-          onOpenBrandKit={vi.fn()}
-          onOpenAgentSettings={vi.fn()}
-          onOpenMcp={vi.fn()}
-        />
-      </I18nProvider>,
-    );
-  });
-  await flush();
-  await flush();
-
-  // Filter to Platformer so the local template is immediately visible and click Remix
-  const platformerTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
-    .find(tab => tab.textContent?.includes('Platformer'))!;
-  await act(async () => platformerTab.click());
-  await flush();
-
-  const localRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-remix[aria-label="Remix: Lantern Hop"]')!;
-  expect(localRemixBtn).toBeTruthy();
-  await act(async () => localRemixBtn.click());
-  await flush();
-
-  // Top bar stays neutral until the user explicitly chooses overrides
-  const topBar = container.querySelector('.om-sa-composer-top-bar')!;
-  expect(topBar.querySelectorAll('[data-active]').length).toBe(0);
-
-  // Pick Art style = Pixel art and Screen layout = Portrait as remix overrides
-  const styleTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Art style'))!;
-  await act(async () => styleTrigger.click());
-  await flush();
-  const pixelOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-art-option')].find(b => b.textContent?.includes('Pixel art'))!;
-  await act(async () => pixelOption.click());
-  await flush();
-
-  const layoutTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Screen layout'))!;
-  await act(async () => layoutTrigger.click());
-  await flush();
-  const portraitOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-choice-row')].find(b => b.textContent?.includes('Portrait'))!;
-  await act(async () => portraitOption.click());
-  await flush();
-
-  // Send the editable default prompt and forward explicit overrides in the hidden instructions and context tags.
-  const sendBtn = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
-  expect(sendBtn.disabled).toBe(false);
-  await act(async () => sendBtn.click());
-  await flush();
-
-  expect(remixEndpointCalls).toBe(1);
-  expect(remixRequestBody).toEqual({ style: 'pixel', orientation: 'portrait' });
-  expect(turnBody?.text).toBe('Make a game based on Lantern Hop.');
-  expect(turnBody?.hiddenInstructions).toContain('Requested remix overrides: Style: Pixel art, Layout: Portrait (9:16).');
-  expect(turnBody?.hiddenInstructions).toContain('style=pixel');
-  expect(turnBody?.hiddenInstructions).toContain('orientation=portrait 9:16');
-  expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toContain('Pixel art');
-  expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toContain('9:16');
-  expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toContain('Remix · Lantern Hop');
-});
-
-it('sends built-in template instant-delivery vs in-place-edit inference signals when remixing without custom overrides', async () => {
-  const REMIXED_GAME_ID = 'remixed-sky-lantern-as-is';
-  const localTemplate = {
-    id: 'local-sky-lantern-dash',
-    title: 'Sky Lantern Dash',
-    description: 'Bounce between glowing paper lanterns.',
-    controls: 'Tap or press Space to jump between lanterns.',
-    genre: 'platformer' as const,
-    style: '3d' as const,
-    setting: 'fantasy' as const,
-    orientation: 'landscape' as const,
-    multiplayer: false,
-    maxPlayers: 1,
-    status: 'published' as const,
-    cover: '/games/local-sky-lantern-dash/cover.png',
-    playUrl: '/motion-api/games/local-sky-lantern-dash/play/index.html',
-    plays: 120,
-    likes: 12,
-    dislikes: 0,
-    reaction: 0 as const,
-    favorite: false,
-    source: 'template' as const,
-    remixOf: null,
-    createdAt: '2026-11-20T00:00:00.000Z',
-    updatedAt: '2026-11-20T00:00:00.000Z',
-  };
-  let turnBody: any = null;
-  let remixRequestBody: any = null;
-  const createdChat: SuperAgentChat = {
-    id: CHAT_ID,
-    title: 'Remix · Sky Lantern Dash',
-    engine: 'codex',
-    model: 'gpt-5',
-    intent: 'game',
-    permissionMode: 'auto',
-    createdAt: 1000,
-    updatedAt: 1000,
-    state: 'idle',
-    messages: [],
-    artifacts: [],
-    approvals: [],
-  };
-
-  const jsonResponse = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-  const origFetch = globalThis.fetch;
-  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    const method = (init?.method || 'GET').toUpperCase();
-    if (url.includes('/motion-api/super-agent/chats') && method === 'POST' && !url.includes('/turn')) {
-      return jsonResponse({ conversation: createdChat }, 201);
-    }
-    if (url.includes(`/motion-api/super-agent/chats/${CHAT_ID}/turn`) && method === 'POST') {
-      turnBody = JSON.parse(String(init?.body ?? '{}'));
-      return jsonResponse({ conversation: { ...createdChat, state: 'running' } });
-    }
-    if (url.includes(`/motion-api/super-agent/chats/${CHAT_ID}`)) return jsonResponse({ conversation: createdChat });
-    if (url.includes('/motion-api/super-agent/chats')) return jsonResponse({ conversations: [] });
-    if (url.includes('/motion-api/super-agent/resources')) {
-      return jsonResponse({ items: [], counts: { assets: 0, designProjects: 0, motionProjects: 0, brandKits: 0, templates: 0, skills: 0, total: 0 } });
-    }
-    if (url.includes('/settings/agents')) {
-      return jsonResponse({ agents: [{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [{ id: 'gpt-5', label: 'GPT-5', reasoning: ['medium'] }] }] });
-    }
-    if (url.includes('/agent-runtimes')) {
-      return jsonResponse({
-        localDirectAvailable: true,
-        runtimes: [{
-          id: 'local-direct',
-          kind: 'local-direct',
-          name: 'This computer',
-          status: 'online',
-          agents: [{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [] }],
-          runnableAgentIds: ['codex'],
-        }],
-      });
-    }
-    if (url.endsWith('/motion-api/games/local-sky-lantern-dash/remix') && method === 'POST') {
-      remixRequestBody = JSON.parse(String(init?.body ?? '{}'));
-      return jsonResponse({
-        game: {
-          ...localTemplate,
-          id: REMIXED_GAME_ID,
-          source: 'mine',
           status: 'draft',
           remixOf: localTemplate.id,
           playUrl: `/motion-api/games/${REMIXED_GAME_ID}/play/index.html`,
         },
-        agentInstruction: `This workspace game ${REMIXED_GAME_ID} is a remix game copied from a complete, playable built-in template.`,
+        agentInstruction: 'Use openmotion_game_* tools to remix Lantern Hop.',
       });
     }
     if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
@@ -4312,13 +4401,150 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
     await flush();
     await flush();
 
+    // Pick Art style = Pixel art and Screen layout = Portrait in composer before clicking Remix
+    const topBar = container.querySelector('.om-sa-composer-top-bar')!;
+    const styleTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Art style'))!;
+    await act(async () => styleTrigger.click());
+    await flush();
+    const pixelOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-art-option')].find(b => b.textContent?.includes('Pixel art'))!;
+    await act(async () => pixelOption.click());
+    await flush();
+
+    const layoutTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Screen layout'))!;
+    await act(async () => layoutTrigger.click());
+    await flush();
+    const portraitOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-choice-row')].find(b => b.textContent?.includes('Portrait'))!;
+    await act(async () => portraitOption.click());
+    await flush();
+
+    // Filter to Platformer and click Remix -> seeds template into composer so explicit overrides are forwarded on send.
     const platformerTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
       .find(tab => tab.textContent?.includes('Platformer'))!;
     await act(async () => platformerTab.click());
     await flush();
 
-    const localRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-remix[aria-label="Remix: Sky Lantern Dash"]')!;
+    const localRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-remix[aria-label="Remix: Lantern Hop"]')!;
+    expect(localRemixBtn).toBeTruthy();
     await act(async () => localRemixBtn.click());
+    await flush();
+    expect(remixEndpointCalls).toBe(0);
+
+    const sendBtn = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
+    expect(sendBtn.disabled).toBe(false);
+    await act(async () => sendBtn.click());
+    await flush();
+
+    expect(remixEndpointCalls).toBe(1);
+    expect(remixRequestBody).toEqual({ style: 'pixel', orientation: 'portrait' });
+    expect(turnBody?.text).toBe('Make a game based on Lantern Hop.');
+    expect(turnBody?.hiddenInstructions).toContain('Requested remix overrides: Style: Pixel art, Layout: Portrait (9:16).');
+    expect(turnBody?.hiddenInstructions).toContain('style=pixel');
+    expect(turnBody?.hiddenInstructions).toContain('orientation=portrait 9:16');
+    expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toContain('Pixel art');
+    expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toContain('9:16');
+    expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toContain('Remix · Lantern Hop');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+it('sends built-in template instant-delivery vs in-place-edit inference signals when composer has a seeded template', async () => {
+  const REMIXED_GAME_ID = 'remixed-sky-lantern-as-is';
+  const localTemplate = {
+    id: 'local-sky-lantern-dash',
+    title: 'Sky Lantern Dash',
+    description: 'Bounce between glowing paper lanterns.',
+    controls: 'Tap or press Space to jump between lanterns.',
+    genre: 'platformer' as const,
+    style: '3d' as const,
+    setting: 'fantasy' as const,
+    orientation: 'landscape' as const,
+    multiplayer: false,
+    maxPlayers: 1,
+    status: 'published' as const,
+    cover: '/games/local-sky-lantern-dash/cover.png',
+    playUrl: '/motion-api/games/local-sky-lantern-dash/play/index.html',
+    plays: 120,
+    likes: 12,
+    dislikes: 0,
+    reaction: 0 as const,
+    favorite: false,
+    source: 'template' as const,
+    remixOf: null,
+    createdAt: '2026-11-20T00:00:00.000Z',
+    updatedAt: '2026-11-20T00:00:00.000Z',
+  };
+  let turnPayload: any = null;
+  let remixRequestBody: any = null;
+
+  const jsonResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method || 'GET').toUpperCase();
+    if (url.endsWith('/motion-api/games/local-sky-lantern-dash/remix') && method === 'POST') {
+      remixRequestBody = JSON.parse(String(init?.body ?? '{}'));
+      return jsonResponse({
+        game: {
+          ...localTemplate,
+          id: REMIXED_GAME_ID,
+          source: 'mine',
+          status: 'draft',
+          remixOf: localTemplate.id,
+          playUrl: `/motion-api/games/${REMIXED_GAME_ID}/play/index.html`,
+        },
+        agentInstruction: `This workspace game ${REMIXED_GAME_ID} is a remix game copied from a complete, playable built-in template.`,
+      });
+    }
+    if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
+    return jsonResponse({});
+  });
+
+  try {
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <ConversationStream
+            active
+            chat={null}
+            requestedMode="game"
+            loading={false}
+            loadFailed={false}
+            sending={false}
+            sidebarOpen={false}
+            viewerOpen={false}
+            counts={null}
+            attachments={[]}
+            gameTemplateSeed={{ id: 1, game: localTemplate }}
+            agents={[{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [{ id: 'gpt-5', label: 'GPT-5', reasoning: ['medium'] }] }]}
+            selection={{ engine: 'codex', model: 'gpt-5', reasoning: 'medium' }}
+            permissionMode="auto"
+            onRetryLoad={vi.fn()}
+            onOpenSidebar={vi.fn()}
+            onToggleViewer={vi.fn()}
+            onRenameChat={vi.fn()}
+            onChangeSelection={vi.fn()}
+            onChangePermissionMode={vi.fn()}
+            onSend={async (text, meta) => {
+              turnPayload = { text, ...meta };
+              return true;
+            }}
+            onStop={vi.fn()}
+            onApprove={vi.fn()}
+            onAttachmentsChange={vi.fn()}
+            onOpenArtifactId={vi.fn()}
+            onOpenFilePath={vi.fn()}
+            onOpenWebUrl={vi.fn()}
+            onCopyText={vi.fn()}
+            onOpenAgentSettings={vi.fn()}
+            onOpenMcp={vi.fn()}
+            onError={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    await flush();
     await flush();
 
     const sendBtn = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
@@ -4326,14 +4552,14 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
     await flush();
 
     expect(remixRequestBody).toEqual({});
-    expect(turnBody?.text).toBe('Make a game based on Sky Lantern Dash.');
-    expect(turnBody?.hiddenInstructions).toContain('No template parameters were overridden.');
-    expect(turnBody?.hiddenInstructions).toContain('The user did not write custom modification text in this turn.');
-    expect(turnBody?.hiddenInstructions).toContain('Controls: Tap or press Space to jump between lanterns.');
-    expect(turnBody?.hiddenInstructions).toContain(`openmotion_game_set_status(id="${REMIXED_GAME_ID}", status="ready")`);
-    expect(turnBody?.hiddenInstructions).toContain(`openmotion_present_artifact(kind="game-project", projectId="${REMIXED_GAME_ID}", title="Sky Lantern Dash")`);
-    expect(turnBody?.hiddenInstructions).not.toContain('Proceed directly to building and testing');
-    expect(turnBody?.hiddenInstructions).not.toContain('Additional user notes:');
+    expect(turnPayload?.text).toBe('Make a game based on Sky Lantern Dash.');
+    expect(turnPayload?.hiddenInstructions).toContain('No template parameters were overridden.');
+    expect(turnPayload?.hiddenInstructions).toContain('The user did not write custom modification text in this turn.');
+    expect(turnPayload?.hiddenInstructions).toContain('Controls: Tap or press Space to jump between lanterns.');
+    expect(turnPayload?.hiddenInstructions).toContain(`openmotion_game_set_status(id="${REMIXED_GAME_ID}", status="ready")`);
+    expect(turnPayload?.hiddenInstructions).toContain(`openmotion_present_artifact(kind="game-project", projectId="${REMIXED_GAME_ID}", title="Sky Lantern Dash")`);
+    expect(turnPayload?.hiddenInstructions).not.toContain('Proceed directly to building and testing');
+    expect(turnPayload?.hiddenInstructions).not.toContain('Additional user notes:');
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -8982,6 +9208,332 @@ it('opens the Artifact Viewer publish panel directly from the game deliverable h
   expect(publishPanel()).toBeNull();
   expect(cardPublishBtn()?.getAttribute('aria-pressed')).toBe('false');
   expect(viewerPublishBtn()?.getAttribute('aria-pressed')).toBe('false');
+});
+
+it('handles mode switching, tab release, publish state cleanup, and session transitions without leaks or regressions', async () => {
+  const GAME_CHAT_ID = '55555555-5555-5555-5555-555555555555';
+  const CODING_CHAT_ID = '66666666-6666-6666-6666-666666666666';
+  const deleteUrls: string[] = [];
+
+  const gameChat: SuperAgentChat = {
+    id: GAME_CHAT_ID,
+    title: 'Game Mode Build',
+    intent: 'game',
+    engine: 'codex',
+    model: 'default',
+    permissionMode: 'auto',
+    createdAt: 1000,
+    updatedAt: 2000,
+    state: 'idle',
+    messages: [{ id: 'gm-1', role: 'user', text: 'Build arena game', createdAt: 1001 }],
+    artifacts: [
+      {
+        id: 'game:arena-1',
+        kind: 'game-project',
+        projectId: 'arena-1',
+        title: 'Arena One',
+        url: '/motion-api/games/arena-1/play/index.html',
+        createdAt: 1002,
+        updatedAt: 1002,
+        presentedAt: 1002,
+      },
+    ],
+    activeArtifactId: 'game:arena-1',
+    approvals: [],
+  };
+  const codingChat: SuperAgentChat = {
+    id: CODING_CHAT_ID,
+    title: 'Coding App Task',
+    intent: 'coding',
+    engine: 'codex',
+    model: 'default',
+    permissionMode: 'auto',
+    createdAt: 1100,
+    updatedAt: 2100,
+    state: 'idle',
+    messages: [{ id: 'cm-1', role: 'user', text: 'Fix API handler', createdAt: 1101 }],
+    artifacts: [
+      {
+        id: 'design:cproj-1',
+        kind: 'design-project',
+        projectId: 'cproj-1',
+        title: 'API Docs App',
+        entry: 'index.html',
+        revision: 'r1',
+        url: '/motion-api/design/raw/cproj-1/index.html?rev=r1',
+        createdAt: 1102,
+        updatedAt: 1102,
+        presentedAt: 1102,
+      },
+    ],
+    activeArtifactId: 'design:cproj-1',
+    approvals: [],
+  };
+
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+    if (init?.method === 'DELETE' && url.includes('/browser/')) {
+      deleteUrls.push(url);
+      return json({ closed: true });
+    }
+    if (url.startsWith(`${SUPER_AGENT_API}/chats`)) {
+      const path = new URL(url, 'http://localhost').pathname;
+      if (path === `${SUPER_AGENT_API}/chats` && (!init?.method || init.method === 'GET')) {
+        return json({
+          conversations: [summarizeSuperAgentChat(gameChat), summarizeSuperAgentChat(codingChat)],
+        });
+      }
+      if (path === `${SUPER_AGENT_API}/chats/${GAME_CHAT_ID}`) {
+        return json({ conversation: gameChat });
+      }
+      if (path === `${SUPER_AGENT_API}/chats/${CODING_CHAT_ID}`) {
+        return json({ conversation: codingChat });
+      }
+    }
+    if (url.includes('/games/arena-1/meta')) {
+      return json({ id: 'arena-1', title: 'Arena One', source: 'mine', orientation: 'landscape', trailerUrl: null });
+    }
+    if (url.includes('/games/arena-1/preview-url')) {
+      return json({ url: '/motion-api/games/arena-1/play/index.html' });
+    }
+    if (url.includes('/api/games/publish/wechat/status')) {
+      return json({ state: 'signed-out' });
+    }
+    return baseFetch(input, init);
+  }) as typeof fetch;
+
+  let switchChat!: (id: string | null) => void;
+  function Harness() {
+    const [cid, setCid] = useState<string | null>(GAME_CHAT_ID);
+    switchChat = setCid;
+    return (
+      <SuperAgentWorkspace
+        active
+        chatId={cid}
+        onChatIdChange={next => setCid(next)}
+        onOpenDesignProject={vi.fn()}
+        onOpenMotionProject={vi.fn()}
+        onOpenAsset={vi.fn()}
+        onOpenBrandKit={vi.fn()}
+        onOpenAgentSettings={vi.fn()}
+        onOpenMcp={vi.fn()}
+      />
+    );
+  }
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <Harness />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  // 1. Open viewer from header toggle on Game chat -> renders Game Studio mode; open Publish tab on game:arena-1
+  await vi.waitFor(async () => {
+    await flush();
+    expect(container.querySelector('button[aria-label="Artifact Viewer"]')).toBeTruthy();
+  }, { timeout: 3000 });
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Artifact Viewer"]')!.click());
+  await vi.waitFor(async () => {
+    await flush();
+    expect(container.querySelector('.om-sa-viewer')?.getAttribute('data-studio-mode')).toBe('game');
+  }, { timeout: 3000 });
+  const publishTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="publish"]')!;
+  await act(async () => publishTab.click());
+  await flush();
+  expect(container.querySelector('aside[aria-label="Publish panel"]')).toBeTruthy();
+
+  // Switch back to Preview before using the browser switcher capsule
+  const previewTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="preview"]')!;
+  await act(async () => previewTab.click());
+  await flush();
+  expect(container.querySelector('aside[aria-label="Publish panel"]')).toBeNull();
+
+  // 2. Open New Tab and navigate to a local preview web page inside Game mode, then switch back to New Tab
+  const switcher1 = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcher1.click());
+  await flush();
+  await act(async () => document.querySelector<HTMLButtonElement>('.om-sa-game-newtab-action')!.click());
+  await flush();
+  const searchInput = container.querySelector<HTMLInputElement>('.om-sa-newtab-search input')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(searchInput, 'docs.example.com');
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    searchInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await vi.waitFor(async () => {
+    await flush();
+    expect(container.querySelector('[data-testid="mock-web-browser"]')?.textContent).toContain('https://docs.example.com/');
+  }, { timeout: 3000 });
+
+  // 3. Switch to New Tab view, open switcher, close background game tab -> closing background tab resets Publish state cleanly
+  const switcher2 = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcher2.click());
+  await flush();
+  await act(async () => document.querySelector<HTMLButtonElement>('.om-sa-game-newtab-action')!.click());
+  await flush();
+  const switcherOnNewTab = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcherOnNewTab.click());
+  await flush();
+  const arenaCloseBtn = [...document.querySelectorAll('.om-sa-game-tab-row')]
+    .find(row => row.textContent?.includes('Arena One'))!
+    .querySelector<HTMLButtonElement>('.om-sa-game-tab-close')!;
+  await act(async () => arenaCloseBtn.click());
+  await flush();
+  expect(container.querySelector('.om-sa-viewer')).toBeTruthy();
+  expect(container.querySelector('.om-sa-newtab')).toBeTruthy();
+
+  // 4. Switching from Game chat to Coding chat resets studioMode to 'default' and releases open local preview web tabs
+  await act(async () => {
+    switchChat(CODING_CHAT_ID);
+  });
+  await vi.waitFor(async () => {
+    await flush();
+    expect(container.querySelector('.om-sa-viewer')?.getAttribute('data-studio-mode')).toBe('default');
+  }, { timeout: 3000 });
+  expect(deleteUrls.some(u => u.includes('/motion-api/super-agent/browser/preview-'))).toBe(true);
+
+  // 5. In default (non-game) mode, opening a web URL from New Tab creates a local preview tab without mutating chat.artifacts
+  const defaultNewTabBtn = container.querySelector<HTMLButtonElement>('.om-sa-new-tab-btn')!;
+  await act(async () => defaultNewTabBtn.click());
+  await flush();
+  const defaultSearchInput = container.querySelector<HTMLInputElement>('.om-sa-newtab-search input')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(defaultSearchInput, 'https://vite.dev');
+    defaultSearchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    defaultSearchInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await vi.waitFor(async () => {
+    await flush();
+    expect(container.querySelector('[data-testid="mock-web-browser"]')?.textContent).toContain('https://vite.dev/');
+  }, { timeout: 3000 });
+
+  // Clicking "New task" releases that default-mode local preview web tab cleanly
+  deleteUrls.length = 0;
+  const newTaskBtn = container.querySelector<HTMLButtonElement>('.om-sa-new-chat-btn')!;
+  await act(async () => newTaskBtn.click());
+  await flush();
+  expect(deleteUrls.some(u => u.includes('/motion-api/super-agent/browser/preview-'))).toBe(true);
+});
+
+it('preserves a standalone Game mode preview web tab across chatId creation (null -> uuid) without duplicating artifacts', async () => {
+  const CREATED_CHAT_ID = '77777777-7777-7777-7777-777777777777';
+  let createdChat: SuperAgentChat | null = null;
+  let capturedEndpointBefore: string | null = null;
+
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+    if (url === `${SUPER_AGENT_API}/chats` && init?.method === 'POST') {
+      createdChat = {
+        id: CREATED_CHAT_ID,
+        title: 'Game Ref Chat',
+        intent: 'game',
+        engine: 'codex',
+        model: 'default',
+        permissionMode: 'auto',
+        createdAt: 1000,
+        updatedAt: 1000,
+        state: 'running',
+        messages: [],
+        artifacts: [],
+        approvals: [],
+      };
+      return json({ conversation: createdChat });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${CREATED_CHAT_ID}/turn` && init?.method === 'POST') {
+      createdChat = {
+        ...createdChat!,
+        state: 'idle',
+        messages: [{ id: 'u-1', role: 'user', text: 'Build something inspired by this site', createdAt: 1005 }],
+      };
+      return json({ conversation: createdChat });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${CREATED_CHAT_ID}` && (!init?.method || init.method === 'GET')) {
+      return json({ conversation: createdChat });
+    }
+    if (url === `${SUPER_AGENT_API}/chats` && (!init?.method || init.method === 'GET')) {
+      return json({ conversations: createdChat ? [summarizeSuperAgentChat(createdChat)] : [] });
+    }
+    return baseFetch(input, init);
+  }) as typeof fetch;
+
+  window.history.replaceState(null, '', '/agent?mode=game');
+  function Harness() {
+    const [cid, setCid] = useState<string | null>(null);
+    return (
+      <SuperAgentWorkspace
+        active
+        requestedMode="game"
+        chatId={cid}
+        onChatIdChange={next => setCid(next)}
+        onOpenDesignProject={vi.fn()}
+        onOpenMotionProject={vi.fn()}
+        onOpenAsset={vi.fn()}
+        onOpenBrandKit={vi.fn()}
+        onOpenAgentSettings={vi.fn()}
+        onOpenMcp={vi.fn()}
+      />
+    );
+  }
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <Harness />
+      </I18nProvider>,
+    );
+  });
+  await flush();
+
+  // Open viewer via a template card, then open a standalone web tab from New Tab
+  const playBtn = container.querySelector<HTMLButtonElement>('.om-sa-game-tile-cover')!;
+  await act(async () => playBtn.click());
+  await flush();
+  const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcher.click());
+  await flush();
+  await act(async () => document.querySelector<HTMLButtonElement>('.om-sa-game-newtab-action')!.click());
+  await flush();
+  const searchInput = container.querySelector<HTMLInputElement>('.om-sa-newtab-search input')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(searchInput, 'https://phaser.io');
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    searchInput.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await vi.waitFor(async () => {
+    await flush();
+    const browserEl = container.querySelector('[data-testid="mock-web-browser"]');
+    expect(browserEl?.textContent).toContain('https://phaser.io/');
+    capturedEndpointBefore = browserEl?.getAttribute('data-endpoint') ?? null;
+  }, { timeout: 3000 });
+  expect(capturedEndpointBefore).toContain('/motion-api/super-agent/browser/preview-');
+
+  // Now send a prompt to create the chat -> chatId transitions null -> CREATED_CHAT_ID
+  const input = getComposerEditor(container);
+  await typeInComposer(input, 'Build something inspired by this site');
+  const sendBtn = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
+  await act(async () => sendBtn.click());
+  await vi.waitFor(async () => {
+    await flush();
+    expect(createdChat).not.toBeNull();
+  }, { timeout: 3000 });
+
+  const endpointAfter = container.querySelector('[data-testid="mock-web-browser"]')?.getAttribute('data-endpoint');
+  expect(endpointAfter).toBe(capturedEndpointBefore);
+  expect(createdChat!.artifacts).toHaveLength(0);
 });
 
 it('keeps background SSE connected while a running chat is hidden (e.g. visiting Settings) and refreshes fresh state on return', async () => {

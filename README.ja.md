@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/readme/opengame-logo.svg" width="400" alt="OpenGame"></p>
 
-<p align="center"><strong>世界初の Super Game Agent —— オープンソース・フルスタック AI ゲームスタジオ</strong></p>
+<p align="center"><strong>世界初の Super Game Agent —— 最初の $100K ゲームを世に送り出す</strong></p>
 
 <p align="center">
   <img src="docs/readme/opengame-hero.webp" width="100%" alt="OpenGame — 世界初の Super Game Agent。22種類のローカル AI Agent と25本の内蔵ゲームテンプレートから、3D・アニメ・ドット絵・9:16 縦型ミニゲームを制作・リミックス・検証・公開。">
@@ -35,7 +35,7 @@ OpenGame は**世界初のオープンソース・フルスタック Super Game 
 
 - 🚀 **Agent で AAA 級の 3D ゲームを構築。** **DeepSeek（DSH）**・**Claude**・**Codex**・**Gemini** からコード・3D シーン・アート・BGM・ボイスを丸ごと駆動し、一言のプロンプトから遊べる 3D アクション・レース・オープンワールドを制作。
 - 🎮 **あらゆるゲームをワンクリックでリミックス＆スタイル変換。** **25 本のプレイ可能な内蔵テンプレート**（3D・ボクセル・ドット絵・アニメ・9:16 ヒットミニゲーム／プレイアブル広告）を完全オープンソースで搭載し、検証済みゲームループのまま数分で画風や世界観を刷新。
-- 💰 **稼げるゲームを届ける：制作 → 検証 → 配信・収益化。** ロジック検証・バランスシミュレーション・実機プレイテスト・カバー撮影・トレーラー録画まで自動化し、Web 共有リンクや単一ファイル **9:16 プレイアブル広告**、**WeChat ミニゲーム / TikTok / Douyin** 向けの配信・収益化パスへ接続。
+- 💰 **最初の $100K ゲームを届ける：制作 → 検証 → 配信・収益化。** ロジック検証・バランスシミュレーション・実機プレイテスト・カバー撮影・トレーラー録画まで自動化し、Web 共有リンクや単一ファイル **9:16 プレイアブル広告**、**WeChat ミニゲーム / Douyin / TikTok / Telegram / itch.io** の配信・収益化パスへ接続。
 - 🔓 **フルスタック・オープンソース（BYOA + BYOK）。** コード・アート・映像・BGM・ボイス・効果音・Three.js 3D まですべてオープンソース。普段お使いの [ローカル Agent](#agent-wall) と API キー、または [OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opengame&utm_content=readme_ja)（ブラックフライデー期間中は最安割引・**DeepSeek V4.1 Flash** や **Seedream** などのモデルが無料）にすぐ接続できます。
 
 <a id="quick-start"></a> <a id="クイックスタート"></a>
@@ -320,7 +320,7 @@ openmotion-game を使って、霧深い夕暮れの竹林の崖を舞台にし�
 
 ## 🚀 配信から収益化までのエンドツーエンド経路
 
-プレイ可能なプロトタイプを、そのまま共有・配信・収益化できる完成品へとつなげます。
+プレイ可能なプロトタイプを実際の収益へつなげます。**WeChat / Douyin / TikTok / Telegram ミニゲームの広告・課金収益（IAA / IAP）**、獲得施策向けの **9:16 プレイアブル広告**、**itch.io などの Web ゲームポータル**まで、OpenGame は個人クリエイターが一言から最初の **$100K ゲーム** へ到達するためのパイプラインです。
 
 | ステージ | 現在利用可能 | ロードマップ（開発中） |
 | --- | --- | --- |
@@ -463,6 +463,7 @@ OpenGame は、ゲーム開発・クリエイティブツール・AI Agent の�
 | **[DSH Game Studio](https://github.com/ZSeven-W/dsh-game-studio)** & **[dsh-games](https://github.com/finiking/dsh-games)**（作者：[@FiniYang](https://x.com/FiniYang)） | Open Source | DeepSeek Harness（DSH）上の AI ネイティブゲーム制作ワークショップ、自動プレイテスト、プレイアブルゲームウォールの設計着想・参考 |
 | **[OpenDesign](https://github.com/nexu-io/open-design)** & **[OpenMotion](https://github.com/nexu-io/openmotion)** | Apache-2.0 | 共通オープンソース基盤（デザインシステム、マルチモーダル Model Gateway、ワークスペース設計、MCP ツール契約） |
 | **[Three.js](https://github.com/mrdoob/three.js)** | MIT | 3D テンプレートおよび Agent 生成 3D ゲームを支える同梱オフライン 3D レンダリングエンジン（[LICENSE-three.txt](templates/game-kits/vendor/LICENSE-three.txt)） |
+| **[OpenDCAI/GameFactory-3A](https://github.com/OpenDCAI/GameFactory-3A)** | Apache-2.0 | [templates/game-kits/vendor/](templates/game-kits/vendor/) に同梱した 4 つのオフライン Three.js 3D ランタイム補助キット（`VfxKit.js`・`CollisionProbe.js`・`GameFeel.js`・`VisualKit.js`、固定リビジョン [`889fcac`](https://github.com/OpenDCAI/GameFactory-3A/commit/889fcac0dd974cf8eab64a507ece3d5c6ecba7ff)）の移植・改変元（[NOTICE-GameFactory-3A.md](templates/game-kits/vendor/NOTICE-GameFactory-3A.md) · [LICENSE-GameFactory-3A.txt](templates/game-kits/vendor/LICENSE-GameFactory-3A.txt)） |
 | **[KayKit Adventurers Character Pack](https://www.kaylousberg.com/)**（作者：Kay Lousberg） | CC0 | [templates/game-kits/characters/](templates/game-kits/characters/) に同梱したリグ済み 3D キャラクター（Mage・Knight）（[LICENSE-KayKit.txt](templates/game-kits/characters/LICENSE-KayKit.txt)） |
 | **[Cocos Creator / Cocos Engine](https://github.com/cocos/cocos-engine)** | MIT | オフラインプレイ可能なミニゲームテンプレートを支えるオープンソースゲームエンジンランタイム |
 | **[Model Context Protocol (MCP) SDK](https://github.com/modelcontextprotocol/typescript-sdk)** & **[Vercel Skills CLI](https://github.com/vercel-labs/skills)** | MIT / Apache-2.0 | 22 のローカル AI Agent 接続プロトコルおよび軽量 Skill 配布基盤 |

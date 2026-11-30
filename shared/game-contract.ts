@@ -116,6 +116,8 @@ export type GameRemixOptions = {
   style?: GameStyle | null;
   setting?: GameSetting | null;
   orientation?: 'landscape' | 'portrait' | null;
+  /** Promote a pristine built-in template copy straight to ready when no agent build turn follows. */
+  ready?: boolean;
 };
 
 /** True when a game is a complete, playable built-in local template eligible for zero-rebuild remix delivery. */

@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/readme/opengame-logo.svg" width="400" alt="OpenGame"></p>
 
-<p align="center"><strong>首个 Super Game Agent —— 开源全栈 AI 游戏创作工作台</strong></p>
+<p align="center"><strong>首个 Super Game Agent —— 做出你的第一款 10 万美金游戏</strong></p>
 
 <p align="center">
   <img src="docs/readme/opengame-hero.webp" width="100%" alt="OpenGame —— 首个 Super Game Agent。用你的 AI Agent 制作、一键复刻并发布 3D 与 9:16 可玩游戏。">
@@ -35,7 +35,7 @@ OpenGame 是**首个开源全栈 Super Game Agent**——把 **DeepSeek（DSH）
 
 - 🚀 **用你的 Agent 打造 3A 级大作。** 直接用 **DeepSeek（DSH）**、**Claude**、**Codex**、**Gemini** 驱动代码、3D 场景、美术、配乐与配音全栈生产——从一句话想法到可玩的 3D 动作、竞速与大世界体验。
 - 🎮 **一键复刻 & 风格化任何游戏。** 内置 **25 款可玩游戏模板**（3D、体素、像素、动漫及 9:16 爆款小游戏 / 试玩广告），源码与设计文档全开放；保留成熟核心玩法，几分钟完成换皮与画风重构。
-- 💰 **做能赚钱的游戏：制作 → 验证 → 上架变现。** 自动完成规则校验、仿真试玩、封面截图与实机预告片；一键生成在线试玩链接或单文件 **9:16 试玩广告**，并打通 **微信小游戏 / 抖音 / TikTok** 等平台上架变现路径。
+- 💰 **做出你的第一款 10 万美金游戏：制作 → 验证 → 上架变现。** 自动完成规则校验、数值仿真、无头试玩、封面截图与实机预告片；一键生成公网试玩链接或单文件 **9:16 试玩广告**，打通 **微信小游戏、抖音、TikTok、Telegram、itch.io** 等分发与变现路径。
 - 🔓 **全栈开源（BYOA + BYOK）。** 代码、美术、视频、音乐、配音与 Three.js 3D 全部开源，支持接入你常用的 [本地 Agent](#agent-wall) 与自有 API Key，也可一键连接 [OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opengame&utm_content=readme_zh)（黑五期间享最低折扣，**DeepSeek V4.1 Flash**、**Seedream** 等模型免费用）。
 
 <a id="quick-start"></a> <a id="快速开始"></a>
@@ -320,7 +320,7 @@ OpenGame 在 [`templates/games/`](templates/games/) 中内置了 **25 款开箱�
 
 ## 🚀 端到端分发与变现路径
 
-让做出来的游戏不止停留在本地——能玩、能分享、能上架、能赚钱。
+让做出来的游戏不止停留在本地，而是跑通真实变现——无论是 **微信 / 抖音 / TikTok / Telegram 小游戏广告与内购（IAA / IAP）**、买量投放用的 **9:16 试玩广告**，还是 **itch.io 等 Web 游戏平台**，OpenGame 旨在帮个人开发者从一句话跑通第一款 **10 万美金级游戏**。
 
 | 环节 | 当前已支持 | 路线图（推进中） |
 | --- | --- | --- |
@@ -463,6 +463,7 @@ OpenGame 的诞生离不开开源游戏、创作工具与 AI Agent 社区的共�
 | **[DSH Game Studio](https://github.com/ZSeven-W/dsh-game-studio)** & **[dsh-games](https://github.com/finiking/dsh-games)**（作者 [@FiniYang](https://x.com/FiniYang)） | 开源 | 深度启发并参考了基于 DeepSeek Harness（DSH）的 AI 原生游戏创作工作坊、自动试玩与可玩游戏墙理念 |
 | **[OpenDesign](https://github.com/nexu-io/open-design)** & **[OpenMotion](https://github.com/nexu-io/openmotion)** | Apache-2.0 | 同源开源底座，复用设计系统、多模态 Model Gateway、工作区架构与 MCP 工具契约 |
 | **[Three.js](https://github.com/mrdoob/three.js)** | MIT | 内置离线 3D 渲染引擎与模型/骨骼加载模块，支撑 3D 模板与原创 3D 游戏（[LICENSE-three.txt](templates/game-kits/vendor/LICENSE-three.txt)） |
+| **[OpenDCAI/GameFactory-3A](https://github.com/OpenDCAI/GameFactory-3A)** | Apache-2.0 | 位于 [templates/game-kits/vendor/](templates/game-kits/vendor/) 的 4 个离线 Three.js 3D 运行时辅助套件（`VfxKit.js`、`CollisionProbe.js`、`GameFeel.js`、`VisualKit.js`，固定版本 [`889fcac`](https://github.com/OpenDCAI/GameFactory-3A/commit/889fcac0dd974cf8eab64a507ece3d5c6ecba7ff)）改编自该仓库（详见 [NOTICE-GameFactory-3A.md](templates/game-kits/vendor/NOTICE-GameFactory-3A.md) · [LICENSE-GameFactory-3A.txt](templates/game-kits/vendor/LICENSE-GameFactory-3A.txt)） |
 | **[KayKit Adventurers Character Pack](https://www.kaylousberg.com/)**（作者 Kay Lousberg） | CC0 | 内置离线带骨骼动画 3D 角色包（Mage 与 Knight），位于 [templates/game-kits/characters/](templates/game-kits/characters/)（[LICENSE-KayKit.txt](templates/game-kits/characters/LICENSE-KayKit.txt)） |
 | **[Cocos Creator / Cocos Engine](https://github.com/cocos/cocos-engine)** | MIT | 支撑多款离线可玩小游戏模板的开源游戏引擎运行时 |
 | **[Model Context Protocol (MCP) SDK](https://github.com/modelcontextprotocol/typescript-sdk)** & **[Vercel Skills CLI](https://github.com/vercel-labs/skills)** | MIT / Apache-2.0 | 支撑 22 个本地 AI Agent 标准化接入协议与轻量化 Skill 分发 |

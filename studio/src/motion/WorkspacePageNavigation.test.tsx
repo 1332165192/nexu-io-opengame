@@ -1456,10 +1456,10 @@ it('lists each primary destination once in order, with the Image mega menu and t
   await mount();
   const nav = container.querySelector('.om-app-header nav.om-creative-navigation')!;
   const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),a')].map(node => node.getAttribute('aria-label') ?? node.textContent?.trim());
-  expect(destinations).toEqual(['Explore', 'Image', 'Video', 'Audio', 'MCP', 'Super Agent', 'Workflows', 'Design Studio', 'Motion Studio', 'Cinema Studio', 'Sound Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio', '3D Studio', 'Game Studio']);
+  expect(destinations).toEqual(['Explore', 'Image', 'Video', 'Audio', 'MCP', 'Super Agent', 'Workflows', 'Game Studio', 'Motion Studio', 'Design Studio', 'Cinema Studio', 'Sound Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio', '3D Studio']);
   const badges = [...nav.querySelectorAll('button[aria-describedby]')].map(node =>
     [node.getAttribute('aria-label'), document.getElementById(node.getAttribute('aria-describedby')!)?.textContent]);
-  expect(badges).toEqual([['Design Studio', 'New'], ['Motion Studio', 'Top'], ['Cinema Studio', 'Hot'], ['Game Studio', 'New']]);
+  expect(badges).toEqual([['Game Studio', 'Hot'], ['Motion Studio', 'Top'], ['Design Studio', 'New'], ['Cinema Studio', 'Hot']]);
   await click('Image · Scenes');
   const menu = document.querySelector('.om-creative-menu-image')!;
   expect([...menu.querySelectorAll('.om-media-mega-columns h2')].map(node => node.textContent)).toEqual(['Features', 'Models']);
@@ -1542,12 +1542,12 @@ it('localizes every top navigation Studio label in Chinese while keeping English
   await act(async () => root.render(<I18nProvider initialLocale="zh-CN"><MotionApp /></I18nProvider>));
   const nav = container.querySelector('.om-app-header nav.om-creative-navigation')!;
   const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),a')].map(node => node.getAttribute('aria-label') ?? node.textContent?.trim());
-  expect(destinations).toEqual(['探索', '图片', '视频', '音频', 'MCP', 'Super Agent', '工作流', '设计工作室', 'Motion 工作室', '影视工作室', '音频工作室', '短视频工作室', '营销工作室', '讲解视频工作室', '3D 工作室', '游戏工作室']);
+  expect(destinations).toEqual(['探索', '图片', '视频', '音频', 'MCP', 'Super Agent', '工作流', '游戏工作室', 'Motion 工作室', '设计工作室', '影视工作室', '音频工作室', '短视频工作室', '营销工作室', '讲解视频工作室', '3D 工作室']);
   const badges = [...nav.querySelectorAll('button[aria-describedby]')].map(node => {
     const badge = document.getElementById(node.getAttribute('aria-describedby')!);
     return [node.getAttribute('aria-label'), badge?.textContent, badge?.getAttribute('lang')];
   });
-  expect(badges).toEqual([['设计工作室', 'New', 'en'], ['Motion 工作室', 'Top', 'en'], ['影视工作室', 'Hot', 'en'], ['游戏工作室', 'New', 'en']]);
+  expect(badges).toEqual([['游戏工作室', 'Hot', 'en'], ['Motion 工作室', 'Top', 'en'], ['设计工作室', 'New', 'en'], ['影视工作室', 'Hot', 'en']]);
 });
 
 it.each([
@@ -2172,13 +2172,13 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(gameBand).toBeTruthy();
   expect(gameBand.querySelector('h2#explore-games')?.textContent).toBe('Game Studio');
   const storyTitles = [...gameBand.querySelectorAll('.om-story-card strong')].map(el => el.textContent);
-  expect(storyTitles).toEqual(['What the Water Keeps', 'Evensong']);
+  expect(storyTitles).toEqual(['The Little Prince: Star Journey', 'Tennis (Go Wild)']);
 
   await act(async () => {
     gameBand.querySelectorAll<HTMLButtonElement>('.om-story-card')[0].click();
   });
   expect(page().specialty?.id).toBe('game');
-  expect(page().gameId).toBe('community-what-the-water-keeps');
+  expect(page().gameId).toBe('community-little-prince');
   expect(location.pathname).toBe('/studios/game');
 
   await clickWorkspaceBack();
@@ -2191,14 +2191,36 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(location.pathname).toBe('/agent');
 });
 
-it('returns to the Agent home when the top navigation is clicked from Game mode', async () => {
+it('opens Game mode from the top Super Agent navigation and New task while letting Clear mode return to the Agent home', async () => {
   history.replaceState(null, '', '/agent');
   await mount();
-
-  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-game-feature')!.click());
-  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
+  expect(container.querySelector('.om-sa-home')).not.toBeNull();
 
   await click('Super Agent');
+  expect(location.pathname + location.search).toBe('/agent?mode=game');
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
+  expect(container.querySelector('.om-sa-home')).toBeNull();
+  expect(container.querySelector('.om-sa-active-mode-pill .om-sa-mode-select [data-select-arrow]')).not.toBeNull();
+
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-chip-remove[aria-label="Clear mode"]')!.click());
   expect(location.pathname + location.search).toBe('/agent');
   expect(container.querySelector('.om-sa-home')).not.toBeNull();
+
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-new-chat-btn')!.click());
+  expect(location.pathname + location.search).toBe('/agent?mode=game');
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
+
+  // Browser Back from New task returns to `/agent` and must restore CreationHome instead of staying pinned in Game mode.
+  await traverse(-1);
+  expect(location.pathname + location.search).toBe('/agent');
+  expect(container.querySelector('.om-sa-home')).not.toBeNull();
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBeNull();
+
+  await act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.om-sa-starter-card')]
+    .find(card => card.textContent?.includes('Design Studio'))!).click());
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('design');
+
+  await click('Super Agent');
+  expect(location.pathname + location.search).toBe('/agent?mode=game');
+  expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBe('game');
 });

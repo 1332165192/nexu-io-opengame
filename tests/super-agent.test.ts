@@ -12,6 +12,7 @@ import {
   CLAUDE_SUPER_AGENT_INSTRUCTIONS,
   SUPER_AGENT_INSTRUCTIONS,
   SuperAgentConversations,
+  collectAllowedAnnotationDirs,
   extractLocalDevServerUrl,
   formatBrowserAnnotationsContext,
   resolveGameArtifactPreviewUrl,
@@ -652,6 +653,32 @@ test('HTTP /motion-api/super-agent/* routes serve resources, CRUD chats, SSE ini
   const delRes = await req(`/motion-api/super-agent/chats/${created.id}`, { method: 'DELETE' });
   assert.equal(delRes.status, 200);
   assert.equal((await req(`/motion-api/super-agent/chats/${created.id}`)).status, 404);
+
+  // Standalone preview browser & preview annotation endpoints work without an active chat
+  const browserReq = transport(store, { runtimeRoot: pluginRoot });
+  const previewBrowserDel = await browserReq('/motion-api/super-agent/browser/preview-http-1/tab-1', { method: 'DELETE' });
+  assert.equal(previewBrowserDel.status, 200);
+  assert.deepEqual(await previewBrowserDel.json(), { closed: true });
+  const previewBrowserMissing = await browserReq('/motion-api/super-agent/browser/preview-http-1/tab-1/console');
+  assert.equal(previewBrowserMissing.status, 400);
+
+  const pngBase64 = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  ]).toString('base64');
+  const previewAnnotRes = await browserReq('/motion-api/super-agent/preview-annotations/preview-http-1', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dataUrl: `data:image/png;base64,${pngBase64}` }),
+  });
+  assert.equal(previewAnnotRes.status, 200);
+  const previewAnnotBody = await previewAnnotRes.json();
+  assert.ok(previewAnnotBody.screenshotUrl.startsWith('/motion-api/super-agent/preview-annotations/preview-http-1/'));
+  const previewAnnotGet = await browserReq(previewAnnotBody.screenshotUrl);
+  assert.equal(previewAnnotGet.status, 200);
+  assert.equal(previewAnnotGet.headers.get('content-type'), 'image/png');
+  const previewAnnotMethodErr = await browserReq('/motion-api/super-agent/preview-annotations/preview-http-1', { method: 'DELETE' });
+  assert.equal(previewAnnotMethodErr.status, 405);
 
   await superAgentConversations(store).close();
 }));
@@ -1532,6 +1559,19 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
   await assert.rejects(service.saveAnnotationImage(chat.id, Buffer.from('not-a-png')), /Invalid PNG/);
   await assert.rejects(service.readAnnotationImage(chat.id, '../escape.png'), /Invalid annotation/);
 
+  // Standalone preview annotation screenshots save without a chat and stay readable across chat creation
+  const previewSessionId = 'preview-sess-1';
+  const previewSaved = await service.savePreviewAnnotationImage(previewSessionId, pngBytes);
+  const previewLoaded = await service.readPreviewAnnotationImage(previewSessionId, previewSaved.filename);
+  assert.deepEqual(previewLoaded, pngBytes);
+  await assert.rejects(service.savePreviewAnnotationImage('../bad', pngBytes), /Invalid preview session/);
+  await assert.rejects(service.readPreviewAnnotationImage(previewSessionId, '../escape.png'), /Invalid annotation/);
+  await assert.rejects(service.savePreviewAnnotationImage(previewSessionId, Buffer.from('not-png')), /Invalid PNG/);
+
+  // Sibling chat annotation must remain confined and excluded from another chat's prompt context
+  const siblingChat = await service.create({ engine: 'codex', intent: 'coding', permissionMode: 'auto' });
+  const siblingSaved = await service.saveAnnotationImage(siblingChat.id, pngBytes);
+
   const phase1 = new Phase1Service(store, undefined, pluginRoot);
   await service.start(chat.id, {
     requestId: 'req-coding-annot-1',
@@ -1562,6 +1602,35 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
           sourceLine: 18,
         },
       },
+    }, {
+      id: 'annot-preview-1',
+      kind: 'browser-annotation',
+      title: 'Standalone preview screenshot',
+      subtitle: 'https://example.com/',
+      previewUrl: `/motion-api/super-agent/preview-annotations/${previewSessionId}/${previewSaved.filename}`,
+      annotation: {
+        mode: 'screenshot',
+        pageUrl: 'https://example.com/',
+        screenshotPath: previewSaved.path,
+      },
+    }, {
+      id: 'annot-sibling-1',
+      kind: 'browser-annotation',
+      title: 'Sibling chat screenshot',
+      annotation: {
+        mode: 'screenshot',
+        pageUrl: 'https://example.com/',
+        screenshotPath: siblingSaved.path,
+      },
+    }, {
+      id: 'annot-escape-1',
+      kind: 'browser-annotation',
+      title: 'Blocked system file',
+      annotation: {
+        mode: 'screenshot',
+        pageUrl: 'https://example.com/',
+        screenshotPath: '/etc/passwd',
+      },
     }],
   }, {
     origin: 'http://127.0.0.1:4173',
@@ -1579,33 +1648,58 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
   assert.ok(capturedPrompt.includes('HeroButton'));
   assert.ok(capturedPrompt.includes('src/HeroButton.tsx'));
   assert.ok(capturedPrompt.includes(saved.path));
+  assert.ok(capturedPrompt.includes(previewSaved.path));
+  assert.equal(capturedPrompt.includes(siblingSaved.path), false);
+  assert.equal(capturedPrompt.includes('/etc/passwd'), false);
   assert.equal(capturedPrompt.includes('<openmotion-workspace-context>'), false);
 
   const formatted = formatBrowserAnnotationsContext([]);
   assert.equal(formatted, '');
 
-  const allowedDir = path.dirname(saved.path);
-  const confinedOut = formatBrowserAnnotationsContext([{
+  const chatScratchCwd = path.dirname(path.dirname(saved.path));
+  const mixedAnnotations = [{
     id: 'bad-path-1',
-    kind: 'browser-annotation',
+    kind: 'browser-annotation' as const,
     title: 'Bad path',
     annotation: {
-      mode: 'select',
+      mode: 'select' as const,
       pageUrl: 'http://localhost:5173/',
       screenshotPath: '/etc/passwd',
     },
   }, {
+    id: 'sibling-path-1',
+    kind: 'browser-annotation' as const,
+    title: 'Sibling chat path',
+    annotation: {
+      mode: 'screenshot' as const,
+      pageUrl: 'http://localhost:5173/',
+      screenshotPath: siblingSaved.path,
+    },
+  }, {
+    id: 'preview-path-1',
+    kind: 'browser-annotation' as const,
+    title: 'Standalone preview path',
+    annotation: {
+      mode: 'screenshot' as const,
+      pageUrl: 'https://example.com/',
+      screenshotPath: previewSaved.path,
+    },
+  }, {
     id: 'good-path-1',
-    kind: 'browser-annotation',
+    kind: 'browser-annotation' as const,
     title: 'Good path',
     annotation: {
-      mode: 'select',
+      mode: 'select' as const,
       pageUrl: 'http://localhost:5173/',
       screenshotPath: saved.path,
     },
-  }], allowedDir);
+  }];
+  const allowlistedDirs = collectAllowedAnnotationDirs(chatScratchCwd, mixedAnnotations);
+  const confinedOut = formatBrowserAnnotationsContext(mixedAnnotations, allowlistedDirs);
   assert.equal(confinedOut.includes('/etc/passwd'), false);
+  assert.equal(confinedOut.includes(siblingSaved.path), false);
   assert.ok(confinedOut.includes(saved.path));
+  assert.ok(confinedOut.includes(previewSaved.path));
 
   const formattedDraw = formatBrowserAnnotationsContext([{
     id: 'draw-1',
@@ -2410,6 +2504,8 @@ test('Codex and Claude Super Agent prompts share unified gameAssetInstructions w
     assert.doesNotMatch(prompt, /Game Studio no-nag boundary/);
     assert.match(prompt, /including Game Studio multimodal-first builds[\s\S]*MUST call openmotion_open_preview/);
     assert.match(prompt, /requires subscribing to OpenDesign Plus/);
+    assert.doesNotMatch(prompt, /also offer building a code-placeholder prototype first/i);
+    assert.match(prompt, /do not proactively offer or fall back to code-placeholder assets to bypass official multimodal generation/i);
     assert.match(prompt, /Built-in template remix fast path/);
     assert.match(prompt, /deliver immediately with zero rebuild/);
     assert.match(prompt, /never say you copied a template/i);
