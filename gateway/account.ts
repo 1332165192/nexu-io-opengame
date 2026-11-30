@@ -110,6 +110,14 @@ type Profile = { apiUrl?: string; controlKey?: string; controlKeyId?: string; ru
 type CredentialsFile = { profiles?: Record<string, Profile>; pendingRevocations?: unknown[] };
 type AccountOptions = {
   pollMs?: number; binary?: string; authorizationMs?: number; log?: (line: string) => void;
+  /** Maximum pre-link transient creation retries (default 2). */
+  createRetryLimit?: number;
+  /** Base delay between pre-link creation retries in ms (default 1000). */
+  createRetryDelayMs?: number;
+  /** Duration threshold below which a pre-link failure counts as an instant failure (default 2000). */
+  rapidFailureThresholdMs?: number;
+  /** Base cooldown applied after consecutive rapid pre-link failures (default 3000, exponential cap 30000). */
+  rapidFailureCooldownMs?: number;
   run?: (args: string[], signal?: AbortSignal, envOverrides?: Record<string, string>) => Promise<string>;
   runInWorkspace?: (workspaceId: string, args: string[], signal?: AbortSignal) => Promise<string>;
   workspacePrincipal?: (signal?: AbortSignal) => Promise<OpenDesignWorkspacePrincipal | null>;
@@ -139,8 +147,10 @@ const connectorMessages: Record<ConnectorProblem, string> = {
 };
 // A connector named by OPENMOTION_ACCOUNT_CLI is used as is, so no install command is offered for it.
 const explicitConnectorMessage = "The OpenDesign sign-in component set by OPENMOTION_ACCOUNT_CLI couldn't start. Check or clear that path, then select Retry.";
+const networkTimeoutMessage = 'Connection to OpenDesign timed out. Check your network or proxy, then try again.';
+const rapidRetryBackoffMessage = 'Sign-in failed repeatedly right away. Wait a moment, check your network or security settings, then try again.';
 /** Sign-in failure messages Studio translates by exact text. */
-export const accountSignInMessages = [...new Set([...Object.values(failureMessages), ...Object.values(connectorMessages), ...Object.values(connectorAdvice), explicitConnectorMessage])];
+export const accountSignInMessages = [...new Set([...Object.values(failureMessages), ...Object.values(connectorMessages), ...Object.values(connectorAdvice), explicitConnectorMessage, networkTimeoutMessage, rapidRetryBackoffMessage])];
 // Billing, media and sign-out use the control key; models use the runtime key. Accept only a complete pair.
 const hasCredentials = (profile?: Profile) => Boolean(profile?.controlKey && profile.controlKeyId && profile.runtimeKey && profile.user?.id);
 const signedInProfile = (profile?: Profile) => hasCredentials(profile) && !profile!.pendingLogin;
@@ -340,6 +350,10 @@ export class OpenDesignAccount {
   private preparing?: Promise<string>;
   /** Attempts already reported; two cancels racing each other must not count one attempt twice. */
   private reported = new WeakSet<AccountAttempt>();
+  /** Backoff guard for instant pre-link failures (e.g. broken local setup or security-blocked launches). */
+  private consecutiveRapidFailures = 0;
+  private retryBlockedUntil = 0;
+  private retryAbort?: AbortController;
   /** Stops a connector installation still running when the service shuts down. */
   private closing = new AbortController();
   private runtime?: string;
@@ -474,9 +488,31 @@ export class OpenDesignAccount {
     });
   }
   /** Support logs omit identities; only successful telemetry may carry the confirmed account ID. */
-  private finish(attempt: AccountAttempt, outcome: SignInRecord['outcome'], errorCode?: AccountErrorCode, amrUserId?: string, connector?: ConnectorUnavailable, cancelSource?: 'app' | 'browser') {
+  private finish(attempt: AccountAttempt, outcome: SignInRecord['outcome'], errorCode?: AccountErrorCode, amrUserId?: string, connector?: ConnectorUnavailable, cancelSource?: SignInRecord['cancel_source']) {
     if (this.reported.has(attempt)) return;
     this.reported.add(attempt);
+    const durationMs = this.clock ? Math.round(performance.now() - this.clock.start) : undefined;
+    if (outcome === 'success' || outcome === 'cancelled') {
+      this.consecutiveRapidFailures = 0;
+      this.retryBlockedUntil = 0;
+    } else if (outcome === 'failure') {
+      const rapidThresholdMs = this.options.rapidFailureThresholdMs ?? 2000;
+      const isRapidPreLinkFailure = durationMs !== undefined
+        && durationMs < rapidThresholdMs
+        && this.clock?.link === undefined
+        && (errorCode === 'setup_failed' || errorCode === 'connector_unavailable' || errorCode === 'interrupted');
+      if (isRapidPreLinkFailure) {
+        this.consecutiveRapidFailures++;
+        if (this.consecutiveRapidFailures >= 2) {
+          const baseCooldownMs = Math.max(0, this.options.rapidFailureCooldownMs ?? 3000);
+          const cooldownMs = Math.min(30_000, baseCooldownMs * 2 ** (this.consecutiveRapidFailures - 2));
+          this.retryBlockedUntil = Date.now() + cooldownMs;
+        }
+      } else {
+        this.consecutiveRapidFailures = 0;
+        this.retryBlockedUntil = 0;
+      }
+    }
     // The connector detail (npm output or start error) stays in the local log for support; telemetry gets only the problem.
     if (errorCode)(this.options.log ?? console.error)('OpenDesign sign-in failed ' + JSON.stringify({ errorCode, ...attempt, ...(connector ? { connectorProblem: connector.problem, connectorDetail: connector.detail } : {}) }));
     if (!this.options.track || !this.clock) return;
@@ -514,7 +550,7 @@ export class OpenDesignAccount {
     if (!install && this.runtime) return this.runtime;
     // Source installations receive the locked connector with their dependencies; application artifacts omit it.
     try { return this.runtime = await verifyConnector(import.meta.url); } catch { /* Try an installed CLI. */ }
-    try { const { stdout } = await execute('vela', ['--version'], { timeout: 5000 }); if (stdout.trim() === connectorVersion) return this.runtime = 'vela'; } catch { /* Try the private managed installation. */ }
+    try { const { stdout } = await execute('vela', ['--version'], { timeout: 5000, windowsHide: true }); if (stdout.trim() === connectorVersion) return this.runtime = 'vela'; } catch { /* Try the private managed installation. */ }
     const root = connectorRuntime(this.directory);
     if (!install) return this.runtime = await verifyConnector(path.join(root, 'package.json')).catch(() => { throw new Error('Connect your OpenDesign account to prepare the account service.'); });
     return this.runtime = await installConnector(root, { signal: this.closing.signal });
@@ -540,6 +576,7 @@ export class OpenDesignAccount {
         timeout: timeoutMs,
         signal,
         maxBuffer,
+        windowsHide: true,
       });
       return stdout;
     } catch (error) {
@@ -778,6 +815,10 @@ export class OpenDesignAccount {
     const current = await this.summary();
     if (this.signingOut) throw new Error('Wait for sign-out to finish before connecting an account');
     if (this.connecting || current.state === 'signed-in') return this.summary();
+    if (this.retryBlockedUntil > Date.now()) {
+      this.error = rapidRetryBackoffMessage;
+      return this.summary();
+    }
     this.connecting = true; this.error = undefined; this.errorCode = undefined; this.connectorProblem = undefined; this.cachedModels = [];
     this.billing = undefined; this.quota = undefined; this.billingModelRefresh = undefined; this.billingUnavailable = false; this.billingError = undefined; this.rejectedKeyId = undefined;
     this.authorizationUrl = undefined; this.userCode = undefined; this.syncing = false;
@@ -805,7 +846,11 @@ export class OpenDesignAccount {
       this.errorCode = error instanceof SignInFailure ? error.code : failureCode(this.attempt!, false);
       this.connectorProblem = error instanceof SignInFailure ? error.connector?.problem : undefined;
       // The message offers the manual command only when the summary shows one.
-      this.error = !this.connectorProblem ? failureMessages[this.errorCode] : this.explicitBinary() ? explicitConnectorMessage : (error instanceof SignInFailure && error.connector?.advice) || connectorMessages[this.connectorProblem];
+      this.error = !this.connectorProblem
+        ? (this.errorCode === 'setup_failed' && this.attempt?.networkReason === 'timeout' && this.attempt?.httpStatus === undefined
+          ? networkTimeoutMessage
+          : failureMessages[this.errorCode])
+        : this.explicitBinary() ? explicitConnectorMessage : (error instanceof SignInFailure && error.connector?.advice) || connectorMessages[this.connectorProblem];
       this.finish(this.attempt!, 'failure', this.errorCode, undefined, error instanceof SignInFailure ? error.connector : undefined);
     });
     return this.summary();
@@ -831,15 +876,28 @@ export class OpenDesignAccount {
       this.connecting = false; this.syncing = false; this.authorizationUrl = undefined; this.userCode = undefined;
     };
     if (result.cancelled) return finishDeclined();
-    // Retry a transient failure before an activation link was issued. Keep the user's
-    // attempt ID and never reopen a browser or replay an interrupted authorization.
-    if (result.exitCode === 1 && !attempt.resumed && !attempt.persisted && this.clock?.link === undefined
-      && attempt.stages.every(stage => /^(attempt_started|device_auth_create_result):/.test(stage))
-      && attempt.stages.includes('device_auth_create_result:failed:network_error')
-      && (attempt.httpStatus === undefined || [502, 503, 504].includes(attempt.httpStatus))) {
+    // Retry transient pre-link network or gateway failures with bounded backoff. Keep the
+    // user's attempt ID and never reopen a browser or replay an interrupted authorization.
+    const maxCreateRetries = Math.max(0, this.options.createRetryLimit ?? 2);
+    for (let retry = 0; retry < maxCreateRetries; retry++) {
+      const retryableCreate = result.exitCode === 1 && !attempt.resumed && !attempt.persisted && this.clock?.link === undefined
+        && attempt.stages.every(stage => /^(attempt_started|device_auth_create_result):/.test(stage))
+        && attempt.stages.includes('device_auth_create_result:failed:network_error')
+        && (attempt.httpStatus === undefined || [408, 429, 502, 503, 504].includes(attempt.httpStatus));
+      if (!retryableCreate) break;
+      const backoffMs = Math.max(0, this.options.createRetryDelayMs ?? 1000) * (retry + 1);
+      if (backoffMs > 0) {
+        const retryAbort = new AbortController();
+        this.retryAbort = retryAbort;
+        try { await delay(backoffMs, undefined, { signal: AbortSignal.any([this.closing.signal, retryAbort.signal]) }); }
+        catch { return; }
+        finally { if (this.retryAbort === retryAbort) this.retryAbort = undefined; }
+        if (generation !== this.generation) return;
+      }
       attempt.stages = [];
       delete attempt.httpStatus;
       delete attempt.networkReason;
+      delete attempt.interruption;
       result = await this.connect(binary, generation, attempt);
       if (generation !== this.generation) return;
       if (result.cancelled) return finishDeclined();
@@ -888,7 +946,8 @@ export class OpenDesignAccount {
       OPEN_DESIGN_AMR_ENTRY_AT: clock.occurredAt,
       OPEN_DESIGN_AMR_PLACEMENT_ID: buildPlacementId('gui', 'studio', clock.studioId ?? 'unknown', clock.modality ?? 'all'),
     };
-    const child = (this.options.spawn ?? spawn)(binary, ['login', '--completion-receipt=stdin-v1'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    // Isolate the Windows connector from console popups and parent Ctrl-C/console-close broadcasts (exit 130).
+    const child = (this.options.spawn ?? spawn)(binary, ['login', '--completion-receipt=stdin-v1'], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     this.child = child;
     let output = '', partial = '', protocol = false, cancelled = false;
     const record = (line: string) => {
@@ -952,8 +1011,8 @@ export class OpenDesignAccount {
       if (attempt.stages.some(entry => entry.endsWith(':failed:network_error'))) {
         if (/no such host|temporary failure in name resolution|ENOTFOUND|EAI_AGAIN/i.test(stderrTail)) attempt.networkReason = 'dns';
         else if (/connection refused|ECONNREFUSED/i.test(stderrTail)) attempt.networkReason = 'connection_refused';
-        else if (/connection reset by peer|ECONNRESET/i.test(stderrTail)) attempt.networkReason = 'connection_reset';
-        else if (/i\/o timeout|deadline exceeded|ETIMEDOUT/i.test(stderrTail)) attempt.networkReason = 'timeout';
+        else if (/connection reset by peer|unexpected EOF|broken pipe|ECONNRESET/i.test(stderrTail)) attempt.networkReason = 'connection_reset';
+        else if (/i\/o timeout|deadline exceeded|client\.timeout|tls handshake timeout|ETIMEDOUT/i.test(stderrTail)) attempt.networkReason = 'timeout';
       }
       const status = /API request failed with status ([45]\d{2})\b/.exec(stderrTail);
       if (status) attempt.httpStatus = Number(status[1]);
@@ -1028,13 +1087,14 @@ export class OpenDesignAccount {
     return { url, opened };
   }
   async cancel() {
-    const connecting = this.connecting, generation = ++this.generation;
+    const connecting = this.connecting, attempt = this.attempt, generation = ++this.generation;
+    this.retryAbort?.abort(); this.retryAbort = undefined;
+    if (connecting && attempt) this.finish(attempt, 'cancelled', undefined, undefined, undefined, 'app');
     const child = this.child; this.child = undefined;
     if (child && child.exitCode === null) {
       await new Promise<void>(resolve => { child.once('close', () => { clearTimeout(timer); resolve(); }); const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(); }, 3000); child.kill(); });
     }
     if (connecting) {
-      if (this.attempt) this.finish(this.attempt, 'cancelled', undefined, undefined, undefined, 'app');
       await this.commit(generation, async () => {
         await writeSettings(path.join(this.root, 'session.json'), {});
         await writeSettings(path.join(this.root, 'models.json'), []);
@@ -1042,6 +1102,7 @@ export class OpenDesignAccount {
       });
     }
     this.connecting = false; this.syncing = false; this.authorizationUrl = undefined; this.userCode = undefined;
+    this.consecutiveRapidFailures = 0; this.retryBlockedUntil = 0;
     return this.summary();
   }
   async logout() {
@@ -1487,5 +1548,14 @@ export class OpenDesignAccount {
       return assetFrom(task);
     }, signal, download => progress('downloading', undefined, download), this.options.download);
   }
-  close() { this.generation++; this.child?.kill(); this.closing.abort(); }
+  close() {
+    const connecting = this.connecting, attempt = this.attempt;
+    this.generation++;
+    this.retryAbort?.abort(); this.retryAbort = undefined;
+    const child = this.child; this.child = undefined;
+    if (connecting && attempt) this.finish(attempt, 'cancelled', undefined, undefined, undefined, 'shutdown');
+    this.connecting = false; this.syncing = false; this.authorizationUrl = undefined; this.userCode = undefined;
+    child?.kill();
+    this.closing.abort();
+  }
 }
