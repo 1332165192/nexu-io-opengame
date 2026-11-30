@@ -198,6 +198,7 @@ describe('GameFeedStage', () => {
     expect(infoRegion).not.toBeNull();
     expect(infoRegion!.textContent).toContain('Swipe left or right');
     expect(infoRegion!.textContent).toContain('291 games in library');
+    expect(infoRegion!.querySelector('[data-game-news]')?.textContent).toContain('Earnings news');
     expect(infoRegion!.querySelector('.om-gf-info-pill-count')?.textContent).toBe(incrementedLabel);
 
     // Dislike clears Like cleanly, and clicking Info Like pill bursts inside the Info card without double counting
@@ -840,6 +841,65 @@ describe('GameFeedStage', () => {
     } finally {
       setMotionSignedIn(undefined);
       vi.useRealTimers();
+    }
+  });
+
+  it('consumes ?info=news once for the targeted game and stays closed after remounting', async () => {
+    const previousUrl = window.location.href;
+    const iframeRef = createRef<HTMLIFrameElement>();
+    const targetGame = sampleGame({ id: 'news-target-game' });
+    window.history.replaceState(null, '', '/?game=news-target-game&info=news');
+
+    try {
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={targetGame}
+              totalPoolCount={12}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+            >
+              <iframe ref={iframeRef} title="News Target" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+      });
+
+      expect(new URLSearchParams(window.location.search).has('info')).toBe(false);
+      expect(container.querySelector('.om-gf-info-card')).toBeTruthy();
+
+      // Unmount and remount the same game; Game info must remain closed now that ?info=news was consumed.
+      await act(async () => {
+        root.unmount();
+      });
+      root = createRoot(container);
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={targetGame}
+              totalPoolCount={12}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+            >
+              <iframe ref={iframeRef} title="News Target" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+      });
+
+      expect(container.querySelector('.om-gf-info-card')).toBeNull();
+    } finally {
+      window.history.replaceState(null, '', previousUrl);
     }
   });
 });
