@@ -5,6 +5,7 @@ import { IconButton } from 'open-design-ui/icon-button';
 import { Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { LOCAL_DIRECT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import { hostAppAgents, hostAppLabel, pickDefaultAgent } from '../../../shared/host-default-agent';
+import type { AgentChoice, LocalAgent } from '../../../shared/local-agents';
 import { assetMediaUrl } from '../../../shared/asset-library';
 import { motionApi } from '../motion/useWorkspace';
 import { detectGameAssetPreview } from '../../../shared/game-asset-preview';
@@ -297,6 +298,17 @@ function artifactToResourceAttachment(artifact: SuperAgentArtifact): SuperAgentR
     };
   }
   return null;
+}
+
+/**
+ * The Agent a new conversation should use on one runtime when the user has not picked one: the
+ * shared default pick when it runs there, else the saved default, else the launching app's Agent.
+ */
+function defaultEngineForRuntime(runtime: AgentRuntimeInfo, agents: LocalAgent[], savedDefault: AgentChoice | null, hostAgent: string | null): string | undefined {
+  const runnableHere = (engine: string | undefined) => (engine && runtime.runnableAgentIds.includes(engine) ? engine : undefined);
+  return runnableHere(pickDefaultAgent(agents, savedDefault, hostAgent)?.agent.id)
+    ?? runnableHere(savedDefault?.agent)
+    ?? (hostAgent ? hostAppAgents[hostAgent]?.engines.find(engine => runnableHere(engine)) : undefined);
 }
 
 export function SuperAgentWorkspace({
@@ -736,13 +748,8 @@ export function SuperAgentWorkspace({
     if (busy) return;
 
     // A manual pick stays; otherwise the saved default, then the launching app's Agent.
-    const autoEngineFor = (runtime: AgentRuntimeInfo) => {
-      if (userPickedEngineRef.current) return undefined;
-      const runnableHere = (engine: string | undefined) => (engine && runtime.runnableAgentIds.includes(engine) ? engine : undefined);
-      return runnableHere(pickDefaultAgent(agents, agentDir?.default ?? null, launchHostAgent ?? null)?.agent.id)
-        ?? runnableHere(agentDir?.default?.agent)
-        ?? (launchHostAgent ? hostAppAgents[launchHostAgent]?.engines.find(engine => runnableHere(engine)) : undefined);
-    };
+    const autoEngineFor = (runtime: AgentRuntimeInfo) => userPickedEngineRef.current ? undefined
+      : defaultEngineForRuntime(runtime, agents, agentDir?.default ?? null, launchHostAgent ?? null);
 
     const current = selection.runtimeId ? online.find(item => item.id === selection.runtimeId) : undefined;
     if (current) {
@@ -2053,13 +2060,11 @@ export function SuperAgentWorkspace({
     const existingChatId = payload.existingChatId;
     if (!existingChatId && !agentsLoaded) return;
     // The default-Agent effect may have just queued a new engine in this same commit; send once it lands.
-    const desiredEngine = !userPickedEngineRef.current && !activeChat && launchHostAgent !== undefined
-      && (!selection.runtimeId || selection.runtimeId === LOCAL_DIRECT_RUNTIME_ID)
-      ? pickDefaultAgent(agents, agentDir?.default ?? null, launchHostAgent)?.agent.id
-      : undefined;
     const targetRuntime = availableRuntimes.find(item => item.id === (selection.runtimeId ?? LOCAL_DIRECT_RUNTIME_ID));
-    const awaitingDefaultEngine = Boolean(desiredEngine && desiredEngine !== selection.engine
-      && targetRuntime?.runnableAgentIds.includes(desiredEngine));
+    const desiredEngine = !userPickedEngineRef.current && !activeChat && launchHostAgent !== undefined && targetRuntime
+      ? defaultEngineForRuntime(targetRuntime, agents, agentDir?.default ?? null, launchHostAgent)
+      : undefined;
+    const awaitingDefaultEngine = Boolean(desiredEngine && desiredEngine !== selection.engine);
     const needsAgentSync = !existingChatId && agentStatus.ready && Boolean(
       (!lastDefaultKeyRef.current
         && !userPickedEngineRef.current
