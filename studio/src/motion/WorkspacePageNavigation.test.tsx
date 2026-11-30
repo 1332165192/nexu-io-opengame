@@ -83,13 +83,14 @@ async function openMediaTools(label: string) {
   const kind = label.replace('Generate ', '');
   const tab = document.querySelector<HTMLButtonElement>(`.om-generation-menu [role="tab"][data-tab-id="${kind}"]`)!;
   expect(tab, label).toBeTruthy();
-  await act(async () => tab.click());
+  await act(async () => tab.focus());
 }
 async function openGenerator(label: string) {
-  await openMediaTools(label);
-  const shortcut = document.querySelector<HTMLButtonElement>('.om-generation-direct')!;
-  expect(shortcut?.textContent).toBe(label);
-  await act(async () => shortcut.click());
+  await openAssetMenu();
+  const kind = label.replace('Generate ', '');
+  const category = document.querySelector<HTMLButtonElement>(`.om-generation-menu [data-tab-id="${kind}"]`)!;
+  expect(category, label).toBeTruthy();
+  await act(async () => category.click());
 }
 async function accountAction(label: string) {
   await click('Account menu');
@@ -994,9 +995,9 @@ it('browses both Explore shelves, opens exact details and restores the selected 
   await traverse(-1);
   expect(templates.querySelector('[aria-pressed="true"]')?.textContent).toBe('Editable templates');
   await choose(skills, 'Motion techniques');
-  const card = skills.querySelector<HTMLButtonElement>('[data-playback-id]')!;
+  const card = skills.querySelector<HTMLButtonElement>('[data-skill-id]')!;
   await act(async () => card.click());
-  expect(page().skill).toBe(card.dataset.playbackId!.split('/')[1]);
+  expect(page().skill).toBe(card.dataset.skillId);
   await traverse(-1);
   expect(skills.querySelector('[aria-pressed="true"]')?.textContent).toBe('Motion techniques');
   await choose(skills, 'View all');
@@ -1175,10 +1176,10 @@ it.each([
   expect(container.querySelector('.motion-session-list [aria-current="page"]')?.getAttribute('aria-label')).toBe(title);
 });
 
-it('shows every Studio in Explore and opens the selected example or technique', async () => {
+it('shows dedicated Studio collections in Explore and opens the selected example or technique', async () => {
   await mount(); await click('Explore');
   const collections = () => [...container.querySelectorAll<HTMLElement>('.om-studio-collection')].map(section => section.dataset.studio);
-  expect(collections()).toEqual(['image', 'design', 'motion', 'cinema', 'sound', 'shorts', 'marketing', 'explainer', '3d', 'game']);
+  expect(collections()).toEqual(['image', 'design', 'motion', 'cinema', 'sound', 'shorts', 'marketing', 'explainer', '3d']);
   const imageCollection = container.querySelector('.om-studio-collection[data-studio="image"]')!;
   expect(imageCollection.querySelector('h2')?.textContent).toBe('Image creation');
   expect(imageCollection.querySelector('[data-scene="image-edit"] .om-feed-card-label')).toBeNull();
@@ -1201,7 +1202,7 @@ it('shows every Studio in Explore and opens the selected example or technique', 
     expect(item, selector).toBeTruthy();
     await act(async () => item!.click());
   };
-  await select('.om-studio-collection [data-playback-id="motion/openmotion-liquid-glass-logo"]');
+  await select('.om-studio-collection[data-studio="motion"] [data-skill-id="openmotion-liquid-glass-logo"]');
   expect(page()).toMatchObject({ skills: true, skill: 'openmotion-liquid-glass-logo' });
   await traverse(-1);
   await select('.om-studio-collection[data-studio="image"] [data-scene="image-edit"]');
@@ -1221,7 +1222,7 @@ it('shows every Studio in Explore and opens the selected example or technique', 
   await act(async () => [...designCollection.querySelectorAll<HTMLButtonElement>('header button')].find(node => node.textContent === 'Design Studio')!.click());
   expect(page()).toMatchObject({ designScene: 'prototype', studio: null });
   await traverse(-1);
-  expect(collections()).toHaveLength(10);
+  expect(collections()).toHaveLength(9);
   await click('Creators');
   expect(page()).toMatchObject({ explore: true, templates: true, creators: true });
 });
@@ -1233,10 +1234,10 @@ it('opens a saved media collection and returns to the full feed from the global 
   expect([...container.querySelectorAll<HTMLElement>('.om-studio-collection')].map(section => section.dataset.studio)).toEqual(['sound']);
   await click('Explore');
   expect(page()).toMatchObject({ explore: true, community: null, medium: null });
-  expect(container.querySelectorAll('.om-studio-collection')).toHaveLength(10);
+  expect(container.querySelectorAll('.om-studio-collection')).toHaveLength(9);
 });
 
-it('rotates the visible Explore spotlight and plays visible Skill previews without hovering', async () => {
+it('rotates the visible Explore spotlight while keeping Explore content cards still', async () => {
   const observed = new Map<Element, (visible: boolean) => void>();
   vi.stubGlobal('IntersectionObserver', class {
     constructor(private callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
@@ -1248,13 +1249,13 @@ it('rotates the visible Explore spotlight and plays visible Skill previews witho
   await mount(); await click('Explore');
   const hero = container.querySelector<HTMLElement>('.om-feature-carousel')!;
   const cards = ['.om-feed-group', '.om-studio-collection-cards'].map(section =>
-    container.querySelector<HTMLElement>(section + ' [data-playback-id]')!);
+    container.querySelector<HTMLElement>(section + ' [data-skill-id]')!);
   vi.useFakeTimers();
   try {
-    await act(async () => { observed.get(hero)!(true); cards.forEach(card => observed.get(card)!(true)); });
+    await act(async () => { observed.get(hero)!(true); cards.forEach(card => observed.get(card)?.(true)); });
     expect(hero.dataset.scene).toBe('game');
     expect(hero.querySelector('video[src]')).toBeNull();
-    for (const card of cards) expect(card.querySelector('video[src]')).toBeTruthy();
+    for (const card of cards) expect(card.querySelector('video')).toBeNull();
     await act(async () => { vi.advanceTimersByTime(6000); });
     expect(hero.dataset.scene).toBe('motion');
     expect(hero.querySelector('video[src]')?.getAttribute('src')).toMatch(/^blob:/);
@@ -1273,7 +1274,7 @@ it('rotates the visible Explore spotlight and plays visible Skill previews witho
     expect(hero.dataset.scene).toBe('text-to-image');
     await act(async () => { vi.advanceTimersByTime(6000); });
     expect(hero.dataset.scene).toBe('ai-influencer');
-    act(() => { observed.get(hero)!(false); cards.forEach(card => observed.get(card)!(false)); });
+    act(() => { observed.get(hero)!(false); });
     expect(hero.querySelector('video[src]')).toBeNull();
     for (const card of cards) expect(card.querySelector('video[src]')).toBeNull();
     act(() => { vi.advanceTimersByTime(6000); });
@@ -1455,17 +1456,17 @@ it('recovers community templates and opens the library from the community headin
   expect(spotlight.querySelector('.om-featured-caption strong')?.textContent).toBe('first');
   const sections = [...container.querySelector('.om-explore-sections')!.children].slice(0, 10);
   expect(sections.map(section => section.getAttribute('aria-labelledby') ?? section.getAttribute('data-studio') ?? section.className))
-    .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-highlights', 'explore-games', 'explore-claude', 'explore-community', 'explore-seedance', 'image', 'design']);
+    .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-highlights', 'explore-games', 'explore-claude', 'explore-seedance', 'image', 'design', 'explore-gpt-image']);
   for (const id of ['explore-seedance', 'explore-gpt-image']) {
     const heading = container.querySelector(`#${id}`)!;
     expect(heading.previousElementSibling).toBeNull();
     expect(heading.closest('section')!.querySelector('.om-feed-card-label')).toBeNull();
   }
-  expect(sections[7].querySelector('.om-studio-collection-cards .om-feed-card-label')).toBeNull();
-  const picks = container.querySelector('[aria-labelledby="explore-community"]')!;
+  expect(sections[6].querySelector('.om-studio-collection-cards .om-feed-card-label')).toBeNull();
+  const picks = container.querySelector('.om-explore-feed')!;
   expect([...picks.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'))).toEqual(['second']);
   const communityActions = [...container.querySelectorAll<HTMLButtonElement>('.om-explore-feed > header button')];
-  expect(communityActions.map(action => action.textContent)).toEqual(['View all templates']);
+  expect(communityActions.map(action => action.textContent)).toEqual(['View all templates', 'Creators']);
   await act(async () => communityActions[0].click());
   expect(page()).toMatchObject({ explore: true, templates: true, creators: false });
 });
@@ -2108,7 +2109,7 @@ it('opens Creators in the shared Explore shell and keeps its search and history'
   await mount();
   await click('Explore');
   const header = container.querySelector('.om-app-header');
-  const entry = container.querySelector<HTMLButtonElement>('[aria-labelledby="explore-community"] header button')!;
+  const entry = [...container.querySelectorAll<HTMLButtonElement>('.om-explore-feed header button')].find(node => node.textContent === 'Creators')!;
   expect(entry.className).toBe(button('Manage providers').className);
   await act(async () => { entry.focus(); entry.click(); });
 
@@ -2160,12 +2161,12 @@ it('shows the Explore shortcuts, fills two complete rows across Skills and techn
   const skillsShelf = [...container.querySelectorAll('.om-explore-shelf')].find(section => section.querySelector('h2')?.textContent === 'Skills')!;
   const cards = [...skillsShelf.querySelectorAll<HTMLButtonElement>('.om-explore-preview-grid .om-scene-tile')];
   expect(cards).toHaveLength(8);
-  expect(new Set(cards.map(card => card.dataset.playbackId)).size).toBe(8);
+  expect(new Set(cards.map(card => card.dataset.skillId)).size).toBe(8);
   for (const studio of ['motion', 'shorts', 'marketing', 'explainer', '3d']) {
     const studioCards = [...container.querySelectorAll<HTMLButtonElement>(`.om-studio-collection[data-studio="${studio}"] .om-studio-collection-cards .om-scene-tile`)];
     const expectedCount = studio === '3d' ? 6 : 8;
     expect(studioCards, studio).toHaveLength(expectedCount);
-    expect(new Set(studioCards.map(card => card.dataset.playbackId)).size, studio).toBe(expectedCount);
+    expect(new Set(studioCards.map(card => card.dataset.skillId)).size, studio).toBe(expectedCount);
   }
   // Design Studio lists every example: 3 Create image, 1 Edit image, 1 Remove background, 3 Image blend, 1 Relight.
   expect(container.querySelectorAll('.om-studio-collection[data-studio="image"] .om-scene-tile')).toHaveLength(9);

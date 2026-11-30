@@ -70,8 +70,8 @@ export const TemplateGalleryCard = memo(function TemplateGalleryCard({
 }: {
   template: GalleryTemplate;
   onSelect: (template: GalleryTemplate, trigger: HTMLButtonElement) => void;
-  active: boolean;
-  onPriority: (id: string | null) => void;
+  active?: boolean;
+  onPriority?: (id: string | null) => void;
   playbackId?: string;
   footer?: ReactNode;
   brandCredit?: boolean;
@@ -105,13 +105,15 @@ export const TemplateGalleryCard = memo(function TemplateGalleryCard({
   const brandName = brandCredit ? template.brand?.trim() : undefined;
   const credit = template.authorName || template.author || template.brand;
   const linkedSource = resourceKind === 'brand-kit' && Boolean(template.sourceUrl);
+  const prioritize = onPriority ? () => onPriority(playbackId ?? template.id) : undefined;
+  const clearPriority = onPriority ? () => onPriority(null) : undefined;
   return <article className="om-gallery-card" data-template-id={template.id} data-playback-id={template.previewUrl ? playbackId : undefined} data-has-video={Boolean(template.previewUrl || animatedPreview)} data-website-cover={Boolean(coverUrl)}>
     <div className="om-gallery-card-media">
     <Button variant="plain" className="motion-gallery-card-cover om-gallery-cover" style={{ aspectRatio: templateAspect(template) }} onClick={event => onSelect(template, event.currentTarget)}
-      onMouseEnter={() => onPriority(playbackId ?? template.id)} onMouseLeave={() => onPriority(null)} onFocus={() => onPriority(playbackId ?? template.id)} onBlur={() => onPriority(null)}
+      onMouseEnter={prioritize} onMouseLeave={clearPriority} onFocus={prioritize} onBlur={clearPriority}
       aria-label={t(resourceKind === 'brand-kit' ? 'Preview Brand Kit {title}' : 'Preview template {title}', { title: template.title })}>
       <TemplatePoster key={template.posterUrl} template={template} coverUrl={coverUrl} brandedFallback={brandedFallback} />
-      {template.previewUrl && <video ref={video} muted playsInline loop preload="none" aria-hidden="true" onPlaying={() => setPlaying(true)} onError={() => { setFailed(true); setPlaying(false); }} style={{ opacity: active && playing ? 1 : 0 }} />}
+      {template.previewUrl && active !== undefined && <video ref={video} muted playsInline loop preload="none" aria-hidden="true" onPlaying={() => setPlaying(true)} onError={() => { setFailed(true); setPlaying(false); }} style={{ opacity: active && playing ? 1 : 0 }} />}
       {animatedPreview && active && animate && <iframe className="om-gallery-animation" src={animatedPreview} loading="lazy" sandbox="allow-scripts" title={template.title} tabIndex={-1} aria-hidden="true" />}
       <span className="om-gallery-card-shade" />
       <span className="om-gallery-card-top">{resourceKind === 'brand-kit' && <span>{t('Brand Kit')}</span>}{resourceKind === 'template' && <span>{t(isEditableTemplate(template) ? 'Ready to edit' : template.styles?.[0] || 'Motion design')}</span>}{showCoverDuration && template.duration != null && <span>{t('{value}s', { value: Number(template.duration.toFixed(1)) })}</span>}</span>

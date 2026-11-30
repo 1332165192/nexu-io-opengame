@@ -14,11 +14,12 @@ import { useMediaCatalog } from './useMediaCatalog';
 import { VideoMegaMenu } from './VideoMegaMenu';
 
 const categories = [
-  { kind: 'image', studio: findMediaStudio('design')!, label: 'Generate image', icon: 'image', featuredModel: 'GPT Image 2.6' },
-  { kind: 'video', studio: findMediaStudio('cinema')!, label: 'Generate video', icon: 'clapperboard', featuredModel: 'Seedance 2.5' },
-  { kind: 'audio', studio: findMediaStudio('sound')!, label: 'Generate audio', icon: 'music-2', featuredModel: 'Eleven v3' },
+  { kind: 'image', studio: findMediaStudio('design')!, icon: 'image', featuredModel: 'GPT Image 2.6' },
+  { kind: 'video', studio: findMediaStudio('cinema')!, icon: 'clapperboard', featuredModel: 'Seedance 2.5' },
+  { kind: 'audio', studio: findMediaStudio('sound')!, icon: 'music-2', featuredModel: 'Eleven v3' },
 ] as const;
 const compactMenu = '(max-width: 560px)';
+const touchMenu = '(hover: none)';
 
 export function MediaGenerationMenu({ destination, soundTab, onGenerate, onSelect }: {
   destination: StudioDestination | null;
@@ -29,13 +30,19 @@ export function MediaGenerationMenu({ destination, soundTab, onGenerate, onSelec
   const { t } = useI18n();
   const [activeKind, setActiveKind] = useState<string>(() => destination?.scene.modality ?? 'image');
   const [compact, setCompact] = useState(() => window.matchMedia(compactMenu).matches);
+  const [touch, setTouch] = useState(() => window.matchMedia(touchMenu).matches);
   const { catalog, failed } = useMediaCatalog(true, true);
-  const activeCategory = categories.find(category => category.kind === activeKind) ?? categories[0];
   useEffect(() => {
     const query = window.matchMedia(compactMenu);
+    const touchQuery = window.matchMedia(touchMenu);
     const synchronize = () => setCompact(query.matches);
+    const synchronizeTouch = () => setTouch(touchQuery.matches);
     query.addEventListener('change', synchronize);
-    return () => query.removeEventListener('change', synchronize);
+    touchQuery.addEventListener('change', synchronizeTouch);
+    return () => {
+      query.removeEventListener('change', synchronize);
+      touchQuery.removeEventListener('change', synchronizeTouch);
+    };
   }, []);
 
   function activateCategory(kind: typeof categories[number]['kind']) {
@@ -53,10 +60,9 @@ export function MediaGenerationMenu({ destination, soundTab, onGenerate, onSelec
     }}>
     <div className="om-generation-sidebar">
       <TabsList className="om-generation-categories" aria-label={t('Generation tools')}>
-        {categories.map(({ kind, icon, featuredModel }) => {
+        {categories.map(({ kind, studio, icon, featuredModel }) => {
           const label = t(mediaLabels[kind], undefined, 'asset navigation');
-          return <Tab key={kind} value={kind} className="om-generation-category" aria-label={label}
-            onPointerEnter={event => { if (event.pointerType === 'mouse' && activeKind !== kind) activateCategory(kind); }}>
+          const copy = <>
             <span className="om-generation-category-icon">
               <RemixIcon className="om-generation-category-outline" name={icon + '-line'} size={16} />
               <RemixIcon className="om-generation-category-fill" name={icon + '-fill'} size={16} />
@@ -65,13 +71,21 @@ export function MediaGenerationMenu({ destination, soundTab, onGenerate, onSelec
               <span>{label}</span>
               <span className="om-generation-featured-model">{featuredModel}</span>
             </span>
+          </>;
+          return touch ? <div key={kind} role="presentation" className="om-generation-touch-row" data-selected={activeKind === kind}>
+            <Button variant="plain" className="om-generation-category om-generation-touch-open" aria-label={label} onClick={() => onGenerate(studio)}>
+              {copy}
+            </Button>
+            <Tab value={kind} className="om-generation-touch-browse" aria-label={label + ' · ' + t('Features')}>
+              <RemixIcon name="arrow-right-s-line" size={16} />
+            </Tab>
+          </div> : <Tab key={kind} value={kind} className="om-generation-category" aria-label={label}
+            onPointerEnter={event => { if (event.pointerType === 'mouse' && activeKind !== kind) activateCategory(kind); }}
+            onClick={() => onGenerate(studio)}>
+            {copy}
           </Tab>;
         })}
       </TabsList>
-      <Button variant="plain" className="om-nav-item om-generation-direct"
-        aria-label={t(activeCategory.label, undefined, 'asset navigation')} onClick={() => onGenerate(activeCategory.studio)}>
-        <span>{t(activeCategory.label, undefined, 'asset navigation')}</span><RemixIcon name="arrow-right-s-line" size={16} />
-      </Button>
     </div>
     {categories.map(({ kind }) => <TabPanel key={kind} value={kind} className="om-generation-category-panel">
       <ScrollArea.Root className="om-generation-scroll-area">

@@ -318,9 +318,18 @@ test('Grouped navigation opens workflows and workspace resources at desktop and 
         await page.waitForSelector(generationMenu, { visible: true });
         assert.deepEqual(
           await page.$$eval(generationMenu + ' [role="tab"]', buttons => buttons.map(button => button.getAttribute('aria-label'))),
-          ['Image', 'Video', 'Audio'],
+          narrow ? ['Image · Features', 'Video · Features', 'Audio · Features'] : ['Image', 'Video', 'Audio'],
         );
-        await page.reload({ waitUntil: 'domcontentloaded' });
+        const videoTab = generationMenu + ' [data-tab-id="video"]';
+        if (narrow) await page.tap(videoTab);
+        else await page.hover(videoTab);
+        await page.waitForSelector(generationMenu + ' .om-creative-menu-video', { visible: true });
+        assert.equal(new URL(page.url()).pathname, '/studios/game');
+        assert.equal(await page.$(generationMenu + ' .om-generation-direct'), null);
+        if (narrow) await page.tap(generationMenu + ' .om-generation-touch-open[aria-label="Video"]');
+        else await page.click(videoTab);
+        await page.waitForFunction(() => location.pathname === '/create/text-to-video');
+        await page.goto(url.href, { waitUntil: 'domcontentloaded' });
         if (narrow) {
           await page.waitForSelector(more, { visible: true });
           await page.tap(more);

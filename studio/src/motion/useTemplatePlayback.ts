@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from
 import { observeScrollActivity } from '../utils/scrollActivity';
 
 export const MAX_TEMPLATE_PLAYERS = 8;
-export const EXPLORE_TEMPLATE_PLAYERS = 4;
 
 export interface TemplatePlaybackStore {
   subscribe: (listener: () => void) => () => void;

@@ -421,7 +421,6 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  justify-content: space-between;
   padding: var(--motion-space-12);
   border-inline-end: 1px solid var(--motion-border-subtle);
 }
@@ -452,8 +451,11 @@
 .om-generation-category-icon > svg { grid-area: 1 / 1; }
 .om-generation-nav-link svg { flex: none; }
 .om-generation-category-fill { opacity: 0; color: var(--motion-accent); }
-.om-generation-category[aria-selected="true"] .om-generation-category-fill { opacity: 1; }
-.om-generation-category[aria-selected="true"] .om-generation-category-outline { opacity: 0; }
+:is(.om-generation-category[aria-selected="true"], .om-generation-touch-row[data-selected="true"]) .om-generation-category-fill { opacity: 1; }
+:is(.om-generation-category[aria-selected="true"], .om-generation-touch-row[data-selected="true"]) .om-generation-category-outline { opacity: 0; }
+.om-generation-touch-row { display: flex; min-width: 0; }
+[data-motion-studio] .om-generation-touch-open { flex: 1; }
+[data-motion-studio] .om-generation-touch-browse { flex: none; width: var(--motion-control-sm); height: auto; padding: 0; }
 .om-generation-category-copy {
   display: flex;
   flex-wrap: wrap;
@@ -495,7 +497,6 @@
 .om-generation-scrollbar:hover .om-generation-scrollbar-thumb { background: color-mix(in srgb, var(--motion-text) 32%, transparent); }
 .om-generation-scrollbar:active .om-generation-scrollbar-thumb { background: color-mix(in srgb, var(--motion-text) 44%, transparent); }
 .om-generation-content { padding: var(--motion-space-12) var(--motion-space-16); }
-[data-motion-studio] .om-generation-direct { justify-content: space-between; gap: var(--motion-space-4); color: var(--motion-muted); }
 @media (max-width: 560px) {
   .om-media-generation-menu { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .om-generation-sidebar {
@@ -508,8 +509,9 @@
   }
   [data-motion-studio] .om-generation-categories { flex: 1; flex-direction: row; gap: var(--motion-space-2); }
   [data-motion-studio] .om-generation-category { flex: 1; align-items: center; justify-content: center; padding: var(--motion-space-4); font-size: var(--motion-text-sm); }
-  .om-generation-featured-model, .om-generation-direct > span { display: none; }
-  [data-motion-studio] .om-generation-direct { justify-content: center; width: var(--motion-control); padding: 0; }
+  .om-generation-featured-model { display: none; }
+  .om-generation-touch-row { flex: 1; }
+  .om-generation-touch-row .om-generation-category-icon { display: none; }
   .om-generation-content { padding-inline: var(--motion-space-12); }
 }
 .om-media-mega { display: grid; gap: var(--motion-space-16); min-width: 0; }

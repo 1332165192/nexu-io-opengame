@@ -4,9 +4,7 @@ import { useI18n } from '../i18n/I18n';
 import { motionStudio, type StudioDestination } from './creativeStudios';
 import { gemini4Spotlight as geminiHub } from './gemini4Spotlight';
 import { motionStudioCover } from './skillCatalog';
-import { useSkillPreview } from './useSkillPreview';
 import { destinationTarget, reportCreativeClick } from './exploreTracking';
-import { releaseMediaElement } from '../utils/releaseMediaElement';
 import seedanceHeroPoster from './model-hubs/seedance-2-5/hero.webp?no-inline';
 import gptImageHeroPoster from './model-hubs/gpt-image-2-6/hero.webp?no-inline';
 import blackFridayHeroPoster from './scene-art/black-friday-spotlight.webp?no-inline';
@@ -14,7 +12,6 @@ import blackFridayHeroPoster from './scene-art/black-friday-spotlight.webp?no-in
 const track = (element: Parameters<typeof reportCreativeClick>[2], target: Parameters<typeof reportCreativeClick>[3]) => reportCreativeClick('explore', 'explore_spotlight', element, target);
 
 const motionPoster = motionStudioCover?.poster ?? '';
-const motionClip = motionStudioCover?.video;
 
 interface FeaturedSlide {
   id: string;
@@ -27,7 +24,6 @@ interface FeaturedSlide {
 
   icon: string;
   poster: string;
-  clip?: string;
   credit?: string;
   scene?: { target: StudioDestination; prompt: string };
   /** Opens a model hub page instead of a studio. */
@@ -81,57 +77,7 @@ const slides: FeaturedSlide[] = [{
 
   icon: motionStudio.icon,
   poster: motionPoster,
-  clip: motionClip,
 }];
-
-function FeaturedClip({ src, poster, playing }: { src: string; poster: string; playing: boolean }) {
-  const player = useRef<HTMLVideoElement | null>(null);
-  const mountedVideo = useRef<HTMLVideoElement | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [readySource, setReadySource] = useState<string | null>(null);
-  const videoSource = useSkillPreview(src, playing && !failed);
-  const ready = Boolean(videoSource) && readySource === videoSource;
-  useEffect(() => {
-    const video = player.current;
-    if (!video || !videoSource || failed) return;
-    mountedVideo.current = video;
-    if (video.getAttribute('src') !== videoSource) {
-      video.setAttribute('src', videoSource);
-    }
-    if (playing) void video.play().catch(() => { /* The poster remains available if autoplay is blocked. */ });
-    else video.pause();
-  }, [playing, videoSource, failed]);
-  useEffect(() => {
-    if (!videoSource || failed) {
-      releaseMediaElement(mountedVideo.current);
-      mountedVideo.current = null;
-    }
-  }, [videoSource, failed]);
-  useEffect(() => () => {
-    releaseMediaElement(mountedVideo.current);
-    mountedVideo.current = null;
-  }, []);
-  return videoSource && !failed ? (
-    <video
-      ref={player}
-      src={videoSource}
-      poster={poster}
-      muted
-      loop
-      playsInline
-      preload="none"
-      aria-hidden="true"
-      style={{ opacity: ready ? 1 : 0 }}
-      onPlaying={() => {
-        if (videoSource) setReadySource(videoSource);
-      }}
-      onError={() => {
-        setReadySource(null);
-        setFailed(true);
-      }}
-    />
-  ) : null;
-}
 
 const smoothstep = (e0: number, e1: number, x: number) => {
   const u = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
@@ -153,7 +99,6 @@ export function ExploreBlackFridaySpotlight({ active, onNavigate, onOpenMotionEd
   const trackRef = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [visible, setVisible] = useState(false);
-  const [hoveredSlide, setHoveredSlide] = useState<string | null>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   const dragState = useRef({ active: false, moved: false, startX: 0, startOffset: 0, lastX: 0, lastTime: 0, releaseVel: 0 });
   const panRef = useRef({
@@ -455,7 +400,6 @@ export function ExploreBlackFridaySpotlight({ active, onNavigate, onOpenMotionEd
         {slides.map((slide, i) => {
           const scene = slide.scene;
           const blackFriday = slide.id === 'black-friday';
-          const clipPlaying = active && visible && hoveredSlide === slide.id && !paused;
           const title = t(slide.title);
           const badge = slide.badge ? t(slide.badge) : null;
           const tagline = t(slide.tagline);
@@ -486,14 +430,11 @@ export function ExploreBlackFridaySpotlight({ active, onNavigate, onOpenMotionEd
               disabled={Boolean(motionEditorDisabled && !slide.hub && !scene && !blackFriday)}
               data-scene={slide.id}
               data-clickable="true"
-              onMouseEnter={() => setHoveredSlide(slide.id)}
-              onMouseLeave={() => setHoveredSlide(prev => (prev === slide.id ? null : prev))}
               onFocus={event => revealCardInView(event.currentTarget)}
               onClick={event => openSlide(event.currentTarget)}
             >
               <div className="om-feature-art" aria-hidden="true"><div className="om-feature-camera">
                 <img src={slide.poster} alt="" draggable={false} loading={i < 3 ? 'eager' : 'lazy'} decoding="async" />
-                {active && visible && slide.clip && hoveredSlide === slide.id && <FeaturedClip src={slide.clip} poster={slide.poster} playing={clipPlaying} />}
               </div></div>
               <div className="om-spotlight-overlay">
                 {badge && (

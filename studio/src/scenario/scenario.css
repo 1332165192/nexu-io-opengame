@@ -102,11 +102,11 @@
   transform: translateY(0);
 }
 
-.om-scenario-card img {
+.om-scenario-card:where(:not(.om-explore *)) img {
   transition: transform var(--motion-duration-slow) var(--motion-ease-out);
 }
 
-.om-scenario-card:hover img {
+.om-scenario-card:where(:not(.om-explore *)):hover img {
   transform: scale(1.03);
 }
 
