@@ -117,6 +117,28 @@ test('templates are optional, read-only and remix into independent owned files',
   await service.interact('racer','favorite',true); assert.equal((await service.get('racer')).favorite,true);
 }));
 
+test('a one-click remix copies the template project files and briefs an in-place edit that keeps the copy playable',()=>fixture(async(service)=>{
+  const {game}=await service.create(brief),template=path.join(service.templates,'goose');
+  await mkdir(path.join(template,'assets'),{recursive:true});
+  await writeFile(path.join(template,'game.json'),JSON.stringify({...game,id:'goose',status:'published',source:'template'}));
+  await writeFile(path.join(template,'index.html'),'<title>Goose</title>');
+  await writeFile(path.join(template,'assets','goose.txt'),'honk');
+  const copy=await service.remix('goose',{ready:true});
+  // Ready immediately: the copy plays before any Agent turn.
+  assert.equal(copy.game.status,'ready'); assert.equal(copy.game.remixOf,'goose');
+  assert.equal((await service.read(copy.game.id,'index.html')).content,'<title>Goose</title>');
+  assert.equal((await service.read(copy.game.id,'assets/goose.txt')).content,'honk');
+  const handoff=await service.handoff(copy.game.id);
+  assert.match(handoff.agentInstruction,/copied from a complete, playable built-in template/);
+  assert.match(handoff.agentInstruction,/keep it playable while you work: do NOT set its status to "building"/);
+  assert.match(handoff.agentInstruction,/smallest in-place edits/);
+  assert.match(handoff.agentInstruction,/Verify once: openmotion_game_validate, then a single openmotion_game_playtest/);
+  // A game built from a brief has no template files to copy and keeps the full build workflow.
+  const scratch=await service.handoff(game.id);
+  assert.doesNotMatch(scratch.agentInstruction,/keep it playable while you work/);
+  assert.match(scratch.agentInstruction,/Use the openmotion-game Skill to build/);
+}));
+
 test('safe static/text paths reject traversal, metadata, symlinks, invalid batches and oversized text',()=>fixture(async(service,workspace)=>{
   const {game}=await service.create(brief);
   for(const unsafe of ['../outside','/index.html','assets/../../outside','assets\\outside','.state.json','assets/./a.js']) {

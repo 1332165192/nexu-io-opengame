@@ -410,5 +410,515 @@
       "description": "卡通 3D 卡丁车，6 个动物车手，漂移、跳台、吃金币攒涡轮，支持单人和多人。"
     },
     "cover": "community/turbo-tails.jpg"
+  },
+  {
+    "id": "crosstown",
+    "title": "CROSSTOWN",
+    "description": "An early playable preview of an open-world city.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://nyc.somethingbig.ai/",
+    "author": "@mattshumer_",
+    "postUrl": "https://x.com/mattshumer_/status/2120282133503820150",
+    "model": "Claude Fable 5.2",
+    "likes": 7513,
+    "embeddable": true,
+    "zh": {
+      "title": "CROSSTOWN 城市探索",
+      "description": "开放世界城市的早期试玩版。"
+    }
+  },
+  {
+    "id": "brushwild",
+    "title": "Brushwild",
+    "description": "A procedural action RPG with explorable towns, dungeons and character progression.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://kevintngo.github.io/procedural-rpg/",
+    "author": "@kevin_t_ngo",
+    "postUrl": "https://x.com/kevin_t_ngo/status/2125321244686029289",
+    "model": "Unknown",
+    "likes": 2697,
+    "embeddable": true,
+    "zh": {
+      "title": "Brushwild 程序化 RPG",
+      "description": "包含城镇、地牢和角色成长的程序化动作 RPG。"
+    }
+  },
+  {
+    "id": "cinderwatch",
+    "title": "Cinderwatch",
+    "description": "An isometric tower defense game with an optional automated commander.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://kevintngo.github.io/cinderwatch/",
+    "author": "@kevin_t_ngo",
+    "postUrl": "https://x.com/kevin_t_ngo/status/2125119969109418333",
+    "model": "Unknown",
+    "likes": 2358,
+    "embeddable": true,
+    "zh": {
+      "title": "Cinderwatch 塔防",
+      "description": "等距视角塔防，可开启自动指挥。"
+    }
+  },
+  {
+    "id": "indiranagar",
+    "title": "1 km² of Indiranagar",
+    "description": "An interactive 3D view of a Bengaluru neighborhood built from map data.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://indiranagar-live.vercel.app",
+    "author": "@anshu4321",
+    "postUrl": "https://x.com/anshu4321/status/2119938067758772403",
+    "model": "Unknown",
+    "likes": 1163,
+    "embeddable": true,
+    "zh": {
+      "title": "1 平方公里的 Indiranagar",
+      "description": "用地图数据呈现的班加罗尔街区 3D 场景。"
+    }
+  },
+  {
+    "id": "voidlight-depths",
+    "title": "Voidlight Depths",
+    "description": "A procedural space dungeon crawler that runs in the browser.",
+    "genre": "horror",
+    "style": "3d",
+    "url": "https://kevintngo.github.io/voidlight/",
+    "author": "@kevin_t_ngo",
+    "postUrl": "https://x.com/kevin_t_ngo/status/2125982976483975534",
+    "model": "Unknown",
+    "likes": 1121,
+    "embeddable": true,
+    "zh": {
+      "title": "Voidlight Depths 太空地牢",
+      "description": "在浏览器运行的程序化太空地牢。"
+    }
+  },
+  {
+    "id": "little-city",
+    "title": "Little City",
+    "description": "A city-building sandbox where blocks grow into a hand-drawn town.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://littlecity.io",
+    "author": "@sprezzyyy",
+    "postUrl": "https://x.com/sprezzyyy/status/2125321545665192054",
+    "model": "Unknown",
+    "likes": 1024,
+    "embeddable": true,
+    "zh": {
+      "title": "小小城市",
+      "description": "放置积木、搭建手绘小镇的沙盒。"
+    }
+  },
+  {
+    "id": "er-6-terrain-explorer",
+    "title": "ER-6 Terrain Explorer",
+    "description": "A 3D terrain simulator featuring a self-driving rover.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://fable-rover.vercel.app",
+    "author": "@DilumSanjaya",
+    "postUrl": "https://x.com/DilumSanjaya/status/2120561077385867663",
+    "model": "Claude Fable 5.2",
+    "likes": 840,
+    "embeddable": true,
+    "zh": {
+      "title": "ER-6 地形探索器",
+      "description": "展示自动驾驶探测车的 3D 地形模拟器。"
+    }
+  },
+  {
+    "id": "ship-42-catch",
+    "title": "Ship 42 Catch",
+    "description": "An interactive 3D replay of a rocket catch with multiple camera views.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://ship-42-catch.netlify.app/",
+    "author": "@emollick",
+    "postUrl": "https://x.com/emollick/status/2122036763468214711",
+    "model": "Unknown",
+    "likes": 739,
+    "embeddable": true,
+    "zh": {
+      "title": "Ship 42 回收演示",
+      "description": "可切换多个镜头观看火箭回收的 3D 演示。"
+    }
+  },
+  {
+    "id": "red-clay-chase",
+    "title": "Red Clay Chase",
+    "description": "A cel-shaded red-dirt desert chase game running directly in the browser.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://noclipepe.com/chase/",
+    "author": "@noclipepe",
+    "postUrl": "https://x.com/noclipepe/status/2124805085393813586",
+    "model": "Claude Fable 5.2",
+    "likes": 848,
+    "embeddable": true,
+    "zh": {
+      "title": "红土追击",
+      "description": "在红土沙漠公路上展开的卡通渲染警匪追逐游戏。"
+    }
+  },
+  {
+    "id": "fire-in-ice",
+    "title": "Fire in Ice",
+    "description": "An interactive WebGPU shader scene of realistic fire burning inside frosted ice.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://supernatural-ft.vercel.app/fire-in-ice",
+    "author": "@tkm_hmng8",
+    "postUrl": "https://x.com/tkm_hmng8/status/2120813043101946324",
+    "model": "Unknown",
+    "likes": 550,
+    "embeddable": true,
+    "zh": {
+      "title": "冰中烈火",
+      "description": "在半透明冰块内部燃烧的实时 3D 火焰交互场景。"
+    }
+  },
+  {
+    "id": "cloud-stunt-3d",
+    "title": "Cloud Stunt 3D",
+    "description": "A bright cel-shaded 3D sky stunt game with cartoon biplanes and aerial rings.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://finderchangchang.github.io/cloud-stunt-3d/",
+    "author": "@jev_chat",
+    "postUrl": "https://x.com/jev_chat/status/2120015641151426838",
+    "model": "Unknown",
+    "likes": 328,
+    "embeddable": true,
+    "zh": {
+      "title": "云端特技 3D",
+      "description": "驾驶卡通双翼机在蓝天白云间穿梭特技的 3D 休闲游戏。"
+    }
+  },
+  {
+    "id": "dread-and-district",
+    "title": "Dread & District",
+    "description": "A hand-inked parchment fantasy logistics and transport simulation game.",
+    "genre": "story",
+    "style": "minimal",
+    "url": "https://dread-and-district.netlify.app",
+    "author": "@emollick",
+    "postUrl": "https://x.com/emollick/status/2120248525254742318",
+    "model": "Unknown",
+    "likes": 303,
+    "embeddable": true,
+    "zh": {
+      "title": "奇幻驿站物流",
+      "description": "手绘羊皮纸风格的奇幻城镇交通与物流模拟游戏。"
+    }
+  },
+  {
+    "id": "cayley-flight",
+    "title": "Cayley Flight Simulator",
+    "description": "A browser 3D flight simulator with real-time wing lift and drag physics.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://lauramionel.github.io/cayley-flight-simulator/",
+    "author": "@lionel_mora",
+    "postUrl": "https://x.com/lionel_mora/status/2120554787812860294",
+    "model": "Unknown",
+    "likes": 298,
+    "embeddable": true,
+    "zh": {
+      "title": "凯利飞行模拟",
+      "description": "带实时机翼升力与阻力物理计算的 3D 浏览器飞行模拟器。"
+    }
+  },
+  {
+    "id": "fall-line",
+    "title": "Fall Line",
+    "description": "A fast-paced 3D downhill mountain biking game with sculpted trails.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://fallline-9zo.pages.dev",
+    "author": "@BananaOfMercy",
+    "postUrl": "https://x.com/BananaOfMercy/status/2123037856398733438",
+    "model": "Unknown",
+    "likes": 290,
+    "embeddable": true,
+    "zh": {
+      "title": "速降山脊",
+      "description": "在暮色山脊赛道上高速驰骋的 3D 山地自行车速降游戏。"
+    }
+  },
+  {
+    "id": "lumenwake",
+    "title": "Lumenwake",
+    "description": "A single-file procedural sky-island action RPG with classes, missions and bosses.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://kevintngo.github.io/lumenwake/",
+    "author": "@kevin_t_ngo",
+    "postUrl": "https://x.com/kevin_t_ngo/status/2126132754849120655",
+    "model": "Unknown",
+    "likes": 243,
+    "embeddable": true,
+    "zh": {
+      "title": "浮空岛动作 RPG",
+      "description": "单文件程序化生成的浮空岛动作 RPG，含职业、任务与 Boss 战。"
+    }
+  },
+  {
+    "id": "hidden-layers",
+    "title": "Hidden Layers",
+    "description": "A scroll-driven 3D journey guiding a glasswing butterfly through a botanical glasshouse.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://butterfly.kyzo.io",
+    "author": "@ky__zo",
+    "postUrl": "https://x.com/ky__zo/status/2122274109795054036",
+    "model": "Unknown",
+    "likes": 230,
+    "embeddable": true,
+    "zh": {
+      "title": "透翅蝶温室",
+      "description": "滚动引导透翅蝶穿越六重植物温室世界的 3D 互动体验。"
+    }
+  },
+  {
+    "id": "market-order",
+    "title": "Market Order",
+    "description": "An open-world twilight driving game where city events react to live market swings.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://market-order-city.netlify.app/",
+    "author": "@emollick",
+    "postUrl": "https://x.com/emollick/status/2123520499368263977",
+    "model": "Unknown",
+    "likes": 220,
+    "embeddable": true,
+    "zh": {
+      "title": "行情都市",
+      "description": "城市天气与警报随市场走势动态变化的霓虹夜景开放世界驾驶游戏。"
+    }
+  },
+  {
+    "id": "lanterntown",
+    "title": "LanternTown",
+    "description": "A warm lantern-lit medieval cobblestone town square built with parametric 3D assets.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://zalo.github.io/LanternTown/town/",
+    "author": "@makeshifted",
+    "postUrl": "https://x.com/makeshifted/status/2125331267512377844",
+    "model": "Unknown",
+    "likes": 191,
+    "embeddable": true,
+    "zh": {
+      "title": "灯笼古镇广场",
+      "description": "以暖色灯笼照亮的中世纪石板夜景古镇 3D 漫步场景。"
+    }
+  },
+  {
+    "id": "code-planet",
+    "title": "Code Planet",
+    "description": "A tiny procedural 3D planet where you fly from cherry-blossom meadows up into space.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://planet.tokyoaivisuals.club/",
+    "author": "@KanaWorks_AI",
+    "postUrl": "https://x.com/KanaWorks_AI/status/2121413647213932688",
+    "model": "Unknown",
+    "likes": 198,
+    "embeddable": true,
+    "zh": {
+      "title": "代码星球",
+      "description": "从樱花草地一路飞向太空的程序化 3D 微缩星球。"
+    }
+  },
+  {
+    "id": "cozy-lisbon",
+    "title": "Cozy Lisbon",
+    "description": "A cel-shaded cozy flight game soaring in a little biplane over sunny Lisbon.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://cozylisbon.vercel.app",
+    "author": "@goncalo_canhoto",
+    "postUrl": "https://x.com/goncalo_canhoto/status/2119932946346094690",
+    "model": "Unknown",
+    "likes": 172,
+    "embeddable": true,
+    "zh": {
+      "title": "悠闲里斯本",
+      "description": "驾驶卡通小双翼机飞越阳光里斯本海岸与红桥的治愈飞行游戏。"
+    }
+  },
+  {
+    "id": "sky-islands",
+    "title": "Sky Islands",
+    "description": "A single-file 3D exploration experience flying through floating islands and waterfalls above clouds.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://starknightt.github.io/sky-islands",
+    "author": "@prasenx",
+    "postUrl": "https://x.com/prasenx/status/2125637810011201981",
+    "model": "Unknown",
+    "likes": 152,
+    "embeddable": true,
+    "zh": {
+      "title": "云海浮空岛",
+      "description": "在金色云海、瀑布与浮空群岛间自由穿行的 3D 飞行探索体验。"
+    }
+  },
+  {
+    "id": "tachyon-sprint",
+    "title": "Tachyon Sprint",
+    "description": "A custom WebGPU motorsport racing game with realistic lighting and tight circuit racing.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://satyam-fp.github.io/race/v2/",
+    "author": "@_satyam_ai",
+    "postUrl": "https://x.com/_satyam_ai/status/2123787482747764918",
+    "model": "Claude Fable 5.2",
+    "likes": 140,
+    "embeddable": true,
+    "zh": {
+      "title": "超光速竞速",
+      "description": "自研 WebGPU 引擎打造的写实阴天赛道 GT 竞速游戏。"
+    }
+  },
+  {
+    "id": "lumina-zombies",
+    "title": "Lumina Zombies",
+    "description": "A stylized 3D night-time zombie survival shooter set beneath northern lights.",
+    "genre": "shooter",
+    "style": "3d",
+    "url": "https://luminabench.com/games/lumina-zombies/",
+    "author": "@LuminaBench",
+    "postUrl": "https://x.com/LuminaBench/status/2120660076927099048",
+    "model": "Unknown",
+    "likes": 123,
+    "embeddable": true,
+    "zh": {
+      "title": "极光僵尸防线",
+      "description": "在北极光笼罩的雪地机场展开的 3D 夜间生存射击游戏。"
+    }
+  },
+  {
+    "id": "firefly-jar",
+    "title": "Firefly Jar",
+    "description": "A nostalgic twilight meadow game where you catch glowing fireflies in a glass jar before dark.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://starknightt.github.io/firefly-jar",
+    "author": "@prasenx",
+    "postUrl": "https://x.com/prasenx/status/2125980702336549056",
+    "model": "Unknown",
+    "likes": 122,
+    "embeddable": true,
+    "zh": {
+      "title": "萤火虫玻璃瓶",
+      "description": "在夏夜暮色草地里追逐并收集萤火虫进玻璃瓶的治愈小游戏。"
+    }
+  },
+  {
+    "id": "thunder-valley",
+    "title": "Thunder Valley",
+    "description": "A retro WebGL dinosaur chase game built from stacked 2D pixel slices.",
+    "genre": "racing",
+    "style": "pixel",
+    "url": "https://loktar00.github.io/llm-test-pages/fable52-dino-chase/",
+    "author": "@loktar00",
+    "postUrl": "https://x.com/loktar00/status/2120905457380507991",
+    "model": "Unknown",
+    "likes": 98,
+    "embeddable": true,
+    "zh": {
+      "title": "雷霆山谷恐龙追逐",
+      "description": "用堆叠像素切片打造复古立体丛林的恐龙追逐游戏。"
+    }
+  },
+  {
+    "id": "feed-the-backrooms",
+    "title": "Feed the Backrooms",
+    "description": "A reversed Backrooms 3D horror game where you play as the monster hunting wanderers.",
+    "genre": "horror",
+    "style": "3d",
+    "url": "https://feed-backrooms.vercel.app",
+    "author": "@LexnLin",
+    "postUrl": "https://x.com/LexnLin/status/2119966127149429093",
+    "model": "Unknown",
+    "likes": 96,
+    "embeddable": true,
+    "zh": {
+      "title": "反派视角后室",
+      "description": "反转设定的 3D 后室恐怖游戏：由你扮演怪物在荧光长廊中猎捕闯入者。"
+    }
+  },
+  {
+    "id": "sr-71-teardown",
+    "title": "SR-71 Engine Teardown",
+    "description": "An interactive 3D aerospace cutaway of a Mach 3.2 supersonic jet engine.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://www.airsup.ai/lab/sr-71?mach=3.2",
+    "author": "@konstantinsaifo",
+    "postUrl": "https://x.com/konstantinsaifo/status/2120518933103182193",
+    "model": "Unknown",
+    "likes": 76,
+    "embeddable": true,
+    "zh": {
+      "title": "SR-71 黑鸟引擎剖面",
+      "description": "可实时调节马赫数观察进气道与加力燃烧室变化的 3D 航空引擎交互剖面。"
+    }
+  },
+  {
+    "id": "windblown",
+    "title": "Windblown",
+    "description": "An interactive painterly 3D journey walking through portals across eight dreamlike worlds.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://windblown.vercel.app",
+    "author": "@nan_in_space",
+    "postUrl": "https://x.com/nan_in_space/status/2120212714484330999",
+    "model": "Unknown",
+    "likes": 64,
+    "embeddable": true,
+    "zh": {
+      "title": "风起之境",
+      "description": "穿过传送门漫步八重油画风奇幻世界的 3D 互动体验。"
+    }
+  },
+  {
+    "id": "xiyou-x",
+    "title": "Xiyou X",
+    "description": "A Chinese ink-wash Journey to the West tower defense game with hero cards and multiple levels.",
+    "genre": "casual",
+    "style": "anime",
+    "url": "https://nisen0808-web.github.io/xiyou-td-play/",
+    "author": "@PhyrexNi",
+    "postUrl": "https://x.com/PhyrexNi/status/2122602578978709908",
+    "model": "Unknown",
+    "likes": 59,
+    "embeddable": true,
+    "zh": {
+      "title": "西游水墨塔防",
+      "description": "融合传统水墨画风与英雄抽卡机制的多关卡西游题材塔防游戏。"
+    }
+  },
+  {
+    "id": "hitofude",
+    "title": "HITOFUDE",
+    "description": "A Japanese sumi-e ink-wash action game where your sword is a paintbrush against bosses.",
+    "genre": "shooter",
+    "style": "minimal",
+    "url": "https://shubhu121.github.io/hitdude/play/",
+    "author": "@positronx_",
+    "postUrl": "https://x.com/positronx_/status/2120374208043876422",
+    "model": "Unknown",
+    "likes": 54,
+    "embeddable": true,
+    "zh": {
+      "title": "一笔斩水墨动作",
+      "description": "日本水墨宣纸画风的 2D 动作游戏：你的剑就是画笔，与抹除关卡的 Boss 对决。"
+    }
   }
 ]

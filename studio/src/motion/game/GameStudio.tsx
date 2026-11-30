@@ -785,7 +785,7 @@ function GameTile({ game, coverAspectRatio, preview, locale, onOpen, onRemix, on
           <Button
             variant="plain"
             type="button"
-            className="om-game-tile-action om-game-tile-action--reskin"
+            className="om-game-tile-action"
             title={`${t('One-click reskin')}: ${title}`}
             aria-label={`${t('One-click reskin')}: ${title}`}
             onClick={onReskin}
