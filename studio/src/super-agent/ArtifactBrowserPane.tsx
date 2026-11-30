@@ -70,7 +70,7 @@ import { reportGameClick } from '../motion/game/gameTracking';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
-import { GAME_EDIT_STEPS, isMultiplayerGameArtifact, isPlayableGameCopy } from '../motion/game/gameSuperAgent';
+import { GAME_EDIT_STEPS, type GameEditProgress, isMultiplayerGameArtifact, isPlayableGameCopy } from '../motion/game/gameSuperAgent';
 import { diagnosticsActive, recordBrowserDiagnostic } from '../motion/diagnostics';
 import { lazyWithChunkReload, preloadableLazyWithChunkReload } from '../utils/chunkReload';
 import { releaseMediaElement } from '../utils/releaseMediaElement';
@@ -1080,7 +1080,7 @@ function GameProjectArtifactView({
   isTrial,
   chatId,
   chatRunning,
-  gameEditStep = null,
+  gameEdit = null,
   mode,
   viewport,
   reloadKey,
@@ -1113,7 +1113,7 @@ function GameProjectArtifactView({
   chatId: string | null;
   chatRunning?: boolean;
   /** Furthest step of the running edit turn (see gameEditProgress); null when no turn is running. */
-  gameEditStep?: number | null;
+  gameEdit?: GameEditProgress | null;
   mode: 'preview' | 'code' | 'trailer';
   viewport: DesignViewportId;
   feedViewportOverride?: 'desktop' | 'tablet' | 'mobile';
@@ -1254,8 +1254,10 @@ function GameProjectArtifactView({
   const showEditProgress = Boolean(
     projectId
     && chatRunning
-    && gameEditStep !== null
-    && gameMeta?.source === 'mine'
+    && gameEdit
+    && gameMeta
+    && gameEdit.gameIds.includes(gameMeta.id)
+    && gameMeta.source === 'mine'
     && gameMeta.remixOf
     && gameMeta.status !== 'failed',
   );
@@ -1596,7 +1598,7 @@ function GameProjectArtifactView({
       } : undefined}
       onBackgroundLoadingChange={onBackgroundLoadingChange}
       overlay={showEditProgress && !annotateActive && effectiveMode === 'preview' ? (
-        <GameEditProgressStrip step={gameEditStep ?? 0} />
+        <GameEditProgressStrip step={gameEdit?.step ?? 0} />
       ) : annotateActive && Boolean(projectId) && effectiveMode === 'preview' ? (
         <BrowserAnnotationOverlay
           mode="game-iframe"
@@ -2127,7 +2129,7 @@ export function ArtifactBrowserPane({
   previewBrowserSessionId,
   localPreviewArtifactIds,
   chatRunning,
-  gameEditStep = null,
+  gameEdit = null,
   workingDir,
   artifacts,
   openTabIds,
@@ -2168,7 +2170,7 @@ export function ArtifactBrowserPane({
   localPreviewArtifactIds?: ReadonlySet<string>;
   chatRunning?: boolean;
   /** Furthest edit step of the running game turn; null when none is running. */
-  gameEditStep?: number | null;
+  gameEdit?: GameEditProgress | null;
   workingDir?: string;
   artifacts: SuperAgentArtifact[];
   openTabIds: string[];
@@ -4328,7 +4330,7 @@ export function ArtifactBrowserPane({
             isTrial={isGameTrial}
             chatId={chatId}
             chatRunning={chatRunning}
-            gameEditStep={gameEditStep}
+            gameEdit={gameEdit}
             mode={isGameTrial ? 'preview' : viewMode}
             viewport={viewport}
             feedViewportOverride={manualViewport?.artifactId === activeArtifact.id ? manualViewport.preset : undefined}

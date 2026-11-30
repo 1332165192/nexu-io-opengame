@@ -14,6 +14,7 @@ import {
   gameEditProgress,
   isBuiltInTemplateCopyInstruction,
   isPlayableGameCopy,
+  planRemixCopySend,
   matchesDefaultGameDescription,
   readDirectGameBrief,
   toGameArtifact,
@@ -248,14 +249,32 @@ describe('editing a playable remix copy', () => {
     expect(isPlayableGameCopy(null)).toBe(false);
   });
 
-  it('reports the furthest edit step of the current turn only', () => {
+  it('reports the furthest edit step of the current turn, scoped to the games it attached', () => {
     expect(GAME_EDIT_STEPS).toHaveLength(4);
-    expect(gameEditProgress([{ role: 'user' }])).toBe(0);
-    const earlierTurn = [{ role: 'user' }, tool('openmotion_game_capture_cover')];
-    expect(gameEditProgress([...earlierTurn, { role: 'user' }, tool('mcp__openmotion__openmotion_game_read_file')])).toBe(0);
-    expect(gameEditProgress([...earlierTurn, { role: 'user' }, tool('openmotion_game_write_files')])).toBe(1);
-    expect(gameEditProgress([{ role: 'user' }, tool('openmotion_game_write_files'), tool('openmotion_game_playtest'), tool('openmotion_game_read_file')])).toBe(2);
-    expect(gameEditProgress([{ role: 'user' }, tool('openmotion_game_validate'), tool('openmotion_present_artifact')])).toBe(3);
+    const user = (...ids: string[]) => ({ role: 'user', attachments: ids.map(id => ({ kind: 'game-project', id })) });
+    expect(gameEditProgress([user('copy')])).toEqual({ step: 0, gameIds: ['copy'] });
+    const earlierTurn = [user('copy'), tool('openmotion_game_capture_cover')];
+    expect(gameEditProgress([...earlierTurn, user('copy'), tool('mcp__openmotion__openmotion_game_read_file')])?.step).toBe(0);
+    expect(gameEditProgress([...earlierTurn, user('copy'), tool('openmotion_game_write_files')])?.step).toBe(1);
+    expect(gameEditProgress([user('copy'), tool('openmotion_game_write_files'), tool('openmotion_game_playtest'), tool('openmotion_game_read_file')])?.step).toBe(2);
+    expect(gameEditProgress([user('copy'), tool('openmotion_game_validate'), tool('openmotion_present_artifact')])?.step).toBe(3);
+    // A turn that attached no game (a poster request, plain chat) edits no copy.
+    expect(gameEditProgress([...earlierTurn, { role: 'user', attachments: [{ kind: 'image', id: 'img' }] }])).toBeNull();
+    expect(gameEditProgress([...earlierTurn, { role: 'user' }])).toBeNull();
+    expect(gameEditProgress([])).toBeNull();
+  });
+
+  it('edits an attached copy in place unless a fresh template remix can run', () => {
+    const plan = (o: Partial<Parameters<typeof planRemixCopySend>[0]>) =>
+      planRemixCopySend({ hasCopy: true, canScaffold: true, templatePicked: false, paramsDiffer: false, ...o });
+    expect(plan({ hasCopy: false })).toBe('default');
+    // New chat: plain prompts edit the copy; a new template or new parameters re-copy the template.
+    expect(plan({})).toBe('edit-copy');
+    expect(plan({ paramsDiffer: true })).toBe('fresh-remix');
+    expect(plan({ templatePicked: true })).toBe('fresh-remix');
+    // Chat with messages: parameter changes keep the copy and edit it in place instead of being dropped.
+    expect(plan({ canScaffold: false, paramsDiffer: true })).toBe('edit-copy');
+    expect(plan({ canScaffold: false, templatePicked: true })).toBe('default');
   });
 
   it('recognises the built-in template copy handoff', () => {

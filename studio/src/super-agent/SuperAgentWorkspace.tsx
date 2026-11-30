@@ -457,7 +457,7 @@ export function SuperAgentWorkspace({
     [previewArtifacts],
   );
   const activeChatRunning = activeChat?.state === 'running' || activeChat?.state === 'waiting';
-  const gameEditStep = useMemo(
+  const gameEdit = useMemo(
     () => (activeChatRunning && activeChat ? gameEditProgress(activeChat.messages) : null),
     [activeChatRunning, activeChat],
   );
@@ -2705,7 +2705,7 @@ export function SuperAgentWorkspace({
               previewBrowserSessionId={previewBrowserSessionIdRef.current}
               localPreviewArtifactIds={localPreviewArtifactIds}
               chatRunning={activeChatRunning}
-              gameEditStep={gameEditStep}
+              gameEdit={gameEdit}
               workingDir={activeChat?.workingDir}
               artifacts={viewerArtifacts}
               openTabIds={openTabIds}

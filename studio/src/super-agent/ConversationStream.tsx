@@ -65,6 +65,7 @@ import {
   buildGameHiddenInstructions,
   buildGameUserPrompt,
   isBuiltInTemplateCopyInstruction,
+  planRemixCopySend,
   localizedGameTitle,
   matchesDefaultGameDescription,
   toGameArtifact,
@@ -1158,11 +1159,19 @@ export function ConversationStream({
         ? latestRemixedGame
         : null;
       // A newly picked template, or genre/style/setting/layout changes that only a fresh copy can persist,
-      // replace the attached copy: those sends take the parameterized template remix path below.
-      const copyNeedsFreshRemix = Boolean(attachedCopy && (
-        activeModeOptions.gameTemplate || gameOptionsDifferFrom(activeModeOptions, attachedCopy)
-      ));
-      const remixCopy = attachedCopy && !copyNeedsFreshRemix ? attachedCopy : null;
+      // replace the attached copy: those sends take the parameterized template remix path below, which only
+      // runs for a new chat. In a chat that already has messages the copy stays attached: parameter changes
+      // are forwarded to the in-place edit, and a newly picked template keeps the ordinary send path.
+      const canScaffoldGame = !editingQueuedId && activeMode?.id === 'game' && !chat?.messages.length;
+      const copyParamsDiffer = Boolean(attachedCopy && gameOptionsDifferFrom(activeModeOptions, attachedCopy));
+      const copyPlan = planRemixCopySend({
+        hasCopy: Boolean(attachedCopy),
+        canScaffold: canScaffoldGame,
+        templatePicked: Boolean(activeModeOptions.gameTemplate),
+        paramsDiffer: copyParamsDiffer,
+      });
+      const copyNeedsFreshRemix = copyPlan === 'fresh-remix';
+      const remixCopy = copyPlan === 'edit-copy' ? attachedCopy : null;
       const copyTemplate: GameCard | null = attachedCopy && copyNeedsFreshRemix && !activeModeOptions.gameTemplate && attachedCopy.remixOf
         ? { ...attachedCopy, id: attachedCopy.remixOf, source: 'template', status: 'published', remixOf: null }
         : null;
@@ -1180,15 +1189,47 @@ export function ConversationStream({
         const trimmedInput = snapText.trim();
         const hasCustomInputText = Boolean(trimmedInput) && !matchesDefaultGameDescription(remixCopy, trimmedInput);
         const displayTitle = localizedGameTitle(remixCopy, locale);
+        // Parameter changes picked in a chat that already has messages cannot re-copy the template,
+        // so they are forwarded to the in-place edit as requested modifications.
+        const copyOverrideParts = copyParamsDiffer
+          ? [
+              activeModeOptions.gameGenre && activeModeOptions.gameGenre !== remixCopy.genre
+                ? `Genre: ${genreLabels[activeModeOptions.gameGenre]}`
+                : '',
+              activeModeOptions.gameStyle && activeModeOptions.gameStyle !== remixCopy.style
+                ? `Style: ${styleLabels[activeModeOptions.gameStyle]}`
+                : '',
+              activeModeOptions.gameSetting && activeModeOptions.gameSetting !== remixCopy.setting
+                ? `Setting: ${settingLabels[activeModeOptions.gameSetting]}`
+                : '',
+              activeModeOptions.gameOrientation && activeModeOptions.gameOrientation !== (remixCopy.orientation ?? 'landscape')
+                ? `Layout: ${activeModeOptions.gameOrientation === 'portrait' ? 'Portrait (9:16)' : 'Landscape (16:9)'}`
+                : '',
+            ].filter(Boolean)
+          : [];
+        const copyForInstructions: GameCard = copyOverrideParts.length > 0
+          ? {
+              ...remixCopy,
+              genre: activeModeOptions.gameGenre ?? remixCopy.genre,
+              style: activeModeOptions.gameStyle ?? remixCopy.style,
+              setting: activeModeOptions.gameSetting ?? remixCopy.setting,
+              orientation: activeModeOptions.gameOrientation ?? remixCopy.orientation,
+            }
+          : remixCopy;
+        const builtInCopy = Boolean(instruction) && isBuiltInTemplateCopyInstruction(instruction, remixCopy.id);
+        const overrideNotes = copyOverrideParts.length > 0 && !builtInCopy
+          ? `Requested parameter changes for this copy: ${copyOverrideParts.join(', ')}.`
+          : undefined;
         const hiddenInstructions = instruction
           ? buildGameHiddenInstructions(
-              remixCopy,
+              copyForInstructions,
               instruction,
-              undefined,
-              isBuiltInTemplateCopyInstruction(instruction, remixCopy.id)
+              overrideNotes,
+              builtInCopy
                 ? {
                     builtInTemplateRemix: true,
                     hasUserPromptText: hasCustomInputText,
+                    parameterOverrides: copyOverrideParts,
                     hasExtraAttachments: cappedAttachments.length > 1,
                     locale,
                   }
@@ -1201,7 +1242,7 @@ export function ConversationStream({
         const ok = await onSend(trimmedInput || buildGameUserPrompt(remixCopy, locale), {
           ...(outgoingSegments ? { segments: outgoingSegments } : {}),
           ...(hiddenInstructions ? { hiddenInstructions } : {}),
-          contextTags: buildGameContextTags(remixCopy, t),
+          contextTags: buildGameContextTags(copyForInstructions, t),
           mode: 'game',
           overrideAttachments: cappedAttachments,
           ...(effectiveFollowUp ? { followUpBehavior: effectiveFollowUp } : {}),
@@ -1213,7 +1254,7 @@ export function ConversationStream({
 
       // Other attached games stay as references when a replaced copy is remixed again from its template.
       const freshRemixOfCopy = Boolean(attachedCopy && copyNeedsFreshRemix);
-      if (!editingQueuedId && activeMode?.id === 'game' && !chat?.messages.length && (freshRemixOfCopy || !cappedAttachments.some(att => att.kind === 'game-project'))) {
+      if (canScaffoldGame && (freshRemixOfCopy || !cappedAttachments.some(att => att.kind === 'game-project'))) {
         const pickedTemplate = activeModeOptions.gameTemplate ?? copyTemplate;
         const selectedTemplate = pickedTemplate?.multiplayer ? null : pickedTemplate;
         setScaffoldingGame(true);
