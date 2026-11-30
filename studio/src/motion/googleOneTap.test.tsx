@@ -378,7 +378,18 @@ it('never requests the Google GIS script when the challenge is unavailable or re
     expect(fetchSpy).toHaveBeenCalledWith('/auth/one-tap/challenge', expect.objectContaining({ method: 'POST' }));
     expect(document.querySelector(`script[src="${GOOGLE_GIS_SCRIPT_URL}"]`)).toBeNull();
     expect(document.getElementById(ONETAP_ANCHOR_ID)).toBeNull();
-    expect(tracked.some(entry => entry.event === 'onetap_prompt_observed')).toBe(false);
+    expect(tracked.some(entry => entry.event === 'onetap_login_failed')).toBe(false);
+    if (status === 404) {
+      expect(tracked.some(entry => entry.event === 'onetap_prompt_observed')).toBe(false);
+    } else {
+      const observed = tracked.find(entry => entry.event === 'onetap_prompt_observed');
+      expect(observed?.properties).toMatchObject({
+        surface: 'motion_web',
+        outcome: 'challenge_failed',
+        reason: 'ONE_TAP_UNAVAILABLE',
+      });
+      expect(validProperties(studioEvents, 'onetap_prompt_observed', observed!.properties)).toBe(true);
+    }
 
     act(() => root?.unmount());
     root = undefined;
@@ -976,4 +987,168 @@ it('supports cross-tab logout cancellation and in-place retry with a fresh chall
     new StorageEvent('storage', { key: ONETAP_SYNC_STORAGE_KEY, newValue: String(Date.now()) }),
   );
   expect(disableAutoSelect).toHaveBeenCalled();
+});
+
+it('reports pre-prompt challenge failures as onetap_prompt_observed(challenge_failed) instead of onetap_login_failed', async () => {
+  // 1. 503 challenge error
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ code: 'AUTH_UNAVAILABLE' }, { status: 503 })),
+  );
+  mountOneTap();
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(tracked.some(e => e.event === 'onetap_login_failed')).toBe(false);
+  const errObserved = tracked.find(e => e.event === 'onetap_prompt_observed');
+  expect(errObserved?.properties).toMatchObject({
+    surface: 'motion_web',
+    outcome: 'challenge_failed',
+    reason: 'AUTH_UNAVAILABLE',
+  });
+  expect(validProperties(studioEvents, 'onetap_prompt_observed', errObserved!.properties)).toBe(true);
+
+  // 2. Malformed challenge payload -> CHALLENGE_INVALID
+  act(() => root?.unmount());
+  root = undefined;
+  tracked.length = 0;
+  resetOneTapStateForTests();
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ challengeId: 'only-id' }, { status: 200 })));
+  mountOneTap();
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(tracked.some(e => e.event === 'onetap_login_failed')).toBe(false);
+  const invalidObserved = tracked.find(e => e.event === 'onetap_prompt_observed');
+  expect(invalidObserved?.properties).toMatchObject({
+    surface: 'motion_web',
+    outcome: 'challenge_failed',
+    reason: 'CHALLENGE_INVALID',
+  });
+  expect(validProperties(studioEvents, 'onetap_prompt_observed', invalidObserved!.properties)).toBe(true);
+
+  // 3. Network timeout -> NETWORK_TIMEOUT
+  act(() => root?.unmount());
+  root = undefined;
+  tracked.length = 0;
+  resetOneTapStateForTests();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw new DOMException('timed out', 'TimeoutError');
+    }),
+  );
+  mountOneTap();
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(tracked.some(e => e.event === 'onetap_login_failed')).toBe(false);
+  const timeoutObserved = tracked.find(e => e.event === 'onetap_prompt_observed');
+  expect(timeoutObserved?.properties).toMatchObject({
+    surface: 'motion_web',
+    outcome: 'challenge_failed',
+    reason: 'NETWORK_TIMEOUT',
+  });
+  expect(validProperties(studioEvents, 'onetap_prompt_observed', timeoutObserved!.properties)).toBe(true);
+});
+
+it('suppresses pre-prompt challenge and error telemetry for crawler UAs, hidden tabs, and pagehide navigation', async () => {
+  // 1. Known crawler UAs never request /auth/one-tap/challenge or emit telemetry
+  const originalUa = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+  try {
+    for (const ua of [
+      'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+      'Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)',
+    ]) {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: ua });
+      const fetchSpy = vi.fn(async () => Response.json({ code: 'AUTH_UNAVAILABLE' }, { status: 503 }));
+      vi.stubGlobal('fetch', fetchSpy);
+      mountOneTap();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(MOTION_ONETAP_DELAY_MS + 500);
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(tracked).toEqual([]);
+      act(() => root?.unmount());
+      root = undefined;
+      resetOneTapStateForTests();
+    }
+  } finally {
+    if (originalUa) Object.defineProperty(navigator, 'userAgent', originalUa);
+    else delete (navigator as { userAgent?: string }).userAgent;
+  }
+
+  // 2. Hidden tab defers challenge prefetch until visibilityState becomes visible
+  const originalVis = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+  let visState: DocumentVisibilityState = 'hidden';
+  try {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visState,
+    });
+    const initialize = vi.fn();
+    const prompt = vi.fn();
+    window.google = { accounts: { id: { initialize, prompt, disableAutoSelect: vi.fn(), cancel: vi.fn() } } };
+    const fetchSpy = vi.fn(async () =>
+      Response.json({
+        challengeId: 'otc_vis',
+        nonce: 'nonce_vis',
+        clientId: 'gid-vis',
+        expiresAt: '2099-01-01T00:00:00Z',
+      }),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    mountOneTap({ pageAgeMs: () => 5000 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(MOTION_ONETAP_DELAY_MS + 500);
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    visState = 'visible';
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(prompt).toHaveBeenCalledTimes(1);
+  } finally {
+    if (originalVis) Object.defineProperty(document, 'visibilityState', originalVis);
+    else delete (document as { visibilityState?: string }).visibilityState;
+    act(() => root?.unmount());
+    root = undefined;
+    tracked.length = 0;
+    resetOneTapStateForTests();
+  }
+
+  // 3. pagehide during in-flight challenge emits zero error telemetry
+  let rejectFetch!: (err: unknown) => void;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      () =>
+        new Promise<Response>((_resolve, reject) => {
+          rejectFetch = reject;
+        }),
+    ),
+  );
+  mountOneTap();
+  await act(async () => {
+    await Promise.resolve();
+  });
+  await act(async () => {
+    window.dispatchEvent(new Event('pagehide'));
+    rejectFetch(new TypeError('Failed to fetch'));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(tracked).toEqual([]);
 });

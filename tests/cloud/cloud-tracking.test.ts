@@ -30,6 +30,7 @@ import { createBrowserSession } from '../../src/auth/session.ts';
 import type { StoragePort } from '../../src/contracts/storage.ts';
 import type { Database } from '../../src/db/client.ts';
 import { parseConfig } from '../../src/infra/config.ts';
+import { resolveNodeProductId } from '../../shared/product-identity.ts';
 
 const VALID_TOKEN = 'phc_testToken1234567890';
 const TEST_RUN_UUID = '33333333-3333-4333-8333-333333333333';
@@ -790,7 +791,7 @@ test('createCloudTracking reports account_sign_in_result via TracertNode with ca
   assert.equal(successEv.identity.user_id, 'amr_user_42');
   assert.equal(successEv.context.environment, 'test');
   assert.equal(successEv.context.app_version, '1.4.0');
-  assert.equal(successEv.properties.product, 'openmotion');
+  assert.equal(successEv.properties.product, resolveNodeProductId({ env: {} }));
   assert.equal(successEv.properties.entrypoint, 'api');
   assert.equal(successEv.properties.amr_user_id, 'amr_user_42');
   assert.equal(successEv.properties.outcome, 'success');
@@ -1118,5 +1119,42 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
     assert.equal(cancelEv.properties.device_id, browserDeviceId);
     assert.equal(cancelEv.properties.device_id_source, 'browser');
     assert.equal(cancelEv.properties.distinct_id, browserDeviceId);
+  });
+
+  it('attributes PostHog utm_source, TracertNode product, and sign-in source_product/source_detail to opengame when OPENMOTION_PRODUCT=opengame', async () => {
+    const sinks = createMockSinks();
+    const tracker = createCloudTracking(
+      '1.6.0',
+      {
+        ...BASE_ENV,
+        OPENMOTION_PRODUCT: 'opengame',
+        OPENMOTION_TRACERT_SPM_A: '11',
+      },
+      {
+        posthogFetch: sinks.posthogFetch,
+        tracertFetch: sinks.tracertFetch,
+        serviceEntrypoint: 'api',
+      },
+    );
+
+    tracker.trackWebSignInResult({
+      outcome: 'success',
+      userId: 'amr_og_user_1',
+      durationMs: 180,
+    });
+    await tracker.flush({ timeoutMs: 2000 });
+    await tracker.shutdown({ timeoutMs: 1000 });
+
+    const phSignIn = sinks.posthogEvents.find((ev) => ev.event === 'account_sign_in_result');
+    assert.ok(phSignIn);
+    assert.equal(phSignIn.properties.utm_source, 'opengame_web');
+    assert.equal(phSignIn.properties.source_product, 'opengame');
+    assert.equal(phSignIn.properties.source_detail, 'opengame_editor_login');
+
+    const trSignIn = sinks.tracertEvents.find((ev) => ev.event === 'account_sign_in_result');
+    assert.ok(trSignIn);
+    assert.equal(trSignIn.properties.product, 'opengame');
+    assert.equal(trSignIn.properties.source_product, 'opengame');
+    assert.equal(trSignIn.properties.source_detail, 'opengame_editor_login');
   });
 });

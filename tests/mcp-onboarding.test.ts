@@ -9,6 +9,16 @@ import { agentGuide, buildCloudIntegrationInfo, claudeDesktopManualConnection, i
 import { imageFeaturePrompt } from '../shared/image-features.ts';
 import { videoFeatureParameters, videoFeaturePrompt } from '../shared/video-features.ts';
 import { findScenario, scenarioAgentPrompt, scenarioRecipeTools } from '../shared/scenarios.ts';
+import { NON_ENGLISH_LOCALES } from '../studio/src/i18n/manifest.ts';
+
+function loadMcpUiTranslations(): Record<string, Record<string, string>> {
+  return Object.fromEntries(
+    NON_ENGLISH_LOCALES.map(locale => [
+      locale,
+      JSON.parse(readFileSync(new URL(`../studio/src/i18n/mcp-ui/${locale}.json`, import.meta.url), 'utf8')),
+    ]),
+  );
+}
 
 test('MCP onboarding covers every public domain tool and scenarios only compose real tools', () => {
   const described = mcpCapabilities.flatMap(capability => [...capability.tools]);
@@ -94,7 +104,7 @@ test('guide-draft handoff is discoverable and translated with its actual recover
   assert.match(scenario.prompt, /guideDraft.*stable requestId/);
   assert.match(scenario.prompt, /applied=false.*new requestId.*unknown outcomes/);
   assert.match(scenario.prompt, /not a reconstruction of the reference film/);
-  const translations = JSON.parse(readFileSync(new URL('../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   for (const [locale, values] of Object.entries(translations) as [string, Record<string, string>][]) {
     for (const text of [scenario.title, scenario.description, scenario.prompt]) assert.ok(values[text]?.trim(), locale + ': ' + text);
   }
@@ -108,7 +118,7 @@ test('guide-draft handoff is discoverable and translated with its actual recover
 });
 
 test('reference-image and audio guidance is translated in every interface language', () => {
-  const translations = JSON.parse(readFileSync(new URL('../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   for (const locale of Object.values(translations) as Record<string, string>[]) {
     for (const [question, answer] of mcpFaq.slice(0, 2)) { assert.ok(locale[question]); assert.ok(locale[answer]); }
   }
@@ -140,7 +150,7 @@ test('connection guidance exposes the maintained media workflow without asking f
 
 test('media example preserves setup and task continuation across supported languages', async () => {
   const media = mcpCapabilities.find(capability => capability.id === 'media')!;
-  const translations = JSON.parse(readFileSync(new URL('../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   assert.match(media.prompt, /inspect/);
   assert.match(media.prompt, /Plus or above/);
   assert.match(media.prompt, /settingsHandoff from inspect.*page handoff/);
@@ -181,7 +191,7 @@ test('media example preserves setup and task continuation across supported langu
 });
 
 test('asset naming scenario is localized in all eleven interface languages', () => {
-  const translations = JSON.parse(readFileSync(new URL('../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   const scenario = mcpScenarios.find(item => item.id === 'asset-naming')!;
   for (const locale of Object.values(translations) as Record<string, string>[]) {
     for (const message of [scenario.title, scenario.description, scenario.prompt]) assert.ok(locale[message], message);
@@ -191,7 +201,7 @@ test('asset naming scenario is localized in all eleven interface languages', () 
 test('final-video selection and recovery are localized throughout the handbook', () => {
   const answer = mcpFaq.find(([question]) => question === 'What if the final video cannot load?')![1];
   const matrix = mcpClientComparison.find(([capability]) => capability === 'Inline template cards and final video')!;
-  const translations = JSON.parse(readFileSync(new URL('../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   assert.match(answer, /Codex normally shows it in the final reply/);
   assert.match(answer, /never both for the same video/);
   assert.match(answer, /without rendering again/);
@@ -241,7 +251,7 @@ test('timeline hover inspection remains a localized, non-mutating preview scenar
 });
 
 test('image feature handbook scenarios cover background removal, relight and image blend with limits and recovery', () => {
-  const translations = JSON.parse(readFileSync(new URL('../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   const removeBg = mcpScenarios.find(item => item.id === 'image-remove-background')!;
   const relight = mcpScenarios.find(item => item.id === 'image-relight')!;
   const blend = mcpScenarios.find(item => item.id === 'image-blend')!;
@@ -264,7 +274,7 @@ test('image feature handbook scenarios cover background removal, relight and ima
 });
 
 test('video feature handbook scenarios cover camera control and multi-shot with limits and recovery', () => {
-  const translations = JSON.parse(readFileSync(new URL('../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   const camera = mcpScenarios.find(item => item.id === 'video-camera-control')!;
   const multiShot = mcpScenarios.find(item => item.id === 'video-multi-shot')!;
   assert.ok(camera.prompt.includes(videoFeaturePrompt('camera-control', 'A vintage camera on dark stone with warm rim lighting.', { movement: 'orbit', pace: 'slow' })));
@@ -282,7 +292,7 @@ test('video feature handbook scenarios cover camera control and multi-shot with 
 });
 
 test('Workflows capability, Black Friday recipe and design asset embedding stay aligned and localized', () => {
-  const translations = JSON.parse(readFileSync(new URL('../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   const capability = mcpCapabilities.find(item => item.id === 'scenario-workflows')!;
   const blackFriday = mcpScenarios.find(item => item.id === 'scenario-black-friday')!;
   const writeback = mcpScenarios.find(item => item.id === 'scenario-agent-writeback')!;
@@ -385,7 +395,7 @@ test('export handbook localizes the guarded recovery example', () => {
   assert.match(entry.prompt, /diagnostics are unavailable, use the original error/);
   assert.match(entry.prompt, /expectedRevision and expectedVersionId/);
   assert.match(entry.prompt, /Retry once .*new requestId/);
-  const translations = JSON.parse(readFileSync(new URL('../studio/src/i18n/mcp-ui.json', import.meta.url), 'utf8'));
+  const translations = loadMcpUiTranslations();
   for (const locale of Object.values(translations) as Record<string, string>[]) {
     assert.ok(locale[entry.description]);
     assert.match(locale[entry.prompt], /openmotion_edit_project .*expectedRevision, expectedVersionId/);

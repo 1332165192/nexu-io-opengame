@@ -45,6 +45,7 @@ const FORBIDDEN_SHELL_STATIC_MODULES = [
   'utils/studioHelpers.ts',
   'i18n/sourceCatalog.ts',
   'i18n/skill-library/index.ts',
+  'i18n/mcp-ui/index.ts',
 ] as const;
 
 const RESOLVE_EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx'] as const;

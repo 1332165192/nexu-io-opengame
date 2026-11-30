@@ -30,6 +30,7 @@ import { createApiApp, serveStaticAsset, type ApiEventBusPort, type ApiQueuesPor
 import type { StoragePort } from '../../src/contracts/storage.ts';
 import type { Database } from '../../src/db/client.ts';
 import { parseConfig } from '../../src/infra/config.ts';
+import { VERSION } from '../../shared/version.ts';
 
 const TEST_DSN = 'https://publickey@sentry.example.invalid/42';
 const LOOPBACK_DSN = 'http://publickey@127.0.0.1:9000/7';
@@ -470,5 +471,20 @@ describe('Cloud infra config & API runtime injection + production sourcemap guar
     assert.equal(prodMapRes.status, 404);
     const prodJsRes = await prodApi.app.request('/editor-assets/index.js');
     assert.equal(prodJsRes.status, 200);
+
+    // 4. Default Sentry release and injected browser product identity follow OPENMOTION_PRODUCT dynamically
+    const prevProduct = process.env.OPENMOTION_PRODUCT;
+    try {
+      process.env.OPENMOTION_PRODUCT = 'opengame';
+      const ogApi = createStubApiDeps(runtimeRoot, {
+        SENTRY_WEB_DSN: TEST_DSN,
+      });
+      const ogHtml = await (await ogApi.app.request('/')).text();
+      assert.ok(ogHtml.includes(`"release":"opengame@${VERSION}"`), 'expected dynamic opengame Sentry release');
+      assert.ok(ogHtml.includes('window.__OM_SOURCE_PRODUCT__="opengame"'), 'expected runtime __OM_SOURCE_PRODUCT__ injection');
+    } finally {
+      if (prevProduct === undefined) delete process.env.OPENMOTION_PRODUCT;
+      else process.env.OPENMOTION_PRODUCT = prevProduct;
+    }
   });
 });

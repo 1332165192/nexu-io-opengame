@@ -10,6 +10,7 @@ import {
   readTrackingRuntimeConfigFromDocument,
   type BrowserTracertConfig,
 } from '../../../shared/tracking-runtime-config.ts';
+import { currentProductId } from '../../../shared/product-identity.ts';
 import { deviceContext } from '../../../tracking/core.ts';
 import {
   rotateBrowserTrackingDeviceId,
@@ -144,7 +145,7 @@ function buildRuntimeContext(config: BrowserTracertConfig): Record<string, strin
   }
 
   return sanitizeTracertProperties({
-    product: 'openmotion',
+    product: currentProductId(),
     entrypoint: 'studio',
     runtime: 'browser',
     client_type: detectClientType(),

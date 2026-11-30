@@ -252,7 +252,7 @@ export function GameStudio({
     }
     catch (error) { reportGameCreate('remix', { error: createError(error) }, { source: game }); notifyCreateFailure(error); }
   };
-  const gameFeed = useGameFeedController({ enabled: true, currentGameId: openId });
+  const gameFeed = useGameFeedController({ enabled: !deferred, currentGameId: openId });
   const open = (game: GameCard, area: 'game_market' | 'game_sidebar' = 'game_market', position?: number) => {
     reportGameClick(area, 'open_game', game, position === undefined ? {} : { position });
     gameFeed.syncExternalGame(game);
