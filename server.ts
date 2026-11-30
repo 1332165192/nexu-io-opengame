@@ -1288,7 +1288,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const root = context.nativeRoot ?? pluginRoot;
       const directory = (store.workspaceStore ?? store).directory;
       const force = url.searchParams.get('force') === '1' || url.searchParams.get('force') === 'true';
-      return json(res, 200, await checkSourceUpdate({ repoRoot: root, dataDirectory: directory, force, automatic: false }));
+      const automatic = url.searchParams.get('automatic') === '1' || url.searchParams.get('automatic') === 'true';
+      return json(res, 200, await checkSourceUpdate({ repoRoot: root, dataDirectory: directory, force, automatic }));
     }
     if (motionRequest && url.pathname === '/api/update/apply' && req.method === 'POST') {
       if (req.headers['sec-fetch-site'] === 'cross-site') return json(res, 403, { error: 'UPDATE_SCOPE_REJECTED' });

@@ -397,6 +397,7 @@ export function SuperAgentWorkspace({
     designModule?: SuperAgentDesignModuleId;
   } | null>(null);
   const [gameTemplateSeed, setGameTemplateSeed] = useState<{ id: number; game: GameCard } | null>(null);
+  const [latestRemixedGame, setLatestRemixedGame] = useState<GameCard | null>(null);
   const playedGamesRef = useRef<Map<string, GameCard>>(new Map());
   const handoffSeqRef = useRef(0);
   const [pendingAutoSends, setPendingAutoSends] = useState<{ id: number; payload: SuperAgentHandoffPayload }[]>([]);
@@ -1766,6 +1767,26 @@ export function SuperAgentWorkspace({
     if (next) void handleSwitchFeedGame(next);
   }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
 
+  const remixInFlightRef = useRef(false);
+
+  const handleRemixGame = useCallback(async (game: GameCard): Promise<GameCard | null> => {
+    if (remixInFlightRef.current) return null;
+    remixInFlightRef.current = true;
+    try {
+      const created = await gameApi.remix(game.id, { ready: true });
+      setLatestRemixedGame(created.game);
+      updateGameRecord(created.game);
+      showToast(t('Remixed into your games: {title}', { title: localizedGameTitle(created.game, locale) }), 'info', 'feedback');
+      await handlePlayGame(created.game);
+      return created.game;
+    } catch {
+      showToast(t('Could not remix template'), 'error');
+      return null;
+    } finally {
+      remixInFlightRef.current = false;
+    }
+  }, [handlePlayGame, locale, showToast, t, updateGameRecord]);
+
   const handleDeployGame = useCallback(async (game: GameCard) => {
     const openedArtifactId = await handlePlayGame(game);
     if (openedArtifactId) {
@@ -1856,6 +1877,10 @@ export function SuperAgentWorkspace({
 
     if (game?.multiplayer) return;
     if (game && game.source !== 'mine') {
+      if (!game.external) {
+        await handleRemixGame(game);
+        return;
+      }
       const displayTitle = localizedGameTitle(game, locale);
       setGameTemplateSeed({ id: ++handoffSeqRef.current, game });
       showToast(t('Remix · {title}', { title: displayTitle }), 'info', 'feedback');
@@ -1872,7 +1897,7 @@ export function SuperAgentWorkspace({
         : [...prev, att].slice(0, 30),
     );
     showToast(t('Attached "{title}" to prompt', { title: att.title }), 'info', 'feedback');
-  }, [locale, showToast, t]);
+  }, [handleRemixGame, locale, showToast, t]);
 
   useEffect(() => {
     if (!active || !requestedGameId) {
@@ -2449,6 +2474,8 @@ export function SuperAgentWorkspace({
             onChangeRequestedMode={onChangeRequestedMode}
             onPlayGame={game => void handlePlayGame(game)}
             onDeployGame={game => void handleDeployGame(game)}
+            onRemixGame={handleRemixGame}
+            latestRemixedGame={latestRemixedGame}
             onSurpriseMe={handleSurpriseMe}
             onPreloadGameFeed={() => { ArtifactBrowserPane.preload?.(); }}
             surprisePreviewCovers={gameFeed.previewCovers}

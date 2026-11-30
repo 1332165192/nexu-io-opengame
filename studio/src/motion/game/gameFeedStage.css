@@ -802,8 +802,12 @@
   transform: translateY(-1.5px) rotate(-8deg);
 }
 
-.om-gf-action-btn[data-nudging="true"] {
+.om-gf-action-btn[data-variant="like"][data-nudging="true"] {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--motion-danger) 28%, transparent);
+}
+
+.om-gf-action-btn[data-variant="remix"][data-nudging="true"] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--motion-accent) 32%, transparent);
 }
 
 .om-gf-action-btn[data-nudging="true"] .om-gf-like-icon {
@@ -966,7 +970,7 @@
   background: var(--motion-raised);
   color: var(--motion-strong);
   box-shadow: var(--motion-shadow-md);
-  max-width: min(312px, calc(100% - 24px));
+  max-width: min(360px, calc(100% - 24px));
   transition:
     background var(--motion-duration-normal) var(--motion-ease-out),
     color var(--motion-duration-normal) var(--motion-ease-out);
@@ -984,6 +988,11 @@
 
 .om-gf-nudge-carousel[data-tone="accent"] {
   background: color-mix(in srgb, var(--motion-accent) 14%, var(--motion-raised));
+  color: var(--motion-strong);
+}
+
+.om-gf-nudge-carousel[data-tone="campaign"] {
+  background: color-mix(in srgb, var(--motion-warning) 16%, var(--motion-raised));
   color: var(--motion-strong);
 }
 
