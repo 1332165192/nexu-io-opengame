@@ -40,6 +40,25 @@ export function clearLocalAgentResolveCache(): void {
   resolveCache.clear();
 }
 
+type WindowsEnv = Readonly<Record<string, string | undefined>>;
+
+/** Common per-user Windows CLI shim directories (npm, pnpm, Volta, Cursor, WinGet, Scoop). */
+export function windowsLocalAgentDirs(home: string, env: WindowsEnv): string[] {
+  const win = path.win32;
+  return [
+    ...(env.APPDATA ? [win.join(env.APPDATA, 'npm')] : []),
+    ...(env.LOCALAPPDATA
+      ? [
+          win.join(env.LOCALAPPDATA, 'pnpm'),
+          win.join(env.LOCALAPPDATA, 'Volta', 'bin'),
+          win.join(env.LOCALAPPDATA, 'cursor-agent'),
+          win.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'),
+        ]
+      : []),
+    win.join(home, 'scoop', 'shims'),
+  ];
+}
+
 async function findLocalAgent(bin: string): Promise<string | null> {
   const names = BIN_ALIASES[bin] ?? [bin];
   for (const name of names) {
@@ -60,20 +79,7 @@ async function findLocalAgent(bin: string): Promise<string | null> {
     path.join(home, '.kiro/bin'),
     '/opt/homebrew/bin',
     '/usr/local/bin',
-    ...(process.platform === 'win32'
-      ? [
-          ...(process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm')] : []),
-          ...(process.env.LOCALAPPDATA
-            ? [
-                path.join(process.env.LOCALAPPDATA, 'pnpm'),
-                path.join(process.env.LOCALAPPDATA, 'Volta', 'bin'),
-                path.join(process.env.LOCALAPPDATA, 'cursor-agent'),
-                path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'),
-              ]
-            : []),
-          path.join(home, 'scoop', 'shims'),
-        ]
-      : []),
+    ...(process.platform === 'win32' ? windowsLocalAgentDirs(home, process.env) : []),
   ];
   for (const dir of dirs) for (const name of names) for (const suffix of process.platform === 'win32' ? WIN32_BIN_SUFFIXES : ['']) {
     const file = path.join(dir, name + suffix);
@@ -84,8 +90,6 @@ async function findLocalAgent(bin: string): Promise<string | null> {
   }
   return null;
 }
-
-type WindowsEnv = Readonly<Record<string, string | undefined>>;
 
 // Layouts inside a Windows app install that may hold the bundled Codex CLI. The macOS app ships it at
 // Resources/codex-cli/bin/codex; these Windows equivalents are inferred from that layout and from
@@ -197,7 +201,7 @@ async function preferNewerCodex(standalone: string | null, hostBin: string | und
 export async function resolveLocalAgent(bin: string): Promise<string | null> {
   const hostCodex = bin === 'codex' ? process.env.CODEX_APP_RUNTIME_CLI_PATH : undefined;
   const override = process.env[`${bin.toUpperCase()}_BIN`];
-  const pathKey = `${bin}\0${process.env.PATH || ''}\0${override ?? ''}\0${hostCodex ?? ''}`;
+  const pathKey = `${bin}\0${process.env.PATH || ''}\0${override ?? ''}\0${hostCodex ?? ''}\0${process.env.APPDATA ?? ''}\0${process.env.LOCALAPPDATA ?? ''}`;
   const now = Date.now();
   const hit = resolveCache.get(pathKey);
   if (hit && hit.expiresAt > now) return hit.resolved;

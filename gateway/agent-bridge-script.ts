@@ -252,30 +252,34 @@ async function resolveCmdShim(shim, source) {
   return found;
 }
 
-function cmdShellInvocation(bin, args) {
+function cmdShellInvocation(bin, args, comspec = process.env.ComSpec || process.env.COMSPEC || 'cmd.exe') {
   if ([bin, ...args].some(value => /[\\r\\n\\0]/.test(value))) {
-    throw new Error(\`\${path.basename(bin)} is not a standard npm/pnpm wrapper, so multi-line prompts cannot be passed through cmd.exe safely\`);
+    throw new Error(\`\${path.basename(bin)} is not a standard npm/pnpm wrapper, so multi-line prompts cannot be passed through cmd.exe safely; reinstall the Agent with npm or pnpm, or point OpenGame at its official executable\`);
   }
   if ([bin, ...args].some(value => /[%!^]/.test(value))) {
-    throw new Error(\`\${path.basename(bin)} is not a standard npm/pnpm wrapper, so arguments containing %, ! or ^ cannot be passed through cmd.exe safely\`);
+    throw new Error(\`\${path.basename(bin)} is not a standard npm/pnpm wrapper, so paths or arguments containing %, ! or ^ cannot be passed through cmd.exe without changing their contents; reinstall the Agent with npm or pnpm, or point OpenGame at its official executable\`);
   }
   const escapeCmd = value => value.replace(CMD_META_RE, '^$1');
   const escapeArg = value => {
-    let arg = value.replace(/(\\\\*)\\"/g, '$1$1\\\\"').replace(/(\\\\*)$/, '$1$1');
+    let arg = value.replace(/(\\\\*)"/g, '$1$1\\\\"').replace(/(\\\\*)$/, '$1$1');
     arg = \`"\${arg}"\`.replace(CMD_META_RE, '^$1');
     return arg.replace(CMD_META_RE, '^$1');
   };
   const line = [escapeCmd(bin), ...args.map(escapeArg)].join(' ');
-  return { bin: process.env.ComSpec || process.env.COMSPEC || 'cmd.exe', args: ['/d', '/s', '/c', \`"\${line}"\`], spawnOptions: { windowsVerbatimArguments: true } };
+  return { bin: comspec, args: ['/d', '/s', '/c', \`"\${line}"\`], spawnOptions: { windowsVerbatimArguments: true } };
 }
 
-function adoptAgentProcess(child, spawnOptions) {
-  if (!spawnOptions?.windowsVerbatimArguments || process.platform !== 'win32') return child;
+const killProcessTree = pid => {
+  execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 5_000 });
+};
+
+function adoptAgentProcess(child, spawnOptions, platform = process.platform, killTree = killProcessTree) {
+  if (!spawnOptions?.windowsVerbatimArguments || platform !== 'win32') return child;
   const origKill = child.kill.bind(child);
   child.kill = signal => {
     if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
       try {
-        execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 5_000 });
+        killTree(child.pid);
         return true;
       } catch { /* fallback */ }
     }
@@ -292,6 +296,21 @@ async function agentInvocation(bin, args, options = {}) {
   if (shim?.kind === 'exe') return { bin: shim.target, args };
   if (options.allowShell) return cmdShellInvocation(bin, args);
   throw new Error(\`Unsupported CLI shim \${path.basename(bin)}; use the official executable\`);
+}
+
+async function claudeCliInvocation(bin, baseArgs, instructions, prompt) {
+  const argsWithInstructions = instructions ? [...baseArgs, '--append-system-prompt', instructions] : baseArgs;
+  try {
+    const command = await agentInvocation(bin, argsWithInstructions, { allowShell: true });
+    return { command, stdinPrompt: prompt };
+  } catch (err) {
+    if (!WINDOWS_BATCH_RE.test(bin) || !instructions) throw err;
+    const command = await agentInvocation(bin, baseArgs, { allowShell: true });
+    return {
+      command,
+      stdinPrompt: \`<openmotion-system-instructions>\\n\${instructions}\\n</openmotion-system-instructions>\\n\\n\${prompt}\`,
+    };
+  }
 }
 
 async function probeCli(bin, args) {
@@ -921,15 +940,7 @@ async function runMain() {
           ...(dispatch.threadId ? ['--resume', dispatch.threadId] : []),
         ];
         const claudeInstructions = dispatch.claudeInstructions || dispatch.instructions || '';
-        let claudeCmd;
-        let claudeStdin = dispatch.prompt;
-        try {
-          claudeCmd = await agentInvocation(bin, claudeInstructions ? [...baseCliArgs, '--append-system-prompt', claudeInstructions] : baseCliArgs, { allowShell: true });
-        } catch (err) {
-          if (!WINDOWS_BATCH_RE.test(bin) || !claudeInstructions) throw err;
-          claudeCmd = await agentInvocation(bin, baseCliArgs, { allowShell: true });
-          claudeStdin = \`<openmotion-system-instructions>\\n\${claudeInstructions}\\n</openmotion-system-instructions>\\n\\n\${dispatch.prompt}\`;
-        }
+        const { command: claudeCmd, stdinPrompt: claudeStdin } = await claudeCliInvocation(bin, baseCliArgs, claudeInstructions, dispatch.prompt);
         let msgId = randomUUID();
         const toolInputs = new Map();
         await new Promise((resolve, reject) => {
