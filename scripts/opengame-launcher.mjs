@@ -26,7 +26,7 @@ export { managedBy };
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const bundledManifest = fileURLToPath(new URL('../payload/release-npm.json', import.meta.url));
-const launcherRuntimeFiles = ['runtime-assets.mjs', 'opengame-hosts.mjs', 'opengame-check-mcp.mjs', 'opengame-updater.mjs'];
+const launcherRuntimeFiles = ['runtime-assets.mjs', 'workbuddy-config.mjs', 'opengame-hosts.mjs', 'opengame-check-mcp.mjs', 'opengame-updater.mjs'];
 const contains = (parent, child) => {
   const rel = path.relative(parent, child);
   return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel));

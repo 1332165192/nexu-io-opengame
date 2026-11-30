@@ -31,11 +31,11 @@ export async function readUpstreamErrorCode(response: Response, maxBytes = 65_53
       error_code?: unknown;
     };
     const errorObj = typeof errBody?.error === 'object' && errBody.error ? errBody.error : undefined;
-    return boundedUpstreamCode(errBody?.error)
-      ?? boundedUpstreamCode(errorObj?.code)
+    return boundedUpstreamCode(errorObj?.code)
       ?? boundedUpstreamCode(errorObj?.error_code)
       ?? boundedUpstreamCode(errBody?.error_code)
-      ?? boundedUpstreamCode(errBody?.code);
+      ?? boundedUpstreamCode(errBody?.code)
+      ?? boundedUpstreamCode(errBody?.error);
   } catch {
     /* Non-JSON or oversized error responses simply omit upstreamCode. */
     return undefined;
@@ -79,11 +79,12 @@ export async function retryRead<T>(read: () => Promise<T>, signal: AbortSignal, 
 }
 export async function apiJson(fetcher: Fetcher, url: string, init: RequestInit = {}, limits: { timeoutMs?: number; maxBytes?: number } = {}) {
   const maxBytes = limits.maxBytes ?? MAX_JSON_BYTES;
+  const timeoutMs = limits.timeoutMs ?? (init.signal ? 30_000 : 15_000);
   // The production transport buffers before resolving, so enforce the same cap there.
   const bounded: Fetcher = fetcher === publicProviderFetch
-    ? (input, requestInit) => publicProviderFetch(input, requestInit ?? {}, 60_000, maxBytes)
+    ? (input, requestInit) => publicProviderFetch(input, requestInit ?? {}, Math.max(60_000, timeoutMs), maxBytes)
     : fetcher;
-  const response = await bounded(url, { ...init, redirect: 'error', signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(limits.timeoutMs ?? 30_000)]) : AbortSignal.timeout(limits.timeoutMs ?? 15_000) });
+  const response = await bounded(url, { ...init, redirect: 'error', signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
   // Do not forward provider response text: it may echo a key or user input.
   // Extract only a bounded structured error code from JSON envelopes for telemetry attribution.
   if (!response.ok) {

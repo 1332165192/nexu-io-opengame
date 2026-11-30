@@ -959,6 +959,11 @@ export function ModeResourceShowcase({
   onToggleAttachment,
   onPlayGame,
   onDeployGame,
+  onRemixGame,
+  latestRemixedGame = null,
+  onSurpriseMe,
+  onPreloadGameFeed,
+  surprisePreviewCovers,
   composer,
   onApplyTemplate,
   onFocusComposer,
@@ -975,6 +980,13 @@ export function ModeResourceShowcase({
   onToggleAttachment: (item: SuperAgentResourceAttachment) => boolean | void;
   onPlayGame?: (game: GameCard) => void;
   onDeployGame?: (game: GameCard) => void;
+  /** Copy a template into the user's own games straight from the tile. */
+  onRemixGame?: (game: GameCard) => void | Promise<GameCard | null | void>;
+  /** Most recently remixed game created outside or inside the showcase so "My games" stays fresh. */
+  latestRemixedGame?: GameCard | null;
+  onSurpriseMe?: () => void;
+  onPreloadGameFeed?: () => void;
+  surprisePreviewCovers?: string[];
   composer: ReactNode;
   onApplyTemplate: () => void;
   onFocusComposer?: () => void;
@@ -1006,6 +1018,13 @@ export function ModeResourceShowcase({
   // The hero waits for the full catalog so its curated cards don't flash fallback covers first.
   const [gameCatalogSettled, setGameCatalogSettled] = useState(false);
   const [loadingKind, setLoadingKind] = useState<string | null>(null);
+  // Template tile whose "Remix" click is still creating the copy.
+  const [remixingGameId, setRemixingGameId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!latestRemixedGame) return;
+    setGameCatalog(prev => [latestRemixedGame, ...prev.filter(item => item.id !== latestRemixedGame.id)]);
+  }, [latestRemixedGame]);
 
   const [activeFilter, setActiveFilter] = useState<string>('all');
   const [activeSkillCategory, setActiveSkillCategory] = useState<SkillCategory | 'all'>('all');
@@ -1629,6 +1648,19 @@ export function ModeResourceShowcase({
     if (onPlayGame) onPlayGame(game);
     else selectGameForAgent(game);
   };
+  // Remixing a template used to only queue it for the composer; the tile now copies it
+  // into the user's own games right away, which is what makes this a workbench.
+  const remixShowcaseGame = (game: GameCard) => {
+    if (!onRemixGame || remixingGameId) return;
+    setRemixingGameId(game.id);
+    void Promise.resolve(onRemixGame(game))
+      .then(created => {
+        if (created) {
+          setGameCatalog(prev => [created, ...prev.filter(item => item.id !== created.id)]);
+        }
+      })
+      .finally(() => setRemixingGameId(null));
+  };
   const isImageMode = mode.id === 'image' || (mode.id === 'design' && modeOptions?.designFormat === 'image');
   const showPromptCue = isImageMode || isVideoMode;
   function applyCardPrompt(card: CuratedShowcaseCard) {
@@ -1732,6 +1764,43 @@ export function ModeResourceShowcase({
           <h2>{t(mode.id === 'game' ? GAME_HERO_TITLES[gameTheme] : effectiveHeroMode.title)}</h2>
           {effectiveHeroMode.subtitle && <p className="om-muted">{t(effectiveHeroMode.subtitle)}</p>}
         </div>
+
+        {mode.id === 'game' && onSurpriseMe && (() => {
+          const heroSurpriseCovers = (surprisePreviewCovers && surprisePreviewCovers.length > 0
+            ? surprisePreviewCovers
+            : heroFloatCards.map(card => card.src).filter((u): u is string => Boolean(u))
+          ).slice(0, 3);
+          return (
+            <div className="om-sa-game-surprise-wrap">
+              <Button
+                variant="plain"
+                type="button"
+                className="om-sa-game-surprise-btn"
+                data-surprise-me-trigger
+                aria-label={t('Surprise me')}
+                onPointerEnter={() => onPreloadGameFeed?.()}
+                onFocus={() => onPreloadGameFeed?.()}
+                onClick={() => onSurpriseMe()}
+              >
+                <span className="om-sa-game-surprise-confetti" aria-hidden="true">
+                  {Array.from({ length: 10 }, (_, idx) => (
+                    <span key={idx} className="om-sa-game-surprise-confetti-piece" data-piece={idx} />
+                  ))}
+                </span>
+                {heroSurpriseCovers.length > 0 && (
+                  <span className="om-sa-game-surprise-previews" aria-hidden="true">
+                    {heroSurpriseCovers.map((src, idx) => (
+                      <img key={`${src}:${idx}`} src={src} alt="" className="om-sa-game-surprise-thumb" data-slot={idx} />
+                    ))}
+                  </span>
+                )}
+                <RemixIcon name="sparkling-fill" size={15} className="om-sa-game-surprise-spark" />
+                <span>{t('Surprise me')}</span>
+                <RemixIcon name="play-fill" size={14} className="om-sa-game-surprise-play" />
+              </Button>
+            </div>
+          );
+        })()}
 
         {mode.id === 'game' && (
           <div className="om-sa-game-genre-strip" role="group" aria-label={t('Genre')}>
@@ -2054,6 +2123,19 @@ export function ModeResourceShowcase({
                   />
                 </div>
               )}
+              {onSurpriseMe && (
+                <Button
+                  variant="plain"
+                  type="button"
+                  className="om-sa-game-bar-surprise"
+                  onPointerEnter={() => onPreloadGameFeed?.()}
+                  onFocus={() => onPreloadGameFeed?.()}
+                  onClick={() => onSurpriseMe()}
+                >
+                  <RemixIcon name="sparkling-fill" size={14} />
+                  <span>{t('Surprise me')}</span>
+                </Button>
+              )}
             </div>
           ) : (
             <Button
@@ -2134,6 +2216,16 @@ export function ModeResourceShowcase({
                   ? Boolean(mineAttachment && selectedKeys.has(resourceKey(mineAttachment)))
                   : modeOptions?.gameTemplate?.id === game.id;
                 const isPlaying = playingGameId === game.id;
+                // A template the workspace can copy is a real 1-click remix target unless the user has
+                // already chosen explicit composer overrides (genre/style/setting/orientation) that differ
+                // from the template, in which case we keep the composer-parameterized remix path.
+                const hasComposerOverrides = Boolean(
+                  (modeOptions?.gameGenre && modeOptions.gameGenre !== game.genre)
+                  || (modeOptions?.gameStyle && modeOptions.gameStyle !== game.style)
+                  || (modeOptions?.gameSetting && modeOptions.gameSetting !== game.setting)
+                  || (modeOptions?.gameOrientation && modeOptions.gameOrientation !== (game.orientation ?? 'landscape')),
+                );
+                const copiesIntoWorkspace = !isMine && !game.external && Boolean(onRemixGame) && !hasComposerOverrides;
                 const status = isMine ? GAME_STATUS_LABELS[game.status] : undefined;
                 const isTopEarning = isTopEarningGame(game);
 
@@ -2211,14 +2303,25 @@ export function ModeResourceShowcase({
                             type="button"
                             className="om-sa-game-tile-remix"
                             data-composer-source
-                            data-selected={isSelected || undefined}
-                            aria-pressed={isSelected}
+                            data-selected={!copiesIntoWorkspace && isSelected ? true : undefined}
+                            data-busy={remixingGameId === game.id || undefined}
+                            aria-pressed={!copiesIntoWorkspace ? isSelected : undefined}
+                            disabled={copiesIntoWorkspace && remixingGameId !== null}
                             title={`${t(isMine ? 'Attach' : 'Remix')}: ${title}`}
                             aria-label={`${t(isMine ? 'Attach' : 'Remix')}: ${title}`}
-                            onClick={() => selectGameForAgent(game)}
+                            onClick={() => (copiesIntoWorkspace ? remixShowcaseGame(game) : selectGameForAgent(game))}
                           >
-                            <RemixIcon name={isSelected ? 'check-line' : isMine ? 'add-line' : 'sparkling-line'} size={12} />
-                            <span>{isSelected ? t('Selected') : isMine ? t('Attach') : t('Remix')}</span>
+                            <RemixIcon
+                              name={remixingGameId === game.id
+                                ? 'loader-4-line'
+                                : isMine ? (isSelected ? 'check-line' : 'add-line') : 'sparkling-line'}
+                              size={12}
+                            />
+                            <span>
+                              {remixingGameId === game.id
+                                ? t('Remix')
+                                : isMine ? (isSelected ? t('Selected') : t('Attach')) : t('Remix')}
+                            </span>
                           </Button>
                         )}
                       </div>

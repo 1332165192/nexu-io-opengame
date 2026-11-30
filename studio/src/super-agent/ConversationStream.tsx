@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import { designRoutes, findDesignScenario, isDesignScenario } from '../../../shared/design-project';
 import { designClient } from '../design/designClient';
@@ -108,8 +108,6 @@ import {
   type ModeComposerOptions,
 } from './ModeComposerControls';
 import { CreationHome } from './CreationHome';
-import { GamePublishThread } from './gamePublish/GamePublishThread';
-import { gamePublishActions, useGamePublishThread } from './gamePublish/gamePublishStore';
 
 export function resolveCreationModeEntry(
   mode: SuperAgentCreationModeId | null,
@@ -220,6 +218,7 @@ async function collectDroppedFiles(dataTransfer: DataTransfer | null): Promise<F
 }
 
 export function ConversationStream({
+  catalogComposerRef,
   active = true,
   chat,
   homeVisit = 0,
@@ -249,6 +248,11 @@ export function ConversationStream({
   onChangeRequestedMode,
   onPlayGame,
   onDeployGame,
+  onRemixGame,
+  latestRemixedGame = null,
+  onSurpriseMe,
+  onPreloadGameFeed,
+  surprisePreviewCovers,
   onRetryLoad,
   onOpenSidebar,
   onToggleViewer,
@@ -288,6 +292,7 @@ export function ConversationStream({
   onError,
 }: {
   active?: boolean;
+  catalogComposerRef?: Ref<(conversationId: string, prompt: string) => void>;
   chat: SuperAgentChat | null;
   conversations?: SuperAgentChatSummary[];
   activeArtifacts?: SuperAgentArtifact[];
@@ -323,6 +328,11 @@ export function ConversationStream({
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
   onPlayGame?: (game: GameCard) => void;
   onDeployGame?: (game: GameCard) => void;
+  onRemixGame?: (game: GameCard) => void | Promise<GameCard | null | void>;
+  latestRemixedGame?: GameCard | null;
+  onSurpriseMe?: () => void;
+  onPreloadGameFeed?: () => void;
+  surprisePreviewCovers?: string[];
   onRetryLoad: () => void;
   onOpenSidebar: () => void;
   onToggleViewer: () => void;
@@ -385,8 +395,6 @@ export function ConversationStream({
   onError: (message: string) => void;
 }) {
   const { t, locale } = useI18n();
-  // Publish activity counts as conversation: show it instead of the welcome page.
-  const publishEntries = useGamePublishThread(chat?.id);
   const [text, setText] = useState('');
   const [segments, setSegments] = useState<SuperAgentPromptSegment[]>([]);
   const [inlineMentions, setInlineMentions] = useState<SuperAgentResourceAttachment[]>([]);
@@ -513,11 +521,11 @@ export function ConversationStream({
     composerRef.current?.setPlainText(draftSeed.text);
     pendingHiddenInstructionsRef.current = draftSeed.hiddenInstructions?.trim() || undefined;
     pendingContextTagsRef.current = draftSeed.contextTags?.length ? draftSeed.contextTags : undefined;
+    setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
     if (draftSeed.mode && !chat?.messages.length) {
       enterMode(draftSeed.mode, draftSeed.designModule);
     } else if (!draftSeed.mode) {
       setActiveModeId(null);
-      setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
     }
     requestAnimationFrame(() => composerRef.current?.focus());
   }, [draftSeed, chat?.messages.length, enterMode]);
@@ -610,6 +618,11 @@ export function ConversationStream({
   const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
   const pendingApprovals = chat?.approvals ?? [];
   const hasPendingApproval = pendingApprovals.length > 0;
+  useImperativeHandle(catalogComposerRef, () => (conversationId, prompt) => {
+    if (chat?.id !== conversationId || loading || hasPendingApproval) return;
+    focusModeComposer();
+    composerRef.current?.appendPrompt(prompt);
+  }, [chat?.id, loading, hasPendingApproval, focusModeComposer]);
   const approvalKey = pendingApprovals.map(item => item.id).join(',');
   const busy = chat?.state === 'running' || chat?.state === 'waiting';
   const isRunning = chat?.state === 'running' && !hasPendingApproval;
@@ -728,9 +741,9 @@ export function ConversationStream({
 
   useEffect(() => {
     if (homeVisit !== previousHomeVisit.current) {
-      // A starter card can change the mode without changing the home URL.
-      setActiveModeId(null);
+      // Top-nav Super Agent visits reset in-component mode/template state to the requested route mode (defaulting to game).
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
+      enterMode(requestedMode ?? 'game', requestedDesignModule);
     } else if (requestedMode && !chat?.messages.length) {
       enterMode(requestedMode, requestedDesignModule);
     } else if (!requestedMode && previousRequestedMode.current && !chat?.id && !draftSeed?.mode) {
@@ -1491,7 +1504,7 @@ export function ConversationStream({
   };
 
   const hasModeLanding = Boolean(activeMode && !chat?.messages.length && !pendingSubmission && !loading && !loadFailed);
-  const hasGameLanding = activeMode?.id === 'game' && hasModeLanding && publishEntries.length === 0;
+  const hasGameLanding = activeMode?.id === 'game' && hasModeLanding;
   const changeLandingOptions = (patch: Partial<ModeComposerOptions>) => {
     const hasRemix = Boolean(modeOptionsRef.current.gameTemplate);
     updateModeOptions(patch);
@@ -1534,9 +1547,8 @@ export function ConversationStream({
   const artifactCount = chat?.artifacts.length ?? 0;
 
 
-  // Mode options bar: above the composer for most modes, inside the composer toolbar for Game Studio.
-  // The Game Studio hero (landing page only) puts its options inside the composer toolbar.
-  const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission && !publishEntries.length;
+  // Mode options bar sits above the composer for every active creation mode (including Game Studio landing).
+  const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission;
   // Inside a Game Studio conversation the composer stays plain (attach, agent, send): the game's options
   // were picked on the landing page and still travel with each message.
   const gameConversation = activeMode?.id === 'game' && !gameHeroOnScreen;
@@ -1805,7 +1817,7 @@ export function ConversationStream({
           })();
           return (
           <div key={displayChat?.id ?? (activeMode?.id ?? 'welcome')} className="om-sa-stream-transition">
-            {!displayChat?.messages.length && !publishEntries.length ? (
+            {!displayChat?.messages.length ? (
               activeMode ? (
             <ModeResourceShowcase
               active={active}
@@ -1817,6 +1829,11 @@ export function ConversationStream({
               onToggleAttachment={toggleResourceAttachment}
               onPlayGame={onPlayGame}
               onDeployGame={onDeployGame}
+              onRemixGame={onRemixGame}
+              latestRemixedGame={latestRemixedGame}
+              onSurpriseMe={onSurpriseMe}
+              onPreloadGameFeed={onPreloadGameFeed}
+              surprisePreviewCovers={surprisePreviewCovers}
               composer={activeMode.id === 'coding'
                 ? <div className="om-sa-composer-placement" ref={mountComposer} />
                 : <DockableModeComposer ref={dockRef} scrollRef={listRef} mountEditor={mountComposer}
@@ -1881,15 +1898,6 @@ export function ConversationStream({
             onContinue={() => void onSend(t('Continue from where you stopped and finish the task.'))}
           />
           )}
-          <GamePublishThread
-            chatId={chat?.id}
-            messages={displayChat?.messages}
-            onOpenPanel={artifactId => {
-              onOpenArtifactId(artifactId);
-              gamePublishActions.reopen(artifactId);
-            }}
-            onNotify={onNotify}
-          />
           </>
             )}
           </div>
@@ -2041,8 +2049,8 @@ export function ConversationStream({
           </div>
         )}
 
-        {/* Game Studio options live inside the composer's toolbar (see below); other modes keep the top bar. */}
-        {activeMode && activeMode.id !== 'game' && modeTopBar}
+        {/* Mode-specific options sit above the composer across all active creation modes. */}
+        {activeMode && !gameConversation && modeTopBar}
 
         <div
           ref={composerShellRef}
@@ -2426,8 +2434,6 @@ export function ConversationStream({
                   />
                 </span>
               )}
-
-              {gameHeroOnScreen && modeTopBar}
 
               {activeMode && !gameConversation && (
                 <ModeComposerControls

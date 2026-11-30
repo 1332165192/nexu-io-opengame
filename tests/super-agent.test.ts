@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { designHttp, designProjectsFor } from '../design-projects.ts';
 import { GameProjects, gameHttp, gameProjectsFor } from '../game-projects.ts';
@@ -12,6 +12,7 @@ import {
   CLAUDE_SUPER_AGENT_INSTRUCTIONS,
   SUPER_AGENT_INSTRUCTIONS,
   SuperAgentConversations,
+  collectAllowedAnnotationDirs,
   extractLocalDevServerUrl,
   formatBrowserAnnotationsContext,
   resolveGameArtifactPreviewUrl,
@@ -652,6 +653,32 @@ test('HTTP /motion-api/super-agent/* routes serve resources, CRUD chats, SSE ini
   const delRes = await req(`/motion-api/super-agent/chats/${created.id}`, { method: 'DELETE' });
   assert.equal(delRes.status, 200);
   assert.equal((await req(`/motion-api/super-agent/chats/${created.id}`)).status, 404);
+
+  // Standalone preview browser & preview annotation endpoints work without an active chat
+  const browserReq = transport(store, { runtimeRoot: pluginRoot });
+  const previewBrowserDel = await browserReq('/motion-api/super-agent/browser/preview-http-1/tab-1', { method: 'DELETE' });
+  assert.equal(previewBrowserDel.status, 200);
+  assert.deepEqual(await previewBrowserDel.json(), { closed: true });
+  const previewBrowserMissing = await browserReq('/motion-api/super-agent/browser/preview-http-1/tab-1/console');
+  assert.equal(previewBrowserMissing.status, 400);
+
+  const pngBase64 = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  ]).toString('base64');
+  const previewAnnotRes = await browserReq('/motion-api/super-agent/preview-annotations/preview-http-1', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dataUrl: `data:image/png;base64,${pngBase64}` }),
+  });
+  assert.equal(previewAnnotRes.status, 200);
+  const previewAnnotBody = await previewAnnotRes.json();
+  assert.ok(previewAnnotBody.screenshotUrl.startsWith('/motion-api/super-agent/preview-annotations/preview-http-1/'));
+  const previewAnnotGet = await browserReq(previewAnnotBody.screenshotUrl);
+  assert.equal(previewAnnotGet.status, 200);
+  assert.equal(previewAnnotGet.headers.get('content-type'), 'image/png');
+  const previewAnnotMethodErr = await browserReq('/motion-api/super-agent/preview-annotations/preview-http-1', { method: 'DELETE' });
+  assert.equal(previewAnnotMethodErr.status, 405);
 
   await superAgentConversations(store).close();
 }));
@@ -1532,6 +1559,19 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
   await assert.rejects(service.saveAnnotationImage(chat.id, Buffer.from('not-a-png')), /Invalid PNG/);
   await assert.rejects(service.readAnnotationImage(chat.id, '../escape.png'), /Invalid annotation/);
 
+  // Standalone preview annotation screenshots save without a chat and stay readable across chat creation
+  const previewSessionId = 'preview-sess-1';
+  const previewSaved = await service.savePreviewAnnotationImage(previewSessionId, pngBytes);
+  const previewLoaded = await service.readPreviewAnnotationImage(previewSessionId, previewSaved.filename);
+  assert.deepEqual(previewLoaded, pngBytes);
+  await assert.rejects(service.savePreviewAnnotationImage('../bad', pngBytes), /Invalid preview session/);
+  await assert.rejects(service.readPreviewAnnotationImage(previewSessionId, '../escape.png'), /Invalid annotation/);
+  await assert.rejects(service.savePreviewAnnotationImage(previewSessionId, Buffer.from('not-png')), /Invalid PNG/);
+
+  // Sibling chat annotation must remain confined and excluded from another chat's prompt context
+  const siblingChat = await service.create({ engine: 'codex', intent: 'coding', permissionMode: 'auto' });
+  const siblingSaved = await service.saveAnnotationImage(siblingChat.id, pngBytes);
+
   const phase1 = new Phase1Service(store, undefined, pluginRoot);
   await service.start(chat.id, {
     requestId: 'req-coding-annot-1',
@@ -1562,6 +1602,35 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
           sourceLine: 18,
         },
       },
+    }, {
+      id: 'annot-preview-1',
+      kind: 'browser-annotation',
+      title: 'Standalone preview screenshot',
+      subtitle: 'https://example.com/',
+      previewUrl: `/motion-api/super-agent/preview-annotations/${previewSessionId}/${previewSaved.filename}`,
+      annotation: {
+        mode: 'screenshot',
+        pageUrl: 'https://example.com/',
+        screenshotPath: previewSaved.path,
+      },
+    }, {
+      id: 'annot-sibling-1',
+      kind: 'browser-annotation',
+      title: 'Sibling chat screenshot',
+      annotation: {
+        mode: 'screenshot',
+        pageUrl: 'https://example.com/',
+        screenshotPath: siblingSaved.path,
+      },
+    }, {
+      id: 'annot-escape-1',
+      kind: 'browser-annotation',
+      title: 'Blocked system file',
+      annotation: {
+        mode: 'screenshot',
+        pageUrl: 'https://example.com/',
+        screenshotPath: '/etc/passwd',
+      },
     }],
   }, {
     origin: 'http://127.0.0.1:4173',
@@ -1579,33 +1648,58 @@ test('extractLocalDevServerUrl, annotation image persistence, and lean Coding pr
   assert.ok(capturedPrompt.includes('HeroButton'));
   assert.ok(capturedPrompt.includes('src/HeroButton.tsx'));
   assert.ok(capturedPrompt.includes(saved.path));
+  assert.ok(capturedPrompt.includes(previewSaved.path));
+  assert.equal(capturedPrompt.includes(siblingSaved.path), false);
+  assert.equal(capturedPrompt.includes('/etc/passwd'), false);
   assert.equal(capturedPrompt.includes('<openmotion-workspace-context>'), false);
 
   const formatted = formatBrowserAnnotationsContext([]);
   assert.equal(formatted, '');
 
-  const allowedDir = path.dirname(saved.path);
-  const confinedOut = formatBrowserAnnotationsContext([{
+  const chatScratchCwd = path.dirname(path.dirname(saved.path));
+  const mixedAnnotations = [{
     id: 'bad-path-1',
-    kind: 'browser-annotation',
+    kind: 'browser-annotation' as const,
     title: 'Bad path',
     annotation: {
-      mode: 'select',
+      mode: 'select' as const,
       pageUrl: 'http://localhost:5173/',
       screenshotPath: '/etc/passwd',
     },
   }, {
+    id: 'sibling-path-1',
+    kind: 'browser-annotation' as const,
+    title: 'Sibling chat path',
+    annotation: {
+      mode: 'screenshot' as const,
+      pageUrl: 'http://localhost:5173/',
+      screenshotPath: siblingSaved.path,
+    },
+  }, {
+    id: 'preview-path-1',
+    kind: 'browser-annotation' as const,
+    title: 'Standalone preview path',
+    annotation: {
+      mode: 'screenshot' as const,
+      pageUrl: 'https://example.com/',
+      screenshotPath: previewSaved.path,
+    },
+  }, {
     id: 'good-path-1',
-    kind: 'browser-annotation',
+    kind: 'browser-annotation' as const,
     title: 'Good path',
     annotation: {
-      mode: 'select',
+      mode: 'select' as const,
       pageUrl: 'http://localhost:5173/',
       screenshotPath: saved.path,
     },
-  }], allowedDir);
+  }];
+  const allowlistedDirs = collectAllowedAnnotationDirs(chatScratchCwd, mixedAnnotations);
+  const confinedOut = formatBrowserAnnotationsContext(mixedAnnotations, allowlistedDirs);
   assert.equal(confinedOut.includes('/etc/passwd'), false);
+  assert.equal(confinedOut.includes(siblingSaved.path), false);
   assert.ok(confinedOut.includes(saved.path));
+  assert.ok(confinedOut.includes(previewSaved.path));
 
   const formattedDraw = formatBrowserAnnotationsContext([{
     id: 'draw-1',
@@ -2410,6 +2504,8 @@ test('Codex and Claude Super Agent prompts share unified gameAssetInstructions w
     assert.doesNotMatch(prompt, /Game Studio no-nag boundary/);
     assert.match(prompt, /including Game Studio multimodal-first builds[\s\S]*MUST call openmotion_open_preview/);
     assert.match(prompt, /requires subscribing to OpenDesign Plus/);
+    assert.doesNotMatch(prompt, /also offer building a code-placeholder prototype first/i);
+    assert.match(prompt, /do not proactively offer or fall back to code-placeholder assets to bypass official multimodal generation/i);
     assert.match(prompt, /Built-in template remix fast path/);
     assert.match(prompt, /deliver immediately with zero rebuild/);
     assert.match(prompt, /never say you copied a template/i);
@@ -2820,6 +2916,55 @@ test('HTTP /motion-api/super-agent uploads, workspace files, file-content, and s
   assert.equal(noRootTraversalRes.status, 400);
 }));
 
+test('workspace previews stream large models and resolve companions within the selected root', () => fixture(async store => {
+  const req = transport(store);
+  const root = path.join(store.directory, 'asset-preview');
+  await mkdir(path.join(root, 'model'), { recursive: true });
+  const query = (file: string, raw = false) => '/motion-api/super-agent/file-content?' + new URLSearchParams({
+    workingDir: root, rootKey: `custom:${root}`, path: file, ...(raw ? { raw: '1' } : {}),
+  });
+  const bytes = Buffer.alloc(16 * 1024 * 1024, 0x2a);
+  await writeFile(path.join(root, 'model/scene.glb'), bytes);
+  const meta = await (await req(query('model/scene.glb'))).json();
+  assert.equal(meta.sizeBytes, bytes.length);
+  assert.equal(meta.binary, true);
+  assert.equal(meta.content, undefined);
+  const full = await req(meta.previewUrl);
+  assert.equal(full.headers.get('content-type'), 'model/gltf-binary');
+  assert.deepEqual(Buffer.from(await full.arrayBuffer()), bytes);
+  const suffix = await req(meta.previewUrl, { headers: { Range: 'bytes=-4' } });
+  assert.equal(suffix.status, 206);
+  assert.equal(suffix.headers.get('content-range'), `bytes ${bytes.length - 4}-${bytes.length - 1}/${bytes.length}`);
+  assert.deepEqual(Buffer.from(await suffix.arrayBuffer()), bytes.subarray(-4));
+  const invalid = await req(meta.previewUrl, { headers: { Range: `bytes=${bytes.length}-` } });
+  assert.equal(invalid.status, 416);
+  assert.equal(invalid.headers.get('content-range'), `bytes */${bytes.length}`);
+
+  for (const [name, mime] of Object.entries({
+    'scene.gltf': 'model/gltf+json', 'buffer.bin': 'application/octet-stream', 'texture.png': 'image/png',
+    'scene.obj': 'model/obj', 'material.mtl': 'model/mtl', 'scene.fbx': 'application/octet-stream',
+    'mesh.stl': 'model/stl', 'mesh.ply': 'application/octet-stream', 'rig.bvh': 'text/plain',
+    'atlas.json': 'application/json', 'sound.wav': 'audio/wav', 'sound.mp3': 'audio/mpeg',
+    'sound.ogg': 'audio/ogg', 'clip.mp4': 'video/mp4', 'clip.webm': 'video/webm',
+  })) {
+    const companionPath = `model/${name}`;
+    await writeFile(path.join(root, companionPath), name);
+    const companion = new URL(meta.previewUrl, 'http://localhost');
+    companion.searchParams.set('path', companionPath);
+    const response = await req(companion.pathname + companion.search);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), mime);
+    assert.equal(await response.text(), name);
+  }
+  const outside = path.join(store.directory, 'outside');
+  await mkdir(outside);
+  await writeFile(path.join(outside, 'private.bin'), 'private');
+  await symlink(outside, path.join(root, 'model', 'external'), 'junction');
+  assert.equal((await req(query('model/external/private.bin', true))).status, 400);
+  assert.equal((await req(query('../outside/private.bin', true))).status, 400);
+  assert.equal((await req(query('model/scene.glb', true) + '&chatId=missing')).status, 404);
+}));
+
 test('Referenced chats (<openmotion-referenced-conversations>), uploaded textExcerpt, and inline segments persistence', () => fixture(async store => {
   let capturedPrompt = '';
   const service = new SuperAgentConversations(store, {
@@ -2911,6 +3056,41 @@ test('Referenced chats (<openmotion-referenced-conversations>), uploaded textExc
   });
   assert.equal(updatedQ.queuedMessages?.[0]?.segments?.length, 2);
 
+  await service.close();
+}));
+
+test('asset presentations keep the most recent 40 artifacts and clean evicted message references', () => fixture(async store => {
+  const service = new SuperAgentConversations(store);
+  const chat = await service.create({ workingDir: store.directory });
+  const ids: string[] = [];
+  for (let i = 0; i < 40; i++) {
+    const filename = `image-${i}.png`;
+    await writeFile(path.join(store.directory, filename), 'preview');
+    ids.push((await service.presentAsset(chat.id, { path: filename })).artifact.id);
+  }
+  await service.presentAsset(chat.id, { path: 'image-0.png' });
+  const before = await service.get(chat.id);
+  before.messages.push({ id: 'ordinary', role: 'assistant', text: 'See these images', createdAt: Date.now(), artifactIds: [ids[1], ids[0]] });
+  const file = await service.file(chat.id);
+  await writeFile(file, JSON.stringify(before));
+  await writeFile(path.join(store.directory, 'next.png'), 'preview');
+  const { artifact } = await service.presentAsset(chat.id, { path: 'next.png' });
+  const after = await service.get(chat.id);
+  const retained = [ids[0], ...ids.slice(2), artifact.id];
+  assert.deepEqual(after.artifacts.map(item => item.id), retained);
+  assert.equal(after.activeArtifactId, artifact.id);
+  assert.deepEqual(after.messages.filter(message => message.id.startsWith('presentation:')).map(message => message.artifactIds), retained.map(id => [id]));
+  assert.deepEqual(after.messages.find(message => message.id === 'ordinary')?.artifactIds, [ids[0]]);
+
+  for (const id of ['legacy-a', 'legacy-b', 'legacy-c']) {
+    after.artifacts.push({ ...artifact, id, updatedAt: 1, presentedAt: 1 });
+    after.messages.push({ id: `presentation:${id}`, role: 'assistant', text: '', createdAt: 1, artifactIds: [id] });
+  }
+  await writeFile(file, JSON.stringify(after));
+  await service.update(chat.id, { pinned: true });
+  const repaired = await service.get(chat.id);
+  assert.deepEqual(repaired.artifacts.map(item => item.id), retained);
+  assert.deepEqual(repaired.messages.filter(message => message.id.startsWith('presentation:')).map(message => message.id), retained.map(id => `presentation:${id}`));
   await service.close();
 }));
 
@@ -4324,6 +4504,76 @@ test('Super Agent ignores read-only openmotion_game_get on unrelated ready games
     assert.ok(afterArtifact);
     assert.equal(afterArtifact.title, 'Rain Temple · Play');
     assert.equal(afterArtifact.presentedAt, prevPresentedAt);
+  } finally {
+    await service.close();
+  }
+}));
+
+test('Super Agent preserves running state when an active external process lease exists and marks interrupted once the lease expires', () => fixture(async store => {
+  const service = new SuperAgentConversations(store);
+  try {
+    const chat = await service.create({ engine: 'codex' });
+    const chatPath = await service.file(chat.id);
+    const persisted = JSON.parse(await readFile(chatPath, 'utf8'));
+    persisted.state = 'running';
+    persisted.updatedAt = Date.now();
+    await writeFile(chatPath, JSON.stringify(persisted, null, 2));
+
+    // Write a live external lease owned by the parent process (alive and !== process.pid).
+    const leaseDir = path.join(store.directory, 'super-agent', 'leases');
+    await mkdir(leaseDir, { recursive: true });
+    const leasePath = path.join(leaseDir, `${chat.id}.json`);
+    await writeFile(leasePath, JSON.stringify({
+      pid: process.ppid,
+      startedAt: Date.now() - 1000,
+      heartbeatAt: Date.now(),
+    }));
+
+    const liveSnap = await service.get(chat.id);
+    assert.equal(liveSnap.state, 'running');
+    assert.equal(liveSnap.error, undefined);
+
+    // Mutating operations must reject cleanly while another live process owns the lease.
+    await assert.rejects(
+      () => service.stop(chat.id),
+      /running in another window/,
+    );
+    await assert.rejects(
+      () => service.answer(chat.id, 'approval-1', true),
+      /running in another window/,
+    );
+    await assert.rejects(
+      () => service.enqueueMessage(chat.id, { requestId: 'req-ext-q', text: 'follow up' }),
+      /running in another window/,
+    );
+    await assert.rejects(
+      () => service.start(chat.id, { requestId: 'req-ext-start', text: 'competing turn' }, {
+        origin: 'http://127.0.0.1:4173',
+        phase1: () => ({} as any),
+      }),
+      /running in another window/,
+    );
+
+    // Expire the lease -> now readChat should report interrupted.
+    await writeFile(leasePath, JSON.stringify({
+      pid: process.ppid,
+      startedAt: Date.now() - 120_000,
+      heartbeatAt: Date.now() - 120_000,
+    }));
+
+    const expiredSnap = await service.get(chat.id);
+    assert.equal(expiredSnap.state, 'failed');
+    assert.match(expiredSnap.error ?? '', /Agent session was interrupted/);
+
+    // Concurrent service.start() calls for the same chat must not bypass the starting lock across the lease await.
+    const runtime = {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => ({} as any),
+    };
+    const firstStart = service.start(chat.id, { requestId: 'req-concurrent-1', text: 'first turn' }, runtime);
+    const secondStart = service.start(chat.id, { requestId: 'req-concurrent-2', text: 'second turn' }, runtime);
+    await assert.rejects(() => secondStart, /This Agent is already working/);
+    await firstStart.catch(() => {});
   } finally {
     await service.close();
   }

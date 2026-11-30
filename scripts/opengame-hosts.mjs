@@ -3,6 +3,7 @@ import { access, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } 
 import path from 'node:path';
 import os from 'node:os';
 import { canonical, readJSON, runFile, withLock, writeJSON } from './runtime-assets.mjs';
+import { workbuddyConfigDirectory } from './workbuddy-config.mjs';
 const { adaptGameWorkflowMarkdown } = await import('./game-workflow-adapt.mjs').catch(() => import('../shared/game-workflow-adapt.mjs'));
 
 // Dedicated registration adapters; any other valid lowercase --host installs the same
@@ -69,8 +70,9 @@ export async function hostPlan(options, home, launcher, previous, isSetup = fals
       agentRegistration: { serverName, transport, skillsDirectory },
     };
   }
+  const workbuddyDirectory = host === 'workbuddy' ? workbuddyConfigDirectory() : undefined;
   const defaultSkills = host === 'claude' ? path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'skills')
-    : host === 'workbuddy' ? path.join(process.env.WORKBUDDY_CONFIG_DIR || path.join(os.homedir(), '.workbuddy'), 'skills')
+    : workbuddyDirectory ? path.join(workbuddyDirectory, 'skills')
       : path.join(os.homedir(), '.agents/skills');
   const skillsDirectory = await canonical(options.skillsDirectory || saved?.skillsDirectory || defaultSkills);
   const metadata = { skillsDirectory, layout: host === 'codex' ? 'bundle' : 'flat' };
@@ -104,7 +106,7 @@ export async function hostPlan(options, home, launcher, previous, isSetup = fals
     };
   }
   if (host === 'workbuddy') {
-    const configFile = path.join(await canonical(process.env.WORKBUDDY_CONFIG_DIR || path.join(os.homedir(), '.workbuddy')), 'mcp.json');
+    const configFile = path.join(await canonical(workbuddyDirectory), 'mcp.json');
     // WorkBuddy desktop sends the MCP server key (`opengame`) as `clientInfo.name`; set an explicit
     // launch-environment tag so native WorkBuddy MCP traffic attributes cleanly to `workbuddy`.
     const workbuddyTransport = { ...transport, env: { OPENMOTION_HOST_AGENT: 'workbuddy' } };

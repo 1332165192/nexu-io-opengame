@@ -34,6 +34,7 @@ import { GITHUB_REPOSITORY } from './githubRepository';
 import { trackMotion } from './tracking';
 import { ApplicationHeader, WorkspaceUtilityActions } from './ApplicationChrome';
 import { BlackFridayTopBanner } from './BlackFridayTopBanner';
+import { Magi2LaunchModal } from './Magi2LaunchModal';
 import { MonetizationGateModal } from './monetization/MonetizationGateModal';
 import { dismissBannerToday, shouldShowBlackFridayBanner, useExploreCampaign, useMinuteCondition } from './campaignAttribution';
 import type { McpEntry } from './pageTracking';
@@ -458,7 +459,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   const openPage = (target: 'explore' | 'mcp' | 'agent', client?: McpClient, example?: string) => {
     if (target === 'explore') { openHome(); return; }
     if (target === 'agent') {
-      navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: null, settings: null, templates: false, template: null });
+      navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', settings: null, templates: false, template: null });
       setAgentHomeVisit(visit => visit + 1);
       return;
     }
@@ -557,7 +558,10 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         scenarioActive={!navTemplatesPage && !navSettings ? (navPage.scenario ?? (navPage.scenarioHub ? 'hub' : null)) : null}
         onOpenScenario={(id, runId) => openScenario(id, runId)}
         onOpenScenarioHub={() => openScenarioHub()}
-        onNewAgentChat={() => navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: null, settings: null, assets: false, skills: false, templates: false, template: null })}
+        onNewAgentChat={() => {
+          navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', settings: null, assets: false, skills: false, templates: false, template: null });
+          setAgentHomeVisit(visit => visit + 1);
+        }}
         onAgentChat={chatId => navigatePage({ superAgent: true, superAgentChat: chatId, superAgentMode: null, settings: null, assets: false, skills: false, templates: false, template: null })}
         onOpenDesignScene={designScene => navigatePage({ designScene, designProject: null, templates: false, ...lastExplore.current })}
         onOpenDesignProject={(id, designScene = 'projects') => navigatePage({ designScene, designProject: id, templates: false, ...lastExplore.current })}
@@ -636,6 +640,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     </Dialog.Root>
     <OverlayLayer {...overlaySharedProps} placement="portal" />
     <MonetizationGateModal />
+    <Magi2LaunchModal trackingPage={navTrackingPage} suppressed={hostChrome || presentation.embedded} />
   </WorkspaceChromeContext.Provider>;
 }
 

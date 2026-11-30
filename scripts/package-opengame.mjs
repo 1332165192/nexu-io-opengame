@@ -140,6 +140,7 @@ export async function packageOpenGame(
     for (const name of [
       'runtime-assets.mjs',
       'npm-runtime.mjs',
+      'workbuddy-config.mjs',
       'opengame-hosts.mjs',
       'opengame-check-mcp.mjs',
       'opengame-updater.mjs',

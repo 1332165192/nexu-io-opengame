@@ -9,7 +9,7 @@ import { builtinModels, discoverModels, modelKey, providerIds, providerLabels, v
 import { detectAgents, generateCodexImage } from './agents.ts';
 import { downloadMedia, mediaType, publicProviderFetch, ProviderError, retryRead, type Fetcher } from './network.ts';
 import { providerAdapters, waveSpeedModels } from './providers.ts';
-import { cloudModels } from './opendesign.ts';
+import { cloudModels, productionApi } from './opendesign.ts';
 import { ProviderConnections, type GatewayConfig } from './connections.ts';
 import { isGatewayProvider, isMediaProvider, registeredProvider } from '../shared/provider-registry.ts';
 import { compatibleProvider } from './compatible.ts';
@@ -20,7 +20,12 @@ import { requireLibraryMediaRuntime } from './asset-probe.ts';
 import { generationOptions, resolveGenerationParameters, validateGenerationOptions } from '../shared/generation-options.ts';
 import { loadRegistry, toOpenMotionGenerationOptions } from '../packages/multimodal-models/src/query.ts';
 import { audioAssetTitle, classifyAudioKind } from '../shared/audio-kind.ts';
-import { MAX_ASSET_BYTES } from '../shared/asset-limits.ts';
+import {
+  LOCAL_ADAPTER_MAX_REFERENCE_BYTES,
+  MAX_ASSET_BYTES,
+  OPEN_DESIGN_MAX_SOURCE_REFERENCE_BYTES,
+} from '../shared/asset-limits.ts';
+import { OPEN_DESIGN_SOURCE_LIMIT_MESSAGE } from './reference-upload.ts';
 import { rankSearchResults } from '../shared/fuzzy-search.ts';
 import { type HostContext } from '../tracking/host.ts';
 import {
@@ -77,11 +82,14 @@ type ResultTelemetry = LiveTimings & {
 /** Queued input-image snapshot; the first keeps its historical name for older jobs. */
 const referenceFile = (index: number, mimeType: string) => (index ? `reference-${index}.` : 'reference.') + (mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1]);
 
-type Options = { tracking?: OmTracking; fetcher?: Fetcher; detect?: () => Promise<Agent[]>; codex?: typeof generateCodexImage; download?: typeof downloadMedia; pollMs?: number; maxConcurrentJobs?: number };
+type Options = { tracking?: OmTracking; fetcher?: Fetcher; detect?: () => Promise<Agent[]>; codex?: typeof generateCodexImage; download?: typeof downloadMedia; pollMs?: number; maxConcurrentJobs?: number; maxQueueDepth?: number };
 // 4 keeps OpenDesign Cloud/account batches 2x faster than the previous cap of 2 while staying below Cloud's 5-concurrent per-tier limit.
 // Other providers (local Codex CLI and BYOK APIs without verified higher concurrency limits) remain capped at 2.
 const DEFAULT_MAX_CONCURRENT_JOBS = 4;
 const DEFAULT_MAX_CONCURRENT_OTHER_JOBS = 2;
+// Game asset batches routinely enqueue dozens of images and audio cues at once while active workers stay bounded by concurrency slots.
+export const DEFAULT_MAX_QUEUE_DEPTH = 100;
+const MAX_CONFIGURED_QUEUE_DEPTH = 500;
 const isOpenDesignConcurrencyProvider = (provider: string) => provider === 'opendesign' || provider === 'account';
 type SavedOutput = { path: string; mimeType: string; bytes: number; sha256: string };
 const saveUnavailable = 'SAVE_NOT_AVAILABLE: retained outputs are missing, changed or unreadable; no model request was made';
@@ -144,6 +152,11 @@ export class ModelGateway {
     this.store = store; this.options = options; this.root = path.join(store.directory, 'model-gateway');
     this.connections = new ProviderConnections(store, options.fetcher ?? publicProviderFetch);
     this.account = new OpenDesignAccount(store.directory);
+  }
+  private maxQueueDepth(): number {
+    const configured = this.options.maxQueueDepth;
+    if (typeof configured !== 'number' || !Number.isFinite(configured)) return DEFAULT_MAX_QUEUE_DEPTH;
+    return Math.max(1, Math.min(MAX_CONFIGURED_QUEUE_DEPTH, Math.floor(configured)));
   }
   config(): Promise<GatewayConfig> { return this.connections.gatewayConfig(); }
   private credential(id: ProviderId) { return this.connections.resolveCredential(id); }
@@ -396,6 +409,8 @@ export class ModelGateway {
       reconnectedCount: details.reconnectedCount,
       remoteTerminal: typeof job.remoteTerminal === 'boolean' ? job.remoteTerminal : undefined,
       hasRemoteId: Boolean(job.remoteId),
+      remoteTaskId: job.remoteId,
+      providerOrigin: job.model.provider === 'account' ? productionApi : job.providerOrigin,
       isResumable: job.state === 'failed' ? resumableJob(job) : undefined,
       savePending: job.state !== 'completed' ? Boolean(job.savePending) : undefined,
       totalOutputBytes,
@@ -546,7 +561,8 @@ export class ModelGateway {
           if (existingAsset.modality !== input.modality) failSubmit('LIBRARY_INVALID', 'client_validation', 'Asset versions must have the same media type');
         }
         const activeQueueDepth = jobs.filter(j => j.state === 'queued' || j.state === 'running').length;
-        if (activeQueueDepth >= 20) failSubmit('QUEUE_FULL', 'queue_full', 'Generation queue is full (20 jobs)');
+        const queueLimit = this.maxQueueDepth();
+        if (activeQueueDepth >= queueLimit) failSubmit('QUEUE_FULL', 'queue_full', `Generation queue is full (${queueLimit} jobs)`);
         const storedParameters = model.mode === 'text-to-speech' && typeof resolvedParameters.voice === 'string' && !params.voice
           ? { ...params, voice: resolvedParameters.voice }
           : params;
@@ -569,7 +585,7 @@ export class ModelGateway {
           const sources: { asset?: { assetId: string; versionId: string }; projectPath?: string }[] = input.referenceAsset ? [{ projectPath: input.referenceAsset }]
             : (input.library?.references ?? []).map(asset => ({ asset }));
           const openDesignUpload = ['account', 'opendesign'].includes(model.provider);
-          const maxReferenceBytes = openDesignUpload ? 2 * 1024 * 1024 : 20 * 1024 * 1024;
+          const maxReferenceBytes = openDesignUpload ? OPEN_DESIGN_MAX_SOURCE_REFERENCE_BYTES : LOCAL_ADAPTER_MAX_REFERENCE_BYTES;
           for (const [index, item] of sources.entries()) {
             let reference: Awaited<ReturnType<AssetLibrary['resolve']>> | undefined;
             let source: string;
@@ -582,14 +598,13 @@ export class ModelGateway {
               rejection = { reason: 'REFERENCE_UNREADABLE', category: 'reference_invalid' };
               throw error;
             }
-            if (!info.isFile() || info.isSymbolicLink()) failSubmit('REFERENCE_UNREADABLE', 'reference_invalid', 'Reference image must be a local file under 20 MB');
-            if (info.size > maxReferenceBytes) failSubmit('REFERENCE_TOO_LARGE', 'reference_invalid', openDesignUpload ? 'The reference image is larger than the 2 MiB OpenDesign upload limit.' : 'Reference image must be a local file under 20 MB');
+            if (!info.isFile() || info.isSymbolicLink()) failSubmit('REFERENCE_UNREADABLE', 'reference_invalid', openDesignUpload ? 'Reference image must be a local file under 30 MiB' : 'Reference image must be a local file under 20 MB');
+            if (info.size > maxReferenceBytes) failSubmit('REFERENCE_TOO_LARGE', 'reference_invalid', openDesignUpload ? OPEN_DESIGN_SOURCE_LIMIT_MESSAGE : 'Reference image must be a local file under 20 MB');
             const bytes = await readFile(source);
             let media: ReturnType<typeof mediaType>;
             try { media = mediaType(bytes, 'image'); } catch (error) { rejection = { reason: 'REFERENCE_INVALID_FORMAT', category: 'reference_invalid' }; throw error; }
-            if (bytes.length > maxReferenceBytes) failSubmit('REFERENCE_TOO_LARGE', 'reference_invalid', openDesignUpload ? 'The reference image is larger than the 2 MiB OpenDesign upload limit.' : 'Reference image exceeds 20 MB');
+            if (bytes.length > maxReferenceBytes) failSubmit('REFERENCE_TOO_LARGE', 'reference_invalid', openDesignUpload ? OPEN_DESIGN_SOURCE_LIMIT_MESSAGE : 'Reference image exceeds 20 MB');
             if (!['png', 'jpg', 'webp'].includes(media.extension)) failSubmit('REFERENCE_INVALID_FORMAT', 'reference_invalid', 'Use a PNG, JPEG or WebP reference image');
-            if (['opendesign', 'account'].includes(model.provider) && bytes.length > 2 * 1024 * 1024) failSubmit('REFERENCE_TOO_LARGE', 'reference_invalid', 'The reference image is larger than the 2 MiB OpenDesign upload limit.');
             if (reference && hash(bytes) !== reference.version.sha256) failSubmit('REFERENCE_UNREADABLE', 'reference_invalid', 'Reference asset bytes have changed');
             const snapshot = { path: item.projectPath ?? `asset:${item.asset!.assetId}/${item.asset!.versionId}`, sha256: hash(bytes), mimeType: media.mimeType, bytes: bytes.length };
             (job.references ??= []).push(snapshot); job.reference ??= snapshot;
@@ -690,7 +705,7 @@ export class ModelGateway {
     return this.store.lock(async () => {
       const job = await this.getJob(id);
       try {
-        if (!(job.model.provider === 'opendesign' || accountResumableMedia(job)) || !job.remoteId || !/^[a-zA-Z0-9_-]{1,180}$/.test(job.remoteId)) throw new Error('Only an existing Cloud or direct account image/sound-effects task can be resumed');
+        if (!(job.model.provider === 'opendesign' || accountResumableMedia(job)) || !job.remoteId || !/^[a-zA-Z0-9_-]{1,180}$/.test(job.remoteId)) throw new Error('Only an existing Cloud or account media task can be resumed');
         if (['queued', 'running', 'completed'].includes(job.state)) return job;
         if (!resumableJob(job)) throw new Error(job.savePending ? 'Use retry_save for retained local outputs' : 'This task cannot be resumed');
         if (job.projectId && !this.store.projectCatalog().projects.some(project => project.id === job.projectId)) throw new Error('Project not found');
@@ -698,7 +713,8 @@ export class ModelGateway {
           if (job.providerOrigin !== await this.account.identity()) throw new Error('Account changed; the original task was not resumed');
         } else if (job.providerOrigin !== await this.cloudOrigin()) throw new Error('Provider API origin changed; the original task was not resumed');
         if (job.model.provider === 'opendesign' && !(await this.credential('opendesign')).key || !(await this.status()).providers.find(provider => provider.id === job.model.provider)?.available) throw new Error('Provider is no longer available');
-        if ((await this.listJobs()).filter(item => ['queued', 'running'].includes(item.state)).length >= 20) throw new Error('Generation queue is full (20 jobs)');
+        const queueLimit = this.maxQueueDepth();
+        if ((await this.listJobs()).filter(item => ['queued', 'running'].includes(item.state)).length >= queueLimit) throw new Error(`Generation queue is full (${queueLimit} jobs)`);
       } catch (error) {
         this.recordRetryRejection(job, 'resume', error);
         throw error;
@@ -953,27 +969,27 @@ export class ModelGateway {
         const inputs = (job.references ?? (job.reference ? [job.reference] : [])).map((item, index) => ({ file: path.join(dir, referenceFile(index, item.mimeType)), mimeType: item.mimeType, bytes: item.bytes }));
         const reference = inputs[0]?.file;
         const willUploadReferences = !job.remoteId && inputs.length > 0 && job.modality !== 'audio'
-          && (job.model.provider === 'opendesign' || (job.model.provider === 'account' && job.modality === 'image' && (inputs.length > 1 || job.parameters?.background !== undefined)));
+          && (job.model.provider === 'opendesign' || job.model.provider === 'account');
         stages.setActiveStage(job.model.provider === 'codex'
           ? 'generating'
           : job.remoteId ? 'polling' : willUploadReferences ? 'uploading' : 'submitting');
         if (!willUploadReferences) stages.startRemoteDirect();
+        const keepResult = async (data: Record<string, unknown>, remoteTerminal = false) => {
+          if (!data || Object.getPrototypeOf(data) !== Object.prototype || JSON.stringify(data).length > 2_000_000) return;
+          const redact = (value: unknown): unknown => typeof value === 'string' ? key ? value.replaceAll(key, '[redacted]') : value
+            : Array.isArray(value) ? value.map(redact) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [key ? name.replaceAll(key, '[redacted]') : name, redact(item)])) : value;
+          const clean = redact(data) as Record<string, unknown>;
+          if (JSON.stringify(clean).length > 2_000_000) return;
+          await this.store.lock(async () => { const current = await this.getJob(job.id); if (current.state !== 'running') return; current.result = clean; if (remoteTerminal) current.remoteTerminal = true; current.updatedAt = Date.now(); await this.saveJob(current); });
+        };
         if (job.model.provider === 'account') {
-          buffers = await this.account.generate(job, dir, controller.signal, progress, reference, inputs);
+          buffers = await this.account.generate(job, dir, controller.signal, progress, reference, inputs, keepResult);
         } else if (job.model.provider === 'codex') {
           await progress('generating');
           const imageOptions = { ...job.model.defaults, ...job.parameters };
           buffers = [await (this.options.codex ?? generateCodexImage)(job.prompt + (Object.keys(imageOptions).length ? '\nImage options: ' + JSON.stringify(imageOptions) : ''), dir, controller.signal, reference)];
         } else {
           const adapter = isMediaProvider(job.model.provider) ? providerAdapters[job.model.provider] : compatibleProvider;
-          const keepResult = async (data: Record<string, unknown>, remoteTerminal = false) => {
-            if (!data || Object.getPrototypeOf(data) !== Object.prototype || JSON.stringify(data).length > 2_000_000) return;
-            const redact = (value: unknown): unknown => typeof value === 'string' ? key ? value.replaceAll(key, '[redacted]') : value
-              : Array.isArray(value) ? value.map(redact) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [key ? name.replaceAll(key, '[redacted]') : name, redact(item)])) : value;
-            const clean = redact(data) as Record<string, unknown>;
-            if (JSON.stringify(clean).length > 2_000_000) return;
-            await this.store.lock(async () => { const current = await this.getJob(job.id); if (current.state !== 'running') return; current.result = clean; if (remoteTerminal) current.remoteTerminal = true; current.updatedAt = Date.now(); await this.saveJob(current); });
-          };
           const urls = await adapter.generate(job, { key, baseUrl: job.providerOrigin, fetcher: this.options.fetcher ?? fetch, signal: controller.signal, progress, pollMs: this.options.pollMs, references: inputs, result: keepResult });
           await this.connections.verifyKey(job.model.provider, key, 'verified', job.providerOrigin);
           await progress('downloading');
@@ -1101,7 +1117,7 @@ export class ModelGateway {
     } finally {
       clearTimeout(timeout); clearInterval(cancelPoll);
       const current = await this.getJob(job.id);
-      const keepDownload = current.model.provider === 'account' && current.modality === 'image' && resumableJob(current);
+      const keepDownload = current.model.provider === 'account' && (current.modality === 'image' || current.modality === 'audio') && resumableJob(current);
       if (!retained && !keepDownload) await rm(dir, { recursive: true, force: true });
     }
   }
