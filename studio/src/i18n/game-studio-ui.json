@@ -155,7 +155,9 @@
     "Start the local game service to publish and share online.": "请先启动本地游戏服务，再发布并分享在线链接。",
     "Sign in to create, remix, and generate AI assets for your games.": "登录后即可在游戏工作室创建、二创并生成游戏 AI 素材。",
     "Your OpenDesign session expired. Sign in again to continue building in Game Studio.": "你的 OpenDesign 登录已过期，请重新登录以继续在游戏工作室创作。",
-    "OpenDesign Account": "OpenDesign 账号"
+    "OpenDesign Account": "OpenDesign 账号",
+    "Publish and earn on": "支持上架并赚钱",
+    "More platforms": "更多平台"
   },
   "ja": {
     "3D": "3D",
@@ -313,7 +315,9 @@
     "Start the local game service to publish and share online.": "オンラインで公開・共有するには、ローカルゲームサービスを起動してください。",
     "Sign in to create, remix, and generate AI assets for your games.": "サインインして、ゲームの作成、リミックス、AIアセット生成を利用しましょう。",
     "Your OpenDesign session expired. Sign in again to continue building in Game Studio.": "OpenDesignセッションの有効期限が切れました。Game Studioで続行するには再度サインインしてください。",
-    "OpenDesign Account": "OpenDesign アカウント"
+    "OpenDesign Account": "OpenDesign アカウント",
+    "Publish and earn on": "公開して収益化",
+    "More platforms": "その他のプラットフォーム"
   },
   "ko": {
     "3D": "3D",
@@ -471,7 +475,9 @@
     "Start the local game service to publish and share online.": "온라인으로 게시하고 공유하려면 로컬 게임 서비스를 시작하세요.",
     "Sign in to create, remix, and generate AI assets for your games.": "로그인하여 게임을 만들고 리믹스하며 AI 에셋을 생성하세요.",
     "Your OpenDesign session expired. Sign in again to continue building in Game Studio.": "OpenDesign 세션이 만료되었습니다. Game Studio에서 계속하려면 다시 로그인하세요.",
-    "OpenDesign Account": "OpenDesign 계정"
+    "OpenDesign Account": "OpenDesign 계정",
+    "Publish and earn on": "게시하고 수익 창출",
+    "More platforms": "더 많은 플랫폼"
   },
   "de": {
     "3D": "3D",
@@ -629,7 +635,9 @@
     "Start the local game service to publish and share online.": "Starte den lokalen Spieldienst, um online zu veröffentlichen und zu teilen.",
     "Sign in to create, remix, and generate AI assets for your games.": "Melde dich an, um Spiele zu erstellen, zu remixen und KI-Assets zu generieren.",
     "Your OpenDesign session expired. Sign in again to continue building in Game Studio.": "Deine OpenDesign-Sitzung ist abgelaufen. Melde dich erneut an, um im Game Studio weiterzubauen.",
-    "OpenDesign Account": "OpenDesign-Konto"
+    "OpenDesign Account": "OpenDesign-Konto",
+    "Publish and earn on": "Veröffentlichen und verdienen auf",
+    "More platforms": "Weitere Plattformen"
   },
   "fr": {
     "3D": "3D",
@@ -787,7 +795,9 @@
     "Start the local game service to publish and share online.": "Démarrez le service de jeu local pour publier et partager en ligne.",
     "Sign in to create, remix, and generate AI assets for your games.": "Connectez-vous pour créer, remixer et générer des ressources IA pour vos jeux.",
     "Your OpenDesign session expired. Sign in again to continue building in Game Studio.": "Votre session OpenDesign a expiré. Reconnectez-vous pour continuer dans Game Studio.",
-    "OpenDesign Account": "Compte OpenDesign"
+    "OpenDesign Account": "Compte OpenDesign",
+    "Publish and earn on": "Publiez et gagnez sur",
+    "More platforms": "Autres plateformes"
   },
   "ru": {
     "3D": "3D",
@@ -945,7 +955,9 @@
     "Start the local game service to publish and share online.": "Запустите локальный игровой сервис, чтобы опубликовать и поделиться онлайн.",
     "Sign in to create, remix, and generate AI assets for your games.": "Войдите, чтобы создавать, ремиксить игры и генерировать ИИ-ассеты.",
     "Your OpenDesign session expired. Sign in again to continue building in Game Studio.": "Сессия OpenDesign истекла. Войдите снова, чтобы продолжить работу в Game Studio.",
-    "OpenDesign Account": "Аккаунт OpenDesign"
+    "OpenDesign Account": "Аккаунт OpenDesign",
+    "Publish and earn on": "Публикуйте и зарабатывайте в",
+    "More platforms": "Другие платформы"
   },
   "es": {
     "3D": "3D",
@@ -1103,7 +1115,9 @@
     "Start the local game service to publish and share online.": "Inicia el servicio local de juegos para publicar y compartir en línea.",
     "Sign in to create, remix, and generate AI assets for your games.": "Inicia sesión para crear, remezclar y generar recursos de IA para tus juegos.",
     "Your OpenDesign session expired. Sign in again to continue building in Game Studio.": "Tu sesión de OpenDesign ha caducado. Vuelve a iniciar sesión para seguir creando en Game Studio.",
-    "OpenDesign Account": "Cuenta de OpenDesign"
+    "OpenDesign Account": "Cuenta de OpenDesign",
+    "Publish and earn on": "Publica y gana en",
+    "More platforms": "Más plataformas"
   },
   "pt-BR": {
     "3D": "3D",
@@ -1261,7 +1275,9 @@
     "Start the local game service to publish and share online.": "Inicie o serviço local de jogos para publicar e compartilhar online.",
     "Sign in to create, remix, and generate AI assets for your games.": "Entre para criar, remixar e gerar recursos de IA para seus jogos.",
     "Your OpenDesign session expired. Sign in again to continue building in Game Studio.": "Sua sessão OpenDesign expirou. Entre novamente para continuar criando no Game Studio.",
-    "OpenDesign Account": "Conta OpenDesign"
+    "OpenDesign Account": "Conta OpenDesign",
+    "Publish and earn on": "Publique e ganhe em",
+    "More platforms": "Mais plataformas"
   },
   "it": {
     "3D": "3D",
@@ -1419,7 +1435,9 @@
     "Start the local game service to publish and share online.": "Avvia il servizio giochi locale per pubblicare e condividere online.",
     "Sign in to create, remix, and generate AI assets for your games.": "Accedi per creare, remixare e generare asset IA per i tuoi giochi.",
     "Your OpenDesign session expired. Sign in again to continue building in Game Studio.": "La tua sessione OpenDesign è scaduta. Accedi di nuovo per continuare a creare in Game Studio.",
-    "OpenDesign Account": "Account OpenDesign"
+    "OpenDesign Account": "Account OpenDesign",
+    "Publish and earn on": "Pubblica e guadagna su",
+    "More platforms": "Altre piattaforme"
   },
   "tr": {
     "3D": "3D",
@@ -1577,6 +1595,8 @@
     "Start the local game service to publish and share online.": "Çevrimiçi yayınlamak ve paylaşmak için yerel oyun hizmetini başlatın.",
     "Sign in to create, remix, and generate AI assets for your games.": "Oyun oluşturmak, remikslemek ve yapay zeka varlıkları üretmek için giriş yapın.",
     "Your OpenDesign session expired. Sign in again to continue building in Game Studio.": "OpenDesign oturumunuzun süresi doldu. Game Studio’da devam etmek için yeniden giriş yapın.",
-    "OpenDesign Account": "OpenDesign Hesabı"
+    "OpenDesign Account": "OpenDesign Hesabı",
+    "Publish and earn on": "Yayınla ve kazan",
+    "More platforms": "Diğer platformlar"
   }
 }
