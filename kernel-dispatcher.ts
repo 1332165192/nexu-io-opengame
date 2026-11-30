@@ -95,6 +95,119 @@ const FLAT_VERIFY_FIELDS = [
 
 const FLAT_WECHAT_FIELDS = ['appid', 'step', 'version', 'desc', 'confirmMissing', 'present'] as const;
 const WECHAT_SUB_ACTIONS = new Set(['status', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload']);
+const CLOUD_WEB_ACTIONS = new Set(['publish', 'deploy', 'deploy_status', 'status', 'unpublish', 'list']);
+const BRAND_KIT_WRITE_OPERATIONS = new Set(['create', 'import', 'preview', 'package', 'retry', 'rescan', 'edit', 'context', 'cancel', 'remove']);
+const CONTROL_PARAM_KEYS = ['action', 'subAction', 'command', 'operation'] as const;
+
+function rejectControlParams(params: Record<string, any>, context: string): Record<string, any> {
+  for (const key of CONTROL_PARAM_KEYS) {
+    if (params[key] !== undefined) {
+      throw schemaRecoveryError(
+        `params.${key} is not allowed on ${context} because it cannot override the resolved operation.`,
+        'INVALID_ARGUMENT',
+      );
+    }
+  }
+  const { action: _a, subAction: _s, command: _c, operation: _o, ...rest } = params;
+  return rest;
+}
+
+function resolveValidatedSubAction(
+  params: Record<string, any>,
+  opts: {
+    topLevel?: unknown;
+    allowedKeys: readonly (typeof CONTROL_PARAM_KEYS)[number][];
+    allowedValues?: ReadonlySet<string>;
+    defaultValue?: string;
+    context: string;
+    expectedSchema?: unknown;
+  },
+): { value: string; rest: Record<string, any> } {
+  const candidates: Array<{ source: string; value: string }> = [];
+  if (opts.topLevel !== undefined) {
+    if (typeof opts.topLevel !== 'string' || !opts.topLevel.trim()) {
+      throw schemaRecoveryError(`Invalid control action on ${opts.context}.`, 'INVALID_ARGUMENT', {
+        ...(opts.expectedSchema ? { expectedSchema: opts.expectedSchema } : {}),
+        ...(opts.allowedValues ? { availableActions: [...opts.allowedValues] } : {}),
+      });
+    }
+    candidates.push({ source: 'action', value: opts.topLevel });
+  }
+  for (const key of CONTROL_PARAM_KEYS) {
+    const raw = params[key];
+    if (raw === undefined) continue;
+    if (!opts.allowedKeys.includes(key)) {
+      throw schemaRecoveryError(
+        `params.${key} is not allowed on ${opts.context}; use ${opts.allowedKeys.map(k => `params.${k}`).join(' or ')}.`,
+        'INVALID_ARGUMENT',
+        {
+          ...(opts.expectedSchema ? { expectedSchema: opts.expectedSchema } : {}),
+          ...(opts.allowedValues ? { availableActions: [...opts.allowedValues] } : {}),
+        },
+      );
+    }
+    if (typeof raw !== 'string' || !raw.trim()) {
+      throw schemaRecoveryError(`params.${key} must be a non-empty string on ${opts.context}.`, 'INVALID_ARGUMENT', {
+        ...(opts.expectedSchema ? { expectedSchema: opts.expectedSchema } : {}),
+        ...(opts.allowedValues ? { availableActions: [...opts.allowedValues] } : {}),
+      });
+    }
+    candidates.push({ source: `params.${key}`, value: raw });
+  }
+  const uniqueValues = new Set(candidates.map(c => c.value));
+  if (uniqueValues.size > 1) {
+    const detail = candidates.map(c => `${c.source}="${c.value}"`).join(' vs ');
+    throw schemaRecoveryError(
+      `Contradictory control fields on ${opts.context}: ${detail}.`,
+      'INVALID_ARGUMENT',
+      {
+        ...(opts.expectedSchema ? { expectedSchema: opts.expectedSchema } : {}),
+        ...(opts.allowedValues ? { availableActions: [...opts.allowedValues] } : {}),
+      },
+    );
+  }
+  const resolved = candidates[0]?.value ?? opts.defaultValue;
+  if (!resolved || (opts.allowedValues && !opts.allowedValues.has(resolved))) {
+    throw schemaRecoveryError(
+      resolved
+        ? `Unsupported sub-action "${resolved}" on ${opts.context}.`
+        : `${opts.context} requires ${opts.allowedKeys.map(k => `params.${k}`).join(' or ')}.`,
+      'INVALID_ARGUMENT',
+      {
+        ...(opts.expectedSchema ? { expectedSchema: opts.expectedSchema } : {}),
+        ...(opts.allowedValues ? { availableActions: [...opts.allowedValues] } : {}),
+      },
+    );
+  }
+  const { action: _a, subAction: _s, command: _c, operation: _o, ...rest } = params;
+  return { value: resolved, rest };
+}
+
+function sliceUtf8TextFile(file: { path: string; content: string }, offset?: number, length?: number) {
+  if (offset === undefined && length === undefined) return file;
+  const buf = Buffer.from(file.content, 'utf8');
+  const start = offset ?? 0;
+  const maxBytes = length ?? 65536;
+  if (start > buf.length) {
+    throw new ToolInputError(`INVALID_FILE_OFFSET: offset ${start} exceeds file length ${buf.length}`, 'offset', 'out_of_range');
+  }
+  if (start < buf.length && (buf[start] & 0xc0) === 0x80) {
+    throw new ToolInputError(`INVALID_UTF8_OFFSET: offset ${start} splits a multi-byte UTF-8 sequence`, 'offset', 'invalid_format');
+  }
+  let end = Math.min(buf.length, start + maxBytes);
+  while (end < buf.length && end > start && (buf[end] & 0xc0) === 0x80) end--;
+  if (end === start && start < buf.length) {
+    throw new ToolInputError('READ_WINDOW_TOO_SMALL: length is smaller than one UTF-8 character', 'length', 'out_of_range');
+  }
+  return {
+    path: file.path,
+    content: new TextDecoder('utf-8', { fatal: true }).decode(buf.subarray(start, end)),
+    offset: start,
+    bytes: end - start,
+    totalBytes: buf.length,
+    nextOffset: end < buf.length ? end : null,
+  };
+}
 
 export async function dispatchKernelTool(
   phase1: Phase1Service,
@@ -305,7 +418,8 @@ export async function dispatchKernelTool(
         return { studio, projectId: args.projectId, files: detail.project?.files ?? [] };
       }
       if (studio === 'game') {
-        return dispatchGameTool('motion_game_read_file', { id: args.projectId, path: args.path }, store.directory, phase1.runtimeRoot);
+        const res = await dispatchGameTool('motion_game_read_file', { id: args.projectId, path: args.path }, store.directory, phase1.runtimeRoot) as { path: string; content: string };
+        return sliceUtf8TextFile(res, args.offset, args.length);
       }
       if (studio === 'design') {
         return dispatchDesignTool(
@@ -324,8 +438,11 @@ export async function dispatchKernelTool(
 
     case 'opendesign_asset_read': {
       if (args.action === 'brand_kit_list' || args.action === 'brand_kit_get') {
-        const command = args.action === 'brand_kit_list' ? 'list' : 'get';
-        return brandKitOperation(brandKitsFor(store.directory), { command, ...(args.kitId ? { kitId: args.kitId } : {}) }, origin);
+        const operation = args.action === 'brand_kit_list' ? 'list' : 'get';
+        if (operation === 'get' && !args.kitId) {
+          throw new ToolInputError('kitId is required for action=brand_kit_get', 'kitId', 'missing');
+        }
+        return brandKitOperation(brandKitsFor(store.directory), { operation, ...(args.kitId ? { kitId: args.kitId } : {}) }, origin);
       }
       return assetManage(
         store,
@@ -402,8 +519,9 @@ export async function dispatchKernelTool(
         for (const key of FLAT_CREATE_FIELDS_BY_STUDIO[studio]) {
           if (args[key] !== undefined) flatCreate[key] = args[key];
         }
+        const safeParams = rejectControlParams(params, `opendesign_project_write(action=create, studio=${studio})`);
         const merged: Record<string, any> = {
-          ...params,
+          ...safeParams,
           ...flatCreate,
         };
         try {
@@ -431,7 +549,7 @@ export async function dispatchKernelTool(
           return phase1.runSerialized(async () => {
             const created = await dispatchDesignTool(
               'motion_design_project',
-              { action: 'create', requestId: args.requestId, ...merged },
+              { ...merged, action: 'create', requestId: args.requestId },
               store.directory,
               origin,
             );
@@ -445,7 +563,7 @@ export async function dispatchKernelTool(
           });
         }
         return phase1.runSerialized(async () => {
-          const created = await phase1.motion.createProject({ requestId: args.requestId, ...merged });
+          const created = await phase1.motion.createProject({ ...merged, requestId: args.requestId });
           return { ...created, studio: 'motion', filePolicy: spec.filePolicy };
         });
       }
@@ -461,7 +579,8 @@ export async function dispatchKernelTool(
 
       if (action === 'update_meta') {
         if (studio === 'game') {
-          return phase1.runSerialized(() => dispatchGameTool('motion_game_update_meta', { id: args.projectId, ...(args.title ? { title: args.title } : {}), ...params }, store.directory, phase1.runtimeRoot));
+          const safeParams = rejectControlParams(params, 'opendesign_project_write(action=update_meta, studio=game)');
+          return phase1.runSerialized(() => dispatchGameTool('motion_game_update_meta', { ...safeParams, id: args.projectId, ...(args.title ? { title: args.title } : {}) }, store.directory, phase1.runtimeRoot));
         }
         if (studio === 'design') {
           return phase1.runSerialized(() => dispatchDesignTool('motion_design_project', { action: 'rename', projectId: args.projectId, requestId: args.requestId, title: args.title ?? params.title, expectedTitle: params.expectedTitle }, store.directory, origin));
@@ -525,6 +644,20 @@ export async function dispatchKernelTool(
 
       // Enforce declarative filePolicy concurrency locks upfront with explicit lock hints
       if (args.action === 'write') {
+        if (studio !== 'design') {
+          if (Array.isArray(args.deletes) && args.deletes.length > 0) {
+            throw schemaRecoveryError(
+              `Studio "${studio}" does not support file deletion via deletes; only studio="design" supports deletes.`,
+              'UNSUPPORTED_FIELD',
+            );
+          }
+          if (args.entry !== undefined) {
+            throw schemaRecoveryError(
+              `Studio "${studio}" does not support setting entry via opendesign_file_write; only studio="design" supports entry.`,
+              'UNSUPPORTED_FIELD',
+            );
+          }
+        }
         const missingLocks = spec.filePolicy.requiredLockFields.filter(field => !args[field] && !params[field]);
         if (missingLocks.length > 0) {
           throw schemaRecoveryError(
@@ -560,15 +693,16 @@ export async function dispatchKernelTool(
             return { ...(res as Record<string, unknown>), studio: 'design', filePolicy: spec.filePolicy };
           });
         }
+        const safeParams = rejectControlParams(params, 'opendesign_file_write(action=write, studio=motion)');
         return phase1.runSerialized(async () => {
           const res = await phase1.motion.editProject({
+            ...safeParams,
             projectId: args.projectId,
             requestId: args.requestId,
             expectedRevision: args.expectedRevision ?? params.expectedRevision,
             expectedVersionId: args.expectedVersionId ?? params.expectedVersionId,
             files: args.files,
             summary: args.summary,
-            ...params,
           });
           return { ...res, studio: 'motion', filePolicy: spec.filePolicy };
         });
@@ -605,15 +739,16 @@ export async function dispatchKernelTool(
             items: args.items,
           }));
         }
+        const safeParams = rejectControlParams(params, 'opendesign_file_write(action=import_asset, studio=motion)');
         return phase1.runSerialized(() => assetManage(
           store,
           {
+            ...safeParams,
             action: 'import_to_project',
             projectId: args.projectId,
             requestId: args.requestId,
             assetId: args.assetId ?? params.assetId,
             versionId: args.versionId ?? params.versionId,
-            ...params,
           },
           (input, opts) => phase1.motion.importAssets(input, opts),
           origin,
@@ -626,32 +761,50 @@ export async function dispatchKernelTool(
     case 'opendesign_asset_write': {
       const params = (args.params && typeof args.params === 'object' ? args.params : {}) as Record<string, any>;
       if (args.action === 'brand_kit_write') {
-        return phase1.runSerialized(() => brandKitOperation(brandKitsFor(store.directory), { requestId: args.requestId, ...params }, origin));
+        const { value: operation, rest } = resolveValidatedSubAction(params, {
+          topLevel: args.operation,
+          allowedKeys: ['operation'],
+          allowedValues: BRAND_KIT_WRITE_OPERATIONS,
+          context: 'opendesign_asset_write(action=brand_kit_write)',
+        });
+        const kitId = args.kitId ?? rest.kitId;
+        return phase1.runSerialized(() => brandKitOperation(
+          brandKitsFor(store.directory),
+          {
+            ...rest,
+            operation,
+            ...(kitId ? { kitId } : {}),
+            ...(args.requestId ? { requestId: args.requestId } : {}),
+          },
+          origin,
+        ));
       }
       if (args.action === 'acquire_catalog') {
+        const safeParams = rejectControlParams(params, 'opendesign_asset_write(action=acquire_catalog)');
         return phase1.runSerialized(() => assetManage(
           store,
           {
+            ...safeParams,
             action: 'acquire_model',
             requestId: args.requestId,
             catalogId: args.catalogId ?? params.catalogId,
             dimension: args.dimension ?? params.dimension,
-            ...params,
           },
           (input, opts) => phase1.motion.importAssets(input, opts),
           origin,
           tracking,
         ));
       }
+      const safeParams = rejectControlParams(params, `opendesign_asset_write(action=${args.action})`);
       return phase1.runSerialized(() => assetManage(
         store,
         {
+          ...safeParams,
           action: args.action,
           requestId: args.requestId,
           ...(args.assetId ? { assetId: args.assetId } : {}),
           ...(args.sourcePath ? { sourcePath: args.sourcePath } : {}),
           ...(args.name ? { name: args.name } : {}),
-          ...params,
         },
         (input, opts) => phase1.motion.importAssets(input, opts),
         origin,
@@ -677,26 +830,30 @@ export async function dispatchKernelTool(
 
       if (studio === 'game') {
         if (action === 'capture_cover') {
-          return phase1.runSerialized(() => dispatchGameTool('motion_game_capture_cover', { id: args.projectId, ...params }, store.directory, phase1.runtimeRoot));
+          const safeParams = rejectControlParams(params, 'opendesign_studio_action(studio=game, action=capture_cover)');
+          return phase1.runSerialized(() => dispatchGameTool('motion_game_capture_cover', { ...safeParams, id: args.projectId }, store.directory, phase1.runtimeRoot));
         }
         if (action === 'trailer') {
-          const sub = params.subAction ?? params.action;
-          if (sub !== 'start' && sub !== 'status') {
-            throw schemaRecoveryError('trailer requires params.subAction ("start" | "status")', 'INVALID_ARGUMENT', { expectedSchema: opSpec.inputSchema });
-          }
+          const { value: sub } = resolveValidatedSubAction(params, {
+            allowedKeys: ['subAction', 'action'],
+            allowedValues: new Set(['start', 'status']),
+            context: 'opendesign_studio_action(studio=game, action=trailer)',
+            expectedSchema: opSpec.inputSchema,
+          });
           return phase1.runSerialized(() => dispatchGameTool('motion_game_trailer', { id: args.projectId, action: sub }, store.directory, phase1.runtimeRoot));
         }
       }
 
       if (studio === 'design') {
         if (action === 'comments') {
-          const sub = params.subAction ?? params.action;
-          if (!sub) {
-            throw schemaRecoveryError('comments requires params.subAction ("list"|"create"|"update"|"delete")', 'INVALID_ARGUMENT', { expectedSchema: opSpec.inputSchema });
-          }
-          const { subAction: _s, ...rest } = params;
+          const { value: sub, rest } = resolveValidatedSubAction(params, {
+            allowedKeys: ['subAction', 'action'],
+            allowedValues: new Set(['list', 'create', 'update', 'delete']),
+            context: 'opendesign_studio_action(studio=design, action=comments)',
+            expectedSchema: opSpec.inputSchema,
+          });
           try {
-            return await phase1.runSerialized(() => dispatchDesignTool('motion_design_comments', { action: sub, projectId: args.projectId, requestId: args.requestId, ...rest }, store.directory, origin));
+            return await phase1.runSerialized(() => dispatchDesignTool('motion_design_comments', { ...rest, action: sub, projectId: args.projectId, requestId: args.requestId }, store.directory, origin));
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             const code = typeof (err as any)?.code === 'string' ? (err as any).code : '';
@@ -732,17 +889,24 @@ export async function dispatchKernelTool(
           }
         }
         if (action === 'export' || action === 'import' || action === 'open_in') {
-          return phase1.runSerialized(() => dispatchDesignTool('motion_design_project', { action, projectId: args.projectId, requestId: args.requestId, ...params }, store.directory, origin));
+          const safeParams = rejectControlParams(params, `opendesign_studio_action(studio=design, action=${action})`);
+          return phase1.runSerialized(() => dispatchDesignTool('motion_design_project', { ...safeParams, action, projectId: args.projectId, requestId: args.requestId }, store.directory, origin));
         }
       }
 
       if (studio === 'motion') {
         if (action === 'export') {
-          const sub = params.subAction ?? params.action ?? 'request';
-          const { subAction: _s, ...rest } = params;
-          return phase1.runSerialized(() => phase1.motion.requestExport({ action: sub, projectId: args.projectId, requestId: args.requestId, ...rest }, host));
+          const { value: sub, rest } = resolveValidatedSubAction(params, {
+            allowedKeys: ['subAction', 'action'],
+            allowedValues: new Set(['request', 'record_review']),
+            defaultValue: 'request',
+            context: 'opendesign_studio_action(studio=motion, action=export)',
+            expectedSchema: opSpec.inputSchema,
+          });
+          return phase1.runSerialized(() => phase1.motion.requestExport({ ...rest, action: sub, projectId: args.projectId, requestId: args.requestId }, host));
         }
         if (action === 'canvas') {
+          rejectControlParams(params, 'opendesign_studio_action(studio=motion, action=canvas)');
           return phase1.runSerialized(() => phase1.motion.editProject({
             projectId: args.projectId,
             requestId: args.requestId,
@@ -753,23 +917,30 @@ export async function dispatchKernelTool(
           }));
         }
         if (action === 'captions') {
-          return phase1.runSerialized(() => phase1.motion.captionsOperation({ projectId: args.projectId, requestId: args.requestId, ...params }));
+          const { value: command, rest } = resolveValidatedSubAction(params, {
+            allowedKeys: ['command'],
+            context: 'opendesign_studio_action(studio=motion, action=captions)',
+            expectedSchema: opSpec.inputSchema,
+          });
+          return phase1.runSerialized(() => phase1.motion.captionsOperation({ ...rest, command, projectId: args.projectId, requestId: args.requestId }));
         }
         if (action === 'work_round') {
-          const sub = params.subAction ?? params.action;
-          if (!sub) {
-            throw schemaRecoveryError('work_round requires params.subAction', 'INVALID_ARGUMENT', { expectedSchema: opSpec.inputSchema });
-          }
-          const { subAction: _s, ...rest } = params;
-          return phase1.runSerialized(() => phase1.motion.openPreviewOrWorkRound({ action: sub, projectId: args.projectId, requestId: args.requestId, ...rest }, host));
+          const { value: sub, rest } = resolveValidatedSubAction(params, {
+            allowedKeys: ['subAction', 'action'],
+            allowedValues: new Set(['begin', 'complete_generation', 'record_display', 'record_review']),
+            context: 'opendesign_studio_action(studio=motion, action=work_round)',
+            expectedSchema: opSpec.inputSchema,
+          });
+          return phase1.runSerialized(() => phase1.motion.openPreviewOrWorkRound({ ...rest, action: sub, projectId: args.projectId, requestId: args.requestId }, host));
         }
         if (action === 'archive') {
-          const sub = params.subAction ?? params.action;
-          if (!sub) {
-            throw schemaRecoveryError('archive requires params.subAction ("export"|"import")', 'INVALID_ARGUMENT', { expectedSchema: opSpec.inputSchema });
-          }
-          const { subAction: _s, ...rest } = params;
-          return phase1.runSerialized(() => phase1.motion.archiveProject({ action: sub, requestId: args.requestId, ...rest }));
+          const { value: sub, rest } = resolveValidatedSubAction(params, {
+            allowedKeys: ['subAction', 'action'],
+            allowedValues: new Set(['export', 'import']),
+            context: 'opendesign_studio_action(studio=motion, action=archive)',
+            expectedSchema: opSpec.inputSchema,
+          });
+          return phase1.runSerialized(() => phase1.motion.archiveProject({ ...rest, action: sub, requestId: args.requestId }));
         }
       }
 
@@ -781,7 +952,7 @@ export async function dispatchKernelTool(
       try {
         return await executor(
           store,
-          { action: 'run', ...args },
+          { ...args, action: 'run' },
           tracking,
           'mcp',
           host,
@@ -847,43 +1018,58 @@ export async function dispatchKernelTool(
     case 'opendesign_publish': {
       const params = (args.params && typeof args.params === 'object' ? args.params : {}) as Record<string, any>;
       if (args.target === 'local_market') {
+        rejectControlParams(params, 'opendesign_publish(target=local_market)');
+        if (args.action !== undefined && args.action !== 'publish') {
+          throw schemaRecoveryError(
+            `target="local_market" only supports action="publish" (got "${args.action}").`,
+            'INVALID_ARGUMENT',
+            { availableActions: ['publish'] },
+          );
+        }
         if (!args.projectId) throw new ToolInputError('projectId is required for local_market publish', 'projectId', 'missing');
         return phase1.runSerialized(() => dispatchGameTool('motion_game_publish', { id: args.projectId }, store.directory, phase1.runtimeRoot));
       }
       if (args.target === 'wechat_minigame') {
         if (!args.projectId) throw new ToolInputError('projectId is required for wechat_minigame publish', 'projectId', 'missing');
-        const sub = args.action ?? params.subAction ?? params.action;
-        if (typeof sub !== 'string' || !WECHAT_SUB_ACTIONS.has(sub)) {
-          throw schemaRecoveryError(
-            'wechat_minigame requires action ("status"|"set_appid"|"confirm"|"confirm_upload"|"ip_check"|"preview"|"upload")',
-            'INVALID_ARGUMENT',
-            { availableActions: [...WECHAT_SUB_ACTIONS] },
-          );
-        }
-        const { subAction: _s, action: _a, ...rest } = params;
+        const { value: sub, rest } = resolveValidatedSubAction(params, {
+          topLevel: args.action,
+          allowedKeys: ['subAction', 'action'],
+          allowedValues: WECHAT_SUB_ACTIONS,
+          context: 'opendesign_publish(target=wechat_minigame)',
+        });
         const flatWechat: Record<string, unknown> = {};
         for (const key of FLAT_WECHAT_FIELDS) {
           if (args[key] !== undefined) flatWechat[key] = args[key];
         }
         return phase1.runSerialized(() => dispatchGameTool(
           'motion_game_wechat',
-          { id: args.projectId, action: sub, ...rest, ...flatWechat },
+          { ...rest, ...flatWechat, id: args.projectId, action: sub },
           store.directory,
           phase1.runtimeRoot,
         ));
       }
       // target === 'cloud_web'
+      const { value: sub, rest } = resolveValidatedSubAction(params, {
+        topLevel: args.action,
+        allowedKeys: ['subAction', 'action', 'command'],
+        allowedValues: CLOUD_WEB_ACTIONS,
+        defaultValue: 'publish',
+        context: 'opendesign_publish(target=cloud_web)',
+      });
+      if (sub === 'list') {
+        return phase1.runSerialized(() => webPublishOperation(store, { ...rest, command: 'list', requestId: args.requestId }, origin));
+      }
       if (args.projectId && args.studio === 'design') {
-        const designAction = args.action === 'publish' || !args.action ? 'deploy' : args.action;
+        const designAction = sub === 'publish' ? 'deploy' : sub === 'status' ? 'deploy_status' : sub;
         return phase1.runSerialized(() => dispatchDesignTool(
           'motion_design_project',
-          { action: designAction, projectId: args.projectId, requestId: args.requestId, ...params },
+          { ...rest, action: designAction, projectId: args.projectId, requestId: args.requestId },
           store.directory,
           origin,
         ));
       }
-      const command = args.action === 'deploy' || !args.action ? 'publish' : args.action;
-      return phase1.runSerialized(() => webPublishOperation(store, { command, requestId: args.requestId, ...params }, origin));
+      const command = sub === 'deploy' ? 'publish' : sub === 'deploy_status' ? 'status' : sub;
+      return phase1.runSerialized(() => webPublishOperation(store, { ...rest, command, requestId: args.requestId }, origin));
     }
 
     case 'opendesign_present': {
@@ -951,7 +1137,8 @@ export async function dispatchKernelTool(
 
     case 'opendesign_automation': {
       const params = (args.params && typeof args.params === 'object' ? args.params : {}) as Record<string, any>;
-      const payload = { command: args.command, ...(args.requestId ? { requestId: args.requestId } : {}), ...params };
+      const safeParams = rejectControlParams(params, `opendesign_automation(kind=${args.kind})`);
+      const payload = { ...safeParams, command: args.command, ...(args.requestId ? { requestId: args.requestId } : {}) };
       if (args.kind === 'batch') {
         const automationHost = createAutomationHost({
           store,

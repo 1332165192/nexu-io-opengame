@@ -441,3 +441,124 @@ test('ensureEditor safely preserves busy legacy daemon (HTTP 409) when opendesig
   );
   assert.equal(shutdownAttempts, 1, 'should attempt safe /editor-api/shutdown once and stop cleanly on HTTP 409');
 });
+
+test('Brand Kit read and write dispatch forward operation field cleanly', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'od-brandkit-dispatch-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new WorkspaceStore(dir);
+  const phase1 = new Phase1Service(store, process.cwd(), {
+    origin: () => 'http://127.0.0.1:4310',
+    nativeUrl: id => `http://127.0.0.1:4310/projects/${id}`,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => false,
+  });
+
+  const listed: any = await phase1.callKernel('opendesign_asset_read', { action: 'brand_kit_list' });
+  assert.ok(Array.isArray(listed.kits), 'brand_kit_list should return kits array');
+
+  await assert.rejects(
+    phase1.callKernel('opendesign_asset_read', { action: 'brand_kit_get', kitId: 'missing-kit-id' }),
+    (err: any) => !/Unknown Brand Kit operation/i.test(err?.message ?? ''),
+    'brand_kit_get must invoke operation="get" rather than throwing Unknown Brand Kit operation',
+  );
+
+  await assert.rejects(
+    phase1.callKernel('opendesign_asset_write', { action: 'brand_kit_write', requestId: 'bk-missing-op' }),
+    (err: any) => err?.code === 'INVALID_ARGUMENT',
+    'brand_kit_write without operation must fail with INVALID_ARGUMENT',
+  );
+
+  await assert.rejects(
+    phase1.callKernel('opendesign_asset_write', {
+      action: 'brand_kit_write',
+      operation: 'edit',
+      kitId: 'missing-kit-id',
+      requestId: 'bk-edit-1',
+      params: { name: 'Renamed' },
+    }),
+    (err: any) => !/Unknown Brand Kit operation/i.test(err?.message ?? ''),
+    'brand_kit_write with top-level operation must invoke brandKitOperation with that operation',
+  );
+});
+
+test('opendesign_file_write rejects deletes on game/motion and opendesign_file_read slices game files by offset/length', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'od-file-slice-deletes-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new WorkspaceStore(dir);
+  const phase1 = new Phase1Service(store, process.cwd(), {
+    origin: () => 'http://127.0.0.1:4310',
+    nativeUrl: id => `http://127.0.0.1:4310/projects/${id}`,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => false,
+  });
+
+  const createdGame: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'game',
+    title: 'Slice Test',
+    prompt: 'Simple game for file slicing test',
+  });
+  const gameId = createdGame.id ?? createdGame.game?.id;
+
+  await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'game',
+    projectId: gameId,
+    requestId: 'gw-1',
+    files: [{ path: 'notes.txt', content: '0123456789abcdef' }],
+  });
+
+  // deletes on game must be explicitly rejected rather than silently dropped
+  await assert.rejects(
+    phase1.callKernel('opendesign_file_write', {
+      action: 'write',
+      studio: 'game',
+      projectId: gameId,
+      requestId: 'gw-del',
+      files: [{ path: 'notes.txt', content: 'updated' }],
+      deletes: ['old.js'],
+    }),
+    (err: any) => err?.code === 'UNSUPPORTED_FIELD',
+  );
+
+  // deletes on motion must also be explicitly rejected rather than silently dropped
+  await assert.rejects(
+    phase1.callKernel('opendesign_file_write', {
+      action: 'write',
+      studio: 'motion',
+      projectId: 'm-1',
+      requestId: 'mw-del',
+      expectedRevision: 'a'.repeat(64),
+      expectedVersionId: 'ver-1',
+      files: [{ path: 'index.html', content: '<html/>' }],
+      deletes: ['old.html'],
+    }),
+    (err: any) => err?.code === 'UNSUPPORTED_FIELD',
+  );
+
+  // offset/length on game file_read must return the requested slice
+  const slice1: any = await phase1.callKernel('opendesign_file_read', {
+    studio: 'game',
+    projectId: gameId,
+    path: 'notes.txt',
+    offset: 4,
+    length: 6,
+  });
+  assert.equal(slice1.content, '456789');
+  assert.equal(slice1.offset, 4);
+  assert.equal(slice1.bytes, 6);
+  assert.equal(slice1.totalBytes, 16);
+  assert.equal(slice1.nextOffset, 10);
+
+  const slice2: any = await phase1.callKernel('opendesign_file_read', {
+    studio: 'game',
+    projectId: gameId,
+    path: 'notes.txt',
+    offset: 10,
+    length: 100,
+  });
+  assert.equal(slice2.content, 'abcdef');
+  assert.equal(slice2.nextOffset, null);
+});

@@ -13,7 +13,7 @@ Build, iterate, verify, and publish playable single-player (or explicitly reques
 3. **Read before editing**:
    - Inspect files with `opendesign_file_read(studio="game", projectId, path?)` (omit `path` to list files).
 4. **Write source files atomically**:
-   - `opendesign_file_write(action="write", studio="game", projectId, requestId, files=[{ path, content }], deletes?)`. Game files require no revision lock (`concurrency: "none"`), while read-only templates must be remixed via `duplicate` first.
+   - `opendesign_file_write(action="write", studio="game", projectId, requestId, files=[{ path, content }])`. Game files require no revision lock (`concurrency: "none"`), while read-only templates must be remixed via `duplicate` first.
    - Update metadata or lifecycle status: `opendesign_project_write(action="update_meta"|"set_status", studio="game", projectId, title?, status?: "building"|"ready"|"failed")`.
 5. **Verify before delivery or publishing**:
    - Always run static & runtime checks: `opendesign_verify(studio="game", projectId, verifier="validate")`.

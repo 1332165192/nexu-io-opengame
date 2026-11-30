@@ -260,9 +260,18 @@ test('Full HTTP scope="read" per-action authorization matrix blocks every write/
     ['opendesign_job_write', { action: 'resume', jobId: 'job-1', requestId: 'r4' }],
     ['opendesign_studio_action', { projectId: 'demo-1', studio: 'game', action: 'capture_cover' }],
     ['opendesign_studio_action', { projectId: 'demo-1', studio: 'design', action: 'comments', params: { subAction: 'create', text: 'hi' } }],
+    ['opendesign_studio_action', { projectId: 'demo-1', studio: 'design', action: 'open_in', params: { action: 'trash' } }],
+    ['opendesign_studio_action', { projectId: 'demo-1', studio: 'design', action: 'comments', params: { subAction: 'list', action: 'delete' } }],
+    ['opendesign_studio_action', { projectId: 'demo-1', studio: 'motion', action: 'captions', params: { subAction: 'get', command: 'caption_update' } }],
+    ['opendesign_studio_action', { projectId: 'demo-1', studio: 'motion', action: 'captions', params: { command: 'get', subAction: 'caption_update' } }],
     ['opendesign_publish', { target: 'local_market', studio: 'game', projectId: 'demo-1' }],
+    ['opendesign_publish', { target: 'local_market', action: 'list', studio: 'game', projectId: 'demo-1' }],
+    ['opendesign_publish', { target: 'local_market', action: 'deploy_status', studio: 'game', projectId: 'demo-1' }],
     ['opendesign_publish', { target: 'wechat_minigame', action: 'upload', studio: 'game', projectId: 'demo-1' }],
+    ['opendesign_publish', { target: 'wechat_minigame', action: 'status', studio: 'game', projectId: 'demo-1', params: { action: 'upload' } }],
     ['opendesign_publish', { target: 'cloud_web', action: 'deploy', studio: 'design', projectId: 'demo-1' }],
+    ['opendesign_publish', { target: 'cloud_web', action: 'list', params: { command: 'publish' } }],
+    ['opendesign_publish', { target: 'cloud_web', action: 'deploy_status', studio: 'design', projectId: 'demo-1', params: { action: 'trash' } }],
   ];
 
   const callsBeforeBlocked = backendCalls;
@@ -310,4 +319,37 @@ test('Internal _upgradeLinkResult is stripped across both stdio RPC and Streamab
   );
   assert.equal('_upgradeLinkResult' in rpcRes.result.structuredContent, false);
   assert.equal(JSON.stringify(rpcRes.result).includes('do-not-leak'), false);
+});
+
+test('Dispatcher rejects contradictory or forbidden params control overrides before studio execution', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'od-param-override-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new WorkspaceStore(dir);
+  const phase1 = new Phase1Service(store, process.cwd(), {
+    origin: () => 'http://127.0.0.1:4310',
+    nativeUrl: id => `http://127.0.0.1:4310/projects/${id}`,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => false,
+  });
+
+  const invalidCalls: Array<[string, Record<string, unknown>]> = [
+    ['opendesign_studio_action', { studio: 'design', projectId: 'p1', action: 'open_in', params: { action: 'trash' } }],
+    ['opendesign_studio_action', { studio: 'design', projectId: 'p1', action: 'comments', params: { subAction: 'list', action: 'delete' } }],
+    ['opendesign_studio_action', { studio: 'motion', projectId: 'p1', action: 'captions', params: { subAction: 'get', command: 'caption_update' } }],
+    ['opendesign_studio_action', { studio: 'motion', projectId: 'p1', action: 'export', params: { subAction: 'request', action: 'record_review' } }],
+    ['opendesign_publish', { target: 'local_market', action: 'list', studio: 'game', projectId: 'p1' }],
+    ['opendesign_publish', { target: 'local_market', studio: 'game', projectId: 'p1', params: { action: 'publish' } }],
+    ['opendesign_publish', { target: 'wechat_minigame', action: 'status', studio: 'game', projectId: 'p1', params: { action: 'upload' } }],
+    ['opendesign_publish', { target: 'cloud_web', action: 'deploy_status', studio: 'design', projectId: 'p1', params: { action: 'trash' } }],
+    ['opendesign_publish', { target: 'cloud_web', action: 'list', params: { command: 'publish' } }],
+  ];
+
+  for (const [toolName, toolArgs] of invalidCalls) {
+    await assert.rejects(
+      dispatchKernelTool(phase1, toolName, toolArgs),
+      (err: any) => err?.code === 'INVALID_ARGUMENT',
+      `Expected INVALID_ARGUMENT for ${toolName}(${JSON.stringify(toolArgs)})`,
+    );
+  }
 });

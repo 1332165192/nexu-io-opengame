@@ -12,7 +12,7 @@ import {
   type KernelGateViolation,
   type ResponseEnvelopeKind,
 } from './registries/types.ts';
-import { STUDIO_SPECS, findStudioOperation } from './registries/studio-registry.ts';
+import { STUDIO_SPECS, findStudioOperation, getStudioSpec } from './registries/studio-registry.ts';
 
 export type KernelToolAnnotations = {
   readOnlyHint: boolean;
@@ -266,7 +266,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_file_write',
     title: 'OpenDesign · File Write',
     description:
-      'Write UTF-8 source files or import pinned/local assets into a project (requires explicit studio and projectId). Respects StudioSpec.filePolicy locks: Game needs no lock (templates are read-only), Design requires expectedRevision, Motion requires expectedRevision + expectedVersionId. Missing lock errors declare requiredLockFields.',
+      'Write UTF-8 source files or import pinned/local assets into a project (requires explicit studio and projectId). Respects StudioSpec.filePolicy locks: Game needs no lock (templates are read-only), Design requires expectedRevision, Motion requires expectedRevision + expectedVersionId. deletes and entry are supported for studio="design" only. Missing lock errors declare requiredLockFields.',
     inputSchema: obj(
       {
         action: { enum: ['write', 'import_asset'] },
@@ -295,12 +295,14 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_asset_write',
     title: 'OpenDesign · Asset Write',
     description:
-      'Mutate workspace assets and Brand Kits without paid generation: import local files into Workspace Assets, update asset metadata, acquire_catalog for free public 2D/3D catalog assets, or brand_kit_write to manage Brand Kits. Reuse stable requestId on retries.',
+      'Mutate workspace assets and Brand Kits without paid generation: import local files into Workspace Assets, update asset metadata, acquire_catalog for free public 2D/3D catalog assets, or brand_kit_write (with operation and optional kitId) to manage Brand Kits. Reuse stable requestId on retries.',
     inputSchema: obj(
       {
         action: { enum: ['import', 'update', 'acquire_catalog', 'brand_kit_write'] },
         requestId: reqId,
         assetId: uuid,
+        kitId: idStr,
+        operation: { enum: ['create', 'import', 'preview', 'package', 'retry', 'rescan', 'edit', 'context', 'cancel', 'remove'] },
         catalogId: { type: 'string', minLength: 1, maxLength: 256 },
         dimension: { enum: ['2d', '3d'] },
         sourcePath: { type: 'string', minLength: 1, maxLength: 4096 },
@@ -541,6 +543,22 @@ export function getKernelTool(name: string): KernelToolDefinition | undefined {
   return kernelToolMap.get(name);
 }
 
+const CONTROL_PARAM_KEYS = ['action', 'subAction', 'command', 'operation'] as const;
+
+function hasConflictingControlParams(
+  params: Record<string, unknown>,
+  allowedKeys: readonly string[],
+  expectedValue?: string,
+): boolean {
+  for (const key of CONTROL_PARAM_KEYS) {
+    const value = params[key];
+    if (value === undefined) continue;
+    if (!allowedKeys.includes(key)) return true;
+    if (typeof value !== 'string' || (expectedValue !== undefined && value !== expectedValue)) return true;
+  }
+  return false;
+}
+
 /**
  * Authorization annotations for Kernel v2 tools (used by HTTP scope="read" enforcement).
  * Job read/write are now split at tool level (opendesign_job_read vs opendesign_job_write)
@@ -553,37 +571,66 @@ export function kernelToolAnnotations(name: string, args: unknown): KernelToolAn
   if (name === 'opendesign_publish') {
     const target = typeof input.target === 'string' ? input.target : '';
     const params = (input.params && typeof input.params === 'object' ? input.params : {}) as Record<string, unknown>;
-    const action = typeof input.action === 'string'
-      ? input.action
-      : typeof params.subAction === 'string'
-        ? params.subAction
-        : typeof params.action === 'string'
-          ? params.action
-          : '';
-    if (action === 'deploy_status' || action === 'list' || (target === 'wechat_minigame' && action === 'status')) {
-      return readOpen;
+    if (target === 'local_market') return writeOpen;
+    if (target === 'wechat_minigame') {
+      const action = typeof input.action === 'string'
+        ? input.action
+        : typeof params.subAction === 'string'
+          ? params.subAction
+          : typeof params.action === 'string'
+            ? params.action
+            : '';
+      if (action === 'status' && !hasConflictingControlParams(params, ['subAction', 'action'], action)) {
+        return readOpen;
+      }
+      return writeOpen;
+    }
+    if (target === 'cloud_web') {
+      const action = typeof input.action === 'string'
+        ? input.action
+        : typeof params.subAction === 'string'
+          ? params.subAction
+          : typeof params.action === 'string'
+            ? params.action
+            : typeof params.command === 'string'
+              ? params.command
+              : '';
+      if (
+        (action === 'deploy_status' || action === 'status' || action === 'list')
+        && !hasConflictingControlParams(params, ['subAction', 'action', 'command'], action)
+      ) {
+        return readOpen;
+      }
     }
     return writeOpen;
   }
   if (name === 'opendesign_studio_action') {
+    const studio = typeof input.studio === 'string' ? input.studio : '';
     const action = typeof input.action === 'string' ? input.action : '';
     const params = (input.params && typeof input.params === 'object' ? input.params : {}) as Record<string, unknown>;
-    const subAction = typeof params.subAction === 'string'
-      ? params.subAction
-      : typeof params.action === 'string'
-        ? params.action
-        : typeof params.command === 'string'
-          ? params.command
-          : '';
-    if (action === 'open_in') return readLocal;
-    for (const studio of STUDIO_SPECS) {
-      const op = studio.actions[action];
-      if (!op) continue;
-      if (op.readOnly) return readLocal;
-      if (op.readOnlySubActions?.includes(subAction)) return readLocal;
-      return op.approvalPolicy === 'external_action' ? writeOpen : writeLocal;
+    const op = getStudioSpec(studio)?.actions[action];
+    if (!op) return writeLocal;
+    if (op.readOnly) {
+      return hasConflictingControlParams(params, []) ? writeLocal : readLocal;
     }
-    return writeLocal;
+    if (op.readOnlySubActions?.length) {
+      if (action === 'captions') {
+        const cmd = typeof params.command === 'string' ? params.command : '';
+        if (op.readOnlySubActions.includes(cmd) && !hasConflictingControlParams(params, ['command'], cmd)) {
+          return readLocal;
+        }
+      } else {
+        const subAction = typeof params.subAction === 'string'
+          ? params.subAction
+          : typeof params.action === 'string'
+            ? params.action
+            : '';
+        if (op.readOnlySubActions.includes(subAction) && !hasConflictingControlParams(params, ['subAction', 'action'], subAction)) {
+          return readLocal;
+        }
+      }
+    }
+    return op.approvalPolicy === 'external_action' ? writeOpen : writeLocal;
   }
   return getKernelTool(name)?.annotations;
 }
