@@ -4284,7 +4284,7 @@ it('creates a playable copy directly on 1-click Remix from a built-in template t
   }
 });
 
-it('edits the 1-click remix copy in place when the user sends a change instead of creating a new game', async () => {
+async function sendAfterOneClickRemix(options: { pickPortrait: boolean }) {
   const CHAT_ID = '44444444-4444-4444-4444-444444444444';
   const COPY_ID = '55555555-5555-5555-5555-555555555555';
   const localTemplate = {
@@ -4337,6 +4337,7 @@ it('edits the 1-click remix copy in place when the user sends a change instead o
   };
   let createGameCalls = 0;
   let handoffCalls = 0;
+  const remixBodies: unknown[] = [];
   let createChatBody: any = null;
   let turnBody: any = null;
   const jsonResponse = (body: unknown, status = 200) =>
@@ -4373,7 +4374,10 @@ it('edits the 1-click remix copy in place when the user sends a change instead o
       });
     }
     if (url.endsWith('/motion-api/games/local-lantern-hop/remix') && method === 'POST') {
-      return jsonResponse({ game: copy, agentInstruction: fastPathInstruction }, 201);
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      remixBodies.push(body);
+      const id = remixBodies.length === 1 ? COPY_ID : 'fresh-portrait-copy';
+      return jsonResponse({ game: { ...copy, ...body, id, status: body.ready ? 'ready' : 'draft' }, agentInstruction: fastPathInstruction.replace(COPY_ID, id) }, 201);
     }
     if (url.endsWith(`/motion-api/games/${COPY_ID}/handoff`)) {
       handoffCalls += 1;
@@ -4419,7 +4423,7 @@ it('edits the 1-click remix copy in place when the user sends a change instead o
     await flush();
     expect(container.querySelector('.om-sa-composer-chips')?.textContent).toContain('Lantern Hop');
 
-    // A layout picked after the copy was made is a requested change to that copy.
+    if (options.pickPortrait) {
     const topBar = container.querySelector('.om-sa-composer-top-bar')!;
     const layoutTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Screen layout'))!;
     await act(async () => layoutTrigger.click());
@@ -4427,6 +4431,7 @@ it('edits the 1-click remix copy in place when the user sends a change instead o
     const portraitOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-choice-row')].find(b => b.textContent?.includes('Portrait'))!;
     await act(async () => portraitOption.click());
     await flush();
+    }
 
     await typeInComposer(getComposerEditor(), 'Swap the hero for a rubber duck');
     await flush();
@@ -4435,19 +4440,34 @@ it('edits the 1-click remix copy in place when the user sends a change instead o
     await flush();
     await flush();
 
-    expect(createGameCalls).toBe(0);
-    expect(handoffCalls).toBe(1);
-    expect(createChatBody?.initialArtifact).toMatchObject({ kind: 'game-project', projectId: COPY_ID });
-    expect(turnBody?.text).toBe('Swap the hero for a rubber duck');
-    expect(turnBody?.attachments).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'game-project', id: COPY_ID })]));
-    expect(turnBody?.hiddenInstructions).toContain(fastPathInstruction);
-    expect(turnBody?.hiddenInstructions).toContain('keep the copy playable while you work');
-    expect(turnBody?.hiddenInstructions).toContain('The user wrote custom text in this turn');
-    expect(turnBody?.hiddenInstructions).toContain('Requested remix overrides: Layout: Portrait (9:16).');
-    expect(turnBody?.hiddenInstructions).toContain('orientation=portrait 9:16');
+    return { createGameCalls, handoffCalls, remixBodies, createChatBody, turnBody, COPY_ID, fastPathInstruction };
   } finally {
     globalThis.fetch = origFetch;
   }
+}
+
+it('edits the 1-click remix copy in place when the user sends a change instead of creating a new game', async () => {
+  const run = await sendAfterOneClickRemix({ pickPortrait: false });
+  expect(run.createGameCalls).toBe(0);
+  expect(run.remixBodies).toEqual([{ ready: true }]);
+  expect(run.handoffCalls).toBe(1);
+  expect(run.createChatBody?.initialArtifact).toMatchObject({ kind: 'game-project', projectId: run.COPY_ID });
+  expect(run.turnBody?.text).toBe('Swap the hero for a rubber duck');
+  expect(run.turnBody?.attachments).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'game-project', id: run.COPY_ID })]));
+  expect(run.turnBody?.hiddenInstructions).toContain(run.fastPathInstruction);
+  expect(run.turnBody?.hiddenInstructions).toContain('keep the copy playable while you work');
+  expect(run.turnBody?.hiddenInstructions).toContain('The user wrote custom text in this turn');
+});
+
+it('makes a fresh template copy that persists a layout picked after the 1-click remix', async () => {
+  const run = await sendAfterOneClickRemix({ pickPortrait: true });
+  expect(run.createGameCalls).toBe(0);
+  expect(run.handoffCalls).toBe(0);
+  // The layout only persists on a new copy, so the template is remixed again with the override.
+  expect(run.remixBodies).toEqual([{ ready: true }, { orientation: 'portrait' }]);
+  expect(run.createChatBody?.initialArtifact).toMatchObject({ kind: 'game-project', projectId: 'fresh-portrait-copy' });
+  expect(run.turnBody?.attachments).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: run.COPY_ID })]));
+  expect(run.turnBody?.hiddenInstructions).toContain('Requested remix overrides: Layout: Portrait (9:16).');
 });
 
 it('forwards explicit composer parameter overrides when remixing a local built-in game template', async () => {
