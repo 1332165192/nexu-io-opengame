@@ -546,5 +546,175 @@
       "title": "Ship 42 回收演示",
       "description": "可切换多个镜头观看火箭回收的 3D 演示。"
     }
+  },
+  {
+    "id": "red-clay-chase",
+    "title": "Red Clay Chase",
+    "description": "A cel-shaded red-dirt desert chase game running directly in the browser.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://noclipepe.com/chase/",
+    "author": "@noclipepe",
+    "postUrl": "https://x.com/noclipepe/status/2124805085393813586",
+    "model": "Claude Fable 5.2",
+    "likes": 848,
+    "embeddable": true,
+    "zh": {
+      "title": "红土追击",
+      "description": "在红土沙漠公路上展开的卡通渲染警匪追逐游戏。"
+    }
+  },
+  {
+    "id": "fire-in-ice",
+    "title": "Fire in Ice",
+    "description": "An interactive WebGPU shader scene of realistic fire burning inside frosted ice.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://supernatural-ft.vercel.app/fire-in-ice",
+    "author": "@tkm_hmng8",
+    "postUrl": "https://x.com/tkm_hmng8/status/2120813043101946324",
+    "model": "Unknown",
+    "likes": 550,
+    "embeddable": true,
+    "zh": {
+      "title": "冰中烈火",
+      "description": "在半透明冰块内部燃烧的实时 3D 火焰交互场景。"
+    }
+  },
+  {
+    "id": "cloud-stunt-3d",
+    "title": "Cloud Stunt 3D",
+    "description": "A bright cel-shaded 3D sky stunt game with cartoon biplanes and aerial rings.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://finderchangchang.github.io/cloud-stunt-3d/",
+    "author": "@jev_chat",
+    "postUrl": "https://x.com/jev_chat/status/2120015641151426838",
+    "model": "Unknown",
+    "likes": 328,
+    "embeddable": true,
+    "zh": {
+      "title": "云端特技 3D",
+      "description": "驾驶卡通双翼机在蓝天白云间穿梭特技的 3D 休闲游戏。"
+    }
+  },
+  {
+    "id": "dread-and-district",
+    "title": "Dread & District",
+    "description": "A hand-inked parchment fantasy logistics and transport simulation game.",
+    "genre": "story",
+    "style": "minimal",
+    "url": "https://dread-and-district.netlify.app",
+    "author": "@emollick",
+    "postUrl": "https://x.com/emollick/status/2120248525254742318",
+    "model": "Unknown",
+    "likes": 303,
+    "embeddable": true,
+    "zh": {
+      "title": "奇幻驿站物流",
+      "description": "手绘羊皮纸风格的奇幻城镇交通与物流模拟游戏。"
+    }
+  },
+  {
+    "id": "cayley-flight",
+    "title": "Cayley Flight Simulator",
+    "description": "A browser 3D flight simulator with real-time wing lift and drag physics.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://lauramionel.github.io/cayley-flight-simulator/",
+    "author": "@lionel_mora",
+    "postUrl": "https://x.com/lionel_mora/status/2120554787812860294",
+    "model": "Unknown",
+    "likes": 298,
+    "embeddable": true,
+    "zh": {
+      "title": "凯利飞行模拟",
+      "description": "带实时机翼升力与阻力物理计算的 3D 浏览器飞行模拟器。"
+    }
+  },
+  {
+    "id": "fall-line",
+    "title": "Fall Line",
+    "description": "A fast-paced 3D downhill mountain biking game with sculpted trails.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://fallline-9zo.pages.dev",
+    "author": "@BananaOfMercy",
+    "postUrl": "https://x.com/BananaOfMercy/status/2123037856398733438",
+    "model": "Unknown",
+    "likes": 290,
+    "embeddable": true,
+    "zh": {
+      "title": "速降山脊",
+      "description": "在暮色山脊赛道上高速驰骋的 3D 山地自行车速降游戏。"
+    }
+  },
+  {
+    "id": "lumenwake",
+    "title": "Lumenwake",
+    "description": "A single-file procedural sky-island action RPG with classes, missions and bosses.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://kevintngo.github.io/lumenwake/",
+    "author": "@kevin_t_ngo",
+    "postUrl": "https://x.com/kevin_t_ngo/status/2126132754849120655",
+    "model": "Unknown",
+    "likes": 243,
+    "embeddable": true,
+    "zh": {
+      "title": "浮空岛动作 RPG",
+      "description": "单文件程序化生成的浮空岛动作 RPG，含职业、任务与 Boss 战。"
+    }
+  },
+  {
+    "id": "hidden-layers",
+    "title": "Hidden Layers",
+    "description": "A scroll-driven 3D journey guiding a glasswing butterfly through a botanical glasshouse.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://butterfly.kyzo.io",
+    "author": "@ky__zo",
+    "postUrl": "https://x.com/ky__zo/status/2122274109795054036",
+    "model": "Unknown",
+    "likes": 230,
+    "embeddable": true,
+    "zh": {
+      "title": "透翅蝶温室",
+      "description": "滚动引导透翅蝶穿越六重植物温室世界的 3D 互动体验。"
+    }
+  },
+  {
+    "id": "market-order",
+    "title": "Market Order",
+    "description": "An open-world twilight driving game where city events react to live market swings.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://market-order-city.netlify.app/",
+    "author": "@emollick",
+    "postUrl": "https://x.com/emollick/status/2123520499368263977",
+    "model": "Unknown",
+    "likes": 220,
+    "embeddable": true,
+    "zh": {
+      "title": "行情都市",
+      "description": "城市天气与警报随市场走势动态变化的霓虹夜景开放世界驾驶游戏。"
+    }
+  },
+  {
+    "id": "lanterntown",
+    "title": "LanternTown",
+    "description": "A warm lantern-lit medieval cobblestone town square built with parametric 3D assets.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://zalo.github.io/LanternTown/town/",
+    "author": "@makeshifted",
+    "postUrl": "https://x.com/makeshifted/status/2125331267512377844",
+    "model": "Unknown",
+    "likes": 191,
+    "embeddable": true,
+    "zh": {
+      "title": "灯笼古镇广场",
+      "description": "以暖色灯笼照亮的中世纪石板夜景古镇 3D 漫步场景。"
+    }
   }
 ]

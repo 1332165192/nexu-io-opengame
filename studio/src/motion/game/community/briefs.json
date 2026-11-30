@@ -233,5 +233,105 @@
     "acceptance": [
       "Switching cameras preserves timeline position. Play, pause, scrub and chapter jumps all update the same simulation state."
     ]
+  },
+  "red-clay-chase": {
+    "goal": "Build an original desert canyon pursuit driving game with responsive drifting and dust trails.",
+    "controls": "Steer, drift and boost with WASD or arrow keys; provide touch steering and a quick-reset button.",
+    "rules": "Outrun three escalating patrol waves across a looping red-rock loop while dodging roadblocks and collecting fuel canisters.",
+    "art": "Create original cel-shaded canyon mesas, stylized low-poly vehicles and warm sunset dust particles.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "The player can complete a full pursuit loop, trigger a chase escalation, and cleanly restart after capture."
+    ]
+  },
+  "fire-in-ice": {
+    "goal": "Create an original interactive elemental sculpture where players shape light and heat inside translucent crystal.",
+    "controls": "Drag to orbit, scroll to zoom, and use a simple slider to adjust heat intensity and ice clarity.",
+    "rules": "Let the player balance flame warmth against frost buildup to reveal three hidden refraction patterns.",
+    "art": "Design original procedural frost textures, ember particles and dramatic dark-stage rim lighting.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Smooth camera orbit and interactive heat controls visibly alter the sculpture with a one-click reset."
+    ]
+  },
+  "cloud-stunt-3d": {
+    "goal": "Make a joyful original sky-acrobatics game where a toy biplane flies through floating rings above clouds.",
+    "controls": "Pitch and roll with arrow keys or mouse/touch drag; hold Space for a short barrel-roll boost.",
+    "rules": "Chain ring gates to build a score multiplier across a 90-second cloud course with wind updrafts.",
+    "art": "Use bright cel-shaded clouds, stylized toy aircraft geometry and cheerful sky-blue palettes.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Rings register cleanly, multipliers reset on miss, and finishing a run shows score with instant replay."
+    ]
+  },
+  "dread-and-district": {
+    "goal": "Create an original parchment-map caravan logistics sim where well-planned supply routes save struggling villages.",
+    "controls": "Click or tap towns to link routes, assign wagons and adjust dispatch speed with clear map tooltips.",
+    "rules": "Balance food, timber and lantern oil deliveries across five original villages before winter arrives.",
+    "art": "Draw an original hand-inked map with watercolor forests, rivers and readable route icons.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Players can create, edit and cancel routes, fulfill village demands, and win or retry a season."
+    ]
+  },
+  "cayley-flight": {
+    "goal": "Build an original alpine glider and light-aircraft flight simulator focused on tactile takeoff and landing.",
+    "controls": "Control pitch, roll, yaw and throttle via keyboard with an optional simplified mouse-steer mode and live airspeed/altitude HUD.",
+    "rules": "Take off from a mountain valley airstrip, fly through three ridge waypoints and land safely back on the runway.",
+    "art": "Craft crisp stylized alpine peaks, clear runway markings and high-contrast aviation gauges.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Takeoff, waypoint flight, touchdown scoring and instant runway reset all work reliably."
+    ]
+  },
+  "fall-line": {
+    "goal": "Create an original downhill mountain bike time-trial game emphasizing jump timing and trail flow.",
+    "controls": "Steer with A/D or arrows, pump/tuck for speed and brake before switchbacks; support touch buttons.",
+    "rules": "Ride down a single mountain run with three checkpoints, jump ramps and rough-rock hazards while chasing a ghost time.",
+    "art": "Use stylized dusk mountain silhouettes, readable dirt-trail contrast and dust spray feedback.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "A rider can finish the trail from start gate to finish arch, see split times and restart immediately."
+    ]
+  },
+  "lumenwake": {
+    "goal": "Build a compact original sky-archipelago action RPG with distinct hero classes and boss encounters.",
+    "controls": "Move with WASD, attack/dodge with mouse or keyboard shortcuts, and include a clear mobile touch layout.",
+    "rules": "Choose from three original classes, clear two floating-island encounters and defeat a guardian boss to earn upgrades.",
+    "art": "Combine warm illustrated parchment UI with vivid floating islands, crisp silhouettes and readable attack telegraphs.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Class selection, combat hit feedback, boss victory and clean run restart all work without reload."
+    ]
+  },
+  "hidden-layers": {
+    "goal": "Design an original interactive botanical diorama where scrolling guides a tiny glowing moth through layered habitats.",
+    "controls": "Scroll or drag vertically to advance along the flight path, with subtle pointer parallax and a chapter jump bar.",
+    "rules": "Transition smoothly across four original micro-habitats with ambient light shifts and short poetic captions.",
+    "art": "Use original procedural foliage, translucent wing shaders and moody macro depth-of-field lighting.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Smooth forward/backward scrolling works on trackpad, wheel and touch without stalling or clipping."
+    ]
+  },
+  "market-order": {
+    "goal": "Make an original neon-twilight city delivery game where a live fictional market index shifts traffic and weather.",
+    "controls": "Drive with WASD/arrows, handbrake drift with Space, and show a compact live chart HUD in the corner.",
+    "rules": "Complete timed courier pickups while adapting to bull-run speed boosts and bear-market rainstorms.",
+    "art": "Build a sleek twilight low-poly skyline with glowing chart-inspired sky ribbons and crisp neon highlights.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Market shifts visibly change city mood and scoring multipliers, and runs can be replayed cleanly."
+    ]
+  },
+  "lanterntown": {
+    "goal": "Create an original twilight village square players can stroll through to light festival lanterns.",
+    "controls": "Walk with WASD and look with mouse/touch drag; click or tap unlit lanterns to ignite them.",
+    "rules": "Find and light eight lanterns around an original courtyard to trigger a gentle midnight chime and sky-lantern release.",
+    "art": "Use warm vertex-lit cobblestone, cozy timber gables, fluttering pennants and soft night-sky ambience.",
+    "assets": "Use original or appropriately licensed assets. Keep the first playable build self-contained.",
+    "acceptance": [
+      "Players can walk freely around the square, light all lanterns and reset the festival state."
+    ]
   }
 }
