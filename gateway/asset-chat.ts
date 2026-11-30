@@ -11,7 +11,7 @@ import { AssetLibrary, assetHash, atomicAssetJson, libraryId } from './asset-lib
 import { assetOperation } from './asset-operations.ts';
 import { gatewayFor } from './service.ts';
 import { resolveAgent } from './agents.ts';
-import { agentInvocation, type AgentInvocation } from './agent-discovery.ts';
+import { adoptAgentProcess, agentInvocation, type AgentInvocation } from './agent-discovery.ts';
 
 export const codexAppServerArgs = ['app-server', '--listen', 'stdio://'];
 
@@ -27,7 +27,7 @@ export class AssetAgentRpc {
   constructor(bin: string, cwd: string, onMessage: (message: any) => void, onClose: (error: Error) => void, args = codexAppServerArgs, spawnOptions?: AgentInvocation['spawnOptions']) {
     let resolveExit!: () => void;
     this.exitPromise = new Promise<void>(resolve => { resolveExit = resolve; });
-    this.child = spawn(bin, args, { ...spawnOptions, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    this.child = adoptAgentProcess(spawn(bin, args, { ...spawnOptions, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), spawnOptions);
     this.child.stderr.resume();
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', (chunk: string) => {

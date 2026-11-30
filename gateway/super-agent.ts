@@ -89,7 +89,7 @@ import { resolveProviderSetupEntry, type ProviderSetupEntry } from '../shared/wo
 import { getWorkflow, workflowNames, workflowSections } from '../shared/workflow.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { accountMediaState } from './account-media.ts';
-import { agentInvocation, normalizeAgentModels } from './agent-discovery.ts';
+import { adoptAgentProcess, agentInvocation, normalizeAgentModels } from './agent-discovery.ts';
 import { agentRuntimesFor, isLocalDirectEnabled } from './agent-runtimes.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
@@ -1162,7 +1162,7 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
   const command = await agentInvocation(bin, args, { allowShell: true });
   signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(command.bin, command.args, { ...command.spawnOptions, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
     let buffer = '';
     let stderr = '';
     let settled = false;

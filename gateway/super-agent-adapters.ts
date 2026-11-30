@@ -13,7 +13,7 @@ import {
   type SuperAgentTurnActivity,
   type SuperAgentUsage,
 } from '../shared/super-agent.ts';
-import { agentInvocation } from './agent-discovery.ts';
+import { adoptAgentProcess, agentInvocation } from './agent-discovery.ts';
 
 export class AcpBootstrapError extends Error {
   constructor(message: string) {
@@ -356,12 +356,12 @@ async function runSingleAcpAttempt(
   const { callbacks, cwd, mcpServers, model, reasoning, threadId, permissionMode, instructions, prompt, signal } = opts;
 
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(command.bin, command.args, {
+    const child = adoptAgentProcess(spawn(command.bin, command.args, {
       ...command.spawnOptions,
       cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
-    });
+    }), command.spawnOptions);
 
     let seq = 0;
     const pending = new Map<number, { resolve: (val: any) => void; reject: (err: Error) => void; timer: NodeJS.Timeout }>();
@@ -841,12 +841,12 @@ export async function runAgyPrintStreamAdapter(opts: {
   const command = await agentInvocation(opts.bin, args, { allowShell: true });
   await opts.callbacks.onStatus('connecting', 'Antigravity');
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(command.bin, command.args, {
+    const child = adoptAgentProcess(spawn(command.bin, command.args, {
       ...command.spawnOptions,
       cwd: opts.cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
-    });
+    }), command.spawnOptions);
     let buffer = '';
     let stderr = '';
     let settled = false;
@@ -1019,7 +1019,7 @@ export async function runPiRpcAdapter(opts: {
 
   await opts.callbacks.onStatus('connecting', 'Pi');
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(command.bin, command.args, { ...command.spawnOptions, cwd: opts.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd: opts.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
     let settled = false;
     let stderr = '';
     const msgId = randomUUID();
@@ -1152,12 +1152,12 @@ export async function runCliFallbackAdapter(opts: {
   const msgId = randomUUID();
 
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(command.bin, command.args, {
+    const child = adoptAgentProcess(spawn(command.bin, command.args, {
       ...command.spawnOptions,
       cwd: opts.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
-    });
+    }), command.spawnOptions);
     let stdout = '';
     let stderr = '';
     let settled = false;

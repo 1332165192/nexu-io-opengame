@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { agentInvocation, cmdShellInvocation, resolveCmdShim } from '../gateway/agent-discovery.ts';
+import { EventEmitter } from 'node:events';
+import type { ChildProcess } from 'node:child_process';
+import { adoptAgentProcess, agentInvocation, cmdShellInvocation, resolveCmdShim } from '../gateway/agent-discovery.ts';
 
 // Verbatim Windows wrappers written by npm's cmd-shim (npm 7+, npm 6, npm 5/yarn classic) and pnpm.
 const NPM7_SHIM = [
@@ -180,4 +182,25 @@ test('cmd.exe fallback escapes shell metacharacters so arguments cannot run comm
   const userPart = line.slice(line.indexOf(' ') + 1, -1);
   assert.doesNotMatch(userPart, /(?<!\^)[&|<>]/);
   assert.throws(() => cmdShellInvocation('C:\\a.cmd', ['line1\nline2']), /multi-line/);
+});
+
+test('cmd-shim parsing ignores comments and statements that do not start with the launcher', async t => {
+  const root = await fixture(t, ['scripts/check.js', 'node_modules/agent/cli.js']);
+  const commented = await writeShim(root, 'agent.cmd', '@echo off\r\nrem node "%~dp0\\scripts\\check.js" %*\r\n:: node "%~dp0\\scripts\\check.js" %*\r\n"C:\\Tools\\agent.exe" %*\r\n');
+  assert.equal(await resolveCmdShim(commented, await import('node:fs/promises').then(fs => fs.readFile(commented, 'utf8'))), null);
+  const called = 'call node "%~dp0\\node_modules\\agent\\cli.js" %*';
+  assert.equal(await resolveCmdShim(path.join(root, 'agent.cmd'), called), null);
+});
+
+test('cmd.exe fallback children stop their whole process tree on Windows only', () => {
+  const fake = () => Object.assign(new EventEmitter(), { pid: undefined, exitCode: null, signalCode: null, kill: () => true }) as unknown as ChildProcess;
+  const direct = fake(); const directKill = direct.kill;
+  assert.equal(adoptAgentProcess(direct, undefined, 'win32').kill, directKill);
+  const posix = fake(); const posixKill = posix.kill;
+  assert.equal(adoptAgentProcess(posix, { windowsVerbatimArguments: true }, 'linux').kill, posixKill);
+  const windows = fake(); const windowsKill = windows.kill;
+  const adopted = adoptAgentProcess(windows, { windowsVerbatimArguments: true }, 'win32');
+  assert.notEqual(adopted.kill, windowsKill);
+  // Without a pid there is no tree to kill, so it falls back to the original kill.
+  assert.equal(adopted.kill(), true);
 });

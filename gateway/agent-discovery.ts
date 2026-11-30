@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,7 +53,7 @@ export async function resolveCmdShim(shim: string, source: string): Promise<{ ki
   const prefixIsNode = programs.length > 0 && programs.every(isNodeProgram);
   let found: { kind: 'node' | 'exe'; target: string; nodeArgs: string[] } | null = null;
   for (const line of source.split(/\r?\n/)) {
-    if (!line.includes('%*')) continue;
+    if (!line.includes('%*') || /^\s*@?\s*(?:rem\b|::|echo\b)/i.test(line)) continue;
     // npm 7+ chains its invocation after `endLocal & goto ... || title %COMSPEC% &`.
     const segment = line.slice(line.lastIndexOf('&', line.lastIndexOf('%*')) + 1);
     const tokens = batchTokens(segment);
@@ -66,7 +66,9 @@ export async function resolveCmdShim(shim: string, source: string): Promise<{ ki
     let index = end - 2;
     const nodeArgs: string[] = [];
     while (index >= 0 && !tokens[index].quoted && NODE_FLAG_RE.test(tokens[index].text)) nodeArgs.unshift(tokens[index--].text);
-    const program = index >= 0 ? tokens[index].text : undefined;
+    // The launcher must start the statement; anything before it (`rem`, `call`, `echo`, …) is not a cmd-shim.
+    if (index > 0) continue;
+    const program = index === 0 ? tokens[0].text : undefined;
     let candidate: typeof found = null;
     if (program !== undefined && (isNodeProgram(program) || (/^%_prog%$/i.test(program) && prefixIsNode))) {
       candidate = { kind: 'node', target, nodeArgs };
@@ -95,10 +97,29 @@ function escapeCmdArgument(value: string) {
 /** Builds a cmd.exe command line for wrappers that cannot be resolved; arguments are never interpreted by the shell. */
 export function cmdShellInvocation(bin: string, args: string[], comspec = process.env.ComSpec || process.env.COMSPEC || 'cmd.exe'): AgentInvocation {
   if ([bin, ...args].some(value => /[\r\n\0]/.test(value))) {
-    throw new Error(`Cannot pass multi-line arguments through the Windows wrapper ${path.basename(bin)}; reinstall the Agent with npm or set its official executable`);
+    throw new Error(`${path.basename(bin)} is not a standard npm/pnpm wrapper, so multi-line prompts cannot be passed through cmd.exe safely; reinstall the Agent with npm or pnpm, or point OpenGame at its official executable`);
   }
   const line = [escapeCmdCommand(bin), ...args.map(escapeCmdArgument)].join(' ');
   return { bin: comspec, args: ['/d', '/s', '/c', `"${line}"`], spawnOptions: { windowsVerbatimArguments: true } };
+}
+
+/**
+ * `child.kill()` on the cmd.exe fallback only stops cmd.exe and leaves the Agent running, so terminate the whole
+ * process tree instead. Direct launches are returned unchanged.
+ */
+export function adoptAgentProcess<T extends ChildProcess>(child: T, spawnOptions: AgentInvocation['spawnOptions'], platform = process.platform): T {
+  if (!spawnOptions?.windowsVerbatimArguments || platform !== 'win32') return child;
+  const kill = child.kill.bind(child);
+  child.kill = ((signal?: NodeJS.Signals | number) => {
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
+      try {
+        execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 5_000 });
+        return true;
+      } catch { /* Fall back to stopping cmd.exe when taskkill is unavailable. */ }
+    }
+    return kill(signal);
+  }) as T['kill'];
+  return child;
 }
 
 /**
@@ -119,7 +140,7 @@ export async function agentInvocation(bin: string, args: string[], options: { al
 export const probeAgent: Probe = async (bin, args) => {
   try {
     const command = await agentInvocation(bin, args, { allowShell: true });
-    return await new Promise(resolve => execFile(command.bin, command.args, { ...command.spawnOptions, timeout: PROBE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => resolve({ ok: !error, text: stdout || stderr })));
+    return await new Promise(resolve => adoptAgentProcess(execFile(command.bin, command.args, { ...command.spawnOptions, timeout: PROBE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => resolve({ ok: !error, text: stdout || stderr })), command.spawnOptions));
   } catch { return { ok: false, text: '' }; }
 };
 
@@ -411,7 +432,7 @@ async function runNdjsonProbe<T>(
     const resolvedArgs = typeof args === 'function' ? await args(directory) : args;
     const command = await agentInvocation(bin, resolvedArgs, { allowShell: true });
     return await new Promise<T>((resolve, reject) => {
-      const child = spawn(command.bin, command.args, { ...command.spawnOptions, cwd: directory, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd: directory, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
       let finished = false, buffer = '', bytes = 0;
 
       const terminate = (error?: Error, value?: T) => {
