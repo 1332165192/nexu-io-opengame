@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { currentProductId } from '../../../../shared/product-identity';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -820,7 +821,8 @@ describe('Phase C retention, support, and social share surfaces', () => {
       copyBtn.click();
     });
     await flush();
-    expect(writeText).toHaveBeenCalledWith('Created "Launch Teaser" with OpenMotion: https://open-design.ai/share/teaser');
+    const product = currentProductId() === 'opengame' ? 'OpenGame' : 'OpenMotion';
+    expect(writeText).toHaveBeenCalledWith(`Created "Launch Teaser" with ${product}: https://open-design.ai/share/teaser`);
     expect(onNotify).toHaveBeenCalledWith('Copied share caption', 'info');
 
     await act(async () => {
