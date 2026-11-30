@@ -96,18 +96,26 @@ function renderLikeBurstLayer(burstId: number) {
   );
 }
 
-/** Reads `?info=news` once and drops it from the URL, so later games in the feed do not reopen Game info. */
-function consumeNewsDeepLink(): boolean {
-  if (typeof location === 'undefined') return false;
-  const url = new URL(location.href);
-  if (url.searchParams.get('info') !== 'news') return false;
-  url.searchParams.delete('info');
-  try {
-    history.replaceState(history.state, '', url);
-  } catch {
-    /* The open card still works when history cannot be rewritten. */
+// The game that `?info=news` points at. The parameter is read once and dropped from the URL, so later games in the
+// feed do not reopen Game info, while a remount of the same game (route settling, layout change) still honours it.
+let newsDeepLinkGameId: string | null | undefined;
+
+function isNewsDeepLinkTarget(gameId: string): boolean {
+  if (newsDeepLinkGameId === undefined) {
+    newsDeepLinkGameId = null;
+    if (typeof location === 'undefined') return false;
+    const url = new URL(location.href);
+    if (url.searchParams.get('info') === 'news') {
+      newsDeepLinkGameId = url.searchParams.get('game') ?? gameId;
+      url.searchParams.delete('info');
+      try {
+        history.replaceState(history.state, '', url);
+      } catch {
+        /* The open card still works when history cannot be rewritten. */
+      }
+    }
   }
-  return true;
+  return newsDeepLinkGameId === gameId;
 }
 
 function readBoolStorage(key: string): boolean {
@@ -219,7 +227,7 @@ export function GameFeedStage({
   const isExternalGame = Boolean(game.external);
   const [moreOpen, setMoreOpen] = useState(false);
   // `?info=news` deep-links straight to the earnings news in game info, for the first game only.
-  const [newsDeepLink] = useState(consumeNewsDeepLink);
+  const [newsDeepLink] = useState(() => isNewsDeepLinkTarget(game.id));
   const [infoOpen, setInfoOpen] = useState(newsDeepLink);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [fallbackFullscreen, setFallbackFullscreen] = useState(false);
