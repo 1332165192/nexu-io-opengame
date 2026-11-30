@@ -6,9 +6,12 @@ import { I18nProvider, LOCALE_STORAGE_KEY } from '../i18n/I18n';
 import { readStudioUiPreferences } from '../utils/studioUiPreferences';
 import { ApplicationAccountMenu } from './ApplicationChrome';
 import { gatewayRequest } from './gatewayClient';
+import { PRODUCT_REPOSITORY } from './githubRepository';
 import { SettingsCenter } from './SettingsCenter';
 import type { AccountSummary } from '../../../shared/provider-directory';
 
+const workspaceMock = vi.hoisted(() => ({ snapshot: null as { signedIn: boolean; permissions: { canManageBilling: boolean }; referral?: object } | null, openCloudLink: vi.fn() }));
+vi.mock('./WorkspaceCollabContext', () => ({ useOptionalWorkspaceCollab: () => workspaceMock, useWorkspaceCollab: () => workspaceMock }));
 const accountMock = vi.hoisted(() => ({ account: null as AccountSummary | null }));
 vi.mock('./WorkspaceFrame', () => ({ useWorkspaceChrome: () => ({ openHome: vi.fn(), openLibrary: vi.fn(), switchingDisabled: false, navigationCollapsed: false }) }));
 vi.mock('./AccountSettings', () => ({ useAccountSummary: () => accountMock, AccountSettings: () => null }));
@@ -20,6 +23,8 @@ beforeEach(() => {
   localStorage.clear();
   history.replaceState(null, '', '/');
   accountMock.account = null;
+  workspaceMock.snapshot = null;
+  workspaceMock.openCloudLink.mockReset();
   vi.mocked(gatewayRequest).mockClear();
 });
 afterEach(() => {
@@ -32,28 +37,29 @@ const click = async (element: Element | null) => { expect(element).not.toBeNull(
 
 it.each([0, 1, 2, null])('links to the Cloud rewards page with reset-card count %s', async cards => {
   accountMock.account = { state: 'signed-in', consoleUrl: 'https://open-design.ai/cloud' };
-  const progress = cards === null ? null : { invitedCount: 2, inviteTarget: 5, resetCardsAvailable: cards };
-  vi.mocked(gatewayRequest).mockResolvedValueOnce(progress);
+  workspaceMock.snapshot = {
+    signedIn: true,
+    permissions: { canManageBilling: true },
+    referral: { available: true, invitedCount: cards === null ? null : 2, resetCardsAvailable: cards },
+  };
   mountHost(<I18nProvider initialLocale="en"><ApplicationAccountMenu settings={null} openSettings={() => {}} /></I18nProvider>);
-  expect(gatewayRequest).not.toHaveBeenCalled();
   await click(document.querySelector('[aria-label="Account menu"]'));
-  const referral = document.querySelector<HTMLAnchorElement>('a[href*="/cloud/reset"]');
-  expect(gatewayRequest).toHaveBeenCalledWith('settings/account/referral');
-  expect(referral?.href).toBe('https://open-design.ai/cloud/reset?entry_source=client_entry');
-  expect(referral?.target).toBe('_blank');
+  const referral = document.querySelector('.om-account-hub-reset-item');
   expect(referral?.textContent).toContain('Share OpenDesign · Earn reset cards');
   if (cards === null) {
-    expect(referral?.textContent).not.toContain('Invite progress:');
+    expect(referral?.textContent).not.toContain('Reset cards available:');
   } else {
-    expect(referral?.textContent).toContain(`Invite progress: 2/5 · Reset cards available: ${cards}`);
+    expect(referral?.textContent).toContain(`Subscribed invitees: 2 · Reset cards available: ${cards}`);
   }
+  await click(referral);
+  expect(workspaceMock.openCloudLink).toHaveBeenCalledWith('referral');
 });
 
 it('keeps the rewards entry and progress request hidden when signed out', async () => {
   accountMock.account = { state: 'signed-out', consoleUrl: 'https://open-design.ai/cloud' };
   mountHost(<I18nProvider initialLocale="en"><ApplicationAccountMenu settings={null} openSettings={() => {}} /></I18nProvider>);
   await click(document.querySelector('[aria-label="Account menu"]'));
-  expect(document.querySelector('a[href*="/cloud/reset"]')).toBeNull();
+  expect(document.querySelector('.om-account-hub-reset-item')).toBeNull();
   expect(gatewayRequest).not.toHaveBeenCalled();
 });
 
@@ -79,7 +85,7 @@ it('uses the same direct GitHub destinations in the account menu and settings re
   mountHost(<I18nProvider initialLocale="en"><ApplicationAccountMenu settings="help" openSettings={() => {}} /><SettingsCenter section="help" onSection={() => {}} openConnections={() => {}} /></I18nProvider>);
   await settle();
   await click(document.querySelector('[aria-label="Account menu"]'));
-  for (const [label, href] of [["What's new", 'https://github.com/nexu-io/openmotion/releases'], ['Feedback', 'https://github.com/nexu-io/openmotion/issues/new/choose']]) {
+  for (const [label, href] of [["What's new", `${PRODUCT_REPOSITORY}/releases`], ['Feedback', `${PRODUCT_REPOSITORY}/issues/new/choose`]]) {
     const links = [...document.querySelectorAll<HTMLAnchorElement>('a')].filter(link => link.textContent === label);
     expect(links).toHaveLength(2);
     expect(links.every(link => link.href === href && link.target === '_blank' && link.rel.includes('noopener'))).toBe(true);

@@ -42,6 +42,7 @@ type AccountMediaSubmission = {
 function mediaTransport(directory: string) {
   const home = path.join(directory, 'account', 'credentials');
   const submissions: AccountMediaSubmission[] = [];
+  const scopes: Array<{ path: string; workspaceId: string | null }> = [];
   const uploads: Array<{ assetId: string; mimeType: string; sizeBytes: number; bytes?: Buffer }> = [];
   const tasks = new Map<string, { kind: 'image' | 'video' | 'audio'; model: string }>();
   const readMode = () => readFile(path.join(home, 'fixture-mode'), 'utf8').catch(() => '');
@@ -64,6 +65,7 @@ function mediaTransport(directory: string) {
   return {
     submissions,
     uploads,
+    scopes,
     fetcher: (async (input: any, init: any = {}) => {
       const url = String(input);
       const method = (init.method ?? 'GET').toUpperCase();
@@ -71,6 +73,7 @@ function mediaTransport(directory: string) {
       if (url.startsWith('https://storage.example/')) {
         assert.equal(method, 'PUT');
         assert.equal(headers.get('Authorization'), null, 'presigned storage PUT must not receive credentials');
+        assert.equal(headers.get('x-vela-workspace-id'), null, 'presigned storage PUT must not receive account workspace metadata');
         const index = Number(url.split('/').at(-1)) - 1;
         uploads[index].bytes = Buffer.from(init.body);
         return new Response(null, { status: 200 });
@@ -84,6 +87,7 @@ function mediaTransport(directory: string) {
       }
       assert.ok(url.startsWith(`${productionApi}/api/v1/media/`), `unexpected URL: ${url}`);
       const apiPath = url.slice(`${productionApi}/api/v1/media`.length);
+      scopes.push({ path: apiPath, workspaceId: headers.get('x-vela-workspace-id') });
       if (method === 'GET' && apiPath === '/models?include_audio=true') {
         return Response.json({
           models: [
@@ -448,6 +452,51 @@ test('account music, default-voice speech and one-image editing submit directly 
   assert.equal(media.submissions.at(-1)?.endpoint, '/audio/speech');
   assert.deepEqual(media.submissions.at(-1)?.body, { model: 'elevenlabs-v3', voice: '21m00Tcm4TlvDq8ikWAM', parameters: { text: 'Welcome' } });
   await assert.rejects(access(path.join(account.home, 'submissions.json')), 'account media must never invoke CLI media commands');
+}));
+
+test('account media sends the queued team ID on uploads, submissions, polling and recovery', t => fixture(async store => {
+  await chmod(binary, 0o755);
+  const media = mediaTransport(store.directory);
+  const account = new OpenDesignAccount(store.directory, { binary, pollMs: 1, fetcher: media.fetcher, download: media.download });
+  t.after(() => account.close());
+  await signIn(account, productionApi);
+  const models = await account.mediaModels();
+  const dir = path.join(store.directory, 'scoped-media');
+  await mkdir(dir);
+  const reference = path.join(dir, 'reference.png');
+  await writeFile(reference, png);
+  const providerOrigin = await account.identity();
+  assert.ok(providerOrigin);
+
+  for (const modality of ['image', 'video', 'audio'] as const) {
+    const model = models.find(item => item.modelId === `fixture-${modality}`)!;
+    const job = {
+      id: crypto.randomUUID(), modality, model, providerOrigin, workspaceId: 'team-scoped',
+      prompt: 'Fixture', parameters: modality === 'audio' ? { voice: 'test-voice' } : {},
+      state: 'running', createdAt: 1, updatedAt: 1, assets: [],
+    } satisfies import('../shared/gateway.ts').GenerationJob;
+    const progress = async () => {};
+    const before = media.scopes.length;
+    const outputs = await account.generate(job, dir, AbortSignal.timeout(5_000), progress, modality === 'image' ? reference : undefined);
+    assert.equal(outputs.length, 1);
+    const calls = media.scopes.slice(before);
+    assert.ok(calls.some(row => row.path.includes('/tasks/')));
+    assert.ok(calls.every(row => row.workspaceId === job.workspaceId));
+    if (modality === 'image') {
+      assert.ok(calls.some(row => row.path === '/uploads'));
+      assert.ok(calls.some(row => row.path === '/uploads/upload-1/commit'));
+      assert.ok(calls.some(row => row.path === '/images/edits'));
+    }
+    if (modality === 'video') assert.ok(calls.some(row => row.path.endsWith('/content')));
+    const submissionCount = media.submissions.length;
+    const task = media.submissions.at(-1)!;
+    const beforeRecovery = media.scopes.length;
+    await account.generate({ ...job, remoteId: task.taskId }, dir, AbortSignal.timeout(5_000), progress);
+    assert.equal(media.submissions.length, submissionCount);
+    const recovery = media.scopes.slice(beforeRecovery);
+    assert.ok(recovery.length);
+    assert.ok(recovery.every(row => row.path.includes(task.taskId) && row.workspaceId === job.workspaceId));
+  }
 }));
 
 test('signed-in accounts expose built-in audio fallbacks when omitted by the remote catalogue without overriding live entries', t => fixture(async store => {
@@ -965,35 +1014,6 @@ test('production billing uses the authenticated summary and preserves HTTP refus
   const denied = await account.summary(true);
   assert.deepEqual(denied.billingError, { status: 403, code: 'workspace_billing_scope_locked' });
   assert.equal(denied.balance, undefined);
-}));
-
-test('referral rewards use the signed-in account and omit unavailable progress', t => fixture(async store => {
-  const account = new OpenDesignAccount(store.directory);
-  t.after(() => account.close());
-  let response = Response.json(null);
-  const fetchReferral = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    assert.equal(url, 'https://amr-api.open-design.ai/api/v1/referrals/me');
-    assert.equal(init.redirect, 'error');
-    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer test-control');
-    return response;
-  });
-
-  assert.equal(await account.referralRewards(), null);
-  assert.equal(fetchReferral.mock.callCount(), 0);
-  await mkdir(account.home, { recursive: true });
-  await writeFile(path.join(store.directory, 'account/session.json'), JSON.stringify({ id: 'test-session' }));
-  await writeFile(path.join(account.home, 'config.json'), JSON.stringify({ profiles: { prod: {
-    apiUrl: 'https://amr-api.open-design.ai', user: { id: 'test' }, controlKey: 'test-control', controlKeyId: 'test-id', runtimeKey: 'test-runtime',
-  } } }));
-  const progress = { invitedCount: 0, inviteTarget: 5, resetCardsAvailable: 0 };
-  response = Response.json({ ...progress, referralCode: 'private-code', referralUrl: 'https://example.invalid' });
-  assert.deepEqual(await account.referralRewards(), progress);
-  assert.equal(fetchReferral.mock.callCount(), 1);
-  response = Response.json({ ...progress, inviteTarget: 0 });
-  assert.equal(await account.referralRewards(), null);
-  response = Response.json({ error: 'unavailable' }, { status: 503 });
-  assert.equal(await account.referralRewards(), null);
-  assert.equal(fetchReferral.mock.callCount(), 3);
 }));
 
 test('the subscription page opens in the system browser through a one-time account intent, falling back to the plain page', t => fixture(async store => {
