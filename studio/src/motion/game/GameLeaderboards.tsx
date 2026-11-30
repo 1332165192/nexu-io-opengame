@@ -56,7 +56,8 @@ function LeaderboardColumn({ board, getTitle, onOpen }: {
     let timer = 0, reported = false;
     const observer = new IntersectionObserver(([entry]) => {
       window.clearTimeout(timer);
-      if (reported || !entry?.isIntersecting) return;
+      // The callback also fires when the column drops back below half, so check the ratio, not just intersection.
+      if (reported || !entry?.isIntersecting || entry.intersectionRatio < 0.5) return;
       timer = window.setTimeout(() => { reported = true; reportLeaderboardShown(board); observer.disconnect(); }, 1000);
     }, { threshold: 0.5 });
     observer.observe(node);
