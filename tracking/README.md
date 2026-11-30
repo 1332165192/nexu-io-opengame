@@ -757,13 +757,13 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
 (without overriding explicit caller fields):
 - Exposure: `surface_view` across `area=entitlement_gate` / `element=gate_card` (`hook_id`), `area=entitlement_modal` /
   `element=modal` (`balance_gate_topup`, `concurrency_gate_upgrade`, `failure_card_topup`), `area=campaign_banner` /
-  `element=banner` (`bf_banner`, `explore_bf_hero`), `area=hub_header` / `element=banner` (`model_hub_bf_pill`), and
+  `element=banner` (`bf_banner`, `explore_bf_hero`, `fable52_spotlight` on the game market, `page_name=creative_studio` / `studio_id=game`), `area=hub_header` / `element=banner` (`model_hub_bf_pill`), and
   `area=provider_detail` / `element=gate_card` (Settings balance-low recharge banner). Game publish sign-in gates emit
   distinct impressions and clicks for the publish panel (`game_publish_panel_signin`), failed publish card
   (`game_publish_failed_signin`), post-publish share hook (`game_publish_post_signin`), and Telegram link step
   (`game_publish_telegram_signin`), each with `studio_id=game` and `publish_target=game`.
 - Click: attributed `ui_click` events carry `hook_id` + `entry_id` across header Pricing (`header_pricing`), header
-  sign-in (`header_signin`), Black Friday banner & Explore hero (`bf_banner`, `explore_bf_hero`), Model Hub header pill
+  sign-in (`header_signin`), Black Friday banner & Explore hero (`bf_banner`, `explore_bf_hero`), the game-market Fable 5.2 spotlight (`fable52_spotlight`: `claim_offer` to Pricing, `start_use` into the composer on Pro/Max, `category_select` to the Fable 5.2 filter), Model Hub header pill
   and cards (`model_hub_bf_pill`, `model_hub_signin`, `model_hub_upgrade`), Settings sign-in/subscription actions
   (`settings_signin`, `settings_subscription`, plus `open_browser_signin` when a sign-in attribution is active), Media
   & Sound composer gates (`studio_generate`, `studio_free_gate`), and Cloud Share / Game Publish

@@ -115,7 +115,8 @@ export type CampaignEntrySource =
   | 'opengame_agent_upgrade'
   | 'opengame_publish_unlisted'
   | 'opengame_model_hub_bf_pill'
-  | 'opengame_explore_bf_hero';
+  | 'opengame_explore_bf_hero'
+  | 'opengame_fable52_spotlight';
 /** Canonical semantic touchpoint (`EntitlementHookId`) for each Pricing link source. */
 const entrySourceHookId: Record<CampaignEntrySource, EntitlementHookId> = {
   openmotion_bf_banner: 'bf_banner',
@@ -128,6 +129,7 @@ const entrySourceHookId: Record<CampaignEntrySource, EntitlementHookId> = {
   opengame_publish_unlisted: 'game_publish_unlisted_upgrade',
   opengame_model_hub_bf_pill: 'model_hub_bf_pill',
   opengame_explore_bf_hero: 'explore_bf_hero',
+  opengame_fable52_spotlight: 'fable52_spotlight',
 };
 
 const defaultStudioForSource: Record<CampaignEntrySource, string> = {
@@ -141,6 +143,7 @@ const defaultStudioForSource: Record<CampaignEntrySource, string> = {
   opengame_publish_unlisted: 'game',
   opengame_model_hub_bf_pill: 'model_hub',
   opengame_explore_bf_hero: 'explore',
+  opengame_fable52_spotlight: 'game',
 };
 
 export type CampaignPricingContext = {

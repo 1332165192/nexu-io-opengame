@@ -2937,7 +2937,9 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     const composerGroup = container.querySelector('.om-sa-mode-composer-group')!;
     const composerSlot = composerGroup.querySelector<HTMLElement>('.om-sa-dock-slot')!;
     expect(composerGroup.previousElementSibling?.classList.contains('om-sa-mode-hero')).toBe(true);
-    expect(composerGroup.nextElementSibling?.classList.contains('om-sa-showcase-panel')).toBe(true);
+    // The Claude Fable 5.2 spotlight sits between the composer and the template market.
+    expect(composerGroup.nextElementSibling?.classList.contains('om-sa-fable-spotlight')).toBe(true);
+    expect(composerGroup.nextElementSibling?.nextElementSibling?.classList.contains('om-sa-showcase-panel')).toBe(true);
     expect(composerSlot.dataset.position).toBe('inline');
     expect(composerSlot.contains(composer)).toBe(true);
     expect(container.querySelector('.om-sa-stream > .om-sa-composer-placement')).toBeNull();

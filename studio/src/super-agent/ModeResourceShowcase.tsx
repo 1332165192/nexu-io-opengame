@@ -15,6 +15,7 @@ import { VideoFrameThumbnail } from '../components/ui/VideoFrameThumbnail';
 import { ScaledPreviewThumb } from '../design/ScaledPreviewThumb';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import { FableSpotlight } from './FableSpotlight';
 import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData';
 import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
@@ -31,6 +32,8 @@ import {
   genreLabels,
   isMarketGame,
   isTopEarningGame,
+  isFableGame,
+  FABLE_TAG,
   TOP_EARNING_TAG,
 } from '../motion/game/gameCatalog';
 import {
@@ -1066,6 +1069,10 @@ export function ModeResourceShowcase({
     () => gameCatalog.filter(isMarketGame),
     [gameCatalog],
   );
+  const fableGames = useMemo(
+    () => publishedGameTemplates.filter(isFableGame).map(game => ({ id: game.id, title: game.title, cover: coverUrl(game) ?? null })),
+    [publishedGameTemplates],
+  );
   // The hero follows the money-making option; a community template no longer flips it (see isPlayableAd). While a built-in template is attached the option does not apply, so the hero keeps
   // the theme it showed when that template was picked.
   const lastGameThemeRef = useRef<GameHeroTheme>('money');
@@ -1227,10 +1234,12 @@ export function ModeResourceShowcase({
       case 'game': {
         const topEarningCount = publishedGameTemplates.filter(isTopEarningGame).length;
         const portraitCount = publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
+        const fableCount = publishedGameTemplates.filter(isFableGame).length;
         return [
           { id: 'all', label: 'All games', count: publishedGameTemplates.length },
           { id: 'leaderboard', label: 'Leaderboards' },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
+          ...(fableCount > 0 ? [{ id: 'fable', label: FABLE_TAG, count: fableCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
           ...gameGenres.map(g => ({
             id: `genre:${g}`,
@@ -1534,6 +1543,8 @@ export function ModeResourceShowcase({
       ? myGames
       : activeFilter === 'top-earning'
         ? publishedGameTemplates.filter(isTopEarningGame)
+        : activeFilter === 'fable'
+          ? publishedGameTemplates.filter(isFableGame)
         : activeFilter === 'portrait'
           ? publishedGameTemplates.filter(g => g.orientation === 'portrait')
           : activeFilter.startsWith('genre:')
@@ -1992,6 +2003,18 @@ export function ModeResourceShowcase({
         )}
       </div>
 
+      {mode.id === 'game' && fableGames.length > 0 && (
+        <FableSpotlight
+          games={fableGames}
+          count={fableGames.length}
+          onBrowse={() => {
+            setActiveFilter('fable');
+            requestAnimationFrame(() => scrollToShowcase('templates'));
+          }}
+          onStartWithFable={() => onPickPrompt(t('Use Claude Fable 5.2 to build a polished, playable 3D browser game: '))}
+        />
+      )}
+
       {mode.id !== 'coding' && (
       <section ref={showcaseSectionRef} className="om-sa-showcase-panel" aria-labelledby={templateHeadingId}>
         <h3 id={templateHeadingId} className="om-sa-showcase-heading">{t('Discover templates')}</h3>
@@ -2054,7 +2077,8 @@ export function ModeResourceShowcase({
               >
                 {id === 'top-earning' && <RemixIcon name="money-cny-circle-fill" size={14} />}
                 {id === 'leaderboard' && <span className="om-sa-tab-rank-icon" aria-hidden="true"><RemixIcon name="bar-chart-fill" size={15} /><RemixIcon name="sparkling-fill" size={8} /></span>}
-                <span>{id === 'top-earning' ? TOP_EARNING_TAG : t(label)}</span>
+                {id === 'fable' && <RemixIcon name="pen-nib-line" size={12} />}
+                <span>{id === 'top-earning' ? TOP_EARNING_TAG : id === 'fable' ? FABLE_TAG : t(label)}</span>
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
             ))}
@@ -2271,6 +2295,12 @@ export function ModeResourceShowcase({
                         <span className="om-sa-game-top-badge">
                           <RemixIcon name="sparkling-fill" size={11} />
                           <span>{TOP_EARNING_TAG}</span>
+                        </span>
+                      )}
+                      {isFableGame(game) && !status && !isTopEarning && (
+                        <span className="om-sa-game-model-badge">
+                          <RemixIcon name="pen-nib-line" size={11} />
+                          <span>{FABLE_TAG}</span>
                         </span>
                       )}
                       {status && (

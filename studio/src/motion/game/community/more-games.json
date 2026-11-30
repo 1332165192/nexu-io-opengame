@@ -95,7 +95,10 @@
       "title": "网球（放飞版）",
       "description": "看着像《Pong》，玩起来才发现玩法会不断变化。"
     },
-    "cover": "community/tennis-go-wild.jpg"
+    "cover": "community/tennis-go-wild.jpg",
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "mist-locked-mountain-gate",
@@ -119,7 +122,10 @@
       "title": "雾锁山门",
       "description": "水墨风 3D 动作游戏，连招、闪避、让石像归位，全部打包在一个 30MB 的 HTML 里。"
     },
-    "cover": "community/mist-locked-mountain-gate.jpg"
+    "cover": "community/mist-locked-mountain-gate.jpg",
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "omw-castle-valley",
@@ -143,7 +149,10 @@
       "title": "油画城堡山谷",
       "description": "第一人称拿火把和剑走进油画笔触的城堡山谷，可挥剑、跳跃。"
     },
-    "cover": "community/omw-castle-valley.jpg"
+    "cover": "community/omw-castle-valley.jpg",
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "lanternfall",
@@ -167,7 +176,10 @@
       "title": "灯落",
       "description": "斜视角小队战斗，带四名职业角色在黑暗荒原中点灯推进。"
     },
-    "cover": "community/lanternfall.jpg"
+    "cover": "community/lanternfall.jpg",
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "maad-maxxing",
@@ -191,7 +203,10 @@
       "title": "疯狂麦克斯式狂飙",
       "description": "沙漠战车跑酷：转向、撞击、加速冲过掠夺者，没有任何模型和贴图，全是代码。"
     },
-    "cover": "community/maad-maxxing.jpg"
+    "cover": "community/maad-maxxing.jpg",
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "papertrails",
@@ -215,7 +230,10 @@
       "title": "纸艺小径",
       "description": "在无尽的立体书纸艺世界里散步，树、房子、山丘从地面折叠升起。"
     },
-    "cover": "community/papertrails.jpg"
+    "cover": "community/papertrails.jpg",
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "vice-86",
@@ -264,7 +282,10 @@
       "description": "浏览器里的 5v5 MOBA：1 名真人加 9 名 AI 英雄，美术和音效全部程序生成。"
     },
     "cover": "community/starfall-moba.jpg",
-    "secondary": "试玩页显示 27,948 位召唤师、累计访问 43,791 次 · 2026-11-20"
+    "secondary": "试玩页显示 27,948 位召唤师、累计访问 43,791 次 · 2026-11-20",
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "goku-four-star-road",
@@ -337,7 +358,10 @@
       "title": "兰博小恐龙",
       "description": "把 Chrome 断网小恐龙做成 3D，绑上兰博头巾，在沙漠里跳跃、下蹲躲仙人掌。"
     },
-    "cover": "community/rambo-dino.jpg"
+    "cover": "community/rambo-dino.jpg",
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "hadal",
@@ -385,7 +409,10 @@
       "title": "本来我能逃掉的",
       "description": "反向《史酷比》：你扮成怪物当反派，把访客吓出庄园，别被孩子们揭穿面具。"
     },
-    "cover": "community/i-would-have-gotten-away.jpg"
+    "cover": "community/i-would-have-gotten-away.jpg",
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "turbo-tails",
@@ -409,7 +436,10 @@
       "title": "涡轮尾巴",
       "description": "卡通 3D 卡丁车，6 个动物车手，漂移、跳台、吃金币攒涡轮，支持单人和多人。"
     },
-    "cover": "community/turbo-tails.jpg"
+    "cover": "community/turbo-tails.jpg",
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "crosstown",
@@ -426,7 +456,10 @@
     "zh": {
       "title": "CROSSTOWN 城市探索",
       "description": "开放世界城市的早期试玩版。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "brushwild",
@@ -437,13 +470,16 @@
     "url": "https://kevintngo.github.io/procedural-rpg/",
     "author": "@kevin_t_ngo",
     "postUrl": "https://x.com/kevin_t_ngo/status/2125321244686029289",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 2697,
     "embeddable": true,
     "zh": {
       "title": "Brushwild 程序化 RPG",
       "description": "包含城镇、地牢和角色成长的程序化动作 RPG。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "cinderwatch",
@@ -454,13 +490,16 @@
     "url": "https://kevintngo.github.io/cinderwatch/",
     "author": "@kevin_t_ngo",
     "postUrl": "https://x.com/kevin_t_ngo/status/2125119969109418333",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 2358,
     "embeddable": true,
     "zh": {
       "title": "Cinderwatch 塔防",
       "description": "等距视角塔防，可开启自动指挥。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "indiranagar",
@@ -471,13 +510,16 @@
     "url": "https://indiranagar-live.vercel.app",
     "author": "@anshu4321",
     "postUrl": "https://x.com/anshu4321/status/2119938067758772403",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 1163,
     "embeddable": true,
     "zh": {
       "title": "1 平方公里的 Indiranagar",
       "description": "用地图数据呈现的班加罗尔街区 3D 场景。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "voidlight-depths",
@@ -488,13 +530,16 @@
     "url": "https://kevintngo.github.io/voidlight/",
     "author": "@kevin_t_ngo",
     "postUrl": "https://x.com/kevin_t_ngo/status/2125982976483975534",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 1121,
     "embeddable": true,
     "zh": {
       "title": "Voidlight Depths 太空地牢",
       "description": "在浏览器运行的程序化太空地牢。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "little-city",
@@ -505,13 +550,16 @@
     "url": "https://littlecity.io",
     "author": "@sprezzyyy",
     "postUrl": "https://x.com/sprezzyyy/status/2125321545665192054",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 1024,
     "embeddable": true,
     "zh": {
       "title": "小小城市",
       "description": "放置积木、搭建手绘小镇的沙盒。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "er-6-terrain-explorer",
@@ -528,7 +576,10 @@
     "zh": {
       "title": "ER-6 地形探索器",
       "description": "展示自动驾驶探测车的 3D 地形模拟器。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "ship-42-catch",
@@ -539,13 +590,16 @@
     "url": "https://ship-42-catch.netlify.app/",
     "author": "@emollick",
     "postUrl": "https://x.com/emollick/status/2122036763468214711",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 739,
     "embeddable": true,
     "zh": {
       "title": "Ship 42 回收演示",
       "description": "可切换多个镜头观看火箭回收的 3D 演示。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "red-clay-chase",
@@ -562,7 +616,10 @@
     "zh": {
       "title": "红土追击",
       "description": "在红土沙漠公路上展开的卡通渲染警匪追逐游戏。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "fire-in-ice",
@@ -573,13 +630,16 @@
     "url": "https://supernatural-ft.vercel.app/fire-in-ice",
     "author": "@tkm_hmng8",
     "postUrl": "https://x.com/tkm_hmng8/status/2120813043101946324",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 550,
     "embeddable": true,
     "zh": {
       "title": "冰中烈火",
       "description": "在半透明冰块内部燃烧的实时 3D 火焰交互场景。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "cloud-stunt-3d",
@@ -590,13 +650,16 @@
     "url": "https://finderchangchang.github.io/cloud-stunt-3d/",
     "author": "@jev_chat",
     "postUrl": "https://x.com/jev_chat/status/2120015641151426838",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 328,
     "embeddable": true,
     "zh": {
       "title": "云端特技 3D",
       "description": "驾驶卡通双翼机在蓝天白云间穿梭特技的 3D 休闲游戏。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "dread-and-district",
@@ -607,13 +670,16 @@
     "url": "https://dread-and-district.netlify.app",
     "author": "@emollick",
     "postUrl": "https://x.com/emollick/status/2120248525254742318",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 303,
     "embeddable": true,
     "zh": {
       "title": "奇幻驿站物流",
       "description": "手绘羊皮纸风格的奇幻城镇交通与物流模拟游戏。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "cayley-flight",
@@ -624,13 +690,16 @@
     "url": "https://lauramionel.github.io/cayley-flight-simulator/",
     "author": "@lionel_mora",
     "postUrl": "https://x.com/lionel_mora/status/2120554787812860294",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 298,
     "embeddable": true,
     "zh": {
       "title": "凯利飞行模拟",
       "description": "带实时机翼升力与阻力物理计算的 3D 浏览器飞行模拟器。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "fall-line",
@@ -641,13 +710,16 @@
     "url": "https://fallline-9zo.pages.dev",
     "author": "@BananaOfMercy",
     "postUrl": "https://x.com/BananaOfMercy/status/2123037856398733438",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 290,
     "embeddable": true,
     "zh": {
       "title": "速降山脊",
       "description": "在暮色山脊赛道上高速驰骋的 3D 山地自行车速降游戏。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "lumenwake",
@@ -658,13 +730,16 @@
     "url": "https://kevintngo.github.io/lumenwake/",
     "author": "@kevin_t_ngo",
     "postUrl": "https://x.com/kevin_t_ngo/status/2126132754849120655",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 243,
     "embeddable": true,
     "zh": {
       "title": "浮空岛动作 RPG",
       "description": "单文件程序化生成的浮空岛动作 RPG，含职业、任务与 Boss 战。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "hidden-layers",
@@ -675,13 +750,16 @@
     "url": "https://butterfly.kyzo.io",
     "author": "@ky__zo",
     "postUrl": "https://x.com/ky__zo/status/2122274109795054036",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 230,
     "embeddable": true,
     "zh": {
       "title": "透翅蝶温室",
       "description": "滚动引导透翅蝶穿越六重植物温室世界的 3D 互动体验。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "market-order",
@@ -692,13 +770,16 @@
     "url": "https://market-order-city.netlify.app/",
     "author": "@emollick",
     "postUrl": "https://x.com/emollick/status/2123520499368263977",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 220,
     "embeddable": true,
     "zh": {
       "title": "行情都市",
       "description": "城市天气与警报随市场走势动态变化的霓虹夜景开放世界驾驶游戏。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "lanterntown",
@@ -709,13 +790,16 @@
     "url": "https://zalo.github.io/LanternTown/town/",
     "author": "@makeshifted",
     "postUrl": "https://x.com/makeshifted/status/2125331267512377844",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 191,
     "embeddable": true,
     "zh": {
       "title": "灯笼古镇广场",
       "description": "以暖色灯笼照亮的中世纪石板夜景古镇 3D 漫步场景。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "code-planet",
@@ -726,13 +810,16 @@
     "url": "https://planet.tokyoaivisuals.club/",
     "author": "@KanaWorks_AI",
     "postUrl": "https://x.com/KanaWorks_AI/status/2121413647213932688",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 198,
     "embeddable": true,
     "zh": {
       "title": "代码星球",
       "description": "从樱花草地一路飞向太空的程序化 3D 微缩星球。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "cozy-lisbon",
@@ -743,13 +830,16 @@
     "url": "https://cozylisbon.vercel.app",
     "author": "@goncalo_canhoto",
     "postUrl": "https://x.com/goncalo_canhoto/status/2119932946346094690",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 172,
     "embeddable": true,
     "zh": {
       "title": "悠闲里斯本",
       "description": "驾驶卡通小双翼机飞越阳光里斯本海岸与红桥的治愈飞行游戏。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "sky-islands",
@@ -760,13 +850,16 @@
     "url": "https://starknightt.github.io/sky-islands",
     "author": "@prasenx",
     "postUrl": "https://x.com/prasenx/status/2125637810011201981",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 152,
     "embeddable": true,
     "zh": {
       "title": "云海浮空岛",
       "description": "在金色云海、瀑布与浮空群岛间自由穿行的 3D 飞行探索体验。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "tachyon-sprint",
@@ -783,7 +876,10 @@
     "zh": {
       "title": "超光速竞速",
       "description": "自研 WebGPU 引擎打造的写实阴天赛道 GT 竞速游戏。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "lumina-zombies",
@@ -811,13 +907,16 @@
     "url": "https://starknightt.github.io/firefly-jar",
     "author": "@prasenx",
     "postUrl": "https://x.com/prasenx/status/2125980702336549056",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 122,
     "embeddable": true,
     "zh": {
       "title": "萤火虫玻璃瓶",
       "description": "在夏夜暮色草地里追逐并收集萤火虫进玻璃瓶的治愈小游戏。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "thunder-valley",
@@ -828,13 +927,16 @@
     "url": "https://loktar00.github.io/llm-test-pages/fable52-dino-chase/",
     "author": "@loktar00",
     "postUrl": "https://x.com/loktar00/status/2120905457380507991",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 98,
     "embeddable": true,
     "zh": {
       "title": "雷霆山谷恐龙追逐",
       "description": "用堆叠像素切片打造复古立体丛林的恐龙追逐游戏。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "feed-the-backrooms",
@@ -845,13 +947,16 @@
     "url": "https://feed-backrooms.vercel.app",
     "author": "@LexnLin",
     "postUrl": "https://x.com/LexnLin/status/2119966127149429093",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 96,
     "embeddable": true,
     "zh": {
       "title": "反派视角后室",
       "description": "反转设定的 3D 后室恐怖游戏：由你扮演怪物在荧光长廊中猎捕闯入者。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "sr-71-teardown",
@@ -879,13 +984,16 @@
     "url": "https://windblown.vercel.app",
     "author": "@nan_in_space",
     "postUrl": "https://x.com/nan_in_space/status/2120212714484330999",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 64,
     "embeddable": true,
     "zh": {
       "title": "风起之境",
       "description": "穿过传送门漫步八重油画风奇幻世界的 3D 互动体验。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "xiyou-x",
@@ -896,13 +1004,16 @@
     "url": "https://nisen0808-web.github.io/xiyou-td-play/",
     "author": "@PhyrexNi",
     "postUrl": "https://x.com/PhyrexNi/status/2122602578978709908",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 59,
     "embeddable": true,
     "zh": {
       "title": "西游水墨塔防",
       "description": "融合传统水墨画风与英雄抽卡机制的多关卡西游题材塔防游戏。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
   },
   {
     "id": "hitofude",
@@ -913,12 +1024,715 @@
     "url": "https://shubhu121.github.io/hitdude/play/",
     "author": "@positronx_",
     "postUrl": "https://x.com/positronx_/status/2120374208043876422",
-    "model": "Unknown",
+    "model": "Claude Fable 5.2",
     "likes": 54,
     "embeddable": true,
     "zh": {
       "title": "一笔斩水墨动作",
       "description": "日本水墨宣纸画风的 2D 动作游戏：你的剑就是画笔，与抹除关卡的 Boss 对决。"
-    }
+    },
+    "tags": [
+      "Fable 5.2"
+    ]
+  },
+  {
+    "id": "portals-endless-worlds",
+    "title": "Portals: Endless Worlds",
+    "description": "25,000 agents built 450+ code-only 3D worlds inspired by books, art and places, linked by portals you drift through.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://portals-endless-worlds.netlify.app/",
+    "author": "@emollick",
+    "postUrl": "https://x.com/emollick/status/2119918307457577163",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 111987,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 1936,
+    "postedAt": "Mon Nov 09 22:21:25 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "无尽传送门世界",
+      "description": "2.5 万个 Agent 用代码搭出 450 多个 3D 世界，穿过传送门在世界之间漫游。"
+    },
+    "cover": "community/portals-endless-worlds.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "tilt-labyrinth",
+    "title": "Tilt Labyrinth",
+    "description": "A wooden ball maze in 2,000 lines of three.js. Fable profiled it from 55 ms to 9 ms per frame on its own.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://blog.silencestar.com/posts/tilt-labyrinth/play/",
+    "author": "@mylifcc",
+    "postUrl": "https://x.com/mylifcc/status/2120054646282870910",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 4332,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 32,
+    "postedAt": "Tue Nov 10 07:23:11 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "木头滚珠迷宫",
+      "description": "倾斜木盒把小球滚进终点；2,000 行 three.js，AI 自己把每帧从 55ms 优化到 9ms。"
+    },
+    "cover": "community/tilt-labyrinth.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "vippi",
+    "title": "Vippi",
+    "description": "A COD-style shooter in a rainy night city.",
+    "genre": "shooter",
+    "style": "3d",
+    "url": "https://vippi.vercel.app/",
+    "author": "@Shrit1401",
+    "postUrl": "https://x.com/Shrit1401/status/2120060593763926314",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 415,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 2,
+    "postedAt": "Tue Nov 10 07:46:49 +0000 2026",
+    "ipRisk": "玩法参照《使命召唤》类射击，未使用其角色和素材",
+    "embeddable": true,
+    "zh": {
+      "title": "雨夜突击",
+      "description": "雨夜城市里的《使命召唤》式第一人称射击，可选关卡和难度。"
+    },
+    "cover": "community/vippi.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "the-waking-river",
+    "title": "The Waking River",
+    "description": "One prompt and a few follow-ups: five sleeping worlds that wake as you sail through, with a score made from code.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://rivergame-kappa.vercel.app",
+    "author": "@flxrnc",
+    "postUrl": "https://x.com/flxrnc/status/2120494277528580110",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 5740,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 95,
+    "postedAt": "Wed Nov 11 12:30:07 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "苏醒之河",
+      "description": "乘船穿过五个沉睡的世界，船行到哪里，哪里就苏醒；配乐也由代码生成。"
+    },
+    "cover": "community/the-waking-river.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "giant-leap",
+    "title": "Giant Leap",
+    "description": "Jump from the Moon to the Earth. You just jump.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://giant-leap.vercel.app",
+    "author": "@handsher_NGU",
+    "postUrl": "https://x.com/handsher_NGU/status/2120287667141374212",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 1082,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 22,
+    "postedAt": "Tue Nov 10 22:49:07 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "一跃回地球",
+      "description": "站在月球上，只靠跳跃一路跳回地球。"
+    },
+    "cover": "community/giant-leap.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "thermal",
+    "title": "Thermal",
+    "description": "A little hang glider game: ride the thermals and reach the target.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://loktar00.github.io/llm-test-pages/fable52-hang-glider/",
+    "author": "@loktar00",
+    "postUrl": "https://x.com/loktar00/status/2121005021131083851",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 2160,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 40,
+    "postedAt": "Thu Nov 12 22:19:38 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "乘风滑翔",
+      "description": "驾驶滑翔伞借热气流爬升，飞到终点目标。"
+    },
+    "cover": "community/thermal.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "harbor-lights-grand-prix",
+    "title": "Harbor Lights Grand Prix",
+    "description": "One HTML file: 20 pixel cars on a 22-corner street circuit, with a betting window before each race (play money).",
+    "genre": "racing",
+    "style": "pixel",
+    "url": "https://tetriss22.github.io/harbor-gp/",
+    "author": "@Tetriss112",
+    "postUrl": "https://x.com/Tetriss112/status/2120946576663134308",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 895,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 33,
+    "postedAt": "Thu Nov 12 18:27:23 +0000 2026",
+    "ipRisk": "赛前下注只用虚拟筹码",
+    "embeddable": true,
+    "zh": {
+      "title": "港口大奖赛",
+      "description": "像素小岛上 20 辆车跑 22 个弯的街道赛，赛前可以用虚拟筹码下注。"
+    },
+    "cover": "community/harbor-lights-grand-prix.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "cozy-bakery",
+    "title": "Cozy Bakery",
+    "description": "An Overcooked-style co-op cooking game around Portugal, 1 to 4 players, works on mobile.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://cozybakery.vercel.app",
+    "author": "@goncalo_canhoto",
+    "postUrl": "https://x.com/goncalo_canhoto/status/2120530199649432063",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 2678,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 19,
+    "postedAt": "Wed Nov 11 14:52:51 +0000 2026",
+    "ipRisk": "玩法类似《Overcooked》，角色与素材原创",
+    "embeddable": true,
+    "zh": {
+      "title": "葡式合作厨房",
+      "description": "《Overcooked》式的合作做饭：做蛋挞和 francesinha，1–4 人，手机也能玩。"
+    },
+    "cover": "community/cozy-bakery.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "nightclub-drift",
+    "title": "NightClub",
+    "description": "A browser drift racing game with a worldwide leaderboard, built from an empty folder in 72 hours.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://www.nightclub-driftspeed.xyz/",
+    "author": "@Story91_",
+    "postUrl": "https://x.com/Story91_/status/2121016763190059194",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 13390,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 20,
+    "postedAt": "Thu Nov 12 23:06:17 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "夜店漂移",
+      "description": "浏览器里的漂移赛车，带全球排行榜，72 小时从空文件夹做出来。"
+    },
+    "cover": "community/nightclub-drift.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "kestrel-head",
+    "title": "Kestrel Head",
+    "description": "Built on the author's own Rust + WebGPU engine: a Porsche 992 GT3 R modeled in Blender and a 3 km island circuit. Controller support.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://samg-coder.github.io/solstice-racing/",
+    "author": "@SamGCoder",
+    "postUrl": "https://x.com/SamGCoder/status/2120044542087070066",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 2747,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 56,
+    "postedAt": "Tue Nov 10 06:43:02 +0000 2026",
+    "ipRisk": "出现真实车型保时捷 992 GT3 R 外观",
+    "embeddable": true,
+    "zh": {
+      "title": "红隼岬赛车",
+      "description": "作者自研 Rust + WebGPU 引擎上的赛车：保时捷 992 GT3 R 跑 3 公里海岛赛道，支持手柄。"
+    },
+    "cover": "community/kestrel-head.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "go-for-launch",
+    "title": "Go for Launch",
+    "description": "A full Earth-to-Moon cockpit game from one prompt, with three difficulties, live gauges and mission control on the radio.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://clockendbader.github.io/fable-builds/go-for-launch/",
+    "author": "@clockendbader",
+    "postUrl": "https://x.com/clockendbader/status/2121251400533631304",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 324,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 5,
+    "postedAt": "Fri Nov 13 14:38:39 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "发射许可",
+      "description": "从地球飞到月球的驾驶舱游戏：三档难度、实时仪表，无线电里有任务控制中心。"
+    },
+    "cover": "community/go-for-launch.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "unsung-vale",
+    "title": "Unsung Vale",
+    "description": "A third-person open-world RPG demo. No assets: everything on screen is made with code.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://unsung-vale.vercel.app/",
+    "author": "@LexnLin",
+    "postUrl": "https://x.com/LexnLin/status/2121253191748669705",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 13718,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 303,
+    "postedAt": "Fri Nov 13 14:45:46 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "无名之谷",
+      "description": "第三人称开放世界 RPG 试玩版，没用任何素材，画面全由代码生成。"
+    },
+    "cover": "community/unsung-vale.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "infall",
+    "title": "INFALL",
+    "description": "You are the black hole: swallow everything around you. Built from the single instruction \"go crazy and blow my mind\".",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://infall-game.vercel.app",
+    "author": "@AugustCastilIo",
+    "postUrl": "https://x.com/AugustCastilIo/status/2121350653037756557",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 466,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 4,
+    "postedAt": "Fri Nov 13 21:13:03 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "坠落：你就是黑洞",
+      "description": "扮演一个黑洞吞噬周围的一切；提示词只有一句「放开做，让我大吃一惊」。"
+    },
+    "cover": "community/infall.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "aussie-outback-4x4",
+    "title": "Aussie Outback 4x4",
+    "description": "Off-roading in the Australian bush: mud, creek crossings, rock crawling, diff locks and dynamic weather, on the author's own Rust + WebGPU engine.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://rust4x4.com/",
+    "author": "@SamGCoder",
+    "postUrl": "https://x.com/SamGCoder/status/2121513178303811931",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 1740,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 31,
+    "postedAt": "Sat Nov 14 07:58:52 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "澳洲越野 4x4",
+      "description": "在澳洲丛林越野：泥地、涉溪、攀岩、差速锁和动态天气，跑在作者自研的 Rust + WebGPU 引擎上。"
+    },
+    "cover": "community/aussie-outback-4x4.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "midnight-grid",
+    "title": "Midnight Grid",
+    "description": "An open-world driving game from one prompt: race through the city, crash into traffic and get chased by the cops. Every car, building, texture and sound is generated in code.",
+    "genre": "racing",
+    "style": "3d",
+    "url": "https://mikenevermiss.github.io/midnight-grid/",
+    "author": "@mikenevermiss",
+    "postUrl": "https://x.com/mikenevermiss/status/2121900977959612500",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 4186,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 28,
+    "postedAt": "Sun Nov 15 09:39:50 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "午夜城市飙车",
+      "description": "开放世界城市驾驶：飙车、撞车、被警察追，车辆、建筑和音效全由代码生成。"
+    },
+    "cover": "community/midnight-grid.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "monster-math",
+    "title": "Monster Math",
+    "description": "A Pokémon-inspired K-5 math practice and tutoring game. Open source under MIT.",
+    "genre": "casual",
+    "style": "pixel",
+    "url": "https://monstermath.ai-created.com",
+    "author": "@AIandDesign",
+    "postUrl": "https://x.com/AIandDesign/status/2122108555356778615",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 1114,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 28,
+    "postedAt": "Sun Nov 15 23:24:41 +0000 2026",
+    "ipRisk": "玩法参照《宝可梦》收集对战，形象原创",
+    "embeddable": true,
+    "zh": {
+      "title": "怪兽数学",
+      "description": "收集小怪兽的小学数学练习游戏，答题对战，MIT 开源。"
+    },
+    "cover": "community/monster-math.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "hello-jello",
+    "title": "Hello Jello",
+    "description": "A cute jelly physics toy: click and drag to stretch and fling a bunch of wobbly jellies.",
+    "genre": "casual",
+    "style": "minimal",
+    "url": "https://jello.sixfingerpunch.com/",
+    "author": "@photonstorm",
+    "postUrl": "https://x.com/photonstorm/status/2122879821986627587",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 697,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 6,
+    "postedAt": "Wed Nov 18 02:29:25 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "果冻乐园",
+      "description": "点住果冻拖动、甩动，看一群软乎乎的果冻晃来晃去的物理小玩具。"
+    },
+    "cover": "community/hello-jello.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "ebb",
+    "title": "EBB",
+    "description": "A physics platformer where you play as water that melts, freezes and floats to solve puzzles. Entirely procedural, 190 KB, built in one hour.",
+    "genre": "platformer",
+    "style": "3d",
+    "url": "https://ebb.tesana.com",
+    "author": "@Rubzem",
+    "postUrl": "https://x.com/Rubzem/status/2124142554371502140",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 54133,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 694,
+    "postedAt": "Sat Nov 21 14:07:04 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "潮汐水滴",
+      "description": "扮演一团会融化、结冰、飘起来的水解谜闯关；全程序化生成，只有 190 KB。"
+    },
+    "cover": "community/ebb.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "turbo-stack",
+    "title": "Turbo Stack",
+    "description": "A racing game drawn with sprite stacking, where layers of pixel art are stacked so a car can be seen from any angle.",
+    "genre": "racing",
+    "style": "pixel",
+    "url": "https://turbo-stack-nine.vercel.app",
+    "author": "@blueemi99",
+    "postUrl": "https://x.com/blueemi99/status/2124207899501101247",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 2124,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 48,
+    "postedAt": "Sat Nov 21 18:26:43 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "像素叠叠赛车",
+      "description": "用一层层像素画叠出立体感的赛车游戏，赛车转到任何角度都能看。"
+    },
+    "cover": "community/turbo-stack.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "maple-run",
+    "title": "Maple Run",
+    "description": "A Subway Surfers-style runner through a maple-season railway; upload any character image and run as it.",
+    "genre": "casual",
+    "style": "3d",
+    "url": "https://maple-run-fable.vercel.app",
+    "author": "@nan_in_space",
+    "postUrl": "https://x.com/nan_in_space/status/2125041219244015900",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 953,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 14,
+    "postedAt": "Tue Nov 24 01:38:02 +0000 2026",
+    "ipRisk": "玩法类似《地铁跑酷》，角色与场景原创",
+    "embeddable": true,
+    "zh": {
+      "title": "枫叶跑酷",
+      "description": "在枫叶季的铁路上跑酷，可上传任意角色图片变成你的跑者。"
+    },
+    "cover": "community/maple-run.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "cratefall",
+    "title": "CRATEFALL",
+    "description": "A brand-new MMO that Fable 5.2 one-shot in about 18 hours with 70 subagents. Plays in the browser.",
+    "genre": "story",
+    "style": "voxel",
+    "url": "https://raynos.github.io/showcase-zone-clean-room/",
+    "author": "@Raynos",
+    "postUrl": "https://x.com/Raynos/status/2126017168613466409",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 331,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 5,
+    "postedAt": "Thu Nov 26 18:16:07 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "箱落",
+      "description": "AI 用约 18 小时、70 个子 Agent 一次做成的全新网页 MMO。"
+    },
+    "cover": "community/cratefall.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "save-the-world",
+    "title": "Save the World",
+    "description": "A 3D street game where Fable built the street, found the models and sounds, and recorded the trailer by playing it.",
+    "genre": "shooter",
+    "style": "3d",
+    "url": "https://save-the-world-fable.vercel.app/",
+    "author": "@global_techgirl",
+    "postUrl": "https://x.com/global_techgirl/status/2120246750459961453",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 4020,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 63,
+    "postedAt": "Tue Nov 10 20:06:32 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "拯救世界",
+      "description": "街道、3D 模型和音效都由 AI 制作或挑选，宣传片也是它自己玩着录的；电脑上玩最好。"
+    },
+    "cover": "community/save-the-world.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "palette-rider",
+    "title": "PaletteRider",
+    "description": "Ride a bicycle through cities from Klee's Castle and Sun and Van Gogh's Café Terrace at Night; the music was made by Fable 5.2 too.",
+    "genre": "casual",
+    "style": null,
+    "url": "https://aashishgtbit.github.io/PaletteRider/",
+    "author": "@Aashish_Tiwari_",
+    "postUrl": "https://x.com/Aashish_Tiwari_/status/2120963463610880150",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 498,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 10,
+    "postedAt": "Thu Nov 12 19:34:29 +0000 2026",
+    "ipRisk": "改编克利《城堡与太阳》、梵高《夜晚露天咖啡座》等名画（均已进入公有领域）",
+    "embeddable": true,
+    "zh": {
+      "title": "骑进名画",
+      "description": "骑自行车穿过克利、梵高等名画里的城市，音乐也由 AI 制作。"
+    },
+    "cover": "community/palette-rider.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "ramayana-sacred-fires",
+    "title": "Ramayana",
+    "description": "A third-person action-adventure as Rama: cross an open valley, protect the sages and find secrets.",
+    "genre": "story",
+    "style": "3d",
+    "url": "https://thaxnay.com/ramayana/",
+    "author": "@Thaxnay",
+    "postUrl": "https://x.com/Thaxnay/status/2124574054296219939",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 82111,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 980,
+    "postedAt": "Sun Nov 22 18:41:41 +0000 2026",
+    "ipRisk": "取材史诗《罗摩衍那》（已进入公有领域）",
+    "embeddable": true,
+    "zh": {
+      "title": "罗摩衍那：圣火",
+      "description": "扮演罗摩穿过山谷、守护修行的仙人、寻找隐藏彩蛋的第三人称动作冒险。"
+    },
+    "cover": "community/ramayana-sacred-fires.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
+  },
+  {
+    "id": "unwritten",
+    "title": "UNWRITTEN",
+    "description": "An ASCII open-world action game: something is deleting the world one word at a time, and you are the last Scribe who can write it back.",
+    "genre": "story",
+    "style": "ascii",
+    "url": "https://tetriss22.github.io/unwritten/",
+    "author": "@Tetriss112",
+    "postUrl": "https://x.com/Tetriss112/status/2125302656616849796",
+    "model": "Claude Fable 5.2",
+    "views": {
+      "value": 890,
+      "label": "X 浏览 · 2026-11-28"
+    },
+    "likes": 49,
+    "postedAt": "Tue Nov 24 18:56:54 +0000 2026",
+    "ipRisk": "无",
+    "embeddable": true,
+    "zh": {
+      "title": "未书之地",
+      "description": "字符画开放世界动作游戏：世界正被一个词一个词删掉，你是最后能把它写回来的抄写员。"
+    },
+    "cover": "community/unwritten.jpg",
+    "tags": [
+      "Fable 5.2"
+    ],
+    "source": "awesome-fable-5.2"
   }
 ]

@@ -1203,7 +1203,16 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "你是从 {host} 打开的 OpenGame。它可以直接用 OpenGame MCP 接着做，不用先装命令行版 Agent。",
     "Copy prompt for {host}": "复制给 {host} 的提示词",
     "Prompt copied. Paste it into {host} to continue.": "已复制提示词，粘贴到 {host} 里继续。",
-    "Could not copy the prompt": "无法复制提示词"
+    "Could not copy the prompt": "无法复制提示词",
+    "Claude Fable 5.2 spotlight": "Claude Fable 5.2 专题",
+    "New model · Claude Fable 5.2": "新模型 · Claude Fable 5.2",
+    "{count} hit games the community built with Fable 5.2. Play them, then make yours.": "{count} 款社区爆款游戏都是 Fable 5.2 做的。先玩一把，再做你自己的。",
+    "Make a game with Fable 5.2": "用 Fable 5.2 做游戏",
+    "Get Pro to use Fable 5.2": "开通 Pro，用 Fable 5.2 做游戏",
+    "Play {count} Fable games": "先玩 {count} 款 Fable 游戏",
+    "Included in your plan, billed by usage.": "你的套餐已包含，按用量计费。",
+    "Available on Pro and Max, billed by usage.": "Pro / Max 会员可用，按用量计费。",
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "用 Claude Fable 5.2 做一个精致、可直接试玩的 3D 网页游戏："
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2409,7 +2418,16 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "OpenGame は {host} から開かれました。そのまま OpenGame MCP で制作を続けられるので、先にコマンドライン版の Agent をインストールする必要はありません。",
     "Copy prompt for {host}": "{host} 用のプロンプトをコピー",
     "Prompt copied. Paste it into {host} to continue.": "プロンプトをコピーしました。{host} に貼り付けて続けてください。",
-    "Could not copy the prompt": "プロンプトをコピーできませんでした"
+    "Could not copy the prompt": "プロンプトをコピーできませんでした",
+    "Claude Fable 5.2 spotlight": "Claude Fable 5.2 特集",
+    "New model · Claude Fable 5.2": "新モデル · Claude Fable 5.2",
+    "{count} hit games the community built with Fable 5.2. Play them, then make yours.": "コミュニティが Fable 5.2 で作った人気ゲーム {count} 本。遊んだら、次はあなたの番。",
+    "Make a game with Fable 5.2": "Fable 5.2 でゲームを作る",
+    "Get Pro to use Fable 5.2": "Pro で Fable 5.2 を使う",
+    "Play {count} Fable games": "Fable ゲーム {count} 本を遊ぶ",
+    "Included in your plan, billed by usage.": "ご利用中のプランに含まれ、使用量に応じて課金されます。",
+    "Available on Pro and Max, billed by usage.": "Pro / Max で利用でき、使用量に応じて課金されます。",
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Claude Fable 5.2 で、完成度の高い遊べる 3D ブラウザゲームを作って："
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3615,7 +3633,16 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "{host}에서 OpenGame을 열었습니다. OpenGame MCP로 바로 이어서 만들 수 있으므로 명령줄 Agent를 먼저 설치할 필요가 없습니다.",
     "Copy prompt for {host}": "{host}용 프롬프트 복사",
     "Prompt copied. Paste it into {host} to continue.": "프롬프트를 복사했습니다. {host}에 붙여 넣어 계속하세요.",
-    "Could not copy the prompt": "프롬프트를 복사할 수 없습니다"
+    "Could not copy the prompt": "프롬프트를 복사할 수 없습니다",
+    "Claude Fable 5.2 spotlight": "Claude Fable 5.2 특집",
+    "New model · Claude Fable 5.2": "새 모델 · Claude Fable 5.2",
+    "{count} hit games the community built with Fable 5.2. Play them, then make yours.": "커뮤니티가 Fable 5.2로 만든 인기 게임 {count}개. 플레이해 보고 내 게임도 만들어 보세요.",
+    "Make a game with Fable 5.2": "Fable 5.2로 게임 만들기",
+    "Get Pro to use Fable 5.2": "Pro로 Fable 5.2 사용하기",
+    "Play {count} Fable games": "Fable 게임 {count}개 플레이",
+    "Included in your plan, billed by usage.": "현재 요금제에 포함되며 사용량에 따라 과금됩니다.",
+    "Available on Pro and Max, billed by usage.": "Pro / Max에서 사용 가능하며 사용량에 따라 과금됩니다.",
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Claude Fable 5.2로 완성도 높은 플레이 가능한 3D 브라우저 게임 만들기: "
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -4824,7 +4851,16 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Du hast OpenGame aus {host} geöffnet. Dort kann es mit dem OpenGame MCP weitergehen, du musst also nicht zuerst einen Kommandozeilen-Agent installieren.",
     "Copy prompt for {host}": "Prompt für {host} kopieren",
     "Prompt copied. Paste it into {host} to continue.": "Prompt kopiert. Füge ihn in {host} ein, um weiterzumachen.",
-    "Could not copy the prompt": "Prompt konnte nicht kopiert werden"
+    "Could not copy the prompt": "Prompt konnte nicht kopiert werden",
+    "Claude Fable 5.2 spotlight": "Claude Fable 5.2 im Fokus",
+    "New model · Claude Fable 5.2": "Neues Modell · Claude Fable 5.2",
+    "{count} hit games the community built with Fable 5.2. Play them, then make yours.": "{count} Hit-Spiele, die die Community mit Fable 5.2 gebaut hat. Spiel sie – und bau dann dein eigenes.",
+    "Make a game with Fable 5.2": "Mit Fable 5.2 ein Spiel bauen",
+    "Get Pro to use Fable 5.2": "Pro holen und Fable 5.2 nutzen",
+    "Play {count} Fable games": "{count} Fable-Spiele spielen",
+    "Included in your plan, billed by usage.": "In deinem Tarif enthalten, Abrechnung nach Nutzung.",
+    "Available on Pro and Max, billed by usage.": "Verfügbar in Pro und Max, Abrechnung nach Nutzung.",
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Bau mit Claude Fable 5.2 ein ausgefeiltes, spielbares 3D-Browserspiel: "
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6033,7 +6069,16 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Vous avez ouvert OpenGame depuis {host}. Il peut continuer avec le MCP OpenGame : inutile d'installer d'abord un Agent en ligne de commande.",
     "Copy prompt for {host}": "Copier le prompt pour {host}",
     "Prompt copied. Paste it into {host} to continue.": "Prompt copié. Collez-le dans {host} pour continuer.",
-    "Could not copy the prompt": "Impossible de copier le prompt"
+    "Could not copy the prompt": "Impossible de copier le prompt",
+    "Claude Fable 5.2 spotlight": "Zoom sur Claude Fable 5.2",
+    "New model · Claude Fable 5.2": "Nouveau modèle · Claude Fable 5.2",
+    "{count} hit games the community built with Fable 5.2. Play them, then make yours.": "{count} jeux à succès créés par la communauté avec Fable 5.2. Jouez-y, puis créez le vôtre.",
+    "Make a game with Fable 5.2": "Créer un jeu avec Fable 5.2",
+    "Get Pro to use Fable 5.2": "Passer à Pro pour utiliser Fable 5.2",
+    "Play {count} Fable games": "Jouer à {count} jeux Fable",
+    "Included in your plan, billed by usage.": "Inclus dans votre forfait, facturé à l’usage.",
+    "Available on Pro and Max, billed by usage.": "Disponible avec Pro et Max, facturé à l’usage.",
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Crée avec Claude Fable 5.2 un jeu 3D soigné et jouable dans le navigateur : "
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7244,7 +7289,16 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Вы открыли OpenGame из {host}. Там можно продолжить через OpenGame MCP, поэтому сначала устанавливать Agent для командной строки не нужно.",
     "Copy prompt for {host}": "Скопировать запрос для {host}",
     "Prompt copied. Paste it into {host} to continue.": "Запрос скопирован. Вставьте его в {host}, чтобы продолжить.",
-    "Could not copy the prompt": "Не удалось скопировать запрос"
+    "Could not copy the prompt": "Не удалось скопировать запрос",
+    "Claude Fable 5.2 spotlight": "Claude Fable 5.2 в фокусе",
+    "New model · Claude Fable 5.2": "Новая модель · Claude Fable 5.2",
+    "{count} hit games the community built with Fable 5.2. Play them, then make yours.": "{count} популярных игр, созданных сообществом на Fable 5.2. Сыграйте — и сделайте свою.",
+    "Make a game with Fable 5.2": "Сделать игру на Fable 5.2",
+    "Get Pro to use Fable 5.2": "Оформить Pro и работать с Fable 5.2",
+    "Play {count} Fable games": "Сыграть в {count} игр на Fable",
+    "Included in your plan, billed by usage.": "Входит в ваш тариф, оплата по использованию.",
+    "Available on Pro and Max, billed by usage.": "Доступно в Pro и Max, оплата по использованию.",
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Сделай на Claude Fable 5.2 проработанную играбельную 3D-игру для браузера: "
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8453,7 +8507,16 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Abriste OpenGame desde {host}. Puede seguir creando con el MCP de OpenGame, así que no necesitas instalar primero un Agent de línea de comandos.",
     "Copy prompt for {host}": "Copiar prompt para {host}",
     "Prompt copied. Paste it into {host} to continue.": "Prompt copiado. Pégalo en {host} para continuar.",
-    "Could not copy the prompt": "No se pudo copiar el prompt"
+    "Could not copy the prompt": "No se pudo copiar el prompt",
+    "Claude Fable 5.2 spotlight": "Especial Claude Fable 5.2",
+    "New model · Claude Fable 5.2": "Nuevo modelo · Claude Fable 5.2",
+    "{count} hit games the community built with Fable 5.2. Play them, then make yours.": "{count} juegos de éxito que la comunidad creó con Fable 5.2. Juégalos y luego crea el tuyo.",
+    "Make a game with Fable 5.2": "Crear un juego con Fable 5.2",
+    "Get Pro to use Fable 5.2": "Hazte Pro para usar Fable 5.2",
+    "Play {count} Fable games": "Jugar {count} juegos Fable",
+    "Included in your plan, billed by usage.": "Incluido en tu plan, se cobra por uso.",
+    "Available on Pro and Max, billed by usage.": "Disponible en Pro y Max, se cobra por uso.",
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Usa Claude Fable 5.2 para crear un juego 3D pulido y jugable en el navegador: "
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -9662,7 +9725,16 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Você abriu o OpenGame pelo {host}. Ele pode continuar criando com o MCP do OpenGame, então não é preciso instalar antes um Agent de linha de comando.",
     "Copy prompt for {host}": "Copiar prompt para o {host}",
     "Prompt copied. Paste it into {host} to continue.": "Prompt copiado. Cole no {host} para continuar.",
-    "Could not copy the prompt": "Não foi possível copiar o prompt"
+    "Could not copy the prompt": "Não foi possível copiar o prompt",
+    "Claude Fable 5.2 spotlight": "Especial Claude Fable 5.2",
+    "New model · Claude Fable 5.2": "Novo modelo · Claude Fable 5.2",
+    "{count} hit games the community built with Fable 5.2. Play them, then make yours.": "{count} jogos de sucesso que a comunidade criou com Fable 5.2. Jogue e depois crie o seu.",
+    "Make a game with Fable 5.2": "Criar um jogo com Fable 5.2",
+    "Get Pro to use Fable 5.2": "Assine o Pro para usar o Fable 5.2",
+    "Play {count} Fable games": "Jogar {count} jogos Fable",
+    "Included in your plan, billed by usage.": "Incluído no seu plano, cobrado por uso.",
+    "Available on Pro and Max, billed by usage.": "Disponível no Pro e no Max, cobrado por uso.",
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Use o Claude Fable 5.2 para criar um jogo 3D caprichado e jogável no navegador: "
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -10871,7 +10943,16 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "Hai aperto OpenGame da {host}. Può continuare con l'MCP di OpenGame, quindi non serve installare prima un Agent da riga di comando.",
     "Copy prompt for {host}": "Copia il prompt per {host}",
     "Prompt copied. Paste it into {host} to continue.": "Prompt copiato. Incollalo in {host} per continuare.",
-    "Could not copy the prompt": "Impossibile copiare il prompt"
+    "Could not copy the prompt": "Impossibile copiare il prompt",
+    "Claude Fable 5.2 spotlight": "Speciale Claude Fable 5.2",
+    "New model · Claude Fable 5.2": "Nuovo modello · Claude Fable 5.2",
+    "{count} hit games the community built with Fable 5.2. Play them, then make yours.": "{count} giochi di successo creati dalla community con Fable 5.2. Giocali, poi crea il tuo.",
+    "Make a game with Fable 5.2": "Crea un gioco con Fable 5.2",
+    "Get Pro to use Fable 5.2": "Passa a Pro per usare Fable 5.2",
+    "Play {count} Fable games": "Gioca a {count} giochi Fable",
+    "Included in your plan, billed by usage.": "Incluso nel tuo piano, addebitato a consumo.",
+    "Available on Pro and Max, billed by usage.": "Disponibile con Pro e Max, addebitato a consumo.",
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Usa Claude Fable 5.2 per creare un gioco 3D curato e giocabile nel browser: "
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12077,6 +12158,15 @@
     "You opened OpenGame from {host}. It can keep building with the OpenGame MCP, so you do not need to install a command-line Agent first.": "OpenGame'i {host} üzerinden açtınız. OpenGame MCP ile yapmaya devam edebilir; önce komut satırı Agent'ı kurmanız gerekmez.",
     "Copy prompt for {host}": "{host} için istemi kopyala",
     "Prompt copied. Paste it into {host} to continue.": "İstem kopyalandı. Devam etmek için {host} içine yapıştırın.",
-    "Could not copy the prompt": "İstem kopyalanamadı"
+    "Could not copy the prompt": "İstem kopyalanamadı",
+    "Claude Fable 5.2 spotlight": "Claude Fable 5.2 özel",
+    "New model · Claude Fable 5.2": "Yeni model · Claude Fable 5.2",
+    "{count} hit games the community built with Fable 5.2. Play them, then make yours.": "Topluluğun Fable 5.2 ile yaptığı {count} sevilen oyun. Oyna, sonra kendininkini yap.",
+    "Make a game with Fable 5.2": "Fable 5.2 ile oyun yap",
+    "Get Pro to use Fable 5.2": "Fable 5.2 için Pro'ya geç",
+    "Play {count} Fable games": "{count} Fable oyununu oyna",
+    "Included in your plan, billed by usage.": "Planına dahil, kullanıma göre ücretlendirilir.",
+    "Available on Pro and Max, billed by usage.": "Pro ve Max'te kullanılabilir, kullanıma göre ücretlendirilir.",
+    "Use Claude Fable 5.2 to build a polished, playable 3D browser game: ": "Claude Fable 5.2 ile özenli, oynanabilir bir 3D tarayıcı oyunu yap: "
   }
 }
