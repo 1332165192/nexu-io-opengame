@@ -14,6 +14,27 @@ import {
   type SuperAgentUsage,
 } from '../shared/super-agent.ts';
 import { adoptAgentProcess, agentInvocation } from './agent-discovery.ts';
+import { superAgentError, type SuperAgentFailedStage } from '../tracking/tool-fields.ts';
+
+const STALE_ACP_SESSION_RE = /(?:thread|session|conversation|rollout).*(?:not found|missing|does not exist|expired|invalid|unknown)|(?:no conversation found|no session found|could not resume|failed to resume|cannot resume|could not load|failed to load|cannot load|unknown session|session expired)/i;
+
+function isStaleAcpSessionError(error: unknown): boolean {
+  const category = superAgentError(error);
+  if (
+    category === 'ABORTED'
+    || category === 'TIMEOUT'
+    || category === 'AUTH_ERROR'
+    || category === 'RATE_LIMITED'
+    || category === 'NETWORK_ERROR'
+    || category === 'MODEL_ERROR'
+    || category === 'PROCESS_EXITED'
+    || category === 'SPAWN_FAILED'
+  ) {
+    return false;
+  }
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return STALE_ACP_SESSION_RE.test(message);
+}
 
 export class AcpBootstrapError extends Error {
   constructor(message: string) {
@@ -24,6 +45,9 @@ export class AcpBootstrapError extends Error {
 
 export type ProviderAdapterCallbacks = {
   onThreadId: (threadId: string) => Promise<void> | void;
+  onModelResolved?: (modelId: string) => Promise<void> | void;
+  onStage?: (stage: SuperAgentFailedStage) => Promise<void> | void;
+  onStaleResume?: () => Promise<void> | void;
   onStatus: (
     phase: SuperAgentTurnActivity['phase'],
     label?: string,
@@ -357,6 +381,7 @@ async function runSingleAcpAttempt(
   opts: AcpAdapterOptions,
 ): Promise<void> {
   opts.signal.throwIfAborted();
+  await opts.callbacks.onStage?.('spawn');
   const command = await agentInvocation(bin, args, { allowShell: true });
   const { callbacks, cwd, mcpServers, model, reasoning, threadId, permissionMode, instructions, prompt, signal } = opts;
 
@@ -787,6 +812,7 @@ async function runSingleAcpAttempt(
     });
 
     void (async () => {
+      await callbacks.onStage?.('initialize');
       await callbacks.onStatus('connecting', opts.agentDef.label);
       const initResult = await request('initialize', {
         protocolVersion: 1,
@@ -796,15 +822,18 @@ async function runSingleAcpAttempt(
       const caps = initResult?.agentCapabilities ?? {};
       const canLoad = Boolean(caps.loadSession || caps.load_session || caps.sessionCapabilities?.load || caps.sessionCapabilities?.resume);
 
+      await callbacks.onStage?.('session');
       let sessionResult: any;
+      let staleLoadRecovered = false;
       if (threadId && canLoad) {
         replaySuppress = true;
         try {
           const loadMethod = caps.sessionCapabilities?.resume ? 'session/resume' : 'session/load';
           sessionResult = await request(loadMethod, { sessionId: threadId, cwd, mcpServers }, 30_000);
           acpSessionId = threadId;
-        } catch {
+        } catch (loadError) {
           acpSessionId = null;
+          staleLoadRecovered = isStaleAcpSessionError(loadError);
         } finally {
           replaySuppress = false;
         }
@@ -815,6 +844,9 @@ async function runSingleAcpAttempt(
         sessionResult = await request('session/new', { cwd, mcpServers }, 45_000);
         acpSessionId = String(sessionResult?.sessionId || '');
         if (!acpSessionId) throw new Error(`${opts.agentDef.label} ACP did not return a sessionId`);
+        if (staleLoadRecovered) {
+          await callbacks.onStaleResume?.();
+        }
         await callbacks.onThreadId(acpSessionId);
       }
 
@@ -844,7 +876,16 @@ async function runSingleAcpAttempt(
           activeConfigOptions = modelSetRes.configOptions;
         }
       }
-      const { thoughtOpt } = pickConfigValues(activeConfigOptions);
+      const { modelOpt: finalModelOpt, thoughtOpt } = pickConfigValues(activeConfigOptions);
+      const resolvedModel =
+        (typeof finalModelOpt?.currentValue === 'string' && finalModelOpt.currentValue.trim())
+        || (typeof sessionResult?.models?.currentModelId === 'string' && sessionResult.models.currentModelId.trim())
+        || (typeof sessionResult?.model === 'string' && sessionResult.model.trim())
+        || (typeof sessionResult?.modelId === 'string' && sessionResult.modelId.trim())
+        || undefined;
+      if (resolvedModel && resolvedModel !== 'default') {
+        await callbacks.onModelResolved?.(resolvedModel);
+      }
       const finalResolved = resolveAcpModelAndEffort(model, reasoning, activeConfigOptions);
       const effortToApply = finalResolved.effortValue ?? initialResolved.effortValue;
       if (effortToApply && thoughtOpt?.id) {
@@ -856,6 +897,7 @@ async function runSingleAcpAttempt(
       }
 
       promptStarted = true;
+      await callbacks.onStage?.('turn');
       await callbacks.onStatus('thinking');
       const fullText = isFreshSession && instructions
         ? `${instructions}\n\n${prompt}`
@@ -882,6 +924,7 @@ async function runSingleAcpAttempt(
       if (stopReason === 'max_tokens' || stopReason === 'max_turn_requests') {
         throw new Error('Agent reached its turn limit before finishing. Click Continue to keep going.');
       }
+      await callbacks.onStage?.('finalize');
       succeed();
     })().catch(err => {
       if (!promptStarted && err instanceof Error) {
@@ -952,7 +995,9 @@ export async function runAgyPrintStreamAdapter(opts: {
     `-p=${fullPrompt}`,
   ];
 
+  await opts.callbacks.onStage?.('spawn');
   const command = await agentInvocation(opts.bin, args, { allowShell: true });
+  await opts.callbacks.onStage?.('initialize');
   await opts.callbacks.onStatus('connecting', 'Antigravity');
   await new Promise<void>((resolve, reject) => {
     const child = adoptAgentProcess(spawn(command.bin, command.args, {
@@ -983,6 +1028,10 @@ export async function runAgyPrintStreamAdapter(opts: {
     const processLine = async (ev: any) => {
       if (!ev || typeof ev !== 'object') return;
       if (ev.event === 'init' && typeof ev.conversation_id === 'string') {
+        if (typeof ev.model === 'string' && ev.model.trim() && ev.model.trim() !== 'default') {
+          await opts.callbacks.onModelResolved?.(ev.model.trim());
+        }
+        await opts.callbacks.onStage?.('turn');
         await opts.callbacks.onThreadId(ev.conversation_id);
         await opts.callbacks.onStatus('thinking');
         return;
@@ -1129,8 +1178,10 @@ export async function runPiRpcAdapter(opts: {
     ...(opts.model && opts.model !== 'default' ? ['--model', opts.model] : []),
     ...(opts.reasoning && opts.reasoning !== 'default' ? ['--thinking', opts.reasoning] : []),
   ];
+  await opts.callbacks.onStage?.('spawn');
   const command = await agentInvocation(opts.bin, args, { allowShell: true });
 
+  await opts.callbacks.onStage?.('turn');
   await opts.callbacks.onStatus('connecting', 'Pi');
   await new Promise<void>((resolve, reject) => {
     const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd: opts.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
@@ -1261,7 +1312,9 @@ export async function runCliFallbackAdapter(opts: {
     args.push('--yes-always', '--no-auto-commits', '--no-pretty', '--message', fullPrompt);
   }
 
+  await opts.callbacks.onStage?.('spawn');
   const command = await agentInvocation(opts.bin, args, { allowShell: true });
+  await opts.callbacks.onStage?.('turn');
   await opts.callbacks.onStatus('connecting', opts.agentDef?.label || 'Agent');
   const msgId = randomUUID();
 

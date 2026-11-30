@@ -120,6 +120,10 @@ export const superAgentErrorCodes = [
   'TURN_FAILED',
 ] as const;
 export type SuperAgentErrorCode = typeof superAgentErrorCodes[number];
+export const superAgentFailedStages = [
+  'resolve', 'spawn', 'initialize', 'session', 'turn', 'finalize',
+] as const;
+export type SuperAgentFailedStage = typeof superAgentFailedStages[number];
 
 export const superAgentErrorDomains = [
   'client', 'user_env', 'external_upstream', 'user_cancelled', 'unknown',
