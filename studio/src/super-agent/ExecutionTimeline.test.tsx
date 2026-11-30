@@ -226,6 +226,60 @@ describe('ExecutionTimeline inline action cards', () => {
 });
 
 describe('ExecutionTimeline creator-first progressive disclosure', () => {
+  it.each(['taptap-store-images', 'taptap-game/OpenDesign preview'])(
+    'shows only the four final TapTap image cards from %s',
+    async directory => {
+      const chat = chatWithCards([]);
+      chat.intent = 'game';
+      const inputs = [
+        ['/work/reference.png', 'Source screenshot'],
+        ['/work/background.png', 'Generated background'],
+        [`/work/${directory}/screenshot-3.png`, 'Gameplay 3'],
+        [`/work/${directory}/promo-1920x1080.jpg`, 'Store main image'],
+        [`/work/${directory}/screenshot-1.png`, 'Gameplay 1'],
+        [`/work/${directory}/overview.jpg`, 'Collage'],
+        [`/work/${directory}/screenshot-2.jpg`, 'Gameplay 2'],
+      ];
+      for (const [index, [sourcePath, title]] of inputs.entries()) {
+        const id = `asset:${index}`;
+        const createdAt = chat.createdAt + index + 1;
+        chat.artifacts.push({
+          id, kind: 'asset-image', title, url: `/assets/${index}.png`, createdAt, updatedAt: createdAt,
+          ...(title === 'Collage' ? { assetPresentationAt: createdAt, presentedAt: createdAt } : {}),
+        });
+        chat.messages.splice(-1, 0, {
+          id: `tool:${index}`, role: 'tool', text: title, createdAt,
+          toolEvent: {
+            callId: String(index), tool: 'openmotion_assets_use', label: title, status: 'completed',
+            inputPreview: JSON.stringify({ action: 'import', sourcePath }), artifactId: id, startedAt: createdAt,
+          },
+        });
+      }
+      chat.messages.splice(-1, 0, {
+        id: 'presentation:asset:5', role: 'assistant', text: '',
+        artifactIds: ['asset:5'], createdAt: chat.createdAt + 9,
+      });
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+      await act(async () => {
+        root!.render(
+          <I18nProvider initialLocale="en">
+            <ExecutionTimeline chat={chat} busy={false} sending={false} engineLabel="Codex"
+              onOpenArtifactId={vi.fn()} onPreviewAttachment={vi.fn()} onCopyText={vi.fn()} onApprove={vi.fn()}
+            />
+          </I18nProvider>,
+        );
+      });
+      const cards = [...container.querySelectorAll('.om-sa-deliverable-card[data-kind="asset-image"]')];
+      expect(cards).toHaveLength(4);
+      ['Gameplay 1', 'Gameplay 2', 'Gameplay 3', 'Store main image'].forEach((title, index) => {
+        expect(cards[index].textContent).toContain(title);
+      });
+      expect(container.querySelector('.om-sa-presented-assets')).toBeNull();
+    },
+  );
+
   it('collapses noisy startup prep traces into a calm L1 digest while running and groups/sanitizes them on expand', async () => {
     const now = Date.now();
     const guideSections = ['start', 'craft', 'controls', 'lookup', 'flow', 'playable', 'gates', 'genres', 'brief', 'audio', 'style', 'review'];
