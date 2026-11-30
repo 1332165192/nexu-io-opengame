@@ -468,6 +468,27 @@ describe('gamePublishStore', () => {
     await settle();
   });
 
+  it('starts a conversation that holds the game when TapTap is chosen from a standalone preview', async () => {
+    const artifact = { id: input.artifactId, kind: 'game-project' as const, title: 'Coin Jar', projectId: input.gameId };
+    gamePublishActions.open({ ...input, chatId: null, artifact });
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    expect(handoff).toHaveBeenCalledTimes(1);
+    expect(handoff).toHaveBeenCalledWith(expect.objectContaining({
+      newChat: true,
+      autoSend: true,
+      initialArtifact: expect.objectContaining({ id: input.artifactId, kind: 'game-project', projectId: input.gameId }),
+      title: input.gameTitle,
+    }));
+    expect((handoff.mock.calls[0][0] as { existingChatId?: string }).existingChatId).toBeUndefined();
+
+    // Opened again from the new conversation, the next handoff goes to that conversation without creating another.
+    gamePublishActions.open({ ...input, chatId: 'chat-new' });
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    expect(handoff.mock.calls[1][0]).toMatchObject({ existingChatId: 'chat-new', newChat: false });
+    expect((handoff.mock.calls[1][0] as { initialArtifact?: unknown }).initialArtifact).toBeUndefined();
+    await settle();
+  });
+
   it('silently adapts blocking package errors in the background and rebuilds cleanly without touching the user chat', async () => {
     let fixed = false;
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
