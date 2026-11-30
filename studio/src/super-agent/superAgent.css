@@ -9067,17 +9067,14 @@
   width: 44px;
   height: 44px;
   border-radius: var(--motion-radius-md);
-  background: color-mix(in srgb, var(--creation-color, var(--motion-accent)) 13%, var(--motion-bg));
   color: var(--creation-color, var(--motion-accent));
   flex-shrink: 0;
   overflow: hidden;
   transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.om-sa-deliverable-icon[data-checkerboard] {
-  background-color: var(--motion-panel);
-  background-image: repeating-conic-gradient(var(--motion-inset) 0% 25%, var(--motion-panel) 0% 50%);
-  background-size: 10px 10px;
+.om-sa-deliverable-icon:not(.motion-color-checkerboard) {
+  background: color-mix(in srgb, var(--creation-color, var(--motion-accent)) 13%, var(--motion-bg));
 }
 
 .om-sa-deliverable-card[data-playing] .om-sa-deliverable-icon {
@@ -9575,9 +9572,6 @@
   margin: auto;
   border-radius: var(--motion-radius-md);
   overflow: hidden;
-  background-color: var(--motion-panel);
-  background-image: repeating-conic-gradient(var(--motion-inset) 0% 25%, var(--motion-panel) 0% 50%);
-  background-size: 16px 16px;
 }
 
 .om-sa-lightbox-img {

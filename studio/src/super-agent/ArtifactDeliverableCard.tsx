@@ -539,11 +539,10 @@ export function ArtifactDeliverableCard({
 
   const coverVisual = (
     <span
-      className="om-sa-deliverable-icon"
+      className={thumbUrl && artifact.kind === 'asset-image' ? 'om-sa-deliverable-icon motion-color-checkerboard' : 'om-sa-deliverable-icon'}
       data-tone={meta.tone}
       data-wide={isWideThumb || undefined}
       data-portrait={isPortraitCover || undefined}
-      data-checkerboard={Boolean(thumbUrl && artifact.kind === 'asset-image') || undefined}
       aria-hidden="true"
     >
       {thumbUrl ? (

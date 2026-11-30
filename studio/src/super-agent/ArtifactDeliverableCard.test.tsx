@@ -712,4 +712,67 @@ describe('ArtifactDeliverableCard', () => {
     act(() => root.unmount());
     container.remove();
   });
+
+  it('preserves newly mounted video source when switching video to video or retrying a failed video in the lightbox', async () => {
+    const onOpenArtifactId = vi.fn();
+    const videoA: SuperAgentArtifact = {
+      id: 'asset:vid-a',
+      kind: 'asset-video',
+      title: 'Clip A',
+      assetId: 'vid-a',
+      versionId: 'v-1',
+      url: '/motion-api/assets/vid-a/versions/v-1/media',
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const videoB: SuperAgentArtifact = {
+      id: 'asset:vid-b',
+      kind: 'asset-video',
+      title: 'Clip B',
+      assetId: 'vid-b',
+      versionId: 'v-1',
+      url: '/motion-api/assets/vid-b/versions/v-1/media',
+      createdAt: 3,
+      updatedAt: 4,
+    };
+
+    const { container, root } = renderCard(videoA, {
+      previewGallery: [videoA, videoB],
+      onOpenArtifactId,
+    });
+    await flush();
+
+    const playBtn = container.querySelector<HTMLButtonElement>('.om-sa-deliverable-btn[data-primary]')!;
+    await act(async () => playBtn.click());
+    await flush();
+
+    const popup = document.querySelector<HTMLElement>('.om-sa-lightbox-popup')!;
+    const firstVideo = popup.querySelector<HTMLVideoElement>('.om-sa-lightbox-video')!;
+    expect(firstVideo.getAttribute('src')).toContain('/motion-api/assets/vid-a/versions/v-1/media');
+
+    // Switch directly from video A to video B: old video releases without stripping the new video src
+    const nextBtn = popup.querySelector<HTMLButtonElement>('button[aria-label="Next preview"]')!;
+    await act(async () => nextBtn.click());
+    await flush();
+
+    const secondVideo = popup.querySelector<HTMLVideoElement>('.om-sa-lightbox-video')!;
+    expect(secondVideo).not.toBe(firstVideo);
+    expect(secondVideo.getAttribute('src')).toContain('/motion-api/assets/vid-b/versions/v-1/media');
+
+    // Trigger video load error and click Retry: retried video keeps its src intact
+    await act(async () => {
+      secondVideo.dispatchEvent(new Event('error'));
+    });
+    expect(popup.querySelector('.om-sa-lightbox-error')?.textContent).toContain('Could not load video preview');
+    const retryBtn = popup.querySelector<HTMLButtonElement>('.om-sa-lightbox-error button')!;
+    await act(async () => retryBtn.click());
+    await flush();
+
+    const retriedVideo = popup.querySelector<HTMLVideoElement>('.om-sa-lightbox-video')!;
+    expect(retriedVideo.getAttribute('src')).toContain('/motion-api/assets/vid-b/versions/v-1/media');
+    expect(onOpenArtifactId).not.toHaveBeenCalled();
+
+    act(() => root.unmount());
+    container.remove();
+  });
 });

@@ -11,6 +11,7 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from 'react';
+import { assetMediaUrl } from '../../../shared/asset-library';
 import type { SuperAgentArtifact } from '../../../shared/super-agent';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -29,11 +30,14 @@ export function normalizeMediaUrl(raw?: string | null): string | null {
 }
 
 export function resolveArtifactMediaUrl(artifact: SuperAgentArtifact): string | null {
+  const libraryFallback = artifact.assetId && artifact.versionId
+    ? assetMediaUrl(artifact.assetId, artifact.versionId)
+    : null;
   if (artifact.kind === 'asset-image') {
-    return normalizeMediaUrl(artifact.previewUrl || artifact.url);
+    return normalizeMediaUrl(artifact.previewUrl || artifact.url || libraryFallback);
   }
   if (artifact.kind === 'asset-video' || artifact.kind === 'asset-audio') {
-    return normalizeMediaUrl(artifact.url || artifact.downloadUrl);
+    return normalizeMediaUrl(artifact.url || artifact.downloadUrl || libraryFallback);
   }
   return null;
 }
@@ -111,7 +115,7 @@ export function useInlineAudioPlayer(options: {
     window.addEventListener(INLINE_AUDIO_EVENT, onOtherPlay);
     return () => {
       window.removeEventListener(INLINE_AUDIO_EVENT, onOtherPlay);
-      releaseMediaElement(audioRef.current ?? el);
+      releaseMediaElement(el);
     };
   }, [artifactId, enabled]);
 
@@ -268,8 +272,8 @@ export function MediaPreviewLightbox({
       releaseMediaElement(video);
       return;
     }
-    return () => releaseMediaElement(videoRef.current ?? video);
-  }, [open, isVideo, mediaUrl, retrySeq]);
+    return () => releaseMediaElement(video);
+  }, [open, isVideo, activeItem.id, mediaUrl, retrySeq]);
 
   const stepIndex = useCallback((delta: number) => {
     if (items.length <= 1) return;
@@ -477,7 +481,7 @@ export function MediaPreviewLightbox({
                 )}
               </div>
             ) : isImage ? (
-              <div className="om-sa-lightbox-image-frame">
+              <div className="om-sa-lightbox-image-frame motion-color-checkerboard">
                 <img
                   key={`${activeItem.id}:${retrySeq}`}
                   className="om-sa-lightbox-img"
