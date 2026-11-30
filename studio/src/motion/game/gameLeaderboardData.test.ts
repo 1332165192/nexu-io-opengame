@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { bundledGames, communityGames, communityPostViews } from './gameCatalog';
-import { buildGameLeaderboards, LEADERBOARD_IP_EXCLUDED, LEADERBOARD_SIZE, leaderboardIds } from './gameLeaderboardData';
+import { buildGameLeaderboards, LEADERBOARD_IP_EXCLUDED, LEADERBOARD_SIZE, leaderboardAuthor, leaderboardIds } from './gameLeaderboardData';
 
 const all = [...communityGames, ...bundledGames];
 const boards = buildGameLeaderboards(all);
@@ -14,8 +14,8 @@ it('builds every leaderboard dimension with at most ten consecutive ranks', () =
   }
 });
 
-it('marks boards without real data as mock and keeps real boards live', () => {
-  expect(Object.fromEntries(boards.map(item => [item.id, item.data]))).toEqual({ new: 'live', social: 'live', origin_earn: 'mock', hot: 'mock', remix: 'mock' });
+it('marks boards without real data as mock, real boards live and the monetize list curated', () => {
+  expect(Object.fromEntries(boards.map(item => [item.id, item.data]))).toEqual({ monetize: 'curated', new: 'live', social: 'live', origin_earn: 'mock', hot: 'mock', remix: 'mock' });
 });
 
 it('ranks the social board by views on the original post, never by likes', () => {
@@ -43,4 +43,23 @@ it('keeps games that imitate commercial IP off every board', () => {
   for (const item of buildGameLeaderboards([...excluded, ...all])) {
     expect(item.entries.some(entry => LEADERBOARD_IP_EXCLUDED.has(entry.game.id))).toBe(false);
   }
+});
+
+it('lists only portrait money-making templates on the WeChat Mini Game board', () => {
+  const entries = board('monetize').entries;
+  expect(entries.length).toBe(LEADERBOARD_SIZE);
+  for (const entry of entries) {
+    expect(entry.game.orientation).toBe('portrait');
+    expect(entry.game.external).toBeFalsy();
+    expect(entry.metric).toEqual({ value: entry.game.genre, unit: 'genre' });
+  }
+});
+
+it('uses the real creator for community games and marks template creators as sample handles', () => {
+  const community = communityGames[0];
+  expect(leaderboardAuthor(community)).toEqual({ handle: community.external!.author, mock: false });
+  const template = bundledGames[0];
+  const first = leaderboardAuthor(template);
+  expect(first.mock).toBe(true);
+  expect(leaderboardAuthor(template)).toEqual(first);
 });

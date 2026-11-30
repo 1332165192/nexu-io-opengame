@@ -1211,6 +1211,7 @@ export function ModeResourceShowcase({
         const topEarningCount = publishedGameTemplates.filter(isTopEarningGame).length;
         const portraitCount = publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
+          { id: 'leaderboard', label: 'Leaderboards' },
           { id: 'all', label: 'All games', count: publishedGameTemplates.length },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
           ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
@@ -1270,7 +1271,7 @@ export function ModeResourceShowcase({
   // Reset active tab when switching mode.
   useEffect(() => {
     if (mode.id !== 'design' && !isVideoMode) {
-      setActiveFilter(filters[0]?.id ?? 'all');
+      setActiveFilter(mode.id === 'game' ? 'all' : filters[0]?.id ?? 'all');
     }
     setActiveSkillCategory('all');
     setDesignQuery('');
@@ -1510,7 +1511,7 @@ export function ModeResourceShowcase({
   const showGameCards = mode.id === 'game' && activeFilter !== 'brand-kit';
 
   const filteredGames = useMemo<GameCard[]>(() => {
-    if (!showGameCards) return [];
+    if (!showGameCards || activeFilter === 'leaderboard') return [];
     const needle = gameQuery.trim();
     const base = activeFilter === 'mine'
       ? myGames
@@ -1961,10 +1962,6 @@ export function ModeResourceShowcase({
         )}
       </div>
 
-      {mode.id === 'game' && gameCatalogSettled && (
-        <GameLeaderboards games={gameCatalog} getTitle={game => localizedGameTitle(game, locale)} onOpen={playShowcaseGame} />
-      )}
-
       {mode.id !== 'coding' && (
       <section ref={showcaseSectionRef} className="om-sa-showcase-panel" aria-labelledby={templateHeadingId}>
         <h3 id={templateHeadingId} className="om-sa-showcase-heading">{t('Discover templates')}</h3>
@@ -1985,7 +1982,7 @@ export function ModeResourceShowcase({
                 role="tab"
                 aria-selected={activeFilter === id}
                 data-active={activeFilter === id || undefined}
-                data-featured={id === 'top-earning' || undefined}
+                data-featured={id === 'top-earning' || id === 'leaderboard' || undefined}
                 className="om-sa-showcase-tab"
                 onClick={() => {
                   setActiveFilter(id);
@@ -2026,6 +2023,7 @@ export function ModeResourceShowcase({
                 }}
               >
                 {id === 'top-earning' && <RemixIcon name="sparkling-fill" size={12} />}
+                {id === 'leaderboard' && <RemixIcon name="bar-chart-box-line" size={13} />}
                 <span>{id === 'top-earning' ? TOP_EARNING_TAG : t(label)}</span>
                 {typeof count === 'number' && <span className="om-sa-tab-count">{count}</span>}
               </Button>
@@ -2076,7 +2074,7 @@ export function ModeResourceShowcase({
                   value={gameQuery}
                   placeholder={t('Search')}
                   aria-label={t('Search games')}
-                  onChange={event => setGameQuery(event.target.value)}
+                  onChange={event => { setGameQuery(event.target.value); if (activeFilter === 'leaderboard') setActiveFilter('all'); }}
                 />
                 {gameQuery && (
                   <IconButton
@@ -2093,7 +2091,7 @@ export function ModeResourceShowcase({
                   <Select
                     label={t('Sort')}
                     value={gameSort}
-                    onCommit={next => setGameSort(next as GameSort)}
+                    onCommit={next => { setGameSort(next as GameSort); if (activeFilter === 'leaderboard') setActiveFilter('all'); }}
                     options={[
                       { value: 'relevance', label: t('Default sort') },
                       { value: 'plays', label: t('Most played') },
@@ -2173,7 +2171,9 @@ export function ModeResourceShowcase({
           </div>
         )}
 
-        {visibleGames ? (
+        {mode.id === 'game' && activeFilter === 'leaderboard' ? (
+          <GameLeaderboards games={gameCatalog} getTitle={game => localizedGameTitle(game, locale)} onOpen={playShowcaseGame} />
+        ) : visibleGames ? (
           visibleGames.length === 0 ? (
             <div className="om-sa-showcase-empty">
               <p className="om-muted">{t('No matching games')}</p>

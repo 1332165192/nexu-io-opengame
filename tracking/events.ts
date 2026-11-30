@@ -136,8 +136,8 @@ const modelHub = { hub_id: 'slug', hub_video_id: 'slug', signed_in: 'boolean' } 
 // One game in Game Studio. Built-in and community games have catalogue ids; games made here have UUIDs. Titles, briefs and URLs never leave the browser.
 const game = { game_id: 'code', game_source: ['template', 'community', 'mine'], game_genre: 'slug', game_status: ['draft', 'building', 'ready', 'published', 'failed'],
   game_orientation: ['landscape', 'portrait'], multiplayer: 'boolean' } as const;
-// One ranked column of the game market leaderboards; `mock` marks boards still showing sample values.
-const gameLeaderboard = { leaderboard_id: ['new', 'social', 'origin_earn', 'hot', 'remix'], leaderboard_data: ['live', 'mock'] } as const;
+// One column of the game market leaderboards; `curated` is a hand-picked list, `mock` marks boards still showing sample values.
+const gameLeaderboard = { leaderboard_id: ['monetize', 'new', 'social', 'origin_earn', 'hot', 'remix'], leaderboard_data: ['live', 'curated', 'mock'] } as const;
 const webPublishTargets = ['design', 'game', 'motion', 'html'] as const;
 const generationOffer = { offer_kind: ['sign_in', 'upgrade'], offer_visit_id: 'uuid' } as const;
 // A site campaign or login/upgrade touchpoint shown in the application chrome or studio surfaces.

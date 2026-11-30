@@ -4,6 +4,7 @@
 // response so the UI does not change when the backend arrives:
 //   { board, window, updatedAt, formulaVersion, items: [{ rank, prevRank, gameId, metric: { value, unit } }] }
 // Until that endpoint exists every board is built in the browser:
+//   - `monetize` is a curated list (portrait money-making templates suited to WeChat Mini Games), not a ranking.
 //   - `new` and `social` use real catalogue data (template createdAt, views on the creator's original X post).
 //   - `origin_earn`, `hot` and `remix` need data that is not collected yet (public chart positions entered by
 //     operations, cloud remix lineage, verified plays). They render deterministic placeholder values marked
@@ -13,10 +14,10 @@
 import type { GameCard } from '../../../../shared/game-contract';
 import { communityPostViews, isTopEarningGame } from './gameCatalog';
 
-export const leaderboardIds = ['new', 'social', 'origin_earn', 'hot', 'remix'] as const;
+export const leaderboardIds = ['monetize', 'new', 'social', 'origin_earn', 'hot', 'remix'] as const;
 export type LeaderboardId = typeof leaderboardIds[number];
-export type LeaderboardData = 'live' | 'mock';
-export type LeaderboardMetricUnit = 'date' | 'views' | 'chart_rank' | 'remixers' | 'remixes';
+export type LeaderboardData = 'live' | 'curated' | 'mock';
+export type LeaderboardMetricUnit = 'genre' | 'date' | 'views' | 'chart_rank' | 'remixers' | 'remixes';
 
 export interface LeaderboardEntry {
   rank: number;
@@ -71,6 +72,9 @@ export function buildGameLeaderboards(all: GameCard[]): GameLeaderboard[] {
   const games = all.filter(listed);
   const templates = games.filter(game => !game.external);
 
+  // Monetize: portrait money-making templates in the catalogue's curated order, the format WeChat Mini Games use.
+  const monetize = templates.filter(game => game.orientation === 'portrait' && isTopEarningGame(game));
+
   // New: most recently added first; the catalogue order breaks ties between games added the same day.
   const fresh = games.map((game, index) => ({ game, index }))
     .sort((a, b) => b.game.createdAt.localeCompare(a.game.createdAt) || a.index - b.index).map(item => item.game);
@@ -85,10 +89,23 @@ export function buildGameLeaderboards(all: GameCard[]): GameLeaderboard[] {
   const remix = sampleOrder(templates, 'remix');
 
   return [
+    { id: 'monetize', data: 'curated', entries: ranked(monetize, game => ({ value: game.genre, unit: 'genre' })) },
     { id: 'new', data: 'live', entries: ranked(fresh, game => ({ value: game.createdAt, unit: 'date' })) },
     { id: 'social', data: 'live', entries: ranked(social, game => ({ value: communityPostViews.get(game.id) ?? 0, unit: 'views' })) },
     { id: 'origin_earn', data: 'mock', entries: ranked(originEarn, (_, index) => ({ value: index + 1 + Math.floor(index / 3), unit: 'chart_rank' })) },
     { id: 'hot', data: 'mock', entries: ranked(hot, (_, index) => ({ value: Math.round(1280 * 0.78 ** index), unit: 'remixers' })) },
     { id: 'remix', data: 'mock', entries: ranked(remix, (_, index) => ({ value: Math.max(3, Math.round(64 * 0.74 ** index)), unit: 'remixes' })) },
   ];
+}
+
+/**
+ * MOCK: built-in templates carry no creator yet, so the preview shows sample UGC handles. These are not real users.
+ * TODO(backend): replace with `author{id, handle, claimed}` from GET /motion-api/game-rankings.
+ */
+const sampleCreators = ['@小鹿做游戏', '@pixel_lin', '@橘子汽水工作室', '@moonbyte', '@阿杰的游戏铺', '@nightowl_dev', '@一只咸鱼不想写码', '@tofu_games', '@星野Hoshino', '@jiayi.makes'];
+export function leaderboardAuthor(game: GameCard): { handle: string; mock: boolean } {
+  if (game.external?.author) return { handle: game.external.author, mock: false };
+  let h = 0;
+  for (const char of game.id) h = (Math.imul(h, 31) + char.charCodeAt(0)) >>> 0;
+  return { handle: sampleCreators[h % sampleCreators.length], mock: true };
 }

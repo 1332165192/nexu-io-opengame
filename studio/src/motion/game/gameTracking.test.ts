@@ -115,5 +115,9 @@ it('reports leaderboard exposure and clicks with the board, data source and rank
   const [click] = of('ui_click');
   expect(click).toEqual(expect.objectContaining({ area: 'game_leaderboard', element: 'open_game', leaderboard_id: 'hot', leaderboard_data: 'mock', position: 3, game_id: 'tennis-go-wild' }));
   expect(JSON.stringify(click)).not.toContain('Secret Title');
+  tracking.reportLeaderboardTabShown();
+  tracking.reportLeaderboardChipClick({ id: 'monetize', data: 'curated' });
+  expect(of('surface_view').at(-1)).toEqual(expect.objectContaining({ area: 'game_leaderboard', element: 'library' }));
+  expect(of('ui_click').at(-1)).toEqual(expect.objectContaining({ area: 'game_leaderboard', element: 'collection_tab', leaderboard_id: 'monetize', leaderboard_data: 'curated' }));
   expectAdmitted();
 });

@@ -85,3 +85,13 @@ export function reportLeaderboardShown(board: Leaderboard) {
 export function reportLeaderboardClick(board: Leaderboard, rank: number, game: GameCard) {
   send('ui_click', { ...studio, area: 'game_leaderboard', element: 'open_game', leaderboard_id: board.id, leaderboard_data: board.data, position: rank, ...gameFields(game) });
 }
+
+/** The Leaderboards tab of Discover templates was opened; reported once each time the tab is shown. */
+export function reportLeaderboardTabShown() {
+  send('surface_view', { ...studio, area: 'game_leaderboard', element: 'library' });
+}
+
+/** A board chip above the leaderboards was pressed to jump to that board. */
+export function reportLeaderboardChipClick(board: Leaderboard) {
+  send('ui_click', { ...studio, area: 'game_leaderboard', element: 'collection_tab', leaderboard_id: board.id, leaderboard_data: board.data });
+}
