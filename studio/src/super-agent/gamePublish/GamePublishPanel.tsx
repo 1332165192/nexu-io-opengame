@@ -200,7 +200,12 @@ export function GamePublishPanel({
           />
         )}
         {tiles}
-        <OpenDesignChoice session={session} onNotify={onNotify} />
+        <OpenDesignChoice
+          session={session}
+          shareStatus={effectiveShareStatus}
+          onOpenShare={onOpenShare}
+          onNotify={onNotify}
+        />
       </>
     );
   } else {
@@ -235,7 +240,17 @@ export function GamePublishPanel({
  * publishes the OpenDesign play link. "Only OpenDesign" publishes the link on its own.
  * Adds direct sign-in hook for guests and Unlisted (Go+) upgrade hook for Free users with full attribution.
  */
-function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; onNotify?: Notify }) {
+function OpenDesignChoice({
+  session,
+  shareStatus,
+  onOpenShare,
+  onNotify,
+}: {
+  session: GamePublishSession;
+  shareStatus?: WebPublishStatusResponse | null;
+  onOpenShare?: () => void;
+  onNotify?: Notify;
+}) {
   const { locale, t } = useI18n();
   const { account, signedIn, authorizing, signingIn, startSignIn: startPanelSignIn } = useOpenDesignPublishSignIn(session.artifactId, onNotify, 'game_publish_panel_signin', false);
   const campaign = useBlackFridayActive();
@@ -246,12 +261,13 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
   const plan = readAccountPlan(account);
   const isFreePlan = signedIn && plan === 'free';
   const isPaidPlan = signedIn && Boolean(plan) && plan !== 'free';
+  const isStopped = shareStatus?.active?.status === 'stopped';
+  const liveUrl = isStopped
+    ? undefined
+    : shareStatus?.active?.status === 'published' && shareStatus.active.url
+      ? shareStatus.active.url
+      : session.linkUrl;
   const needsSignIn = Boolean(account && !signedIn && (session.linkToo || session.linkError?.authRequired));
-
-  useEffect(() => {
-    if (!signedIn || !session.link) return;
-    void gamePublishActions.refreshLinkStats(session.artifactId);
-  }, [signedIn, session.artifactId, session.link?.targetId, session.linkUrl]);
 
   // Report gate impression once per distinct state.
   useEffect(() => {
@@ -288,11 +304,11 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
 
   return (
     <div className="om-gp-od-block">
-      {session.linkUrl ? (
+      {liveUrl ? (
         <div className="om-gp-od-line" data-done>
           <RemixIcon name="checkbox-circle-fill" size={14} />
           <span className="om-gp-od-line-text">{t('Live on OpenDesign')}</span>
-          <CompactLink url={session.linkUrl} onNotify={onNotify} />
+          <CompactLink url={liveUrl} onNotify={onNotify} />
         </div>
       ) : (
         <div className="om-gp-od-line" data-failed={session.linkError ? true : undefined}>
@@ -310,14 +326,26 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
             </span>
           </label>
           {!session.linkPublishing && !needsSignIn && (
-            <Button variant="plain" type="button" className="om-gp-text-btn" onClick={() => void gamePublishActions.publishLink(session.artifactId)}>
-              {session.linkError ? t('Try again') : t('Only OpenDesign')}
+            <Button
+              variant="plain"
+              type="button"
+              className="om-gp-text-btn"
+              onClick={() => {
+                if (isStopped) {
+                  if (onOpenShare) onOpenShare();
+                  else void gamePublishActions.publishLink(session.artifactId, 'resume');
+                  return;
+                }
+                void gamePublishActions.publishLink(session.artifactId);
+              }}
+            >
+              {session.linkError ? t('Try again') : isStopped ? t('Resume existing link') : t('Only OpenDesign')}
             </Button>
           )}
         </div>
       )}
 
-      {needsSignIn && !session.linkUrl && (
+      {needsSignIn && !liveUrl && (
         <div className="om-gp-monetization-card" data-testid="game-publish-signin-hook">
           <div className="om-gp-monetization-copy">
             <strong>{t('Sign in to publish a live play link')}</strong>

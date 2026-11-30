@@ -95,23 +95,35 @@ export function GameShareStatsCard({
     }
   };
 
-  // State 1: Not yet published (or stopped) — invite creator to publish and unlock live tracking.
+  const isStopped = pub?.status === 'stopped';
+
+  // State 1: Not yet published or stopped — invite creator to publish or resume tracking.
   if (!isPublished || !pub?.url) {
     return (
-      <section className="om-game-share-card" data-testid="game-share-stats-card" data-state="unpublished" aria-label={t('Live play data')}>
+      <section
+        className="om-game-share-card"
+        data-testid="game-share-stats-card"
+        data-state={isStopped ? 'stopped' : 'unpublished'}
+        aria-label={t('Live play data')}
+      >
         <div className="om-game-share-card-head">
           <span className="om-game-share-card-title">
             <RemixIcon name="bar-chart-box-line" size={14} />
             <strong>{t('Live play data')}</strong>
           </span>
+          {isStopped && (
+            <span className="om-game-share-card-pill">{t('Live page stopped')}</span>
+          )}
         </div>
         <p className="om-game-share-card-copy">
-          {t('Publish a play link to track live players, plays, and average session time here.')}
+          {t(isStopped
+            ? 'An earlier share link for this file was stopped.'
+            : 'Publish a play link to track live players, plays, and average session time here.')}
         </p>
         <div className="om-game-share-card-actions">
           <Button variant="plain" type="button" className="om-game-share-card-cta" data-primary="true" onClick={onOpenShare}>
-            <RemixIcon name="share-forward-line" size={14} />
-            <span>{t('Publish & track')}</span>
+            <RemixIcon name={isStopped ? 'play-circle-line' : 'share-forward-line'} size={14} />
+            <span>{t(isStopped ? 'Resume existing link' : 'Publish & track')}</span>
           </Button>
         </div>
       </section>

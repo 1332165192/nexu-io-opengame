@@ -674,6 +674,9 @@ describe('GamePublish right-panel consolidation', () => {
     expect(host.querySelector('[data-testid="web-publish-stats"]')).toBeNull();
     expect(host.querySelector('[data-testid="web-publish-stats-empty"]')).toBeNull();
     expect(host.querySelector('[data-testid="game-share-kpi-plays"]')?.textContent).toContain('42');
+    // Opening the panel performs a single status read for the card rather than duplicate reads in OpenDesignChoice.
+    expect(fetchMock.mock.calls.filter(([u, init]) => String(u).includes('/web-publish/game/') && (init?.method ?? 'GET').toUpperCase() === 'GET')).toHaveLength(1);
+    expect(host.textContent).toContain('Live on OpenDesign');
 
     // 2. Stopped share with onOpenShare provided: clicking CTA delegates to onOpenShare (Share popover) instead of firing publish.
     const onOpenShare = vi.fn();
@@ -732,7 +735,12 @@ describe('GamePublish right-panel consolidation', () => {
       );
       await settle();
     });
-    const openShareCta = host.querySelector('[data-testid="game-share-stats-card"] button.om-game-share-card-cta') as HTMLButtonElement;
+    const stoppedCard = host.querySelector('[data-testid="game-share-stats-card"]') as HTMLElement;
+    expect(stoppedCard?.getAttribute('data-state')).toBe('stopped');
+    expect(stoppedCard?.textContent).toContain('Resume existing link');
+    // Stopped shares must not be labeled as live in OpenDesignChoice.
+    expect(host.textContent).not.toContain('Live on OpenDesign');
+    const openShareCta = stoppedCard.querySelector('button.om-game-share-card-cta') as HTMLButtonElement;
     expect(openShareCta).toBeTruthy();
     await act(async () => openShareCta.click());
     expect(onOpenShare).toHaveBeenCalledTimes(1);
