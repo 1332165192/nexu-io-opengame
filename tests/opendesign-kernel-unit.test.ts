@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -61,6 +62,10 @@ test('OpenDesign Kernel v2 (Arm B) satisfies all CI budget gates including instr
   const legacyBytes = Buffer.byteLength(JSON.stringify(phase1Tools));
   const reduction = 1 - report.totalPayloadBytes / legacyBytes;
   assert.ok(reduction > 0.75, `Expected >75% reduction, got ${(reduction * 100).toFixed(1)}% (${report.totalPayloadBytes} vs ${legacyBytes})`);
+
+  // Keep shared/mcp-profiles.json opendesign.tools strictly in sync with OPENDESIGN_KERNEL_TOOLS.
+  const profiles = JSON.parse(readFileSync(new URL('../shared/mcp-profiles.json', import.meta.url), 'utf8'));
+  assert.deepEqual(profiles.opendesign.tools, OPENDESIGN_KERNEL_TOOLS.map(t => t.name));
 });
 
 test('evaluateKernelGates rejects tool count overflow, single-tool bloat, description bloat, total payload overflow, instructions bloat, and oneOf schemas', () => {
@@ -303,6 +308,17 @@ test('Kernel 1-hop schema recovery, explicit studio enforcement, flat create par
       && Array.isArray(err.requiredLockFields)
       && err.requiredLockFields.includes('expectedRevision')
       && err.requiredLockFields.includes('expectedVersionId'),
+  );
+
+  // Invalid design comments payload returns expectedSchema for 1-hop recovery
+  await assert.rejects(
+    phase1.callKernel('opendesign_studio_action', {
+      studio: 'design',
+      projectId: designId,
+      action: 'comments',
+      params: { subAction: 'create', text: 'Missing anchor payload' },
+    }),
+    (err: any) => err.code === 'INVALID_COMMENT_PARAMS' && Boolean(err.expectedSchema?.properties?.anchor),
   );
 
   // WeChat action is rejected on opendesign_studio_action (must use opendesign_publish)

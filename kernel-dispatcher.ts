@@ -695,7 +695,41 @@ export async function dispatchKernelTool(
             throw schemaRecoveryError('comments requires params.subAction ("list"|"create"|"update"|"delete")', 'INVALID_ARGUMENT', { expectedSchema: opSpec.inputSchema });
           }
           const { subAction: _s, ...rest } = params;
-          return phase1.runSerialized(() => dispatchDesignTool('motion_design_comments', { action: sub, projectId: args.projectId, requestId: args.requestId, ...rest }, store.directory, origin));
+          try {
+            return await phase1.runSerialized(() => dispatchDesignTool('motion_design_comments', { action: sub, projectId: args.projectId, requestId: args.requestId, ...rest }, store.directory, origin));
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            const code = typeof (err as any)?.code === 'string' ? (err as any).code : '';
+            if (
+              !/VERSION_CONFLICT|REQUEST_ID_CONFLICT|NOT_FOUND/i.test(code)
+              && !/VERSION_CONFLICT|REQUEST_ID_CONFLICT|NOT_FOUND/i.test(msg)
+              && /INVALID_ARGUMENT|required|invalid/i.test(msg)
+            ) {
+              throw schemaRecoveryError(msg, 'INVALID_COMMENT_PARAMS', {
+                expectedSchema: {
+                  type: 'object',
+                  required: ['subAction'],
+                  properties: {
+                    subAction: { type: 'string', enum: ['list', 'create', 'update', 'delete'] },
+                    text: { type: 'string', description: 'Required for create' },
+                    expectedRevision: { type: 'string', description: 'Required for mutations' },
+                    requestId: { type: 'string', description: 'Stable idempotency key for mutations' },
+                    anchor: {
+                      type: 'object',
+                      required: ['type'],
+                      properties: {
+                        type: { type: 'string', enum: ['element', 'region', 'document'] },
+                        file: { type: 'string', description: 'e.g. index.html' },
+                        viewport: { type: 'string', enum: ['desktop', 'tablet', 'mobile'] },
+                        selector: { type: 'string', description: 'CSS selector when type="element"' },
+                      },
+                    },
+                  },
+                },
+              });
+            }
+            throw err;
+          }
         }
         if (action === 'export' || action === 'import' || action === 'open_in') {
           return phase1.runSerialized(() => dispatchDesignTool('motion_design_project', { action, projectId: args.projectId, requestId: args.requestId, ...params }, store.directory, origin));

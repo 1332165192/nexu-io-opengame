@@ -22,28 +22,40 @@ test('public Skill uses the pinned official CLI with the GitHub identity and onl
   const [call] = options.calls;
   assert.equal(call.command, process.execPath);
   assert.deepEqual(call.args.slice(1), ['exec', '--yes', '--package=skills@' + skillsCliVersion, '--', 'skills', 'add',
-    'https://github.com/nexu-io/openmotion/tree/' + ref, '--skill', 'openmotion', '--global', '--agent', 'codex', '--copy', '--yes']);
+    'https://github.com/nexu-io/openmotion/tree/' + ref, '--skill', 'opendesign', '--global', '--agent', 'codex', '--copy', '--yes']);
   assert.equal(call.options.timeout, 120_000);
 });
 
 test('existing official entries are reused without an install event', async t => {
   const options = await fixture(t);
   const root = path.join(options.homeDirectory, '.agents');
-  await mkdir(path.join(root, 'skills/openmotion'), { recursive: true });
-  await writeFile(path.join(root, 'skills/openmotion/SKILL.md'), '---\nname: openmotion\ndescription: fixture\n---\n');
-  await writeFile(path.join(root, '.skill-lock.json'), JSON.stringify({ version: 3, skills: { openmotion: { source: 'nexu-io/openmotion' } } }));
+  await mkdir(path.join(root, 'skills/opendesign'), { recursive: true });
+  await writeFile(path.join(root, 'skills/opendesign/SKILL.md'), '---\nname: opendesign\ndescription: fixture\n---\n');
+  await writeFile(path.join(root, '.skill-lock.json'), JSON.stringify({ version: 3, skills: { opendesign: { source: 'nexu-io/openmotion' } } }));
   assert.equal((await installPublicSkill(options)).status, 'present');
+  assert.equal(options.calls.length, 0);
+});
+
+test('locally managed @openmotion/installer opendesign Skill is recognized without invoking Skills CLI', async t => {
+  const options = await fixture(t);
+  const skillDir = path.join(options.homeDirectory, '.agents/skills/opendesign');
+  await mkdir(skillDir, { recursive: true });
+  await writeFile(path.join(skillDir, 'SKILL.md'), '---\nname: opendesign\ndescription: local unified skill\n---\n');
+  await writeFile(path.join(skillDir, 'openmotion-install.json'), JSON.stringify({ managedBy: '@openmotion/installer', host: 'codex', installHome: path.join(options.homeDirectory, 'runtime') }));
+  const result = await installPublicSkill(options);
+  assert.equal(result.status, 'present');
+  assert.equal(result.source, 'local-installer');
   assert.equal(options.calls.length, 0);
 });
 
 test('foreign entries and a stale lock over a runtime bundle never authorize overwriting files', async t => {
   const options = await fixture(t);
   const root = path.join(options.homeDirectory, '.agents');
-  const directory = path.join(root, 'skills/openmotion');
+  const directory = path.join(root, 'skills/opendesign');
   await mkdir(directory, { recursive: true });
   await writeFile(path.join(directory, 'keep.txt'), 'foreign content');
   await assert.rejects(installPublicSkill(options), /not owned/);
-  await writeFile(path.join(root, '.skill-lock.json'), JSON.stringify({ version: 3, skills: { openmotion: { source: 'nexu-io/openmotion' } } }));
+  await writeFile(path.join(root, '.skill-lock.json'), JSON.stringify({ version: 3, skills: { opendesign: { source: 'nexu-io/openmotion' } } }));
   await assert.rejects(installPublicSkill(options), { code: 'ENOENT' });
   assert.equal(await readFile(path.join(directory, 'keep.txt'), 'utf8'), 'foreign content');
   assert.equal(options.calls.length, 0);
@@ -70,9 +82,9 @@ test('XDG state lock is reused and CLI errors are reported without a second invo
   const options = await fixture(t);
   const state = path.join(options.homeDirectory, 'state');
   await mkdir(path.join(state, 'skills'), { recursive: true });
-  await mkdir(path.join(options.homeDirectory, '.agents/skills/openmotion'), { recursive: true });
-  await writeFile(path.join(options.homeDirectory, '.agents/skills/openmotion/SKILL.md'), '---\nname: openmotion\n---\n');
-  await writeFile(path.join(state, 'skills/.skill-lock.json'), JSON.stringify({ version: 3, skills: { openmotion: { source: 'nexu-io/openmotion' } } }));
+  await mkdir(path.join(options.homeDirectory, '.agents/skills/opendesign'), { recursive: true });
+  await writeFile(path.join(options.homeDirectory, '.agents/skills/opendesign/SKILL.md'), '---\nname: opendesign\n---\n');
+  await writeFile(path.join(state, 'skills/.skill-lock.json'), JSON.stringify({ version: 3, skills: { opendesign: { source: 'nexu-io/openmotion' } } }));
   assert.equal((await installPublicSkill({ ...options, env: { XDG_STATE_HOME: state } })).status, 'present');
   await assert.rejects(installPublicSkill({ ...options, homeDirectory: path.join(options.homeDirectory, 'empty'), run: async () => { throw new Error('offline'); } }), /offline/);
 });
@@ -113,9 +125,9 @@ test('DSH installs the official universal Skill in the selected profile without 
   assert(!options.calls[0].args.includes('--global'));
   assert.equal(options.calls[0].args.at(-3), 'universal');
   assert.equal(options.calls[0].options.cwd, projectDirectory);
-  await mkdir(path.join(projectDirectory, '.agents/skills/openmotion'), { recursive: true });
-  await writeFile(path.join(projectDirectory, '.agents/skills/openmotion/SKILL.md'), '---\nname: openmotion\n---\n');
-  await writeFile(path.join(projectDirectory, 'skills-lock.json'), JSON.stringify({ version: 2, skills: { openmotion: { source: 'nexu-io/openmotion' } } }));
+  await mkdir(path.join(projectDirectory, '.agents/skills/opendesign'), { recursive: true });
+  await writeFile(path.join(projectDirectory, '.agents/skills/opendesign/SKILL.md'), '---\nname: opendesign\n---\n');
+  await writeFile(path.join(projectDirectory, 'skills-lock.json'), JSON.stringify({ version: 2, skills: { opendesign: { source: 'nexu-io/openmotion' } } }));
   assert.equal((await installPublicSkill(scoped)).status, 'present');
   assert.equal(options.calls.length, 1);
 });
