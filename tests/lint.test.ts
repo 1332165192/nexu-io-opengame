@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, symlink, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { lintProject } from '@hyperframes/core/lint';
 import { fixture } from './fixtures.ts';
@@ -8,6 +8,16 @@ import { Phase1Service } from '../phase1.ts';
 import { inspectProject, pluginRoot, runHyperframes } from '../hyperframes.ts';
 import { diagnoseFailedRender, type ExportLintFinding } from '../shared/export-lint-diagnostics.ts';
 import { renderNext } from '../server.ts';
+import { repairSnapshotFont } from '../shared/export-font-repair.ts';
+
+const importedFontPath = 'assets/fonts/12345678-1234-1234-1234-123456789abc.ttf';
+const importedFontRecord = { path: importedFontPath, font: { family: 'Orbitron' } };
+
+async function addImportedFont(directory: string, records: unknown[] = [importedFontRecord]) {
+  await mkdir(path.join(directory, 'assets/fonts'), { recursive: true });
+  await copyFile(new URL('./fixtures/fonts/orbitron.ttf', import.meta.url), path.join(directory, importedFontPath));
+  await writeFile(path.join(directory, 'motion-assets.json'), JSON.stringify(records));
+}
 
 test('Motion lint and preview reject the same structural errors as Studio before opening or rendering', () => fixture(async store => {
   let opened = 0;
@@ -88,3 +98,118 @@ test('a single missing font declaration is repaired only with a matching importe
   assert.equal((await inspectProject(pluginRoot, snapshot, 'lint')).exitCode, 0);
   assert.equal(await readFile(file, 'utf8'), original);
 }));
+
+test('font shorthand uses the missing-face gate and repairs only the export copy', async t => {
+  for (const [name, markup, stylesheet] of [
+    ['plain', '<style>p{font:32px Orbitron}</style>', ''],
+    ['weight and line height', '<style>p{font:italic 700 32px/1.2 "Orbitron",sans-serif!important}</style>', ''],
+    ['inline', '<p style="font:32px Orbitron">Text</p>', ''],
+    ['case and repeated declarations', '<style>p{font:32px ORBITRON}span{font:16px Orbitron}</style>', ''],
+    ['external stylesheet', '<link rel="stylesheet" href="display.css">', 'p{font:32px Orbitron}'],
+  ]) await t.test(name, () => fixture(async store => {
+    const source = store.projectDirectory;
+    const file = path.join(source, 'index.html');
+    const original = (await readFile(file, 'utf8')).replace('</head>', markup + '</head>');
+    await writeFile(file, original);
+    if (stylesheet) await writeFile(path.join(source, 'display.css'), stylesheet);
+    await addImportedFont(source);
+    const job = await store.requestExport((await store.get()).revision);
+    const snapshot = store.snapshotDirectory(job.id);
+    const lint = await inspectProject(pluginRoot, snapshot, 'lint');
+    assert.equal(lint.exitCode, 1);
+    assert.equal(lint.result.errorCount, 1);
+    assert.equal(lint.result.findings.find((finding: ExportLintFinding) => finding.code === 'font_family_without_font_face')?.file, 'index.html');
+    assert.equal(await repairSnapshotFont(pluginRoot, snapshot, lint.result.findings), true);
+    const repaired = await readFile(path.join(snapshot, 'index.html'), 'utf8');
+    assert.match(repaired, /@font-face \{ font-family: "Orbitron"; src: url\("assets\/fonts\//);
+    assert.match(repaired, /font-weight: 400 900; font-style: normal;/);
+    const checked = await inspectProject(pluginRoot, snapshot, 'lint');
+    assert.equal(checked.exitCode, 0);
+    assert.equal(await repairSnapshotFont(pluginRoot, snapshot, checked.result.findings), false);
+    assert.equal(await readFile(file, 'utf8'), original);
+  }));
+});
+
+test('font shorthand preserves declared fonts, system stacks and non-CSS text', async t => {
+  for (const [name, markup, stylesheet] of [
+    ['declared in HTML', `<style>@font-face{font-family:Orbitron;src:url("${importedFontPath}")}p{font:32px Orbitron}</style>`, ''],
+    ['declared in a local stylesheet', '<link rel="stylesheet" href="display.css"><style>p{font:32px Orbitron}</style>', `@font-face{font-family:Orbitron;src:url("${importedFontPath}")}`],
+    ['generic', '<style>p{font:32px sans-serif}</style>', ''],
+    ['known alias', '<style>p{font:32px Arial}</style>', ''],
+    ['comments and scripts', '<style>/* p{font:32px Orbitron} */</style><script>const example="font:32px Orbitron";</script>', ''],
+  ]) await t.test(name, () => fixture(async store => {
+    const file = path.join(store.projectDirectory, 'index.html');
+    const original = (await readFile(file, 'utf8')).replace('</head>', markup + '</head>');
+    await writeFile(file, original);
+    if (stylesheet) await writeFile(path.join(store.projectDirectory, 'display.css'), stylesheet);
+    await addImportedFont(store.projectDirectory);
+    const lint = await inspectProject(pluginRoot, store.projectDirectory, 'lint');
+    assert.equal(lint.exitCode, 0, JSON.stringify(lint.result));
+    assert.equal(await repairSnapshotFont(pluginRoot, store.projectDirectory, lint.result.findings), false);
+    assert.equal(await readFile(file, 'utf8'), original);
+  }));
+});
+
+test('missing or ambiguous font resources fail exports with actionable lint findings', async t => {
+  for (const [name, records, hint] of [
+    ['missing', [], /Import the matching font resource/],
+    ['missing file', [importedFontRecord], /Import the matching font resource/],
+    ['missing manifest', [importedFontRecord], /Import the matching font resource/],
+    ['ambiguous', [importedFontRecord, importedFontRecord], /Found 2 imported fonts/],
+  ] as const) await t.test(name, () => fixture(async store => {
+    const file = path.join(store.projectDirectory, 'index.html');
+    const original = (await readFile(file, 'utf8')).replace('</head>', '<style>p{font:32px Orbitron}</style></head>');
+    await writeFile(file, original);
+    await addImportedFont(store.projectDirectory, [...records]);
+    if (name === 'missing file') await unlink(path.join(store.projectDirectory, importedFontPath));
+    if (name === 'missing manifest') await unlink(path.join(store.projectDirectory, 'motion-assets.json'));
+    const job = await store.requestExport((await store.get()).revision, { phase1: true });
+    await renderNext(store, pluginRoot);
+    const failed = await store.job(job.id);
+    assert.equal(failed?.state, 'failed');
+    assert.equal(failed?.failureStage, 'lint');
+    assert.equal(failed?.checkCode, 'font_family_without_font_face');
+    assert.match(failed?.error || '', /Font family used without @font-face declaration: orbitron/);
+    assert.match(failed?.lintFindings?.[0]?.fixHint || '', hint);
+    assert.equal(await readFile(file, 'utf8'), original);
+  }));
+});
+
+test('font shorthand retains project-wide declarations for mounted compositions', () => fixture(async store => {
+  const directory = store.projectDirectory;
+  const file = path.join(directory, 'index.html');
+  const source = (await readFile(file, 'utf8')).replace('</head>', `<style>@font-face{font-family:Orbitron;src:url("${importedFontPath}")}</style></head>`);
+  await writeFile(file, source.replace('</div>', '<div data-composition-id="scene" data-composition-src="compositions/scene.html" data-start="0" data-duration="1" data-track-index="1"></div></div>'));
+  await mkdir(path.join(directory, 'compositions'), { recursive: true });
+  await writeFile(path.join(directory, 'compositions/scene.html'), '<template><style>p{font:32px Orbitron}</style><div data-composition-id="scene" data-start="0" data-duration="1" data-width="640" data-height="360" data-no-timeline><p>Text</p></div></template>');
+  await addImportedFont(directory);
+  const lint = await inspectProject(pluginRoot, directory, 'lint');
+  assert.equal(lint.exitCode, 0, JSON.stringify(lint.result));
+}));
+
+test('font shorthand repair rejects unsafe assets and unrelated errors', async t => {
+  for (const variant of ['traversal', 'metadata mismatch', 'symlink', 'base URL', 'multiple families', 'unrelated error', 'selected composition']) {
+    await t.test(variant, () => fixture(async store => {
+      const directory = store.projectDirectory;
+      const file = path.join(directory, 'index.html');
+      let original = (await readFile(file, 'utf8')).replace('</head>', '<style>p{font:32px Orbitron}</style></head>');
+      if (variant === 'base URL') original = original.replace('<head>', '<head><base href="/elsewhere/">');
+      if (variant === 'multiple families') original = original.replace('32px Orbitron', '32px Orbitron,MissingFace');
+      if (variant === 'unrelated error') original = original.replace(/data-width="\d+"/, '');
+      await writeFile(file, original);
+      await addImportedFont(directory);
+      if (variant === 'traversal') await writeFile(path.join(directory, 'motion-assets.json'), JSON.stringify([{ ...importedFontRecord, path: '../outside.ttf' }]));
+      if (variant === 'metadata mismatch') await writeFile(path.join(directory, 'motion-assets.json'), JSON.stringify([{ ...importedFontRecord, font: { family: 'DifferentFont' } }]));
+      if (variant === 'symlink') {
+        const linked = 'assets/fonts/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.ttf';
+        await symlink(path.basename(importedFontPath), path.join(directory, linked));
+        await writeFile(path.join(directory, 'motion-assets.json'), JSON.stringify([{ ...importedFontRecord, path: linked }]));
+      }
+      const lint = await inspectProject(pluginRoot, directory, 'lint');
+      assert.notEqual(lint.exitCode, 0);
+      const composition = variant === 'selected composition' ? 'scenes/other.html' : undefined;
+      assert.equal(await repairSnapshotFont(pluginRoot, directory, lint.result.findings, composition), false);
+      assert.equal(await readFile(file, 'utf8'), original);
+    }));
+  }
+});
