@@ -2010,19 +2010,17 @@ test('direct account sound-effects discovers via control-key probe, enforces 450
       const models = await account.models(true);
       assert.ok(models.some(m => m.id === 'account:elevenlabs-sound-v3' && m.kind === 'audio' && m.mode === 'text-to-audio'));
 
-      // >450-char prompt must fail before submitting any direct account SFX request.
-      const tooLong = await api.call('openmotion_capability_run', {
-        action: 'run',
-        requestId: 'acct-sfx-too-long',
-        capabilityId: 'sound-effects',
-        model: 'account:elevenlabs-sound-v3',
-        prompt: 'x'.repeat(451),
-      });
-      await gateway.tick();
-      await Promise.all([...gateway.active.values()].map(task => task.done));
-      const failedState = await api.call('openmotion_job_manage', { action: 'status', jobId: tooLong.job.id });
-      assert.equal(failedState.job.state, 'failed');
-      assert.match(failedState.job.error ?? '', /450/);
+      // >450-char prompt must reject pre-queue with OPTIONS_INVALID before creating or submitting any account SFX job.
+      await assert.rejects(
+        () => api.call('openmotion_capability_run', {
+          action: 'run',
+          requestId: 'acct-sfx-too-long',
+          capabilityId: 'sound-effects',
+          model: 'account:elevenlabs-sound-v3',
+          prompt: 'x'.repeat(451),
+        }),
+        /450/,
+      );
       assert.equal(sfxPosts.length, 0);
 
       // Valid prompt posts expected payload, polls /audio/tasks/{id}, and completes cleanly.
@@ -2500,6 +2498,101 @@ test('spatial discovery cache is scoped to active credentials and drops stale re
     assert.ok(seenAuthHeaders.includes('Bearer key-b'));
   } finally {
     clearOpenDesign3dDiscoveryCache();
+    await gateway.close();
+  }
+}));
+
+test('capabilityRun native-audio omits generate_audio on always-on audio models and dryRun enforces media request guards', () => fixture(async store => {
+  const gateway = gatewayFor(store);
+  gateway.options.fetcher = (async (input: any) => {
+    const url = String(input);
+    if (url.endsWith('/api/v1/media/models?include_audio=true')) {
+      return Response.json({
+        models: [
+          {
+            model: 'wan-2.7', kind: 'video',
+            capabilities: { durations: { values: [5, 2, 15], default: 5 }, resolutions: { values: ['720p', '1080p'], default: '720p' }, ratios: { values: ['16:9', '9:16'], default: '16:9' } },
+          },
+          {
+            model: 'doubao-seedance-2-5-260628', kind: 'video',
+            capabilities: { durations: { values: [5, 4, 10], default: 5 }, resolutions: { values: ['720p', '1080p'], default: '720p' }, ratios: { values: ['16:9', '9:16'], default: '16:9' } },
+          },
+          { model: 'elevenlabs-sound-v3', kind: 'audio_sound_effects', capabilities: {} },
+          { model: 'elevenlabs-music-v2', kind: 'audio_music', capabilities: {} },
+        ],
+      });
+    }
+    throw new Error(`unexpected HTTP call: ${url}`);
+  }) as typeof fetch;
+  try {
+    await gateway.configureProvider('opendesign', { apiKey: 'fixture-key', baseUrl: 'https://cloud.example' });
+    await gateway.listModels({ provider: 'opendesign', refresh: true });
+
+    // native-audio on always-on wan-2.7 must NOT inject undeclared generate_audio=true.
+    const wanDry = await capabilityRun(store, {
+      action: 'run',
+      capabilityId: 'native-audio',
+      model: 'opendesign:wan-2.7',
+      prompt: 'Rain on rooftop',
+      dryRun: true,
+    }) as any;
+    assert.equal(wanDry.effectiveParameters.generate_audio, undefined);
+
+    // native-audio on toggleable Seedance 2.5 still sets generate_audio=true.
+    const seedanceDry = await capabilityRun(store, {
+      action: 'run',
+      capabilityId: 'native-audio',
+      model: 'opendesign:doubao-seedance-2-5-260628',
+      prompt: 'Rain on rooftop',
+      dryRun: true,
+    }) as any;
+    assert.equal(seedanceDry.effectiveParameters.generate_audio, true);
+
+    // dryRun must reject request-level guards identically to real submit (SFX >450 chars, wrong duration keys, music voice, video aspect_ratio).
+    await assert.rejects(
+      capabilityRun(store, {
+        action: 'run',
+        capabilityId: 'sound-effects',
+        model: 'opendesign:elevenlabs-sound-v3',
+        prompt: 'a'.repeat(451),
+        dryRun: true,
+      }),
+      /at most 450 characters/,
+    );
+    await assert.rejects(
+      capabilityRun(store, {
+        action: 'run',
+        capabilityId: 'sound-effects',
+        model: 'opendesign:elevenlabs-sound-v3',
+        prompt: 'Laser pew',
+        parameters: { duration: 2 },
+        dryRun: true,
+      }),
+      /uses parameters\.duration_seconds/,
+    );
+    await assert.rejects(
+      capabilityRun(store, {
+        action: 'run',
+        capabilityId: 'music',
+        model: 'opendesign:elevenlabs-music-v2',
+        prompt: 'Synth loop',
+        parameters: { voice: 'narrator' },
+        dryRun: true,
+      }),
+      /voice is only supported for speech models/,
+    );
+    await assert.rejects(
+      capabilityRun(store, {
+        action: 'run',
+        modality: 'video',
+        model: 'opendesign:wan-2.7',
+        prompt: 'Ocean waves',
+        parameters: { aspect_ratio: '16:9' },
+        dryRun: true,
+      }),
+      /use parameters\.ratio \(not aspect_ratio\)/,
+    );
+  } finally {
     await gateway.close();
   }
 }));

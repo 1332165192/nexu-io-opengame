@@ -452,6 +452,10 @@ function templateOverrideSummary(
   }
   return changes;
 }
+/** In-place edit steps for a playable template copy: keep it playable, change only what the request needs and verify once. */
+export function remixCopyEditSteps(gameId: string): string {
+  return `The copy is already playable and open for the user, so keep it playable while you work: do NOT set its status to "building" and do NOT rewrite the game from scratch. Inspect only what the request touches with openmotion_game_get(id="${gameId}") and openmotion_game_read_file(id="${gameId}", path=...), then make the smallest in-place edits with openmotion_game_write_files. Read openmotion://workflow/game/start (or a specific section) only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once: openmotion_game_validate, then a single openmotion_game_playtest (plus openmotion_game_simulate only when logic.js changed and the game has a deterministic logic.js module, i.e. hasLogicModule=true). Recapture the cover with openmotion_game_capture_cover only when the change alters what the cover shows, and call openmotion_game_update_meta only when the title or controls changed.`;
+}
 function instruction(game: GameCard, brief: GameBrief, remix = false, templateContext?: TemplateInstructionContext) {
   const summary = [brief.style && `${brief.style} style`, brief.genre && gameGenreLabels[brief.genre].toLowerCase(), brief.setting && `${brief.setting} setting`].filter(Boolean).join(', ');
   const prompt = formatGameBriefPrompt(brief.prompt, { orientation: brief.orientation, playableAd: brief.playableAd });
@@ -467,7 +471,7 @@ function instruction(game: GameCard, brief: GameBrief, remix = false, templateCo
       `This workspace game ${game.id} is a remix game copied from a complete, playable built-in template (code, assets, cover, controls, and metadata are already in place). Brief: ${summary ? summary + '. ' : ''}${prompt}${overrideLine}`,
       `First, infer from the user's message in this turn, any parameter overrides, and any attached resources whether the user asks for ANY custom modifications to this game (gameplay, mechanics, rules, theme, visuals/art, audio, language/UI copy, difficulty, layout/orientation, genre/style/setting, or new features).`,
       `- If NO custom modifications are requested (e.g. empty message, unchanged game description, or generic requests like "build/make/remix this game" as-is, with no parameter overrides and no custom assets to integrate): deliver immediately with zero rebuild. Do NOT read openmotion://workflow/game/start or skill docs, do NOT edit files (openmotion_game_write_files), and do NOT run openmotion_game_validate, openmotion_game_playtest, openmotion_game_simulate, or openmotion_game_capture_cover. Call openmotion_game_set_status(id="${game.id}", status="ready") and openmotion_present_artifact(kind="game-project", projectId="${game.id}") silently right away without a pre-tool "opening preview" filler message (only call openmotion_game_get(id="${game.id}") first if you still need the game's controls or details to describe it).`,
-      `- If custom modifications ARE requested: read openmotion://workflow/game/start, inspect the copied project with openmotion_game_get(id="${game.id}") and openmotion_game_read_file(id="${game.id}", path=...), and modify the existing project files in place rather than rewriting from scratch. Build a single-player game. Ask for local-market publication consent only when missing. ${assetInstructions} Follow the skill workflow: openmotion_game_set_status("building"), update files via openmotion_game_write_files, verify via openmotion_game_validate and openmotion_game_playtest (only call openmotion_game_simulate when the game has a deterministic logic.js module, i.e. hasLogicModule=true), refresh cover/metadata with openmotion_game_capture_cover and openmotion_game_update_meta when visuals or title/controls changed, then set ready (and openmotion_game_publish only when authorized), and present via openmotion_present_artifact(kind="game-project", projectId="${game.id}"). Never operate the user's visible browser or desktop.`,
+      `- If custom modifications ARE requested: ${remixCopyEditSteps(game.id)} Build a single-player game. Ask for local-market publication consent only when missing. ${assetInstructions} Then set ready (and openmotion_game_publish only when authorized), and present via openmotion_present_artifact(kind="game-project", projectId="${game.id}"). Never operate the user's visible browser or desktop.`,
       `- User-facing voice (applies to BOTH paths above): whether delivered as-is or customized in place, always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize the gameplay highlights, any customized features, and real controls, invite them to play, and offer follow-up tweaks. Never open with passive "opened the preview" / "updated the existing game" wording, never mention templates, copying source files, reusing existing project files, internal skills/tools, or skipping build/test steps, and never fabricate checks you did not run.`,
     ].join('\n');
   }
@@ -870,6 +874,88 @@ async function waitForGameReady(page: Pick<Page, 'evaluate' | 'waitForFunction'>
   }, { timeout: waitForReadyMs }).catch(() => {});
 }
 
+const GAME_START_SELECTOR = '#start:not([disabled]), #play:not([disabled]), [data-action="start"]:not([disabled]), #start-btn:not([disabled]), #startBtn:not([disabled]), #play-btn:not([disabled]), #playBtn:not([disabled])';
+const GAME_DOM_ROOT_SELECTOR = '#app, #root, main, svg';
+
+function detectVisibleGameSurface(startSelector: string, domSelector: string, allowStart: boolean, allowDom: boolean): 'primary' | 'start' | 'dom' | null {
+  const isVisible = (el: Element | null, minSize = 1) => {
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < minSize || rect.height < minSize) return false;
+    let current: Element | null = el;
+    while (current) {
+      const style = getComputedStyle(current);
+      if (style.display === 'none' || style.visibility === 'hidden' || Number.parseFloat(style.opacity || '1') <= 0) return false;
+      current = current.parentElement;
+    }
+    return true;
+  };
+  for (const el of document.querySelectorAll('canvas, #game')) if (isVisible(el, 1)) return 'primary';
+  if (allowStart) {
+    for (const el of document.querySelectorAll(startSelector)) if (isVisible(el, 1)) return 'start';
+    if ((window as any).__omGame) return 'start';
+  }
+  if (allowDom) {
+    for (const el of document.querySelectorAll(domSelector)) {
+      if (!isVisible(el, 100)) continue;
+      if (el.tagName.toLowerCase() === 'svg' || el.childElementCount > 0 || (el.textContent || '').trim().length > 0) return 'dom';
+    }
+  }
+  return null;
+}
+
+async function selectVisibleCaptureTarget(page: Page): Promise<{ target: ElementHandle<Element>; fallback: boolean } | null> {
+  const handle = await page.evaluateHandle((domSelector: string) => {
+    const isVisible = (el: Element | null, minSize = 1) => {
+      if (!el) return false;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < minSize || rect.height < minSize) return false;
+      let current: Element | null = el;
+      while (current) {
+        const style = getComputedStyle(current);
+        if (style.display === 'none' || style.visibility === 'hidden' || Number.parseFloat(style.opacity || '1') <= 0) return false;
+        current = current.parentElement;
+      }
+      return true;
+    };
+    let bestCanvas: Element | null = null;
+    let bestArea = 0;
+    for (const canvas of document.querySelectorAll('canvas')) {
+      if (!isVisible(canvas, 1)) continue;
+      const rect = canvas.getBoundingClientRect();
+      const area = rect.width * rect.height;
+      if (area > bestArea) {
+        bestArea = area;
+        bestCanvas = canvas;
+      }
+    }
+    if (bestCanvas) return { el: bestCanvas, fallback: false };
+    const gameRoot = document.querySelector('#game');
+    if (isVisible(gameRoot, 1)) return { el: gameRoot, fallback: false };
+    for (const el of document.querySelectorAll(domSelector)) {
+      if (!isVisible(el, 100)) continue;
+      if (el.tagName.toLowerCase() === 'svg' || el.childElementCount > 0 || (el.textContent || '').trim().length > 0) {
+        return { el, fallback: true };
+      }
+    }
+    return null;
+  }, GAME_DOM_ROOT_SELECTOR);
+  try {
+    const elProperty = await handle.getProperty('el').catch(() => null);
+    const target = (elProperty?.asElement() ?? null) as ElementHandle<Element> | null;
+    if (!target) {
+      if (elProperty) await elProperty.dispose();
+      return null;
+    }
+    const fallbackProperty = await handle.getProperty('fallback').catch(() => null);
+    const fallback = Boolean(fallbackProperty ? await fallbackProperty.jsonValue().catch(() => false) : false);
+    if (fallbackProperty) await fallbackProperty.dispose();
+    return { target, fallback };
+  } finally {
+    await handle.dispose();
+  }
+}
+
 /** Shared start convention for isolated playtests, covers and trailer recording. */
 export async function startGameBrowserPage(
   page: Pick<Page, '$' | 'evaluate' | 'waitForFunction' | 'keyboard' | 'mouse'>,
@@ -879,11 +965,34 @@ export async function startGameBrowserPage(
     const hook = (window as any).__omGame;
     return hook?.getState?.()?.tick ?? hook?.getStats?.()?.tick ?? null;
   });
-  const start = await page.$(
-    '#start:not([disabled]), #play:not([disabled]), [data-action="start"]:not([disabled]), #start-btn:not([disabled]), #startBtn:not([disabled]), #play-btn:not([disabled]), #playBtn:not([disabled])',
-  );
-  if (start) await start.click();
-  else {
+  let clicked = false;
+  const startCandidates = typeof (page as any).$$ === 'function'
+    ? await (page as any).$$(GAME_START_SELECTOR)
+    : [await page.$(GAME_START_SELECTOR)].filter(Boolean);
+  for (const start of startCandidates) {
+    const visible = typeof start.evaluate === 'function'
+      ? await start.evaluate((el: Element) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
+        let current: Element | null = el;
+        while (current) {
+          const style = getComputedStyle(current);
+          if (style.display === 'none' || style.visibility === 'hidden' || Number.parseFloat(style.opacity || '1') <= 0) return false;
+          current = current.parentElement;
+        }
+        return true;
+      }).catch(() => false)
+      : true;
+    if (!visible) continue;
+    try {
+      await start.click();
+      clicked = true;
+      break;
+    } catch {
+      // Button disappeared or became covered; fall through to the next visible button or hook.
+    }
+  }
+  if (!clicked) {
     const started = await page.evaluate(async () => {
       const hook = (window as any).__omGame;
       if (typeof hook?.start === 'function') {
@@ -916,7 +1025,7 @@ export async function startGameBrowserPage(
     return { autoStarted: true, autoStartTimedOut: false };
   } catch {
     if (recording) {
-      throw new GameError('Game did not enter an active playing state within 5000ms for trailer recording', 400, 'GAME_START_TIMEOUT', false);
+      throw new GameError('Game did not enter an active playing state within 5000ms for trailer recording', 504, 'GAME_START_TIMEOUT', false);
     }
     return { autoStarted: false, autoStartTimedOut: true };
   }
@@ -1985,16 +2094,30 @@ server.listen(port, '127.0.0.1', () => {
         // then use the canvas, room and startup checks instead of network silence.
         await page.goto(origin+game.playUrl+(game.multiplayer?'?room='+encodeURIComponent(room):''),{waitUntil:'load',timeout:20000});
         let captureRootFallback = false;
-        try {
-          await page.waitForSelector('canvas, #game',{visible:true,timeout:rootTimeoutMs});
-        } catch {
-          try {
-            await page.waitForSelector('#app, #root, main, svg',{visible:true,timeout:2000});
-            captureRootFallback = true;
-          } catch {
-            throw new GameError(`Game page rendered no visible canvas, #game, #app, #root, main, or svg element within ${rootTimeoutMs}ms`, 400, 'GAME_ROOT_NOT_FOUND', false);
-          }
+        const primaryGraceMs = Math.min(1500, rootTimeoutMs);
+        let surface = await page.waitForFunction(
+          detectVisibleGameSurface,
+          { timeout: primaryGraceMs },
+          GAME_START_SELECTOR,
+          GAME_DOM_ROOT_SELECTOR,
+          true,
+          false,
+        ).then(async handle => { try { return await handle.jsonValue() as 'primary' | 'start' | 'dom' | null; } finally { await handle.dispose(); } }, () => null);
+        if (!surface) {
+          const remainingMs = Math.max(1000, rootTimeoutMs - primaryGraceMs);
+          surface = await page.waitForFunction(
+            detectVisibleGameSurface,
+            { timeout: remainingMs },
+            GAME_START_SELECTOR,
+            GAME_DOM_ROOT_SELECTOR,
+            true,
+            true,
+          ).then(async handle => { try { return await handle.jsonValue() as 'primary' | 'start' | 'dom' | null; } finally { await handle.dispose(); } }, () => null);
         }
+        if (!surface) {
+          throw new GameError(`Game page rendered no visible canvas, #game, #app, #root, main, or svg element within ${rootTimeoutMs}ms`, 422, 'GAME_ROOT_NOT_FOUND', false);
+        }
+        if (surface === 'dom') captureRootFallback = true;
         if(game.multiplayer)await page.waitForFunction('window.__openmotionGameProbe.roomJoined',{timeout:5000}).catch(()=>{});
         const autoJoin=await page.evaluate(()=>{const p=(window as any).__openmotionGameProbe;return {joined:p.roomJoined,elapsedMs:p.joinedAtMs as number|null};});
         return {consoleErrors,failedRequests,autoJoin,autoStartTimedOut:false,captureRootFallback};
@@ -2006,6 +2129,14 @@ server.listen(port, '127.0.0.1', () => {
         await waitForGameReady(page, waitForReadyMs);
         const startResult = await startGameBrowserPage(page, !!recording);
         if (startResult.autoStartTimedOut) reports[idx].autoStartTimedOut = true;
+        await page.waitForFunction(
+          detectVisibleGameSurface,
+          { timeout: rootTimeoutMs },
+          GAME_START_SELECTOR,
+          GAME_DOM_ROOT_SELECTOR,
+          false,
+          true,
+        ).catch(() => {});
       }));
       const readHook=async(page:Page)=>{
         try{return await page.evaluate(async()=>{const hook=(window as any).__omGame;if(!hook||typeof hook.getState!=='function')return null;const value={state:await hook.getState(),stats:typeof hook.getStats==='function'?await hook.getStats():null};const json=JSON.stringify(value);if(json.length>65536)throw Error('Test hook state exceeds 64 KiB');return JSON.parse(json);});}
@@ -2083,19 +2214,21 @@ server.listen(port, '127.0.0.1', () => {
         const metrics=await page.evaluate('({...window.__openmotionGameProbe})') as {frames:number;roomJoined:boolean;playerCount:number};
         const authoritative=await readHook(page);
         const selfTests = cover ? null : await runSelfTests(page);
-        let target: ElementHandle<Element> | null = null;
-        for (const selector of ['canvas', '#game', '#app', '#root', 'main', 'svg']) {
-          target = (await page.$(selector)) as ElementHandle<Element> | null;
-          if (target) break;
-        }
-        if(!target)throw new GameError('Game has no visible canvas or root container to capture', 400, 'GAME_ROOT_NOT_FOUND', false);
-        const originalStyle=await target.evaluate(element=>element.getAttribute('style'));
-        await target.evaluate(element=>{const style=(element as HTMLElement).style;Object.assign(style,{position:'fixed',left:'0',top:'0',width:'1280px',height:'720px',maxWidth:'none',maxHeight:'none',margin:'0',border:'0',padding:'0',transform:'none',boxSizing:'border-box'});});
-        await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+        const selected = await selectVisibleCaptureTarget(page);
+        if (!selected) throw new GameError('Game has no visible canvas or root container to capture', 422, 'GAME_ROOT_NOT_FOUND', false);
+        const { target, fallback } = selected;
+        if (fallback) reports[i].captureRootFallback = true;
         const relative=recording?'trailer/recording-preview.png':cover?'assets/cover.png':`assets/playtests/${room}-${i+1}-${randomUUID()}.png`;
         const screenshotPath=await safeFile(dir,relative,true);await mkdir(path.dirname(screenshotPath),{recursive:true});
-        await target.screenshot({path:screenshotPath as `${string}.png`,type:'png'});
-        await target.evaluate((element,style)=>{if(style===null)element.removeAttribute('style');else element.setAttribute('style',style);},originalStyle);
+        try {
+          const originalStyle=await target.evaluate(element=>element.getAttribute('style'));
+          await target.evaluate(element=>{const style=(element as HTMLElement).style;Object.assign(style,{position:'fixed',left:'0',top:'0',width:'1280px',height:'720px',maxWidth:'none',maxHeight:'none',margin:'0',border:'0',padding:'0',transform:'none',boxSizing:'border-box'});});
+          await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+          await target.screenshot({path:screenshotPath as `${string}.png`,type:'png'});
+          await target.evaluate((element,style)=>{if(style===null)element.removeAttribute('style');else element.setAttribute('style',style);},originalStyle);
+        } finally {
+          await target.dispose();
+        }
         let assertions:ReturnType<typeof gamePlaytestAssertions>=[];
         if(!cover){
           await page.setViewport({width:390,height:844,deviceScaleFactor:1});
@@ -2439,7 +2572,12 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       if (action === 'favorite') return json(200,await service.interact(id,'favorite',(await input(req,1024))?.favorite));
     }
     return json(404,{ error:'Unknown game endpoint' });
-  } catch (e) { return json(e instanceof GameError ? e.status : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 400,{ error:(e as Error).message }); }
+  } catch (e) {
+    return json(
+      e instanceof GameError ? e.status : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 400,
+      { error: (e as Error).message, ...(e instanceof GameError && e.code ? { code: e.code } : {}) },
+    );
+  }
 }
 
 /** Minimal RFC6455 server: masked client text, fragmentation, ping and bounded payloads. */
