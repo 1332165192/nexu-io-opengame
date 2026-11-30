@@ -79,7 +79,7 @@ function filterSpatialEntries(
   labels: Record<string, string>,
 ): Cloud3dModelEntry[] {
   return models
-    .filter((row: any) => typeof row?.model === 'string' && CLOUD_MODEL_ID_PATTERN.test(row.model) && row.kind === kind)
+    .filter((row: any) => row?.enabled !== false && typeof row?.model === 'string' && CLOUD_MODEL_ID_PATTERN.test(row.model) && row.kind === kind)
     .map((row: any) => ({
       modelId: row.model,
       label: labels[row.model] ?? row.model,
