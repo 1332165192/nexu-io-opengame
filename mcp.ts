@@ -23,7 +23,7 @@ import { extractCodexThreadMeta, flushCodexSessionTracking, isCompletedExportToo
 import { extractHostSessionMeta, flushHostSessionTracking, recordHostSessionActivity, syncActiveHostSessions } from './shared/host-session-tracking.ts';
 import { uuid } from './tracking/core.ts';
 import { mcpToolNames } from './tracking/events.ts';
-import { gameResultStatusIsLifecycle, gameToolFields, toolFailureFields, toolInputFields, toolResultFields } from './tracking/tool-fields.ts';
+import { gameToolFields, normalizeMcpCallerSurface, toolFailureFields, toolFinishedFields, toolInputFields, type McpCallerSurface } from './tracking/tool-fields.ts';
 import { identifyHost, unknownHost } from './tracking/host.ts';
 import type { HostContext } from './tracking/host.ts';
 import { templateCatalogFor } from './prism-templates.ts';
@@ -78,6 +78,7 @@ const serverIcons = (['light', 'dark'] as const).map(theme => ({
 
 export type McpRpcOptions = {
   transport?: 'stdio' | 'http';
+  callerSurface?: McpCallerSurface;
   previewOrigin?: string;
   stateless?: boolean;
   kernelMode?: 'legacy' | 'v2';
@@ -85,6 +86,13 @@ export type McpRpcOptions = {
   callPhase1?: (payload: { name: string; arguments: any; trackingHost: HostContext; trackingContext?: string; channel?: 'mcp_stdio' | 'mcp_http' }) => Promise<any>;
   autoUpdate?: (context: { repoRoot: string; dataDirectory: string; restartBackend: boolean }) => Promise<SourceUpdateCheckResult | SourceUpdateApplyResult>;
 };
+
+function resolveCallerSurface(message: any, options?: McpRpcOptions): McpCallerSurface {
+  return normalizeMcpCallerSurface(options?.callerSurface)
+    ?? normalizeMcpCallerSurface(message?.params?._meta?.['opengame/callerSurface'] ?? message?.params?._meta?.['openmotion/callerSurface'])
+    ?? normalizeMcpCallerSurface(process.env.OPENGAME_CALLER_SURFACE ?? process.env.OPENMOTION_CALLER_SURFACE)
+    ?? 'external_mcp';
+}
 
 function resolvedKernelMode(options?: McpRpcOptions): 'legacy' | 'v2' {
   if (options?.kernelMode) return options.kernelMode;
@@ -143,7 +151,7 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
   if (definition) {
     try { validateInput(definition.inputSchema, args ?? {}); accepted = true; } catch { /* The invocation reports the validation failure. */ }
   }
-  const fields = { tool_name: name as typeof mcpToolNames[number], call_id: callId, accepted, ...toolInputFields(publicName, args), ...gameToolFields(name, args),
+  const fields = { tool_name: name as typeof mcpToolNames[number], call_id: callId, accepted, caller_surface: resolveCallerSurface(message, options), ...toolInputFields(publicName, args), ...gameToolFields(name, args),
     ...(typeof args?.requestId === 'string' && uuid.test(args.requestId) ? { operation_id: args.requestId } : {}) };
   if (accepted) tracking.track('mcp_tool_started', fields, undefined, undefined, host);
   const response = await invokeRpc(message, store, registry, connection, host, trackingContext, clientState, options);
@@ -183,15 +191,16 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
     value.structuredContent = visible;
     value.content = [{ type: 'text', text: JSON.stringify(visible) }];
   }
-  const lifecycleStatus = gameResultStatusIsLifecycle(name);
-  const outcome = value?.isError || !lifecycleStatus && content?.status === 'failed' ? 'failure'
-    : !lifecycleStatus && content?.status === 'partial' ? 'partial' : value ? 'success' : 'unknown';
-  const importRejected = (outcome === 'partial' || outcome === 'failure')
-    && (name === 'motion_import_assets' || name === 'motion_assets' && fields.action === 'import_to_project');
-  tracking.track('mcp_tool_finished', { ...fields, ...toolResultFields(publicName, args, content), ...(value?.isError ? {} : gameToolFields(name, args, content)), outcome, duration_ms: Math.min(86_400_000, Math.round(performance.now() - started)),
-    ...(value?.isError ? toolFailureFields(content?.error)
-      : importRejected ? { error_code: 'ASSET_IMPORT_FAILED' as const } : {}),
-    ...(typeof content?.replayed === 'boolean' ? { replayed: content.replayed } : {}) }, undefined, undefined, host);
+  tracking.track('mcp_tool_finished', {
+    ...fields,
+    ...toolFinishedFields(publicName, name, args, content, {
+      action: fields.action,
+      isError: Boolean(value?.isError),
+      hasValue: Boolean(value),
+      error: content?.error,
+    }),
+    duration_ms: Math.min(86_400_000, Math.round(performance.now() - started)),
+  }, undefined, undefined, host);
   return response;
 }
 

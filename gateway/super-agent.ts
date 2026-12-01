@@ -15,11 +15,20 @@ import { classifyAudioKind, isAudioKind } from '../shared/audio-kind.ts';
 import { webAddress } from '../shared/browser.ts';
 import { designRoutes, isDesignScenario } from '../shared/design-project.ts';
 import { localAgents, type AgentDefinition } from '../shared/local-agents.ts';
+import { legacyToolName } from '../shared/public-names.mjs';
 import type { OmTracking } from '../shared/tracking.ts';
 import { recordSuperAgentTurnTrace } from '../shared/super-agent-session-tracking.ts';
-import { modelId, slug } from '../tracking/core.ts';
+import { modelId, slug, uuid } from '../tracking/core.ts';
+import { mcpToolNames } from '../tracking/events.ts';
 import { normalizeEngineToHostAgent, type HostContext } from '../tracking/host.ts';
-import { superAgentError, superAgentErrorAttribution, type SuperAgentFailedStage } from '../tracking/tool-fields.ts';
+import {
+  gameToolFields,
+  superAgentError,
+  superAgentErrorAttribution,
+  toolFinishedFields,
+  toolInputFields,
+  type SuperAgentFailedStage,
+} from '../tracking/tool-fields.ts';
 
 export function superAgentHostContext(engine: unknown): HostContext {
   const normalized = normalizeEngineToHostAgent(engine);
@@ -109,7 +118,7 @@ import { resolveProviderSetupEntry, type ProviderSetupEntry } from '../shared/wo
 import { getWorkflow, workflowNames, workflowSections } from '../shared/workflow.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { accountMediaState } from './account-media.ts';
-import { adoptAgentProcess, agentInvocation, claudeCliInvocation, normalizeAgentModels } from './agent-discovery.ts';
+import { adoptAgentProcess, agentInvocation, claudeCliInvocation, normalizeAgentModels, withCallerSurfaceEnv } from './agent-discovery.ts';
 import { agentRuntimesFor, isLocalDirectEnabled } from './agent-runtimes.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
@@ -1589,7 +1598,8 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
   const { command, stdinPrompt } = await claudeCliInvocation(bin, baseArgs, instructions, prompt);
   signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
-    const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
+    const spawnOptions = withCallerSurfaceEnv(command.spawnOptions, 'studio_super_agent');
+    const child = adoptAgentProcess(spawn(command.bin, command.args, { ...spawnOptions, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), spawnOptions);
     onStage?.(threadId ? 'session' : 'initialize');
     let buffer = '';
     let stderr = '';
@@ -3705,7 +3715,7 @@ export class SuperAgentConversations {
         }
       },
       command.args,
-      command.spawnOptions,
+      withCallerSurfaceEnv(command.spawnOptions, 'studio_super_agent'),
     );
     active.rpc = rpc;
     active.stage = 'initialize';
@@ -4255,6 +4265,7 @@ export class SuperAgentConversations {
               env: [
                 { name: 'OM_MCP_URL', value: mcpServer.url },
                 { name: 'OM_MCP_TOKEN', value: mcpServer.token },
+                { name: 'OPENGAME_CALLER_SURFACE', value: 'studio_super_agent' },
               ],
             },
           ]
@@ -5386,68 +5397,134 @@ export class SuperAgentConversations {
     };
 
     const host = superAgentHostContext(active.chat.engine);
-    let result: unknown;
-    try {
-      result = await runtime.phase1().call(normalizedTool, args, host);
-    } catch (error) {
-      if (liveMediaKey) {
-        this.upsertLiveMediaJob(
-          active,
-          liveMediaKey,
-          { state: 'failed', stage: 'failed', errorSummary: sanitizeMediaErrorSummary(error) },
-          true,
-        );
+    const tracking = this.options.tracking;
+    const legacyName = legacyToolName(normalizedTool);
+    const trackableTool = Boolean(tracking && (mcpToolNames as readonly unknown[]).includes(legacyName));
+    const trackingStartedAt = trackableTool ? performance.now() : 0;
+    let trackingFields: {
+      tool_name: typeof mcpToolNames[number];
+      call_id: string;
+      accepted: boolean;
+      caller_surface: 'studio_super_agent';
+      [key: string]: unknown;
+    } | undefined;
+    let normalizedTrackingArgs: Record<string, unknown> = args;
+    if (trackableTool) {
+      normalizedTrackingArgs = normalizeToolInput(phase1Def.inputSchema, args) ?? args;
+      let accepted = false;
+      try {
+        validateInput(phase1Def.inputSchema, normalizedTrackingArgs ?? {});
+        accepted = true;
+      } catch {
+        /* runtime.phase1().call reports the validation failure. */
       }
+      trackingFields = {
+        tool_name: legacyName as typeof mcpToolNames[number],
+        call_id: randomUUID(),
+        accepted,
+        caller_surface: 'studio_super_agent',
+        ...toolInputFields(normalizedTool, normalizedTrackingArgs),
+        ...gameToolFields(legacyName, normalizedTrackingArgs),
+        ...(typeof normalizedTrackingArgs?.requestId === 'string' && uuid.test(normalizedTrackingArgs.requestId)
+          ? { operation_id: normalizedTrackingArgs.requestId }
+          : {}),
+      };
+      if (accepted) {
+        tracking!.track('mcp_tool_started', trackingFields as any, undefined, 'worker', host);
+      }
+    }
+    let finishedEmitted = false;
+    const emitFinished = (finalResult?: unknown, error?: unknown) => {
+      if (!trackingFields || finishedEmitted) return;
+      finishedEmitted = true;
+      const content = error === undefined && finalResult && typeof finalResult === 'object'
+        ? finalResult as Record<string, unknown>
+        : undefined;
+      tracking!.track('mcp_tool_finished', {
+        ...trackingFields,
+        ...toolFinishedFields(normalizedTool, legacyName, normalizedTrackingArgs, content, {
+          action: typeof trackingFields.action === 'string' ? trackingFields.action : undefined,
+          isError: error !== undefined,
+          error,
+        }),
+        duration_ms: Math.min(86_400_000, Math.round(performance.now() - trackingStartedAt)),
+      } as any, undefined, 'worker', host);
+    };
+
+    try {
+      let result: unknown;
+      try {
+        result = await runtime.phase1().call(normalizedTool, args, host);
+      } catch (error) {
+        if (liveMediaKey) {
+          this.upsertLiveMediaJob(
+            active,
+            liveMediaKey,
+            { state: 'failed', stage: 'failed', errorSummary: sanitizeMediaErrorSummary(error) },
+            true,
+          );
+        }
+        throw error;
+      }
+
+      if (liveMediaKey) {
+        syncLiveJobFromResult(result, liveMediaKey);
+      }
+
+      const isAssetJobStatus = (
+        normalizedTool === 'openmotion_assets_use'
+        || normalizedTool === 'openmotion_assets'
+        || normalizedTool === 'openmotion_job_manage'
+      ) && args.action === 'status';
+      if (!isAssetJobStatus) {
+        emitFinished(result);
+        return result;
+      }
+
+      const statusJobId = typeof args.jobId === 'string' && args.jobId.trim() ? args.jobId.trim() : undefined;
+      syncLiveJobFromResult(result, statusJobId);
+
+      const waitBudget = this.options.statusPollWaitMs ?? 55_000;
+      const isPendingState = (res: unknown) => {
+        const state = (res as { job?: { state?: unknown } } | null)?.job?.state;
+        return state === 'queued' || state === 'running';
+      };
+      if (waitBudget <= 0 || !isPendingState(result)) {
+        emitFinished(result);
+        return result;
+      }
+
+      const deadline = Date.now() + waitBudget;
+      let current = result;
+      let lastJobState = String((current as { job?: { state?: unknown } } | null)?.job?.state ?? '');
+      while (
+        isPendingState(current)
+        && Date.now() < deadline
+        && !active.stopped
+        && !active.deleted
+        && !active.abortController?.signal.aborted
+      ) {
+        const stepMs = Math.min(1500, Math.max(50, deadline - Date.now()));
+        try {
+          await delay(stepMs, undefined, { signal: active.abortController?.signal });
+        } catch {
+          break;
+        }
+        if (active.stopped || active.deleted || active.abortController?.signal.aborted) break;
+        current = await runtime.phase1().call(normalizedTool, args, host);
+        const nextJobState = String((current as { job?: { state?: unknown } } | null)?.job?.state ?? '');
+        if (nextJobState !== lastJobState) {
+          lastJobState = nextJobState;
+          syncLiveJobFromResult(current, statusJobId);
+        }
+      }
+      syncLiveJobFromResult(current, statusJobId);
+      emitFinished(current);
+      return current;
+    } catch (error) {
+      emitFinished(undefined, error);
       throw error;
     }
-
-    if (liveMediaKey) {
-      syncLiveJobFromResult(result, liveMediaKey);
-    }
-
-    const isAssetJobStatus = (
-      normalizedTool === 'openmotion_assets_use'
-      || normalizedTool === 'openmotion_assets'
-      || normalizedTool === 'openmotion_job_manage'
-    ) && args.action === 'status';
-    if (!isAssetJobStatus) return result;
-
-    const statusJobId = typeof args.jobId === 'string' && args.jobId.trim() ? args.jobId.trim() : undefined;
-    syncLiveJobFromResult(result, statusJobId);
-
-    const waitBudget = this.options.statusPollWaitMs ?? 55_000;
-    const isPendingState = (res: unknown) => {
-      const state = (res as { job?: { state?: unknown } } | null)?.job?.state;
-      return state === 'queued' || state === 'running';
-    };
-    if (waitBudget <= 0 || !isPendingState(result)) return result;
-
-    const deadline = Date.now() + waitBudget;
-    let current = result;
-    let lastJobState = String((current as { job?: { state?: unknown } } | null)?.job?.state ?? '');
-    while (
-      isPendingState(current)
-      && Date.now() < deadline
-      && !active.stopped
-      && !active.deleted
-      && !active.abortController?.signal.aborted
-    ) {
-      const stepMs = Math.min(1500, Math.max(50, deadline - Date.now()));
-      try {
-        await delay(stepMs, undefined, { signal: active.abortController?.signal });
-      } catch {
-        break;
-      }
-      if (active.stopped || active.deleted || active.abortController?.signal.aborted) break;
-      current = await runtime.phase1().call(normalizedTool, args, host);
-      const nextJobState = String((current as { job?: { state?: unknown } } | null)?.job?.state ?? '');
-      if (nextJobState !== lastJobState) {
-        lastJobState = nextJobState;
-        syncLiveJobFromResult(current, statusJobId);
-      }
-    }
-    syncLiveJobFromResult(current, statusJobId);
-    return current;
   }
 
   private async resolvePresentedArtifact(args: Record<string, unknown>): Promise<SuperAgentArtifact> {
