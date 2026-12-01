@@ -921,3 +921,90 @@ it('shows zero-player hook inside popover when a published link has 0 plays', as
   expect(hook).toBeTruthy();
   expect(hook.textContent).toContain('Waiting for player #1');
 });
+
+it('shows Stats unavailable when stats are missing and surfaces manual refresh failure while preserving cached stats', async () => {
+  const shareUrl = 'https://open-design.app/artifact/55555555-5555-5555-8555-555555555555/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee?kind=game';
+  const missingStatsPub = {
+    schemaVersion: 1,
+    targetKind: 'game',
+    targetId: 'g-unavail',
+    cloudProjectId: '55555555-5555-5555-8555-555555555555',
+    projectId: 'g-unavail',
+    filePath: 'index.html',
+    entryPath: 'index.html',
+    name: 'No Stats Link',
+    workspaceId: 'ws_1',
+    workspaceName: 'Maker Personal',
+    ownerMemberId: 'm_1',
+    resourceId: 'res_1',
+    sourceFileId: 'sf_1',
+    sourceKey: 'sk_1',
+    slug: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    version: 1,
+    versionId: 'v1',
+    status: 'published',
+    url: shareUrl,
+    publishedAt: 1700000000000,
+    updatedAt: 1700000000000,
+    fileCount: 2,
+    totalBytes: 1024,
+    contentFingerprint: 'fp-unavail',
+    sourceRevision: '1',
+  };
+
+  const onNotify = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/motion-api/settings/account')) {
+      return jsonResponse({ state: 'signed-in', user: { id: 'u1', email: 'maker@example.com' }, consoleUrl: 'https://open-design.app' });
+    }
+    if (url.includes('/motion-api/web-publish/game/g-unavail')) {
+      const isRefresh = url.includes('refresh=1');
+      return jsonResponse({
+        targetKind: 'game',
+        targetId: 'g-unavail',
+        projectId: 'g-unavail',
+        title: 'No Stats Link',
+        accountSignedIn: true,
+        accountState: 'signed-in',
+        freshness: 'fresh',
+        fileCount: 2,
+        totalBytes: 1024,
+        publications: [missingStatsPub],
+        deployments: [missingStatsPub],
+        active: missingStatsPub,
+        ...(isRefresh ? { refreshFailed: true, refreshError: 'upstream timeout' } : {}),
+      });
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  }));
+
+  await act(async () => {
+    root!.render(
+      <I18nProvider initialLocale="en">
+        <WebPublishPopover targetKind="game" targetId="g-unavail" title="No Stats Link" onNotify={onNotify} />
+      </I18nProvider>,
+    );
+  });
+  await flushUi();
+
+  const trigger = container!.querySelector('button.om-web-publish-trigger') as HTMLButtonElement;
+  await act(async () => {
+    trigger.click();
+  });
+  await flushUi(10);
+
+  const unavail = document.body.querySelector('[data-testid="web-publish-stats-unavailable"]') as HTMLElement;
+  expect(unavail).toBeTruthy();
+  expect(unavail.textContent).toContain('Stats unavailable');
+  expect(document.body.querySelector('[data-testid="web-publish-stats-empty"]')).toBeNull();
+
+  const refreshBtn = document.body.querySelector('button[aria-label="Refresh status"]') as HTMLButtonElement;
+  await act(async () => {
+    refreshBtn.click();
+  });
+  await flushUi(6);
+
+  expect(document.body.querySelector('.om-web-publish-error')?.textContent).toContain('Could not refresh play stats');
+  expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('Could not refresh play stats'), 'error');
+});

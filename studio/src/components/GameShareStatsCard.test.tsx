@@ -242,4 +242,125 @@ describe('GameShareStatsCard', () => {
     await flushUi();
     expect(refreshRequests).toBe(1);
   });
+
+  it('shows Stats unavailable when published link omits stats, and surfaces manual refresh failure while keeping last known KPIs', async () => {
+    const shareUrl = 'https://open-design.app/artifact/p1/s1?kind=game';
+    const missingStatsStatus = makeStatus({
+      active: {
+        schemaVersion: 1,
+        targetKind: 'game',
+        targetId: 'g-missing',
+        cloudProjectId: 'p1',
+        projectId: 'g-missing',
+        filePath: 'index.html',
+        entryPath: 'index.html',
+        name: 'No Stats Yet',
+        workspaceId: 'ws_1',
+        ownerMemberId: 'm_1',
+        resourceId: 'res_1',
+        sourceFileId: 'sf_1',
+        sourceKey: 'sk_1',
+        slug: 's1',
+        version: 1,
+        versionId: 'v1',
+        status: 'published',
+        url: shareUrl,
+        publishedAt: 1700000000000,
+        updatedAt: 1700000000000,
+        fileCount: 3,
+        totalBytes: 2048,
+        contentFingerprint: 'fp-1',
+        sourceRevision: '1',
+      },
+    });
+    const onNotify = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('refresh=1')) {
+        return jsonResponse({ ...missingStatsStatus, refreshFailed: true, refreshError: 'timeout' });
+      }
+      return jsonResponse(missingStatsStatus);
+    }));
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <GameShareStatsCard
+            gameId="g-missing"
+            gameTitle="No Stats Yet"
+            status={missingStatsStatus}
+            onStatusChange={vi.fn()}
+            onOpenShare={vi.fn()}
+            onNotify={onNotify}
+          />
+        </I18nProvider>,
+      );
+    });
+    await flushUi();
+
+    const card = container!.querySelector('[data-testid="game-share-stats-card"]') as HTMLElement;
+    expect(card.getAttribute('data-state')).toBe('unavailable');
+    expect(card.textContent).toContain('Stats unavailable');
+    expect(card.textContent).not.toContain('Waiting for player #1');
+
+    // Manual refresh failure surfaces feedback both inline and via toast.
+    const refreshBtn = card.querySelector('button[aria-label="Refresh status"]') as HTMLButtonElement;
+    await act(async () => {
+      refreshBtn.click();
+    });
+    await flushUi();
+    expect(card.querySelector('[data-testid="game-share-card-refresh-error"]')?.textContent).toContain('Could not refresh play stats');
+    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('Could not refresh play stats'), 'error');
+
+    // Active stats card keeps last known figures visible when manual refresh fails.
+    const cachedActive = makeStatus({
+      active: {
+        ...missingStatsStatus.active!,
+        stats: {
+          plays: 128,
+          uniquePlayers: 64,
+          last7dPlays: 49,
+          last7dUniquePlayers: 26,
+          avgDurationSec: 135,
+          mobileRatio: 0.68,
+          errorCount: 0,
+          lastPlayedAt: 1764484800000,
+          updatedAt: 1764485100000,
+        },
+        statsFetchedAt: Date.now(),
+      },
+    });
+    onNotify.mockClear();
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('refresh=1')) {
+        return jsonResponse({ ...cachedActive, refreshFailed: true, refreshError: 'upstream timeout' });
+      }
+      return jsonResponse(cachedActive);
+    }));
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <GameShareStatsCard
+            gameId="g-cached"
+            gameTitle="Cached Game"
+            status={cachedActive}
+            onStatusChange={vi.fn()}
+            onOpenShare={vi.fn()}
+            onNotify={onNotify}
+          />
+        </I18nProvider>,
+      );
+    });
+    await flushUi();
+
+    const activeCard = container!.querySelector('[data-testid="game-share-stats-card"]') as HTMLElement;
+    const activeRefreshBtn = activeCard.querySelector('button[aria-label="Refresh status"]') as HTMLButtonElement;
+    await act(async () => {
+      activeRefreshBtn.click();
+    });
+    await flushUi();
+    expect(activeCard.querySelector('[data-testid="game-share-kpi-plays"]')?.textContent).toContain('128');
+    expect(activeCard.querySelector('[data-testid="game-share-card-refresh-error"]')).toBeTruthy();
+    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('Could not refresh play stats'), 'error');
+  });
 });

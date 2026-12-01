@@ -33,12 +33,15 @@ export function GameShareStatsCard({
 }: GameShareStatsCardProps) {
   const { t, locale } = useI18n();
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const autoRefreshedRef = useRef<string | null>(null);
   const requestSeqRef = useRef(0);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
 
   useEffect(() => () => {
     if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
@@ -46,7 +49,10 @@ export function GameShareStatsCard({
 
   const loadStatus = useCallback(async (refreshRemote: boolean, silent = false) => {
     const seq = ++requestSeqRef.current;
-    if (!silent) setRefreshing(true);
+    if (!silent) {
+      setRefreshing(true);
+      setRefreshFailed(false);
+    }
     try {
       const next = await webPublishClient.getStatus('game', gameId, {
         title: gameTitle,
@@ -54,16 +60,30 @@ export function GameShareStatsCard({
       });
       if (seq !== requestSeqRef.current) return;
       onStatusChangeRef.current(next);
+      if (next.refreshFailed) {
+        if (!silent) {
+          setRefreshFailed(true);
+          onNotifyRef.current?.(t('Could not refresh play stats. Showing last known data.'), 'error');
+        }
+      } else {
+        setRefreshFailed(false);
+      }
     } catch {
-      // Non-fatal: keep existing snapshot when local service or remote refresh is unavailable.
+      if (seq !== requestSeqRef.current) return;
+      // Preserve existing snapshot; surface explicit feedback on user-triggered manual refresh.
+      if (!silent) {
+        setRefreshFailed(true);
+        onNotifyRef.current?.(t('Could not refresh play stats. Showing last known data.'), 'error');
+      }
     } finally {
       if (!silent && seq === requestSeqRef.current) setRefreshing(false);
     }
-  }, [gameId, gameTitle]);
+  }, [gameId, gameTitle, t]);
 
   // Read cached status on mount or game switch so the card hydrates immediately.
   useEffect(() => {
     autoRefreshedRef.current = null;
+    setRefreshFailed(false);
     void loadStatus(false, true);
   }, [gameId, loadStatus]);
 
@@ -131,9 +151,60 @@ export function GameShareStatsCard({
   }
 
   const stats = pub.stats;
+  const refreshNotice = refreshFailed ? (
+    <div className="om-game-share-card-alert" data-testid="game-share-card-refresh-error" role="status">
+      <RemixIcon name="error-warning-line" size={13} />
+      <span>{t('Could not refresh play stats. Showing last known data.')}</span>
+    </div>
+  ) : null;
 
-  // State 2: Published with zero plays — hook copy encouraging the creator to share for their first players.
-  if (!stats || stats.plays === 0) {
+  // State 2a: Published, but cloud stats are missing/unavailable — do not claim zero plays.
+  if (!stats) {
+    return (
+      <section className="om-game-share-card" data-testid="game-share-stats-card" data-state="unavailable" aria-label={t('Live play data')}>
+        <div className="om-game-share-card-head">
+          <span className="om-game-share-card-title">
+            <span className="om-web-publish-dot" aria-hidden="true" />
+            <strong>{t('Live play data')}</strong>
+          </span>
+          <span className="om-game-share-card-head-tools">
+            <span className="om-game-share-card-pill om-game-share-card-pill--muted">{t('Stats unavailable')}</span>
+            <IconButton
+              variant="plain"
+              className="om-game-share-card-icon-btn"
+              aria-label={t('Refresh status')}
+              title={t('Refresh status')}
+              disabled={refreshing}
+              onClick={() => void loadStatus(true, false)}
+              icon={<RemixIcon name="refresh-line" size={14} className={refreshing ? 'om-web-publish-spin' : undefined} />}
+            />
+          </span>
+        </div>
+        <p className="om-game-share-card-copy">
+          {t('Play stats aren’t available for this link yet. Try refreshing again shortly.')}
+        </p>
+        {refreshNotice}
+        <div className="om-game-share-card-actions">
+          <Button variant="plain" type="button" className="om-game-share-card-cta" data-primary="true" onClick={() => void handleCopy()}>
+            <RemixIcon name={copied ? 'check-line' : 'file-copy-line'} size={14} />
+            <span>{t(copied ? 'Share link copied' : 'Copy share link')}</span>
+          </Button>
+          <a
+            className="om-game-share-card-link-btn"
+            href={buildShareOnXUrl(pub.url, { title: gameTitle, targetKind: 'game' })}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <RemixIcon name="share-forward-line" size={14} />
+            <span>{t('Share on X')}</span>
+          </a>
+        </div>
+      </section>
+    );
+  }
+
+  // State 2b: Published with known zero plays — hook copy encouraging the creator to share for their first players.
+  if (stats.plays === 0) {
     return (
       <section className="om-game-share-card" data-testid="game-share-stats-card" data-state="waiting" aria-label={t('Live play data')}>
         <div className="om-game-share-card-head">
@@ -171,6 +242,7 @@ export function GameShareStatsCard({
             <span className="om-game-share-card-slot-lbl">{t('Avg time')}</span>
           </div>
         </div>
+        {refreshNotice}
         <div className="om-game-share-card-actions">
           <Button variant="plain" type="button" className="om-game-share-card-cta" data-primary="true" onClick={() => void handleCopy()}>
             <RemixIcon name={copied ? 'check-line' : 'file-copy-line'} size={14} />
@@ -281,6 +353,8 @@ export function GameShareStatsCard({
           )}
         </div>
       </div>
+
+      {refreshNotice}
 
       {stats.errorCount > 0 && (
         <div className="om-game-share-card-alert" data-testid="game-share-card-errors" role="status">

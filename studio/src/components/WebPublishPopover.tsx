@@ -171,6 +171,8 @@ export function WebPublishPopover({
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoRefreshedKeyRef = useRef<string | null>(null);
   const statusGenerationRef = useRef(0);
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
 
   useEffect(() => {
     statusGenerationRef.current += 1;
@@ -211,10 +213,17 @@ export function WebPublishPopover({
       });
       if (requestGeneration !== statusGenerationRef.current) return;
       setStatus(next);
+      if (refreshRemote && !options.silent && next.refreshFailed) {
+        const msg = t('Could not refresh play stats. Showing last known data.');
+        setError(msg);
+        onNotifyRef.current?.(msg, 'error');
+      }
     } catch (err) {
       if (requestGeneration !== statusGenerationRef.current) return;
       if (!options.silent) {
-        setError(formatPublishError(err, t('Could not check share status'), t));
+        const msg = formatPublishError(err, t('Could not check share status'), t);
+        setError(msg);
+        if (refreshRemote) onNotifyRef.current?.(msg, 'error');
       }
     } finally {
       if (!options.silent && requestGeneration === statusGenerationRef.current) {

@@ -25,7 +25,26 @@ export function WebPublishStatsStrip({
 }) {
   const { t, locale } = useI18n();
 
-  if (!stats || stats.plays === 0) {
+  if (!stats) {
+    if (!isLive) return null;
+    return (
+      <div
+        className={
+          compact
+            ? 'om-web-publish-stats om-web-publish-stats--compact om-web-publish-stats--unavailable'
+            : 'om-web-publish-stats om-web-publish-stats--unavailable'
+        }
+        data-testid="web-publish-stats-unavailable"
+      >
+        <RemixIcon name="bar-chart-box-line" size={13} className="om-web-publish-stats-icon" />
+        <span className="om-web-publish-stats-summary">
+          {t('Stats unavailable')}
+        </span>
+      </div>
+    );
+  }
+
+  if (stats.plays === 0) {
     if (!isLive) return null;
     return (
       <div

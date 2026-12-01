@@ -1455,6 +1455,100 @@ test('WebPublishService parses, caches, preserves, and resets share stats across
     remoteStats = undefined;
     const rotated = await service.publish({ ...target, sourceRevision: 'rev-3' }, { mode: 'new_link' });
     assert.equal(rotated.publication.stats, undefined);
+
+    // Failed remote refresh preserves last known stats and flags refreshFailed + refreshError.
+    remoteStats = {
+      plays: 128,
+      uniquePlayers: 64,
+      last7dPlays: 49,
+      last7dUniquePlayers: 26,
+      avgDurationSec: 135,
+      mobileRatio: 0.68,
+      errorCount: 0,
+      lastPlayedAt: 1764484800000,
+      updatedAt: 1764485100000,
+    };
+    const synced = await service.status(target, { refresh: true });
+    assert.equal(synced.active?.stats?.plays, 128);
+    assert.equal(synced.refreshFailed, undefined);
+    const savedFetchedAt = synced.active?.statsFetchedAt;
+
+    let failStatus = true;
+    const failingService = new WebPublishService(dataDir, {
+      ...client,
+      async runWithEnv(args, extraEnv, options) {
+        if (args[0] === 'share' && args[1] === 'status' && failStatus) {
+          throw new Error('upstream timeout');
+        }
+        return client.runWithEnv(args, extraEnv, options);
+      },
+    });
+    const failedRefresh = await failingService.status(target, { refresh: true });
+    assert.equal(failedRefresh.active?.stats?.plays, 128);
+    assert.equal(failedRefresh.active?.statsFetchedAt, savedFetchedAt);
+    assert.equal(failedRefresh.refreshFailed, true);
+    assert.match(failedRefresh.refreshError ?? '', /upstream timeout/);
+
+    // Default index.html refresh resolves a published fallback entry (side.html) BEFORE refreshing remote.
+    const fallbackGameDir = path.join(root, 'game-fallback');
+    await mkdir(fallbackGameDir, { recursive: true });
+    await writeFile(
+      path.join(fallbackGameDir, 'side.html'),
+      '<!doctype html><html><head><title>Side Entry</title></head><body><canvas></canvas></body></html>',
+    );
+    let sideStatusCalls = 0;
+    let sidePlays = 128;
+    const fallbackService = new WebPublishService(dataDir, {
+      ...baseClient,
+      async runWithEnv(args, extraEnv, options) {
+        if (args[0] === 'share' && args[1] === 'status') {
+          sideStatusCalls += 1;
+          const slug = args[2];
+          const projectId = args[args.indexOf('--project-id') + 1];
+          return JSON.stringify({
+            projectId,
+            slug,
+            status: 'active',
+            url: `https://open-design.app/artifact/${projectId}/${slug}`,
+            stats: {
+              plays: sidePlays,
+              uniquePlayers: 40,
+              last7dPlays: 20,
+              last7dUniquePlayers: 12,
+              avgDurationSec: 80,
+              mobileRatio: 0.5,
+              errorCount: 0,
+              lastPlayedAt: 1764484800000,
+              updatedAt: 1764485100000,
+            },
+          });
+        }
+        return baseClient.runWithEnv(args, extraEnv, options);
+      },
+    });
+    await fallbackService.publish({
+      kind: 'game',
+      id: 'fallback-entry-game',
+      title: 'Fallback Entry',
+      entryPath: 'side.html',
+      sourceRevision: 'rev-1',
+      sourcePath: fallbackGameDir,
+    });
+    const initialSide = await fallbackService.status(
+      { kind: 'game', id: 'fallback-entry-game', entryPath: 'side.html' },
+      { filePath: 'side.html', refresh: true },
+    );
+    assert.equal(initialSide.active?.stats?.plays, 128);
+    assert.equal(sideStatusCalls, 1);
+
+    sidePlays = 140;
+    const defaultRefresh = await fallbackService.status(
+      { kind: 'game', id: 'fallback-entry-game', entryPath: 'index.html' },
+      { refresh: true },
+    );
+    assert.equal(sideStatusCalls, 2);
+    assert.equal(defaultRefresh.active?.filePath, 'side.html');
+    assert.equal(defaultRefresh.active?.stats?.plays, 140);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

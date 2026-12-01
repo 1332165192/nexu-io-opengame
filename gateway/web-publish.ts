@@ -707,41 +707,53 @@ export class WebPublishService {
       ? normalizeEntryPath(options.filePath, target.entryPath)
       : normalizeEntryPath(target.entryPath, 'index.html');
     const defaultCloudProjectId = cloudProjectIdFor(target.kind, target.id);
+    const { active: initialActive } = selectActivePublication(state.publications, targetEntry);
 
-    if (options.refresh && accountSignedIn) {
-      const current = state.publications[targetEntry];
-      if (current) {
-        try {
-          const remoteProjectId = current.cloudProjectId || defaultCloudProjectId;
-          const remote = await this.runVelaJson(
-            ['share', 'status', current.slug, '--project-id', remoteProjectId, '--json'],
-            current.workspaceId,
+    let refreshFailed = false;
+    let refreshError: string | undefined;
+
+    if (options.refresh && accountSignedIn && initialActive) {
+      const currentEntryKey =
+        Object.entries(state.publications).find(
+          ([key, item]) => item === initialActive || (key === initialActive.filePath && item.slug === initialActive.slug),
+        )?.[0] ?? initialActive.filePath;
+      try {
+        const remoteProjectId = initialActive.cloudProjectId || defaultCloudProjectId;
+        const remote = await this.runVelaJson(
+          ['share', 'status', initialActive.slug, '--project-id', remoteProjectId, '--json'],
+          initialActive.workspaceId,
+        );
+        if (remote.status === 'active' || remote.status === 'stopped') {
+          const nextStatus = remote.status === 'stopped' ? 'stopped' : 'published';
+          const refreshedUrl = shareViewerUrlForTarget(
+            target.kind,
+            parseShareLinkFromRecord(remote, remoteProjectId, initialActive.slug) ?? initialActive.url,
           );
-          if (remote.status === 'active' || remote.status === 'stopped') {
-            const nextStatus = remote.status === 'stopped' ? 'stopped' : 'published';
-            const refreshedUrl = shareViewerUrlForTarget(
-              target.kind,
-              parseShareLinkFromRecord(remote, remoteProjectId, current.slug) ?? current.url,
-            );
-            const refreshedStats = parseShareStatsFromRecord(remote.stats);
-            await withProcessLock(this.lockFile(target.kind, target.id), async () => {
-              const latest = await this.readState(target.kind, target.id);
-              const entry = latest.publications[targetEntry];
-              if (entry && entry.slug === current.slug) {
-                entry.status = nextStatus;
-                entry.url = refreshedUrl;
-                if (refreshedStats) {
-                  entry.stats = refreshedStats;
-                  entry.statsFetchedAt = Date.now();
-                }
-                entry.updatedAt = Date.now();
-                await this.saveState(target.kind, target.id, latest);
+          const refreshedStats = parseShareStatsFromRecord(remote.stats);
+          await withProcessLock(this.lockFile(target.kind, target.id), async () => {
+            const latest = await this.readState(target.kind, target.id);
+            const entry = latest.publications[currentEntryKey] ?? latest.publications[initialActive.filePath];
+            if (entry && entry.slug === initialActive.slug) {
+              entry.status = nextStatus;
+              entry.url = refreshedUrl;
+              if (refreshedStats) {
+                entry.stats = refreshedStats;
+                entry.statsFetchedAt = Date.now();
               }
-            });
-          }
-        } catch {
-          // Non-fatal: preserve locally persisted status if live refresh fails.
+              entry.updatedAt = Date.now();
+              await this.saveState(target.kind, target.id, latest);
+            }
+          });
+        } else {
+          refreshFailed = true;
+          refreshError = 'Unexpected cloud share status response';
         }
+      } catch (err) {
+        // Non-fatal: preserve locally persisted status while flagging that live refresh failed.
+        refreshFailed = true;
+        refreshError = err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Could not refresh live share status';
       }
     }
 
@@ -791,6 +803,7 @@ export class WebPublishService {
       publications,
       deployments: publications,
       active,
+      ...(refreshFailed ? { refreshFailed: true, ...(refreshError ? { refreshError } : {}) } : {}),
     };
   }
 

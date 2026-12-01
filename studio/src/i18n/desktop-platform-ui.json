@@ -127,7 +127,10 @@
     "Per session": "单次游玩",
     "Device split": "设备占比",
     "{count} load errors detected": "检测到 {count} 次加载异常",
-    "Live": "在线中"
+    "Live": "在线中",
+    "Stats unavailable": "数据暂不可用",
+    "Play stats aren’t available for this link yet. Try refreshing again shortly.": "该链接的游玩数据暂不可用，请稍后点击刷新重试。",
+    "Could not refresh play stats. Showing last known data.": "刷新游玩数据失败，当前显示的是上次缓存数据。"
   },
   "ja": {
     "Window controls": "ウィンドウ操作",
@@ -257,7 +260,10 @@
     "Per session": "1回あたり",
     "Device split": "デバイス比率",
     "{count} load errors detected": "{count} 件の読み込みエラーを検出",
-    "Live": "公開中"
+    "Live": "公開中",
+    "Stats unavailable": "統計データを利用できません",
+    "Play stats aren’t available for this link yet. Try refreshing again shortly.": "このリンクのプレイ統計はまだ利用できません。しばらくしてから更新してください。",
+    "Could not refresh play stats. Showing last known data.": "プレイ統計を更新できませんでした。前回取得したデータを表示しています。"
   },
   "ko": {
     "Window controls": "창 컨트롤",
@@ -387,7 +393,10 @@
     "Per session": "세션당",
     "Device split": "기기 비율",
     "{count} load errors detected": "로드 오류 {count}건 감지됨",
-    "Live": "라이브"
+    "Live": "라이브",
+    "Stats unavailable": "통계 사용 불가",
+    "Play stats aren’t available for this link yet. Try refreshing again shortly.": "이 링크의 플레이 통계를 아직 사용할 수 없습니다. 잠시 후 새로고침해 보세요.",
+    "Could not refresh play stats. Showing last known data.": "플레이 통계를 새로고침하지 못했습니다. 마지막으로 확인된 데이터를 표시합니다."
   },
   "de": {
     "Window controls": "Fenstersteuerung",
@@ -517,7 +526,10 @@
     "Per session": "Pro Sitzung",
     "Device split": "Geräteverteilung",
     "{count} load errors detected": "{count} Ladefehler erkannt",
-    "Live": "Live"
+    "Live": "Live",
+    "Stats unavailable": "Statistiken nicht verfügbar",
+    "Play stats aren’t available for this link yet. Try refreshing again shortly.": "Für diesen Link sind noch keine Spielstatistiken verfügbar. Aktualisiere in Kürze erneut.",
+    "Could not refresh play stats. Showing last known data.": "Spielstatistiken konnten nicht aktualisiert werden. Es werden die zuletzt bekannten Daten angezeigt."
   },
   "fr": {
     "Window controls": "Contrôles de fenêtre",
@@ -647,7 +659,10 @@
     "Per session": "Par session",
     "Device split": "Répartition",
     "{count} load errors detected": "{count} erreurs de chargement détectées",
-    "Live": "En ligne"
+    "Live": "En ligne",
+    "Stats unavailable": "Statistiques indisponibles",
+    "Play stats aren’t available for this link yet. Try refreshing again shortly.": "Les statistiques de jeu ne sont pas encore disponibles pour ce lien. Réessayez d’actualiser bientôt.",
+    "Could not refresh play stats. Showing last known data.": "Impossible d’actualiser les statistiques. Affichage des dernières données connues."
   },
   "ru": {
     "Window controls": "Управление окном",
@@ -777,7 +792,10 @@
     "Per session": "За сессию",
     "Device split": "Устройства",
     "{count} load errors detected": "Обнаружено ошибок загрузки: {count}",
-    "Live": "Онлайн"
+    "Live": "Онлайн",
+    "Stats unavailable": "Статистика недоступна",
+    "Play stats aren’t available for this link yet. Try refreshing again shortly.": "Статистика игры по этой ссылке пока недоступна. Попробуйте обновить чуть позже.",
+    "Could not refresh play stats. Showing last known data.": "Не удалось обновить статистику. Показаны последние сохранённые данные."
   },
   "es": {
     "Window controls": "Controles de ventana",
@@ -907,7 +925,10 @@
     "Per session": "Por sesión",
     "Device split": "Dispositivos",
     "{count} load errors detected": "Se detectaron {count} errores de carga",
-    "Live": "En vivo"
+    "Live": "En vivo",
+    "Stats unavailable": "Estadísticas no disponibles",
+    "Play stats aren’t available for this link yet. Try refreshing again shortly.": "Las estadísticas de juego aún no están disponibles para este enlace. Intenta actualizar en breve.",
+    "Could not refresh play stats. Showing last known data.": "No se pudieron actualizar las estadísticas. Mostrando los últimos datos conocidos."
   },
   "pt-BR": {
     "Window controls": "Controles da janela",
@@ -1037,7 +1058,10 @@
     "Per session": "Por sessão",
     "Device split": "Dispositivos",
     "{count} load errors detected": "{count} erros de carregamento detectados",
-    "Live": "No ar"
+    "Live": "No ar",
+    "Stats unavailable": "Estatísticas indisponíveis",
+    "Play stats aren’t available for this link yet. Try refreshing again shortly.": "As estatísticas de jogo ainda não estão disponíveis para este link. Tente atualizar em breve.",
+    "Could not refresh play stats. Showing last known data.": "Não foi possível atualizar as estatísticas. Exibindo os últimos dados conhecidos."
   },
   "it": {
     "Window controls": "Controlli finestra",
@@ -1167,7 +1191,10 @@
     "Per session": "Per sessione",
     "Device split": "Dispositivi",
     "{count} load errors detected": "{count} errori di caricamento rilevati",
-    "Live": "Online"
+    "Live": "Online",
+    "Stats unavailable": "Statistiche non disponibili",
+    "Play stats aren’t available for this link yet. Try refreshing again shortly.": "Le statistiche di gioco non sono ancora disponibili per questo link. Riprova ad aggiornare tra poco.",
+    "Could not refresh play stats. Showing last known data.": "Impossibile aggiornare le statistiche. Visualizzazione degli ultimi dati noti."
   },
   "tr": {
     "Window controls": "Pencere kontrolleri",
@@ -1297,6 +1324,9 @@
     "Per session": "Oturum başı",
     "Device split": "Cihaz dağılımı",
     "{count} load errors detected": "{count} yükleme hatası algılandı",
-    "Live": "Yayında"
+    "Live": "Yayında",
+    "Stats unavailable": "İstatistikler kullanılamıyor",
+    "Play stats aren’t available for this link yet. Try refreshing again shortly.": "Bu bağlantı için oyun istatistikleri henüz kullanılamıyor. Kısa süre sonra yenilemeyi deneyin.",
+    "Could not refresh play stats. Showing last known data.": "Oyun istatistikleri yenilenemedi. Son bilinen veriler gösteriliyor."
   }
 }

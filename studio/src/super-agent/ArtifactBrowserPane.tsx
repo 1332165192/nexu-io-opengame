@@ -3255,7 +3255,7 @@ export function ArtifactBrowserPane({
   const liveSharePlays = activeArtifact?.kind === 'game-project'
     ? shareStatusEntry?.artifactId === activeArtifact.id && shareStatusEntry.status
       ? shareStatusEntry.status.active?.status === 'published'
-        ? shareStatusEntry.status.active.stats?.plays
+        ? (shareStatusEntry.status.active.stats?.plays ?? 0)
         : undefined
       : gameMeta?.source === 'mine' && gameMeta.shareStats?.status === 'published'
         ? gameMeta.shareStats.plays

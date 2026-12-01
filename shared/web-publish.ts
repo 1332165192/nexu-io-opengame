@@ -109,6 +109,10 @@ export type WebPublishStatusResponse = {
   /** Compatibility alias preserved for Design Studio consumers (= publications). */
   deployments: WebPublicationRecord[];
   active: WebPublicationRecord | null;
+  /** Present when an explicit remote refresh failed and locally cached status was returned instead. */
+  refreshFailed?: boolean;
+  /** Diagnostic message describing why a remote refresh failed, if any. */
+  refreshError?: string;
 };
 
 export type WebPublishListResponse = {

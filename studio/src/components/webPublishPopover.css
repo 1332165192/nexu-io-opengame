@@ -456,6 +456,11 @@
   color: var(--motion-text);
 }
 
+.om-web-publish-stats--unavailable {
+  background: var(--motion-inset);
+  color: var(--motion-muted);
+}
+
 .om-web-publish-stats-hook-icon {
   flex-shrink: 0;
   color: var(--motion-accent);
@@ -534,6 +539,11 @@
   font-weight: var(--motion-weight-medium);
   line-height: 1.3;
   white-space: nowrap;
+}
+
+.om-game-share-card-pill--muted {
+  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
+  color: var(--motion-muted);
 }
 
 .om-game-share-card-icon-btn {
