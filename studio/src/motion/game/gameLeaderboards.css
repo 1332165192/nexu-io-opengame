@@ -2,7 +2,7 @@
    (three per row on desktop, one on narrow screens or split-pane streams). Surfaces stay borderless
    and tonal without nested boxes; rank numerals carry the hierarchy, and row hover is owned strictly
    by the outer row container. */
-.om-game-boards { display: grid; gap: var(--motion-space-14); min-width: 0; margin-block-start: var(--motion-space-4); }
+.om-game-boards { display: grid; gap: var(--motion-space-14); min-width: 0; margin-block-start: var(--motion-space-4); container-type: inline-size; container-name: game-boards; }
 
 .om-game-boards-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--motion-space-10); min-width: 0; }
 .om-game-boards-chips { display: flex; flex-wrap: wrap; gap: var(--motion-space-8); min-width: 0; }
@@ -72,7 +72,6 @@
 
 .om-game-board-formula { margin: var(--motion-space-8) calc(-1 * var(--motion-space-12)) 0; padding: var(--motion-space-12) var(--motion-space-12) var(--motion-space-16);
   border-block-start: 1px solid color-mix(in srgb, var(--motion-text) 8%, transparent); color: var(--motion-dim); font-size: var(--motion-text-xs); line-height: 1.4; text-align: center; }
-
 @keyframes om-game-board-spin {
   to { transform: rotate(360deg); }
 }
@@ -91,6 +90,9 @@
 }
 
 @container sa-stream (max-width: 720px) {
+  .om-game-boards-scroll { grid-auto-columns: 100%; }
+}
+@container game-boards (max-width: 640px) {
   .om-game-boards-scroll { grid-auto-columns: 100%; }
 }
 @media (max-width: 720px) {

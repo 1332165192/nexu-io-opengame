@@ -642,6 +642,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     if (navSettings === 'brand-kit') return t('Library');
     if (navSettings) return t('Settings');
     if (navPage.assets && !navSettings && !navTemplatesPage) return t('Library');
+    if (navPage.modelHub) return t('Model Hub');
+    if (navPage.modelOverview) return t('Models');
     if (navCurrentPage === 'explore') return t('Explore');
     if (navCurrentPage === 'mcp') return 'MCP';
     if (navPage.scenario || navPage.scenarioHub) return t('Workflows');
@@ -659,7 +661,10 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     }
     return undefined;
   })();
-  const showTopHeader = !hostChrome && (!appSidebarOpen || narrow);
+  const isAgentOwnedHeader = !navPage.settings && !navTemplatesPage && (
+    navPage.superAgent || (navPage.specialty?.id === 'game' && !navPage.skills)
+  );
+  const showTopHeader = !hostChrome && (!appSidebarOpen || narrow || !isAgentOwnedHeader);
 
   const appNavProps: AppNavigationProps = {
     currentPage: navCurrentPage,
@@ -743,8 +748,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
               <AppCollapsedTopBar
                 {...appNavProps}
                 sidebarCollapsed={!appSidebarOpen || narrow}
-                variant={exploreShowsHero && (!appSidebarOpen || narrow) ? 'overlay' : 'bar'}
-                overDarkHero={exploreShowsHero && (!appSidebarOpen || narrow)}
+                variant={exploreShowsHero ? 'overlay' : 'bar'}
+                overDarkHero={exploreShowsHero}
+                hidePricing={isAgentOwnedHeader}
                 onExpand={() => updateAppSidebarOpen(true)}
                 pageTitle={collapsedPageTitle}
               />
