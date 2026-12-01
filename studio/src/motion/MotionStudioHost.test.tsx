@@ -525,8 +525,11 @@ it('shows connection failure as one reconnecting toast and removes it on recover
   expect(connectionToasts()).toHaveLength(0);
 });
 
-it('renders custom desktop window controls while the app sidebar is expanded', () => {
+it('renders non-overlapping desktop window controls while the app sidebar is expanded', () => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+  layoutStyle = document.createElement('style');
+  layoutStyle.textContent = ['./appSidebar.css'].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
+  document.head.append(layoutStyle);
   const minimize = vi.fn(async () => {});
   const toggleMaximize = vi.fn(async () => {});
   const close = vi.fn(async () => {});
@@ -553,7 +556,14 @@ it('renders custom desktop window controls while the app sidebar is expanded', (
     render();
     expect(container.querySelector('aside.om-app-sidebar')).not.toBeNull();
     expect(container.querySelector('.om-app-collapsed-bar')).toBeNull();
-    const controls = container.querySelector('.om-app-floating-window-controls [role="group"][aria-label="窗口控制"]');
+    const strip = container.querySelector<HTMLElement>('.om-app-floating-window-controls')!;
+    const workspace = container.querySelector<HTMLElement>('.motion-workspace')!;
+    expect(strip).not.toBeNull();
+    expect(strip.parentElement).toBe(workspace.parentElement);
+    expect(strip.nextElementSibling).toBe(workspace);
+    expect(getComputedStyle(strip).position).toBe('static');
+    expect(getComputedStyle(strip).flexShrink).toBe('0');
+    const controls = strip.querySelector('[role="group"][aria-label="窗口控制"]');
     expect(controls).not.toBeNull();
     act(() => controls!.querySelector<HTMLButtonElement>('[aria-label="最小化窗口"]')!.click());
     act(() => controls!.querySelector<HTMLButtonElement>('[aria-label="最大化窗口"]')!.click());
