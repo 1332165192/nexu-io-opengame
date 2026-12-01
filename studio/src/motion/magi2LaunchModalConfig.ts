@@ -139,7 +139,7 @@ export function resolveMagi2ModalArm(productId: ProductId = currentProductId(), 
 export const OPENGAME_IMAGE_MODAL_DESCRIPTION_SOURCE =
   'Draw characters, scenes and props for your game: an annual **Go Pro or Go Max** plan unlocks **7×24h unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0** from purchase, with annual plans **up to 50% OFF** in year one.';
 export const OPENGAME_DISCOUNT_MODAL_DESCRIPTION_SOURCE =
-  'Black Friday plans: annual **up to 50% OFF** in year one, monthly **20% off** the first month. **Go Pro / Go Max** also unlock **7×24h unlimited DeepSeek V4.1 Flash** from purchase, and annual plans add **unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**.';
+  'Black Friday plans: annual **up to 50% OFF** in year one, monthly **20% off** the first month. **Go Pro / Go Max** also unlock **7×24h unlimited DeepSeek V4.1 Flash** from purchase, and annual plans add **unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0** for the same 7×24h.';
 
 export function resolveMagi2ModalCopy(locale: Locale, t: Translate, arm: Magi2ModalArm = 'magi2'): Magi2ModalCopy {
   if (arm === 'image_unlimited') {
