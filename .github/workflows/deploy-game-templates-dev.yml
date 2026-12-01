@@ -1,0 +1,63 @@
+name: Deploy game templates to Prism dev
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full main commit SHA from a successful game template publication
+        required: true
+        type: string
+      operation:
+        description: Preview changes or publish to dev
+        type: choice
+        options: [plan, publish]
+        default: plan
+      version:
+        description: New Prism dev version (required for publish)
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: opengame-prism-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'nexu-io/opengame' && github.ref == 'refs/heads/main'
+    runs-on:
+      group: opengame-prism-dev
+    environment: prism-dev
+    timeout-minutes: 90
+    steps:
+      - name: Run the internal dev importer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+          OPERATION: ${{ inputs.operation }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "Enter the full main commit SHA."; exit 1; }
+          args=(--commit "$COMMIT" --diff)
+          case "$OPERATION" in
+            plan) ;;
+            publish)
+              [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Enter a dev version such as 1.2.3."; exit 1; }
+              args+=(--apply --version "$VERSION" --receipts "${OPENGAME_DEPLOY_STATE:?}/receipts/$COMMIT/$VERSION")
+              ;;
+            *) exit 1 ;;
+          esac
+          logdir="${OPENGAME_DEPLOY_STATE:?}/runs/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$logdir"
+          # Load the importer from the protected workflow commit, independently of the selected template build.
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/scripts/deploy-game-templates-dev.py?ref=$GITHUB_SHA" > "$logdir/importer.py"
+          if ! python3 "$logdir/importer.py" "${args[@]}" > "$logdir/result.log" 2>&1; then
+            echo "Import failed. See the private runner log for this run and attempt."
+            exit 1
+          fi
+          echo "Completed $OPERATION for \`$COMMIT\`. Detailed output is in the private runner log." >> "$GITHUB_STEP_SUMMARY"
