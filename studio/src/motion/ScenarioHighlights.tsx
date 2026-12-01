@@ -15,7 +15,7 @@ export const ScenarioHighlights = memo(function ScenarioHighlights({
 }) {
   const { t } = useI18n();
   return (
-    <section className="om-scenario-highlights" aria-labelledby="explore-workflows">
+    <section aria-labelledby="explore-workflows">
       <header className="om-discovery-heading">
         <div>
           <h2 id="explore-workflows">{t('Workflows')}</h2>

@@ -481,9 +481,11 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
     (community.source === 'templates' && community.scenes.some(id => id === scene.id))));
   const showMotion = !medium || medium === 'video';
   const showTemplates = showMotion && !specialty;
-  const templates = useExploreTemplates(community?.source === 'techniques' ? undefined : community?.category ?? 'all', locale, '', community ? templatePreviewLimit : templatePreviewLimit + 2, firstPages);
+  const shelfPreviewLimit = home ? 12 : templatePreviewLimit;
+  const firstPageLimit = home ? shelfPreviewLimit : community ? templatePreviewLimit : templatePreviewLimit + 2;
+  const templates = useExploreTemplates(community?.source === 'techniques' ? undefined : community?.category ?? 'all', locale, '', firstPageLimit, firstPages);
   const showShelves = !community && showMotion;
-  const shelf = useExploreTemplateShelf(templateFilter, locale, showShelves, active, templates, templatePreviewLimit);
+  const shelf = useExploreTemplateShelf(templateFilter, locale, showShelves, active, templates, shelfPreviewLimit);
   const shelfItems = shelf.items;
   const facet = collectionFacet(shelf.collection);
   const firstTemplatePage = templates.pages[0];
@@ -587,7 +589,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
           <Button type="button" variant="secondary" className="om-button" onClick={event => { track('explore_feed', 'creators', { community: communityId }); props.onCreators(event.currentTarget); }}>{t('Creators')}<RemixIcon name="arrow-right-line" size={16} /></Button>
         </div>}
       </header>
-      {home ? <ExploreGridPreview cards={firstGroup} onViewAll={viewCommunityTemplates} />
+      {home ? <ExploreGridPreview cards={firstGroup} fullRows={2} onViewAll={viewCommunityTemplates} />
         : <div className="om-feed-group">{firstGroup}</div>}
       {showTemplates && (feedLoading || feedError || feedEmpty) && <div className="om-feed-status">
         {feedLoading && <div className="om-feed-loading" aria-label={t('Loading templates…')} role="status">{[0, 1, 2].map(n => <CoverPlaceholder key={n} />)}</div>}
@@ -613,10 +615,10 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
         {shelf.error && <div className="om-discovery-empty" role="alert"><span>{t('Templates could not be loaded.')}</span><Button type="button" variant="secondary" className="om-button" onClick={shelf.retry}>{t('Retry')}</Button></div>}
         {!shelf.error && !shelf.loading && !shelfItems.length && <p className="om-muted">{t('No templates available. Open the library or try again later.')}</p>}
         <div aria-busy={shelf.loading} aria-label={shelf.loading ? t('Loading templates…') : undefined}>
-          <ExploreGridPreview onViewAll={trigger => {
+          <ExploreGridPreview fullRows={home ? 2 : 1} onViewAll={trigger => {
             send('ui_click', { page_name: 'explore', area: 'explore_feed', element: 'view_all_templates', ...templateShelfTarget(shelf.collection) });
             openLibrary(trigger, undefined, shelf.collection ?? undefined);
-          }} cards={shelf.loading ? Array.from({ length: templatePreviewLimit }, (_, n) => <CoverPlaceholder key={n} className="om-feed-template-placeholder" />)
+          }} cards={shelf.loading ? Array.from({ length: shelfPreviewLimit }, (_, n) => <CoverPlaceholder key={n} className="om-feed-template-placeholder" />)
             : shelfItems.map(item => <ShelfTemplateCard key={item.id} template={item}
               brandCredit={shelf.collection === 'top-100-brands' || facet?.key === 'industries'} onSelect={handleSelectShelfTemplate} />)} />
         </div>

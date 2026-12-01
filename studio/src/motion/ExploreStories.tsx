@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
+import { isReadyBuiltInTemplate } from '../../../shared/game-contract';
 import { ExploreGridPreview } from './ExploreGridPreview';
 import { HorizontalRail } from './HorizontalRail';
 import { useI18n } from '../i18n/I18n';
@@ -103,9 +104,10 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
       {exploreGameTabs.map(tab => (
         <TabPanel key={tab.id} value={tab.id}>
           {!gamesByTab[tab.id].length && <p className="om-muted">{t('No games yet')}</p>}
-          <ExploreGridPreview className="om-explore-cover-preview om-explore-game-preview" onViewAll={() => onOpenGame()}
+          <ExploreGridPreview className="om-explore-cover-preview" onViewAll={() => onOpenGame()}
             cards={gamesByTab[tab.id].map((game, index) => (
               <StoryCard key={game.id} title={localizedGameTitle(game, locale)} label={t(genreLabels[game.genre])}
+                featureLabel={!game.multiplayer && isReadyBuiltInTemplate(game) ? '1-Click Remix' : undefined}
                 poster={coverUrl(game) ?? genreCovers[game.genre] ?? ''} rank={index < 3 ? index + 1 : undefined} coverCaption tryGame
                 onClick={() => onOpenGame(game.id)} />
             ))} />

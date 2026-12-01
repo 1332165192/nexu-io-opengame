@@ -845,7 +845,7 @@ it('shows community templates and media examples in Explore and opens Skills fro
   expect(sections[0].getAttribute('data-split')).toBe('false');
   expect(sections[0].querySelector('.om-feature-slide:not([inert]) h2')?.textContent).toBe('Game Studio');
   expect(sections[1].getAttribute('aria-labelledby')).toBe('explore-game-templates');
-  expect(sections[1].querySelectorAll('.om-explore-game-preview .om-story-card').length).toBeGreaterThan(4);
+  expect(sections[1].querySelectorAll('.om-explore-grid-preview .om-story-card').length).toBeGreaterThan(4);
   expect(sections[2].getAttribute('aria-labelledby')).toBe('explore-workflows');
   expect(sections[2].querySelector('#explore-workflows')?.textContent).toBe('Workflows');
   expect(sections[2].querySelector('header button')).toBeNull();
@@ -1472,7 +1472,7 @@ it('recovers community templates and opens the library from the bottom of the Co
   expect(container.querySelector('.om-studio-collection[data-studio="image"] .om-feed-card-label')).toBeNull();
   expect([...feed.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'))).toEqual(['first', 'second']);
   expect(feed.querySelector('header button')).toBeNull();
-  expect(feed.querySelector('.om-explore-grid-preview > .om-feed-group')?.childElementCount).toBe(3);
+  expect(feed.querySelector('.om-explore-grid-preview > .om-feed-group')?.childElementCount).toBe(6);
   expect(feed.querySelector('.om-feed-prompt-action')).toBeNull();
   expect(feed.querySelector('.om-explore-grid-teaser')?.hasAttribute('inert')).toBe(true);
   const more = feed.querySelector<HTMLButtonElement>('.om-explore-grid-action')!;
@@ -2244,13 +2244,14 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
     .toEqual(['Money-making games', 'For players', 'For creators']);
   expect(gameHeading.querySelector('button')).toBeNull();
   expect(gameShelf.querySelector('[role="tabpanel"] > p')).toBeNull();
-  expect(gameShelf.querySelectorAll('.om-explore-game-preview > .om-feed-group .om-story-card')).toHaveLength(3);
+  expect(gameShelf.querySelectorAll('.om-explore-grid-preview > .om-feed-group .om-story-card')).toHaveLength(3);
   expect(gameShelf.querySelector('.om-explore-grid-teaser[inert] .om-story-card')).not.toBeNull();
   expect([...gameShelf.querySelectorAll('.om-story-rank [aria-hidden="true"]')].map(badge => badge.textContent))
     .toEqual(['TOP 1', 'TOP 2', 'TOP 3']);
   const gameTemplate = gameShelf.querySelector<HTMLButtonElement>('.om-story-card')!;
   expect(gameTemplate.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
   expect(gameTemplate.querySelector('.om-scene-tile-art .om-story-cover-caption .om-feed-card-label')?.textContent).toBeTruthy();
+  expect(gameTemplate.textContent).toContain('1-Click Remix');
   expect(gameShelf.querySelector('[role="tabpanel"] .om-rail-arrow')).toBeNull();
   await act(async () => gameTemplate.click());
   expect(page().specialty?.id).toBe('game');
@@ -2262,7 +2263,8 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   await act(async () => playerTab.click());
   const playerPanel = container.querySelector<HTMLElement>('[aria-labelledby="explore-game-templates"] [role="tabpanel"]')!;
   expect(playerTab.getAttribute('aria-selected')).toBe('true');
-  expect(playerPanel.querySelectorAll('.om-explore-game-preview')).toHaveLength(1);
+  expect(playerPanel.querySelectorAll('.om-explore-grid-preview')).toHaveLength(1);
+  expect(playerPanel.querySelector('.om-story-card')?.textContent).not.toContain('1-Click Remix');
   await act(async () => playerPanel.querySelector<HTMLButtonElement>('.om-story-card')!.click());
   expect(page().gameId).toMatch(/^community-/);
   await clickWorkspaceBack();
@@ -2272,7 +2274,7 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   await act(async () => creatorTab.click());
   const creatorPanel = container.querySelector('[aria-labelledby="explore-game-templates"] [role="tabpanel"]')!;
   expect(creatorTab.getAttribute('aria-selected')).toBe('true');
-  expect(creatorPanel.querySelectorAll('.om-explore-game-preview > .om-feed-group .om-story-card')).toHaveLength(3);
+  expect(creatorPanel.querySelectorAll('.om-explore-grid-preview > .om-feed-group .om-story-card')).toHaveLength(3);
   const allGames = creatorPanel.querySelector<HTMLButtonElement>('.om-explore-grid-tail > button')!;
   expect(allGames.textContent).toBe('View all');
   await act(async () => allGames.click());

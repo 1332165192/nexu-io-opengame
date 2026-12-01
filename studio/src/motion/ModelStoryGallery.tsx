@@ -7,27 +7,32 @@ import { TemplatePoster } from './TemplateGalleryCard';
 import type { ModelStory } from './exploreModelStories';
 import { supportsScene, type StudioDestination } from './creativeStudios';
 
-export function StoryCard({ title, label, description, poster, position, credit, creditUrl, rank, coverCaption = false, tryGame = false, onClick, disabled, brandedFallback = true }: {
+export function StoryCard({ title, label, featureLabel, description, poster, position, credit, creditUrl, rank, coverCaption = false, tryGame = false, onClick, disabled, brandedFallback = true }: {
   title: string; label?: string; description?: string; poster: string; position?: string; credit?: string; creditUrl?: string;
-  rank?: number; coverCaption?: boolean; tryGame?: boolean; onClick: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; brandedFallback?: boolean;
+  rank?: number; coverCaption?: boolean; featureLabel?: string; tryGame?: boolean; onClick: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; brandedFallback?: boolean;
 }) {
   const { t } = useI18n();
   const playCue = useRef<HTMLSpanElement>(null);
+  const cueTilt = useRef<Animation>(null);
   const heading = <strong>{t(title)}{!coverCaption && <RemixIcon name="arrow-right-up-line" size={16} />}</strong>;
   const category = label && <span className="om-feed-card-label">{label}</span>;
   function followPointer(event: PointerEvent<HTMLButtonElement>) {
-    if (event.pointerType !== 'mouse') return;
-    const button = event.currentTarget;
-    const bounds = button.getBoundingClientRect();
+    const cue = playCue.current;
+    if (event.pointerType !== 'mouse' || !cue) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
     const offset = 12;
-    const x = event.clientX - bounds.left;
-    const y = event.clientY - bounds.top;
-    const cueWidth = playCue.current?.offsetWidth ?? 0;
-    const cueHeight = playCue.current?.offsetHeight ?? 0;
-    const left = x + cueWidth + 2 * offset > bounds.width ? x - cueWidth - offset : x + offset;
-    const top = y + cueHeight + 2 * offset > bounds.height ? y - cueHeight - offset : y + offset;
-    button.style.setProperty('--story-pointer-x', `${Math.max(offset, left)}px`);
-    button.style.setProperty('--story-pointer-y', `${Math.max(offset, top)}px`);
+    const isMoving = event.type === 'pointermove';
+    cue.toggleAttribute('data-following', isMoving);
+    cue.style.translate = `${event.clientX - bounds.left + offset}px ${event.clientY - bounds.top + offset}px`;
+    if (!isMoving) {
+      cueTilt.current?.cancel();
+      return;
+    }
+    const angle = Math.max(-5, Math.min(5, event.movementX * .14 + event.movementY * .18));
+    if (Math.abs(angle) >= 1 && cueTilt.current?.playState !== 'running' && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      cueTilt.current = cue.animate([{ rotate: '0deg' }, { rotate: `${angle}deg`, offset: .22 }, { rotate: '0deg' }],
+        { duration: 180, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    }
   }
   return <article className="om-story-item"><Button type="button" variant="ghost" className="om-scene-tile om-story-card h-auto whitespace-normal font-normal items-stretch justify-normal enabled:hover:bg-transparent enabled:active:scale-100" onClick={onClick} disabled={disabled}
     onPointerEnter={tryGame ? followPointer : undefined} onPointerMove={tryGame ? followPointer : undefined}>
@@ -38,12 +43,16 @@ export function StoryCard({ title, label, description, poster, position, credit,
         <span className="om-story-rank-label" aria-hidden="true">{'TOP '}<span>{rank}</span></span>
         <span className="sr-only">{t('Rank {rank}', { rank })}</span>
       </span>}
-      {coverCaption && <span className="om-story-cover-caption">{heading}{category}</span>}
-      {tryGame && <span className="om-story-play-cue" ref={playCue} aria-hidden="true"><RemixIcon name="gamepad-line" size={15} />{t('Try it now')}</span>}
+      {coverCaption && <span className="om-story-cover-caption">{heading}
+        {(category || featureLabel) && <span className="om-story-cover-labels">{category}
+          {featureLabel && <span className="om-feed-card-label"><RemixIcon name="sparkling-line" size={13} />{t(featureLabel)}</span>}
+        </span>}
+      </span>}
     </span>
     {!coverCaption && <>{category}{heading}</>}
     {description && <span className="om-feed-card-description">{t(description)}</span>}
   </Button>
+    {tryGame && <span className="om-story-play-cue" ref={playCue} aria-hidden="true"><RemixIcon name="gamepad-line" size={15} />{t('Play now')}</span>}
     {credit && <small className="om-story-credit">{creditUrl ? <a className="om-text-link" data-quiet href={creditUrl} target="_blank" rel="noreferrer">{credit}</a> : credit}</small>}
   </article>;
 }

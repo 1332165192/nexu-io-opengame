@@ -3,9 +3,10 @@ import { Button } from 'open-design-ui/button';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 
-export function ExploreGridPreview({ cards, className, onViewAll }: {
+export function ExploreGridPreview({ cards, className, fullRows = 1, onViewAll }: {
   cards: ReactNode[];
   className?: string;
+  fullRows?: 1 | 2;
   onViewAll: (trigger: HTMLButtonElement) => void;
 }) {
   const { t } = useI18n();
@@ -23,9 +24,10 @@ export function ExploreGridPreview({ cards, className, onViewAll }: {
     return () => observer.disconnect();
   }, []);
 
-  const teaser = cards.slice(columns, columns * 2);
-  return <div className={className ? 'om-explore-grid-preview ' + className : 'om-explore-grid-preview'} ref={grid}>
-    {cards.length > 0 && <div className="om-feed-group">{cards.slice(0, columns)}</div>}
+  const visibleCount = columns * fullRows;
+  const teaser = cards.slice(visibleCount, visibleCount + columns);
+  return <div className={className ? 'om-explore-grid-preview ' + className : 'om-explore-grid-preview'} data-full-rows={fullRows} ref={grid}>
+    {cards.length > 0 && <div className="om-feed-group">{cards.slice(0, visibleCount)}</div>}
     <div className="om-explore-grid-tail">
       {teaser.length > 0 && <div className="om-feed-group om-explore-grid-teaser" inert>{teaser}</div>}
       <Button type="button" variant="plain" className="om-nav-item om-explore-grid-action"

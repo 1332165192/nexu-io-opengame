@@ -409,7 +409,7 @@ test('Studio controls fit their resizable generator and timeline panes', { timeo
   });
 });
 
-test('Explore previews one complete gallery row and plays the featured artwork in place', { timeout: 60_000 }, async () => {
+test('Explore aligns gallery previews and plays the featured artwork in place', { timeout: 60_000 }, async () => {
   await fixture(async store => {
     const gateway = gatewayFor(store);
     gateway.options.detect = async () => [];
@@ -426,7 +426,7 @@ test('Explore previews one complete gallery row and plays the featured artwork i
           static now() { return now; }
         };
       });
-      const items = Array.from({ length: 10 }, (_, i) => ({ id: 'work-' + i, title: 'Work ' + i, description: 'A product reveal.', kind: 'builtin', tags: [], uses: ['Product launch', 'Partnership announcement'], industries: ['AI & technology', 'Design tools'] }));
+      const items = Array.from({ length: 12 }, (_, i) => ({ id: 'work-' + i, title: 'Work ' + i, description: 'A product reveal.', kind: 'builtin', tags: [], uses: ['Product launch', 'Partnership announcement'], industries: ['AI & technology', 'Design tools'] }));
       await page.setRequestInterception(true);
       page.on('request', request => {
         if (new URL(request.url()).pathname.endsWith('/template-catalog')) {
@@ -445,18 +445,28 @@ test('Explore previews one complete gallery row and plays the featured artwork i
         for (const grid of grids) {
           await grid.evaluate(node => node.scrollIntoView({ block: 'start' }));
           await page.waitForFunction(grid => {
-            const columns = Number(getComputedStyle(grid).getPropertyValue('--feed-columns'));
+            const style = getComputedStyle(grid);
+            const columns = Number(style.getPropertyValue('--feed-columns'));
+            const rows = grid.closest('.om-explore-feed, .om-explore-shelf[aria-label="Templates"]') ? 2 : 1;
             const row = grid.querySelector(':scope > .om-feed-group');
             const teaser = grid.querySelector<HTMLElement>('.om-explore-grid-teaser');
             const action = grid.querySelector('.om-explore-grid-action');
-            if (row?.childElementCount !== columns || !teaser?.inert || !action || grid.closest('[aria-busy="true"]')) return false;
+            if (row?.childElementCount !== columns * rows || !teaser?.inert || !action || grid.closest('[aria-busy="true"]')) return false;
             const bounds = row.getBoundingClientRect();
             const cards = Array.from(row.children, card => card.getBoundingClientRect());
-            const preview = teaser.getBoundingClientRect(), center = action.getBoundingClientRect();
+            const preview = teaser.getBoundingClientRect(), button = action.getBoundingClientRect();
+            const bottomInset = Number.parseFloat(style.getPropertyValue('--motion-space-12'));
+            const previewCover = teaser.firstElementChild?.querySelector('.om-scene-tile-art, .om-gallery-card-media')?.getBoundingClientRect();
             return getComputedStyle(teaser).maskImage.startsWith('linear-gradient') && row.scrollWidth <= row.clientWidth + 1
-              && Math.abs(cards[0].left - bounds.left) < 1 && Math.abs(cards.at(-1)!.right - bounds.right) < 1
-              && cards.every(card => Math.abs(card.top - cards[0].top) < 1)
-              && Math.abs(center.top + center.height / 2 - preview.top - preview.height / 2) < 1;
+              && cards.every((card, index) => {
+                const column = index % columns;
+                return (column !== 0 || Math.abs(card.left - bounds.left) < 1)
+                  && (column !== columns - 1 || Math.abs(card.right - bounds.right) < 1)
+                  && Math.abs(card.top - cards[index - column].top) < 1;
+              })
+              && (rows === 1 || (teaser.childElementCount === columns && previewCover && Math.abs(preview.height - previewCover.height / 2) < 1))
+              && Math.abs(preview.bottom - button.bottom - bottomInset) < 1
+              && Math.abs(button.left + button.width / 2 - preview.left - preview.width / 2) < 1;
           }, { timeout: 5_000 }, grid);
         }
         const toolbarGeometry = await page.$eval('.om-explore-shelf[aria-label="Templates"]', section => {
@@ -492,6 +502,22 @@ test('Explore previews one complete gallery row and plays the featured artwork i
           await indicator.click();
           assert.equal(await hero.evaluate(element => element.getBoundingClientRect().height), initialHeight);
         }
+      }
+      await page.setViewport({ width: 1280, height: 850 });
+      const gameCard = await page.waitForSelector('[aria-labelledby="explore-game-templates"] .om-story-item:first-child .om-story-card');
+      await gameCard!.evaluate(card => card.scrollIntoView({ block: 'center' }));
+      const bounds = (await gameCard!.boundingBox())!;
+      const right = bounds.x + bounds.width;
+      const y = bounds.y + bounds.height / 2;
+      for (const x of [bounds.x + 24, right - 4]) {
+        await page.mouse.move(x, y);
+        const cue = await gameCard!.evaluate(card => {
+          const hint = card.nextElementSibling!;
+          return { left: hint.getBoundingClientRect().left, opacity: getComputedStyle(hint).opacity, label: hint.textContent };
+        });
+        assert.equal(cue.label, 'Play now');
+        assert.equal(cue.opacity, '1');
+        assert.ok(Math.abs(cue.left - (x + 12)) < 1, 'The play hint stays to the right of the pointer, including outside the card');
       }
       const artwork = '.om-feature-slide[aria-hidden="false"] .om-feature-camera';
       await page.$eval(artwork, camera => camera.closest('.om-feature-carousel')!.scrollIntoView({ block: 'start' }));
