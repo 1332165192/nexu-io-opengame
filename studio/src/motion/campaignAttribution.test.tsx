@@ -260,7 +260,7 @@ it('localizes the Explore Black Friday hero across all 10 non-English locales wi
     const messages = campaignUi[locale];
     act(() => root.render(<I18nProvider key={locale} initialLocale={locale}><ExploreBlackFridayHero /></I18nProvider>));
     const section = container.querySelector('section[data-bf-hero]')!;
-    expect(section.getAttribute('aria-label')).toBe(messages['Black Friday flagship image 7 days unlimited hero']);
+    expect(section.getAttribute('aria-label')).toBe(messages[currentProductId() === 'opengame' ? 'Black Friday game assets 7 days unlimited hero' : 'Black Friday flagship image 7 days unlimited hero']);
     expect(section.getAttribute('data-script')).toBe(locale === 'zh-CN' ? 'zh' : (locale === 'ja' || locale === 'ko') ? 'cjk' : 'latin');
     expect(container.textContent).toContain(currentProductId() === 'opengame' ? 'GamesUnlimited' : '7 DaysUnlimited');
     expect(container.textContent).toContain(messages['Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5']);
@@ -281,6 +281,7 @@ it('frames the Explore hero around game making in OpenGame and keeps the model-l
   const t = ((key: string) => key) as Parameters<typeof resolveExploreHeroCopy>[0];
   const game = resolveExploreHeroCopy(t, 'opengame');
   expect(`${game.serifLead} ${game.serifItalic}`).toBe('Games Unlimited');
+  expect(game.sectionLabel).toBe('Black Friday game assets 7 days unlimited hero');
   expect(game.cnHeadline).toBe('Unlimited game characters, scenes & props for 7 days');
   expect(game.modalities).toEqual([
     'Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5',

@@ -44,9 +44,9 @@ const HERO_MODEL_NAMES = ['DeepSeek V4.1 Flash', 'GPT Image 2.0', 'Nano Banana 2
 const HERO_MODEL_NAME_PATTERN = new RegExp(`(${HERO_MODEL_NAMES.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`);
 
 /**
- * OpenGame and OpenMotion share this hero. OpenGame frames the unlimited models as game-making tools
- * (art for characters, scenes and props; DeepSeek V4.1 Flash for game code); OpenMotion keeps the
- * model-led copy. Eligibility stays in the meta line for both: Go Pro / Go Max only, images need annual.
+ * OpenGame and OpenMotion share this hero. OpenGame leads with games ("Games Unlimited", unlimited game
+ * characters, scenes and props) and intentionally omits eligibility, which the pricing page and checkout state.
+ * OpenMotion keeps the model-led copy, and only its meta line carries "Go Pro / Go Max only · images need annual".
  */
 export function resolveExploreHeroCopy(t: Translate, productId: ProductId = currentProductId()) {
   const shared = {
@@ -61,6 +61,7 @@ export function resolveExploreHeroCopy(t: Translate, productId: ProductId = curr
   if (productId === 'opengame') {
     return {
       ...shared,
+      sectionLabel: t('Black Friday game assets 7 days unlimited hero'),
       serifLead: 'Games',
       cnHeadline: t('Unlimited game characters, scenes & props for 7 days'),
       modalities: [
