@@ -84,6 +84,13 @@ import {
   type AuthMiddlewareDeps,
   type AuthStore,
 } from '../auth/index.ts';
+import {
+  amrPilotAuthFromConfig,
+  amrPilotIdentitySchema,
+  type AmrPilotAuthClient,
+  type AmrPilotSession,
+} from '../auth/amr-pilot-auth.ts';
+import { amrPilotSessionCacheKey } from '../auth/session.ts';
 import { resolveOptionalTrackingAuth } from '../auth/middleware.ts';
 import {
   PREVIEW_TOKEN_QUERY_PARAM,
@@ -347,11 +354,12 @@ export type ApiEventBusPort = StudioEventBusPort &
 
 /** Shape of `gateway/cloud-bridge.ts`; declared here so the strict cloud type check never loads it. */
 interface CloudBridge {
-  handleRequest(req: IncomingMessage, res: ServerResponse, workspaceId: string): Promise<void>;
+  handleRequest(req: IncomingMessage, res: ServerResponse, workspaceId: string, session?: AmrPilotSession): Promise<void>;
+  stopPilotSession(sessionKey: string): Promise<void>;
   close(): Promise<void>;
 }
 interface CloudBridgeModule {
-  createCloudBridge(options: { dataDir: string; publicOrigin: string }): Promise<CloudBridge>;
+  createCloudBridge(options: { dataDir: string; publicOrigin: string; amrPilotAuth?: AmrPilotAuthClient }): Promise<CloudBridge>;
 }
 
 const CLOUD_BRIDGE_ROUTES = [
@@ -381,13 +389,16 @@ export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): b
  * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
  * does not follow it into `server.ts`, which is outside the strict cloud type check.
  */
-export function loadCloudBridge(config: Pick<AppConfig, 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN'>): Promise<CloudBridge> {
+export function loadCloudBridge(config: Pick<AppConfig,
+  'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN' | 'AMR_API_INTERNAL_URL' | 'OPENDESIGN_API_URL' | 'OPENGAME_INTERNAL_API_TOKEN'
+>): Promise<CloudBridge> {
   cloudBridge ??= (async () => {
     const moduleUrl = new URL('../../gateway/cloud-bridge.ts', import.meta.url).href;
     const bridgeModule = (await import(moduleUrl)) as CloudBridgeModule;
     return bridgeModule.createCloudBridge({
       dataDir: config.APP_DATA_DIR ?? '',
       publicOrigin: config.APP_PUBLIC_ORIGIN,
+      amrPilotAuth: amrPilotAuthFromConfig(config),
     });
   })();
   return cloudBridge;
@@ -2641,7 +2652,15 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // 2. Auth & OAuth 2.1 Routes (`/auth/*`, `/.well-known/*`, `/oauth/*`, `/motion-api/tokens*`)
   // -------------------------------------------------------------------------
 
-  app.route('/', createAuthRoutes({ ...authDeps, cloudTracking }));
+  app.route('/', createAuthRoutes({
+    ...authDeps,
+    cloudTracking,
+    onBrowserLogout: async sessionKey => {
+      if (config.OPENGAME_INTERNAL_API_TOKEN && cloudBridge) {
+        await (await cloudBridge).stopPilotSession(sessionKey);
+      }
+    },
+  }));
 
   // -------------------------------------------------------------------------
   // 3. Streamable HTTP MCP (`/mcp` — Strict Bearer-Only Auth + 10 MiB Limit)
@@ -3099,14 +3118,23 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // -------------------------------------------------------------------------
 
   const cloudBridgeEnabled = isCloudBridgeEnabled(config);
-  const toCloudBridge = async (c: Context) => {
+  const toCloudBridge = async (c: Context<AuthEnv>) => {
     const bindings = c.env as Partial<HttpBindings> | undefined;
     if (!cloudBridgeEnabled || !bindings?.incoming || !bindings.outgoing) {
       return c.json({ code: 'CLOUD_BRIDGE_UNAVAILABLE', error: 'Games and conversations are not available on this server.' }, 503);
     }
     const auth = getAuthContext(c);
     const bridge = await loadCloudBridge(config);
-    await bridge.handleRequest(bindings.incoming, bindings.outgoing, auth.workspaceId);
+    const sessionKey = auth.authMethod === 'session_cookie' ? c.get('sessionTokenHash') : undefined;
+    const session: AmrPilotSession | undefined = config.OPENGAME_INTERNAL_API_TOKEN && sessionKey ? {
+      key: sessionKey,
+      async readIdentity() {
+        const raw = await authCache.get(amrPilotSessionCacheKey(sessionKey));
+        if (!raw || !await authStore.findActiveSessionByTokenHash(sessionKey)) return null;
+        return amrPilotIdentitySchema.parse(JSON.parse(raw));
+      },
+    } : undefined;
+    await bridge.handleRequest(bindings.incoming, bindings.outgoing, auth.workspaceId, session);
     return RESPONSE_ALREADY_SENT;
   };
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, toCloudBridge);

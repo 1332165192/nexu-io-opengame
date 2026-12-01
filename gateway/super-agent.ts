@@ -93,7 +93,8 @@ import type { WorkspaceStore } from '../workspace.ts';
 import { accountMediaState } from './account-media.ts';
 import { normalizeAgentModels } from './agent-discovery.ts';
 import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled } from './agent-runtimes.ts';
-import { resolveCloudTurnModel } from './cloud/pilot/models.ts';
+import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
+import { CloudTurnError, listGrantedCloudModels, resolveCloudTurnModel } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
@@ -138,6 +139,7 @@ export interface SuperAgentRuntimeContext {
   origin: string;
   phase1: () => Phase1Service;
   runtimeRoot?: string;
+  pilotAccess?: PilotAccess;
 }
 
 export type ClaudeTurnRunner = (options: {
@@ -154,6 +156,7 @@ export type ClaudeTurnRunner = (options: {
 }) => Promise<void>;
 
 interface ActiveSuperAgentChat {
+  pilotGrant?: PilotGrantLease;
   rpc?: AssetAgentRpc;
   abortController?: AbortController;
   chat: SuperAgentChat;
@@ -1257,6 +1260,8 @@ export class SuperAgentConversations {
   readonly store: WorkspaceStore;
   readonly active = new Map<string, ActiveSuperAgentChat>();
   private starting = new Set<string>();
+  private startingPilot = new Map<string, { access: PilotAccess; abort: AbortController }>();
+  private queuedPilot = new Map<string, { chatId: string; access: PilotAccess }>();
   private steering = new Set<string>();
   private listeners = new Map<string, Set<ServerResponse>>();
   private emitTimers = new Map<string, NodeJS.Timeout>();
@@ -1696,6 +1701,10 @@ export class SuperAgentConversations {
   }
 
   async remove(id: string): Promise<void> {
+    this.startingPilot.get(id)?.abort.abort();
+    for (const [queueId, queued] of this.queuedPilot) {
+      if (queued.chatId === id) this.queuedPilot.delete(queueId);
+    }
     const live = this.active.get(id);
     if (live) {
       live.deleted = true;
@@ -2159,7 +2168,7 @@ export class SuperAgentConversations {
       if (existing.stopped) {
         await existing.done;
       } else if (input.followUpBehavior === 'queue') {
-        return await this.enqueueMessage(id, input);
+        return await this.enqueueMessage(id, input, runtime.pilotAccess);
       } else if (input.followUpBehavior === 'steer') {
         if (this.steering.has(id)) {
           throw new Error('Switching to your latest message…');
@@ -2179,6 +2188,10 @@ export class SuperAgentConversations {
     if (this.starting.has(id)) throw new Error('This Agent is already working');
     if (this.steering.has(id)) throw new Error('Switching to your latest message…');
     this.starting.add(id);
+    const pilotAccess = runtime.pilotAccess;
+    const startingPilot = pilotAccess ? { access: pilotAccess, abort: new AbortController() } : undefined;
+    if (startingPilot) this.startingPilot.set(id, startingPilot);
+    let pilotGrant: PilotGrantLease | undefined;
     try {
       await this.assertNotOwnedExternally(id);
       const chat = await this.get(id);
@@ -2189,7 +2202,17 @@ export class SuperAgentConversations {
       let resolvedBin: string | undefined;
       if (deploymentMode() === 'cloud') {
         // The cloud runs every turn on Pilot with a model from the cloud model list (OPEND-5964).
-        chat.model = await resolveCloudTurnModel(chat, input, PILOT_RUNTIME_ID);
+        startingPilot?.abort.signal.throwIfAborted();
+        pilotGrant = await pilotAccess?.open();
+        if (pilotGrant && startingPilot) {
+          const { revoke } = pilotGrant;
+          startingPilot.abort.signal.addEventListener('abort', () => void revoke(), { once: true });
+          startingPilot.abort.signal.throwIfAborted();
+        }
+        const client = pilotGrant?.client;
+        chat.model = await resolveCloudTurnModel(chat, input, PILOT_RUNTIME_ID, client
+          ? () => listGrantedCloudModels(client, startingPilot?.abort.signal)
+          : undefined);
         resolvedRuntimeId = PILOT_RUNTIME_ID;
         chat.runtimeId = PILOT_RUNTIME_ID;
         if (chat.engine !== PILOT_AGENT_ID) {
@@ -2320,7 +2343,9 @@ export class SuperAgentConversations {
         chat.intent = detectIntentFromPrompt(input.text, input.attachments);
       }
 
+      startingPilot?.abort.signal.throwIfAborted();
       if (internalOptions?.consumeQueuedId) {
+        this.queuedPilot.delete(internalOptions.consumeQueuedId);
         const remaining = (chat.queuedMessages ?? []).filter(item => item.id !== internalOptions.consumeQueuedId);
         chat.queuedMessages = remaining.length ? remaining : undefined;
       }
@@ -2330,6 +2355,7 @@ export class SuperAgentConversations {
       let finish = () => {};
       const done = new Promise<void>(resolve => { finish = resolve; });
       const active: ActiveSuperAgentChat = {
+        pilotGrant,
         chat,
         stopped: false,
         writes: Promise.resolve(),
@@ -2354,6 +2380,10 @@ export class SuperAgentConversations {
       };
       this.active.set(id, active);
       await this.writeLease(id, startedAt).catch(() => {});
+      if (active.stopped) {
+        await active.done;
+        return this.get(id);
+      }
 
       chat.requestReceipts ??= [];
       chat.requestReceipts.push({ requestId: input.requestId, inputHash: requestHash });
@@ -2401,8 +2431,10 @@ export class SuperAgentConversations {
       return this.get(id);
     } catch (error) {
       if (this.active.has(id)) await this.stop(id, 'Could not start Agent');
+      await pilotGrant?.revoke();
       throw error;
     } finally {
+      this.startingPilot.delete(id);
       this.starting.delete(id);
     }
   }
@@ -2445,7 +2477,10 @@ export class SuperAgentConversations {
     return chat;
   }
 
-  async enqueueMessage(id: string, input: SuperAgentTurnInput): Promise<SuperAgentChat> {
+  async enqueueMessage(id: string, input: SuperAgentTurnInput, pilotAccess?: PilotAccess): Promise<SuperAgentChat> {
+    if (pilotAccess && !pilotAccess.sessionKey) {
+      throw new CloudTurnError(401, 'AMR_SESSION_REQUIRED', 'Sign in again to use cloud models.');
+    }
     const sanitizedContextTags = validateTurnInput(input);
     const sanitizedSegments = sanitizePromptSegments(input.segments);
     await this.assertNotOwnedExternally(id);
@@ -2479,6 +2514,7 @@ export class SuperAgentConversations {
       createdAt: now,
       updatedAt: now,
     };
+    if (pilotAccess) this.queuedPilot.set(item.id, { chatId: id, access: pilotAccess });
     chat.queuedMessages = [...(chat.queuedMessages ?? []), item];
     return this.persistChatState(chat, live);
   }
@@ -2559,6 +2595,7 @@ export class SuperAgentConversations {
     if (remaining.length === prev.length) {
       return live ? structuredClone(live.chat) : chat;
     }
+    this.queuedPilot.delete(queueId);
     chat.queuedMessages = remaining.length ? remaining : undefined;
     return this.persistChatState(chat, live);
   }
@@ -2582,7 +2619,11 @@ export class SuperAgentConversations {
     if (!chat || chat.state !== 'idle' || !chat.queuedMessages?.length) return;
     const next = chat.queuedMessages[0];
     try {
-      await this.start(id, queuedItemToTurnInput(next), runtime, { consumeQueuedId: next.id });
+      const pilotAccess = this.queuedPilot.get(next.id)?.access;
+      if (runtime.pilotAccess && !pilotAccess) {
+        throw new CloudTurnError(401, 'AMR_SESSION_REQUIRED', 'Send the queued message again from an active session.');
+      }
+      await this.start(id, queuedItemToTurnInput(next), { ...runtime, pilotAccess }, { consumeQueuedId: next.id });
     } catch (error) {
       if (!this.active.has(id)) {
         const current = await this.get(id).catch(() => null);
@@ -3173,12 +3214,16 @@ export class SuperAgentConversations {
    * prompt built for local Agents (local paths, hidden instructions, local tool names) is not sent.
    */
   private async runPilot(active: ActiveSuperAgentChat, input: SuperAgentTurnInput) {
-    this.pilotSessions ??= this.options.pilotSessions ?? createPilotSessions({
+    const makeSessions = (grant?: PilotGrantLease) => createPilotSessions({
       workspaceDir: this.store.directory,
       persist: turn => this.persist(turn as ActiveSuperAgentChat, true),
+      ...(grant ? { client: () => grant.client } : {}),
     });
+    const sessions = active.pilotGrant
+      ? makeSessions(active.pilotGrant)
+      : (this.pilotSessions ??= this.options.pilotSessions ?? makeSessions());
     const outcome = await runPilotTurn(active, input, {
-      sessions: this.pilotSessions,
+      sessions,
       readGame: gameId => gameProjectsFor(this.store.directory).get(gameId),
       persist: () => this.persist(active, true),
       signal: active.abortController!.signal,
@@ -5230,6 +5275,7 @@ export class SuperAgentConversations {
   ): Promise<SuperAgentChat> {
     const active = this.active.get(id);
     if (!active) {
+      this.startingPilot.get(id)?.abort.abort();
       await this.assertNotOwnedExternally(id);
       return this.get(id);
     }
@@ -5247,6 +5293,7 @@ export class SuperAgentConversations {
     for (const answer of active.approvals.values()) answer(false);
     active.approvals.clear();
     active.abortController?.abort();
+    const revocation = active.pilotGrant?.revoke();
     const initialRpc = active.rpc;
     const rpcClosePromise = closeRpcAndWait(initialRpc);
     if (!error && state === 'idle' && !active.deleted) {
@@ -5425,7 +5472,7 @@ export class SuperAgentConversations {
         await this.persist(active, true);
       }
     } finally {
-      await rpcClosePromise;
+      await Promise.all([rpcClosePromise, revocation]);
       if (active.rpc && active.rpc !== initialRpc) {
         await closeRpcAndWait(active.rpc);
       }
@@ -5753,7 +5800,20 @@ export class SuperAgentConversations {
     return { id, createdAt, filePath };
   }
 
+  async stopPilotSession(sessionKey: string): Promise<void> {
+    for (const { access, abort } of this.startingPilot.values()) {
+      if (access.sessionKey === sessionKey) abort.abort();
+    }
+    for (const [queueId, queued] of this.queuedPilot) {
+      if (queued.access.sessionKey === sessionKey) this.queuedPilot.delete(queueId);
+    }
+    await Promise.all([...this.active.entries()]
+      .filter(([, turn]) => turn.runtime.pilotAccess?.sessionKey === sessionKey)
+      .map(([id]) => this.stop(id)));
+  }
+
   async close(): Promise<void> {
+    for (const { abort } of this.startingPilot.values()) abort.abort();
     clearInterval(this.heartbeatTimer);
     await Promise.all(
       [...this.active.keys()].map(id =>

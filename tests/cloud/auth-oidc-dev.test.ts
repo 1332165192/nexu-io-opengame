@@ -8,6 +8,7 @@ import {
   PAT_SCOPES,
   hasScope,
 } from '../../src/contracts/auth.ts';
+import { amrPilotSessionCacheKey } from '../../src/auth/session.ts';
 import { parseConfig, type AppConfig } from '../../src/infra/config.ts';
 import {
   InMemoryAuthCache,
@@ -152,6 +153,90 @@ describe('AUTH_MODE=dev Auto-Provisioning & /mcp Bearer Isolation', () => {
 });
 
 describe('AUTH_MODE=oidc Authorization Code + PKCE, Browser Sessions, CSRF & JWKS Bearer', () => {
+  it('resolves the verified OIDC subject in AMR before issuing a browser session', async t => {
+    const serviceToken = 'dummy-service-token-'.repeat(2);
+    const config = makeConfig({
+      AMR_API_INTERNAL_URL: 'https://amr.example.test',
+      OPENGAME_INTERNAL_API_TOKEN: serviceToken,
+    });
+    const store = new InMemoryAuthStore();
+    const cache = new InMemoryAuthCache();
+    const { jwks, signJwt } = await createEphemeralOidcFixture();
+    let nonce = '';
+    let status = 'inactive';
+    let responseStatus = 200;
+
+    const resolve = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+      assert.equal(url.href, 'https://amr.example.test/api/internal/opengame/resolve-identity');
+      assert.equal(init.method, 'POST');
+      assert.equal(new Headers(init.headers).get('x-opengame-service-token'), serviceToken);
+      assert.deepEqual(JSON.parse(String(init.body)), { authUserId: 'verified-subject' });
+      return Response.json({ actor: 'amr-actor', workspace: 'amr-default-workspace', status }, { status: responseStatus });
+    });
+    const oidc = new OidcService({
+      issuer: 'https://idp.example.test',
+      clientId: 'openmotion-cloud-client',
+      clientSecret: 'dummy-oidc-secret',
+      callbackUrl: 'https://motion.example.test/auth/callback',
+      scopes: 'openid profile email',
+      claimSub: 'sub',
+      claimEmail: 'email',
+      claimName: 'name',
+      discovery: {
+        issuer: 'https://idp.example.test',
+        authorization_endpoint: 'https://idp.example.test/authorize',
+        token_endpoint: 'https://idp.example.test/token',
+        jwks_uri: 'https://idp.example.test/jwks.json',
+      },
+      jwks,
+      fetcher: async () => Response.json({
+        id_token: await signJwt({ sub: 'verified-subject', email: 'pilot@example.test', nonce }),
+      }),
+    }, cache);
+    const app = new Hono<AuthEnv>();
+    app.route('/', createAuthRoutes({ config, store, cache, oidc }));
+    const login = async () => {
+      const redirect = await app.request('/auth/login');
+      const authorize = new URL(redirect.headers.get('location')!);
+      nonce = authorize.searchParams.get('nonce')!;
+      const tx = extractCookieValue(redirect.headers.getSetCookie(), 'om_oidc_tx')!;
+      return app.request(`/auth/callback?code=dummy&state=${authorize.searchParams.get('state')}`, {
+        headers: { Cookie: `om_oidc_tx=${encodeURIComponent(tx)}` },
+      });
+    };
+
+    const denied = await login();
+    assert.equal(denied.status, 403);
+    assert.equal(extractCookieValue(denied.headers.getSetCookie(), SESSION_COOKIE_NAME), null);
+    responseStatus = 404;
+    const missing = await login();
+    assert.equal(missing.status, 403);
+    assert.equal(extractCookieValue(missing.headers.getSetCookie(), SESSION_COOKIE_NAME), null);
+    responseStatus = 503;
+    const unavailable = await login();
+    assert.equal(unavailable.status, 503);
+    assert.equal(extractCookieValue(unavailable.headers.getSetCookie(), SESSION_COOKIE_NAME), null);
+
+    responseStatus = 200;
+    status = 'active';
+    const accepted = await login();
+    assert.equal(accepted.status, 302, await accepted.clone().text());
+    assert.equal(resolve.mock.callCount(), 4);
+    const session = extractCookieValue(accepted.headers.getSetCookie(), SESSION_COOKIE_NAME);
+    assert.ok(session);
+    const key = amrPilotSessionCacheKey(sha256Hex(session));
+    assert.deepEqual(JSON.parse((await cache.get(key))!), {
+      actor: 'amr-actor',
+      workspace: 'amr-default-workspace',
+    });
+    const logout = await app.request('/auth/logout', {
+      method: 'POST',
+      headers: { Origin: config.APP_PUBLIC_ORIGIN, Cookie: `${SESSION_COOKIE_NAME}=${session}` },
+    });
+    assert.ok(logout.ok);
+    assert.equal(await cache.get(key), null);
+  });
+
   it('completes OIDC Auth Code + PKCE login, sets Secure HttpOnly cookie, enforces CSRF Origin, and revokes authoritatively on logout', async () => {
     const config = makeConfig();
     const store = new InMemoryAuthStore();

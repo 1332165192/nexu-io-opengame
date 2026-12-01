@@ -8,6 +8,7 @@
  * Each model is offered as one picker option whose value is `<provider>/<id>`; the provider is Pilot's
  * internal routing name and is never shown to users.
  */
+import type { PilotClient } from '@powerformer-internal/pilot-sdk';
 import { pilotClient } from './client.ts';
 
 export type CloudModel = {
@@ -77,6 +78,17 @@ export function createCloudModelReader(source: ModelListSource = pilotModelSourc
 
 /** The process-wide reader used by the runtime directory and the first-message check. */
 export const listCloudModels = createCloudModelReader();
+
+// Scoped reads do not share a cached model list across AMR identities.
+export async function listGrantedCloudModels(client: PilotClient, signal?: AbortSignal): Promise<CloudModel[]> {
+  const deadline = AbortSignal.timeout(3_000);
+  try {
+    const response = await client.listModels(signal ? AbortSignal.any([signal, deadline]) : deadline);
+    return normalizeModelList(response.models);
+  } catch {
+    throw new CloudTurnError(503, 'CLOUD_MODELS_UNAVAILABLE', 'Cloud models are temporarily unavailable. Try again in a moment.');
+  }
+}
 
 async function pilotModelSource(signal: AbortSignal): Promise<{ models: unknown }> {
   const client = pilotClient();

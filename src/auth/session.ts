@@ -35,6 +35,10 @@ export function oneTapSessionBindingCacheKey(tokenHash: string): string {
   return `om:onetap:session-binding:${tokenHash}`;
 }
 
+export function amrPilotSessionCacheKey(tokenHash: string): string {
+  return `om:amr:pilot-identity:${tokenHash}`;
+}
+
 /** AMR Motion session proof stored for a browser session; required to mint a billing handoff ticket. */
 export function oneTapSessionProofCacheKey(tokenHash: string): string {
   return `om:amr:session-proof:${tokenHash}`;
@@ -313,6 +317,7 @@ export async function revokeBrowserSession(
     revoked = await store.revokeSessionByTokenHash(tokenHash);
     if (cache) {
       await cache.del(sessionCacheKey(tokenHash));
+      await cache.del(amrPilotSessionCacheKey(tokenHash));
       await cache.del(oneTapSessionBindingCacheKey(tokenHash)).catch(() => {});
     }
   } else if (input.sessionId) {
