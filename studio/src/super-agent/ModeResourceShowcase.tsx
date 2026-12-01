@@ -1091,8 +1091,10 @@ export function ModeResourceShowcase({
   const [gameSort, setGameSort] = useState<GameSort>('relevance');
   const [visibleCount, setVisibleCount] = useState(PAGE_BATCH_SIZE);
   const [tabsOverflow, setTabsOverflow] = useState<{ start: boolean; end: boolean }>({ start: false, end: false });
+  const [showcaseBarStuck, setShowcaseBarStuck] = useState(false);
   const gameTitleRef = useRef<HTMLDivElement>(null);
   const showcaseSectionRef = useRef<HTMLElement | null>(null);
+  const showcaseBarSentinelRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -1638,6 +1640,29 @@ export function ModeResourceShowcase({
     observer.observe(node);
     return () => observer.disconnect();
   }, [assetPage?.pageError, hasMore, loadMore]);
+
+  // Track when the game showcase filter bar pins to the top of the scroll viewport so it gains a frosted backdrop only while stuck.
+  useEffect(() => {
+    if (mode.id !== 'game') {
+      setShowcaseBarStuck(false);
+      return;
+    }
+    const sentinel = showcaseBarSentinelRef.current;
+    const scroller = sentinel?.closest<HTMLElement>('.om-sa-messages') ?? null;
+    if (!sentinel || !scroller) return;
+    const syncStuck = () => {
+      const next = sentinel.getBoundingClientRect().top <= scroller.getBoundingClientRect().top + 1;
+      setShowcaseBarStuck(prev => (prev === next ? prev : next));
+    };
+    syncStuck();
+    scroller.addEventListener('scroll', syncStuck, { passive: true });
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(syncStuck) : null;
+    observer?.observe(scroller);
+    return () => {
+      scroller.removeEventListener('scroll', syncStuck);
+      observer?.disconnect();
+    };
+  }, [mode.id]);
 
   // Track horizontal overflow on the filter tab strip to reveal subtle edge fades without extra chrome.
   useEffect(() => {
@@ -2193,7 +2218,10 @@ export function ModeResourceShowcase({
             }}
           />
         )}
-        <div className="om-sa-showcase-bar">
+        {mode.id === 'game' && (
+          <div ref={showcaseBarSentinelRef} className="om-sa-showcase-bar-sentinel" aria-hidden="true" />
+        )}
+        <div className="om-sa-showcase-bar" data-stuck={mode.id === 'game' && showcaseBarStuck ? 'true' : undefined}>
           <div
             ref={tabsRef}
             className="om-sa-showcase-tabs"

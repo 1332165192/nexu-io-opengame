@@ -856,12 +856,13 @@
 }
 
 .om-sa-messages {
+  --sa-messages-pad-y: var(--motion-space-20);
   flex: 1 1 0;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  padding: var(--motion-space-20) var(--motion-space-24);
+  padding: var(--sa-messages-pad-y) var(--motion-space-24);
   display: block;
   box-sizing: border-box;
 }
@@ -5853,7 +5854,8 @@
   }
 
   .om-sa-messages {
-    padding: var(--motion-space-12);
+    --sa-messages-pad-y: var(--motion-space-12);
+    padding: var(--sa-messages-pad-y);
   }
 
   .om-sa-composer-wrap {
@@ -6266,6 +6268,31 @@
   justify-content: space-between;
   gap: var(--motion-space-16);
   flex-wrap: nowrap;
+}
+
+.om-sa-showcase-bar-sentinel {
+  height: 1px;
+  margin-block-end: calc(-1 * var(--motion-space-16) - 1px);
+  pointer-events: none;
+}
+
+.om-sa-stream[data-mode='game'] .om-sa-showcase-bar {
+  position: sticky;
+  top: calc(-1 * var(--sa-messages-pad-y, var(--motion-space-20)));
+  z-index: 4;
+  margin-inline: calc(-1 * var(--motion-space-16));
+  padding: var(--motion-space-10) var(--motion-space-16);
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
+    border-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.om-sa-stream[data-mode='game'] .om-sa-showcase-bar[data-stuck='true'] {
+  background: color-mix(in srgb, var(--motion-bg) 94%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom-color: var(--motion-border-subtle);
 }
 
 .om-sa-showcase-tabs {
@@ -7334,7 +7361,8 @@
 
 @container sa-stream (max-width: 640px) {
   .om-sa-messages {
-    padding: var(--motion-space-16);
+    --sa-messages-pad-y: var(--motion-space-16);
+    padding: var(--sa-messages-pad-y);
   }
 
   .om-sa-composer-wrap {
@@ -7432,7 +7460,8 @@
   }
 
   .om-sa-messages {
-    padding: var(--motion-space-12);
+    --sa-messages-pad-y: var(--motion-space-12);
+    padding: var(--sa-messages-pad-y);
   }
 
   .om-sa-composer-wrap {

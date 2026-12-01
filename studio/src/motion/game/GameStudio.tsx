@@ -251,7 +251,9 @@ export function GameStudio({
   // while scrolling down, full size while scrolling up. It overlays the page, so its size never moves the content.
   const [scrolledUp, setScrolledUp] = useState(false);
   const [heroVisible, setHeroVisible] = useState(true);
+  const [filtersStuck, setFiltersStuck] = useState(false);
   const hero = useRef<HTMLElement>(null);
+  const filtersSentinel = useRef<HTMLDivElement>(null);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const [focused, setFocused] = useState(false);
   const root = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null);
@@ -286,6 +288,23 @@ export function GameStudio({
   useEffect(() => { void load(); }, []);
   // Poll every 4 s while the page is visible, so drafts an Agent starts from its chat show up and open on their own.
   useVisibilityPolling(() => load(), { intervalMs: 4000, immediate: false });
+  useEffect(() => {
+    const sentinel = filtersSentinel.current;
+    const scroller = root.current;
+    if (!sentinel || !scroller) return;
+    const syncStuck = () => {
+      const next = sentinel.getBoundingClientRect().top <= scroller.getBoundingClientRect().top + 1;
+      setFiltersStuck(prev => (prev === next ? prev : next));
+    };
+    syncStuck();
+    scroller.addEventListener('scroll', syncStuck, { passive: true });
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(syncStuck) : null;
+    observer?.observe(scroller);
+    return () => {
+      scroller.removeEventListener('scroll', syncStuck);
+      observer?.disconnect();
+    };
+  }, []);
   useEffect(() => {
     const scroller = root.current;
     if (!scroller) return;
@@ -613,7 +632,8 @@ export function GameStudio({
       <section ref={hero} className="om-game-hero" aria-label={t('Describe your game')}>{renderComposer('hero')}</section>
       <section className="om-game-market" aria-label={t('Game market')}>
         <h2 className="om-title om-game-explore-title">{t('Explore templates')}</h2>
-        <div className="om-game-filters">
+        <div ref={filtersSentinel} className="om-game-filters-sentinel" aria-hidden="true" />
+        <div className="om-game-filters" data-stuck={filtersStuck ? 'true' : undefined}>
           <div className="om-game-genres" role="tablist" aria-label={t('Category')}>
             <Button variant="plain" role="tab" className="om-game-genre-chip" aria-selected={category === 'all'} onClick={() => { if (category !== 'all') reportGameClick('game_market', 'category_select', null, optionFilter('all')); setCategory('all'); }}>
               <RemixIcon name="layout-grid-line" size={15} />{t('All')}</Button>

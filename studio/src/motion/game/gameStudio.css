@@ -61,7 +61,9 @@ button.om-game-chip:hover, .om-game-chip[aria-expanded="true"] { background: var
 .om-game-dock .om-game-options[data-collapsed="true"] { max-height: 0; opacity: 0; padding-block-start: 0; }
 .om-game-dock textarea { max-height: 6em; transition: max-height .28s cubic-bezier(.2, .8, .2, 1), min-height .28s cubic-bezier(.2, .8, .2, 1); }
 .om-game-dock[data-expanded="false"] textarea { max-height: 1.6em; min-height: 1.6em; }
-.om-game-filters { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--motion-space-12); }
+.om-game-filters-sentinel { height: 1px; margin-block-end: calc(-1 * var(--motion-space-20) - 1px); pointer-events: none; }
+.om-game-filters { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--motion-space-12); margin-inline: calc(-1 * var(--motion-space-8)); padding: var(--motion-space-10) var(--motion-space-8); border-bottom: 1px solid transparent; background: transparent; transition: background-color .15s ease, border-color .15s ease; }
+.om-game-filters[data-stuck="true"] { background: color-mix(in srgb, var(--motion-bg) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom-color: var(--motion-border-subtle); }
 .om-game-filters .om-field { display: inline-flex; align-items: center; gap: var(--motion-space-6); padding-inline: var(--motion-space-10); height: 34px; color: var(--motion-muted); }
 .om-game-filters input, .om-game-filters select { border: 0; outline: none; background: transparent; color: var(--motion-text); font: inherit; font-size: var(--motion-text-sm); }
 .om-game-search { width: min(100%, 260px); }
