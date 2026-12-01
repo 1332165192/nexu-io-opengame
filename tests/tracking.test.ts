@@ -1329,6 +1329,9 @@ test('classifyRenderFailure and classifyRenderErrno classify granular render fai
   assert.equal(classifyRenderFailure('Error: Target page, context or browser has been closed'), 'transient_browser_error');
   assert.equal(classifyRenderFailure('TimeoutError: Navigation timeout of 30000 ms exceeded'), 'browser_protocol_timeout');
   assert.equal(classifyRenderFailure('Uncaught ReferenceError: foo is not defined'), 'page_error');
+  assert.equal(classifyRenderFailure('TypeError: Cannot read properties of undefined (reading "x")'), 'page_error');
+  assert.equal(classifyRenderFailure('ReferenceError: bar is not defined'), 'page_error');
+  assert.equal(classifyRenderFailure('SyntaxError: Unexpected token'), 'page_error');
   assert.equal(classifyRenderFailure('Composition not found in index.html'), 'composition_error');
   assert.equal(classifyRenderFailure('Failed to load resource: the server responded with a status of 404 Not Found'), 'asset_missing');
   assert.equal(classifyRenderFailure('ffmpeg exited with code 1: Conversion failed!'), 'encoder');

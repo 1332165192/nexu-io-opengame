@@ -46,7 +46,7 @@ export function classifyRenderFailure(output: string): RenderFailureReason {
   if (/\b(?:Target closed|Target page, context or browser has been closed|Protocol error|Execution context was destroyed|Session closed|Page crashed)\b/i.test(output)) return 'transient_browser_error';
   if (/duration (?:is|must be) (?:0|zero)|\bzero duration\b|\b0 frames\b/i.test(output)) return 'zero_duration';
   if (/composition (?:not found|invalid|error)|index\.html.*(?:not found|ENOENT)|Cannot read composition/i.test(output)) return 'composition_error';
-  if (/\b(?:Uncaught |ReferenceError:|TypeError:|SyntaxError:|ERR_CONNECTION_REFUSED|ERR_NAME_NOT_RESOLVED)\b/i.test(output)) return 'page_error';
+  if (/(?:\bUncaught\b|\b(?:ReferenceError|TypeError|SyntaxError):|\bERR_CONNECTION_REFUSED\b|\bERR_NAME_NOT_RESOLVED\b)/i.test(output)) return 'page_error';
   if (/\b(?:ENOENT|ERR_FILE_NOT_FOUND)\b|Failed to load resource.*404|404 Not Found/i.test(output)) return 'asset_missing';
   if (/\b(?:EACCES|EPERM)\b|Access is denied/i.test(output)) return 'permission_denied';
   return 'unclassified';
