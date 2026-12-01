@@ -143,52 +143,9 @@ export function GameShareStatsCard({
 
   const stats = pub.stats;
 
-  // State 2a: Published, but cloud stats are missing/unavailable — do not claim zero plays.
-  if (!stats) {
-    return (
-      <section className="om-game-share-card" data-testid="game-share-stats-card" data-state="unavailable" aria-label={t('Live play data')}>
-        <div className="om-game-share-card-head">
-          <span className="om-game-share-card-title">
-            <span className="om-web-publish-dot" aria-hidden="true" />
-            <strong>{t('Live play data')}</strong>
-          </span>
-          <span className="om-game-share-card-head-tools">
-            <span className="om-game-share-card-pill om-game-share-card-pill--muted">{t('Stats unavailable')}</span>
-            <IconButton
-              variant="plain"
-              className="om-game-share-card-icon-btn"
-              aria-label={t('Refresh status')}
-              title={t('Refresh status')}
-              disabled={refreshing}
-              onClick={() => void loadStatus(true, false)}
-              icon={<RemixIcon name="refresh-line" size={14} className={refreshing ? 'om-web-publish-spin' : undefined} />}
-            />
-          </span>
-        </div>
-        <p className="om-game-share-card-copy">
-          {t('Play stats aren’t available for this link yet. Try refreshing again shortly.')}
-        </p>
-        <div className="om-game-share-card-actions">
-          <Button variant="plain" type="button" className="om-game-share-card-cta" data-primary="true" onClick={() => void handleCopy()}>
-            <RemixIcon name={copied ? 'check-line' : 'file-copy-line'} size={14} />
-            <span>{t(copied ? 'Share link copied' : 'Copy share link')}</span>
-          </Button>
-          <a
-            className="om-game-share-card-link-btn"
-            href={buildShareOnXUrl(pub.url, { title: gameTitle, targetKind: 'game' })}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <RemixIcon name="share-forward-line" size={14} />
-            <span>{t('Share on X')}</span>
-          </a>
-        </div>
-      </section>
-    );
-  }
-
-  // State 2b: Published with known zero plays — hook copy encouraging the creator to share for their first players.
-  if (stats.plays === 0) {
+  // State 2: Published without recorded plays yet (zero or pending cloud stats) —
+  // invite the creator to share their game while showing em-dash placeholders instead of 0.
+  if (!stats || stats.plays === 0) {
     return (
       <section className="om-game-share-card" data-testid="game-share-stats-card" data-state="waiting" aria-label={t('Live play data')}>
         <div className="om-game-share-card-head">
@@ -197,7 +154,7 @@ export function GameShareStatsCard({
             <strong>{t('Live play data')}</strong>
           </span>
           <span className="om-game-share-card-head-tools">
-            <span className="om-game-share-card-pill">{t('Waiting for player #1')}</span>
+            <span className="om-game-share-card-pill">{t('Live · Ready to share')}</span>
             <IconButton
               variant="plain"
               className="om-game-share-card-icon-btn"
@@ -210,7 +167,7 @@ export function GameShareStatsCard({
           </span>
         </div>
         <p className="om-game-share-card-copy">
-          {t('Your link is live. Send it to a friend or share it — live players and play duration will light up right here.')}
+          {t('Your game is live — share it and invite people to play! Players and play time will appear here live.')}
         </p>
         <div className="om-game-share-card-preview-slots" aria-hidden="true">
           <div className="om-game-share-card-slot">

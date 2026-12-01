@@ -160,7 +160,7 @@ describe('GameShareStatsCard', () => {
 
     const card = container!.querySelector('[data-testid="game-share-stats-card"]') as HTMLElement;
     expect(card.getAttribute('data-state')).toBe('waiting');
-    expect(card.textContent).toContain('Waiting for player #1');
+    expect(card.textContent).toContain('Live · Ready to share');
     expect(card.textContent).toContain('Share on X');
   });
 
@@ -243,7 +243,7 @@ describe('GameShareStatsCard', () => {
     expect(refreshRequests).toBe(1);
   });
 
-  it('shows Stats unavailable when published link omits stats, and surfaces manual refresh failure while keeping last known KPIs', async () => {
+  it('shows the share-invitation state when published link omits stats, and surfaces manual refresh failure while keeping last known KPIs', async () => {
     const shareUrl = 'https://open-design.app/artifact/p1/s1?kind=game';
     const missingStatsStatus = makeStatus({
       active: {
@@ -298,9 +298,9 @@ describe('GameShareStatsCard', () => {
     await flushUi();
 
     const card = container!.querySelector('[data-testid="game-share-stats-card"]') as HTMLElement;
-    expect(card.getAttribute('data-state')).toBe('unavailable');
-    expect(card.textContent).toContain('Stats unavailable');
-    expect(card.textContent).not.toContain('Waiting for player #1');
+    expect(card.getAttribute('data-state')).toBe('waiting');
+    expect(card.textContent).toContain('Live · Ready to share');
+    expect(card.textContent).toContain('Your game is live — share it and invite people to play!');
 
     // Manual refresh failure surfaces feedback via floating toast without inserting an in-flow alert.
     const refreshBtn = card.querySelector('button[aria-label="Refresh status"]') as HTMLButtonElement;

@@ -919,10 +919,10 @@ it('shows zero-player hook inside popover when a published link has 0 plays', as
 
   const hook = document.body.querySelector('[data-testid="web-publish-stats-empty"]') as HTMLElement;
   expect(hook).toBeTruthy();
-  expect(hook.textContent).toContain('Waiting for player #1');
+  expect(hook.textContent).toContain('Share your link to invite players');
 });
 
-it('shows Stats unavailable when stats are missing and surfaces manual refresh failure while preserving cached stats', async () => {
+it('shows the share-invitation strip when stats are missing and surfaces manual refresh failure while preserving cached stats', async () => {
   const shareUrl = 'https://open-design.app/artifact/55555555-5555-5555-8555-555555555555/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee?kind=game';
   const missingStatsPub = {
     schemaVersion: 1,
@@ -994,10 +994,9 @@ it('shows Stats unavailable when stats are missing and surfaces manual refresh f
   });
   await flushUi(10);
 
-  const unavail = document.body.querySelector('[data-testid="web-publish-stats-unavailable"]') as HTMLElement;
-  expect(unavail).toBeTruthy();
-  expect(unavail.textContent).toContain('Stats unavailable');
-  expect(document.body.querySelector('[data-testid="web-publish-stats-empty"]')).toBeNull();
+  const emptyHook = document.body.querySelector('[data-testid="web-publish-stats-empty"]') as HTMLElement;
+  expect(emptyHook).toBeTruthy();
+  expect(emptyHook.textContent).toContain('Share your link to invite players');
 
   const refreshBtn = document.body.querySelector('button[aria-label="Refresh status"]') as HTMLButtonElement;
   await act(async () => {

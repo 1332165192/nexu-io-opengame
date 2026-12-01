@@ -1249,10 +1249,9 @@
     "{count} errors": "{count} 次报错",
     "Last 7 days: {players} players · {plays} plays": "近 7 天：{players} 人玩过 · {plays} 次游玩",
     "Mobile {percent}%": "移动端 {percent}%",
-    "Waiting for player #1 — share your link to see live players and play time here.": "等待首位玩家——分享链接后，这里会实时亮起玩家人数与游玩时长。",
-    "Stats unavailable": "数据暂不可用",
     "Could not refresh play stats. Showing last known data.": "刷新游玩数据失败，当前显示的是上次缓存数据。",
-    "Refresh status": "刷新状态"
+    "Refresh status": "刷新状态",
+    "Share your link to invite players — live plays and session time will show up here.": "快去分享让大家来玩，玩家人数与时长会实时显示在这里。"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2504,10 +2503,9 @@
     "{count} errors": "{count} 件のエラー",
     "Last 7 days: {players} players · {plays} plays": "過去7日間：{players} 人プレイ · {plays} 回",
     "Mobile {percent}%": "モバイル {percent}%",
-    "Waiting for player #1 — share your link to see live players and play time here.": "最初のプレイヤーを待機中 — リンクを共有すると、ここにプレイヤー数とプレイ時間がリアルタイム表示されます。",
-    "Stats unavailable": "統計データを利用できません",
     "Could not refresh play stats. Showing last known data.": "プレイ統計を更新できませんでした。前回取得したデータを表示しています。",
-    "Refresh status": "ステータスを更新"
+    "Refresh status": "ステータスを更新",
+    "Share your link to invite players — live plays and session time will show up here.": "リンクをシェアしてプレイヤーを招待しよう。プレイ回数とプレイ時間がここにリアルタイム表示されます。"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3759,10 +3757,9 @@
     "{count} errors": "오류 {count}건",
     "Last 7 days: {players} players · {plays} plays": "최근 7일: 플레이어 {players}명 · {plays}회 플레이",
     "Mobile {percent}%": "모바일 {percent}%",
-    "Waiting for player #1 — share your link to see live players and play time here.": "첫 번째 플레이어를 기다리는 중 — 링크를 공유하면 실시간 플레이어 수와 플레이 시간이 여기에 표시됩니다.",
-    "Stats unavailable": "통계 사용 불가",
     "Could not refresh play stats. Showing last known data.": "플레이 통계를 새로고침하지 못했습니다. 마지막으로 확인된 데이터를 표시합니다.",
-    "Refresh status": "상태 새로고침"
+    "Refresh status": "상태 새로고침",
+    "Share your link to invite players — live plays and session time will show up here.": "링크를 공유해 플레이어를 초대해 보세요. 실시간 플레이 횟수와 시간이 여기에 표시됩니다."
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -5017,10 +5014,9 @@
     "{count} errors": "{count} Fehler",
     "Last 7 days: {players} players · {plays} plays": "Letzte 7 Tage: {players} Spieler · {plays} Starts",
     "Mobile {percent}%": "Mobil {percent}%",
-    "Waiting for player #1 — share your link to see live players and play time here.": "Wartet auf Spieler #1 — teile deinen Link, um hier Live-Spieler und Spielzeit zu sehen.",
-    "Stats unavailable": "Statistiken nicht verfügbar",
     "Could not refresh play stats. Showing last known data.": "Spielstatistiken konnten nicht aktualisiert werden. Es werden die zuletzt bekannten Daten angezeigt.",
-    "Refresh status": "Status aktualisieren"
+    "Refresh status": "Status aktualisieren",
+    "Share your link to invite players — live plays and session time will show up here.": "Teile deinen Link und lade Spieler ein — Live-Spiele und Spielzeit erscheinen hier."
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6275,10 +6271,9 @@
     "{count} errors": "{count} erreurs",
     "Last 7 days: {players} players · {plays} plays": "7 derniers jours : {players} joueurs · {plays} parties",
     "Mobile {percent}%": "Mobile {percent} %",
-    "Waiting for player #1 — share your link to see live players and play time here.": "En attente du joueur n°1 — partagez votre lien pour voir ici les joueurs et le temps de jeu en direct.",
-    "Stats unavailable": "Statistiques indisponibles",
     "Could not refresh play stats. Showing last known data.": "Impossible d’actualiser les statistiques. Affichage des dernières données connues.",
-    "Refresh status": "Actualiser le statut"
+    "Refresh status": "Actualiser le statut",
+    "Share your link to invite players — live plays and session time will show up here.": "Partagez votre lien pour inviter des joueurs — les parties et la durée s’afficheront ici en direct."
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7535,10 +7530,9 @@
     "{count} errors": "{count} ошибок",
     "Last 7 days: {players} players · {plays} plays": "За 7 дней: {players} игроков · {plays} запусков",
     "Mobile {percent}%": "Мобильные {percent}%",
-    "Waiting for player #1 — share your link to see live players and play time here.": "Ждём первого игрока — поделитесь ссылкой, и здесь сразу появятся игроки и время игры.",
-    "Stats unavailable": "Статистика недоступна",
     "Could not refresh play stats. Showing last known data.": "Не удалось обновить статистику. Показаны последние сохранённые данные.",
-    "Refresh status": "Обновить статус"
+    "Refresh status": "Обновить статус",
+    "Share your link to invite players — live plays and session time will show up here.": "Поделитесь ссылкой, чтобы пригласить игроков — запуски и время игры появятся здесь."
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8793,10 +8787,9 @@
     "{count} errors": "{count} errores",
     "Last 7 days: {players} players · {plays} plays": "Últimos 7 días: {players} jugadores · {plays} partidas",
     "Mobile {percent}%": "Móvil {percent}%",
-    "Waiting for player #1 — share your link to see live players and play time here.": "Esperando al jugador #1 — comparte tu enlace para ver aquí jugadores y tiempo de juego en vivo.",
-    "Stats unavailable": "Estadísticas no disponibles",
     "Could not refresh play stats. Showing last known data.": "No se pudieron actualizar las estadísticas. Mostrando los últimos datos conocidos.",
-    "Refresh status": "Actualizar estado"
+    "Refresh status": "Actualizar estado",
+    "Share your link to invite players — live plays and session time will show up here.": "Comparte tu enlace para invitar jugadores: las partidas y el tiempo de juego aparecerán aquí."
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -10051,10 +10044,9 @@
     "{count} errors": "{count} erros",
     "Last 7 days: {players} players · {plays} plays": "Últimos 7 dias: {players} jogadores · {plays} partidas",
     "Mobile {percent}%": "Celular {percent}%",
-    "Waiting for player #1 — share your link to see live players and play time here.": "Aguardando o jogador #1 — compartilhe seu link para ver jogadores e tempo de jogo ao vivo aqui.",
-    "Stats unavailable": "Estatísticas indisponíveis",
     "Could not refresh play stats. Showing last known data.": "Não foi possível atualizar as estatísticas. Exibindo os últimos dados conhecidos.",
-    "Refresh status": "Atualizar status"
+    "Refresh status": "Atualizar status",
+    "Share your link to invite players — live plays and session time will show up here.": "Compartilhe seu link para convidar jogadores — partidas e tempo de jogo aparecerão aqui ao vivo."
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -11309,10 +11301,9 @@
     "{count} errors": "{count} errori",
     "Last 7 days: {players} players · {plays} plays": "Ultimi 7 giorni: {players} giocatori · {plays} partite",
     "Mobile {percent}%": "Mobile {percent}%",
-    "Waiting for player #1 — share your link to see live players and play time here.": "In attesa del giocatore #1 — condividi il link per vedere qui giocatori e durata in tempo reale.",
-    "Stats unavailable": "Statistiche non disponibili",
     "Could not refresh play stats. Showing last known data.": "Impossibile aggiornare le statistiche. Visualizzazione degli ultimi dati noti.",
-    "Refresh status": "Aggiorna stato"
+    "Refresh status": "Aggiorna stato",
+    "Share your link to invite players — live plays and session time will show up here.": "Condividi il link per invitare giocatori: partite e durata appariranno qui in tempo reale."
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12564,9 +12555,8 @@
     "{count} errors": "{count} hata",
     "Last 7 days: {players} players · {plays} plays": "Son 7 gün: {players} oyuncu · {plays} oynama",
     "Mobile {percent}%": "Mobil %{percent}",
-    "Waiting for player #1 — share your link to see live players and play time here.": "İlk oyuncu bekleniyor — bağlantını paylaş, canlı oyuncu sayısı ve oyun süresi burada görünsün.",
-    "Stats unavailable": "İstatistikler kullanılamıyor",
     "Could not refresh play stats. Showing last known data.": "Oyun istatistikleri yenilenemedi. Son bilinen veriler gösteriliyor.",
-    "Refresh status": "Durumu yenile"
+    "Refresh status": "Durumu yenile",
+    "Share your link to invite players — live plays and session time will show up here.": "Oyuncuları davet etmek için bağlantını paylaş — canlı oyun sayısı ve süre burada görünecek."
   }
 }
