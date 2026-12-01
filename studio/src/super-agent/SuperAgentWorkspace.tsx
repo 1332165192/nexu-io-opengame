@@ -722,6 +722,18 @@ export function SuperAgentWorkspace({
   useEffect(() => () => {
     releasePreviewWebTabs(previewArtifactsRef.current);
   }, [releasePreviewWebTabs]);
+  /** Clears the viewer when no chat is on screen any more: releases preview tabs, closes publish sessions, resets tabs. */
+  const resetViewerState = useCallback((publishArtifactIds: readonly string[]) => {
+    releasePreviewWebTabs(previewArtifactsRef.current);
+    for (const id of publishArtifactIds) gamePublishActions.close(id);
+    previewArtifactIdsRef.current.clear();
+    setPreviewArtifacts([]);
+    setOpenTabIds([]);
+    setActiveTabId(NEW_VIEWER_TAB_ID);
+    setViewerOpen(false);
+    setViewerExpanded(false);
+    lastArtifactStateRef.current = { chatId: null, sig: '', artifactIds: [], presentedById: {} };
+  }, [releasePreviewWebTabs]);
   const chatArtifacts = useMemo(() => {
     const result = presentChatArtifacts(activeChat?.artifacts ?? []);
     if (result.artifacts.some(item => item.kind === 'model-catalog')) {
@@ -1146,17 +1158,7 @@ export function SuperAgentWorkspace({
       setLoadingChat(false);
       setLoadFailed(false);
       if (lastArtifactStateRef.current.chatId !== null) {
-        releasePreviewWebTabs(previewArtifactsRef.current);
-        for (const prevId of lastArtifactStateRef.current.artifactIds) {
-          gamePublishActions.close(prevId);
-        }
-        previewArtifactIdsRef.current.clear();
-        setPreviewArtifacts([]);
-        setOpenTabIds([]);
-        setActiveTabId(NEW_VIEWER_TAB_ID);
-        setViewerOpen(false);
-        setViewerExpanded(false);
-        lastArtifactStateRef.current = { chatId: null, sig: '', artifactIds: [], presentedById: {} };
+        resetViewerState(lastArtifactStateRef.current.artifactIds);
       }
       return;
     }
@@ -1232,7 +1234,7 @@ export function SuperAgentWorkspace({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       unsubscribe();
     };
-  }, [active, subscribedChatId, chatRetry, applyChatSnapshot]);
+  }, [active, subscribedChatId, chatRetry, applyChatSnapshot, resetViewerState]);
 
   useEffect(() => {
     if (viewerOpen || (activeChat?.artifacts.length ?? 0) > 0) {
@@ -1364,22 +1366,12 @@ export function SuperAgentWorkspace({
   }, [activeChat, selection.runtimeId, selection.engine, selection.model, permissionMode, applyChatSnapshot, onChatIdChange]);
 
   const handleCreateConversation = () => {
-    releasePreviewWebTabs(previewArtifactsRef.current);
-    for (const item of activeChat?.artifacts ?? []) {
-      if (item.kind === 'game-project') gamePublishActions.close(item.id);
-    }
+    resetViewerState((activeChat?.artifacts ?? []).filter(item => item.kind === 'game-project').map(item => item.id));
     setActiveChat(null);
     setPermissionMode(savedPermissionMode());
-    previewArtifactIdsRef.current.clear();
-    setPreviewArtifacts([]);
     setLoadingChat(false);
     setLoadFailed(false);
     setAttachments([]);
-    setOpenTabIds([]);
-    setActiveTabId(NEW_VIEWER_TAB_ID);
-    setViewerOpen(false);
-    setViewerExpanded(false);
-    lastArtifactStateRef.current = { chatId: null, sig: '', artifactIds: [], presentedById: {} };
     setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game' });
     if (chatId !== null || requestedMode !== 'game') {
       onChatIdChange(null, false, 'game');
@@ -2227,18 +2219,13 @@ export function SuperAgentWorkspace({
     if (onPlayCommunityGame) {
       // Leave the building chat on screen-only terms (the run keeps going on the server), so the game
       // opens as a fresh preview on the templates page instead of being added to this chat.
+      resetViewerState(activeChat.artifacts.filter(item => item.kind === 'game-project').map(item => item.id));
       setActiveChat(null);
-      previewArtifactIdsRef.current.clear();
-      setPreviewArtifacts([]);
-      setOpenTabIds([]);
-      setActiveTabId(NEW_VIEWER_TAB_ID);
-      setViewerOpen(false);
-      lastArtifactStateRef.current = { chatId: null, sig: '', artifactIds: [], presentedById: {} };
       onPlayCommunityGame(next.id);
     } else {
       void handleSwitchFeedGame(next);
     }
-  }, [activeChat, buildStartedAt, buildWait, gameFeed.currentGame, handleSwitchFeedGame, onPlayCommunityGame, pickSurpriseGame, showToast, t]);
+  }, [activeChat, buildStartedAt, buildWait, gameFeed.currentGame, handleSwitchFeedGame, onPlayCommunityGame, pickSurpriseGame, resetViewerState, showToast, t]);
 
   const returnToBuiltGame = useCallback((element: 'back_to_build' | 'play_built_game') => {
     if (!buildWait) return;
