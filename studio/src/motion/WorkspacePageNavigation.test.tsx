@@ -1462,12 +1462,12 @@ it('recovers community templates and opens the library from the bottom of the Co
     .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-claude', 'explore-seedance', 'image', 'explore-gpt-image', 'explore-featured-studios', 'om-feed-heading']);
   const modelHeaders = container.querySelectorAll('.om-model-feature-copy');
   expect(Array.from(modelHeaders, header => Array.from(header.children, item => item.tagName)))
-    .toEqual([['SPAN', 'H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON']]);
-  expect(modelHeaders[0].querySelector('.om-model-feature-integration')?.textContent).toBe('OpenMotion MCP');
+    .toEqual([['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON']]);
+  expect(modelHeaders[0].querySelector('p')?.textContent).toBe('With Open Design MCP');
   expect(modelHeaders[0].querySelector('button')?.getAttribute('data-tone')).toBe('brand');
   expect(modelHeaders[0].querySelector('button')?.firstChild?.nodeName.toLowerCase()).toBe('svg');
   const modelCards = container.querySelectorAll('.om-model-feature-examples .om-story-card');
-  expect(modelCards).toHaveLength(8);
+  expect(modelCards).toHaveLength(7);
   for (const card of modelCards) {
     expect(card.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
     expect(card.querySelector(':scope > strong')).toBeNull();
@@ -1475,7 +1475,6 @@ it('recovers community templates and opens the library from the bottom of the Co
   expect([...sections[3].querySelectorAll('.om-story-card')].map(card =>
     [...card.querySelectorAll('.om-story-cover-labels .om-feed-card-label')].map(tag => tag.textContent),
   )).toEqual([
-    ['GPT Image 2.6', 'Seedance 2.5'],
     ['Claude Code', 'Motion Studio'],
     ['Claude Code', 'Cinema Studio'],
     ['Claude Code', 'Workflows'],
@@ -2091,14 +2090,6 @@ it('keeps unlisted model briefs usable and links Explore examples to the Claude 
   expect(page().studio).toMatchObject({ model: null, studio: { id: 'cinema' }, scene: { id: 'text-to-video' } });
   expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain('floating city');
   await traverse(-1);
-  const workflow = container.querySelector<HTMLButtonElement>('[aria-labelledby="explore-claude"] .om-story-card')!;
-  await act(async () => workflow.click());
-  expect(page()).toMatchObject({ settings: 'mcp', client: 'claude', mcpExample: 'anime-opening' });
-  expect(breadcrumb()?.textContent).toBe('Explore');
-  expect(document.activeElement?.id).toBe('mcp-example-anime-opening');
-  await mount(1);
-  expect(document.activeElement?.id).toBe('mcp-example-anime-opening');
-  await traverse(-1);
   for (const [title, example] of [
     ['From an idea to an editable film', 'create'],
     ['Direct camera movement in video', 'video-camera-control'],
@@ -2108,6 +2099,7 @@ it('keeps unlisted model briefs usable and links Explore examples to the Claude 
       .find(item => item.querySelector('strong')?.textContent === title)!;
     await act(async () => card.click());
     expect(page()).toMatchObject({ settings: 'mcp', client: 'claude', mcpExample: example });
+    expect(breadcrumb()?.textContent).toBe('Explore');
     expect(document.activeElement?.id).toBe('mcp-example-' + example);
     await traverse(-1);
   }
@@ -2256,6 +2248,29 @@ it.each([
   }
 });
 
+it('shows neutral game cover placeholders until the catalog loads', async () => {
+  const { bundledGames } = await import('./game/gameCatalog');
+  const goose = bundledGames.find(game => game.id === 'catch-goose-3d')!;
+  const fallback = fetcher.getMockImplementation()!;
+  let resolveCatalog!: (response: Response) => void;
+  const catalog = new Promise<Response>(resolve => { resolveCatalog = resolve; });
+  fetcher.mockImplementation((input: string, init?: RequestInit) =>
+    new URL(input, location.origin).pathname === '/motion-api/games' ? catalog : fallback(input, init),
+  );
+
+  await mount();
+  await click('Explore');
+  const panel = container.querySelector('[aria-labelledby="explore-game-templates"] [role="tabpanel"]')!;
+  expect(panel.getAttribute('aria-busy')).toBe('true');
+  expect(panel.querySelector('.om-explore-grid-preview > .om-feed-group > .om-cover-placeholder')).not.toBeNull();
+  expect(panel.querySelector('.om-story-card, img')).toBeNull();
+
+  await act(async () => resolveCatalog(Response.json({ games: [{ ...goose, cover: '/confirmed-cover.webp' }] })));
+  expect(panel.getAttribute('aria-busy')).toBe('false');
+  expect(panel.querySelector('.om-story-card img')?.getAttribute('src')).toBe('/confirmed-cover.webp');
+  expect(panel.querySelector('.om-explore-grid-preview > .om-feed-group > .om-cover-placeholder')).toBeNull();
+});
+
 it('surfaces Game Studio in the Explore spotlight carousel and featured showcase section and routes to Game Studio and Super Agent Game mode', async () => {
   await mount();
   await click('Explore');
@@ -2288,6 +2303,8 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect([...gameShelf.querySelectorAll('.om-story-rank [aria-hidden="true"]')].map(badge => badge.textContent))
     .toEqual(['TOP 1', 'TOP 2', 'TOP 3']);
   const gameTemplate = gameShelf.querySelector<HTMLButtonElement>('.om-story-card')!;
+  expect(gameShelf.querySelector('img[src*="genre-casual"]')).toBeNull();
+  expect(gameTemplate.querySelector('.om-gallery-poster .om-cover-placeholder')).not.toBeNull();
   expect(gameTemplate.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
   expect(gameTemplate.querySelector('.om-scene-tile-art .om-story-cover-caption .om-feed-card-label')?.textContent).toBeTruthy();
   expect(gameTemplate.textContent).toContain('1-Click Remix');
