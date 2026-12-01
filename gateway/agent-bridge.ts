@@ -23,8 +23,9 @@ import {
   type SuperAgentPlanEntry,
   type SuperAgentUsage,
 } from '../shared/super-agent.ts';
+import { adoptAgentProcess, agentInvocation, claudeCliInvocation } from './agent-discovery.ts';
 import { consumeSseFrames, sanitizeServiceError } from './agent-service-adapter.ts';
-import { AssetAgentRpc } from './asset-chat.ts';
+import { AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { LocalAgentDirectory, resolveLocalAgent } from './local-agents.ts';
 import type { ClaudeTurnRunner } from './super-agent.ts';
 import {
@@ -134,7 +135,7 @@ const bridgeClaudeRunner: ClaudeTurnRunner = async ({
   signal,
 }) => {
   signal.throwIfAborted();
-  const args = [
+  const baseArgs = [
     '-p',
     '--output-format', 'stream-json',
     '--verbose',
@@ -142,12 +143,13 @@ const bridgeClaudeRunner: ClaudeTurnRunner = async ({
     '--mcp-config', mcpConfigPath,
     '--strict-mcp-config',
     '--allowedTools', 'mcp__openmotion__*',
-    '--append-system-prompt', instructions,
     ...(model ? ['--model', model] : []),
     ...(threadId ? ['--resume', threadId] : []),
   ];
+  const { command, stdinPrompt } = await claudeCliInvocation(bin, baseArgs, instructions, prompt);
+  signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(bin, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
     let buffer = '';
     let stderr = '';
     let settled = false;
@@ -208,7 +210,7 @@ const bridgeClaudeRunner: ClaudeTurnRunner = async ({
       }, fail);
     });
     child.stdin.on('error', () => {});
-    child.stdin.end(prompt);
+    child.stdin.end(stdinPrompt);
   });
 };
 
@@ -467,6 +469,7 @@ export async function startAgentBridge(options: AgentBridgeOptions): Promise<Age
       }
 
       if (dispatch.engine === 'codex') {
+        const command = await agentInvocation(bin, codexAppServerArgs, { allowShell: true });
         await new Promise<void>((resolve, reject) => {
           let settled = false;
           let rpc: AssetAgentRpc | undefined;
@@ -486,7 +489,7 @@ export async function startAgentBridge(options: AgentBridgeOptions): Promise<Age
           const codexMessagePhases = new Map<string, SuperAgentMessagePhase>();
 
           rpc = new (options.rpcFactory ?? AssetAgentRpc)(
-            bin,
+            command.bin,
             execCwd,
             async message => {
               const { method, params: p = {}, id } = message;
@@ -654,6 +657,8 @@ export async function startAgentBridge(options: AgentBridgeOptions): Promise<Age
                 finish(err);
               }
             },
+            command.args,
+            command.spawnOptions,
           );
 
           void (async () => {

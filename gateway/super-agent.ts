@@ -18,7 +18,17 @@ import { localAgents, type AgentDefinition } from '../shared/local-agents.ts';
 import type { OmTracking } from '../shared/tracking.ts';
 import { recordSuperAgentTurnTrace } from '../shared/super-agent-session-tracking.ts';
 import { modelId, slug } from '../tracking/core.ts';
-import { superAgentError } from '../tracking/tool-fields.ts';
+import { normalizeEngineToHostAgent, type HostContext } from '../tracking/host.ts';
+import { superAgentError, superAgentErrorAttribution, type SuperAgentFailedStage } from '../tracking/tool-fields.ts';
+
+export function superAgentHostContext(engine: unknown): HostContext {
+  const normalized = normalizeEngineToHostAgent(engine);
+  return {
+    host_agent: normalized === 'unknown' ? 'other' : normalized,
+    host_agent_source: 'mcp_client_info',
+    mcp_client_name: 'openmotion_super_agent',
+  };
+}
 
 const knownSuperAgentIntents = new Set(['chat', 'coding', 'design', 'research', 'visualization', 'image', 'video', 'audio', 'game', 'website', 'slides', 'brand']);
 const knownSuperAgentApprovalKinds = new Set(['generation', 'command', 'file', 'tool']);
@@ -48,6 +58,7 @@ import {
   DEFAULT_SUPER_AGENT_PREFERENCES,
   SUPER_AGENT_FEEDBACK_REASONS,
   artifactToSuperAgentIntent,
+  buildStructuredToolFields,
   classifySuperAgentTool,
   countUnifiedDiffStats,
   describeSuperAgentApproval,
@@ -99,7 +110,7 @@ import { resolveProviderSetupEntry, type ProviderSetupEntry } from '../shared/wo
 import { getWorkflow, workflowNames, workflowSections } from '../shared/workflow.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { accountMediaState } from './account-media.ts';
-import { adoptAgentProcess, agentInvocation, normalizeAgentModels } from './agent-discovery.ts';
+import { adoptAgentProcess, agentInvocation, claudeCliInvocation, normalizeAgentModels } from './agent-discovery.ts';
 import { agentRuntimesFor, isLocalDirectEnabled } from './agent-runtimes.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
@@ -153,6 +164,7 @@ export type ClaudeTurnRunner = (options: {
   mcpConfigPath: string;
   instructions: string;
   onEvent: (event: any) => Promise<void>;
+  onStage?: (stage: SuperAgentFailedStage) => void;
   signal: AbortSignal;
 }) => Promise<void>;
 
@@ -170,9 +182,14 @@ interface ActiveSuperAgentChat {
   approvals: Map<string, (accepted: boolean) => void>;
   approvalMeta?: Map<string, { kind: SuperAgentApproval['kind']; requestedAt: number }>;
   turnApprovalCount?: number;
+  threadLockRecovered?: boolean;
   done: Promise<void>;
   finish: () => void;
   turnStartedAt: number;
+  turnIndex: number;
+  isResume: boolean;
+  resumedFromStale?: boolean;
+  stage: SuperAgentFailedStage;
   reasoningStartedAt?: Map<string, number>;
   codexMessagePhases?: Map<string, SuperAgentMessagePhase>;
   codexToolMeta?: Map<string, { startedAt: number; event: SuperAgentToolEvent }>;
@@ -193,6 +210,7 @@ interface ActiveSuperAgentChat {
   mediaJobAliases?: Map<string, string>;
   unsubscribeMediaProgress?: () => void;
   presentedArtifactIds?: Set<string>;
+  turnArtifactIds?: Set<string>;
   turnUserMessageId?: string;
   attachedDesignComments: ReadonlyArray<{ projectId?: string; commentId?: string }>;
   beforeSnapshot?: WorkspaceSnapshot;
@@ -1568,6 +1586,8 @@ function upsertChatArtifact(
   return stored;
 }
 
+const STALE_THREAD_RESUME_RE = /(?:thread|session|conversation|rollout).*(?:not found|missing|does not exist|expired|invalid|unknown)|(?:no conversation found|no rollout found|could not resume|failed to resume|cannot resume)/i;
+
 const defaultClaudeRunner: ClaudeTurnRunner = async ({
   bin,
   cwd,
@@ -1578,10 +1598,11 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
   mcpConfigPath,
   instructions,
   onEvent,
+  onStage,
   signal,
 }) => {
   signal.throwIfAborted();
-  const args = [
+  const baseArgs = [
     '-p',
     '--output-format', 'stream-json',
     '--verbose',
@@ -1589,16 +1610,19 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
     '--mcp-config', mcpConfigPath,
     '--strict-mcp-config',
     '--allowedTools', 'mcp__openmotion__*',
-    '--append-system-prompt', instructions,
     ...(model ? ['--model', model] : []),
     ...(reasoning && reasoning !== 'default' ? ['--effort', reasoning] : []),
     ...(threadId ? ['--resume', threadId] : []),
   ];
   // Windows npm installs expose claude.cmd, which Node refuses to spawn directly (spawn EINVAL).
-  const command = await agentInvocation(bin, args, { allowShell: true });
+  // Custom batch wrappers that fall back to cmd.exe cannot pass multi-line `--append-system-prompt`,
+  // so `claudeCliInvocation` transparently carries instructions on stdin on that fallback path.
+  onStage?.('spawn');
+  const { command, stdinPrompt } = await claudeCliInvocation(bin, baseArgs, instructions, prompt);
   signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
     const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
+    onStage?.(threadId ? 'session' : 'initialize');
     let buffer = '';
     let stderr = '';
     let settled = false;
@@ -1657,7 +1681,7 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
       }, fail);
     });
     child.stdin.on('error', () => {});
-    child.stdin.end(prompt);
+    child.stdin.end(stdinPrompt);
   });
 };
 
@@ -2084,7 +2108,10 @@ export class SuperAgentConversations {
       if (!chat.messages.some(message => message.id === messageId)) {
         chat.messages.push({ id: messageId, role: 'assistant', text: '', status: 'completed', createdAt: presentedAt, artifactIds: [id] });
       }
-      if (live) (live.presentedArtifactIds ??= new Set()).add(id);
+      if (live) {
+        (live.presentedArtifactIds ??= new Set()).add(id);
+        (live.turnArtifactIds ??= new Set()).add(id);
+      }
       await this.persistChatState(chat, live);
       return { presented: true, conversationId, artifact };
     });
@@ -2158,7 +2185,7 @@ export class SuperAgentConversations {
         live.persistTimer = undefined;
       }
       live.persistDirty = false;
-      await this.stop(id, undefined, 'cancelled');
+      await this.stop(id, undefined, 'cancelled', { userCancelled: true });
       if (live.inFlightTools.size) {
         await Promise.allSettled([...live.inFlightTools]);
       }
@@ -2376,6 +2403,17 @@ export class SuperAgentConversations {
     }, null, 2)}\n</openmotion-referenced-conversations>`;
   }
 
+  private upsertTurnArtifact(
+    active: ActiveSuperAgentChat,
+    artifact: SuperAgentArtifact,
+    activate = true,
+  ): SuperAgentArtifact {
+    const { chat } = active;
+    const stored = upsertChatArtifact(chat, artifact, activate);
+    (active.turnArtifactIds ??= new Set()).add(stored.id);
+    return stored;
+  }
+
   private presentChatArtifactSync(
     active: ActiveSuperAgentChat,
     artifact: SuperAgentArtifact,
@@ -2383,7 +2421,7 @@ export class SuperAgentConversations {
     const existing = active.chat.artifacts.find(item => item.id === artifact.id);
     const prevPresentedAt = existing?.presentedAt ?? 0;
     const presentedAt = Math.max(Date.now(), prevPresentedAt + 1);
-    const stored = upsertChatArtifact(active.chat, {
+    const stored = this.upsertTurnArtifact(active, {
       ...artifact,
       presentedAt,
       updatedAt: presentedAt,
@@ -2635,7 +2673,7 @@ export class SuperAgentConversations {
         }
         this.steering.add(id);
         try {
-          await this.stop(id, undefined, 'cancelled', { skipAutoDequeue: true });
+          await this.stop(id, undefined, 'cancelled', { skipAutoDequeue: true, userCancelled: true });
           await existing.done;
         } finally {
           this.steering.delete(id);
@@ -2794,6 +2832,9 @@ export class SuperAgentConversations {
         done,
         finish,
         turnStartedAt: startedAt,
+        turnIndex: 1,
+        isResume: Boolean(chat.threadId),
+        stage: 'resolve',
         reasoningStartedAt: new Map(),
         codexMessagePhases: new Map(),
         codexToolMeta: new Map(),
@@ -2856,6 +2897,14 @@ export class SuperAgentConversations {
       active.touchedDesignIds = new Set();
       active.touchedMotionIds = new Set();
       this.syncProjectDir(chat);
+      const priorUserTurns = Math.max(
+        typeof chat.turnCount === 'number' && Number.isFinite(chat.turnCount) && chat.turnCount >= 0
+          ? Math.trunc(chat.turnCount)
+          : 0,
+        chat.messages.filter(m => m.role === 'user').length,
+      );
+      chat.turnCount = priorUserTurns + 1;
+      active.turnIndex = chat.turnCount;
       const sanitizedSegments = sanitizePromptSegments(input.segments);
       this.pushMessage(active, {
         id: userMessageId,
@@ -3376,6 +3425,18 @@ export class SuperAgentConversations {
         active.chat.threadId = String(threadId).slice(0, 200);
         void this.persist(active, true);
       },
+      onModelResolved: resolved => {
+        const trimmed = String(resolved || '').trim();
+        if (trimmed && trimmed !== 'default') {
+          active.effectiveModel = trimmed;
+        }
+      },
+      onStage: stage => {
+        active.stage = stage;
+      },
+      onStaleResume: () => {
+        active.resumedFromStale = true;
+      },
       onStatus: (phase, label, activeToolName) => {
         this.updateActivity(active, {
           phase,
@@ -3659,6 +3720,7 @@ export class SuperAgentConversations {
     }
 
     // Windows npm installs expose codex.cmd, which Node refuses to spawn directly (spawn EINVAL).
+    active.stage = 'spawn';
     const command = await agentInvocation(bin, codexAppServerArgs, { allowShell: true });
     if (active.stopped) return;
     const rpc = new (this.options.rpc ?? AssetAgentRpc)(
@@ -3682,6 +3744,7 @@ export class SuperAgentConversations {
       command.spawnOptions,
     );
     active.rpc = rpc;
+    active.stage = 'initialize';
     const initialized = await rpc.request('initialize', {
       clientInfo: { name: 'openmotion_super_agent', title: 'OpenMotion Super Agent', version: '1.0.0' },
       capabilities: { experimentalApi: true },
@@ -3706,7 +3769,7 @@ export class SuperAgentConversations {
       ...(threadModel ? { model: threadModel } : {}),
     };
     const resumeThreadWithRetry = async () => {
-      const retryDelaysMs = [150, 300, 500, 750, 1000];
+      const retryDelaysMs = [200, 400, 800, 1500, 2000];
       for (let attempt = 0; ; attempt += 1) {
         if (active.stopped) return null;
         try {
@@ -3714,8 +3777,11 @@ export class SuperAgentConversations {
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           if (active.stopped) return null;
-          if (!/already has an active writer/i.test(message) || attempt >= retryDelaysMs.length) {
+          if (!/already has an active writer/i.test(message)) {
             throw error;
+          }
+          if (attempt >= retryDelaysMs.length) {
+            return 'active_writer_conflict' as const;
           }
           await waitWithAbort(retryDelaysMs[attempt], active.abortController?.signal);
           if (active.stopped) return null;
@@ -3726,15 +3792,46 @@ export class SuperAgentConversations {
     // them, so start a new thread and carry a summary of this conversation into the first turn.
     const toolNames = dynamicTools.map(tool => tool.name).sort().join(',');
     let carriedHistory = '';
+    let carriedHistoryReason = 'new tools are available';
     // Threads from before this record (threadTools undefined) restart only when tools are offered now.
     const toolsChanged = active.chat.threadTools !== undefined ? active.chat.threadTools !== toolNames : dynamicTools.length > 0;
     if (active.chat.threadId && toolsChanged) {
       carriedHistory = conversationDigest(active.chat);
       active.chat.threadId = undefined;
     }
-    const result = active.chat.threadId
-      ? await resumeThreadWithRetry()
-      : await rpc.request('thread/start', { ...options, dynamicTools });
+    active.stage = 'session';
+    let result: any;
+    if (active.chat.threadId) {
+      try {
+        result = await resumeThreadWithRetry();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const category = superAgentError(error);
+        const canRestartFresh = !active.stopped
+          && !signal?.aborted
+          && STALE_THREAD_RESUME_RE.test(message)
+          && category !== 'ABORTED'
+          && category !== 'AUTH_ERROR'
+          && category !== 'RATE_LIMITED'
+          && category !== 'PROCESS_EXITED'
+          && category !== 'SPAWN_FAILED';
+        if (!canRestartFresh) throw error;
+        active.resumedFromStale = true;
+        carriedHistory = conversationDigest(active.chat);
+        active.chat.threadId = undefined;
+        result = await rpc.request('thread/start', { ...options, dynamicTools });
+      }
+      if (result === 'active_writer_conflict') {
+        // Previous Codex thread still holds a stale writer lock after retries; start a fresh thread carrying history so the turn does not fail.
+        active.threadLockRecovered = true;
+        carriedHistory = carriedHistory || conversationDigest(active.chat);
+        carriedHistoryReason = 'the previous session lock did not release in time';
+        active.chat.threadId = undefined;
+        result = await rpc.request('thread/start', { ...options, dynamicTools });
+      }
+    } else {
+      result = await rpc.request('thread/start', { ...options, dynamicTools });
+    }
     if (!result || active.stopped) {
       rpc.close();
       return;
@@ -3750,15 +3847,24 @@ export class SuperAgentConversations {
       ? await pickCodexCatalogModel(rpc, requestedEffort, { excludeGpt62: true, signal })
       : undefined;
     if (active.stopped) return;
-    active.effectiveModel = (fallback ?? catalogDefault)?.model;
+    const runtimeModel = typeof result.model === 'string'
+      ? result.model.trim()
+      : typeof result.thread?.model === 'string'
+        ? result.thread.model.trim()
+        : undefined;
+    const resolvedCodexModel = (fallback ?? catalogDefault)?.model ?? runtimeModel;
+    if (resolvedCodexModel && resolvedCodexModel !== 'default') {
+      active.effectiveModel = resolvedCodexModel;
+    }
     const turnModel = fallback?.model ?? threadModel;
+    active.stage = 'turn';
     this.updateActivity(active, { phase: 'thinking' }, true);
     const turn = await rpc.request('turn/start', {
       threadId: result.thread.id,
       ...(turnModel ? { model: turnModel } : {}),
       effort: fallback ? fallback.effort : requestedEffort ?? null,
       input: [{ type: 'text', text: carriedHistory
-        ? `<openmotion-compacted-history>\nThis conversation continues in a new Agent session (new tools are available). Earlier messages:\n${carriedHistory}\n</openmotion-compacted-history>\n\n${fullPrompt}`
+        ? `<openmotion-compacted-history>\nThis conversation continues in a new Agent session (${carriedHistoryReason}). Earlier messages:\n${carriedHistory}\n</openmotion-compacted-history>\n\n${fullPrompt}`
         : fullPrompt }],
     });
     active.turnId = turn.turn.id;
@@ -3790,19 +3896,25 @@ export class SuperAgentConversations {
 
     let fallbackMsgId = randomUUID();
     let failedMessage: string | null = null;
+    active.stage = 'initialize';
 
     const handleEvent = async (ev: AgentRunEvent) => {
       if (active.stopped) return;
       if (ev.type === 'thread.started' && ev.threadId) {
+        active.stage = 'session';
         active.chat.threadId = String(ev.threadId).slice(0, 200);
         void this.persist(active, true);
       } else if (ev.type === 'status.update') {
+        if (ev.phase === 'thinking' || ev.phase === 'tool' || ev.phase === 'streaming') {
+          active.stage = 'turn';
+        }
         this.updateActivity(active, {
           phase: ev.phase,
           ...(ev.label !== undefined ? { label: ev.label } : {}),
           ...(ev.activeToolName !== undefined ? { activeToolName: ev.activeToolName } : {}),
         }, true);
       } else if (ev.type === 'reasoning.delta') {
+        active.stage = 'turn';
         const msgId = `reasoning:${ev.messageId || 'default'}`;
         const existing = active.chat.messages.find(m => m.id === msgId);
         const started = active.reasoningStartedAt?.get(msgId) ?? existing?.createdAt ?? Date.now();
@@ -3833,6 +3945,7 @@ export class SuperAgentConversations {
         active.chat.lastTurnUsage = ev.usage;
         this.updateActivity(active, { usage: ev.usage }, false);
       } else if (ev.type === 'message.delta') {
+        active.stage = 'turn';
         const msgId = ev.messageId || fallbackMsgId;
         const existing = active.chat.messages.find(m => m.id === msgId);
         const current = existing?.text ?? '';
@@ -3847,6 +3960,7 @@ export class SuperAgentConversations {
           ...(phase ? { phase } : {}),
         });
       } else if (ev.type === 'message.complete') {
+        active.stage = 'turn';
         const msgId = ev.messageId || fallbackMsgId;
         const existing = active.chat.messages.find(m => m.id === msgId);
         const phase = normalizeSuperAgentMessagePhase(ev.phase) ?? existing?.phase;
@@ -3862,6 +3976,7 @@ export class SuperAgentConversations {
           fallbackMsgId = randomUUID();
         }
       } else if (ev.type === 'tool.started') {
+        active.stage = 'turn';
         const toolArgs = ev.args && typeof ev.args === 'object' ? ev.args : {};
         const classified = classifySuperAgentTool(ev.tool, toolArgs, { title: ev.title });
         const label = ev.title || classified.label;
@@ -3881,6 +3996,7 @@ export class SuperAgentConversations {
             label,
             status: 'running',
             category,
+            ...buildStructuredToolFields(classified, undefined, toolArgs),
             ...(command ? { command } : {}),
             ...(fileOp ? { fileOp } : {}),
             ...(files ? { files } : {}),
@@ -3890,6 +4006,7 @@ export class SuperAgentConversations {
           },
         }, true);
       } else if (ev.type === 'tool.finished') {
+        active.stage = 'turn';
         const msgId = `tool:${ev.callId}`;
         const existingMsg = active.chat.messages.find(m => m.id === msgId);
         const toolArgs = ev.args && typeof ev.args === 'object' ? ev.args : {};
@@ -3907,6 +4024,7 @@ export class SuperAgentConversations {
         const category = ev.category ?? prevEvent?.category ?? classified.category;
         const startedAt = prevEvent?.startedAt ?? Date.now();
         const finishedAt = Date.now();
+        const validated = gameValidationPassed(ev.tool, ev.output, toolArgs);
         this.pushMessage(active, {
           id: msgId,
           role: 'tool',
@@ -3918,6 +4036,7 @@ export class SuperAgentConversations {
             label,
             status: ev.ok ? 'completed' : 'failed',
             category,
+            ...buildStructuredToolFields(classified, validated, toolArgs),
             ...(command ? { command } : {}),
             ...(ev.exitCode !== undefined ? { exitCode: ev.exitCode } : {}),
             ...(fileOp ? { fileOp } : {}),
@@ -3925,7 +4044,7 @@ export class SuperAgentConversations {
             summary,
             inputPreview: prevEvent?.inputPreview ?? previewJson(toolArgs, 1800),
             outputPreview: previewJson(ev.output, 2400),
-            validationPassed: gameValidationPassed(ev.tool, ev.output),
+            validationPassed: validated,
             ...(artifact ? { artifactId: artifact.id } : prevEvent?.artifactId ? { artifactId: prevEvent.artifactId } : {}),
             ...(actionCard ? { actionCard } : {}),
             startedAt,
@@ -3941,7 +4060,7 @@ export class SuperAgentConversations {
         const validatedDownloadUrl = ev.artifact.kind === 'web'
           ? undefined
           : sameOriginRelativeUrl(ev.artifact.downloadUrl);
-        upsertChatArtifact(active.chat, {
+        this.upsertTurnArtifact(active, {
           id: typeof ev.artifact.id === 'string' && ev.artifact.id ? ev.artifact.id : randomUUID(),
           kind: ev.artifact.kind,
           ...(ev.artifact.kind === 'model-catalog' ? { catalogDimension: ev.artifact.catalogDimension === '2d' ? '2d' : '3d' } : {}),
@@ -4043,6 +4162,7 @@ export class SuperAgentConversations {
           label: classifiedStart.label,
           status: 'running',
           category: classifiedStart.category,
+          ...buildStructuredToolFields(classifiedStart, undefined, toolArgs),
           ...(classifiedStart.command ? { command: classifiedStart.command } : {}),
           ...(classifiedStart.fileOp ? { fileOp: classifiedStart.fileOp } : {}),
           ...(classifiedStart.files ? { files: classifiedStart.files } : {}),
@@ -4085,19 +4205,21 @@ export class SuperAgentConversations {
 
       const finishedAt = Date.now();
       const actionCard = await this.resolveActionCardFromTool(toolName, toolArgs, storedValue, success);
+      const validated = gameValidationPassed(toolName, storedValue, toolArgs);
       const toolEvent: SuperAgentToolEvent = {
         callId,
         tool: toolName,
         label: classifiedStart.label,
         status: success ? 'completed' : 'failed',
         category: classifiedStart.category,
+        ...buildStructuredToolFields(classifiedStart, validated, toolArgs),
         ...(classifiedStart.command ? { command: classifiedStart.command } : {}),
         ...(classifiedStart.fileOp ? { fileOp: classifiedStart.fileOp } : {}),
         ...(classifiedStart.files ? { files: classifiedStart.files } : {}),
         summary: summarizeToolResult(toolName, storedValue, success) ?? classifiedStart.summary,
         inputPreview: previewJson(toolArgs, 1800),
         outputPreview: previewJson(storedValue, 2400),
-        validationPassed: gameValidationPassed(toolName, storedValue),
+        validationPassed: validated,
         ...(artifact ? { artifactId: artifact.id } : {}),
         ...(actionCard ? { actionCard } : {}),
         startedAt,
@@ -4442,21 +4564,38 @@ export class SuperAgentConversations {
       activeReasoningStart = 0;
     };
 
-    try {
+    const executeClaude = async (resumeThreadId: string | undefined, turnPrompt: string) => {
+      let sawProgress = false;
       const runner = this.options.runClaude ?? defaultClaudeRunner;
-      await runner({
-        bin,
-        cwd,
-        prompt: fullPrompt,
-        model: active.chat.model && active.chat.model !== 'default' ? active.chat.model : undefined,
-        reasoning: active.chat.reasoning && active.chat.reasoning !== 'default' ? active.chat.reasoning : undefined,
-        threadId: active.chat.threadId,
-        mcpConfigPath,
-        instructions: isCoding ? CODING_AGENT_INSTRUCTIONS : CLAUDE_SUPER_AGENT_INSTRUCTIONS,
-        signal: active.abortController!.signal,
-        onEvent: async event => {
-          if (active.stopped || active.deleted) return;
-          if (event.type === 'system' && typeof event.session_id === 'string') {
+      active.stage = 'spawn';
+      try {
+        await runner({
+          bin,
+          cwd,
+          prompt: turnPrompt,
+          model: active.chat.model && active.chat.model !== 'default' ? active.chat.model : undefined,
+          reasoning: active.chat.reasoning && active.chat.reasoning !== 'default' ? active.chat.reasoning : undefined,
+          threadId: resumeThreadId,
+          mcpConfigPath,
+          instructions: isCoding ? CODING_AGENT_INSTRUCTIONS : CLAUDE_SUPER_AGENT_INSTRUCTIONS,
+          signal: active.abortController!.signal,
+          onStage: stage => {
+            active.stage = stage;
+          },
+          onEvent: async event => {
+            if (active.stopped || active.deleted) return;
+            if (
+              event.type === 'assistant'
+              || (event.type === 'stream_event' && (event.event?.type === 'content_block_start' || event.event?.type === 'content_block_delta'))
+              || event.type === 'user'
+            ) {
+              sawProgress = true;
+              active.stage = 'turn';
+            }
+            if (event.type === 'system' && typeof event.session_id === 'string') {
+            const evModel = typeof event.model === 'string' ? event.model.trim() : '';
+            if (evModel && evModel !== 'default') active.effectiveModel = evModel;
+            active.stage = 'turn';
             active.chat.threadId = event.session_id;
             this.updateActivity(active, { phase: 'thinking' }, false);
             void this.persist(active, true);
@@ -4510,6 +4649,10 @@ export class SuperAgentConversations {
               status: 'streaming',
             });
           } else if (event.type === 'assistant' && Array.isArray(event.message?.content)) {
+            if (!active.effectiveModel && typeof event.message?.model === 'string') {
+              const msgModel = event.message.model.trim();
+              if (msgModel && msgModel !== 'default') active.effectiveModel = msgModel;
+            }
             let fullText = '';
             for (const block of event.message.content) {
               if (block.type === 'thinking') {
@@ -4544,6 +4687,7 @@ export class SuperAgentConversations {
                   label: classified.label,
                   status: 'running',
                   category: classified.category,
+                  ...buildStructuredToolFields(classified, undefined, toolArgs),
                   ...(classified.command ? { command: classified.command } : {}),
                   ...(classified.fileOp ? { fileOp: classified.fileOp } : {}),
                   ...(classified.files ? { files: classified.files } : {}),
@@ -4603,19 +4747,21 @@ export class SuperAgentConversations {
               const actionCard = await this.resolveActionCardFromTool(toolName, toolArgs, parsed, ok) ?? prevEvent?.actionCard;
               const startedAt = prevEvent?.startedAt ?? recorded?.startedAt ?? Date.now();
               const finishedAt = Date.now();
+              const validated = gameValidationPassed(toolName, parsed, toolArgs);
               const toolEvent: SuperAgentToolEvent = {
                 callId: String(block.tool_use_id),
                 tool: toolName,
                 label: prevEvent?.label ?? classified.label,
                 status: ok ? 'completed' : 'failed',
                 category: prevEvent?.category ?? classified.category,
+                ...buildStructuredToolFields(classified, validated, toolArgs),
                 ...(prevEvent?.command ?? classified.command ? { command: prevEvent?.command ?? classified.command } : {}),
                 ...(prevEvent?.fileOp ?? classified.fileOp ? { fileOp: prevEvent?.fileOp ?? classified.fileOp } : {}),
                 ...(prevEvent?.files ?? classified.files ? { files: prevEvent?.files ?? classified.files } : {}),
                 summary: summarizeToolResult(toolName, parsed, ok) ?? prevEvent?.summary ?? classified.summary,
                 inputPreview: prevEvent?.inputPreview,
                 outputPreview: previewJson(parsed, 2400),
-                validationPassed: gameValidationPassed(toolName, parsed),
+                validationPassed: validated,
                 ...(artifactId ? { artifactId } : {}),
                 ...(actionCard ? { actionCard } : {}),
                 startedAt,
@@ -4657,9 +4803,31 @@ export class SuperAgentConversations {
             if (event.is_error || event.is_api_error_message) {
               throw new Error(typeof event.result === 'string' ? event.result : 'Claude turn failed');
             }
+            active.stage = 'finalize';
           }
         },
       });
+      } catch (error) {
+        if (!sawProgress && resumeThreadId && !active.stopped && !active.abortController?.signal.aborted) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (STALE_THREAD_RESUME_RE.test(message)) {
+            active.resumedFromStale = true;
+            const digest = conversationDigest(active.chat);
+            active.chat.threadId = undefined;
+            await this.persist(active, true);
+            const fallbackPrompt = digest
+              ? `<openmotion-compacted-history>\nThis conversation continues in a new Agent session because the previous session could not be resumed. Earlier messages:\n${digest}\n</openmotion-compacted-history>\n\n${turnPrompt}`
+              : turnPrompt;
+            await executeClaude(undefined, fallbackPrompt);
+            return;
+          }
+        }
+        throw error;
+      }
+    };
+
+    try {
+      await executeClaude(active.chat.threadId, fullPrompt);
       if (!active.stopped) {
         await this.stop(active.chat.id, undefined, 'idle');
       }
@@ -4932,16 +5100,18 @@ export class SuperAgentConversations {
         const actionCard = item.type === 'mcpToolCall'
           ? extractActionCardFromTool(toolName, toolArgs, rawOutput, ok) ?? prev?.event.actionCard
           : undefined;
+        const validated = gameValidationPassed(toolName, item.result, toolArgs);
         const ev: SuperAgentToolEvent = {
           callId: itemId,
           tool: toolName,
           label: prev?.event.label ?? classified.label,
           status: ok ? 'completed' : 'failed',
           category: prev?.event.category ?? classified.category,
+          ...buildStructuredToolFields(classified, validated, toolArgs),
           summary: ok ? classified.summary : String(item.error?.message || item.error || 'Tool failed'),
           inputPreview: prev?.event.inputPreview,
           ...(rawOutput ? { outputPreview: previewJson(rawOutput, 2400) } : {}),
-          validationPassed: gameValidationPassed(toolName, item.result),
+          validationPassed: validated,
           ...(actionCard ? { actionCard } : {}),
           startedAt,
           finishedAt,
@@ -5010,7 +5180,12 @@ export class SuperAgentConversations {
         }
       }
       if (!active.stopped && this.active.get(active.chat.id) === active) {
-        await this.stop(active.chat.id, p.turn?.error?.message, p.turn?.status === 'interrupted' ? 'cancelled' : 'idle');
+        await this.stop(
+          active.chat.id,
+          p.turn?.error?.message,
+          p.turn?.status === 'interrupted' ? 'cancelled' : 'idle',
+          p.turn?.status === 'interrupted' ? { userCancelled: false } : undefined,
+        );
       }
     } else if (method === 'error' && !p.willRetry) {
       if (!active.stopped && this.active.get(active.chat.id) === active) {
@@ -5246,9 +5421,10 @@ export class SuperAgentConversations {
       }
     };
 
+    const host = superAgentHostContext(active.chat.engine);
     let result: unknown;
     try {
-      result = await runtime.phase1().call(normalizedTool, args);
+      result = await runtime.phase1().call(normalizedTool, args, host);
     } catch (error) {
       if (liveMediaKey) {
         this.upsertLiveMediaJob(
@@ -5299,7 +5475,7 @@ export class SuperAgentConversations {
         break;
       }
       if (active.stopped || active.deleted || active.abortController?.signal.aborted) break;
-      current = await runtime.phase1().call(normalizedTool, args);
+      current = await runtime.phase1().call(normalizedTool, args, host);
       const nextJobState = String((current as { job?: { state?: unknown } } | null)?.job?.state ?? '');
       if (nextJobState !== lastJobState) {
         lastJobState = nextJobState;
@@ -5543,7 +5719,7 @@ export class SuperAgentConversations {
       const action = typeof args.action === 'string' ? args.action : '';
       if (action === 'deploy' && value.url && value.deployment?.projectId) {
         const d = value.deployment;
-        const stored = upsertChatArtifact(active.chat, {
+        const stored = this.upsertTurnArtifact(active, {
           id: `design-deploy:${d.projectId}:${d.slug}`,
           kind: 'web',
           title: `${d.name} (Live)`,
@@ -5577,7 +5753,7 @@ export class SuperAgentConversations {
         if (activate) {
           return this.presentChatArtifact(active, draft);
         }
-        const stored = upsertChatArtifact(active.chat, draft, false);
+        const stored = this.upsertTurnArtifact(active, draft, false);
         this.syncProjectDir(active.chat);
         await this.persist(active, true);
         return stored;
@@ -5646,7 +5822,7 @@ export class SuperAgentConversations {
         if (!active.presentedArtifactIds?.has(artifactId)) {
           return this.presentChatArtifact(active, draft);
         }
-        const stored = upsertChatArtifact(active.chat, draft, true);
+        const stored = this.upsertTurnArtifact(active, draft, true);
         this.syncProjectDir(active.chat);
         await this.persist(active, true);
         return stored;
@@ -5693,7 +5869,7 @@ export class SuperAgentConversations {
       if (name === 'openmotion_open_preview' || !active.presentedArtifactIds?.has(artifactId)) {
         return this.presentChatArtifact(active, artifactDraft);
       }
-      const stored = upsertChatArtifact(active.chat, artifactDraft, true);
+      const stored = this.upsertTurnArtifact(active, artifactDraft, true);
       this.syncProjectDir(active.chat);
       await this.persist(active, true);
       return stored;
@@ -5701,7 +5877,7 @@ export class SuperAgentConversations {
 
     if ((name === 'openmotion_get_project' || name === 'openmotion_export_request') && value.exportJob?.state === 'completed') {
       const job = value.exportJob;
-      const stored = upsertChatArtifact(active.chat, {
+      const stored = this.upsertTurnArtifact(active, {
         id: `export:${job.id}`,
         kind: 'motion-export',
         title: `${value.project?.title || 'Motion'} · MP4`,
@@ -5759,7 +5935,7 @@ export class SuperAgentConversations {
           if ((idx === 0 || !primary) && !keepGameFocus && asset.modality !== '3d') {
             primary = this.presentChatArtifactSync(active, draft);
           } else {
-            const stored = upsertChatArtifact(active.chat, draft, false);
+            const stored = this.upsertTurnArtifact(active, draft, false);
             if (!primary) primary = stored;
           }
         }
@@ -5802,7 +5978,7 @@ export class SuperAgentConversations {
         const keepGameFocus = active.chat.intent === 'game' || active.chat.artifacts.some(item => item.kind === 'game-project');
         // Keep supporting 3D models and game-session media assets available for on-demand inspection without stealing focus from a live playable game.
         if (asset.modality === '3d' || keepGameFocus) {
-          const stored = upsertChatArtifact(active.chat, draft, false);
+          const stored = this.upsertTurnArtifact(active, draft, false);
           await this.persist(active, true);
           return stored;
         }
@@ -5818,13 +5994,13 @@ export class SuperAgentConversations {
         const version = assetVersion(asset, versionId);
         const draft = await buildLibraryAssetArtifactDraft(asset, version, now, { library });
         const keepGameFocus = active.chat.intent === 'game' || active.chat.artifacts.some(item => item.kind === 'game-project');
-        const stored = upsertChatArtifact(active.chat, draft, !(asset.modality === '3d' || keepGameFocus));
+        const stored = this.upsertTurnArtifact(active, draft, !(asset.modality === '3d' || keepGameFocus));
         await this.persist(active, true);
         return stored;
       }
       if (args.action === 'brand_kit' && value.kit?.id) {
         const kit = value.kit;
-        const stored = upsertChatArtifact(active.chat, {
+        const stored = this.upsertTurnArtifact(active, {
           id: `brand:${kit.id}`,
           kind: 'brand-kit',
           title: kit.nameOverride || kit.name,
@@ -5838,7 +6014,7 @@ export class SuperAgentConversations {
       }
       if (args.action === 'web_publish' && typeof value.url === 'string' && value.url.startsWith('https://')) {
         const pub = value.publication as { targetKind?: string; targetId?: string; name?: string } | undefined;
-        const stored = upsertChatArtifact(active.chat, {
+        const stored = this.upsertTurnArtifact(active, {
           id: `web-publish:${pub?.targetKind ?? 'html'}:${pub?.targetId ?? value.url}`,
           kind: 'web',
           title: pub?.name || 'Published Web App',
@@ -5856,7 +6032,7 @@ export class SuperAgentConversations {
           active.touchedDesignIds ??= new Set();
           active.touchedDesignIds.add(p.id);
           const entry = p.entry || 'index.html';
-          const stored = upsertChatArtifact(active.chat, {
+          const stored = this.upsertTurnArtifact(active, {
             id: `design:${p.id}`,
             kind: 'design-project',
             title: p.title || 'Workflow page',
@@ -5877,7 +6053,7 @@ export class SuperAgentConversations {
           const proj = value.project;
           active.touchedMotionIds ??= new Set();
           active.touchedMotionIds.add(proj.projectId);
-          const stored = upsertChatArtifact(active.chat, {
+          const stored = this.upsertTurnArtifact(active, {
             id: `motion:${proj.projectId}`,
             kind: 'motion-project',
             title: proj.title || 'Workflow motion project',
@@ -6074,7 +6250,7 @@ export class SuperAgentConversations {
           || (alreadyInChat && (name === 'openmotion_game_update_meta' || name === 'openmotion_game_capture_cover' || wroteRunnableCode));
 
         if (shouldSilentUpsert) {
-          const stored = upsertChatArtifact(active.chat, artifactDraft, false);
+          const stored = this.upsertTurnArtifact(active, artifactDraft, false);
           this.syncProjectDir(active.chat);
           await this.persist(active, true);
           return stored;
@@ -6095,7 +6271,7 @@ export class SuperAgentConversations {
     id: string,
     error?: string,
     state: SuperAgentChat['state'] = 'cancelled',
-    options?: { skipAutoDequeue?: boolean },
+    options?: { skipAutoDequeue?: boolean; userCancelled?: boolean },
   ): Promise<SuperAgentChat> {
     const active = this.active.get(id);
     if (!active) {
@@ -6120,7 +6296,9 @@ export class SuperAgentConversations {
     active.abortController?.abort();
     const initialRpc = active.rpc;
     const rpcClosePromise = closeRpcAndWait(initialRpc);
-    if (!error && state === 'idle' && !active.deleted) {
+    const isTimeout = Boolean(error) && superAgentError(error) === 'TIMEOUT';
+    let gameReadyAfterTurn = false;
+    if (((!error && state === 'idle') || isTimeout) && !active.deleted) {
       const games = gameProjectsFor(this.store.directory);
       const candidateGameIds = new Set<string>([
         ...(active.writtenGameCodeIds ?? []),
@@ -6132,27 +6310,39 @@ export class SuperAgentConversations {
         const wroteRunnable = Boolean(active.writtenGameCodeIds?.has(gameId));
         const wroteAnyFiles = Boolean(active.wroteGameFilesIds?.has(gameId));
         const alreadyPresentedThisTurn = Boolean(active.presentedArtifactIds?.has(artifactId));
+        // On timeout, only promote/present games that actually received runnable code or updates during this turn.
+        if (isTimeout && !wroteRunnable && !alreadyPresentedThisTurn && !(wroteAnyFiles && Boolean(existing))) continue;
         let game = await games.get(gameId).catch(() => null);
         if (!game) continue;
-        // Promote workspace games left in `building` only when this turn wrote runnable code, explicitly presented the game, or wrote follow-up files to an existing delivered game.
-        if (game.source === 'mine' && game.status === 'building' && (wroteRunnable || alreadyPresentedThisTurn || (wroteAnyFiles && Boolean(existing)))) {
+        // Promote workspace games left in `draft` or `building` only when this turn wrote runnable code, explicitly presented the game, or wrote follow-up files to an existing delivered game.
+        if (game.source === 'mine' && (game.status === 'building' || game.status === 'draft') && (wroteRunnable || alreadyPresentedThisTurn || (wroteAnyFiles && Boolean(existing)))) {
           game = await games.status(gameId, 'ready').catch(() => game);
         }
-        if (!wroteRunnable && existing && existing.revision === String(game.updatedAt || '') && existing.buildPhase === 'ready') continue;
         const isReady = game.status === 'ready' || game.status === 'published';
+        const updatedThisTurn = Boolean(active.turnArtifactIds?.has(artifactId));
+        if (isReady && (wroteRunnable || wroteAnyFiles || alreadyPresentedThisTurn || updatedThisTurn)) {
+          gameReadyAfterTurn = true;
+        }
+        if (!wroteRunnable && existing && existing.revision === String(game.updatedAt || '') && existing.buildPhase === 'ready') continue;
         if (!wroteRunnable && !isReady) continue;
         if (alreadyPresentedThisTurn && existing?.revision === String(game.updatedAt || '') && existing?.buildPhase === 'ready') continue;
         const preservedTitle = existing?.title && existing.title !== 'Game Project' ? existing.title : undefined;
         const artifact = await this.resolvePresentedArtifact({ kind: 'game-project', projectId: gameId, title: preservedTitle }).catch(() => null);
         if (artifact) {
           if (alreadyPresentedThisTurn) {
-            upsertChatArtifact(active.chat, { ...artifact, buildPhase: 'ready' }, false);
+            this.upsertTurnArtifact(active, { ...artifact, buildPhase: 'ready' }, false);
             this.syncProjectDir(active.chat);
           } else {
             this.presentChatArtifactSync(active, { ...artifact, buildPhase: 'ready' });
           }
+          gameReadyAfterTurn = true;
         }
       }
+    }
+    if (!gameReadyAfterTurn && active.turnArtifactIds?.size) {
+      gameReadyAfterTurn = active.chat.artifacts.some(
+        item => active.turnArtifactIds!.has(item.id) && item.kind === 'game-project' && item.buildPhase === 'ready',
+      );
     }
     const finishedAt = Date.now();
     active.chat.lastTurnDurationMs = Math.max(0, finishedAt - active.turnStartedAt);
@@ -6220,8 +6410,8 @@ export class SuperAgentConversations {
     }
     const rawEngine = (active.chat.engine || 'unknown').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
     const safeEngine = slug.test(rawEngine) ? rawEngine : 'other';
-    const turnModel = active.effectiveModel ?? active.chat.model;
-    const safeModelId = typeof turnModel === 'string' && modelId.test(turnModel) ? turnModel : undefined;
+    const rawTurnModel = active.effectiveModel ?? (active.chat.model && active.chat.model !== 'default' ? active.chat.model : undefined);
+    const safeModelId = typeof rawTurnModel === 'string' && modelId.test(rawTurnModel) ? rawTurnModel : undefined;
     const turnOutcome: 'completed' | 'failed' | 'cancelled' = error
       ? 'failed'
       : state === 'cancelled'
@@ -6234,6 +6424,17 @@ export class SuperAgentConversations {
     const inputTokens = safeInt(turnUsage?.inputTokens);
     const outputTokens = safeInt(turnUsage?.outputTokens);
     const runtimeKind = superAgentRuntimeKind(active.runtimeId ?? active.chat.runtimeId);
+    const errorAttribution = turnOutcome !== 'completed'
+      ? superAgentErrorAttribution(error, options?.userCancelled === true)
+      : undefined;
+    const failedStage: SuperAgentFailedStage | undefined = turnOutcome === 'failed'
+      ? (errorAttribution?.error_code === 'RUNTIME_UNAVAILABLE'
+        ? 'resolve'
+        : errorAttribution?.error_code === 'SPAWN_FAILED'
+          ? 'spawn'
+          : active.stage)
+      : undefined;
+    const turnArtifactCount = active.turnArtifactIds?.size ?? 0;
     this.options.tracking?.track('super_agent_turn_result', {
       runtime_kind: runtimeKind,
       engine: safeEngine,
@@ -6245,10 +6446,17 @@ export class SuperAgentConversations {
       tool_call_count: turnToolCallCount,
       approval_count: active.turnApprovalCount ?? 0,
       artifact_count: active.chat.artifacts.length,
+      turn_artifact_count: turnArtifactCount,
+      game_ready_after_turn: gameReadyAfterTurn,
+      turn_index: Math.max(1, active.turnIndex),
+      is_resume: active.isResume,
+      resumed_from_stale: Boolean(active.resumedFromStale),
       changed_file_count: turnChangedFileCount,
       ...(inputTokens !== undefined ? { input_tokens: inputTokens } : {}),
       ...(outputTokens !== undefined ? { output_tokens: outputTokens } : {}),
-      ...(turnOutcome !== 'completed' ? { error_code: superAgentError(error, turnOutcome === 'cancelled') } : {}),
+      ...(active.threadLockRecovered ? { thread_lock_recovered: true } : {}),
+      ...(errorAttribution ?? {}),
+      ...(failedStage ? { failed_stage: failedStage } : {}),
     }, undefined, 'worker');
     if (!active.deleted && active.turnUserMessageId) {
       const touchedProjectIds = [

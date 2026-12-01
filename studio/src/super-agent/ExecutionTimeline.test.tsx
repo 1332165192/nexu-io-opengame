@@ -1969,4 +1969,140 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
     expect(container.querySelectorAll('.om-sa-live-commentary-item')).toHaveLength(0);
     expect(container.querySelectorAll('.om-sa-progress-note-row')).toHaveLength(2);
   });
+
+
+  it('uses structured healKey to isolate opendesign_verify(validate) failures from simulate successes', async () => {
+    const now = Date.now();
+    const unhealedChat: SuperAgentChat = {
+      id: 'chat-kernel-healkey-unhealed',
+      title: 'Kernel verify isolation',
+      intent: 'game',
+      engine: 'codex',
+      model: 'default',
+      permissionMode: 'auto',
+      state: 'idle',
+      createdAt: now - 5_000,
+      updatedAt: now,
+      artifacts: [],
+      approvals: [],
+      messages: [
+        { id: 'u1', role: 'user', text: 'Verify the game', createdAt: now - 5_000 },
+        {
+          id: 't1',
+          role: 'tool',
+          text: 'opendesign_verify',
+          createdAt: now - 4_000,
+          toolEvent: {
+            callId: 'c-val-fail',
+            tool: 'opendesign_verify',
+            label: 'Validate game',
+            status: 'completed',
+            domain: 'game',
+            operation: 'verify.validate',
+            readOnly: true,
+            progressKey: 'verify.validate',
+            healKey: 'verify:validate',
+            validation: { kind: 'validate', passed: false },
+            outputPreview: JSON.stringify({ passed: false }),
+            startedAt: now - 4_000,
+            finishedAt: now - 3_500,
+          },
+        },
+        {
+          id: 't2',
+          role: 'tool',
+          text: 'opendesign_verify',
+          createdAt: now - 3_000,
+          toolEvent: {
+            callId: 'c-sim-pass',
+            tool: 'opendesign_verify',
+            label: 'Simulate game',
+            status: 'completed',
+            domain: 'game',
+            operation: 'verify.simulate',
+            readOnly: true,
+            progressKey: 'verify.simulate',
+            healKey: 'verify:simulate',
+            validation: { kind: 'simulate', passed: true },
+            outputPreview: JSON.stringify({ passed: true }),
+            startedAt: now - 3_000,
+            finishedAt: now - 2_500,
+          },
+        },
+      ],
+    };
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <ExecutionTimeline
+            chat={unhealedChat}
+            busy={false}
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onApprove={vi.fn()}
+            onCopyText={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    // Different healKey (verify:simulate) must NOT heal verify:validate failure: danger pill stays visible.
+    const unhealedDangerPill = container.querySelector('.om-sa-work-pill[data-tone="danger"]');
+    expect(unhealedDangerPill).toBeTruthy();
+
+    const healedChat: SuperAgentChat = {
+      ...unhealedChat,
+      messages: [
+        ...unhealedChat.messages,
+        {
+          id: 't3',
+          role: 'tool',
+          text: 'opendesign_verify',
+          createdAt: now - 2_000,
+          toolEvent: {
+            callId: 'c-val-pass',
+            tool: 'opendesign_verify',
+            label: 'Validate game',
+            status: 'completed',
+            domain: 'game',
+            operation: 'verify.validate',
+            readOnly: true,
+            progressKey: 'verify.validate',
+            healKey: 'verify:validate',
+            validation: { kind: 'validate', passed: true },
+            outputPreview: JSON.stringify({ passed: true }),
+            startedAt: now - 2_000,
+            finishedAt: now - 1_500,
+          },
+        },
+      ],
+    };
+
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <ExecutionTimeline
+            chat={healedChat}
+            busy={false}
+            sending={false}
+            engineLabel="Codex"
+            onOpenArtifactId={vi.fn()}
+            onPreviewAttachment={vi.fn()}
+            onApprove={vi.fn()}
+            onCopyText={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    // Same healKey (verify:validate) passing heals the earlier validation failure.
+    expect(container.querySelector('.om-sa-work-pill[data-tone="danger"]')).toBeNull();
+  });
 });

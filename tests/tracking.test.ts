@@ -9,7 +9,7 @@ import { createTracker, deviceContext, validProperties } from '../tracking/core.
 import { createNodeTracking, createPosthogSender, loadIdentity } from '../tracking/node.ts';
 import { omEvents, studioEvents, superAgentFeedbackReasons } from '../tracking/events.ts';
 import { SUPER_AGENT_FEEDBACK_REASONS } from '../shared/super-agent.ts';
-import { assetActions, gameResultStatusIsLifecycle, gameToolFields, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
+import { assetActions, gameResultStatusIsLifecycle, gameToolFields, superAgentError, superAgentErrorCodes, superAgentFailedStages, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
 import { closeTracking, createAppTracking, saveTrackingPreference, trackingError } from '../shared/tracking.ts';
 import { Phase1Service } from '../phase1.ts';
 import { cancelExport, renderNext, technicalCheckResult, trackExportTerminal } from '../server.ts';
@@ -1033,6 +1033,61 @@ test('super_agent_turn_feedback keeps reason tags aligned with shared contract a
   assert.equal(validProperties(omEvents, 'super_agent_turn_feedback', { ...base, prompt: 'Private prompt' }), false);
   assert.equal(validProperties(omEvents, 'super_agent_turn_feedback', { ...base, primary_reason: 'free_text_reason' }), false);
   assert.equal(validProperties(omEvents, 'super_agent_turn_feedback', { ...base, reason_tags: 'not valid spaces' }), false);
+});
+
+test('super_agent_turn_result classifies granular failure codes and rejects arbitrary error strings', () => {
+  assert.equal(superAgentError('Agent conversation stopped'), 'ABORTED');
+  assert.equal(superAgentError('interrupted by restart'), 'INTERRUPTED');
+  assert.equal(superAgentError('Agent session timed out. Existing projects and assets remain saved.'), 'TIMEOUT');
+  assert.equal(superAgentError('Agent authentication required. Sign in to the local Agent CLI and try again.'), 'AUTH_ERROR');
+  assert.equal(superAgentError('429 Too Many Requests'), 'RATE_LIMITED');
+  assert.equal(superAgentError(Object.assign(new Error('spawn EINVAL'), { code: 'EINVAL' })), 'SPAWN_FAILED');
+  assert.equal(superAgentError('Could not start Agent process (ENOENT)'), 'SPAWN_FAILED');
+  assert.equal(superAgentError('Unsupported CLI shim claude.cmd; use the official executable'), 'SPAWN_FAILED');
+  assert.equal(superAgentError('Install Codex and sign in in Settings → Local Agents'), 'RUNTIME_UNAVAILABLE');
+  assert.equal(superAgentError('Bridge machine is offline'), 'RUNTIME_UNAVAILABLE');
+  assert.equal(superAgentError('Agent network connection failed. Check your network or proxy and try again.'), 'NETWORK_ERROR');
+  assert.equal(superAgentError('Agent rejected the selected model. Switch models and try again.'), 'MODEL_ERROR');
+  assert.equal(superAgentError('Invalid Agent protocol response'), 'PROTOCOL_ERROR');
+  assert.equal(superAgentError('Agent process exited unexpectedly (code 1)'), 'PROCESS_EXITED');
+  assert.equal(superAgentError('Claude Code exited with status 2'), 'PROCESS_EXITED');
+  assert.equal(superAgentError('Unexpected internal glitch'), 'TURN_FAILED');
+
+  const baseTurn = {
+    runtime_kind: 'local-direct',
+    engine: 'codex',
+    permission_mode: 'auto',
+    outcome: 'failed',
+    duration_ms: 1200,
+    tool_call_count: 0,
+    approval_count: 0,
+    artifact_count: 0,
+  };
+  for (const code of superAgentErrorCodes) {
+    assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_code: code }), true, code);
+  }
+  for (const stage of superAgentFailedStages) {
+    assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_code: 'TURN_FAILED', failed_stage: stage }), true, stage);
+  }
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', {
+    ...baseTurn,
+    outcome: 'completed',
+    model_id: 'gpt-5.3-codex',
+    turn_artifact_count: 1,
+    game_ready_after_turn: true,
+    turn_index: 2,
+    is_resume: true,
+    resumed_from_stale: true,
+  }), true);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_code: 'RAW_STDERR_TEXT' }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_code: 'SPAWN_FAILED', stderr: 'forbidden' }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, failed_stage: 'unknown_stage' }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, game_ready_after_turn: 'yes' }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, is_resume: 1 }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, resumed_from_stale: 'true' }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, turn_index: -1 }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, turn_artifact_count: 1.5 }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, thread_id: 'private-thread-id' }), false);
 });
 
 test('Phase1 export acceptance, display observation and review checks retain caller host_context', () => fixture(async store => {

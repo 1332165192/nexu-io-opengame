@@ -19,6 +19,7 @@ import { mapWebPublishError, resolveWebPublishTarget } from './gateway/web-publi
 import { webPublishTargetKinds, type WebPublishMode, type WebPublishTargetKind } from './shared/web-publish.ts';
 import { createAutomationHost } from './gateway/automation-host.ts';
 import { MCP_HTTP_PATH } from './shared/mcp-http.ts';
+import { isKernelToolName } from './shared/opendesign-kernel-tools.ts';
 import { superAgentConversations } from './gateway/super-agent.ts';
 import { searchModels } from './gateway/model-catalog.ts';
 import { collectWorkspaceResources } from './gateway/super-agent-resources.ts';
@@ -351,12 +352,19 @@ async function invokePhase1WithTracking(
   const host = validHostContext(data.trackingHost) ? data.trackingHost : unknownHost;
   const channel: 'gui' | 'mcp' = data.channel === 'gui' ? 'gui' : 'mcp';
   const mcpChannel: 'mcp_stdio' | 'mcp_http' = data.channel === 'mcp_http' ? 'mcp_http' : 'mcp_stdio';
-  let result = await phase1.call(data.name, data.arguments ?? {}, host, {
-    attributeEntry: Object.hasOwn(data, 'trackingHost'),
-    channel,
-    mcpChannel,
-    emitUpgradeLinkResult,
-  });
+  let result = isKernelToolName(data.name)
+    ? await phase1.callKernel(data.name, data.arguments ?? {}, host, {
+        attributeEntry: Object.hasOwn(data, 'trackingHost'),
+        channel,
+        mcpChannel,
+        emitUpgradeLinkResult,
+      })
+    : await phase1.call(data.name, data.arguments ?? {}, host, {
+        attributeEntry: Object.hasOwn(data, 'trackingHost'),
+        channel,
+        mcpChannel,
+        emitUpgradeLinkResult,
+      });
   // The page context also tells Studio which app opened it so it can preselect that app's Agent.
   // It stays in memory on this machine; events and sign-in attribution still require tracking consent.
   if (host.host_agent !== 'unknown' && (result.previewUrl || result.previewHandoff)) {
@@ -1214,7 +1222,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
               }),
             });
           }
-          if (action === 'stop') return json(res, 200, { conversation: await superAgent.stop(id) });
+          if (action === 'stop') return json(res, 200, { conversation: await superAgent.stop(id, undefined, 'cancelled', { userCancelled: true }) });
           if (action === 'approve') return json(res, 200, { conversation: await superAgent.answer(id, data.approvalId, data.accepted, Boolean(data.alwaysAllow)) });
           if (action === 'compact') return json(res, 200, await superAgent.compact(id));
         }
@@ -1351,11 +1359,26 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const { error_code, invalid_field, validation_rule } = toolFailureFields(error);
         const settingsHandoff = (error as { settingsHandoff?: unknown })?.settingsHandoff;
         const availableAnimations = (error as { availableAnimations?: string[] })?.availableAnimations;
-        return json(res, 400, { error: message, ...(error_code !== 'TOOL_FAILED' ? { code: error_code } : {}),
+        const expectedSchema = (error as { expectedSchema?: unknown })?.expectedSchema;
+        const requiredLockFields = (error as { requiredLockFields?: unknown })?.requiredLockFields;
+        const availableActions = (error as { availableActions?: unknown })?.availableActions;
+        const retrySafe = (error as { retrySafe?: boolean })?.retrySafe;
+        const status = error_code === 'REQUEST_ID_CONFLICT'
+          || error_code === 'REQUEST_IN_PROGRESS'
+          || message === 'REQUEST_ID_CONFLICT'
+          || message.startsWith('REQUEST_ID_CONFLICT:')
+          || message.startsWith('REQUEST_IN_PROGRESS:')
+          ? 409
+          : 400;
+        return json(res, status, { error: message, ...(error_code !== 'TOOL_FAILED' ? { code: error_code } : {}),
           ...(availableAnimations ? { availableAnimations } : {}),
+          ...(expectedSchema ? { expectedSchema } : {}),
+          ...(requiredLockFields ? { requiredLockFields } : {}),
+          ...(availableActions ? { availableActions } : {}),
+          ...(retrySafe !== undefined ? { retrySafe } : {}),
           ...(invalid_field ? { invalid_field, validation_rule } : {}),
           ...(settingsHandoff ? { settingsHandoff } : {}),
-          applied: (error as any)?.applied === false || /^(OPENDESIGN_SIGN_IN_REQUIRED|NATIVE_RUNTIME_NOT_READY|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH)(?::|$)/.test(error_code !== 'TOOL_FAILED' ? error_code : message) ? false : 'unknown' });
+          applied: (error as any)?.applied === false || /^(OPENDESIGN_SIGN_IN_REQUIRED|NATIVE_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)(?::|$)/.test(error_code !== 'TOOL_FAILED' ? error_code : message) ? false : 'unknown' });
       }
     }
     if (req.method === 'GET' && ['/api/integration', '/connect/guide', '/connect/config'].includes(url.pathname)) {
@@ -1789,7 +1812,11 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         || message === 'FILE_NOT_FOUND'
         || message === 'FILE_ROOT_NOT_FOUND'
           ? 404
-          : message === 'REQUEST_ID_CONFLICT' || error instanceof Conflict || (error as any).code === 'NATIVE_RUNTIME_NOT_READY'
+          : message === 'REQUEST_ID_CONFLICT'
+            || message.startsWith('REQUEST_ID_CONFLICT:')
+            || message.startsWith('REQUEST_IN_PROGRESS:')
+            || error instanceof Conflict
+            || (error as any).code === 'NATIVE_RUNTIME_NOT_READY'
             ? 409
             : 400;
       json(res, status, { error: message, ...((error as any).code === 'NATIVE_RUNTIME_NOT_READY' ? { code: (error as any).code, applied: false, runtime: (error as any).details } : {}) });
