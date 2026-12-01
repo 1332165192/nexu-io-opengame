@@ -3082,6 +3082,7 @@
 
 /* Right-hand Browser Artifact Viewer */
 .om-sa-viewer-slot {
+  position: relative;
   display: flex;
   flex: 1 1 0;
   min-width: min(320px, 100%);

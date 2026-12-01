@@ -40,6 +40,7 @@ import {
 } from './lazyPages';
 import { KeepAliveSlot, useKeepAliveVisited } from './KeepAliveOutlet';
 import { resolveActiveWorkspaceRoute } from './routeRegistry';
+import { GameBuildReadyNotice } from '../super-agent/GameBuildReadyNotice';
 
 function RouteLoadingFallback() {
   return (
@@ -185,6 +186,7 @@ export function RouteViewport({
   // the currently visible route painted while the next lazy chunk resolves,
   // avoiding blank flashes or skeleton flickers on in-app navigation.
   return (
+    <>
     <Suspense fallback={<RouteLoadingFallback />}>
       <KeepAliveSlot
         routeId="explore"
@@ -557,6 +559,15 @@ export function RouteViewport({
             onOpenProviderSettings={openProviderSettings}
             onOpenAccountSettings={() => openSettings('account')}
             onOpenMcp={() => openMcp(undefined, undefined, true)}
+            onPlayCommunityGame={gameId => {
+              // "Play while you wait" opens a community game on the game templates page.
+              const gameStudio = creativeStudios.find(
+                (s): s is TechniqueStudio => s.surface === 'techniques' && s.id === 'game',
+              );
+              if (gameStudio) {
+                navigatePage({ specialty: gameStudio, gameId, skill: null, templates: false, ...lastExplore }, false, 'from-page');
+              }
+            }}
           />
         </RouteSurface>
       </KeepAliveSlot>
@@ -616,5 +627,10 @@ export function RouteViewport({
         )
       )}
     </Suspense>
+    <GameBuildReadyNotice
+      viewingChatId={superAgentActive ? page.superAgentChat ?? null : null}
+      onOpenChat={chat => navigatePage({ superAgent: true, superAgentChat: chat, superAgentMode: 'game', templates: false })}
+    />
+    </>
   );
 }

@@ -46,6 +46,8 @@ import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalo
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
 import { reportGameAction, reportGameClick, reportGameCreate } from '../motion/game/gameTracking';
+import { GameBuildWaitBanner } from './GameBuildWait';
+import { updateBuildWait, useBuildWait, writeBuildWait } from './buildWaitStore';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
@@ -499,6 +501,7 @@ export function SuperAgentWorkspace({
   onOpenDesignProject,
   onOpenMotionProject,
   onOpenGameStudio,
+  onPlayCommunityGame,
   onOpenAsset,
   onOpenBrandKit,
   onOpenAgentSettings,
@@ -519,6 +522,8 @@ export function SuperAgentWorkspace({
   onOpenDesignProject: (projectId: string) => void;
   onOpenMotionProject: (projectId: string) => void;
   onOpenGameStudio?: (gameId?: string) => void;
+  /** Opens a community game on the game templates page (used by "play while you wait"). */
+  onPlayCommunityGame?: (gameId: string) => void;
   onOpenAsset: (assetId: string, versionId?: string) => void;
   onOpenBrandKit: (kitId?: string) => void;
   onOpenAgentSettings: () => void;
@@ -2107,6 +2112,114 @@ export function SuperAgentWorkspace({
     }
   }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
 
+  // Play while you wait: the build keeps running on the server while the player tries community games.
+  const runStartedAtRef = useRef(new Map<string, number>());
+  const [buildStartedAt, setBuildStartedAt] = useState<number | null>(null);
+  useEffect(() => {
+    const chatKey = activeChat?.id;
+    if (!chatKey) {
+      setBuildStartedAt(null);
+      return;
+    }
+    const started = runStartedAtRef.current;
+    if (activeChatRunning) {
+      // Count from when this turn began on the server (as the chat's own timer does), so a reload
+      // or a late arrival does not restart the wait from zero.
+      const turnStart = activeChat?.turnActivity?.startedAt
+        ?? activeChat?.messages.findLast(message => message.role === 'user')?.createdAt;
+      if (!started.has(chatKey)) started.set(chatKey, turnStart ?? Date.now());
+      else if (turnStart && turnStart < started.get(chatKey)!) started.set(chatKey, turnStart);
+      setBuildStartedAt(started.get(chatKey) ?? null);
+    } else {
+      started.delete(chatKey);
+      setBuildStartedAt(null);
+    }
+  }, [activeChat?.id, activeChatRunning, activeChat?.turnActivity?.startedAt, activeChat?.messages]);
+
+  // The build the player left is shared with the app-level notice (buildWaitStore), so it survives
+  // route changes and reloads. Inside its own chat this workspace renders the same app-wide bar, so it can
+  // hide it while the built game itself is on screen.
+  const buildWait = useBuildWait();
+
+  const handlePlayWhileBuilding = useCallback((artifact: SuperAgentArtifact) => {
+    if (!activeChat) return;
+    const ownId = artifact.projectId ?? null;
+    const current = gameFeed.currentGame;
+    const next = current && current.id !== ownId && current.source !== 'mine'
+      ? current
+      : pickSurpriseGame(ownId);
+    if (!next || next.id === ownId) {
+      showToast(t('No community games to play right now'), 'info', 'feedback');
+      return;
+    }
+    writeBuildWait({
+      chatId: activeChat.id,
+      artifactId: artifact.id,
+      title: artifact.title || t('Your game'),
+      startedAt: buildStartedAt,
+      phase: 'building',
+      updatedAt: Date.now(),
+    });
+    showToast(t('Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.'), 'info', 'feedback');
+    // Play on the game templates page; the app-wide bar under the navigation brings the player back.
+    if (onPlayCommunityGame) {
+      // Leave the building chat on screen-only terms (the run keeps going on the server), so the game
+      // opens as a fresh preview on the templates page instead of being added to this chat.
+      setActiveChat(null);
+      previewArtifactIdsRef.current.clear();
+      setPreviewArtifacts([]);
+      setOpenTabIds([]);
+      setActiveTabId(NEW_VIEWER_TAB_ID);
+      setViewerOpen(false);
+      lastArtifactStateRef.current = { chatId: null, sig: '', artifactIds: [], presentedById: {} };
+      onPlayCommunityGame(next.id);
+    } else {
+      void handleSwitchFeedGame(next);
+    }
+  }, [activeChat, buildStartedAt, gameFeed.currentGame, handleSwitchFeedGame, onPlayCommunityGame, pickSurpriseGame, showToast, t]);
+
+  const returnToBuiltGame = useCallback((element: 'back_to_build' | 'play_built_game') => {
+    if (!buildWait) return;
+    reportGameClick('game_build_wait', element);
+    const builtId = buildWait.artifactId;
+    setOpenTabIds(prev => (prev.includes(builtId) ? prev : [...prev, builtId]));
+    setActiveTabId(builtId);
+    setViewerOpen(true);
+    writeBuildWait(null);
+  }, [buildWait]);
+
+  // This chat's run ended: mark the build finished at once (the app-level notice also polls).
+  useEffect(() => {
+    if (!buildWait || buildWait.phase !== 'building') return;
+    if (activeChat?.id !== buildWait.chatId || activeChatRunning) return;
+    if (viewerOpen && activeTabId === buildWait.artifactId) {
+      // The player came back on their own and watched it finish.
+      writeBuildWait(null);
+      return;
+    }
+    const stopped = activeChat.state === 'failed' || activeChat.state === 'cancelled';
+    updateBuildWait({ phase: stopped ? 'stopped' : 'ready' });
+  }, [activeChat, activeChatRunning, activeTabId, buildWait, viewerOpen]);
+
+  // Arriving from the app-level notice: open the built game once its chat is on screen.
+  useEffect(() => {
+    if (!buildWait?.focusRequested || activeChat?.id !== buildWait.chatId) return;
+    if (!activeChat.artifacts.some(item => item.id === buildWait.artifactId)) return;
+    const builtId = buildWait.artifactId;
+    setOpenTabIds(prev => (prev.includes(builtId) ? prev : [...prev, builtId]));
+    setActiveTabId(builtId);
+    setViewerOpen(true);
+    if (buildWait.phase === 'building') updateBuildWait({ focusRequested: false });
+    else writeBuildWait(null);
+  }, [activeChat, buildWait]);
+
+  // Hidden only while the built game itself is on screen.
+  const showBuildWaitBanner = Boolean(
+    buildWait
+    && activeChat?.id === buildWait.chatId
+    && !(viewerOpen && activeTabId === buildWait.artifactId),
+  );
+
   const remixInFlightRef = useRef(false);
   const remixedCopyIdRef = useRef<string | null>(null);
 
@@ -3060,9 +3173,24 @@ export function SuperAgentWorkspace({
                 onSurpriseMe: handleSurpriseMe,
                 onGameUpdated: updateGameRecord,
               } : undefined}
+              buildStartedAt={buildStartedAt}
+              onPlayWhileBuilding={viewerStudioMode === 'game' ? handlePlayWhileBuilding : undefined}
             />
           </Suspense>
         </div>
+      )}
+      {showBuildWaitBanner && buildWait && (
+        <GameBuildWaitBanner
+          floating
+          phase={buildWait.phase}
+          title={buildWait.title}
+          startedAt={buildWait.startedAt}
+          onBack={() => returnToBuiltGame(buildWait.phase === 'building' ? 'back_to_build' : 'play_built_game')}
+          onDismiss={() => {
+            reportGameClick('game_build_wait', 'dismiss_build_notice');
+            writeBuildWait(null);
+          }}
+        />
       )}
 
       <SupportingAssetLightbox

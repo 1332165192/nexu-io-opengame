@@ -69,6 +69,7 @@ import {
 } from '../motion/game/gameAudioPref';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
 import { reportGameAction, reportGameClick, reportGameDetailShown } from '../motion/game/gameTracking';
+import { GameBuildWaitStage } from './GameBuildWait';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
@@ -1110,6 +1111,8 @@ function GameProjectArtifactView({
   audioMuted = false,
   audioVolume = 1,
   onChangeAudioPref,
+  buildStartedAt = null,
+  onPlayWhileBuilding,
 }: {
   artifact: SuperAgentArtifact;
   bundledMatch?: GameCard;
@@ -1150,6 +1153,8 @@ function GameProjectArtifactView({
   audioMuted?: boolean;
   audioVolume?: number;
   onChangeAudioPref?: (next: GameAudioPref) => void;
+  buildStartedAt?: number | null;
+  onPlayWhileBuilding?: (artifact: SuperAgentArtifact) => void;
 }) {
   const { t } = useI18n();
   const { account: feedAccount } = useAccountSummary({
@@ -1601,11 +1606,14 @@ function GameProjectArtifactView({
 
   if (isBuilding && mode === 'preview') {
     return (
-      <div className="om-sa-game-draft-stage">
-        <OpenDesignLoadingMark height={28} />
-        <strong>{t('Agent is running…')}</strong>
-        <p className="om-muted">{t('The game will load here when it is ready.')}</p>
-      </div>
+      <GameBuildWaitStage
+        startedAt={buildStartedAt}
+        onPlayWhileWaiting={onPlayWhileBuilding && gameMeta ? () => {
+          reportGameClick('game_build_wait', 'play_while_waiting', gameMeta);
+          onPlayWhileBuilding(artifact);
+        } : undefined}
+        onEnableNotifications={gameMeta ? () => reportGameClick('game_build_wait', 'enable_notifications', gameMeta) : undefined}
+      />
     );
   }
 
@@ -2320,6 +2328,8 @@ export function ArtifactBrowserPane({
   onOpenInAssets,
   onOpenInBrandKit,
   gameFeed,
+  buildStartedAt = null,
+  onPlayWhileBuilding,
 }: {
   active?: boolean;
   studioMode?: 'default' | 'game';
@@ -2361,6 +2371,9 @@ export function ArtifactBrowserPane({
   onOpenInAssets: (assetId: string, versionId?: string) => void;
   onOpenInBrandKit: (kitId?: string) => void;
   gameFeed?: GameFeedPaneBridge;
+  /** When the running build started, for the elapsed time on the building stage. */
+  buildStartedAt?: number | null;
+  onPlayWhileBuilding?: (artifact: SuperAgentArtifact) => void;
 }) {
   const { t } = useI18n();
   const fallbackPreviewSessionIdRef = useRef(
@@ -4615,6 +4628,8 @@ export function ArtifactBrowserPane({
             onBuildUpdateState={handleGameBuildUpdateState}
             onBackgroundLoadingChange={setGameFrameBackgroundLoading}
             gameFeed={gameFeed}
+            buildStartedAt={buildStartedAt}
+            onPlayWhileBuilding={onPlayWhileBuilding}
             canRemixFeed={Boolean(toolbarGameAction)}
             onFeedReplay={() => setReloadKey(k => k + 1)}
             onFeedRemix={toolbarGameAction ? () => toolbarGameAction(activeArtifact) : undefined}
