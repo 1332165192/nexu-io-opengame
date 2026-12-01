@@ -71,6 +71,7 @@ import {
   toGameArtifact,
   toGameResourceAttachment,
 } from '../motion/game/gameSuperAgent';
+import { isExternalEmbedRemixBlocked } from '../motion/game/externalPlayableGames';
 import { reportGameCreate } from '../motion/game/gameTracking';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { inspectBridgeAgent, notifyRuntimesChanged } from '../motion/useAgentRuntimes';
@@ -483,6 +484,7 @@ export function ConversationStream({
   const layoutBeforeAdRef = useRef<ModeComposerOptions['gameOrientation'] | undefined>(undefined);
   const gameExampleDraftRef = useRef<string | null>(null);
   const [templateRevision, setTemplateRevision] = useState(0);
+  const [autoSendPromptTick, setAutoSendPromptTick] = useState(0);
   const updateModeOptions = useCallback((patch: Partial<ModeComposerOptions>) => {
     const current = modeOptionsRef.current;
     if (patch.gamePlayableAd === true) {
@@ -944,6 +946,11 @@ export function ConversationStream({
     if (meta?.optionsPatch) {
       updateModeOptions(meta.optionsPatch);
     }
+    if (meta?.clearGameAttachments && attachmentsRef.current.some(att => att.kind === 'game-project')) {
+      const next = attachmentsRef.current.filter(att => att.kind !== 'game-project');
+      attachmentsRef.current = next;
+      onAttachmentsChange(next);
+    }
     const prevAutoKey = autoSampleKeyRef.current;
     const ref = meta?.referenceImage ?? null;
     if (!ref) {
@@ -1255,7 +1262,9 @@ export function ConversationStream({
       const freshRemixOfCopy = Boolean(attachedCopy && copyNeedsFreshRemix);
       if (canScaffoldGame && (freshRemixOfCopy || !cappedAttachments.some(att => att.kind === 'game-project'))) {
         const pickedTemplate = activeModeOptions.gameTemplate ?? copyTemplate;
-        const selectedTemplate = pickedTemplate?.multiplayer ? null : pickedTemplate;
+        const selectedTemplate = pickedTemplate && !pickedTemplate.multiplayer && !isExternalEmbedRemixBlocked(pickedTemplate.id)
+          ? pickedTemplate
+          : null;
         setScaffoldingGame(true);
         let gameScaffoldSent = false;
         const trackedCreate = {
@@ -1628,6 +1637,15 @@ export function ConversationStream({
     }
   };
 
+  const handleSubmitRef = useRef<() => Promise<void>>(async () => {});
+  handleSubmitRef.current = () => handleSubmit();
+  useEffect(() => {
+    if (!autoSendPromptTick) return;
+    setAutoSendPromptTick(0);
+    if (!canSubmit || submittingRef.current) return;
+    void handleSubmitRef.current();
+  }, [autoSendPromptTick, canSubmit]);
+
   const handleFilesUpload = async (input: File[] | FileList | null) => {
     const fileList = input ? Array.from(input).slice(0, 30) : [];
     if (!fileList.length || uploading) return;
@@ -1998,10 +2016,14 @@ export function ConversationStream({
               onApplyTemplate={() => setTemplateRevision(value => value + 1)}
               onFocusComposer={focusModeComposer}
               onPickPrompt={(prompt, meta) => {
+                if (sending || scaffoldingGame || submittingRef.current) return;
                 setText(prompt);
                 composerRef.current?.setPlainText(prompt);
                 focusModeComposer();
                 applyPickedPromptMeta(meta);
+                if (meta?.autoSend && !busy) {
+                  setAutoSendPromptTick(value => value + 1);
+                }
               }}
               onOpenAllResources={category => {
                 focusModeComposer();

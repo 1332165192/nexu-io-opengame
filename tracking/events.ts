@@ -143,7 +143,7 @@ const game = { game_id: 'code', game_source: ['template', 'community', 'mine'], 
 // The earnings news block in game info: how many sourced items it showed and which source a user opened. Never titles, names or URLs.
 const gameNews = { news_item_count: 'integer', news_item_id: 'slug', news_source_type: ['primary', 'reported', 'estimate', 'sample'], news_sample: 'boolean' } as const;
 // One column of the game market leaderboards; `curated` is a hand-picked list, `mock` marks boards still showing sample values.
-const gameLeaderboard = { leaderboard_id: ['monetize', 'new', 'social', 'origin_earn', 'hot', 'remix'], leaderboard_data: ['live', 'curated', 'mock'] } as const;
+const gameLeaderboard = { leaderboard_id: ['h5_playable', 'market_trends', 'opportunities', 'monetize', 'new', 'social', 'origin_earn', 'hot', 'remix'], leaderboard_data: ['live', 'curated', 'mock'] } as const;
 const webPublishTargets = ['design', 'game', 'motion', 'html'] as const;
 /** Game publish wizard targets (studio/src/super-agent/gamePublish/platforms.ts GamePublishPlatformId). */
 export const gamePublishPlatforms = ['wechat', 'douyin-minigame', 'qq', 'taptap', 'xiaohongshu', 'douyin', 'itch', 'telegram', 'playable-ad'] as const;

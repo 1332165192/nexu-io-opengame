@@ -44,6 +44,7 @@ import { useOptionalWorkspaceChrome } from '../WorkspaceChromeContext';
 import { MotionIcon } from '../icons';
 import { projectHref } from '../workspaceRouting';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from './externalPlayableGames';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage } from './GameFeedStage';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
@@ -434,7 +435,7 @@ export function GameStudio({
     finally { setSubmitting(false); }
   };
   const remix = async (game: GameCard) => {
-    if (game.multiplayer) return;
+    if (game.multiplayer || isExternalEmbedRemixBlocked(game.id)) return;
     // Community games are not copied: a new original game is briefed from their genre, style and description.
     try {
       const created = game.external
@@ -464,9 +465,12 @@ export function GameStudio({
     setOpenId(picked.id);
   };
 
+  const externalPlayableGames = useExternalPlayableGames(true);
   // Popular games from social media lead the market, followed by the built-in templates and the user's games.
   const all = useMemo(() => [...communityGames, ...games], [games]);
-  const opened = openId ? all.find(game => game.id === openId) ?? null : null;
+  const opened = openId
+    ? all.find(game => game.id === openId) ?? externalPlayableGames.find(game => game.id === openId) ?? null
+    : null;
   const fanned = all.filter(game => game.source !== 'mine' && game.status === 'published' && coverUrl(game)).slice(0, 5);
   const visible = useMemo(() => {
     const needle = query.trim();
@@ -986,7 +990,7 @@ function GameProject({
         {/* While the Agent works, the panel shows only status and facts; the instruction stays out of the way. */}
       </div>
       {game.external && <footer className="om-game-actions">
-        {!game.multiplayer && <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => onRemix()}><RemixIcon name="add-line" size={16} />{t('Remix')}</Button>}
+        {!game.multiplayer && !isExternalEmbedRemixBlocked(game.id) && <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => onRemix()}><RemixIcon name="add-line" size={16} />{t('Remix')}</Button>}
         <a className="om-button h-auto" href={game.external.postUrl} target="_blank" rel="noopener noreferrer"><RemixIcon name="external-link-line" size={15} />{t('Made by {author} · {model}', { author: game.external.author, model: game.external.model })}</a></footer>}
       {canTrailer && <div className="om-game-trailer">
         {trailerBusy ? <Button variant="ghost" className="om-button h-auto om-game-trailer-cta" disabled><RemixIcon name="loader-4-line" size={16} />{t(trailerSteps[trailer!.status])}{typeof trailer!.progress === 'number' ? ` · ${Math.round(trailer!.progress * 100)}%` : ''}</Button>
@@ -1119,11 +1123,11 @@ function GameProject({
                 transitionDirection={feedDirection ?? null}
                 cycledNotice={feedCycled}
                 iframeRef={frame}
-                canRemix={!game.multiplayer}
+                canRemix={!game.multiplayer && !isExternalEmbedRemixBlocked(game.id)}
                 onPrevious={onFeedPrevious}
                 onNext={onFeedNext}
                 onReplay={() => { setSource(null); setReload(value => value + 1); }}
-                onRemix={!game.multiplayer ? onRemix : undefined}
+                onRemix={!game.multiplayer && !isExternalEmbedRemixBlocked(game.id) ? onRemix : undefined}
                 onShare={() => void openCloudShare()}
                 onGameUpdated={onChange}
               >
