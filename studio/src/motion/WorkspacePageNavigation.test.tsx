@@ -1467,14 +1467,19 @@ it('recovers community templates and opens the library from the bottom of the Co
   expect(modelHeaders[0].querySelector('button')?.getAttribute('data-tone')).toBe('brand');
   expect(modelHeaders[0].querySelector('button')?.firstChild?.nodeName.toLowerCase()).toBe('svg');
   const modelCards = container.querySelectorAll('.om-model-feature-examples .om-story-card');
-  expect(modelCards).toHaveLength(6);
+  expect(modelCards).toHaveLength(8);
   for (const card of modelCards) {
     expect(card.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
     expect(card.querySelector(':scope > strong')).toBeNull();
   }
   expect([...sections[3].querySelectorAll('.om-story-card')].map(card =>
     [...card.querySelectorAll('.om-story-cover-labels .om-feed-card-label')].map(tag => tag.textContent),
-  )).toEqual([['GPT Image 2.6', 'Seedance 2.5'], ['Claude Code', 'Motion Studio']]);
+  )).toEqual([
+    ['GPT Image 2.6', 'Seedance 2.5'],
+    ['Claude Code', 'Motion Studio'],
+    ['Claude Code', 'Cinema Studio'],
+    ['Claude Code', 'Workflows'],
+  ]);
   for (const id of ['explore-seedance', 'explore-gpt-image']) {
     const heading = container.querySelector(`#${id}`)!;
     expect(heading.previousElementSibling).toBeNull();
@@ -2078,7 +2083,7 @@ it.each([
   expect(page().modelOverview).toBe(id);
 });
 
-it('keeps unlisted model briefs usable and links an Explore workflow to the Claude handbook example', async () => {
+it('keeps unlisted model briefs usable and links Explore examples to the Claude MCP handbook', async () => {
   await mount(); await click('Explore');
   const fallback = container.querySelector<HTMLButtonElement>('[aria-labelledby="explore-seedance"] .om-story-card')!;
   expect(fallback.querySelector('.om-feed-card-label')).toBeNull();
@@ -2094,6 +2099,18 @@ it('keeps unlisted model briefs usable and links an Explore workflow to the Clau
   await mount(1);
   expect(document.activeElement?.id).toBe('mcp-example-anime-opening');
   await traverse(-1);
+  for (const [title, example] of [
+    ['From an idea to an editable film', 'create'],
+    ['Direct camera movement in video', 'video-camera-control'],
+    ['Run the Black Friday campaign workflow', 'scenario-black-friday'],
+  ]) {
+    const card = [...container.querySelectorAll<HTMLButtonElement>('[aria-labelledby="explore-claude"] .om-story-card')]
+      .find(item => item.querySelector('strong')?.textContent === title)!;
+    await act(async () => card.click());
+    expect(page()).toMatchObject({ settings: 'mcp', client: 'claude', mcpExample: example });
+    expect(document.activeElement?.id).toBe('mcp-example-' + example);
+    await traverse(-1);
+  }
   await click('Connect Claude Code');
   expect(page()).toMatchObject({ settings: 'mcp', client: 'claude' });
   expect(page().mcpExample).toBeFalsy();

@@ -677,6 +677,12 @@
   font-weight: var(--motion-weight-medium);
 }
 .om-model-feature[data-tone="agent"] .om-model-feature-examples { width: min(100%, 768px); }
+@container discovery (min-width: 1024px) {
+  .om-model-feature[data-tone="agent"] .om-model-feature-examples {
+    width: min(100%, 1200px);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 
 @container discovery (max-width: 850px) {
   .om-model-feature {

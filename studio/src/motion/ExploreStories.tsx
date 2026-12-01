@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { isReadyBuiltInTemplate } from '../../../shared/game-contract';
+import { scenarioCover } from '../scenario/scenarioCovers';
 import { ExploreGridPreview } from './ExploreGridPreview';
 import { HorizontalRail } from './HorizontalRail';
 import { useI18n } from '../i18n/I18n';
@@ -11,14 +12,38 @@ import { ModelStoryGallery, StoryCard } from './ModelStoryGallery';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import type { useMediaCatalog } from './useMediaCatalog';
 import { floatingCity, storyModels, type ModelStory } from './exploreModelStories';
-import { animeOpeningScenario, mcpCapabilities } from './mcpCapabilities';
+import { animeOpeningScenario, mcpCapabilities, mcpScenarios } from './mcpCapabilities';
+import { sceneExamples } from './sceneShowcase';
 import { supportsScene, type StudioDestination } from './creativeStudios';
 import { archivedSkillPoster } from './skillCatalog';
 import { bundledGames, communityGames, coverUrl, gameApi, genreCovers, genreLabels, isMarketGame } from './game/gameCatalog';
 import { buildGameLeaderboards, LEADERBOARD_IP_EXCLUDED } from './game/gameLeaderboardData';
 import { localizedGameTitle } from './game/gameSuperAgent';
 
-const launch = archivedSkillPoster('premium-halo');
+const claudeExamples = [
+  {
+    example: animeOpeningScenario,
+    labels: ['GPT Image 2.6', 'Seedance 2.5'],
+    poster: floatingCity.poster,
+    credit: floatingCity.credit,
+    creditUrl: floatingCity.creditUrl,
+  },
+  {
+    example: mcpCapabilities.find(capability => capability.id === 'create')!,
+    labels: ['Claude Code', 'Motion Studio'],
+    poster: archivedSkillPoster('premium-halo'),
+  },
+  {
+    example: mcpScenarios.find(scenario => scenario.id === 'video-camera-control')!,
+    labels: ['Claude Code', 'Cinema Studio'],
+    poster: sceneExamples['video-camera-control'][0].poster,
+  },
+  {
+    example: mcpScenarios.find(scenario => scenario.id === 'scenario-black-friday')!,
+    labels: ['Claude Code', 'Workflows'],
+    poster: scenarioCover('black-friday'),
+  },
+];
 
 type StoryActions = {
   onNavigate: (target: StudioDestination, prompt: string) => void;
@@ -118,11 +143,12 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
 
 export const ClaudeStories = memo(function ClaudeStories({ onClaude }: Pick<StoryActions, 'onClaude'>) {
   const { t } = useI18n();
-  const film = mcpCapabilities.find(capability => capability.id === 'create')!;
   return <ModelFeature heading="explore-claude" title="Claude Fable 5.2" tone="agent" integration="OpenMotion MCP"
     description={t('Choose Fable in Claude Code to plan shots, work with your media models and build an editable film through MCP.')}
     action={<Button type="button" variant="primary" size="lg" data-tone="brand" className="max-w-full" onClick={() => onClaude()}><RemixIcon name="plug-line" size={16} />{t('Connect Claude Code')}</Button>}>
-    <StoryCard title={animeOpeningScenario.title} labels={['GPT Image 2.6', 'Seedance 2.5']} poster={floatingCity.poster} credit={floatingCity.credit} creditUrl={floatingCity.creditUrl} description={animeOpeningScenario.description} coverCaption onClick={() => onClaude(animeOpeningScenario.id)} />
-    <StoryCard title={film.title} labels={['Claude Code', t('Motion Studio')]} poster={launch} description={film.description} coverCaption onClick={() => onClaude(film.id)} />
+    {claudeExamples.map(({ example, labels, ...cover }) => (
+      <StoryCard key={example.id} title={example.title} labels={labels.map(label => t(label))}
+        description={example.description} {...cover} coverCaption onClick={() => onClaude(example.id)} />
+    ))}
   </ModelFeature>;
 });
