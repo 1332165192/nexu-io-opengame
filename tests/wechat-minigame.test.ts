@@ -839,7 +839,7 @@ test('invalid confirm step returns allowlist-only 1-hop recovery guidance withou
   );
 }));
 
-test('preview and upload refuse an unverified or oversized port instead of skipping the port check', () => fixture(async workspace => {
+test('preview and upload refuse an unverified port but leave the real size limit to WeChat CI', () => fixture(async workspace => {
   let calls = 0;
   const ci = fakeCi({ preview: async (options: any) => { calls++; await writeFile(options.qrcodeOutputDest, 'png'); }, upload: async () => { calls++; return {}; } });
   const service = await configured(workspace, ci);
@@ -849,13 +849,14 @@ test('preview and upload refuse an unverified or oversized port instead of skipp
     const result = await request(service, 'POST', route, { appid, gameId: 'demo', version: '1.0.0', desc: 'x' });
     assert.equal(result.status, 409); assert.equal(errorCode(result), 'PORT_NOT_READY');
   }
+  await writeFile(path.join(dir, 'game.json'), JSON.stringify({ subpackages: [{ root: 'stage2/' }] }));
   await writeFile(path.join(dir, 'port-report.json'), '{"smokeTest":"passed"}');
-  await writeFile(path.join(dir, 'big.bin'), Buffer.alloc(4194305));
-  const oversized = await request(service, 'POST', '/preview', { appid, gameId: 'demo' });
-  assert.equal(errorCode(oversized), 'PORT_NOT_READY'); assert.match(JSON.stringify(oversized.data), /4\.00 MB/);
-  await assert.rejects(action(service, 'preview'), { code: 'PORT_NOT_READY' });
+  await assert.rejects(action(service, 'preview'), { code: 'PORT_NOT_READY', message: /stage2\/game\.js/ });
   assert.equal(calls, 0);
-  await rm(path.join(dir, 'big.bin'));
+  await writeFile(path.join(dir, 'game.json'), '{}');
+  // Source size is only an estimate (WeChat minifies and applies its own pack rules), so it does not block the CI call.
+  await writeFile(path.join(dir, 'big.bin'), Buffer.alloc(4194305));
+  assert.equal((await service.status('demo')).project.portReady, false);
   assert.ok((await action(service, 'preview')).preview); assert.equal(calls, 1);
 }));
 
@@ -887,7 +888,7 @@ test('project.config.json packOptions.ignore entries do not count toward package
   await writeFile(path.join(dir, 'raw', 'source.png'), Buffer.alloc(5 * 1024 * 1024));
   await writeFile(path.join(dir, 'notes.psd'), Buffer.alloc(5 * 1024 * 1024));
   assert.equal((await service.status('demo')).project.portReady, false);
-  await writeFile(path.join(dir, 'project.config.json'), JSON.stringify({ compileType: 'game', packOptions: { ignore: [{ type: 'folder', value: 'raw' }, { type: 'suffix', value: '.psd' }] } }));
+  await writeFile(path.join(dir, 'project.config.json'), JSON.stringify({ compileType: 'game', packOptions: { ignore: [{ type: 'folder', value: 'raw' }, { type: 'suffix', value: '.PSD' }] } }));
   const status = await service.status('demo');
   assert.ok(status.project.totalBytes < 4096); assert.equal(status.project.portReady, true);
 }));

@@ -253,7 +253,10 @@ function subpackageRoots(gameJson: unknown): string[] {
   }
   return roots;
 }
-/** `packOptions.ignore` rules from project.config.json that WeChat tooling applies when packing (folder/file/suffix/prefix). */
+/**
+ * The common `packOptions.ignore` rules (folder/file/suffix/prefix) from project.config.json, for the size estimate only.
+ * glob/regexp rules and `packOptions.include` are not modelled; the estimate never blocks preview/upload.
+ */
 type PackIgnore = { type: 'folder' | 'file' | 'suffix' | 'prefix'; value: string };
 function packIgnores(projectConfig: unknown): PackIgnore[] {
   const config = projectConfig && typeof projectConfig === 'object' ? projectConfig as Record<string, any> : {};
@@ -270,8 +273,8 @@ const packIgnored = (relative: string, rules: PackIgnore[]) => rules.some(({ typ
   const name = relative.slice(relative.lastIndexOf('/') + 1);
   if (type === 'folder') return relative.startsWith(`${value}/`);
   if (type === 'file') return relative === value;
-  if (type === 'suffix') return name.endsWith(value);
-  return name.startsWith(value);
+  if (type === 'suffix') return name.toLowerCase().endsWith(value.toLowerCase());
+  return name.toLowerCase().startsWith(value.toLowerCase());
 });
 const inSubpackage = (relative: string, roots: string[]) => roots.some(root => relative === root || relative.startsWith(`${root}/`));
 const mib = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
@@ -583,15 +586,19 @@ export class WechatMinigame {
       hasGameJs: await hasFile('game.js'), hasGameJson, hasProjectConfig: await hasFile('project.config.json') };
   }
   /** One readiness rule for the status step and for preview/upload: files present, sizes within WeChat limits, smoke test passed. */
-  private async portCheck(project: Awaited<ReturnType<WechatMinigame['project']>>): Promise<{ ready: boolean; reason?: string }> {
+  /**
+   * Sizes here are source-file estimates (before WeChat's minify and its full packOptions rules), so `checkSize: false` —
+   * used by preview/upload — skips them and lets miniprogram-ci enforce the real 4 MB / 30 MB limits on the built package.
+   */
+  private async portCheck(project: Awaited<ReturnType<WechatMinigame['project']>>, { checkSize = true } = {}): Promise<{ ready: boolean; reason?: string }> {
     if (!project.exists || !project.hasGameJs || !project.hasGameJson) return { ready: false, reason: 'WeChat project requires game.js and game.json' };
     if (project.missingSubpackageEntries.length) {
       return { ready: false, reason: `Subpackage entry missing: ${project.missingSubpackageEntries.join(', ')}; every folder subpackage declared in game.json needs its own game.js (an empty file is fine for asset-only subpackages)` };
     }
-    if (project.mainPackageBytes > project.mainPackageLimitBytes) {
+    if (checkSize && project.mainPackageBytes > project.mainPackageLimitBytes) {
       return { ready: false, reason: `Main package is ${mib(project.mainPackageBytes)}, over the WeChat ${mib(project.mainPackageLimitBytes)} limit; compress assets or move them into subpackages declared in game.json` };
     }
-    if (project.totalBytes > project.totalLimitBytes) {
+    if (checkSize && project.totalBytes > project.totalLimitBytes) {
       return { ready: false, reason: `All packages total ${mib(project.totalBytes)}, over the WeChat ${mib(project.totalLimitBytes)} limit; compress images and audio` };
     }
     let smokeTest: unknown;
@@ -709,7 +716,7 @@ export class WechatMinigame {
       if (!await this.keyInfo(appid)) throw new PublishError(400, 'KEY_MISSING', 'Save a private key first');
       const projectInfo = await this.project(body?.gameId);
       if (!projectInfo.exists || !projectInfo.hasGameJs || !projectInfo.hasGameJson) throw new PublishError(400, 'PROJECT_MISSING', 'WeChat project requires game.js and game.json');
-      const port = await this.portCheck(projectInfo);
+      const port = await this.portCheck(projectInfo, { checkSize: false });
       if (!port.ready) throw new PublishError(409, 'PORT_NOT_READY', port.reason!);
       const privateKeyPath = this.keyPath(appid);
       const key = await readFile(privateKeyPath, 'utf8');
