@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Button } from 'open-design-ui/button';
+import { ExploreGridPreview } from './ExploreGridPreview';
 import { HorizontalRail } from './HorizontalRail';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
@@ -52,7 +53,7 @@ const exploreGameTabs = [
   { id: 'play', label: 'For players' },
   { id: 'make', label: 'For creators' },
 ] as const;
-const exploreGameLimit = 5;
+const exploreGameLimit = 8;
 
 export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenGame }: { onOpenGame: (id?: string) => void }) {
   const { t, locale } = useI18n();
@@ -81,12 +82,8 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
 
   return <section aria-labelledby="explore-game-templates">
     <Tabs defaultValue="money" className="om-explore-shelf">
-      <header className="om-discovery-heading om-explore-game-heading">
+      <header className="om-discovery-heading">
         <h2 id="explore-game-templates">{t('Game leaderboards')}</h2>
-        <Button type="button" variant="ghost" className="om-button om-explore-game-action h-auto"
-          aria-label={t('All games')} onClick={() => onOpenGame()}>
-          <span>{t('All games')}</span><RemixIcon name="arrow-right-line" size={16} />
-        </Button>
       </header>
       <HorizontalRail label="Game leaderboards" className="om-category-strip" viewportClassName="om-category-strip-viewport" plainArrows>
         <TabsList className="om-category-strip-track bg-transparent" aria-labelledby="explore-game-templates">
@@ -95,13 +92,13 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
       </HorizontalRail>
       {exploreGameTabs.map(tab => (
         <TabPanel key={tab.id} value={tab.id}>
-          {gamesByTab[tab.id].length ? <HorizontalRail label={tab.label} className="om-highlights" viewportClassName="om-stories-rail" showArrows={false}>
-            {gamesByTab[tab.id].map((game, index) => (
+          {!gamesByTab[tab.id].length && <p className="om-muted">{t('No games yet')}</p>}
+          <ExploreGridPreview className="om-explore-game-preview" rows={1} onViewAll={() => onOpenGame()}
+            cards={gamesByTab[tab.id].map((game, index) => (
               <StoryCard key={game.id} title={localizedGameTitle(game, locale)} label={t(genreLabels[game.genre])}
                 poster={coverUrl(game) ?? genreCovers[game.genre] ?? ''} rank={index < 3 ? index + 1 : undefined} coverCaption
                 onClick={() => onOpenGame(game.id)} />
-            ))}
-          </HorizontalRail> : <p className="om-muted">{t('No games yet')}</p>}
+            ))} />
         </TabPanel>
       ))}
     </Tabs>

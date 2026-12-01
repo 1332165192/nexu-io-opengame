@@ -845,20 +845,20 @@ it('shows community templates and media examples in Explore and opens Skills fro
   expect(sections[0].getAttribute('data-split')).toBe('false');
   expect(sections[0].querySelector('.om-feature-slide:not([inert]) h2')?.textContent).toBe('Game Studio');
   expect(sections[1].getAttribute('aria-labelledby')).toBe('explore-game-templates');
-  expect(sections[1].querySelectorAll('.om-stories-rail .om-story-card').length).toBeGreaterThan(4);
+  expect(sections[1].querySelectorAll('.om-explore-game-preview .om-story-card').length).toBeGreaterThan(4);
   expect(sections[2].getAttribute('aria-labelledby')).toBe('explore-workflows');
   expect(sections[2].querySelector('#explore-workflows')?.textContent).toBe('Workflows');
   expect(sections[2].querySelector('header button')?.textContent).toBe('All workflows');
   expect(sections[3].getAttribute('aria-labelledby')).toBe('explore-claude');
   expect(explore.querySelector('#explore-highlights')).toBeNull();
-  const scenes = [...explore.querySelectorAll<HTMLElement>('.om-feed-group [data-scene]')];
+  const scenes = [...explore.querySelectorAll<HTMLElement>('.om-explore-feed .om-feed-group [data-scene]')];
   expect(scenes.map(card => card.dataset.scene)).toEqual(expect.arrayContaining(['image-edit', 'image-to-video', 'music', 'speech']));
   await click('Featured · Gemini 4 Neon');
   expect(container.querySelector('.om-discovery-hero')?.getAttribute('data-scene')).toBe('hub-gemini-4');
   await click('Preview template Product Promo');
   expect(page()).toMatchObject({ explore: true, templates: false, template: 'product-promo' });
   await traverse(-1);
-  const feed = explore.querySelector('.om-feed-group')!;
+  const feed = explore.querySelector('.om-explore-feed .om-feed-group')!;
   expect(feed.querySelector('.om-feed-card-label, .om-feed-card-detail')).toBeNull();
   expect(feed.querySelector('[data-skill-id]')).toBeNull();
   const preset = explore.querySelector<HTMLButtonElement>('.om-explore-shelf[aria-label="Skills"] [data-skill-id]')!;
@@ -1190,19 +1190,26 @@ it.each([
   expect(container.querySelector('.motion-session-list [aria-current="page"]')?.getAttribute('aria-label')).toBe(title);
 });
 
-it('shows one Featured studios row in Explore and opens each studio and image creation', async () => {
+it('switches between Featured studio examples and opens each example and image creation', async () => {
   await mount(); await click('Explore');
   expect([...container.querySelectorAll<HTMLElement>('.om-studio-collection')].map(section => section.dataset.studio)).toEqual(['image']);
-  const studios = [...container.querySelectorAll<HTMLButtonElement>('[aria-labelledby="explore-featured-studios"] .om-story-card')];
-  expect(studios.map(card => card.querySelector('strong')?.textContent)).toEqual(['Game Studio', 'Motion Studio', 'Cinema Studio']);
+  const studios = container.querySelector('[aria-labelledby="explore-featured-studios"]')!;
+  expect([...studios.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual(['Game Studio', 'Motion Studio', 'Cinema Studio']);
   const imageCollection = container.querySelector('.om-studio-collection[data-studio="image"]')!;
   expect(imageCollection.querySelector('h2')?.textContent).toBe('Image creation');
   expect(imageCollection.querySelectorAll('.om-image-creation-cards > .om-scene-tile')).toHaveLength(9);
   expect(imageCollection.querySelector('[data-scene="image-edit"] .om-feed-card-label')).toBeNull();
-  const destinations = [{ specialty: { id: 'game' } }, { motion: true }, { cinemaLanding: true }];
-  for (const [index, card] of studios.entries()) {
-    await act(async () => card.click());
-    expect(page()).toMatchObject(destinations[index]);
+  const examples = [
+    ['game', { specialty: { id: 'game' }, gameId: 'community-brushwild' }],
+    ['motion', { skill: 'openmotion-isometric-card-flight' }],
+    ['cinema', { studio: { scene: { id: 'text-to-video' } } }],
+  ] as const;
+  for (const [studio, destination] of examples) {
+    await act(async () => studios.querySelector<HTMLButtonElement>(`[data-tab-id="${studio}"]`)!.click());
+    const cards = studios.querySelectorAll<HTMLButtonElement>('[role="tabpanel"] .om-story-card');
+    expect(cards).toHaveLength(3);
+    await act(async () => cards[0].click());
+    expect(page()).toMatchObject(destination);
     await traverse(-1);
   }
   const imageExample = imageCollection.querySelector<HTMLButtonElement>('[data-scene="image-edit"]')!;
@@ -1461,9 +1468,9 @@ it('recovers community templates and opens the library from the bottom of the Co
   expect(container.querySelector('.om-image-creation-cards .om-feed-card-label')).toBeNull();
   expect([...feed.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'))).toEqual(['first', 'second']);
   expect(feed.querySelector('header button')).toBeNull();
-  expect(feed.querySelector('.om-community-preview > .om-feed-group')?.childElementCount).toBe(9);
-  expect(feed.querySelector('.om-community-preview-teaser')?.hasAttribute('inert')).toBe(true);
-  const more = feed.querySelector<HTMLButtonElement>('.om-community-preview-action')!;
+  expect(feed.querySelector('.om-explore-grid-preview > .om-feed-group')?.childElementCount).toBe(9);
+  expect(feed.querySelector('.om-explore-grid-teaser')?.hasAttribute('inert')).toBe(true);
+  const more = feed.querySelector<HTMLButtonElement>('.om-explore-grid-action')!;
   expect(more.textContent).toBe('View all');
   await act(async () => more.click());
   expect(page()).toMatchObject({ explore: true, templates: true, creators: false });
@@ -2230,9 +2237,10 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(gameHeading.querySelector('h2')?.textContent).toBe('Game leaderboards');
   expect([...gameHeading.nextElementSibling!.querySelectorAll('[role="tab"]')].map(tab => tab.textContent))
     .toEqual(['Money-making games', 'For players', 'For creators']);
-  expect(gameShelf.querySelector('header button[aria-label="All games"]')).not.toBeNull();
+  expect(gameHeading.querySelector('button')).toBeNull();
   expect(gameShelf.querySelector('[role="tabpanel"] > p')).toBeNull();
-  expect(gameShelf.querySelectorAll('.om-story-card')).toHaveLength(5);
+  expect(gameShelf.querySelectorAll('.om-explore-game-preview > .om-feed-group .om-story-card')).toHaveLength(3);
+  expect(gameShelf.querySelector('.om-explore-grid-teaser[inert] .om-story-card')).not.toBeNull();
   expect([...gameShelf.querySelectorAll('.om-story-rank [aria-hidden="true"]')].map(badge => badge.textContent))
     .toEqual(['TOP 1', 'TOP 2', 'TOP 3']);
   const gameTemplate = gameShelf.querySelector<HTMLButtonElement>('.om-story-card')!;
@@ -2249,7 +2257,7 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   await act(async () => playerTab.click());
   const playerPanel = container.querySelector<HTMLElement>('[aria-labelledby="explore-game-templates"] [role="tabpanel"]')!;
   expect(playerTab.getAttribute('aria-selected')).toBe('true');
-  expect(playerPanel.querySelectorAll('.om-stories-rail')).toHaveLength(1);
+  expect(playerPanel.querySelectorAll('.om-explore-game-preview')).toHaveLength(1);
   await act(async () => playerPanel.querySelector<HTMLButtonElement>('.om-story-card')!.click());
   expect(page().gameId).toMatch(/^community-/);
   await clickWorkspaceBack();
@@ -2259,7 +2267,14 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   await act(async () => creatorTab.click());
   const creatorPanel = container.querySelector('[aria-labelledby="explore-game-templates"] [role="tabpanel"]')!;
   expect(creatorTab.getAttribute('aria-selected')).toBe('true');
-  expect(creatorPanel.querySelectorAll('.om-story-card')).toHaveLength(5);
+  expect(creatorPanel.querySelectorAll('.om-explore-game-preview > .om-feed-group .om-story-card')).toHaveLength(3);
+  const allGames = creatorPanel.querySelector<HTMLButtonElement>('.om-explore-grid-tail > button')!;
+  expect(allGames.textContent).toBe('View all');
+  await act(async () => allGames.click());
+  expect(page().specialty?.id).toBe('game');
+  expect(page().gameId).toBeUndefined();
+  expect(location.pathname).toBe('/studios/game');
+  await clickWorkspaceBack();
 
   const visibleSpotlight = container.querySelector('.om-feature-carousel')!;
   await act(async () => visibleSpotlight.querySelector<HTMLButtonElement>('button[aria-label="Featured · Game Studio"]')!.click());

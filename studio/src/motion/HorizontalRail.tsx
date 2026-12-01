@@ -9,11 +9,10 @@ type Props = {
   viewportClassName: string;
   selection?: string | null;
   plainArrows?: boolean;
-  showArrows?: boolean;
   children: ReactNode;
 };
 
-export function HorizontalRail({ label, className = '', viewportClassName, selection, plainArrows = false, showArrows = true, children }: Props) {
+export function HorizontalRail({ label, className = '', viewportClassName, selection, plainArrows = false, children }: Props) {
   const { t } = useI18n();
   const id = useId();
   const count = Children.count(children);
@@ -63,8 +62,8 @@ export function HorizontalRail({ label, className = '', viewportClassName, selec
     <RemixIcon name="arrow-right-s-line" mirrored={edge === 'left'} size={22} />
   </Button>;
   return <div className={'om-horizontal-rail ' + className} data-plain-arrows={plainArrows || undefined}>
-    <div id={id} ref={viewport} className={'om-rail-viewport om-overflow-fade ' + viewportClassName} data-fade-start={edges.left || undefined} data-fade-end={edges.right || undefined} tabIndex={showArrows ? -1 : 0} role="group" aria-label={t(label)}>{children}</div>
-    {showArrows && edges.left && arrow('left')}
-    {showArrows && edges.right && arrow('right')}
+    <div id={id} ref={viewport} className={'om-rail-viewport om-overflow-fade ' + viewportClassName} data-fade-start={edges.left || undefined} data-fade-end={edges.right || undefined} tabIndex={-1} role="group" aria-label={t(label)}>{children}</div>
+    {edges.left && arrow('left')}
+    {edges.right && arrow('right')}
   </div>;
 }

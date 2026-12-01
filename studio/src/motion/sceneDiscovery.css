@@ -73,31 +73,37 @@
 .om-discovery-heading p { margin-top: var(--motion-space-6); font-size: var(--motion-text-body); }
 [data-theme="paper"] .om-explore .om-discovery-heading p.om-muted { color: var(--motion-dim); }
 .om-discovery-heading .om-choice-tabs .om-nav-item { flex: none; white-space: nowrap; }
-.om-explore-feed { --feed-columns: 3; }
+:is(.om-explore-feed, .om-explore-game-preview) { --feed-columns: 3; }
 .om-feed-group {
   display: grid; grid-template-columns: repeat(var(--feed-columns), minmax(0, 1fr)); align-items: start; gap: var(--motion-space-24) var(--motion-space-16);
 }
 .om-feed-group > :is(.om-scene-tile, .om-gallery-card) { min-width: 0; margin: 0; }
-.om-community-preview { container-type: inline-size; }
-.om-community-preview-tail {
+.om-explore-grid-preview {
+  --preview-cover-aspect: calc(16 / 9);
+  container-type: inline-size;
+}
+.om-explore-grid-preview.om-explore-game-preview { --preview-cover-aspect: calc(4 / 3); }
+.om-explore-grid-tail {
   display: grid;
   justify-items: center;
-  align-items: end;
+  align-items: center;
   margin-block-start: var(--motion-space-24);
 }
-.om-community-preview-teaser,
-.om-community-preview-action { grid-area: 1 / 1; }
-.om-community-preview-teaser {
+.om-explore-grid-teaser,
+.om-explore-grid-action { grid-area: 1 / 1; }
+.om-explore-grid-teaser {
   justify-self: stretch;
-  block-size: calc((100cqi - (var(--feed-columns) - 1) * var(--motion-space-16)) / var(--feed-columns) * 9 / 32);
+  /* Crop to half a cover after accounting for the gaps between columns. */
+  block-size: calc((100cqi - (var(--feed-columns) - 1) * var(--motion-space-16)) / var(--feed-columns) / var(--preview-cover-aspect) / 2);
   min-block-size: calc(var(--motion-control) + 2 * var(--motion-space-8));
   overflow: clip;
-  mask-image: linear-gradient(currentColor, transparent 90%);
+  mask-image: linear-gradient(180deg, currentColor, color-mix(in srgb, currentColor 87%, transparent) 20%, color-mix(in srgb, currentColor 43%, transparent) 52%, color-mix(in srgb, currentColor 15%, transparent) 78%, transparent);
 }
-[data-motion-studio] .om-community-preview-action {
+[data-motion-studio] .om-explore-grid-tail > .om-explore-grid-action {
   z-index: 1;
-  margin-block-end: var(--motion-space-8);
   color: var(--motion-strong);
+  font-size: var(--motion-text-heading);
+  font-weight: var(--motion-weight-semibold);
 }
 .om-explore-feed > .om-feed-status { margin-top: var(--motion-space-20); }
 .om-explore-feed > .om-discovery-heading > .om-control-row { margin-inline-start: auto; justify-content: flex-end; }
@@ -202,8 +208,8 @@
 .om-capability-index .om-nav-item:not(.om-index-models .om-nav-item):focus-visible { outline: 2px solid var(--motion-on-signature-band); outline-offset: 1px; }
 .om-capability-index .om-index-skill-links .om-muted { color: var(--motion-signature-band-muted); }
 .om-capability-index .om-index-models { padding: var(--motion-space-8); border: 1px solid var(--motion-border-subtle); border-radius: var(--motion-radius-lg); background: var(--motion-raised); color: var(--motion-text); }
-@container discovery (min-width: 1320px) { .om-explore-feed { --feed-columns: 4; } }
-@container discovery (max-width: 850px) { .om-explore-feed { --feed-columns: 2; } .om-capability-columns, .om-capability-columns:not(:has(> :nth-child(5))) { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@container discovery (min-width: 1320px) { :is(.om-explore-feed, .om-explore-game-preview) { --feed-columns: 4; } }
+@container discovery (max-width: 850px) { :is(.om-explore-feed, .om-explore-game-preview) { --feed-columns: 2; } .om-capability-columns, .om-capability-columns:not(:has(> :nth-child(5))) { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @container discovery (max-width: 1100px) {
   .om-capability-inner { grid-template-columns: minmax(0, 1fr); gap: var(--motion-space-28); padding-block: var(--motion-space-48) var(--motion-space-56); }
   .om-capability-definition { max-width: 22ch; }
@@ -232,7 +238,7 @@
   .om-capability-columns, .om-capability-columns:not(:has(> :nth-child(5))) { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
 @container discovery (max-width: 470px) {
-  .om-explore-feed { --feed-columns: 1; }
+  :is(.om-explore-feed, .om-explore-game-preview) { --feed-columns: 1; }
   .om-feed-loading { grid-template-columns: 1fr; }
   .om-featured-caption strong { font-size: var(--motion-text-body); }
 }
@@ -462,27 +468,6 @@
   .om-explore-preview-grid > :nth-child(n + 3) { display: none; }
 }
 
-.om-highlights {
-  container-type: inline-size;
-  --highlight-width: clamp(min(78cqi, 16rem), 27cqi, 26rem);
-  --om-rail-arrow-size: var(--motion-space-40);
-  /* Centre the arrows on the 16:9 poster, independent of caption height. */
-  --om-rail-arrow-center: calc(var(--motion-space-4) + var(--highlight-width) * 9 / 32);
-}
-.om-stories-rail, .om-story-gallery { display: grid; gap: var(--motion-space-16); align-items: start; }
-.om-stories-rail {
-  grid-auto-flow: column; grid-auto-columns: var(--highlight-width);
-  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-inline: var(--motion-space-4);
-  padding: var(--motion-space-4); margin-inline: calc(-1 * var(--motion-space-4));
-}
-.om-stories-rail > article { scroll-snap-align: start; }
-.om-explore-game-heading { flex-wrap: nowrap; }
-.om-explore-game-action { flex: none; margin-inline-start: auto; white-space: nowrap; }
-@container discovery (max-width: 600px) {
-  .om-explore-game-heading { gap: var(--motion-space-8); }
-  .om-explore-game-heading .om-explore-game-action { padding-inline: var(--motion-space-6); font-size: var(--motion-text-sm); }
-  .om-explore-game-action > svg { display: none; }
-}
 .om-story-rank {
   position: absolute;
   z-index: 1;
@@ -509,16 +494,33 @@
 .om-story-card { align-content: start; }
 .om-story-card .om-scene-tile-art { aspect-ratio: 16 / 9; }
 .om-story-card .om-gallery-poster, .om-story-card .om-gallery-poster img { object-position: inherit; }
-.om-story-card .om-scene-tile-art:has(.om-story-cover-caption) { margin-block-end: 0; }
+.om-explore-game-preview .om-story-card .om-scene-tile-art { aspect-ratio: var(--preview-cover-aspect); margin-block-end: 0; }
 .om-story-cover-caption {
   position: absolute;
   inset: auto 0 0;
+  isolation: isolate;
   display: grid;
   justify-items: start;
   gap: var(--motion-space-6);
   padding: var(--motion-space-32) var(--motion-space-16) var(--motion-space-12);
-  background: linear-gradient(180deg, transparent, var(--motion-video-overlay) 48%, var(--motion-video-ink));
   color: var(--motion-overlay-ink);
+}
+.om-story-cover-caption::before,
+.om-story-cover-caption::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--motion-space-56)) 0 0;
+  pointer-events: none;
+}
+.om-story-cover-caption::before {
+  z-index: -2;
+  -webkit-backdrop-filter: var(--motion-glass-backdrop);
+  backdrop-filter: var(--motion-glass-backdrop);
+  mask-image: linear-gradient(180deg, transparent, color-mix(in srgb, currentColor 10%, transparent) 28%, color-mix(in srgb, currentColor 38%, transparent) 53%, color-mix(in srgb, currentColor 78%, transparent) 81%, currentColor);
+}
+.om-story-cover-caption::after {
+  z-index: -1;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--motion-video-ink) 16%, transparent) 32%, color-mix(in srgb, var(--motion-video-ink) 63%, transparent) 63%, color-mix(in srgb, var(--motion-video-ink) 66%, transparent));
 }
 .om-story-cover-caption > strong {
   display: block;
@@ -533,7 +535,7 @@
   background: color-mix(in srgb, var(--motion-overlay-ink) 16%, transparent);
   color: inherit;
 }
-.om-story-gallery { grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr)); }
+.om-story-gallery { display: grid; gap: var(--motion-space-16); align-items: start; grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr)); }
 .om-story-gallery .om-scene-tile-art { height: clamp(150px, 16cqw, 245px); aspect-ratio: auto; }
 .om-story-action-skeleton { width: 8rem; height: var(--motion-control); }
 .om-claude-stories { display: grid; grid-template-columns: minmax(0, .9fr) repeat(2, minmax(0, 1fr)); gap: var(--motion-space-24); scroll-margin-top: calc(var(--motion-space-40) + var(--motion-space-32)); }
