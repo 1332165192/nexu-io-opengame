@@ -361,7 +361,10 @@ export class WechatMinigame {
     const state = await this.readState(id);
     const project = await this.project(id);
     const game = await gameProjectsFor(this.workspace).get(id);
-    const portReady = (await this.portCheck(project)).ready;
+    // Step unlock follows the verified port only; the size estimate is returned as a warning (WeChat CI enforces the real limit).
+    const portReady = (await this.portCheck(project, { checkSize: false })).ready;
+    const sizeCheck = portReady ? await this.portCheck(project) : { ready: true };
+    const sizeWarning = sizeCheck.ready ? null : sizeCheck.reason!;
     const keyEntry = state.appid ? await this.keyInfo(state.appid) : undefined;
     const hasKey = Boolean(keyEntry);
     const keyRejected = Boolean(hasKey && state.keyRejected && keyEntry!.mtime.getTime() <= Date.parse(state.keyRejected.at));
@@ -410,7 +413,7 @@ export class WechatMinigame {
       gameId: id, appid: state.appid ?? null, hasKey, keyRejected,
       project: { exists: project.exists, hasGameJs: project.hasGameJs, hasGameJson: project.hasGameJson,
         totalBytes: project.totalBytes, mainPackageBytes: project.mainPackageBytes, mainPackageLimitBytes: project.mainPackageLimitBytes,
-        totalLimitBytes: project.totalLimitBytes, subpackageRoots: project.subpackageRoots, portReady },
+        totalLimitBytes: project.totalLimitBytes, subpackageRoots: project.subpackageRoots, portReady, sizeWarning },
       steps, current, guidance,
       ipCheck: state.ipCheck ?? null, preview: state.preview ? { ...state.preview, qrcodeUrl: this.previewUrl(id) } : null,
       upload: state.upload ?? null, uploadedVersion: state.uploadedVersion ?? null, nextVersion,
@@ -588,7 +591,7 @@ export class WechatMinigame {
   /** One readiness rule for the status step and for preview/upload: files present, sizes within WeChat limits, smoke test passed. */
   /**
    * Sizes here are source-file estimates (before WeChat's minify and its full packOptions rules), so `checkSize: false` —
-   * used by preview/upload — skips them and lets miniprogram-ci enforce the real 4 MB / 30 MB limits on the built package.
+   * used for portReady and preview/upload — skips them and lets miniprogram-ci enforce the real 4 MB / 30 MB limits.
    */
   private async portCheck(project: Awaited<ReturnType<WechatMinigame['project']>>, { checkSize = true } = {}): Promise<{ ready: boolean; reason?: string }> {
     if (!project.exists || !project.hasGameJs || !project.hasGameJson) return { ready: false, reason: 'WeChat project requires game.js and game.json' };

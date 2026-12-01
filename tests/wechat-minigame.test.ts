@@ -69,7 +69,7 @@ test('fresh state derives ordered progress, metadata and next version without wr
   const status = await service.status('demo');
   assert.equal(status.appid, null); assert.equal(status.hasKey, false);
   assert.deepEqual(status.project, { exists: false, hasGameJs: false, hasGameJson: false, totalBytes: 0, mainPackageBytes: 0, mainPackageLimitBytes: 4194304,
-    totalLimitBytes: 31457280, subpackageRoots: [], portReady: false });
+    totalLimitBytes: 31457280, subpackageRoots: [], portReady: false, sizeWarning: null });
   assert.equal(status.current, 'account'); assert.equal(status.nextVersion, '1.0.0');
   assert.deepEqual(status.game, { title: 'Orbit', description: 'Collect stars', controls: 'Tap to fly' });
   assert.equal(status.steps.length, 12); assert(status.steps.every(step => step.status === 'todo'));
@@ -192,7 +192,9 @@ test('port readiness requires files, package size and a passed smoke test report
     assert.equal((await service.status('demo')).project.portReady, report.includes('passed'));
   }
   await writeFile(path.join(dir, 'oversized.bin'), Buffer.alloc(4194304));
-  assert.equal((await service.status('demo')).project.portReady, false);
+  const oversized = (await service.status('demo')).project;
+  assert.equal(oversized.portReady, true, 'source size is an estimate and does not lock the step');
+  assert.match(oversized.sizeWarning!, /over the WeChat 4\.00 MB limit/);
   await rm(path.join(dir, 'oversized.bin')); await rm(path.join(dir, 'game.json'));
   assert.equal((await service.status('demo')).project.portReady, false);
 }));
@@ -856,7 +858,7 @@ test('preview and upload refuse an unverified port but leave the real size limit
   await writeFile(path.join(dir, 'game.json'), '{}');
   // Source size is only an estimate (WeChat minifies and applies its own pack rules), so it does not block the CI call.
   await writeFile(path.join(dir, 'big.bin'), Buffer.alloc(4194305));
-  assert.equal((await service.status('demo')).project.portReady, false);
+  assert.ok((await service.status('demo')).project.sizeWarning);
   assert.ok((await action(service, 'preview')).preview); assert.equal(calls, 1);
 }));
 
@@ -866,7 +868,7 @@ test('main-package size excludes declared subpackages and upload-ignored files; 
   await writeFile(path.join(dir, 'stage2', 'level.bin'), Buffer.alloc(5 * 1024 * 1024));
   await writeFile(path.join(dir, 'mock-wx-test.js'), Buffer.alloc(4194304));
   let status = await service.status('demo');
-  assert.equal(status.project.portReady, false, 'undeclared folder counts toward the main package');
+  assert.ok(status.project.sizeWarning, 'undeclared folder counts toward the main package');
   await writeFile(path.join(dir, 'game.json'), JSON.stringify({ deviceOrientation: 'portrait', subpackages: [{ name: 'stage2', root: 'stage2/' }] }));
   status = await service.status('demo');
   assert.equal(status.project.portReady, false, 'folder subpackage without game.js is not ready');
@@ -875,11 +877,11 @@ test('main-package size excludes declared subpackages and upload-ignored files; 
   assert.deepEqual(status.project.subpackageRoots, ['stage2']);
   assert.ok(status.project.mainPackageBytes < 4096, 'subpackage and mock-*.js are not main-package bytes');
   assert.equal(status.project.totalBytes, status.project.mainPackageBytes + 5 * 1024 * 1024);
-  assert.equal(status.project.portReady, true);
+  assert.equal(status.project.portReady, true); assert.equal(status.project.sizeWarning, null);
   await writeFile(path.join(dir, 'game.json'), JSON.stringify({ subPackages: [{ root: 'stage2' }] }));
-  assert.equal((await service.status('demo')).project.portReady, true, 'legacy subPackages key is honoured');
+  assert.equal((await service.status('demo')).project.sizeWarning, null, 'legacy subPackages key is honoured');
   await writeFile(path.join(dir, 'stage2', 'huge.bin'), Buffer.alloc(26 * 1024 * 1024));
-  assert.equal((await service.status('demo')).project.portReady, false, 'all packages over 30 MB');
+  assert.match((await service.status('demo')).project.sizeWarning!, /30\.00 MB/, 'all packages over 30 MB');
 }));
 
 test('project.config.json packOptions.ignore entries do not count toward package size', () => fixture(async workspace => {
@@ -887,8 +889,8 @@ test('project.config.json packOptions.ignore entries do not count toward package
   await mkdir(path.join(dir, 'raw'));
   await writeFile(path.join(dir, 'raw', 'source.png'), Buffer.alloc(5 * 1024 * 1024));
   await writeFile(path.join(dir, 'notes.psd'), Buffer.alloc(5 * 1024 * 1024));
-  assert.equal((await service.status('demo')).project.portReady, false);
+  assert.ok((await service.status('demo')).project.sizeWarning);
   await writeFile(path.join(dir, 'project.config.json'), JSON.stringify({ compileType: 'game', packOptions: { ignore: [{ type: 'folder', value: 'raw' }, { type: 'suffix', value: '.PSD' }] } }));
   const status = await service.status('demo');
-  assert.ok(status.project.totalBytes < 4096); assert.equal(status.project.portReady, true);
+  assert.ok(status.project.totalBytes < 4096); assert.equal(status.project.sizeWarning, null);
 }));
