@@ -1101,6 +1101,7 @@ test('super_agent_turn_result classifies granular failure codes and rejects arbi
     error_code: 'TURN_FAILED', error_domain: 'user_env', error_detail: 'quota_exhausted',
   });
   assert.equal(superAgentErrorAttribution('API Error: 429 {"type":"insufficient_quota"}').error_detail, 'quota_exhausted');
+  assert.equal(superAgentErrorAttribution(Object.assign(new Error('Credit balance is too low'), { exitCode: 1 })).error_detail, 'quota_exhausted');
   assert.equal(superAgentErrorAttribution('429 Too Many Requests').error_detail, 'rate_limited');
   // Signatures never carry message text, paths or secrets.
   assert.equal(superAgentErrorSignature('Unexpected internal glitch at /Users/alice/secret sk-abc123'), undefined);

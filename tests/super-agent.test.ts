@@ -5673,6 +5673,83 @@ test('Super Agent automatically recovers from stale Codex thread/resume and stal
   }
 }));
 
+test('Super Agent sign-in failure records errorCode, keeps hidden instructions, and switching Agent carries the conversation', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents, entrypoint: 'worker', enabled: true, flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+  let codexPrompt = '';
+  class RecordingCodexRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) { this.onMessage = onMessage; }
+    send(_payload: any) {}
+    async request(method: string, params: any) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/start') return { thread: { id: 'codex-after-switch' } };
+      if (method === 'turn/start') {
+        codexPrompt = String(params?.input?.[0]?.text ?? '');
+        setTimeout(() => {
+          this.onMessage({ method: 'item/completed', params: { item: { id: 'a1', type: 'agentMessage', text: 'Done on Codex' } } });
+          this.onMessage({ method: 'turn/completed', params: { turn: { id: 't1', status: 'completed' } } });
+        }, 5);
+        return { turn: { id: 't1' } };
+      }
+      return {};
+    }
+    close() {}
+  }
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/agent',
+    rpc: RecordingCodexRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+    runClaude: async () => {
+      // Claude CLI exits non-zero with only its own stderr: the exit fact must survive for attribution.
+      throw Object.assign(new Error('Invalid API key · Please run /login'), { exitCode: 1 });
+    },
+  });
+  try {
+    const chat = await service.create({ engine: 'claude', permissionMode: 'auto' });
+    await service.start(chat.id, {
+      requestId: 'auth-r1', text: 'Make a neon space shooter', hiddenInstructions: 'Selected image model: test-model',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const failed = await service.waitForChat(chat.id);
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.errorCode, 'AUTH_ERROR');
+    const firstUser = failed.messages.find(m => m.role === 'user');
+    assert.equal(firstUser?.hiddenInstructions, 'Selected image model: test-model');
+
+    // "Use Codex instead": the same request on another engine starts a fresh session carrying the conversation.
+    await service.start(chat.id, {
+      requestId: 'auth-r2', text: 'Make a neon space shooter', hiddenInstructions: 'Selected image model: test-model', engine: 'codex',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const switched = await service.waitForChat(chat.id);
+    assert.equal(switched.state, 'idle');
+    assert.equal(switched.engine, 'codex');
+    assert.equal(switched.errorCode, undefined);
+    assert.match(codexPrompt, /continues with a different Agent/);
+    assert.match(codexPrompt, /Selected image model: test-model/);
+
+    await tracking.flush();
+    const turnEvents = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(turnEvents[0].properties.error_code, 'AUTH_ERROR');
+    assert.equal(turnEvents[0].properties.error_detail, 'auth_rejected');
+    assert.equal(turnEvents[0].properties.error_signature, 'exit_1');
+    assert.equal(turnEvents[1].properties.outcome, 'completed');
+    assert.equal(turnEvents[1].properties.error_signature, undefined);
+  } finally {
+    await service.close();
+  }
+}));
+
 test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping untouched scaffolds in building state and emits granular turn telemetry', () => fixture(async store => {
   const phase1 = new Phase1Service(store, pluginRoot, {
     origin: () => 'http://127.0.0.1:4173',

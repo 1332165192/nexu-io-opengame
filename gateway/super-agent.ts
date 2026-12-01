@@ -200,6 +200,8 @@ interface ActiveSuperAgentChat {
   turnIndex: number;
   isResume: boolean;
   resumedFromStale?: boolean;
+  /** Digest of the conversation when this turn moved to a different Agent engine (fresh session, no thread). */
+  engineSwitchHistory?: string;
   stage: SuperAgentFailedStage;
   reasoningStartedAt?: Map<string, number>;
   codexMessagePhases?: Map<string, SuperAgentMessagePhase>;
@@ -2706,6 +2708,7 @@ export class SuperAgentConversations {
         resolvedRuntimeId = fallback.id;
       }
 
+      let engineSwitchHistory = '';
       const prevRuntimeId = chat.runtimeId || LOCAL_DIRECT_RUNTIME_ID;
       if (resolvedRuntimeId !== prevRuntimeId) {
         chat.threadId = undefined;
@@ -2724,6 +2727,8 @@ export class SuperAgentConversations {
         const nextEngine: SuperAgentEngine = requestedEngine
           || (svc.agents.some(a => a.id === chat.engine) ? chat.engine : svc.agents[0]?.id || chat.engine);
         if (nextEngine !== chat.engine) {
+          // A different Agent starts a fresh session; carry a digest of the conversation so far into it.
+          if (chat.messages.some(m => m.role === 'user')) engineSwitchHistory = conversationDigest(chat);
           chat.engine = nextEngine;
           chat.threadId = undefined;
         }
@@ -2734,6 +2739,8 @@ export class SuperAgentConversations {
             ? chat.engine
             : 'codex';
         if (nextEngine !== chat.engine) {
+          // A different Agent starts a fresh session; carry a digest of the conversation so far into it.
+          if (chat.messages.some(m => m.role === 'user')) engineSwitchHistory = conversationDigest(chat);
           chat.engine = nextEngine;
           chat.threadId = undefined;
         }
@@ -2817,6 +2824,7 @@ export class SuperAgentConversations {
         turnStartedAt: startedAt,
         turnIndex: 1,
         isResume: Boolean(chat.threadId),
+        ...(engineSwitchHistory ? { engineSwitchHistory } : {}),
         stage: 'resolve',
         reasoningStartedAt: new Map(),
         codexMessagePhases: new Map(),
@@ -2898,6 +2906,8 @@ export class SuperAgentConversations {
         ...(input.attachments?.length ? { attachments: input.attachments } : {}),
         ...(sanitizedSegments?.length ? { segments: sanitizedSegments } : {}),
         ...(sanitizedContextTags?.length ? { contextTags: sanitizedContextTags } : {}),
+        // Kept so a failed turn can be retried with the same model and generation parameters.
+        ...(input.hiddenInstructions?.trim() ? { hiddenInstructions: input.hiddenInstructions.trim() } : {}),
       }, true);
       await this.persist(active, true);
 
@@ -3656,7 +3666,11 @@ export class SuperAgentConversations {
     if (taskDirectiveParts.length > 0) {
       blocks.push(`<openmotion-task-instructions>\n${taskDirectiveParts.join('\n\n')}\n</openmotion-task-instructions>`);
     }
-    if (!active.chat.threadId && active.chat.compactedSummary?.trim()) {
+    if (!active.chat.threadId && active.engineSwitchHistory?.trim()) {
+      blocks.push(
+        `<openmotion-compacted-history>\nThis conversation continues with a different Agent in a new session. Earlier messages:\n${active.engineSwitchHistory.trim()}\n</openmotion-compacted-history>`,
+      );
+    } else if (!active.chat.threadId && active.chat.compactedSummary?.trim()) {
       blocks.push(
         `<openmotion-compacted-history>\nEarlier messages in this session were compacted into this summary:\n${active.chat.compactedSummary.trim()}\n</openmotion-compacted-history>`,
       );

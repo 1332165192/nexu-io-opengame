@@ -769,7 +769,7 @@ export function superAgentErrorAttribution(error: unknown, cancelled = false): S
   if (text.includes('high demand') || text.includes('overloaded')) {
     return { error_code, error_domain: 'external_upstream', error_detail: 'upstream_overloaded' };
   }
-  if ((error_code === 'RATE_LIMITED' || error_code === 'TURN_FAILED') && superAgentQuotaExhausted.test(text)) {
+  if ((error_code === 'RATE_LIMITED' || error_code === 'TURN_FAILED' || error_code === 'PROCESS_EXITED') && superAgentQuotaExhausted.test(text)) {
     // The user's own Agent account ran out of plan usage or credits. error_code stays as classified (billing keeps TURN_FAILED).
     return { error_code, error_domain: 'user_env', error_detail: 'quota_exhausted' };
   }

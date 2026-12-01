@@ -404,6 +404,8 @@ export type SuperAgentMessage = {
   attachments?: SuperAgentResourceAttachment[];
   segments?: SuperAgentPromptSegment[];
   contextTags?: SuperAgentContextTag[];
+  /** User turns only: the composer's hidden task instructions (selected model and generation parameters). */
+  hiddenInstructions?: string;
   toolEvent?: SuperAgentToolEvent;
   artifactIds?: string[];
 };
