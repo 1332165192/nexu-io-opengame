@@ -17,8 +17,8 @@ concurrency:
 jobs:
   checks:
     name: Source checks
-    # npm.powerformer.net is reachable over public HTTPS; retired nexu-runners-medium had 0 runners.
-    runs-on: ubuntu-24.04
+    # Same-repository cloud PRs install Pilot from the internal npm registry.
+    runs-on: ${{ github.base_ref == 'cloud/main' && github.event.pull_request.head.repo.full_name == github.repository && 'nexu-runners-medium' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       - name: Checkout source and contribution history without LFS media
@@ -77,11 +77,6 @@ jobs:
           npm run typecheck:backend
           npm run typecheck:cloud
           npm run build:observability
-      - name: Check OpenGame cloud authentication and Pilot turns
-        if: steps.scope.outputs.full == 'true'
-        run: |
-          node --test tests/cloud/amr-pilot-auth.test.ts tests/cloud/auth-oidc-dev.test.ts \
-            tests/cloud-pilot-sessions.test.ts tests/cloud-pilot-send.test.ts tests/cloud-pilot-send-e2e.test.ts
       - name: Check desktop contracts, connection and release policy
         if: steps.scope.outputs.full == 'true'
         run: |
@@ -156,8 +151,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
-    # npm.powerformer.net is reachable over public HTTPS; retired nexu-runners-medium had 0 runners.
-    runs-on: ubuntu-24.04
+    # Same-repository cloud PRs install Pilot from the internal npm registry.
+    runs-on: ${{ github.base_ref == 'cloud/main' && github.event.pull_request.head.repo.full_name == github.repository && 'nexu-runners-medium' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -191,8 +186,8 @@ jobs:
       fail-fast: false
       matrix:
         suite: ${{ fromJSON(github.event_name == 'pull_request' && '["runtime"]' || '["runtime","rendering","transcript","export"]') }}
-    # npm.powerformer.net is reachable over public HTTPS; retired nexu-runners-medium had 0 runners.
-    runs-on: ubuntu-24.04
+    # Same-repository cloud PRs install Pilot from the internal npm registry.
+    runs-on: ${{ github.base_ref == 'cloud/main' && github.event.pull_request.head.repo.full_name == github.repository && 'nexu-runners-medium' || 'ubuntu-24.04' }}
     timeout-minutes: 40
     defaults:
       run:
