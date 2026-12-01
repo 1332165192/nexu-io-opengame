@@ -524,3 +524,44 @@ it('shows connection failure as one reconnecting toast and removes it on recover
   render();
   expect(connectionToasts()).toHaveLength(0);
 });
+
+it('renders custom desktop window controls while the app sidebar is expanded', () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+  const minimize = vi.fn(async () => {});
+  const toggleMaximize = vi.fn(async () => {});
+  const close = vi.fn(async () => {});
+  const chrome = {
+    platform: 'linux' as const,
+    titleBarStyle: 'custom' as const,
+    insetLeft: 0,
+    insetRight: 0,
+    titleBarHeight: 40,
+    customWindowControls: true,
+    fullscreen: false,
+    maximized: false,
+  };
+  const prevDesktop = window.__OPENMOTION_DESKTOP__;
+  window.__OPENMOTION_DESKTOP__ = {
+    initialChrome: chrome,
+    getChromeState: vi.fn(async () => chrome),
+    onChromeStateChange: vi.fn(() => () => {}),
+    windowMinimize: minimize,
+    windowToggleMaximize: toggleMaximize,
+    windowClose: close,
+  } as unknown as typeof window.__OPENMOTION_DESKTOP__;
+  try {
+    render();
+    expect(container.querySelector('aside.om-app-sidebar')).not.toBeNull();
+    expect(container.querySelector('.om-app-collapsed-bar')).toBeNull();
+    const controls = container.querySelector('.om-app-floating-window-controls [role="group"][aria-label="窗口控制"]');
+    expect(controls).not.toBeNull();
+    act(() => controls!.querySelector<HTMLButtonElement>('[aria-label="最小化窗口"]')!.click());
+    act(() => controls!.querySelector<HTMLButtonElement>('[aria-label="最大化窗口"]')!.click());
+    act(() => controls!.querySelector<HTMLButtonElement>('[aria-label="关闭窗口"]')!.click());
+    expect(minimize).toHaveBeenCalledOnce();
+    expect(toggleMaximize).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    window.__OPENMOTION_DESKTOP__ = prevDesktop;
+  }
+});

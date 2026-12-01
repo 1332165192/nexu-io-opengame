@@ -2047,7 +2047,7 @@ it('enters pure Coding mode from Explore more and renders sidebar/header intent 
   expect(document.querySelector('.om-sa-showcase-panel')).toBeNull();
   expect(document.body.textContent).toContain('Workspace folder');
   expect(document.body.textContent).toContain('General coding');
-  expect(document.querySelector('.om-sa-stream-title-icon[data-tone="coding"]')).toBeTruthy();
+  expect(document.querySelector('.om-sa-stream-title')).toBeNull();
 
   // Set working folder via popover
   const folderBtn = [...document.querySelectorAll('.om-sa-composer-top-pill')].find(

@@ -51,7 +51,11 @@ import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentR
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
 import { savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
-import { useOptionalAgentTasks } from './AgentTasksContext';
+import {
+  upsertChatSummary,
+  useBackgroundTasksPolling,
+  useOptionalAgentTasks,
+} from './AgentTasksContext';
 import { ConversationSidebar } from './ConversationSidebar';
 import { gamePublishActions, gamePublishSessionFor } from './gamePublish/gamePublishStore';
 import { useReadTaskResults } from './useReadTaskResults';
@@ -349,17 +353,6 @@ export function stackedArtifactViewerHeight(totalHeight: number, preferredHeight
   const defaultHeight = Math.max(available * 0.52, motionEditor ? STACKED_MOTION_EDITOR_HEIGHT : 0);
   const value = Math.max(min, Math.min(max, Math.round(preferredHeight ?? defaultHeight)));
   return { min, max, value };
-}
-
-function upsertSummary(list: SuperAgentChatSummary[], chat: SuperAgentChat): SuperAgentChatSummary[] {
-  const next = list.filter(item => item.id !== chat.id);
-  next.push(summarizeSuperAgentChat(chat));
-  next.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt);
-  return next;
-}
-
-function isTaskInProgress({ state }: SuperAgentChatSummary): boolean {
-  return state === 'running' || state === 'waiting';
 }
 
 function resourceToArtifactPatch(
@@ -906,7 +899,6 @@ export function SuperAgentWorkspace({
 
   const refreshGlobalConversations = agentTasks?.refresh;
   const setGlobalViewedChat = agentTasks?.setViewedChat;
-  const setGlobalAgentStatusOverride = agentTasks?.setAgentStatusOverride;
 
   const refreshConversations = useCallback(() => {
     if (refreshGlobalConversations) {
@@ -923,42 +915,7 @@ export function SuperAgentWorkspace({
       .finally(() => setLocalLoadingList(false));
   }, [refreshGlobalConversations]);
 
-  const backgroundTasks = conversations.filter(item => item.id !== chatId && isTaskInProgress(item));
-  const hasBackgroundTask = backgroundTasks.length > 0;
-  const getBackgroundTaskIds = useEffectEvent(() => backgroundTasks.map(item => item.id));
-
-  useEffect(() => {
-    if (usesGlobalSidebar || !active || !hasBackgroundTask) return;
-    let cancelled = false;
-    let timer = window.setTimeout(refreshBackgroundTasks, 2000);
-
-    async function refreshBackgroundTasks() {
-      const outcomes = await Promise.allSettled(getBackgroundTaskIds().map(id => getSuperAgentChat(id, { fresh: true })));
-      if (cancelled) return;
-      const latestById = new Map<string, SuperAgentChat>();
-      for (const outcome of outcomes) {
-        if (outcome.status === 'fulfilled' && outcome.value?.conversation) {
-          const chat = outcome.value.conversation;
-          latestById.set(chat.id, chat);
-        }
-      }
-      setConversations(previous => {
-        const next = previous.map(item => {
-          const latest = latestById.get(item.id);
-          return isTaskInProgress(item) && latest && latest.updatedAt >= item.updatedAt && latest.state !== item.state
-            ? summarizeSuperAgentChat(latest)
-            : item;
-        });
-        return next.some((item, index) => item !== previous[index]) ? next : previous;
-      });
-      timer = window.setTimeout(refreshBackgroundTasks, 2000);
-    }
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [active, chatId, hasBackgroundTask]);
+  useBackgroundTasksPolling(conversations, chatId, setConversations, !usesGlobalSidebar && active);
 
   useEffect(() => {
     if (!runtimesDir) return;
@@ -1022,7 +979,7 @@ export function SuperAgentWorkspace({
     if (!isInitialLoad && routedChatIdRef.current && next.id !== routedChatIdRef.current) return;
     seedCachedSuperAgentChat(next);
     setActiveChat(next);
-    setConversations(prev => upsertSummary(prev, next));
+    setConversations(prev => upsertChatSummary(prev, next));
     setPermissionMode(next.permissionMode);
 
     if (isInitialLoad && next.messages.length > 0) {
@@ -1380,7 +1337,7 @@ export function SuperAgentWorkspace({
   const handleTogglePin = async (id: string, pinned: boolean) => {
     try {
       const updated = await updateSuperAgentChat(id, { pinned });
-      setConversations(prev => upsertSummary(prev, updated.conversation));
+      setConversations(prev => upsertChatSummary(prev, updated.conversation));
       if (activeChat?.id === id) setActiveChat(updated.conversation);
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Could not update conversation'));
@@ -1390,7 +1347,7 @@ export function SuperAgentWorkspace({
   const handleRename = async (id: string, title: string) => {
     try {
       const updated = await updateSuperAgentChat(id, { title });
-      setConversations(prev => upsertSummary(prev, updated.conversation));
+      setConversations(prev => upsertChatSummary(prev, updated.conversation));
       if (activeChat?.id === id) setActiveChat(updated.conversation);
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('Could not rename conversation'));
@@ -2805,28 +2762,6 @@ export function SuperAgentWorkspace({
     setGlobalViewedChat(viewedChatForRead);
     return () => setGlobalViewedChat(null);
   }, [setGlobalViewedChat, viewedChatForRead]);
-
-  const localDirectAvailable = runtimesDir?.localDirectAvailable ?? true;
-  useEffect(() => {
-    if (!setGlobalAgentStatusOverride) return;
-    setGlobalAgentStatusOverride({
-      label: agentStatus.label,
-      detail: agentStatus.detail,
-      ready: agentStatus.ready,
-      count: agentStatus.count,
-      loading: agentStatus.loading,
-      localDirectAvailable,
-    });
-    return () => setGlobalAgentStatusOverride(null);
-  }, [
-    setGlobalAgentStatusOverride,
-    agentStatus.label,
-    agentStatus.detail,
-    agentStatus.ready,
-    agentStatus.count,
-    agentStatus.loading,
-    localDirectAvailable,
-  ]);
 
   const sidebarNode = usesGlobalSidebar ? null : (
     <ConversationSidebar

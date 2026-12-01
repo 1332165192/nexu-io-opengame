@@ -681,6 +681,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         <div className="om-app-stage">
           {bfBannerVisible && <BlackFridayTopBanner trackingPage={navTrackingPage} onClose={closeBfBanner} onExpire={expireBfBanner} />}
           <div className="om-app-stage-body">
+            {!hostChrome && !showTopHeader && <DesktopWindowControls floating />}
             {showTopHeader && (
               <AppCollapsedTopBar
                 {...appNavProps}

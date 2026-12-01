@@ -167,13 +167,13 @@ export type AppNavigationProps = {
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
 };
 
-export function DesktopWindowControls() {
+export function DesktopWindowControls({ floating = false }: { floating?: boolean } = {}) {
   const { t } = useI18n();
   const desktopChrome = useDesktopChrome();
   const desktopBridge = getDesktopBridge();
   if (!desktopChrome?.customWindowControls || !desktopBridge) return null;
 
-  return (
+  const controls = (
     <div className="om-desktop-window-controls" role="group" aria-label={t('Window controls')}>
       <IconButton
         variant="plain"
@@ -201,6 +201,8 @@ export function DesktopWindowControls() {
       />
     </div>
   );
+
+  return floating ? <div className="om-app-floating-window-controls">{controls}</div> : controls;
 }
 
 export function AppSidebar({
