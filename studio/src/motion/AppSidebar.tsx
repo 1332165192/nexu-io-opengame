@@ -488,6 +488,7 @@ export function AppSidebar({
   const scheduleOpenFlyout = useCallback((id: SidebarFlyoutId, anchorEl?: HTMLElement | null) => {
     if (inDrawer) return;
     clearFlyoutTimers();
+    if (openFlyoutRef.current === id) return;
     activeTriggerRef.current = null;
     openedByKeyboardRef.current = false;
     if (id !== 'studios') prefetchStudioTarget(id);
