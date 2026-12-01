@@ -156,13 +156,13 @@ export function RouteViewport({
     targetLabel?: string;
   } | null>(null);
   const remixSeedSeqRef = useRef(0);
-  const openGameStudioDetail = (gameId?: string) => {
+  const openGameStudioDetail = (gameId?: string, view?: 'templates') => {
     const gameStudio = creativeStudios.find(
       (s): s is TechniqueStudio => s.surface === 'techniques' && s.id === 'game',
     );
     if (gameStudio) {
       navigatePage(
-        { specialty: gameStudio, gameId: gameId ?? null, skill: null, templates: false, ...lastExplore },
+        { specialty: gameStudio, gameId: gameId ?? null, gameTemplates: view === 'templates', skill: null, templates: false, ...lastExplore },
         false,
         'from-page',
       );
@@ -249,18 +249,7 @@ export function RouteViewport({
             }
             onStartScenario={id => openScenario(id, undefined, true)}
             onOpenScenarioHub={() => openScenarioHub(true)}
-            onOpenGameStudio={gameId => {
-              const gameStudio = creativeStudios.find(
-                (s): s is TechniqueStudio => s.surface === 'techniques' && s.id === 'game',
-              );
-              if (gameStudio) {
-                navigatePage(
-                  { specialty: gameStudio, gameId: gameId ?? null, skill: null, templates: false, ...lastExplore },
-                  false,
-                  'from-page',
-                );
-              }
-            }}
+            onOpenGameStudio={openGameStudioDetail}
             onBuildGameInSuperAgent={() => {
               navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', templates: false });
             }}
@@ -558,6 +547,7 @@ export function RouteViewport({
             requestedMode={gameStudioActive ? 'game' : (page.superAgentMode ?? null)}
             requestedDesignModule={gameStudioActive ? null : (page.superAgentDesignModule ?? null)}
             requestedGameId={gameStudioActive ? (page.gameId ?? null) : null}
+            browseGameTemplates={gameStudioActive && page.gameTemplates}
             onBack={gameStudioActive ? returnFromGameStudio : undefined}
             onChangeRequestedMode={mode => {
               navigatePage(

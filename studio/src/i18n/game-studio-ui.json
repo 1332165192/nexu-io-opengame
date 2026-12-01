@@ -176,7 +176,8 @@
     "No exact match for \"{query}\". Try similar games below or build it with AI.": "暂未找到与「{query}」完全匹配的模板，试试下面的相似游戏，或让 AI 直接为你生成。",
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "暂未找到与「{query}」匹配的模板，可以先试玩这些热门游戏，或让 AI 直接为你生成。",
     "Create \"{query}\" with AI": "用 AI 生成「{query}」游戏",
-    "Show all categories": "查看全部分类"
+    "Show all categories": "查看全部分类",
+    "Play now": "立刻试玩"
   },
   "ja": {
     "3D": "3D",
@@ -355,7 +356,8 @@
     "No exact match for \"{query}\". Try similar games below or build it with AI.": "「{query}」に完全一致するゲームはありません。下の類似ゲームを試すか、AI で作成できます。",
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "「{query}」に一致するゲームはありません。人気ゲームを試すか、AI で作成できます。",
     "Create \"{query}\" with AI": "AI で「{query}」を作成",
-    "Show all categories": "すべてのカテゴリを表示"
+    "Show all categories": "すべてのカテゴリを表示",
+    "Play now": "今すぐプレイ"
   },
   "ko": {
     "3D": "3D",
@@ -534,7 +536,8 @@
     "No exact match for \"{query}\". Try similar games below or build it with AI.": "\"{query}\"와 정확히 일치하는 게임이 없습니다. 아래 비슷한 게임을 플레이하거나 AI로 만들어 보세요.",
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "\"{query}\"와 일치하는 게임이 없습니다. 인기 게임을 플레이하거나 AI로 직접 만들어 보세요.",
     "Create \"{query}\" with AI": "AI로 \"{query}\" 만들기",
-    "Show all categories": "전체 카테고리 보기"
+    "Show all categories": "전체 카테고리 보기",
+    "Play now": "지금 플레이"
   },
   "de": {
     "3D": "3D",
@@ -713,7 +716,8 @@
     "No exact match for \"{query}\". Try similar games below or build it with AI.": "Keine genaue Übereinstimmung für „{query}“. Probiere ähnliche Spiele unten oder erstelle es mit KI.",
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "Keine Übereinstimmung für „{query}“. Probiere diese beliebten Spiele oder erstelle es mit KI.",
     "Create \"{query}\" with AI": "„{query}“ mit KI erstellen",
-    "Show all categories": "Alle Kategorien anzeigen"
+    "Show all categories": "Alle Kategorien anzeigen",
+    "Play now": "Jetzt spielen"
   },
   "fr": {
     "3D": "3D",
@@ -892,7 +896,8 @@
     "No exact match for \"{query}\". Try similar games below or build it with AI.": "Aucune correspondance exacte pour « {query} ». Essayez des jeux similaires ci-dessous ou créez-le avec l’IA.",
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "Aucune correspondance pour « {query} ». Essayez ces jeux populaires ou créez-le avec l’IA.",
     "Create \"{query}\" with AI": "Créer « {query} » avec l’IA",
-    "Show all categories": "Afficher toutes les catégories"
+    "Show all categories": "Afficher toutes les catégories",
+    "Play now": "Essayer maintenant"
   },
   "ru": {
     "3D": "3D",
@@ -1071,7 +1076,8 @@
     "No exact match for \"{query}\". Try similar games below or build it with AI.": "Точных совпадений для «{query}» нет. Попробуйте похожие игры ниже или создайте игру с ИИ.",
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "По запросу «{query}» ничего не найдено. Попробуйте популярные игры ниже или создайте свою с ИИ.",
     "Create \"{query}\" with AI": "Создать «{query}» с ИИ",
-    "Show all categories": "Показать все категории"
+    "Show all categories": "Показать все категории",
+    "Play now": "Играть сейчас"
   },
   "es": {
     "3D": "3D",
@@ -1250,7 +1256,8 @@
     "No exact match for \"{query}\". Try similar games below or build it with AI.": "No hay coincidencias exactas para «{query}». Prueba juegos similares abajo o créalo con IA.",
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "No hay coincidencias para «{query}». Prueba estos juegos populares o créalo con IA.",
     "Create \"{query}\" with AI": "Crear «{query}» con IA",
-    "Show all categories": "Mostrar todas las categorías"
+    "Show all categories": "Mostrar todas las categorías",
+    "Play now": "Jugar ahora"
   },
   "pt-BR": {
     "3D": "3D",
@@ -1429,7 +1436,8 @@
     "No exact match for \"{query}\". Try similar games below or build it with AI.": "Nenhuma correspondência exata para \"{query}\". Experimente jogos parecidos abaixo ou crie com IA.",
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "Nenhuma correspondência para \"{query}\". Experimente estes jogos populares ou crie com IA.",
     "Create \"{query}\" with AI": "Criar \"{query}\" com IA",
-    "Show all categories": "Mostrar todas as categorias"
+    "Show all categories": "Mostrar todas as categorias",
+    "Play now": "Jogar agora"
   },
   "it": {
     "3D": "3D",
@@ -1608,7 +1616,8 @@
     "No exact match for \"{query}\". Try similar games below or build it with AI.": "Nessuna corrispondenza esatta per \"{query}\". Prova i giochi simili qui sotto o crealo con l’IA.",
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "Nessuna corrispondenza per \"{query}\". Prova questi giochi popolari o crealo con l’IA.",
     "Create \"{query}\" with AI": "Crea \"{query}\" con l’IA",
-    "Show all categories": "Mostra tutte le categorie"
+    "Show all categories": "Mostra tutte le categorie",
+    "Play now": "Gioca ora"
   },
   "tr": {
     "3D": "3D",
@@ -1787,6 +1796,7 @@
     "No exact match for \"{query}\". Try similar games below or build it with AI.": "\"{query}\" için tam eşleşme bulunamadı. Aşağıdaki benzer oyunları dene veya yapay zeka ile oluştur.",
     "No exact match for \"{query}\". Try these popular games or build it with AI.": "\"{query}\" için eşleşme bulunamadı. Bu popüler oyunları dene veya yapay zeka ile oluştur.",
     "Create \"{query}\" with AI": "Yapay zeka ile \"{query}\" oluştur",
-    "Show all categories": "Tüm kategorileri göster"
+    "Show all categories": "Tüm kategorileri göster",
+    "Play now": "Hemen oyna"
   }
 }

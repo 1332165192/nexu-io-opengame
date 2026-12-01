@@ -21,6 +21,22 @@
   mask: url("../brand/loading-mark.svg") center / contain no-repeat;
 }
 .om-cover-placeholder--fill { position: absolute; inset: 0; }
+.om-cover-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--motion-space-4);
+  min-height: var(--motion-control);
+  max-inline-size: calc(100% - 2 * var(--motion-space-12));
+  padding: var(--motion-space-4) var(--motion-space-12);
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-neutral-n0);
+  color: var(--motion-neutral-n11);
+  font-size: var(--motion-text-sm);
+  font-weight: var(--motion-weight-semibold);
+  pointer-events: none;
+}
+.om-cover-action > svg { flex: none; }
 .om-gallery-poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* Transparent website artwork needs the same neutral backing as brand avatars. */
 .om-gallery-poster-cover { position: absolute; inset: 0; background: var(--motion-asset-logo-bg); }
