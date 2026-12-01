@@ -13828,6 +13828,13 @@
   letter-spacing: 0.045em;
 }
 
+:where([data-theme='paper']) .om-sa-game-stage[data-theme='money'] .om-sa-mode-hero-copy h2 {
+  color: var(--motion-neutral-n11);
+  -webkit-text-fill-color: currentColor;
+  background: none;
+  filter: none;
+}
+
 :where([data-theme='paper']) .om-sa-mode-hero:has(.om-sa-game-stage)::before {
   opacity: 0.78;
 }
