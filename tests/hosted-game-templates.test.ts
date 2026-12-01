@@ -623,7 +623,8 @@ test('contributors can open a remote-cover game, save an edit twice and reconstr
   assert.equal(await readFile(page, 'utf8'), 'original');
   await writeFile(page, Buffer.alloc(1024 * 1024 + 1));
   await assert.rejects(edit('save', 'demo', working, templates), /1 MiB/);
-  await writeFile(page, 'updated');
+  const updated = '<main>\r\n  Updated\r\n</main>\r\n';
+  await writeFile(page, updated);
   await edit('save', 'demo', working, templates);
   const savedIndex = await readFile(indexPath, 'utf8');
   const delta = path.join(templates, 'game-edits', 'demo');
@@ -631,7 +632,15 @@ test('contributors can open a remote-cover game, save an edit twice and reconstr
   assert.deepEqual(await readdir(path.join(delta, 'files')), ['index.html']);
   await edit('save', 'demo', working, templates);
   assert.equal(await readFile(indexPath, 'utf8'), savedIndex);
-  await buildGameTemplateBundles(cards, undefined, { indexPath, publishHostedEdits: true, reconcileHostedCards: true });
-  await edit('open', 'demo', path.join(root, 'review'), templates);
-  assert.equal(await readFile(path.join(root, 'review', 'demo', 'index.html'), 'utf8'), 'updated');
+  // Rebuild from Git's stored bytes, as the main publisher does on a clean checkout.
+  await writeFile(path.join(root, '.gitattributes'), await readFile(new URL('../.gitattributes', import.meta.url)));
+  const git = (...args: string[]) => execGit('git', ['-c', 'core.autocrlf=false', ...args], { cwd: root });
+  await git('init', '--quiet');
+  await git('add', '.gitattributes', 'templates');
+  const checkedOut = path.join(root, 'checkout');
+  await git('checkout-index', '--all', '--prefix=checkout/');
+  const checkedOutTemplates = path.join(checkedOut, 'templates');
+  await buildGameTemplateBundles(path.join(checkedOutTemplates, 'games'), undefined, { publishHostedEdits: true, reconcileHostedCards: true });
+  await edit('open', 'demo', path.join(root, 'review'), checkedOutTemplates);
+  assert.equal(await readFile(path.join(root, 'review', 'demo', 'index.html'), 'utf8'), updated);
 });
