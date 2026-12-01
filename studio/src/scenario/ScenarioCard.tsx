@@ -14,12 +14,11 @@ import './scenario.css';
 export type ScenarioCardProps = {
   scenario: ScenarioDefinition;
   variant: 'tile' | 'card' | 'compact';
-  coverAction?: boolean;
   onStart(): void;
   meta?: ReactNode;
 };
 
-export function ScenarioCard({ scenario, variant, coverAction, onStart, meta }: ScenarioCardProps) {
+export function ScenarioCard({ scenario, variant, onStart, meta }: ScenarioCardProps) {
   const { t } = useI18n();
   const coverSrc = scenarioCover(scenario.id);
   const [imgFailed, setImgFailed] = useState(false);
@@ -68,7 +67,7 @@ export function ScenarioCard({ scenario, variant, coverAction, onStart, meta }: 
               {t(scenario.badge === 'Top' ? 'Featured' : scenario.badge)}
             </span>
           )}
-          {coverAction && startAction}
+          {variant === 'card' && startAction}
         </div>
 
         <div className="om-scenario-card-body">
@@ -106,7 +105,7 @@ export function ScenarioCard({ scenario, variant, coverAction, onStart, meta }: 
             </div>
           )}
 
-          {!coverAction && startAction}
+          {variant === 'tile' && startAction}
         </div>
       </Button>
 

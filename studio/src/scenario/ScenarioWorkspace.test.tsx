@@ -1347,7 +1347,8 @@ describe('ScenarioWorkspace', () => {
     expect(container.querySelector('.om-scenario-hub-title')?.textContent).toBe('Workflows');
     expect(container.querySelector('[role="tablist"][aria-label="Workflow categories"]')).toBeTruthy();
     const firstCard = container.querySelector<HTMLElement>('[data-scenario-card]')!;
-    expect(firstCard.textContent).toContain('Start workflow');
+    expect(firstCard.querySelector('.om-scenario-card-cover .om-scenario-card-cta')?.textContent).toBe('Start workflow');
+    expect(firstCard.querySelector('.om-scenario-card-body .om-scenario-card-cta')).toBeNull();
     expect(firstCard.textContent).toMatch(/\d+ steps · \d+ skills/);
     const topBadge = container.querySelector<HTMLElement>('[data-nav-badge="Top"]')!;
     expect(topBadge.textContent).toBe('Featured');
