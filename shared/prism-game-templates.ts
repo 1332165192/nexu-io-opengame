@@ -44,7 +44,7 @@ function parseFileDigest(rawUrl: string, allowedOrigins: Set<string>): string | 
 function legacyFileMatches(text: string, environment: string): Array<{ url: string; digest: string }> {
   const allowed = allowedPublicFileOrigins(environment);
   const matches: Array<{ url: string; digest: string }> = [];
-  for (const match of text.matchAll(/https:\/\/(?:r\.open-design\.ai|r\.powerformer\.net)\/files\/([a-f0-9]{64})\b/g)) {
+  for (const match of text.matchAll(/https:\/\/[^\s"'<>)]+\/files\/([a-f0-9]{64})\b/g)) {
     const digest = parseFileDigest(match[0], allowed);
     if (digest) matches.push({ url: match[0], digest });
   }

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { mediaDigest } from '../shared/repository-media.ts';
-import { prismCatalogUrl } from '../shared/prism-publication.ts';
+import { prismCatalogUrl, prismPublicOrigin } from '../shared/prism-publication.ts';
 import { GameProjects } from '../game-projects.ts';
 import { syncPrismGameTemplates } from '../shared/prism-game-templates.ts';
 import { zip } from '../scripts/zip.mjs';
@@ -133,8 +133,10 @@ test('Prism loader accepts dev cover origins and legacy public archives without 
     if (savedOrigin === undefined) delete process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
     else process.env.OPENGAME_PRISM_INTERNAL_ORIGIN = savedOrigin;
   });
-  const devCoverUrl = `https://r.powerformer.net/files/${newCoverHash}`;
-  const legacyArchiveUrl = `https://r.powerformer.net/files/${archiveHash}`;
+  const devOrigin = prismPublicOrigin('dev');
+  const prodOrigin = prismPublicOrigin('prod');
+  const devCoverUrl = `${devOrigin}/files/${newCoverHash}`;
+  const legacyArchiveUrl = `${devOrigin}/files/${archiveHash}`;
   const pub = {
     resourceId: 'b298833a-6acd-4353-8244-1b9353648f67',
     environment: 'dev',
@@ -168,7 +170,7 @@ test('Prism loader accepts dev cover origins and legacy public archives without 
 
   // Prod environment must still reject dev cover origins.
   const prodPub = { ...pub, environment: 'prod', publicationId: '00000000-0000-4000-8000-000000000011' };
-  const prodArchiveUrl = `https://r.open-design.ai/files/${archiveHash}`;
+  const prodArchiveUrl = `${prodOrigin}/files/${archiveHash}`;
   prodPub.content = {
     en: {
       pageId: 'templates.game',
