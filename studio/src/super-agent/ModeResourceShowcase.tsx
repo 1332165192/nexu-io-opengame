@@ -1384,7 +1384,7 @@ export function ModeResourceShowcase({
     } else if (mode.id === 'game') {
       void gameApi.catalog().then(res => {
         if (!cancelled && Array.isArray(res?.games)) {
-          setGameCatalog([...communityGames, ...(res.games.length ? res.games : bundledGames)]);
+          setGameCatalog([...communityGames, ...(res.games.length || res.templateSource === 'prism' ? res.games : bundledGames)]);
         }
         if (!cancelled) setGameCatalogSettled(true);
       }).catch(() => {

@@ -139,6 +139,7 @@ COPY scripts/diagnostic-redaction.mjs scripts/diagnostics.mjs scripts/game-glb-i
      scripts/npm-runtime.mjs scripts/runtime-assets.mjs scripts/source-build-state.mjs \
      scripts/workbuddy-config.mjs scripts/runtime-lock.json ./scripts/
 COPY packages/multimodal-models/ ./packages/multimodal-models/
+COPY templates/game-kits/ ./templates/game-kits/
 COPY templates/game-downloads.json ./templates/game-downloads.json
 COPY docs/readme/opendesign-symbol.svg docs/readme/opendesign-symbol-dark.svg ./docs/readme/
 
