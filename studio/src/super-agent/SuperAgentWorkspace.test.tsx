@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import type { GameCard } from '../../../shared/game-contract';
 import type { SuperAgentArtifact, SuperAgentChat, SuperAgentChatSummary, SuperAgentResourceCatalog } from '../../../shared/super-agent';
 import { NearScreenIntersectionObserver } from '../hooks/intersectionObserverTestUtils';
@@ -23,6 +23,7 @@ import { resetGamePublishStore } from './gamePublish/gamePublishStore';
 import { clearSuperAgentCache, peekCachedSuperAgentChat } from './superAgentClient';
 import { designClient } from '../design/designClient';
 import { setClientCacheOverrideForTest } from '../utils/clientCacheMode';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { setFollowUpBehavior } from '../utils/superAgentPreferences';
 import { resetAccountHandoffSessions } from './useAccountHandoff';
 
@@ -4121,11 +4122,101 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(container.querySelector('.om-sa-viewer')).toBeNull();
 });
 
-it('forwards explicit composer parameter overrides when remixing a local built-in game template', async () => {
+const firstGamePublication = '55555555-5555-4555-8555-555555555555';
+const nextGamePublication = '66666666-6666-4666-8666-666666666666';
+
+it('copies the opened Prism trial immediately and sends later edits to that copy', async () => {
+  setCachedCloudDisklessMode(true);
+  onTestFinished(() => setCachedCloudDisklessMode(null));
+  const settings = window.happyDOM.settings;
+  const loadFrames = settings.enableIframePageLoading;
+  settings.enableIframePageLoading = false;
+  onTestFinished(() => { settings.enableIframePageLoading = loadFrames; });
+  const card = { ...communityGames[0], id: 'trial-lantern', title: 'Trial Lantern', genre: 'platformer' as const,
+    source: 'template' as const, external: undefined, multiplayer: false, templatePublicationId: firstGamePublication,
+    playUrl: '/api/games/trial-lantern/play/index.html' };
+  const copy = { ...card, id: 'my-trial-copy', title: 'My Trial Lantern', status: 'draft', source: 'mine', templatePublicationId: undefined,
+    remixOf: card.id, remixOfPublicationId: card.templatePublicationId, shelfProjectId: 'my-shelf-project' };
+  let catalogCard = card;
+  const requests: { templatePublicationId: string; requestId: string }[] = [];
+  let turn: { attachments: { kind: string; id: string }[] } | undefined;
+  let chat: SuperAgentChat = { ...sampleChat, id: '4ae7bcbc-ae79-40bd-97d9-563f71df4794', state: 'idle', intent: 'game', messages: [], approvals: [], artifacts: [] };
+  const fallback = globalThis.fetch;
+  globalThis.fetch = vi.fn(async (input, init) => {
+    const url = String(input);
+    if (url === '/motion-api/games') return Response.json({ games: [catalogCard, copy], templateSource: 'prism' });
+    if (url.startsWith('/motion-api/games?')) return Response.json({ games: [catalogCard], counts: { all: 1 }, total: 1, nextOffset: null });
+    if (url === `/motion-api/games/${card.id}/card`) return Response.json(catalogCard);
+    if (url === `/motion-api/games/${card.id}/card?templatePublicationId=${firstGamePublication}`) return Response.json(card);
+    if (url === `/motion-api/games/${copy.id}/card`) return Response.json(copy);
+    if (url === `/motion-api/games/${card.id}/remix`) {
+      requests.push(JSON.parse(String(init?.body)));
+      if (requests.length === 1) return Response.json({ error: 'Retry the copy' }, { status: 503 });
+      return Response.json({ game: requests.length === 2 ? copy : { ...copy, id: 'second-trial-copy' }, agentInstruction: 'Edit the independent game.' });
+    }
+    if (url === `${SUPER_AGENT_API}/chats` && init?.method === 'POST') {
+      const { initialArtifact } = JSON.parse(String(init.body));
+      chat = { ...chat, artifacts: [{ ...initialArtifact, createdAt: 1, updatedAt: 1 }] };
+      return Response.json({ conversation: chat });
+    }
+    if (url === `${SUPER_AGENT_API}/chats/${chat.id}`) return Response.json({ conversation: chat });
+    if (url.endsWith('/turn') && init?.method === 'POST') {
+      turn = JSON.parse(String(init.body));
+      return Response.json({ conversation: chat });
+    }
+    return fallback(input, init);
+  });
+  await act(async () => root.render(<I18nProvider initialLocale="en"><SuperAgentWorkspace active chatId={null} requestedMode="game" requestedGameId={card.id}
+    onChatIdChange={vi.fn()} onOpenDesignProject={vi.fn()} onOpenMotionProject={vi.fn()} onOpenAsset={vi.fn()}
+    onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} /></I18nProvider>));
+  await flush();
+  await flush();
+  const rail = container.querySelector<HTMLButtonElement>('.om-gf-rail-item[data-action="remix"] button')!;
+  expect(rail).toBeTruthy();
+  expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`templatePublicationId=${firstGamePublication}`);
+  expect(requests).toHaveLength(0);
+  catalogCard = { ...card, templatePublicationId: nextGamePublication };
+  await act(async () => { rail.click(); rail.click(); });
+  expect(requests).toEqual([{ templatePublicationId: firstGamePublication, requestId: expect.any(String) }]);
+  const toolbar = container.querySelector<HTMLButtonElement>('.om-sa-game-use-btn')!;
+  await act(async () => toolbar.click());
+  await flush();
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+  expect(chat.artifacts[0]).toMatchObject({ projectId: copy.id, url: `/motion-api/games/${copy.id}/play/index.html` });
+  expect(container.querySelector('.om-sa-viewer')?.textContent).toContain(copy.title);
+  expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`/games/${copy.id}/play/index.html`);
+  expect(turn).toBeUndefined();
+  await typeInComposer(getComposerEditor(container), 'Make the lantern blue.');
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!.click());
+  await flush();
+  expect(turn?.attachments).toEqual([expect.objectContaining({ kind: 'game-project', id: copy.id })]);
+  expect(requests).toHaveLength(2);
+  const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
+  await act(async () => switcher.click());
+  await flush();
+  const original = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-tab-select')].find(button => button.textContent?.includes(card.title) && !button.textContent?.includes(copy.title))!;
+  await act(async () => original.click());
+  await flush();
+  expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`templatePublicationId=${firstGamePublication}`);
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-game-use-btn')!.click());
+  await flush();
+  expect(requests).toHaveLength(3);
+  expect(requests[2].templatePublicationId).toBe(firstGamePublication);
+  expect(requests[2].requestId).not.toBe(requests[0].requestId);
+  expect(chat.artifacts[0].projectId).toBe('second-trial-copy');
+});
+
+it.each([undefined, firstGamePublication])('forwards composer remix options for publication %s and keeps the selection through retry', async (publication) => {
+  if (publication) {
+    setCachedCloudDisklessMode(true);
+    onTestFinished(() => setCachedCloudDisklessMode(null));
+  }
   const REMIX_CHAT_ID = '22222222-2222-2222-2222-222222222222';
   const REMIXED_GAME_ID = '33333333-3333-3333-3333-333333333333';
   const localTemplate = {
     id: 'local-lantern-hop',
+    templatePublicationId: publication,
     title: 'Lantern Hop',
     description: 'Leap across lantern rooftops at dusk.',
     genre: 'platformer',
@@ -4151,6 +4242,7 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
   };
   let remixEndpointCalls = 0;
   let remixRequestBody: any = null;
+  let retryId: string | undefined;
   let turnBody: any = null;
   const createdChat: SuperAgentChat = {
     id: REMIX_CHAT_ID,
@@ -4201,6 +4293,10 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
     if (url.endsWith('/motion-api/games/local-lantern-hop/remix') && method === 'POST') {
       remixEndpointCalls += 1;
       remixRequestBody = JSON.parse(String(init?.body ?? '{}'));
+      if (publication && remixEndpointCalls === 1) {
+        retryId = remixRequestBody.requestId;
+        return jsonResponse({ error: 'Copy interrupted' }, 503);
+      }
       return jsonResponse({
         game: {
           ...localTemplate,
@@ -4213,6 +4309,8 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
         agentInstruction: 'Use openmotion_game_* tools to remix Lantern Hop.',
       });
     }
+    if (url.startsWith('/motion-api/games?')) return jsonResponse({ games: [localTemplate], publicationId: localTemplate.templatePublicationId,
+      counts: { all: 1, 'genre:platformer': 1 }, total: 1, nextOffset: null });
     if (url.includes('/motion-api/games')) return jsonResponse({ games: [localTemplate] });
     return jsonResponse({});
   });
@@ -4248,6 +4346,15 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
   expect(localRemixBtn).toBeTruthy();
   await act(async () => localRemixBtn.click());
   await flush();
+  expect(remixEndpointCalls).toBe(0);
+  if (publication) {
+    localTemplate.templatePublicationId = nextGamePublication;
+    const all = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')].find(tab => tab.textContent?.includes('All games'))!;
+    await act(async () => all.click());
+    await flush();
+    expect(container.querySelector('.om-sa-game-tile-remix')?.textContent).toBe('Remix');
+    expect(container.querySelector('.om-sa-game-remix-chip')?.textContent).toContain(localTemplate.title);
+  }
 
   // Top bar stays neutral until the user explicitly chooses overrides
   const topBar = container.querySelector('.om-sa-composer-top-bar')!;
@@ -4271,11 +4378,19 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
   // Send the editable default prompt and forward explicit overrides in the hidden instructions and context tags.
   const sendBtn = container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!;
   expect(sendBtn.disabled).toBe(false);
-  await act(async () => sendBtn.click());
+  await act(async () => { sendBtn.click(); sendBtn.click(); });
   await flush();
 
   expect(remixEndpointCalls).toBe(1);
-  expect(remixRequestBody).toEqual({ style: 'pixel', orientation: 'portrait' });
+  if (publication) {
+    expect(turnBody).toBeNull();
+    expect(retryId).toEqual(expect.any(String));
+    await act(async () => sendBtn.click());
+    await flush();
+    expect(remixEndpointCalls).toBe(2);
+  }
+  expect(remixRequestBody).toEqual({ style: 'pixel', orientation: 'portrait', ...(publication ? { templatePublicationId: publication, requestId: retryId } : {}) });
+  expect(turnBody.attachments).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'game-project', id: REMIXED_GAME_ID })]));
   expect(turnBody?.text).toBe('Make a game based on Lantern Hop.');
   expect(turnBody?.hiddenInstructions).toContain('Requested remix overrides: Style: Pixel art, Layout: Portrait (9:16).');
   expect(turnBody?.hiddenInstructions).toContain('style=pixel');

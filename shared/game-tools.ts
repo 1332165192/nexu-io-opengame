@@ -3,7 +3,24 @@ const reads = { readOnlyHint: true, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const object = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required, additionalProperties: false });
 const id = { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$' };
-const brief = object({ prompt: { type:'string',minLength:1,maxLength:20000 }, multiplayer: { type:'boolean', description:'Optional compatibility field. Must be false; all new games are single-player.' }, genre:{ type:'string', enum:[...gameGenres], description:'Optional game genre; omit when unspecified.' }, style:{ type:'string', enum:[...gameStyles], description:'Optional visual style; omit when unspecified.' }, setting:{ type:'string', enum:[...gameSettings], description:'Optional game setting; omit when unspecified.' }, orientation:{ type:'string', enum:['landscape','portrait'] }, playableAd:{ type:'boolean', description:'Portrait single-player only: build a playable ad (instant play, hand tutorial, short levels, end card with a call to action).' } },['prompt']);
+const gameOptions = {
+  genre: { type: 'string', enum: [...gameGenres], description: 'Optional game genre; omit when unspecified.' },
+  style: { type: 'string', enum: [...gameStyles], description: 'Optional visual style; omit when unspecified.' },
+  setting: { type: 'string', enum: [...gameSettings], description: 'Optional game setting; omit when unspecified.' },
+  orientation: { type: 'string', enum: ['landscape', 'portrait'] },
+};
+const brief = object({ ...gameOptions, prompt: { type:'string',minLength:1,maxLength:20000 }, multiplayer: { type:'boolean', description:'Optional compatibility field. Must be false; all new games are single-player.' }, playableAd:{ type:'boolean', description:'Portrait single-player only: build a playable ad (instant play, hand tutorial, short levels, end card with a call to action).' } },['prompt']);
+export const gameRemixInput = object({
+  ...gameOptions,
+  action: { type: 'string', enum: ['remix'] },
+  templateId: { ...id, description: 'The selected template card’s id.' },
+  templatePublicationId: { type: 'string', pattern: '^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$', description: 'Copy templatePublicationId from that card.' },
+  requestId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,100}$', description: 'Choose once per remix. Reuse with identical arguments on retries.' },
+}, ['action', 'templateId', 'templatePublicationId', 'requestId']);
+const createInput = {
+  ...object({ ...brief.properties, ...gameRemixInput.properties }, []),
+  anyOf: [brief, gameRemixInput],
+};
 const metadataText = {
   title: { type:'string', minLength:1, maxLength:200 },
   description: { type:'string', minLength:1, maxLength:20000 },
@@ -22,8 +39,8 @@ const room = {type:'string',pattern:'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$'};
 const simulationStep=object({fromTick:{type:'integer',minimum:1,maximum:10000},toTick:{type:'integer',minimum:1,maximum:10000},action:{type:'object',additionalProperties:true}},['fromTick','toTick','action']);
 const simulationRoute={oneOf:[{enum:['idle','reference']},{type:'array',maxItems:1000,items:simulationStep}]};
 export const gameTools = [
-  { name:'openmotion_game_create',title:'OpenMotion · Create Game', description:'Create a draft single-player web game in the connected local workspace. Returns GameCreated and a complete Agent brief. Follow openmotion://workflow/game/start. This does not run an Agent or publish.', inputSchema:brief,annotations:writes },
-  { name:'openmotion_game_get',title:'OpenMotion · Get Game',description:'Read a GameCard and its file inventory in this workspace. Templates are read-only; remix through the local market before editing.',inputSchema:object({id},['id']),annotations:reads },
+  { name:'openmotion_game_create',title:'OpenMotion · Create Game', description:'Create an owned single-player web game in the connected local workspace from a prompt, or use action=remix with templateId, templatePublicationId from the selected card, and a stable requestId. Returns GameCreated and a complete Agent brief. Follow openmotion://workflow/game/start. This does not run an Agent or publish.', inputSchema:createInput,annotations:writes },
+  { name:'openmotion_game_get',title:'OpenMotion · Get Game',description:'Read a GameCard and its file inventory in this workspace. For a versioned template, use its id and templatePublicationId with openmotion_game_create(action=remix) to obtain an editable copy.',inputSchema:object({id},['id']),annotations:reads },
   { name:'openmotion_game_read_file',title:'OpenMotion · Read Game File',description:'Read a game-relative UTF-8 source file (requires the game id in "id" and relative "path"), at most 8 MiB. Paths cannot traverse or follow symlinks.',inputSchema:object({id,path:{type:'string'}},['id','path']),annotations:reads },
   { name:'openmotion_game_write_files',title:'OpenMotion · Write Game Files',description:'Write 1–100 UTF-8 game source files, at most 8 MiB per batch, in a workspace-owned game. Never writes template files or metadata. Editing a ready/published game changes it to building. Source files are directly shared with local play.',inputSchema:object({id,files:{type:'array',minItems:1,maxItems:100,items:object({path:{type:'string'},content:{type:'string'}},['path','content'])}},['id','files']),annotations:writes },
   { name:'openmotion_game_update_meta',title:'OpenMotion · Update Game Metadata',description:'Update an owned game title, description, controls, existing project-relative cover image (at least 960x540 and 16:9 ±5%) and per-locale i18n. Locale fields merge with saved translations; omitted fields and lifecycle status are preserved. Set concise metadata, zh-CN translations and a cover from openmotion_game_capture_cover before publication. Never edits template metadata.',inputSchema:object({id,...metadataText,cover:{type:'string',minLength:1,maxLength:240},i18n:{type:'object',additionalProperties:object(metadataText,[])}},['id']),annotations:{...writes,idempotentHint:true} },

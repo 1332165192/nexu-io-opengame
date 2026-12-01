@@ -53,8 +53,11 @@ import {
   communityGames,
   coverUrl,
   gameApi,
+  gameTrialPath,
+  gameTrialPublication,
   genreCovers,
   isIsolatedGameFrame,
+  isPlayableRemixDraft,
   playableUrl,
   rememberInstruction,
   resolveGameFrameUrl,
@@ -1122,6 +1125,7 @@ function GameProjectArtifactView({
   onCloseAnnotate: () => void;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
   onGameMeta?: (meta: {
+    templatePublicationId?: string;
     trailerUrl: string | null;
     source: GameCard['source'] | null;
     multiplayer: boolean;
@@ -1139,6 +1143,7 @@ function GameProjectArtifactView({
 }) {
   const { t } = useI18n();
   const projectId = artifact.projectId || '';
+  const trialPublication = gameTrialPublication(artifact.url);
   const presentedKey = artifact.presentedAt ?? '';
   const revisionKey = `${artifact.revision ?? ''}:${presentedKey}:${reloadKey}`;
 
@@ -1156,7 +1161,8 @@ function GameProjectArtifactView({
       gameFeed?.currentGame && gameFeed.currentGame.id === projectId
         ? gameFeed.currentGame
         : null;
-    const instantMeta = feedInstant ?? bundledMatch ?? communityMatch ?? null;
+    const instantMeta = trialPublication ? (feedInstant?.templatePublicationId === trialPublication ? feedInstant : null)
+      : feedInstant ?? bundledMatch ?? communityMatch ?? null;
     setGameMeta(instantMeta);
     setBundledBlobUrl(null);
     setCopiedHandoff(false);
@@ -1176,6 +1182,7 @@ function GameProjectArtifactView({
         : null;
       onGameMeta?.({
         trailerUrl,
+        templatePublicationId: instantMeta.templatePublicationId,
         source: instantMeta.source ?? (bundledMatch ? 'template' : 'mine'),
         multiplayer: instantMeta.multiplayer === true,
         orientation: instantMeta.orientation,
@@ -1183,7 +1190,7 @@ function GameProjectArtifactView({
     }
     let cancelled = false;
     let revoked: string | null = null;
-    void gameApi.lookup(projectId)
+    void gameApi.lookup(projectId, trialPublication)
       .then(found => {
         if (cancelled) return;
         if (found) setGameMeta(found);
@@ -1192,6 +1199,7 @@ function GameProjectArtifactView({
           : null;
         onGameMeta?.({
           trailerUrl,
+          templatePublicationId: found?.templatePublicationId,
           source: found?.source ?? (bundledMatch ? 'template' : 'mine'),
           multiplayer: (found ?? bundledMatch)?.multiplayer === true,
           orientation: (found ?? bundledMatch)?.orientation,
@@ -1205,7 +1213,7 @@ function GameProjectArtifactView({
           multiplayer: bundledMatch?.multiplayer === true,
           orientation: bundledMatch?.orientation,
         });
-        if (bundledMatch) {
+        if (bundledMatch && !trialPublication) {
           void playableUrl(bundledMatch).then(next => {
             if (cancelled) {
               if (next.startsWith('blob:')) URL.revokeObjectURL(next);
@@ -1220,12 +1228,12 @@ function GameProjectArtifactView({
       cancelled = true;
       if (revoked) URL.revokeObjectURL(revoked);
     };
-  }, [artifact.id, projectId, revisionKey, bundledMatch, communityMatch]);
+  }, [artifact.id, projectId, trialPublication, revisionKey, bundledMatch, communityMatch]);
 
   const isDraftOrFailed = Boolean(
     projectId
     && gameMeta?.source === 'mine'
-    && (gameMeta.status === 'draft' || gameMeta.status === 'failed'),
+    && (gameMeta.status === 'draft' || gameMeta.status === 'failed') && !isPlayableRemixDraft(gameMeta),
   );
   const isBuilding = Boolean(
     projectId
@@ -1257,14 +1265,15 @@ function GameProjectArtifactView({
   const isExternalGame = !projectId && Boolean(artifact.url && /^https?:\/\//i.test(artifact.url));
   const nonEmbeddableExternal = Boolean(communityMatch?.external && !communityMatch.external.embeddable);
 
+  const previewPublication = trialPublication ?? (gameMeta?.id === projectId ? gameMeta.templatePublicationId : undefined);
   const defaultPreviewUrl = useMemo(() => {
     if (bundledBlobUrl) return bundledBlobUrl;
     if (projectId) {
       const presentedParam = artifact.presentedAt ? `&p=${artifact.presentedAt}` : '';
-      return `/motion-api/games/${encodeURIComponent(projectId)}/play/index.html?rev=${encodeURIComponent(artifact.revision || String(reloadKey))}${presentedParam}&r=${reloadKey}&gameStartup=1&omViewportGuard=1&audioBridge=1`;
+      return `${gameTrialPath(projectId, previewPublication)}${previewPublication ? '&' : '?'}rev=${encodeURIComponent(artifact.revision || String(reloadKey))}${presentedParam}&r=${reloadKey}&gameStartup=1&omViewportGuard=1&audioBridge=1`;
     }
     return artifact.url || '';
-  }, [bundledBlobUrl, projectId, artifact.url, artifact.revision, artifact.presentedAt, reloadKey]);
+  }, [bundledBlobUrl, projectId, previewPublication, artifact.url, artifact.revision, artifact.presentedAt, reloadKey]);
   const [isolatedPreview, setIsolatedPreview] = useState<{ original: string; url: string }>();
   const resolveTrialPreview = Boolean(
     projectId
@@ -1466,11 +1475,11 @@ function GameProjectArtifactView({
   }
 
   const frameKey = `${projectId || artifact.id}:${artifact.revision ?? ''}:${presentedKey}:${reloadKey}`;
-  const resolvedFeedGame =
-    (gameFeed?.currentGame && (gameFeed.currentGame.id === projectId || artifact.id === `game:${gameFeed.currentGame.id}`)
-      ? gameFeed.currentGame
-      : null)
-    ?? gameMeta
+  const feedCard = gameFeed?.currentGame && (gameFeed.currentGame.id === projectId || artifact.id === `game:${gameFeed.currentGame.id}`)
+    ? gameFeed.currentGame : null;
+  const resolvedFeedGame = trialPublication
+    ? [feedCard, gameMeta].find(game => game?.id === projectId && game.templatePublicationId === trialPublication)
+    : feedCard ?? gameMeta
     ?? bundledMatch
     ?? communityMatch
     ?? null;
@@ -2130,7 +2139,7 @@ export function ArtifactBrowserPane({
   onToggleExpand: () => void;
   onClosePane: () => void;
   onAttachArtifact: (artifact: SuperAgentArtifact) => void;
-  onUseGameInAgent?: (artifact: SuperAgentArtifact) => void;
+  onUseGameInAgent?: (artifact: SuperAgentArtifact, templatePublicationId?: string) => void;
   onChooseDouyin?: (artifactId: string, options: GamePublishChooseOptions) => void;
   pendingDeployArtifactId?: string | null;
   onConsumeDeployRequest?: () => void;
@@ -2154,6 +2163,7 @@ export function ArtifactBrowserPane({
   const [viewMode, setViewMode] = useState<'preview' | 'code' | 'trailer'>('preview');
   const [gameMetaEntry, setGameMetaEntry] = useState<{
     artifactId: string;
+    templatePublicationId?: string;
     trailerUrl: string | null;
     source: GameCard['source'] | null;
     multiplayer: boolean;
@@ -2431,7 +2441,11 @@ export function ArtifactBrowserPane({
   const isMultiplayerGame = Boolean(activeArtifact?.kind === 'game-project' && (
     bundledMatch?.multiplayer || gameMeta?.multiplayer || isMultiplayerGameArtifact(activeArtifact)
   ));
-  const toolbarGameAction = isGameTrial && !isMultiplayerGame ? onUseGameInAgent : undefined;
+  const trialPin = gameTrialPublication(activeArtifact?.url)
+    ?? (gameFeed?.currentGame?.id === activeGameProjectId ? gameFeed?.currentGame?.templatePublicationId : undefined)
+    ?? gameMeta?.templatePublicationId;
+  const toolbarGameAction = isGameTrial && !isMultiplayerGame && onUseGameInAgent
+    ? (artifact: SuperAgentArtifact) => onUseGameInAgent(artifact, trialPin) : undefined;
 
   const webColorScheme: BrowserColorScheme = webState?.colorScheme ?? 'auto';
   const webZoom = webState?.zoom ?? 1;

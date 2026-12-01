@@ -16,6 +16,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
+import { configuredRemixShelf, shelfRemixFileList, shelfRemixFileReader, shelfRemixWriter } from './cloud/shelf-remix.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 
@@ -92,11 +93,13 @@ export async function createCloudBridge(
     );
   }
 
-  const [server, workspace, superAgent, runtimes] = await Promise.all([
+  const shelf = configuredRemixShelf(env);
+  const [server, workspace, superAgent, runtimes, games] = await Promise.all([
     import('../server.ts') as Promise<ServerModule>,
     import('../workspace.ts') as Promise<WorkspaceModule>,
     import('./super-agent.ts') as Promise<SuperAgentModule>,
     import('./agent-runtimes.ts'),
+    import('../game-projects.ts'),
   ]);
   if (runtimes.isLocalDirectEnabled(env)) {
     throw new CloudBridgeConfigError('local Agent CLIs are still enabled after setting the cloud deployment mode');
@@ -111,6 +114,13 @@ export async function createCloudBridge(
     let store = stores.get(key);
     if (!store) {
       store = new workspace.WorkspaceStore(path.join(dataDir, 'ws', key));
+      if (shelf) {
+        games.gameProjectsFor(store.directory).setShelfRemixWriter(shelfRemixWriter(shelf, key), shelfRemixFileReader(shelf), shelfRemixFileList(shelf));
+      } else if (runtimeEnv.with(env).get('prismEnv')) {
+        games.gameProjectsFor(store.directory).setShelfRemixWriter(async () => {
+          throw new games.GameError('Shelf storage for template remixes is not configured', 503);
+        });
+      }
       stores.set(key, store);
     }
     await mkdir(store.directory, { recursive: true });

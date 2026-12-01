@@ -2,7 +2,8 @@ import { AssetLibrary } from '../gateway/asset-library.ts';
 import { mcpRegistry } from '../mcp.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, mkdir, writeFile, readFile, symlink, cp } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, writeFile, readFile, readdir, rename, symlink, cp } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer, request } from 'node:http';
@@ -97,6 +98,56 @@ test('draft lifecycle, remix, persisted local viewer and concurrent counters',()
   assert.equal((await service.get(remix.game.id)).status,'building');
   await service.delete(game.id); await assert.rejects(service.get(game.id),/not found/);
   assert.equal((await service.get(remix.game.id)).remixOf,game.id);
+}));
+
+test('local remix request IDs converge across workers and recover a staged result', () => fixture(async (service, workspace) => {
+  const source = await service.create(brief);
+  const peer = new GameProjects(workspace, service.templates, legacyKits);
+  const options = { requestId: 'retry-local', style: 'voxel' as const };
+  const [a, b] = await Promise.all([service.remix(source.game.id, options), peer.remix(source.game.id, options)]);
+  assert.deepEqual(a, b);
+  const gameIds = async () => (await readdir(service.root, { withFileTypes: true })).filter(entry => entry.isDirectory() && !entry.name.startsWith('.')).map(entry => entry.name).sort();
+  assert.deepEqual(await gameIds(), [source.game.id, a.game.id].sort());
+  assert.equal(a.game.shelfProjectId, undefined);
+  assert.equal(a.game.shelfRevision, undefined);
+  await assert.rejects(peer.remix(source.game.id, { ...options, style: '3d' }), { status: 409 });
+  await assert.rejects(peer.remix(a.game.id, options), { status: 409 });
+  await assert.rejects(peer.remix(source.game.id, { templatePublicationId: '00000000-0000-4000-8000-000000000001' }), { status: 404 });
+
+  const key = createHash('sha256').update(options.requestId).digest('hex');
+  const requestPath = path.join(service.root, `.remix-${key}.json`);
+  const complete = JSON.parse(await readFile(requestPath + '.complete', 'utf8'));
+  const stage = '.remix-stage-' + complete.attemptId;
+  await rename(path.join(service.root, a.game.id), path.join(service.root, stage));
+  assert.deepEqual(await peer.remix(source.game.id, options), a);
+  assert.deepEqual(await gameIds(), [source.game.id, a.game.id].sort());
+  // A pre-upgrade completion has the full result in the original request file and a key-derived stage.
+  delete complete.attemptId;
+  await writeFile(requestPath, JSON.stringify(complete));
+  await rm(requestPath + '.complete');
+  await rename(path.join(service.root, a.game.id), path.join(service.root, '.remix-stage-' + key));
+  assert.deepEqual(await service.remix(source.game.id, options), a);
+  await peer.delete(a.game.id);
+  await assert.rejects(service.remix(source.game.id, options), { status: 410 });
+
+  const other = new GameProjects(path.join(workspace, 'other'), service.templates, legacyKits);
+  const otherGame = await other.create(brief);
+  assert.notEqual((await other.remix(otherGame.game.id, options)).game.id, a.game.id);
+  const raced = await Promise.allSettled([
+    service.remix(source.game.id, { requestId: 'different-payloads', style: 'voxel' }),
+    peer.remix(source.game.id, { requestId: 'different-payloads', style: '3d' }),
+  ]);
+  assert.equal(raced.filter(outcome => outcome.status === 'fulfilled').length, 1);
+  assert.equal(raced.find(outcome => outcome.status === 'rejected')?.reason.status, 409);
+
+  const program = `import { GameProjects } from ${JSON.stringify(new URL('../game-projects.ts', import.meta.url).href)};
+    const [workspace, templates, kits, sourceId] = process.argv.slice(1);
+    const copy = await new GameProjects(workspace, templates, kits).remix(sourceId, { requestId: 'child-workers' });
+    console.log(JSON.stringify(copy));`;
+  const child = () => promisify(execFile)(process.execPath, ['--input-type=module', '-e', program, workspace, service.templates, legacyKits, source.game.id]);
+  const children = await Promise.all([child(), child()]);
+  assert.deepEqual(JSON.parse(children[0].stdout), JSON.parse(children[1].stdout));
+  assert.equal((await gameIds()).length, 3);
 }));
 
 test('templates are optional, read-only and remix into independent owned files',()=>fixture(async(service,workspace)=>{

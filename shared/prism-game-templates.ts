@@ -1,6 +1,6 @@
 // Materialize the selected Prism release for the local Game Studio and its MCP tools.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isListedGameTemplate, type GameCatalogIssue } from './game-contract.ts';
 import { matchesPrismPublication, prismCatalogUrl, prismInternalOrigin } from './prism-publication.ts';
@@ -11,6 +11,7 @@ import { catalogLocale } from './template-locale.ts';
 import { RuntimeEnv } from './runtime-env.ts';
 
 const publicationIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+export const isGamePublicationId = (value: unknown): value is string => typeof value === 'string' && publicationIdPattern.test(value);
 const retirementGraceMs = 60 * 60 * 1000;
 const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
 type Card = {
@@ -130,7 +131,7 @@ async function retireCachedGames(root: string, current: Publication) {
   }
 }
 
-type SyncResult = { environment: string; publicationId: string; templates: string; cacheHits: number; internalDownloads: number; issues: GameCatalogIssue[] };
+type SyncResult = { environment: string; publicationId: string; templates: string; gameIds: Set<string>; cacheHits: number; internalDownloads: number; issues: GameCatalogIssue[] };
 export function syncPrismGameTemplates(environment: string, root: string, previous?: SyncResult): Promise<SyncResult> {
   return withProcessLock(path.join(root, '.sync.lock'), () => syncPublication(environment, root, previous), 10 * 60_000);
 }
@@ -160,6 +161,31 @@ export function getPrismGameRelease(environment: string, root: string): Promise<
   return cache.current ? Promise.resolve(cache.current) : cache.pending ?? Promise.reject(cache.error);
 }
 
+/** Resolve only a materialized card present in both the selected and currently active catalogs. */
+export async function withPinnedPrismGame<T>(environment: string, root: string, id: string, publicationId: string, read: (dir: string) => Promise<T>, holdForCopy = false): Promise<T | undefined> {
+  if (!isGamePublicationId(publicationId) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || !isListedGameTemplate(id)) return;
+  const current = await getPrismGameRelease(environment, root);
+  if (!current.gameIds.has(id)) return;
+  const releases = path.join(await realpath(root), environment);
+  const release = path.join(releases, publicationId);
+  const dir = path.join(release, 'games', id);
+  const readListed = async () => {
+    try {
+      if ((await lstat(root)).isSymbolicLink() || await realpath(dir) !== dir) return;
+      // Another worker may have observed a withdrawal since this worker fetched its catalog.
+      for (const index of [path.join(release, 'listed-games.json'), path.join(releases, 'active-games.json')]) {
+        if (await realpath(index) !== index) return;
+        const ids: unknown = JSON.parse(await readFile(index, 'utf8'));
+        if (!Array.isArray(ids) || !ids.includes(id)) return;
+      }
+      return await read(dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  };
+  return holdForCopy ? withProcessLock(path.join(root, '.sync.lock'), readListed, 10 * 60_000) : readListed();
+}
+
 async function syncPublication(environment: string, root: string, previous?: SyncResult) {
   assert(environment === 'dev' || environment === 'prod', `Invalid ${RuntimeEnv.nameOf('prismEnv')}`);
   const releases = path.join(root, environment);
@@ -167,6 +193,7 @@ async function syncPublication(environment: string, root: string, previous?: Syn
   const issues: GameCatalogIssue[] = [];
   let publication: ReturnType<typeof parsePublication>;
   let online = true;
+  let hasPreviousSnapshot = false;
   try {
     const channel = new URL('.', prismCatalogUrl(environment, resourceId));
     const manifest = JSON.parse((await download(new URL('manifest.json', channel).href, 128 * 1024)).toString());
@@ -177,6 +204,7 @@ async function syncPublication(environment: string, root: string, previous?: Syn
       return undefined;
     });
     const cached = saved && parsePublication(saved, environment);
+    hasPreviousSnapshot = Boolean(cached);
     if (cached && cached.pub.publicationId === manifest.publicationId) {
       publication = cached;
     } else {
@@ -216,33 +244,41 @@ async function syncPublication(environment: string, root: string, previous?: Syn
   const existing = new Set((await readdir(templates, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name));
   const stage = await mkdtemp(path.join(releases, '.sync-'));
   let cacheHits = 0, internalDownloads = 0;
+  const gameIds = new Set<string>();
   try {
     for (const [id, rows] of translations) {
       const card = rows.get(locale);
-      if (!card || card.isVisible === false || !isListedGameTemplate(id) || existing.has(id)) continue;
+      if (!card || card.isVisible === false || !isListedGameTemplate(id)) continue;
       const staged = path.join(stage, 'card');
       try {
         assert(!duplicates.has(id), 'Duplicate game card');
+        if (existing.has(id)) { gameIds.add(id); continue; }
         const hit = await materialize(card, rows, archiveCache, stage);
         if (hit) cacheHits++;
         else internalDownloads++;
         await rename(staged, path.join(templates, id)).catch(error => {
           if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
         });
+        gameIds.add(id);
       } catch (error) {
         issues.push({ id, message: (error as Error).message });
       } finally {
         await rm(staged, { recursive: true, force: true });
       }
     }
-    if (online && (!issues.length || existing.size || cacheHits || internalDownloads)) {
+    const index = path.join(stage, 'listed-games.json');
+    for (const file of [path.join(releases, pub.publicationId, 'listed-games.json'), path.join(releases, 'active-games.json')]) {
+      await writeFile(index, JSON.stringify([...gameIds]));
+      await rename(index, file);
+    }
+    if (online && (!issues.length || hasPreviousSnapshot || gameIds.size)) {
       const temp = path.join(stage, 'publication.json');
       await writeFile(temp, JSON.stringify(pub));
       await rename(temp, snapshot);
       try { await retireCachedGames(root, pub); }
       catch (error) { issues.push({ id: 'templates', message: 'Prism cache cleanup: ' + (error as Error).message }); }
     }
-    return { environment, publicationId: pub.publicationId, templates, cacheHits, internalDownloads, issues };
+    return { environment, publicationId: pub.publicationId, templates, gameIds, cacheHits, internalDownloads, issues };
   } finally {
     await rm(stage, { recursive: true, force: true });
   }

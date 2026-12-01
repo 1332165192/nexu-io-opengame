@@ -422,7 +422,7 @@ test('cloud Streamable HTTP guidance describes cloud media import and deferred o
     'openmotion_assets_use generate',
     'FEATURE_DEFERRED_P2',
     'action=scenario',
-    '/motion-api/games/*',
+    'openmotion_game_*` tools are local-only',
   ]) {
     assert.ok(cloudGuide.includes(token), token);
   }

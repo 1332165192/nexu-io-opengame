@@ -72,9 +72,16 @@ export type GameCard = {
   favorite: boolean;
   /** `template` games ship with OpenMotion; `mine` games were made in this workspace; `community` games are external links. */
   source: 'template' | 'mine' | 'community';
+  /** The Prism publication that supplied this template card and its files. */
+  templatePublicationId?: string;
   /** Community games open on the creator's own site and cannot be remixed here. */
   external?: { url: string; author: string; postUrl: string; model: string; embeddable: boolean };
   remixOf: string | null;
+  /** The selected publication of the template copied into this workspace. */
+  remixOfPublicationId?: string;
+  /** Shelf receipt for this owned game when its cloud copy completed. */
+  shelfProjectId?: string;
+  shelfRevision?: string;
   controls: string;
   /** Optional per-locale title, description and controls shipped with the game (e.g. { 'zh-CN': { title, description } }). */
   i18n?: Record<string, { title?: string; description?: string; controls?: string }>;
@@ -112,6 +119,8 @@ export type GameCatalog = { games: GameCard[]; issues?: GameCatalogIssue[]; temp
 
 /** Optional metadata overrides applied when remixing an existing local game or template. */
 export type GameRemixOptions = {
+  templatePublicationId?: string;
+  requestId?: string;
   genre?: GameGenre | null;
   style?: GameStyle | null;
   setting?: GameSetting | null;

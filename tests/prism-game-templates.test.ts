@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
@@ -9,8 +9,11 @@ import test from 'node:test';
 import { mediaDigest } from '../shared/repository-media.ts';
 import { prismCatalogUrl } from '../shared/prism-publication.ts';
 import { GameProjects, gameHttp, gameProjectsFor } from '../game-projects.ts';
-import { syncPrismGameTemplates } from '../shared/prism-game-templates.ts';
+import { getPrismGameRelease, syncPrismGameTemplates } from '../shared/prism-game-templates.ts';
 import { zip } from '../scripts/zip.mjs';
+import { readProjectZip } from '../shared/project-zip.ts';
+import { Phase1Service } from '../phase1.ts';
+import { WorkspaceStore } from '../workspace.ts';
 
 test('a Prism refresh pins internal source bytes and atomically replaces visible cards by publication', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'prism-games-'));
@@ -93,6 +96,309 @@ test('cached Prism cards expose Brazilian Portuguese under the Studio locale', a
   const { games } = await new GameProjects(root, templates).catalog();
   assert.deepEqual(games[0].i18n?.['pt-BR'], copy);
   assert.deepEqual(games[0].i18n?.['pt-br'], copy);
+});
+
+test('remix copies the selected Prism publication after rotation and honors withdrawal and retirement', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'pinned-remix-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cache = path.join(root, 'cache');
+  const origin = 'https://files.example.test';
+  t.mock.property(process, 'env', { ...process.env, APP_DEPLOYMENT_MODE: 'cloud', APP_PRISM_ENV: 'dev', APP_PRISM_CACHE_DIR: cache, APP_PRISM_INTERNAL_ORIGIN: origin });
+  const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
+  const httpFetch = globalThis.fetch;
+  const publicationId = (version: number) => `00000000-0000-4000-8000-00000000000${version}`;
+  let version = 1, visible = true;
+  const archives = new Map<string, Buffer>();
+  for (const v of [1, 2]) {
+    const files = [
+      { name: 'game.json', data: Buffer.from(JSON.stringify({ id: 'demo', genre: 'racing', multiplayer: false, status: 'published', createdAt: '2026-12-01' })) },
+      { name: 'index.html', data: Buffer.from(`<title>${v}</title>`) },
+      { name: 'assets/pixel.png', data: Buffer.from([0, 255, v]) },
+      { name: 'publish/private.txt', data: Buffer.from('local publish record') },
+      { name: 'trailer/job.json', data: Buffer.from('{}') },
+    ];
+    archives.set(String(v), zip(files));
+  }
+  const channel = new URL('.', prismCatalogUrl('dev', resourceId));
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const bytes = archives.get(version === 1 ? '1' : '2')!;
+    const source = origin + '/files/' + mediaDigest(bytes);
+    const identity = { resourceId, environment: 'dev', channel: 'default', publicationId: publicationId(version) };
+    const mainUrl = new URL(`versions/v${version}/main.json`, channel);
+    if (url === new URL('manifest.json', channel).href) return Response.json({ ...identity, mainUrl: mainUrl.href });
+    if (url === mainUrl.href) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: [
+      { id: 'demo', name: `Game ${version}`, controls: 'Click', summary: 'Drive', source, isVisible: visible },
+    ] } } });
+    assert.equal(url, source);
+    return new Response(new Uint8Array(bytes));
+  });
+  const workspace = path.join(root, 'workspace');
+  const service = new GameProjects(workspace);
+  const a = publicationId(1), b = publicationId(2);
+  const gallery = async () => (await service.gallery(new URLSearchParams({ query: 'demo' }))).games.find(game => game.id === 'demo');
+  assert.equal((await gallery())?.templatePublicationId, a);
+  assert.equal((await service.detail('demo')).templatePublicationId, a);
+  const options = { templatePublicationId: a, requestId: 'selected-a' };
+  const first = await service.remix('demo', options);
+  assert.equal(first.game.remixOfPublicationId, a);
+  assert.equal(first.game.templatePublicationId, undefined);
+  assert.equal(first.game.shelfProjectId, undefined);
+  assert.equal(first.game.shelfRevision, undefined);
+  await t.test('local MCP and game HTTP retry the same pinned remix in either order', async t => {
+    const directory = path.join(root, 'adapter-workspace');
+    const server = createServer((req, res) => void gameHttp(req, res, new URL(req.url!, 'http://localhost'), directory, async () => ({})));
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const mcp = new Phase1Service(new WorkspaceStore(directory), path.resolve('.'), {
+      origin: () => origin, nativeUrl: () => undefined, openProject: async () => {}, mutation: task => task(), cancel: async () => {},
+    });
+    const card = await mcp.call('openmotion_game_get', { id: 'demo' });
+    assert.equal(card.templatePublicationId, a);
+    const httpRemix = (body: object) => httpFetch(`${origin}/api/games/${card.id}/remix`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    for (const firstAdapter of ['mcp', 'http']) {
+      const options = { templatePublicationId: card.templatePublicationId, requestId: `first-${firstAdapter}`, style: 'pixel' };
+      const args = { action: 'remix', templateId: card.id, ...options };
+      const call = () => mcp.call('openmotion_game_create', args);
+      const first = firstAdapter === 'mcp' ? await call() : await (await httpRemix(options)).json();
+      assert.equal(first.game.remixOfPublicationId, a);
+      const response = await httpRemix(options);
+      assert.equal(response.status, 201);
+      assert.deepEqual(await response.json(), first);
+      assert.deepEqual(await call(), first);
+      assert.equal((await httpRemix({ ...options, style: 'voxel' })).status, 409);
+      await assert.rejects(mcp.call('openmotion_game_create', { ...args, style: 'voxel' }), { status: 409 });
+    }
+    assert.equal((await gameProjectsFor(directory).gallery(new URLSearchParams({ category: 'mine' }))).total, 2);
+  });
+  await t.test('an injected Shelf writer receives only playable files and recovers a lost response using the same remote key', async t => {
+    const cloudRoot = path.join(root, 'writer-workspace');
+    const cloud = new GameProjects(cloudRoot);
+    const calls: string[] = [];
+    const projects = new Map<string, { projectId: string; revision: string }>();
+    const scopedWriter = (workspaceId: string) => async ({ requestId, title, files }: { requestId: string; title: string; files: ReadonlyMap<string, Buffer> }) => {
+      assert.equal(title, 'Game 1');
+      assert.deepEqual([...files.keys()].sort(), ['assets/pixel.png', 'index.html']);
+      assert.deepEqual(files.get('assets/pixel.png'), Buffer.from([0, 255, 1]));
+      assert.equal(files.get('index.html')?.toString(), '<title>1</title>');
+      calls.push(requestId);
+      const scoped = JSON.stringify([workspaceId, requestId]);
+      if (!projects.has(scoped)) projects.set(scoped, { projectId: `project-${projects.size + 1}`, revision: 'rev-1' });
+      if (calls.length === 1) throw new Error('response lost');
+      return projects.get(scoped)!;
+    };
+    const writer = scopedWriter('first');
+    cloud.setShelfRemixWriter(writer);
+    await assert.rejects(cloud.remix('demo'), /templatePublicationId/);
+    await assert.rejects(cloud.remix('demo', { requestId: options.requestId }), /templatePublicationId/);
+    await assert.rejects(cloud.remix('demo', { templatePublicationId: a }), /stable requestId/);
+    assert.deepEqual(await readdir(cloud.root), []);
+    await assert.rejects(cloud.remix('demo', options), /response lost/);
+    assert.equal((await cloud.gallery(new URLSearchParams({ category: 'mine' }))).total, 0);
+    await assert.rejects(cloud.remix('demo', { ...options, style: 'pixel' }), { status: 409 });
+    const remounted = path.join(root, 'remounted-writer-workspace');
+    await rename(cloudRoot, remounted);
+    const peer = gameProjectsFor(remounted);
+    await assert.rejects(peer.remix('demo', options), { status: 503 });
+    peer.setShelfRemixWriter(writer);
+    const concurrent = new GameProjects(remounted);
+    const abandoned = path.join(peer.root, '.remix-stage-00000000-0000-4000-8000-000000000005');
+    await mkdir(abandoned);
+    await writeFile(path.join(abandoned, 'partial'), 'other worker');
+    const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    concurrent.setShelfRemixWriter(async input => {
+      await writer(input);
+      entered.resolve();
+      await resume.promise;
+      throw new Error('worker lost its reply after the other worker committed');
+    });
+    const pending = concurrent.remix('demo', options);
+    await entered.promise;
+    const activeStage = (await readdir(peer.root)).find(name => name.startsWith('.remix-stage-') && name !== path.basename(abandoned))!;
+    const timeout = setTimeout(() => resume.resolve(), 5000);
+    const result = await peer.remix('demo', options).then(async complete => {
+      assert.equal(await readFile(path.join(peer.root, activeStage, 'index.html'), 'utf8'), '<title>1</title>');
+      return complete;
+    }).finally(() => { clearTimeout(timeout); resume.resolve(); });
+    const retry = await pending;
+    assert.deepEqual(result, retry);
+    assert.equal(calls.length, 3);
+    assert.equal(new Set(calls).size, 1);
+    assert.equal(await readFile(path.join(abandoned, 'partial'), 'utf8'), 'other worker');
+    assert.ok(activeStage);
+    assert.deepEqual((await readdir(peer.root)).filter(name => name.startsWith('.remix-stage-')), [path.basename(abandoned)]);
+    assert.equal(projects.size, 1);
+    assert.equal(result.game.shelfProjectId, 'project-1');
+    assert.equal((await peer.get(result.game.id)).shelfRevision, 'rev-1');
+    await assert.rejects(peer.staticFile(result.game.id, 'index.html'), { status: 503 });
+    const reads: string[] = [];
+    peer.setShelfRemixWriter(writer, async (projectId, file) => {
+      assert.equal(projectId, 'project-1');
+      reads.push(file);
+      if (file === 'index.html') return Buffer.from('<title>Committed edit</title>');
+      if (file === 'assets/new.png') return Buffer.from([255, 1, 0]);
+      throw Object.assign(new Error('File deleted'), { status: 404 });
+    });
+    assert.equal((await peer.staticFile(result.game.id, 'index.html')).data.toString(), '<title>Committed edit</title>');
+    assert.deepEqual(await peer.staticFile(result.game.id, 'assets/new.png'), { data: Buffer.from([255, 1, 0]), mime: 'image/png' });
+    await assert.rejects(peer.staticFile(result.game.id, 'assets/pixel.png'), { status: 404 });
+    await assert.rejects(peer.staticFile(result.game.id, 'game.json'), { status: 404 });
+    await assert.rejects(peer.staticFile(result.game.id, '../index.html'), /Unsafe/);
+    await assert.rejects(peer.staticFile(result.game.id, 'publish/private.txt'), { status: 404 });
+    await assert.rejects(peer.staticFile(result.game.id, 'trailer/job.json'), { status: 404 });
+    const diagnostics = path.join(peer.root, result.game.id, 'assets/playtests');
+    await mkdir(diagnostics, { recursive: true });
+    await writeFile(path.join(diagnostics, 'shot.png'), Buffer.from([0, 1]));
+    assert.deepEqual((await peer.staticFile(result.game.id, 'assets/playtests/shot.png')).data, Buffer.from([0, 1]));
+    const forged = path.join(peer.root, 'forged');
+    await mkdir(forged);
+    await writeFile(path.join(forged, 'game.json'), await readFile(path.join(peer.root, result.game.id, 'game.json')));
+    await assert.rejects(peer.staticFile('forged', 'index.html'), { status: 409 });
+    assert.deepEqual(reads, ['index.html', 'assets/new.png', 'assets/pixel.png']);
+    await t.test('file detail, source reads and downloads use the owned Shelf project after edits', async () => {
+      const id = result.game.id;
+      await assert.rejects(peer.detail(id), { status: 503 });
+      await assert.rejects(peer.exportZip(id), { status: 503 });
+      await assert.rejects(peer.rename(id, 'New name'), { status: 409 });
+      await assert.rejects(peer.write(id, [{ path: 'index.html', content: 'local write' }]), { status: 409 });
+      await assert.rejects(peer.captureCover(id), { status: 409 });
+
+      const committed = new Map([
+        ['index.html', Buffer.from('<script src="js/new.js"></script>')], ['js/new.js', Buffer.from('start();')],
+        ['assets/new.png', Buffer.from([0, 255, 0])], ['design/brief.md', Buffer.from('notes')],
+        ['assets-raw/sketch.png', Buffer.from('source')], ['.env', Buffer.from('private')],
+        ['publish/private.txt', Buffer.from('private')], ['trailer/job.json', Buffer.from('{}')],
+        ['game.json', Buffer.from('{}')], ['assets/playtests/shot.png', Buffer.from('private')],
+      ]);
+      let head = 'rev-2', listCalls = 0;
+      const revisions: string[] = [];
+      peer.setShelfRemixWriter(writer, async (projectId, file, revision) => {
+        assert.equal(projectId, 'project-1');
+        if (revision) { revisions.push(revision); head = 'rev-3'; }
+        const bytes = committed.get(file);
+        if (!bytes) throw Object.assign(new Error('Deleted file'), { status: 404 });
+        return bytes;
+      }, async projectId => {
+        assert.equal(projectId, 'project-1');
+        listCalls++;
+        return { revision: head, files: [...committed].map(([path, bytes]) => ({ path, bytes: bytes.length })) };
+      });
+      const get = async (action: 'files' | 'export') => {
+        let response = Buffer.alloc(0);
+        await gameHttp({ method: 'GET', headers: {} } as any, {
+          writeHead(status: number) { assert.equal(status, 200); },
+          end(body: string | Buffer) { response = Buffer.from(body); },
+        } as any, new URL(`http://localhost/api/games/${id}/${action}`), remounted, async () => ({}));
+        return response;
+      };
+      const detail = JSON.parse((await get('files')).toString());
+      assert.deepEqual(detail.files.map((item: { path: string }) => item.path).sort(), ['assets-raw/sketch.png', 'assets/new.png', 'design/brief.md', 'index.html', 'js/new.js']);
+      assert.equal((await peer.read(id, 'js/new.js')).content, 'start();');
+      await assert.rejects(peer.read(id, 'deleted.js'), { status: 404 });
+      await assert.rejects(peer.read(id, 'publish/private.txt'), { status: 404 });
+      const archive = readProjectZip(await get('export'));
+      assert.deepEqual([...archive.keys()].sort(), ['PLAY-README.txt', 'Start-Mac.command', 'Start-Windows.bat', 'assets/new.png', 'index.html', 'js/new.js', 'serve.mjs']);
+      for (const name of ['assets/new.png', 'index.html', 'js/new.js']) assert.deepEqual(archive.get(name), committed.get(name));
+      assert.equal(listCalls, 2);
+      assert.deepEqual(revisions, ['rev-2', 'rev-2', 'rev-2']);
+
+      const listed = [{ path: 'index.html', bytes: 0 }];
+      let downloads = 0;
+      peer.setShelfRemixWriter(writer, async () => { downloads++; return Buffer.from('too many bytes'); }, async () => ({ revision: 'rev-3', files: listed }));
+      listed[0] = { path: '../outside.js', bytes: 1 };
+      await assert.rejects(peer.exportZip(id), /Invalid Shelf file entry/);
+      listed[0] = { path: 'index.html', bytes: 64 * 1024 * 1024 + 1 };
+      await assert.rejects(peer.exportZip(id), { status: 413 });
+      assert.equal(downloads, 0);
+      listed[0] = { path: 'index.html', bytes: 1 };
+      await assert.rejects(peer.exportZip(id), /size differs/);
+      peer.setShelfRemixWriter(writer);
+      await assert.rejects(peer.read(id, 'index.html'), { status: 503 });
+      assert.equal((await readFile(path.join(peer.root, id, 'index.html'), 'utf8')), '<title>1</title>');
+    });
+    assert.equal((await peer.get('demo')).shelfProjectId, undefined);
+    assert.equal((await peer.remix(result.game.id)).game.shelfProjectId, undefined);
+    assert.equal(calls.length, 3);
+
+    const other = new GameProjects(path.join(root, 'second-writer-workspace'));
+    other.setShelfRemixWriter(scopedWriter('second'));
+    const otherResult = await other.remix('demo', options);
+    assert.equal(otherResult.game.shelfProjectId, 'project-2');
+    assert.equal(calls[0], calls[3]);
+    other.setShelfRemixWriter(async () => ({ projectId: 'stub-project', revision: 'stub-revision' }));
+    await assert.rejects(other.remix('demo', { ...options, requestId: 'bad-receipt' }), { status: 502 });
+    assert.equal((await other.gallery(new URLSearchParams({ category: 'mine' }))).total, 1);
+  });
+  version = 2;
+  await syncPrismGameTemplates('dev', cache);
+  // The gallery serves the previous snapshot while revalidating in the background.
+  const now = Date.now();
+  const clock = t.mock.method(Date, 'now', () => now + 6 * 60_000);
+  await gallery();
+  clock.mock.restore();
+  for (let attempt = 0; (await getPrismGameRelease('dev', cache)).publicationId !== b; attempt++) {
+    assert.ok(attempt < 200, 'gallery refresh should observe release B');
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal((await gallery())?.templatePublicationId, b);
+  assert.equal((await service.detail('demo')).templatePublicationId, b);
+  const preview = async (url: URL) => {
+    let status = 0, body: Buffer | undefined, headers: Record<string, string> = {};
+    await gameHttp({ method: 'GET', headers: {} } as any, {
+      writeHead(code: number, values: Record<string, string>) { status = code; headers = values; },
+      end(value: Buffer | string = '') { body = Buffer.from(value); },
+    } as any, url, workspace, async () => ({}));
+    return { status, body, headers };
+  };
+  const entry = new URL(`http://localhost/motion-api/games/demo/play/index.html?templatePublicationId=${a}&audioBridge=1`);
+  const redirect = await preview(entry);
+  assert.equal(redirect.status, 302);
+  const published = new URL(redirect.headers.Location, entry);
+  assert.equal(published.pathname, `/motion-api/games/demo/play/.publication/${a}/index.html`);
+  assert.equal(published.searchParams.get('audioBridge'), '1');
+  assert.match((await preview(published)).body!.toString(), /<title>1<\/title>/);
+  const nested = new URL('assets/pixel.png', published);
+  assert.deepEqual((await preview(nested)).body, Buffer.from([0, 255, 1]));
+  assert.equal((await preview(new URL('game.json', published))).status, 404);
+  const pinned = await service.readRemixSource('demo', a);
+  assert.equal(pinned.game.title, 'Game 1');
+  assert.deepEqual([...pinned.files.keys()].sort(), ['assets/pixel.png', 'game.json', 'index.html']);
+  assert.deepEqual(pinned.files.get('assets/pixel.png'), Buffer.from([0, 255, 1]));
+  const old = await service.remix('demo', { templatePublicationId: a });
+  const active = await service.remix('demo');
+  assert.equal(old.game.title, 'Game 1');
+  assert.equal(active.game.title, 'Game 2');
+  assert.equal(active.game.remixOfPublicationId, b);
+  assert.equal((await service.read(old.game.id, 'index.html')).content, '<title>1</title>');
+  await service.write(old.game.id, [{ path: 'index.html', content: '<title>Independent</title>' }]);
+  assert.equal((await service.readRemixSource('demo', a)).files.get('index.html')?.toString(), '<title>1</title>');
+  assert.equal((await service.readRemixSource('demo', b)).files.get('index.html')?.toString(), '<title>2</title>');
+  await assert.rejects(service.remix('demo', { templatePublicationId: publicationId(9) }), /unavailable/);
+  await assert.rejects(service.remix('demo', { templatePublicationId: '../games' }), /Invalid templatePublicationId/);
+  await assert.rejects(service.readRemixSource(first.game.id, a), /unavailable/);
+  await assert.rejects(service.readRemixSource('school-tycoon-3d', a), /unavailable/);
+  const link = path.join(cache, 'dev', a, 'games', 'demo', 'linked.txt');
+  await symlink(path.join(service.root, old.game.id, 'index.html'), link);
+  await assert.rejects(service.remix('demo', { templatePublicationId: a, requestId: 'broken-source' }), /Symlink/);
+  await rm(link);
+  assert.equal((await readdir(service.root)).some(name => name.startsWith('.remix-stage-')), false);
+  version = 3;
+  visible = false;
+  await syncPrismGameTemplates('dev', cache);
+  await assert.rejects(service.remix('demo', { templatePublicationId: a }), /unavailable/);
+  assert.equal((await preview(nested)).status, 404);
+  assert.deepEqual(await new GameProjects(workspace).remix('demo', options), first);
+  assert.equal((await service.handoff(first.game.id)).agentInstruction, first.agentInstruction);
+  version = 4;
+  visible = true;
+  const expired = new Date(now - 2 * 60 * 60_000);
+  await utimes(path.join(cache, 'dev', a), expired, expired);
+  await syncPrismGameTemplates('dev', cache);
+  await assert.rejects(service.remix('demo', { templatePublicationId: a }), /unavailable/);
+  assert.equal((await service.read(first.game.id, 'index.html')).content, '<title>1</title>');
 });
 
 test('a cold catalog outage preserves games in the workspace', async t => {

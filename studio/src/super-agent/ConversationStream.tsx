@@ -54,6 +54,8 @@ import {
   composeBrief,
   coverUrl,
   gameApi,
+  gameRemixIntent,
+  isPlayableRemixDraft,
   genreLabels,
   genrePlaceholders,
   rememberInstruction,
@@ -483,6 +485,7 @@ export function ConversationStream({
   modeOptionsRef.current = modeOptions;
   const layoutBeforeAdRef = useRef<ModeComposerOptions['gameOrientation'] | undefined>(undefined);
   const gameExampleDraftRef = useRef<string | null>(null);
+  const selectedRemix = useRef<ReturnType<typeof gameRemixIntent> | null>(null);
   const [templateRevision, setTemplateRevision] = useState(0);
   const updateModeOptions = useCallback((patch: Partial<ModeComposerOptions>) => {
     const current = modeOptionsRef.current;
@@ -545,7 +548,7 @@ export function ConversationStream({
     pendingHiddenInstructionsRef.current = draftSeed.hiddenInstructions?.trim() || undefined;
     pendingContextTagsRef.current = draftSeed.contextTags?.length ? draftSeed.contextTags : undefined;
     if (draftSeed.mode && !chat?.messages.length) {
-      enterMode(draftSeed.mode, draftSeed.designModule);
+      enterMode(draftSeed.mode, draftSeed.designModule, { gameTemplate: null });
     } else if (!draftSeed.mode) {
       setActiveModeId(null);
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
@@ -609,6 +612,7 @@ export function ConversationStream({
     if (picked.multiplayer) return;
     if (!chat?.messages.length) {
       setActiveModeId('game');
+      selectedRemix.current = gameRemixIntent(picked);
       updateModeOptions({ gameTemplate: picked });
     }
     setGameExampleDraft(getGameRemixPrompt(picked));
@@ -1160,8 +1164,11 @@ export function ConversationStream({
                 ...(activeModeOptions.gameOrientation ? { orientation: activeModeOptions.gameOrientation } : {}),
               }
             : undefined;
+          if (selectedTemplate && !selectedTemplate.external && selectedRemix.current?.game !== selectedTemplate) {
+            selectedRemix.current = gameRemixIntent(selectedTemplate);
+          }
           const created = selectedTemplate && !selectedTemplate.external
-            ? await gameApi.remix(selectedTemplate.id, localRemixOverrides)
+            ? await selectedRemix.current!.copy(localRemixOverrides)
             : await gameApi.create(
                 selectedTemplate?.external
                   ? {
@@ -1188,7 +1195,7 @@ export function ConversationStream({
               );
           rememberInstruction(created.game.id, created.agentInstruction);
           const displayTitle = localizedGameTitle(created.game, locale);
-          const ready = created.game.status === 'ready' || created.game.status === 'published';
+          const ready = created.game.status === 'ready' || created.game.status === 'published' || isPlayableRemixDraft(created.game);
           const userVisiblePrompt = snapText.trim()
             || (selectedTemplate
               ? t('Remix · {title}', { title: localizedGameTitle(selectedTemplate, locale) })
@@ -1271,9 +1278,13 @@ export function ConversationStream({
             restoreComposerDraft(draftSnapshot);
           }
           return;
-        } catch {
+        } catch (error) {
           if (gameScaffoldSent) {
             restoreComposerDraft(draftSnapshot);
+            return;
+          }
+          if (selectedTemplate?.templatePublicationId) {
+            onError(error instanceof Error ? error.message : t('Could not remix template'));
             return;
           }
           // Fall back to prompt prefix when offline or local game service is unavailable.
@@ -1539,6 +1550,7 @@ export function ConversationStream({
     updateModeOptions(patch);
     if (!hasGameLanding) return;
     if (patch.gameTemplate !== undefined) {
+      selectedRemix.current = patch.gameTemplate ? gameRemixIntent(patch.gameTemplate) : null;
       setGameExampleDraft(patch.gameTemplate ? getGameRemixPrompt(patch.gameTemplate) : '');
     } else if (!hasRemix && patch.gameGenre !== undefined) {
       setGameExampleDraft(patch.gameGenre ? t(genrePlaceholders[patch.gameGenre]) : '');

@@ -7,12 +7,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createCloudBridge, CloudBridgeConfigError, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
+import { configuredRemixShelf, shelfRemixFileList, shelfRemixWriter } from '../gateway/cloud/shelf-remix.ts';
 
 const PUBLIC_ORIGIN = 'https://app.example.test';
 const WORKSPACE_A = '00000000-0000-4000-8000-00000000000a';
 const WORKSPACE_B = '00000000-0000-4000-8000-00000000000b';
 
 describe('cloud bridge environment', () => {
+  it('requires explicit Shelf configuration and a real creation receipt', async () => {
+    assert.equal(configuredRemixShelf({}), undefined);
+    assert.throws(() => configuredRemixShelf({ APP_SHELF_URL: 'http://127.0.0.1' }), /service token/);
+    const writer = shelfRemixWriter({ createProject: async () => ({ projectId: 'stub-test', revision: '0' }) }, WORKSPACE_A);
+    await assert.rejects(writer({ requestId: 'retry', title: 'Game', files: new Map() }), /persisted project/);
+  });
+
+  it('rejects a changing Shelf revision across directory pages', async () => {
+    const list = shelfRemixFileList({ list: async ({ cursor }) => cursor
+      ? { revision: '2', entries: [] } : { revision: '1', entries: [], nextCursor: 'next' } });
+    await assert.rejects(list('project'), { status: 409 });
+  });
   it('requires a data directory', () => {
     assert.throws(() => prepareCloudEnvironment({ dataDir: ' ', publicOrigin: PUBLIC_ORIGIN }, {}), CloudBridgeConfigError);
   });

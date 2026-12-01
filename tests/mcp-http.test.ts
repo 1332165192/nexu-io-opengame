@@ -7,6 +7,7 @@ import { handler, startServer } from '../server.ts';
 import { pluginRoot } from '../hyperframes.ts';
 import { mcpHttpFor } from '../gateway/mcp-http.ts';
 import { gameProjectsFor } from '../game-projects.ts';
+import { normalizeToolInput, validateInput } from '../shared/phase1-tools.ts';
 import { MCP_HTTP_PATH, MCP_STATUS_API, MCP_TOKENS_API } from '../shared/mcp-http.ts';
 import { fixture } from './fixtures.ts';
 import { superAgentConversations } from '../gateway/super-agent.ts';
@@ -332,6 +333,18 @@ test('strict MCP 2026-07-28 HTTP clients discover, read and call without a sessi
     assert.ok(listed.some((tool: { name: string }) => tool.name === 'openmotion_show_template_recommendations'));
     const plain = (await (await request('tools/list')).json()).result.tools;
     assert.ok(plain.some((tool: { name: string }) => tool.name === 'openmotion_game_get'));
+    const create = plain.find((tool: { name: string }) => tool.name === 'openmotion_game_create');
+    assert.equal(create.inputSchema.type, 'object');
+    assert.equal(create.annotations.readOnlyHint, false);
+    const remix = { action: 'remix', templateId: 'demo', templatePublicationId: '00000000-0000-4000-8000-000000000001', requestId: 'retry-1' };
+    const validate = (value: unknown) => validateInput(create.inputSchema, normalizeToolInput(create.inputSchema, value));
+    validate({ prompt: 'New game', multiplayer: false, genre: null });
+    validate(remix);
+    for (const invalid of [{ ...remix, prompt: 'New game' }, { ...remix, multiplayer: true }, { ...remix, requestId: '' },
+      { ...remix, templateId: '../demo' }, { ...remix, templatePublicationId: 'latest' }, { action: 'remix', templateId: 'demo' },
+      { ...remix, workspaceId: 'other' }, { ...remix, action: 'copy' }]) assert.throws(() => validate(invalid));
+    const remixDenied = await request('tools/call', { name: create.name, arguments: remix });
+    assert.equal((await remixDenied.json()).error.code, -32003);
     assert.ok(!plain.some((tool: { name: string }) => tool.name === 'openmotion_show_template_recommendations'));
     const workflow = await request('resources/read', { uri: 'openmotion://workflow/game/start' });
     assert.ok((await workflow.json()).result.contents[0].text.includes('openmotion_game'));
