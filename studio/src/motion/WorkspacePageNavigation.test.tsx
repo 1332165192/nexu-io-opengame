@@ -2038,7 +2038,7 @@ it('opens the matching skill, camera draft and workflow from Claude examples', a
     }
     await traverse(-1);
   }
-  await click('Connect via MCP');
+  await click('Connect OpenDesign MCP');
   expect(page()).toMatchObject({ settings: 'mcp', client: 'claude' });
   expect(page().mcpExample).toBeFalsy();
 });
