@@ -283,10 +283,10 @@ function FeaturedStudios({ onOpenGame, onSkill, onNavigate, onChooseStudio }: {
   const { t, locale } = useI18n();
   const cards = {
     game: featuredGames.map(game => <StoryCard key={game.id}
-      title={localizedGameTitle(game, locale)} poster={coverUrl(game) ?? ''} label={t(genreLabels[game.genre])} coverCaption tryGame
+      title={localizedGameTitle(game, locale)} poster={coverUrl(game) ?? ''} labels={[t(genreLabels[game.genre])]} coverCaption tryGame
       onClick={() => onOpenGame(game.id)} />),
     motion: featuredMotion.map(skill => <StoryCard key={skill.id}
-      title={skill.title} poster={skill.cover?.poster ?? ''} label={t(skill.category)} coverCaption onClick={() => {
+      title={skill.title} poster={skill.cover?.poster ?? ''} labels={[t(skill.category)]} coverCaption onClick={() => {
         track('explore_collection', 'open_skill', { skill: skill.id, collection: 'featured_studios' });
         onSkill(skill.id);
       }} />),
@@ -294,7 +294,7 @@ function FeaturedStudios({ onOpenGame, onSkill, onNavigate, onChooseStudio }: {
       const target = mediaEditorDestination(scene);
       const example = sceneExamples[scene][0];
       return <StoryCard key={scene} title={example.title} poster={example.poster} position={example.posterPosition}
-        credit={example.credit} creditUrl={example.creditUrl} label={t(target.scene.label)} coverCaption onClick={() => {
+        credit={example.credit} creditUrl={example.creditUrl} labels={[t(target.scene.label)]} coverCaption onClick={() => {
           track('explore_collection', 'open_scene', { ...destinationTarget(target), collection: 'featured_studios' });
           onNavigate(target, t(example.prompt));
         }} />;

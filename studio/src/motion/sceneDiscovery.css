@@ -495,6 +495,21 @@
   line-height: var(--motion-leading-tight);
 }
 .om-story-rank[data-rank="1"] { background: var(--motion-game-hero-coin); }
+@media (prefers-reduced-motion: no-preference) {
+  .om-story-rank[data-rank="1"][data-shine]::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 22%, color-mix(in srgb, var(--motion-overlay-ink) 76%, transparent) 50%, transparent 78%);
+    animation: om-story-rank-shine calc(var(--motion-duration-slow) * 2) linear both;
+  }
+  @keyframes om-story-rank-shine {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+  }
+}
 .om-story-rank-label { display: grid; justify-items: center; gap: var(--motion-space-2); line-height: 1; }
 .om-story-rank-label > span { font-size: var(--motion-text-heading); }
 .om-story-item { min-width: 0; contain: layout style; }
@@ -529,7 +544,9 @@
   pointer-events: none;
   filter: var(--motion-glass-backdrop);
   scale: 1.06;
-  mask-image: linear-gradient(180deg, transparent 43%, color-mix(in srgb, currentColor 10%, transparent) 58%, color-mix(in srgb, currentColor 67%, transparent) 76%, currentColor 92%);
+  mask-image: linear-gradient(180deg, transparent 43%,
+    color-mix(in srgb, currentColor 28%, transparent) 60%,
+    color-mix(in srgb, currentColor 78%, transparent) 76%, currentColor 88%);
 }
 .om-story-card .om-gallery-poster[data-loaded="false"] + .om-story-cover-blur { visibility: hidden; }
 .om-story-cover-caption::after {

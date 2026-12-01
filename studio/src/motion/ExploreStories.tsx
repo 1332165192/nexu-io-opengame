@@ -104,7 +104,7 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
           {!gamesByTab[tab.id].length && <p className="om-muted">{t('No games yet')}</p>}
           <ExploreGridPreview className="om-explore-cover-preview" onViewAll={() => onOpenGame(undefined, 'templates')}
             cards={gamesByTab[tab.id].map((game, index) => (
-              <StoryCard key={game.id} title={localizedGameTitle(game, locale)} label={t(genreLabels[game.genre])}
+              <StoryCard key={game.id} title={localizedGameTitle(game, locale)} labels={[t(genreLabels[game.genre])]}
                 featureLabel={!game.multiplayer && isReadyBuiltInTemplate(game) ? '1-Click Remix' : undefined}
                 poster={coverUrl(game) ?? genreCovers[game.genre] ?? ''} rank={index < 3 ? index + 1 : undefined} coverCaption tryGame
                 onClick={() => onOpenGame(game.id)} />
@@ -121,7 +121,7 @@ export const ClaudeStories = memo(function ClaudeStories({ onClaude }: Pick<Stor
   return <ModelFeature heading="explore-claude" title="Claude Fable 5.2" tone="agent"
     description={t('Choose Fable in Claude Code to plan shots, work with your media models and build an editable film through MCP.')}
     action={<Button type="button" variant="primary" className="om-button" data-primary onClick={() => onClaude()}><RemixIcon name="plug-line" size={16} />{t('Connect Claude Code')}</Button>}>
-    <StoryCard title={animeOpeningScenario.title} label="GPT Image 2.6 → Seedance 2.5" poster={floatingCity.poster} credit={floatingCity.credit} creditUrl={floatingCity.creditUrl} description={animeOpeningScenario.description} coverCaption onClick={() => onClaude(animeOpeningScenario.id)} />
-    <StoryCard title={film.title} label={'Claude Code · ' + t('Motion Studio')} poster={launch} description={film.description} coverCaption onClick={() => onClaude(film.id)} />
+    <StoryCard title={animeOpeningScenario.title} labels={['GPT Image 2.6', 'Seedance 2.5']} poster={floatingCity.poster} credit={floatingCity.credit} creditUrl={floatingCity.creditUrl} description={animeOpeningScenario.description} coverCaption onClick={() => onClaude(animeOpeningScenario.id)} />
+    <StoryCard title={film.title} labels={['Claude Code', t('Motion Studio')]} poster={launch} description={film.description} coverCaption onClick={() => onClaude(film.id)} />
   </ModelFeature>;
 });

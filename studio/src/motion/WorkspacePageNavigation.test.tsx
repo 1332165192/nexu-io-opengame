@@ -1470,6 +1470,9 @@ it('recovers community templates and opens the library from the bottom of the Co
     expect(card.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
     expect(card.querySelector(':scope > strong')).toBeNull();
   }
+  expect([...sections[3].querySelectorAll('.om-story-card')].map(card =>
+    [...card.querySelectorAll('.om-story-cover-labels .om-feed-card-label')].map(tag => tag.textContent),
+  )).toEqual([['GPT Image 2.6', 'Seedance 2.5'], ['Claude Code', 'Motion Studio']]);
   for (const id of ['explore-seedance', 'explore-gpt-image']) {
     const heading = container.querySelector(`#${id}`)!;
     expect(heading.previousElementSibling).toBeNull();
