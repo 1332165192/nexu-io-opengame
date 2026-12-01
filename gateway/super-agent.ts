@@ -2380,7 +2380,8 @@ export class SuperAgentConversations {
       chat.lastTurnUsage = undefined;
       chat.turnActivity = {
         phase: 'connecting',
-        label: activeAgentDef?.label || chat.engine,
+        // Cloud turns run on Pilot: name the model, not a local Agent (OPEND-5964).
+        label: chat.engine === PILOT_AGENT_ID ? (chat.model?.slice(chat.model.indexOf('/') + 1) || chat.engine) : activeAgentDef?.label || chat.engine,
         startedAt,
         updatedAt: startedAt,
       };

@@ -673,7 +673,8 @@ test('HTTP /motion-api/super-agent/* routes serve resources, CRUD chats, SSE ini
   });
   assert.equal(previewAnnotRes.status, 200);
   const previewAnnotBody = await previewAnnotRes.json();
-  assert.ok(previewAnnotBody.screenshotUrl.startsWith('/motion-api/super-agent/preview-annotations/preview-http-1/'));
+  // Saved screenshots use the platform-neutral prefix; old /motion-api links keep working (OPEND-5964).
+  assert.ok(previewAnnotBody.screenshotUrl.startsWith('/cloud-api/super-agent/preview-annotations/preview-http-1/'));
   const previewAnnotGet = await browserReq(previewAnnotBody.screenshotUrl);
   assert.equal(previewAnnotGet.status, 200);
   assert.equal(previewAnnotGet.headers.get('content-type'), 'image/png');

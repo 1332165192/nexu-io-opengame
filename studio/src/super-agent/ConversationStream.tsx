@@ -637,6 +637,12 @@ export function ConversationStream({
     [effectiveAgents, runtimeOnline],
   );
   const activeAgent = effectiveAgents.find(item => item.id === selection.engine) ?? effectiveAgents[0];
+  // In the cloud there is one Agent, so the model is what tells conversations apart (OPEND-5964).
+  const agentLabelFor = (engine: string, model?: string): string => {
+    const agent = effectiveAgents.find(item => item.id === engine);
+    if (activeRuntime?.id === PILOT_RUNTIME_ID && model) return agent?.models.find(item => item.id === model)?.label ?? model;
+    return agent?.label ?? engine;
+  };
   const [queueCollapsed, setQueueCollapsed] = useState(false);
   const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
   const pendingApprovals = chat?.approvals ?? [];
@@ -1832,7 +1838,7 @@ export function ConversationStream({
               messages: [...chat.messages, optimisticMessage],
               turnActivity: chat.turnActivity ?? {
                 phase: 'connecting',
-                label: activeAgent?.label ?? chat.engine,
+                label: agentLabelFor(chat.engine, selection.model !== 'default' ? selection.model : chat.model),
                 startedAt: pendingSubmission!.startedAt,
                 updatedAt: pendingSubmission!.startedAt,
               },
@@ -1897,7 +1903,7 @@ export function ConversationStream({
             sending={sending || scaffoldingGame || Boolean(pendingSubmission)}
             hideApprovals
             continueDisabled={sending || scaffoldingGame || busy || hasPendingApproval || runnableEngines.length === 0}
-            engineLabel={effectiveAgents.find(a => a.id === displayChat.engine)?.label ?? displayChat.engine}
+            engineLabel={agentLabelFor(displayChat.engine, displayChat.model)}
             activeViewerArtifactId={activeViewerArtifactId}
             onOpenArtifactId={onOpenArtifactId}
             onOpenChangedFile={onOpenChangedFile}

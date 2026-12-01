@@ -358,7 +358,9 @@ export function AgentModelPicker({
           title={
             modelLocked
               ? t('Start a new conversation to use another model')
-              : activeReasoningMatched
+              : cloud
+                ? triggerPrimaryLabel
+                : activeReasoningMatched
               ? `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel} · ${formatReasoningLabel(activeReasoningMatched, t)}`
               : `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel}`
           }
