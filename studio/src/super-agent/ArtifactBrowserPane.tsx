@@ -1078,6 +1078,10 @@ export interface GameFeedPaneBridge {
   onGameUpdated?: (game: GameCard) => void;
 }
 
+function matchCurrentFeedGame(artifact: SuperAgentArtifact, game?: GameCard | null) {
+  return game && (game.id === artifact.projectId || artifact.id === `game:${game.id}`) ? game : null;
+}
+
 function GameProjectArtifactView({
   artifact,
   bundledMatch,
@@ -1107,6 +1111,8 @@ function GameProjectArtifactView({
   onFeedReplay,
   onFeedRemix,
   onFeedShare,
+  feedShareControl,
+  onFeedOpenExternal,
   onFeedSignIn,
   audioMuted = false,
   audioVolume = 1,
@@ -1149,6 +1155,8 @@ function GameProjectArtifactView({
   onFeedReplay?: () => void;
   onFeedRemix?: () => void;
   onFeedShare?: () => void;
+  feedShareControl?: ReactNode;
+  onFeedOpenExternal?: () => void;
   onFeedSignIn?: () => void;
   audioMuted?: boolean;
   audioVolume?: number;
@@ -1502,14 +1510,8 @@ function GameProjectArtifactView({
     return () => window.removeEventListener('message', onMessage);
   }, [effectiveMode, isExternalGame, bridge.iframeRef, syncAudioState]);
 
-  const resolvedFeedGame =
-    (gameFeed?.currentGame && (gameFeed.currentGame.id === projectId || artifact.id === `game:${gameFeed.currentGame.id}`)
-      ? gameFeed.currentGame
-      : null)
-    ?? gameMeta
-    ?? bundledMatch
-    ?? communityMatch
-    ?? null;
+  const resolvedFeedGame = matchCurrentFeedGame(artifact, gameFeed?.currentGame)
+    ?? gameMeta ?? bundledMatch ?? communityMatch ?? null;
   const detailReportedIdRef = useRef<string | null>(null);
   const playReportedKeyRef = useRef<string | null>(null);
 
@@ -1678,6 +1680,8 @@ function GameProjectArtifactView({
           onFeedRemix();
         }) : undefined}
         onShare={onFeedShare}
+        shareControl={feedShareControl}
+        onOpenExternal={onFeedOpenExternal}
         isSignedIn={feedSignedIn}
         onSignIn={onFeedSignIn}
         onGameUpdated={gameFeed.onGameUpdated}
@@ -3010,6 +3014,12 @@ export function ArtifactBrowserPane({
     ? communityGames.find(game => `game:${game.id}` === activeArtifact.id)
     : undefined;
   const sourceCredit = communityMatch?.external;
+  const hasTrialActionRail = Boolean(
+    activeArtifact && isGameTrial && gameFeed
+    && (activeGameProjectId || activeArtifact.url)
+    && (!sourceCredit || sourceCredit.embeddable)
+    && (matchCurrentFeedGame(activeArtifact, gameFeed.currentGame) || bundledMatch || communityMatch || (activeGameProjectId && gameMeta)),
+  );
   const externalHref = activeArtifact
     ? activeArtifact.kind === 'design-project' && activeArtifact.projectId
       ? designRoutes.raw(activeArtifact.projectId, activeArtifact.entry || 'index.html')
@@ -3021,6 +3031,7 @@ export function ArtifactBrowserPane({
           ? (webState?.url || activeArtifact.url)
           : undefined
     : undefined;
+  const browserMenuExternalHref = hasTrialActionRail ? undefined : externalHref;
 
   const resolvedMediaUrl = activeArtifact && isMediaArtifact(activeArtifact.kind)
     ? (activeArtifact.url || (activeArtifact.assetId && activeArtifact.versionId ? assetMediaUrl(activeArtifact.assetId, activeArtifact.versionId) : undefined))
@@ -3247,7 +3258,7 @@ export function ArtifactBrowserPane({
     </Tooltip>
   ) : null;
 
-  const remixButtonNode = toolbarGameAction && activeArtifact ? (
+  const remixButtonNode = !hasTrialActionRail && toolbarGameAction && activeArtifact ? (
     <Tooltip label={t('Remix')}>
       <Button
         variant="plain"
@@ -3333,7 +3344,9 @@ export function ArtifactBrowserPane({
       embedUrl={gameCloudTarget?.embedUrl}
       filePath={activeArtifact.kind === 'game-project' ? gameCloudTarget?.filePath : activeArtifact.entry}
       title={activeArtifact.title}
-      triggerClassName="om-sa-share-trigger"
+      triggerClassName={hasTrialActionRail ? 'om-gf-action-btn' : 'om-sa-share-trigger'}
+      iconOnly={hasTrialActionRail}
+      side={hasTrialActionRail ? 'left' : undefined}
       autoOpen={pendingDeployArtifactId === activeArtifact.id || localShareAutoOpenArtifactId === activeArtifact.id}
       onAutoOpenConsumed={handleConsumeShareAutoOpen}
       revisionKey={activeArtifact.revision ?? String(activeArtifact.updatedAt)}
@@ -3356,7 +3369,7 @@ export function ArtifactBrowserPane({
       && pendingDeployArtifactId !== activeArtifact?.id && localShareAutoOpenArtifactId !== activeArtifact?.id
       && sharePanelOpenArtifactId !== activeArtifact?.id,
   });
-  const sharePopoverNode = sharePopoverCore ? (
+  const sharePopoverNode = !hasTrialActionRail && sharePopoverCore ? (
     <GameShareGuide gameId={activeArtifact?.kind === 'game-project' ? activeGameProjectId ?? null : null} eligible={shareGuideEligible}>
       {sharePopoverCore}
     </GameShareGuide>
@@ -3530,7 +3543,7 @@ export function ArtifactBrowserPane({
           </Button>
         )}
 
-        {externalHref && (
+        {browserMenuExternalHref && (
           <Button
             variant="plain"
             type="button"
@@ -3538,7 +3551,7 @@ export function ArtifactBrowserPane({
             className="om-sa-browser-menu-item"
             onClick={() => {
               setBrowserMenuOpen(false);
-              window.open(externalHref, '_blank', 'noopener,noreferrer');
+              window.open(browserMenuExternalHref, '_blank', 'noopener,noreferrer');
             }}
           >
             <RemixIcon name="external-link-line" size={14} />
@@ -3575,13 +3588,13 @@ export function ArtifactBrowserPane({
 
         {activeArtifact.kind !== 'web' && (
           <>
-            {(supportsAnnotate || externalHref || sourceCredit || downloadHref)
+            {(supportsAnnotate || browserMenuExternalHref || sourceCredit || downloadHref)
               // Games only have "Open in Game Studio" below; skip the separator when it is absent.
               && (activeArtifact.kind !== 'game-project' || Boolean(activeArtifact.projectId && onOpenInGameStudio)) && (
               <div role="separator" />
             )}
 
-            {/* Games: templates use the toolbar Remix button; the user's own games need no Attach entry. */}
+            {/* Game templates already have a Remix action in the viewer. */}
             {(isMediaArtifact(activeArtifact.kind) || ['design-project', 'motion-project', 'brand-kit'].includes(activeArtifact.kind)) && (
               <Button
                 variant="plain"
@@ -3972,7 +3985,7 @@ export function ArtifactBrowserPane({
           consoleNode={consoleButtonNode}
           extraToolsNode={motionToolsNode}
           gameBuildStatusNode={gameBuildStatusNode}
-          browserMenuNode={browserMenuPopoverNode}
+          browserMenuNode={hasTrialActionRail ? null : browserMenuPopoverNode}
           remixNode={remixButtonNode}
           shareNode={sharePopoverNode}
           publishNode={publishTriggerNode}
@@ -4313,7 +4326,7 @@ export function ArtifactBrowserPane({
               {gameBuildStatusNode}
               {motionToolsNode}
 
-              {canCloudShare && (hasModeSwitch || showViewportMenu || Boolean(remixButtonNode) || (activeArtifact?.kind === 'motion-project' && Boolean(activeArtifact.projectId))) && (
+              {sharePopoverNode && (hasModeSwitch || showViewportMenu || Boolean(remixButtonNode) || (activeArtifact?.kind === 'motion-project' && Boolean(activeArtifact.projectId))) && (
                 <span className="om-sa-toolbar-divider" aria-hidden="true" />
               )}
 
@@ -4646,19 +4659,16 @@ export function ArtifactBrowserPane({
             canRemixFeed={Boolean(toolbarGameAction)}
             onFeedReplay={() => setReloadKey(k => k + 1)}
             onFeedRemix={toolbarGameAction ? () => toolbarGameAction(activeArtifact) : undefined}
-            onFeedShare={() => {
-              const shareBtn = viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger');
-              if (shareBtn) {
-                shareBtn.click();
-                return;
-              }
-              if (externalHref) {
-                const targetUrl = new URL(externalHref, location.href).href;
-                void navigator.clipboard?.writeText(targetUrl).then(() => {
-                  onNotify?.(t('Copied to clipboard'), 'info');
-                }).catch(() => {});
-              }
-            }}
+            feedShareControl={hasTrialActionRail ? sharePopoverCore : undefined}
+            onFeedShare={!sharePopoverCore && externalHref ? () => {
+              const targetUrl = new URL(externalHref, location.href).href;
+              void navigator.clipboard?.writeText(targetUrl).then(() => {
+                onNotify?.(t('Copied to clipboard'), 'info');
+              }).catch(() => {});
+            } : undefined}
+            onFeedOpenExternal={hasTrialActionRail && externalHref
+              ? () => window.open(externalHref, '_blank', 'noopener,noreferrer')
+              : undefined}
             onFeedSignIn={onOpenAccountSettings}
             audioMuted={gameAudioMuted}
             audioVolume={gameAudioVolume}

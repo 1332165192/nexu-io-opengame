@@ -195,6 +195,8 @@ export interface GameFeedStageProps {
   /** Remix this game; `area` attributes the click (the rail is `game_detail`). */
   onRemix?: (area?: 'game_detail' | 'game_news') => void;
   onShare?: () => void;
+  shareControl?: ReactNode;
+  onOpenExternal?: () => void;
   isSignedIn?: boolean;
   onSignIn?: () => void;
   onGameUpdated?: (game: GameCard) => void;
@@ -225,6 +227,8 @@ export function GameFeedStage({
   onReplay,
   onRemix,
   onShare,
+  shareControl,
+  onOpenExternal,
   isSignedIn: isSignedInProp,
   onSignIn,
   onGameUpdated,
@@ -1064,6 +1068,7 @@ export function GameFeedStage({
 
       <aside
         className="om-gf-rail"
+        data-share-popover={Boolean(shareControl) || undefined}
         aria-label={t('Game feed controls')}
         onPointerDown={onSwipePointerDown}
         onPointerMove={onSwipePointerMove}
@@ -1163,17 +1168,19 @@ export function GameFeedStage({
             </div>
           )}
 
-          {onShare && (
+          {(shareControl || onShare) && (
             <div className="om-gf-rail-item" data-action="share">
-              <Tooltip label={t('Share')} side="left">
-                <IconButton
-                  variant="plain"
-                  className="om-gf-action-btn"
-                  aria-label={t('Share')}
-                  onClick={onShare}
-                  icon={<RemixIcon name="share-forward-line" size={17} />}
-                />
-              </Tooltip>
+              {shareControl ?? (
+                <Tooltip label={t('Share')} side="left">
+                  <IconButton
+                    variant="plain"
+                    className="om-gf-action-btn"
+                    aria-label={t('Share')}
+                    onClick={onShare}
+                    icon={<RemixIcon name="share-forward-line" size={17} />}
+                  />
+                </Tooltip>
+              )}
               <span className="om-gf-rail-label">{t('Share')}</span>
             </div>
           )}
@@ -1279,7 +1286,23 @@ export function GameFeedStage({
                   <span>{t(isFullscreen ? 'Exit full screen' : 'Full screen')}</span>
                 </Button>
 
-                {onShare && (
+                {onOpenExternal && (
+                  <Button
+                    variant="plain"
+                    type="button"
+                    role="menuitem"
+                    className="om-gf-menu-item"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onOpenExternal();
+                    }}
+                  >
+                    <RemixIcon name="external-link-line" size={15} />
+                    <span>{t('Open external')}</span>
+                  </Button>
+                )}
+
+                {onShare && !shareControl && (
                   <Button
                     variant="plain"
                     type="button"

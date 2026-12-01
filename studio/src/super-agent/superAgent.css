@@ -4676,24 +4676,29 @@
   flex-shrink: 0;
 }
 
-/* Align topbar window-actions divider pixel-for-pixel with the desktop right game feed rail */
 .om-sa-viewer:has(.om-gf-rail) {
   --om-gf-rail-width: 68px;
 }
 
+.om-sa-viewer:has(.om-gf-rail) .om-sa-game-studio-bar {
+  grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(min-content, 1fr);
+}
+
+/* Center the preview controls over the game, with the window controls over the action rail. */
 @container sa-viewer (min-width: 520px) {
   .om-sa-viewer:has(.om-gf-rail) .om-sa-game-studio-bar {
-    padding-right: 0;
+    grid-template-columns: minmax(min-content, 1fr) minmax(0, auto) minmax(0, 1fr) var(--om-gf-rail-width);
+    column-gap: 0;
+    padding-inline: 0;
   }
 
-  .om-sa-viewer:has(.om-gf-rail) .om-sa-game-studio-actions > .om-sa-toolbar-divider {
-    margin: 0 0 0 2px;
+  .om-sa-viewer:has(.om-gf-rail) .om-sa-game-studio-tabs {
+    margin-inline: var(--motion-space-10) var(--motion-space-4);
   }
 
-  .om-sa-viewer:has(.om-gf-rail) .om-sa-game-studio-actions .om-sa-viewer-win-actions {
-    width: calc(var(--om-gf-rail-width, 68px) - 1px);
-    justify-content: center;
-    margin-left: -4px;
+  .om-sa-viewer:has(.om-gf-rail) .om-sa-game-studio-actions {
+    grid-column: 4;
+    justify-self: center;
   }
 }
 
@@ -7602,7 +7607,7 @@
     padding: 0 7px;
   }
 
-  .om-sa-game-browser-bar .om-sa-surprise-tab-btn {
+  .om-sa-viewer:not(:has(.om-gf-rail)) .om-sa-game-browser-bar .om-sa-surprise-tab-btn {
     display: none;
   }
 

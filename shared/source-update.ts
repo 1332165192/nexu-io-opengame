@@ -584,6 +584,16 @@ function resolveNpmCommand(env: NodeJS.ProcessEnv): { command: string; prefixArg
   return { command: process.platform === 'win32' ? 'npm.cmd' : 'npm', prefixArgs: [] };
 }
 
+function npmExecutionEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const pathKey = process.platform === 'win32'
+    ? Object.keys(env).sort().find(key => key.toLowerCase() === 'path') ?? 'Path'
+    : 'PATH';
+  // npm lifecycle scripts can invoke npm and node even when the CLI itself was launched by absolute path.
+  const inheritedPath = env[pathKey] ?? (process.platform === 'win32' ? process.env.PATH : '/usr/bin:/bin');
+  const searchPath = [path.dirname(process.execPath), inheritedPath].filter(Boolean).join(path.delimiter);
+  return { ...env, [pathKey]: searchPath };
+}
+
 const DEFAULT_NPM_REGISTRY = 'https://registry.npmjs.org';
 
 function normalizeRegistryUrl(value: string | undefined): string | null {
@@ -615,8 +625,9 @@ async function readConfiguredNpmRegistry(
 async function runNpmCiWithFallback(
   exec: ExecRunner,
   repoRoot: string,
-  env: NodeJS.ProcessEnv,
+  baseEnv: NodeJS.ProcessEnv,
 ): Promise<void> {
+  const env = npmExecutionEnv(baseEnv);
   const { command, prefixArgs } = resolveNpmCommand(env);
   const args = [...prefixArgs, 'ci', '--include=dev', '--no-audit', '--no-fund'];
   const configuredRegistry = await readConfiguredNpmRegistry(exec, repoRoot, env);
@@ -648,7 +659,7 @@ async function runStudioBuild(
   const { command, prefixArgs } = resolveNpmCommand(env);
   await exec(command, [...prefixArgs, 'run', 'build:studio'], {
     cwd: repoRoot,
-    env,
+    env: npmExecutionEnv(env),
     timeout: 180_000,
   });
 }
