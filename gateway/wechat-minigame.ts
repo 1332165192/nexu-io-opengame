@@ -235,6 +235,27 @@ type Options = {
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
 };
+/** WeChat Mini Game package limits: the main package is capped at 4 MB, all packages together at 30 MB. */
+export const WECHAT_MAIN_PACKAGE_LIMIT_BYTES = 4 * 1024 * 1024;
+export const WECHAT_TOTAL_PACKAGE_LIMIT_BYTES = 30 * 1024 * 1024;
+/** Root-level files miniprogram-ci is told to skip (see the `ignores` passed to ci.Project); they never count toward package size. */
+const isIgnoredUploadFile = (relative: string) => relative === 'port-report.json' || /^mock-[^/]*\.js$/.test(relative);
+/** Subpackage roots declared in game.json (`subpackages` / `subPackages`); a root is a folder or a single .js entry file. */
+function subpackageRoots(gameJson: unknown): string[] {
+  const config = gameJson && typeof gameJson === 'object' ? gameJson as Record<string, unknown> : {};
+  const list = Array.isArray(config.subpackages) ? config.subpackages : Array.isArray(config.subPackages) ? config.subPackages : [];
+  const roots: string[] = [];
+  for (const entry of list) {
+    const raw = entry && typeof entry === 'object' ? (entry as Record<string, unknown>).root : undefined;
+    if (typeof raw !== 'string') continue;
+    const root = raw.replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/\/+$/, '');
+    if (root && !root.split('/').includes('..')) roots.push(root);
+  }
+  return roots;
+}
+const inSubpackage = (relative: string, roots: string[]) => roots.some(root => relative === root || relative.startsWith(`${root}/`));
+const mib = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+
 export class PublishError extends Error {
   status: number;
   code: string;
@@ -317,10 +338,7 @@ export class WechatMinigame {
     const state = await this.readState(id);
     const project = await this.project(id);
     const game = await gameProjectsFor(this.workspace).get(id);
-    let smokeTest: unknown;
-    try { smokeTest = JSON.parse(await readFile(path.join(project.projectDir, 'port-report.json'), 'utf8')).smokeTest; }
-    catch { /* Missing or malformed reports do not establish a verified port. */ }
-    const portReady = project.hasGameJs && project.hasGameJson && project.totalBytes <= project.mainPackageLimitBytes && smokeTest === 'passed';
+    const portReady = (await this.portCheck(project)).ready;
     const keyEntry = state.appid ? await this.keyInfo(state.appid) : undefined;
     const hasKey = Boolean(keyEntry);
     const keyRejected = Boolean(hasKey && state.keyRejected && keyEntry!.mtime.getTime() <= Date.parse(state.keyRejected.at));
@@ -368,7 +386,8 @@ export class WechatMinigame {
     return {
       gameId: id, appid: state.appid ?? null, hasKey, keyRejected,
       project: { exists: project.exists, hasGameJs: project.hasGameJs, hasGameJson: project.hasGameJson,
-        totalBytes: project.totalBytes, mainPackageLimitBytes: project.mainPackageLimitBytes, portReady },
+        totalBytes: project.totalBytes, mainPackageBytes: project.mainPackageBytes, mainPackageLimitBytes: project.mainPackageLimitBytes,
+        totalLimitBytes: project.totalLimitBytes, subpackageRoots: project.subpackageRoots, portReady },
       steps, current, guidance,
       ipCheck: state.ipCheck ?? null, preview: state.preview ? { ...state.preview, qrcodeUrl: this.previewUrl(id) } : null,
       upload: state.upload ?? null, uploadedVersion: state.uploadedVersion ?? null, nextVersion,
@@ -491,6 +510,8 @@ export class WechatMinigame {
     const root = await info(projectDir);
     if (root?.isSymbolicLink() || (root && !root.isDirectory())) throw new PublishError(400, 'PROJECT_MISSING', 'Invalid WeChat project directory');
     const files: { path: string; bytes: number }[] = [];
+    // Every uploaded file (uncapped), used to split main-package bytes from subpackage bytes.
+    const sized: { path: string; bytes: number }[] = [];
     let totalBytes = 0;
     const walk = async (prefix = '') => {
       for (const entry of await readdir(path.join(projectDir, prefix), { withFileTypes: true })) {
@@ -504,8 +525,10 @@ export class WechatMinigame {
         if (entry.isDirectory()) await walk(relative);
         else if (entry.isFile()) {
           const bytes = (await lstat(path.join(projectDir, relative))).size;
-          totalBytes += bytes;
           if (files.length < 500) files.push({ path: relative, bytes });
+          if (isIgnoredUploadFile(relative)) continue;
+          totalBytes += bytes;
+          sized.push({ path: relative, bytes });
         }
       }
     };
@@ -519,8 +542,31 @@ export class WechatMinigame {
     };
     if (root) await walk();
     const hasFile = async (name: string) => Boolean((await info(path.join(projectDir, name)))?.isFile());
-    return { gameId, projectDir, exists: Boolean(root), files, totalBytes, mainPackageLimitBytes: 4194304,
-      hasGameJs: await hasFile('game.js'), hasGameJson: await hasFile('game.json'), hasProjectConfig: await hasFile('project.config.json') };
+    const hasGameJson = await hasFile('game.json');
+    let roots: string[] = [];
+    if (hasGameJson) {
+      try { roots = subpackageRoots(JSON.parse(await readFile(path.join(projectDir, 'game.json'), 'utf8'))); }
+      catch { /* A malformed game.json declares no subpackages; WeChat CI reports the syntax error itself. */ }
+    }
+    const mainPackageBytes = sized.reduce((sum, file) => inSubpackage(file.path, roots) ? sum : sum + file.bytes, 0);
+    return { gameId, projectDir, exists: Boolean(root), files, totalBytes, mainPackageBytes, mainPackageLimitBytes: WECHAT_MAIN_PACKAGE_LIMIT_BYTES,
+      totalLimitBytes: WECHAT_TOTAL_PACKAGE_LIMIT_BYTES, subpackageRoots: roots,
+      hasGameJs: await hasFile('game.js'), hasGameJson, hasProjectConfig: await hasFile('project.config.json') };
+  }
+  /** One readiness rule for the status step and for preview/upload: files present, sizes within WeChat limits, smoke test passed. */
+  private async portCheck(project: Awaited<ReturnType<WechatMinigame['project']>>): Promise<{ ready: boolean; reason?: string }> {
+    if (!project.exists || !project.hasGameJs || !project.hasGameJson) return { ready: false, reason: 'WeChat project requires game.js and game.json' };
+    if (project.mainPackageBytes > project.mainPackageLimitBytes) {
+      return { ready: false, reason: `Main package is ${mib(project.mainPackageBytes)}, over the WeChat ${mib(project.mainPackageLimitBytes)} limit; compress assets or move them into subpackages declared in game.json` };
+    }
+    if (project.totalBytes > project.totalLimitBytes) {
+      return { ready: false, reason: `All packages total ${mib(project.totalBytes)}, over the WeChat ${mib(project.totalLimitBytes)} limit; compress images and audio` };
+    }
+    let smokeTest: unknown;
+    try { smokeTest = JSON.parse(await readFile(path.join(project.projectDir, 'port-report.json'), 'utf8')).smokeTest; }
+    catch { /* Missing or malformed reports do not establish a verified port. */ }
+    if (smokeTest !== 'passed') return { ready: false, reason: 'Port is not verified: run the smoke test and write port-report.json with "smokeTest":"passed" first' };
+    return { ready: true };
   }
   private async save(body: any) {
     const appid = appId(body?.appid);
@@ -631,6 +677,8 @@ export class WechatMinigame {
       if (!await this.keyInfo(appid)) throw new PublishError(400, 'KEY_MISSING', 'Save a private key first');
       const projectInfo = await this.project(body?.gameId);
       if (!projectInfo.exists || !projectInfo.hasGameJs || !projectInfo.hasGameJson) throw new PublishError(400, 'PROJECT_MISSING', 'WeChat project requires game.js and game.json');
+      const port = await this.portCheck(projectInfo);
+      if (!port.ready) throw new PublishError(409, 'PORT_NOT_READY', port.reason!);
       const privateKeyPath = this.keyPath(appid);
       const key = await readFile(privateKeyPath, 'utf8');
       try {

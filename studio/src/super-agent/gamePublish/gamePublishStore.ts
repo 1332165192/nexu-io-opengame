@@ -17,7 +17,7 @@ import { queueSuperAgentHandoff } from '../../motion/superAgentHandoff';
 import type { SuperAgentArtifact } from '../../../../shared/super-agent';
 import { startBackgroundSuperAgentTask } from '../backgroundSuperAgentTask';
 import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, stopSuperAgentChat, trackSilentPublishChat } from '../superAgentClient';
-import { wechatClient, type WechatConfirmStepKey, type WechatPublishStatus } from './wechatClient';
+import { wechatClient, wechatSizeIssue, type WechatConfirmStepKey, type WechatPublishStatus } from './wechatClient';
 import { readLocale, translate } from '../../i18n/I18n';
 import wechatPortGuide from '../../../../skills/openmotion-game/references/wechat-minigame-port.md?raw';
 
@@ -228,13 +228,16 @@ export function diagnoseWechatPortFailure(
       fixKey: 'Automatic repair could not generate the complete entry files. Ask the Agent in chat to inspect and fix it.',
     };
   }
-  if (project.totalBytes > project.mainPackageLimitBytes) {
+  const sizeIssue = wechatSizeIssue(project);
+  if (sizeIssue) {
     return {
       kind: 'project',
-      reasonKey: 'Main package size is {size}, exceeding WeChat’s {limit} limit.',
+      reasonKey: sizeIssue.scope === 'main'
+        ? 'Main package size is {size}, exceeding WeChat’s {limit} limit.'
+        : 'All packages total {size}, exceeding WeChat’s {limit} limit.',
       reasonVars: {
-        size: formatBytes(project.totalBytes),
-        limit: formatBytes(project.mainPackageLimitBytes),
+        size: formatBytes(sizeIssue.size),
+        limit: formatBytes(sizeIssue.limit),
       },
       fixKey: 'Still over the limit after automatic compression. Ask the Agent in chat to help trim large images, audio, or 3D models.',
     };
@@ -256,10 +259,13 @@ function wechatAutoRepairStatus(status: WechatPublishStatus | undefined): { key:
     const missing = [!project.hasGameJs && 'game.js', !project.hasGameJson && 'game.json'].filter(Boolean).join(', ');
     return { key: 'Missing {files} — automatically completing the Mini Game project…', vars: { files: missing } };
   }
-  if (project.totalBytes > project.mainPackageLimitBytes) {
+  const sizeIssue = wechatSizeIssue(project);
+  if (sizeIssue) {
     return {
-      key: 'Main package is {size} (limit {limit}) — automatically compressing and trimming assets…',
-      vars: { size: formatBytes(project.totalBytes), limit: formatBytes(project.mainPackageLimitBytes) },
+      key: sizeIssue.scope === 'main'
+        ? 'Main package is {size} (limit {limit}) — automatically compressing and trimming assets…'
+        : 'All packages total {size}, exceeding WeChat’s {limit} limit.',
+      vars: { size: formatBytes(sizeIssue.size), limit: formatBytes(sizeIssue.limit) },
     };
   }
   return { key: 'Smoke test did not pass yet — automatically fixing compatibility issues and re-testing…' };
@@ -286,9 +292,14 @@ function wechatPortInstructions(session: GamePublishSession) {
   const project = session.wechat?.status?.project;
   const retryGuidance: string[] = [];
   if (project?.exists && !project.portReady) {
-    if (project.totalBytes > project.mainPackageLimitBytes) {
+    const sizeIssue = wechatSizeIssue(project);
+    if (sizeIssue?.scope === 'main') {
       retryGuidance.push(
-        `Previous attempt exceeded WeChat's ${formatBytes(project.mainPackageLimitBytes)} main package limit (currently ${formatBytes(project.totalBytes)}). Try non-destructive compression/downscaling, lower audio bitrate, and removing genuinely unused files so total size stays under ${formatBytes(project.mainPackageLimitBytes)} — never delete core gameplay art/models/audio to force a pass.`,
+        `Previous attempt exceeded WeChat's ${formatBytes(sizeIssue.limit)} main package limit (currently ${formatBytes(sizeIssue.size)}). Follow the Package size section: compress images and audio non-destructively, then move assets not needed for boot and the first screen into subpackages declared in game.json and load them with wx.loadSubpackage — never delete core gameplay art/models/audio to force a pass.`,
+      );
+    } else if (sizeIssue) {
+      retryGuidance.push(
+        `Previous attempt exceeded WeChat's ${formatBytes(sizeIssue.limit)} limit for all packages together (currently ${formatBytes(sizeIssue.size)}). Compress images and audio non-destructively and remove genuinely unused files; if it still cannot fit, stop and leave the real size so the user can decide — never delete core gameplay art/models/audio to force a pass.`,
       );
     } else if (!project.hasGameJs || !project.hasGameJson) {
       retryGuidance.push(
@@ -1121,7 +1132,7 @@ export const gamePublishActions = {
         : say('Porting failed');
     const project = status?.project;
     const facts = project
-      ? `Current wechat-minigame/ status: exists=${project.exists}, hasGameJs=${project.hasGameJs}, hasGameJson=${project.hasGameJson}, totalBytes=${formatBytes(project.totalBytes)} (limit ${formatBytes(project.mainPackageLimitBytes)}), portReady=${project.portReady}.`
+      ? `Current wechat-minigame/ status: exists=${project.exists}, hasGameJs=${project.hasGameJs}, hasGameJson=${project.hasGameJson}, mainPackageBytes=${formatBytes(project.mainPackageBytes ?? project.totalBytes)} (limit ${formatBytes(project.mainPackageLimitBytes)}), totalBytes=${formatBytes(project.totalBytes)}${project.totalLimitBytes ? ` (limit ${formatBytes(project.totalLimitBytes)})` : ''}, portReady=${project.portReady}.`
       : 'Current wechat-minigame/ status: unavailable.';
     queueSuperAgentHandoff({
       prompt: say('Help me fix WeChat Mini Game porting for “{title}”', { title: session.gameTitle }),
@@ -1130,7 +1141,7 @@ export const gamePublishActions = {
         `Failure reason shown to the user: ${reasonText}`,
         facts,
         'Read the porting section of openmotion_read_workflow(workflow="game", section="wechat"), call openmotion_game_wechat(id, action="status"), and inspect the source game files and wechat-minigame/ using openmotion_game_* tools.',
-        'Explain the specific blocker concisely in plain language. If resolving it requires product trade-offs (for example, trimming or compressing large images, audio, or 3D models to fit under WeChat’s 4 MB main package limit, or simplifying unsupported DOM/WebGL features), present concrete options and ask the user how they would like to proceed before making destructive asset cuts.',
+        'Explain the specific blocker concisely in plain language. If resolving it requires product trade-offs (for example, trimming or compressing large images, audio, or 3D models or moving them into subpackages to fit WeChat’s 4 MB main package / 30 MB total limits, or simplifying unsupported DOM/WebGL features), present concrete options and ask the user how they would like to proceed before making destructive asset cuts.',
         'Once resolved, ensure wechat-minigame/ passes node wechat-minigame/mock-wx-test.js and writes wechat-minigame/port-report.json with {"smokeTest":"passed",...} so the right-hand publish panel updates automatically.',
       ].join('\n'),
       mode: 'game',

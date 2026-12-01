@@ -42,9 +42,25 @@ export interface WechatProjectSummary {
   exists: boolean;
   hasGameJs: boolean;
   hasGameJson: boolean;
+  /** Bytes of every uploaded file (main package + subpackages; `mock-*.js` and `port-report.json` excluded). */
   totalBytes: number;
+  /** Bytes counted toward the 4 MB main package: uploaded files outside the subpackage roots declared in game.json. */
+  mainPackageBytes?: number;
   mainPackageLimitBytes: number;
+  /** WeChat's cap on all packages together (30 MB). */
+  totalLimitBytes?: number;
+  subpackageRoots?: string[];
   portReady: boolean;
+}
+
+/** Which WeChat size limit a port breaks, if any. Older local services without split sizes compare total bytes to 4 MB. */
+export function wechatSizeIssue(project: WechatProjectSummary): { scope: 'main' | 'total'; size: number; limit: number } | undefined {
+  const main = project.mainPackageBytes ?? project.totalBytes;
+  if (main > project.mainPackageLimitBytes) return { scope: 'main', size: main, limit: project.mainPackageLimitBytes };
+  if (project.totalLimitBytes !== undefined && project.totalBytes > project.totalLimitBytes) {
+    return { scope: 'total', size: project.totalBytes, limit: project.totalLimitBytes };
+  }
+  return undefined;
 }
 
 export interface WechatPublishGuidance {

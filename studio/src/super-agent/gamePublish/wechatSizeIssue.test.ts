@@ -1,0 +1,18 @@
+import { describe, expect, it } from 'vitest';
+import { wechatSizeIssue, type WechatProjectSummary } from './wechatClient';
+
+const MB = 1024 * 1024;
+const base: WechatProjectSummary = { exists: true, hasGameJs: true, hasGameJson: true, totalBytes: 0, mainPackageLimitBytes: 4 * MB, portReady: false };
+
+describe('wechatSizeIssue', () => {
+  it('judges the 4 MB limit on main-package bytes, so subpackaged assets do not block', () => {
+    expect(wechatSizeIssue({ ...base, totalBytes: 9 * MB, mainPackageBytes: 2 * MB, totalLimitBytes: 30 * MB })).toBeUndefined();
+    expect(wechatSizeIssue({ ...base, totalBytes: 9 * MB, mainPackageBytes: 5 * MB, totalLimitBytes: 30 * MB })).toEqual({ scope: 'main', size: 5 * MB, limit: 4 * MB });
+  });
+  it('reports the 30 MB total limit separately', () => {
+    expect(wechatSizeIssue({ ...base, totalBytes: 31 * MB, mainPackageBytes: 3 * MB, totalLimitBytes: 30 * MB })).toEqual({ scope: 'total', size: 31 * MB, limit: 30 * MB });
+  });
+  it('falls back to total bytes against 4 MB for older local services', () => {
+    expect(wechatSizeIssue({ ...base, totalBytes: 5 * MB })).toEqual({ scope: 'main', size: 5 * MB, limit: 4 * MB });
+  });
+});
