@@ -3,6 +3,7 @@ name: Build OpenGame lane image
 on:
   push:
     branches: ['cloud/main']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,7 +15,7 @@ concurrency:
 
 jobs:
   api:
-    runs-on: nexu-runners-medium
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       IMAGE: ghcr.io/nexu-io/opengame-api
@@ -80,6 +81,6 @@ jobs:
             | curl --silent --show-error --fail --max-time 30 \
                 --header "Authorization: Bearer $ORBIT_BUILD_TOKEN" \
                 --header 'Content-Type: application/json' \
-                --data-binary @- https://orbit.powerformer.net/api/automation/v1/releases \
+                --data-binary @- https://orbit.powerformer.com/api/automation/v1/releases \
             | jq -er '.id | strings | select(length > 0)' \
             | xargs -r printf 'Orbit release %s\n' >> "$GITHUB_STEP_SUMMARY"
