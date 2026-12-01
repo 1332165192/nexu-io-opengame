@@ -790,7 +790,7 @@ const multimodalModelsRuntimeFiles = [
 ];
 
 export async function distributionFiles(profile: string, include: (file: string) => boolean = () => true): Promise<string[]> {
-  if (!['phase1', 'legacy'].includes(profile)) throw new Error('Unknown distribution profile: ' + profile);
+  if (!['phase1', 'legacy', 'opendesign'].includes(profile)) throw new Error('Unknown distribution profile: ' + profile);
   const files = [
     ...onboardingSourceFiles,
     ...designSystemRuntimeFiles.map(file => 'packages/design-system/' + file),

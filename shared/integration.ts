@@ -25,6 +25,8 @@ export type IntegrationInfo = {
   deployment?: { type: 'docker'; containerName: string };
   templateSource?: 'repository' | 'hosted' | 'cms';
   templateEnvironment?: 'dev' | 'prod';
+  kernelMode?: 'v2' | 'legacy';
+  mcpProfile?: 'opendesign' | 'phase1' | 'legacy';
   name: string; version: string; previewUrl: string; dataDirectory: string;
   transport: { type: 'stdio'; command: string; args: string[]; cwd?: string; env: Record<string, string> };
   httpTransport?: { type: 'streamable-http'; url: string; authScheme: 'bearer'; authRequired: boolean };

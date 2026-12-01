@@ -8,6 +8,9 @@
         "mcp.ts"
       ],
       "cwd": ".",
+      "env": {
+        "OPENDESIGN_MCP_KERNEL": "v2"
+      },
       "env_vars": [
         "MOTION_DATA_DIR",
         "PORT",
@@ -19,7 +22,8 @@
         "MOTION_TEMPLATE_ENV",
         "MOTION_TEMPLATE_SOURCE",
         "MOTION_TEMPLATE_RESOURCE_ID",
-        "MOTION_TEMPLATE_LOCALE"
+        "MOTION_TEMPLATE_LOCALE",
+        "OPENDESIGN_MCP_KERNEL"
       ]
     }
   }

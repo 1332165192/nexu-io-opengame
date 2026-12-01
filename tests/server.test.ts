@@ -111,6 +111,33 @@ test('container connection instructions launch Docker on the host, preserving th
   }
 }));
 
+test('/api/integration dynamically reports Kernel v2 by default and legacy surface when OPENDESIGN_MCP_KERNEL=legacy', () => fixture(async store => {
+  const previous = process.env.OPENDESIGN_MCP_KERNEL;
+  const request = transport(store);
+  try {
+    delete process.env.OPENDESIGN_MCP_KERNEL;
+    const v2 = await (await request('/api/integration')).json();
+    assert.equal(v2.name, 'OpenDesign');
+    assert.equal(v2.kernelMode, 'v2');
+    assert.equal(v2.mcpProfile, 'opendesign');
+    assert.equal(v2.transport.env.OPENDESIGN_MCP_KERNEL, 'v2');
+    assert.equal(v2.tools.length, 15);
+    assert.ok(v2.tools.every((tool: any) => tool.name.startsWith('opendesign_')));
+
+    process.env.OPENDESIGN_MCP_KERNEL = 'legacy';
+    const legacy = await (await request('/api/integration')).json();
+    assert.equal(legacy.name, 'OpenMotion');
+    assert.equal(legacy.kernelMode, 'legacy');
+    assert.equal(legacy.mcpProfile, 'phase1');
+    assert.equal(legacy.transport.env.OPENDESIGN_MCP_KERNEL, 'legacy');
+    assert.ok(legacy.tools.some((tool: any) => tool.name === 'openmotion_get_project'));
+    assert.ok(!legacy.tools.some((tool: any) => tool.name === 'opendesign_discover'));
+  } finally {
+    if (previous === undefined) delete process.env.OPENDESIGN_MCP_KERNEL;
+    else process.env.OPENDESIGN_MCP_KERNEL = previous;
+  }
+}));
+
 test('SPA route allowlist serves Studio HTML while reserved backend and unknown paths never fall back', () => fixture(async store => {
   let ensureCalls = 0;
   const request = transport(store, {

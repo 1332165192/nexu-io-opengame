@@ -146,7 +146,9 @@ test('test npm artifacts contain their application, locked manifest and no bundl
     assert.equal(release.templateEnvironment, 'dev');
     assert.equal(release.runtime.targets['mac-arm64'].minimumOS, undefined);
     assert.equal(release.runtime.targets['win-x64'].minimumOS, 'Windows 11');
-    assert.equal(release.mcp.profile, 'phase1'); assert.deepEqual(release.mcp.tools, mcpRegistry().tools.map(tool => tool.name));
+    assert.equal(release.mcp.profile, 'opendesign');
+    assert.deepEqual(release.mcp.tools, mcpRegistry('opendesign').tools.map(tool => tool.name));
+    assert.deepEqual(release.mcp.optionalExtensions.map((ext: any) => ext.name), ['opendesign_show_templates', 'opendesign_show_video']);
     const expectedSkills = [...packagedSkills, ...opendesignKernelSkills].sort();
     assert.deepEqual(release.skills, expectedSkills);
     assert.equal(release.installer.sha256, await sha256(built.installer)); assert.equal(release.application.sha256, await sha256(built.application));
