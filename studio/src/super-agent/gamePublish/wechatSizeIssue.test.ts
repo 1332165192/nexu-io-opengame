@@ -27,3 +27,12 @@ describe('wechatPortComplete', () => {
     expect(wechatPortComplete(status({ portReady: false }), true)).toBe(false);
   });
 });
+
+describe('diagnoseWechatPortFailure', () => {
+  it('names a missing subpackage entry instead of blaming the smoke test', async () => {
+    const { diagnoseWechatPortFailure } = await import('./gamePublishStore');
+    const failure = diagnoseWechatPortFailure({ project: { ...base, missingSubpackageEntries: ['assets/game.js'] } } as any);
+    expect(failure?.reasonKey).toBe('Subpackage entry file missing: {files}.');
+    expect(failure?.reasonVars).toEqual({ files: 'assets/game.js' });
+  });
+});

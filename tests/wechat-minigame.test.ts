@@ -69,7 +69,7 @@ test('fresh state derives ordered progress, metadata and next version without wr
   const status = await service.status('demo');
   assert.equal(status.appid, null); assert.equal(status.hasKey, false);
   assert.deepEqual(status.project, { exists: false, hasGameJs: false, hasGameJson: false, totalBytes: 0, mainPackageBytes: 0, mainPackageLimitBytes: 4194304,
-    totalLimitBytes: 31457280, subpackageRoots: [], portReady: false, sizeWarning: null });
+    totalLimitBytes: 31457280, subpackageRoots: [], missingSubpackageEntries: [], portReady: false, sizeWarning: null });
   assert.equal(status.current, 'account'); assert.equal(status.nextVersion, '1.0.0');
   assert.deepEqual(status.game, { title: 'Orbit', description: 'Collect stars', controls: 'Tap to fly' });
   assert.equal(status.steps.length, 12); assert(status.steps.every(step => step.status === 'todo'));
@@ -872,6 +872,7 @@ test('main-package size excludes declared subpackages and upload-ignored files; 
   await writeFile(path.join(dir, 'game.json'), JSON.stringify({ deviceOrientation: 'portrait', subpackages: [{ name: 'stage2', root: 'stage2/' }] }));
   status = await service.status('demo');
   assert.equal(status.project.portReady, false, 'folder subpackage without game.js is not ready');
+  assert.deepEqual(status.project.missingSubpackageEntries, ['stage2/game.js']);
   await writeFile(path.join(dir, 'stage2', 'game.js'), '');
   status = await service.status('demo');
   assert.deepEqual(status.project.subpackageRoots, ['stage2']);

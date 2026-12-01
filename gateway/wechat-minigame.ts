@@ -413,7 +413,8 @@ export class WechatMinigame {
       gameId: id, appid: state.appid ?? null, hasKey, keyRejected,
       project: { exists: project.exists, hasGameJs: project.hasGameJs, hasGameJson: project.hasGameJson,
         totalBytes: project.totalBytes, mainPackageBytes: project.mainPackageBytes, mainPackageLimitBytes: project.mainPackageLimitBytes,
-        totalLimitBytes: project.totalLimitBytes, subpackageRoots: project.subpackageRoots, portReady, sizeWarning },
+        totalLimitBytes: project.totalLimitBytes, subpackageRoots: project.subpackageRoots,
+        missingSubpackageEntries: project.missingSubpackageEntries, portReady, sizeWarning },
       steps, current, guidance,
       ipCheck: state.ipCheck ?? null, preview: state.preview ? { ...state.preview, qrcodeUrl: this.previewUrl(id) } : null,
       upload: state.upload ?? null, uploadedVersion: state.uploadedVersion ?? null, nextVersion,
@@ -588,8 +589,8 @@ export class WechatMinigame {
       totalLimitBytes: WECHAT_TOTAL_PACKAGE_LIMIT_BYTES, subpackageRoots: roots, missingSubpackageEntries,
       hasGameJs: await hasFile('game.js'), hasGameJson, hasProjectConfig: await hasFile('project.config.json') };
   }
-  /** One readiness rule for the status step and for preview/upload: files present, sizes within WeChat limits, smoke test passed. */
   /**
+   * Port readiness: entry files, a game.js in every folder subpackage, and a passed smoke test.
    * Sizes here are source-file estimates (before WeChat's minify and its full packOptions rules), so `checkSize: false` —
    * used for portReady and preview/upload — skips them and lets miniprogram-ci enforce the real 4 MB / 30 MB limits.
    */

@@ -50,6 +50,8 @@ export interface WechatProjectSummary {
   /** WeChat's cap on all packages together (30 MB). */
   totalLimitBytes?: number;
   subpackageRoots?: string[];
+  /** Entry files WeChat needs for declared folder subpackages that are missing, e.g. `assets/game.js`. */
+  missingSubpackageEntries?: string[];
   /** Verified port (entry files, subpackage entries, passed smoke test); size is not part of it. */
   portReady: boolean;
   /** Source-size estimate over a WeChat limit; WeChat enforces the real limit on the built package at preview/upload. */

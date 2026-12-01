@@ -236,6 +236,14 @@ export function diagnoseWechatPortFailure(
       fixKey: 'Automatic repair could not generate the complete entry files. Ask the Agent in chat to inspect and fix it.',
     };
   }
+  if (project.missingSubpackageEntries?.length) {
+    return {
+      kind: 'project',
+      reasonKey: 'Subpackage entry file missing: {files}.',
+      reasonVars: { files: project.missingSubpackageEntries.join(', ') },
+      fixKey: 'Every subpackage folder declared in game.json needs its own game.js (an empty file is fine). Ask the Agent in chat to add it.',
+    };
+  }
   const sizeIssue = wechatSizeIssue(project);
   if (sizeIssue) {
     return {
@@ -266,6 +274,9 @@ function wechatAutoRepairStatus(status: WechatPublishStatus | undefined): { key:
   if (!project.hasGameJs || !project.hasGameJson) {
     const missing = [!project.hasGameJs && 'game.js', !project.hasGameJson && 'game.json'].filter(Boolean).join(', ');
     return { key: 'Missing {files} — automatically completing the Mini Game project…', vars: { files: missing } };
+  }
+  if (project.missingSubpackageEntries?.length) {
+    return { key: 'Missing {files} — automatically completing the Mini Game project…', vars: { files: project.missingSubpackageEntries.join(', ') } };
   }
   const sizeIssue = wechatSizeIssue(project);
   if (sizeIssue) {
@@ -308,6 +319,10 @@ function wechatPortInstructions(session: GamePublishSession) {
     } else if (sizeIssue) {
       retryGuidance.push(
         `Previous attempt exceeded WeChat's ${formatBytes(sizeIssue.limit)} limit for all packages together (currently ${formatBytes(sizeIssue.size)}). Compress images and audio non-destructively and remove genuinely unused files; if it still cannot fit, stop and leave the real size so the user can decide — never delete core gameplay art/models/audio to force a pass.`,
+      );
+    } else if (project.missingSubpackageEntries?.length) {
+      retryGuidance.push(
+        `Previous attempt declared subpackages without their entry file: create ${project.missingSubpackageEntries.map(file => `wechat-minigame/${file}`).join(', ')} (an empty file is fine for asset-only subpackages). The smoke test does not need to be re-run for this.`,
       );
     } else if (!project.hasGameJs || !project.hasGameJson) {
       retryGuidance.push(
