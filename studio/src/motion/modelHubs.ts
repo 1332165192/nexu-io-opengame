@@ -2,8 +2,7 @@ import { gemini4Spotlight } from './gemini4Spotlight';
 import { gemini4Videos, type HubVideo } from './gemini4Videos';
 import { findMediaStudio } from '../../../shared/studio-catalog';
 import { studioDestination, type StudioDestination } from './creativeStudios';
-import seedanceHeroPoster from './model-hubs/seedance-2-5/hero.webp?no-inline';
-import gptImageHeroPoster from './model-hubs/gpt-image-2-6/hero.webp?no-inline';
+import { gptImageSpotlight, seedanceSpotlight } from './mediaModelSpotlights';
 import { buildGptImageShowcaseCases, buildSeedanceShowcaseCases } from './model-hubs/curatedCases';
 
 /** Local posters for posts whose X cover is a blank first frame; captured mid-video. */
@@ -76,16 +75,14 @@ const designTextToImage = studioDestination(design, 'text-to-image');
 
 export const modelHubs: ModelHub[] = [
   {
-    id: 'seedance-2-5',
+    ...seedanceSpotlight,
     title: 'Seedance 2.5',
     modelName: 'Seedance 2.5',
-    latestModel: 'Seedance 2.5',
     vendor: 'ByteDance',
     eyebrow: 'Black Friday 50% Off',
 
     summary: 'Multi-shot cinema video generation · Unlock with Plus or above.',
 
-    poster: seedanceHeroPoster,
     provider: 'opendesign',
     modelPattern: /seedance[\s._/-]*v?2[.\s_-]5(?!\d|\.\d)/i,
     companionPattern: /seedream|kling|veo|wan/i,
@@ -100,16 +97,14 @@ export const modelHubs: ModelHub[] = [
     videos: [],
   },
   {
-    id: 'gpt-image-2-6',
+    ...gptImageSpotlight,
     title: 'GPT Image 2.6',
     modelName: 'GPT Image 2.6',
-    latestModel: 'GPT Image 2.6',
     vendor: 'OpenAI',
     eyebrow: 'Black Friday Unlimited',
 
     summary: 'Annual Pro & Max 7-day unlimited · Includes Nano Banana 2, Seedream 5.0 & 5.5 (API supported on first 3).',
 
-    poster: gptImageHeroPoster,
     provider: 'opendesign',
     modelPattern: /gpt[\s._/-]*image[\s._/-]*v?2[.\s_-][06](?!\d|\.\d)/i,
     companionPattern: /seedream|nano-banana|flux|imagen/i,

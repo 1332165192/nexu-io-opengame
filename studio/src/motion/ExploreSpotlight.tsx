@@ -7,7 +7,7 @@ import { mediaEditorDestination, motionStudio, type StudioDestination, type Stud
 import { studioExamples } from './sceneShowcase';
 import { gemini4Spotlight as geminiHub } from './gemini4Spotlight';
 import { gptImageStory, seedanceStory } from './exploreModelStories';
-import { findModelHub } from './modelHubs';
+import { gptImageSpotlight as gptImageHub, seedanceSpotlight as seedanceHub } from './mediaModelSpotlights';
 import { motionSkills, motionStudioCover } from './skillCatalog';
 import { useSkillPreview } from './useSkillPreview';
 import { destinationTarget, reportCreativeClick } from './exploreTracking';
@@ -25,8 +25,6 @@ export const featuredSceneIds: readonly StudioScene['id'][] = ['text-to-video', 
 const spotlightScenes = [mediaEditorDestination('text-to-image')];
 const slideDuration = 6000;
 const blackFridayPoster = motionSkills.find(skill => skill.id === 'openmotion-sale-carousel')?.cover?.poster ?? '';
-const seedanceHub = findModelHub('seedance-2-5')!;
-const gptImageHub = findModelHub('gpt-image-2-6')!;
 interface FeaturedSlide {
   id: string; title: string; subtitle: string; hint: string; icon: string; poster: string; clip?: string; credit?: string;
   scene?: { target: StudioDestination; prompt: string };

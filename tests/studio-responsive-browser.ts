@@ -440,9 +440,11 @@ test('Explore previews one complete gallery row and plays the featured artwork i
       await page.evaluate(() => document.fonts.ready);
       for (const width of [1512, 1280, 1060, 760, 320]) {
         await page.setViewport({ width, height: 850 });
-        await page.waitForFunction(() => {
-          const grids = [...document.querySelectorAll('.om-explore-grid-preview')];
-          return grids.length === 7 && grids.every(grid => {
+        const grids = await page.$$('.om-explore-grid-preview');
+        assert.equal(grids.length, 7);
+        for (const grid of grids) {
+          await grid.evaluate(node => node.scrollIntoView({ block: 'start' }));
+          await page.waitForFunction(grid => {
             const columns = Number(getComputedStyle(grid).getPropertyValue('--feed-columns'));
             const row = grid.querySelector(':scope > .om-feed-group');
             const teaser = grid.querySelector<HTMLElement>('.om-explore-grid-teaser');
@@ -455,8 +457,8 @@ test('Explore previews one complete gallery row and plays the featured artwork i
               && Math.abs(cards[0].left - bounds.left) < 1 && Math.abs(cards.at(-1)!.right - bounds.right) < 1
               && cards.every(card => Math.abs(card.top - cards[0].top) < 1)
               && Math.abs(center.top + center.height / 2 - preview.top - preview.height / 2) < 1;
-          });
-        }, { timeout: 5_000 });
+          }, { timeout: 5_000 }, grid);
+        }
         const toolbarGeometry = await page.$eval('.om-explore-shelf[aria-label="Templates"]', section => {
           const submit = section.querySelector<HTMLAnchorElement>('header a[href*="CONTRIBUTING.md"]');
           const dropdown = section.querySelector<HTMLButtonElement>('.om-shelf-toolbar .om-gallery-dropdown');
@@ -492,6 +494,7 @@ test('Explore previews one complete gallery row and plays the featured artwork i
         }
       }
       const artwork = '.om-feature-slide[aria-hidden="false"] .om-feature-camera';
+      await page.$eval(artwork, camera => camera.closest('.om-feature-carousel')!.scrollIntoView({ block: 'start' }));
       const cameraState = () => page.$eval(artwork, camera => getComputedStyle(camera).animationPlayState);
       assert.equal(await cameraState(), 'paused', 'Reduced motion starts with a still frame');
       await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);

@@ -5,7 +5,7 @@ import { motionStudio, type StudioDestination } from './creativeStudios';
 import { gemini4Spotlight as geminiHub } from './gemini4Spotlight';
 import { motionStudioCover } from './skillCatalog';
 import { destinationTarget, reportCreativeClick } from './exploreTracking';
-import { findModelHub } from './modelHubs';
+import { gptImageSpotlight as gptImageHub, seedanceSpotlight as seedanceHub } from './mediaModelSpotlights';
 import blackFridayHeroPoster from './scene-art/black-friday-spotlight.webp?no-inline';
 
 const track = (element: Parameters<typeof reportCreativeClick>[2], target: Parameters<typeof reportCreativeClick>[3]) => reportCreativeClick('explore', 'explore_spotlight', element, target);
@@ -29,8 +29,6 @@ interface FeaturedSlide {
   hub?: string;
 }
 
-const seedanceHub = findModelHub('seedance-2-5')!;
-const gptImageHub = findModelHub('gpt-image-2-6')!;
 
 const slides: FeaturedSlide[] = [{
   id: gptImageHub.id,
