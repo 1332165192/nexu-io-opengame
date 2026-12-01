@@ -398,11 +398,13 @@
 
 .om-scenario-card-cover > .om-scenario-card-cta {
   position: absolute;
-  inset: auto var(--motion-space-12) var(--motion-space-12);
+  inset-inline-end: var(--motion-space-12);
+  inset-block-end: var(--motion-space-12);
   justify-content: center;
   min-height: var(--motion-control);
+  max-inline-size: calc(100% - 2 * var(--motion-space-12));
   margin: 0;
-  padding: var(--motion-space-4) var(--motion-space-8);
+  padding: var(--motion-space-4) var(--motion-space-12);
   border-radius: var(--motion-radius-md);
   background: var(--motion-neutral-n0);
   color: var(--motion-neutral-n11);
@@ -416,10 +418,12 @@
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .om-scenario-card-cover > .om-scenario-card-cta {
-    transform: translateY(var(--motion-space-6));
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
+    transform: translateY(var(--motion-space-4));
+    transition: opacity var(--motion-duration-normal) var(--motion-ease-out),
+      transform var(--motion-duration-normal) var(--motion-ease-out);
   }
   .om-scenario-card-trigger:is(:hover, :focus-visible) .om-scenario-card-cover > .om-scenario-card-cta { transform: none; }
+  .om-scenario-card-trigger:focus-visible .om-scenario-card-cover > .om-scenario-card-cta { transition: none; }
 }
 
 .om-scenario-card > .om-scenario-card-meta {

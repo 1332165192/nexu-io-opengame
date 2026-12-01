@@ -618,7 +618,6 @@
 .om-model-feature-examples > .om-story-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--motion-space-16); }
 .om-model-feature-examples > .om-story-gallery { grid-column: 1 / -1; }
 .om-model-feature-examples .om-story-item { grid-column: auto; }
-.om-model-feature-examples .om-story-item .om-scene-tile-art { height: auto; aspect-ratio: 16 / 10; }
 @container discovery (max-width: 850px) {
   .om-model-feature {
     --model-feature-fade: to bottom;
@@ -631,6 +630,7 @@
   .om-story-gallery .om-scene-tile-art { height: auto; aspect-ratio: 16 / 10; }
   .om-story-gallery > :first-child .om-scene-tile-art { aspect-ratio: 2 / 1; }
 }
+.om-model-feature-examples .om-story-item .om-scene-tile-art { height: auto; aspect-ratio: 4 / 3; }
 @container discovery (max-width: 470px) {
   .om-model-feature-examples,
   .om-model-feature-examples > .om-story-gallery { grid-template-columns: minmax(0, 1fr); }
