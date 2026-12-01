@@ -596,6 +596,13 @@ test('a hosted source edit reconstructs the pinned ZIP and the main build export
   assert.deepEqual(emitted, [candidate]);
   const manifest = await gameDeliveryManifest(root, '1'.repeat(40), games);
   assert.deepEqual(manifest.games.map(row => [row.id, row.bundle]), [['demo', lock(candidate)]]);
+  const staged: Buffer[] = [];
+  await writeFile(index, JSON.stringify({ schemaVersion: 1, games: { demo: lock(base) } }));
+  await buildGameTemplateBundles(root, async (_, bytes) => { staged.push(bytes); }, {
+    reconcileHostedCards: true, includeUnchangedHostedBundles: true,
+  });
+  assert.deepEqual(staged, [base], 'Prism receives unchanged public bases in the build artifact');
+  await writeFile(index, JSON.stringify({ schemaVersion: 1, games: { demo: lock(candidate) } }));
   await writeFile(path.join(changes, 'files', 'index.html'), 'unreviewed');
   await assert.rejects(buildGameTemplateBundles(root, undefined, options), /integrity/);
 });

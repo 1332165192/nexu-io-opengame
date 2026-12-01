@@ -22,6 +22,7 @@ export type BuildGameTemplateBundlesOptions = {
   includeOffline?: boolean;
   publishHostedEdits?: boolean;
   reconcileHostedCards?: boolean;
+  includeUnchangedHostedBundles?: boolean;
   verifyHosted?: (lock: GameBundle, id: string) => Promise<void>;
 };
 
@@ -187,6 +188,8 @@ export async function buildGameTemplateBundles(
         verifiedHostedGame(id, candidate, packed);
         games[id] = candidate;
         await publish?.(candidate, packed);
+      } else if (!edited && options.includeUnchangedHostedBundles) {
+        await publish?.(lock, bytes);
       }
       if (edited) await publish?.(lock, edited);
     } else if (edited) await publish?.(lock, edited);
@@ -344,12 +347,19 @@ if (isMain(import.meta.url)) {
     const count = await publishStagedGameBundles(indexPath, process.argv[3]);
     console.log(`Verified ${count} staged bundles on the CDN. The staged index is ready to adopt.`);
   } else {
+    const stage = process.argv[2] === '--stage-prism';
     const preview = process.argv[2] === '--prepare-catalog';
-    assert(preview || process.argv[2] === '--publish', 'Expected --prepare-catalog FILE or --publish [FILE]');
-    const manifestPath = process.argv[3];
-    if (preview) assert(manifestPath, 'Pass a manifest output file');
-    const locks = await buildGameTemplateBundles('templates/games', preview ? undefined : publish, {
-      verifyHosted: preview ? undefined : verifyPublicGame, publishHostedEdits: true,
+    assert(stage || preview || process.argv[2] === '--publish', 'Expected --stage-prism DIR, --prepare-catalog FILE or --publish [FILE]');
+    const output = process.argv[3];
+    if (preview || stage) assert(output, 'Pass an output path');
+    const manifestPath = stage ? path.join(output, 'game-templates.json') : output;
+    async function stageBundle(lock: GameBundle, bytes: Buffer) {
+      await writeFile(path.join(output, 'objects', lock.sha256 + '.zip'), bytes);
+    }
+    if (stage) await mkdir(path.join(output, 'objects'), { recursive: true });
+    const locks = await buildGameTemplateBundles('templates/games', stage ? stageBundle : preview ? undefined : publish, {
+      verifyHosted: preview || stage ? undefined : verifyPublicGame, publishHostedEdits: true,
+      includeUnchangedHostedBundles: stage,
       includeOffline: Boolean(manifestPath), reconcileHostedCards: Boolean(manifestPath),
     });
     if (manifestPath) {
