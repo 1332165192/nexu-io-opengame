@@ -83,7 +83,7 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
     <Tabs defaultValue="money">
       <header className="om-discovery-heading om-explore-game-heading">
         <h2 id="explore-game-templates">{t('Game leaderboards')}</h2>
-        <TabsList aria-labelledby="explore-game-templates">
+        <TabsList className="bg-transparent p-0" aria-labelledby="explore-game-templates">
           {exploreGameTabs.map(tab => <Tab key={tab.id} value={tab.id}>{t(tab.label)}</Tab>)}
         </TabsList>
         <Button type="button" variant="ghost" className="om-button om-explore-game-action h-auto"

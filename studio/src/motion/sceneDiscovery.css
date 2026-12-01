@@ -467,7 +467,8 @@
 .om-explore-game-heading { justify-content: flex-start; flex-wrap: nowrap; }
 .om-explore-game-heading h2 { white-space: nowrap; }
 .om-explore-game-heading [role="tablist"] { min-inline-size: 0; overflow-x: auto; scrollbar-width: none; }
-.om-explore-game-heading [role="tab"] { flex: none; }
+.om-explore-game-heading [role="tab"] { flex: none; border-radius: var(--motion-radius-full); }
+[data-motion-studio] .om-explore-game-heading [role="tab"]:focus-visible { outline-offset: -2px; }
 .om-explore-game-action { flex: none; margin-inline-start: auto; white-space: nowrap; }
 @container discovery (max-width: 600px) {
   .om-explore-game-heading { gap: var(--motion-space-8); }
