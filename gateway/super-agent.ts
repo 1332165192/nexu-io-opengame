@@ -81,6 +81,7 @@ import {
   isSuperAgentId,
   modeToSuperAgentIntent,
   normalizeSuperAgentMessagePhase,
+  normalizeOpenMotionToolName,
   normalizeSuperAgentTitle,
   resolveArtifactChatIntent,
   summarizeSuperAgentChat,
@@ -1197,10 +1198,6 @@ function conversationDigest(chat: SuperAgentChat): string {
     lines.push(`Artifacts: ${artifactSummary}`);
   }
   return lines.join('\n').slice(0, 4000);
-}
-
-function normalizeOpenMotionToolName(toolName: string): string {
-  return toolName.replace(/^mcp_+openmotion_+/, '');
 }
 
 function hasRunningTurnTool(chat: SuperAgentChat): boolean {
@@ -3386,7 +3383,7 @@ export class SuperAgentConversations {
   }
 
   private noteToolIntent(active: ActiveSuperAgentChat, ev: Pick<SuperAgentToolEvent, 'tool' | 'category'>) {
-    const clean = ev.tool.replace(/^mcp_+openmotion_+/, '');
+    const clean = normalizeOpenMotionToolName(ev.tool);
     if (clean.startsWith('openmotion_game_')) {
       active.chat.intent = 'game';
       return;
@@ -4606,7 +4603,7 @@ export class SuperAgentConversations {
               this.updateActivity(active, { phase: 'thinking' }, true);
             } else if (block?.type === 'tool_use' && block.name) {
               finalizeReasoning();
-              const toolName = String(block.name).replace(/^mcp_+openmotion_+/, '');
+              const toolName = normalizeOpenMotionToolName(String(block.name));
               const classified = classifySuperAgentTool(toolName, {});
               this.noteToolIntent(active, { tool: toolName, category: classified.category });
               this.updateActivity(active, { phase: 'tool', label: classified.label, activeToolName: toolName }, true);
@@ -4675,7 +4672,7 @@ export class SuperAgentConversations {
                 fullText += block.text;
               } else if (block.type === 'tool_use' && block.id && block.name) {
                 finalizeReasoning();
-                const toolName = String(block.name).replace(/^mcp_+openmotion_+/, '');
+                const toolName = normalizeOpenMotionToolName(String(block.name));
                 const toolArgs = block.input && typeof block.input === 'object' ? block.input : {};
                 const startedAt = Date.now();
                 toolInputs.set(block.id, { name: toolName, args: toolArgs, startedAt });
@@ -4893,7 +4890,7 @@ export class SuperAgentConversations {
         this.updateActivity(active, { phase: 'thinking' }, true);
       } else if (item.type === 'commandExecution' || item.type === 'fileChange' || item.type === 'mcpToolCall' || item.type === 'webSearch') {
         const rawMcpTool = item.type === 'mcpToolCall' && item.tool ? String(item.tool) : '';
-        const isOpenMotionMcp = Boolean(rawMcpTool && /^(?:mcp_+openmotion_+)?openmotion_/.test(rawMcpTool));
+        const isOpenMotionMcp = Boolean(rawMcpTool && normalizeOpenMotionToolName(rawMcpTool).startsWith('openmotion_'));
         const classifyName = item.type === 'mcpToolCall' && rawMcpTool
           ? (isOpenMotionMcp
               ? rawMcpTool
@@ -5770,7 +5767,7 @@ export class SuperAgentConversations {
   ): Promise<SuperAgentArtifact | undefined> {
     if (!value || typeof value !== 'object') return undefined;
     const now = Date.now();
-    const name = toolName.replace(/^mcp_+openmotion_+/, '');
+    const name = normalizeOpenMotionToolName(toolName);
 
     if ((name === 'openmotion_present_artifact' || (name === 'openmotion_asset_manage' && ['present_asset', 'browse_models', 'acquire_model'].includes(String(args.action)))) && value.artifact?.id) {
       return value.artifact as SuperAgentArtifact;
