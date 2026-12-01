@@ -25,6 +25,7 @@ import {
   gameToolFields,
   superAgentError,
   superAgentErrorAttribution,
+  superAgentErrorSignature,
   toolFinishedFields,
   toolInputFields,
   type SuperAgentFailedStage,
@@ -80,6 +81,7 @@ import {
   isSuperAgentId,
   modeToSuperAgentIntent,
   normalizeSuperAgentMessagePhase,
+  normalizeOpenMotionToolName,
   normalizeSuperAgentTitle,
   resolveArtifactChatIntent,
   summarizeSuperAgentChat,
@@ -113,6 +115,8 @@ import {
   type SuperAgentTurnFeedback,
   type SuperAgentTurnInput,
   type SuperAgentUsage,
+  SUPER_AGENT_MODE_IDS,
+  SUPER_AGENT_TURN_TIMEOUT_MS,
 } from '../shared/super-agent.ts';
 import { resolveProviderSetupEntry, type ProviderSetupEntry } from '../shared/workspace-url.ts';
 import { getWorkflow, workflowNames, workflowSections } from '../shared/workflow.ts';
@@ -135,6 +139,7 @@ import { gatewayFor } from './service.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
 import {
   AcpBootstrapError,
+  agentExitError,
   runAcpAdapter,
   runAgyPrintStreamAdapter,
   runCliFallbackAdapter,
@@ -1195,10 +1200,6 @@ function conversationDigest(chat: SuperAgentChat): string {
   return lines.join('\n').slice(0, 4000);
 }
 
-function normalizeOpenMotionToolName(toolName: string): string {
-  return toolName.replace(/^mcp_+openmotion_+/, '');
-}
-
 function hasRunningTurnTool(chat: SuperAgentChat): boolean {
   for (let i = chat.messages.length - 1; i >= 0; i -= 1) {
     const msg = chat.messages[i];
@@ -1646,13 +1647,13 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
       signal.removeEventListener('abort', abort);
       fail(error);
     });
-    child.once('close', code => {
+    child.once('close', (code, exitSignal) => {
       signal.removeEventListener('abort', abort);
       void processing.then(() => {
         if (settled) return;
         settled = true;
         if (code && code !== 0) {
-          reject(new Error(stderr.trim() || `Claude Code exited with status ${code}`));
+          reject(agentExitError(stderr.trim() || `Claude Code exited with status ${code}`, code, exitSignal));
         } else {
           resolve();
         }
@@ -1896,6 +1897,7 @@ export class SuperAgentConversations {
       if (!ownedElsewhere) {
         chat.state = 'failed';
         chat.error = 'Agent session was interrupted. Send a message to continue.';
+        chat.errorCode = 'INTERRUPTED';
         chat.approvals = [];
       }
     }
@@ -2720,6 +2722,8 @@ export class SuperAgentConversations {
         const nextEngine: SuperAgentEngine = requestedEngine
           || (svc.agents.some(a => a.id === chat.engine) ? chat.engine : svc.agents[0]?.id || chat.engine);
         if (nextEngine !== chat.engine) {
+          // A different Agent starts a fresh session; carry a digest of the conversation so far into it.
+          if (chat.messages.some(m => m.role === 'user')) chat.engineSwitchHistory = conversationDigest(chat);
           chat.engine = nextEngine;
           chat.threadId = undefined;
         }
@@ -2730,6 +2734,8 @@ export class SuperAgentConversations {
             ? chat.engine
             : 'codex';
         if (nextEngine !== chat.engine) {
+          // A different Agent starts a fresh session; carry a digest of the conversation so far into it.
+          if (chat.messages.some(m => m.role === 'user')) chat.engineSwitchHistory = conversationDigest(chat);
           chat.engine = nextEngine;
           chat.threadId = undefined;
         }
@@ -2827,7 +2833,7 @@ export class SuperAgentConversations {
         runtimeId: resolvedRuntimeId,
         bin: resolvedBin,
         abortController: new AbortController(),
-        timer: setTimeout(() => void this.stop(id, 'Agent session timed out. Existing projects and assets remain saved.'), 30 * 60_000),
+        timer: setTimeout(() => void this.stop(id, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), { turnLimitReached: true })), SUPER_AGENT_TURN_TIMEOUT_MS),
       };
       this.active.set(id, active);
       active.unsubscribeMediaProgress = subscribeCapabilityProgress(id, event => {
@@ -2855,6 +2861,8 @@ export class SuperAgentConversations {
       if (chat.requestReceipts.length > 100) chat.requestReceipts.splice(0, chat.requestReceipts.length - 100);
       chat.state = 'running';
       chat.error = undefined;
+      chat.errorCode = undefined;
+      chat.turnLimitReached = undefined;
       chat.approvals = [];
       chat.lastTurnDurationMs = undefined;
       chat.lastTurnUsage = undefined;
@@ -2893,6 +2901,9 @@ export class SuperAgentConversations {
         ...(input.attachments?.length ? { attachments: input.attachments } : {}),
         ...(sanitizedSegments?.length ? { segments: sanitizedSegments } : {}),
         ...(sanitizedContextTags?.length ? { contextTags: sanitizedContextTags } : {}),
+        // Kept so a failed turn can be retried with the same model and generation parameters.
+        ...(input.hiddenInstructions?.trim() ? { hiddenInstructions: input.hiddenInstructions.trim() } : {}),
+        ...(input.mode && SUPER_AGENT_MODE_IDS.includes(input.mode) ? { mode: input.mode } : {}),
       }, true);
       await this.persist(active, true);
 
@@ -3372,7 +3383,7 @@ export class SuperAgentConversations {
   }
 
   private noteToolIntent(active: ActiveSuperAgentChat, ev: Pick<SuperAgentToolEvent, 'tool' | 'category'>) {
-    const clean = ev.tool.replace(/^mcp_+openmotion_+/, '');
+    const clean = normalizeOpenMotionToolName(ev.tool);
     if (clean.startsWith('openmotion_game_')) {
       active.chat.intent = 'game';
       return;
@@ -3651,7 +3662,12 @@ export class SuperAgentConversations {
     if (taskDirectiveParts.length > 0) {
       blocks.push(`<openmotion-task-instructions>\n${taskDirectiveParts.join('\n\n')}\n</openmotion-task-instructions>`);
     }
-    if (!active.chat.threadId && active.chat.compactedSummary?.trim()) {
+    // Kept until a turn on the new engine finishes cleanly: a session whose first turn failed never saw it.
+    if (active.chat.engineSwitchHistory?.trim()) {
+      blocks.push(
+        `<openmotion-compacted-history>\nThis conversation continues with a different Agent in a new session. Earlier messages:\n${active.chat.engineSwitchHistory.trim()}\n</openmotion-compacted-history>`,
+      );
+    } else if (!active.chat.threadId && active.chat.compactedSummary?.trim()) {
       blocks.push(
         `<openmotion-compacted-history>\nEarlier messages in this session were compacted into this summary:\n${active.chat.compactedSummary.trim()}\n</openmotion-compacted-history>`,
       );
@@ -4587,7 +4603,7 @@ export class SuperAgentConversations {
               this.updateActivity(active, { phase: 'thinking' }, true);
             } else if (block?.type === 'tool_use' && block.name) {
               finalizeReasoning();
-              const toolName = String(block.name).replace(/^mcp_+openmotion_+/, '');
+              const toolName = normalizeOpenMotionToolName(String(block.name));
               const classified = classifySuperAgentTool(toolName, {});
               this.noteToolIntent(active, { tool: toolName, category: classified.category });
               this.updateActivity(active, { phase: 'tool', label: classified.label, activeToolName: toolName }, true);
@@ -4656,7 +4672,7 @@ export class SuperAgentConversations {
                 fullText += block.text;
               } else if (block.type === 'tool_use' && block.id && block.name) {
                 finalizeReasoning();
-                const toolName = String(block.name).replace(/^mcp_+openmotion_+/, '');
+                const toolName = normalizeOpenMotionToolName(String(block.name));
                 const toolArgs = block.input && typeof block.input === 'object' ? block.input : {};
                 const startedAt = Date.now();
                 toolInputs.set(block.id, { name: toolName, args: toolArgs, startedAt });
@@ -4874,7 +4890,7 @@ export class SuperAgentConversations {
         this.updateActivity(active, { phase: 'thinking' }, true);
       } else if (item.type === 'commandExecution' || item.type === 'fileChange' || item.type === 'mcpToolCall' || item.type === 'webSearch') {
         const rawMcpTool = item.type === 'mcpToolCall' && item.tool ? String(item.tool) : '';
-        const isOpenMotionMcp = Boolean(rawMcpTool && /^(?:mcp_+openmotion_+)?openmotion_/.test(rawMcpTool));
+        const isOpenMotionMcp = Boolean(rawMcpTool && normalizeOpenMotionToolName(rawMcpTool).startsWith('openmotion_'));
         const classifyName = item.type === 'mcpToolCall' && rawMcpTool
           ? (isOpenMotionMcp
               ? rawMcpTool
@@ -5751,7 +5767,7 @@ export class SuperAgentConversations {
   ): Promise<SuperAgentArtifact | undefined> {
     if (!value || typeof value !== 'object') return undefined;
     const now = Date.now();
-    const name = toolName.replace(/^mcp_+openmotion_+/, '');
+    const name = normalizeOpenMotionToolName(toolName);
 
     if ((name === 'openmotion_present_artifact' || (name === 'openmotion_asset_manage' && ['present_asset', 'browse_models', 'acquire_model'].includes(String(args.action)))) && value.artifact?.id) {
       return value.artifact as SuperAgentArtifact;
@@ -6346,6 +6362,7 @@ export class SuperAgentConversations {
     const errorAttribution = error || state === 'cancelled'
       ? superAgentErrorAttribution(failure, options?.userCancelled === true)
       : undefined;
+    const errorSignature = error ? superAgentErrorSignature(failure) : undefined;
     const isTimeout = Boolean(error) && superAgentError(error) === 'TIMEOUT';
     let gameReadyAfterTurn = false;
     if (((!error && state === 'idle') || isTimeout) && !active.deleted) {
@@ -6420,6 +6437,14 @@ export class SuperAgentConversations {
     }
     active.chat.state = error ? 'failed' : state;
     active.chat.error = error?.slice(0, 1000);
+    // The new Agent session has received the carried conversation once a turn finishes cleanly.
+    if (!error && state === 'idle') active.chat.engineSwitchHistory = undefined;
+    // Closed failure category so Studio can offer the right recovery (sign in, switch Agent, continue after timeout).
+    active.chat.errorCode = error ? errorAttribution?.error_code : undefined;
+    // Only the per-turn timer stop (not idle, request or network timeouts) is the hard turn limit.
+    active.chat.turnLimitReached = failure instanceof Error && (failure as Error & { turnLimitReached?: boolean }).turnLimitReached === true
+      ? true
+      : undefined;
     active.chat.approvals = [];
     active.chat.intent = inferSuperAgentIntent(active.chat);
     this.syncProjectDir(active.chat);
@@ -6505,6 +6530,7 @@ export class SuperAgentConversations {
       ...(outputTokens !== undefined ? { output_tokens: outputTokens } : {}),
       ...(active.threadLockRecovered ? { thread_lock_recovered: true } : {}),
       ...(errorAttribution ?? {}),
+      ...(errorSignature ? { error_signature: errorSignature } : {}),
       ...(failedStage ? { failed_stage: failedStage } : {}),
     }, undefined, 'worker');
     if (!active.deleted && active.turnUserMessageId) {

@@ -71,10 +71,12 @@ import {
   toGameArtifact,
   toGameResourceAttachment,
 } from '../motion/game/gameSuperAgent';
+import { isExternalEmbedRemixBlocked } from '../motion/game/externalPlayableGames';
 import { reportGameCreate } from '../motion/game/gameTracking';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { inspectBridgeAgent, notifyRuntimesChanged } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged } from '../motion/useLocalAgents';
+import { AgentLaunchDialog } from '../motion/AgentSettings';
 import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
 import { PricingEntry } from '../motion/PricingEntry';
@@ -374,6 +376,8 @@ export function ConversationStream({
       overrideAttachments?: SuperAgentResourceAttachment[];
       initialArtifact?: Partial<SuperAgentArtifact>;
       followUpBehavior?: SuperAgentFollowUpMode;
+      keepDraftAttachments?: boolean;
+      engine?: SuperAgentEngine;
     },
   ) => Promise<boolean>;
   onUpdateQueued?: (
@@ -487,6 +491,7 @@ export function ConversationStream({
   const layoutBeforeAdRef = useRef<ModeComposerOptions['gameOrientation'] | undefined>(undefined);
   const gameExampleDraftRef = useRef<string | null>(null);
   const [templateRevision, setTemplateRevision] = useState(0);
+  const [autoSendPromptTick, setAutoSendPromptTick] = useState(0);
   const updateModeOptions = useCallback((patch: Partial<ModeComposerOptions>) => {
     const current = modeOptionsRef.current;
     if (patch.gamePlayableAd === true) {
@@ -640,6 +645,43 @@ export function ConversationStream({
     [effectiveAgents, runtimeOnline],
   );
   const activeAgent = effectiveAgents.find(item => item.id === selection.engine) ?? effectiveAgents[0];
+  // Sign-in failure recovery: name the Agent, show its terminal sign-in command, offer ready alternatives.
+  const failedAuthEngine = chat?.state === 'failed' && chat.errorCode === 'AUTH_ERROR' ? chat.engine : undefined;
+  const failedAuthAgent = failedAuthEngine ? effectiveAgents.find(item => item.id === failedAuthEngine) : undefined;
+  const authRecovery = useMemo(() => {
+    if (!failedAuthEngine) return undefined;
+    const localAgent = failedAuthAgent as LocalAgent | undefined;
+    const localDirect = !activeRuntime || activeRuntime.kind === 'local-direct';
+    return {
+      agentLabel: failedAuthAgent?.label ?? failedAuthEngine,
+      ...(localDirect && localAgent?.bin && localAgent.loginArgs?.length
+        ? { loginCommand: [localAgent.bin, ...localAgent.loginArgs].join(' ') }
+        : {}),
+      ...(localAgent?.loginHint ? { loginHint: localAgent.loginHint } : {}),
+      alternatives: runnableEngines
+        .filter(item => item.id !== failedAuthEngine)
+        .map(item => ({ id: item.id, label: item.label })),
+    };
+  }, [activeRuntime, failedAuthAgent, failedAuthEngine, runnableEngines]);
+  const signInTarget = failedAuthAgent && (!activeRuntime || activeRuntime.kind === 'local-direct') && (failedAuthAgent as LocalAgent).bin
+    ? failedAuthAgent as LocalAgent
+    : undefined;
+  const [signInAgentId, setSignInAgentId] = useState<string | null>(null);
+  const signInDialogAgent = signInAgentId ? effectiveAgents.find(item => item.id === signInAgentId) as LocalAgent | undefined : undefined;
+  /** Re-run the failed request (same text and attachments), optionally on another Agent. */
+  const resendFailedTurn = useCallback(async (engine?: SuperAgentEngine) => {
+    const lastUser = chat ? [...chat.messages].reverse().find(message => message.role === 'user') : undefined;
+    if (!lastUser?.text.trim()) return false;
+    return onSend(lastUser.text, {
+      ...(lastUser.segments?.length ? { segments: lastUser.segments } : {}),
+      ...(lastUser.contextTags?.length ? { contextTags: lastUser.contextTags } : {}),
+      ...(lastUser.hiddenInstructions?.trim() ? { hiddenInstructions: lastUser.hiddenInstructions } : {}),
+      ...(lastUser.mode ? { mode: lastUser.mode } : {}),
+      overrideAttachments: lastUser.attachments ?? [],
+      keepDraftAttachments: true,
+      ...(engine ? { engine } : {}),
+    });
+  }, [chat, onSend]);
   const [queueCollapsed, setQueueCollapsed] = useState(false);
   const [editingQueuedId, setEditingQueuedId] = useState<string | null>(null);
   const pendingApprovals = chat?.approvals ?? [];
@@ -690,6 +732,9 @@ export function ConversationStream({
     && localDirectAvailable && (!activeRuntime || activeRuntime.kind === 'local-direct');
   const hasDraft = Boolean(text.trim()) || hasInlineMentions || hasBrowserAnnotation || hasGameStudioBrief;
   const canSubmit = hasDraft && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
+
+  // Coding turns run without OpenMotion media tools on every engine, so the media hint does not apply.
+  const codingConversation = activeMode?.id === 'coding' || chat?.intent === 'coding';
 
   const engineChoices = useMemo(() => {
     if (activeRuntime?.kind === 'remote-service') {
@@ -948,6 +993,11 @@ export function ConversationStream({
     const seq = ++sampleAttachSeqRef.current;
     if (meta?.optionsPatch) {
       updateModeOptions(meta.optionsPatch);
+    }
+    if (meta?.clearGameAttachments && attachmentsRef.current.some(att => att.kind === 'game-project')) {
+      const next = attachmentsRef.current.filter(att => att.kind !== 'game-project');
+      attachmentsRef.current = next;
+      onAttachmentsChange(next);
     }
     const prevAutoKey = autoSampleKeyRef.current;
     const ref = meta?.referenceImage ?? null;
@@ -1260,7 +1310,9 @@ export function ConversationStream({
       const freshRemixOfCopy = Boolean(attachedCopy && copyNeedsFreshRemix);
       if (canScaffoldGame && (freshRemixOfCopy || !cappedAttachments.some(att => att.kind === 'game-project'))) {
         const pickedTemplate = activeModeOptions.gameTemplate ?? copyTemplate;
-        const selectedTemplate = pickedTemplate?.multiplayer ? null : pickedTemplate;
+        const selectedTemplate = pickedTemplate && !pickedTemplate.multiplayer && !isExternalEmbedRemixBlocked(pickedTemplate.id)
+          ? pickedTemplate
+          : null;
         setScaffoldingGame(true);
         let gameScaffoldSent = false;
         const trackedCreate = {
@@ -1633,6 +1685,15 @@ export function ConversationStream({
     }
   };
 
+  const handleSubmitRef = useRef<() => Promise<void>>(async () => {});
+  handleSubmitRef.current = () => handleSubmit();
+  useEffect(() => {
+    if (!autoSendPromptTick) return;
+    setAutoSendPromptTick(0);
+    if (!canSubmit || submittingRef.current) return;
+    void handleSubmitRef.current();
+  }, [autoSendPromptTick, canSubmit]);
+
   const handleFilesUpload = async (input: File[] | FileList | null) => {
     const fileList = input ? Array.from(input).slice(0, 30) : [];
     if (!fileList.length || uploading) return;
@@ -1800,6 +1861,7 @@ export function ConversationStream({
             onChangeSelection={onChangeSelection}
             onOpenRuntimeSettings={onOpenRuntimeSettings}
             onOpenAgentSettings={onOpenAgentSettings}
+            mediaToolsExpected={!codingConversation}
           />
           {chat && <span className="om-app-agent-header-sep" aria-hidden="true" />}
           {chat && renaming ? (
@@ -2019,10 +2081,14 @@ export function ConversationStream({
               onApplyTemplate={() => setTemplateRevision(value => value + 1)}
               onFocusComposer={focusModeComposer}
               onPickPrompt={(prompt, meta) => {
+                if (sending || scaffoldingGame || submittingRef.current) return;
                 setText(prompt);
                 composerRef.current?.setPlainText(prompt);
                 focusModeComposer();
                 applyPickedPromptMeta(meta);
+                if (meta?.autoSend && !busy) {
+                  setAutoSendPromptTick(value => value + 1);
+                }
               }}
               onOpenAllResources={category => {
                 focusModeComposer();
@@ -2073,7 +2139,25 @@ export function ConversationStream({
             onOpenInBrandKit={onOpenInBrandKit}
             onApprove={onApprove}
             onContinue={() => void onSend(t('Continue from where you stopped and finish the task.'))}
+            agentRecovery={authRecovery}
+            onSignInAgent={signInTarget ? () => setSignInAgentId(signInTarget.id) : undefined}
+            onSwitchAgent={engineId => void resendFailedTurn(engineId)}
+            onRetryTurn={() => void resendFailedTurn()}
           />
+          )}
+          {signInDialogAgent && (
+            <AgentLaunchDialog
+              choice={{ agent: signInDialogAgent.id, model: 'default' }}
+              agent={signInDialogAgent}
+              action="login"
+              onClose={() => {
+                const agentId = signInDialogAgent.id;
+                setSignInAgentId(null);
+                void gatewayRequest(`settings/agents/${agentId}/inspect`, 'POST', {})
+                  .catch(() => undefined)
+                  .finally(() => notifyAgentsChanged());
+              }}
+            />
           )}
           </>
             )}
@@ -2647,6 +2731,7 @@ export function ConversationStream({
                 onChangeSelection={onChangeSelection}
                 onOpenRuntimeSettings={onOpenRuntimeSettings}
                 onOpenAgentSettings={onOpenAgentSettings}
+                mediaToolsExpected={!codingConversation}
               />
             </div>
 

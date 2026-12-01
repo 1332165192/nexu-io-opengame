@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import vm from 'node:vm';
-import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml } from '../game-projects.ts';
+import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableFeed, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml } from '../game-projects.ts';
 import { readCachedWebPublishShareStats } from '../gateway/web-publish.ts';
 import { gameTools } from '../shared/game-tools.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
@@ -2335,3 +2335,134 @@ test('shareStats follows web-publish store selection/key rules and is stripped o
   const legacyStats = await readCachedWebPublishShareStats(dir, 'game', legacyId);
   assert.deepEqual(legacyStats, { status: 'published', plays: 0, uniquePlayers: 0 });
 }));
+
+test('GET /api/games/external-feed and /motion-api/games/external-feed serve verified play-only external H5 games', () => fixture(async (_, workspace) => {
+  for (const endpoint of ['/api/games/external-feed', '/motion-api/games/external-feed']) {
+    let status = 0;
+    let body = '';
+    const handled = await gameHttp(
+      { method: 'GET' } as any,
+      {
+        writeHead(code: number) { status = code; },
+        end(value: any) { body = String(value ?? ''); },
+      } as any,
+      new URL(endpoint, 'http://localhost'),
+      workspace,
+      async () => ({}),
+    );
+    assert.equal(handled, true);
+    assert.equal(status, 200);
+    const payload = JSON.parse(body);
+    assert.equal(payload.schemaVersion, 1);
+    assert.equal(payload.sourceMode, 'external-embed');
+    assert.ok(Array.isArray(payload.games) && payload.games.length >= 10);
+    for (const game of payload.games) {
+      assert.equal(game.allowRemix, false);
+      assert.equal(game.ipClean, true);
+      assert.equal(game.probe?.passed, true);
+      assert.match(game.embedUrl, /^https:\/\//);
+    }
+    assert.doesNotMatch(body, /gamemonetize|gamepix|crazygames|poki\.com|wgplayground/i);
+  }
+
+  let coverStatus = 0;
+  const coverHandled = await gameHttp(
+    { method: 'GET' } as any,
+    {
+      writeHead(code: number) { coverStatus = code; },
+      end() {},
+    } as any,
+    new URL('/api/games/external-cover/unknown-nonexistent-id', 'http://localhost'),
+    workspace,
+    async () => ({}),
+  );
+  assert.equal(coverHandled, true);
+  assert.equal(coverStatus, 404);
+
+  // Verify cover proxy blocks SVG XSS payloads and sets a sandboxed CSP on valid raster images.
+  const feedRes = await (async () => {
+    let body = '';
+    await gameHttp(
+      { method: 'GET' } as any,
+      { writeHead() {}, end(v: any) { body = String(v ?? ''); } } as any,
+      new URL('/api/games/external-feed', 'http://localhost'),
+      workspace,
+      async () => ({}),
+    );
+    return JSON.parse(body);
+  })();
+  const sampleWithCover = feedRes.games.find((g: any) => typeof g.coverUrl === 'string' && g.coverUrl);
+  assert.ok(sampleWithCover);
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async (_url: any, init?: RequestInit) => {
+      assert.equal(init?.redirect, 'error');
+      return new Response('<svg onload="alert(1)"/>', {
+        status: 200,
+        headers: { 'content-type': 'image/svg+xml' },
+      });
+    }) as typeof fetch;
+    let svgStatus = 0;
+    await gameHttp(
+      { method: 'GET' } as any,
+      { writeHead(code: number) { svgStatus = code; }, end() {} } as any,
+      new URL(`/api/games/external-cover/${encodeURIComponent(sampleWithCover.id)}`, 'http://localhost'),
+      workspace,
+      async () => ({}),
+    );
+    assert.equal(svgStatus, 404);
+
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    globalThis.fetch = (async () => new Response(pngBytes, {
+      status: 200,
+      headers: { 'content-type': 'image/png', 'content-length': String(pngBytes.length) },
+    })) as typeof fetch;
+    let okStatus = 0;
+    let okHeaders: Record<string, any> = {};
+    let okBody: Buffer | null = null;
+    await gameHttp(
+      { method: 'GET' } as any,
+      {
+        writeHead(code: number, headers: Record<string, any>) { okStatus = code; okHeaders = headers; },
+        end(v: any) { okBody = Buffer.isBuffer(v) ? v : Buffer.from(v ?? ''); },
+      } as any,
+      new URL(`/api/games/external-cover/${encodeURIComponent(sampleWithCover.id)}`, 'http://localhost'),
+      workspace,
+      async () => ({}),
+    );
+    assert.equal(okStatus, 200);
+    assert.equal(okHeaders['Content-Type'], 'image/png');
+    assert.equal(okHeaders['X-Content-Type-Options'], 'nosniff');
+    assert.equal(okHeaders['Content-Security-Policy'], "default-src 'none'; sandbox");
+    assert.deepEqual(okBody, pngBytes);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}));
+
+test('external feed negative-caches an unreachable OPENGAME_EXTERNAL_FEED_URL and serves the local snapshot immediately', async () => {
+  const remoteUrl = 'https://external-feed.invalid/feed.json';
+  const previousUrl = process.env.OPENGAME_EXTERNAL_FEED_URL;
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  process.env.OPENGAME_EXTERNAL_FEED_URL = remoteUrl;
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    throw new Error('remote feed unreachable');
+  }) as typeof fetch;
+  try {
+    const first = await loadExternalPlayableFeed();
+    assert.equal(fetchCalls, 1);
+    assert.ok(first.games.length >= 10);
+
+    const startedAt = Date.now();
+    const second = await loadExternalPlayableFeed();
+    assert.equal(fetchCalls, 1, 'a failed remote feed is not retried inside the negative-cache window');
+    assert.deepEqual(second.games.map(game => game.id), first.games.map(game => game.id));
+    assert.ok(Date.now() - startedAt < 1000, 'the local snapshot is served without waiting on the remote timeout');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousUrl === undefined) delete process.env.OPENGAME_EXTERNAL_FEED_URL;
+    else process.env.OPENGAME_EXTERNAL_FEED_URL = previousUrl;
+  }
+});
