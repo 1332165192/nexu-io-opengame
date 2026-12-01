@@ -607,15 +607,8 @@ export function RouteViewport({
             onOpenProviderSettings={openProviderSettings}
             onOpenAccountSettings={() => openSettings('account')}
             onOpenMcp={() => openMcp(undefined, undefined, true)}
-            onPlayCommunityGame={gameId => {
-              // "Play while you wait" opens a community game on the game templates page.
-              const gameStudio = creativeStudios.find(
-                (s): s is TechniqueStudio => s.surface === 'techniques' && s.id === 'game',
-              );
-              if (gameStudio) {
-                navigatePage({ specialty: gameStudio, gameId, skill: null, templates: false, ...lastExplore }, false, 'from-page');
-              }
-            }}
+            // "Play while you wait" opens a community game on the game templates page.
+            onPlayCommunityGame={openGameStudioDetail}
           />
         </RouteSurface>
       </KeepAliveSlot>

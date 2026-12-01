@@ -72,7 +72,6 @@ export function GameBuildReadyNotice({
 
   return (
     <GameBuildWaitBanner
-      floating
       phase={record.phase}
       title={record.title || t('Your game')}
       startedAt={record.startedAt}

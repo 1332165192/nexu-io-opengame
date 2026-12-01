@@ -1614,9 +1614,10 @@ function GameProjectArtifactView({
           reportGameClick('game_build_wait', 'play_while_waiting', gameMeta);
           onPlayWhileBuilding(artifact, 'play');
         } : undefined}
-        onEnableNotifications={gameMeta ? () => {
+        // Both entries need a chat to follow; a standalone preview offers neither.
+        onEnableNotifications={onPlayWhileBuilding && gameMeta ? () => {
           reportGameClick('game_build_wait', 'enable_notifications', gameMeta);
-          onPlayWhileBuilding?.(artifact, 'follow');
+          onPlayWhileBuilding(artifact, 'follow');
         } : undefined}
       />
     );

@@ -76,26 +76,27 @@ describe('GameBuildWaitStage', () => {
 });
 
 describe('GameBuildWaitBanner', () => {
+  // The strip is portalled to document.body, so it is looked up there.
   it('lets the player return while building and play once ready', () => {
     const onBack = vi.fn();
     const onDismiss = vi.fn();
     const building = mount(
       <GameBuildWaitBanner phase="building" title="Fruit Catch" startedAt={Date.now() - 30_000} onBack={onBack} onDismiss={onDismiss} />,
     );
-    expect(building.container.textContent).toContain('Fruit Catch is building');
+    expect(document.body.textContent).toContain('Fruit Catch is building');
     // Screen readers hear the phase, not the ticking timer.
-    expect(building.container.querySelector('[role="status"]')?.textContent).toBe('Fruit Catch is building');
-    expect(building.container.textContent).toContain('Back to my game');
-    expect(building.container.querySelector('.om-sa-build-wait-banner-close')).toBeNull();
+    expect(document.body.querySelector('[role="status"]')?.textContent).toBe('Fruit Catch is building');
+    expect(document.body.textContent).toContain('Back to my game');
+    expect(document.body.querySelector('.om-sa-build-wait-banner-close')).toBeNull();
     building.unmount();
 
     const ready = mount(
       <GameBuildWaitBanner phase="ready" title="Fruit Catch" startedAt={null} onBack={onBack} onDismiss={onDismiss} />,
     );
-    expect(ready.container.textContent).toContain('Fruit Catch is ready');
-    act(() => ready.container.querySelector<HTMLButtonElement>('.om-sa-build-wait-banner-action')!.click());
+    expect(document.body.textContent).toContain('Fruit Catch is ready');
+    act(() => document.body.querySelector<HTMLButtonElement>('.om-sa-build-wait-banner-action')!.click());
     expect(onBack).toHaveBeenCalledTimes(1);
-    act(() => ready.container.querySelector<HTMLButtonElement>('.om-sa-build-wait-banner-close')!.click());
+    act(() => document.body.querySelector<HTMLButtonElement>('.om-sa-build-wait-banner-close')!.click());
     expect(onDismiss).toHaveBeenCalledTimes(1);
     ready.unmount();
   });

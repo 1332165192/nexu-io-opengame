@@ -3251,7 +3251,6 @@ export function SuperAgentWorkspace({
       )}
       {showBuildWaitBanner && buildWait && (
         <GameBuildWaitBanner
-          floating
           phase={buildWait.phase}
           title={buildWait.title}
           startedAt={buildWait.startedAt}

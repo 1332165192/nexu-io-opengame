@@ -42,10 +42,9 @@ const STRIP_GAP = 4;
 
 type StripPlacement = { top: number; left: number; right: number };
 
-function useStripPlacement(enabled: boolean): StripPlacement | null {
+function useStripPlacement(): StripPlacement | null {
   const [placement, setPlacement] = useState<StripPlacement | null>(null);
   useLayoutEffect(() => {
-    if (!enabled) return;
     const anchor = document.querySelector<HTMLElement>(STRIP_ANCHOR);
     if (!anchor) return;
     const measure = () => {
@@ -65,7 +64,7 @@ function useStripPlacement(enabled: boolean): StripPlacement | null {
       observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [enabled]);
+  }, []);
   return placement;
 }
 
@@ -154,7 +153,7 @@ export function GameBuildWaitStage({
           {showTapHint && <TapHint />}
         </div>
       )}
-      {notifyState === 'default' && (
+      {notifyState === 'default' && onEnableNotifications && (
         <Button variant="plain" type="button" className="om-sa-build-wait-notify" onClick={enableNotifications}>
           <RemixIcon name="alert-line" size={14} />
           <span>{t('Notify me when it’s ready')}</span>
@@ -165,15 +164,12 @@ export function GameBuildWaitStage({
 }
 
 export function GameBuildWaitBanner({
-  floating = false,
   phase,
   title,
   startedAt,
   onBack,
   onDismiss,
 }: {
-  /** Fixed to the app window instead of the Super Agent viewer. */
-  floating?: boolean;
   phase: GameBuildWaitPhase;
   title: string;
   startedAt: number | null;
@@ -182,7 +178,7 @@ export function GameBuildWaitBanner({
 }) {
   const { t } = useI18n();
   const now = useNow(phase === 'building' && startedAt !== null);
-  const placement = useStripPlacement(floating);
+  const placement = useStripPlacement();
   const label = phase === 'ready'
     ? t('{title} is ready', { title })
     : phase === 'stopped'
@@ -197,7 +193,7 @@ export function GameBuildWaitBanner({
       ? t('{title} stopped building', { title })
       : t('{title} is building', { title });
   const banner = (
-    <div className="om-sa-build-wait-banner" data-phase={phase} data-floating={floating ? 'true' : undefined} style={floating && placement ? placement : undefined}>
+    <div className="om-sa-build-wait-banner" data-phase={phase} style={placement ?? undefined}>
       <span className="sr-only" role="status" aria-live="polite">{announcement}</span>
       <span className="om-sa-build-wait-banner-icon" aria-hidden>
         {phase === 'building'
@@ -216,5 +212,5 @@ export function GameBuildWaitBanner({
     </div>
   );
   // The app-wide bar is portalled to the document so no transformed ancestor shifts its fixed position.
-  return floating && typeof document !== 'undefined' ? createPortal(banner, document.body) : banner;
+  return typeof document !== 'undefined' ? createPortal(banner, document.body) : banner;
 }
