@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gameGenres } from '../../../../shared/game-contract';
-import { bundledGames, communityGames, genreCovers, genreHomeCovers, genreLabels } from './gameCatalog';
+import { bundledGames, communityGames, genreCovers, genreFigures, genreLabels } from './gameCatalog';
 import { buildGameSearchCreatePrompt, popularGameSearchTopics, searchGamesWithFallback } from './gameSearch';
 
 const zhLabels: Record<string, string> = {
@@ -20,7 +20,7 @@ describe('strategy genre and template classification', () => {
     expect(gameGenres).toContain('strategy');
     expect(genreLabels.strategy).toBe('Strategy');
     expect(genreCovers.strategy).toBeTruthy();
-    expect(genreHomeCovers.strategy).toBeTruthy();
+    expect(genreFigures.strategy).toBeTruthy();
 
     const strategyTemplates = bundledGames.filter(g => g.genre === 'strategy');
     expect(strategyTemplates.length).toBeGreaterThanOrEqual(20);
