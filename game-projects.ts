@@ -1525,7 +1525,7 @@ export class GameProjects {
     let bundleError: string | undefined;
     if (card.source === 'template') {
       try {
-        dir = await this.hosted.directory(card.resolvedId, card.dir);
+        dir = await this.activeHosted().directory(card.resolvedId, card.dir);
       } catch (error) {
         // Keep read-only inspection working when a hosted template bundle cannot be downloaded right now.
         bundleReady = false;
@@ -2395,10 +2395,11 @@ server.listen(port, '127.0.0.1', () => {
   async staticFile(id: string, relative: string) {
     if (relative.toLowerCase() === 'game.json' || relative.toLowerCase()==='trailer/job.json' || isPublishRecord(relative)) throw new GameError('Private game metadata', 404);
     const card = await this.locateCard(id);
-    const cachedTemplateDir = card.source === 'template' ? this.hosted.cachedDirectory(card.dir) : undefined;
+    const hosted = this.activeHosted();
+    const cachedTemplateDir = card.source === 'template' ? hosted.cachedDirectory(card.dir) : undefined;
     const root = relative.startsWith('trailer/') ? await this.trailerStorage(card.resolvedId)
       : card.source === 'template' && relative === 'index.html'
-        ? await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir))
+        ? await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir))
         : cachedTemplateDir ?? card.dir;
     let file: string;
     try { file = await safeFile(root, relative); }
@@ -2412,16 +2413,16 @@ server.listen(port, '127.0.0.1', () => {
       if (root !== card.dir) {
         const cacheExists = await access(root).then(() => true, () => false);
         if (cacheExists) throw error;
-        this.hosted.invalidateCachedDirectory(card.dir);
+        hosted.invalidateCachedDirectory(card.dir);
       }
       file = await safeFile(
-        await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir)),
+        await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir)),
         relative,
       );
     }
     let data = await readFile(file);
     if (card.source === 'template' && root === card.dir && lfsPointer(data)) {
-      const directory = await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir));
+      const directory = await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir));
       data = await readFile(await safeFile(directory, relative));
       if (lfsPointer(data)) throw new GameError(`Missing Git LFS data for ${card.resolvedId}/${relative}`, 503);
     }

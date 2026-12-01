@@ -88,7 +88,7 @@ test('cached Prism cards expose Brazilian Portuguese under the Studio locale', a
   assert.deepEqual(games[0].i18n?.['pt-br'], copy);
 });
 
-test('a cold catalog outage preserves workspace games, falls back to built-in templates, and backs off retries', async t => {
+test('a cold catalog outage preserves workspace games, falls back to built-in templates, routes detail/staticFile through the fallback hosted index, and backs off retries', async t => {
   const workspace = await mkdtemp(path.join(tmpdir(), 'prism-workspace-'));
   t.after(() => rm(workspace, { recursive: true, force: true }));
   const previous = process.env.OPENGAME_PRISM_ENV;
@@ -97,6 +97,16 @@ test('a cold catalog outage preserves workspace games, falls back to built-in te
     if (previous === undefined) delete process.env.OPENGAME_PRISM_ENV;
     else process.env.OPENGAME_PRISM_ENV = previous;
   });
+  const downloadsIndex = JSON.parse(await readFile(new URL('../templates/game-downloads.json', import.meta.url), 'utf8'));
+  const cardOnlyId = 'gold-miner';
+  const cardOnlyLock = downloadsIndex.games[cardOnlyId];
+  assert.ok(cardOnlyLock?.sha256, `expected ${cardOnlyId} in templates/game-downloads.json`);
+  // Seed the local hosted cache directory for this card-only built-in template so offline playback and inspection can resolve it.
+  const cachedDir = path.join(workspace, 'game-template-cache', cardOnlyLock.sha256);
+  await mkdir(cachedDir, { recursive: true });
+  await writeFile(path.join(cachedDir, 'index.html'), '<!doctype html><canvas id="gold-miner"></canvas>');
+  await writeFile(path.join(cachedDir, 'main.js'), 'window.__goldMiner = true;');
+
   let fetchCalls = 0;
   t.mock.method(globalThis, 'fetch', async () => {
     fetchCalls += 1;
@@ -108,8 +118,19 @@ test('a cold catalog outage preserves workspace games, falls back to built-in te
   const ids = catalog.games.map(item => item.id);
   assert.ok(ids.includes(game.id), 'workspace game must remain visible during cold Prism outage');
   assert.ok(ids.includes('tidebreaker'), 'built-in starter template must remain available as offline fallback');
+  assert.ok(ids.includes(cardOnlyId), 'card-only built-in template must remain listed during fallback');
   assert.equal(catalog.templateSource, undefined, 'fallback catalog must not advertise Prism as active source');
   assert.match(catalog.issues![0].message, /offline/);
+
+  // Opening detail() and serving staticFile() for a card-only template must use fallbackHosted rather than throwing ENOENT.
+  const inspected = await service.detail(cardOnlyId);
+  assert.ok(inspected.files.some(file => file.path === 'index.html'), 'detail() must resolve cached fallback bundle files');
+  assert.ok(inspected.files.some(file => file.path === 'main.js'), 'detail() must include scripts from cached fallback bundle');
+  const html = await service.staticFile(cardOnlyId, 'index.html');
+  assert.match(html.data.toString('utf8'), /gold-miner/);
+  const script = await service.staticFile(cardOnlyId, 'main.js');
+  assert.match(script.data.toString('utf8'), /__goldMiner/);
+
   // Subsequent catalog reads during backoff window should not immediately hammer fetch again.
   await service.catalog();
   assert.equal(fetchCalls, 1);

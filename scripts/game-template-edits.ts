@@ -43,11 +43,11 @@ async function baseFiles(id: string, lock: GameBundle) {
   return files;
 }
 
-function isLocalCoverPath(cover: unknown): cover is string {
+export function isLocalCoverPath(cover: unknown): cover is string {
   return typeof cover === 'string' && Boolean(cover) && !/^(?:[a-z]+:|\/)/i.test(cover);
 }
 
-function assertSafeRelativeCover(cover: string) {
+export function assertSafeRelativeCover(cover: string) {
   assert(!path.isAbsolute(cover) && !cover.split(/[\\/]/).includes('..'), 'Unsafe cover path: ' + cover);
 }
 
