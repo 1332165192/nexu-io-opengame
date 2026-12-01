@@ -262,11 +262,12 @@ it('localizes the Explore Black Friday hero across all 10 non-English locales wi
     const section = container.querySelector('section[data-bf-hero]')!;
     expect(section.getAttribute('aria-label')).toBe(messages['Black Friday flagship image 7 days unlimited hero']);
     expect(section.getAttribute('data-script')).toBe(locale === 'zh-CN' ? 'zh' : (locale === 'ja' || locale === 'ko') ? 'cjk' : 'latin');
-    expect(container.textContent).toContain(messages['Flagship Image · 7 Days Unlimited']);
+    expect(container.textContent).toContain('7 DaysUnlimited');
+    expect(container.textContent).toContain(messages['Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5']);
     expect(container.textContent).toContain(messages['Claim 50% Off']);
-    expect(container.textContent).toContain(messages['Annual Pro & Max']);
-    expect(container.textContent).toContain(messages['API Supported']);
-    expect(container.textContent).toContain(messages['Up to 50% off annual']);
+    expect(container.textContent).toContain(messages['Unlimited DeepSeek V4.1 Flash']);
+    expect(container.textContent).toContain(messages['Go Pro & Go Max annual only']);
+    expect(container.textContent).toContain(messages['First year up to 50% off']);
   }
 });
 

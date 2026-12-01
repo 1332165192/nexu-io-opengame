@@ -38,6 +38,18 @@ const SIDE_ROWS = 3;
 const BASE_CRUISE_SPEED = 56; // px/sec forward glide along +Z
 const AUTO_COLLAPSE_DELAY_MS = 3200; // hold full-screen opening briefly, then glide to reveal Explore cards
 
+// Model names stay identical across locales; keep each one on a single line inside the widely tracked hero copy
+const HERO_MODEL_NAMES = ['DeepSeek V4.1 Flash', 'GPT Image 2.0', 'Nano Banana 2', 'Seedream 5.5'] as const;
+const HERO_MODEL_NAME_PATTERN = new RegExp(`(${HERO_MODEL_NAMES.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`);
+
+function keepModelNamesTogether(text: string) {
+  return text.split(HERO_MODEL_NAME_PATTERN).map((part, idx) =>
+    (HERO_MODEL_NAMES as readonly string[]).includes(part)
+      ? <span key={idx} className={styles.modelName}>{part}</span>
+      : part,
+  );
+}
+
 type TileSpec = {
   id: string;
   src: string | null;
@@ -859,11 +871,11 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
   const copy = {
     sectionLabel: t('Black Friday flagship image 7 days unlimited hero'),
     campaign: 'Black Friday',
-    serifLead: 'Create',
+    serifLead: '7 Days',
     serifItalic: 'Unlimited',
-    cnHeadline: t('Flagship Image · 7 Days Unlimited'),
-    modalities: [t('Annual Pro & Max'), t('API Supported')] as const,
-    offerNote: t('Up to 50% off annual'),
+    cnHeadline: t('Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5'),
+    modalities: [t('Unlimited DeepSeek V4.1 Flash'), t('Go Pro & Go Max annual only')] as const,
+    offerNote: t('First year up to 50% off'),
     primaryCta: t('Claim 50% Off'),
     scrollHintAria: t('Collapse hero to explore'),
   };
@@ -922,7 +934,7 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
             <span className={styles.serifRoman}>{copy.serifLead}</span>
             <em className={styles.serifItalic}>{copy.serifItalic}</em>
           </span>
-          <span className={styles.cnHeadline}>{copy.cnHeadline}</span>
+          <span className={styles.cnHeadline}>{keepModelNamesTogether(copy.cnHeadline)}</span>
         </h2>
 
         <BlackFridayCountdown playing={playing} skipIntro={startedCollapsed || collapsed} onExpire={onExpire} />
@@ -932,7 +944,7 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
             {copy.modalities.map((item, idx) => (
               <span key={item} className={styles.metaItem}>
                 {idx > 0 && <span className={styles.metaBar} aria-hidden="true" />}
-                <span>{item}</span>
+                <span>{keepModelNamesTogether(item)}</span>
               </span>
             ))}
           </span>
