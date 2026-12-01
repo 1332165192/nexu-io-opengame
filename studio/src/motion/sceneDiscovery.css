@@ -760,19 +760,7 @@
   aspect-ratio: 4 / 3;
   container: model-example / inline-size;
 }
-.om-model-feature-examples .om-story-cover-caption > strong {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 @container model-example (max-width: 280px) {
-  .om-model-feature-examples .om-story-cover-caption > strong {
-    display: block;
-    white-space: nowrap;
-    overflow-wrap: normal;
-  }
   .om-story-cover-labels { flex-wrap: nowrap; max-inline-size: 100%; min-inline-size: 0; }
   .om-story-cover-labels .om-feed-card-label {
     display: block;
