@@ -17,8 +17,8 @@ concurrency:
 jobs:
   checks:
     name: Source checks
-    # Same-repository cloud PRs install Pilot from the internal npm registry.
-    runs-on: ${{ github.base_ref == 'cloud/main' && github.event.pull_request.head.repo.full_name == github.repository && 'nexu-runners-medium' || 'ubuntu-24.04' }}
+    # npm.powerformer.net is reachable over public HTTPS; retired nexu-runners-medium had 0 runners.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout source and contribution history without LFS media
@@ -156,8 +156,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
-    # Same-repository cloud PRs install Pilot from the internal npm registry.
-    runs-on: ${{ github.base_ref == 'cloud/main' && github.event.pull_request.head.repo.full_name == github.repository && 'nexu-runners-medium' || 'ubuntu-24.04' }}
+    # npm.powerformer.net is reachable over public HTTPS; retired nexu-runners-medium had 0 runners.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -191,8 +191,8 @@ jobs:
       fail-fast: false
       matrix:
         suite: ${{ fromJSON(github.event_name == 'pull_request' && '["runtime"]' || '["runtime","rendering","transcript","export"]') }}
-    # Same-repository cloud PRs install Pilot from the internal npm registry.
-    runs-on: ${{ github.base_ref == 'cloud/main' && github.event.pull_request.head.repo.full_name == github.repository && 'nexu-runners-medium' || 'ubuntu-24.04' }}
+    # npm.powerformer.net is reachable over public HTTPS; retired nexu-runners-medium had 0 runners.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     defaults:
       run:
