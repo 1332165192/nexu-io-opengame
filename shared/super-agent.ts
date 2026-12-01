@@ -1,8 +1,9 @@
+import { CLOUD_API_PREFIX } from './api-paths.ts';
 import type { BrowserPickedElement, BrowserRect } from './browser.ts';
 import { findDesignScenario, type DesignScenarioId } from './design-project.ts';
 import type { ProviderSetupEntry } from './workspace-url.ts';
 
-export const SUPER_AGENT_API = '/motion-api/super-agent';
+export const SUPER_AGENT_API = `${CLOUD_API_PREFIX}/super-agent`;
 
 export const SUPER_AGENT_DESIGN_MODULES = [
   'image',

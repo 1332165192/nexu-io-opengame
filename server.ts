@@ -6,7 +6,9 @@ import { transcriptsFor, closeTranscripts } from './gateway/transcription.ts';
 import { projectArchiveHttp } from './gateway/project-archive-http.ts';
 import { modelMetadata } from './gateway/model-metadata.ts';
 import { assetConversations } from './gateway/asset-chat.ts';
-import { agentRuntimesFor, isHostAllowed, isLocalDirectEnabled, resolvePublicOrigin } from './gateway/agent-runtimes.ts';
+import { agentRuntimesFor, deploymentMode, isHostAllowed, isLocalDirectEnabled, resolvePublicOrigin } from './gateway/agent-runtimes.ts';
+import { CloudTurnError } from './gateway/cloud/pilot/models.ts';
+import { SUPER_AGENT_API } from './shared/super-agent.ts';
 import { renderBridgeInstallPowerShellScript, renderBridgeInstallShellScript, renderStandaloneBridgeScript } from './gateway/agent-bridge-script.ts';
 import { mcpHttpFor } from './gateway/mcp-http.ts';
 import { contentBatchesFor } from './gateway/content-batch.ts';
@@ -523,11 +525,11 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       return;
     }
     const isBridgeDaemonRoute =
-      /^\/(?:motion|design)-api\/agent-runtimes\/bridge\/(?:register|heartbeat|stream|events|tool-call)$/.test(rawPath)
+      /^\/(?:motion|design|cloud)-api\/agent-runtimes\/bridge\/(?:register|heartbeat|stream|events|tool-call)$/.test(rawPath)
       && typeof req.headers.authorization === 'string'
       && /^Bearer\s+/i.test(req.headers.authorization);
     const isTriggerWebhookRoute =
-      /^\/(?:motion|design)-api\/triggers\/[a-f0-9-]{36}\/fire$/.test(rawPath)
+      /^\/(?:motion|design|cloud)-api\/triggers\/[a-f0-9-]{36}\/fire$/.test(rawPath)
       && ((typeof req.headers.authorization === 'string' && /^Bearer\s+/i.test(req.headers.authorization))
         || typeof req.headers['x-openmotion-signature'] === 'string');
     if (!['GET', 'HEAD'].includes(req.method || '') && !isBridgeDaemonRoute && !isTriggerWebhookRoute && (!req.headers.origin || new URL(req.headers.origin).host !== host)) {
@@ -539,7 +541,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       store = store.forProject(projectHeader);
     }
     const originalUrl = new URL(req.url || '/', 'http://localhost');
-    const motionRequest = /^\/(?:motion|design)-api\//.test(originalUrl.pathname);
+    const motionRequest = /^\/(?:motion|design|cloud)-api\//.test(originalUrl.pathname);
     const url = new URL(originalUrl);
     if (motionRequest && url.searchParams.has('projectId')) {
       const id = url.searchParams.get('projectId')!;
@@ -563,7 +565,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         if (artifact) await context.ensureStudio(artifact.projectId);
       }
     }
-    if (motionRequest) url.pathname = url.pathname.replace(/^\/(?:motion|design)-api\//, '/api/');
+    if (motionRequest) url.pathname = url.pathname.replace(/^\/(?:motion|design|cloud)-api\//, '/api/');
     const fetchSite = req.headers['sec-fetch-site'];
     if ((req.method === 'GET' || req.method === 'HEAD') && fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none'
       && sideEffectingGet.some(pattern => pattern.test(url.pathname))) return json(res, 403, { error: '仅允许当前预览页面读取' });
@@ -575,6 +577,10 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     if (motionRequest && url.pathname.startsWith('/api/agent-runtimes')) {
       const runtimeDir = (store.workspaceStore ?? store).directory;
       const registry = agentRuntimesFor(runtimeDir);
+      // The cloud only lists its built-in runtime; bridges, custom services and the default choice stay local features.
+      if (deploymentMode() === 'cloud' && !(url.pathname === '/api/agent-runtimes' && req.method === 'GET')) {
+        return json(res, 403, { error: 'Agent runtimes cannot be changed in the cloud', code: 'RUNTIME_NOT_AVAILABLE' });
+      }
 
       if (url.pathname === '/api/agent-runtimes' && req.method === 'GET') {
         return json(res, 200, await registry.directory(publicOrigin));
@@ -947,7 +953,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
             binary: loaded.binary,
             sizeBytes: loaded.meta.sizeBytes,
             mimeType: loaded.meta.mimeType,
-            previewUrl: `/motion-api/super-agent/uploads/${encodeURIComponent(uploadId)}`,
+            previewUrl: `${SUPER_AGENT_API}/uploads/${encodeURIComponent(uploadId)}`,
           });
         }
         res.writeHead(200, {
@@ -1023,7 +1029,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
             ...await workspaceFileMetadata(file),
             sizeBytes: file.sizeBytes,
             mimeType: file.mimeType,
-            previewUrl: `/motion-api/super-agent/file-content?${previewParams.toString()}`,
+            previewUrl: `${SUPER_AGENT_API}/file-content?${previewParams.toString()}`,
           });
         } finally {
           await file.handle.close();
@@ -1086,7 +1092,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           const saved = await superAgent.saveAnnotationImage(chatId, Buffer.from(matched[1], 'base64'));
           return json(res, 200, {
             id: saved.id,
-            screenshotUrl: `/motion-api/super-agent/chats/${encodeURIComponent(chatId)}/annotations/${saved.filename}`,
+            screenshotUrl: `${SUPER_AGENT_API}/chats/${encodeURIComponent(chatId)}/annotations/${saved.filename}`,
             screenshotPath: saved.path,
           });
         }
@@ -1109,7 +1115,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           const saved = await superAgent.savePreviewAnnotationImage(sessionId, Buffer.from(matched[1], 'base64'));
           return json(res, 200, {
             id: saved.id,
-            screenshotUrl: `/motion-api/super-agent/preview-annotations/${encodeURIComponent(sessionId)}/${saved.filename}`,
+            screenshotUrl: `${SUPER_AGENT_API}/preview-annotations/${encodeURIComponent(sessionId)}/${saved.filename}`,
             screenshotPath: saved.path,
           });
         }
@@ -1398,6 +1404,11 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     if (url.pathname === '/api/studio' && req.method === 'GET') {
       if (!context.studio?.alive()) return json(res, 503, { error: 'Hyperframes Studio 尚未就绪，请重新打开预览并检查 studio.log' });
       return json(res, 200, { url: editorUrl, projectDirectory: store.projectDirectory, projectId: store.projectCatalog().activeId });
+    }
+    if (motionRequest && deploymentMode() === 'cloud' && /^\/api\/settings\/(?:agents(?:\/|$)|default-agent$)/.test(url.pathname)) {
+      // Agents installed on the server's machine are never offered in the cloud.
+      if (url.pathname === '/api/settings/agents' && req.method === 'GET') return json(res, 200, { agents: [], default: null });
+      return json(res, 403, { error: 'Local Agents are not available in the cloud', code: 'RUNTIME_NOT_AVAILABLE' });
     }
     if (motionRequest && url.pathname.startsWith('/api/settings/')) {
       const gateway = gatewayFor(store, context.tracking);
@@ -1759,8 +1770,9 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     if (res.headersSent) res.destroy();
     else {
       const message = error instanceof Error ? error.message : '操作失败';
-      const status =
-        message === 'CONVERSATION_NOT_FOUND'
+      const status = error instanceof CloudTurnError
+        ? error.status
+        : message === 'CONVERSATION_NOT_FOUND'
         || message === 'UPLOAD_NOT_FOUND'
         || message === 'FILE_NOT_FOUND'
         || message === 'FILE_ROOT_NOT_FOUND'
@@ -1768,7 +1780,11 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           : message === 'REQUEST_ID_CONFLICT' || error instanceof Conflict || (error as any).code === 'NATIVE_RUNTIME_NOT_READY'
             ? 409
             : 400;
-      json(res, status, { error: message, ...((error as any).code === 'NATIVE_RUNTIME_NOT_READY' ? { code: (error as any).code, applied: false, runtime: (error as any).details } : {}) });
+      json(res, status, {
+        error: message,
+        ...((error as any).code === 'NATIVE_RUNTIME_NOT_READY' ? { code: (error as any).code, applied: false, runtime: (error as any).details } : {}),
+        ...(error instanceof CloudTurnError ? { code: error.code } : {}),
+      });
     }
   }
 }

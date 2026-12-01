@@ -97,10 +97,60 @@ describe('cloud bridge requests', () => {
     assert.equal(games.status, 200, await games.clone().text());
     const runtimes = await request(WORKSPACE_A, '/motion-api/agent-runtimes');
     assert.equal(runtimes.status, 200, await runtimes.clone().text());
-    const directory = (await runtimes.json()) as { deploymentMode: string; localDirectAvailable: boolean; runtimes: unknown[] };
+    const directory = (await runtimes.json()) as { deploymentMode: string; localDirectAvailable: boolean; runtimes: Array<{ id: string; status: string }> };
     assert.equal(directory.deploymentMode, 'cloud');
     assert.equal(directory.localDirectAvailable, false);
-    assert.deepEqual(directory.runtimes, []);
+    // Only Pilot is offered; it is offline here because no Pilot address is configured.
+    assert.deepEqual(directory.runtimes.map(runtime => [runtime.id, runtime.status]), [['service:pilot', 'offline']]);
+  });
+
+  it('serves the Agent directories under the cloud-api prefix and closes local Agent changes', async () => {
+    const runtimes = await request(WORKSPACE_A, '/cloud-api/agent-runtimes');
+    assert.equal(runtimes.status, 200, await runtimes.clone().text());
+    assert.equal(((await runtimes.json()) as { deploymentMode: string }).deploymentMode, 'cloud');
+
+    const agents = await request(WORKSPACE_A, '/cloud-api/settings/agents');
+    assert.equal(agents.status, 200, await agents.clone().text());
+    assert.deepEqual(await agents.json(), { agents: [], default: null });
+
+    for (const [method, url] of [
+      ['PUT', '/cloud-api/agent-runtimes/default'],
+      ['POST', '/cloud-api/agent-runtimes/bridge/tokens'],
+      ['POST', '/cloud-api/settings/agents/check'],
+      ['POST', '/motion-api/agent-runtimes/services'],
+    ] as const) {
+      const res = await request(WORKSPACE_A, url, { method, headers: { 'content-type': 'application/json' }, body: '{}' });
+      assert.equal(res.status, 403, `${method} ${url}`);
+      assert.equal(((await res.json()) as { code: string }).code, 'RUNTIME_NOT_AVAILABLE');
+    }
+  });
+
+  it('checks the runtime and the cloud model before a turn starts', async () => {
+    const created = await request(WORKSPACE_A, '/cloud-api/super-agent/chats', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const { conversation } = (await created.json()) as { conversation: { id: string } };
+    const turn = (body: Record<string, unknown>) => request(WORKSPACE_A, `/cloud-api/super-agent/chats/${conversation.id}/turn`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Make a game', ...body }),
+    });
+
+    const bridge = await turn({ requestId: 'turn-bridge', runtimeId: 'bridge:machine' });
+    assert.equal(bridge.status, 403);
+    assert.equal(((await bridge.json()) as { code: string }).code, 'RUNTIME_NOT_AVAILABLE');
+
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      const noModels = await turn({ requestId: 'turn-no-models', model: 'default' });
+      assert.equal(noModels.status, 503);
+      assert.equal(((await noModels.json()) as { code: string }).code, 'CLOUD_MODELS_UNAVAILABLE');
+    } finally {
+      console.warn = warn;
+    }
   });
 
   it('accepts writes when a proxy rewrote the Host header', async () => {

@@ -5,6 +5,8 @@ import {
   AGENT_RUNTIMES_API,
   BRIDGE_SCRIPT_VERSION,
   LOCAL_DIRECT_RUNTIME_ID,
+  PILOT_AGENT_ID,
+  PILOT_RUNTIME_ID,
   isBridgeRuntimeId,
   isServiceRuntimeId,
   normalizeRuntimeLabel,
@@ -31,6 +33,7 @@ import {
   validateServiceEndpoint,
   type RemoteServiceConnectionConfig,
 } from './agent-service-adapter.ts';
+import { listCloudModels, type CloudModel } from './cloud/pilot/models.ts';
 import { localAgentsFor } from './local-agents.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
 
@@ -213,6 +216,45 @@ function sanitizeSingleBridgeAgent(raw: unknown): LocalAgent | null {
   return list[0] ?? null;
 }
 
+/**
+ * The cloud deployment offers exactly one runtime, Pilot, with one Agent whose models are the cloud models.
+ * Local machines, bridges and user-configured services are not listed (their code stays for local builds).
+ * `models === null` means the list could not be obtained; Pilot is then reported offline.
+ */
+export function cloudRuntimeDirectory(models: CloudModel[] | null, publicOrigin: string): AgentRuntimeDirectory {
+  const online = Boolean(models?.length);
+  return {
+    deploymentMode: 'cloud',
+    publicOrigin,
+    localDirectAvailable: false,
+    runtimes: [{
+      id: PILOT_RUNTIME_ID,
+      kind: 'remote-service',
+      name: 'Cloud',
+      status: online ? 'online' : 'offline',
+      ...(online ? {} : { error: 'Cloud models are temporarily unavailable' }),
+      agents: [{
+        id: PILOT_AGENT_ID,
+        label: 'Cloud',
+        bin: PILOT_AGENT_ID,
+        icon: 'cloud',
+        website: '',
+        installed: true,
+        auth: 'signed-in',
+        models: (models ?? []).map(model => ({
+          id: model.value,
+          label: model.label,
+          source: 'cli' as const,
+          ...(model.isDefault ? { default: true } : {}),
+        })),
+      }],
+      runnableAgentIds: online ? [PILOT_AGENT_ID] : [],
+    }],
+    tokens: [],
+    defaultRuntimeId: PILOT_RUNTIME_ID,
+  };
+}
+
 export class AgentRuntimeRegistry {
   readonly directoryPath: string;
   readonly file: string;
@@ -330,6 +372,7 @@ export class AgentRuntimeRegistry {
   }
 
   async directory(fallbackOrigin: string): Promise<AgentRuntimeDirectory> {
+    if (deploymentMode() === 'cloud') return cloudRuntimeDirectory(await listCloudModels(), resolvePublicOrigin(fallbackOrigin));
     const state = await this.loadState();
     const localDirectAvailable = isLocalDirectEnabled();
     const runtimes: AgentRuntimeInfo[] = [];

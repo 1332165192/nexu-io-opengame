@@ -17,6 +17,7 @@ const studioSrcDir = path.resolve(root, 'studio/src');
 const REQUIRED_RESERVED_BACKEND_PREFIXES = [
   '/api',
   '/motion-api',
+  '/cloud-api',
   '/design-api',
   '/mcp',
   '/mcp-ui',

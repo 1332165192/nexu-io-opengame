@@ -32,6 +32,8 @@ function superAgentRuntimeKind(runtimeId?: string): 'local-direct' | 'local-brid
 }
 import {
   LOCAL_DIRECT_RUNTIME_ID,
+  PILOT_AGENT_ID,
+  PILOT_RUNTIME_ID,
   isBridgeRuntimeId,
   isServiceRuntimeId,
   type AgentDynamicToolDef,
@@ -90,7 +92,9 @@ import { getWorkflow, workflowNames, workflowSections } from '../shared/workflow
 import type { WorkspaceStore } from '../workspace.ts';
 import { accountMediaState } from './account-media.ts';
 import { normalizeAgentModels } from './agent-discovery.ts';
-import { agentRuntimesFor, isLocalDirectEnabled } from './agent-runtimes.ts';
+import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled } from './agent-runtimes.ts';
+import { resolveCloudTurnModel } from './cloud/pilot/models.ts';
+import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { AssetAgentRpc } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
@@ -1817,7 +1821,7 @@ export class SuperAgentConversations {
       rootKey: 'upload',
       sizeBytes: buffer.length,
       mimeType,
-      previewUrl: `/motion-api/super-agent/uploads/${id}`,
+      previewUrl: `${SUPER_AGENT_API}/uploads/${id}`,
     };
   }
 
@@ -2196,98 +2200,111 @@ export class SuperAgentConversations {
       if (isReplay(chat, input.requestId, requestHash)) return this.get(id);
       if (this.pending > 4) throw new Error('Finish an active conversation before starting another');
 
-      const rawRuntimeId = typeof input.runtimeId === 'string' && input.runtimeId.trim()
-        ? input.runtimeId.trim()
-        : chat.runtimeId;
-      let resolvedRuntimeId = rawRuntimeId || LOCAL_DIRECT_RUNTIME_ID;
-      if (
-        resolvedRuntimeId !== LOCAL_DIRECT_RUNTIME_ID
-        && !isBridgeRuntimeId(resolvedRuntimeId)
-        && !isServiceRuntimeId(resolvedRuntimeId)
-      ) {
-        throw new Error('Invalid Agent runtime ID');
-      }
-
-      const registry = agentRuntimesFor(this.store.directory);
-      if (resolvedRuntimeId === LOCAL_DIRECT_RUNTIME_ID && !isLocalDirectEnabled()) {
-        const dir = await registry.directory(runtime.origin);
-        const preferred = dir.defaultRuntimeId
-          ? dir.runtimes.find(r => r.id === dir.defaultRuntimeId && r.status === 'online')
-          : undefined;
-        const candidateEngine = typeof input.engine === 'string' ? input.engine : chat.engine;
-        const matched = dir.runtimes.find(r =>
-          r.status === 'online'
-          && r.kind !== 'local-direct'
-          && (!candidateEngine || r.runnableAgentIds.includes(candidateEngine)),
-        );
-        const fallback = preferred ?? matched ?? dir.runtimes.find(r => r.status === 'online' && r.kind !== 'local-direct');
-        if (!fallback) {
-          throw new Error('No online Agent runtime available. Connect a local machine via the Bridge script or configure a Custom Agent Service in Settings → Local Agents.');
-        }
-        resolvedRuntimeId = fallback.id;
-      }
-
-      const prevRuntimeId = chat.runtimeId || LOCAL_DIRECT_RUNTIME_ID;
-      if (resolvedRuntimeId !== prevRuntimeId) {
-        chat.threadId = undefined;
-      }
-      if (resolvedRuntimeId !== LOCAL_DIRECT_RUNTIME_ID || input.runtimeId) {
-        chat.runtimeId = resolvedRuntimeId;
-      }
-
+      let resolvedRuntimeId: string;
       let resolvedBin: string | undefined;
-      if (isServiceRuntimeId(resolvedRuntimeId)) {
-        const svc = await registry.getServiceConfig(resolvedRuntimeId);
-        const requestedEngine = typeof input.engine === 'string' ? input.engine.trim() : '';
-        if (requestedEngine && !/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(requestedEngine)) {
-          throw new Error('Invalid Agent engine ID');
-        }
-        const nextEngine: SuperAgentEngine = requestedEngine
-          || (svc.agents.some(a => a.id === chat.engine) ? chat.engine : svc.agents[0]?.id || chat.engine);
-        if (nextEngine !== chat.engine) {
-          chat.engine = nextEngine;
+      if (deploymentMode() === 'cloud') {
+        // The cloud runs every turn on Pilot with a model from the cloud model list (OPEND-5964).
+        chat.model = await resolveCloudTurnModel(chat, input, PILOT_RUNTIME_ID);
+        resolvedRuntimeId = PILOT_RUNTIME_ID;
+        chat.runtimeId = PILOT_RUNTIME_ID;
+        if (chat.engine !== PILOT_AGENT_ID) {
+          chat.engine = PILOT_AGENT_ID;
           chat.threadId = undefined;
         }
+        chat.reasoning = undefined;
       } else {
-        const nextEngine: SuperAgentEngine = input.engine && localAgents.some(a => a.id === input.engine)
-          ? input.engine
-          : localAgents.some(a => a.id === chat.engine)
-            ? chat.engine
-            : 'codex';
-        if (nextEngine !== chat.engine) {
-          chat.engine = nextEngine;
+        const rawRuntimeId = typeof input.runtimeId === 'string' && input.runtimeId.trim()
+          ? input.runtimeId.trim()
+          : chat.runtimeId;
+        resolvedRuntimeId = rawRuntimeId || LOCAL_DIRECT_RUNTIME_ID;
+        if (
+          resolvedRuntimeId !== LOCAL_DIRECT_RUNTIME_ID
+          && !isBridgeRuntimeId(resolvedRuntimeId)
+          && !isServiceRuntimeId(resolvedRuntimeId)
+        ) {
+          throw new Error('Invalid Agent runtime ID');
+        }
+
+        const registry = agentRuntimesFor(this.store.directory);
+        if (resolvedRuntimeId === LOCAL_DIRECT_RUNTIME_ID && !isLocalDirectEnabled()) {
+          const dir = await registry.directory(runtime.origin);
+          const preferred = dir.defaultRuntimeId
+            ? dir.runtimes.find(r => r.id === dir.defaultRuntimeId && r.status === 'online')
+            : undefined;
+          const candidateEngine = typeof input.engine === 'string' ? input.engine : chat.engine;
+          const matched = dir.runtimes.find(r =>
+            r.status === 'online'
+            && r.kind !== 'local-direct'
+            && (!candidateEngine || r.runnableAgentIds.includes(candidateEngine)),
+          );
+          const fallback = preferred ?? matched ?? dir.runtimes.find(r => r.status === 'online' && r.kind !== 'local-direct');
+          if (!fallback) {
+            throw new Error('No online Agent runtime available. Connect a local machine via the Bridge script or configure a Custom Agent Service in Settings → Local Agents.');
+          }
+          resolvedRuntimeId = fallback.id;
+        }
+
+        const prevRuntimeId = chat.runtimeId || LOCAL_DIRECT_RUNTIME_ID;
+        if (resolvedRuntimeId !== prevRuntimeId) {
           chat.threadId = undefined;
         }
-        const agentDef = localAgents.find(a => a.id === chat.engine) ?? localAgents[0];
+        if (resolvedRuntimeId !== LOCAL_DIRECT_RUNTIME_ID || input.runtimeId) {
+          chat.runtimeId = resolvedRuntimeId;
+        }
 
-        if (isBridgeRuntimeId(resolvedRuntimeId)) {
-          const info = await registry.getRuntimeInfo(resolvedRuntimeId, runtime.origin);
-          if (!info) throw new Error('Bridge machine not found');
-          if (info.status !== 'online') {
-            throw new Error(`Local machine "${info.name}" is offline. Start the bridge script on that machine first.`);
+        if (isServiceRuntimeId(resolvedRuntimeId)) {
+          const svc = await registry.getServiceConfig(resolvedRuntimeId);
+          const requestedEngine = typeof input.engine === 'string' ? input.engine.trim() : '';
+          if (requestedEngine && !/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(requestedEngine)) {
+            throw new Error('Invalid Agent engine ID');
           }
-          const bridgeAgent = info.agents.find(a => a.id === chat.engine);
-          if (info.agents.length > 0 && bridgeAgent && !bridgeAgent.installed) {
-            throw new Error(`Install ${agentDef.label} and sign in on "${info.name}" before starting a conversation`);
+          const nextEngine: SuperAgentEngine = requestedEngine
+            || (svc.agents.some(a => a.id === chat.engine) ? chat.engine : svc.agents[0]?.id || chat.engine);
+          if (nextEngine !== chat.engine) {
+            chat.engine = nextEngine;
+            chat.threadId = undefined;
           }
         } else {
-          const binName = agentDef.bin;
-          const resolver = this.options.resolve ?? this.options.resolveAgent ?? resolveLocalAgent;
-          const bin = await resolver(binName);
-          if (!bin) {
-            throw new Error(`Install ${agentDef.label} and sign in in Settings → Local Agents before starting a conversation`);
+          const nextEngine: SuperAgentEngine = input.engine && localAgents.some(a => a.id === input.engine)
+            ? input.engine
+            : localAgents.some(a => a.id === chat.engine)
+              ? chat.engine
+              : 'codex';
+          if (nextEngine !== chat.engine) {
+            chat.engine = nextEngine;
+            chat.threadId = undefined;
           }
-          resolvedBin = bin;
-        }
-      }
+          const agentDef = localAgents.find(a => a.id === chat.engine) ?? localAgents[0];
 
-      if (input.model !== undefined) {
-        const trimmed = input.model.trim();
-        chat.model = trimmed && trimmed !== 'default' ? trimmed : undefined;
-      }
-      if (input.reasoning !== undefined) {
-        const trimmed = input.reasoning.trim();
-        chat.reasoning = trimmed && trimmed !== 'default' ? trimmed : undefined;
+          if (isBridgeRuntimeId(resolvedRuntimeId)) {
+            const info = await registry.getRuntimeInfo(resolvedRuntimeId, runtime.origin);
+            if (!info) throw new Error('Bridge machine not found');
+            if (info.status !== 'online') {
+              throw new Error(`Local machine "${info.name}" is offline. Start the bridge script on that machine first.`);
+            }
+            const bridgeAgent = info.agents.find(a => a.id === chat.engine);
+            if (info.agents.length > 0 && bridgeAgent && !bridgeAgent.installed) {
+              throw new Error(`Install ${agentDef.label} and sign in on "${info.name}" before starting a conversation`);
+            }
+          } else {
+            const binName = agentDef.bin;
+            const resolver = this.options.resolve ?? this.options.resolveAgent ?? resolveLocalAgent;
+            const bin = await resolver(binName);
+            if (!bin) {
+              throw new Error(`Install ${agentDef.label} and sign in in Settings → Local Agents before starting a conversation`);
+            }
+            resolvedBin = bin;
+          }
+        }
+
+        if (input.model !== undefined) {
+          const trimmed = input.model.trim();
+          chat.model = trimmed && trimmed !== 'default' ? trimmed : undefined;
+        }
+        if (input.reasoning !== undefined) {
+          const trimmed = input.reasoning.trim();
+          chat.reasoning = trimmed && trimmed !== 'default' ? trimmed : undefined;
+        }
       }
       if (input.permissionMode === 'on-request' || input.permissionMode === 'auto') {
         chat.permissionMode = input.permissionMode;

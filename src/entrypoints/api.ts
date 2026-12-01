@@ -355,6 +355,13 @@ interface CloudBridgeModule {
 }
 
 const CLOUD_BRIDGE_ROUTES = [
+  // Platform-neutral prefix (OPEND-5964); Studio calls these. The `/motion-api` forms stay for older clients.
+  '/cloud-api/super-agent',
+  '/cloud-api/super-agent/*',
+  '/cloud-api/agent-runtimes',
+  '/cloud-api/agent-runtimes/*',
+  '/cloud-api/settings/agents',
+  '/cloud-api/settings/agents/*',
   '/motion-api/super-agent',
   '/motion-api/super-agent/*',
   '/motion-api/games',
@@ -2398,6 +2405,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     const path = c.req.path;
     const isAuditedRoute =
       path.startsWith('/motion-api/') ||
+      path.startsWith('/cloud-api/') ||
       path.startsWith('/api/') ||
       path === '/mcp' ||
       path.startsWith('/mcp/') ||
@@ -3339,6 +3347,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
     pathname === '/api' ||
     pathname.startsWith('/motion-api/') ||
     pathname === '/motion-api' ||
+    pathname.startsWith('/cloud-api/') ||
+    pathname === '/cloud-api' ||
     pathname.startsWith('/auth/') ||
     pathname.startsWith('/oauth/') ||
     pathname.startsWith('/.well-known/') ||

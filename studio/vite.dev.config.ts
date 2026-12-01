@@ -42,7 +42,7 @@ export default mergeConfig(studioConfig, defineConfig({
         server: {
           host: '127.0.0.1',
           proxy: {
-            '^/(?:api|motion-api|design-api)/': backendProxy,
+            '^/(?:api|motion-api|cloud-api|design-api)/': backendProxy,
             '^/__hyperframes_config$': backendProxy,
             '^/connect/': backendProxy,
             '/guide-assets/': backendProxy,

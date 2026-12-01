@@ -3,6 +3,7 @@ import path from 'node:path';
 import { assetMediaUrl, type AssetReference } from '../shared/asset-library.ts';
 import { detectGameAssetPreview } from '../shared/game-asset-preview.ts';
 import type { SuperAgentArtifact, SuperAgentChat } from '../shared/super-agent.ts';
+import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { ToolInputError } from '../shared/tool-input-error.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { AssetLibrary, assetHash } from './asset-library.ts';
@@ -57,7 +58,7 @@ export async function resolveAssetPresentation(store: WorkspaceStore, chat: Supe
         sizeBytes: file.sizeBytes,
         mimeType: file.mimeType,
         animation,
-        url: `/motion-api/super-agent/file-content?${params}`,
+        url: `${SUPER_AGENT_API}/file-content?${params}`,
       };
     } finally { await file.handle.close(); }
   }

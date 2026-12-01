@@ -79,7 +79,7 @@ test('standalone bridge script passes node --check, embeds all 29 Agents, and in
     token: sampleBridgeValue,
   });
   assert.match(installScript, /^#!\/usr\/bin\/env bash/);
-  assert.match(installScript, /https:\/\/app\.example\.com\/motion-api\/agent-runtimes\/bridge\/script/);
+  assert.match(installScript, /https:\/\/app\.example\.com\/cloud-api\/agent-runtimes\/bridge\/script/);
 
   assert.throws(() => renderBridgeInstallShellScript({
     serverUrl: 'https://app.example.com',
@@ -496,7 +496,7 @@ test('Windows PowerShell bridge installer and LocalAgentDirectory warmup work ac
     token: sampleToken,
   });
   assert.match(psScript, /\$ErrorActionPreference = 'Stop'/);
-  assert.match(psScript, /https:\/\/cloud\.example\.com\/motion-api\/agent-runtimes\/bridge\/script/);
+  assert.match(psScript, /https:\/\/cloud\.example\.com\/cloud-api\/agent-runtimes\/bridge\/script/);
   assert.throws(() => renderBridgeInstallPowerShellScript({ serverUrl: 'https://cloud.example.com', token: 'bad;echo' }));
 
   const inspected: string[] = [];
