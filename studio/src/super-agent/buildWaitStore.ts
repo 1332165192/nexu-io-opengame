@@ -11,6 +11,8 @@ export interface BuildWaitRecord {
   phase: GameBuildWaitPhase;
   /** A system notification was already shown for the finished build. */
   notified?: boolean;
+  /** The player already left this build to play community games (the tap hint is not shown again). */
+  playedWhileWaiting?: boolean;
   /** The player asked to open the game; Super Agent focuses its tab once the chat loads. */
   focusRequested?: boolean;
   updatedAt: number;
@@ -41,6 +43,7 @@ function parse(raw: string | null): BuildWaitRecord | null {
       startedAt: typeof value.startedAt === 'number' ? value.startedAt : null,
       phase: value.phase,
       notified: value.notified === true,
+      playedWhileWaiting: value.playedWhileWaiting === true,
       focusRequested: value.focusRequested === true,
       updatedAt,
     };

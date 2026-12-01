@@ -100,10 +100,13 @@ function TapHint() {
 
 export function GameBuildWaitStage({
   startedAt,
+  showTapHint = true,
   onPlayWhileWaiting,
   onEnableNotifications,
 }: {
   startedAt: number | null;
+  /** The pointing hand on the button; off once the player already went to play from this build. */
+  showTapHint?: boolean;
   /** Absent when there is no community game to offer (outside Game mode). */
   onPlayWhileWaiting?: () => void;
   onEnableNotifications?: () => void;
@@ -140,11 +143,11 @@ export function GameBuildWaitStage({
       </p>
       {onPlayWhileWaiting && (
         <div className="om-sa-game-draft-actions">
-          <Button variant="ghost" className="om-button h-auto om-sa-build-wait-play" data-primary onClick={onPlayWhileWaiting}>
+          <Button variant="ghost" className="om-button h-auto om-sa-build-wait-play" data-primary data-hinted={showTapHint || undefined} onClick={onPlayWhileWaiting}>
             <RemixIcon name="gamepad-line" size={16} />
             <span>{t('Play games while you wait')}</span>
           </Button>
-          <TapHint />
+          {showTapHint && <TapHint />}
         </div>
       )}
       {notifyState === 'default' && (

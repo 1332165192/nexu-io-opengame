@@ -52,7 +52,10 @@
   pointer-events: none;
   user-select: none;
   transform-origin: 20% 10%;
-  animation: om-sa-build-wait-hand-nudge 1.05s var(--motion-ease-out, ease-out) infinite;
+  /* Like the game boards: four taps, then the hand fades out (about 4.6 s). */
+  animation:
+    om-sa-build-wait-hand-fade 4.6s var(--motion-ease-out, ease-out) forwards,
+    om-sa-build-wait-hand-nudge 1.05s var(--motion-ease-out, ease-out) 4;
 }
 
 .om-sa-build-wait-hand img {
@@ -62,8 +65,14 @@
   object-fit: contain;
 }
 
-.om-sa-build-wait-play.om-button {
-  animation: om-sa-build-wait-play-pulse 1.05s var(--motion-ease-out, ease-out) infinite;
+.om-sa-build-wait-play.om-button[data-hinted] {
+  animation: om-sa-build-wait-play-pulse 1.05s var(--motion-ease-out, ease-out) 4;
+}
+
+@keyframes om-sa-build-wait-hand-fade {
+  0% { opacity: 0; }
+  8%, 88% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 @keyframes om-sa-build-wait-hand-nudge {
@@ -77,9 +86,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .om-sa-build-wait-hand,
-  .om-sa-build-wait-play.om-button {
+  .om-sa-build-wait-play.om-button[data-hinted] {
     animation: none;
+  }
+
+  .om-sa-build-wait-hand {
+    animation: om-sa-build-wait-hand-fade 4.6s linear forwards;
   }
 }
 

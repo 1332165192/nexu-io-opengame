@@ -52,6 +52,17 @@ describe('GameBuildWaitStage', () => {
     unmount();
   });
 
+  it('shows the tap hint on the play button unless the player already went to play', () => {
+    const hinted = mount(<GameBuildWaitStage startedAt={Date.now()} onPlayWhileWaiting={() => {}} />);
+    expect(hinted.container.querySelector('.om-sa-build-wait-hand img')).not.toBeNull();
+    expect(hinted.container.querySelector('.om-sa-build-wait-play[data-hinted]')).not.toBeNull();
+    hinted.unmount();
+    const quiet = mount(<GameBuildWaitStage startedAt={Date.now()} showTapHint={false} onPlayWhileWaiting={() => {}} />);
+    expect(quiet.container.querySelector('.om-sa-build-wait-hand')).toBeNull();
+    expect(quiet.container.querySelector('.om-sa-build-wait-play[data-hinted]')).toBeNull();
+    quiet.unmount();
+  });
+
   it('keeps the plain placeholder when there is no feed to offer', () => {
     const { container, unmount } = mount(<GameBuildWaitStage startedAt={null} />);
     expect(container.querySelector('.om-sa-build-wait-play')).toBeNull();

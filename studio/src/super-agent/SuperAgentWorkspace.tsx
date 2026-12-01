@@ -2171,6 +2171,7 @@ export function SuperAgentWorkspace({
       title: artifact.title || t('Your game'),
       startedAt: buildStartedAt,
       phase: 'building',
+      playedWhileWaiting: true,
       updatedAt: Date.now(),
     });
     showToast(t('Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.'), 'info', 'feedback');

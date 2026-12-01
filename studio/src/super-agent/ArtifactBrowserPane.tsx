@@ -70,6 +70,7 @@ import {
 import { GameFeedStage } from '../motion/game/GameFeedStage';
 import { reportGameAction, reportGameClick, reportGameDetailShown } from '../motion/game/gameTracking';
 import { GameBuildWaitStage } from './GameBuildWait';
+import { useBuildWait } from './buildWaitStore';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
@@ -1158,6 +1159,9 @@ function GameProjectArtifactView({
   onPlayWhileBuilding?: (artifact: SuperAgentArtifact, intent?: 'play' | 'follow') => void;
 }) {
   const { t } = useI18n();
+  // Once the player went to play from this build, coming back shows the button without the tap hint.
+  const followedBuild = useBuildWait();
+  const leftToPlay = Boolean(followedBuild && followedBuild.chatId === chatId && followedBuild.artifactId === artifact.id && followedBuild.playedWhileWaiting);
   const { account: feedAccount } = useAccountSummary({
     eager: isTrial && Boolean(gameFeed) && getMotionSignedIn() === undefined,
   });
@@ -1609,6 +1613,7 @@ function GameProjectArtifactView({
     return (
       <GameBuildWaitStage
         startedAt={buildStartedAt}
+        showTapHint={!leftToPlay}
         onPlayWhileWaiting={onPlayWhileBuilding && gameMeta ? () => {
           reportGameClick('game_build_wait', 'play_while_waiting', gameMeta);
           onPlayWhileBuilding(artifact, 'play');
