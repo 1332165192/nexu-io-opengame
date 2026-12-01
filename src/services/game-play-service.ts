@@ -16,6 +16,7 @@ import {
   injectCocosStartupHtml,
 } from '../../shared/cocos-preview.ts';
 import { isListedGameTemplate } from '../../shared/game-contract.ts';
+import { GAME_CDN_ORIGINS } from '../../shared/game-preview-policy.ts';
 import { HostedGameTemplates } from '../../shared/hosted-game-templates.ts';
 import { getPrismGameRelease } from '../../shared/prism-game-templates.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
@@ -99,9 +100,6 @@ const GIT_LFS_POINTER_PREFIX = 'version https://git-lfs.github.com/spec/v1\n';
 function isGitLfsPointer(data: Buffer): boolean {
   return data.byteLength < 512 && data.toString('utf8').startsWith(GIT_LFS_POINTER_PREFIX);
 }
-const GAME_CDN_HOSTS = ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com'];
-const GAME_CDN_ORIGINS = GAME_CDN_HOSTS.map((host) => `https://${host}`).join(' ');
-
 const GAME_MIME_TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8',
   '.htm': 'text/html; charset=utf-8',
@@ -498,7 +496,6 @@ export interface GamePreviewUrlResult {
 export interface ServeGamePlayFileInput {
   readonly gameId: string;
   readonly relativePath: string;
-  readonly requestOrigin: string;
   readonly isolatedPreview: boolean;
   readonly auth: AuthContext | null;
   readonly previewToken?: GamePreviewTokenPayload | null;

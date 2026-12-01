@@ -224,7 +224,6 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
       const served = await deps.play.servePlayFile({
         gameId: id,
         relativePath,
-        requestOrigin: reqUrl.origin,
         isolatedPreview,
         auth: isolatedPreview ? null : getOptionalAuth(c),
         previewToken: verifiedToken,

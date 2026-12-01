@@ -827,7 +827,6 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
         ownerOnlyPlay.servePlayFile({
           gameId: 'draft-game-a',
           relativePath: 'index.html',
-          requestOrigin: PREVIEW_ORIGIN,
           isolatedPreview: true,
           auth: null,
           previewToken: verifyGamePreviewToken(wrongWidToken.token, SECRET),
@@ -844,7 +843,6 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
         ownerOnlyPlay.servePlayFile({
           gameId: 'draft-game-a',
           relativePath: 'index.html',
-          requestOrigin: PREVIEW_ORIGIN,
           isolatedPreview: true,
           auth: null,
           previewToken: verifyGamePreviewToken(wrongUidToken.token, SECRET),
