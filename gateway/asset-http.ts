@@ -28,11 +28,14 @@ export async function assetHttp(req: IncomingMessage, res: ServerResponse, url: 
     const filename = path.join(staging, randomUUID()); let size = 0;
     try {
       const file = await open(filename, 'wx', 0o600);
+      let sink: ReturnType<typeof file.createWriteStream> | undefined;
       try {
+        sink = file.createWriteStream({ autoClose: false });
         await pipeline(req, new Transform({ transform(chunk, _encoding, callback) {
           size += chunk.length; callback(size > MAX_ASSET_BYTES ? new Error('Asset exceeds 500 MB') : null, chunk);
-        } }), file.createWriteStream({ autoClose: false }));
+        } }), sink);
       } finally {
+        sink?.destroy();
         await file.close();
       }
       const asset = await library.importFile(filename, { requestId, name, expectedModality,

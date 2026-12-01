@@ -124,12 +124,15 @@ export class AssetLibrary {
       if (!info.isFile() || !info.size || info.size > MAX_ASSET_BYTES) throw new Error('Asset must be a file of at most 500 MB');
       const digest = createHash('sha256'); let bytes = 0;
       const stagingFile = await open(staging, 'wx', 0o600);
+      let sink: ReturnType<typeof stagingFile.createWriteStream> | undefined;
       try {
+        sink = stagingFile.createWriteStream({ autoClose: false });
         await pipeline(source.createReadStream({ autoClose: false }), new Transform({ transform(chunk, _encoding, callback) {
           bytes += chunk.length; digest.update(chunk);
           callback(bytes > MAX_ASSET_BYTES ? new Error('Asset exceeds 500 MB') : null, chunk);
-        } }), stagingFile.createWriteStream({ autoClose: false }));
+        } }), sink);
       } finally {
+        sink?.destroy();
         await stagingFile.close();
       }
       const media = await probeLibraryMedia(staging);

@@ -4,7 +4,7 @@ import type { EntitlementHookId } from '../../../../tracking/events.ts';
 import { useI18n } from '../../i18n/I18n';
 import { useAccountSummary } from '../../motion/AccountSettings';
 import { gatewayRequest } from '../../motion/gatewayClient';
-import { reportEntitlementGateClick, reportEntitlementGateView } from '../../motion/pageTracking';
+import { publishAccountAttribution, reportEntitlementGateClick, reportEntitlementGateView } from '../../motion/pageTracking';
 import { newTrackingId, send } from '../../motion/reporting';
 import { notifyProvidersChanged } from '../../motion/useProviderDirectory';
 import { gamePublishActions } from './gamePublishStore';
@@ -77,8 +77,7 @@ export function useOpenDesignPublishSignIn(
         action: 'sign_in',
         outcome: next.state === 'signed-in' || next.state === 'authorizing' ? 'success' : 'failure',
         publish_attempt_id: newTrackingId(),
-        account_state: next.state === 'signed-in' ? 'signed_in' : next.state === 'authorizing' ? 'authorizing' : next.state === 'reauth-required' ? 'reauth_required' : 'signed_out',
-        is_guest: next.state !== 'signed-in',
+        ...publishAccountAttribution(next.state),
         hook_id: hookId,
         entry_id: entryId,
       });
@@ -93,8 +92,7 @@ export function useOpenDesignPublishSignIn(
         action: 'sign_in',
         outcome: 'failure',
         publish_attempt_id: newTrackingId(),
-        account_state: account?.state === 'signed-in' ? 'signed_in' : account?.state === 'authorizing' ? 'authorizing' : account?.state === 'reauth-required' ? 'reauth_required' : account?.state === 'signed-out' ? 'signed_out' : 'unknown',
-        ...(account?.state ? { is_guest: account.state !== 'signed-in' } : {}),
+        ...publishAccountAttribution(account?.state),
         hook_id: hookId,
         entry_id: entryId,
       });

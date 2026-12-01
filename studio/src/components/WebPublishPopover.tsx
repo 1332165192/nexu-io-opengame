@@ -14,6 +14,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { notifyProvidersChanged } from '../motion/useProviderDirectory';
+import { publishAccountAttribution } from '../motion/pageTracking';
 import { newTrackingId, send } from '../motion/reporting';
 import { Popover } from './ui/Popover';
 import { WebPublishApiError, webPublishClient } from './webPublishClient';
@@ -153,27 +154,23 @@ export function WebPublishPopover({
   }, [targetKind]);
   const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy });
   const publishHookId = targetKind === 'game' ? 'game_publish_signin' as const : 'cloud_share_signin' as const;
-  const accountStateRef = useRef<AccountSummary['state'] | undefined>(account?.state);
-  accountStateRef.current = account?.state;
+  const [status, setStatus] = useState<WebPublishStatusResponse | null>(null);
+  const resolvedAccountState: AccountSummary['state'] | undefined =
+    account?.state ?? status?.accountState ?? (status ? (status.accountSignedIn ? 'signed-in' : 'signed-out') : undefined);
+  const accountStateRef = useRef<AccountSummary['state'] | undefined>(resolvedAccountState);
+  accountStateRef.current = resolvedAccountState;
   const reportPublish = useCallback((action: 'publish' | 'resume' | 'new_link' | 'stop' | 'copy_link' | 'sign_in', outcome: 'success' | 'failure' | 'cancelled',
-    extra: { copied?: boolean; error_kind?: 'auth_required' | 'conflict' | 'other'; hook_id?: typeof publishHookId; entry_id?: string } = {}) => {
-    const rawState = accountStateRef.current;
-    const account_state = rawState === 'signed-in' ? 'signed_in'
-      : rawState === 'signed-out' ? 'signed_out'
-        : rawState === 'authorizing' ? 'authorizing'
-          : rawState === 'reauth-required' ? 'reauth_required'
-            : 'unknown';
+    extra: { copied?: boolean; error_kind?: 'auth_required' | 'conflict' | 'other'; hook_id?: typeof publishHookId; entry_id?: string; accountState?: AccountSummary['state'] } = {}) => {
+    const { accountState: explicitAccountState, ...rest } = extra;
     send('web_publish_result', {
       publish_target: targetKind,
       action,
       outcome,
       publish_attempt_id: newTrackingId(),
-      account_state,
-      ...(account_state !== 'unknown' ? { is_guest: account_state !== 'signed_in' } : {}),
-      ...extra,
+      ...publishAccountAttribution(explicitAccountState ?? accountStateRef.current),
+      ...rest,
     });
   }, [targetKind]);
-  const [status, setStatus] = useState<WebPublishStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [activeOp, setActiveOp] = useState<ActiveOp>(null);
   const [authBusy, setAuthBusy] = useState(false);
@@ -387,9 +384,13 @@ export function WebPublishPopover({
     try {
       const payload = action === 'login' && entryId ? { hookId: publishHookId, entryId } : {};
       const next = await gatewayRequest<AccountSummary>(`settings/account/${action}`, 'POST', payload);
-      // The sign-in itself is reported by the connector (account_sign_in_result); this records that it started from sharing.
-      reportPublish('sign_in', action === 'cancel' ? 'cancelled' : 'success', entryId ? { hook_id: publishHookId, entry_id: entryId } : {});
+      accountStateRef.current = next.state;
       setAccount(next);
+      // The sign-in itself is reported by the connector (account_sign_in_result); this records that it started from sharing.
+      reportPublish('sign_in', action === 'cancel' ? 'cancelled' : 'success', {
+        accountState: next.state,
+        ...(entryId ? { hook_id: publishHookId, entry_id: entryId } : {}),
+      });
       notifyProvidersChanged();
       window.dispatchEvent(new Event('motion:account-changed'));
       if (action === 'login' && next.state === 'signed-in' && deployAfterSignInTargetRef.current === targetAtSignIn) {
@@ -406,7 +407,7 @@ export function WebPublishPopover({
   };
 
   const accountResolved = account !== null || status !== null;
-  const accountState = account?.state ?? status?.accountState ?? (status?.accountSignedIn ? 'signed-in' : 'signed-out');
+  const accountState = resolvedAccountState ?? 'signed-out';
   const signedIn = accountState === 'signed-in';
   const authorizing = accountState === 'authorizing';
   const signInGateReportedRef = useRef(false);
