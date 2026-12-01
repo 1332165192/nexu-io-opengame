@@ -5725,13 +5725,14 @@ test('Super Agent sign-in failure records errorCode, keeps hidden instructions, 
   try {
     const chat = await service.create({ engine: 'claude', permissionMode: 'auto' });
     await service.start(chat.id, {
-      requestId: 'auth-r1', text: 'Make a neon space shooter', hiddenInstructions: 'Selected image model: test-model',
+      requestId: 'auth-r1', text: 'Make a neon space shooter', hiddenInstructions: 'Selected image model: test-model', mode: 'game',
     }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
     const failed = await service.waitForChat(chat.id);
     assert.equal(failed.state, 'failed');
     assert.equal(failed.errorCode, 'AUTH_ERROR');
     const firstUser = failed.messages.find(m => m.role === 'user');
     assert.equal(firstUser?.hiddenInstructions, 'Selected image model: test-model');
+    assert.equal(firstUser?.mode, 'game');
 
     // "Use Codex instead" whose first turn also fails keeps the carried conversation for the next retry.
     codexFailNextTurn = true;

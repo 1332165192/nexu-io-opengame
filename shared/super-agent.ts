@@ -406,6 +406,8 @@ export type SuperAgentMessage = {
   contextTags?: SuperAgentContextTag[];
   /** User turns only: the composer's hidden task instructions (selected model and generation parameters). */
   hiddenInstructions?: string;
+  /** User turns only: the creation mode the turn was sent with (e.g. coding), so a retry runs the same path. */
+  mode?: SuperAgentModeId;
   toolEvent?: SuperAgentToolEvent;
   artifactIds?: string[];
 };
@@ -437,6 +439,10 @@ export type SuperAgentModeId =
   | 'image'
   | 'media'
   | 'audio';
+
+export const SUPER_AGENT_MODE_IDS: readonly SuperAgentModeId[] = [
+  'coding', 'design', 'research', 'visualization', 'website', 'motion', 'deck', 'document', 'game', 'image', 'media', 'audio',
+];
 
 export type SuperAgentApproval = {
   id: string;

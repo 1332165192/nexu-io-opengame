@@ -2852,15 +2852,14 @@ function AgentAuthErrorCard({
           <div className="om-sa-recovery-command">
             <span className="om-muted">{t('Run in a terminal:')}</span>
             <code>{recovery.loginCommand}</code>
-            <button
-              type="button"
+            <IconButton
+              variant="plain"
               className="om-sa-recovery-copy"
               aria-label={t('Copy command')}
               title={t('Copy command')}
               onClick={() => onCopyText(recovery.loginCommand!)}
-            >
-              <RemixIcon name="file-copy-line" size={14} />
-            </button>
+              icon={<RemixIcon name="file-copy-line" size={14} />}
+            />
           </div>
         ) : recovery.loginHint ? (
           <p className="om-muted">{t(recovery.loginHint)}</p>

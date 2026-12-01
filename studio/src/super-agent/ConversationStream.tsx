@@ -674,6 +674,7 @@ export function ConversationStream({
       ...(lastUser.segments?.length ? { segments: lastUser.segments } : {}),
       ...(lastUser.contextTags?.length ? { contextTags: lastUser.contextTags } : {}),
       ...(lastUser.hiddenInstructions?.trim() ? { hiddenInstructions: lastUser.hiddenInstructions } : {}),
+      ...(lastUser.mode ? { mode: lastUser.mode } : {}),
       overrideAttachments: lastUser.attachments ?? [],
       keepDraftAttachments: true,
       ...(engine ? { engine } : {}),

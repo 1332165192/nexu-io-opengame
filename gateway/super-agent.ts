@@ -114,6 +114,7 @@ import {
   type SuperAgentTurnFeedback,
   type SuperAgentTurnInput,
   type SuperAgentUsage,
+  SUPER_AGENT_MODE_IDS,
   SUPER_AGENT_TURN_TIMEOUT_MS,
 } from '../shared/super-agent.ts';
 import { resolveProviderSetupEntry, type ProviderSetupEntry } from '../shared/workspace-url.ts';
@@ -2904,6 +2905,7 @@ export class SuperAgentConversations {
         ...(sanitizedContextTags?.length ? { contextTags: sanitizedContextTags } : {}),
         // Kept so a failed turn can be retried with the same model and generation parameters.
         ...(input.hiddenInstructions?.trim() ? { hiddenInstructions: input.hiddenInstructions.trim() } : {}),
+        ...(input.mode && SUPER_AGENT_MODE_IDS.includes(input.mode) ? { mode: input.mode } : {}),
       }, true);
       await this.persist(active, true);
 
