@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isListedGameTemplate, type GameCatalogIssue } from './game-contract.ts';
-import { matchesPrismPublication, prismCatalogUrl, prismInternalOrigin } from './prism-publication.ts';
+import { maxGameBundleBytes } from './hosted-game-templates.ts';
+import { matchesPrismPublication, optionalPrismInternalOrigin, prismCatalogUrl, prismInternalOrigin, prismPublicOrigin } from './prism-publication.ts';
 import { withProcessLock } from './process-lock.ts';
 import { readProjectZip } from './project-zip.ts';
 import { boundedMediaBody, mediaDigest } from './repository-media.ts';
@@ -11,6 +12,8 @@ import { catalogLocale } from './template-locale.ts';
 
 const publicationIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const retirementGraceMs = 60 * 60 * 1000;
+const catalogTimeoutMs = 15_000;
+const archiveTimeoutMs = 60_000;
 const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
 type Card = {
   id: string; name: string; summary: string; controls: string; isVisible?: boolean;
@@ -20,9 +23,32 @@ type Publication = {
   resourceId: string; environment: string; channel: string; publicationId: string;
   defaultLocale: string; content: Record<string, { pageId: string; games: Card[] }>;
 };
-async function download(url: string, limit: number) {
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(60000) });
+async function download(url: string, limit: number, timeoutMs = archiveTimeoutMs) {
+  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
   return boundedMediaBody(response, limit);
+}
+
+function allowedPublicFileOrigins(environment: string): Set<string> {
+  const origins = new Set<string>([prismPublicOrigin('prod')]);
+  if (environment === 'dev') origins.add(prismPublicOrigin('dev'));
+  return origins;
+}
+
+function parseFileDigest(rawUrl: string, allowedOrigins: Set<string>): string | undefined {
+  let parsed: URL;
+  try { parsed = new URL(rawUrl); } catch { return undefined; }
+  if (!allowedOrigins.has(parsed.origin) || parsed.search || parsed.hash) return undefined;
+  return /^\/files\/([a-f0-9]{64})$/.exec(parsed.pathname)?.[1];
+}
+
+function legacyFileMatches(text: string, environment: string): Array<{ url: string; digest: string }> {
+  const allowed = allowedPublicFileOrigins(environment);
+  const matches: Array<{ url: string; digest: string }> = [];
+  for (const match of text.matchAll(/https:\/\/[^\s"'<>)]+\/files\/([a-f0-9]{64})\b/g)) {
+    const digest = parseFileDigest(match[0], allowed);
+    if (digest) matches.push({ url: match[0], digest });
+  }
+  return matches;
 }
 
 function parsePublication(body: Buffer, environment: string) {
@@ -36,24 +62,35 @@ function parsePublication(body: Buffer, environment: string) {
   return { pub, locale };
 }
 
-async function materialize(card: Card, translations: Map<string, Card>, archiveCache: string, stage: string) {
+async function materialize(card: Card, translations: Map<string, Card>, archiveCache: string, stage: string, environment: string) {
   const hashes = new Set<string>();
   const legacyHashes = new Set<string>();
+  const legacyUrls = new Map<string, string>();
   const i18n: Record<string, { title: string; description: string; controls: string }> = Object.create(null);
-  const origin = prismInternalOrigin();
+  const origin = optionalPrismInternalOrigin();
+  let hasSourceUrl = false;
   for (const [locale, row] of translations) {
     if (row.isVisible !== false) {
       for (const text of [row.name, row.summary, row.controls]) assert(typeof text === 'string' && text.trim(), 'Missing game card text');
       i18n[locale] = { title: row.name, description: row.summary, controls: row.controls };
     }
-    const prefix = origin + '/files/';
-    if (row.source?.startsWith(prefix)) {
-      const digest = row.source.slice(prefix.length);
-      assert(/^[a-f0-9]{64}$/.test(digest), 'Invalid source archive digest');
-      hashes.add(digest);
+    if (row.source) hasSourceUrl = true;
+    if (origin) {
+      const prefix = origin + '/files/';
+      if (row.source?.startsWith(prefix)) {
+        const digest = row.source.slice(prefix.length);
+        assert(/^[a-f0-9]{64}$/.test(digest), 'Invalid source archive digest');
+        hashes.add(digest);
+      }
     }
     // Older publications pin their source archive in the creation prompt.
-    for (const match of (row.creationPrompt ?? '').matchAll(/https:\/\/r\.open-design\.ai\/files\/([a-f0-9]{64})\b/g)) legacyHashes.add(match[1]);
+    for (const { url, digest } of legacyFileMatches(row.creationPrompt ?? '', environment)) {
+      legacyHashes.add(digest);
+      legacyUrls.set(digest, url);
+    }
+  }
+  if (!origin && !legacyHashes.size && hasSourceUrl) {
+    prismInternalOrigin();
   }
   const pins = hashes.size ? hashes : legacyHashes;
   assert.equal(pins.size, 1, 'Expected one published source archive');
@@ -65,7 +102,10 @@ async function materialize(card: Card, translations: Map<string, Card>, archiveC
   });
   const cacheHit = Boolean(bytes && mediaDigest(bytes) === hash);
   if (!bytes || !cacheHit) {
-    bytes = await download(origin + '/files/' + hash, 50 * 1024 * 1024);
+    const archiveUrl = hashes.size
+      ? `${prismInternalOrigin()}/files/${hash}`
+      : (origin ? `${origin}/files/${hash}` : legacyUrls.get(hash)!);
+    bytes = await download(archiveUrl, maxGameBundleBytes, archiveTimeoutMs);
     assert.equal(mediaDigest(bytes), hash, 'Internal archive integrity: ' + card.id);
     const temp = path.join(stage, 'object.zip');
     await writeFile(temp, bytes);
@@ -76,10 +116,12 @@ async function materialize(card: Card, translations: Map<string, Card>, archiveC
   assert(game?.id === card.id && files.has('index.html'), 'Invalid game archive');
   files.set('game.json', Buffer.from(JSON.stringify({ ...game, title: card.name, description: card.summary, controls: card.controls, i18n })));
   if (card.coverImageUrl) {
-    const coverHash = /^https:\/\/r\.open-design\.ai\/files\/([a-f0-9]{64})$/.exec(card.coverImageUrl)?.[1];
+    const coverOrigins = allowedPublicFileOrigins(environment);
+    if (origin) coverOrigins.add(origin);
+    const coverHash = parseFileDigest(card.coverImageUrl, coverOrigins);
     assert(coverHash && typeof game.cover === 'string' && files.has(game.cover), 'Invalid game cover');
     if (mediaDigest(files.get(game.cover)!) !== coverHash) {
-      const cover = await download(card.coverImageUrl, 20 * 1024 * 1024);
+      const cover = await download(card.coverImageUrl, 20 * 1024 * 1024, archiveTimeoutMs);
       assert.equal(mediaDigest(cover), coverHash, 'Game cover integrity');
       files.set(game.cover, cover);
     }
@@ -118,7 +160,7 @@ async function retireCachedGames(root: string, current: Publication) {
         if (!row || row.isVisible === false || !isListedGameTemplate(row.id)) continue;
         const digest = /\/files\/([a-f0-9]{64})$/.exec(row.source ?? '')?.[1];
         if (digest) retained.add(digest);
-        for (const match of String(row.creationPrompt ?? '').matchAll(/https:\/\/r\.open-design\.ai\/files\/([a-f0-9]{64})\b/g)) retained.add(match[1]);
+        for (const match of legacyFileMatches(String(row.creationPrompt ?? ''), pub.environment)) retained.add(match.digest);
       }
     }
   }
@@ -141,7 +183,7 @@ async function syncPublication(environment: string, root: string) {
   let publication: ReturnType<typeof parsePublication>;
   let online = true;
   try {
-    publication = parsePublication(await download(prismCatalogUrl(environment, resourceId), 16 * 1024 * 1024), environment);
+    publication = parsePublication(await download(prismCatalogUrl(environment, resourceId), 16 * 1024 * 1024, catalogTimeoutMs), environment);
   } catch (error) {
     online = false;
     const saved = await readFile(snapshot).catch(() => undefined);
@@ -178,7 +220,7 @@ async function syncPublication(environment: string, root: string) {
       const staged = path.join(stage, 'card');
       try {
         assert(!duplicates.has(id), 'Duplicate game card');
-        const hit = await materialize(card, rows, archiveCache, stage);
+        const hit = await materialize(card, rows, archiveCache, stage, environment);
         if (hit) cacheHits++;
         else internalDownloads++;
         await rename(staged, path.join(templates, id)).catch(error => {

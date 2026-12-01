@@ -43,8 +43,21 @@ async function baseFiles(id: string, lock: GameBundle) {
   return files;
 }
 
+export function isLocalCoverPath(cover: unknown): cover is string {
+  return typeof cover === 'string' && Boolean(cover) && !/^(?:[a-z]+:|\/)/i.test(cover);
+}
+
+export function assertSafeRelativeCover(cover: string) {
+  assert(!path.isAbsolute(cover) && !cover.split(/[\\/]/).includes('..'), 'Unsafe cover path: ' + cover);
+}
+
 function archive(id: string, files: Map<string, Buffer>) {
-  assert(files.has('index.html') && JSON.parse(files.get('game.json')!.toString()).id === id);
+  const card = JSON.parse(files.get('game.json')?.toString() ?? 'null');
+  assert(files.has('index.html') && card?.id === id, `Invalid game archive: ${id}`);
+  if (isLocalCoverPath(card.cover)) {
+    assertSafeRelativeCover(card.cover);
+    assert(files.has(card.cover), `Missing cover file in game archive: ${id}/${card.cover}`);
+  }
   const bytes = zip([...files.keys()].sort().map(name => ({ name, data: files.get(name)! })), { deflate: true });
   assert(bytes.length <= maxGameBundleBytes);
   readProjectZip(bytes);
@@ -99,7 +112,10 @@ export async function edit(command: string, id: string, workspace: string, templ
       // Catalog copy and artwork in Git may be newer than the original hosted ZIP.
       const card = JSON.parse(await readFile(path.join(root, id, 'game.json'), 'utf8'));
       files.set('game.json', await readFile(path.join(root, id, 'game.json')));
-      if (card.cover && files.has(card.cover)) files.set(card.cover, await readFile(path.join(root, id, card.cover)));
+      if (isLocalCoverPath(card.cover)) {
+        assertSafeRelativeCover(card.cover);
+        files.set(card.cover, await readFile(path.join(root, id, card.cover)));
+      }
       await writeFiles(dest, files);
       await writeJSON(path.join(dest, '.opengame-edit.json'), { id, sha256: lock.sha256 });
     } catch (error) { await rm(dest, { recursive: true, force: true }); throw error; }
@@ -127,7 +143,8 @@ export async function edit(command: string, id: string, workspace: string, templ
     await rm(path.join(dir, '.previous'), { recursive: true, force: true });
   } finally { await rm(staged, { recursive: true, force: true }); }
   await writeFile(path.join(root, id, 'game.json'), current.get('game.json')!);
-  if (typeof card.cover === 'string' && current.has(card.cover)) {
+  if (isLocalCoverPath(card.cover) && current.has(card.cover)) {
+    assertSafeRelativeCover(card.cover);
     const cover = path.join(root, id, card.cover);
     await mkdir(path.dirname(cover), { recursive: true });
     await writeFile(cover, current.get(card.cover)!);

@@ -127,13 +127,21 @@ export class AssetLibrary {
       const info = await source.stat();
       if (!info.isFile() || !info.size || info.size > MAX_ASSET_BYTES) throw new Error('Asset must be a file of at most 500 MB');
       const digest = createHash('sha256'); let bytes = 0;
-      await pipeline(source.createReadStream({ autoClose: false }), new Transform({ transform(chunk, _encoding, callback) {
-        bytes += chunk.length; digest.update(chunk);
-        callback(bytes > MAX_ASSET_BYTES ? new Error('Asset exceeds 500 MB') : null, chunk);
-      } }), (await open(staging, 'wx', 0o600)).createWriteStream());
+      const stagingFile = await open(staging, 'wx', 0o600);
+      let sink: ReturnType<typeof stagingFile.createWriteStream> | undefined;
+      try {
+        sink = stagingFile.createWriteStream({ autoClose: false });
+        await pipeline(source.createReadStream({ autoClose: false }), new Transform({ transform(chunk, _encoding, callback) {
+          bytes += chunk.length; digest.update(chunk);
+          callback(bytes > MAX_ASSET_BYTES ? new Error('Asset exceeds 500 MB') : null, chunk);
+        } }), sink);
+      } finally {
+        sink?.destroy();
+        await stagingFile.close();
+      }
       const media = await probeLibraryMedia(staging);
       return { file: staging, media, bytes, sha256: digest.digest('hex') };
-    } catch (error) { await rm(staging, { force: true }); throw error; }
+    } catch (error) { await rm(staging, { force: true }).catch(() => {}); throw error; }
     finally { await source.close(); }
   }
   /** Caller owns the workspace lock. Prepared files are private immutable snapshots. */
