@@ -1439,7 +1439,7 @@ it('recovers community templates and opens the library from the bottom of the Co
   }
   expect(sections[3].querySelector('.om-feed-card-description')).toBeNull();
   expect([...sections[3].querySelectorAll('.om-story-cover-action')].map(action => action.textContent))
-    .toEqual(['View prompt', 'View prompt', 'View prompt']);
+    .toEqual(['Use Skill', 'Use prompt', 'Start workflow']);
   expect([...sections[3].querySelectorAll('.om-story-card')].map(card =>
     [...card.querySelectorAll('.om-story-cover-labels .om-feed-card-label')].map(tag => tag.textContent),
   )).toEqual([
@@ -2017,7 +2017,7 @@ it.each([
   expect(page().modelOverview).toBe(id);
 });
 
-it('keeps unlisted model briefs usable and links Explore examples to the Claude MCP handbook', async () => {
+it('opens the matching skill, camera draft and workflow from Claude examples', async () => {
   await mount(); await click('Explore');
   const fallback = container.querySelector<HTMLButtonElement>('[aria-labelledby="explore-seedance"] .om-story-card')!;
   expect(fallback.querySelector('.om-feed-card-label')).toBeNull();
@@ -2025,21 +2025,21 @@ it('keeps unlisted model briefs usable and links Explore examples to the Claude 
   expect(page().studio).toMatchObject({ model: null, studio: { id: 'cinema' }, scene: { id: 'text-to-video' } });
   expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain('floating city');
   await traverse(-1);
-  for (const [title, example] of [
-    ['From an idea to an editable film', 'create'],
-    ['Direct camera movement in video', 'video-camera-control'],
-    ['Run the Black Friday campaign workflow', 'scenario-black-friday'],
-  ]) {
+  for (const [title, destination] of [
+    ['From an idea to an editable film', { skills: true, skill: 'openmotion-premium-halo' }],
+    ['Direct camera movement in video', { studio: { scene: { id: 'video-camera-control' } } }],
+    ['Run the Black Friday campaign workflow', { scenario: 'black-friday' }],
+  ] as const) {
     const card = [...container.querySelectorAll<HTMLButtonElement>('[aria-labelledby="explore-claude"] .om-story-card')]
       .find(item => item.querySelector('strong')?.textContent === title)!;
     await act(async () => card.click());
-    expect(page()).toMatchObject({ settings: 'mcp', client: 'claude', mcpExample: example });
-    expect(breadcrumb()?.textContent).toBe('Explore');
-    expect(document.activeElement?.id).toBe('mcp-example-' + example);
-    expect(document.activeElement?.querySelector('button')?.textContent).toContain('Copy an example');
+    expect(page()).toMatchObject({ settings: null, ...destination });
+    if (page().studio) {
+      expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain('vintage camera');
+    }
     await traverse(-1);
   }
-  await click('Connect Claude Code');
+  await click('Set up MCP');
   expect(page()).toMatchObject({ settings: 'mcp', client: 'claude' });
   expect(page().mcpExample).toBeFalsy();
 });
@@ -2187,7 +2187,7 @@ it.each([
 
 it('shows neutral game cover placeholders until the catalog loads', async () => {
   const { bundledGames } = await import('./game/gameCatalog');
-  const goose = bundledGames.find(game => game.id === 'catch-goose-3d')!;
+  const monetizedGame = bundledGames.find(game => game.id === 'screw-puzzle')!;
   const fallback = fetcher.getMockImplementation()!;
   let resolveCatalog!: (response: Response) => void;
   const catalog = new Promise<Response>(resolve => { resolveCatalog = resolve; });
@@ -2202,7 +2202,7 @@ it('shows neutral game cover placeholders until the catalog loads', async () => 
   expect(panel.querySelector('.om-explore-grid-preview > .om-feed-group > .om-cover-placeholder')).not.toBeNull();
   expect(panel.querySelector('.om-story-card, img')).toBeNull();
 
-  await act(async () => resolveCatalog(Response.json({ games: [{ ...goose, cover: '/confirmed-cover.webp' }] })));
+  await act(async () => resolveCatalog(Response.json({ games: [{ ...monetizedGame, cover: '/confirmed-cover.webp' }] })));
   expect(panel.getAttribute('aria-busy')).toBe('false');
   expect(panel.querySelector('.om-story-card img')?.getAttribute('src')).toBe('/confirmed-cover.webp');
   expect(panel.querySelector('.om-explore-grid-preview > .om-feed-group > .om-cover-placeholder')).toBeNull();

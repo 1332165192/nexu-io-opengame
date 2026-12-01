@@ -71,6 +71,7 @@ function renderExplore(onModelHub = vi.fn()) {
           onModelHub={onModelHub}
           onCreators={vi.fn()}
           onMcp={vi.fn()}
+          onStartScenario={vi.fn()}
         />
       </WorkspaceChromeContext.Provider>
     </I18nProvider>;

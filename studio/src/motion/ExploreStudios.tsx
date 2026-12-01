@@ -105,10 +105,10 @@ type ExploreProps = {
   onCreators: (trigger: HTMLElement) => void;
   onOpenBlackFriday: (trigger: HTMLButtonElement) => void;
   onBrandKit: () => void;
-  onMcp: (client?: 'claude', example?: string) => void;
+  onMcp: (client?: 'claude') => void;
   onSelectDesignScene?: (scene: DesignTabId) => void;
   onOpenDesignProject?: (projectId: string) => void;
-  onStartScenario?: (id: ScenarioId) => void;
+  onStartScenario: (id: ScenarioId) => void;
   onOpenScenarioHub?: () => void;
   onOpenGameStudio?: (gameId?: string, view?: 'templates') => void;
   onBuildGameInSuperAgent?: () => void;
@@ -574,7 +574,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
       {props.onStartScenario && props.onOpenScenarioHub && (
         <ScenarioHighlights onStartScenario={props.onStartScenario} onOpenHub={props.onOpenScenarioHub} />
       )}
-      <ClaudeStories onClaude={example => props.onMcp('claude', example)} />
+      <ClaudeStories onConnect={() => props.onMcp('claude')} onSkill={onSkill} onNavigate={onNavigate} onStartScenario={props.onStartScenario} />
     </>}
     {showModelStories && medium !== 'image' && <ModelCollection story={seedanceStory} gateway={gateway} onNavigate={onNavigate} onModel={props.onModel} />}
     {home && studioSection(findMediaStudio('design')!)}

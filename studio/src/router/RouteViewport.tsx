@@ -240,7 +240,7 @@ export function RouteViewport({
               navigatePage({ templates: true, creators: true, creator: null, template: null });
             }}
             onBrandKit={() => openSettings('brand-kit')}
-            onMcp={(client, example) => openMcp(client, example, true)}
+            onMcp={client => openMcp(client, undefined, true)}
             onSelectDesignScene={designScene =>
               navigatePage({ designScene, designProject: null, templates: false, ...lastExplore })
             }
