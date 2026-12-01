@@ -44,6 +44,7 @@ import { resumableDownload, type DownloadProgress } from './resumable-download.t
 import { accountDirectory } from './account-directory.ts';
 import { withProcessLock } from '../shared/process-lock.ts';
 import { connectorAdvice, connectorRuntime, connectorVersion, ConnectorUnavailable, installConnector, manualInstallCommand, verifyConnector, type ConnectorProblem } from './account-connector.ts';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 
 const execute = promisify(execFile);
 /** The launcher for the system default browser, which is also where the connector opens sign-in. */
@@ -507,7 +508,7 @@ export class OpenDesignAccount {
     this.stateWrites = this.stateWrites.catch(() => {}).then(async () => { if (generation === this.generation) await task(); });
     return this.stateWrites;
   }
-  private explicitBinary() { return this.options.binary || process.env.OPENMOTION_ACCOUNT_CLI; }
+  private explicitBinary() { return this.options.binary || runtimeEnv.raw('accountCli'); }
   private async resolveRuntime(install = false) {
     if (this.explicitBinary()) return this.explicitBinary()!;
     // A sign-in retry must rediscover a connector replaced since startup.

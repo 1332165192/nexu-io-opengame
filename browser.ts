@@ -16,6 +16,7 @@ import {
   type BrowserScreenshotResult,
   type WebPageState,
 } from './shared/browser.ts';
+import { runtimeEnv } from './shared/runtime-env.ts';
 
 /** Plugins resolve browser dependencies from their managed runtime, not the read-only checkout. */
 export async function browserAutomation(runtimeRoot: string) {
@@ -25,7 +26,7 @@ export async function browserAutomation(runtimeRoot: string) {
 }
 
 export async function browserExecutable() {
-  const candidates = [process.env.MOTION_BROWSER_PATH, process.env.HYPERFRAMES_BROWSER_PATH,
+  const candidates = [runtimeEnv.get('browserPath'), process.env.HYPERFRAMES_BROWSER_PATH,
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
     '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
     process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google/Chrome/Application/chrome.exe'),

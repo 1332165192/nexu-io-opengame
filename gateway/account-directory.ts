@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 
 /**
  * The per-user OpenDesign account directory. Every workspace on this computer signs in once here, so a Studio opened on
@@ -31,6 +32,7 @@ function temporary(directory: string) {
 
 /** Account credentials, session and model catalogue for a workspace. `MOTION_ACCOUNT_DIR` selects another directory. */
 export function accountDirectory(dataDirectory: string, env = process.env) {
-  if (env.MOTION_ACCOUNT_DIR) return path.resolve(env.MOTION_ACCOUNT_DIR);
+  const configured = runtimeEnv.with(env).get('accountDir');
+  if (configured) return path.resolve(configured);
   return temporary(dataDirectory) ? path.join(path.resolve(dataDirectory), 'account') : sharedAccountDirectory(process.platform, env);
 }

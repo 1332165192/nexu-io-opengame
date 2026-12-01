@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 import { executable, extractArchive, nativeComponents, obtainAsset, readJSON, relativePath, runFile, withCacheLock, writeJSON, processAlive } from './runtime-assets.mjs';
 
 export function defaultInstallationHome(environment = 'prod') {
@@ -48,14 +49,14 @@ export async function configureNativeEnvironment(root) {
   }
   process.env.HYPERFRAMES_FFMPEG_PATH ||= process.env.FFMPEG_PATH || native.paths.HYPERFRAMES_FFMPEG_PATH;
   process.env.HYPERFRAMES_FFPROBE_PATH ||= process.env.FFPROBE_PATH || native.paths.HYPERFRAMES_FFPROBE_PATH;
-  process.env.HYPERFRAMES_BROWSER_PATH ||= process.env.MOTION_BROWSER_PATH || native.paths.HYPERFRAMES_BROWSER_PATH;
+  process.env.HYPERFRAMES_BROWSER_PATH ||= runtimeEnv.get('browserPath') || native.paths.HYPERFRAMES_BROWSER_PATH;
   return native;
 }
 
 async function configureCachedSourceEnvironment(root) {
-  const aliases = { HYPERFRAMES_FFMPEG_PATH: 'FFMPEG_PATH', HYPERFRAMES_FFPROBE_PATH: 'FFPROBE_PATH', HYPERFRAMES_BROWSER_PATH: 'MOTION_BROWSER_PATH' };
-  for (const [key, alias] of Object.entries(aliases)) {
-    if (!process.env[key] && process.env[alias]) process.env[key] = process.env[alias];
+  const aliases = { HYPERFRAMES_FFMPEG_PATH: process.env.FFMPEG_PATH, HYPERFRAMES_FFPROBE_PATH: process.env.FFPROBE_PATH, HYPERFRAMES_BROWSER_PATH: runtimeEnv.get('browserPath') };
+  for (const [key, value] of Object.entries(aliases)) {
+    if (!process.env[key] && value) process.env[key] = value;
   }
   if (Object.keys(aliases).every(key => process.env[key])) return;
   const runtime = await readJSON(path.join(root, 'scripts/runtime-lock.json'));

@@ -27,6 +27,7 @@ import { lfsPointer } from './shared/repository-template-catalog.ts';
 import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameHandoff, type GameRemixOptions, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { runtimeEnv } from './shared/runtime-env.ts';
 
 const templatesRoot = fileURLToPath(new URL('./templates/games/', import.meta.url));
 const kitsRoot = fileURLToPath(new URL('./templates/game-kits/', import.meta.url));
@@ -992,11 +993,11 @@ export class GameProjects {
   private readonly prewarmActive = new Set<string>();
   private readonly prewarmDone = new Set<string>();
   private foregroundActiveCount = 0;
-  constructor(workspace: string, templates = process.env.OPENGAME_PRISM_TEMPLATE_DIR || templatesRoot, kits = kitsRoot) {
+  constructor(workspace: string, templates = runtimeEnv.get('prismTemplateDir') || templatesRoot, kits = kitsRoot) {
     this.root = path.resolve(workspace, 'games'); this.templates = templates; this.kits = kits;
-    this.prismEnvironment = templates === templatesRoot ? process.env.OPENGAME_PRISM_ENV : undefined;
-    this.prismRoot = process.env.MOTION_DEPLOYMENT_MODE === 'cloud'
-      ? path.resolve(process.env.OPENGAME_PRISM_CACHE_DIR || path.join(tmpdir(), 'opengame-prism-games'))
+    this.prismEnvironment = templates === templatesRoot ? runtimeEnv.raw('prismEnv') : undefined;
+    this.prismRoot = runtimeEnv.deploymentMode() === 'cloud'
+      ? path.resolve(runtimeEnv.get('prismCacheDir') || path.join(tmpdir(), 'opengame-prism-games'))
       : path.join(this.root, '.prism');
     const indexRoot = this.prismEnvironment ? path.join(this.prismRoot, 'games') : templates;
     this.hosted = new HostedGameTemplates(path.join(indexRoot, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'), { usePrismBundleIndex: !this.prismEnvironment });
@@ -1307,7 +1308,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-let port = Number(process.env.PORT) || 8765;
+let port = runtimeEnv.number('port', 0) || 8765;
 server.on('error', err => {
   if (err && err.code === 'EADDRINUSE' && port < 8799) { server.listen(++port, '127.0.0.1'); return; }
   console.error(err); process.exit(1);

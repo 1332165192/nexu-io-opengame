@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { isMain } from '../shared/entry.ts';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 import {
   applySourceUpdate,
   checkSourceUpdate,
@@ -57,7 +58,7 @@ export async function runUpdateCli(argv: readonly string[] = process.argv.slice(
   }
 
   const dataDirectory = path.resolve(
-    values['data-dir'] || env.MOTION_DATA_DIR || path.join(repoRoot, '.motion-data'),
+    values['data-dir'] || runtimeEnv.with(env).get('dataDir') || path.join(repoRoot, '.motion-data'),
   );
   const common = {
     repoRoot,

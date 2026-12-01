@@ -1,3 +1,4 @@
+import { RuntimeEnv, runtimeEnv } from './runtime-env.ts';
 export function prismCatalogUrl(environment: string, resourceId: string) {
   const origin = environment === 'dev' ? 'https://r.powerformer.net' : 'https://r.open-design.ai';
   return `${origin}/resources/${encodeURIComponent(resourceId)}/channels/default/main.json`;
@@ -10,9 +11,9 @@ export function matchesPrismPublication(publication: Identity, environment: stri
 }
 
 export function prismInternalOrigin() {
-  const configured = process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
-  if (!configured) throw new Error('Set OPENGAME_PRISM_INTERNAL_ORIGIN to the internal Prism HTTPS origin');
+  const configured = runtimeEnv.raw('prismInternalOrigin');
+  if (!configured) throw new Error(`Set ${RuntimeEnv.nameOf('prismInternalOrigin')} to the internal Prism HTTPS origin`);
   const url = new URL(configured);
-  if (url.protocol !== 'https:' || url.href !== url.origin + '/') throw new Error('Invalid OPENGAME_PRISM_INTERNAL_ORIGIN');
+  if (url.protocol !== 'https:' || url.href !== url.origin + '/') throw new Error(`Invalid ${RuntimeEnv.nameOf('prismInternalOrigin')}`);
   return url.origin;
 }

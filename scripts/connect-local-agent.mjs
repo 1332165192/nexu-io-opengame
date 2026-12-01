@@ -25,11 +25,12 @@ import {
 import { runConnectCli } from '../packages/connect-script/index.ts';
 import { createLocalAtomsRuntime } from '../packages/local-atoms/index.ts';
 import { SignedConfigManager } from '../packages/signed-config/index.ts';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 
 const CONNECT_SCRIPT_VERSION = '0.2.1';
 
 function resolveConnectDataDir() {
-  const override = process.env.OPENMOTION_CONNECT_DATA_DIR?.trim();
+  const override = runtimeEnv.get('connectDataDir');
   if (override) return override;
   return path.join(os.homedir(), '.openmotion', 'connect-script');
 }

@@ -1,6 +1,7 @@
 import { defineConfig, mergeConfig } from 'vite';
 import studioConfig from './vite.config';
 import { isReservedBackendPath } from '../shared/spa-routes.ts';
+import { RuntimeEnv, runtimeEnv } from '../shared/runtime-env.ts';
 
 export default mergeConfig(studioConfig, defineConfig({
   plugins: [{
@@ -26,8 +27,8 @@ export default mergeConfig(studioConfig, defineConfig({
     },
     // Static analysis imports this file without starting a development server.
     config() {
-      const backend = process.env.OPENMOTION_STUDIO_BACKEND;
-      if (!backend) throw new Error('Set OPENMOTION_STUDIO_BACKEND to the previewUrl printed by npm start.');
+      const backend = runtimeEnv.get('devStudioBackend');
+      if (!backend) throw new Error(`Set ${RuntimeEnv.nameOf('devStudioBackend')} to the previewUrl printed by npm start.`);
 
       const target = new URL(backend);
       if (target.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)

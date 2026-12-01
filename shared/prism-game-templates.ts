@@ -8,6 +8,7 @@ import { withProcessLock } from './process-lock.ts';
 import { readProjectZip } from './project-zip.ts';
 import { boundedMediaBody, mediaDigest } from './repository-media.ts';
 import { catalogLocale } from './template-locale.ts';
+import { RuntimeEnv } from './runtime-env.ts';
 
 const publicationIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const retirementGraceMs = 60 * 60 * 1000;
@@ -134,7 +135,7 @@ export function syncPrismGameTemplates(environment: string, root: string) {
 }
 
 async function syncPublication(environment: string, root: string) {
-  assert(environment === 'dev' || environment === 'prod', 'Invalid OPENGAME_PRISM_ENV');
+  assert(environment === 'dev' || environment === 'prod', `Invalid ${RuntimeEnv.nameOf('prismEnv')}`);
   const releases = path.join(root, environment);
   const snapshot = path.join(releases, 'publication.json');
   const issues: GameCatalogIssue[] = [];

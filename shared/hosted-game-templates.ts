@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { lfsPointer } from './repository-template-catalog.ts';
 import { readProjectZip } from './project-zip.ts';
 import { boundedMediaBody, downloadVerifiedBytes, isTransientDownloadError, mediaDigest, mediaOrigin } from './repository-media.ts';
+import { runtimeEnv } from './runtime-env.ts';
 
 export const gameBundlePrefix = 'open-game/games/objects/';
 export const maxGameBundleBytes = 150 * 1024 * 1024;
@@ -396,7 +397,7 @@ export class HostedGameTemplates {
   private readonly retryBackoffsMs: readonly number[];
   private sourceCheckout?: Promise<boolean>;
   constructor(indexPath: string, cache: string, options?: HostedGameTemplatesOptions) {
-    this.prismIndexPath = options?.usePrismBundleIndex === false ? undefined : process.env.OPENGAME_PRISM_BUNDLE_INDEX;
+    this.prismIndexPath = options?.usePrismBundleIndex === false ? undefined : runtimeEnv.raw('prismBundleIndex');
     this.indexPath = indexPath;
     this.cache = cache;
     this.runGit = options?.runGit ?? defaultRunGit;

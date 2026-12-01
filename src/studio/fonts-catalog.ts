@@ -5,6 +5,7 @@ import path from 'node:path';
 import { CloudError } from '../contracts/errors.ts';
 import type { HotTextCachePort } from '../services/project-files-service.ts';
 import { fontFaces, prepareFont, type FontMetadata } from '../../shared/studio-fonts.ts';
+import { runtimeEnv } from '../../shared/runtime-env.ts';
 
 export interface BakedFontCatalogEntry {
   readonly family: string;
@@ -45,7 +46,7 @@ export function createContainerFontCatalog(options: {
   fontsDir?: string;
   runtimeRoot?: string;
 } = {}): ContainerFontCatalog {
-  const fontsDir = path.resolve(options.fontsDir ?? process.env.OPENMOTION_FONTS_DIR ?? '/app/fonts');
+  const fontsDir = path.resolve(options.fontsDir ?? runtimeEnv.raw('fontsDir') ?? '/app/fonts');
   const runtimeRoot = options.runtimeRoot ?? process.cwd();
   let cachedParser: ((bytes: Buffer) => unknown) | null = null;
 

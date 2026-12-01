@@ -22,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DESKTOP_PRODUCT_NAME } from '../../shared/desktop-builtin-rules.ts';
 import type { HostPlatform, HostReleaseChannel } from '../../shared/desktop-contract.ts';
+import { runtimeEnv } from '../../shared/runtime-env.ts';
 import { parseSentryDsn } from '../../packages/observability/config.ts';
 import {
   sanitizeSentryBreadcrumb,
@@ -62,7 +63,7 @@ export function resolveDesktopSentryDsn(
     ? __OPENMOTION_DESKTOP_SENTRY_DSN__
     : undefined,
 ): string | undefined {
-  const fromEnv = env.SENTRY_DESKTOP_DSN?.trim() || env.OPENMOTION_DESKTOP_SENTRY_DSN?.trim();
+  const fromEnv = env.SENTRY_DESKTOP_DSN?.trim() || runtimeEnv.with(env).get('desktopSentryDsn');
   return fromEnv || embedded?.trim() || undefined;
 }
 
@@ -190,9 +191,7 @@ export type DesktopSentryReporter = {
 function isOptedOutByEnv(env: NodeJS.ProcessEnv): boolean {
   const dnt = env.DO_NOT_TRACK?.trim().toLowerCase();
   if (dnt === '1' || dnt === 'true') return true;
-  const flag = env.OPENMOTION_TELEMETRY?.trim().toLowerCase();
-  if (flag === '0' || flag === 'false' || flag === 'off') return true;
-  return false;
+  return !runtimeEnv.with(env).bool('telemetry', true);
 }
 
 function resolveOsDisplayName(platform: HostPlatform): string {

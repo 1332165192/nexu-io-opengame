@@ -152,6 +152,13 @@ test('test npm artifacts contain their application, locked manifest and no bundl
     assert.match(release.commit, /^[a-f0-9]{40}$/);
     const application = path.join(directory, 'app'), installer = path.join(directory, 'installer');
     await extractArchive(built.application, application); await extractArchive(built.installer, installer);
+    // The installer ships only scripts/, and Node cannot strip TypeScript inside node_modules.
+    for (const name of await readdir(path.join(installer, 'package/scripts'))) {
+      const source = await readFile(path.join(installer, 'package/scripts', name), 'utf8');
+      assert.ok(!source.includes('../shared/runtime-env.ts'), `${name} must import the generated runtime-env.mjs`);
+    }
+    const installerEnv = await import(pathToFileURL(path.join(installer, 'package/scripts/runtime-env.mjs')).href);
+    assert.deepEqual(installerEnv.RuntimeEnv.names('dataDir'), ['APP_DATA_DIR', 'MOTION_DATA_DIR']);
     const gameIndex = await json(path.join(application, 'templates/game-downloads.json'));
     assert.deepEqual(gameIndex, release.gameTemplates, 'Public readback must check the objects pinned inside this application');
     for (const [id, bundle] of Object.entries(gameIndex.games) as [string, { sha256: string }][]) {

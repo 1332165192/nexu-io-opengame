@@ -1,5 +1,6 @@
 import { AGENT_RUNTIMES_API, BRIDGE_SCRIPT_VERSION } from '../shared/agent-runtimes.ts';
 import { localAgents } from '../shared/local-agents.ts';
+import { RuntimeEnv } from '../shared/runtime-env.ts';
 
 const SAFE_TOKEN = /^[A-Za-z0-9_-]{12,128}$/;
 
@@ -118,6 +119,7 @@ const API_PREFIX = ${JSON.stringify(AGENT_RUNTIMES_API)};
 const DEFAULT_SERVER_URL = ${JSON.stringify(defaultServerUrl)};
 const LOCAL_AGENTS = ${embeddedAgents};
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const BRIDGE_ENV = ${JSON.stringify({ server: RuntimeEnv.nameOf('bridgeServer'), token: RuntimeEnv.nameOf('bridgeToken'), runId: RuntimeEnv.nameOf('bridgeRunId'), tools: RuntimeEnv.nameOf('bridgeToolsB64') })};
 
 const stripAnsi = value => String(value || '').replace(/\\x1b\\[[0-9;]*[a-zA-Z]/g, '');
 const validModelId = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:/@+ -]{0,199}$/.test(value);
@@ -471,10 +473,10 @@ async function consumeSse(stream, onFrame) {
 }
 
 async function runMcpRelay() {
-  const serverUrl = process.env.OM_BRIDGE_SERVER || '';
-  const token = process.env.OM_BRIDGE_TOKEN || '';
-  const runId = process.env.OM_BRIDGE_RUN_ID || '';
-  const tools = JSON.parse(Buffer.from(process.env.OM_BRIDGE_TOOLS_B64 || 'W10=', 'base64').toString('utf8'));
+  const serverUrl = process.env[BRIDGE_ENV.server] || '';
+  const token = process.env[BRIDGE_ENV.token] || '';
+  const runId = process.env[BRIDGE_ENV.runId] || '';
+  const tools = JSON.parse(Buffer.from(process.env[BRIDGE_ENV.tools] || 'W10=', 'base64').toString('utf8'));
   const reply = obj => process.stdout.write(JSON.stringify(obj) + '\\n');
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   for await (const line of rl) {
@@ -781,7 +783,7 @@ async function runMain() {
               command: process.execPath,
               args: [SCRIPT_PATH, '--mcp-relay'],
               cwd: workRoot,
-              env: { OM_BRIDGE_SERVER: serverUrl, OM_BRIDGE_TOKEN: token, OM_BRIDGE_RUN_ID: dispatch.runId, OM_BRIDGE_TOOLS_B64: toolsB64 },
+              env: { [BRIDGE_ENV.server]: serverUrl, [BRIDGE_ENV.token]: token, [BRIDGE_ENV.runId]: dispatch.runId, [BRIDGE_ENV.tools]: toolsB64 },
             },
           },
         }), { mode: 0o600 });

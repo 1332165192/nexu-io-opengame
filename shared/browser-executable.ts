@@ -3,6 +3,7 @@ import { access } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { runtimeEnv } from './runtime-env.ts';
 
 /** Resolve puppeteer-core from the given runtime root without carrying the embedded CDP web tab. */
 export async function browserAutomation(runtimeRoot: string) {
@@ -15,7 +16,7 @@ export async function browserAutomation(runtimeRoot: string) {
 /** Locate an executable Chrome/Chromium binary from env overrides or standard OS install paths. */
 export async function browserExecutable(): Promise<string> {
   const candidates = [
-    process.env.MOTION_BROWSER_PATH,
+    runtimeEnv.get('browserPath'),
     process.env.HYPERFRAMES_BROWSER_PATH,
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     '/Applications/Chromium.app/Contents/MacOS/Chromium',

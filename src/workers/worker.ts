@@ -484,8 +484,8 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
   const queues = new QueueService(config.REDIS_URL);
   const effectiveTrackingEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    ...(config.OPENMOTION_TRACERT_SPM_A ? { OPENMOTION_TRACERT_SPM_A: config.OPENMOTION_TRACERT_SPM_A } : {}),
-    ...(config.OPENMOTION_TRACERT_ENDPOINT ? { OPENMOTION_TRACERT_ENDPOINT: config.OPENMOTION_TRACERT_ENDPOINT } : {}),
+    ...(config.APP_TRACERT_SPM_A ? { APP_TRACERT_SPM_A: config.APP_TRACERT_SPM_A } : {}),
+    ...(config.APP_TRACERT_ENDPOINT ? { APP_TRACERT_ENDPOINT: config.APP_TRACERT_ENDPOINT } : {}),
   };
   const cloudTracking =
     options.cloudTracking ??

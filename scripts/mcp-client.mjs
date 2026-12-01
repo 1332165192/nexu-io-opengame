@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { validateTransport, redact, sameWorkspaceDirectory } from './check-installed-mcp.mjs';
+import { RuntimeEnv } from '../shared/runtime-env.ts';
 
 function protocolClient(transport, env, timeout) {
   const child = spawn(transport.command, transport.args, { cwd: transport.cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -38,7 +39,7 @@ export async function installedTool(state, connection, name, args = {}, timeout 
   const expected = JSON.parse(await readFile(path.join(state.appRoot, 'shared/mcp-profiles.json'), 'utf8')).phase1.tools;
   assert(name === undefined || expected.includes(name), 'MCP_TOOL_NOT_EXPOSED: ' + name);
   const host = typeof options?.host === 'string' && options.host.trim() ? options.host.trim().toLowerCase() : undefined;
-  const environment = { ...process.env, ...(transport.env || {}), ...(host ? { OPENMOTION_HOST_AGENT: host } : {}) };
+  const environment = { ...process.env, ...(transport.env || {}), ...RuntimeEnv.childEnv({ hostAgent: host }) };
   const { child, rpc } = protocolClient(transport, environment, timeout);
   try {
     const hello = await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'openmotion-cli', version: '1' } });

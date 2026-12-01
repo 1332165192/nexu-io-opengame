@@ -7,6 +7,7 @@ import { WorkspaceStore } from './workspace.ts';
 import { ensureEditor, editorRequest, readEditor, sharedEditorEnabled } from './editor-runtime.ts';
 import { supportsPhase1Tool } from './shared/phase1-tools.ts';
 import { withProcessLock } from './shared/process-lock.ts';
+import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
 
 const pluginRoot = fileURLToPath(new URL('./', import.meta.url));
 export const VERSION: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
@@ -44,7 +45,7 @@ async function launch(port: number, directory: string, log: string, background =
   try {
     child = spawn(process.execPath, ['--experimental-strip-types', path.join(pluginRoot, 'server.ts')], {
       cwd: pluginRoot, detached: true, stdio: ['ignore', file.fd, file.fd],
-      env: { ...process.env, PORT: String(port), MOTION_DATA_DIR: directory, MOTION_HEADLESS: background ? '1' : '0' },
+      env: { ...process.env, ...RuntimeEnv.childEnv({ port, dataDir: directory, headless: background ? '1' : '0' }) },
     });
     child.on('error', error => { message = error.message; closed = true; });
     child.on('exit', () => { closed = true; });
@@ -57,7 +58,7 @@ async function launch(port: number, directory: string, log: string, background =
 const runtime: PreviewRuntime = { probe, launch, wait: () => new Promise(resolve => setTimeout(resolve, 150)), attempts: 2000 };
 
 function initialPort() {
-  const value = Number(process.env.PORT || 4173);
+  const value = Number(runtimeEnv.raw('port') || 4173);
   if (!Number.isInteger(value) || value < 1024 || value > 65526) throw new Error('PORT 必须在 1024–65526 之间');
   return value;
 }

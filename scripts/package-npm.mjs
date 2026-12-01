@@ -143,6 +143,15 @@ export async function packageNpm(output = path.join(root, 'dist/npm-local'), ver
       stripTypeScriptTypes(await readFile(path.join(root, 'scripts/install-public-skill.ts'), 'utf8')));
     const installerEntry = path.join(installer, 'scripts/npm-installer.mjs');
     await writeAtomic(installerEntry, (await readFile(installerEntry, 'utf8')).replace("'./install-public-skill.ts'", "'./install-public-skill.mjs'"));
+    // The installer package only ships scripts/, so the runtime environment class goes next to
+    // the scripts as generated JavaScript and their imports point at it.
+    await writeAtomic(path.join(installer, 'scripts/runtime-env.mjs'),
+      stripTypeScriptTypes(await readFile(path.join(root, 'shared/runtime-env.ts'), 'utf8')));
+    for (const name of await readdir(path.join(installer, 'scripts'))) {
+      const file = path.join(installer, 'scripts', name);
+      const source = await readFile(file, 'utf8');
+      if (source.includes("'../shared/runtime-env.ts'")) await writeAtomic(file, source.replaceAll("'../shared/runtime-env.ts'", "'./runtime-env.mjs'"));
+    }
     await chmod(path.join(installer, 'scripts/npm-installer.mjs'), 0o755);
     const installerPkg = JSON.parse(await readFile(path.join(root, 'packages/npm/package.json'), 'utf8'));
     assert.equal(installerPkg.private, true, 'Keep the source package protected; publish only an explicitly versioned artifact');

@@ -14,6 +14,7 @@ import { isExplicitSafetyRejectionText, resolveRemoteTaskUpstreamCode, type Medi
 import { cloud3dModels, cloudSpatialCatalog, cloudWorldModels, mediaSubmitHeaders, productionApi, type Cloud3dModelEntry } from './opendesign.ts';
 import { detectReferenceImageMime, uploadOpenDesignReference } from './reference-upload.ts';
 import { gatewayFor } from './service.ts';
+import { runtimeEnv, type EnvKey } from '../shared/runtime-env.ts';
 
 const DEFAULT_TRIPO_MODEL = 'tripo-3.0';
 const DEFAULT_WORLD_MODEL = 'worldlabs-atlas';
@@ -93,16 +94,17 @@ export function clearOpenDesign3dDiscoveryCache() {
 }
 
 function readEnvConfig(
-  enabledKey: string,
-  apiKeyEnv: string,
-  keyFileEnv: string,
-  baseUrlEnv: string,
+  enabledKey: EnvKey,
+  apiKeyEnv: EnvKey,
+  keyFileEnv: EnvKey,
+  baseUrlEnv: EnvKey,
 ): { baseUrl: string; apiKey: string } | undefined {
-  if (process.env[enabledKey] === '0' || process.env[enabledKey] === 'false') {
+  const enabled = runtimeEnv.raw(enabledKey);
+  if (enabled === '0' || enabled === 'false') {
     return undefined;
   }
-  const inline = process.env[apiKeyEnv]?.trim();
-  const keyFile = process.env[keyFileEnv]?.trim();
+  const inline = runtimeEnv.get(apiKeyEnv);
+  const keyFile = runtimeEnv.get(keyFileEnv);
   let apiKey = inline;
   if (!apiKey && keyFile && existsSync(keyFile)) {
     try {
@@ -112,12 +114,12 @@ function readEnvConfig(
     }
   }
   if (!apiKey) return undefined;
-  const baseUrl = (process.env[baseUrlEnv]?.trim() || productionApi).replace(/\/+$/, '');
+  const baseUrl = (runtimeEnv.get(baseUrlEnv) || productionApi).replace(/\/+$/, '');
   return { baseUrl, apiKey };
 }
 
 function resolveTaskTimeoutMs(): number {
-  const rawTimeout = Number(process.env.OPENMOTION_TRIPO_TIMEOUT_MS);
+  const rawTimeout = runtimeEnv.number('tripoTimeoutMs', Number.NaN);
   return Number.isFinite(rawTimeout) && rawTimeout >= 30_000 ? rawTimeout : DEFAULT_TASK_TIMEOUT_MS;
 }
 
@@ -145,8 +147,8 @@ async function resolveSpatialEndpoint(
 ): Promise<Resolved3dEndpoint | null> {
   const taskTimeoutMs = resolveTaskTimeoutMs();
   const envCfg = domain === 'world'
-    ? readEnvConfig('OPENMOTION_WORLD_ENABLED', 'OPENMOTION_WORLD_API_KEY', 'OPENMOTION_WORLD_KEY_FILE', 'OPENMOTION_WORLD_BASE_URL')
-    : readEnvConfig('OPENMOTION_TRIPO_ENABLED', 'OPENMOTION_TRIPO_API_KEY', 'OPENMOTION_TRIPO_KEY_FILE', 'OPENMOTION_TRIPO_BASE_URL');
+    ? readEnvConfig('worldEnabled', 'worldApiKey', 'worldKeyFile', 'worldBaseUrl')
+    : readEnvConfig('tripoEnabled', 'tripoApiKey', 'tripoKeyFile', 'tripoBaseUrl');
 
   if (envCfg && (!requestedProvider || requestedProvider === 'env')) {
     return {
@@ -254,8 +256,8 @@ export async function discoverOpenDesignSpatial(
   store: WorkspaceStore,
   refresh = false,
 ): Promise<{ live3d: OpenDesign3dDiscovery; liveWorld: OpenDesign3dDiscovery }> {
-  const env3d = readEnvConfig('OPENMOTION_TRIPO_ENABLED', 'OPENMOTION_TRIPO_API_KEY', 'OPENMOTION_TRIPO_KEY_FILE', 'OPENMOTION_TRIPO_BASE_URL');
-  const envWorld = readEnvConfig('OPENMOTION_WORLD_ENABLED', 'OPENMOTION_WORLD_API_KEY', 'OPENMOTION_WORLD_KEY_FILE', 'OPENMOTION_WORLD_BASE_URL');
+  const env3d = readEnvConfig('tripoEnabled', 'tripoApiKey', 'tripoKeyFile', 'tripoBaseUrl');
+  const envWorld = readEnvConfig('worldEnabled', 'worldApiKey', 'worldKeyFile', 'worldBaseUrl');
   const cacheKey = `${(store.workspaceStore ?? store).directory}::*`;
   const now = Date.now();
   const cached3d = !refresh && !env3d ? discoveryCache.get(cacheKey) : undefined;

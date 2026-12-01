@@ -1,4 +1,5 @@
 export const TRACKING_RUNTIME_CONFIG_ELEMENT_ID = 'openmotion-tracking-config' as const;
+import { RuntimeEnv } from './runtime-env.ts';
 export const TRACKING_RUNTIME_CONFIG_PLACEHOLDER = '<!-- openmotion:tracking-config -->' as const;
 
 /**
@@ -70,7 +71,7 @@ export const CLOUD_BLOCKED_SURFACE_AREAS: ReadonlySet<string> = new Set([
 ]);
 
 export function isCloudFullTrackingEnabled(env?: Readonly<Record<string, string | undefined>>): boolean {
-  const fullFlag = (env?.OPENMOTION_CLOUD_TRACKING_FULL ?? '').trim().toLowerCase();
+  const fullFlag = (new RuntimeEnv({ ...env }).get('cloudTrackingFull') ?? '').toLowerCase();
   return fullFlag === '1' || fullFlag === 'true';
 }
 
@@ -207,7 +208,7 @@ export function normalizeTracertEnvironment(
 
 /**
  * Produces a validated browser Tracert config, or `null` when unconfigured or invalid.
- * Self-hosted deployments without `OPENMOTION_TRACERT_SPM_A` stay completely disabled.
+ * Self-hosted deployments without `APP_TRACERT_SPM_A` stay completely disabled.
  */
 export function buildBrowserTracertConfig(
   input: BrowserTracertInput | BrowserTracertConfig | null | undefined,

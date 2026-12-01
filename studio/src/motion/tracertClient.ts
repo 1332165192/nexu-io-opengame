@@ -379,7 +379,7 @@ function disableActiveClient(): void {
 
 /**
  * Configures the optional Tracert sink from runtime config.
- * When `config` is `null` (e.g. self-hosted without `OPENMOTION_TRACERT_SPM_A`),
+ * When `config` is `null` (e.g. self-hosted without `APP_TRACERT_SPM_A`),
  * `@powerformer/tracert` is never imported and zero requests are emitted.
  */
 export function configureTracert(

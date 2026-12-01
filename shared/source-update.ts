@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { editorRequest, readEditor, sharedEditorEnabled } from '../editor-runtime.ts';
 import { SOURCE_BUILD_INPUTS, SOURCE_BUILD_OUTPUTS } from '../scripts/source-build-state.mjs';
 import { withProcessLock } from './process-lock.ts';
+import { runtimeEnv } from './runtime-env.ts';
 import { packagedSkills } from './workflow.ts';
 
 const execFileAsync = promisify(execFile);
@@ -211,7 +212,7 @@ function normalizeRelativePath(value: string): string {
 }
 
 function parseAutoUpdateFlag(env: NodeJS.ProcessEnv): 'enabled' | 'disabled' | 'default' {
-  const raw = env.OPENMOTION_AUTO_UPDATE?.trim().toLowerCase();
+  const raw = runtimeEnv.with(env).get('autoUpdate')?.toLowerCase();
   if (!raw) return 'default';
   if (['0', 'false', 'off', 'no'].includes(raw)) return 'disabled';
   if (['1', 'true', 'on', 'yes'].includes(raw)) return 'enabled';
@@ -220,7 +221,7 @@ function parseAutoUpdateFlag(env: NodeJS.ProcessEnv): 'enabled' | 'disabled' | '
 
 export function resolveCheckIntervalMs(env: NodeJS.ProcessEnv, override?: number): number {
   if (typeof override === 'number' && Number.isFinite(override) && override >= 0) return override;
-  const raw = env.OPENMOTION_UPDATE_CHECK_INTERVAL_MS?.trim();
+  const raw = runtimeEnv.with(env).get('updateCheckIntervalMs');
   if (raw) {
     const parsed = Number(raw);
     if (Number.isFinite(parsed) && parsed >= 0) return parsed;
@@ -384,12 +385,12 @@ export async function detectSourceCheckoutEligibility(options: {
   const repoRoot = options.repoRoot ?? defaultRepoRoot;
   const env = options.env ?? process.env;
   const exec = options.exec ?? defaultExec;
-  const targetBranch = options.branch ?? env.OPENMOTION_UPDATE_BRANCH ?? DEFAULT_UPDATE_BRANCH;
+  const targetBranch = options.branch ?? runtimeEnv.with(env).raw('updateBranch') ?? DEFAULT_UPDATE_BRANCH;
   const flag = parseAutoUpdateFlag(env);
 
   if (options.automatic) {
     if (flag === 'disabled') return { eligible: false, status: 'disabled', reason: 'disabled_by_env' };
-    if (env.OPENMOTION_DEPLOYMENT_MODE?.trim().toLowerCase() === 'cloud') {
+    if (runtimeEnv.with(env).deploymentMode() === 'cloud') {
       return { eligible: false, status: 'unsupported', reason: 'cloud_deployment' };
     }
     if (flag !== 'enabled' && isAutomatedTestRuntime(env)) {
@@ -459,8 +460,8 @@ export async function checkSourceUpdate(options: SourceUpdateOptions): Promise<S
   const env = options.env ?? process.env;
   const exec = options.exec ?? defaultExec;
   const now = (options.now ?? Date.now)();
-  const remote = options.remote ?? env.OPENMOTION_UPDATE_REMOTE ?? DEFAULT_UPDATE_REMOTE;
-  const branch = options.branch ?? env.OPENMOTION_UPDATE_BRANCH ?? DEFAULT_UPDATE_BRANCH;
+  const remote = options.remote ?? runtimeEnv.with(env).raw('updateRemote') ?? DEFAULT_UPDATE_REMOTE;
+  const branch = options.branch ?? runtimeEnv.with(env).raw('updateBranch') ?? DEFAULT_UPDATE_BRANCH;
   const intervalMs = resolveCheckIntervalMs(env, options.intervalMs);
 
   const eligibility = await detectSourceCheckoutEligibility({
@@ -1034,8 +1035,8 @@ export async function applySourceUpdate(options: SourceUpdateOptions): Promise<S
   const env = options.env ?? process.env;
   const exec = options.exec ?? defaultExec;
   const now = (options.now ?? Date.now)();
-  const remote = options.remote ?? env.OPENMOTION_UPDATE_REMOTE ?? DEFAULT_UPDATE_REMOTE;
-  const branch = options.branch ?? env.OPENMOTION_UPDATE_BRANCH ?? DEFAULT_UPDATE_BRANCH;
+  const remote = options.remote ?? runtimeEnv.with(env).raw('updateRemote') ?? DEFAULT_UPDATE_REMOTE;
+  const branch = options.branch ?? runtimeEnv.with(env).raw('updateBranch') ?? DEFAULT_UPDATE_BRANCH;
   const restartBackend = options.restartBackend !== false;
 
   const eligibility = await detectSourceCheckoutEligibility({

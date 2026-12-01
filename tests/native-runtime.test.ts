@@ -40,6 +40,7 @@ async function fixture(t: any) {
   const root = path.join(directory, 'app'); await mkdir(path.join(root, 'scripts'), { recursive: true });
   await cp(new URL('../scripts/npm-runtime.mjs', import.meta.url), path.join(root, 'scripts/npm-runtime-worker.mjs'));
   await cp(new URL('../scripts/runtime-assets.mjs', import.meta.url), path.join(root, 'scripts/runtime-assets.mjs'));
+  await cp(new URL('../shared/runtime-env.ts', import.meta.url), path.join(root, 'shared/runtime-env.ts'));
   await writeFile(path.join(root, 'scripts/npm-runtime.mjs'), `
     import { writeFile } from 'node:fs/promises';
     import { ensureNativeRuntime } from './npm-runtime-worker.mjs';

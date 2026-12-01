@@ -1,3 +1,5 @@
+import { runtimeEnv } from '../shared/runtime-env.ts';
+
 export const hostAgents = [
   'codex', 'claude', 'deepseek', 'cursor', 'opencode', 'gemini', 'workbuddy', 'chatgpt',
   'antigravity', 'hermes', 'qoder', 'trae', 'copilot',
@@ -58,7 +60,7 @@ export function normalizeEngineToHostAgent(engine: unknown): HostContext['host_a
 }
 
 function resolveEnvHost(env: Record<string, string | undefined>): HostContext['host_agent'] | undefined {
-  const rawExplicit = env.OPENMOTION_HOST_AGENT;
+  const rawExplicit = runtimeEnv.with(env).raw('hostAgent');
   if (typeof rawExplicit === 'string' && rawExplicit.trim()) {
     const normalized = normalizeClientName(rawExplicit);
     if (Object.hasOwn(names, normalized)) return names[normalized];
@@ -88,7 +90,7 @@ export function identifyHost(clientInfo: unknown, env: Record<string, string | u
     }
     return { host_agent: Object.hasOwn(names, name) ? names[name] : 'other', host_agent_source: 'mcp_client_info', ...nameField, ...versionField };
   }
-  const explicit = env.OPENMOTION_HOST_AGENT;
+  const explicit = runtimeEnv.with(env).raw('hostAgent');
   const agent = resolveEnvHost(env) ?? (explicit && (hostAgents as readonly string[]).includes(explicit) ? explicit as HostContext['host_agent'] : undefined);
   return agent ? { host_agent: agent, host_agent_source: 'launch_environment' } : { ...unknownHost };
 }

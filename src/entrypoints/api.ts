@@ -373,20 +373,20 @@ const CLOUD_BRIDGE_ROUTES = [
 let cloudBridge: Promise<CloudBridge> | undefined;
 
 /** The bridge is enabled only when a persistent data disk is configured. */
-export function isCloudBridgeEnabled(config: Pick<AppConfig, 'WORKSPACE_DATA_DIR'>): boolean {
-  return Boolean(config.WORKSPACE_DATA_DIR);
+export function isCloudBridgeEnabled(config: Pick<AppConfig, 'APP_DATA_DIR'>): boolean {
+  return Boolean(config.APP_DATA_DIR);
 }
 
 /**
  * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
  * does not follow it into `server.ts`, which is outside the strict cloud type check.
  */
-export function loadCloudBridge(config: Pick<AppConfig, 'WORKSPACE_DATA_DIR' | 'APP_PUBLIC_ORIGIN'>): Promise<CloudBridge> {
+export function loadCloudBridge(config: Pick<AppConfig, 'APP_DATA_DIR' | 'APP_PUBLIC_ORIGIN'>): Promise<CloudBridge> {
   cloudBridge ??= (async () => {
     const moduleUrl = new URL('../../gateway/cloud-bridge.ts', import.meta.url).href;
     const bridgeModule = (await import(moduleUrl)) as CloudBridgeModule;
     return bridgeModule.createCloudBridge({
-      dataDir: config.WORKSPACE_DATA_DIR ?? '',
+      dataDir: config.APP_DATA_DIR ?? '',
       publicOrigin: config.APP_PUBLIC_ORIGIN,
     });
   })();
@@ -2228,8 +2228,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
   });
   const effectiveTrackingEnv: NodeJS.ProcessEnv = {
     ...(deps.trackingEnv ?? process.env),
-    ...(config.OPENMOTION_TRACERT_SPM_A ? { OPENMOTION_TRACERT_SPM_A: config.OPENMOTION_TRACERT_SPM_A } : {}),
-    ...(config.OPENMOTION_TRACERT_ENDPOINT ? { OPENMOTION_TRACERT_ENDPOINT: config.OPENMOTION_TRACERT_ENDPOINT } : {}),
+    ...(config.APP_TRACERT_SPM_A ? { APP_TRACERT_SPM_A: config.APP_TRACERT_SPM_A } : {}),
+    ...(config.APP_TRACERT_ENDPOINT ? { APP_TRACERT_ENDPOINT: config.APP_TRACERT_ENDPOINT } : {}),
   };
   const cloudTracking = createCloudTracking(VERSION, effectiveTrackingEnv, deps.trackingOptions);
 
@@ -3538,7 +3538,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
   // Load the cloud bridge before serving so a wrong deployment mode or data disk stops startup.
   if (isCloudBridgeEnabled(config)) {
     await loadCloudBridge(config);
-    logger.info('Cloud bridge enabled', { dataDir: config.WORKSPACE_DATA_DIR });
+    logger.info('Cloud bridge enabled', { dataDir: config.APP_DATA_DIR });
   }
 
   const { app, services, cloudTracking } = createApiApp({

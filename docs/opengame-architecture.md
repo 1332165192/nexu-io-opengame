@@ -29,7 +29,7 @@ Game Studio exposes genre, style, setting, orientation and playable-ad choices. 
 ### Two ways to work with an agent
 
 1. **Inside Game Studio:** select a local agent and submit the brief. The game handoff carries the game ID and instructions into the integrated Super Agent runtime. Agent operations update the same files shown in preview.
-2. **Inside an external agent:** connect local stdio MCP and use the game workflow and tools. Point Studio and MCP at the same absolute `MOTION_DATA_DIR`; otherwise they see different workspaces.
+2. **Inside an external agent:** connect local stdio MCP and use the game workflow and tools. Point Studio and MCP at the same absolute `APP_DATA_DIR`; otherwise they see different workspaces.
 
 Creating a draft with `openmotion_game_create` returns its identity and brief. That operation alone does not execute an agent, complete the game or publish it. The integrated handoff or external agent supplies the creation work.
 
@@ -42,7 +42,7 @@ The current source retains `openmotion_game_*` tool names and the `openmotion-ga
 Owned games are stored under the selected workspace's `games/<game-id>/` directory. Source installations and the full distribution ZIP include `templates/games/`. The default npm package ships each template's metadata and cover, the starter kits, and a playable offline Tidebreaker. On first play or Remix of another template, the local game service downloads its version-pinned ZIP from `releases.open-design.ai/open-game/games/objects/`, verifies its length, SHA-256 and archive entries, and installs it atomically under the workspace's `game-template-cache/<hash>/`. A completed download works offline across restarts. Remix creates a separate owned copy. New npm releases pin a new index; old installations continue to use their original game versions.
 
 ```text
-MOTION_DATA_DIR/
+APP_DATA_DIR/
 └── games/
     └── <game-id>/
         ├── game.json                # identity, metadata and lifecycle

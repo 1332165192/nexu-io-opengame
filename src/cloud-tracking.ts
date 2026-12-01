@@ -17,6 +17,7 @@ import { createTracker, deviceContext, uuid, validProperties } from '../tracking
 import { cloudStudioEvents, mcpToolNames, omEvents } from '../tracking/events.ts';
 import { createPosthogSender, type PosthogEventIdentity } from '../tracking/node.ts';
 import { exportFailureCodes, exportFailureStages, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 
 export { CLOUD_ALLOWED_STUDIO_EVENTS, CLOUD_BLOCKED_SURFACE_AREAS, isCloudFullTrackingEnabled };
 
@@ -144,7 +145,7 @@ export interface CloudTrackingHandle {
 }
 
 export function cloudTrackingLockReason(env: NodeJS.ProcessEnv = process.env): 'environment' | null {
-  const telemetry = (env.OPENMOTION_TELEMETRY ?? '').trim().toLowerCase();
+  const telemetry = (runtimeEnv.with(env).get('telemetry') ?? '').toLowerCase();
   const dnt = (env.DO_NOT_TRACK ?? '').trim();
   return ['0', 'false', 'off'].includes(telemetry) || dnt === '1' ? 'environment' : null;
 }
@@ -184,7 +185,7 @@ function resolveNodeTracertEndpoint(
 ): string | undefined | null {
   if (!endpoint) return undefined;
   if (!endpoint.startsWith('/')) return endpoint;
-  const rawOrigin = (env.APP_PUBLIC_ORIGIN ?? '').trim();
+  const rawOrigin = runtimeEnv.with(env).get('publicOrigin') ?? '';
   if (!rawOrigin) return null;
   try {
     const origin = new URL(rawOrigin);
@@ -272,9 +273,10 @@ function normalizeExportFailureCode(
 }
 
 function stableDeploymentInstallationId(env: NodeJS.ProcessEnv, host: string, token: string): string {
-  const configured = (env.OPENMOTION_TRACKING_INSTALLATION_ID ?? '').trim();
+  const vars = runtimeEnv.with(env);
+  const configured = vars.get('trackingInstallationId') ?? '';
   if (uuid.test(configured)) return configured;
-  const seed = `${(env.APP_PUBLIC_ORIGIN ?? '').trim() || host}:${token.slice(0, 12)}`;
+  const seed = `${vars.get('publicOrigin') || host}:${token.slice(0, 12)}`;
   const bytes = crypto.createHash('sha256').update(`openmotion-cloud-tracking:${seed}`).digest().subarray(0, 16);
   bytes[6] = (bytes[6]! & 0x0f) | 0x50;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
@@ -303,20 +305,22 @@ export function createCloudTracking(
     return disabledCloudTracking(lockReason);
   }
   const testing = Boolean(env.NODE_TEST_CONTEXT) || (env.NODE_ENV ?? '').trim().toLowerCase() === 'test';
-  if (testing && !(env.OPENMOTION_TRACKING_TEST_RUN_ID ?? '').trim()) {
+  const vars = runtimeEnv.with(env);
+  if (testing && !vars.has('trackingTestRunId')) {
     return disabledCloudTracking(null);
   }
 
-  const flag = (env.OPENMOTION_TRACKING_ENABLED ?? '').trim().toLowerCase();
-  const token = (env.OPENMOTION_POSTHOG_TOKEN ?? '').trim() || (env.OPENMOTION_POSTHOG_KEY ?? '').trim();
-  const host = (env.OPENMOTION_POSTHOG_HOST ?? 'https://us.i.posthog.com').trim();
-  const rawEnv = (env.OPENMOTION_TRACKING_ENV ?? (testing ? 'test' : (env.NODE_ENV ?? 'production'))).trim().toLowerCase();
+  const flag = (vars.get('trackingEnabled') ?? '').toLowerCase();
+  const token = vars.get('posthogToken') || vars.get('posthogKey') || '';
+  // An explicitly empty host disables PostHog instead of falling back to the default host.
+  const host = (vars.isSet('posthogHost') ? vars.raw('posthogHost') ?? '' : 'https://us.i.posthog.com').trim();
+  const rawEnv = (vars.raw('trackingEnv') ?? (testing ? 'test' : (env.NODE_ENV ?? 'production'))).trim().toLowerCase();
   const trackingEnv: 'development' | 'test' | 'production' =
     rawEnv === 'development' || rawEnv === 'test' ? rawEnv : 'production';
 
   const tracertConfig: BrowserTracertConfig | null = buildBrowserTracertConfig({
-    spmA: env.OPENMOTION_TRACERT_SPM_A,
-    endpoint: env.OPENMOTION_TRACERT_ENDPOINT,
+    spmA: vars.raw('tracertSpmA'),
+    endpoint: vars.raw('tracertEndpoint'),
     environment: normalizeTracertEnvironment(rawEnv, trackingEnv === 'production' ? 'prod' : 'test'),
     appVersion,
   });
@@ -346,7 +350,7 @@ export function createCloudTracking(
         appVersion,
         env: trackingEnv,
         channel: 'cloud_web',
-        testRunId: (env.OPENMOTION_TRACKING_TEST_RUN_ID ?? '').trim() || undefined,
+        testRunId: vars.get('trackingTestRunId'),
         resolveEventIdentity: (event) => eventIdentities.get(event.event_id),
         ...(options.posthogFetch ? { fetch: options.posthogFetch } : {}),
       });

@@ -118,6 +118,7 @@ import {
   type ProviderAdapterCallbacks,
 } from './super-agent-adapters.ts';
 import { buildResourceContextManifest, collectWorkspaceResources } from './super-agent-resources.ts';
+import { RuntimeEnv } from '../shared/runtime-env.ts';
 import {
   captureWorkspaceSnapshot,
   collectTaskProjectRoots,
@@ -3575,10 +3576,8 @@ export class SuperAgentConversations {
               name: 'openmotion',
               command: process.execPath,
               args: ['--experimental-strip-types', relayPath],
-              env: [
-                { name: 'OM_MCP_URL', value: mcpServer.url },
-                { name: 'OM_MCP_TOKEN', value: mcpServer.token },
-              ],
+              env: Object.entries(RuntimeEnv.childEnv({ mcpUrl: mcpServer.url, mcpToken: mcpServer.token }))
+                .map(([name, value]) => ({ name, value })),
             },
           ]
         : [];

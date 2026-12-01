@@ -1,10 +1,11 @@
 import readline from 'node:readline';
+import { RuntimeEnv, runtimeEnv } from '../shared/runtime-env.ts';
 
-const mcpUrl = process.env.OM_MCP_URL;
-const mcpToken = process.env.OM_MCP_TOKEN;
+const mcpUrl = runtimeEnv.raw('mcpUrl');
+const mcpToken = runtimeEnv.raw('mcpToken');
 
 if (!mcpUrl || !mcpToken) {
-  process.stderr.write('mcp-http-relay requires OM_MCP_URL and OM_MCP_TOKEN\n');
+  process.stderr.write(`mcp-http-relay requires ${RuntimeEnv.nameOf('mcpUrl')} and ${RuntimeEnv.nameOf('mcpToken')}\n`);
   process.exit(1);
 }
 

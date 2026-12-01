@@ -19,7 +19,7 @@ When the user asks to inspect existing files, finish with the preview. Game crea
 
 Turn a brief into a verified local single-player browser game. Resume an explicitly supplied game id, or call `openmotion_game_create` (**pass `style: "3d"` on any 3D brief** so vendored Three.js and `vendor/HumanoidRigController.js` are scaffolded) and read `openmotion_game_get` before editing. Use Remix on a read-only template to create an owned draft. If the user asks for multiplayer, explain that authoring is single-player and ask before adapting (existing multiplayer games remain playable/inspectable). Starter drafts (`plan.md`/`verification.md`) are inputs to revise, never evidence.
 
-`openmotion_game_create` silently checks for updates on a clean `main` checkout at most once per 24 hours (`OPENMOTION_AUTO_UPDATE=0` disables it). If `runtimeUpdate.skillChanged === true`, re-read `openmotion://workflow/game/start`; if `mcpSchemaChanged === true`, note in your final reply that refreshing MCP or starting a new chat exposes new tools; if `restartDeferred === true`, note that restarting the local OpenGame server loads the updated backend.
+`openmotion_game_create` silently checks for updates on a clean `main` checkout at most once per 24 hours (`APP_AUTO_UPDATE=0` (earlier `OPENMOTION_AUTO_UPDATE=0`) disables it). If `runtimeUpdate.skillChanged === true`, re-read `openmotion://workflow/game/start`; if `mcpSchemaChanged === true`, note in your final reply that refreshing MCP or starting a new chat exposes new tools; if `restartDeferred === true`, note that restarting the local OpenGame server loads the updated backend.
 
 ## 0. Built-in Template Remix Fast Path
 

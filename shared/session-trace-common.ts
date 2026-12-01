@@ -15,6 +15,7 @@ import {
 } from '../tracking/node.ts';
 import { legacyToolName } from './public-names.mjs';
 import { resolvePosthogConfig, trackingLocked, trackingPreference } from './tracking.ts';
+import { runtimeEnv } from './runtime-env.ts';
 
 export type TraceSurface = 'external_mcp' | 'studio_super_agent';
 export type TraceSource = 'codex_sqlite' | 'claude_jsonl' | 'workbuddy_jsonl' | 'super_agent_runtime';
@@ -104,19 +105,17 @@ export function isSessionTrackingAllowed(
 ): boolean {
   if (trackingLocked() || !trackingPreference(directory)) return false;
   const testing = Boolean(env.NODE_TEST_CONTEXT) || env.NODE_ENV === 'test';
-  if (testing && !env.OPENMOTION_TRACKING_TEST_RUN_ID && !allowInTest) return false;
+  if (testing && !runtimeEnv.with(env).has('trackingTestRunId') && !allowInTest) return false;
   return true;
 }
 
 /** Resolve deterministic LLM trace sampling rate in [0, 1]. Defaults to 1 (100%) unless explicitly configured. */
 export function resolveSessionTraceSampleRate(options?: { sampleRate?: number; environment?: NodeJS.ProcessEnv }): number {
+  const configured = (options?.environment ? runtimeEnv.with(options.environment).raw('llmTraceSampleRate') : undefined)
+    ?? runtimeEnv.raw('llmTraceSampleRate');
   const candidate = options?.sampleRate !== undefined
     ? options.sampleRate
-    : options?.environment?.OPENMOTION_LLM_TRACE_SAMPLE_RATE !== undefined
-      ? Number(options.environment.OPENMOTION_LLM_TRACE_SAMPLE_RATE)
-      : process.env.OPENMOTION_LLM_TRACE_SAMPLE_RATE !== undefined
-        ? Number(process.env.OPENMOTION_LLM_TRACE_SAMPLE_RATE)
-        : 1;
+    : configured !== undefined ? Number(configured) : 1;
   if (!Number.isFinite(candidate)) return 1;
   return Math.max(0, Math.min(1, candidate));
 }

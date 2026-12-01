@@ -28,6 +28,7 @@ import type {
   DesktopDiagnosticExportResult,
   DesktopMenuAction,
 } from '../../shared/platform-host.ts';
+import { runtimeEnv } from '../../shared/runtime-env.ts';
 import {
   createEncryptedFileSecretStore,
   createLocalAtomsRuntime,
@@ -169,7 +170,7 @@ function resolveReleaseChannel(): HostReleaseChannel {
   return resolvePackagedReleaseChannel({
     isPackaged: app.isPackaged,
     version: app.getVersion(),
-    envChannel: process.env.MOTION_DESKTOP_CHANNEL,
+    envChannel: runtimeEnv.get('desktopChannel'),
     packageChannel: readBundledPackageChannel(),
     appUpdateYmlContent: readBundledAppUpdateYml(),
   });
@@ -273,6 +274,7 @@ const previousSession = logger.markSessionStarted({
   platform,
   arch: process.arch,
 });
+for (const notice of runtimeEnv.legacyNotices()) logger.warn('main', notice);
 if (previousSession.previousExitUnclean) {
   void desktopSentry.captureMessage('Previous session ended without a clean exit', 'warning', {
     area: 'lifecycle',
@@ -292,7 +294,7 @@ const envValidationOptions: TestEnvironmentValidationOptions = {
   ...(envSwitcherEnabled
     ? {
         extraAllowedDomains: parseExtraAllowedEnvDomains(
-          process.env.OPENMOTION_DESKTOP_ALLOWED_ENV_DOMAINS,
+          runtimeEnv.get('desktopAllowedEnvDomains'),
         ),
       }
     : {}),
@@ -309,7 +311,7 @@ let cliStudioUrlOverride: string | undefined = extractStudioUrlFromArgv(
 );
 
 function resolveBaseDefaultStudioUrl(): string {
-  const envOverride = !app.isPackaged ? process.env.MOTION_DESKTOP_STUDIO_URL?.trim() : undefined;
+  const envOverride = !app.isPackaged ? runtimeEnv.get('desktopStudioUrl') : undefined;
   if (
     envOverride &&
     isUrlInAllowedDomainScope(envOverride, { channel: releaseChannel, allowLocalDevLoopback })
@@ -370,7 +372,7 @@ function resolveCurrentSessionPartition(): string | undefined {
   return resolveEnvironmentSessionPartition(resolveStudioUrl(), resolveBaseDefaultStudioUrl());
 }
 
-const linuxCustomTitleBar = process.env.MOTION_LINUX_NATIVE_FRAME !== '1';
+const linuxCustomTitleBar = !runtimeEnv.bool('linuxNativeFrame');
 const windowStatePath = path.join(dataDir, 'window-state.json');
 const desktopPrefs = new DesktopPreferencesStore(
   path.join(dataLayout.paths.configDir, 'desktop-prefs.json'),
@@ -440,7 +442,7 @@ const updater = new DesktopUpdaterController({
   currentVersion: app.getVersion(),
   isPackaged: app.isPackaged,
   channel: releaseChannel === 'stable' ? 'stable' : 'test',
-  feedUrl: !app.isPackaged ? process.env.MOTION_DESKTOP_UPDATE_URL?.trim() || undefined : undefined,
+  feedUrl: !app.isPackaged ? runtimeEnv.get('desktopUpdateUrl') : undefined,
 });
 
 function syncUpdaterPolicyFromSignedConfig(options?: { triggerCheckIfMandatory?: boolean }): void {
@@ -2182,7 +2184,7 @@ let desktopMenusInitialized = false;
 function refreshDesktopMenus(force = false): void {
   if (!desktopMenusInitialized || shuttingDown) return;
   const appLocale = getEffectiveAppLocale();
-  const includeDevItems = !app.isPackaged || process.env.OPENMOTION_DESKTOP_DEVTOOLS === '1';
+  const includeDevItems = !app.isPackaged || runtimeEnv.bool('desktopDevtools');
   const updateState = updater.getState();
   const updaterPresentation = resolveUpdaterMenuPresentation(updateState, appLocale);
   const confirmBeforeQuit = isConfirmBeforeQuitEnabled();

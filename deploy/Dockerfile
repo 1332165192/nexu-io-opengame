@@ -26,9 +26,9 @@ COPY --from=build /app/mcp-ui/template-recommendations/build ./mcp-ui/template-r
 # The server listens on every container interface so Compose can publish the
 # port; Compose publishes it on the host's loopback address only.
 ENV PORT=4173 \
-    MOTION_BIND_HOST=0.0.0.0 \
-    MOTION_DATA_DIR=/data \
-    MOTION_ACCOUNT_DIR=/data/account \
+    APP_BIND_HOST=0.0.0.0 \
+    APP_DATA_DIR=/data \
+    APP_ACCOUNT_DIR=/data/account \
     HYPERFRAMES_BROWSER_PATH=/usr/bin/chromium \
     HYPERFRAMES_FFMPEG_PATH=/usr/bin/ffmpeg \
     HYPERFRAMES_FFPROBE_PATH=/usr/bin/ffprobe

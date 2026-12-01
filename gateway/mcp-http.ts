@@ -19,6 +19,7 @@ import type { HostContext } from '../tracking/host.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { allowedHosts, deploymentMode, resolvePublicOrigin } from './agent-runtimes.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_SESSIONS = 128;
@@ -240,7 +241,7 @@ export class McpHttpGateway {
   }
 
   isAuthRequired(env: NodeJS.ProcessEnv = process.env): boolean {
-    return deploymentMode(env) === 'cloud' || env.MOTION_MCP_REQUIRE_AUTH === '1';
+    return deploymentMode(env) === 'cloud' || runtimeEnv.with(env).get('mcpRequireAuth') === '1';
   }
 
   async status(fallbackOrigin: string, env: NodeJS.ProcessEnv = process.env): Promise<McpHttpStatus> {

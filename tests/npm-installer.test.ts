@@ -36,7 +36,7 @@ async function setupFixture(t: any) {
   for (const name of ['scripts', 'shared', 'studio/build', 'skills/openmotion-video', 'docs', 'mcp-ui/template-recommendations']) await mkdir(path.join(application, name), { recursive: true });
   for (const name of ['mcp.ts', 'scripts/npm-runtime.mjs', 'studio/build/index.html', 'README.md', 'AGENTS.md', 'CLAUDE.md']) await writeFile(path.join(application, name), 'fixture');
   for (const file of ['docs/install.md', 'scripts/install-onboarding.mjs', 'scripts/inline-onboarding.mjs', 'scripts/codex-host-handoff.mjs', 'scripts/check-installed-mcp.mjs', 'shared/onboarding-templates.ts', 'shared/inline-onboarding-renderer.ts', 'scripts/runtime-assets.mjs', 'scripts/open-template-library.ts', 'shared/workspace-url.ts', 'shared/workspace-page-name.ts', 'shared/studio-catalog.ts', 'shared/audio-kind.ts', 'shared/capability-registry.ts', 'shared/model-capabilities.ts', 'shared/gateway.ts', 'shared/generation-options.ts', 'shared/opendesign-models.ts', 'shared/provider-registry.ts', 'shared/provider-presets.json', 'mcp-ui/template-recommendations/i18n.ts']) await cp(new URL('../' + file, import.meta.url), path.join(application, file));
-  for (const file of ['shared/install-attribution.ts', 'shared/product-identity.ts', 'shared/template-attribution.ts', 'shared/entitlement-hooks.ts', 'packages/multimodal-models/src/schema.ts', 'packages/multimodal-models/src/normalize.ts', 'tracking/node.ts', 'tracking/core.ts', 'tracking/host.ts', 'tracking/device.ts', 'tracking/events.ts', 'tracking/tool-fields.ts', 'tracking/studio-events.ts']) {
+  for (const file of ['shared/runtime-env.ts', 'shared/install-attribution.ts', 'shared/product-identity.ts', 'shared/template-attribution.ts', 'shared/entitlement-hooks.ts', 'packages/multimodal-models/src/schema.ts', 'packages/multimodal-models/src/normalize.ts', 'tracking/node.ts', 'tracking/core.ts', 'tracking/host.ts', 'tracking/device.ts', 'tracking/events.ts', 'tracking/tool-fields.ts', 'tracking/studio-events.ts']) {
     await mkdir(path.join(application, path.dirname(file)), { recursive: true });
     await cp(new URL('../' + file, import.meta.url), path.join(application, file));
   }
@@ -175,6 +175,9 @@ test('bundled CLI installs without a sidecar manifest, isolates DEV defaults and
   for (const file of ['npm-installer.mjs', 'npm-hosts.mjs', 'workbuddy-config.mjs', 'install-public-skill.ts', 'npm-runtime.mjs', 'runtime-assets.mjs', 'check-installed-mcp.mjs', 'mcp-client.mjs', 'diagnostics.mjs', 'diagnostic-redaction.mjs', 'zip.mjs']) {
     await cp(new URL('../scripts/' + file, import.meta.url), path.join(bundle, 'scripts', file));
   }
+  // The installer scripts read environment variables through the shared registry.
+  await mkdir(path.join(bundle, 'shared'));
+  await cp(new URL('../shared/runtime-env.ts', import.meta.url), path.join(bundle, 'shared/runtime-env.ts'));
   await writeJSON(path.join(bundle, 'package.json'), { version: '1.2.3', type: 'module' });
   const metadata = JSON.parse(await readFile(options.manifest, 'utf8'));
   metadata.templateEnvironment = 'dev';

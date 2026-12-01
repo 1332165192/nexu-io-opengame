@@ -50,7 +50,7 @@ Use **only** the row matching the current host (skip if `openmotion` is already 
 | **Cursor / Other MCP clients** | Add `{"mcpServers":{"openmotion":{"type":"http","url":"{{ORIGIN}}/mcp"}}}` to MCP settings | OAuth 2.1 (or PAT fallback below) |
 | **Non-OAuth / Headless (e.g. DSH, CI)** | Streamable HTTP URL `{{ORIGIN}}/mcp` with header `Authorization: Bearer ${OPENMOTION_TOKEN}` | Personal Access Token (`om_pat_*`) from `{{ORIGIN}}` → **Settings → Account → Personal Access Tokens** (never commit or echo raw tokens) |
 
-- **Optional entry Skill (non-blocking)**: you may install the lightweight `openmotion` Skill once via `npx --yes skills@1.9.0 add nexu-io/openmotion --skill openmotion --global --agent <codex|claude-code|universal> --copy --yes` (skip if already installed, `OPENMOTION_SKIP_PUBLIC_SKILL=1`, or if network/permissions fail). Detailed workflows are served dynamically from the cloud MCP via `resources/read` (`openmotion://workflow/*`).
+- **Optional entry Skill (non-blocking)**: you may install the lightweight `openmotion` Skill once via `npx --yes skills@1.9.0 add nexu-io/openmotion --skill openmotion --global --agent <codex|claude-code|universal> --copy --yes` (skip if already installed, `APP_SKIP_PUBLIC_SKILL=1`, or if network/permissions fail). Detailed workflows are served dynamically from the cloud MCP via `resources/read` (`openmotion://workflow/*`).
 
 ## Step 2: Authorize via OAuth 2.1
 

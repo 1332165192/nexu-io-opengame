@@ -83,7 +83,7 @@ test('the listening address is loopback or a wildcard, never a specific interfac
   assert.equal(bindHost({ MOTION_BIND_HOST: '::' }), '::');
   // The readiness probe and returned URLs use 127.0.0.1, so these would start a server nothing can reach.
   for (const value of ['192.168.1.20', '::1', 'example.com']) {
-    assert.throws(() => bindHost({ MOTION_BIND_HOST: value }), /MOTION_BIND_HOST/);
+    assert.throws(() => bindHost({ MOTION_BIND_HOST: value }), /APP_BIND_HOST/);
   }
 });
 

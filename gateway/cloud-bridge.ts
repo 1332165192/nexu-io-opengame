@@ -14,6 +14,7 @@ import { constants } from 'node:fs';
 import { access, mkdir } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 
 type ServerModule = typeof import('../server.ts');
@@ -52,7 +53,7 @@ export function prepareCloudEnvironment(
   env: NodeJS.ProcessEnv = process.env,
 ): { dataDir: string; publicOrigin: URL } {
   const dataDir = options.dataDir.trim();
-  if (!dataDir) throw new CloudBridgeConfigError('WORKSPACE_DATA_DIR is required');
+  if (!dataDir) throw new CloudBridgeConfigError('APP_DATA_DIR is required');
 
   let publicOrigin: URL;
   try {
@@ -61,13 +62,14 @@ export function prepareCloudEnvironment(
     throw new CloudBridgeConfigError(`APP_PUBLIC_ORIGIN is not a valid URL: "${options.publicOrigin}"`);
   }
 
-  // The names below are the environment variables `server.ts` already reads. They are always
-  // derived from the cloud configuration here, so operators never set them on the cloud app.
-  env.MOTION_DEPLOYMENT_MODE = 'cloud';
-  env.MOTION_PUBLIC_ORIGIN = publicOrigin.origin;
-  env.MOTION_DATA_DIR = path.resolve(dataDir);
+  // `server.ts` reads these through the runtime environment. They are always derived from the
+  // cloud configuration here, so operators never set them separately on the cloud app.
+  const vars = runtimeEnv.with(env);
+  vars.set('deploymentMode', 'cloud');
+  vars.set('publicOrigin', publicOrigin.origin);
+  vars.set('dataDir', path.resolve(dataDir));
   // The shared editor is a desktop feature; on macOS it would otherwise start with the server code.
-  env.MOTION_SHARED_EDITOR = '0';
+  vars.set('sharedEditor', '0');
   return { dataDir: path.resolve(dataDir), publicOrigin };
 }
 

@@ -55,10 +55,10 @@ Preserve every invariant below—they are enforced by `tests/desktop-security-au
 npm --prefix desktop run build
 
 # 2. Launch Electron against a local Studio server (e.g. http://127.0.0.1:4173)
-MOTION_DESKTOP_CHANNEL=dev npm --prefix desktop run dev -- --studio-url=http://127.0.0.1:4173
+APP_DESKTOP_CHANNEL=dev npm --prefix desktop run dev -- --studio-url=http://127.0.0.1:4173
 
 # 3. Launch Electron against a staging / test lane
-MOTION_DESKTOP_CHANNEL=test npm --prefix desktop run dev -- --studio-url=https://staging.open-design.ai
+APP_DESKTOP_CHANNEL=test npm --prefix desktop run dev -- --studio-url=https://staging.open-design.ai
 
 # 4. Build an unsigned local macOS arm64 .dmg/.zip for manual smoke testing
 npm --prefix desktop run pack:mac:local

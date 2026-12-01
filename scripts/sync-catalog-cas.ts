@@ -18,6 +18,7 @@ import {
   catalogTemplates,
 } from '../src/db/schema/blobs-assets.ts';
 import { createLogger, type Logger } from '../src/infra/logger.ts';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 import { StorageService, catalogBlobKey } from '../src/infra/storage.ts';
 import { assembleBuiltinTemplate, BUILTIN_TEMPLATES } from '../src/services/builtin-template-source.ts';
 import {
@@ -771,7 +772,7 @@ export async function runSyncCatalogCli(
     accessKeyId: env.S3_ACCESS_KEY_ID?.trim() || undefined,
     secretAccessKey: env.S3_SECRET_ACCESS_KEY?.trim() || undefined,
     forcePathStyle: envBoolean(env.S3_FORCE_PATH_STYLE, true),
-    publicOrigin: env.APP_PUBLIC_ORIGIN?.trim() || 'http://127.0.0.1:4173',
+    publicOrigin: runtimeEnv.with(env).get('publicOrigin') || 'http://127.0.0.1:4173',
   });
 
   const dbHandle = createDbHandle({

@@ -9,6 +9,7 @@
     "scripts/init-s3.ts",
     "shared/version.ts",
     "shared/cloud-features.ts",
+    "shared/runtime-env.ts",
     "shared/browser-executable.ts",
     "shared/project-validation.ts",
     "shared/desktop-auth-handoff.ts",

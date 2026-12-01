@@ -61,6 +61,7 @@ import { transcriptOperation } from './transcript-operations.ts';
 import { transcriptsFor } from './transcription.ts';
 import { requireNativeRuntime } from '../scripts/npm-runtime.mjs';
 import { pluginRoot } from '../hyperframes.ts';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 
 export type { CapabilityScriptContext, CapabilityScriptHandler, CapabilityScriptOutput };
 
@@ -156,7 +157,7 @@ async function readOverrideFile(file: string): Promise<CapabilityOverride[]> {
 
 export async function syncCapabilityRemoteConfig(store: WorkspaceStore): Promise<CapabilityDefinition[]> {
   const root = (store.workspaceStore ?? store).directory;
-  const remoteUrl = process.env.OPENMOTION_CAPABILITY_CONFIG_URL;
+  const remoteUrl = runtimeEnv.raw('capabilityConfigUrl');
   let fetched: readonly CapabilityOverride[] | undefined;
   if (remoteConfigFetcher) {
     fetched = await remoteConfigFetcher();

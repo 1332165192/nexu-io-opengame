@@ -6,6 +6,7 @@ import { formatTemplatePrompt } from './template-prompts.ts';
 import { templateGuideContinuationInstruction } from './template-guide.ts';
 import { workflowEntryGuide } from './workflow-entry.js';
 import { transcriptWorkflowPrompt } from './transcript-workflow.ts';
+import { RuntimeEnv } from './runtime-env.ts';
 
 export function transcriptExamplePrompt(info?: Pick<IntegrationInfo, 'previewUrl' | 'dataDirectory'> | null, locale = 'en') {
   return `First list projects with openmotion_get_project and ask the user to identify the source project and media. Replace SELECTED_PROJECT_ID with that confirmed identity before any operation.\n\n` + transcriptWorkflowPrompt({
@@ -180,7 +181,7 @@ export function isIntegrationInfo(value: IntegrationInfo): boolean {
   const docker = Boolean(containerName
     && transport?.command === 'docker' && Array.isArray(transport.args) && transport.args.includes(containerName));
   return Boolean(transport?.type === 'stdio'
-    && transport.command && Array.isArray(transport.args) && (transport.env?.MOTION_DATA_DIR || docker)
+    && transport.command && Array.isArray(transport.args) && (new RuntimeEnv(transport.env ?? {}).has('dataDir') || docker)
     && value.dataDirectory);
 }
 
@@ -360,7 +361,7 @@ export function setupGuideUrl(info: IntegrationInfo | null) {
     return 'https://github.com/nexu-io/openmotion/blob/main/deploy/README.md';
   }
   if (!info || info.templateSource === 'repository') return 'https://github.com/nexu-io/openmotion/blob/main/docs/install.md';
-  const envVal = info.transport.type === 'stdio' ? info.transport.env.MOTION_TEMPLATE_ENV : undefined;
+  const envVal = info.transport.type === 'stdio' ? new RuntimeEnv(info.transport.env).get('templateEnv') : undefined;
   const environment = info.templateEnvironment ?? envVal ?? 'prod';
   return `https://releases.open-design.ai/open-motion/${environment === 'dev' ? 'dev/' : ''}install.md`;
 }

@@ -36,6 +36,7 @@ import type {
   DesktopTelemetryRecordInput,
   DesktopTelemetrySummary,
 } from '../../shared/desktop-telemetry.ts';
+import { runtimeEnv } from '../../shared/runtime-env.ts';
 
 const TELEMETRY_FILE_NAME = 'health-metrics.json';
 const TELEMETRY_SCHEMA_VERSION = 1 as const;
@@ -79,9 +80,7 @@ export type DesktopTelemetryCollectorOptions = {
 function isTelemetryOptedOutByEnv(env: NodeJS.ProcessEnv): boolean {
   const dnt = env.DO_NOT_TRACK?.trim().toLowerCase();
   if (dnt === '1' || dnt === 'true') return true;
-  const flag = env.OPENMOTION_TELEMETRY?.trim().toLowerCase();
-  if (flag === '0' || flag === 'false' || flag === 'off') return true;
-  return false;
+  return !runtimeEnv.with(env).bool('telemetry', true);
 }
 
 function sanitizeShortToken(raw: string | undefined): string | undefined {

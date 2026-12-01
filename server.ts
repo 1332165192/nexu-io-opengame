@@ -21,6 +21,7 @@ import { mapWebPublishError, resolveWebPublishTarget } from './gateway/web-publi
 import { webPublishTargetKinds, type WebPublishMode, type WebPublishTargetKind } from './shared/web-publish.ts';
 import { createAutomationHost } from './gateway/automation-host.ts';
 import { MCP_HTTP_PATH } from './shared/mcp-http.ts';
+import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
 import { superAgentConversations } from './gateway/super-agent.ts';
 import { searchModels } from './gateway/model-catalog.ts';
 import { collectWorkspaceResources } from './gateway/super-agent-resources.ts';
@@ -515,7 +516,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     const rawPath = (req.url || '/').split('?', 1)[0];
     if (rawPath === MCP_HTTP_PATH) {
       const mcpProtoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
-      const mcpProto = mcpProtoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && (process.env.MOTION_PUBLIC_ORIGIN || process.env.MOTION_DEPLOYMENT_MODE) ? 'https' : 'http';
+      const mcpProto = mcpProtoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && (runtimeEnv.has('publicOrigin') || runtimeEnv.has('deploymentMode')) ? 'https' : 'http';
       const mcpOrigin = new URL(`${mcpProto}://${host || 'localhost'}`).origin;
       await mcpHttpFor(store).handle(req, res, {
         editorToken: context.editorToken,
@@ -570,7 +571,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     if ((req.method === 'GET' || req.method === 'HEAD') && fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none'
       && sideEffectingGet.some(pattern => pattern.test(url.pathname))) return json(res, 403, { error: '仅允许当前预览页面读取' });
     const protoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
-    const proto = protoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && (process.env.MOTION_PUBLIC_ORIGIN || process.env.MOTION_DEPLOYMENT_MODE) ? 'https' : 'http';
+    const proto = protoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && (runtimeEnv.has('publicOrigin') || runtimeEnv.has('deploymentMode')) ? 'https' : 'http';
     const editorUrl = `${proto}://${host || 'localhost'}/#project/${store.projectId}`;
     const originUrl = new URL(editorUrl).origin;
     const publicOrigin = resolvePublicOrigin(originUrl);
@@ -1361,9 +1362,13 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           templateEnvironment: templateCatalogFor(store.directory).environment as 'dev' | 'prod',
           name: 'OpenMotion', version: VERSION, previewUrl: address.origin, dataDirectory: store.directory,
           transport: { type: 'stdio', command: process.execPath, args: ['--experimental-strip-types', path.join(pluginRoot, 'mcp.ts')], cwd: pluginRoot,
-            env: { MOTION_DATA_DIR: store.directory, PORT: address.port || '80', MOTION_TEMPLATE_SOURCE: templateCatalogFor(store.directory).source, ...Object.fromEntries(['MOTION_TEMPLATE_ENV', 'MOTION_TEMPLATE_RESOURCE_ID', 'MOTION_TEMPLATE_LOCALE', 'MOTION_BROWSER_PATH', 'HYPERFRAMES_BROWSER_PATH', 'HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH'].filter(key => process.env[key]).map(key => [key, process.env[key]!])) } },
+            env: {
+              ...RuntimeEnv.childEnv({ dataDir: store.directory, port: address.port || '80', templateSource: templateCatalogFor(store.directory).source,
+                templateEnv: runtimeEnv.get('templateEnv'), templateResourceId: runtimeEnv.get('templateResourceId'), templateLocale: runtimeEnv.get('templateLocale'), browserPath: runtimeEnv.get('browserPath') }),
+              ...Object.fromEntries(['HYPERFRAMES_BROWSER_PATH', 'HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH'].filter(key => process.env[key]).map(key => [key, process.env[key]!])),
+            } },
           tools: mcpTools.map(({ name, description }) => ({ name, description })),
-        }, process.env.MOTION_CONTAINER_NAME),
+        }, runtimeEnv.get('containerName')),
         httpTransport: {
           type: 'streamable-http',
           url: `${publicOrigin}${MCP_HTTP_PATH}`,
@@ -1789,22 +1794,22 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
   }
 }
 
-// The server listens on loopback unless MOTION_BIND_HOST selects a wildcard address. A container sets
+// The server listens on loopback unless APP_BIND_HOST selects a wildcard address. A container sets
 // 0.0.0.0 so its port can be published. Specific addresses are rejected: the readiness probe and the
 // URLs handed to Agents use 127.0.0.1, which only loopback and wildcard listeners answer.
 const bindHosts = ['127.0.0.1', '0.0.0.0', '::'];
 export function bindHost(environment: NodeJS.ProcessEnv = process.env) {
-  const value = environment.MOTION_BIND_HOST?.trim();
+  const value = runtimeEnv.with(environment).get('bindHost');
   if (!value) {
     return '127.0.0.1';
   }
   if (!bindHosts.includes(value)) {
-    throw new Error('MOTION_BIND_HOST 只支持 127.0.0.1、0.0.0.0 或 ::');
+    throw new Error(`${RuntimeEnv.nameOf('bindHost')} 只支持 127.0.0.1、0.0.0.0 或 ::`);
   }
   return value;
 }
 
-export async function startServer(store = sharedStore, port = Number(process.env.PORT || 4173), options: { editor?: boolean; fallbackIfPortBusy?: boolean; editorToken?: string; privateHandler?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean> } = { editor: process.env.MOTION_HEADLESS !== '1' }) {
+export async function startServer(store = sharedStore, port = runtimeEnv.number('port', 4173), options: { editor?: boolean; fallbackIfPortBusy?: boolean; editorToken?: string; privateHandler?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean> } = { editor: runtimeEnv.get('headless') !== '1' }) {
   // Resolve the address before any child process starts, so an invalid value leaves no editor running.
   const host = bindHost();
   await access(path.join(pluginRoot, 'studio/build/index.html')).catch(() => { throw new Error('编辑器尚未构建，请先运行 npm run build:studio。'); });
@@ -1840,7 +1845,7 @@ export async function startServer(store = sharedStore, port = Number(process.env
   context.ffmpegPromise = ffmpegPromise;
   store.tracking = context.tracking;
   context.launchStudio = async (directory, chosenPort) => {
-    if (!process.env.OPENMOTION_EDITOR_LOCK_FD) return startStudio(runtimeRoot, directory, path.join(store.directory, 'studio.log'), chosenPort, store.directory);
+    if (!runtimeEnv.has('editorLockFd')) return startStudio(runtimeRoot, directory, path.join(store.directory, 'studio.log'), chosenPort, store.directory);
     const probe = createServer();
     await new Promise<void>((resolve, reject) => { probe.once('error', reject); probe.listen(0, '127.0.0.1', resolve); });
     const available = (probe.address() as any).port;
@@ -2018,7 +2023,8 @@ if (isMain(import.meta.url)) {
       console.log(JSON.stringify(await editorRequest(editor, '/editor-api/preview', {}), null, 2));
     } else {
       const running = await startServer();
-      console.log(`Motion + Hyperframes Studio: http://localhost:${process.env.PORT || 4173}`);
+      console.log(`Motion + Hyperframes Studio: http://localhost:${runtimeEnv.raw('port') || 4173}`);
+      for (const notice of runtimeEnv.legacyNotices()) console.warn(notice);
       let stopping = false;
       let parentWatchdog: ReturnType<typeof setInterval> | undefined;
       const stop = async () => {
@@ -2032,7 +2038,7 @@ if (isMain(import.meta.url)) {
         await running.close();
         process.exit(0);
       };
-      const parentPid = Number(process.env.MOTION_PARENT_PID || 0);
+      const parentPid = runtimeEnv.number('parentPid', 0);
       if (Number.isInteger(parentPid) && parentPid > 1 && parentPid !== process.pid) {
         parentWatchdog = setInterval(() => {
           try {

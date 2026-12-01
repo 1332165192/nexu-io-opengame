@@ -14,6 +14,7 @@ import {
   type McpTemplatePresentation,
 } from './resources.ts';
 import type { McpToolDispatcher } from './tool-dispatcher.ts';
+import { runtimeEnv } from '../../shared/runtime-env.ts';
 
 export interface McpSessionState {
   sessionId: string;
@@ -52,7 +53,7 @@ let cachedShowTemplateRecommendations:
  */
 export async function loadOptionalTemplatePresentation(): Promise<McpTemplatePresentation | null> {
   if (cachedTemplatePresentation !== undefined) return cachedTemplatePresentation;
-  if (process.env.OPENMOTION_TEMPLATE_CARDS === '0') {
+  if (runtimeEnv.get('templateCards') === '0') {
     cachedTemplatePresentation = null;
     return null;
   }

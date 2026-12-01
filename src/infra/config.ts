@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RuntimeEnv } from '../../shared/runtime-env.ts';
 import {
   DEFAULT_TRACES_SAMPLE_RATE,
   parseSentryDsn,
@@ -119,7 +120,7 @@ const rawConfigSchema = z.object({
   OPENDESIGN_ASR_URL: optionalUrl,
   OPENDESIGN_BILLING_SYNC_ENABLED: booleanEnv.default(true),
   // Persistent data disk for workspace conversations and games; unset keeps those routes disabled (503).
-  WORKSPACE_DATA_DIR: optionalNonEmptyString,
+  APP_DATA_DIR: optionalNonEmptyString,
   ALLOW_DOH_FAKEIP_FALLBACK: booleanEnv.default(false),
 
   // Worker tuning, history coalescing & GC
@@ -136,14 +137,30 @@ const rawConfigSchema = z.object({
   SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(DEFAULT_TRACES_SAMPLE_RATE),
 
   // Cloud web analytics (Tracert spmA injected into Studio HTML at runtime; empty = disabled)
-  OPENMOTION_TRACERT_SPM_A: optionalNonEmptyString,
-  OPENMOTION_TRACERT_ENDPOINT: optionalNonEmptyString,
+  APP_TRACERT_SPM_A: optionalNonEmptyString,
+  APP_TRACERT_ENDPOINT: optionalNonEmptyString,
 });
 
 export type AppConfig = z.infer<typeof rawConfigSchema>;
 
+/**
+ * Settings that the cloud shares with the rest of the product are read through the runtime
+ * environment, so their earlier names keep working; every other setting is read as is.
+ */
+function cloudInput(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const runtime = new RuntimeEnv(env);
+  return {
+    ...env,
+    APP_PUBLIC_ORIGIN: runtime.raw('publicOrigin'),
+    PORT: runtime.raw('port'),
+    APP_DATA_DIR: runtime.get('dataDir'),
+    APP_TRACERT_SPM_A: runtime.get('tracertSpmA'),
+    APP_TRACERT_ENDPOINT: runtime.get('tracertEndpoint'),
+  };
+}
+
 export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  const parsed = rawConfigSchema.safeParse(env);
+  const parsed = rawConfigSchema.safeParse(cloudInput(env));
   if (!parsed.success) {
     const details = parsed.error.issues
       .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
@@ -191,15 +208,15 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     );
   }
 
-  if (config.OPENMOTION_TRACERT_SPM_A && parseTracertSpmA(config.OPENMOTION_TRACERT_SPM_A) === null) {
+  if (config.APP_TRACERT_SPM_A && parseTracertSpmA(config.APP_TRACERT_SPM_A) === null) {
     throw new Error(
-      'INVALID_CONFIG: OPENMOTION_TRACERT_SPM_A must be a positive safe integer or a non-empty string up to 256 characters.',
+      'INVALID_CONFIG: APP_TRACERT_SPM_A must be a positive safe integer or a non-empty string up to 256 characters.',
     );
   }
 
-  if (config.OPENMOTION_TRACERT_ENDPOINT && parseTracertEndpoint(config.OPENMOTION_TRACERT_ENDPOINT) === null) {
+  if (config.APP_TRACERT_ENDPOINT && parseTracertEndpoint(config.APP_TRACERT_ENDPOINT) === null) {
     throw new Error(
-      'INVALID_CONFIG: OPENMOTION_TRACERT_ENDPOINT must be an HTTPS URL, loopback HTTP URL, or same-origin path without query/hash.',
+      'INVALID_CONFIG: APP_TRACERT_ENDPOINT must be an HTTPS URL, loopback HTTP URL, or same-origin path without query/hash.',
     );
   }
 

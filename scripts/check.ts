@@ -5,10 +5,12 @@ import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { releaseProfile } from '../shared/mcp-registry.ts';
+import { RuntimeEnv } from '../shared/runtime-env.ts';
 import { checkDesign } from './design-check.ts';
 import { checkI18n } from './check-i18n.ts';
 import { checkLayout } from './check-layout.ts';
 import { checkRouting } from './check-routing.ts';
+import { checkRuntimeEnv } from './check-runtime-env.ts';
 import { checkGameDownloadIndex } from './game-template-publication.ts';
 import { getWorkflow, markdownAnchors, markdownHrefs, workflowLinkAnchors, workflowRegistry, phase1WorkflowNames, packagedSkills } from '../shared/workflow.ts';
 
@@ -58,6 +60,11 @@ export async function check() {
   assert.deepEqual(mcp.mcpServers.openmotion.args, ['--experimental-strip-types', 'mcp.ts']);
   assert.equal(mcp.mcpServers.openmotion.cwd, '.');
   assert.ok(!JSON.stringify(mcp).includes('${'), 'MCP launch paths cannot depend on placeholder expansion');
+  for (const key of ['dataDir', 'port', 'templateEnv', 'templateSource', 'templateResourceId', 'templateLocale'] as const) {
+    for (const name of RuntimeEnv.names(key)) {
+      assert.ok(mcp.mcpServers.openmotion.env_vars.includes(name), `.mcp.json must forward ${name}`);
+    }
+  }
   assert.equal(marketplace.plugins[0].source.path, './');
   for (const folder of ['src', 'web', 'shared', 'scripts', 'tests', 'gateway', 'tracking']) {
     await stripTypeScriptRecursive(path.join(root, folder));
@@ -147,6 +154,7 @@ export async function check() {
   await checkGameDownloadIndex(path.join(root, 'templates/games'), path.join(root, 'templates/game-downloads.json'));
   await checkI18n();
   await checkRouting();
+  await checkRuntimeEnv();
   await checkDesign();
   await checkLayout();
   console.log('Plugin manifest, marketplace, skill, i18n, routing, layout and TypeScript syntax checks passed.');

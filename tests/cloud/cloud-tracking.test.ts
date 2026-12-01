@@ -383,16 +383,17 @@ test('parseConfig validates OPENMOTION_TRACERT_* env vars and API injects tracki
   };
 
   const defaultCfg = parseConfig(baseEnv);
-  assert.equal(defaultCfg.OPENMOTION_TRACERT_SPM_A, undefined);
-  assert.equal(defaultCfg.OPENMOTION_TRACERT_ENDPOINT, undefined);
+  assert.equal(defaultCfg.APP_TRACERT_SPM_A, undefined);
+  assert.equal(defaultCfg.APP_TRACERT_ENDPOINT, undefined);
 
+  // Earlier names still configure the cloud.
   const validCfg = parseConfig({
     ...baseEnv,
     OPENMOTION_TRACERT_SPM_A: '15',
     OPENMOTION_TRACERT_ENDPOINT: '/t/events',
   });
-  assert.equal(validCfg.OPENMOTION_TRACERT_SPM_A, '15');
-  assert.equal(validCfg.OPENMOTION_TRACERT_ENDPOINT, '/t/events');
+  assert.equal(validCfg.APP_TRACERT_SPM_A, '15');
+  assert.equal(validCfg.APP_TRACERT_ENDPOINT, '/t/events');
 
   assert.throws(
     () => parseConfig({ ...baseEnv, OPENMOTION_TRACERT_ENDPOINT: 'http://collector.example.com/t/events' }),

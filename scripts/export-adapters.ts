@@ -7,6 +7,7 @@ import { isMain } from '../shared/entry.ts';
 import { integrationConfig } from '../shared/integration.ts';
 import type { IntegrationInfo } from '../shared/integration.ts';
 import { zip } from './zip.mjs';
+import { RuntimeEnv } from '../shared/runtime-env.ts';
 import { designSystemDocuments } from '../packages/design-system/index.js';
 
 // Local adapters reference one installed runtime; these ZIPs are not portable installers.
@@ -58,7 +59,7 @@ export async function exportAdapters(runtimePath: string, dataPath: string, outp
   const bootstrap = path.join(runtime, 'bootstrap.mjs');
   const args = ['--experimental-strip-types', ...(await exists(bootstrap) ? ['--import', bootstrap] : []), entry];
   const info: IntegrationInfo = { name: 'OpenMotion', version: pkg.version, previewUrl: '', dataDirectory: data,
-    transport: { type: 'stdio', command, args, cwd: runtime, env: { MOTION_DATA_DIR: data } }, tools: [] };
+    transport: { type: 'stdio', command, args, cwd: runtime, env: RuntimeEnv.childEnv({ dataDir: data }) }, tools: [] };
   const documents: { name: string; data: Buffer }[] = [];
   async function readDocuments(directory: string) {
     for (const item of await readdir(path.join(runtime, directory), { withFileTypes: true })) {

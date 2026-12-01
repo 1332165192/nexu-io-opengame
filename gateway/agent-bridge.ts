@@ -29,6 +29,7 @@ import {
   type AcpMcpServerEntry,
   type ProviderAdapterCallbacks,
 } from './super-agent-adapters.ts';
+import { RuntimeEnv, runtimeEnv } from '../shared/runtime-env.ts';
 
 export type AgentBridgeOptions = {
   serverUrl: string;
@@ -206,12 +207,11 @@ const bridgeClaudeRunner: ClaudeTurnRunner = async ({
 };
 
 export async function runMcpRelayFromEnv(): Promise<void> {
-  const serverUrl = process.env.OM_BRIDGE_SERVER || '';
-  const token = process.env.OM_BRIDGE_TOKEN || '';
-  const runId = process.env.OM_BRIDGE_RUN_ID || '';
-  const toolsJson = process.env.OM_BRIDGE_TOOLS_B64
-    ? Buffer.from(process.env.OM_BRIDGE_TOOLS_B64, 'base64').toString('utf8')
-    : '[]';
+  const serverUrl = runtimeEnv.raw('bridgeServer') || '';
+  const token = runtimeEnv.raw('bridgeToken') || '';
+  const runId = runtimeEnv.raw('bridgeRunId') || '';
+  const toolsB64 = runtimeEnv.raw('bridgeToolsB64');
+  const toolsJson = toolsB64 ? Buffer.from(toolsB64, 'base64').toString('utf8') : '[]';
   const tools = JSON.parse(toolsJson) as AgentDynamicToolDef[];
 
   const reply = (value: unknown) => {
@@ -683,12 +683,12 @@ export async function startAgentBridge(options: AgentBridgeOptions): Promise<Age
               command: process.execPath,
               args: ['--experimental-strip-types', BRIDGE_PATH, '--mcp-relay'],
               cwd: workRoot,
-              env: {
-                OM_BRIDGE_SERVER: serverUrl,
-                OM_BRIDGE_TOKEN: token,
-                OM_BRIDGE_RUN_ID: dispatch.runId,
-                OM_BRIDGE_TOOLS_B64: toolsB64,
-              },
+              env: RuntimeEnv.childEnv({
+                bridgeServer: serverUrl,
+                bridgeToken: token,
+                bridgeRunId: dispatch.runId,
+                bridgeToolsB64: toolsB64,
+              }),
             },
           },
         };
@@ -830,12 +830,12 @@ export async function startAgentBridge(options: AgentBridgeOptions): Promise<Age
                 name: 'openmotion',
                 command: process.execPath,
                 args: ['--experimental-strip-types', BRIDGE_PATH, '--mcp-relay'],
-                env: [
-                  { name: 'OM_BRIDGE_SERVER', value: serverUrl },
-                  { name: 'OM_BRIDGE_TOKEN', value: token },
-                  { name: 'OM_BRIDGE_RUN_ID', value: dispatch.runId },
-                  { name: 'OM_BRIDGE_TOOLS_B64', value: toolsB64 },
-                ],
+                env: Object.entries(RuntimeEnv.childEnv({
+                  bridgeServer: serverUrl,
+                  bridgeToken: token,
+                  bridgeRunId: dispatch.runId,
+                  bridgeToolsB64: toolsB64,
+                })).map(([name, value]) => ({ name, value })),
               },
             ]
           : [];

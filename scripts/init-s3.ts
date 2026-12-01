@@ -1,6 +1,7 @@
 import { isMain } from '../shared/entry.ts';
 import { createLogger } from '../src/infra/logger.ts';
 import { StorageService, resolveCorsAllowedOrigins } from '../src/infra/storage.ts';
+import { runtimeEnv } from '../shared/runtime-env.ts';
 
 function envBoolean(value: string | undefined, fallback: boolean): boolean {
   if (value === undefined || value.trim() === '') return fallback;
@@ -17,7 +18,7 @@ export async function initS3Bucket(env: NodeJS.ProcessEnv = process.env): Promis
   const region = env.S3_REGION?.trim() || 'us-east-1';
   const endpoint = env.S3_ENDPOINT?.trim() || undefined;
   const publicEndpoint = env.S3_PUBLIC_ENDPOINT?.trim() || undefined;
-  const publicOrigin = env.APP_PUBLIC_ORIGIN?.trim() || 'http://127.0.0.1:4173';
+  const publicOrigin = runtimeEnv.with(env).get('publicOrigin') || 'http://127.0.0.1:4173';
   const extraOrigins = (env.S3_CORS_ALLOWED_ORIGINS ?? '')
     .split(',')
     .map((origin) => origin.trim())
