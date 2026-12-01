@@ -94,7 +94,7 @@
   transform: none;
 }
 
-.om-sa-share-guide-close.om-button {
+.om-sa-share-guide-close[data-odui-component="icon-button"] {
   flex-shrink: 0;
   color: var(--motion-dim);
 }

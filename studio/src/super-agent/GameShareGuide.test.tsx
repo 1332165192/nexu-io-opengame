@@ -162,6 +162,18 @@ describe('GameShareGuide', () => {
     unmount();
   });
 
+  it('waits while the page is hidden, then shows once it is visible again', () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const { unmount } = mount(<GameShareGuide gameId="fruit-catch" eligible>{shareButton}</GameShareGuide>);
+    expect(document.querySelector('.om-sa-share-guide-bubble')).toBeNull();
+    expect(hasSeenShareGuide('fruit-catch')).toBe(false);
+    visibility.mockReturnValue('visible');
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(document.querySelector('.om-sa-share-guide-bubble')).not.toBeNull();
+    expect(hasSeenShareGuide('fruit-catch')).toBe(true);
+    unmount();
+  });
+
   it('shows nothing without a qualifying game', () => {
     const { container, unmount } = mount(<GameShareGuide gameId="fruit-catch" eligible={false}>{shareButton}</GameShareGuide>);
     expect(document.querySelector('.om-sa-share-guide-hand')).toBeNull();

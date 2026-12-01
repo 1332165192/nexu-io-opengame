@@ -2390,6 +2390,7 @@ export function ArtifactBrowserPane({
     status: WebPublishStatusResponse | null;
   } | null>(null);
   const [localShareAutoOpenArtifactId, setLocalShareAutoOpenArtifactId] = useState<string | null>(null);
+  const [sharePanelOpenArtifactId, setSharePanelOpenArtifactId] = useState<string | null>(null);
   const [gameBuildUpdateEntry, setGameBuildUpdateEntry] = useState<{
     artifactId: string;
     hasPendingUpdate: boolean;
@@ -3338,6 +3339,7 @@ export function ArtifactBrowserPane({
       revisionKey={activeArtifact.revision ?? String(activeArtifact.updatedAt)}
       triggerPlaysCount={liveSharePlays}
       onStatusChange={next => setShareStatusEntry({ artifactId: activeArtifact.id, status: next })}
+      onOpenChange={open => setSharePanelOpenArtifactId(prev => (open ? activeArtifact.id : prev === activeArtifact.id ? null : prev))}
       onOpenAccount={onOpenAccountSettings}
       onNotify={onNotify}
     />
@@ -3351,7 +3353,8 @@ export function ArtifactBrowserPane({
     chatRunning: Boolean(chatRunning),
     alreadyShared: liveSharePlays !== undefined,
     shareAvailable: !isGameTrial && viewMode === 'preview' && !publishPanelOpen
-      && pendingDeployArtifactId !== activeArtifact?.id && localShareAutoOpenArtifactId !== activeArtifact?.id,
+      && pendingDeployArtifactId !== activeArtifact?.id && localShareAutoOpenArtifactId !== activeArtifact?.id
+      && sharePanelOpenArtifactId !== activeArtifact?.id,
   });
   const sharePopoverNode = sharePopoverCore ? (
     <GameShareGuide gameId={activeArtifact?.kind === 'game-project' ? activeGameProjectId ?? null : null} eligible={shareGuideEligible}>
