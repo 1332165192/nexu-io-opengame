@@ -19,18 +19,7 @@ function gameCardAt(target: EventTarget | null) {
   return target instanceof Element ? target.closest<HTMLElement>('[data-game-preview-id]') : null;
 }
 
-/** Spreads portrait games through the list (one after every two landscape games) so both orientations show up together. */
-export function interleavePortrait(list: GameCard[]): GameCard[] {
-  const portrait = list.filter(game => game.orientation === 'portrait');
-  const others = list.filter(game => game.orientation !== 'portrait');
-  if (!portrait.length || !others.length) return list;
-  const mixed: GameCard[] = [];
-  others.forEach((game, index) => {
-    mixed.push(game);
-    if (index % 2 === 1 && portrait.length) mixed.push(portrait.shift()!);
-  });
-  return [...mixed, ...portrait];
-}
+export { interleavePortrait } from '../../../../shared/game-gallery';
 
 function getCoverAspectRatio(game: GameCard) {
   return game.orientation === 'portrait' ? 3 / 4 : 16 / 9;

@@ -33,7 +33,10 @@ test('a Prism refresh pins internal source bytes and atomically replaces visible
   let offline = false;
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     if (offline) throw new Error('offline');
-    if (url === prismCatalogUrl('dev', pub.resourceId)) return Response.json(pub);
+    const channel = new URL('.', prismCatalogUrl('dev', pub.resourceId));
+    const mainUrl = channel.pathname + 'versions/v1/main.json';
+    if (url === new URL('manifest.json', channel).href) return Response.json({ ...pub, mainUrl });
+    if (url === new URL(mainUrl, channel).href) return Response.json(pub);
     assert.equal(url, 'https://files.example.test/files/' + digest);
     downloads++;
     return new Response(new Uint8Array(corrupt ? Buffer.from('corrupt') : bytes));
@@ -73,6 +76,7 @@ test('a Prism refresh pins internal source bytes and atomically replaces visible
   await assert.rejects(readFile(path.join(first.templates, 'demo/index.html')), { code: 'ENOENT' });
   assert.deepEqual(await readdir(second.templates), []);
   assert.deepEqual(await readdir(objects), [digest + '.zip']);
+  assert.strictEqual(await syncPrismGameTemplates('dev', root, third), third);
   assert.equal(downloads, 2);
 });
 
@@ -102,6 +106,8 @@ test('a cold catalog outage preserves games in the workspace', async t => {
   const { game } = await service.create({ prompt: 'A space race', genre: 'racing', setting: 'space', style: 'pixel', multiplayer: false });
   const catalog = await service.catalog();
   assert.deepEqual(catalog.games.map(item => item.id), [game.id]);
+  const mine = await service.gallery(new URLSearchParams({ category: 'mine', limit: '1' }));
+  assert.deepEqual(mine.games.map(item => item.id), [game.id]);
   assert.match(catalog.issues![0].message, /offline/);
 });
 
@@ -115,7 +121,7 @@ test('cloud workspaces share a pod-local catalog and keep drafts private', async
   const page = { pageId: 'templates.game', games: [] };
   t.mock.method(globalThis, 'fetch', async () => Response.json({
     resourceId: 'b298833a-6acd-4353-8244-1b9353648f67', environment: 'dev', channel: 'default',
-    publicationId, defaultLocale: 'en', content: { en: page },
+    publicationId, mainUrl: '/resources/b298833a-6acd-4353-8244-1b9353648f67/channels/default/versions/v1/main.json', defaultLocale: 'en', content: { en: page },
   }));
   const first = new GameProjects(path.join(root, 'ws', 'first'));
   const second = new GameProjects(path.join(root, 'ws', 'second'));
@@ -126,8 +132,35 @@ test('cloud workspaces share a pod-local catalog and keep drafts private', async
   assert.deepEqual(b.issues ?? [], []);
   assert.deepEqual(a.games.map(game => game.id), ['private']);
   assert.deepEqual(b.games, []);
+  const params = new URLSearchParams({ category: 'mine', limit: '1' });
+  assert.deepEqual((await first.gallery(params)).games.map(game => game.id), ['private']);
+  assert.equal((await second.gallery(params)).counts.mine, 0);
   assert.deepEqual(await readdir(path.join(cache, 'dev', publicationId, 'games')), []);
   for (const workspace of [first, second]) {
     await assert.rejects(readdir(path.join(workspace.root, '.prism')), { code: 'ENOENT' });
   }
+});
+
+test('gallery search and filters apply before pagination across all translations', async () => {
+  const { gameGalleryPage } = await import('../shared/game-gallery.ts');
+  const { communityGames } = await import('../shared/community-games.ts');
+  const cards = ['a', 'b', 'c', 'd'].map((id, index) => ({
+    ...communityGames[0], id, plays: index, tags: ['TOP赚钱'], title: 'Road trip',
+    i18n: {
+      en: { title: 'Road trip', description: 'Drive', controls: 'Tap' },
+      fr: { title: 'Voyage', description: 'Conduire', controls: 'Appuyez' },
+    },
+  }));
+  const params = new URLSearchParams({ locale: 'en', category: 'top-earning', sort: 'plays', query: 'Voyage', limit: '2' });
+  const first = gameGalleryPage(cards, params);
+  assert.equal(first.total, 4);
+  assert.equal(first.nextOffset, 2);
+  assert.deepEqual(first.games.map(game => game.id), ['d', 'c']);
+  assert.deepEqual(Object.keys(first.games[0].i18n!), ['en']);
+  params.set('offset', '2');
+  const last = gameGalleryPage(cards, params);
+  assert.deepEqual(last.games.map(game => game.id), ['b', 'a']);
+  assert.equal(last.nextOffset, null);
+  params.set('limit', '-1');
+  assert.throws(() => gameGalleryPage(cards, params), RangeError);
 });

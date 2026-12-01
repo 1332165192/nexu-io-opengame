@@ -1669,7 +1669,7 @@ export function SuperAgentWorkspace({
   const {
     syncExternalGame,
     updateGameRecord,
-    pickSurpriseGame,
+    pickSurpriseGame, preparePool,
     goNext: goNextFeedGame,
     goPrevious: goPreviousFeedGame,
   } = gameFeed;
@@ -1773,11 +1773,12 @@ export function SuperAgentWorkspace({
     if (narrow) setViewerExpanded(true);
   }, [activeTabId, locale, narrow, previewArtifacts, updateGameRecord]);
 
-  const handleSurpriseMe = useCallback(() => {
+  const handleSurpriseMe = useCallback(async () => {
     ArtifactBrowserPane.preload?.();
+    await preparePool();
     const next = pickSurpriseGame(playingGameId);
     if (next) void handleSwitchFeedGame(next);
-  }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
+  }, [handleSwitchFeedGame, pickSurpriseGame, preparePool, playingGameId]);
 
   const handleDeployGame = useCallback(async (game: GameCard) => {
     const openedArtifactId = await handlePlayGame(game);
@@ -1932,8 +1933,7 @@ export function SuperAgentWorkspace({
 
     if (!game && gameId) {
       try {
-        const res = await gameApi.catalog();
-        game = res.games?.find(item => item.id === gameId) ?? null;
+        game = (await gameApi.lookup(gameId)) ?? null;
         if (game) playedGamesRef.current.set(game.id, game);
       } catch {
         /* ignore offline catalog lookup */
@@ -1975,10 +1975,9 @@ export function SuperAgentWorkspace({
       return;
     }
 
-    void gameApi.catalog()
-      .then(res => {
+    void gameApi.lookup(requestedGameId)
+      .then(found => {
         if (cancelled) return;
-        const found = res.games?.find(item => item.id === requestedGameId);
         if (found) {
           void handlePlayGame(found);
         }
