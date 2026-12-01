@@ -1462,7 +1462,7 @@ it('recovers community templates and opens the library from the bottom of the Co
     .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-claude', 'explore-seedance', 'image', 'explore-gpt-image', 'explore-featured-studios', 'om-feed-heading']);
   const modelHeaders = container.querySelectorAll('.om-model-feature-copy');
   expect(Array.from(modelHeaders, header => Array.from(header.children, item => item.tagName)))
-    .toEqual([['H2', 'BUTTON', 'P'], ['H2', 'BUTTON', 'P'], ['H2', 'BUTTON', 'P']]);
+    .toEqual([['H2', 'BUTTON', 'P'], ['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON']]);
   expect(modelHeaders[0].querySelector('p')?.textContent).toBe('With Open Design MCP');
   expect(modelHeaders[0].querySelector('button')?.getAttribute('data-tone')).toBe('brand');
   expect(modelHeaders[0].querySelector('button')?.firstChild?.nodeName.toLowerCase()).toBe('svg');

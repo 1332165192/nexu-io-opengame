@@ -682,7 +682,11 @@
   color: var(--motion-text);
   font-size: var(--motion-text-body);
   line-height: var(--motion-leading-body);
-  text-align: end;
+}
+.om-model-feature[data-tone="agent"] .om-model-feature-copy p { text-align: end; }
+.om-model-feature:not([data-tone="agent"]) .om-model-feature-copy > :last-child { margin-inline-start: auto; }
+@container discovery (max-width: 480px) {
+  .om-model-feature:not([data-tone="agent"]) .om-model-feature-copy p { flex-basis: 100%; }
 }
 .om-model-feature-examples {
   display: grid;

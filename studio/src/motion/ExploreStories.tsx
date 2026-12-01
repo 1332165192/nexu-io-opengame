@@ -52,8 +52,9 @@ function ModelFeature({ heading, title, tone, description, action, children }: {
   return <section className="om-model-feature" aria-labelledby={heading} data-tone={tone}>
     <header className="om-model-feature-copy">
       <h2 id={heading} tabIndex={-1}>{title}</h2>
-      {action}
+      {tone === 'agent' && action}
       <p>{description}</p>
+      {tone !== 'agent' && action}
     </header>
     <div className="om-model-feature-examples">{children}</div>
   </section>;
@@ -69,7 +70,9 @@ export const ModelCollection = memo(function ModelCollection({ story, gateway, o
     ?? models.find(model => story.cases.some(c => supportsScene(model, c.destination.scene)));
   const action = loading ? <Skeleton className="om-story-action-skeleton" />
     : gateway.failed ? <Button type="button" variant="secondary" className="om-button" onClick={gateway.retry}>{t('Retry loading models')}</Button>
-      : <Button type="button" variant="secondary" className="om-button" onClick={featured ? () => onModel(featured.id) : openModelSettings}>{t(featured ? 'View examples' : 'Manage providers')}<RemixIcon name="arrow-right-line" size={16} /></Button>;
+      : featured
+        ? <Button type="button" variant="ghost" onClick={() => onModel(featured.id)}>{t('View examples')}<RemixIcon name="arrow-right-line" size={16} /></Button>
+        : <Button type="button" variant="secondary" className="om-button" onClick={openModelSettings}>{t('Manage providers')}<RemixIcon name="arrow-right-line" size={16} /></Button>;
   return <ModelFeature heading={'explore-' + story.id} title={story.title} tone={story.modality} description={t(story.description)} action={action}>
     <ModelStoryGallery story={story} models={models} loading={loading} onNavigate={onNavigate} brandedFallback showLabels={false} preview />
   </ModelFeature>;
