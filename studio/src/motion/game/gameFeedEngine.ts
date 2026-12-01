@@ -484,7 +484,7 @@ export interface GameFeedController {
   cycledNotice: boolean;
   previewCovers: string[];
   syncExternalGame: (game: GameCard) => void;
-  pickSurpriseGame: (avoidGameId?: string | null) => GameCard | null;
+  pickSurpriseGame: (avoidGameId?: string | null) => Promise<GameCard | null>;
   goNext: () => GameCard | null;
   goPrevious: () => GameCard | null;
   updateGameRecord: (updated: GameCard) => void;
@@ -707,7 +707,8 @@ export function useGameFeedController({
   );
 
   const pickSurpriseGame = useCallback(
-    (avoidGameId?: string | null): GameCard | null => {
+    async (avoidGameId?: string | null): Promise<GameCard | null> => {
+      if (cloud) await preparePool();
       const index = poolIndexRef.current;
       if (index.totalCount === 0) return null;
       const avoidId = avoidGameId ?? currentGameId ?? null;
@@ -749,7 +750,7 @@ export function useGameFeedController({
       syncAdjacentGames();
       return picked;
     },
-    [currentGameId, flashCycledNotice, refillForwardQueue, syncAdjacentGames],
+    [cloud, preparePool, currentGameId, flashCycledNotice, refillForwardQueue, syncAdjacentGames],
   );
 
   const goNext = useCallback((): GameCard | null => {

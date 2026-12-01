@@ -2,6 +2,8 @@
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
+import { gameApi } from './gameCatalog';
+import { setCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { CURATED_TOP_EARNING_ORDER, type GameCard, type GameGenre } from '../../../../shared/game-contract';
 import {
   buildCuratedSurpriseCoverUrls,
@@ -294,6 +296,30 @@ describe('gameFeedEngine', () => {
         root.unmount();
       });
       container.remove();
+    }
+  });
+
+  it('loads the cloud feed on the first surprise pick without fetching it on landing', async () => {
+    setCachedCloudDisklessMode(true);
+    const catalog = vi.spyOn(gameApi, 'catalog').mockResolvedValue({ games: [makeGame('cloud-game')] });
+    const root = createRoot(document.createElement('div'));
+    let controller: GameFeedController;
+    function Probe() {
+      controller = useGameFeedController({ enabled: true, currentGameId: null });
+      return null;
+    }
+    try {
+      await act(async () => { root.render(createElement(Probe)); });
+      expect(catalog).not.toHaveBeenCalled();
+      await act(async () => {
+        expect(await controller.pickSurpriseGame()).not.toBeNull();
+        expect(await controller.pickSurpriseGame()).not.toBeNull();
+      });
+      expect(catalog).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => { root.unmount(); });
+      catalog.mockRestore();
+      setCachedCloudDisklessMode(null);
     }
   });
 

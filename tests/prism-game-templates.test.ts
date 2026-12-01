@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { mediaDigest } from '../shared/repository-media.ts';
 import { prismCatalogUrl } from '../shared/prism-publication.ts';
-import { GameProjects } from '../game-projects.ts';
+import { GameProjects, gameHttp, gameProjectsFor } from '../game-projects.ts';
 import { syncPrismGameTemplates } from '../shared/prism-game-templates.ts';
 import { zip } from '../scripts/zip.mjs';
 
@@ -163,4 +166,54 @@ test('gallery search and filters apply before pagination across all translations
   assert.equal(last.nextOffset, null);
   params.set('limit', '-1');
   assert.throws(() => gameGalleryPage(cards, params), RangeError);
+});
+
+test('game HTTP routes serve paged and compressed cards while preserving the unpaged catalog', async t => {
+  const workspace = await mkdtemp(path.join(tmpdir(), 'gallery-http-'));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const service = gameProjectsFor(workspace);
+  service.templates = path.join(workspace, 'templates');
+  await mkdir(service.templates);
+  for (let day = 1; day <= 25; day++) {
+    const id = 'draft-' + String(day).padStart(2, '0');
+    const dir = path.join(service.root, id);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, 'game.json'), JSON.stringify({
+      id, title: id, status: 'draft', updatedAt: `2026-11-${id.slice(-2)}`,
+    }));
+  }
+  const server = createServer((req, res) => {
+    void gameHttp(req, res, new URL(req.url!, 'http://localhost'), workspace, async () => ({}));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const get = (url: string, encoding = 'identity') => fetch(base + url, { headers: { 'Accept-Encoding': encoding } });
+
+  const first = await get('/api/games?category=mine&limit=24');
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('content-encoding'), null);
+  const firstPage = await first.json();
+  assert.equal(firstPage.games.length, 24);
+  assert.equal(firstPage.nextOffset, 24);
+  const last = await get('/api/games?category=mine&limit=24&offset=24', 'gzip');
+  assert.equal(last.status, 200);
+  assert.equal(last.headers.get('content-encoding'), 'gzip');
+  const lastPage = await last.json();
+  assert.deepEqual(lastPage.games.map(game => game.id), ['draft-01']);
+  assert.equal(lastPage.nextOffset, null);
+  assert.equal(lastPage.total, 25);
+
+  const invalid = await get('/api/games?limit=24&offset=-1');
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /pagination/i);
+  const card = await get('/motion-api/games/draft-01/card');
+  assert.equal(card.status, 200);
+  assert.deepEqual(await card.json(), lastPage.games[0]);
+  const legacy = await get('/api/games');
+  assert.equal(legacy.status, 200);
+  const catalog = await legacy.json();
+  assert.equal(catalog.games.length, 25);
+  assert.equal(Object.hasOwn(catalog, 'nextOffset'), false);
 });

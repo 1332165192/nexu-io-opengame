@@ -1669,7 +1669,7 @@ export function SuperAgentWorkspace({
   const {
     syncExternalGame,
     updateGameRecord,
-    pickSurpriseGame, preparePool,
+    pickSurpriseGame,
     goNext: goNextFeedGame,
     goPrevious: goPreviousFeedGame,
   } = gameFeed;
@@ -1775,10 +1775,9 @@ export function SuperAgentWorkspace({
 
   const handleSurpriseMe = useCallback(async () => {
     ArtifactBrowserPane.preload?.();
-    await preparePool();
-    const next = pickSurpriseGame(playingGameId);
+    const next = await pickSurpriseGame(playingGameId);
     if (next) void handleSwitchFeedGame(next);
-  }, [handleSwitchFeedGame, pickSurpriseGame, preparePool, playingGameId]);
+  }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
 
   const handleDeployGame = useCallback(async (game: GameCard) => {
     const openedArtifactId = await handlePlayGame(game);
