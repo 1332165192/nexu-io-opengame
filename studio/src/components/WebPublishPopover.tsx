@@ -43,6 +43,8 @@ export interface WebPublishPopoverProps {
   onOpenAccount?: () => void;
   /** Optional external status observer so sibling surfaces (e.g. sidebar stats card) stay synced. */
   onStatusChange?: (status: WebPublishStatusResponse | null) => void;
+  /** Optional observer of the popover opening and closing, so a parent can avoid covering it. */
+  onOpenChange?: (open: boolean) => void;
   /** Optional play count provided by a parent surface so the Share trigger can display a live badge before opening. */
   triggerPlaysCount?: number;
 }
@@ -140,10 +142,16 @@ export function WebPublishPopover({
   onCopyUrl,
   onOpenAccount,
   onStatusChange,
+  onOpenChange,
   triggerPlaysCount,
 }: WebPublishPopoverProps) {
   const { t, locale } = useI18n();
   const [open, setOpenState] = useState(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  useEffect(() => {
+    onOpenChangeRef.current?.(open);
+  }, [open]);
   // Opening the popover is the share intent; the operations below report their observed results.
   const openRef = useRef(false);
   const setOpen = useCallback((next: boolean) => {

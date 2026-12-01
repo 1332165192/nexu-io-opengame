@@ -47,7 +47,9 @@ import {
   searchGamesWithFallback,
 } from '../motion/game/gameSearch';
 import { GameSearchRecovery } from '../motion/game/GameSearchRecovery';
-import { reportGameClick, reportGameSearch } from '../motion/game/gameTracking';
+import { reportGameClick, reportGameCollectionBannerView, reportGameSearch } from '../motion/game/gameTracking';
+
+const reportGameFableBannerView = () => reportGameCollectionBannerView(FABLE_5_2_HUB_ID);
 import { newTrackingId, optionId as optionFilter } from '../motion/reporting';
 import { gamePreviewUrl } from '../motion/game/gamePreviewUrl';
 import moneyBallMatchArt from '../../../templates/games/ball-match/cover.webp';
@@ -2209,6 +2211,8 @@ export function ModeResourceShowcase({
         {mode.id === 'game' && onOpenModelHub && (
           <FableCollectionSpotlight
             variant="banner"
+            active={active}
+            onImpression={reportGameFableBannerView}
             onOpen={() => {
               reportGameClick('game_market', 'open_collection', null, {
                 collection_id: FABLE_5_2_HUB_ID,
