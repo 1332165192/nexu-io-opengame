@@ -142,6 +142,15 @@ describe('GameShareGuide', () => {
     unmount();
   });
 
+  it('waits until Share is laid out before showing or spending the tip', () => {
+    const rect = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    rect.mockReturnValue({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
+    const { unmount } = mount(<GameShareGuide gameId="fruit-catch" eligible>{shareButton}</GameShareGuide>);
+    expect(document.querySelector('.om-sa-share-guide-bubble')).toBeNull();
+    expect(hasSeenShareGuide('fruit-catch')).toBe(false);
+    unmount();
+  });
+
   it('shows nothing without a qualifying game', () => {
     const { container, unmount } = mount(<GameShareGuide gameId="fruit-catch" eligible={false}>{shareButton}</GameShareGuide>);
     expect(document.querySelector('.om-sa-share-guide-hand')).toBeNull();

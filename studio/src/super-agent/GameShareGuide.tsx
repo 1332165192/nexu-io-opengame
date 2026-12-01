@@ -94,11 +94,34 @@ export function GameShareGuide({ gameId, eligible, copy = DEFAULT_SHARE_GUIDE_CO
   const [activeId, setActiveId] = useState<string | null>(null);
   const shownRef = useRef<string | null>(null);
 
+  const targetRef = useRef<HTMLSpanElement>(null);
+  // Show (and spend the one-time tip) only once Share is actually on screen: a kept-alive workspace can
+  // finish a build while hidden behind another page or a background tab.
   useEffect(() => {
     if (!eligible || !gameId || shownRef.current === gameId) return;
-    shownRef.current = gameId;
-    markShareGuideSeen(gameId);
-    setActiveId(gameId);
+    const target = targetRef.current;
+    const tryShow = () => {
+      const rect = target?.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0 || document.visibilityState === 'hidden') return false;
+      shownRef.current = gameId;
+      markShareGuideSeen(gameId);
+      setActiveId(gameId);
+      return true;
+    };
+    if (tryShow()) return;
+    const observer = typeof ResizeObserver === 'undefined' || !target ? null : new ResizeObserver(() => {
+      if (tryShow()) cleanup();
+    });
+    const onVisibility = () => {
+      if (tryShow()) cleanup();
+    };
+    function cleanup() {
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
+    }
+    if (target) observer?.observe(target);
+    document.addEventListener('visibilitychange', onVisibility);
+    return cleanup;
   }, [eligible, gameId]);
 
   // The timeout runs from when the tip appeared, even while another tab is on screen.
@@ -120,7 +143,6 @@ export function GameShareGuide({ gameId, eligible, copy = DEFAULT_SHARE_GUIDE_CO
   const message = copy === 'deploy' ? t('Deploy it and play anytime') : t('Send it to friends to play');
 
   // The toolbar clips its overflow, so the hand and bubble float in a page-level layer anchored to Share.
-  const targetRef = useRef<HTMLSpanElement>(null);
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
   useLayoutEffect(() => {
     if (!active) {
