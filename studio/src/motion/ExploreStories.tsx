@@ -75,9 +75,9 @@ export const ModelCollection = memo(function ModelCollection({ story, gateway, o
 
 const fallbackGameCatalog = [...communityGames, ...bundledGames];
 const exploreGameTabs = [
-  { id: 'money', label: 'Money-making games', note: 'Curated monetization templates' },
-  { id: 'play', label: 'For players', note: 'By original post views' },
-  { id: 'make', label: 'For creators', note: 'Newest reusable game templates' },
+  { id: 'money', label: 'Money-making games' },
+  { id: 'play', label: 'For players' },
+  { id: 'make', label: 'For creators' },
 ] as const;
 const exploreGameLimit = 5;
 
@@ -107,19 +107,19 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
   }, [catalog]);
 
   return <section aria-labelledby="explore-game-templates">
-    <header className="om-discovery-heading">
-      <h2 id="explore-game-templates">{t('Featured games')}</h2>
-      <Button type="button" variant="ghost" className="om-button h-auto" onClick={() => onOpenGame()}>
-        {t('Explore games')}<RemixIcon name="arrow-right-line" size={16} />
-      </Button>
-    </header>
-    <Tabs defaultValue="money" className="om-explore-game-tabs">
-      <TabsList aria-label={t('Featured games')}>
-        {exploreGameTabs.map(tab => <Tab key={tab.id} value={tab.id}>{t(tab.label)}</Tab>)}
-      </TabsList>
+    <Tabs defaultValue="money">
+      <header className="om-discovery-heading om-explore-game-heading">
+        <h2 id="explore-game-templates">{t('Featured games')}</h2>
+        <TabsList aria-labelledby="explore-game-templates">
+          {exploreGameTabs.map(tab => <Tab key={tab.id} value={tab.id}>{t(tab.label)}</Tab>)}
+        </TabsList>
+        <Button type="button" variant="ghost" className="om-button om-explore-game-action h-auto"
+          aria-label={t('All games')} onClick={() => onOpenGame()}>
+          <span>{t('All games')}</span><RemixIcon name="arrow-right-line" size={16} />
+        </Button>
+      </header>
       {exploreGameTabs.map(tab => (
-        <TabPanel key={tab.id} value={tab.id} className="om-explore-game-panel">
-          <p className="om-muted">{t(tab.note)}</p>
+        <TabPanel key={tab.id} value={tab.id}>
           {gamesByTab[tab.id].length ? <HorizontalRail label={tab.label} className="om-highlights" viewportClassName="om-stories-rail">
             {gamesByTab[tab.id].map(game => (
               <StoryCard key={game.id} title={localizedGameTitle(game, locale)} label={t(genreLabels[game.genre])}

@@ -2235,9 +2235,10 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(page().explore).toBe(true);
 
   const gameShelf = container.querySelector<HTMLElement>('[aria-labelledby="explore-game-templates"]')!;
-  expect([...gameShelf.querySelectorAll('[role="tab"]')].map(tab => tab.textContent))
+  expect([...gameShelf.querySelectorAll('header [role="tab"]')].map(tab => tab.textContent))
     .toEqual(['Money-making games', 'For players', 'For creators']);
-  expect(gameShelf.querySelector('[role="tabpanel"] p')?.textContent).toBe('Curated monetization templates');
+  expect(gameShelf.querySelector('header button[aria-label="All games"]')).not.toBeNull();
+  expect(gameShelf.querySelector('[role="tabpanel"] > p')).toBeNull();
   expect(gameShelf.querySelectorAll('.om-story-card')).toHaveLength(5);
   const gameTemplate = gameShelf.querySelector<HTMLButtonElement>('.om-story-card')!;
   await act(async () => gameTemplate.click());
@@ -2249,7 +2250,7 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   const playerTab = container.querySelector<HTMLButtonElement>('[data-tab-id="play"]')!;
   await act(async () => playerTab.click());
   const playerPanel = container.querySelector<HTMLElement>('[aria-labelledby="explore-game-templates"] [role="tabpanel"]')!;
-  expect(playerPanel.querySelector('p')?.textContent).toBe('By original post views');
+  expect(playerTab.getAttribute('aria-selected')).toBe('true');
   expect(playerPanel.querySelectorAll('.om-stories-rail')).toHaveLength(1);
   await act(async () => playerPanel.querySelector<HTMLButtonElement>('.om-story-card')!.click());
   expect(page().gameId).toMatch(/^community-/);
@@ -2259,7 +2260,7 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   const creatorTab = container.querySelector<HTMLButtonElement>('[data-tab-id="make"]')!;
   await act(async () => creatorTab.click());
   const creatorPanel = container.querySelector('[aria-labelledby="explore-game-templates"] [role="tabpanel"]')!;
-  expect(creatorPanel.querySelector('p')?.textContent).toBe('Newest reusable game templates');
+  expect(creatorTab.getAttribute('aria-selected')).toBe('true');
   expect(creatorPanel.querySelectorAll('.om-story-card')).toHaveLength(5);
 
   const visibleSpotlight = container.querySelector('.om-feature-carousel')!;

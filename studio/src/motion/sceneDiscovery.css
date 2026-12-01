@@ -447,9 +447,15 @@
   padding: var(--motion-space-4); margin-inline: calc(-1 * var(--motion-space-4));
 }
 .om-stories-rail > article { scroll-snap-align: start; }
-.om-explore-game-tabs [role="tablist"] { max-inline-size: 100%; overflow-x: auto; }
-.om-explore-game-tabs [role="tab"] { flex: none; }
-.om-explore-game-panel > .om-muted { margin-block: var(--motion-space-8); font-size: var(--motion-text-sm); }
+.om-explore-game-heading { justify-content: flex-start; flex-wrap: nowrap; }
+.om-explore-game-heading [role="tablist"] { min-inline-size: 0; overflow-x: auto; scrollbar-width: none; }
+.om-explore-game-heading [role="tab"] { flex: none; }
+.om-explore-game-action { flex: none; margin-inline-start: auto; white-space: nowrap; }
+@container discovery (max-width: 600px) {
+  .om-explore-game-heading { gap: var(--motion-space-8); }
+  .om-explore-game-heading [role="tab"] { padding-inline: var(--motion-space-6); }
+  .om-explore-game-action > span { display: none; }
+}
 .om-story-item { min-width: 0; contain: layout style; }
 .om-story-credit { display: block; padding-inline: var(--motion-space-4); margin-top: var(--motion-space-4); color: var(--motion-muted); font-size: var(--motion-text-xs); }
 .om-story-credit .om-text-link { color: var(--motion-attribution-link); font-size: inherit; font-weight: var(--motion-weight-regular); }
