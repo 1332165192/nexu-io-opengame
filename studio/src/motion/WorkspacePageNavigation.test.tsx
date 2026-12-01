@@ -1427,8 +1427,7 @@ it('recovers community templates and opens the library from the bottom of the Co
     .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-claude', 'explore-seedance', 'image', 'explore-gpt-image', 'explore-featured-studios', 'om-feed-heading']);
   const modelHeaders = container.querySelectorAll('.om-model-feature-copy');
   expect(Array.from(modelHeaders, header => Array.from(header.children, item => item.tagName)))
-    .toEqual([['H2', 'BUTTON', 'P'], ['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON']]);
-  expect(modelHeaders[0].querySelector('p')?.textContent).toBe('With Open Design MCP');
+    .toEqual([['H2', 'BUTTON'], ['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON']]);
   expect(modelHeaders[0].querySelector('button')?.getAttribute('data-tone')).toBe('brand');
   expect(modelHeaders[0].querySelector('button')?.firstChild?.nodeName.toLowerCase()).toBe('svg');
   const modelCards = container.querySelectorAll('.om-model-feature-examples .om-story-card');
@@ -1641,21 +1640,21 @@ it.each([
   expect(breadcrumb()).toBeNull();
 });
 
-it('returns from MCP client and setup tabs to Explore, and clears the source on a direct visit', async () => {
+it('uses browser history and the sidebar to leave standalone MCP', async () => {
   await mount(); await click('Explore');
   const exploreUrl = location.href;
   await click('MCP · Connect Agent');
   expect(page().settings).toBe('mcp');
   expect(button('Close settings')).toBeUndefined();
   await click('Claude Code'); await click('Manual setup');
-  expect(breadcrumb()?.href).toBe(exploreUrl);
-  expect(container.querySelector('.om-mcp-page > .om-workspace-breadcrumb + .om-mcp-client-row')).not.toBeNull();
+  expect(breadcrumb()).toBeNull();
+  expect(container.querySelector('.om-mcp-page > .om-mcp-client-row:first-child')).not.toBeNull();
+  const handbookUrl = location.href;
   await mount(1);
-  await returnThroughBreadcrumb('Explore');
+  await traverse(-3);
   expect(location.href).toBe(exploreUrl);
   await traverse(3);
-  expect(breadcrumb()?.href).toBe(exploreUrl);
-  const handbookUrl = location.href;
+  expect(location.href).toBe(handbookUrl);
   const entries = history.length;
   await openMcp();
   expect(location.href).toBe(handbookUrl);

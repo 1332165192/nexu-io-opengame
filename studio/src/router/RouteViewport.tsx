@@ -208,7 +208,7 @@ export function RouteViewport({
       route={page}
       onRouteChange={navigatePage}
       inSettings={page.mcpInSettings}
-      breadcrumb={source && <WorkspaceBreadcrumb source={source} destination="MCP" />}
+      breadcrumb={page.mcpInSettings && source && <WorkspaceBreadcrumb source={source} destination="MCP" />}
     />
   );
 

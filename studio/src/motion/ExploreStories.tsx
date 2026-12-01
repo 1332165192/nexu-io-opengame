@@ -27,14 +27,14 @@ type StoryActions = {
 };
 
 function ModelFeature({ heading, title, tone, description, action, children }: {
-  heading: string; title: string; tone: string; description: string;
+  heading: string; title: string; tone: string; description?: string;
   action: ReactNode; children: ReactNode;
 }) {
   return <section className="om-model-feature" aria-labelledby={heading} data-tone={tone}>
     <header className="om-model-feature-copy">
       <h2 id={heading} tabIndex={-1}>{title}</h2>
       {tone === 'agent' && action}
-      <p>{description}</p>
+      {description && <p>{description}</p>}
       {tone !== 'agent' && action}
     </header>
     <div className="om-model-feature-examples">{children}</div>
@@ -153,7 +153,6 @@ export const ClaudeStories = memo(function ClaudeStories({ onConnect, onSkill, o
     },
   ];
   return <ModelFeature heading="explore-claude" title="Claude Fable 5.2" tone="agent"
-    description={t('With Open Design MCP')}
     action={<Button type="button" variant="primary" size="lg" data-tone="brand" className="max-w-full rounded-xl" onClick={onConnect}><RemixIcon name="plug-line" size={16} />{t('Set up MCP')}</Button>}>
     {examples.map(({ title, studio, poster, action, open }) => (
       <StoryCard key={title} title={title} labels={[t('Claude Code'), t(studio)]}
