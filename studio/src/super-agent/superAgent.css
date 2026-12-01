@@ -6289,9 +6289,7 @@
 }
 
 .om-sa-stream[data-mode='game'] .om-sa-showcase-bar[data-stuck='true'] {
-  background: color-mix(in srgb, var(--motion-bg) 94%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: var(--motion-bg);
   border-bottom-color: var(--motion-border-subtle);
 }
 
