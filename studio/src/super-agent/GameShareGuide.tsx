@@ -189,8 +189,8 @@ export function GameShareGuide({ gameId, eligible, children }: {
             <span className="om-sa-share-guide-text">
               {messages.map((message, index) => (
                 <span key={message.emoji} className="om-sa-share-guide-line" data-current={index === messageIndex || undefined} aria-hidden={index !== messageIndex}>
-                  <span className="om-sa-share-guide-emoji" aria-hidden="true">{message.emoji}</span>
                   <span>{message.text}</span>
+                  <span className="om-sa-share-guide-emoji" aria-hidden="true">{message.emoji}</span>
                 </span>
               ))}
             </span>
