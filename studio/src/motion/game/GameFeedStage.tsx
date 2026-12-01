@@ -188,6 +188,7 @@ export interface GameFeedStageProps {
   audioPref?: GameAudioPref;
   onChangeAudioPref?: (next: GameAudioPref) => void;
   onBackgroundLoadingChange?: (loading: boolean) => void;
+  onActivePlayOutcome?: (game: GameCard, outcome: 'success' | 'failure', attemptKey: string) => void;
   extraNudges?: readonly FeedNudgeItem[];
   onPrevious: () => void;
   onNext: () => void;
@@ -218,6 +219,7 @@ export function GameFeedStage({
   audioPref: controlledAudioPref,
   onChangeAudioPref,
   onBackgroundLoadingChange,
+  onActivePlayOutcome,
   extraNudges,
   onPrevious,
   onNext,
@@ -891,6 +893,7 @@ export function GameFeedStage({
               onNext={triggerNext}
               onActiveBackgroundLoadingChange={setActiveBackgroundLoading}
               onActiveLoadedChange={setActiveLoaded}
+              onActivePlayOutcome={onActivePlayOutcome}
             />
           ) : (
             <div

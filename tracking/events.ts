@@ -22,7 +22,11 @@ import {
   mediaGenerationSpatialKinds,
   mediaGenerationUpstreamErrorCodes,
   mediaModalities,
+  mcpCallerSurfaces,
   superAgentErrorCodes,
+  superAgentErrorDetails,
+  superAgentErrorDomains,
+  superAgentFailedStages,
   toolDimensions,
   toolFailureDimensions,
 } from './tool-fields.ts';
@@ -40,7 +44,7 @@ export const toolNames = ['motion_capability_discover', 'motion_capability_run',
   'motion_game_create', 'motion_game_get', 'motion_game_read_file', 'motion_game_write_files', 'motion_game_update_meta', 'motion_game_capture_cover', 'motion_game_playtest', 'motion_game_simulate', 'motion_game_trailer', 'motion_game_validate', 'motion_game_set_status', 'motion_game_publish', 'motion_game_wechat'] as const;
 const outcome = ['success', 'failure', 'partial', 'cancelled', 'unknown'] as const;
 export const mcpToolNames = [...toolNames, 'motion_show_video', 'motion_show_template_recommendations'] as const;
-const tool = { tool_name: mcpToolNames, ...toolDimensions, call_id: 'uuid', operation_id: 'uuid', accepted: 'boolean' } as const;
+const tool = { tool_name: mcpToolNames, ...toolDimensions, call_id: 'uuid', operation_id: 'uuid', accepted: 'boolean', caller_surface: mcpCallerSurfaces } as const;
 export const webMcpToolNames = ['openmotion_capability_discover', 'openmotion_capability_run', 'openmotion_job_manage', 'openmotion_asset_manage',
   'openmotion_assets_use', 'openmotion_assets', 'openmotion_media_use', 'openmotion_list_templates', 'openmotion_get_template', 'openmotion_list_skills', 'openmotion_get_skill',
   'openmotion_create_project', 'openmotion_open_preview', 'openmotion_import_assets', 'openmotion_get_project',
@@ -156,6 +160,8 @@ export const entitlementHookIds = [
   'balance_gate_topup', 'concurrency_gate_upgrade',
   'game_publish_panel_signin', 'game_publish_unlisted_upgrade',
   'game_publish_failed_signin', 'game_publish_post_signin', 'game_publish_telegram_signin',
+  // OpenGame Black Friday modal A/B arms (studio/src/motion/magi2LaunchModalConfig.ts).
+  'bf_modal_image', 'bf_modal_discount',
 ] as const;
 export type EntitlementHookId = (typeof entitlementHookIds)[number];
 // `destination`: whether an upgrade click opened the console plans dialog or the website Pricing page.
@@ -204,8 +210,8 @@ export const omEvents = {
     required: ['tool_name', 'transport', 'call_id', 'outcome', 'duration_ms'] },
   webmcp_registration_result: { producers: ['studio'], fields: { ...webMcp, outcome: ['success', 'failure', 'cancelled'], duration_ms: 'integer' },
     required: ['tool_name', 'transport', 'outcome', 'duration_ms'] },
-  mcp_tool_started: { producers: ['mcp'], fields: { ...tool, game_id: game.game_id }, required: ['tool_name', 'call_id', 'accepted'] },
-  mcp_tool_finished: { producers: ['mcp'], fields: { ...tool, game_id: game.game_id, game_status: game.game_status, outcome, duration_ms: 'integer', ...toolFailureDimensions, replayed: 'boolean' },
+  mcp_tool_started: { producers: ['mcp', 'worker'], fields: { ...tool, game_id: game.game_id }, required: ['tool_name', 'call_id', 'accepted'] },
+  mcp_tool_finished: { producers: ['mcp', 'worker'], fields: { ...tool, game_id: game.game_id, game_status: game.game_status, outcome, duration_ms: 'integer', ...toolFailureDimensions, replayed: 'boolean' },
     required: ['tool_name', 'call_id', 'accepted', 'outcome', 'duration_ms'] },
   project_create_result: { producers: ['mcp'], fields: { ...business, creation_route: ['natural_language', 'template', 'reference_video', 'existing_project'], effect_status: ['applied', 'not_applied', 'unknown'], template_id: 'slug', reference_video_id: 'slug' }, required: ['outcome'] },
   project_open_result: { producers: ['mcp'], fields: { ...business, opened_by_host_status: ['unknown', 'opened', 'not_opened'] }, required: ['outcome'] },
@@ -300,7 +306,14 @@ export const omEvents = {
     permission_mode: ['on-request', 'auto'], intent: superAgentIntents,
     outcome: ['completed', 'failed', 'cancelled'], duration_ms: 'integer',
     tool_call_count: 'integer', approval_count: 'integer', artifact_count: 'integer', changed_file_count: 'integer',
-    input_tokens: 'integer', output_tokens: 'integer', error_code: superAgentErrorCodes,
+    turn_artifact_count: 'integer', game_ready_after_turn: 'boolean',
+    turn_index: 'integer', is_resume: 'boolean', resumed_from_stale: 'boolean',
+    input_tokens: 'integer', output_tokens: 'integer',
+    error_code: superAgentErrorCodes,
+    error_domain: superAgentErrorDomains,
+    error_detail: superAgentErrorDetails,
+    failed_stage: superAgentFailedStages,
+    thread_lock_recovered: 'boolean',
   }, required: ['runtime_kind', 'engine', 'permission_mode', 'outcome', 'duration_ms', 'tool_call_count', 'approval_count', 'artifact_count'] },
   super_agent_approval_result: { producers: ['worker'], fields: {
     runtime_kind: superAgentRuntimeKinds, approval_kind: superAgentApprovalKinds,

@@ -91,7 +91,7 @@ export async function prepareInstallationFlow(options) {
     let configuration;
     try { configuration = JSON.parse(await readFile(path.join(options.appRoot, '.mcp.json'), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const server = configuration?.mcpServers?.openmotion;
+    const server = configuration?.mcpServers?.opendesign ?? configuration?.mcpServers?.openmotion;
     const declared = server?.env?.MOTION_DATA_DIR;
     if (declared !== undefined && declared !== '') {
       const expand = value => {

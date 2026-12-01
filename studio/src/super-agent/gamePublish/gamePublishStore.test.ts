@@ -7,7 +7,12 @@ vi.mock('../../components/webPublishClient', () => {
   class WebPublishApiError extends Error {
     constructor(readonly code: string, message: string, readonly status: number) { super(message); }
   }
-  return { WebPublishApiError, webPublishClient: { publish: (...args: unknown[]) => publish(...args) } };
+  return {
+    WebPublishApiError,
+    webPublishClient: {
+      publish: (...args: unknown[]) => publish(...args),
+    },
+  };
 });
 
 const wx = {
@@ -460,12 +465,39 @@ describe('gamePublishStore', () => {
     expect(payload.hiddenInstructions).toContain('install the official @taptap/cli automatically');
     expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 1 (portrait)');
     expect(payload.hiddenInstructions).toContain('never submit for review');
+    // Portrait game: the playtest cannot shoot portrait screenshots, so the Agent asks the user for them.
+    expect(payload.hiddenInstructions).toContain('ask the user to take 3 portrait screenshots');
+    expect(payload.hiddenInstructions).toContain('designed store screenshots with a short selling-point caption');
+    expect(payload.hiddenInstructions).toContain('covers at least 50% of every screenshot');
+    expect(payload.hiddenInstructions).toContain('their own Agent (local Codex image generation');
+    expect(payload.hiddenInstructions).toContain("overrides the media Skill's rule of choosing the provider yourself");
+    expect(payload.hiddenInstructions).toContain('needs OpenDesign Plus');
 
     expect(payload.hiddenInstructions).toContain('answers 413');
 
     // Choosing TapTap again hands off again, so a send that failed can be retried from the card.
     gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
     expect(handoff).toHaveBeenCalledTimes(2);
+    await settle();
+  });
+
+  it('has the Agent shoot landscape TapTap screenshots itself with one playtest', async () => {
+    gamePublishActions.open({ ...input, orientation: 'landscape' });
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    const payload = handoff.mock.calls[0][0] as { hiddenInstructions: string };
+    expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: 0 (landscape)');
+    expect(payload.hiddenInstructions).toContain('one openmotion_game_playtest whose script captures 3 clearly different moments');
+    expect(payload.hiddenInstructions).not.toContain('ask the user to take 3 portrait screenshots');
+    await settle();
+  });
+
+  it('offers both screenshot paths when the TapTap game orientation is unknown', async () => {
+    gamePublishActions.open(input);
+    gamePublishActions.choose(input.artifactId, 'taptap', { signedIn: false });
+    const payload = handoff.mock.calls[0][0] as { hiddenInstructions: string };
+    expect(payload.hiddenInstructions).toContain('Screen orientation for the upload: unknown');
+    expect(payload.hiddenInstructions).toContain('check the orientation first; landscape: one openmotion_game_playtest whose script captures 3 clearly different moments');
+    expect(payload.hiddenInstructions).toContain('portrait: the playtest only shoots landscape 1280 × 720, so ask the user to take 3 portrait screenshots');
     await settle();
   });
 

@@ -1,4 +1,5 @@
 /** Shared local Game Studio service. HTTP and MCP operate on the same projects. */
+import { syncPrismGameTemplates } from './shared/prism-game-templates.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile, rename, rm, lstat, realpath, copyFile, access, rmdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -15,6 +16,7 @@ import type { Page, Browser, ElementHandle, KeyInput } from 'puppeteer-core';
 import { assetHttp } from './gateway/asset-http.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
+import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
 import { WorkspaceStore } from './workspace.ts';
 import { ensureRuntime, execute, pluginRoot, HYPERFRAMES_VERSION } from './hyperframes.ts';
 import { verificationBinaries } from './scripts/verify-export.ts';
@@ -25,7 +27,9 @@ import { HostedGameTemplates, type HostedTemplateLoadStatus } from './shared/hos
 import { lfsPointer } from './shared/repository-template-catalog.ts';
 import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
-import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameHandoff, type GameRemixOptions, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { isGameCatalogListId } from './shared/game-tools.ts';
+import { lookupCommunityShowcaseDetail } from './shared/community-games.ts';
 
 const templatesRoot = fileURLToPath(new URL('./templates/games/', import.meta.url));
 const kitsRoot = fileURLToPath(new URL('./templates/game-kits/', import.meta.url));
@@ -452,12 +456,14 @@ function templateOverrideSummary(
   }
   return changes;
 }
+/** In-place edit steps for a playable template copy: keep it playable, change only what the request needs and verify once. */
+export function remixCopyEditSteps(gameId: string): string {
+  return `The copy is already playable and open for the user, so keep it playable while you work: do NOT set its status to "building" and do NOT rewrite the game from scratch. Inspect only what the request touches with openmotion_game_get(id="${gameId}") and openmotion_game_read_file(id="${gameId}", path=...), then make the smallest in-place edits with openmotion_game_write_files. Read openmotion://workflow/game/start (or a specific section) only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once: openmotion_game_validate, then a single openmotion_game_playtest (plus openmotion_game_simulate only when logic.js changed and the game has a deterministic logic.js module, i.e. hasLogicModule=true). Recapture the cover with openmotion_game_capture_cover only when the change alters what the cover shows, and call openmotion_game_update_meta only when the title or controls changed.`;
+}
 function instruction(game: GameCard, brief: GameBrief, remix = false, templateContext?: TemplateInstructionContext) {
   const summary = [brief.style && `${brief.style} style`, brief.genre && gameGenreLabels[brief.genre].toLowerCase(), brief.setting && `${brief.setting} setting`].filter(Boolean).join(', ');
   const prompt = formatGameBriefPrompt(brief.prompt, { orientation: brief.orientation, playableAd: brief.playableAd });
-  const assetInstructions = brief.playableAd
-    ? `Follow the playable-ad recipe in references/game-playable-ad.md. ${gameAssetInstructions}`
-    : gameAssetInstructions;
+  const assetInstructions = gameAssetInstructions;
   if (remix && templateContext?.readyBuiltInTemplate) {
     const overrides = templateContext.templateOverrides ?? [];
     const overrideLine = overrides.length > 0
@@ -467,11 +473,11 @@ function instruction(game: GameCard, brief: GameBrief, remix = false, templateCo
       `This workspace game ${game.id} is a remix game copied from a complete, playable built-in template (code, assets, cover, controls, and metadata are already in place). Brief: ${summary ? summary + '. ' : ''}${prompt}${overrideLine}`,
       `First, infer from the user's message in this turn, any parameter overrides, and any attached resources whether the user asks for ANY custom modifications to this game (gameplay, mechanics, rules, theme, visuals/art, audio, language/UI copy, difficulty, layout/orientation, genre/style/setting, or new features).`,
       `- If NO custom modifications are requested (e.g. empty message, unchanged game description, or generic requests like "build/make/remix this game" as-is, with no parameter overrides and no custom assets to integrate): deliver immediately with zero rebuild. Do NOT read openmotion://workflow/game/start or skill docs, do NOT edit files (openmotion_game_write_files), and do NOT run openmotion_game_validate, openmotion_game_playtest, openmotion_game_simulate, or openmotion_game_capture_cover. Call openmotion_game_set_status(id="${game.id}", status="ready") and openmotion_present_artifact(kind="game-project", projectId="${game.id}") silently right away without a pre-tool "opening preview" filler message (only call openmotion_game_get(id="${game.id}") first if you still need the game's controls or details to describe it).`,
-      `- If custom modifications ARE requested: read openmotion://workflow/game/start, inspect the copied project with openmotion_game_get(id="${game.id}") and openmotion_game_read_file(id="${game.id}", path=...), and modify the existing project files in place rather than rewriting from scratch. Build a single-player game. Ask for local-market publication consent only when missing. ${assetInstructions} Follow the skill workflow: openmotion_game_set_status("building"), update files via openmotion_game_write_files, verify via openmotion_game_validate and openmotion_game_playtest (only call openmotion_game_simulate when the game has a deterministic logic.js module, i.e. hasLogicModule=true), refresh cover/metadata with openmotion_game_capture_cover and openmotion_game_update_meta when visuals or title/controls changed, then set ready (and openmotion_game_publish only when authorized), and present via openmotion_present_artifact(kind="game-project", projectId="${game.id}"). Never operate the user's visible browser or desktop.`,
+      `- If custom modifications ARE requested: ${remixCopyEditSteps(game.id)} Build a single-player game. ${assetInstructions} Then set ready (and call openmotion_game_publish only when the user explicitly asks to publish), and present via openmotion_present_artifact(kind="game-project", projectId="${game.id}"). Never operate the user's visible browser or desktop.`,
       `- User-facing voice (applies to BOTH paths above): whether delivered as-is or customized in place, always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize the gameplay highlights, any customized features, and real controls, invite them to play, and offer follow-up tweaks. Never open with passive "opened the preview" / "updated the existing game" wording, never mention templates, copying source files, reusing existing project files, internal skills/tools, or skipping build/test steps, and never fabricate checks you did not run.`,
     ].join('\n');
   }
-  return `Use the openmotion-game Skill to ${remix ? 'remix' : 'build'} game ${game.id} in this workspace. Read openmotion://workflow/game/start and openmotion_game_get(id=${game.id}). Brief: ${summary ? summary + '. ' : ''}${prompt}\nBuild a single-player game. Ask for local-market publication consent only when missing. ${assetInstructions} Follow the skill workflow: openmotion_game_set_status("building"), author files via openmotion_game_write_files, verify via openmotion_game_validate and openmotion_game_playtest (only call openmotion_game_simulate when the game has a deterministic logic.js module, i.e. hasLogicModule=true), capture a game-only cover with openmotion_game_capture_cover, update metadata via openmotion_game_update_meta, then set ready (and openmotion_game_publish only when authorized). Never operate the user's visible browser or desktop.`;
+  return `Use the openmotion-game Skill to ${remix ? 'remix' : 'build'} game ${game.id} in this workspace. Read openmotion://workflow/game/start and openmotion_game_get(id=${game.id}). Brief: ${summary ? summary + '. ' : ''}${prompt}\nBuild a single-player game. ${assetInstructions} Follow the skill workflow: openmotion_game_set_status("building"), author files via openmotion_game_write_files, verify via openmotion_game_validate and openmotion_game_playtest (only call openmotion_game_simulate when the game has a deterministic logic.js module, i.e. hasLogicModule=true), capture a game-only cover with openmotion_game_capture_cover, update metadata via openmotion_game_update_meta, then set ready (and call openmotion_game_publish only when the user explicitly asks to publish). Never operate the user's visible browser or desktop.`;
 }
 export const starterLogic = `export const meta = { minPlayers: 1, maxPlayers: 4, tickRate: 20, serverTick: true };
 export function setup(ctx, players) { return { scores: Object.fromEntries(players.map(id => [id, 0])) }; }
@@ -1028,7 +1034,7 @@ export async function startGameBrowserPage(
 }
 
 type StoredGame = GameCard & { rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean };
-type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n'>;
+type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'>;
 type Viewer = { plays: number; reaction: -1 | 0 | 1; favorite: boolean };
 
 function syncLocalizedTitles(game: StoredGame) {
@@ -1143,14 +1149,36 @@ export class GameProjects {
   runtimeRoot: string = pluginRoot;
   private pending: Promise<unknown> = Promise.resolve();
   private readonly hosted: HostedGameTemplates;
+  private readonly prismEnvironment?: string;
+  private prismRefresh?: Promise<string>;
+  private prismIssues: GameCatalogIssue[] = [];
+  private prismRefreshAt = 0;
   private readonly prewarmQueue: string[] = [];
   private readonly prewarmQueued = new Set<string>();
   private readonly prewarmActive = new Set<string>();
   private readonly prewarmDone = new Set<string>();
   private foregroundActiveCount = 0;
-  constructor(workspace: string, templates = templatesRoot, kits = kitsRoot) {
+  constructor(workspace: string, templates = process.env.OPENGAME_PRISM_TEMPLATE_DIR || templatesRoot, kits = kitsRoot) {
     this.root = path.resolve(workspace, 'games'); this.templates = templates; this.kits = kits;
-    this.hosted = new HostedGameTemplates(path.join(templates, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'));
+    this.prismEnvironment = templates === templatesRoot ? process.env.OPENGAME_PRISM_ENV : undefined;
+    const indexRoot = this.prismEnvironment ? path.join(this.root, '.prism', 'games') : templates;
+    this.hosted = new HostedGameTemplates(path.join(indexRoot, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'), { usePrismBundleIndex: !this.prismEnvironment });
+  }
+  private templateDirectory(): Promise<string> {
+    if (!this.prismEnvironment) return Promise.resolve(this.templates);
+    if (!this.prismRefresh || Date.now() >= this.prismRefreshAt) {
+      this.prismRefreshAt = Infinity;
+      this.prismRefresh = syncPrismGameTemplates(this.prismEnvironment, path.join(this.root, '.prism'))
+        .then(release => {
+          this.prismRefreshAt = Date.now() + (release.issues.length ? 5_000 : 60_000);
+          this.prismIssues = release.issues;
+          return release.templates;
+        }, error => {
+          this.prismRefreshAt = Date.now() + 5_000;
+          throw error;
+        });
+    }
+    return this.prismRefresh;
   }
   private async runForegroundTemplateDownload<T>(task: () => Promise<T>): Promise<T> {
     this.foregroundActiveCount += 1;
@@ -1168,7 +1196,7 @@ export class GameProjects {
     const card = await this.locateCard(id);
     if (card.source !== 'template') {
       return {
-        id,
+        id: card.resolvedId,
         phase: 'cached',
         downloadedBytes: 0,
         totalBytes: 0,
@@ -1177,13 +1205,13 @@ export class GameProjects {
         cached: true,
       };
     }
-    return this.hosted.getStatus(id);
+    return this.hosted.getStatus(card.resolvedId);
   }
   /** Abort and clear any active or failed bundle download so the next request starts fresh. */
   async resetLoad(id: string): Promise<boolean> {
     const card = await this.locateCard(id);
     if (card.source !== 'template') return false;
-    return this.hosted.resetDownload(id);
+    return this.hosted.resetDownload(card.resolvedId);
   }
   /** Queue a template id for bounded non-blocking background materialization. */
   prewarm(id: string): void {
@@ -1233,40 +1261,60 @@ export class GameProjects {
   }
   private async locateCard(id: string, mineOnly = false) {
     idPart(id);
-    for (const [root, source] of [[this.root, 'mine'], [this.templates, 'template']] as const) {
-      if (source === 'template' && (mineOnly || !isListedGameTemplate(id))) continue;
-      const dir = path.join(root, id);
-      try { await safeFile(dir, 'game.json'); return { dir, source }; }
-      catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+    const lower = id.toLowerCase();
+    const templateCandidates = lower !== id ? [lower, id] : [id];
+    for (const source of ['mine', 'template'] as const) {
+      if (source === 'template' && mineOnly) continue;
+      const root = source === 'mine' ? this.root : await this.templateDirectory();
+      for (const candidate of source === 'template' ? templateCandidates : [id]) {
+        if (source === 'template' && !isListedGameTemplate(candidate)) continue;
+        const dir = path.join(root, candidate);
+        try { await safeFile(dir, 'game.json'); return { dir, source, resolvedId: candidate }; }
+        catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+      }
     }
     throw new GameError('Game not found', 404, 'GAME_NOT_FOUND', false);
   }
   async locate(id: string, mineOnly = false) {
     const card = await this.locateCard(id, mineOnly);
-    return card.source === 'template' ? { ...card, dir: await this.hosted.directory(id, card.dir) } : card;
+    return card.source === 'template' ? { ...card, dir: await this.hosted.directory(card.resolvedId, card.dir) } : card;
   }
   async get(id: string): Promise<GameCard> {
     await this.ensureStorage();
-    const { dir, source } = await this.locateCard(id);
-    const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+    const { dir, source, resolvedId } = await this.locateCard(id);
+    const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, shareStats: _storedShareStats, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+    // Prism uses a lowercase region tag; Studio uses the canonical spelling.
+    if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
-    const viewer = (Object.hasOwn(state, id) ? state[id] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
-    const trailer=await this.readTrailer(id);
-    return { ...stored, ...(trailer?{trailer}:{}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${id}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id, source, playUrl: `/api/games/${id}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
+    const viewer = (Object.hasOwn(state, resolvedId) ? state[resolvedId] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
+    const trailer=await this.readTrailer(resolvedId);
+    const shareStats = source === 'mine' ? await readCachedWebPublishShareStats(path.dirname(this.root), 'game', resolvedId) : undefined;
+    return { ...stored, ...(trailer?{trailer}:{}), ...(shareStats ? { shareStats } : {}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${resolvedId}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id: resolvedId, source, playUrl: `/api/games/${resolvedId}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
   }
   async catalog(): Promise<GameCatalog> {
     const games: GameCard[] = [], issues: GameCatalogIssue[] = [];
-    for (const root of [this.templates, this.root]) {
+    let templates: string | undefined;
+    try {
+      templates = await this.templateDirectory();
+      issues.push(...this.prismIssues);
+    } catch (error) {
+      issues.push({ id: 'templates', message: (error as Error).message });
+    }
+    for (const root of [templates, this.root]) {
+      if (!root) continue;
       const entries = await readdir(root, { withFileTypes: true }).catch(e => { if (e.code === 'ENOENT') return []; throw e; });
       // One unreadable folder (an interrupted create, a malformed game.json) is reported, not allowed to hide every other game.
       for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith('.')) {
-        if (root === this.templates && !isListedGameTemplate(entry.name)) continue;
+        if (root === templates && !isListedGameTemplate(entry.name)) continue;
         try { games.push(await this.get(entry.name)); }
         catch (error) { issues.push({ id: entry.name, message: (error as Error).message }); }
       }
     }
     games.sort(compareGameCatalogOrder);
-    return issues.length ? { games, issues } : { games };
+    const catalog: GameCatalog = { games };
+    if (issues.length) catalog.issues = issues;
+    if (this.prismEnvironment) catalog.templateSource = 'prism';
+    return catalog;
   }
   /** Run a project-creating step; a failure removes the partly written folder so it never becomes an orphan. */
   private async populate<T>(dir: string, run: () => Promise<T>): Promise<T> {
@@ -1306,7 +1354,7 @@ export class GameProjects {
   }); }
   private async save(id: string, game: StoredGame) {
     idPart(id);
-    const { reaction: _reaction, favorite: _favorite, trailer:_trailer, ...stored } = game;
+    const { reaction: _reaction, favorite: _favorite, trailer:_trailer, shareStats: _shareStats, ...stored } = game;
     await saveJson(await safeFile(path.join(this.root, id), 'game.json', true), { ...stored, id });
   }
   private async builtInTemplateOrigin(id: string | null | undefined): Promise<StoredGame | null> {
@@ -1372,13 +1420,13 @@ export class GameProjects {
     return { gameId: id, status: game.status, agentInstruction: instruction(game, brief, Boolean(stored.remixOf), templateContext) };
   }
   async interact(id: string, kind: 'play'|'reaction'|'favorite', value?: unknown) { return this.mutate(async () => {
-    await this.get(id);
+    const game = await this.get(id);
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
-    const viewer = (Object.hasOwn(state, id) ? state[id] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
+    const viewer = (Object.hasOwn(state, game.id) ? state[game.id] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
     if (kind === 'play') viewer.plays++;
     if (kind === 'reaction') { if (value !== -1 && value !== 0 && value !== 1) throw new GameError('reaction must be -1, 0 or 1'); viewer.reaction = value; }
     if (kind === 'favorite') { if (typeof value !== 'boolean') throw new GameError('favorite must be boolean'); viewer.favorite = value; }
-    state[id] = viewer; await saveJson(path.join(this.root, '.state.json'), state); return this.get(id);
+    state[game.id] = viewer; await saveJson(path.join(this.root, '.state.json'), state); return this.get(game.id);
   }); }
   async delete(id: string) { return this.mutate(async () => {
     const { dir } = await this.locate(id, true); await rm(dir, { recursive: true });
@@ -1438,12 +1486,38 @@ export class GameProjects {
     };
   }
   async detail(id: string) {
-    const game = await this.get(id);
-    const { dir } = await this.locate(id);
+    let card: { dir: string; source: 'mine' | 'template'; resolvedId: string };
+    try {
+      card = await this.locateCard(id);
+    } catch (error) {
+      if (error instanceof GameError && error.code === 'GAME_NOT_FOUND') {
+        const communityDetail = lookupCommunityShowcaseDetail(id);
+        if (communityDetail) return communityDetail;
+      }
+      throw error;
+    }
+    const game = await this.get(card.resolvedId);
+    let dir = card.dir;
+    let bundleReady = true;
+    let bundleError: string | undefined;
+    if (card.source === 'template') {
+      try {
+        dir = await this.hosted.directory(card.resolvedId, card.dir);
+      } catch (error) {
+        // Keep read-only inspection working when a hosted template bundle cannot be downloaded right now.
+        bundleReady = false;
+        bundleError = error instanceof Error ? error.message : String(error);
+      }
+    }
     const files = await inventory(dir);
     const hasLogicFile = files.some(file => file.path === 'logic.js');
-    const hasLogicModule = hasLogicFile ? (await this.inspectLogicModule(id, dir, game)).hasLogicModule : false;
-    return { ...game, hasLogicModule, files };
+    const hasLogicModule = hasLogicFile ? (await this.inspectLogicModule(card.resolvedId, dir, game)).hasLogicModule : false;
+    return {
+      ...game,
+      hasLogicModule,
+      files,
+      ...(!bundleReady ? { bundleReady: false, bundleError } : {}),
+    };
   }
   async exportZip(id: string): Promise<{ filename: string; data: Buffer }> {
     const offlineServeScript = `import http from 'node:http';
@@ -1642,7 +1716,8 @@ server.listen(port, '127.0.0.1', () => {
   }
   async updateMeta(id: string, patch: GameMetaPatch) { return this.mutate(async () => {
     const { dir } = await this.locate(id, true);
-    if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(key => !['title','description','controls','cover','i18n'].includes(key))) throw new GameError('Invalid metadata fields');
+    const allowedKeys = ['title','description','controls','cover','i18n','genre','style','setting','orientation','playableAd'];
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(key => !allowedKeys.includes(key))) throw new GameError('Invalid metadata fields');
     const text = (key: string, value: unknown) => {
       const limit = key === 'title' ? 200 : key === 'controls' ? 4000 : 20000;
       if (typeof value !== 'string' || !value.trim() || value.length > limit) throw new GameError(`Invalid metadata ${key} (1–${limit} characters)`);
@@ -1650,6 +1725,26 @@ server.listen(port, '127.0.0.1', () => {
     };
     const changes: GameMetaPatch = {};
     for (const key of ['title','description','controls'] as const) if (Object.hasOwn(patch,key)) changes[key] = text(key,patch[key]);
+    if (Object.hasOwn(patch, 'genre')) {
+      if (typeof patch.genre !== 'string' || !(gameGenres as readonly string[]).includes(patch.genre)) throw new GameError('Invalid metadata genre');
+      changes.genre = patch.genre as GameGenre;
+    }
+    if (Object.hasOwn(patch, 'style')) {
+      if (patch.style !== null && (typeof patch.style !== 'string' || !(gameStyles as readonly string[]).includes(patch.style))) throw new GameError('Invalid metadata style');
+      changes.style = patch.style as GameStyle | null;
+    }
+    if (Object.hasOwn(patch, 'setting')) {
+      if (patch.setting !== null && (typeof patch.setting !== 'string' || !(gameSettings as readonly string[]).includes(patch.setting))) throw new GameError('Invalid metadata setting');
+      changes.setting = patch.setting as GameSetting | null;
+    }
+    if (Object.hasOwn(patch, 'orientation')) {
+      if (patch.orientation !== 'landscape' && patch.orientation !== 'portrait') throw new GameError('Invalid metadata orientation');
+      changes.orientation = patch.orientation;
+    }
+    if (Object.hasOwn(patch, 'playableAd')) {
+      if (typeof patch.playableAd !== 'boolean') throw new GameError('Invalid metadata playableAd');
+      changes.playableAd = patch.playableAd;
+    }
     if (Object.hasOwn(patch,'cover')) {
       const cover = cleanGamePath(patch.cover);
       if (/[?#]/.test(cover) || !/\.(?:png|jpe?g|webp|avif|gif|svg|ico)$/i.test(cover)) throw new GameError('cover must be a project-relative image path');
@@ -1668,6 +1763,16 @@ server.listen(port, '127.0.0.1', () => {
       }
     }
     const game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
+    const nextOrientation = changes.orientation ?? game.orientation ?? 'landscape';
+    if (Object.hasOwn(changes, 'playableAd') && changes.playableAd === true) {
+      if (game.multiplayer || nextOrientation !== 'portrait') {
+        throw new GameError('playableAd requires a single-player portrait game');
+      }
+    } else if (changes.orientation === 'landscape' && !Object.hasOwn(changes, 'playableAd')) {
+      changes.playableAd = false;
+    }
+    const prePatchPrompt = game.rawPrompt ?? game.description;
+    const formatChanged = Object.hasOwn(changes, 'orientation') || Object.hasOwn(changes, 'playableAd');
     game.rawPrompt ??= game.description;
     // Merge locale fields so updating Chinese controls does not erase other translations.
     if (changes.i18n) {
@@ -1677,6 +1782,12 @@ server.listen(port, '127.0.0.1', () => {
     }
     if (game.titleCustomized) delete changes.title;
     Object.assign(game,changes);
+    if (formatChanged) {
+      game.rawPrompt = formatGameBriefPrompt(stripGameBriefPromptSuffixes(prePatchPrompt), {
+        orientation: game.orientation,
+        playableAd: game.playableAd,
+      });
+    }
     if (game.titleCustomized) syncLocalizedTitles(game);
     game.updatedAt = new Date().toISOString();
     await this.save(id, game); return this.get(id);
@@ -1808,9 +1919,9 @@ server.listen(port, '127.0.0.1', () => {
   }
   private async trailerStorage(id:string,create=false) {
     const located=await this.locateCard(id),workspace=path.dirname(this.root);
-    const root=located.source==='mine'?located.dir:path.join(workspace,'game-trailers',id);
+    const root=located.source==='mine'?located.dir:path.join(workspace,'game-trailers',located.resolvedId);
     if(create){
-      await safeFile(located.source==='mine'?root:workspace,located.source==='mine'?'trailer/job.json':`game-trailers/${id}/trailer/job.json`,true);
+      await safeFile(located.source==='mine'?root:workspace,located.source==='mine'?'trailer/job.json':`game-trailers/${located.resolvedId}/trailer/job.json`,true);
       await mkdir(path.join(root,'trailer'),{recursive:true});
     }
     return root;
@@ -2262,9 +2373,9 @@ server.listen(port, '127.0.0.1', () => {
     if (relative.toLowerCase() === 'game.json' || relative.toLowerCase()==='trailer/job.json' || isPublishRecord(relative)) throw new GameError('Private game metadata', 404);
     const card = await this.locateCard(id);
     const cachedTemplateDir = card.source === 'template' ? this.hosted.cachedDirectory(card.dir) : undefined;
-    const root = relative.startsWith('trailer/') ? await this.trailerStorage(id)
+    const root = relative.startsWith('trailer/') ? await this.trailerStorage(card.resolvedId)
       : card.source === 'template' && relative === 'index.html'
-        ? await this.runForegroundTemplateDownload(() => this.hosted.directory(id, card.dir))
+        ? await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir))
         : cachedTemplateDir ?? card.dir;
     let file: string;
     try { file = await safeFile(root, relative); }
@@ -2281,15 +2392,15 @@ server.listen(port, '127.0.0.1', () => {
         this.hosted.invalidateCachedDirectory(card.dir);
       }
       file = await safeFile(
-        await this.runForegroundTemplateDownload(() => this.hosted.directory(id, card.dir)),
+        await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir)),
         relative,
       );
     }
     let data = await readFile(file);
     if (card.source === 'template' && root === card.dir && lfsPointer(data)) {
-      const directory = await this.runForegroundTemplateDownload(() => this.hosted.directory(id, card.dir));
+      const directory = await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir));
       data = await readFile(await safeFile(directory, relative));
-      if (lfsPointer(data)) throw new GameError(`Missing Git LFS data for ${id}/${relative}`, 503);
+      if (lfsPointer(data)) throw new GameError(`Missing Git LFS data for ${card.resolvedId}/${relative}`, 503);
     }
     return { data, mime: mime[path.extname(file).toLowerCase()] ?? 'application/octet-stream' };
   }
@@ -2374,7 +2485,10 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
   const service = gameProjectsFor(workspace, runtimeRoot);
   switch (name.replace(/^(?:openmotion|motion)_game_/,'')) {
     case 'create': return createSinglePlayerGame(service, args?.brief ?? args);
-    case 'get': return service.detail(args.id);
+    case 'get': {
+      const targetId = typeof args?.id === 'string' ? args.id.trim() : '';
+      return isGameCatalogListId(targetId) ? service.catalog() : service.detail(targetId);
+    }
     case 'read_file': return service.read(args.id,args.path);
     case 'write_files':
       assertSinglePlayerAuthoring((await service.get(args.id)).multiplayer);

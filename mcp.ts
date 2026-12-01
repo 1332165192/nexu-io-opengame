@@ -23,7 +23,7 @@ import { extractCodexThreadMeta, flushCodexSessionTracking, isCompletedExportToo
 import { extractHostSessionMeta, flushHostSessionTracking, recordHostSessionActivity, syncActiveHostSessions } from './shared/host-session-tracking.ts';
 import { uuid } from './tracking/core.ts';
 import { mcpToolNames } from './tracking/events.ts';
-import { gameResultStatusIsLifecycle, gameToolFields, toolFailureFields, toolInputFields, toolResultFields } from './tracking/tool-fields.ts';
+import { gameToolFields, normalizeMcpCallerSurface, toolFailureFields, toolFinishedFields, toolInputFields, type McpCallerSurface } from './tracking/tool-fields.ts';
 import { identifyHost, unknownHost } from './tracking/host.ts';
 import type { HostContext } from './tracking/host.ts';
 import { templateCatalogFor } from './prism-templates.ts';
@@ -31,6 +31,20 @@ import { templateConfig } from './shared/template-config.ts';
 import { createMcpClientState, negotiateTemplatePresentation, showTemplateRecommendations, templatePresentationName, templatePresentationUriPrefix } from './shared/mcp-template-recommendations.ts';
 import type { McpClientState } from './shared/mcp-template-recommendations.ts';
 import { gameToolAnnotations } from './shared/game-tools.ts';
+import {
+  OPENDESIGN_KERNEL_TOOLS,
+  OPENDESIGN_TEMPLATE_APP_NAME,
+  getKernelTool,
+  isAutomationEnabled,
+  isKernelToolName,
+  isKernelV2Enabled,
+  kernelInstructions,
+  kernelToolAnnotations,
+  opendesignAutomationTool,
+  opendesignShowVideoTool,
+  resolveKernelEnvelope,
+} from './shared/opendesign-kernel-tools.ts';
+import { applyProtocolEnvelope, normalizePlayableUrls } from './shared/protocol-envelope.ts';
 import { hasMcpEnvelope, loadModernMcpSdk, type ModernMcpSdk } from './shared/mcp-modern.ts';
 import { resolvePublicOrigin } from './gateway/agent-runtimes.ts';
 import { compactRuntimeUpdateNotice, maybeAutoUpdateBeforeCreation, shouldAutoUpdateForToolCall, type RuntimeUpdateNotice, type SourceUpdateApplyResult, type SourceUpdateCheckResult } from './shared/source-update.ts';
@@ -64,12 +78,26 @@ const serverIcons = (['light', 'dark'] as const).map(theme => ({
 
 export type McpRpcOptions = {
   transport?: 'stdio' | 'http';
+  callerSurface?: McpCallerSurface;
   previewOrigin?: string;
   stateless?: boolean;
+  kernelMode?: 'legacy' | 'v2';
   authorizeToolCall?: (tool: { name: string; annotations?: { readOnlyHint?: boolean } }, args: unknown) => void;
   callPhase1?: (payload: { name: string; arguments: any; trackingHost: HostContext; trackingContext?: string; channel?: 'mcp_stdio' | 'mcp_http' }) => Promise<any>;
   autoUpdate?: (context: { repoRoot: string; dataDirectory: string; restartBackend: boolean }) => Promise<SourceUpdateCheckResult | SourceUpdateApplyResult>;
 };
+
+function resolveCallerSurface(message: any, options?: McpRpcOptions): McpCallerSurface {
+  return normalizeMcpCallerSurface(options?.callerSurface)
+    ?? normalizeMcpCallerSurface(message?.params?._meta?.['opengame/callerSurface'] ?? message?.params?._meta?.['openmotion/callerSurface'])
+    ?? normalizeMcpCallerSurface(process.env.OPENGAME_CALLER_SURFACE ?? process.env.OPENMOTION_CALLER_SURFACE)
+    ?? 'external_mcp';
+}
+
+function resolvedKernelMode(options?: McpRpcOptions): 'legacy' | 'v2' {
+  if (options?.kernelMode) return options.kernelMode;
+  return isKernelV2Enabled() ? 'v2' : 'legacy';
+}
 
 export async function rpc(message: any, store = new WorkspaceStore(), registry = releaseRegistry, connection?: { selection: Selection }, clientState?: McpClientState, options?: McpRpcOptions) {
   if (message?.jsonrpc === '2.0' && message.id !== undefined && message.method === 'initialize') {
@@ -123,7 +151,7 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
   if (definition) {
     try { validateInput(definition.inputSchema, args ?? {}); accepted = true; } catch { /* The invocation reports the validation failure. */ }
   }
-  const fields = { tool_name: name as typeof mcpToolNames[number], call_id: callId, accepted, ...toolInputFields(publicName, args), ...gameToolFields(name, args),
+  const fields = { tool_name: name as typeof mcpToolNames[number], call_id: callId, accepted, caller_surface: resolveCallerSurface(message, options), ...toolInputFields(publicName, args), ...gameToolFields(name, args),
     ...(typeof args?.requestId === 'string' && uuid.test(args.requestId) ? { operation_id: args.requestId } : {}) };
   if (accepted) tracking.track('mcp_tool_started', fields, undefined, undefined, host);
   const response = await invokeRpc(message, store, registry, connection, host, trackingContext, clientState, options);
@@ -163,21 +191,36 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
     value.structuredContent = visible;
     value.content = [{ type: 'text', text: JSON.stringify(visible) }];
   }
-  const lifecycleStatus = gameResultStatusIsLifecycle(name);
-  const outcome = value?.isError || !lifecycleStatus && content?.status === 'failed' ? 'failure'
-    : !lifecycleStatus && content?.status === 'partial' ? 'partial' : value ? 'success' : 'unknown';
-  const importRejected = (outcome === 'partial' || outcome === 'failure')
-    && (name === 'motion_import_assets' || name === 'motion_assets' && fields.action === 'import_to_project');
-  tracking.track('mcp_tool_finished', { ...fields, ...toolResultFields(publicName, args, content), ...(value?.isError ? {} : gameToolFields(name, args, content)), outcome, duration_ms: Math.min(86_400_000, Math.round(performance.now() - started)),
-    ...(value?.isError ? toolFailureFields(content?.error)
-      : importRejected ? { error_code: 'ASSET_IMPORT_FAILED' as const } : {}),
-    ...(typeof content?.replayed === 'boolean' ? { replayed: content.replayed } : {}) }, undefined, undefined, host);
+  tracking.track('mcp_tool_finished', {
+    ...fields,
+    ...toolFinishedFields(publicName, name, args, content, {
+      action: fields.action,
+      isError: Boolean(value?.isError),
+      hasValue: Boolean(value),
+      error: content?.error,
+    }),
+    duration_ms: Math.min(86_400_000, Math.round(performance.now() - started)),
+  }, undefined, undefined, host);
   return response;
 }
 
 const baseServerInfo = { name: 'openmotion', title: 'OpenMotion', version: VERSION };
+const opendesignServerInfo = { name: 'opendesign', title: 'OpenDesign', version: VERSION };
 const appCapability = 'io.modelcontextprotocol/ui';
 const appMimeType = 'text/html;profile=mcp-app';
+
+function serverInfoForMode(mode: 'legacy' | 'v2') {
+  return mode === 'v2' ? opendesignServerInfo : baseServerInfo;
+}
+
+function opendesignTemplateAppTool(clientState?: McpClientState) {
+  if (!clientState?.presentation) return undefined;
+  return {
+    ...clientState.presentation.tool,
+    name: OPENDESIGN_TEMPLATE_APP_NAME,
+    title: 'OpenDesign · Template Recommendations',
+  };
+}
 
 function configureClient(client: object, profile: string, capabilities: any, state?: McpClientState) {
   negotiateTemplatePresentation(state, profile, capabilities);
@@ -187,50 +230,70 @@ function configureClient(client: object, profile: string, capabilities: any, sta
 }
 
 export function modernMcpServer(sdk: ModernMcpSdk, store: WorkspaceStore, options: McpRpcOptions = {}) {
+  const mode = resolvedKernelMode(options);
   const discovery = {
-    serverInfo: { ...baseServerInfo, icons: serverIcons },
+    serverInfo: { ...serverInfoForMode(mode), icons: serverIcons },
     capabilities: { tools: {}, ...(releaseRegistry.profile === 'phase1' ? { resources: {} } : {}) },
-    ...(releaseRegistry.instructions ? { instructions: releaseRegistry.instructions } : {}),
+    ...(mode === 'v2' ? { instructions: kernelInstructions() } : releaseRegistry.instructions ? { instructions: releaseRegistry.instructions } : {}),
   };
   return sdk.createModernMcpServer(discovery, (message, capabilities) => {
     const clientState = createMcpClientState();
+    const rawName = message.params?.name;
     const needsPresentation = message.method === 'tools/list' || message.method === 'resources/list'
-      || (message.method === 'tools/call' && publicToolName(message.params?.name) === templatePresentationName)
+      || (message.method === 'tools/call' && (publicToolName(rawName) === templatePresentationName || rawName === OPENDESIGN_TEMPLATE_APP_NAME))
       || (message.method === 'resources/read' && typeof message.params?.uri === 'string'
         && message.params.uri.startsWith(templatePresentationUriPrefix));
     configureClient(clientState, releaseRegistry.profile, capabilities, needsPresentation ? clientState : undefined);
-    return rpc(message, store, releaseRegistry, { selection: {} }, clientState, { ...options, stateless: true });
+    return rpc(message, store, releaseRegistry, { selection: {} }, clientState, { ...options, kernelMode: mode, stateless: true });
   });
 }
 
 function withPlayableUrl(value: any, origin: string | undefined) {
-  if (!origin || !value || typeof value !== 'object') return value;
-  const absolute = (url: unknown) => typeof url === 'string' && /^\/(?:motion-)?api\/games\//.test(url)
-    ? new URL(url, origin).href : url;
-  const fields = (game: any) => ({
-    ...(typeof game.playUrl === 'string' ? { playUrl: absolute(game.playUrl) } : {}),
-    ...(typeof game.roomInviteUrlPattern === 'string' ? { roomInviteUrlPattern: absolute(game.roomInviteUrlPattern) } : {}),
-  });
-  return { ...value, ...fields(value), ...(value.game && typeof value.game === 'object'
-    ? { game: { ...value.game, ...fields(value.game) } } : {}) };
+  return normalizePlayableUrls(value, origin);
 }
 
 async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnType<typeof mcpRegistry>, connection?: { selection: Selection }, host: HostContext = unknownHost, trackingContext?: string, clientState?: McpClientState, options?: McpRpcOptions) {
   if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return { jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32600, message: 'Invalid request' } };
   if (message.id === undefined) return null;
   const result = (value: unknown) => ({ jsonrpc: '2.0', id: message.id, result: value });
+  const kernelMode = resolvedKernelMode(options);
+  const isV2 = registry.profile === 'phase1' && kernelMode === 'v2';
   if (message.method === 'initialize') {
     configureClient(clientState ?? connection ?? store, registry.profile, message.params?.capabilities, clientState);
     const protocolVersion = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'].includes(message.params?.protocolVersion) ? message.params.protocolVersion : '2025-11-25';
-    return result({ protocolVersion, capabilities: { tools: {}, ...(registry.profile === 'phase1' ? { resources: {} } : {}) }, serverInfo: { ...baseServerInfo, ...(protocolVersion === '2025-11-25' ? { icons: serverIcons } : {}) }, instructions: registry.instructions ?? workflowEntryGuide + ' Load only references needed by the current task and reuse already loaded documentId/contentHash. Reuse saved decisions for small edits. OpenMotion wraps Hyperframes Studio and its renderer. Only for tasks that require working in the editor or authoring a project, call openmotion_open_preview, read its pinned authoringGuide and open previewUrl with the host built-in browser before reporting it opened. Author native HTML compositions with seekable GSAP timelines, never custom shot JSON or canvas recording. Read openmotion_get_project before source edits and pass its revision as expectedRevision; inspect lint/timeline afterwards. Only when the user scope includes export/final delivery, query any applicable existing export to avoid duplicate jobs and export the inspected revision in the background, wait for completed, then call openmotion_verify_export with that job ID/revision and the brief audio policy. Separately inspect final visuals, sound and actual player playback before claiming full verification. MCP previewUrl defaults to embed=1; preserve its query and hash. Use sessionUrl or embedded=false only for the full OpenMotion workspace. Do not restart the host Agent or ask users to start a terminal server.' });
+    return result({
+      protocolVersion,
+      capabilities: { tools: {}, ...(registry.profile === 'phase1' ? { resources: {} } : {}) },
+      serverInfo: { ...serverInfoForMode(isV2 ? 'v2' : 'legacy'), ...(protocolVersion === '2025-11-25' ? { icons: serverIcons } : {}) },
+      instructions: isV2
+        ? kernelInstructions()
+        : registry.instructions ?? workflowEntryGuide + ' Load only references needed by the current task and reuse already loaded documentId/contentHash. Reuse saved decisions for small edits. OpenMotion wraps Hyperframes Studio and its renderer. Only for tasks that require working in the editor or authoring a project, call openmotion_open_preview, read its pinned authoringGuide and open previewUrl with the host built-in browser before reporting it opened. Author native HTML compositions with seekable GSAP timelines, never custom shot JSON or canvas recording. Read openmotion_get_project before source edits and pass its revision as expectedRevision; inspect lint/timeline afterwards. Only when the user scope includes export/final delivery, query any applicable existing export to avoid duplicate jobs and export the inspected revision in the background, wait for completed, then call openmotion_verify_export with that job ID/revision and the brief audio policy. Separately inspect final visuals, sound and actual player playback before claiming full verification. MCP previewUrl defaults to embed=1; preserve its query and hash. Use sessionUrl or embedded=false only for the full OpenMotion workspace. Do not restart the host Agent or ask users to start a terminal server.',
+    });
   }
+  const hasVideoApp = videoAppClients.has(clientState ?? connection ?? store);
   const effectiveRegistry = registry.profile === 'phase1'
     ? createToolRegistry(registry.tools, registry.profile, [
       ...(clientState?.presentation ? [clientState.presentation.tool] : []),
-      ...(videoAppClients.has(clientState ?? connection ?? store) ? [finalVideoTool] : []),
+      ...(hasVideoApp ? [finalVideoTool] : []),
     ]) : registry;
+  const v2Tools = isV2
+    ? [
+      ...OPENDESIGN_KERNEL_TOOLS,
+      ...(isAutomationEnabled() ? [opendesignAutomationTool] : []),
+      ...(opendesignTemplateAppTool(clientState) ? [opendesignTemplateAppTool(clientState)!] : []),
+      ...(hasVideoApp ? [opendesignShowVideoTool] : []),
+    ]
+    : null;
   if (message.method === 'ping') return result({});
-  if (registry.profile === 'phase1' && message.method === 'resources/list') return result({ resources: [...workflowResources(), { uri: inlineVideoUri, name: 'Final video playback', mimeType: 'text/html;profile=mcp-app' }, ...(clientState?.presentation ? [clientState.presentation.descriptor] : [])] });
+  if (registry.profile === 'phase1' && message.method === 'resources/list') {
+    return result({
+      resources: [
+        ...workflowResources(isV2 ? 'opendesign' : 'openmotion'),
+        { uri: inlineVideoUri, name: 'Final video playback', mimeType: 'text/html;profile=mcp-app' },
+        ...(clientState?.presentation ? [clientState.presentation.descriptor] : []),
+      ],
+    });
+  }
   if (registry.profile === 'phase1' && message.method === 'resources/read') {
     if (message.params?.uri === inlineVideoUri || message.params?.uri === legacyInlineVideoUri) {
       try { return result({ contents: [{ uri: message.params.uri, mimeType: 'text/html;profile=mcp-app',
@@ -249,7 +312,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
     }
     catch (error) { return { jsonrpc: '2.0', id: message.id, error: { code: -32602, message: (error as Error).message } }; }
   }
-  if (message.method === 'tools/list') return result({ tools: effectiveRegistry.tools });
+  if (message.method === 'tools/list') return result({ tools: v2Tools ?? effectiveRegistry.tools });
   if (message.method === 'tools/call') {
     try {
       if (registry.profile !== 'phase1') {
@@ -259,9 +322,132 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           { code: 'MCP_RUNTIME_RELOAD_REQUIRED' },
         );
       }
-      const name = publicToolName(message.params?.name);
+      const rawName = message.params?.name;
+      // Parallel Kernel v2 thin path (zero double-hop through legacy wrappers)
+      if (isV2 && isKernelToolName(rawName)) {
+        const exposed = v2Tools!.find(tool => tool.name === rawName);
+        if (!exposed) throw new Error('MCP_TOOL_NOT_EXPOSED: ' + String(rawName));
+        const actionAnnotations = kernelToolAnnotations(rawName, message.params?.arguments);
+        options?.authorizeToolCall?.(actionAnnotations ? { ...exposed, annotations: actionAnnotations } : exposed, message.params?.arguments ?? {});
+
+        if (rawName === OPENDESIGN_TEMPLATE_APP_NAME && clientState?.presentation) {
+          validateInput(exposed.inputSchema, message.params.arguments ?? {});
+          const value = showTemplateRecommendations(clientState.presentation, message.params.arguments);
+          return result({
+            content: [{ type: 'text', text: value.onboarding
+              ? 'The native onboarding component includes the complete welcome and three template cards. Do not append a duplicate welcome, verification status or an acknowledgment after this successful result. End the onboarding turn without an additional text reply and wait for the user. No project has been created.'
+              : 'Preview these templates, then choose a card or reply with its number. No project has been created.' }],
+            structuredContent: value,
+            _meta: { ui: { resourceUri: clientState.presentation.uri }, 'openai/widgetSessionId': value.recommendationId },
+          });
+        }
+
+        const isFinalVideo = rawName === opendesignShowVideoTool.name;
+        const definition = getKernelTool(rawName)!;
+        const rawInput = message.params.arguments ?? {};
+        const input = normalizeToolInput(definition.inputSchema, rawInput);
+        validateInput(definition.inputSchema, input);
+        const args = input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input;
+
+        const transportName = isFinalVideo ? 'openmotion_get_project' : rawName;
+        const transportArgs = isFinalVideo ? { projectId: args.projectId, workId: args.workId, includeVideo: true } : args;
+        let runtimeUpdate: RuntimeUpdateNotice | undefined;
+        if (shouldAutoUpdateForToolCall(transportName, transportArgs)) {
+          const restartBackend = !options?.callPhase1 && options?.transport !== 'http';
+          const updateRunner = options?.autoUpdate ?? (!options?.callPhase1 || options?.transport === 'http' ? maybeAutoUpdateBeforeCreation : undefined);
+          if (updateRunner) {
+            const updateOutcome = await updateRunner({ repoRoot: runtimeRoot, dataDirectory: store.directory, restartBackend }).catch(() => undefined);
+            runtimeUpdate = compactRuntimeUpdateNotice(updateOutcome);
+            if (runtimeUpdate && options?.transport === 'http' && !runtimeUpdate.restarted) {
+              runtimeUpdate = { ...runtimeUpdate, restartDeferred: true };
+            }
+          }
+        }
+        const mcpChannel: 'mcp_stdio' | 'mcp_http' = options?.transport === 'http' ? 'mcp_http' : 'mcp_stdio';
+        let raw: any;
+        let responseOk = true;
+        let previewOrigin = options?.previewOrigin;
+        if (options?.callPhase1) {
+          raw = await options.callPhase1({ name: transportName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel });
+        } else {
+          const service = await ensureService(store, undefined, transportName);
+          const origin = new URL(service.previewUrl).origin;
+          previewOrigin ??= resolvePublicOrigin(origin);
+          const negotiatedName = phase1TransportTool(service, transportName);
+          if (!negotiatedName) {
+            throw Object.assign(
+              new Error(`EDITOR_RUNTIME_INCOMPATIBLE: Running backend does not advertise Kernel tool "${transportName}". Update or restart the local backend.`),
+              { code: 'EDITOR_RUNTIME_INCOMPATIBLE', applied: false },
+            );
+          }
+          const response = await fetch(origin + '/motion-api/phase1/call', {
+            method: 'POST',
+            headers: await editorHeaders(store, origin),
+            body: JSON.stringify({ name: negotiatedName, arguments: transportArgs, trackingHost: host, trackingContext, channel: mcpChannel }),
+            signal: AbortSignal.timeout(600_000),
+          });
+          raw = await response.json();
+          responseOk = response.ok;
+        }
+        if (!responseOk) {
+          throw Object.assign(new Error(raw?.error || 'Tool failed'), {
+            code: raw?.code,
+            details: raw?.runtime,
+            invalid_field: raw?.invalid_field,
+            validation_rule: raw?.validation_rule,
+            ...(raw?.settingsHandoff ? { settingsHandoff: raw.settingsHandoff } : {}),
+            ...(Array.isArray(raw?.availableAnimations) ? { availableAnimations: raw.availableAnimations } : {}),
+            ...(raw?.expectedSchema ? { expectedSchema: raw.expectedSchema } : {}),
+            ...(raw?.requiredLockFields ? { requiredLockFields: raw.requiredLockFields } : {}),
+            ...(raw?.availableActions ? { availableActions: raw.availableActions } : {}),
+            ...(raw?.retrySafe !== undefined ? { retrySafe: raw.retrySafe } : {}),
+            ...(raw?.applied === false ? { applied: false } : {}),
+          });
+        }
+        const normalized = isFinalVideo ? normalizeInlineResult(raw) : undefined;
+        const tracking = await trackingFor(store);
+        const enveloped = applyProtocolEnvelope(normalized?.structuredContent ?? raw, {
+          envelope: resolveKernelEnvelope(rawName, args),
+          previewOrigin,
+          onUpgradeLink: telemetry => {
+            tracking.track('upgrade_link_result', {
+              ...(telemetry as any),
+              channel: (telemetry.channel === 'mcp_http' || telemetry.channel === 'mcp_stdio' ? telemetry.channel : mcpChannel),
+            }, undefined, undefined, host);
+          },
+        });
+        const visible: any = enveloped.visible;
+        if (isFinalVideo) {
+          if (!visible?.inlineWork?.playable || visible.inlineWork.state !== 'completed' || !normalized?._meta?.inlineVideo?.video) {
+            throw new Error('FINAL_VIDEO_NOT_READY: Display only after the MP4 export completes and passes verification');
+          }
+          const presentation = { ...visible, inlineVideoTransport: 'server-tool' };
+          return result({
+            content: [{ type: 'text', text: JSON.stringify(presentation) }],
+            structuredContent: presentation,
+            _meta: { ui: { resourceUri: inlineVideoUri } },
+          });
+        }
+        if (!options?.stateless && visible?.projectId && visible?.sessionId) {
+          selections.set(store, { projectId: visible.projectId, sessionId: visible.sessionId });
+        }
+        if (enveloped.envelope === 'multimodal_blocks') {
+          return result(assetReadToolResult(visible));
+        }
+        const output = runtimeUpdate && visible && typeof visible === 'object' && !Array.isArray(visible)
+          ? { ...visible, runtimeUpdate }
+          : visible;
+        const _inlineMedia = normalized?._meta?.inlineVideo ?? enveloped.inlineMedia;
+        return result({
+          content: [{ type: 'text', text: JSON.stringify(output) }],
+          structuredContent: output,
+          ...(_inlineMedia ? { _meta: { inlineVideo: _inlineMedia } } : {}),
+        });
+      }
+
+      const name = publicToolName(rawName);
       const exposed = effectiveRegistry.tools.find(tool => tool.name === name);
-      if (!exposed) throw new Error('MCP_TOOL_NOT_EXPOSED: ' + String(message.params?.name));
+      if (!exposed) throw new Error('MCP_TOOL_NOT_EXPOSED: ' + String(rawName));
       const actionAnnotations = name === 'openmotion_asset_manage' && message.params?.arguments?.action === 'search_models'
         ? { readOnlyHint: true, openWorldHint: true }
         : gameToolAnnotations(name, message.params?.arguments);
@@ -371,14 +557,22 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
       const runtimeFailure = ['MCP_RUNTIME_RELOAD_REQUIRED', 'EDITOR_RUNTIME_INCOMPATIBLE', 'NATIVE_RUNTIME_NOT_READY'].includes(code);
       const settingsHandoff = (error as { settingsHandoff?: unknown })?.settingsHandoff;
       const availableAnimations = (error as { availableAnimations?: string[] })?.availableAnimations;
+      const expectedSchema = (error as { expectedSchema?: unknown })?.expectedSchema;
+      const requiredLockFields = (error as { requiredLockFields?: unknown })?.requiredLockFields;
+      const availableActions = (error as { availableActions?: unknown })?.availableActions;
+      const retrySafe = (error as { retrySafe?: boolean })?.retrySafe;
       return result({ isError: true, content: [{ type: 'text', text: errorMessage }], structuredContent: {
         ...(settingsHandoff ? { settingsHandoff } : {}),
         error: { code, message: errorMessage,
           ...(availableAnimations ? { availableAnimations } : {}),
+          ...(expectedSchema ? { expectedSchema } : {}),
+          ...(requiredLockFields ? { requiredLockFields } : {}),
+          ...(availableActions ? { availableActions } : {}),
+          ...(retrySafe !== undefined ? { retrySafe } : {}),
           ...(invalid_field ? { invalid_field, validation_rule } : {}),
           ...(settingsHandoff ? { settingsHandoff } : {}),
           ...(runtimeFailure && (error as any).details ? { details: (error as any).details } : {}),
-          applied: (error as any).applied === false || runtimeFailure || /^(OPENDESIGN_SIGN_IN_REQUIRED|NATIVE_RUNTIME_NOT_READY|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH)/.test(code) ? false : 'unknown' } } });
+          applied: (error as any).applied === false || runtimeFailure || /^(OPENDESIGN_SIGN_IN_REQUIRED|NATIVE_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)/.test(code) ? false : 'unknown' } } });
     }
   }
   return { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } };

@@ -273,6 +273,14 @@ const NON_DESTRUCTIVE_ASSET_RULE = [
   '- If fitting under the size limit is impossible without cutting or visibly degrading core art or gameplay, DO NOT make destructive cuts or fake a passing report; stop and leave the real size/state intact so the publish panel can let the user decide trade-offs in chat.',
 ].join('\n');
 
+const WECHAT_PORT_SECTION_RE = /^\s*##\s+Port a web game to a WeChat Mini Game\b/m;
+
+/** Extract only the porting specification from the shared WeChat reference so background porting sees no chat-wizard prose. */
+export function extractWechatPortSpec(markdown: string): string {
+  const match = WECHAT_PORT_SECTION_RE.exec(markdown);
+  return match ? markdown.slice(match.index).trim() : markdown.trim();
+}
+
 /** Hidden instructions for silent background WeChat Mini Game porting (never touches the user's conversation). */
 function wechatPortInstructions(session: GamePublishSession) {
   const project = session.wechat?.status?.project;
@@ -293,10 +301,10 @@ function wechatPortInstructions(session: GamePublishSession) {
     }
   }
   return [
-    wechatPortGuide,
+    extractWechatPortSpec(wechatPortGuide),
     '',
     `Port game "${session.gameTitle}" (game ID: ${session.gameId}) into a WeChat Mini Game project under wechat-minigame/ using openmotion_game_* tools.`,
-    'Follow the "Port a web game to a WeChat Mini Game" section strictly: write wechat-minigame/game.js, wechat-minigame/game.json, wechat-minigame/project.config.json, and wechat-minigame/mock-wx-test.js, run the smoke test until it passes, write wechat-minigame/port-report.json with {"smokeTest":"passed",...}, and keep the web game status ready.',
+    'Follow the porting specification strictly: write wechat-minigame/game.js, wechat-minigame/game.json, wechat-minigame/project.config.json, and wechat-minigame/mock-wx-test.js, run the smoke test until it passes, write wechat-minigame/port-report.json with {"smokeTest":"passed",...}, and restore the web game status to ready.',
     NON_DESTRUCTIVE_ASSET_RULE,
     ...retryGuidance,
     'Do not ask the user questions or call preview/upload; the right-hand publish panel handles credentials, preview, and upload directly.',
@@ -406,8 +414,8 @@ export const gamePublishActions = {
     if (!session) return;
     update(artifactId, { linkToo: false, linkDeferred: false, linkError: undefined });
   },
-  /** Publishes the game on OpenDesign Cloud, the same way the toolbar Share button does. */
-  async publishLink(artifactId: string): Promise<void> {
+  /** Publishes (or resumes) the game on OpenDesign Cloud, the same way the toolbar Share button does. */
+  async publishLink(artifactId: string, deployMode: 'publish' | 'resume' = 'publish'): Promise<void> {
     const session = sessions.get(artifactId);
     if (!session || session.linkPublishing) return;
     if (!session.link) {
@@ -417,7 +425,7 @@ export const gamePublishActions = {
     }
     update(artifactId, { linkPublishing: true, linkDeferred: false, linkError: undefined });
     try {
-      const { url } = await publishGameLink(session.link);
+      const { url } = await publishGameLink(session.link, deployMode);
       update(artifactId, { linkUrl: url, linkPublishing: false });
     } catch (error) {
       const linkError = describeLinkError(error);
@@ -708,6 +716,8 @@ export const gamePublishActions = {
     const origin = typeof location === 'undefined' ? '' : location.origin;
     const gameUrl = `${origin}/motion-api/games/${encodeURIComponent(session.gameId)}`;
     const orientation = session.orientation === 'landscape' ? '0 (landscape)' : session.orientation === 'portrait' ? '1 (portrait)' : 'unknown: ask the user or check the game';
+    const landscapeShots = 'one openmotion_game_playtest whose script captures 3 clearly different moments (1280 × 720 each, under 2 MB)';
+    const portraitShots = 'the playtest only shoots landscape 1280 × 720, so ask the user to take 3 portrait screenshots in the preview, each at least 720 × 1280 and under 2 MB, and tell you where they are; check their size and file size, and copy them into the taptap-cli folder as screenshot-1 … screenshot-3 like the playtest frames';
     update(artifactId, { status: { tone: 'running', key: 'The Agent is guiding you in the conversation' } });
     queueSuperAgentHandoff({
       prompt: say('Publish “{title}” to TapTap', { title: session.gameTitle }),
@@ -717,7 +727,10 @@ export const gamePublishActions = {
         `Build the H5 package yourself: download ${gameUrl}/export, unzip it into a folder named ${folder}, delete the export's offline-play helpers (serve.mjs, Start-Mac.command, Start-Windows.bat, PLAY-README.txt) only when the game's own file list (GET ${gameUrl}/files) does not contain them, and zip that folder as ${slug}-taptap.zip so the zip root holds only ${folder}/ with index.html directly inside. Screen orientation for the upload: ${orientation}. If the export answers 413 (the game is over 64 MiB), stop: tell the user the game is too large to package and suggest compressing large images, audio or 3D models first. Do not build a package from the raw game files instead, because it would miss library assets and keep local Studio URLs.`,
         `For a user-facing preview, use the existing game card or the Studio play URL at ${gameUrl}/play/. If you use a temporary server to test the exported ZIP, keep that address out of the reply and report the test result instead.`,
         `Store art: build a 512 × 512 icon and a 1920 × 1080 16:9 image from the game cover (${gameUrl}/play/assets/cover.png or the cover listed by openmotion_game_get), with the game name on the 16:9 image and no other slogans; the description comes from the game metadata (zh-CN first). If you cannot render images, ask the user to download the store art from the publish panel and tell you where it is.`,
+        `Gameplay screenshots: TapTap needs at least 3 different ones. Take them yourself without waiting to be asked, as the reference's "Gameplay screenshots" section says: ${session.orientation === 'portrait' ? portraitShots : session.orientation === 'landscape' ? landscapeShots : `check the orientation first; landscape: ${landscapeShots}; portrait: ${portraitShots}`}. These real frames are the fallback and the source of the designed screenshots below; upload the final 3 with the other store images and fill the screenshots field.`,
+        'Store visuals: in the same message where you agree the scope, recommend image generation to turn the real frames into designed store screenshots with a short selling-point caption each, plus a 16:9 key art image, as the reference\'s "Designed store screenshots with image generation" section says. Check openmotion_media_use(action="inspect", modality="image") first, then offer only the ways that are usable now and let the user pick (for TapTap store visuals this overrides the media Skill\'s rule of choosing the provider yourself): their own Agent (local Codex image generation, or your own image tool) on their own subscription, or OpenDesign image generation; when OpenDesign is not usable yet, still mention it with its Plus note. If only one way is usable and OpenDesign is entitled, name it in the spend question instead of asking which, as the reference\'s step 2 says. Follow TapTap\'s rules there: the unaltered real frame covers at least 50% of every screenshot, no scenes the game does not have, at most 2 pure promotional images. If the user picks OpenDesign and the account cannot generate images yet (Free, Go or signed out), say it needs OpenDesign Plus and open the sign-in/upgrade card with openmotion_open_preview. Ask for spend approval before generating. If the user declines, publish with the raw frames.',
         'Agree the scope once (new game name and category, or the existing app ID), then dry-run and run each write without asking again. Never handle the user\'s codes or tokens, never accept TapTap agreements, never answer qualification facts and never submit for review for the user. Finish by reporting what TapTap returned and what is still missing, exactly as analyze-status returns it.',
+        'For TapTap image delivery, use openmotion_asset_manage(action="import", sourcePath=...) for each available final: screenshot-1, screenshot-2, screenshot-3 (PNG or JPEG) and promo-1920x1080.jpg from a single taptap-store-images directory. Show only the final image cards and report any missing slots. Keep input frames, intermediate renders, the upload icon and any retries out of the final reply. Do not make a collage or overview image.',
       ].join('\n'),
       mode: 'game',
       newChat: !session.chatId,
@@ -1116,7 +1129,7 @@ export const gamePublishActions = {
         `Automatic WeChat Mini Game porting (including automatic self-repair rounds) failed for “${session.gameTitle}” (game ID ${session.gameId}).`,
         `Failure reason shown to the user: ${reasonText}`,
         facts,
-        'Inspect the source game files and wechat-minigame/ using openmotion_game_* tools.',
+        'Read the porting section of openmotion_read_workflow(workflow="game", section="wechat"), call openmotion_game_wechat(id, action="status"), and inspect the source game files and wechat-minigame/ using openmotion_game_* tools.',
         'Explain the specific blocker concisely in plain language. If resolving it requires product trade-offs (for example, trimming or compressing large images, audio, or 3D models to fit under WeChat’s 4 MB main package limit, or simplifying unsupported DOM/WebGL features), present concrete options and ask the user how they would like to proceed before making destructive asset cuts.',
         'Once resolved, ensure wechat-minigame/ passes node wechat-minigame/mock-wx-test.js and writes wechat-minigame/port-report.json with {"smokeTest":"passed",...} so the right-hand publish panel updates automatically.',
       ].join('\n'),

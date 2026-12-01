@@ -16,24 +16,76 @@ import { CompactLink, WechatProgress } from './WechatProgress';
 import { PlatformStepFlow } from './PlatformStepControls';
 import { useOpenDesignPublishSignIn } from './useOpenDesignPublishSignIn';
 import { reportGamePublishClick } from './gamePublishTracking';
+import { GameShareStatsCard } from '../../components/GameShareStatsCard';
+import { webPublishClient } from '../../components/webPublishClient';
+import type { WebPublishStatusResponse } from '../../../../shared/web-publish';
 import './gamePublish.css';
 
 type Notify = (message: string, tone?: 'info' | 'error') => void;
 
 /**
  * Right-hand publish panel, docked inside the Artifact viewer next to the game preview.
- * Fixed position and height; all non-WeChat platforms complete end-to-end inside this panel
- * without touching the conversation stream, while WeChat mirrors local-service progress.
+ * Fixed position and height; all platforms (including WeChat Mini Game) run end-to-end inside this panel
+ * without polluting the conversation stream.
  */
-export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer', onNotify }: {
+export function GamePublishPanel({
+  artifactId,
+  coverUrl,
+  presentation = 'drawer',
+  shareStatus,
+  onShareStatusChange,
+  onOpenShare,
+  onNotify,
+}: {
   artifactId: string;
   coverUrl?: string;
   presentation?: 'drawer' | 'studio';
+  shareStatus?: WebPublishStatusResponse | null;
+  onShareStatusChange?: (next: WebPublishStatusResponse | null) => void;
+  onOpenShare?: () => void;
   onNotify?: Notify;
 }) {
   const { t } = useI18n();
   const { account, error: accountError } = useAccountSummary();
+  const { startSignIn: startCardSignIn } = useOpenDesignPublishSignIn(artifactId, onNotify, 'game_publish_panel_signin', false);
   const session = useGamePublishSession(artifactId);
+  const [localShareStatus, setLocalShareStatus] = useState<WebPublishStatusResponse | null>(null);
+  const [coverFailed, setCoverFailed] = useState(false);
+
+  const effectiveShareStatus = shareStatus !== undefined ? shareStatus : localShareStatus;
+  const onShareStatusChangeRef = useRef(onShareStatusChange);
+  onShareStatusChangeRef.current = onShareStatusChange;
+  const handleShareStatusChange = (next: WebPublishStatusResponse | null) => {
+    if (onShareStatusChangeRef.current) {
+      onShareStatusChangeRef.current(next);
+    } else {
+      setLocalShareStatus(next);
+    }
+  };
+
+  useEffect(() => {
+    setLocalShareStatus(null);
+  }, [session?.gameId]);
+
+  useEffect(() => {
+    if (!session?.link || !session.linkUrl || effectiveShareStatus?.active?.status === 'published') return;
+    if (typeof webPublishClient.getStatus !== 'function') return;
+    let cancelled = false;
+    void webPublishClient.getStatus('game', session.gameId, {
+      title: session.gameTitle,
+      refresh: false,
+    }).then(next => {
+      if (!cancelled) {
+        if (onShareStatusChangeRef.current) onShareStatusChangeRef.current(next);
+        else setLocalShareStatus(next);
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [effectiveShareStatus?.active?.status, session?.gameId, session?.gameTitle, session?.link, session?.linkUrl]);
+
+  useEffect(() => {
+    setCoverFailed(false);
+  }, [coverUrl]);
 
   // Resolve any deferred OpenDesign link decision once the account summary resolves or fails, even after panel reopen.
   useEffect(() => {
@@ -100,7 +152,7 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
   let head: ReactNode;
 
   if (platform?.id === 'wechat' && session.view !== 'list') {
-    // WeChat Mini Game runs end-to-end inside the right-hand publish panel (4-step stepper).
+    // WeChat Mini Game runs end-to-end inside the right-hand publish panel (3-step stepper).
     head = header(platformTitle, { label: t('Platforms'), onClick: () => gamePublishActions.showList(artifactId) });
     body = <WechatProgress session={session} onNotify={onNotify} />;
     foot = (
@@ -114,14 +166,47 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
     body = (
       <>
         <div className="om-gp-hero">
-          {coverUrl ? <img src={coverUrl} alt="" onError={event => { event.currentTarget.style.visibility = 'hidden'; }} /> : <span className="om-gp-hero-placeholder"><RemixIcon name="gamepad-line" size={22} /></span>}
+          {coverUrl && !coverFailed ? (
+            <img src={coverUrl} alt="" onError={() => setCoverFailed(true)} />
+          ) : (
+            <span className="om-gp-hero-placeholder"><RemixIcon name="gamepad-line" size={22} /></span>
+          )}
           <div>
             <strong>{session.gameTitle}</strong>
             <p>{t('Pick one to start. Steps are shown one at a time.')}</p>
           </div>
         </div>
+        {session.link && (
+          <GameShareStatsCard
+            gameId={session.gameId}
+            gameTitle={session.gameTitle}
+            status={effectiveShareStatus}
+            onStatusChange={handleShareStatusChange}
+            onOpenShare={() => {
+              if (onOpenShare) {
+                onOpenShare();
+                return;
+              }
+              const isSignedOut = effectiveShareStatus
+                ? !effectiveShareStatus.accountSignedIn
+                : Boolean(account && account.state !== 'signed-in');
+              if (isSignedOut) {
+                void startCardSignIn();
+                return;
+              }
+              const deployMode = effectiveShareStatus?.active?.status === 'stopped' ? 'resume' : 'publish';
+              void gamePublishActions.publishLink(session.artifactId, deployMode);
+            }}
+            onNotify={onNotify}
+          />
+        )}
         {tiles}
-        <OpenDesignChoice session={session} onNotify={onNotify} />
+        <OpenDesignChoice
+          session={session}
+          shareStatus={effectiveShareStatus}
+          onOpenShare={onOpenShare}
+          onNotify={onNotify}
+        />
       </>
     );
   } else {
@@ -156,7 +241,17 @@ export function GamePublishPanel({ artifactId, coverUrl, presentation = 'drawer'
  * publishes the OpenDesign play link. "Only OpenDesign" publishes the link on its own.
  * Adds direct sign-in hook for guests and Unlisted (Go+) upgrade hook for Free users with full attribution.
  */
-function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; onNotify?: Notify }) {
+function OpenDesignChoice({
+  session,
+  shareStatus,
+  onOpenShare,
+  onNotify,
+}: {
+  session: GamePublishSession;
+  shareStatus?: WebPublishStatusResponse | null;
+  onOpenShare?: () => void;
+  onNotify?: Notify;
+}) {
   const { locale, t } = useI18n();
   const { account, signedIn, authorizing, signingIn, startSignIn: startPanelSignIn } = useOpenDesignPublishSignIn(session.artifactId, onNotify, 'game_publish_panel_signin', false);
   const campaign = useBlackFridayActive();
@@ -167,6 +262,12 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
   const plan = readAccountPlan(account);
   const isFreePlan = signedIn && plan === 'free';
   const isPaidPlan = signedIn && Boolean(plan) && plan !== 'free';
+  const isStopped = shareStatus?.active?.status === 'stopped';
+  const liveUrl = isStopped
+    ? undefined
+    : shareStatus?.active?.status === 'published' && shareStatus.active.url
+      ? shareStatus.active.url
+      : session.linkUrl;
   const needsSignIn = Boolean(account && !signedIn && (session.linkToo || session.linkError?.authRequired));
 
   // Report gate impression once per distinct state.
@@ -210,11 +311,11 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
 
   return (
     <div className="om-gp-od-block">
-      {session.linkUrl ? (
+      {liveUrl ? (
         <div className="om-gp-od-line" data-done>
           <RemixIcon name="checkbox-circle-fill" size={14} />
           <span className="om-gp-od-line-text">{t('Live on OpenDesign')}</span>
-          <CompactLink url={session.linkUrl} onNotify={onNotify} />
+          <CompactLink url={liveUrl} onNotify={onNotify} />
         </div>
       ) : (
         <div className="om-gp-od-line" data-failed={session.linkError ? true : undefined}>
@@ -232,14 +333,26 @@ function OpenDesignChoice({ session, onNotify }: { session: GamePublishSession; 
             </span>
           </label>
           {!session.linkPublishing && !needsSignIn && (
-            <Button variant="plain" type="button" className="om-gp-text-btn" onClick={() => void gamePublishActions.publishLink(session.artifactId)}>
-              {session.linkError ? t('Try again') : t('Only OpenDesign')}
+            <Button
+              variant="plain"
+              type="button"
+              className="om-gp-text-btn"
+              onClick={() => {
+                if (isStopped) {
+                  if (onOpenShare) onOpenShare();
+                  else void gamePublishActions.publishLink(session.artifactId, 'resume');
+                  return;
+                }
+                void gamePublishActions.publishLink(session.artifactId);
+              }}
+            >
+              {session.linkError ? t('Try again') : isStopped ? t('Resume existing link') : t('Only OpenDesign')}
             </Button>
           )}
         </div>
       )}
 
-      {needsSignIn && !session.linkUrl && (
+      {needsSignIn && !liveUrl && (
         <div className="om-gp-monetization-card" data-testid="game-publish-signin-hook">
           <div className="om-gp-monetization-copy">
             <strong>{t('Sign in to publish a live play link')}</strong>

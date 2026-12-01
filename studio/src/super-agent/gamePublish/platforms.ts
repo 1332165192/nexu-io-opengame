@@ -14,7 +14,6 @@
 import type { GamePackageTarget } from './gamePackage';
 import { GAME_PUBLISH_DEV_TOOLS, type GamePublishDevToolId } from './devTools';
 import { PLAYABLE_NETWORKS, playableNetwork, type PlayableNetwork, type PlayableNetworkId } from './playableNetworks';
-import type { WechatStepKey } from './wechatClient';
 import type { platformIcons } from '../../../../packages/design-system/platform-icons.js';
 
 export type GamePublishPlatformId = 'wechat' | 'douyin-minigame' | 'qq' | 'taptap' | 'xiaohongshu' | 'douyin' | 'itch' | 'telegram' | 'playable-ad';
@@ -86,12 +85,12 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
     id: 'wechat',
     group: 'China',
     name: 'WeChat Mini Game',
-    effort: 'The Agent guides you step by step · port, preview and upload here',
+    effort: 'Configure, port, preview and upload here',
     badge: '微',
     icon: 'wechat-minigame',
     devTool: 'wechat-devtools',
-    // Guided by the Agent in the conversation (skills/openmotion-game/references/wechat-minigame-port.md);
-    // the panel shows WECHAT_STEPS from the local service's progress record.
+    // Self-contained 3-step right-hand publish wizard (WechatProgress.tsx) backed by
+    // gateway/wechat-minigame.ts and skills/openmotion-game/references/wechat-minigame-port.md.
     steps: [],
     resultTitle: 'Released on WeChat',
     resultDetail: 'Every WeChat user can find and play it.',
@@ -207,8 +206,8 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
         packageTarget: 'taptap-store',
         short: 'Store art',
         title: 'Download the store art',
-        why: 'Built from the game cover and description in the sizes TapTap asks for. Gameplay screenshots are still yours to take.',
-        todo: ['Download the zip', 'Take at least 3 different gameplay screenshots in the preview'],
+        why: 'Built from the game cover and description in the sizes TapTap asks for. The Agent takes the gameplay screenshots for landscape games; portrait games need yours.',
+        todo: ['Download the zip', 'Portrait game, or publishing without the Agent: take at least 3 different gameplay screenshots in the preview'],
         links: [TAPTAP_MATERIAL_DOCS],
         cta: 'Downloaded',
       },
@@ -217,7 +216,7 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
         title: 'Fill in the store page and upload the package',
         why: 'Uploading needs your TapTap developer account.',
         todo: [
-          'Open Store, then Store info: upload the icon, the 16:9 image, 3 or more screenshots, and paste the description',
+          'Open Store, then Store info: the icon, the 16:9 image, 3 or more screenshots and the description go here; the Agent uploads the ones it made',
           'If players can download or play it, TapTap\'s material rules also ask for a gameplay video of 15 seconds or more',
           'Open Store, then Mini Game, then Package management: click Upload package, choose the H5 zip and the same orientation as the game',
           'The Agent in the conversation is doing this with TapTap CLI; sign in when it sends you the link',
@@ -451,19 +450,3 @@ export function storeLinkProblem(inputs: Record<string, string>): string | undef
   }
   return undefined;
 }
-
-/** WeChat progress shown in the panel, in order. Names match the steps the Agent guides (one message each). */
-export const WECHAT_STEPS: ReadonlyArray<{ key: WechatStepKey; name: string; later?: boolean; byUser?: boolean }> = [
-  { key: 'account', name: 'Mini Game account', byUser: true },
-  { key: 'appid', name: 'AppID' },
-  { key: 'key', name: 'Upload key' },
-  { key: 'ip', name: 'IP allowlist' },
-  { key: 'port', name: 'Port to Mini Game' },
-  { key: 'preview', name: 'Preview code' },
-  { key: 'upload', name: 'Upload' },
-  { key: 'testers', name: 'Trial version and testers', byUser: true },
-  { key: 'category', name: 'Service category', later: true, byUser: true },
-  { key: 'review', name: 'Review', later: true, byUser: true },
-  { key: 'filing', name: 'Filing (owner only)', later: true, byUser: true },
-  { key: 'release', name: 'Release on WeChat', later: true, byUser: true },
-];
