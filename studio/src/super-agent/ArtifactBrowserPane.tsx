@@ -3350,7 +3350,8 @@ export function ArtifactBrowserPane({
     createdAt: gameMeta?.createdAt,
     chatRunning: Boolean(chatRunning),
     alreadyShared: liveSharePlays !== undefined,
-    shareAvailable: !isGameTrial && viewMode === 'preview' && !publishPanelOpen,
+    shareAvailable: !isGameTrial && viewMode === 'preview' && !publishPanelOpen
+      && pendingDeployArtifactId !== activeArtifact?.id && localShareAutoOpenArtifactId !== activeArtifact?.id,
   });
   const sharePopoverNode = sharePopoverCore ? (
     <GameShareGuide gameId={activeArtifact?.kind === 'game-project' ? activeGameProjectId ?? null : null} eligible={shareGuideEligible}>

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
@@ -105,6 +106,19 @@ describe('GameShareGuide', () => {
     // Another game on screen hides it.
     rerender(<GameShareGuide gameId="other-game" eligible={false}>{shareButton}</GameShareGuide>);
     expect(document.querySelector('.om-sa-share-guide-bubble')).toBeNull();
+    unmount();
+  });
+
+  it('ignores clicks that only bubble up through React portals', () => {
+    const portalTarget = document.createElement('div');
+    document.body.appendChild(portalTarget);
+    function PanelThroughPortal() {
+      return <>{shareButton}{createPortal(<button type="button" className="panel-close">Close</button>, portalTarget)}</>;
+    }
+    const { unmount } = mount(<GameShareGuide gameId="fruit-catch" eligible><PanelThroughPortal /></GameShareGuide>);
+    act(() => portalTarget.querySelector<HTMLButtonElement>('.panel-close')!.click());
+    expect(reportGameClick).not.toHaveBeenCalled();
+    expect(document.querySelector('.om-sa-share-guide-bubble')).not.toBeNull();
     unmount();
   });
 

@@ -1,7 +1,7 @@
 // "Share your game" tip: right after a player's own game finishes building, the game boards' pointing
 // hand taps the Share button once, with a short bubble saying why. Each game shows it at most once.
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { GameCard } from '../../../shared/game-contract';
 import { useI18n } from '../i18n/I18n';
@@ -110,8 +110,9 @@ export function GameShareGuide({ gameId, eligible, copy = DEFAULT_SHARE_GUIDE_CO
 
   const active = Boolean(activeId && activeId === gameId);
 
-  const handleShareClick = useCallback(() => {
-    if (!active) return;
+  const handleShareClick = useCallback((event: ReactMouseEvent<HTMLSpanElement>) => {
+    // The share panel renders through a portal, so its clicks also reach this handler; count only the button.
+    if (!active || !(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
     reportGameClick('game_share_guide', 'share_from_guide');
     setActiveId(null);
   }, [active]);
