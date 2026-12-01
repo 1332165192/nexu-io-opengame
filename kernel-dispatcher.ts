@@ -580,7 +580,16 @@ export async function dispatchKernelTool(
       if (action === 'update_meta') {
         if (studio === 'game') {
           const safeParams = rejectControlParams(params, 'opendesign_project_write(action=update_meta, studio=game)');
-          return phase1.runSerialized(() => dispatchGameTool('motion_game_update_meta', { ...safeParams, id: args.projectId, ...(args.title ? { title: args.title } : {}) }, store.directory, phase1.runtimeRoot));
+          return phase1.runSerialized(() => dispatchGameTool('motion_game_update_meta', {
+            ...safeParams,
+            id: args.projectId,
+            ...(args.title !== undefined ? { title: args.title } : {}),
+            ...(args.genre !== undefined ? { genre: args.genre } : {}),
+            ...(args.style !== undefined ? { style: args.style } : {}),
+            ...(args.setting !== undefined ? { setting: args.setting } : {}),
+            ...(args.orientation !== undefined ? { orientation: args.orientation } : {}),
+            ...(args.playableAd !== undefined ? { playableAd: args.playableAd } : {}),
+          }, store.directory, phase1.runtimeRoot));
         }
         if (studio === 'design') {
           return phase1.runSerialized(() => dispatchDesignTool('motion_design_project', { action: 'rename', projectId: args.projectId, requestId: args.requestId, title: args.title ?? params.title, expectedTitle: params.expectedTitle }, store.directory, origin));
@@ -1041,12 +1050,37 @@ export async function dispatchKernelTool(
         for (const key of FLAT_WECHAT_FIELDS) {
           if (args[key] !== undefined) flatWechat[key] = args[key];
         }
-        return phase1.runSerialized(() => dispatchGameTool(
-          'motion_game_wechat',
-          { ...rest, ...flatWechat, id: args.projectId, action: sub },
-          store.directory,
-          phase1.runtimeRoot,
-        ));
+        const recoveryCodes = new Set(['INVALID_STEP', 'INVALID_APPID', 'INVALID_VERSION', 'INVALID_DESC', 'INVALID_REQUEST']);
+        return phase1.runSerialized(async () => {
+          try {
+            return await dispatchGameTool(
+              'motion_game_wechat',
+              { ...rest, ...flatWechat, id: args.projectId, action: sub },
+              store.directory,
+              phase1.runtimeRoot,
+            );
+          } catch (error) {
+            const code = typeof (error as { code?: unknown } | null)?.code === 'string'
+              ? String((error as { code: string }).code)
+              : '';
+            if (recoveryCodes.has(code)) {
+              throw schemaRecoveryError(
+                error instanceof Error ? error.message : String(error),
+                code,
+                {
+                  availableActions: [...WECHAT_SUB_ACTIONS],
+                  expectedSchema: {
+                    set_appid: { appid: 'wx<16 hex chars>' },
+                    confirm: { step: ['account', 'testers', 'category', 'review', 'filing', 'release'] },
+                    confirm_upload: { present: 'boolean' },
+                    upload: { version: '1.0.0', desc: '<=200 chars', confirmMissing: 'boolean (optional)' },
+                  },
+                },
+              );
+            }
+            throw error;
+          }
+        });
       }
       // target === 'cloud_web'
       const { value: sub, rest } = resolveValidatedSubAction(params, {
