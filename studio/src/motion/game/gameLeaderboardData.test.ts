@@ -65,6 +65,7 @@ it('lists verified single-game external H5 embeds without blacklisted sources an
   }
   const serialized = JSON.stringify(parsedFeed.games);
   expect(serialized).not.toMatch(/gamemonetize|gamepix|crazygames|poki\.com|wgplayground/i);
+  expect(serialized).not.toMatch(/steal-an-egg|ride-your-pet/i);
   expect(parsedFeed.games.some(item => item.provider === 'playgama')).toBe(true);
   const ogAccepted = parseExternalPlayableCatalog({
     schemaVersion: 1,
@@ -182,6 +183,7 @@ it('lists only published market games and is stable across builds', () => {
 });
 
 it('keeps games that imitate commercial IP off every board', () => {
+  expect(LEADERBOARD_IP_EXCLUDED.has('cut-the-rope-mini')).toBe(true);
   const excluded = all.filter(game => LEADERBOARD_IP_EXCLUDED.has(game.id));
   expect(excluded.length).toBeGreaterThan(0);
   for (const item of boardsFor([...excluded, ...all])) {

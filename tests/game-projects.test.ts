@@ -2363,6 +2363,7 @@ test('GET /api/games/external-feed and /motion-api/games/external-feed serve ver
       assert.match(game.embedUrl, /^https:\/\//);
     }
     assert.doesNotMatch(body, /gamemonetize|gamepix|crazygames|poki\.com|wgplayground/i);
+    assert.doesNotMatch(body, /steal-an-egg|ride-your-pet/i);
   }
 
   let coverStatus = 0;

@@ -137,8 +137,8 @@
     }
   ],
   "probedCount": 36,
-  "passedCount": 15,
-  "rejectedCount": 21,
+  "passedCount": 13,
+  "rejectedCount": 23,
   "games": [
     {
       "id": "ext-playgama-extreme-car-driving-simulator",
@@ -345,40 +345,6 @@
       }
     },
     {
-      "id": "ext-playgama-steal-an-egg-1-speed-keyboard",
-      "slug": "steal-an-egg-1-speed-keyboard",
-      "title": "Steal An Egg: +1 Speed Keyboard",
-      "description": "Playgama Featured · HTML5 instant play via Playgama",
-      "genre": "racing",
-      "orientation": "landscape",
-      "provider": "playgama",
-      "providerLabel": "Playgama",
-      "embedUrl": "https://playgama.com/export/game/steal-an-egg-1-speed-keyboard",
-      "sourceUrl": "https://playgama.com/game/steal-an-egg-1-speed-keyboard",
-      "coverUrl": "https://static.playgama.com/p-img/pg/preview/5d8b822209b747dc8937183f6ae5569d?width=256&noindex=1",
-      "license": "Playgama Embed",
-      "allowRemix": false,
-      "rank": 7,
-      "chartName": "Playgama Featured",
-      "tags": [
-        "Playgama",
-        "HTML5",
-        "Featured"
-      ],
-      "ipClean": true,
-      "probe": {
-        "passed": true,
-        "frameLoaded": true,
-        "nonBlackCanvas": true,
-        "noLoginWall": true,
-        "staysInFrame": true,
-        "loadMs": 3867,
-        "totalKB": 42,
-        "reason": "Passed (3.9s, 42 KB)",
-        "probedAt": "2026-12-01T08:16:48.088Z"
-      }
-    },
-    {
       "id": "ext-playgama-mystery-dumpling-go-merge-io",
       "slug": "mystery-dumpling-go-merge-io",
       "title": "Mystery Dumpling Go: Merge IO",
@@ -392,7 +358,7 @@
       "coverUrl": "https://static.playgama.com/p-img/pg/mystery-dumpling-go-merge-io/preview/3628dea68c794980b782fae2d42ad709?width=256&noindex=1",
       "license": "Playgama Embed",
       "allowRemix": false,
-      "rank": 8,
+      "rank": 7,
       "chartName": "Playgama Featured",
       "tags": [
         "Playgama",
@@ -426,7 +392,7 @@
       "coverUrl": "https://static.playgama.com/p-img/pg/mahjong-lines/preview/edb1e152e1024a30a3ed7d61fe8fefae?width=256&noindex=1",
       "license": "Playgama Embed",
       "allowRemix": false,
-      "rank": 9,
+      "rank": 8,
       "chartName": "Playgama Featured",
       "tags": [
         "Playgama",
@@ -447,40 +413,6 @@
       }
     },
     {
-      "id": "ext-playgama-ride-your-pet",
-      "slug": "ride-your-pet",
-      "title": "Ride Your Pet!",
-      "description": "Playgama Featured · HTML5 instant play via Playgama",
-      "genre": "casual",
-      "orientation": "landscape",
-      "provider": "playgama",
-      "providerLabel": "Playgama",
-      "embedUrl": "https://playgama.com/export/game/ride-your-pet",
-      "sourceUrl": "https://playgama.com/game/ride-your-pet",
-      "coverUrl": "https://static.playgama.com/p-img/pg/ride-your-pet/preview/6edfd159a0c74c3b99bdb892c3a2fe06?width=256&noindex=1",
-      "license": "Playgama Embed",
-      "allowRemix": false,
-      "rank": 10,
-      "chartName": "Playgama Featured",
-      "tags": [
-        "Playgama",
-        "HTML5",
-        "Featured"
-      ],
-      "ipClean": true,
-      "probe": {
-        "passed": true,
-        "frameLoaded": true,
-        "nonBlackCanvas": true,
-        "noLoginWall": true,
-        "staysInFrame": true,
-        "loadMs": 3942,
-        "totalKB": 42,
-        "reason": "Passed (3.9s, 42 KB)",
-        "probedAt": "2026-12-01T08:16:49.166Z"
-      }
-    },
-    {
       "id": "ext-playgama-arrow-puzzle",
       "slug": "arrow-puzzle",
       "title": "Arrow Puzzle",
@@ -494,7 +426,7 @@
       "coverUrl": "https://static.playgama.com/p-img/pg/backfill/game-121000/preview/b3bdeeb6daae54a9319d0541cf91de833a649051f6f34b0105f80835e16443b4?width=256&noindex=1",
       "license": "Playgama Embed",
       "allowRemix": false,
-      "rank": 11,
+      "rank": 9,
       "chartName": "Playgama Featured",
       "tags": [
         "Playgama",
@@ -528,7 +460,7 @@
       "coverUrl": "https://static.playgama.com/p-img/pg/secret-hall-hidden-objects/preview/404e8434701a4417a5415fe61673a228?width=256&noindex=1",
       "license": "Playgama Embed",
       "allowRemix": false,
-      "rank": 12,
+      "rank": 10,
       "chartName": "Playgama Featured",
       "tags": [
         "Playgama",
@@ -562,7 +494,7 @@
       "coverUrl": "https://static.playgama.com/p-img/pg/backfill/game-99671/preview/81e7c801da198f1ff5ad658b2edc9c5345d5ba4ff7bcce7e43949af0cbf84290?width=256&noindex=1",
       "license": "Playgama Embed",
       "allowRemix": false,
-      "rank": 13,
+      "rank": 11,
       "chartName": "Playgama Featured",
       "tags": [
         "Playgama",
@@ -596,7 +528,7 @@
       "coverUrl": "https://static.playgama.com/p-img/pg/baydayio/preview/c7335844b2cc46f5b7aca525274e919a?width=256&noindex=1",
       "license": "Playgama Embed",
       "allowRemix": false,
-      "rank": 14,
+      "rank": 12,
       "chartName": "Playgama Featured",
       "tags": [
         "Playgama",
@@ -630,7 +562,7 @@
       "coverUrl": "https://static.playgama.com/p-img/pg/piece-of-cake-merge--bake/preview/623a1ac5f6f84b289795bac9bbab018c?width=256&noindex=1",
       "license": "Playgama Embed",
       "allowRemix": false,
-      "rank": 15,
+      "rank": 13,
       "chartName": "Playgama Featured",
       "tags": [
         "Playgama",
