@@ -679,6 +679,17 @@ test('publish records and derived WeChat port artifacts are not served, exported
   });
   const bundleFiles = bundle.files.map(file => file.file);
   assert.ok(!bundleFiles.some(p => /^(?:publish|wechat-minigame)(?:\/|$)/i.test(p)), `unexpected bundled artifacts: ${bundleFiles.join(', ')}`);
+
+  // Mutating wechat-minigame/ must not invalidate the cached game publish bundle.
+  await writeFile(path.join(demoDir, 'wechat-minigame', 'game.js'), 'console.log("updated port");');
+  const cachedBundle = await buildPublishBundle({
+    dataDirectory: workspace,
+    kind: 'game',
+    targetId: 'demo',
+    sourcePath: demoDir,
+    entryPath: 'index.html',
+  });
+  assert.equal(cachedBundle, bundle);
 }));
 
 test('resolveWechatCiModule unwraps direct, CJS default, and nested default exports and validates real miniprogram-ci', async () => {

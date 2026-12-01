@@ -313,6 +313,8 @@ export function clearPublishBundleCache(): void {
   bundleCache.clear();
 }
 
+const GAME_NON_SOURCE_DIR_RE = /^(?:trailer|design|publish|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$)/i;
+
 async function computeSourceStatSignature(
   sourcePath: string,
   kind: WebPublishTargetKind,
@@ -336,7 +338,7 @@ async function computeSourceStatSignature(
         continue;
       }
       const relPosix = relDir ? `${relDir}/${entry.name}` : entry.name;
-      if (kind === 'game' && /^(?:trailer|design|publish|assets\/playtests|assets-raw)(?:\/|$)/i.test(relPosix)) {
+      if (kind === 'game' && GAME_NON_SOURCE_DIR_RE.test(relPosix)) {
         continue;
       }
       const info = await lstat(path.join(resolvedRoot, relPosix));
@@ -398,7 +400,7 @@ async function collectSourceFiles(
         continue;
       }
       const relPosix = relDir ? `${relDir}/${entry.name}` : entry.name;
-      if (kind === 'game' && /^(?:game\.json$|(?:trailer|design|publish|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$))/i.test(relPosix)) {
+      if (kind === 'game' && (relPosix.toLowerCase() === 'game.json' || GAME_NON_SOURCE_DIR_RE.test(relPosix))) {
         continue;
       }
       const absPath = path.join(resolvedRoot, relPosix);
