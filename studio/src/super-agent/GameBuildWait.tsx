@@ -93,7 +93,7 @@ export function notifyBuildFinishedInBackground(title: string, body: string): vo
 function TapHint() {
   return (
     <span className="om-sa-build-wait-hand" aria-hidden="true">
-      <img src={guideHandUrl} alt="" width={31} height={40} decoding="async" />
+      <img src={guideHandUrl} alt="" width={46} height={60} decoding="async" />
     </span>
   );
 }
