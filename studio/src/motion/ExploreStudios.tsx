@@ -652,11 +652,11 @@ export function ExploreStudios(props: ExploreProps) {
       <header className={showBlackFridayHero ? 'om-discovery-heading om-discovery-heading-compact' : 'om-discovery-heading'}>
         {!showBlackFridayHero && <h1 className="om-explore-title">{t(!community && props.filters.medium ? mediaLabels[props.filters.medium] : 'Explore')}</h1>}
         {isExploreHome && <nav className="om-explore-nav om-choice-tabs" aria-label={t('Explore')}>
-          <Button type="button" variant="ghost" className="om-nav-item" icon={<RemixIcon name="apps-2-line" size={16} />} onClick={event => {
+          <Button type="button" variant="ghost" className="om-nav-item" icon={<RemixIcon className="om-explore-nav-icon" name="apps-2-line" size={16} />} onClick={event => {
             track('explore_tabs', 'template_library');
             openLibrary(event.currentTarget);
           }}>{t('Templates')}</Button>
-          <Button type="button" variant="ghost" className="om-nav-item" icon={<RemixIcon name="puzzle-line" size={16} />} onClick={event => {
+          <Button type="button" variant="ghost" className="om-nav-item" icon={<RemixIcon className="om-explore-nav-icon" name="puzzle-line" size={16} />} onClick={event => {
             track('explore_tabs', 'open_skills');
             openSkills(null, event.currentTarget);
           }}>{t('Skills')}</Button>

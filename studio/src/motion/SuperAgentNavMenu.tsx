@@ -29,6 +29,7 @@ export function SuperAgentNavMenu({ onSelect, studios, workflow }: {
 }) {
   const { t } = useI18n();
   return <div className="om-agent-nav-menu">
+    {workflow}
     <div className="om-media-menu-grid om-media-mega-entries">
       {featuredModes.map(({ mode, label, poster }) => (
         <Button type="button" variant="plain" key={mode} className="om-scene-tile" onClick={() => onSelect(mode)}>
@@ -66,6 +67,5 @@ export function SuperAgentNavMenu({ onSelect, studios, workflow }: {
         <RemixIcon name="arrow-right-s-line" size={16} />
       </span>
     </Button>
-    {workflow && <div className="om-agent-nav-workflow">{workflow}</div>}
   </div>;
 }

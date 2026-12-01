@@ -7,6 +7,17 @@
 .om-discovery-heading-compact { margin-bottom: 0; }
 .om-explore-title { font: var(--motion-weight-bold) var(--motion-text-display)/1.05 var(--motion-font-display); letter-spacing: -.045em; }
 .om-explore-nav { flex-wrap: wrap; margin-inline-start: auto; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .om-explore-nav button:enabled:hover .om-explore-nav-icon {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: om-explore-nav-icon-turn calc(var(--motion-duration-normal) * 2) var(--motion-ease-standard);
+  }
+  @keyframes om-explore-nav-icon-turn {
+    from { rotate: 0deg; }
+    to { rotate: 1turn; }
+  }
+}
 .om-explore > .om-discovery-page { row-gap: var(--motion-space-24); }
 .om-explore > .om-discovery-page:has(> .om-discovery-heading-compact) { row-gap: var(--motion-space-4); padding-top: var(--motion-space-4); }
 @media (prefers-reduced-motion: no-preference) {

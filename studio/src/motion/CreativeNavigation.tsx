@@ -205,7 +205,7 @@ export function CreativeNavigation({ specialty, onChooseStudio, destination, sou
           onSelect={mode => choose(() => onOpenAgentStart(mode))}
           studios={navStudios.map(studio => studioItem(studio, true))}
           workflow={onOpenScenarioHub && (
-            <Button variant="plain" type="button" className="om-nav-item" aria-current={scenarioActive ? 'page' : undefined}
+            <Button variant="plain" type="button" className="om-nav-item om-agent-nav-workflow" aria-current={scenarioActive ? 'page' : undefined}
               onPointerEnter={() => prefetchStudioTarget('workflows')} onFocus={() => prefetchStudioTarget('workflows')}
               onClick={() => { track('nav_studio', { navTarget: 'workflows', inOverflow: true }); choose(onOpenScenarioHub); }}>
               {t('Workflows')}

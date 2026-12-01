@@ -85,7 +85,7 @@ it('opens Super Agent creation modes and launches game creation from the navigat
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 });
 
-it('puts studios inside Super Agent and opens the workflow hub from its last row', async () => {
+it('puts studios inside Super Agent and opens the workflow hub from the first row', async () => {
   const props = await renderNav({ scenarioActive: 'hub' });
   const slots = [...container.querySelectorAll('.om-creative-strip > [data-nav-slot]')];
   expect(slots.map(slot => {
@@ -105,7 +105,8 @@ it('puts studios inside Super Agent and opens the workflow hub from its last row
   expect(props.onChooseStudio).toHaveBeenCalledWith(expect.objectContaining({ id: 'design' }));
 
   await act(async () => trigger.click());
-  const workflow = document.querySelector<HTMLButtonElement>('.om-agent-nav-menu > :last-child button')!;
+  const workflow = document.querySelector<HTMLButtonElement>('.om-agent-nav-workflow')!;
+  expect(workflow.parentElement?.firstElementChild).toBe(workflow);
   expect(workflow.textContent).toBe('Workflows');
   expect(workflow.getAttribute('aria-current')).toBe('page');
   await act(async () => workflow.click());
@@ -147,7 +148,7 @@ it('keeps Explore and Game Studio visible on narrow widths and keeps Super Agent
   const overflow = document.querySelector<HTMLElement>('.om-nav-more-panel')!;
   const agentTrigger = overflow.querySelector<HTMLButtonElement>('button[aria-label="Super Agent · Features"]')!;
   await act(async () => agentTrigger.click());
-  const workflow = document.querySelector<HTMLButtonElement>('.om-agent-nav-workflow button')!;
+  const workflow = document.querySelector<HTMLButtonElement>('.om-agent-nav-workflow')!;
   await act(async () => workflow.click());
   expect(props.onOpenScenarioHub).toHaveBeenCalledOnce();
 });
