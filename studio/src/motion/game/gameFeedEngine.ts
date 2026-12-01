@@ -1,3 +1,4 @@
+import { useCloudDisklessMode } from '../../utils/cloudRuntime';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CURATED_TOP_EARNING_ORDER,
@@ -471,6 +472,7 @@ export function formatFeedLikeCount(count: number, locale: string): string {
 }
 
 export interface GameFeedController {
+  preparePool: () => Promise<void>;
   poolIndex: GameFeedPoolIndex;
   currentGame: GameCard | null;
   nextGame: GameCard | null;
@@ -482,7 +484,7 @@ export interface GameFeedController {
   cycledNotice: boolean;
   previewCovers: string[];
   syncExternalGame: (game: GameCard) => void;
-  pickSurpriseGame: (avoidGameId?: string | null) => GameCard | null;
+  pickSurpriseGame: (avoidGameId?: string | null) => Promise<GameCard | null>;
   goNext: () => GameCard | null;
   goPrevious: () => GameCard | null;
   updateGameRecord: (updated: GameCard) => void;
@@ -495,8 +497,9 @@ export function useGameFeedController({
   enabled: boolean;
   currentGameId: string | null;
 }): GameFeedController {
+  const cloud = useCloudDisklessMode();
   const [poolGames, setPoolGames] = useState<GameCard[]>(() =>
-    mergeCatalogIntoPool(null, bundledGames, communityGames),
+    cloud ? [] : mergeCatalogIntoPool(null, bundledGames, communityGames),
   );
   const poolIndex = useMemo(() => indexGameFeedPool(poolGames), [poolGames]);
   const poolIndexRef = useRef(poolIndex);
@@ -595,31 +598,33 @@ export function useGameFeedController({
     }
   }, []);
 
-  // Hydrate full local + custom workspace library once active so covers, tags, and plays are live.
+  const hydration = useRef<Promise<void> | null>(null);
+  const generation = useRef(0);
+  const preparePool = useCallback(() => {
+    if (hydration.current) return hydration.current;
+    const request = generation.current;
+    hydration.current = gameApi.catalog().then(res => {
+      if (request !== generation.current || !Array.isArray(res.games)) return;
+      const merged = mergeCatalogIntoPool(res.games, cloud ? [] : bundledGames, communityGames);
+      poolIndexRef.current = indexGameFeedPool(merged);
+      setPoolGames(merged);
+      const byId = new Map(merged.map(g => [g.id, g]));
+      historyRef.current = historyRef.current.map(item => byId.get(item.id) ?? item);
+      forwardQueueRef.current = forwardQueueRef.current.map(item => byId.get(item.id) ?? item);
+      syncAdjacentGames();
+    }).catch((error: unknown) => {
+      if (request !== generation.current) return;
+      hydration.current = null;
+      if (isDeferredP2Error(error)) setServiceDeferred(true);
+    });
+    return hydration.current;
+  }, [cloud, syncAdjacentGames]);
   useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    void gameApi
-      .catalog()
-      .then(res => {
-        if (cancelled || !Array.isArray(res.games)) return;
-        const merged = mergeCatalogIntoPool(res.games, bundledGames, communityGames);
-        setPoolGames(merged);
-        const byId = new Map(merged.map(g => [g.id, g]));
-        historyRef.current = historyRef.current.map(item => byId.get(item.id) ?? item);
-        forwardQueueRef.current = forwardQueueRef.current.map(item => byId.get(item.id) ?? item);
-        syncAdjacentGames();
-      })
-      .catch((error: unknown) => {
-        if (!cancelled && isDeferredP2Error(error)) {
-          setServiceDeferred(true);
-        }
-        /* Keep bundled + community index working smoothly offline. */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, syncAdjacentGames]);
+    return () => { generation.current++; hydration.current = null; };
+  }, [enabled, preparePool]);
+  useEffect(() => {
+    if (enabled && (!cloud || currentGameId)) void preparePool();
+  }, [enabled, cloud, currentGameId, preparePool]);
 
   const refillForwardQueue = useCallback(
     (anchorId?: string | null) => {
@@ -702,7 +707,8 @@ export function useGameFeedController({
   );
 
   const pickSurpriseGame = useCallback(
-    (avoidGameId?: string | null): GameCard | null => {
+    async (avoidGameId?: string | null): Promise<GameCard | null> => {
+      if (cloud) await preparePool();
       const index = poolIndexRef.current;
       if (index.totalCount === 0) return null;
       const avoidId = avoidGameId ?? currentGameId ?? null;
@@ -744,7 +750,7 @@ export function useGameFeedController({
       syncAdjacentGames();
       return picked;
     },
-    [currentGameId, flashCycledNotice, refillForwardQueue, syncAdjacentGames],
+    [cloud, preparePool, currentGameId, flashCycledNotice, refillForwardQueue, syncAdjacentGames],
   );
 
   const goNext = useCallback((): GameCard | null => {
@@ -923,6 +929,7 @@ export function useGameFeedController({
     cycledNotice,
     previewCovers,
     syncExternalGame,
+    preparePool,
     pickSurpriseGame,
     goNext,
     goPrevious,

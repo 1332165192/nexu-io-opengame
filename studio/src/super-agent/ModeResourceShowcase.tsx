@@ -1,3 +1,6 @@
+import { gameHeroCoverIds, type GameHeroCover } from '../../../shared/game-gallery';
+import { useGameGallery } from '../motion/game/useGameGallery';
+import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -447,13 +450,13 @@ const MONEY_HERO_CARDS: ({ id: string; focus?: string; src?: undefined } | HeroF
   { id: 'catch-piggy', src: moneyCatchPiggyArt },
   { id: 'screw-puzzle', src: moneyScrewPuzzleArt },
   { id: 'tile-stack', src: moneyTileStackArt, focus: '30% 50%' },
-  { id: 'catch-fish' },
-  { id: 'snow-dash-runner', focus: '50% 40%' },
+  { id: gameHeroCoverIds[0] },
+  { id: gameHeroCoverIds[1], focus: '50% 40%' },
 ];
 const EPIC_HERO_CARDS: ({ id: string; focus?: string; src?: undefined } | HeroFloatCard)[] = [
   { id: 'aaa-myth', src: aaaMythArt, focus: '45% 40%' },
   { id: 'aaa-horror', src: aaaHorrorArt },
-  { id: 'daily-drift-3d' },
+  { id: gameHeroCoverIds[2] },
   { id: 'aaa-wuxia', src: aaaWuxiaArt },
   { id: 'aaa-fantasy', src: aaaFantasyArt, focus: '40% 45%' },
   { id: 'aaa-spy', src: aaaSpyArt },
@@ -461,13 +464,13 @@ const EPIC_HERO_CARDS: ({ id: string; focus?: string; src?: undefined } | HeroFl
 ];
 
 /** Hero batch for a theme: money-making templates for "money", everything else for "epic". */
-export function gameHeroBatch(games: GameCard[], theme: GameHeroTheme): GameCard[] {
+export function gameHeroBatch<T extends GameHeroCover>(games: T[], theme: GameHeroTheme): T[] {
   const batch = games.filter(game => isTopEarningGame(game) === (theme === 'money'));
   return batch.length > 0 ? batch : games;
 }
 
 /** Resolve hero cards from the catalog; a missing template falls back to the next unused one in the batch. */
-export function gameHeroCards(games: GameCard[], theme: GameHeroTheme): HeroFloatCard[] {
+export function gameHeroCards(games: GameHeroCover[], theme: GameHeroTheme): HeroFloatCard[] {
   const byId = new Map(games.filter(g => coverUrl(g)).map(g => [g.id, g]));
   const spare = gameHeroBatch(games, theme).filter(g => coverUrl(g));
   const used = new Set<string>();
@@ -1018,6 +1021,10 @@ export function ModeResourceShowcase({
   const [designQuery, setDesignQuery] = useState('');
   const [gameQuery, setGameQuery] = useState('');
   const [gameSort, setGameSort] = useState<GameSort>('relevance');
+  const cloud = useCloudDisklessMode();
+  const pagedGames = cloud && mode.id === 'game';
+  const gallery = useGameGallery(Boolean(active && pagedGames), activeFilter, gameQuery, gameSort, locale);
+  const galleryCounts = gallery.counts;
   const [visibleCount, setVisibleCount] = useState(PAGE_BATCH_SIZE);
   const [tabsOverflow, setTabsOverflow] = useState<{ start: boolean; end: boolean }>({ start: false, end: false });
   const gameTitleRef = useRef<HTMLDivElement>(null);
@@ -1058,8 +1065,8 @@ export function ModeResourceShowcase({
       : lastGameThemeRef.current;
   lastGameThemeRef.current = gameTheme;
   const heroFloatCards = useMemo(
-    () => gameHeroCards(publishedGameTemplates, gameTheme),
-    [publishedGameTemplates, gameTheme],
+    () => gameHeroCards(pagedGames ? gallery.hero : publishedGameTemplates, gameTheme),
+    [publishedGameTemplates, gameTheme, pagedGames, gallery.hero],
   );
   const switchGameTheme = (next: GameHeroTheme) => {
     if (!onChangeModeOptions) return;
@@ -1207,16 +1214,16 @@ export function ModeResourceShowcase({
         ];
       }
       case 'game': {
-        const topEarningCount = publishedGameTemplates.filter(isTopEarningGame).length;
-        const portraitCount = publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
+        const topEarningCount = pagedGames ? galleryCounts['top-earning'] : publishedGameTemplates.filter(isTopEarningGame).length;
+        const portraitCount = pagedGames ? galleryCounts.portrait : publishedGameTemplates.filter(g => g.orientation === 'portrait').length;
         return [
-          { id: 'all', label: 'All games', count: publishedGameTemplates.length },
+          { id: 'all', label: 'All games', count: pagedGames ? galleryCounts.all : publishedGameTemplates.length },
           ...(topEarningCount > 0 ? [{ id: 'top-earning', label: TOP_EARNING_TAG, count: topEarningCount }] : []),
-          ...(myGames.length > 0 ? [{ id: 'mine', label: 'My games', count: myGames.length }] : []),
+          ...((pagedGames ? galleryCounts.mine : myGames.length) > 0 ? [{ id: 'mine', label: 'My games', count: pagedGames ? galleryCounts.mine : myGames.length }] : []),
           ...gameGenres.map(g => ({
             id: `genre:${g}`,
             label: genreLabels[g],
-            count: publishedGameTemplates.filter(item => item.genre === g).length,
+            count: pagedGames ? galleryCounts['genre:' + g] ?? 0 : publishedGameTemplates.filter(item => item.genre === g).length,
           })),
           { id: 'portrait', label: 'Playable ads', count: portraitCount },
         ];
@@ -1248,7 +1255,7 @@ export function ModeResourceShowcase({
         ];
       }
     }
-  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, coveredMotion.catalog, motionCatalog, motionPurposes, isZh]);
+  }, [mode.id, modeOptions?.designFormat, isPureVideoView, designTemplates, designProjects, designSkills, publishedGameTemplates, myGames, pagedGames, galleryCounts, coveredMotion.catalog, motionCatalog, motionPurposes, isZh]);
 
   const brandKitList = useShowcaseResourceList('brand-kit', active && filters.some(filter => filter.id === 'brand-kit'));
   const resourceQuery = mode.id === 'design' || mode.id === 'research' || mode.id === 'visualization'
@@ -1381,7 +1388,7 @@ export function ModeResourceShowcase({
         void ensure('design-project');
       }
       if (activeFilter === 'design-skill') void ensure('design-skill');
-    } else if (mode.id === 'game') {
+    } else if (mode.id === 'game' && !pagedGames) {
       void gameApi.catalog().then(res => {
         if (!cancelled && Array.isArray(res?.games)) {
           setGameCatalog([...communityGames, ...(res.games.length || res.templateSource === 'prism' ? res.games : bundledGames)]);
@@ -1398,7 +1405,7 @@ export function ModeResourceShowcase({
     return () => {
       cancelled = true;
     };
-  }, [mode.id, modeOptions?.designFormat, activeFilter, designTemplates, designProjects, designSkills]);
+  }, [mode.id, modeOptions?.designFormat, activeFilter, designTemplates, designProjects, designSkills, pagedGames]);
 
   // Resolve active curated cards (Image / Cinema / Audio / AI Video).
   const curatedCards = useMemo<CuratedShowcaseCard[] | null>(() => {
@@ -1509,6 +1516,7 @@ export function ModeResourceShowcase({
   const showGameCards = mode.id === 'game' && activeFilter !== 'brand-kit';
 
   const filteredGames = useMemo<GameCard[]>(() => {
+    if (pagedGames) return gallery.page.games;
     if (!showGameCards) return [];
     const needle = gameQuery.trim();
     const base = activeFilter === 'mine'
@@ -1546,35 +1554,38 @@ export function ModeResourceShowcase({
     if (gameSort === 'newest') return [...matched].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     if (needle) return matched;
     return interleavePortrait(matched);
-  }, [showGameCards, activeFilter, publishedGameTemplates, myGames, gameQuery, gameSort, locale, t]);
+  }, [pagedGames, gallery.page.games, showGameCards, activeFilter, publishedGameTemplates, myGames, gameQuery, gameSort, locale, t]);
 
   const totalCount = showGameCards
-    ? filteredGames.length
+    ? pagedGames ? gallery.page.total : filteredGames.length
     : curatedCards
       ? curatedCards.length
       : resourceItems.length;
   const assetPage = activeFilter === 'asset' && assetList.state.status === 'ready' ? assetList.state : null;
-  const hasMore = assetPage ? assetPage.nextOffset !== null : visibleCount < totalCount;
+  const hasMore = pagedGames ? gallery.page.nextOffset !== null || gallery.error : assetPage ? assetPage.nextOffset !== null : visibleCount < totalCount;
   const loadMore = useCallback(() => {
-    if (assetPage) assetList.loadMore();
+    if (pagedGames) void gallery.fetchPage();
+    else if (assetPage) assetList.loadMore();
     else setVisibleCount(prev => Math.min(totalCount, prev + PAGE_BATCH_SIZE));
-  }, [assetPage, assetList.loadMore, totalCount]);
+  }, [pagedGames, gallery.fetchPage, assetPage, assetList.loadMore, totalCount]);
 
   // Automatic continuous scrolling via IntersectionObserver.
   useEffect(() => {
     const node = sentinelRef.current;
-    if (!node || !hasMore || assetPage?.pageError || typeof IntersectionObserver === 'undefined') return;
+    if (!node || !hasMore || (pagedGames && (gallery.error || gallery.pending)) || assetPage?.pageError || typeof IntersectionObserver === 'undefined') return;
+    const root = node.closest<HTMLElement>('.om-sa-messages');
+    const ahead = root?.clientHeight || window.innerHeight;
     const observer = new IntersectionObserver(
       entries => {
         if (entries.some(entry => entry.isIntersecting)) {
           loadMore();
         }
       },
-      { rootMargin: '280px 0px' },
+      { root, rootMargin: `0px 0px ${Math.max(280, ahead)}px 0px` },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [assetPage?.pageError, hasMore, loadMore]);
+  }, [assetPage?.pageError, hasMore, loadMore, pagedGames, gallery.pending, gallery.error, gallery.page.nextOffset]);
 
   // Track horizontal overflow on the filter tab strip to reveal subtle edge fades without extra chrome.
   useEffect(() => {
@@ -1641,7 +1652,7 @@ export function ModeResourceShowcase({
     onPickPrompt(t(card.prompt), { optionsPatch: card.optionsPatch, referenceImage: card.referenceImage ?? null });
     onApplyTemplate();
   }
-  const visibleGames = showGameCards ? filteredGames.slice(0, visibleCount) : null;
+  const visibleGames = showGameCards ? (pagedGames ? filteredGames : filteredGames.slice(0, visibleCount)) : null;
   const visibleCurated = !showGameCards && curatedCards ? curatedCards.slice(0, visibleCount) : null;
   const visibleResources = !showGameCards && !curatedCards
     ? assetPage ? resourceItems : resourceItems.slice(0, visibleCount)
@@ -1704,7 +1715,7 @@ export function ModeResourceShowcase({
               key={`float-${gameTheme}`}
               className="om-sa-game-float"
               data-theme={gameTheme}
-              data-ready={gameCatalogSettled || undefined}
+              data-ready={(pagedGames ? gallery.settled : gameCatalogSettled) || undefined}
               aria-hidden="true"
             >
               {heroFloatCards.map((card, slot) => (
@@ -2169,9 +2180,13 @@ export function ModeResourceShowcase({
         )}
 
         {visibleGames ? (
-          visibleGames.length === 0 ? (
+          pagedGames && gallery.pending && visibleGames.length === 0 ? (
+            <div className="om-sa-showcase-grid" aria-busy="true">
+              {[0, 1, 2, 3].map(slot => <div key={slot} className="om-sa-showcase-skeleton"><Skeleton style={{ aspectRatio: '16 / 9' }} /></div>)}
+            </div>
+          ) : visibleGames.length === 0 ? (
             <div className="om-sa-showcase-empty">
-              <p className="om-muted">{t('No matching games')}</p>
+              <p className="om-muted">{pagedGames && gallery.error ? t('Failed to load templates') : t('No matching games')}</p>
             </div>
           ) : (
             <GameMasonry
@@ -2427,12 +2442,17 @@ export function ModeResourceShowcase({
               variant="plain"
               type="button"
               className="om-sa-load-more-btn"
-              disabled={Boolean(assetPage && assetList.loadingMore)}
+              disabled={pagedGames ? gallery.pending : Boolean(assetPage && assetList.loadingMore)}
               onClick={loadMore}
             >
-              <span>{assetPage?.pageError ? t('Retry') : t('Load more')}</span>
-              <span className="om-sa-tab-count">{assetPage ? Math.max(0, assetPage.total - assetPage.items.length) : totalCount - visibleCount}</span>
+              <span>{(pagedGames && gallery.error) || assetPage?.pageError ? t('Retry') : t('Load more')}</span>
+              <span className="om-sa-tab-count">{assetPage ? Math.max(0, assetPage.total - assetPage.items.length) : totalCount - (pagedGames ? gallery.page.games.length : visibleCount)}</span>
             </Button>
+          </div>
+        )}
+        {pagedGames && gallery.pending && gallery.page.games.length > 0 && (
+          <div className="om-sa-showcase-grid" aria-busy="true">
+            {[0, 1, 2, 3].map(slot => <div key={slot} className="om-sa-showcase-skeleton"><Skeleton style={{ aspectRatio: '16 / 9' }} /></div>)}
           </div>
         )}
       </section>

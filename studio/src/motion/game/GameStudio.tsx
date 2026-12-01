@@ -259,8 +259,8 @@ export function GameStudio({
     // Sites that refuse to be embedded open in a new window; everything else plays in the project view.
     setOpenId(game.id);
   };
-  const openSurpriseGame = () => {
-    const picked = gameFeed.pickSurpriseGame(openId);
+  const openSurpriseGame = async () => {
+    const picked = await gameFeed.pickSurpriseGame(openId);
     if (!picked) return;
     reportGameClick('game_market', 'surprise_me', picked);
     setOpenId(picked.id);
@@ -433,8 +433,16 @@ export function GameStudio({
         feedTotalCount={gameFeed.totalPoolCount}
         feedDirection={gameFeed.transitionDirection}
         feedCycled={gameFeed.cycledNotice}
-        onFeedNext={() => { const next = gameFeed.goNext(); if (next) setOpenId(next.id); }}
-        onFeedPrevious={() => { const prev = gameFeed.goPrevious(); if (prev) setOpenId(prev.id); }}
+        onFeedNext={async () => {
+          await gameFeed.preparePool();
+          const next = gameFeed.goNext();
+          if (next) setOpenId(next.id);
+        }}
+        onFeedPrevious={async () => {
+          await gameFeed.preparePool();
+          const previous = gameFeed.goPrevious();
+          if (previous) setOpenId(previous.id);
+        }}
         notify={notify}
       />,
       document.body,

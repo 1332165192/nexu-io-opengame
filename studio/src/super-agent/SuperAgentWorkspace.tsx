@@ -1773,9 +1773,9 @@ export function SuperAgentWorkspace({
     if (narrow) setViewerExpanded(true);
   }, [activeTabId, locale, narrow, previewArtifacts, updateGameRecord]);
 
-  const handleSurpriseMe = useCallback(() => {
+  const handleSurpriseMe = useCallback(async () => {
     ArtifactBrowserPane.preload?.();
-    const next = pickSurpriseGame(playingGameId);
+    const next = await pickSurpriseGame(playingGameId);
     if (next) void handleSwitchFeedGame(next);
   }, [handleSwitchFeedGame, pickSurpriseGame, playingGameId]);
 
@@ -1932,8 +1932,7 @@ export function SuperAgentWorkspace({
 
     if (!game && gameId) {
       try {
-        const res = await gameApi.catalog();
-        game = res.games?.find(item => item.id === gameId) ?? null;
+        game = (await gameApi.lookup(gameId)) ?? null;
         if (game) playedGamesRef.current.set(game.id, game);
       } catch {
         /* ignore offline catalog lookup */
@@ -1975,10 +1974,9 @@ export function SuperAgentWorkspace({
       return;
     }
 
-    void gameApi.catalog()
-      .then(res => {
+    void gameApi.lookup(requestedGameId)
+      .then(found => {
         if (cancelled) return;
-        const found = res.games?.find(item => item.id === requestedGameId);
         if (found) {
           void handlePlayGame(found);
         }

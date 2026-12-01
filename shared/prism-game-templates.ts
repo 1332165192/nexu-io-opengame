@@ -130,11 +130,37 @@ async function retireCachedGames(root: string, current: Publication) {
   }
 }
 
-export function syncPrismGameTemplates(environment: string, root: string) {
-  return withProcessLock(path.join(root, '.sync.lock'), () => syncPublication(environment, root), 10 * 60_000);
+type SyncResult = { environment: string; publicationId: string; templates: string; cacheHits: number; internalDownloads: number; issues: GameCatalogIssue[] };
+export function syncPrismGameTemplates(environment: string, root: string, previous?: SyncResult): Promise<SyncResult> {
+  return withProcessLock(path.join(root, '.sync.lock'), () => syncPublication(environment, root, previous), 10 * 60_000);
 }
 
-async function syncPublication(environment: string, root: string) {
+export type PrismGameRelease = Awaited<ReturnType<typeof syncPrismGameTemplates>>;
+type ReleaseCache = { current?: PrismGameRelease; pending?: Promise<PrismGameRelease>; error?: unknown; checkAfter: number };
+const releaseCaches = new Map<string, ReleaseCache>();
+
+export function getPrismGameRelease(environment: string, root: string): Promise<PrismGameRelease> {
+  const key = path.join(root, environment);
+  const cache: ReleaseCache = releaseCaches.get(key) ?? { checkAfter: 0 };
+  releaseCaches.set(key, cache);
+  if (!cache.pending && Date.now() >= cache.checkAfter) {
+    cache.pending = syncPrismGameTemplates(environment, root, cache.current).then(release => {
+      cache.current = release;
+      cache.error = undefined;
+      cache.checkAfter = Date.now() + (release.issues.length ? 5000 : 300000);
+      return release;
+    }).catch(error => {
+      cache.error = error;
+      cache.checkAfter = Date.now() + 5000;
+      throw error;
+    }).finally(() => { cache.pending = undefined; });
+    // Readers with an existing snapshot do not wait for revalidation.
+    if (cache.current) void cache.pending.catch(() => {});
+  }
+  return cache.current ? Promise.resolve(cache.current) : cache.pending ?? Promise.reject(cache.error);
+}
+
+async function syncPublication(environment: string, root: string, previous?: SyncResult) {
   assert(environment === 'dev' || environment === 'prod', `Invalid ${RuntimeEnv.nameOf('prismEnv')}`);
   const releases = path.join(root, environment);
   const snapshot = path.join(releases, 'publication.json');
@@ -142,7 +168,25 @@ async function syncPublication(environment: string, root: string) {
   let publication: ReturnType<typeof parsePublication>;
   let online = true;
   try {
-    publication = parsePublication(await download(prismCatalogUrl(environment, resourceId), 16 * 1024 * 1024), environment);
+    const channel = new URL('.', prismCatalogUrl(environment, resourceId));
+    const manifest = JSON.parse((await download(new URL('manifest.json', channel).href, 128 * 1024)).toString());
+    assert(matchesPrismPublication(manifest, environment, resourceId) && publicationIdPattern.test(manifest.publicationId), 'Invalid game manifest');
+    if (previous && previous.publicationId === manifest.publicationId && !previous.issues.length) return previous;
+    const saved = await readFile(snapshot).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return undefined;
+    });
+    const cached = saved && parsePublication(saved, environment);
+    if (cached && cached.pub.publicationId === manifest.publicationId) {
+      publication = cached;
+    } else {
+      const versionUrl = new URL(manifest.mainUrl, channel);
+      assert(versionUrl.origin === channel.origin && versionUrl.pathname.startsWith(channel.pathname + 'versions/')
+        && /^versions\/[A-Za-z0-9._%+-]+\/main\.json$/.test(versionUrl.pathname.slice(channel.pathname.length))
+        && !versionUrl.search && !versionUrl.hash && !versionUrl.username && !versionUrl.password, 'Invalid game publication URL');
+      publication = parsePublication(await download(versionUrl.href, 16 * 1024 * 1024), environment);
+      assert.equal(publication.pub.publicationId, manifest.publicationId);
+    }
   } catch (error) {
     online = false;
     const saved = await readFile(snapshot).catch(() => undefined);

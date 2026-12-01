@@ -1,5 +1,9 @@
-/** Shared local Game Studio service. HTTP and MCP operate on the same projects. */
-import { syncPrismGameTemplates } from './shared/prism-game-templates.ts';
+/** Shared Game Studio service. HTTP and MCP operate on the same projects. */
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
+import { communityGames } from './shared/community-games.ts';
+import { gameGalleryPage } from './shared/game-gallery.ts';
+import { getPrismGameRelease, type PrismGameRelease } from './shared/prism-game-templates.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile, rename, rm, lstat, realpath, copyFile, access, rmdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -971,6 +975,39 @@ export function injectCocosChunkGuardHtml(payload: Buffer): Buffer {
   return Buffer.from(html.slice(0, insertAt) + cocosChunkGuardScript + html.slice(insertAt), 'utf8');
 }
 
+const gzipBody = promisify(gzip);
+const publishedGameIndexes = new WeakMap<PrismGameRelease, Promise<GameCard[]>>();
+
+async function readGalleryCard(dir: string, id: string, source: 'template' | 'mine'): Promise<GameCard> {
+  const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+  // Prism uses a lowercase region tag; Studio uses the canonical spelling.
+  if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
+  const base = `/api/games/${id}/play/`;
+  return { ...stored, id, source, remixOf: stored.remixOf ?? null,
+    cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? base + cleanGamePath(stored.cover) : stored.cover ?? null,
+    playUrl: base + 'index.html', reaction: 0, favorite: false };
+}
+
+function withViewer(card: GameCard, state: Record<string, Viewer>): GameCard {
+  const viewer = Object.hasOwn(state, card.id) ? state[card.id] : undefined;
+  return { ...card, plays: (card.plays ?? 0) + (viewer?.plays ?? 0),
+    likes: (card.likes ?? 0) + Number(viewer?.reaction === 1),
+    dislikes: (card.dislikes ?? 0) + Number(viewer?.reaction === -1),
+    reaction: viewer?.reaction ?? 0, favorite: viewer?.favorite ?? false };
+}
+
+async function publishedGameIndex(release: PrismGameRelease): Promise<GameCard[]> {
+  let index = publishedGameIndexes.get(release);
+  if (!index) {
+    index = readdir(release.templates, { withFileTypes: true }).then(entries =>
+      Promise.all(entries.filter(entry => entry.isDirectory() && isListedGameTemplate(entry.name))
+        .map(entry => readGalleryCard(path.join(release.templates, entry.name), entry.name, 'template'))));
+    publishedGameIndexes.set(release, index);
+    void index.catch(() => publishedGameIndexes.delete(release));
+  }
+  return index;
+}
+
 export class GameProjects {
   root: string;
   templates: string;
@@ -985,9 +1022,7 @@ export class GameProjects {
   private readonly hosted: HostedGameTemplates;
   private readonly prismEnvironment?: string;
   private readonly prismRoot: string;
-  private prismRefresh?: Promise<string>;
   private prismIssues: GameCatalogIssue[] = [];
-  private prismRefreshAt = 0;
   private readonly prewarmQueue: string[] = [];
   private readonly prewarmQueued = new Set<string>();
   private readonly prewarmActive = new Set<string>();
@@ -1004,19 +1039,10 @@ export class GameProjects {
   }
   private templateDirectory(): Promise<string> {
     if (!this.prismEnvironment) return Promise.resolve(this.templates);
-    if (!this.prismRefresh || Date.now() >= this.prismRefreshAt) {
-      this.prismRefreshAt = Infinity;
-      this.prismRefresh = syncPrismGameTemplates(this.prismEnvironment, this.prismRoot)
-        .then(release => {
-          this.prismRefreshAt = Date.now() + (release.issues.length ? 5_000 : 60_000);
-          this.prismIssues = release.issues;
-          return release.templates;
-        }, error => {
-          this.prismRefreshAt = Date.now() + 5_000;
-          throw error;
-        });
-    }
-    return this.prismRefresh;
+    return getPrismGameRelease(this.prismEnvironment, this.prismRoot).then(release => {
+      this.prismIssues = release.issues;
+      return release.templates;
+    });
   }
   private async runForegroundTemplateDownload<T>(task: () => Promise<T>): Promise<T> {
     this.foregroundActiveCount += 1;
@@ -1120,13 +1146,36 @@ export class GameProjects {
   async get(id: string): Promise<GameCard> {
     await this.ensureStorage();
     const { dir, source } = await this.locateCard(id);
-    const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
-    // Prism uses a lowercase region tag; Studio uses the canonical spelling.
-    if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
+    const card = await readGalleryCard(dir, id, source);
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
-    const viewer = (Object.hasOwn(state, id) ? state[id] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
-    const trailer=await this.readTrailer(id);
-    return { ...stored, ...(trailer?{trailer}:{}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${id}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id, source, playUrl: `/api/games/${id}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
+    const trailer = await this.readTrailer(id);
+    return { ...withViewer(card, state), ...(trailer ? { trailer } : {}) };
+  }
+  async gallery(params: URLSearchParams) {
+    if (!this.prismEnvironment) {
+      const catalog = await this.catalog();
+      return gameGalleryPage([...communityGames, ...catalog.games], params);
+    }
+    await this.ensureStorage();
+    const issues: GameCatalogIssue[] = [];
+    const [release, entries, state] = await Promise.all([
+      getPrismGameRelease(this.prismEnvironment, this.prismRoot).catch(error => {
+        issues.push({ id: 'templates', message: (error as Error).message });
+        return undefined;
+      }),
+      readdir(this.root, { withFileTypes: true }),
+      jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {}),
+    ]);
+    const official = release ? await publishedGameIndex(release) : [];
+    const mine: GameCard[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      try { mine.push(await this.get(entry.name)); }
+      catch { /* An incomplete project must not hide the rest of the gallery. */ }
+    }
+    const templates = official.map(card => withViewer(card, state)).sort(compareGameCatalogOrder);
+    const page = gameGalleryPage([...communityGames, ...templates, ...mine], params);
+    return { ...page, publicationId: release?.publicationId, issues: release?.issues ?? issues };
   }
   async catalog(): Promise<GameCatalog> {
     const games: GameCard[] = [], issues: GameCatalogIssue[] = [];
@@ -2170,8 +2219,20 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
   const json = (status: number, data: unknown) => { res.writeHead(status, { 'Content-Type':'application/json', 'Cache-Control':'no-store' }); res.end(JSON.stringify(data)); return true; };
   try {
     const service = gameProjectsFor(workspace, runtimeRoot), parts = url.pathname.slice(prefix.length).split('/').filter(Boolean).map(decodeURIComponent);
+    if (!parts.length && req.method === 'GET' && url.searchParams.has('limit')) {
+      try {
+        const page = await service.gallery(url.searchParams);
+        if (!/(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding'] ?? '')) return json(200, page);
+        const body = await gzipBody(JSON.stringify(page));
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'private, no-store', Vary: 'Accept-Encoding' });
+        res.end(body);
+        return true;
+      }
+      catch (error) { if (error instanceof RangeError) return json(400, { error: error.message }); throw error; }
+    }
     if (!parts.length) { if (req.method === 'GET') return json(200, await service.catalog()); if (req.method === 'POST') return json(201,await createSinglePlayerGame(service, await input(req, LIMIT))); }
     const [id, action, ...rest] = parts;
+    if (action === 'card' && !rest.length && req.method === 'GET') return json(200, await service.get(id));
     if (action === 'preview-url' && !rest.length && req.method === 'GET') {
       const localPreviewUrl = options.localPreviewUrl;
       const card = await service.get(id);

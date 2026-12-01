@@ -1183,10 +1183,9 @@ function GameProjectArtifactView({
     }
     let cancelled = false;
     let revoked: string | null = null;
-    void gameApi.catalog()
-      .then(res => {
+    void gameApi.lookup(projectId)
+      .then(found => {
         if (cancelled) return;
-        const found = res.games?.find(item => item.id === projectId) ?? null;
         if (found) setGameMeta(found);
         const trailerUrl = found?.trailer?.status === 'ready' && found.trailer.videoUrl
           ? found.trailer.videoUrl.replace(/^\/api\//, '/motion-api/')
