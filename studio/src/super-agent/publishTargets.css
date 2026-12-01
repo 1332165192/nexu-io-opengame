@@ -92,15 +92,57 @@
   overflow-wrap: anywhere;
 }
 
-/* Auto-publish switch: the strip's lead-in becomes the Agent parameter. */
-.om-game-targets-auto {
+/* Picker mode: each mark is a button; the picked one gets a ring and its name after the strip. */
+.om-game-targets .om-game-target-pick {
   display: inline-flex;
-  align-items: center;
-  gap: var(--motion-space-6);
-  cursor: pointer;
-  user-select: none;
+  padding: var(--motion-space-2);
+  min-height: 0;
+  border-radius: var(--motion-radius-full);
+  box-shadow: none;
+  opacity: 0.72;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.om-game-targets[data-auto-publish] .om-game-targets-auto {
+.om-game-targets .om-game-target-pick:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+
+.om-game-targets .om-game-target-pick[data-active] {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--motion-action);
+}
+
+.om-game-targets[data-selected] .om-game-target-pick:not([data-active]) {
+  opacity: 0.45;
+}
+
+.om-game-targets-picked {
   color: var(--motion-text);
+  font-weight: var(--motion-weight-semibold);
+}
+
+.om-game-targets .om-game-targets-option {
+  display: flex;
+  align-items: center;
+  gap: var(--motion-space-6);
+  width: 100%;
+  min-height: 0;
+  padding: var(--motion-space-4);
+  border-radius: var(--motion-radius-md);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.om-game-targets .om-game-targets-option:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
+}
+
+.om-game-targets .om-game-targets-option[data-active] {
+  background: color-mix(in srgb, var(--motion-action) 16%, transparent);
+  color: var(--motion-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .om-game-targets .om-game-target-pick { transition: none; }
 }

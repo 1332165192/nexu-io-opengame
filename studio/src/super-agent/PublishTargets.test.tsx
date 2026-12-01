@@ -38,24 +38,34 @@ it('features five publishing destinations and opens the full platform and ad net
   }
 });
 
-it('carries the auto-publish switch only when the composer passes a handler', async () => {
+it('turns the marks into a single-select publish target only when the composer passes a handler', async () => {
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
-  const changes: boolean[] = [];
+  const picks: Array<string | null> = [];
+  const render = (selected: string | null) => root.render(
+    <I18nProvider initialLocale="en"><PublishTargets selected={selected as never} onSelect={next => picks.push(next)} /></I18nProvider>,
+  );
   try {
     await act(async () => root.render(<I18nProvider initialLocale="en"><PublishTargets /></I18nProvider>));
-    expect(host.querySelector('[role="switch"]')).toBeNull();
+    expect(host.querySelector('[aria-pressed]')).toBeNull();
 
-    await act(async () => root.render(<I18nProvider initialLocale="en"><PublishTargets autoPublish={false} onAutoPublishChange={next => changes.push(next)} /></I18nProvider>));
-    const toggle = host.querySelector<HTMLElement>('[role="switch"]')!;
-    expect(toggle.getAttribute('aria-label')).toBe('Auto-publish when done');
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    await act(async () => toggle.click());
-    expect(changes).toEqual([true]);
+    await act(async () => render(null));
+    const marks = [...host.querySelectorAll<HTMLButtonElement>('.om-game-targets-featured button')];
+    expect(marks.map(mark => mark.getAttribute('aria-label'))).toEqual(['OpenDesign', 'WeChat Mini Game', 'Douyin Mini Game', 'QQ Mini Game', 'TapTap', 'Xiaohongshu Mini Tool']);
+    expect(marks.every(mark => mark.getAttribute('aria-pressed') === 'false')).toBe(true);
+    await act(async () => marks[1].click());
+    expect(picks).toEqual(['wechat']);
 
-    await act(async () => root.render(<I18nProvider initialLocale="en"><PublishTargets autoPublish onAutoPublishChange={next => changes.push(next)} /></I18nProvider>));
-    expect(host.querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('true');
-    expect(host.querySelector('.om-game-targets')!.hasAttribute('data-auto-publish')).toBe(true);
+    await act(async () => render('wechat'));
+    const picked = host.querySelector<HTMLButtonElement>('.om-game-targets-featured button[aria-pressed="true"]')!;
+    expect(picked.getAttribute('aria-label')).toBe('WeChat Mini Game');
+    expect(host.querySelector('.om-game-targets-picked')?.textContent).toBe('WeChat Mini Game');
+    await act(async () => picked.click());
+    expect(picks).toEqual(['wechat', null]);
+
+    // A platform picked from "View all" still shows on the strip while picked.
+    await act(async () => render('itch'));
+    expect([...host.querySelectorAll('.om-game-targets-featured button')].map(mark => mark.getAttribute('aria-label'))).toContain('itch.io');
   } finally {
     await act(async () => root.unmount());
     host.remove();

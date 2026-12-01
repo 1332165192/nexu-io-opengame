@@ -2,10 +2,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { buildAutoPublishDirective } from '../../super-agent/gamePublish/autoPublishTarget';
 import { GameProjects } from '../../../../game-projects';
 import { isReadyBuiltInTemplate, type GameCard } from '../../../../shared/game-contract';
 import { isPlayableAdArtifact } from '../../../../shared/super-agent';
-import { buildModeHiddenDirective, canChoosePlayableAd, DEFAULT_MODE_COMPOSER_OPTIONS, effectiveGameOrientation, formatModePromptPrefix, GAME_AUTO_PUBLISH_DIRECTIVE, isPlayableAd, withAutoPublishDirective, withoutAutoPublish, withoutImplicitPlayableAd } from '../../super-agent/ModeComposerControls';
+import { buildModeHiddenDirective, canChoosePlayableAd, DEFAULT_MODE_COMPOSER_OPTIONS, effectiveGameOrientation, formatModePromptPrefix, isPlayableAd, withAutoPublishDirective, withoutAutoPublish, withoutImplicitPlayableAd } from '../../super-agent/ModeComposerControls';
 import {
   buildDirectGamePrompt,
   buildGameHiddenInstructions,
@@ -315,27 +316,36 @@ describe('editing a playable remix copy', () => {
   });
 });
 
-describe('auto-publish agent parameter', () => {
+describe('auto-publish target agent parameter', () => {
   const gameMode = { id: 'game', label: 'Game Studio' } as Parameters<typeof formatModePromptPrefix>[0];
 
-  it('stays off by default and adds nothing to the brief', () => {
-    expect(DEFAULT_MODE_COMPOSER_OPTIONS.gameAutoPublish).toBe(false);
+  it('picks nothing by default and adds nothing to the brief', () => {
+    expect(DEFAULT_MODE_COMPOSER_OPTIONS.gamePublishTarget).toBeNull();
     expect(formatModePromptPrefix(gameMode, DEFAULT_MODE_COMPOSER_OPTIONS)).not.toContain('Auto-publish');
     expect(buildModeHiddenDirective(gameMode, DEFAULT_MODE_COMPOSER_OPTIONS)).toBeUndefined();
-    expect(withAutoPublishDirective('base', false)).toBe('base');
+    expect(withAutoPublishDirective('base', null)).toBe('base');
   });
 
-  it('turns an opt-in into an explicit publish request for the agent', () => {
-    const options = { ...DEFAULT_MODE_COMPOSER_OPTIONS, gameAutoPublish: true };
-    expect(formatModePromptPrefix(gameMode, options)).toContain('Publish: Auto-publish when done (user opted in)');
-    expect(buildModeHiddenDirective(gameMode, options)).toBe(GAME_AUTO_PUBLISH_DIRECTIVE);
-    expect(GAME_AUTO_PUBLISH_DIRECTIVE).toContain('web_publish');
-    expect(GAME_AUTO_PUBLISH_DIRECTIVE).toContain('Sign in & publish');
-    expect(withAutoPublishDirective('base', true)).toBe(`base\n\n${GAME_AUTO_PUBLISH_DIRECTIVE}`);
-    expect(withAutoPublishDirective(undefined, true)).toBe(GAME_AUTO_PUBLISH_DIRECTIVE);
+  it('asks the agent to web_publish when OpenDesign is picked', () => {
+    const options = { ...DEFAULT_MODE_COMPOSER_OPTIONS, gamePublishTarget: 'opendesign' as const };
+    expect(formatModePromptPrefix(gameMode, options)).toContain('Publish: Auto-publish to OpenDesign when done (user picked)');
+    const directive = buildModeHiddenDirective(gameMode, options)!;
+    expect(directive).toBe(buildAutoPublishDirective('opendesign'));
+    expect(directive).toContain('webPublish={command:"publish", targetKind:"game"');
+    expect(directive).toContain('Sign in & publish');
+    expect(withAutoPublishDirective('base', 'opendesign')).toBe(`base\n\n${directive}`);
   });
 
-  it('never republishes on follow-up turns', () => {
-    expect(withoutAutoPublish({ ...DEFAULT_MODE_COMPOSER_OPTIONS, gameAutoPublish: true }).gameAutoPublish).toBe(false);
+  it('leaves third-party platforms to the Publish panel instead of the agent', () => {
+    const directive = buildAutoPublishDirective('wechat');
+    expect(directive).toContain('WeChat Mini Game');
+    expect(directive).toContain('do not call web_publish');
+    expect(directive).toContain('Studio opens the WeChat Mini Game publish panel');
+    expect(buildAutoPublishDirective('taptap')).toContain('TapTap CLI');
+  });
+
+  it('never publishes on follow-up turns', () => {
+    expect(withoutAutoPublish({ ...DEFAULT_MODE_COMPOSER_OPTIONS, gamePublishTarget: 'taptap' }).gamePublishTarget).toBeNull();
   });
 });
+

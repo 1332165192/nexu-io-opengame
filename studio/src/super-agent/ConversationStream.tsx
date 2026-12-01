@@ -96,6 +96,7 @@ import {
   type PickPromptMeta,
   type SuperAgentCreationModeId,
 } from './ModeResourceShowcase';
+import { rememberAutoPublishTarget } from './gamePublish/autoPublishTarget';
 import {
   buildModeContextTags,
   buildModeHiddenDirective,
@@ -107,6 +108,7 @@ import {
   ModeComposerTopBar,
   effectiveGameOrientation,
   isPlayableAd,
+  autoPublishTagLabel,
   withAutoPublishDirective,
   withoutAutoPublish,
   withoutImplicitPlayableAd,
@@ -1243,8 +1245,9 @@ export function ConversationStream({
             )
           : undefined;
         const effectiveFollowUp = isRunning ? (overrideBehavior ?? followUpBehavior) : undefined;
-        const autoPublish = activeModeOptions.gameAutoPublish && !chat?.messages.length;
+        const autoPublish = chat?.messages.length ? null : activeModeOptions.gamePublishTarget;
         const copyHiddenInstructions = withAutoPublishDirective(hiddenInstructions, autoPublish);
+        if (autoPublish) rememberAutoPublishTarget(remixCopy.id, autoPublish);
         clearComposerAfterSubmit({ clearAttachments: true, resetMode: true });
         followRef.current = true;
         const ok = await onSend(trimmedInput || buildGameUserPrompt(remixCopy, locale), {
@@ -1252,7 +1255,7 @@ export function ConversationStream({
           ...(copyHiddenInstructions ? { hiddenInstructions: copyHiddenInstructions } : {}),
           contextTags: [
             ...buildGameContextTags(copyForInstructions, t),
-            ...(autoPublish ? [{ kind: 'param' as const, label: t('Auto-publish') }] : []),
+            ...(autoPublish ? [{ kind: 'param' as const, label: autoPublishTagLabel(autoPublish, t) }] : []),
           ],
           mode: 'game',
           overrideAttachments: cappedAttachments,
@@ -1383,7 +1386,8 @@ export function ConversationStream({
                   locale,
                 }
               : undefined,
-          ), activeModeOptions.gameAutoPublish);
+          ), activeModeOptions.gamePublishTarget);
+          if (activeModeOptions.gamePublishTarget) rememberAutoPublishTarget(created.game.id, activeModeOptions.gamePublishTarget);
           const contextTags: SuperAgentContextTag[] = [
             ...buildGameContextTags(
               { ...effectiveGameForInstructions, playableAd: isPlayableAd(activeModeOptions) || Boolean(effectiveGameForInstructions.playableAd) },
@@ -1392,7 +1396,7 @@ export function ConversationStream({
             ...(selectedTemplate
               ? [{ kind: 'param' as const, label: `${t('Remix')} · ${localizedGameTitle(selectedTemplate, locale)}` }]
               : []),
-            ...(activeModeOptions.gameAutoPublish ? [{ kind: 'param' as const, label: t('Auto-publish') }] : []),
+            ...(activeModeOptions.gamePublishTarget ? [{ kind: 'param' as const, label: autoPublishTagLabel(activeModeOptions.gamePublishTarget, t) }] : []),
           ];
           const nextAttachments = [...cappedAttachments, toGameResourceAttachment(effectiveGameForInstructions, displayTitle)];
           clearComposerAfterSubmit({ clearAttachments: true, resetMode: true });

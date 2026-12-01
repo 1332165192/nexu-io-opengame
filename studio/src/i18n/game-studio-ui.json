@@ -170,8 +170,9 @@
     "Publish to": "支持上架至",
     "Ad networks": "广告网络",
     "Play a random game": "随机试玩",
-    "Auto-publish when done": "做完自动上架",
-    "When on, the Agent publishes your game to OpenDesign as soon as it is built and checked, and gives you a link to share and earn. WeChat, TapTap and other stores need your own account, so they stay in the Publish panel.": "开启后，游戏做完并通过检查，Agent 会自动发布到 OpenDesign，给你可分享、可赚钱的链接。微信、TapTap 等平台需要你自己的账号，仍在发布面板里完成。"
+    "Auto-publish to": "做完自动上架到",
+    "Publish to {platform} when the game is done": "游戏做完后自动上架到 {platform}",
+    "Publishing to {platform} when done · click to cancel": "做完将自动上架到 {platform} · 再点一次取消"
   },
   "ja": {
     "3D": "3D",
@@ -344,8 +345,9 @@
     "Publish to": "公開先",
     "Ad networks": "広告ネットワーク",
     "Play a random game": "ランダムに試遊",
-    "Auto-publish when done": "完成後に自動公開",
-    "When on, the Agent publishes your game to OpenDesign as soon as it is built and checked, and gives you a link to share and earn. WeChat, TapTap and other stores need your own account, so they stay in the Publish panel.": "オンにすると、ゲームが完成してチェックを通過した時点で Agent が OpenDesign に公開し、共有して収益化できるリンクを渡します。WeChat や TapTap などのストアはご自身のアカウントが必要なため、公開パネルで行います。"
+    "Auto-publish to": "完成後に自動公開：",
+    "Publish to {platform} when the game is done": "ゲーム完成後に {platform} へ自動公開",
+    "Publishing to {platform} when done · click to cancel": "完成後に {platform} へ公開します · もう一度クリックで取消"
   },
   "ko": {
     "3D": "3D",
@@ -518,8 +520,9 @@
     "Publish to": "출시 가능 플랫폼",
     "Ad networks": "광고 네트워크",
     "Play a random game": "무작위 게임 플레이",
-    "Auto-publish when done": "완성 후 자동 게시",
-    "When on, the Agent publishes your game to OpenDesign as soon as it is built and checked, and gives you a link to share and earn. WeChat, TapTap and other stores need your own account, so they stay in the Publish panel.": "켜면 게임이 완성되고 검사를 통과하는 즉시 Agent가 OpenDesign에 게시하고 공유·수익화할 수 있는 링크를 드립니다. WeChat, TapTap 등 스토어는 본인 계정이 필요하므로 게시 패널에서 진행합니다."
+    "Auto-publish to": "완성 후 자동 게시:",
+    "Publish to {platform} when the game is done": "게임 완성 후 {platform}에 자동 게시",
+    "Publishing to {platform} when done · click to cancel": "완성 후 {platform}에 게시 · 다시 클릭하면 취소"
   },
   "de": {
     "3D": "3D",
@@ -692,8 +695,9 @@
     "Publish to": "Veröffentlichen auf",
     "Ad networks": "Werbenetzwerke",
     "Play a random game": "Zufälliges Spiel spielen",
-    "Auto-publish when done": "Nach Fertigstellung automatisch veröffentlichen",
-    "When on, the Agent publishes your game to OpenDesign as soon as it is built and checked, and gives you a link to share and earn. WeChat, TapTap and other stores need your own account, so they stay in the Publish panel.": "Wenn aktiviert, veröffentlicht der Agent dein Spiel auf OpenDesign, sobald es fertig und geprüft ist, und gibt dir einen Link zum Teilen und Verdienen. WeChat, TapTap und andere Stores brauchen dein eigenes Konto und bleiben im Veröffentlichen-Bereich."
+    "Auto-publish to": "Nach Fertigstellung veröffentlichen auf",
+    "Publish to {platform} when the game is done": "Spiel nach Fertigstellung auf {platform} veröffentlichen",
+    "Publishing to {platform} when done · click to cancel": "Wird nach Fertigstellung auf {platform} veröffentlicht · erneut klicken zum Abbrechen"
   },
   "fr": {
     "3D": "3D",
@@ -866,8 +870,9 @@
     "Publish to": "Publier sur",
     "Ad networks": "Réseaux publicitaires",
     "Play a random game": "Essayer un jeu au hasard",
-    "Auto-publish when done": "Publier automatiquement une fois terminé",
-    "When on, the Agent publishes your game to OpenDesign as soon as it is built and checked, and gives you a link to share and earn. WeChat, TapTap and other stores need your own account, so they stay in the Publish panel.": "Activé, l’Agent publie votre jeu sur OpenDesign dès qu’il est construit et vérifié, et vous donne un lien à partager pour gagner de l’argent. WeChat, TapTap et les autres stores exigent votre propre compte et restent dans le panneau Publier."
+    "Auto-publish to": "Publier automatiquement sur",
+    "Publish to {platform} when the game is done": "Publier sur {platform} une fois le jeu terminé",
+    "Publishing to {platform} when done · click to cancel": "Publication sur {platform} à la fin · cliquez à nouveau pour annuler"
   },
   "ru": {
     "3D": "3D",
@@ -1040,8 +1045,9 @@
     "Publish to": "Публикация на",
     "Ad networks": "Рекламные сети",
     "Play a random game": "Сыграть в случайную игру",
-    "Auto-publish when done": "Опубликовать автоматически после создания",
-    "When on, the Agent publishes your game to OpenDesign as soon as it is built and checked, and gives you a link to share and earn. WeChat, TapTap and other stores need your own account, so they stay in the Publish panel.": "Если включено, Agent опубликует игру в OpenDesign сразу после сборки и проверки и даст ссылку, чтобы делиться и зарабатывать. WeChat, TapTap и другие магазины требуют вашего аккаунта, поэтому остаются в панели публикации."
+    "Auto-publish to": "Автопубликация в",
+    "Publish to {platform} when the game is done": "Опубликовать в {platform} после создания игры",
+    "Publishing to {platform} when done · click to cancel": "Будет опубликовано в {platform} · нажмите ещё раз для отмены"
   },
   "es": {
     "3D": "3D",
@@ -1214,8 +1220,9 @@
     "Publish to": "Publicar en",
     "Ad networks": "Redes publicitarias",
     "Play a random game": "Probar un juego al azar",
-    "Auto-publish when done": "Publicar automáticamente al terminar",
-    "When on, the Agent publishes your game to OpenDesign as soon as it is built and checked, and gives you a link to share and earn. WeChat, TapTap and other stores need your own account, so they stay in the Publish panel.": "Si está activado, el Agent publica tu juego en OpenDesign en cuanto esté creado y verificado, y te da un enlace para compartir y ganar. WeChat, TapTap y otras tiendas necesitan tu propia cuenta, así que siguen en el panel Publicar."
+    "Auto-publish to": "Publicar al terminar en",
+    "Publish to {platform} when the game is done": "Publicar en {platform} cuando el juego esté listo",
+    "Publishing to {platform} when done · click to cancel": "Se publicará en {platform} al terminar · haz clic de nuevo para cancelar"
   },
   "pt-BR": {
     "3D": "3D",
@@ -1388,8 +1395,9 @@
     "Publish to": "Publicar em",
     "Ad networks": "Redes de anúncios",
     "Play a random game": "Testar um jogo aleatório",
-    "Auto-publish when done": "Publicar automaticamente ao terminar",
-    "When on, the Agent publishes your game to OpenDesign as soon as it is built and checked, and gives you a link to share and earn. WeChat, TapTap and other stores need your own account, so they stay in the Publish panel.": "Ativado, o Agent publica seu jogo na OpenDesign assim que ele estiver pronto e verificado, e te dá um link para compartilhar e ganhar. WeChat, TapTap e outras lojas exigem sua própria conta, então continuam no painel Publicar."
+    "Auto-publish to": "Publicar ao terminar em",
+    "Publish to {platform} when the game is done": "Publicar em {platform} quando o jogo ficar pronto",
+    "Publishing to {platform} when done · click to cancel": "Será publicado em {platform} ao terminar · clique de novo para cancelar"
   },
   "it": {
     "3D": "3D",
@@ -1562,8 +1570,9 @@
     "Publish to": "Pubblica su",
     "Ad networks": "Reti pubblicitarie",
     "Play a random game": "Prova un gioco a caso",
-    "Auto-publish when done": "Pubblica automaticamente al termine",
-    "When on, the Agent publishes your game to OpenDesign as soon as it is built and checked, and gives you a link to share and earn. WeChat, TapTap and other stores need your own account, so they stay in the Publish panel.": "Se attivo, l’Agent pubblica il tuo gioco su OpenDesign appena è pronto e verificato e ti dà un link da condividere per guadagnare. WeChat, TapTap e gli altri store richiedono il tuo account, quindi restano nel pannello Pubblica."
+    "Auto-publish to": "Pubblica al termine su",
+    "Publish to {platform} when the game is done": "Pubblica su {platform} quando il gioco è pronto",
+    "Publishing to {platform} when done · click to cancel": "Verrà pubblicato su {platform} al termine · clicca di nuovo per annullare"
   },
   "tr": {
     "3D": "3D",
@@ -1736,7 +1745,8 @@
     "Publish to": "Yayınlanabilen platformlar",
     "Ad networks": "Reklam ağları",
     "Play a random game": "Rastgele bir oyun dene",
-    "Auto-publish when done": "Bitince otomatik yayınla",
-    "When on, the Agent publishes your game to OpenDesign as soon as it is built and checked, and gives you a link to share and earn. WeChat, TapTap and other stores need your own account, so they stay in the Publish panel.": "Açıkken Agent, oyunun oluşturulup kontrol edilir edilmez OpenDesign’da yayınlar ve paylaşıp kazanabileceğin bir bağlantı verir. WeChat, TapTap ve diğer mağazalar kendi hesabını gerektirdiği için Yayınla panelinde kalır."
+    "Auto-publish to": "Bitince otomatik yayınla:",
+    "Publish to {platform} when the game is done": "Oyun bitince {platform} üzerinde yayınla",
+    "Publishing to {platform} when done · click to cancel": "Bitince {platform} üzerinde yayınlanacak · iptal için tekrar tıkla"
   }
 }

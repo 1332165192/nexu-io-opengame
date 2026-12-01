@@ -1252,7 +1252,7 @@
     "Could not refresh play stats. Showing last known data.": "刷新游玩数据失败，当前显示的是上次缓存数据。",
     "Refresh status": "刷新状态",
     "Share your link to invite players — live plays and session time will show up here.": "快去分享让大家来玩，玩家人数与时长会实时显示在这里。",
-    "Auto-publish": "自动上架"
+    "Publish to {platform} when done": "做完上架到 {platform}"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2507,7 +2507,7 @@
     "Could not refresh play stats. Showing last known data.": "プレイ統計を更新できませんでした。前回取得したデータを表示しています。",
     "Refresh status": "ステータスを更新",
     "Share your link to invite players — live plays and session time will show up here.": "リンクをシェアしてプレイヤーを招待しよう。プレイ回数とプレイ時間がここにリアルタイム表示されます。",
-    "Auto-publish": "自動公開"
+    "Publish to {platform} when done": "完成後 {platform} に公開"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3762,7 +3762,7 @@
     "Could not refresh play stats. Showing last known data.": "플레이 통계를 새로고침하지 못했습니다. 마지막으로 확인된 데이터를 표시합니다.",
     "Refresh status": "상태 새로고침",
     "Share your link to invite players — live plays and session time will show up here.": "링크를 공유해 플레이어를 초대해 보세요. 실시간 플레이 횟수와 시간이 여기에 표시됩니다.",
-    "Auto-publish": "자동 게시"
+    "Publish to {platform} when done": "완성 후 {platform} 게시"
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -5020,7 +5020,7 @@
     "Could not refresh play stats. Showing last known data.": "Spielstatistiken konnten nicht aktualisiert werden. Es werden die zuletzt bekannten Daten angezeigt.",
     "Refresh status": "Status aktualisieren",
     "Share your link to invite players — live plays and session time will show up here.": "Teile deinen Link und lade Spieler ein — Live-Spiele und Spielzeit erscheinen hier.",
-    "Auto-publish": "Automatisch veröffentlichen"
+    "Publish to {platform} when done": "Danach auf {platform} veröffentlichen"
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6278,7 +6278,7 @@
     "Could not refresh play stats. Showing last known data.": "Impossible d’actualiser les statistiques. Affichage des dernières données connues.",
     "Refresh status": "Actualiser le statut",
     "Share your link to invite players — live plays and session time will show up here.": "Partagez votre lien pour inviter des joueurs — les parties et la durée s’afficheront ici en direct.",
-    "Auto-publish": "Publication automatique"
+    "Publish to {platform} when done": "Publier ensuite sur {platform}"
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7538,7 +7538,7 @@
     "Could not refresh play stats. Showing last known data.": "Не удалось обновить статистику. Показаны последние сохранённые данные.",
     "Refresh status": "Обновить статус",
     "Share your link to invite players — live plays and session time will show up here.": "Поделитесь ссылкой, чтобы пригласить игроков — запуски и время игры появятся здесь.",
-    "Auto-publish": "Автопубликация"
+    "Publish to {platform} when done": "Затем опубликовать в {platform}"
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8796,7 +8796,7 @@
     "Could not refresh play stats. Showing last known data.": "No se pudieron actualizar las estadísticas. Mostrando los últimos datos conocidos.",
     "Refresh status": "Actualizar estado",
     "Share your link to invite players — live plays and session time will show up here.": "Comparte tu enlace para invitar jugadores: las partidas y el tiempo de juego aparecerán aquí.",
-    "Auto-publish": "Publicación automática"
+    "Publish to {platform} when done": "Publicar luego en {platform}"
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -10054,7 +10054,7 @@
     "Could not refresh play stats. Showing last known data.": "Não foi possível atualizar as estatísticas. Exibindo os últimos dados conhecidos.",
     "Refresh status": "Atualizar status",
     "Share your link to invite players — live plays and session time will show up here.": "Compartilhe seu link para convidar jogadores — partidas e tempo de jogo aparecerão aqui ao vivo.",
-    "Auto-publish": "Publicação automática"
+    "Publish to {platform} when done": "Publicar depois em {platform}"
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -11312,7 +11312,7 @@
     "Could not refresh play stats. Showing last known data.": "Impossibile aggiornare le statistiche. Visualizzazione degli ultimi dati noti.",
     "Refresh status": "Aggiorna stato",
     "Share your link to invite players — live plays and session time will show up here.": "Condividi il link per invitare giocatori: partite e durata appariranno qui in tempo reale.",
-    "Auto-publish": "Pubblicazione automatica"
+    "Publish to {platform} when done": "Poi pubblica su {platform}"
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12567,6 +12567,6 @@
     "Could not refresh play stats. Showing last known data.": "Oyun istatistikleri yenilenemedi. Son bilinen veriler gösteriliyor.",
     "Refresh status": "Durumu yenile",
     "Share your link to invite players — live plays and session time will show up here.": "Oyuncuları davet etmek için bağlantını paylaş — canlı oyun sayısı ve süre burada görünecek.",
-    "Auto-publish": "Otomatik yayın"
+    "Publish to {platform} when done": "Bitince {platform} üzerinde yayınla"
   }
 }

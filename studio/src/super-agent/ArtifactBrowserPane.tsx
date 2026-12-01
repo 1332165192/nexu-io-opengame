@@ -88,6 +88,7 @@ import { fileAttachmentIcon, resourceIcon } from './ResourcePickerDialog';
 import { GamePublishPanel } from './gamePublish/GamePublishPanel';
 import { buildGamePublishOpenInput, isTrialGameArtifact, resolveGameCloudTarget, resolvePublishableGameId } from './gamePublish/gamePublishEntry';
 import { gamePublishActions, useGamePublishSession } from './gamePublish/gamePublishStore';
+import { clearAutoPublishTarget, pendingAutoPublishTarget } from './gamePublish/autoPublishTarget';
 import { GameStudioTopbar, type GameStudioTabId } from './GameStudioTopbar';
 import {
   captureSuperAgentPreviewSnapshot,
@@ -2498,6 +2499,28 @@ export function ArtifactBrowserPane({
   const publishGameId = resolvePublishableGameId(activeArtifact, gameMeta?.source);
   const publishSession = useGamePublishSession(publishGameId ? activeArtifact?.id : null);
   const publishPanelOpen = Boolean(publishGameId && publishSession?.open);
+  // A platform picked on the home strip before the build opens its Publish flow once the game is ready
+  // (the Agent publishes OpenDesign itself, so only third-party platforms are pending here).
+  const gameMetaStatus = gameMeta?.status;
+  const gameMetaSource = gameMeta?.source;
+  const gameMetaOrientation = gameMeta?.orientation;
+  useEffect(() => {
+    if (!activeArtifact || activeArtifact.kind !== 'game-project' || !publishGameId) return;
+    if (chatRunning || gameMetaStatus !== 'ready') return;
+    const target = pendingAutoPublishTarget(publishGameId);
+    if (!target) return;
+    clearAutoPublishTarget(publishGameId);
+    const input = buildGamePublishOpenInput(activeArtifact, {
+      chatId,
+      catalogSource: gameMetaSource,
+      orientation: gameMetaOrientation,
+      includeLink: Boolean(resolveGameCloudTarget(activeArtifact)),
+    });
+    if (!input) return;
+    gamePublishActions.open(input);
+    // The account is not known here; the panel resolves the OpenDesign link the same way as a manual pick.
+    gamePublishActions.choose(activeArtifact.id, target, { deferLink: true });
+  }, [activeArtifact, publishGameId, chatRunning, gameMetaStatus, gameMetaSource, gameMetaOrientation, chatId]);
 
   const webState = activeArtifact?.kind === 'web' && webStateEntry?.artifactId === activeArtifact.id
     ? webStateEntry.state
