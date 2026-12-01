@@ -917,7 +917,7 @@ test('headless capture reaches a playable canvas while background polling remain
     {path:'index.html',content:'<!doctype html><canvas id="game" width="1280" height="720"></canvas><script src="./client.js"></script>'},
     {path:'client.js',content:`const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');let heartbeats=0;
       window.__omGame={getState:()=>({running:true,heartbeats})};
-      function frame(){ctx.fillStyle='#246';ctx.fillRect(0,0,canvas.width,canvas.height);requestAnimationFrame(frame);}frame();
+      function frame(){ctx.fillStyle='#246';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#fbbf24';ctx.fillRect(240,180,320,240);requestAnimationFrame(frame);}frame();
       setInterval(()=>fetch('./heartbeat.txt?tick='+Date.now()).then(response=>{if(response.ok)heartbeats++;}).catch(()=>{}),100);`},
     {path:'heartbeat.txt',content:'alive'},
   ]);
@@ -1219,7 +1219,7 @@ test('actual headless join probe observes sockets and authoritative hooks withou
     assert.equal(window.__openmotionGameProbe.roomJoined,true);assert.equal(window.__openmotionGameProbe.joinedAtMs,420);
     now=6000;frames.shift()!();assert.equal(window.__openmotionGameProbe.joinedAtMs,420);
   }
-  assert(source.indexOf('const autoJoin=await page.evaluate')<source.indexOf('startGameBrowserPage(page, !!recording)'));
+  assert(source.indexOf('const autoJoin=await page.evaluate')<source.indexOf('startGameBrowserPage(page, !!recording'));
 });
 
 test('basic multiplayer starter auto-joins a generated room and exposes copy/start without room inputs',()=>fixture(async(service)=>{
@@ -1449,6 +1449,8 @@ test('headless playtest loads workspace asset versions via GET, HEAD, Range and 
   const {game}=await service.create(brief);
   await service.write(game.id,[{path:'index.html',content:`<!doctype html><canvas id="game" width="1280" height="720"></canvas>
     <script>
+      const g = document.getElementById('game').getContext('2d');
+      g.fillStyle = '#0f172a'; g.fillRect(0, 0, 1280, 720); g.fillStyle = '#38bdf8'; g.fillRect(200, 160, 400, 280);
       let state = null;
       window.__omGame = {getState: () => state};
       (async () => {
@@ -1479,6 +1481,8 @@ test('headless playtest lets native dialog form close modals while form-action n
   await service.write(game.id,[{path:'index.html',content:`<!doctype html><canvas id="game" width="640" height="360"></canvas>
     <dialog id="rules"><form method="dialog"><button id="close-btn">×</button></form></dialog>
     <script>
+      const g = document.getElementById('game').getContext('2d');
+      g.fillStyle = '#0f172a'; g.fillRect(0, 0, 640, 360); g.fillStyle = '#22c55e'; g.fillRect(100, 80, 220, 140);
       const d = document.getElementById('rules');
       d.showModal();
       const opened = d.open;
@@ -1493,6 +1497,8 @@ test('headless playtest lets native dialog form close modals while form-action n
   await service.write(game.id,[{path:'index.html',content:`<!doctype html><canvas id="game" width="640" height="360"></canvas>
     <form id="ext" action="https://example.com/collect" method="post"><button id="send">Send</button></form>
     <script>
+      const g = document.getElementById('game').getContext('2d');
+      g.fillStyle = '#0f172a'; g.fillRect(0, 0, 640, 360); g.fillStyle = '#f97316'; g.fillRect(100, 80, 220, 140);
       let blockedDirective = null;
       document.addEventListener('securitypolicyviolation', e => { blockedDirective = e.effectiveDirective; });
       document.getElementById('send').click();
