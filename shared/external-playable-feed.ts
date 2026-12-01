@@ -3,7 +3,7 @@
 // Separation boundary: external playable games live in their own lightweight JSON feed
 // (served via GET /api/games/external-feed, backed by Prism/OSS or shared/external-playable-games.json)
 // and are NEVER mixed into `templates.game` source archives or the Explore template grid.
-import type { GameCard, GameGenre } from './game-contract.ts';
+import { gameGenres, type GameCard, type GameGenre } from './game-contract.ts';
 
 export interface ExternalPlayableProbe {
   passed: boolean;
@@ -92,7 +92,8 @@ const ALL_EXTERNAL_COVER_HOSTS = new Set<string>(
 );
 const ALLOWED_PROVIDERS = new Set<string>(Object.keys(EXTERNAL_PLAYABLE_PROVIDER_HOSTS));
 const EXTERNAL_ID_PATTERN = /^ext-[a-z0-9][a-z0-9-]{1,120}$/;
-const VALID_GENRES = new Set<GameGenre>(['casual', 'shooter', 'platformer', 'racing', 'story', 'horror']);
+// Derived from the shared genre contract so a new genre never silently falls back to `casual`.
+const VALID_GENRES = new Set<string>(gameGenres);
 
 export function isSafeExternalUrl(value: unknown, allowedHosts?: ReadonlySet<string>): value is string {
   if (typeof value !== 'string') return false;

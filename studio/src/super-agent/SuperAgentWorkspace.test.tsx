@@ -8,7 +8,7 @@ import { gamePreviewUrl } from '../motion/game/gamePreviewUrl';
 import { NearScreenIntersectionObserver } from '../hooks/intersectionObserverTestUtils';
 import { I18nProvider } from '../i18n/I18n';
 import { ensureLocaleLoaded, translate } from '../i18n/messages';
-import { ApplicationHeader } from '../motion/ApplicationChrome';
+import { AppSidebar } from '../motion/AppSidebar';
 import { communityGames } from '../motion/game/gameCatalog';
 import { WorkspaceChromeContext } from '../motion/WorkspaceChromeContext';
 import { SUPER_AGENT_API, summarizeSuperAgentChat } from '../../../shared/super-agent';
@@ -1142,8 +1142,11 @@ it('renders Super Agent inside the top navigation bar beside MCP and activates i
     root.render(
       <I18nProvider initialLocale="en">
         <WorkspaceChromeContext.Provider value={chromeValue}>
-          <ApplicationHeader
-            atExploreHome
+          <AppSidebar
+            onCollapse={noop}
+            onNewTask={() => onOpenPage('agent')}
+            onSelectChat={noop}
+            activeChatId={null}
             onSkill={noop}
             settings={null}
             openSettings={noop}
@@ -1155,6 +1158,7 @@ it('renders Super Agent inside the top navigation bar beside MCP and activates i
             onOpenPage={onOpenPage}
             onOpenAgentStart={noop}
             destination={null}
+            specialty={null}
             motionActive={false}
             onNavigate={noop}
           />
@@ -1164,13 +1168,13 @@ it('renders Super Agent inside the top navigation bar beside MCP and activates i
   });
 
   expect(document.querySelector('.om-mode-switcher')).toBeNull();
-  const nav = document.querySelector('nav.om-creative-navigation')!;
-  expect(nav).toBeTruthy();
-  const agentBtn = nav.querySelector('button.om-super-agent-nav-link') as HTMLButtonElement;
-  expect(agentBtn).toBeTruthy();
-  expect(agentBtn.getAttribute('aria-current')).toBe('page');
+  const sidebar = document.querySelector('aside.om-app-sidebar')!;
+  expect(sidebar).toBeTruthy();
+  const newTaskBtn = sidebar.querySelector('button.om-app-sidebar-new-task') as HTMLButtonElement;
+  expect(newTaskBtn).toBeTruthy();
+  expect(newTaskBtn.getAttribute('aria-current')).toBe('page');
 
-  await act(async () => agentBtn.click());
+  await act(async () => newTaskBtn.click());
   expect(onOpenPage).toHaveBeenCalledWith('agent');
 });
 
@@ -2048,7 +2052,7 @@ it('enters pure Coding mode from Explore more and renders sidebar/header intent 
   expect(document.querySelector('.om-sa-showcase-panel')).toBeNull();
   expect(document.body.textContent).toContain('Workspace folder');
   expect(document.body.textContent).toContain('General coding');
-  expect(document.querySelector('.om-sa-stream-title-icon[data-tone="coding"]')).toBeTruthy();
+  expect(document.querySelector('.om-sa-stream-title')).toBeNull();
 
   // Set working folder via popover
   const folderBtn = [...document.querySelectorAll('.om-sa-composer-top-pill')].find(
@@ -2907,11 +2911,12 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await act(async () => gameStarter.click());
     await flush();
 
-    // Verifies Game Studio hero, 6 genre strip buttons, top controls, and game market template cards
+    // Verifies Game Studio hero, 7 genre strip buttons, top controls, and game market template cards
     expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
     expect(container.querySelector('.om-sa-mode-hero-copy p')).toBeNull();
     const genreCards = [...container.querySelectorAll('.om-sa-game-genre-card')];
-    expect(genreCards.length).toBe(6);
+    expect(genreCards.length).toBe(7);
+    expect(genreCards.map(card => card.textContent?.trim())).toContain('Strategy');
     expect(genreCards.map(card => card.textContent?.trim())).toContain('Visual novel');
     expect(genreCards.map(card => card.textContent?.trim())).not.toContain('Story');
     expect(container.querySelector('.om-sa-game-genre-strip')?.textContent).not.toContain('Playable ad');

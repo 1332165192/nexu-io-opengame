@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { formatBytes } from './gamePackage';
-import { copyGamePublishLink, diagnoseWechatPortFailure, gamePublishActions, type GamePublishSession } from './gamePublishStore';
+import { copyGamePublishLink, diagnoseWechatPortFailure, gamePublishActions, wechatPortComplete, type GamePublishSession } from './gamePublishStore';
 import { OpenDesignLinkStrip } from './PlatformStepControls';
 import { APPID_PATTERN, type WechatConfirmStepKey, type WechatPublishStatus, type WechatStepKey } from './wechatClient';
 import './gamePublish.css';
@@ -87,7 +87,10 @@ export function WechatProgress({ session, onNotify }: {
   const stepDone = (key: WechatStepKey) => byKey.get(key)?.status === 'done';
 
   const setupDone = Boolean(status.appid && status.hasKey && !status.keyRejected && (status.ipCheck?.allowed || stepDone('ip')));
-  const portDone = Boolean(status.project?.portReady || stepDone('port'));
+  // The backend marks the port step done without the size estimate; the panel also waits for size to fit
+  // (or for the user to let WeChat check the built package) before unlocking preview & upload.
+  const portDone = wechatPortComplete(status, wechat?.sizeWarningAccepted)
+    || Boolean(stepDone('port') && !status.project?.sizeWarning);
   const uploadDone = Boolean(status.upload?.state === 'done' || status.uploadedVersion || stepDone('upload'));
 
   const completedFlags = [setupDone, portDone, uploadDone];
@@ -245,7 +248,7 @@ function WechatSetupCard({ session, status, onNotify }: {
     const allowed = await gamePublishActions.checkWechatIp(session.artifactId);
     if (allowed) {
       gamePublishActions.setWechatStep(session.artifactId, 1);
-      if (!status.project?.portReady) {
+      if (!wechatPortComplete(status, session.wechat?.sizeWarningAccepted)) {
         void gamePublishActions.portWechatGame(session.artifactId);
       }
     }
@@ -578,7 +581,18 @@ function WechatPortCard({ session, status, portDone }: {
                 <RemixIcon name="sparkling-line" size={14} />
                 <span>{t('Ask Agent to help fix')}</span>
               </Button>
-            ) : (
+            ) : null}
+            {isProjectBlocker && status.project?.portReady && status.project.sizeWarning ? (
+              <Button
+                variant="plain"
+                type="button"
+                className="om-gp-secondary om-gp-btn-full"
+                onClick={() => gamePublishActions.acceptWechatSizeWarning(session.artifactId)}
+              >
+                <span>{t('Preview anyway (WeChat checks the final size)')}</span>
+              </Button>
+            ) : null}
+            {isProjectBlocker ? null : (
               <Button
                 variant="plain"
                 type="button"

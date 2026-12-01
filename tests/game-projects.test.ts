@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import vm from 'node:vm';
-import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml } from '../game-projects.ts';
+import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableFeed, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml } from '../game-projects.ts';
 import { readCachedWebPublishShareStats } from '../gateway/web-publish.ts';
 import { gameTools } from '../shared/game-tools.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
@@ -2439,3 +2439,30 @@ test('GET /api/games/external-feed and /motion-api/games/external-feed serve ver
     globalThis.fetch = originalFetch;
   }
 }));
+
+test('external feed negative-caches an unreachable OPENGAME_EXTERNAL_FEED_URL and serves the local snapshot immediately', async () => {
+  const remoteUrl = 'https://external-feed.invalid/feed.json';
+  const previousUrl = process.env.OPENGAME_EXTERNAL_FEED_URL;
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  process.env.OPENGAME_EXTERNAL_FEED_URL = remoteUrl;
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    throw new Error('remote feed unreachable');
+  }) as typeof fetch;
+  try {
+    const first = await loadExternalPlayableFeed();
+    assert.equal(fetchCalls, 1);
+    assert.ok(first.games.length >= 10);
+
+    const startedAt = Date.now();
+    const second = await loadExternalPlayableFeed();
+    assert.equal(fetchCalls, 1, 'a failed remote feed is not retried inside the negative-cache window');
+    assert.deepEqual(second.games.map(game => game.id), first.games.map(game => game.id));
+    assert.ok(Date.now() - startedAt < 1000, 'the local snapshot is served without waiting on the remote timeout');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousUrl === undefined) delete process.env.OPENGAME_EXTERNAL_FEED_URL;
+    else process.env.OPENGAME_EXTERNAL_FEED_URL = previousUrl;
+  }
+});

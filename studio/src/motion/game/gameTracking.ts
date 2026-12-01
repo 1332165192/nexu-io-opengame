@@ -26,8 +26,18 @@ export function gameFields(game: GameCard) {
 }
 
 export function reportGameClick(area: GameArea, element: Click['element'], game?: GameCard | null,
-  extra: Pick<Click, 'game_option_kind' | 'game_view' | 'selected' | 'position' | 'filter_value'> = {}) {
+  extra: Pick<Click, 'game_option_kind' | 'game_view' | 'selected' | 'position' | 'filter_value' | 'collection_id' | 'hub_id'> = {}) {
   send('ui_click', { ...studio, area, element, ...(game ? gameFields(game) : {}), ...extra });
+}
+
+export function reportGameCollectionBannerView(collectionId: string) {
+  send('surface_view', {
+    ...studio,
+    area: 'game_market',
+    element: 'banner',
+    ...slugField('collection_id', collectionId),
+    ...slugField('hub_id', collectionId),
+  });
 }
 
 export type GameBrief = { genre: string | null; style: string | null; setting: string | null; orientation: 'landscape' | 'portrait'; multiplayer: boolean; playableAd: boolean; hasPrompt: boolean };

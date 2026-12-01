@@ -78,6 +78,7 @@ import { inspectBridgeAgent, notifyRuntimesChanged } from '../motion/useAgentRun
 import { notifyAgentsChanged } from '../motion/useLocalAgents';
 import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
+import { PricingEntry } from '../motion/PricingEntry';
 import { HostAppHandoff } from './HostAppHandoff';
 import { hostAppLabel } from '../../../shared/host-default-agent';
 import { compactDirLabel, isInternalManagedStorageDir } from './ChangedFilesTree';
@@ -309,6 +310,7 @@ export function ConversationStream({
   onOpenRuntimeSettings,
   onOpenModelSettings,
   onOpenGameStudio,
+  onOpenModelHub,
   onOpenMcp,
   onError,
 }: {
@@ -414,6 +416,7 @@ export function ConversationStream({
   onOpenRuntimeSettings?: () => void;
   onOpenModelSettings?: () => void;
   onOpenGameStudio?: () => void;
+  onOpenModelHub?: (id: string) => void;
   onOpenMcp: () => void;
   onError: (message: string) => void;
 }) {
@@ -439,6 +442,7 @@ export function ConversationStream({
   const prevInlineKeysRef = useRef<Set<string>>(new Set());
   const prevChatIdRef = useRef<string | undefined>(chat?.id);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [headerModelMenuOpen, setHeaderModelMenuOpen] = useState(false);
   const [approvalMenuOpen, setApprovalMenuOpen] = useState(false);
   const [browsingEngine, setBrowsingEngine] = useState<SuperAgentEngine>(selection.engine);
   const [inspectingEngine, setInspectingEngine] = useState<SuperAgentEngine | null>(null);
@@ -750,7 +754,7 @@ export function ConversationStream({
   }, [active, activeRuntime?.id, activeRuntime?.kind, activeRuntime?.status, engineChoices]);
 
   useEffect(() => {
-    if (!modelMenuOpen) return;
+    if (!modelMenuOpen && !headerModelMenuOpen) return;
     if (activeRuntime?.kind === 'remote-service') return;
     if (activeRuntime?.kind === 'local-bridge' && activeRuntime.status !== 'online') return;
     const target = browsingChoice?.agent;
@@ -772,9 +776,10 @@ export function ConversationStream({
     return () => {
       cancelled = true;
     };
-  }, [modelMenuOpen, activeRuntime?.id, activeRuntime?.kind, activeRuntime?.status, browsingChoice?.id, browsingChoice?.agent]);
+  }, [modelMenuOpen, headerModelMenuOpen, activeRuntime?.id, activeRuntime?.kind, activeRuntime?.status, browsingChoice?.id, browsingChoice?.agent]);
 
   useEffect(() => {
+    if (!active) return;
     if (homeVisit !== previousHomeVisit.current) {
       // Top-nav Super Agent visits reset in-component mode/template state to the requested route mode (defaulting to game).
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
@@ -786,7 +791,7 @@ export function ConversationStream({
     }
     previousHomeVisit.current = homeVisit;
     previousRequestedMode.current = requestedMode;
-  }, [homeVisit, requestedMode, requestedDesignModule, chat?.id, chat?.messages.length, draftSeed?.mode, enterMode]);
+  }, [active, homeVisit, requestedMode, requestedDesignModule, chat?.id, chat?.messages.length, draftSeed?.mode, enterMode]);
 
   useEffect(() => {
     const prevId = prevChatIdRef.current;
@@ -1781,10 +1786,7 @@ export function ConversationStream({
         </div>
       )}
 
-      <header
-        className="om-sa-stream-head"
-        data-compact-landing={(!chat && activeMode?.id === 'game' && !pendingSubmission && !loading && !loadFailed) || undefined}
-      >
+      <header className="om-sa-stream-head">
         <div className="om-sa-stream-head-left">
           {onBack && <WorkspaceBack inline fallback={onBack} />}
           {!sidebarOpen && (
@@ -1798,6 +1800,26 @@ export function ConversationStream({
               />
             </Tooltip>
           )}
+          <AgentModelPicker
+            open={headerModelMenuOpen}
+            onOpenChange={setHeaderModelMenuOpen}
+            side="bottom"
+            disabled={busy || sending}
+            selection={selection}
+            activeAgent={activeAgent}
+            activeRuntime={activeRuntime}
+            runtimes={runtimes}
+            runtimeOnline={runtimeOnline}
+            engineChoices={engineChoices}
+            noRunnableAgent={agentsLoaded && runnableEngines.length === 0}
+            browsingEngine={browsingEngine}
+            inspectingEngine={inspectingEngine}
+            onBrowseEngine={setBrowsingEngine}
+            onChangeSelection={onChangeSelection}
+            onOpenRuntimeSettings={onOpenRuntimeSettings}
+            onOpenAgentSettings={onOpenAgentSettings}
+          />
+          {chat && <span className="om-app-agent-header-sep" aria-hidden="true" />}
           {chat && renaming ? (
             <form
               className="om-sa-head-rename"
@@ -1840,14 +1862,12 @@ export function ConversationStream({
                 }}
               />
             </form>
-          ) : (chat || activeMode?.id !== 'game' || Boolean(pendingSubmission) || loading || loadFailed) ? (
+          ) : chat ? (
             <Button
               variant="plain"
               type="button"
               className="om-sa-stream-title"
-              disabled={!chat}
               onClick={() => {
-                if (!chat) return;
                 setDraftTitle(chat.title);
                 setRenaming(true);
               }}
@@ -1860,8 +1880,8 @@ export function ConversationStream({
               >
                 <RemixIcon name={headerIntentMeta.icon} size={15} />
               </span>
-              <span>{chat ? chat.title : t('New conversation')}</span>
-              {chat && <RemixIcon name="edit-line" size={12} />}
+              <span>{chat.title}</span>
+              <RemixIcon name="edit-line" size={12} />
             </Button>
           ) : null}
           {chat && !renaming && chat.projectDir && !isInternalManagedStorageDir(chat.projectDir) && (
@@ -1902,6 +1922,7 @@ export function ConversationStream({
         </div>
 
         <div className="om-sa-stream-head-actions">
+          <PricingEntry trackingPage="creative_studio" layout="sidebar" />
           <Tooltip label={artifactCount > 0 ? `${t('Artifact Viewer')} (${artifactCount})` : t('Artifact Viewer')}>
             <IconButton
               variant="plain"
@@ -2033,6 +2054,7 @@ export function ConversationStream({
                 setMentionMenuOpen(true);
               }}
               onOpenGameStudio={onOpenGameStudio}
+              onOpenModelHub={onOpenModelHub}
               onClose={exitActiveMode}
             />
           ) : (

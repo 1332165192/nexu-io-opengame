@@ -4,7 +4,7 @@ import { access, mkdir, mkdtemp, lstat, readFile, readdir, rm, writeFile } from 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { editedBundle } from './game-template-edits.ts';
+import { assertSafeRelativeCover, editedBundle, isLocalCoverPath } from './game-template-edits.ts';
 import { isMain } from '../shared/entry.ts';
 import { isListedGameTemplate } from '../shared/game-contract.ts';
 import { gameBundlePrefix, gameBundleUrl, maxGameBundleBytes, type GameBundle, type GameDownloadIndex } from '../shared/hosted-game-templates.ts';
@@ -22,6 +22,7 @@ export type BuildGameTemplateBundlesOptions = {
   includeOffline?: boolean;
   publishHostedEdits?: boolean;
   reconcileHostedCards?: boolean;
+  includeUnchangedHostedBundles?: boolean;
   verifyHosted?: (lock: GameBundle, id: string) => Promise<void>;
 };
 
@@ -55,7 +56,8 @@ async function assertCardOnlyTemplate(root: string, id: string) {
   assert(!cardData.subarray(0, 45).toString().startsWith(lfsHeader), `Missing LFS bytes: ${id}/game.json`);
   const card = JSON.parse(cardData.toString('utf8'));
   assert(card?.id === id, `Invalid template card: ${id}`);
-  if (card.cover && !/^(?:[a-z]+:|\/)/i.test(card.cover)) {
+  if (isLocalCoverPath(card.cover)) {
+    assertSafeRelativeCover(card.cover);
     const coverPath = path.join(dir, card.cover);
     const coverStat = await lstat(coverPath);
     assert(coverStat.isFile(), `Missing cover for ${id}`);
@@ -161,7 +163,10 @@ export async function buildGameTemplateBundles(
     const files = readProjectZip(archive);
     const card = JSON.parse(files.get('game.json')?.toString() ?? 'null');
     assert(card?.id === id && files.has('index.html'), `Invalid template: ${id}`);
-    if (card.cover && !/^(?:[a-z]+:|\/)/i.test(card.cover)) assert(files.has(card.cover), `Missing cover for ${id}`);
+    if (isLocalCoverPath(card.cover)) {
+      assertSafeRelativeCover(card.cover);
+      assert(files.has(card.cover), `Missing cover for ${id}`);
+    }
     const lock = { sha256: mediaDigest(archive), bytes: archive.length };
     games[id] = lock;
     await publish?.(lock, archive);
@@ -176,8 +181,8 @@ export async function buildGameTemplateBundles(
       const metadata = await readFile(path.join(dir, 'game.json'));
       const { cover } = JSON.parse(metadata.toString());
       const replacements = new Map([['game.json', metadata]]);
-      if (cover && !/^(?:[a-z]+:|\/)/i.test(cover)) {
-        assert(!path.isAbsolute(cover) && !cover.split(/[\\/]/).includes('..'));
+      if (isLocalCoverPath(cover)) {
+        assertSafeRelativeCover(cover);
         replacements.set(cover, await readFile(path.join(dir, cover)));
       }
       if ([...replacements].some(([name, data]) => !files.get(name)?.equals(data))) {
@@ -187,6 +192,8 @@ export async function buildGameTemplateBundles(
         verifiedHostedGame(id, candidate, packed);
         games[id] = candidate;
         await publish?.(candidate, packed);
+      } else if (!edited && options.includeUnchangedHostedBundles) {
+        await publish?.(lock, bytes);
       }
       if (edited) await publish?.(lock, edited);
     } else if (edited) await publish?.(lock, edited);
@@ -216,7 +223,12 @@ export async function gameDeliveryManifest(root: string, commit: string, locks: 
 function verifiedHostedGame(id: string, lock: GameBundle, archive: Buffer) {
   assert(archive.length === lock.bytes && mediaDigest(archive) === lock.sha256, `Game bundle integrity check failed: ${id}`);
   const files = readProjectZip(archive);
-  assert(JSON.parse(files.get('game.json')?.toString() ?? 'null')?.id === id && files.has('index.html'), `Invalid game bundle: ${id}`);
+  const card = JSON.parse(files.get('game.json')?.toString() ?? 'null');
+  assert(card?.id === id && files.has('index.html'), `Invalid game bundle: ${id}`);
+  if (isLocalCoverPath(card.cover)) {
+    assertSafeRelativeCover(card.cover);
+    assert(files.has(card.cover), `Missing cover file in game bundle: ${id}/${card.cover}`);
+  }
   return files;
 }
 
@@ -344,12 +356,19 @@ if (isMain(import.meta.url)) {
     const count = await publishStagedGameBundles(indexPath, process.argv[3]);
     console.log(`Verified ${count} staged bundles on the CDN. The staged index is ready to adopt.`);
   } else {
+    const stage = process.argv[2] === '--stage-prism';
     const preview = process.argv[2] === '--prepare-catalog';
-    assert(preview || process.argv[2] === '--publish', 'Expected --prepare-catalog FILE or --publish [FILE]');
-    const manifestPath = process.argv[3];
-    if (preview) assert(manifestPath, 'Pass a manifest output file');
-    const locks = await buildGameTemplateBundles('templates/games', preview ? undefined : publish, {
-      verifyHosted: preview ? undefined : verifyPublicGame, publishHostedEdits: true,
+    assert(stage || preview || process.argv[2] === '--publish', 'Expected --stage-prism DIR, --prepare-catalog FILE or --publish [FILE]');
+    const output = process.argv[3];
+    if (preview || stage) assert(output, 'Pass an output path');
+    const manifestPath = stage ? path.join(output, 'game-templates.json') : output;
+    async function stageBundle(lock: GameBundle, bytes: Buffer) {
+      await writeFile(path.join(output, 'objects', lock.sha256 + '.zip'), bytes);
+    }
+    if (stage) await mkdir(path.join(output, 'objects'), { recursive: true });
+    const locks = await buildGameTemplateBundles('templates/games', stage ? stageBundle : preview ? undefined : publish, {
+      verifyHosted: preview || stage ? undefined : verifyPublicGame, publishHostedEdits: true,
+      includeUnchangedHostedBundles: stage,
       includeOffline: Boolean(manifestPath), reconcileHostedCards: Boolean(manifestPath),
     });
     if (manifestPath) {
