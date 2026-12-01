@@ -25,6 +25,7 @@ import {
   gameToolFields,
   superAgentError,
   superAgentErrorAttribution,
+  superAgentErrorSignature,
   toolFinishedFields,
   toolInputFields,
   type SuperAgentFailedStage,
@@ -113,6 +114,7 @@ import {
   type SuperAgentTurnFeedback,
   type SuperAgentTurnInput,
   type SuperAgentUsage,
+  SUPER_AGENT_TURN_TIMEOUT_MS,
 } from '../shared/super-agent.ts';
 import { resolveProviderSetupEntry, type ProviderSetupEntry } from '../shared/workspace-url.ts';
 import { getWorkflow, workflowNames, workflowSections } from '../shared/workflow.ts';
@@ -135,6 +137,7 @@ import { gatewayFor } from './service.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
 import {
   AcpBootstrapError,
+  agentExitError,
   runAcpAdapter,
   runAgyPrintStreamAdapter,
   runCliFallbackAdapter,
@@ -1646,13 +1649,13 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
       signal.removeEventListener('abort', abort);
       fail(error);
     });
-    child.once('close', code => {
+    child.once('close', (code, exitSignal) => {
       signal.removeEventListener('abort', abort);
       void processing.then(() => {
         if (settled) return;
         settled = true;
         if (code && code !== 0) {
-          reject(new Error(stderr.trim() || `Claude Code exited with status ${code}`));
+          reject(agentExitError(stderr.trim() || `Claude Code exited with status ${code}`, code, exitSignal));
         } else {
           resolve();
         }
@@ -1896,6 +1899,7 @@ export class SuperAgentConversations {
       if (!ownedElsewhere) {
         chat.state = 'failed';
         chat.error = 'Agent session was interrupted. Send a message to continue.';
+        chat.errorCode = 'INTERRUPTED';
         chat.approvals = [];
       }
     }
@@ -2827,7 +2831,7 @@ export class SuperAgentConversations {
         runtimeId: resolvedRuntimeId,
         bin: resolvedBin,
         abortController: new AbortController(),
-        timer: setTimeout(() => void this.stop(id, 'Agent session timed out. Existing projects and assets remain saved.'), 30 * 60_000),
+        timer: setTimeout(() => void this.stop(id, 'Agent session timed out. Existing projects and assets remain saved.'), SUPER_AGENT_TURN_TIMEOUT_MS),
       };
       this.active.set(id, active);
       active.unsubscribeMediaProgress = subscribeCapabilityProgress(id, event => {
@@ -2855,6 +2859,7 @@ export class SuperAgentConversations {
       if (chat.requestReceipts.length > 100) chat.requestReceipts.splice(0, chat.requestReceipts.length - 100);
       chat.state = 'running';
       chat.error = undefined;
+      chat.errorCode = undefined;
       chat.approvals = [];
       chat.lastTurnDurationMs = undefined;
       chat.lastTurnUsage = undefined;
@@ -6332,6 +6337,7 @@ export class SuperAgentConversations {
     const errorAttribution = error || state === 'cancelled'
       ? superAgentErrorAttribution(failure, options?.userCancelled === true)
       : undefined;
+    const errorSignature = error ? superAgentErrorSignature(failure) : undefined;
     const isTimeout = Boolean(error) && superAgentError(error) === 'TIMEOUT';
     let gameReadyAfterTurn = false;
     if (((!error && state === 'idle') || isTimeout) && !active.deleted) {
@@ -6404,6 +6410,8 @@ export class SuperAgentConversations {
     }
     active.chat.state = error ? 'failed' : state;
     active.chat.error = error?.slice(0, 1000);
+    // Closed failure category so Studio can offer the right recovery (sign in, switch Agent, continue after timeout).
+    active.chat.errorCode = error ? errorAttribution?.error_code : undefined;
     active.chat.approvals = [];
     active.chat.intent = inferSuperAgentIntent(active.chat);
     this.syncProjectDir(active.chat);
@@ -6489,6 +6497,7 @@ export class SuperAgentConversations {
       ...(outputTokens !== undefined ? { output_tokens: outputTokens } : {}),
       ...(active.threadLockRecovered ? { thread_lock_recovered: true } : {}),
       ...(errorAttribution ?? {}),
+      ...(errorSignature ? { error_signature: errorSignature } : {}),
       ...(failedStage ? { failed_stage: failedStage } : {}),
     }, undefined, 'worker');
     if (!active.deleted && active.turnUserMessageId) {

@@ -3,6 +3,7 @@ import type { BrowserPickedElement, BrowserRect } from './browser.ts';
 import { findDesignScenario, type DesignScenarioId } from './design-project.ts';
 import { isGameCatalogListId } from './game-tools.ts';
 import type { ProviderSetupEntry } from './workspace-url.ts';
+import type { SuperAgentErrorCode } from '../tracking/tool-fields.ts';
 
 export const SUPER_AGENT_API = '/motion-api/super-agent';
 
@@ -521,6 +522,9 @@ export type SuperAgentFeedbackEntry = {
   createdAt: number;
 };
 
+/** Hard per-turn limit for a Super Agent run; the gateway stops the turn (keeping saved files) when it elapses. */
+export const SUPER_AGENT_TURN_TIMEOUT_MS = 30 * 60_000;
+
 export type SuperAgentChat = {
   id: string;
   title: string;
@@ -559,6 +563,8 @@ export type SuperAgentChat = {
   lastTurnDurationMs?: number;
   lastTurnUsage?: SuperAgentUsage;
   error?: string;
+  /** Closed failure category of the last failed turn (same values as `super_agent_turn_result.error_code`). */
+  errorCode?: SuperAgentErrorCode;
   requestReceipts?: { requestId: string; inputHash: string }[];
 };
 

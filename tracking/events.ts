@@ -311,6 +311,8 @@ export const omEvents = {
     error_code: superAgentErrorCodes,
     error_domain: superAgentErrorDomains,
     error_detail: superAgentErrorDetails,
+    // Structured failure fingerprint only (rpc_/http_/errno_/exit_/signal_ + code); never message text.
+    error_signature: 'code',
     failed_stage: superAgentFailedStages,
     thread_lock_recovered: 'boolean',
   }, required: ['runtime_kind', 'engine', 'permission_mode', 'outcome', 'duration_ms', 'tool_call_count', 'approval_count', 'artifact_count'] },
