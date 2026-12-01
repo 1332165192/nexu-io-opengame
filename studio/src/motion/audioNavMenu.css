@@ -365,7 +365,8 @@
 /* Tier 2: 2-column audio models directory */
 .om-audio-menu-models {
   display: grid;
-  padding-block: var(--motion-space-4);
+  gap: var(--motion-space-8);
+  padding-block: var(--motion-space-12) var(--motion-space-4);
 }
 
 .om-audio-menu-models-grid {

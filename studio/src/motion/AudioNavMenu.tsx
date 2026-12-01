@@ -335,7 +335,7 @@ export function AudioNavMenu({ destination, activeSoundTab, catalog, failed, onS
         })}
       </div>
 
-      {(loading || models.length > 0) && <div>
+      {(loading || models.length > 0) && <>
         <section className="om-audio-menu-models" aria-label={t('Audio models')}>
           <h2 className="om-media-mega-heading">{t('Models')}</h2>
           {loading ? (
@@ -391,7 +391,7 @@ export function AudioNavMenu({ destination, activeSoundTab, catalog, failed, onS
             </span>
           </Button>
         )}
-      </div>}
+      </>}
     </div>
   );
 }

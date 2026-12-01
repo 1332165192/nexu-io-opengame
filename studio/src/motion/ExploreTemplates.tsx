@@ -128,7 +128,7 @@ export const ExploreTemplateCard = memo(function ExploreTemplateCard({
   onOpen,
 }: {
   item: GalleryTemplate;
-  onTry: (prompt: string, item?: GalleryTemplate) => void;
+  onTry?: (prompt: string, item?: GalleryTemplate) => void;
   onOpen?: (item: GalleryTemplate) => void;
 }) {
   const { t } = useI18n();
@@ -147,7 +147,7 @@ export const ExploreTemplateCard = memo(function ExploreTemplateCard({
         {item.duration != null && <small className="om-feed-duration">{durationLabel}{item.description ? ' · ' : ''}</small>}
         {item.description}
       </p>
-      <TemplatePromptAction item={item} onTry={onTry} />
+      {onTry && <TemplatePromptAction item={item} onTry={onTry} />}
     </div>
   ), [durationLabel, item, onTry]);
 

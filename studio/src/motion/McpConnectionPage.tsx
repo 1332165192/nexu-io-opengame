@@ -332,7 +332,7 @@ export function McpConnectionPage({
       render={
         <Container
           ref={page}
-          className="om-mcp-page"
+          className={inSettings ? 'om-mcp-page' : 'om-mcp-page om-route-surface'}
           data-in-settings={inSettings || undefined}
           aria-labelledby="mcp-title"
           onKeyDown={event => event.stopPropagation()}

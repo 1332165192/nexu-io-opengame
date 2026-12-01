@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { ExploreGridPreview } from './ExploreGridPreview';
 import { HorizontalRail } from './HorizontalRail';
@@ -26,6 +26,21 @@ type StoryActions = {
   onClaude: (example?: string) => void;
 };
 
+function ModelFeature({ heading, title, tone, description, eyebrow, action, children }: {
+  heading: string; title: string; tone: string; description: string;
+  eyebrow?: ReactNode; action: ReactNode; children: ReactNode;
+}) {
+  return <section className="om-model-feature" aria-labelledby={heading} data-tone={tone}>
+    <header className="om-model-feature-copy">
+      {eyebrow}
+      <h2 id={heading} tabIndex={-1}>{title}</h2>
+      <p>{description}</p>
+      {action}
+    </header>
+    <div className="om-model-feature-examples">{children}</div>
+  </section>;
+}
+
 export const ModelCollection = memo(function ModelCollection({ story, gateway, onNavigate, onModel }: {
   story: ModelStory; gateway: ReturnType<typeof useMediaCatalog>;
 } & Pick<StoryActions, 'onNavigate' | 'onModel'>) {
@@ -34,17 +49,12 @@ export const ModelCollection = memo(function ModelCollection({ story, gateway, o
   const loading = !gateway.catalog && !gateway.failed;
   const featured = models.find(model => supportsScene(model, story.cases[0].destination.scene))
     ?? models.find(model => story.cases.some(c => supportsScene(model, c.destination.scene)));
-  const heading = 'explore-' + story.id;
-  return <section aria-labelledby={heading}>
-    <header className="om-discovery-heading"><div>
-      <h2 id={heading} tabIndex={-1}>{story.title}</h2>
-      <p className="om-muted">{t(story.description)}</p>
-    </div>
-      {loading ? <Skeleton className="om-story-action-skeleton" /> : gateway.failed ? <Button type="button" variant="secondary" className="om-button" onClick={gateway.retry}>{t('Retry loading models')}</Button> :
-        <Button type="button" variant="secondary" className="om-button" onClick={featured ? () => onModel(featured.id) : openModelSettings}>{t(featured ? 'Model details' : 'Manage providers')}<RemixIcon name="arrow-right-line" size={16} /></Button>}
-    </header>
-    <ModelStoryGallery story={story} models={models} loading={loading} onNavigate={onNavigate} brandedFallback showLabels={false} />
-  </section>;
+  const action = loading ? <Skeleton className="om-story-action-skeleton" />
+    : gateway.failed ? <Button type="button" variant="secondary" className="om-button" onClick={gateway.retry}>{t('Retry loading models')}</Button>
+      : <Button type="button" variant="secondary" className="om-button" onClick={featured ? () => onModel(featured.id) : openModelSettings}>{t(featured ? 'Model details' : 'Manage providers')}<RemixIcon name="arrow-right-line" size={16} /></Button>;
+  return <ModelFeature heading={'explore-' + story.id} title={story.title} tone={story.modality} description={t(story.description)} action={action}>
+    <ModelStoryGallery story={story} models={models} loading={loading} onNavigate={onNavigate} brandedFallback showLabels={false} preview />
+  </ModelFeature>;
 });
 
 const fallbackGameCatalog = [...communityGames, ...bundledGames];
@@ -93,10 +103,10 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
       {exploreGameTabs.map(tab => (
         <TabPanel key={tab.id} value={tab.id}>
           {!gamesByTab[tab.id].length && <p className="om-muted">{t('No games yet')}</p>}
-          <ExploreGridPreview className="om-explore-game-preview" rows={1} onViewAll={() => onOpenGame()}
+          <ExploreGridPreview className="om-explore-cover-preview om-explore-game-preview" onViewAll={() => onOpenGame()}
             cards={gamesByTab[tab.id].map((game, index) => (
               <StoryCard key={game.id} title={localizedGameTitle(game, locale)} label={t(genreLabels[game.genre])}
-                poster={coverUrl(game) ?? genreCovers[game.genre] ?? ''} rank={index < 3 ? index + 1 : undefined} coverCaption
+                poster={coverUrl(game) ?? genreCovers[game.genre] ?? ''} rank={index < 3 ? index + 1 : undefined} coverCaption tryGame
                 onClick={() => onOpenGame(game.id)} />
             ))} />
         </TabPanel>
@@ -108,14 +118,11 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
 export const ClaudeStories = memo(function ClaudeStories({ onClaude }: Pick<StoryActions, 'onClaude'>) {
   const { t } = useI18n();
   const film = mcpCapabilities.find(capability => capability.id === 'create')!;
-  return <section className="om-card om-claude-stories" aria-labelledby="explore-claude">
-    <div className="om-claude-intro">
-      <span className="om-feed-card-label"><ProviderAvatar name="Claude" provider={{ id: 'claude-code', custom: false }} />OpenMotion MCP</span>
-      <div className="om-discovery-heading"><h2 id="explore-claude" tabIndex={-1}>Claude Fable 5.2</h2></div>
-      <p className="om-muted">{t('Choose Fable in Claude Code to plan shots, work with your media models and build an editable film through MCP.')}</p>
-      <Button type="button" variant="primary" className="om-button" data-primary onClick={() => onClaude()}>{t('Connect Claude Code')}<RemixIcon name="plug-line" size={16} /></Button>
-    </div>
+  return <ModelFeature heading="explore-claude" title="Claude Fable 5.2" tone="agent"
+    description={t('Choose Fable in Claude Code to plan shots, work with your media models and build an editable film through MCP.')}
+    eyebrow={<span className="om-feed-card-label"><ProviderAvatar name="Claude" provider={{ id: 'claude-code', custom: false }} />OpenMotion MCP</span>}
+    action={<Button type="button" variant="primary" className="om-button" data-primary onClick={() => onClaude()}>{t('Connect Claude Code')}<RemixIcon name="plug-line" size={16} /></Button>}>
     <StoryCard title={animeOpeningScenario.title} label="GPT Image 2.6 → Seedance 2.5" poster={floatingCity.poster} credit={floatingCity.credit} creditUrl={floatingCity.creditUrl} description={animeOpeningScenario.description} onClick={() => onClaude(animeOpeningScenario.id)} />
     <StoryCard title={film.title} label={'Claude Code · ' + t('Motion Studio')} poster={launch} description={film.description} onClick={() => onClaude(film.id)} />
-  </section>;
+  </ModelFeature>;
 });

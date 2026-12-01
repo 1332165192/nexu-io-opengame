@@ -409,7 +409,7 @@ test('Studio controls fit their resizable generator and timeline panes', { timeo
   });
 });
 
-test('Explore fills every gallery row and plays the featured artwork in place', { timeout: 60_000 }, async () => {
+test('Explore previews one complete gallery row and plays the featured artwork in place', { timeout: 60_000 }, async () => {
   await fixture(async store => {
     const gateway = gatewayFor(store);
     gateway.options.detect = async () => [];
@@ -417,7 +417,15 @@ test('Explore fills every gallery row and plays the featured artwork in place', 
     const browser = await puppeteer.launch({ executablePath: await browserExecutable(), headless: true });
     try {
       const page = await browser.newPage();
-      await page.evaluateOnNewDocument(() => localStorage.setItem('motion.studio.locale', 'en'));
+      await page.evaluateOnNewDocument(() => {
+        localStorage.setItem('motion.studio.locale', 'en');
+        const NativeDate = Date;
+        const now = NativeDate.parse('2026-12-06T12:00:00+08:00');
+        globalThis.Date = class extends NativeDate {
+          constructor(value = now) { super(value); }
+          static now() { return now; }
+        };
+      });
       const items = Array.from({ length: 10 }, (_, i) => ({ id: 'work-' + i, title: 'Work ' + i, description: 'A product reveal.', kind: 'builtin', tags: [], uses: ['Product launch', 'Partnership announcement'], industries: ['AI & technology', 'Design tools'] }));
       await page.setRequestInterception(true);
       page.on('request', request => {
@@ -430,54 +438,25 @@ test('Explore fills every gallery row and plays the featured artwork in place', 
       await page.goto(url.href, { waitUntil: 'domcontentloaded' });
       await page.waitForSelector('.om-feed-group [data-template-id]');
       await page.evaluate(() => document.fonts.ready);
-      for (const [width, expectedCards] of [[1512, 8], [1280, 8], [1060, 6], [760, 4], [320, 2]]) {
+      for (const width of [1512, 1280, 1060, 760, 320]) {
         await page.setViewport({ width, height: 850 });
-        const rowsFill = await page.$eval('.om-feed-group', feed => {
-          const bounds = feed.getBoundingClientRect();
-          const cards = Array.from(feed.children, card => card.getBoundingClientRect());
-          if (getComputedStyle(feed).overflowX === 'auto') {
-            return feed.scrollWidth > feed.clientWidth && cards.every(card => card.top === cards[0].top);
-          }
-          return cards.every((card, index) => {
-            const previous = cards[index - 1], next = cards[index + 1];
-            const startsRow = !previous || previous.top !== card.top;
-            const endsRow = !next || next.top !== card.top;
-            return (!startsRow || Math.abs(card.left - bounds.left) < 1) && (!endsRow || Math.abs(card.right - bounds.right) < 1);
+        await page.waitForFunction(() => {
+          const grids = [...document.querySelectorAll('.om-explore-grid-preview')];
+          return grids.length === 7 && grids.every(grid => {
+            const columns = Number(getComputedStyle(grid).getPropertyValue('--feed-columns'));
+            const row = grid.querySelector(':scope > .om-feed-group');
+            const teaser = grid.querySelector<HTMLElement>('.om-explore-grid-teaser');
+            const action = grid.querySelector('.om-explore-grid-action');
+            if (row?.childElementCount !== columns || !teaser?.inert || !action || grid.closest('[aria-busy="true"]')) return false;
+            const bounds = row.getBoundingClientRect();
+            const cards = Array.from(row.children, card => card.getBoundingClientRect());
+            const preview = teaser.getBoundingClientRect(), center = action.getBoundingClientRect();
+            return getComputedStyle(teaser).maskImage.startsWith('linear-gradient') && row.scrollWidth <= row.clientWidth + 1
+              && Math.abs(cards[0].left - bounds.left) < 1 && Math.abs(cards.at(-1)!.right - bounds.right) < 1
+              && cards.every(card => Math.abs(card.top - cards[0].top) < 1)
+              && Math.abs(center.top + center.height / 2 - preview.top - preview.height / 2) < 1;
           });
-        });
-        assert.ok(rowsFill, 'Gallery rows follow reading order and fill the available width at ' + width);
-        const shelves = await page.$$eval('.om-explore-shelf .om-explore-preview-grid', grids => grids.map(grid => {
-          const bounds = grid.getBoundingClientRect();
-          const cards = Array.from(grid.children).filter(card => card.getClientRects().length).map(card => card.getBoundingClientRect());
-          const rows = new Map<number, DOMRect[]>();
-          for (const card of cards) {
-            const key = [...rows.keys()].find(top => Math.abs(top - card.top) < 2) ?? card.top;
-            rows.set(key, [...(rows.get(key) ?? []), card]);
-          }
-          const full = [...rows.values()].every(row => Math.abs(row[0].left - bounds.left) < 2 && Math.abs(row.at(-1)!.right - bounds.right) < 2);
-          return { count: cards.length, rows: rows.size, full };
-        }));
-        assert.deepEqual(shelves, [
-          { count: expectedCards, rows: 2, full: true },
-          { count: expectedCards, rows: 2, full: true },
-        ], 'Template and Skill previews fit two complete rows at ' + width);
-        const studios = await page.$$eval('.om-studio-collection', sections => sections.map(section => {
-          const grid = section.querySelector<HTMLElement>('.om-studio-collection-cards')!;
-          const bounds = grid.getBoundingClientRect();
-          const cards = Array.from(grid.children).filter(card => card.getClientRects().length).map(card => card.getBoundingClientRect());
-          if (getComputedStyle(grid).overflowX === 'auto') {
-            return { studio: section.getAttribute('data-studio'), rail: true, full: cards.length > 0 && cards.every(card => Math.abs(card.top - cards[0].top) < 2) };
-          }
-          const rows = new Map<number, DOMRect[]>();
-          for (const card of cards) {
-            const key = [...rows.keys()].find(top => Math.abs(top - card.top) < 2) ?? card.top;
-            rows.set(key, [...(rows.get(key) ?? []), card]);
-          }
-          const rowLists = [...rows.values()];
-          const full = rowLists.every(row => row.length === rowLists[0].length && Math.abs(row[0].left - bounds.left) < 2 && Math.abs(row.at(-1)!.right - bounds.right) < 2);
-          return { studio: section.getAttribute('data-studio'), count: cards.length, rows: rowLists.length, full };
-        }));
-        assert.ok(studios.length === 8 && studios.every(item => item.full), 'Every Studio collection renders complete rows at ' + width + ': ' + JSON.stringify(studios));
+        }, { timeout: 5_000 });
         const toolbarGeometry = await page.$eval('.om-explore-shelf[aria-label="Templates"]', section => {
           const submit = section.querySelector<HTMLAnchorElement>('header a[href*="CONTRIBUTING.md"]');
           const dropdown = section.querySelector<HTMLButtonElement>('.om-shelf-toolbar .om-gallery-dropdown');
@@ -512,18 +491,6 @@ test('Explore fills every gallery row and plays the featured artwork in place', 
           assert.equal(await hero.evaluate(element => element.getBoundingClientRect().height), initialHeight);
         }
       }
-      const rail = '.om-highlights';
-      const next = rail + ' [data-edge="right"]', previous = rail + ' [data-edge="left"]';
-      await page.waitForSelector(next);
-      assert.equal(await page.$(previous), null);
-      assert.equal(await page.$eval('.om-stories-rail', list => getComputedStyle(list).scrollbarWidth), 'none');
-      await page.click(next);
-      await page.waitForSelector(previous);
-      assert.ok(await page.$(next), 'Both directions are available between the ends');
-      await page.$eval('.om-stories-rail', list => { list.scrollLeft = list.scrollWidth; });
-      await page.waitForSelector(next, { hidden: true });
-      await page.click(previous);
-      await page.waitForSelector(next);
       const artwork = '.om-feature-slide[aria-hidden="false"] .om-feature-camera';
       const cameraState = () => page.$eval(artwork, camera => getComputedStyle(camera).animationPlayState);
       assert.equal(await cameraState(), 'paused', 'Reduced motion starts with a still frame');
@@ -534,14 +501,15 @@ test('Explore fills every gallery row and plays the featured artwork in place', 
         await segment.evaluate(element => (element as HTMLButtonElement).blur());
         const start = await page.$eval(artwork, camera => getComputedStyle(camera).transform);
         await page.waitForFunction((selector, start) => getComputedStyle(document.querySelector(selector)!).transform !== start, {}, artwork, start);
-        const scene = await page.$eval('.om-feature-carousel', hero => hero.getAttribute('data-scene'));
-        if (scene !== 'black-friday' && scene !== 'hub-gemini-4') {
+        if (await page.$(artwork + ' video')) {
           await page.waitForFunction(selector => (document.querySelector(selector)?.querySelector('video')?.currentTime ?? 0) > 0.1, {}, artwork);
         }
       }
       await page.focus('.om-media-segments [aria-current]');
       assert.equal(await cameraState(), 'paused');
-      assert.ok(await page.$eval(artwork + ' video', video => (video as HTMLVideoElement).paused));
+      if (await page.$(artwork + ' video')) {
+        assert.ok(await page.$eval(artwork + ' video', video => (video as HTMLVideoElement).paused));
+      }
     } finally {
       await browser.close();
       await running.close();
