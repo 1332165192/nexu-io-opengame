@@ -14,19 +14,23 @@ export function StoryCard({ title, labels, featureLabel, description, poster, po
   const { t } = useI18n();
   const playCue = useRef<HTMLSpanElement>(null);
   const cueTilt = useRef<Animation>(null);
-  const rankRibbon = useRef<HTMLSpanElement>(null);
+  const rankCover = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    const ribbon = rankRibbon.current;
-    if (rank !== 1 || !ribbon || typeof IntersectionObserver === 'undefined') return;
+    const cover = rankCover.current;
+    if (rank !== 1 || !cover || typeof IntersectionObserver === 'undefined') return;
+    let revealTimer: number | undefined;
     const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting || entry.intersectionRatio < 0.8) return;
-      ribbon.setAttribute('data-shine', '');
-      observer.disconnect();
-    }, { threshold: 0.8 });
-    observer.observe(ribbon);
+      window.clearTimeout(revealTimer);
+      if (!entry.isIntersecting) cover.removeAttribute('data-shine');
+      if (entry.intersectionRatio >= 0.6 && !cover.hasAttribute('data-shine')) {
+        revealTimer = window.setTimeout(() => cover.setAttribute('data-shine', ''), 220);
+      }
+    }, { threshold: [0, 0.6] });
+    observer.observe(cover);
     return () => {
       observer.disconnect();
-      ribbon.removeAttribute('data-shine');
+      window.clearTimeout(revealTimer);
+      cover.removeAttribute('data-shine');
     };
   }, [rank]);
 
@@ -52,10 +56,11 @@ export function StoryCard({ title, labels, featureLabel, description, poster, po
   }
   return <article className="om-story-item"><Button type="button" variant="ghost" className="om-scene-tile om-story-card h-auto whitespace-normal font-normal items-stretch justify-normal enabled:hover:bg-transparent enabled:active:scale-100" onClick={onClick} disabled={disabled}
     onPointerEnter={tryGame ? followPointer : undefined} onPointerMove={tryGame ? followPointer : undefined}>
-    <span className="om-scene-tile-art" style={{ objectPosition: position }}>
+    <span ref={rank === 1 ? rankCover : undefined} className="om-scene-tile-art" style={{ objectPosition: position }}>
       <TemplatePoster key={poster} template={{ title: t(title), posterUrl: poster }} brandedFallback={brandedFallback} />
-      {coverCaption && poster && <img className="om-story-cover-blur" src={poster} alt="" loading="lazy" decoding="async" />}
-      {rank !== undefined && <span ref={rank === 1 ? rankRibbon : undefined} className="om-story-rank" data-rank={rank}>
+      {coverCaption && poster && <span className="om-story-cover-blur" aria-hidden="true" />}
+      {rank === 1 && <span className="om-story-cover-shine" aria-hidden="true" />}
+      {rank !== undefined && <span className="om-story-rank" data-rank={rank}>
         <span className="om-story-rank-label" aria-hidden="true">{'TOP '}<span>{rank}</span></span>
         <span className="sr-only">{t('Rank {rank}', { rank })}</span>
       </span>}

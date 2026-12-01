@@ -2006,7 +2006,11 @@ it('opens model cases with a compatible provider and the same prompt from both d
   expect(section().querySelector('header button')?.textContent).toBe('View examples');
   await choose(section(), 'header button');
   expect(page().modelOverview).toBe(image.id);
-  expect(breadcrumb()?.textContent).toBe('Explore');
+  expect(breadcrumb()).toBeNull();
+  const modelHeading = container.querySelector('.om-explore-host.om-route-surface:not([hidden]) header');
+  expect(modelHeading?.querySelector('h1')?.textContent).toBe('GPT Image 2.6');
+  expect(modelHeading?.querySelector('p')?.textContent).toContain('Design a character');
+  expect(modelHeading?.textContent).not.toContain(image.modelId);
   const overview = container.querySelectorAll('.om-explore-host:not([hidden]) .om-story-gallery .om-story-card');
   expect(overview).toHaveLength(2);
   await act(async () => (overview[0] as HTMLButtonElement).click());
@@ -2014,7 +2018,7 @@ it('opens model cases with a compatible provider and the same prompt from both d
   expect(draft()).toBe(prompt);
   await returnThroughBreadcrumb('Model details');
   expect(page().modelOverview).toBe(image.id);
-  await returnThroughBreadcrumb('Explore');
+  await traverse(-1);
   expect(page().explore).toBe(true);
   expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith('/generations') && init?.method === 'POST')).toBe(false);
 });

@@ -365,8 +365,6 @@ export function RouteViewport({
           <RouteSurface>
             <LazyModelOverview
               id={page.modelOverview}
-              source={source}
-              onExplore={hostChrome ? returnToExplore : undefined}
               onProvider={provider => navigatePage({ settings: 'providers', provider: provider ?? null, templates: false })}
               onScene={(studio, prompt, soundTab) =>
                 soundTab
