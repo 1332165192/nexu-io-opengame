@@ -1472,6 +1472,9 @@ it('recovers community templates and opens the library from the bottom of the Co
     expect(card.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
     expect(card.querySelector(':scope > strong')).toBeNull();
   }
+  expect(sections[3].querySelector('.om-feed-card-description')).toBeNull();
+  expect([...sections[3].querySelectorAll('.om-story-cover-action')].map(action => action.textContent))
+    .toEqual(['View prompt', 'View prompt', 'View prompt']);
   expect([...sections[3].querySelectorAll('.om-story-card')].map(card =>
     [...card.querySelectorAll('.om-story-cover-labels .om-feed-card-label')].map(tag => tag.textContent),
   )).toEqual([
@@ -2101,6 +2104,7 @@ it('keeps unlisted model briefs usable and links Explore examples to the Claude 
     expect(page()).toMatchObject({ settings: 'mcp', client: 'claude', mcpExample: example });
     expect(breadcrumb()?.textContent).toBe('Explore');
     expect(document.activeElement?.id).toBe('mcp-example-' + example);
+    expect(document.activeElement?.querySelector('pre')?.textContent?.trim()).toBeTruthy();
     await traverse(-1);
   }
   await click('Connect Claude Code');

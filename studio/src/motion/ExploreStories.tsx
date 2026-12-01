@@ -144,7 +144,7 @@ export const ClaudeStories = memo(function ClaudeStories({ onClaude }: Pick<Stor
     action={<Button type="button" variant="primary" size="lg" data-tone="brand" className="max-w-full" onClick={() => onClaude()}><RemixIcon name="plug-line" size={16} />{t('Connect Claude Code')}</Button>}>
     {claudeExamples.map(({ example, labels, ...cover }) => (
       <StoryCard key={example.id} title={example.title} labels={labels.map(label => t(label))}
-        description={example.description} {...cover} coverCaption onClick={() => onClaude(example.id)} />
+        {...cover} coverCaption coverAction={t('View prompt')} onClick={() => onClaude(example.id)} />
     ))}
   </ModelFeature>;
 });

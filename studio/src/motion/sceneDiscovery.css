@@ -592,6 +592,27 @@
   background: color-mix(in srgb, var(--motion-overlay-ink) 16%, transparent);
   color: inherit;
 }
+.om-story-cover-action {
+  position: absolute;
+  inset-block-start: var(--motion-space-12);
+  inset-inline-end: var(--motion-space-12);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--motion-space-6);
+  padding: var(--motion-space-4) var(--motion-space-8);
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-media-action-bg);
+  color: var(--motion-overlay-ink);
+  font-size: var(--motion-text-sm);
+  font-weight: var(--motion-weight-medium);
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .om-story-card:not(:hover, :focus-visible) .om-story-cover-action { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .om-story-cover-action { transition: opacity var(--motion-duration-fast) var(--motion-ease-out); }
+}
 .om-story-play-cue {
   display: none;
   position: absolute;
@@ -664,8 +685,8 @@
   --model-feature-content-width: 480px;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  gap: clamp(var(--motion-space-24), 3cqi, var(--motion-space-40));
-  padding-block: clamp(var(--motion-space-24), 3.5cqi, var(--motion-space-48));
+  gap: clamp(var(--motion-space-16), 1.6cqi, var(--motion-space-20));
+  padding-block: clamp(var(--motion-space-16), 2cqi, var(--motion-space-24));
   border: 1px solid var(--motion-border-subtle);
   background: radial-gradient(ellipse 70% 85% at 50% 0%,
     color-mix(in srgb, var(--model-feature-tone) 20%, var(--motion-workspace)),

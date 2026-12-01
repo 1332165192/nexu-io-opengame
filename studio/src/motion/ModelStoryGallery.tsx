@@ -7,9 +7,9 @@ import { TemplatePoster } from './TemplateGalleryCard';
 import type { ModelStory } from './exploreModelStories';
 import { supportsScene, type StudioDestination } from './creativeStudios';
 
-export function StoryCard({ title, labels, featureLabel, description, poster, position, credit, creditUrl, rank, coverCaption = false, tryGame = false, onClick, disabled, brandedFallback = true }: {
+export function StoryCard({ title, labels, featureLabel, description, poster, position, credit, creditUrl, rank, coverCaption = false, coverAction, tryGame = false, onClick, disabled, brandedFallback = true }: {
   title: string; labels?: readonly string[]; description?: string; poster: string; position?: string; credit?: string; creditUrl?: string;
-  rank?: number; coverCaption?: boolean; featureLabel?: string; tryGame?: boolean; onClick: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; brandedFallback?: boolean;
+  rank?: number; coverCaption?: boolean; coverAction?: string; featureLabel?: string; tryGame?: boolean; onClick: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; brandedFallback?: boolean;
 }) {
   const { t } = useI18n();
   const playCue = useRef<HTMLSpanElement>(null);
@@ -68,6 +68,9 @@ export function StoryCard({ title, labels, featureLabel, description, poster, po
         {(Boolean(tags?.length) || featureLabel) && <span className="om-story-cover-labels">{tags}
           {featureLabel && <span className="om-feed-card-label"><RemixIcon name="sparkling-line" size={13} />{t(featureLabel)}</span>}
         </span>}
+      </span>}
+      {coverAction && !disabled && <span className="om-story-cover-action">
+        {coverAction}<RemixIcon name="arrow-right-line" size={14} aria-hidden="true" />
       </span>}
     </span>
     {!coverCaption && <>{tags}{heading}</>}
