@@ -809,7 +809,7 @@ export function gamePlaytestAssertions(input: {before:any;after:any;clients:numb
   return [
     ...(input.autoJoin?[{name:'autoJoin',passed:input.autoJoin.joined&&input.autoJoin.elapsedMs!==null&&input.autoJoin.elapsedMs<=5000,expected:'joined within 5000ms without clicks or typing',actual:input.autoJoin,reason:input.autoJoin.joined?undefined:'No joined socket message or authoritative self player before inputs'}]:[]),
     {name:'playerCount',passed:count===input.clients,expected:input.clients,actual:count,reason:state?undefined:'Missing authoritative __omGame state'},
-    {name:'phase',passed:input.expectedPhase?phase===input.expectedPhase:['breather','combat','playing','explore','sandbox','win','loss','over'].includes(phase),expected,actual:phase??null},
+    {name:'phase',passed:input.expectedPhase?phase===input.expectedPhase:['breather','combat','playing','explore','sandbox','win','won','loss','lost','over'].includes(phase),expected,actual:phase??null},
     // movementThreshold 0 marks a game with no moving player (tap puzzles, pull-the-pin). Movement is then not asserted, and the
     // record says so; authoritative state is still required, so a missing hook or selfId fails instead of passing silently.
     input.movementThreshold===0
@@ -863,14 +863,16 @@ async function waitForGameReady(page: Pick<Page, 'evaluate' | 'waitForFunction'>
   if (waitForReadyMs <= 0) return;
   const needsWait = await page.evaluate(() => {
     const hook = (window as any).__omGame;
-    if (hook?.getState?.()?.phase === 'loading') return true;
+    const state = typeof hook?.getState === 'function' ? hook.getState() : typeof hook?.state === 'function' ? hook.state() : null;
+    if (state?.phase === 'loading') return true;
     const btn = document.querySelector('#start, #play, [data-action="start"]') as HTMLButtonElement | null;
     return Boolean(btn && btn.disabled);
   }).catch(() => false);
   if (!needsWait) return;
   await page.waitForFunction(() => {
     const hook = (window as any).__omGame;
-    if (hook?.getState?.()?.phase === 'loading') return false;
+    const state = typeof hook?.getState === 'function' ? hook.getState() : typeof hook?.state === 'function' ? hook.state() : null;
+    if (state?.phase === 'loading') return false;
     const btn = document.querySelector('#start, #play, [data-action="start"]') as HTMLButtonElement | null;
     return !(btn && btn.disabled);
   }, { timeout: waitForReadyMs }).catch(() => {});
@@ -965,7 +967,8 @@ export async function startGameBrowserPage(
 ): Promise<{ autoStarted: boolean; autoStartTimedOut: boolean }> {
   const initialTick = await page.evaluate(() => {
     const hook = (window as any).__omGame;
-    return hook?.getState?.()?.tick ?? hook?.getStats?.()?.tick ?? null;
+    const state = typeof hook?.getState === 'function' ? hook.getState() : typeof hook?.state === 'function' ? hook.state() : null;
+    return state?.tick ?? hook?.getStats?.()?.tick ?? null;
   });
   let clicked = false;
   const startCandidates = typeof (page as any).$$ === 'function'
@@ -1002,7 +1005,8 @@ export async function startGameBrowserPage(
         return true;
       }
       if (typeof hook?.sendAction === 'function') {
-        const phase = hook.getState?.()?.phase;
+        const state = typeof hook.getState === 'function' ? hook.getState() : typeof hook.state === 'function' ? hook.state() : null;
+        const phase = state?.phase;
         if (['title', 'menu', 'idle', 'ready'].includes(phase)) {
           try {
             await hook.sendAction({ type: 'start' });
@@ -1020,9 +1024,11 @@ export async function startGameBrowserPage(
     await page.waitForFunction((tick: number | null) => {
       const hook = (window as any).__omGame;
       if (!hook) return true; // Legacy games have no authoritative startup observation.
-      const state = hook.getState?.(), current = state?.tick ?? hook.getStats?.()?.tick;
+      const readState = typeof hook.getState === 'function' ? hook.getState : typeof hook.state === 'function' ? hook.state : null;
+      if (!readState && typeof hook.getStats !== 'function') return true;
+      const state = readState ? readState() : null, current = state?.tick ?? hook.getStats?.()?.tick;
       if (tick !== null && typeof current === 'number') return current > tick;
-      return state?.running === true || ['playing', 'running', 'explore', 'sandbox', 'win', 'loss'].includes(state?.phase);
+      return state?.running === true || ['playing', 'running', 'explore', 'sandbox', 'win', 'won', 'loss', 'lost', 'over'].includes(state?.phase);
     }, { timeout: 5000 }, initialTick);
     return { autoStarted: true, autoStartTimedOut: false };
   } catch {
@@ -2097,9 +2103,9 @@ server.listen(port, '127.0.0.1', () => {
     const keys=['w','d','s','a'];
     for(let index=0;index<3;index++){
       if(index)await new Promise(resolve=>setTimeout(resolve,2000+index*1000));
-      const ended=await page.evaluate(()=>Boolean((window as any).__omGame?.getState()?.result));
-      if(ended){const restart=await page.$('#restart:not([disabled])');if(restart)await restart.click();}
-      const isKit=await page.evaluate(()=>Boolean((window as any).__omGame?.getState()?.rules));
+      const ended=await page.evaluate(()=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():null;return Boolean(s?.result||s?.phase==='won'||s?.phase==='lost'||s?.phase==='win'||s?.phase==='loss'||s?.phase==='over');});
+      if(ended){const restart=await page.$('#restart:not([disabled])');if(restart)await restart.click();else await page.evaluate(()=>{const h=(window as any).__omGame;if(typeof h?.restart==='function'){h.restart();if(typeof h?.start==='function')h.start();}});}
+      const isKit=await page.evaluate(()=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():null;return Boolean(s?.rules);});
       const actions:GameBrowserAction[]=[
         {type:'key',key:keys[index],event:'down'},{type:'wait',ms:900},{type:'key',key:keys[index],event:'up'},
         {type:'key',key:keys[(index+1)%4],event:'down'},{type:'wait',ms:800},{type:'key',key:'Space'},{type:'key',key:keys[(index+1)%4],event:'up'},
@@ -2195,7 +2201,7 @@ server.listen(port, '127.0.0.1', () => {
           const joined=()=>{probe.roomJoined=true;if(probe.joinedAtMs===null)probe.joinedAtMs=performance.now();};
           const Original=window.WebSocket;
           window.WebSocket=class extends Original{constructor(...args){super(...args);this.addEventListener('message',event=>{try{const m=JSON.parse(event.data);if(m.type==='joined'){joined();probe.playerCount=m.players?.length??0;}if(m.type==='state'&&m.view?.players)probe.playerCount=Object.values(m.view.players).filter(p=>p.connected!==false).length;}catch{}});}};
-          function frame(){probe.frames++;try{const state=window.__omGame?.getState();if(state?.selfId&&state.players?.[state.selfId]&&state.players[state.selfId].connected!==false)joined();}catch{}requestAnimationFrame(frame);}requestAnimationFrame(frame);
+          function frame(){probe.frames++;try{const h=window.__omGame;const state=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():null;if(state?.selfId&&state.players?.[state.selfId]&&state.players[state.selfId].connected!==false)joined();}catch{}requestAnimationFrame(frame);}requestAnimationFrame(frame);
         })();`);
         // Live games may keep polling while playable. Wait for document resources,
         // then use the canvas, room and startup checks instead of network silence.
@@ -2246,7 +2252,7 @@ server.listen(port, '127.0.0.1', () => {
         ).catch(() => {});
       }));
       const readHook=async(page:Page)=>{
-        try{return await page.evaluate(async()=>{const hook=(window as any).__omGame;if(!hook||typeof hook.getState!=='function')return null;const value={state:await hook.getState(),stats:typeof hook.getStats==='function'?await hook.getStats():null};const json=JSON.stringify(value);if(json.length>65536)throw Error('Test hook state exceeds 64 KiB');return JSON.parse(json);});}
+        try{return await page.evaluate(async()=>{const hook=(window as any).__omGame;const readState=typeof hook?.getState==='function'?hook.getState:typeof hook?.state==='function'?hook.state:null;if(!hook||!readState)return null;const value={state:await readState(),stats:typeof hook.getStats==='function'?await hook.getStats():null};const json=JSON.stringify(value);if(json.length>65536)throw Error('Test hook state exceeds 64 KiB');return JSON.parse(json);});}
         catch(error){return {state:null,error:String(error)};}
       };
       const runSelfTests = async (page: Page) => {
@@ -2267,7 +2273,7 @@ server.listen(port, '127.0.0.1', () => {
           return { __error: String(error) };
         }
       };
-      await Promise.all(pages.map(page=>page.waitForFunction('!window.__omGame || window.__omGame.getState()!==null',{timeout:5000}).catch(()=>{})));
+      await Promise.all(pages.map(page=>page.waitForFunction('!window.__omGame || (typeof window.__omGame.getState==="function" ? window.__omGame.getState()!==null : typeof window.__omGame.state==="function" ? window.__omGame.state()!==null : true)',{timeout:5000}).catch(()=>{})));
       const before=await Promise.all(pages.map(readHook));
       const recordedClips:string[]=[];
       const clientScreenshots: Array<Array<{ label: string; path: string }>> = Array.from({ length: clients }, () => []);
