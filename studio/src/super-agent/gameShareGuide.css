@@ -1,4 +1,4 @@
-/* "Share your game" tip: the game boards' pointing hand taps the Share button, with a short bubble below it. */
+/* "Share your game" tip: the game boards' pointing hand taps the Share button, holding a short bubble. */
 .om-sa-share-guide {
   position: relative;
   display: inline-flex;
@@ -44,15 +44,17 @@
   object-fit: contain;
 }
 
+/* The bubble tucks under the hand: its right end sits beneath the palm, so hand and bubble read as one cue.
+   The extra end padding keeps the close button clear of the palm. */
 .om-sa-share-guide-bubble {
   position: absolute;
-  right: var(--motion-space-12);
-  top: 22px;
+  right: -4px;
+  top: 18px;
   display: inline-flex;
   align-items: center;
   gap: var(--motion-space-4);
   padding-block: var(--motion-space-4);
-  padding-inline: var(--motion-space-12) var(--motion-space-4);
+  padding-inline: var(--motion-space-12) 22px;
   border: 0;
   border-radius: var(--motion-radius-lg);
   background: var(--motion-raised);
