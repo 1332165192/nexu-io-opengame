@@ -153,7 +153,7 @@ export const ClaudeStories = memo(function ClaudeStories({ onConnect, onSkill, o
     },
   ];
   return <ModelFeature heading="explore-claude" title="Claude Fable 5.2" tone="agent"
-    action={<Button type="button" variant="primary" size="lg" data-tone="brand" className="max-w-full rounded-xl" onClick={onConnect}><RemixIcon name="plug-line" size={16} />{t('Set up MCP')}</Button>}>
+    action={<Button type="button" variant="primary" size="lg" data-tone="brand" className="max-w-full rounded-xl" onClick={onConnect}><RemixIcon name="plug-line" size={16} />{t('Connect via MCP')}</Button>}>
     {examples.map(({ title, studio, poster, action, open }) => (
       <StoryCard key={title} title={title} labels={[t('Claude Code'), t(studio)]}
         poster={poster} coverCaption coverAction={t(action)} onClick={open} />
