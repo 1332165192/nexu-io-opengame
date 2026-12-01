@@ -186,8 +186,6 @@
     "Dismiss notice": "关闭提示",
     "No community games to play right now": "暂时没有可玩的社区游戏",
     "Your game": "你的游戏",
-    "Your game stopped building: {title}": "游戏生成中断了：{title}",
-    "Your game is ready: {title}": "游戏做好了：{title}",
     "Your game stopped building": "游戏生成中断了",
     "Your game is ready": "你的游戏做好了",
     "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "游戏会在后台继续生成。上下滑动可以切换游戏，做好了叫你回来。"
@@ -379,8 +377,6 @@
     "Dismiss notice": "通知を閉じる",
     "No community games to play right now": "今遊べるコミュニティゲームはありません",
     "Your game": "あなたのゲーム",
-    "Your game stopped building: {title}": "ゲームの作成が止まりました：{title}",
-    "Your game is ready: {title}": "ゲームが完成しました：{title}",
     "Your game stopped building": "ゲームの作成が止まりました",
     "Your game is ready": "ゲームが完成しました",
     "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "ゲームはバックグラウンドで作成を続けます。上下にスワイプでゲームを切り替えられます。完成したらお知らせします。"
@@ -572,8 +568,6 @@
     "Dismiss notice": "알림 닫기",
     "No community games to play right now": "지금 플레이할 커뮤니티 게임이 없습니다",
     "Your game": "내 게임",
-    "Your game stopped building: {title}": "게임 생성이 중단되었습니다: {title}",
-    "Your game is ready: {title}": "게임이 완성되었습니다: {title}",
     "Your game stopped building": "게임 생성이 중단되었습니다",
     "Your game is ready": "게임이 완성되었습니다",
     "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "게임은 백그라운드에서 계속 만들어집니다. 위아래로 넘겨 게임을 바꿀 수 있고, 완성되면 알려 드릴게요."
@@ -765,8 +759,6 @@
     "Dismiss notice": "Hinweis schließen",
     "No community games to play right now": "Gerade keine Community-Spiele verfügbar",
     "Your game": "Dein Spiel",
-    "Your game stopped building: {title}": "Erstellung abgebrochen: {title}",
-    "Your game is ready: {title}": "Dein Spiel ist fertig: {title}",
     "Your game stopped building": "Erstellung abgebrochen",
     "Your game is ready": "Dein Spiel ist fertig",
     "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Dein Spiel wird im Hintergrund weiter erstellt. Wische nach oben oder unten, um Spiele zu wechseln – wir holen dich zurück, sobald es fertig ist."
@@ -958,8 +950,6 @@
     "Dismiss notice": "Fermer la notification",
     "No community games to play right now": "Aucun jeu de la communauté disponible",
     "Your game": "Votre jeu",
-    "Your game stopped building: {title}": "La création s’est arrêtée : {title}",
-    "Your game is ready: {title}": "Votre jeu est prêt : {title}",
     "Your game stopped building": "La création s’est arrêtée",
     "Your game is ready": "Votre jeu est prêt",
     "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Votre jeu continue de se créer. Balayez vers le haut ou le bas pour changer de jeu — on vous rappelle quand il est prêt."
@@ -1151,8 +1141,6 @@
     "Dismiss notice": "Закрыть уведомление",
     "No community games to play right now": "Сейчас нет игр сообщества",
     "Your game": "Ваша игра",
-    "Your game stopped building: {title}": "Создание игры остановлено: {title}",
-    "Your game is ready: {title}": "Игра готова: {title}",
     "Your game stopped building": "Создание игры остановлено",
     "Your game is ready": "Ваша игра готова",
     "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Игра продолжает создаваться. Листайте вверх или вниз, чтобы менять игры, — мы позовём вас, когда она будет готова."
@@ -1344,8 +1332,6 @@
     "Dismiss notice": "Cerrar aviso",
     "No community games to play right now": "No hay juegos de la comunidad ahora",
     "Your game": "Tu juego",
-    "Your game stopped building: {title}": "La creación se detuvo: {title}",
-    "Your game is ready: {title}": "Tu juego está listo: {title}",
     "Your game stopped building": "La creación se detuvo",
     "Your game is ready": "Tu juego está listo",
     "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Tu juego sigue creándose. Desliza arriba o abajo para cambiar de juego: te avisaremos cuando esté listo."
@@ -1537,8 +1523,6 @@
     "Dismiss notice": "Fechar aviso",
     "No community games to play right now": "Nenhum jogo da comunidade agora",
     "Your game": "Seu jogo",
-    "Your game stopped building: {title}": "A criação parou: {title}",
-    "Your game is ready: {title}": "Seu jogo está pronto: {title}",
     "Your game stopped building": "A criação parou",
     "Your game is ready": "Seu jogo está pronto",
     "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Seu jogo continua sendo criado. Deslize para cima ou para baixo para trocar de jogo — avisamos quando ficar pronto."
@@ -1730,8 +1714,6 @@
     "Dismiss notice": "Chiudi avviso",
     "No community games to play right now": "Nessun gioco della community al momento",
     "Your game": "Il tuo gioco",
-    "Your game stopped building: {title}": "Creazione interrotta: {title}",
-    "Your game is ready: {title}": "Il tuo gioco è pronto: {title}",
     "Your game stopped building": "Creazione interrotta",
     "Your game is ready": "Il tuo gioco è pronto",
     "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Il tuo gioco continua a essere creato. Scorri su o giù per cambiare gioco: ti avvisiamo quando è pronto."
@@ -1923,8 +1905,6 @@
     "Dismiss notice": "Bildirimi kapat",
     "No community games to play right now": "Şu an topluluk oyunu yok",
     "Your game": "Oyunun",
-    "Your game stopped building: {title}": "Oluşturma durdu: {title}",
-    "Your game is ready: {title}": "Oyunun hazır: {title}",
     "Your game stopped building": "Oluşturma durdu",
     "Your game is ready": "Oyunun hazır",
     "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Oyunun arka planda oluşturulmaya devam ediyor. Oyun değiştirmek için yukarı ya da aşağı kaydır; hazır olunca seni çağırırız."

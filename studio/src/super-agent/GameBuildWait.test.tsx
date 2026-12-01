@@ -57,10 +57,14 @@ describe('GameBuildWaitStage', () => {
     expect(hinted.container.querySelector('.om-sa-build-wait-hand img')).not.toBeNull();
     expect(hinted.container.querySelector('.om-sa-build-wait-play[data-hinted]')).not.toBeNull();
     hinted.unmount();
-    const quiet = mount(<GameBuildWaitStage startedAt={Date.now()} showTapHint={false} onPlayWhileWaiting={() => {}} />);
+    window.localStorage.setItem('opengame.build-wait.v1', JSON.stringify({
+      chatId: 'chat-1', artifactId: 'game:g1', title: 'Fruit Catch', startedAt: 1, phase: 'building', playedWhileWaiting: true, updatedAt: Date.now(),
+    }));
+    const quiet = mount(<GameBuildWaitStage startedAt={Date.now()} followKey={{ chatId: 'chat-1', artifactId: 'game:g1' }} onPlayWhileWaiting={() => {}} />);
     expect(quiet.container.querySelector('.om-sa-build-wait-hand')).toBeNull();
     expect(quiet.container.querySelector('.om-sa-build-wait-play[data-hinted]')).toBeNull();
     quiet.unmount();
+    window.localStorage.removeItem('opengame.build-wait.v1');
   });
 
   it('keeps the plain placeholder when there is no feed to offer', () => {
@@ -79,6 +83,8 @@ describe('GameBuildWaitBanner', () => {
       <GameBuildWaitBanner phase="building" title="Fruit Catch" startedAt={Date.now() - 30_000} onBack={onBack} onDismiss={onDismiss} />,
     );
     expect(building.container.textContent).toContain('Fruit Catch is building');
+    // Screen readers hear the phase, not the ticking timer.
+    expect(building.container.querySelector('[role="status"]')?.textContent).toBe('Fruit Catch is building');
     expect(building.container.textContent).toContain('Back to my game');
     expect(building.container.querySelector('.om-sa-build-wait-banner-close')).toBeNull();
     building.unmount();

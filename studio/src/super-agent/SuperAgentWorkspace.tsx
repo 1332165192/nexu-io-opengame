@@ -2232,8 +2232,10 @@ export function SuperAgentWorkspace({
   }, [activeChat, buildWait]);
 
   // Hidden only while the built game itself is on screen.
+  // Only the on-screen workspace owns the strip; a kept-alive one in the background leaves it to the app-level notice.
   const showBuildWaitBanner = Boolean(
-    buildWait
+    active
+    && buildWait
     && activeChat?.id === buildWait.chatId
     && !(viewerOpen && activeTabId === buildWait.artifactId),
   );

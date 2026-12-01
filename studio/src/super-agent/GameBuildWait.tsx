@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { useI18n } from '../i18n/I18n';
+import { useBuildWait } from './buildWaitStore';
 import { RemixIcon } from '../icons/RemixIcons';
 import guideHandUrl from '../motion/game/art/guide-hand.webp';
 import './gameBuildWait.css';
@@ -100,13 +101,13 @@ function TapHint() {
 
 export function GameBuildWaitStage({
   startedAt,
-  showTapHint = true,
+  followKey,
   onPlayWhileWaiting,
   onEnableNotifications,
 }: {
   startedAt: number | null;
-  /** The pointing hand on the button; off once the player already went to play from this build. */
-  showTapHint?: boolean;
+  /** This build; once the player went to play from it, coming back shows the button without the tap hint. */
+  followKey?: { chatId: string | null; artifactId: string };
   /** Absent when there is no community game to offer (outside Game mode). */
   onPlayWhileWaiting?: () => void;
   onEnableNotifications?: () => void;
@@ -116,6 +117,9 @@ export function GameBuildWaitStage({
   const elapsed = startedAt === null ? null : now - startedAt;
   const takingLong = elapsed !== null && elapsed >= BUILD_TAKING_LONG_MS;
   const [notifyState, setNotifyState] = useState<NotificationState>(readNotificationState);
+  const followed = useBuildWait();
+  const showTapHint = !(followKey && followed?.playedWhileWaiting
+    && followed.chatId === followKey.chatId && followed.artifactId === followKey.artifactId);
   const enableNotifications = () => {
     onEnableNotifications?.();
     if (typeof Notification === 'undefined') return;
@@ -186,14 +190,21 @@ export function GameBuildWaitBanner({
       : startedAt === null
         ? t('{title} is building', { title })
         : t('{title} is building · {time}', { title, time: formatBuildElapsed(now - startedAt) });
+  // Announce phase changes only; the visible label carries a timer that changes every second.
+  const announcement = phase === 'ready'
+    ? t('{title} is ready', { title })
+    : phase === 'stopped'
+      ? t('{title} stopped building', { title })
+      : t('{title} is building', { title });
   const banner = (
-    <div className="om-sa-build-wait-banner" data-phase={phase} data-floating={floating ? 'true' : undefined} style={floating && placement ? placement : undefined} role="status" aria-live="polite">
+    <div className="om-sa-build-wait-banner" data-phase={phase} data-floating={floating ? 'true' : undefined} style={floating && placement ? placement : undefined}>
+      <span className="sr-only" role="status" aria-live="polite">{announcement}</span>
       <span className="om-sa-build-wait-banner-icon" aria-hidden>
         {phase === 'building'
           ? <span className="om-sa-build-wait-banner-spinner" />
           : <RemixIcon name={phase === 'ready' ? 'check-line' : 'error-warning-line'} size={14} />}
       </span>
-      <span className="om-sa-build-wait-banner-label">{label}</span>
+      <span className="om-sa-build-wait-banner-label" aria-hidden="true">{label}</span>
       <Button variant="plain" type="button" className="om-sa-build-wait-banner-action" onClick={onBack}>
         {phase === 'ready' ? t('Play now') : phase === 'stopped' ? t('Take a look') : t('Back to my game')}
       </Button>
