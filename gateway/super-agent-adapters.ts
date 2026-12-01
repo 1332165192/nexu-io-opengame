@@ -15,6 +15,7 @@ import {
   type SuperAgentUsage,
 } from '../shared/super-agent.ts';
 import { adoptAgentProcess, agentInvocation, withCallerSurfaceEnv } from './agent-discovery.ts';
+import { redactDiagnostic } from '../scripts/diagnostic-redaction.mjs';
 import { superAgentError, type SuperAgentFailedStage } from '../tracking/tool-fields.ts';
 
 const STALE_ACP_SESSION_RE = /(?:thread|session|conversation|rollout).*(?:not found|missing|does not exist|expired|invalid|unknown)|(?:no conversation found|no session found|could not resume|failed to resume|cannot resume|could not load|failed to load|cannot load|unknown session|session expired)/i;
@@ -835,7 +836,8 @@ async function runSingleAcpAttempt(
     child.once('close', (code, exitSignal) => {
       void queue.then(() => {
         if (settled) return;
-        const msg = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ');
+        const rawMsg = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ');
+        const msg = rawMsg ? redactDiagnostic(rawMsg, process.env) : '';
         fail(agentExitError(msg || `${opts.agentDef.label} ACP exited unexpectedly (${code ?? 'signal'})`, code, exitSignal));
       });
     });
@@ -1212,9 +1214,11 @@ export async function runAgyPrintStreamAdapter(opts: {
           if (/(?:flags? provided but not defined|unknown (?:flag|option)).{0,80}output-format/i.test(stderr)) {
             fail(new Error(AGY_OUTPUT_FORMAT_HINT));
           } else {
+            const rawDetail = stderr.trim();
+            const detail = rawDetail ? redactDiagnostic(rawDetail, process.env) : '';
             fail(code !== 0
-              ? agentExitError(stderr.trim() || `Antigravity exited without a final result (status ${code ?? 'signal'})`, code)
-              : new Error(stderr.trim() || `Antigravity exited without a final result (status ${code ?? 'signal'})`));
+              ? agentExitError(detail || `Antigravity exited without a final result (status ${code ?? 'signal'})`, code)
+              : new Error(detail || `Antigravity exited without a final result (status ${code ?? 'signal'})`));
           }
           return;
         }
@@ -1345,7 +1349,8 @@ export async function runPiRpcAdapter(opts: {
       void queue.then(() => {
         if (settled) return;
         if (code && code !== 0 && !msgText.trim()) {
-          finish(agentExitError(stderr.trim() || `Pi exited (${code})`, code));
+          const detail = stderr.trim();
+          finish(agentExitError(detail ? redactDiagnostic(detail, process.env) : `Pi exited (${code})`, code));
         } else {
           void Promise.resolve(msgText ? opts.callbacks.onMessageComplete(msgId, msgText) : undefined)
             .then(() => finish(), finish);
@@ -1435,7 +1440,8 @@ export async function runCliFallbackAdapter(opts: {
         return;
       }
       if (code && code !== 0 && !stdout.trim()) {
-        const detail = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ');
+        const rawDetail = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ');
+        const detail = rawDetail ? redactDiagnostic(rawDetail, process.env) : '';
         reject(agentExitError(detail || `${opts.agentDef?.label ?? 'Agent'} exited with code ${code ?? 'unknown'}`, code));
         return;
       }

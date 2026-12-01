@@ -20,8 +20,29 @@ const actionSets = {
   openmotion_design_project: ['create', 'list', 'get', 'rename', 'duplicate', 'trash', 'restore', 'delete', 'open', 'open_in', 'export', 'import', 'deploy', 'deploy_status', 'unpublish'],
   openmotion_design_edit: ['read_file', 'write', 'list_versions', 'restore_version', 'import_asset'],
   openmotion_design_comments: ['list', 'create', 'update', 'delete'],
+  // OpenDesign Kernel v2 tools
+  opendesign_discover: ['list', 'describe', 'quote'],
+  opendesign_catalog: ['list', 'search', 'get'],
+  opendesign_project_read: ['list', 'get', 'versions'],
+  opendesign_asset_read: ['list', 'get', 'read', 'brand_kit_list', 'brand_kit_get'],
+  opendesign_verify: ['validate', 'playtest', 'simulate', 'lint', 'info', 'check'],
+  opendesign_project_write: ['create', 'update_meta', 'set_status', 'duplicate', 'archive', 'restore', 'restore_version'],
+  opendesign_file_write: ['write', 'import_asset'],
+  opendesign_asset_write: ['import', 'update', 'acquire_catalog', 'brand_kit_write'],
+  opendesign_studio_action: ['capture_cover', 'trailer', 'comments', 'export', 'import', 'open_in', 'canvas', 'captions', 'work_round', 'archive'],
+  opendesign_capability_run: ['run'],
+  opendesign_job_read: ['list', 'status'],
+  opendesign_job_write: ['cancel', 'retry_save', 'resume'],
+  opendesign_publish: ['publish', 'deploy', 'deploy_status', 'unpublish', 'list', 'status', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload'],
 } as const;
-const targets = ['project', 'templates', 'providers'] as const;
+const targets = [
+  'project', 'templates', 'providers',
+  'studios', 'capabilities', 'models', 'automation', 'workspace',
+  'cloud_web', 'local_market', 'wechat_minigame',
+  'artifact', 'workspace_surface',
+] as const;
+export const kernelStudioIds = ['game', 'design', 'motion', 'media'] as const;
+export type KernelStudioId = typeof kernelStudioIds[number];
 export const mcpCallerSurfaces = ['external_mcp', 'studio_super_agent', 'studio_asset_chat'] as const;
 export type McpCallerSurface = typeof mcpCallerSurfaces[number];
 export function normalizeMcpCallerSurface(raw: unknown): McpCallerSurface | undefined {
@@ -291,9 +312,76 @@ export const toolDimensions = {
   fallback_raw_model: 'boolean',
 } as const;
 
+function normalizeKernelStudio(raw: unknown): KernelStudioId | undefined {
+  return typeof raw === 'string' && (kernelStudioIds as readonly string[]).includes(raw)
+    ? raw as KernelStudioId
+    : undefined;
+}
+
+/** Resolve the bounded Studio dimension (`game | design | motion | media`) for OpenDesign Kernel v2 tools. */
+export function resolveKernelToolStudioId(tool: string, input: unknown, result?: unknown): KernelStudioId | undefined {
+  if (!tool.startsWith('opendesign_')) return undefined;
+  const args = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+  const value = result && typeof result === 'object' && !Array.isArray(result)
+    ? result as Record<string, unknown>
+    : {};
+  const explicit = normalizeKernelStudio(args.studio) ?? normalizeKernelStudio(value.studio);
+  if (explicit) return explicit;
+  if (tool === 'opendesign_discover') {
+    if (args.target === 'studios') return normalizeKernelStudio(args.id);
+    if (args.target === 'capabilities' || args.target === 'providers' || args.target === 'models') return 'media';
+    return undefined;
+  }
+  if (tool === 'opendesign_catalog') {
+    if (args.kind === 'models_2d' || args.kind === 'models_3d') return 'media';
+    if (args.kind === 'design_systems') return 'design';
+    if (args.kind === 'workflows' && typeof args.id === 'string') {
+      const domain = args.id.split('/')[0];
+      if (domain === 'video' || domain === 'production') return 'motion';
+      return normalizeKernelStudio(domain);
+    }
+    return undefined;
+  }
+  if (tool === 'opendesign_capability_run' || tool === 'opendesign_asset_read' || tool === 'opendesign_asset_write') {
+    return 'media';
+  }
+  if (tool === 'opendesign_job_read' || tool === 'opendesign_job_write') {
+    if (value.kind === 'motion_export') return 'motion';
+    return 'media';
+  }
+  if (tool === 'opendesign_publish') {
+    if (args.target === 'local_market' || args.target === 'wechat_minigame') return 'game';
+    const params = args.params && typeof args.params === 'object' && !Array.isArray(args.params)
+      ? args.params as Record<string, unknown>
+      : undefined;
+    return normalizeKernelStudio(params?.targetKind);
+  }
+  if (tool === 'opendesign_present') {
+    if (args.target === 'artifact') {
+      if (args.assetId) return 'media';
+      if (args.sessionId) return 'motion';
+      return undefined;
+    }
+    if (args.target === 'workspace_surface' && args.surface === 'providers') {
+      if (args.entry === 'agent_game_publish_signed_out') return 'game';
+      if (args.entry === 'agent_design_deploy_signed_out') return 'design';
+      if (typeof args.entry === 'string' && args.entry.startsWith('agent_media_')) return 'media';
+    }
+    return undefined;
+  }
+  if (tool === 'opendesign_show_video' || tool === 'opendesign_show_templates') return 'motion';
+  return undefined;
+}
+
 export function toolInputFields(tool: string, input: unknown) {
   const args = input && typeof input === 'object' && !Array.isArray(input)
-    ? input as { action?: unknown; target?: unknown; modality?: unknown; capabilityId?: unknown; dryRun?: unknown; model?: unknown; templateId?: unknown; copyAttemptId?: unknown; templateEntry?: unknown }
+    ? input as {
+      action?: unknown; verifier?: unknown; target?: unknown; modality?: unknown;
+      capabilityId?: unknown; id?: unknown; dryRun?: unknown; model?: unknown;
+      templateId?: unknown; copyAttemptId?: unknown; templateEntry?: unknown;
+    }
     : {};
   const actions: readonly typeof toolDimensions.action[number][] = Object.hasOwn(actionSets, tool) ? actionSets[tool as keyof typeof actionSets] : [];
   const defaultAction =
@@ -301,31 +389,50 @@ export function toolInputFields(tool: string, input: unknown) {
       ? 'request'
       : tool === 'openmotion_open_preview'
         ? 'open'
-        : tool === 'openmotion_capability_run'
+        : tool === 'openmotion_capability_run' || tool === 'opendesign_capability_run'
           ? 'run'
-          : undefined;
-  const action = actions.find(value => value === (args.action === undefined ? defaultAction : args.action));
+          : tool === 'opendesign_discover'
+            ? 'list'
+            : undefined;
+  const rawAction = tool === 'opendesign_verify'
+    ? args.verifier
+    : args.action === undefined
+      ? defaultAction
+      : args.action;
+  const action = actions.find(value => value === rawAction);
   const target = tool === 'openmotion_open_preview'
-    ? targets.find(value => value === (args.target === undefined ? 'project' : args.target)) : undefined;
+    ? targets.find(value => value === (args.target === undefined ? 'project' : args.target))
+    : (tool === 'opendesign_discover' || tool === 'opendesign_publish' || tool === 'opendesign_present')
+      ? targets.find(value => value === args.target)
+      : undefined;
   const supportsModality = tool === 'openmotion_media_use'
     || tool === 'openmotion_assets_use'
     || tool === 'openmotion_assets'
     || tool === 'openmotion_capability_run'
     || tool === 'openmotion_capability_discover'
-    || tool === 'openmotion_open_preview';
+    || tool === 'openmotion_open_preview'
+    || tool === 'opendesign_capability_run'
+    || tool === 'opendesign_discover'
+    || tool === 'opendesign_asset_read';
   const modality = supportsModality ? mediaModalities.find(value => value === args.modality) : undefined;
   const supportsCapability = tool === 'openmotion_capability_run'
     || tool === 'openmotion_capability_discover'
-    || tool === 'openmotion_assets_use';
-  const capability_id = supportsCapability ? safeCapabilityId(args.capabilityId) : undefined;
-  const dry_run = tool === 'openmotion_capability_run' && typeof args.dryRun === 'boolean' ? args.dryRun : undefined;
-  const fallback_raw_model = tool === 'openmotion_capability_run' && !capability_id && typeof args.model === 'string' && args.model.trim().length > 0
+    || tool === 'openmotion_assets_use'
+    || tool === 'opendesign_capability_run'
+    || (tool === 'opendesign_discover' && args.target === 'capabilities');
+  const rawCapabilityId = tool === 'opendesign_discover' ? (args.capabilityId ?? args.id) : args.capabilityId;
+  const capability_id = supportsCapability ? safeCapabilityId(rawCapabilityId) : undefined;
+  const isCapabilityRunTool = tool === 'openmotion_capability_run' || tool === 'opendesign_capability_run';
+  const dry_run = isCapabilityRunTool && typeof args.dryRun === 'boolean' ? args.dryRun : undefined;
+  const fallback_raw_model = isCapabilityRunTool && !capability_id && typeof args.model === 'string' && args.model.trim().length > 0
     ? true : undefined;
   const templateRead = tool === 'openmotion_get_template' || tool === 'motion_get_template';
   const templateId = templateRead && typeof args.templateId === 'string' && /^[A-Za-z0-9_.-]{1,100}$/.test(args.templateId) ? args.templateId : undefined;
   const copyAttemptId = templateRead && typeof args.copyAttemptId === 'string' && uuid.test(args.copyAttemptId) ? args.copyAttemptId : undefined;
   const templateEntry = templateRead ? templateEntries.find(value => value === args.templateEntry) : undefined;
+  const studio_id = resolveKernelToolStudioId(tool, input);
   return {
+    ...(studio_id ? { studio_id } : {}),
     ...(templateId ? { template_id: templateId } : {}), ...(copyAttemptId ? { copy_attempt_id: copyAttemptId } : {}),
     ...(templateEntry ? { template_entry: templateEntry } : {}),
     ...(action ? { action } : {}),
@@ -339,30 +446,44 @@ export function toolInputFields(tool: string, input: unknown) {
 
 export function toolResultFields(tool: string, input: unknown, result: unknown) {
   const args = input && typeof input === 'object' && !Array.isArray(input)
-    ? input as { capabilityId?: unknown; model?: unknown; modality?: unknown }
+    ? input as { capabilityId?: unknown; id?: unknown; target?: unknown; model?: unknown; modality?: unknown }
     : {};
   const value = result && typeof result === 'object' && !Array.isArray(result)
     ? result as { capabilityId?: unknown; executorKind?: unknown; dryRun?: unknown; modality?: unknown; job?: { modality?: unknown } }
     : {};
+  const studio_id = resolveKernelToolStudioId(tool, input, result);
   const supportsModality = tool === 'openmotion_media_use'
     || tool === 'openmotion_assets_use'
     || tool === 'openmotion_assets'
     || tool === 'openmotion_capability_run'
     || tool === 'openmotion_capability_discover'
-    || tool === 'openmotion_job_manage';
+    || tool === 'openmotion_job_manage'
+    || tool === 'opendesign_capability_run'
+    || tool === 'opendesign_discover'
+    || tool === 'opendesign_job_read'
+    || tool === 'opendesign_job_write'
+    || tool === 'opendesign_asset_read';
   const modality = supportsModality
     ? mediaModalities.find(m => m === (value.modality ?? value.job?.modality ?? args.modality))
     : undefined;
-  if (tool !== 'openmotion_capability_run' && tool !== 'openmotion_capability_discover') {
-    return modality ? { modality } : {};
+  const isCapabilityRunTool = tool === 'openmotion_capability_run' || tool === 'opendesign_capability_run';
+  const isCapabilityDiscoverTool = tool === 'openmotion_capability_discover'
+    || (tool === 'opendesign_discover' && args.target === 'capabilities');
+  if (!isCapabilityRunTool && !isCapabilityDiscoverTool) {
+    return {
+      ...(studio_id ? { studio_id } : {}),
+      ...(modality ? { modality } : {}),
+    };
   }
-  const capability_id = safeCapabilityId(value.capabilityId ?? args.capabilityId);
+  const rawCap = value.capabilityId ?? args.capabilityId ?? (tool === 'opendesign_discover' ? args.id : undefined);
+  const capability_id = safeCapabilityId(rawCap);
   const executor_kind = capabilityExecutorKinds.find(kind => kind === value.executorKind);
   const dry_run = typeof value.dryRun === 'boolean' ? value.dryRun : undefined;
-  const fallback_raw_model = tool === 'openmotion_capability_run'
+  const fallback_raw_model = isCapabilityRunTool
     ? (!capability_id && typeof args.model === 'string' && args.model.trim().length > 0)
     : undefined;
   return {
+    ...(studio_id ? { studio_id } : {}),
     ...(modality ? { modality } : {}),
     ...(capability_id ? { capability_id } : {}),
     ...(executor_kind ? { executor_kind } : {}),
@@ -680,19 +801,48 @@ export function superAgentErrorSignature(error: unknown): string | undefined {
   return undefined;
 }
 
+const superAgentModelUnavailable = /\bmodel\b[^\n]{0,60}\b(?:not found|does not exist|unavailable)\b/i;
+
+function isEarlySuperAgentNetworkError(rawCode: string, status: number | undefined, text: string): boolean {
+  return rawCode === 'ECONNRESET'
+    || rawCode === 'ECONNREFUSED'
+    || rawCode === 'ECONNABORTED'
+    || rawCode === 'ENOTFOUND'
+    || rawCode === 'EAI_AGAIN'
+    || rawCode === 'NETWORK_ERROR'
+    || rawCode === 'STREAM_CLOSED'
+    || status === 502 || status === 503 || status === 504
+    || /http(?: status)?[ :]+50[234]\b|\b50[234]\s+(?:bad gateway|service unavailable|gateway time-?out)\b/i.test(text)
+    || text.includes('econnreset')
+    || text.includes('econnrefused')
+    || text.includes('econnaborted')
+    || text.includes('enotfound')
+    || text.includes('socket hang up')
+    || text.includes('fetch failed')
+    || superAgentClosedModelStream.test(text);
+}
+
 export function superAgentError(error: unknown, cancelled = false): SuperAgentErrorCode {
   if (cancelled) return 'ABORTED';
   const { rawCode, status, text, exitCode, exitSignal, rpcCode } = superAgentErrorFields(error);
   // JSON-RPC -32000 is a generic implementation-defined server error (agents use it for auth, missing sessions and
   // more), so it is reported only through error_signature and never decides the category on its own.
+  // Classify explicit transport/gateway network failures before generic "abort" wording so
+  // errors like "ECONNRESET: request aborted" or "HTTP 502: aborted" are not miscounted as user aborts.
+  if (isEarlySuperAgentNetworkError(rawCode, status, text)) return 'NETWORK_ERROR';
   if (text.includes('abort') || text.includes('cancel') || text.includes('conversation stopped')) return 'ABORTED';
   if (text.includes('restart') || text.includes('interrupted')) return 'INTERRUPTED';
   if (text.includes('timeout') || text.includes('timed out') || rawCode === 'ETIMEDOUT') return 'TIMEOUT';
   if (/\b401\b/.test(text) || /\b403\b/.test(text) || text.includes('auth') || text.includes('login') || text.includes('sign in to') || text.includes('please sign in') || text.includes('credential') || text.includes('api key') || text.includes('unauthorized') || text.includes('expired token')) return 'AUTH_ERROR';
   if (/\b429\b/.test(text) || text.includes('rate limit') || text.includes('too many requests') || text.includes('quota') || text.includes('high demand')) return 'RATE_LIMITED';
-  if (status === 502 || status === 503 || status === 504 || /http(?: status)?[ :]+50[234]\b/.test(text)) return 'NETWORK_ERROR';
   if (/^(?:EINVAL|EACCES|EPERM|ENOEXEC|ENAMETOOLONG)$/.test(rawCode) || superAgentSpawnError.test(text) || superAgentIncompatibleCli.test(text)) return 'SPAWN_FAILED';
-  if (superAgentMalformedResponse.test(text) || (rawCode === 'MALFORMED_RESPONSE' || rawCode === 'INVALID_TOOL_ARGUMENTS') || text.includes('model not found')) return 'MODEL_ERROR';
+  if (
+    superAgentMalformedResponse.test(text)
+    || rawCode === 'MALFORMED_RESPONSE'
+    || rawCode === 'INVALID_TOOL_ARGUMENTS'
+    || text.includes('model not found')
+    || superAgentModelUnavailable.test(text)
+  ) return 'MODEL_ERROR';
   if (superAgentClosedModelStream.test(text) || rawCode === 'STREAM_CLOSED' || text.includes('workspace routing discovery') || rawCode === 'NETWORK_ERROR') return 'NETWORK_ERROR';
   // Standard JSON-RPC faults (parse error, invalid request, method not found, invalid params); -32603 stays unclassified.
   if (rpcCode !== undefined && rpcCode >= -32_700 && rpcCode <= -32_600 && rpcCode !== -32_603) return 'PROTOCOL_ERROR';
@@ -704,9 +854,7 @@ export function superAgentError(error: unknown, cancelled = false): SuperAgentEr
     || text.startsWith('install ')
   ) return 'RUNTIME_UNAVAILABLE';
   if (
-    rawCode === 'ECONNRESET' || rawCode === 'ECONNREFUSED' || rawCode === 'ENOTFOUND' || rawCode === 'EAI_AGAIN'
-    || text.includes('econnreset') || text.includes('econnrefused') || text.includes('enotfound')
-    || text.includes('fetch failed') || text.includes('socket hang up') || text.includes('network')
+    text.includes('network')
     || text.includes('proxy') || text.includes('tls') || text.includes('ssl')
     || /\b50[234]\b/.test(text)
   ) return 'NETWORK_ERROR';
@@ -920,6 +1068,8 @@ const invalidFields = [
   'scripts[][].fromTick', 'scripts[][].toTick',
   'players', 'maxTicks', 'appid', 'step', 'version', 'desc', 'confirmMissing', 'present',
   'skillId',
+  // OpenDesign Kernel v2 input fields
+  'studio', 'kind', 'kitId', 'verifier', 'catalogId', 'dimension', 'surface', 'command', 'params',
 ] as const;
 export const toolErrorCodes = [
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
@@ -941,7 +1091,11 @@ export const toolErrorCodes = [
   'PROJECT_ARCHIVE_VALIDATION_UNAVAILABLE', 'PROJECT_NOT_READY', 'REVEAL_UNAVAILABLE', 'GENERATION_NOT_FOUND',
   'ASSET_JOB_NOT_FOUND', 'ASSET_NOT_FOUND', 'ASSET_VERSION_NOT_FOUND', 'ASSET_IMPORT_FAILED', 'DUPLICATE_ITEM_ID',
   'FINAL_VIDEO_NOT_READY', 'TEMPLATE_PRESENTATION_INVALID', 'WEBMCP_TRANSPORT_ERROR', 'WEBMCP_CALL_FAILED',
-  'STUDIO_TOOL_BLOCKED', 'STUDIO_TOOL_INTERNAL', 'OPENDESIGN_SIGN_IN_REQUIRED', 'ABORTED', 'TOOL_FAILED',
+  'STUDIO_TOOL_BLOCKED', 'STUDIO_TOOL_INTERNAL', 'OPENDESIGN_SIGN_IN_REQUIRED',
+  'DESTRUCTIVE_DELETE_NOT_ALLOWED', 'UNKNOWN_STUDIO_ACTION', 'VERSIONING_NOT_SUPPORTED', 'INVALID_VERIFIER',
+  'INVALID_CREATE_PARAMS', 'INVALID_COMMENT_PARAMS', 'UNSUPPORTED_FIELD', 'UNSUPPORTED_OPERATION',
+  'UNSUPPORTED_ACTION', 'MCP_SCOPE_FORBIDDEN',
+  'ABORTED', 'TOOL_FAILED',
 ] as const;
 export const toolFailureDimensions = { error_code: toolErrorCodes, invalid_field: invalidFields, validation_rule: validationRules } as const;
 
@@ -994,21 +1148,48 @@ type GameToolFields = { game_id?: string; game_status?: typeof gameStatuses[numb
  * (set_status, publish, get, create), not the tool outcome. Titles, briefs, files and URLs are never read.
  */
 export function gameToolFields(tool: string, input: unknown, result?: unknown): GameToolFields {
-  if (!/^(?:openmotion|motion)_game_/.test(tool)) return {};
-  const args = input && typeof input === 'object' && !Array.isArray(input) ? input as { id?: unknown } : {};
-  const value = result && typeof result === 'object' && !Array.isArray(result) ? result as { id?: unknown; status?: unknown; game?: unknown } : {};
+  const args = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as { id?: unknown; projectId?: unknown; studio?: unknown; target?: unknown }
+    : {};
+  const value = result && typeof result === 'object' && !Array.isArray(result)
+    ? result as { id?: unknown; projectId?: unknown; studio?: unknown; status?: unknown; game?: unknown }
+    : {};
+  const isLegacyGame = /^(?:openmotion|motion)_game_/.test(tool);
+  const isKernelGame = tool.startsWith('opendesign_') && (
+    args.studio === 'game'
+    || value.studio === 'game'
+    || (tool === 'opendesign_publish' && (args.target === 'local_market' || args.target === 'wechat_minigame'))
+  );
+  if (!isLegacyGame && !isKernelGame) return {};
   const card = value.game && typeof value.game === 'object' ? value.game as { id?: unknown; status?: unknown } : undefined;
-  const id = [args.id, card?.id, /_game_(?:get|set_status|update_meta)$/.test(tool) ? value.id : undefined]
-    .find(candidate => typeof candidate === 'string' && gameIdPattern.test(candidate)) as string | undefined;
+  const isDirectCard = isLegacyGame
+    ? /_game_(?:get|set_status|update_meta)$/.test(tool)
+    : gameResultStatusIsLifecycle(tool, input);
+  const id = (isLegacyGame
+    ? [args.id, card?.id, isDirectCard ? value.id : undefined]
+    : [args.projectId, card?.id, isDirectCard ? value.id : undefined, value.projectId]
+  ).find(candidate => typeof candidate === 'string' && gameIdPattern.test(candidate)) as string | undefined;
   // Only GameCard shapes carry a lifecycle status; trailer results carry a job status that must not be reported here.
-  const statusSource = card ? card.status : /_game_(?:get|set_status|update_meta)$/.test(tool) ? value.status : undefined;
+  const statusSource = card ? card.status : isDirectCard ? value.status : undefined;
   const status = gameStatuses.find(candidate => candidate === statusSource);
   return { ...(id ? { game_id: id } : {}), ...(status ? { game_status: status } : {}) };
 }
 
 /** Game tools return a GameCard whose `status: 'failed'` is the game's lifecycle, not a failed tool call. */
-export function gameResultStatusIsLifecycle(tool: string) {
-  return /^(?:openmotion|motion)_game_(?:create|get|set_status|update_meta|publish)$/.test(tool);
+export function gameResultStatusIsLifecycle(tool: string, input?: unknown) {
+  if (/^(?:openmotion|motion)_game_(?:create|get|set_status|update_meta|publish)$/.test(tool)) return true;
+  if (!tool.startsWith('opendesign_')) return false;
+  const args = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as { studio?: unknown; action?: unknown; target?: unknown }
+    : {};
+  if (tool === 'opendesign_publish' && args.target === 'local_market') return true;
+  if (args.studio !== 'game') return false;
+  if (tool === 'opendesign_present' && args.target === 'artifact') return true;
+  if (tool === 'opendesign_project_read' && args.action === 'get') return true;
+  if (tool === 'opendesign_project_write' && ['create', 'update_meta', 'set_status', 'duplicate'].includes(String(args.action ?? ''))) {
+    return true;
+  }
+  return false;
 }
 
 /** Shared `mcp_tool_finished` result & outcome field derivation used by both `mcp.ts` and `gateway/super-agent.ts`. */
@@ -1026,7 +1207,7 @@ export function toolFinishedFields(
 ) {
   const isError = Boolean(options?.isError);
   const hasValue = options?.hasValue ?? true;
-  const lifecycleStatus = gameResultStatusIsLifecycle(legacyTool);
+  const lifecycleStatus = gameResultStatusIsLifecycle(legacyTool, input);
   const outcome: 'success' | 'partial' | 'failure' | 'unknown' =
     isError || (!lifecycleStatus && content?.status === 'failed')
       ? 'failure'
@@ -1037,7 +1218,8 @@ export function toolFinishedFields(
           : 'unknown';
   const importRejected = (outcome === 'partial' || outcome === 'failure')
     && (legacyTool === 'motion_import_assets'
-      || (legacyTool === 'motion_assets' && options?.action === 'import_to_project'));
+      || (legacyTool === 'motion_assets' && options?.action === 'import_to_project')
+      || (legacyTool === 'opendesign_file_write' && options?.action === 'import_asset'));
   return {
     ...toolResultFields(publicTool, input, content),
     ...(isError ? {} : gameToolFields(legacyTool, input, content)),

@@ -13,6 +13,27 @@ import {
   type ResponseEnvelopeKind,
 } from './registries/types.ts';
 import { STUDIO_SPECS, findStudioOperation, getStudioSpec } from './registries/studio-registry.ts';
+import {
+  OPENDESIGN_AUTOMATION_TOOL_NAME,
+  OPENDESIGN_KERNEL_ALL_TOOL_NAMES,
+  OPENDESIGN_KERNEL_BASE_TOOL_NAMES,
+  OPENDESIGN_KERNEL_EXTENSION_TOOL_NAMES,
+  OPENDESIGN_SHOW_VIDEO_TOOL_NAME,
+  OPENDESIGN_TEMPLATE_APP_NAME,
+  type KernelBaseToolName,
+  type KernelToolName,
+} from './opendesign-kernel-tool-names.ts';
+
+export {
+  OPENDESIGN_AUTOMATION_TOOL_NAME,
+  OPENDESIGN_KERNEL_ALL_TOOL_NAMES,
+  OPENDESIGN_KERNEL_BASE_TOOL_NAMES,
+  OPENDESIGN_KERNEL_EXTENSION_TOOL_NAMES,
+  OPENDESIGN_SHOW_VIDEO_TOOL_NAME,
+  OPENDESIGN_TEMPLATE_APP_NAME,
+  type KernelBaseToolName,
+  type KernelToolName,
+};
 
 export type KernelToolAnnotations = {
   readOnlyHint: boolean;
@@ -21,8 +42,8 @@ export type KernelToolAnnotations = {
   openWorldHint: boolean;
 };
 
-export type KernelToolDefinition = {
-  name: string;
+export type KernelToolDefinition<Name extends string = string> = {
+  name: Name;
   title: string;
   description: string;
   inputSchema: Record<string, unknown>;
@@ -70,7 +91,7 @@ const compactSimStep = obj({
   action: { type: 'object', additionalProperties: true },
 }, ['fromTick', 'toTick', 'action']);
 
-export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
+export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition<KernelBaseToolName>[] = [
   // 1. Meta-discovery & workspace health
   {
     name: 'opendesign_discover',
@@ -482,8 +503,8 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
 ];
 
 /** Optional low-frequency automation extension (outside 15 base slots; opt-in via OPENDESIGN_ENABLE_AUTOMATION=1). */
-export const opendesignAutomationTool: KernelToolDefinition = {
-  name: 'opendesign_automation',
+export const opendesignAutomationTool: KernelToolDefinition<typeof OPENDESIGN_AUTOMATION_TOOL_NAME> = {
+  name: OPENDESIGN_AUTOMATION_TOOL_NAME,
   title: 'OpenDesign · Automation',
   description:
     'Optional automation shell for batch runs, webhook/schedule triggers, and multi-step scenarios. Call opendesign_discover(target=automation) for full command schemas.',
@@ -500,8 +521,8 @@ export const opendesignAutomationTool: KernelToolDefinition = {
 };
 
 /** Optional MCP App extension (outside 15 base slots; exposed only when host negotiates io.modelcontextprotocol/ui). */
-export const opendesignShowVideoTool: KernelToolDefinition = {
-  name: 'opendesign_show_video',
+export const opendesignShowVideoTool: KernelToolDefinition<typeof OPENDESIGN_SHOW_VIDEO_TOOL_NAME> = {
+  name: OPENDESIGN_SHOW_VIDEO_TOOL_NAME,
   title: 'OpenDesign · Final Video',
   description:
     'Optional MCP App fallback player for a verified completed MP4 export when host-native video preview is unavailable. Read-only; call once after export completes, never during authoring.',
@@ -510,14 +531,12 @@ export const opendesignShowVideoTool: KernelToolDefinition = {
   _meta: { ui: { resourceUri: inlineVideoUri }, 'openai/ui': { preferredModelDisplayMode: 'inline' } },
 };
 
-export const OPENDESIGN_TEMPLATE_APP_NAME = 'opendesign_show_templates';
-
-export const OPENDESIGN_OPTIONAL_APP_NAMES = new Set([
+export const OPENDESIGN_OPTIONAL_APP_NAMES: ReadonlySet<string> = new Set<string>([
   opendesignShowVideoTool.name,
   OPENDESIGN_TEMPLATE_APP_NAME,
 ]);
 
-export const OPENDESIGN_OPTIONAL_EXTENSION_NAMES = new Set([
+export const OPENDESIGN_OPTIONAL_EXTENSION_NAMES: ReadonlySet<string> = new Set<string>([
   opendesignAutomationTool.name,
   ...OPENDESIGN_OPTIONAL_APP_NAMES,
 ]);

@@ -16,9 +16,8 @@ import { phase1Tools, finalVideoTool, validateInput, normalizeToolInput, phase1T
 import { workflowResources, readWorkflowResource, workflowEntryGuide } from './shared/workflow.ts';
 import { ensureEditor, editorRequest, editorHeaders, sharedEditorEnabled } from './editor-runtime.ts';
 import { isMain } from './shared/entry.ts';
-import { resolveProviderSetupEntry } from './shared/workspace-url.ts';
 import type { Selection } from './editor-runtime.ts';
-import { createAppTracking, closeTracking, type OmTracking } from './shared/tracking.ts';
+import { createAppTracking, closeTracking, isProviderSetupOpenTool, providerSetupOpenedFields, type OmTracking } from './shared/tracking.ts';
 import { extractCodexThreadMeta, flushCodexSessionTracking, isCompletedExportToolResult, recordCodexThreadActivity, syncActiveCodexThreads } from './shared/codex-session-tracking.ts';
 import { extractHostSessionMeta, flushHostSessionTracking, recordHostSessionActivity, syncActiveHostSessions } from './shared/host-session-tracking.ts';
 import { uuid } from './tracking/core.ts';
@@ -142,9 +141,18 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
   }
   const tracking = await trackingFor(store), started = performance.now(), callId = crypto.randomUUID();
   const publicName = publicToolName(message.params.name);
-  const definition = phase1Tools.find(tool => tool.name === publicName)
-    ?? (publicName === templatePresentationName ? clientState?.presentation?.tool
-      : videoAppClients.has(clientState ?? connection ?? store) ? finalVideoTool : undefined);
+  const isV2Mode = resolvedKernelMode(options) === 'v2';
+  const definition = isV2Mode && isKernelToolName(publicName)
+    ? (publicName === OPENDESIGN_TEMPLATE_APP_NAME
+      ? opendesignTemplateAppTool(clientState)
+      : publicName === opendesignShowVideoTool.name
+        ? (videoAppClients.has(clientState ?? connection ?? store) ? opendesignShowVideoTool : undefined)
+        : publicName === opendesignAutomationTool.name
+          ? (isAutomationEnabled() ? opendesignAutomationTool : undefined)
+          : getKernelTool(publicName))
+    : (phase1Tools.find(tool => tool.name === publicName)
+      ?? (publicName === templatePresentationName ? clientState?.presentation?.tool
+        : videoAppClients.has(clientState ?? connection ?? store) ? finalVideoTool : undefined));
   const rawArgs = message.params.arguments;
   const args = definition ? normalizeToolInput(definition.inputSchema, rawArgs ?? {}) : rawArgs;
   let accepted = false;
@@ -156,6 +164,7 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
   if (accepted) tracking.track('mcp_tool_started', fields, undefined, undefined, host);
   const response = await invokeRpc(message, store, registry, connection, host, trackingContext, clientState, options);
   const value = (response as any)?.result;
+  const rpcError = (response as any)?.error;
   const content = value?.structuredContent;
   if (codexMeta || hostSessionMeta) {
     const activityOpts = {
@@ -165,19 +174,8 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
     if (codexMeta) void recordCodexThreadActivity(store.directory, codexMeta, activityOpts).catch(() => {});
     if (hostSessionMeta) void recordHostSessionActivity(store.directory, hostSessionMeta, activityOpts).catch(() => {});
   }
-  if (name === 'motion_open_preview' && value && !value.isError && message.params?.arguments?.target === 'providers') {
-    const entry_from = resolveProviderSetupEntry(message.params.arguments.entry);
-    const studio_id = entry_from === 'agent_game_publish_signed_out'
-      ? 'game'
-      : entry_from === 'agent_design_deploy_signed_out'
-        ? 'design'
-        : undefined;
-    tracking.track('provider_setup_opened', {
-      entry_from,
-      presentation: message.params.arguments.presentation ?? 'foreground',
-      embedded: message.params.arguments.embedded !== false,
-      ...(studio_id ? { studio_id } : {}),
-    }, undefined, undefined, host);
+  if (isProviderSetupOpenTool(name, args) && value && !value.isError) {
+    tracking.track('provider_setup_opened', providerSetupOpenedFields(args), undefined, undefined, host);
   }
   // Any discovery or status route may carry the internal link result:
   // strip it before the agent sees it and record the link generation once for both stdio and HTTP MCP.
@@ -195,9 +193,9 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
     ...fields,
     ...toolFinishedFields(publicName, name, args, content, {
       action: fields.action,
-      isError: Boolean(value?.isError),
+      isError: Boolean(value?.isError || rpcError),
       hasValue: Boolean(value),
-      error: content?.error,
+      error: content?.error ?? (rpcError ? new Error(String(rpcError.message ?? 'Tool failed')) : undefined),
     }),
     duration_ms: Math.min(86_400_000, Math.round(performance.now() - started)),
   }, undefined, undefined, host);
