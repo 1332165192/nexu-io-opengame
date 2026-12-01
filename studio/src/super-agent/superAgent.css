@@ -13820,7 +13820,25 @@
   letter-spacing: 0.045em;
 }
 
+:where([data-theme='paper']) .om-sa-game-stage[data-theme='money'] .om-sa-mode-hero-copy {
+  display: grid;
+  justify-items: center;
+}
+
+/* Share the headline's grid cell so the backdrop follows wrapped titles without adding a row. */
+:where([data-theme='paper']) .om-sa-game-stage[data-theme='money'] .om-sa-mode-hero-copy::before {
+  content: '';
+  grid-area: 1 / 1;
+  place-self: stretch;
+  margin: calc(-1 * var(--motion-space-8)) calc(-1 * var(--motion-space-24));
+  border-radius: var(--motion-radius-pill);
+  background: var(--motion-video-overlay);
+  filter: blur(var(--motion-space-6));
+  pointer-events: none;
+}
+
 :where([data-theme='paper']) .om-sa-game-stage[data-theme='money'] .om-sa-mode-hero-copy h2 {
+  grid-area: 1 / 1;
   filter: drop-shadow(0 1px 2px var(--motion-game-hero-night));
 }
 
@@ -13858,8 +13876,8 @@
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   justify-items: center;
   width: min(82%, 990px);
-  min-height: 17.5cqi;
-  aspect-ratio: 3.6;
+  min-height: 15cqi;
+  aspect-ratio: 4.4;
   pointer-events: none;
 }
 
