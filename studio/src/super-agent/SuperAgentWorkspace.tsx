@@ -51,6 +51,7 @@ import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentR
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
 import { savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
+import { useOptionalAgentTasks } from './AgentTasksContext';
 import { ConversationSidebar } from './ConversationSidebar';
 import { gamePublishActions, gamePublishSessionFor } from './gamePublish/gamePublishStore';
 import { useReadTaskResults } from './useReadTaskResults';
@@ -564,10 +565,15 @@ export function SuperAgentWorkspace({
     ];
   }, [runtimesDir, agents]);
 
+  const agentTasks = useOptionalAgentTasks();
+  const usesGlobalSidebar = Boolean(agentTasks);
   const initialCachedConversations = peekCachedSuperAgentChatList();
   const initialCachedChat = chatId ? peekCachedSuperAgentChat(chatId) ?? null : null;
-  const [conversations, setConversations] = useState<SuperAgentChatSummary[]>(() => initialCachedConversations ?? []);
-  const [loadingList, setLoadingList] = useState(() => Boolean(active) && !initialCachedConversations);
+  const [localConversations, setLocalConversations] = useState<SuperAgentChatSummary[]>(() => initialCachedConversations ?? []);
+  const [localLoadingList, setLocalLoadingList] = useState(() => Boolean(active) && !initialCachedConversations);
+  const conversations = agentTasks ? agentTasks.conversations : localConversations;
+  const setConversations = agentTasks ? agentTasks.updateConversations : setLocalConversations;
+  const loadingList = agentTasks ? agentTasks.loading : localLoadingList;
   const hasLoadedListRef = useRef(Boolean(initialCachedConversations));
   const lastActivationRefreshRef = useRef(0);
   const [activeChat, setActiveChat] = useState<SuperAgentChat | null>(initialCachedChat);
@@ -787,7 +793,7 @@ export function SuperAgentWorkspace({
     && containerWidth > 0
     && containerWidth < (isStageViewerActive ? COMPACT_STAGE_THREE_PANE_WIDTH : COMPACT_THREE_PANE_WIDTH)
   );
-  const sidebarDocked = !sidebarAsDrawer && sidebarOpen;
+  const sidebarDocked = !usesGlobalSidebar && !sidebarAsDrawer && sidebarOpen;
   sidebarDockedRef.current = sidebarDocked;
 
   const prevSidebarAsDrawerRef = useRef(sidebarAsDrawer);
@@ -898,23 +904,31 @@ export function SuperAgentWorkspace({
       .catch(() => { /* keep previous counts */ });
   }, []);
 
+  const refreshGlobalConversations = agentTasks?.refresh;
+  const setGlobalViewedChat = agentTasks?.setViewedChat;
+  const setGlobalAgentStatusOverride = agentTasks?.setAgentStatusOverride;
+
   const refreshConversations = useCallback(() => {
-    if (!hasLoadedListRef.current) setLoadingList(true);
+    if (refreshGlobalConversations) {
+      refreshGlobalConversations();
+      return;
+    }
+    if (!hasLoadedListRef.current) setLocalLoadingList(true);
     void listSuperAgentChats()
       .then(result => {
         hasLoadedListRef.current = true;
-        setConversations(Array.isArray(result?.conversations) ? result.conversations : []);
+        setLocalConversations(Array.isArray(result?.conversations) ? result.conversations : []);
       })
       .catch(() => { /* non-blocking sidebar refresh */ })
-      .finally(() => setLoadingList(false));
-  }, []);
+      .finally(() => setLocalLoadingList(false));
+  }, [refreshGlobalConversations]);
 
   const backgroundTasks = conversations.filter(item => item.id !== chatId && isTaskInProgress(item));
   const hasBackgroundTask = backgroundTasks.length > 0;
   const getBackgroundTaskIds = useEffectEvent(() => backgroundTasks.map(item => item.id));
 
   useEffect(() => {
-    if (!active || !hasBackgroundTask) return;
+    if (usesGlobalSidebar || !active || !hasBackgroundTask) return;
     let cancelled = false;
     let timer = window.setTimeout(refreshBackgroundTasks, 2000);
 
@@ -2780,13 +2794,41 @@ export function SuperAgentWorkspace({
     }
   }, [conversations]);
 
-  const taskResultRead = useReadTaskResults(
-    active && !loadingChat && !loadFailed && activeChat?.id === chatId
-      ? activeChat
-      : null,
-  );
+  const viewedChatForRead = active && !loadingChat && !loadFailed && activeChat?.id === chatId
+    ? activeChat
+    : null;
+  const localTaskResultRead = useReadTaskResults(usesGlobalSidebar ? null : viewedChatForRead);
+  const taskResultRead = agentTasks ? agentTasks.taskResultRead : localTaskResultRead;
 
-  const sidebarNode = (
+  useEffect(() => {
+    if (!setGlobalViewedChat) return;
+    setGlobalViewedChat(viewedChatForRead);
+    return () => setGlobalViewedChat(null);
+  }, [setGlobalViewedChat, viewedChatForRead]);
+
+  const localDirectAvailable = runtimesDir?.localDirectAvailable ?? true;
+  useEffect(() => {
+    if (!setGlobalAgentStatusOverride) return;
+    setGlobalAgentStatusOverride({
+      label: agentStatus.label,
+      detail: agentStatus.detail,
+      ready: agentStatus.ready,
+      count: agentStatus.count,
+      loading: agentStatus.loading,
+      localDirectAvailable,
+    });
+    return () => setGlobalAgentStatusOverride(null);
+  }, [
+    setGlobalAgentStatusOverride,
+    agentStatus.label,
+    agentStatus.detail,
+    agentStatus.ready,
+    agentStatus.count,
+    agentStatus.loading,
+    localDirectAvailable,
+  ]);
+
+  const sidebarNode = usesGlobalSidebar ? null : (
     <ConversationSidebar
       conversations={conversations}
       taskResultRead={taskResultRead}
@@ -2823,14 +2865,14 @@ export function SuperAgentWorkspace({
     >
       <StudioToastViewport toasts={toasts} dismissToast={dismissToast} />
 
-      {!sidebarAsDrawer && sidebarOpen && (
+      {!usesGlobalSidebar && !sidebarAsDrawer && sidebarOpen && (
         <div className="om-sa-sidebar-slot">
           {sidebarNode}
         </div>
       )}
 
       {/* Release the modal focus and pointer handling as soon as the drawer closes. */}
-      {sidebarAsDrawer && sidebarOpen && (
+      {!usesGlobalSidebar && sidebarAsDrawer && sidebarOpen && (
         <Dialog.Root open onOpenChange={setSidebarOpen}>
           <Dialog.Portal>
             <Dialog.Backdrop className="om-sa-dialog-backdrop" />
@@ -2855,7 +2897,7 @@ export function SuperAgentWorkspace({
             loading={loadingChat}
             loadFailed={loadFailed}
             sending={sending}
-            sidebarOpen={!sidebarAsDrawer && sidebarOpen}
+            sidebarOpen={usesGlobalSidebar ? true : (!sidebarAsDrawer && sidebarOpen)}
             viewerOpen={viewerOpen}
             activeViewerArtifactId={viewerOpen ? (activeViewerArtifact?.id ?? null) : null}
             counts={resourcesCatalog?.counts ?? null}

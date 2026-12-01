@@ -690,9 +690,25 @@
   justify-content: space-between;
   gap: var(--motion-space-8);
   min-height: 44px;
-  padding: var(--motion-space-6) var(--motion-space-16);
-  border-bottom: 1px solid color-mix(in srgb, var(--motion-border-subtle) 55%, transparent);
+  padding: var(--motion-space-6) var(--motion-space-14);
+  border-bottom: 0;
   background: transparent;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-stream-head .om-sa-model-trigger:not(.om-sa-mode-param-trigger) {
+  border: 0;
+  border-radius: var(--motion-radius-md);
+  background: transparent;
+  padding: 0 var(--motion-space-8) 0 var(--motion-space-6);
+  height: var(--motion-control-sm);
+  min-height: var(--motion-control-sm);
+  box-shadow: none;
+}
+
+:root[data-motion-ui][data-motion-studio] .om-sa-stream-head .om-sa-model-trigger:not(.om-sa-mode-param-trigger):hover:not(:disabled) {
+  border: 0;
+  background: color-mix(in srgb, var(--motion-text) 6%, transparent);
+  box-shadow: none;
 }
 
 .om-sa-stream-head[data-compact-landing] {
@@ -5861,11 +5877,11 @@
   }
 }
 
-/* Per-mode immersive ambient canvas backdrops (token-driven, dark & light parity) */
+/* Per-mode immersive ambient canvas backdrops (token-driven, dark & light parity, edge-safe against sidebars) */
 .om-sa-stream[data-mode='website'] {
   background-color: var(--motion-bg);
   background-image:
-    radial-gradient(ellipse 75% 42% at 50% 0%, color-mix(in srgb, var(--motion-creative-agent) 9%, transparent), transparent 70%),
+    radial-gradient(ellipse 56% 32% at 50% 0%, color-mix(in srgb, var(--motion-creative-agent) 7%, transparent), transparent 64%),
     linear-gradient(to right, color-mix(in srgb, var(--motion-border-subtle) 38%, transparent) 1px, transparent 1px),
     linear-gradient(to bottom, color-mix(in srgb, var(--motion-border-subtle) 38%, transparent) 1px, transparent 1px);
   background-size: 100% 100%, 40px 40px, 40px 40px;
@@ -5874,44 +5890,38 @@
 .om-sa-stream[data-mode='motion'] {
   background-color: var(--motion-bg);
   background-image:
-    radial-gradient(ellipse 80% 48% at 50% -4%, color-mix(in srgb, var(--motion-creative-video) 12%, transparent), transparent 68%),
-    radial-gradient(circle at 88% 18%, color-mix(in srgb, var(--motion-accent) 7%, transparent), transparent 45%);
+    radial-gradient(ellipse 58% 36% at 50% 0%, color-mix(in srgb, var(--motion-creative-video) 9%, transparent), transparent 62%);
 }
 
 .om-sa-stream[data-mode='deck'] {
   background-color: var(--motion-bg);
   background-image:
-    radial-gradient(ellipse 72% 40% at 50% 0%, color-mix(in srgb, var(--motion-creative-audio) 10%, transparent), transparent 68%),
+    radial-gradient(ellipse 56% 32% at 50% 0%, color-mix(in srgb, var(--motion-creative-audio) 8%, transparent), transparent 62%),
     radial-gradient(color-mix(in srgb, var(--motion-border) 42%, transparent) 1px, transparent 1px);
   background-size: 100% 100%, 24px 24px;
 }
 
 .om-sa-stream[data-mode='game'] {
   background-color: var(--motion-bg);
-  background-image:
-    radial-gradient(circle at 18% 8%, color-mix(in srgb, var(--motion-creative-agent) 12%, transparent), transparent 44%),
-    radial-gradient(circle at 82% 10%, color-mix(in srgb, var(--motion-creative-video) 11%, transparent), transparent 44%),
-    radial-gradient(color-mix(in srgb, var(--motion-border-subtle) 55%, transparent) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 28px 28px;
+  background-image: none;
 }
 
 .om-sa-stream[data-mode='image'] {
   background-color: var(--motion-bg);
   background-image:
-    radial-gradient(ellipse 75% 44% at 50% 0%, color-mix(in srgb, var(--motion-creative-image) 11%, transparent), transparent 68%);
+    radial-gradient(ellipse 56% 34% at 50% 0%, color-mix(in srgb, var(--motion-creative-image) 9%, transparent), transparent 62%);
 }
 
 .om-sa-stream[data-mode='media'] {
   background-color: var(--motion-bg);
   background-image:
-    radial-gradient(ellipse 68% 42% at 30% 0%, color-mix(in srgb, var(--motion-creative-video) 11%, transparent), transparent 65%),
-    radial-gradient(ellipse 64% 42% at 75% 4%, color-mix(in srgb, var(--motion-accent) 7%, transparent), transparent 65%);
+    radial-gradient(ellipse 56% 34% at 50% 0%, color-mix(in srgb, var(--motion-creative-video) 9%, transparent), transparent 62%);
 }
 
 .om-sa-stream[data-mode='audio'] {
   background-color: var(--motion-bg);
   background-image:
-    radial-gradient(ellipse 76% 44% at 50% 0%, color-mix(in srgb, var(--motion-creative-audio) 12%, transparent), transparent 68%);
+    radial-gradient(ellipse 56% 34% at 50% 0%, color-mix(in srgb, var(--motion-creative-audio) 9%, transparent), transparent 62%);
 }
 
 /* Mode-aware Studio resource & template showcase: borderless, wide, immersive */
