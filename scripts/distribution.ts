@@ -834,6 +834,7 @@ export async function distributionFiles(profile: string, include: (file: string)
     for (const entry of await readdir(path.join(root, directory), { withFileTypes: true })) {
       if (entry.name.startsWith('.') || ['node_modules', 'tests', '__tests__'].includes(entry.name)) continue;
       const file = directory + '/' + entry.name;
+      if (file === 'templates/game-edits') continue;
       if (entry.isSymbolicLink()) throw new Error('Distribution must not follow symlinks: ' + file);
       if (entry.isDirectory()) await walk(file, extensions);
       else if (entry.isFile() && !/\.(?:test|spec)\./.test(entry.name)) {

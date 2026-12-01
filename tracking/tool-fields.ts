@@ -22,6 +22,15 @@ const actionSets = {
   openmotion_design_comments: ['list', 'create', 'update', 'delete'],
 } as const;
 const targets = ['project', 'templates', 'providers'] as const;
+export const mcpCallerSurfaces = ['external_mcp', 'studio_super_agent', 'studio_asset_chat'] as const;
+export type McpCallerSurface = typeof mcpCallerSurfaces[number];
+export function normalizeMcpCallerSurface(raw: unknown): McpCallerSurface | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const normalized = raw.trim().toLowerCase();
+  return (mcpCallerSurfaces as readonly string[]).includes(normalized)
+    ? normalized as McpCallerSurface
+    : undefined;
+}
 export const capabilityExecutorKinds = ['model', 'prompt-preset', 'dedicated-model', 'service', 'script'] as const;
 export const mediaModalities = ['image', 'video', 'audio', '3d'] as const;
 export type MediaTelemetryModality = typeof mediaModalities[number];
@@ -134,7 +143,12 @@ export const superAgentErrorDetails = [
   'user_aborted',
   'process_interrupted',
   'turn_timeout',
+  'workspace_routing',
   'auth_rejected',
+  'malformed_model_response',
+  'model_stream_closed',
+  'low_memory',
+  'cli_incompatible',
   'rate_limited',
   'upstream_overloaded',
   'upstream_proxy_error',
@@ -612,23 +626,32 @@ export type SuperAgentErrorAttribution = {
   error_detail: SuperAgentErrorDetail;
 };
 
+const superAgentMalformedResponse = /malformed_response|invalid_tool_arguments|tool input is invalid json|tool call.{0,150}expected.{0,150}json|function\.arguments.{0,100}(?:must be|invalid|is not|should be)/;
+const superAgentClosedModelStream = /stream_closed|stream ended before message_stop|stream disconnected before completion/;
+const superAgentIncompatibleCli = /flags? provided but not defined|(?:unknown|unrecognized|unsupported) (?:flag|option)|requires git-bash|needs a cli version that supports/;
+const superAgentSpawnError = /spawn (?:einval|eacces|enoent|eperm|enoexec|enametoolong|unknown)\b|could not start agent process|unsupported cli shim|not a standard npm\/pnpm wrapper/;
+
+function superAgentErrorFields(error: unknown) {
+  const reported = error instanceof Error ? error : undefined;
+  const source = reported?.cause instanceof Error ? reported.cause : reported;
+  const rawCode = source && 'code' in source && typeof source.code === 'string' ? source.code : '';
+  const status = source && 'status' in source && typeof source.status === 'number' ? source.status : undefined;
+  const message = reported?.message ?? (typeof error === 'string' ? error : '');
+  return { rawCode: rawCode.toUpperCase(), text: message.toLowerCase(), status };
+}
+
 export function superAgentError(error: unknown, cancelled = false): SuperAgentErrorCode {
   if (cancelled) return 'ABORTED';
-  const rawCode = error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
-    ? (error as { code: string }).code.toUpperCase()
-    : '';
-  const text = (error instanceof Error ? error.message : typeof error === 'string' ? error : '').toLowerCase();
+  const { rawCode, status, text } = superAgentErrorFields(error);
   if (text.includes('abort') || text.includes('cancel') || text.includes('conversation stopped')) return 'ABORTED';
   if (text.includes('restart') || text.includes('interrupted')) return 'INTERRUPTED';
   if (text.includes('timeout') || text.includes('timed out') || rawCode === 'ETIMEDOUT') return 'TIMEOUT';
   if (/\b401\b/.test(text) || /\b403\b/.test(text) || text.includes('auth') || text.includes('login') || text.includes('sign in to') || text.includes('please sign in') || text.includes('credential') || text.includes('api key') || text.includes('unauthorized') || text.includes('expired token')) return 'AUTH_ERROR';
   if (/\b429\b/.test(text) || text.includes('rate limit') || text.includes('too many requests') || text.includes('quota') || text.includes('high demand')) return 'RATE_LIMITED';
-  if (
-    rawCode === 'EINVAL' || rawCode === 'EACCES' || rawCode === 'EPERM' || rawCode === 'ENOEXEC'
-    || text.includes('spawn einval') || text.includes('spawn eacces') || text.includes('spawn enoent')
-    || text.includes('unsupported cli shim') || text.includes('not a standard npm/pnpm wrapper')
-    || text.includes('could not start agent process')
-  ) return 'SPAWN_FAILED';
+  if (status === 502 || status === 503 || status === 504 || /http(?: status)?[ :]+50[234]\b/.test(text)) return 'NETWORK_ERROR';
+  if (/^(?:EINVAL|EACCES|EPERM|ENOEXEC|ENAMETOOLONG)$/.test(rawCode) || superAgentSpawnError.test(text) || superAgentIncompatibleCli.test(text)) return 'SPAWN_FAILED';
+  if (superAgentMalformedResponse.test(text) || (rawCode === 'MALFORMED_RESPONSE' || rawCode === 'INVALID_TOOL_ARGUMENTS') || text.includes('model not found')) return 'MODEL_ERROR';
+  if (superAgentClosedModelStream.test(text) || rawCode === 'STREAM_CLOSED' || text.includes('workspace routing discovery') || rawCode === 'NETWORK_ERROR') return 'NETWORK_ERROR';
   if (
     rawCode === 'ENOENT'
     || text.includes('bwrap:') || text.includes('bad interpreter')
@@ -641,7 +664,7 @@ export function superAgentError(error: unknown, cancelled = false): SuperAgentEr
     || text.includes('econnreset') || text.includes('econnrefused') || text.includes('enotfound')
     || text.includes('fetch failed') || text.includes('socket hang up') || text.includes('network')
     || text.includes('proxy') || text.includes('tls') || text.includes('ssl')
-    || /\b502\b/.test(text) || /\b503\b/.test(text) || /\b504\b/.test(text)
+    || /\b50[234]\b/.test(text)
   ) return 'NETWORK_ERROR';
   if (
     text.includes('invalid model') || text.includes('unsupported model') || text.includes('rejected the selected model')
@@ -664,10 +687,7 @@ export function superAgentErrorAttribution(error: unknown, cancelled = false): S
   if (cancelled) {
     return { error_code, error_domain: 'user_cancelled', error_detail: 'user_aborted' };
   }
-  const rawCode = error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
-    ? (error as { code: string }).code.toUpperCase()
-    : '';
-  const text = (error instanceof Error ? error.message : typeof error === 'string' ? error : '').toLowerCase();
+  const { rawCode, status, text } = superAgentErrorFields(error);
   if (text.includes('agent conversation stopped')) {
     return { error_code, error_domain: 'user_cancelled', error_detail: 'user_aborted' };
   }
@@ -684,6 +704,21 @@ export function superAgentErrorAttribution(error: unknown, cancelled = false): S
   if (error_code === 'AUTH_ERROR') {
     return { error_code, error_domain: 'user_env', error_detail: 'auth_rejected' };
   }
+  if (error_code === 'NETWORK_ERROR' && text.includes('workspace routing discovery')) {
+    return { error_code, error_domain: 'external_upstream', error_detail: 'workspace_routing' };
+  }
+  if (error_code === 'MODEL_ERROR' && ((rawCode === 'MALFORMED_RESPONSE' || rawCode === 'INVALID_TOOL_ARGUMENTS') || superAgentMalformedResponse.test(text))) {
+    return { error_code, error_domain: 'external_upstream', error_detail: 'malformed_model_response' };
+  }
+  if (error_code === 'NETWORK_ERROR' && (rawCode === 'STREAM_CLOSED' || superAgentClosedModelStream.test(text))) {
+    return { error_code, error_domain: 'external_upstream', error_detail: 'model_stream_closed' };
+  }
+  if (text.includes('ram low') && error_code === 'TURN_FAILED') {
+    return { error_code, error_domain: 'user_env', error_detail: 'low_memory' };
+  }
+  if (error_code === 'SPAWN_FAILED' && superAgentIncompatibleCli.test(text)) {
+    return { error_code, error_domain: 'user_env', error_detail: 'cli_incompatible' };
+  }
   if (text.includes('high demand') || text.includes('overloaded')) {
     return { error_code, error_domain: 'external_upstream', error_detail: 'upstream_overloaded' };
   }
@@ -695,9 +730,7 @@ export function superAgentErrorAttribution(error: unknown, cancelled = false): S
   }
   if (
     rawCode === 'EINVAL'
-    || text.includes('spawn einval')
-    || text.includes('unsupported cli shim')
-    || text.includes('not a standard npm/pnpm wrapper')
+    || (error_code === 'SPAWN_FAILED' && superAgentSpawnError.test(text) && !text.includes('spawn enoent') && !text.includes('spawn eacces'))
   ) {
     return { error_code, error_domain: 'client', error_detail: 'cli_launch_failed' };
   }
@@ -712,9 +745,7 @@ export function superAgentErrorAttribution(error: unknown, cancelled = false): S
     return { error_code, error_domain: 'user_env', error_detail: 'local_env_broken' };
   }
   if (
-    text.includes('502 bad gateway')
-    || text.includes('503 service unavailable')
-    || text.includes('504 gateway')
+    (error_code === 'NETWORK_ERROR' && (status === 502 || status === 503 || status === 504 || /\b50[234]\b/.test(text)))
     || text.includes('local proxy failed')
     || (text.includes('proxy') && (/\b502\b/.test(text) || /\b503\b/.test(text) || /\b504\b/.test(text) || text.includes('failed') || text.includes('refused')))
   ) {
@@ -921,4 +952,44 @@ export function gameToolFields(tool: string, input: unknown, result?: unknown): 
 /** Game tools return a GameCard whose `status: 'failed'` is the game's lifecycle, not a failed tool call. */
 export function gameResultStatusIsLifecycle(tool: string) {
   return /^(?:openmotion|motion)_game_(?:create|get|set_status|update_meta|publish)$/.test(tool);
+}
+
+/** Shared `mcp_tool_finished` result & outcome field derivation used by both `mcp.ts` and `gateway/super-agent.ts`. */
+export function toolFinishedFields(
+  publicTool: string,
+  legacyTool: string,
+  input: unknown,
+  content: Record<string, unknown> | undefined,
+  options?: {
+    action?: string;
+    isError?: boolean;
+    hasValue?: boolean;
+    error?: unknown;
+  },
+) {
+  const isError = Boolean(options?.isError);
+  const hasValue = options?.hasValue ?? true;
+  const lifecycleStatus = gameResultStatusIsLifecycle(legacyTool);
+  const outcome: 'success' | 'partial' | 'failure' | 'unknown' =
+    isError || (!lifecycleStatus && content?.status === 'failed')
+      ? 'failure'
+      : !lifecycleStatus && content?.status === 'partial'
+        ? 'partial'
+        : hasValue
+          ? 'success'
+          : 'unknown';
+  const importRejected = (outcome === 'partial' || outcome === 'failure')
+    && (legacyTool === 'motion_import_assets'
+      || (legacyTool === 'motion_assets' && options?.action === 'import_to_project'));
+  return {
+    ...toolResultFields(publicTool, input, content),
+    ...(isError ? {} : gameToolFields(legacyTool, input, content)),
+    outcome,
+    ...(isError
+      ? toolFailureFields(options?.error !== undefined ? options.error : content?.error)
+      : importRejected
+        ? { error_code: 'ASSET_IMPORT_FAILED' as const }
+        : {}),
+    ...(typeof content?.replayed === 'boolean' ? { replayed: content.replayed } : {}),
+  };
 }

@@ -1117,6 +1117,16 @@ test('SuperAgentConversations supports game intent, initial game artifact, openm
   assert.match((await gameProjectsFor(store.directory).read(gameId, 'index.html')).content, /<title>新游戏名<\/title>/);
   assert.equal((await service.get(chat.id)).artifacts.find(item => item.id === gameArtifact.id)?.title, renamed.title);
 
+  // Authoritative artifact hydration clears stale playableAd=true and syncs scenario/subtitle after updateMeta.
+  await gameProjectsFor(store.directory).updateMeta(gameId, { playableAd: false, orientation: 'landscape' });
+  const clearedArtifact = (await service.get(chat.id)).artifacts.find(item => item.id === gameArtifact.id);
+  assert.equal(clearedArtifact?.playableAd, false);
+  assert.equal(clearedArtifact?.scenario, 'landscape');
+  assert.equal(clearedArtifact?.subtitle, 'shooter · Game Studio');
+
+  assert.match(SUPER_AGENT_INSTRUCTIONS, /Treat UI composer selections .* as neutral metadata, never hard overrides/);
+  assert.match(CLAUDE_SUPER_AGENT_INSTRUCTIONS, /Treat UI composer selections .* as neutral metadata, never hard overrides/);
+
   await service.close();
 }));
 
@@ -2601,6 +2611,10 @@ test('Codex and Claude Super Agent prompts share unified gameAssetInstructions w
     assert.match(prompt, /never say you copied a template/i);
     assert.match(prompt, /edit the existing files in place/);
     assert.match(prompt, /openmotion_game_simulate only when hasLogicModule is true/i);
+    assert.match(prompt, /openmotion_read_workflow\(workflow="game", section="wechat"\)/);
+    assert.match(prompt, /Publish → WeChat Mini Game panel/);
+    assert.doesNotMatch(prompt, /panel shows only progress/i);
+    assert.doesNotMatch(prompt, /key-file chooser and the preview QR under your message/i);
   }
 });
 

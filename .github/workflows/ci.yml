@@ -50,6 +50,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ "$BASE_SHA" =~ ^0+$ ]]; then unset BASE_SHA; fi
+          node scripts/game-template-publication.ts --check-edits
           npm run templates:check -- --final-tree
           npm run storage:check -- --final-tree
           node --test tests/repository-storage.test.ts tests/media-transfer.test.ts
@@ -289,7 +290,7 @@ jobs:
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         run: |
           node --test tests/design-system.test.ts
-          node --experimental-strip-types --test tests/template-attribution.test.ts tests/tracking.test.ts tests/tracking-device.test.ts tests/studio-tracking.test.ts tests/mcp-tracking-host.test.ts tests/codex-session-tracking.test.ts tests/host-session-tracking.test.ts tests/strategy-tracking-enrichment.test.ts tests/monetization-attribution.test.ts
+          node --experimental-strip-types --test tests/template-attribution.test.ts tests/tracking.test.ts tests/tracking-device.test.ts tests/studio-tracking.test.ts tests/mcp-tracking-host.test.ts tests/mcp-caller-surface.test.ts tests/codex-session-tracking.test.ts tests/host-session-tracking.test.ts tests/strategy-tracking-enrichment.test.ts tests/monetization-attribution.test.ts
       - name: OpenGame runtime regression
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         run: |
@@ -316,7 +317,9 @@ jobs:
             tests/opendesign-kernel-unit.test.ts tests/opendesign-kernel-security.test.ts tests/opendesign-kernel-e2e.test.ts
       - name: Game model sourcing adapter regression
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
-        run: python3 -B tests/test_game_model_tools.py
+        run: |
+          python3 -B tests/test_game_model_tools.py
+          python3 -B tests/test_game_template_dev_delivery.py
       - name: Application diagnostics
         if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
         run: node --test --test-skip-pattern="^CLI works without a running app" tests/diagnostics.test.ts

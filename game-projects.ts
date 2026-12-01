@@ -16,6 +16,7 @@ import type { Page, Browser, ElementHandle, KeyInput } from 'puppeteer-core';
 import { assetHttp } from './gateway/asset-http.ts';
 import { buildMediaSettingsHandoff } from './gateway/media-use.ts';
 import { buildPublishBundle } from './gateway/web-publish-bundle.ts';
+import { readCachedWebPublishShareStats } from './gateway/web-publish.ts';
 import { WorkspaceStore } from './workspace.ts';
 import { ensureRuntime, execute, pluginRoot, HYPERFRAMES_VERSION } from './hyperframes.ts';
 import { verificationBinaries } from './scripts/verify-export.ts';
@@ -26,7 +27,7 @@ import { HostedGameTemplates, type HostedTemplateLoadStatus } from './shared/hos
 import { lfsPointer } from './shared/repository-template-catalog.ts';
 import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
-import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameHandoff, type GameRemixOptions, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
+import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { isGameCatalogListId } from './shared/game-tools.ts';
 import { lookupCommunityShowcaseDetail } from './shared/community-games.ts';
 
@@ -462,9 +463,7 @@ export function remixCopyEditSteps(gameId: string): string {
 function instruction(game: GameCard, brief: GameBrief, remix = false, templateContext?: TemplateInstructionContext) {
   const summary = [brief.style && `${brief.style} style`, brief.genre && gameGenreLabels[brief.genre].toLowerCase(), brief.setting && `${brief.setting} setting`].filter(Boolean).join(', ');
   const prompt = formatGameBriefPrompt(brief.prompt, { orientation: brief.orientation, playableAd: brief.playableAd });
-  const assetInstructions = brief.playableAd
-    ? `Follow the playable-ad recipe in references/game-playable-ad.md. ${gameAssetInstructions}`
-    : gameAssetInstructions;
+  const assetInstructions = gameAssetInstructions;
   if (remix && templateContext?.readyBuiltInTemplate) {
     const overrides = templateContext.templateOverrides ?? [];
     const overrideLine = overrides.length > 0
@@ -474,11 +473,11 @@ function instruction(game: GameCard, brief: GameBrief, remix = false, templateCo
       `This workspace game ${game.id} is a remix game copied from a complete, playable built-in template (code, assets, cover, controls, and metadata are already in place). Brief: ${summary ? summary + '. ' : ''}${prompt}${overrideLine}`,
       `First, infer from the user's message in this turn, any parameter overrides, and any attached resources whether the user asks for ANY custom modifications to this game (gameplay, mechanics, rules, theme, visuals/art, audio, language/UI copy, difficulty, layout/orientation, genre/style/setting, or new features).`,
       `- If NO custom modifications are requested (e.g. empty message, unchanged game description, or generic requests like "build/make/remix this game" as-is, with no parameter overrides and no custom assets to integrate): deliver immediately with zero rebuild. Do NOT read openmotion://workflow/game/start or skill docs, do NOT edit files (openmotion_game_write_files), and do NOT run openmotion_game_validate, openmotion_game_playtest, openmotion_game_simulate, or openmotion_game_capture_cover. Call openmotion_game_set_status(id="${game.id}", status="ready") and openmotion_present_artifact(kind="game-project", projectId="${game.id}") silently right away without a pre-tool "opening preview" filler message (only call openmotion_game_get(id="${game.id}") first if you still need the game's controls or details to describe it).`,
-      `- If custom modifications ARE requested: ${remixCopyEditSteps(game.id)} Build a single-player game. Ask for local-market publication consent only when missing. ${assetInstructions} Then set ready (and openmotion_game_publish only when authorized), and present via openmotion_present_artifact(kind="game-project", projectId="${game.id}"). Never operate the user's visible browser or desktop.`,
+      `- If custom modifications ARE requested: ${remixCopyEditSteps(game.id)} Build a single-player game. ${assetInstructions} Then set ready (and call openmotion_game_publish only when the user explicitly asks to publish), and present via openmotion_present_artifact(kind="game-project", projectId="${game.id}"). Never operate the user's visible browser or desktop.`,
       `- User-facing voice (applies to BOTH paths above): whether delivered as-is or customized in place, always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize the gameplay highlights, any customized features, and real controls, invite them to play, and offer follow-up tweaks. Never open with passive "opened the preview" / "updated the existing game" wording, never mention templates, copying source files, reusing existing project files, internal skills/tools, or skipping build/test steps, and never fabricate checks you did not run.`,
     ].join('\n');
   }
-  return `Use the openmotion-game Skill to ${remix ? 'remix' : 'build'} game ${game.id} in this workspace. Read openmotion://workflow/game/start and openmotion_game_get(id=${game.id}). Brief: ${summary ? summary + '. ' : ''}${prompt}\nBuild a single-player game. Ask for local-market publication consent only when missing. ${assetInstructions} Follow the skill workflow: openmotion_game_set_status("building"), author files via openmotion_game_write_files, verify via openmotion_game_validate and openmotion_game_playtest (only call openmotion_game_simulate when the game has a deterministic logic.js module, i.e. hasLogicModule=true), capture a game-only cover with openmotion_game_capture_cover, update metadata via openmotion_game_update_meta, then set ready (and openmotion_game_publish only when authorized). Never operate the user's visible browser or desktop.`;
+  return `Use the openmotion-game Skill to ${remix ? 'remix' : 'build'} game ${game.id} in this workspace. Read openmotion://workflow/game/start and openmotion_game_get(id=${game.id}). Brief: ${summary ? summary + '. ' : ''}${prompt}\nBuild a single-player game. ${assetInstructions} Follow the skill workflow: openmotion_game_set_status("building"), author files via openmotion_game_write_files, verify via openmotion_game_validate and openmotion_game_playtest (only call openmotion_game_simulate when the game has a deterministic logic.js module, i.e. hasLogicModule=true), capture a game-only cover with openmotion_game_capture_cover, update metadata via openmotion_game_update_meta, then set ready (and call openmotion_game_publish only when the user explicitly asks to publish). Never operate the user's visible browser or desktop.`;
 }
 export const starterLogic = `export const meta = { minPlayers: 1, maxPlayers: 4, tickRate: 20, serverTick: true };
 export function setup(ctx, players) { return { scores: Object.fromEntries(players.map(id => [id, 0])) }; }
@@ -1035,7 +1034,7 @@ export async function startGameBrowserPage(
 }
 
 type StoredGame = GameCard & { rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean };
-type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n'>;
+type GameMetaPatch = Pick<Partial<GameCard>, 'title' | 'description' | 'controls' | 'cover' | 'i18n' | 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'>;
 type Viewer = { plays: number; reaction: -1 | 0 | 1; favorite: boolean };
 
 function syncLocalizedTitles(game: StoredGame) {
@@ -1283,13 +1282,14 @@ export class GameProjects {
   async get(id: string): Promise<GameCard> {
     await this.ensureStorage();
     const { dir, source, resolvedId } = await this.locateCard(id);
-    const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+    const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, shareStats: _storedShareStats, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
     // Prism uses a lowercase region tag; Studio uses the canonical spelling.
     if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
     const viewer = (Object.hasOwn(state, resolvedId) ? state[resolvedId] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
     const trailer=await this.readTrailer(resolvedId);
-    return { ...stored, ...(trailer?{trailer}:{}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${resolvedId}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id: resolvedId, source, playUrl: `/api/games/${resolvedId}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
+    const shareStats = source === 'mine' ? await readCachedWebPublishShareStats(path.dirname(this.root), 'game', resolvedId) : undefined;
+    return { ...stored, ...(trailer?{trailer}:{}), ...(shareStats ? { shareStats } : {}), remixOf: stored.remixOf ?? null, cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? `/api/games/${resolvedId}/play/${cleanGamePath(stored.cover)}` : stored.cover ?? null, id: resolvedId, source, playUrl: `/api/games/${resolvedId}/play/index.html`, plays: (stored.plays ?? 0) + viewer.plays, likes: (stored.likes ?? 0) + Number(viewer.reaction === 1), dislikes: (stored.dislikes ?? 0) + Number(viewer.reaction === -1), reaction: viewer.reaction, favorite: viewer.favorite };
   }
   async catalog(): Promise<GameCatalog> {
     const games: GameCard[] = [], issues: GameCatalogIssue[] = [];
@@ -1354,7 +1354,7 @@ export class GameProjects {
   }); }
   private async save(id: string, game: StoredGame) {
     idPart(id);
-    const { reaction: _reaction, favorite: _favorite, trailer:_trailer, ...stored } = game;
+    const { reaction: _reaction, favorite: _favorite, trailer:_trailer, shareStats: _shareStats, ...stored } = game;
     await saveJson(await safeFile(path.join(this.root, id), 'game.json', true), { ...stored, id });
   }
   private async builtInTemplateOrigin(id: string | null | undefined): Promise<StoredGame | null> {
@@ -1716,7 +1716,8 @@ server.listen(port, '127.0.0.1', () => {
   }
   async updateMeta(id: string, patch: GameMetaPatch) { return this.mutate(async () => {
     const { dir } = await this.locate(id, true);
-    if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(key => !['title','description','controls','cover','i18n'].includes(key))) throw new GameError('Invalid metadata fields');
+    const allowedKeys = ['title','description','controls','cover','i18n','genre','style','setting','orientation','playableAd'];
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(key => !allowedKeys.includes(key))) throw new GameError('Invalid metadata fields');
     const text = (key: string, value: unknown) => {
       const limit = key === 'title' ? 200 : key === 'controls' ? 4000 : 20000;
       if (typeof value !== 'string' || !value.trim() || value.length > limit) throw new GameError(`Invalid metadata ${key} (1–${limit} characters)`);
@@ -1724,6 +1725,26 @@ server.listen(port, '127.0.0.1', () => {
     };
     const changes: GameMetaPatch = {};
     for (const key of ['title','description','controls'] as const) if (Object.hasOwn(patch,key)) changes[key] = text(key,patch[key]);
+    if (Object.hasOwn(patch, 'genre')) {
+      if (typeof patch.genre !== 'string' || !(gameGenres as readonly string[]).includes(patch.genre)) throw new GameError('Invalid metadata genre');
+      changes.genre = patch.genre as GameGenre;
+    }
+    if (Object.hasOwn(patch, 'style')) {
+      if (patch.style !== null && (typeof patch.style !== 'string' || !(gameStyles as readonly string[]).includes(patch.style))) throw new GameError('Invalid metadata style');
+      changes.style = patch.style as GameStyle | null;
+    }
+    if (Object.hasOwn(patch, 'setting')) {
+      if (patch.setting !== null && (typeof patch.setting !== 'string' || !(gameSettings as readonly string[]).includes(patch.setting))) throw new GameError('Invalid metadata setting');
+      changes.setting = patch.setting as GameSetting | null;
+    }
+    if (Object.hasOwn(patch, 'orientation')) {
+      if (patch.orientation !== 'landscape' && patch.orientation !== 'portrait') throw new GameError('Invalid metadata orientation');
+      changes.orientation = patch.orientation;
+    }
+    if (Object.hasOwn(patch, 'playableAd')) {
+      if (typeof patch.playableAd !== 'boolean') throw new GameError('Invalid metadata playableAd');
+      changes.playableAd = patch.playableAd;
+    }
     if (Object.hasOwn(patch,'cover')) {
       const cover = cleanGamePath(patch.cover);
       if (/[?#]/.test(cover) || !/\.(?:png|jpe?g|webp|avif|gif|svg|ico)$/i.test(cover)) throw new GameError('cover must be a project-relative image path');
@@ -1742,6 +1763,16 @@ server.listen(port, '127.0.0.1', () => {
       }
     }
     const game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
+    const nextOrientation = changes.orientation ?? game.orientation ?? 'landscape';
+    if (Object.hasOwn(changes, 'playableAd') && changes.playableAd === true) {
+      if (game.multiplayer || nextOrientation !== 'portrait') {
+        throw new GameError('playableAd requires a single-player portrait game');
+      }
+    } else if (changes.orientation === 'landscape' && !Object.hasOwn(changes, 'playableAd')) {
+      changes.playableAd = false;
+    }
+    const prePatchPrompt = game.rawPrompt ?? game.description;
+    const formatChanged = Object.hasOwn(changes, 'orientation') || Object.hasOwn(changes, 'playableAd');
     game.rawPrompt ??= game.description;
     // Merge locale fields so updating Chinese controls does not erase other translations.
     if (changes.i18n) {
@@ -1751,6 +1782,12 @@ server.listen(port, '127.0.0.1', () => {
     }
     if (game.titleCustomized) delete changes.title;
     Object.assign(game,changes);
+    if (formatChanged) {
+      game.rawPrompt = formatGameBriefPrompt(stripGameBriefPromptSuffixes(prePatchPrompt), {
+        orientation: game.orientation,
+        playableAd: game.playableAd,
+      });
+    }
     if (game.titleCustomized) syncLocalizedTitles(game);
     game.updatedAt = new Date().toISOString();
     await this.save(id, game); return this.get(id);

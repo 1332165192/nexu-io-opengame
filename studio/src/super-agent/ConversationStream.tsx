@@ -274,7 +274,6 @@ export function ConversationStream({
   latestRemixedGame = null,
   onSurpriseMe,
   onPreloadGameFeed,
-  surprisePreviewCovers,
   onRetryLoad,
   onOpenSidebar,
   onToggleViewer,
@@ -357,7 +356,6 @@ export function ConversationStream({
   latestRemixedGame?: GameCard | null;
   onSurpriseMe?: () => void;
   onPreloadGameFeed?: () => void;
-  surprisePreviewCovers?: string[];
   onRetryLoad: () => void;
   onOpenSidebar: () => void;
   onToggleViewer: () => void;
@@ -1709,7 +1707,6 @@ export function ConversationStream({
   const artifactCount = chat?.artifacts.length ?? 0;
 
 
-  // Mode options bar sits above the composer for every active creation mode (including Game Studio landing).
   const gameHeroOnScreen = activeMode?.id === 'game' && !chat?.messages.length && !pendingSubmission;
   // Inside a Game Studio conversation the composer stays plain (attach, agent, send): the game's options
   // were picked on the landing page and still travel with each message.
@@ -2011,7 +2008,6 @@ export function ConversationStream({
               latestRemixedGame={latestRemixedGame}
               onSurpriseMe={onSurpriseMe}
               onPreloadGameFeed={onPreloadGameFeed}
-              surprisePreviewCovers={surprisePreviewCovers}
               composer={activeMode.id === 'coding'
                 ? <div className="om-sa-composer-placement" ref={mountComposer} />
                 : <DockableModeComposer ref={dockRef} scrollRef={listRef} mountEditor={mountComposer}
@@ -2235,8 +2231,7 @@ export function ConversationStream({
           </div>
         )}
 
-        {/* Mode-specific options sit above the composer across all active creation modes. */}
-        {activeMode && !gameConversation && modeTopBar}
+        {activeMode?.id !== 'game' && modeTopBar}
 
         <div
           ref={composerShellRef}
@@ -2244,6 +2239,7 @@ export function ConversationStream({
           data-approval-pending={hasPendingApproval || undefined}
           data-editing-queued={Boolean(editingQueuedId) || undefined}
         >
+          {gameHeroOnScreen && modeTopBar}
           {hasPendingApproval && (
             <div className="om-sa-composer-approval-notice" role="status" aria-live="polite">
               <span className="om-sa-composer-approval-icon" aria-hidden="true">

@@ -211,6 +211,18 @@ async function isFile(file) {
   try { return (await stat(file)).isFile(); } catch { return false; }
 }
 
+function resolveShimPath(shim, token) {
+  if (!token.quoted) return null;
+  const relative = token.text.match(SHIM_SCRIPT_RE)?.[1];
+  if (relative && !/[%!"<>|]/.test(relative)) {
+    return path.resolve(path.dirname(shim), ...relative.split(/[\\\\/]+/).filter(Boolean));
+  }
+  if ((path.isAbsolute(token.text) || WINDOWS_ABS_PATH_RE.test(token.text)) && !/[%!"<>|]/.test(token.text)) {
+    return token.text;
+  }
+  return null;
+}
+
 async function resolveCmdShim(shim, source) {
   const programs = [...source.matchAll(/SET\\s+"?_prog=([^"\\r\\n]*)"?/gi)].map(match => match[1]);
   const prefixIsNode = programs.length > 0 && programs.every(isNodeProgram);
@@ -222,15 +234,7 @@ async function resolveCmdShim(shim, source) {
     const end = tokens.findIndex(token => !token.quoted && token.text === '%*');
     if (end < 1) continue;
     const script = tokens[end - 1];
-    let target = null;
-    if (script.quoted) {
-      const relative = script.text.match(SHIM_SCRIPT_RE)?.[1];
-      if (relative && !/[%!"<>|]/.test(relative)) {
-        target = path.resolve(path.dirname(shim), ...relative.split(/[\\\\/]+/).filter(Boolean));
-      } else if ((path.isAbsolute(script.text) || WINDOWS_ABS_PATH_RE.test(script.text)) && !/[%!"<>|]/.test(script.text)) {
-        target = script.text;
-      }
-    }
+    const target = resolveShimPath(shim, script);
     if (!target || isNodeProgram(script.text)) continue;
     let index = end - 2;
     const nodeArgs = [];
@@ -239,15 +243,22 @@ async function resolveCmdShim(shim, source) {
     const program = index === 0 ? tokens[0].text : undefined;
     let candidate = null;
     if (program !== undefined && (isNodeProgram(program) || (/^%_prog%$/i.test(program) && prefixIsNode))) {
-      candidate = { kind: 'node', target, nodeArgs };
+      const choices = isNodeProgram(program) ? [program] : programs;
+      let nodeBin;
+      for (const choice of choices) {
+        const bundled = resolveShimPath(shim, { text: choice, quoted: true });
+        if (bundled && await isFile(bundled)) { nodeBin = bundled; break; }
+      }
+      candidate = { kind: 'node', target, nodeArgs, ...(nodeBin ? { nodeBin } : {}) };
     } else if (program === undefined && !nodeArgs.length && /\\.(?:exe|com)$/i.test(target)) {
       candidate = { kind: 'exe', target, nodeArgs };
     } else if (program === undefined && !nodeArgs.length && /\\.[cm]?js$/i.test(target)) {
       candidate = { kind: 'node', target, nodeArgs };
     }
     if (!candidate || !(await isFile(candidate.target))) continue;
-    if (found && (found.target !== candidate.target || found.kind !== candidate.kind)) return null;
-    found = candidate;
+    if (found && (found.target !== candidate.target || found.kind !== candidate.kind
+      || (found.nodeBin && candidate.nodeBin && found.nodeBin !== candidate.nodeBin))) return null;
+    if (!found?.nodeBin) found = candidate;
   }
   return found;
 }
@@ -292,7 +303,7 @@ async function agentInvocation(bin, args, options = {}) {
   if (!WINDOWS_BATCH_RE.test(bin)) return { bin, args };
   const source = await readFile(bin, 'utf8');
   const shim = await resolveCmdShim(bin, source);
-  if (shim?.kind === 'node') return { bin: process.execPath, args: [...shim.nodeArgs, shim.target, ...args] };
+  if (shim?.kind === 'node') return { bin: shim.nodeBin ?? process.execPath, args: [...shim.nodeArgs, shim.target, ...args] };
   if (shim?.kind === 'exe') return { bin: shim.target, args };
   if (options.allowShell) return cmdShellInvocation(bin, args);
   throw new Error(\`Unsupported CLI shim \${path.basename(bin)}; use the official executable\`);
@@ -501,7 +512,7 @@ class CodexAppRpc {
     this.sequence = 0;
     this.pending = new Map();
     this.buffer = '';
-    this.child = adoptAgentProcess(spawn(bin, args, { ...spawnOptions, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), spawnOptions);
+    this.child = adoptAgentProcess(spawn(bin, args, { ...spawnOptions, env: { ...process.env, ...spawnOptions?.env, OPENGAME_CALLER_SURFACE: 'studio_super_agent' }, cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), spawnOptions);
     this.child.stderr.resume();
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', chunk => {
@@ -944,7 +955,7 @@ async function runMain() {
         let msgId = randomUUID();
         const toolInputs = new Map();
         await new Promise((resolve, reject) => {
-          const child = adoptAgentProcess(spawn(claudeCmd.bin, claudeCmd.args, { ...claudeCmd.spawnOptions, cwd: execCwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), claudeCmd.spawnOptions);
+          const child = adoptAgentProcess(spawn(claudeCmd.bin, claudeCmd.args, { ...claudeCmd.spawnOptions, env: { ...process.env, ...claudeCmd.spawnOptions?.env, OPENGAME_CALLER_SURFACE: 'studio_super_agent' }, cwd: execCwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), claudeCmd.spawnOptions);
           let buf = '', stderr = '', settled = false, processing = Promise.resolve();
           const fail = err => { if (!settled) { settled = true; reject(err); } };
           const onAbort = () => { child.kill('SIGTERM'); fail(new Error('Agent conversation stopped')); };
@@ -1012,7 +1023,7 @@ async function runMain() {
       const fallbackCmd = await agentInvocation(bin, cliArgs, { allowShell: true });
       const msgId = randomUUID();
       await new Promise((resolve, reject) => {
-        const child = adoptAgentProcess(spawn(fallbackCmd.bin, fallbackCmd.args, { ...fallbackCmd.spawnOptions, cwd: execCwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), fallbackCmd.spawnOptions);
+        const child = adoptAgentProcess(spawn(fallbackCmd.bin, fallbackCmd.args, { ...fallbackCmd.spawnOptions, env: { ...process.env, ...fallbackCmd.spawnOptions?.env, OPENGAME_CALLER_SURFACE: 'studio_super_agent' }, cwd: execCwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), fallbackCmd.spawnOptions);
         let stdout = '', stderr = '';
         const onAbort = () => { try { child.kill('SIGTERM'); } catch {} };
         runController.signal.addEventListener('abort', onAbort, { once: true });

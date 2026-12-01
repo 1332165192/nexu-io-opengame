@@ -4,6 +4,7 @@ import { access, mkdir, mkdtemp, lstat, readFile, readdir, rm, writeFile } from 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { editedBundle } from './game-template-edits.ts';
 import { isMain } from '../shared/entry.ts';
 import { isListedGameTemplate } from '../shared/game-contract.ts';
 import { gameBundlePrefix, gameBundleUrl, maxGameBundleBytes, type GameBundle, type GameDownloadIndex } from '../shared/hosted-game-templates.ts';
@@ -18,6 +19,9 @@ const lfsHeader = 'version https://git-lfs.github.com/spec/v1';
 
 export type BuildGameTemplateBundlesOptions = {
   indexPath?: string;
+  includeOffline?: boolean;
+  publishHostedEdits?: boolean;
+  reconcileHostedCards?: boolean;
   verifyHosted?: (lock: GameBundle, id: string) => Promise<void>;
 };
 
@@ -128,11 +132,11 @@ export async function buildGameTemplateBundles(
   const games: Record<string, GameBundle> = Object.create(null);
   const hostedToVerify: [string, GameBundle][] = [];
   for (const id of entries) {
-    if (id === offlineGame) continue;
+    if (id === offlineGame && !options.includeOffline) continue;
     if (hostedSet.has(id)) {
       const lock = hosted[id];
       games[id] = lock;
-      if (options.verifyHosted) hostedToVerify.push([id, lock]);
+      hostedToVerify.push([id, lock]);
       continue;
     }
     const dir = path.join(root, id);
@@ -162,12 +166,51 @@ export async function buildGameTemplateBundles(
     games[id] = lock;
     await publish?.(lock, archive);
   }
-  if (hostedToVerify.length && options.verifyHosted) {
-    await mapConcurrent(hostedToVerify, 8, async ([id, lock]) => {
-      await options.verifyHosted!(lock, id);
-    });
-  }
+  await mapConcurrent(hostedToVerify, 4, async ([id, lock]) => {
+    const edited = options.publishHostedEdits ? await editedBundle(root, id) : undefined;
+    if (edited) verifiedHostedGame(id, lock, edited);
+    if (options.reconcileHostedCards && isListedGameTemplate(id)) {
+      const bytes = edited ?? await downloadVerifiedBytes(gameBundleUrl(lock.sha256), lock);
+      const files = verifiedHostedGame(id, lock, bytes);
+      const dir = path.join(root, id);
+      const metadata = await readFile(path.join(dir, 'game.json'));
+      const { cover } = JSON.parse(metadata.toString());
+      const replacements = new Map([['game.json', metadata]]);
+      if (cover && !/^(?:[a-z]+:|\/)/i.test(cover)) {
+        assert(!path.isAbsolute(cover) && !cover.split(/[\\/]/).includes('..'));
+        replacements.set(cover, await readFile(path.join(dir, cover)));
+      }
+      if ([...replacements].some(([name, data]) => !files.get(name)?.equals(data))) {
+        for (const [name, data] of replacements) files.set(name, data);
+        const packed = zip([...files.keys()].sort().map(name => ({ name, data: files.get(name)! })), { deflate: true });
+        const candidate = { sha256: mediaDigest(packed), bytes: packed.length };
+        verifiedHostedGame(id, candidate, packed);
+        games[id] = candidate;
+        await publish?.(candidate, packed);
+      }
+      if (edited) await publish?.(lock, edited);
+    } else if (edited) await publish?.(lock, edited);
+    else if (options.verifyHosted) await options.verifyHosted(lock, id);
+  });
   return games;
+}
+
+/** The internal importer accepts data from a successful main build, never executable contributor code. */
+export async function gameDeliveryManifest(root: string, commit: string, locks: Record<string, GameBundle>) {
+  assert(/^[a-f0-9]{40}$/.test(commit));
+  const games = [];
+  const withdrawn = [];
+  for (const [id, bundle] of Object.entries(locks)) {
+    const card = JSON.parse(await readFile(path.join(root, id, 'game.json'), 'utf8'));
+    assert.equal(card.id, id);
+    if (!isListedGameTemplate(id) || card.status !== 'published') {
+      withdrawn.push(id);
+      continue;
+    }
+    const { title, description, controls, i18n, genre, style } = card;
+    games.push({ id, bundle, title, description, controls, i18n, genre, style });
+  }
+  return { schemaVersion: 1, commit, games, withdrawn };
 }
 
 function verifiedHostedGame(id: string, lock: GameBundle, archive: Buffer) {
@@ -271,6 +314,19 @@ if (isMain(import.meta.url)) {
       assert(release.gameTemplates.schemaVersion === 1 && release.gameTemplates.games);
       await mapConcurrent(Object.values(release.gameTemplates.games) as GameBundle[], 8, verifyPublicGame);
     }
+  } else if (process.argv[2] === '--check-edits') {
+    const dir = 'templates/game-edits';
+    const edited = await readdir(dir).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return [] as string[];
+    });
+    const index = await readGameDownloadIndex(indexPath);
+    await mapConcurrent(edited, 4, async id => {
+      assert(Object.hasOwn(index, id), 'Missing download pin for edited game: ' + id);
+      const bytes = await editedBundle('templates/games', id);
+      assert(bytes, 'Missing source edit descriptor: ' + id);
+      verifiedHostedGame(id, index[id], bytes);
+    });
   } else if (process.argv[2] === '--check-index') {
     const summary = await checkGameDownloadIndex('templates/games');
     console.log(`Checked game template index: ${summary.sourceIds.length} in-repo, ${summary.hostedIds.length} R2-hosted`);
@@ -288,8 +344,18 @@ if (isMain(import.meta.url)) {
     const count = await publishStagedGameBundles(indexPath, process.argv[3]);
     console.log(`Verified ${count} staged bundles on the CDN. The staged index is ready to adopt.`);
   } else {
-    assert(process.argv[2] === '--publish', 'Pass --publish, --check-index, --verify-index, --verify-release <manifest>, --stage-optimized <directory>, or --publish-staged <directory>');
-    const locks = await buildGameTemplateBundles('templates/games', publish, { verifyHosted: verifyPublicGame });
+    const preview = process.argv[2] === '--prepare-catalog';
+    assert(preview || process.argv[2] === '--publish', 'Expected --prepare-catalog FILE or --publish [FILE]');
+    const manifestPath = process.argv[3];
+    if (preview) assert(manifestPath, 'Pass a manifest output file');
+    const locks = await buildGameTemplateBundles('templates/games', preview ? undefined : publish, {
+      verifyHosted: preview ? undefined : verifyPublicGame, publishHostedEdits: true,
+      includeOffline: Boolean(manifestPath), reconcileHostedCards: Boolean(manifestPath),
+    });
+    if (manifestPath) {
+      const commit = (await run('git', ['rev-parse', 'HEAD'])).stdout.trim();
+      await writeJSON(manifestPath, await gameDeliveryManifest('templates/games', commit, locks));
+    }
     console.log(`Verified ${Object.keys(locks).length} immutable game bundles`);
   }
 }

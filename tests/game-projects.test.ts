@@ -9,6 +9,7 @@ import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import vm from 'node:vm';
 import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml } from '../game-projects.ts';
+import { readCachedWebPublishShareStats } from '../gateway/web-publish.ts';
 import { gameTools } from '../shared/game-tools.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
 import type { GameBrief } from '../shared/game-contract.ts';
@@ -2182,3 +2183,155 @@ test('injectCocosChunkGuardHtml resolves out-of-order Cocos SystemJS chunks:/// 
   assert.deepEqual(reg, [[], sentinelDeclare]);
   assert.equal(sys.registerRegistry['chunks:///_virtual/mvc_View.ts'], null);
 });
+
+test('updateMeta supports correcting playableAd, orientation, and classification metadata while refreshing rawPrompt cleanly', () => fixture(async (_, workspace) => {
+  const { service } = await fakeKits(workspace);
+  const created = await service.create({
+    prompt: 'Idle cultivation progression game with persistent saves',
+    genre: 'casual',
+    style: 'anime',
+    setting: 'fantasy',
+    multiplayer: false,
+    orientation: 'portrait',
+    playableAd: true,
+  });
+  assert.equal(created.game.playableAd, true);
+  // Neutral metadata hint replaces mandatory playable-ad recipe command in agentInstruction,
+  // and initial build instructions do not ask upfront for local-market publication consent.
+  assert.match(created.agentInstruction, /UI composer metadata \(non-binding\)/);
+  assert.doesNotMatch(created.agentInstruction, /Ask for local-market publication consent/i);
+  assert.match(created.agentInstruction, /call openmotion_game_publish only when the user explicitly asks to publish/);
+  assert.doesNotMatch(created.agentInstruction, /^[\s\S]*\nBuild a single-player game\. Follow the playable-ad recipe/);
+
+  // Clearing playableAd refreshes stored rawPrompt so subsequent handoffs never resurrect Format: playable ad.
+  const cleared = await service.updateMeta(created.game.id, { playableAd: false, genre: 'story', style: null, setting: null });
+  assert.equal(cleared.playableAd, false);
+  assert.equal(cleared.genre, 'story');
+  assert.equal(cleared.style, null);
+  assert.equal(cleared.setting, null);
+  const handoffAfterClear = await service.handoff(created.game.id);
+  assert.doesNotMatch(handoffAfterClear.agentInstruction, /Format: playable ad/);
+  assert.match(handoffAfterClear.agentInstruction, /portrait 9:16 phone game/);
+
+  // Re-enabling playableAd works on single-player portrait, while contradictory landscape + playableAd=true rejects.
+  const reEnabled = await service.updateMeta(created.game.id, { playableAd: true });
+  assert.equal(reEnabled.playableAd, true);
+  await assert.rejects(
+    service.updateMeta(created.game.id, { orientation: 'landscape', playableAd: true }),
+    /playableAd requires a single-player portrait game/,
+  );
+
+  // Switching orientation to landscape alone auto-clears playableAd and strips portrait/ad suffixes.
+  const landscape = await service.updateMeta(created.game.id, { orientation: 'landscape' });
+  assert.equal(landscape.orientation, 'landscape');
+  assert.equal(landscape.playableAd, false);
+  const handoffLandscape = await service.handoff(created.game.id);
+  assert.doesNotMatch(handoffLandscape.agentInstruction, /Format: playable ad|portrait 9:16 phone game/);
+  await assert.rejects(
+    service.updateMeta(created.game.id, { playableAd: true }),
+    /playableAd requires a single-player portrait game/,
+  );
+}));
+
+test('shareStats follows web-publish store selection/key rules and is stripped on remix', () => fixture(async (service, dir) => {
+  const { game } = await service.create(brief);
+  const storeDir = path.join(dir, 'web-publications');
+  await mkdir(storeDir, { recursive: true });
+
+  // Multiple entries: an older non-entry publication plus a published index.html entry.
+  // GameProjects.get() must pick index.html using the same precedence as WebPublishService.status().
+  await writeFile(
+    path.join(storeDir, `game--${game.id}.json`),
+    JSON.stringify({
+      schemaVersion: 1,
+      reservations: {},
+      publications: {
+        'alt.html': {
+          schemaVersion: 1,
+          targetKind: 'game',
+          targetId: game.id,
+          projectId: game.id,
+          filePath: 'alt.html',
+          entryPath: 'alt.html',
+          status: 'published',
+          updatedAt: 2000,
+          stats: { plays: 99, uniquePlayers: 40 },
+        },
+        'index.html': {
+          schemaVersion: 1,
+          targetKind: 'game',
+          targetId: game.id,
+          projectId: game.id,
+          filePath: 'index.html',
+          entryPath: 'index.html',
+          status: 'published',
+          updatedAt: 1000,
+          stats: { plays: 27, uniquePlayers: 12 },
+        },
+      },
+    }),
+  );
+
+  const loaded = await service.get(game.id);
+  assert.deepEqual(loaded.shareStats, { status: 'published', plays: 27, uniquePlayers: 12 });
+
+  // Remixing a published game must NOT persist or inherit the source game's shareStats.
+  const { game: remixed } = await service.remix(game.id);
+  assert.equal(remixed.shareStats, undefined);
+  const rawRemixJson = JSON.parse(await readFile(path.join(service.root, remixed.id, 'game.json'), 'utf8')) as Record<string, unknown>;
+  assert.equal('shareStats' in rawRemixJson, false);
+
+  // Even if an older game.json contains stale persisted shareStats, get() strips it.
+  await writeFile(
+    path.join(service.root, remixed.id, 'game.json'),
+    JSON.stringify({ ...rawRemixJson, shareStats: { status: 'published', plays: 999, uniquePlayers: 500 } }),
+  );
+  const reloadedRemix = await service.get(remixed.id);
+  assert.equal(reloadedRemix.shareStats, undefined);
+
+  // Hashed storage key (>120 chars / non-simple chars) and legacy cloud-shares fallback must match WebPublishService.
+  const longId = `game-${'x'.repeat(130)}`;
+  const { createHash } = await import('node:crypto');
+  const hashedKey = createHash('sha256').update(longId, 'utf8').digest('hex').slice(0, 32);
+  await writeFile(
+    path.join(storeDir, `game--${hashedKey}.json`),
+    JSON.stringify({
+      schemaVersion: 1,
+      reservations: {},
+      publications: {
+        'index.html': {
+          schemaVersion: 1,
+          targetKind: 'game',
+          targetId: longId,
+          projectId: longId,
+          filePath: 'index.html',
+          entryPath: 'index.html',
+          status: 'stopped',
+          updatedAt: 3000,
+          stats: { plays: 8, uniquePlayers: 3 },
+        },
+      },
+    }),
+  );
+  const longStats = await readCachedWebPublishShareStats(dir, 'game', longId);
+  assert.deepEqual(longStats, { status: 'stopped', plays: 8, uniquePlayers: 3 });
+
+  // Legacy cloud-shares file fallback when primary web-publications JSON does not exist.
+  const legacyId = 'legacy-cloud-game';
+  const legacyDir = path.join(dir, 'cloud-shares');
+  await mkdir(legacyDir, { recursive: true });
+  const legacySafeKey = Buffer.from(`game-project:${legacyId}`, 'utf8').toString('base64url');
+  await writeFile(
+    path.join(legacyDir, `game-project__${legacySafeKey}.json`),
+    JSON.stringify({
+      kind: 'game-project',
+      projectId: legacyId,
+      entryPath: 'index.html',
+      status: 'active',
+      url: 'https://open-design.app/artifact/p1/s1',
+      updatedAt: 4000,
+    }),
+  );
+  const legacyStats = await readCachedWebPublishShareStats(dir, 'game', legacyId);
+  assert.deepEqual(legacyStats, { status: 'published', plays: 0, uniquePlayers: 0 });
+}));
