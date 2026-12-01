@@ -94,6 +94,7 @@ import { accountMediaState } from './account-media.ts';
 import { normalizeAgentModels } from './agent-discovery.ts';
 import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled } from './agent-runtimes.ts';
 import { resolveCloudTurnModel } from './cloud/pilot/models.ts';
+import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { AssetAgentRpc } from './asset-chat.ts';
@@ -1011,28 +1012,6 @@ function previewJson(value: unknown, max = 3600): string {
   } catch {
     return String(value).slice(0, max);
   }
-}
-
-/** Short digest of a conversation: earlier summary, the last 16 user/assistant messages and recent artifacts. */
-function conversationDigest(chat: SuperAgentChat): string {
-  const lines: string[] = [];
-  if (chat.compactedSummary?.trim()) {
-    lines.push(`Previous summary:\n${chat.compactedSummary.trim().slice(0, 1200)}`);
-  }
-  const recent = chat.messages.filter(m => m.role === 'user' || m.role === 'assistant').slice(-16);
-  for (const msg of recent) {
-    const roleLabel = msg.role === 'user' ? 'User' : 'Assistant';
-    const cleaned = msg.text.replace(/\s+/g, ' ').trim().slice(0, 260);
-    if (cleaned) lines.push(`- ${roleLabel}: ${cleaned}`);
-  }
-  if (chat.artifacts.length > 0) {
-    const artifactSummary = chat.artifacts
-      .slice(-12)
-      .map(a => `${a.title} (${a.kind})`)
-      .join(', ');
-    lines.push(`Artifacts: ${artifactSummary}`);
-  }
-  return lines.join('\n').slice(0, 4000);
 }
 
 function normalizeOpenMotionToolName(toolName: string): string {

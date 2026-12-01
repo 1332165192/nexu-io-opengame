@@ -457,6 +457,30 @@ export type SuperAgentFeedbackEntry = {
   createdAt: number;
 };
 
+/**
+ * The conversation's current session on Pilot, the cloud Agent service (OPEND-5965).
+ * The session ID itself lives in `SuperAgentChat.threadId`; this records how it was created.
+ */
+export type SuperAgentPilotSession = {
+  /** Session number within the conversation, starting at 1; each new session adds 1. */
+  seq: number;
+  /** The game the session works on; absent for a conversation without a game. */
+  gameId?: string;
+  /** The game's project in the shared file service, when the game records one. */
+  shelfProjectId?: string;
+  modelProvider: string;
+  modelId: string;
+  /** Version of the cloud Agent instructions the session was created with. */
+  instructionsVersion: number;
+  /** Set before asking Pilot to create the session and cleared once it exists, so a retry reuses the same request. */
+  pendingRequestId?: string;
+};
+
+/** State of the conversation on the cloud Agent service (Pilot). */
+export type SuperAgentRemoteState = {
+  session?: SuperAgentPilotSession;
+};
+
 export type SuperAgentChat = {
   id: string;
   title: string;
@@ -494,6 +518,8 @@ export type SuperAgentChat = {
   lastTurnUsage?: SuperAgentUsage;
   error?: string;
   requestReceipts?: { requestId: string; inputHash: string }[];
+  /** Cloud deployments only: the conversation's state on Pilot. */
+  remote?: SuperAgentRemoteState;
 };
 
 export type SuperAgentChatSummary = {
