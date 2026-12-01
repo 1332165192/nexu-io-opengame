@@ -12,10 +12,7 @@
     "Free credits": "免费额度",
     "Black Friday flagship image 7 days unlimited hero": "黑五旗舰生图 7 天无限畅用首屏",
     "Black Friday round ends in {hours} hours {minutes} minutes {seconds} seconds": "本轮黑五倒计时还剩 {hours} 小时 {minutes} 分 {seconds} 秒",
-    "Flagship Image · 7 Days Unlimited": "旗舰生图 · 7 天无限畅用",
     "Annual Pro & Max": "年度 Pro / Max 专享",
-    "API Supported": "支持 API 调用",
-    "Up to 50% off annual": "年付低至 5 折",
     "Claim 50% Off": "领取黑五 5 折",
     "Collapse hero to explore": "收起首屏，浏览探索内容",
     "7 Days Unlimited": "7 天无限畅用",
@@ -43,7 +40,13 @@
     "Black Friday: up to 50% off plans for game creators": "黑五游戏创作者套餐低至 5 折活动弹窗",
     "Lowest Price of the Year": "年度最低价",
     "Keep Building Without Running Out of Quota": "做游戏不再被额度卡住",
-    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash 7 天无限用**，年付再加 **GPT Image 2.0、Nano Banana 2、Seedream 5.5 / 5.0 7 天无限生图**，首年**低至 5 折**。限 Go Pro / Max。"
+    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash 7 天无限用**，年付再加 **GPT Image 2.0、Nano Banana 2、Seedream 5.5 / 5.0 7 天无限生图**，首年**低至 5 折**。限 Go Pro / Max。",
+    "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash 无限用",
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0、Nano Banana 2、Seedream 5.5 无限生图",
+    "Go Pro & Go Max only · images need annual": "限 Go Pro / Go Max，生图需年付",
+    "Up to 50% off annual": "年付低至 5 折",
+    "Unlimited game characters, scenes & props for 7 days": "游戏角色、场景、道具 7 天无限生成",
+    "Black Friday game assets 7 days unlimited hero": "黑五游戏素材 7 天无限生成首图"
   },
   "ja": {
     "Black Friday campaign banner": "ブラックフライデーキャンペーンバナー",
@@ -58,10 +61,7 @@
     "Free credits": "無料クレジット",
     "Black Friday flagship image 7 days unlimited hero": "ブラックフライデー主力画像モデル 7日間無制限ヒーロー",
     "Black Friday round ends in {hours} hours {minutes} minutes {seconds} seconds": "今回のブラックフライデー終了まで残り {hours} 時間 {minutes} 分 {seconds} 秒",
-    "Flagship Image · 7 Days Unlimited": "主力画像モデル · 7日間無制限",
     "Annual Pro & Max": "年間 Pro / Max 限定",
-    "API Supported": "API 利用対応",
-    "Up to 50% off annual": "年額最大 50% オフ",
     "Claim 50% Off": "50% オフを獲得",
     "Collapse hero to explore": "ヒーローを閉じて探索を見る",
     "7 Days Unlimited": "7日間無制限",
@@ -89,7 +89,13 @@
     "Black Friday: up to 50% off plans for game creators": "ブラックフライデー：ゲームクリエイター向けプラン最大50%オフ",
     "Lowest Price of the Year": "年間最安値",
     "Keep Building Without Running Out of Quota": "クレジット切れを気にせずゲーム制作",
-    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash が7日間使い放題**。年間プランなら **GPT Image 2.0・Nano Banana 2・Seedream 5.5 / 5.0 も7日間使い放題**、初年度**最大50%オフ**。Go Pro / Max 限定。"
+    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash が7日間使い放題**。年間プランなら **GPT Image 2.0・Nano Banana 2・Seedream 5.5 / 5.0 も7日間使い放題**、初年度**最大50%オフ**。Go Pro / Max 限定。",
+    "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash 使い放題",
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0、Nano Banana 2、Seedream 5.5 使い放題",
+    "Go Pro & Go Max only · images need annual": "Go Pro / Go Max 限定・画像は年額プラン",
+    "Up to 50% off annual": "年額最大 50% オフ",
+    "Unlimited game characters, scenes & props for 7 days": "ゲームのキャラ・背景・アイテム 7日間生成し放題",
+    "Black Friday game assets 7 days unlimited hero": "ブラックフライデー：ゲーム素材 7日間生成し放題"
   },
   "ko": {
     "Black Friday campaign banner": "블랙프라이데이 캠페인 배너",
@@ -104,10 +110,7 @@
     "Free credits": "무료 크레딧",
     "Black Friday flagship image 7 days unlimited hero": "블랙프라이데이 플래그십 이미지 7일 무제한 히어로",
     "Black Friday round ends in {hours} hours {minutes} minutes {seconds} seconds": "이번 블랙프라이데이 라운드 종료까지 {hours}시간 {minutes}분 {seconds}초 남음",
-    "Flagship Image · 7 Days Unlimited": "플래그십 이미지 · 7일 무제한",
     "Annual Pro & Max": "연간 Pro / Max 전용",
-    "API Supported": "API 호출 지원",
-    "Up to 50% off annual": "연간 최대 50% 할인",
     "Claim 50% Off": "50% 할인 받기",
     "Collapse hero to explore": "히어로 접고 탐색 보기",
     "7 Days Unlimited": "7일 무제한",
@@ -135,7 +138,13 @@
     "Black Friday: up to 50% off plans for game creators": "블랙프라이데이: 게임 크리에이터 플랜 최대 50% 할인",
     "Lowest Price of the Year": "올해 최저가",
     "Keep Building Without Running Out of Quota": "한도 걱정 없이 게임 제작",
-    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash 7일 무제한**. 연간 플랜은 **GPT Image 2.0, Nano Banana 2, Seedream 5.5 / 5.0 7일 무제한**까지, 첫해 **최대 50% 할인**. Go Pro / Max 전용."
+    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash 7일 무제한**. 연간 플랜은 **GPT Image 2.0, Nano Banana 2, Seedream 5.5 / 5.0 7일 무제한**까지, 첫해 **최대 50% 할인**. Go Pro / Max 전용.",
+    "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash 무제한",
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2, Seedream 5.5 무제한",
+    "Go Pro & Go Max only · images need annual": "Go Pro / Go Max 전용 · 이미지는 연간 플랜",
+    "Up to 50% off annual": "연간 최대 50% 할인",
+    "Unlimited game characters, scenes & props for 7 days": "게임 캐릭터·배경·아이템 7일 무제한 생성",
+    "Black Friday game assets 7 days unlimited hero": "블랙프라이데이: 게임 에셋 7일 무제한 생성"
   },
   "de": {
     "Black Friday campaign banner": "Black-Friday-Aktionsbanner",
@@ -150,10 +159,7 @@
     "Free credits": "Gratis-Credits",
     "Black Friday flagship image 7 days unlimited hero": "Black Friday Flaggschiff-Bildgenerierung 7 Tage unbegrenzt",
     "Black Friday round ends in {hours} hours {minutes} minutes {seconds} seconds": "Black-Friday-Runde endet in {hours} Stunden {minutes} Minuten {seconds} Sekunden",
-    "Flagship Image · 7 Days Unlimited": "Flaggschiff-Bilder · 7 Tage unbegrenzt",
     "Annual Pro & Max": "Jahres-Pro & Max",
-    "API Supported": "API-Unterstützung",
-    "Up to 50% off annual": "Bis zu 50 % auf Jahresabo",
     "Claim 50% Off": "50 % Rabatt sichern",
     "Collapse hero to explore": "Hero einklappen zum Entdecken",
     "7 Days Unlimited": "7 Tage unbegrenzt",
@@ -181,7 +187,13 @@
     "Black Friday: up to 50% off plans for game creators": "Black Friday: bis zu 50 % Rabatt für Spielentwickler",
     "Lowest Price of the Year": "Bester Preis des Jahres",
     "Keep Building Without Running Out of Quota": "Spiele bauen ohne Kontingent-Stopp",
-    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**7 Tage DeepSeek V4.1 Flash unbegrenzt**. Jahresabos zusätzlich **7 Tage unbegrenzt GPT Image 2.0, Nano Banana 2 und Seedream 5.5 / 5.0**, im ersten Jahr **bis zu 50 % günstiger**. Nur Go Pro & Max."
+    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**7 Tage DeepSeek V4.1 Flash unbegrenzt**. Jahresabos zusätzlich **7 Tage unbegrenzt GPT Image 2.0, Nano Banana 2 und Seedream 5.5 / 5.0**, im ersten Jahr **bis zu 50 % günstiger**. Nur Go Pro & Max.",
+    "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash unbegrenzt",
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 und Seedream 5.5 unbegrenzt",
+    "Go Pro & Go Max only · images need annual": "Nur Go Pro & Go Max · Bilder nur im Jahresabo",
+    "Up to 50% off annual": "Bis zu 50 % auf Jahresabo",
+    "Unlimited game characters, scenes & props for 7 days": "Spielfiguren, Szenen & Gegenstände 7 Tage unbegrenzt",
+    "Black Friday game assets 7 days unlimited hero": "Black Friday: Spiel-Assets 7 Tage unbegrenzt"
   },
   "fr": {
     "Black Friday campaign banner": "Bannière de la campagne Black Friday",
@@ -196,10 +208,7 @@
     "Free credits": "Crédits offerts",
     "Black Friday flagship image 7 days unlimited hero": "Bannière Black Friday images phares illimitées 7 jours",
     "Black Friday round ends in {hours} hours {minutes} minutes {seconds} seconds": "Fin de cette session Black Friday dans {hours} h {minutes} min {seconds} s",
-    "Flagship Image · 7 Days Unlimited": "Images phares · 7 jours illimités",
     "Annual Pro & Max": "Pro & Max annuel",
-    "API Supported": "API prise en charge",
-    "Up to 50% off annual": "Jusqu’à -50 % à l’année",
     "Claim 50% Off": "Profiter de -50 %",
     "Collapse hero to explore": "Réduire la bannière pour explorer",
     "7 Days Unlimited": "7 jours illimités",
@@ -227,7 +236,13 @@
     "Black Friday: up to 50% off plans for game creators": "Black Friday : jusqu’à -50 % pour les créateurs de jeux",
     "Lowest Price of the Year": "Prix le plus bas de l’année",
     "Keep Building Without Running Out of Quota": "Créez vos jeux sans manquer de quota",
-    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash illimité 7 jours**. Les forfaits annuels ajoutent **GPT Image 2.0, Nano Banana 2 et Seedream 5.5 / 5.0 en illimité 7 jours**, **jusqu’à -50 %** la première année. Go Pro & Max uniquement."
+    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash illimité 7 jours**. Les forfaits annuels ajoutent **GPT Image 2.0, Nano Banana 2 et Seedream 5.5 / 5.0 en illimité 7 jours**, **jusqu’à -50 %** la première année. Go Pro & Max uniquement.",
+    "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash en illimité",
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 et Seedream 5.5 en illimité",
+    "Go Pro & Go Max only · images need annual": "Go Pro et Go Max uniquement · images avec l’annuel",
+    "Up to 50% off annual": "Jusqu’à -50 % à l’année",
+    "Unlimited game characters, scenes & props for 7 days": "Personnages, décors et objets de jeu illimités 7 jours",
+    "Black Friday game assets 7 days unlimited hero": "Black Friday : assets de jeu illimités 7 jours"
   },
   "ru": {
     "Black Friday campaign banner": "Баннер акции «Чёрная пятница»",
@@ -242,10 +257,7 @@
     "Free credits": "Бесплатные кредиты",
     "Black Friday flagship image 7 days unlimited hero": "Чёрная пятница: флагманская генерация изображений 7 дней безлимита",
     "Black Friday round ends in {hours} hours {minutes} minutes {seconds} seconds": "До конца текущего раунда Чёрной пятницы осталось {hours} ч {minutes} мин {seconds} с",
-    "Flagship Image · 7 Days Unlimited": "Флагманские фото · 7 дней безлимита",
     "Annual Pro & Max": "Годовой Pro и Max",
-    "API Supported": "Поддержка API",
-    "Up to 50% off annual": "До −50% за год",
     "Claim 50% Off": "Забрать скидку 50%",
     "Collapse hero to explore": "Свернуть баннер и перейти к обзору",
     "7 Days Unlimited": "7 дней безлимита",
@@ -273,7 +285,13 @@
     "Black Friday: up to 50% off plans for game creators": "Чёрная пятница: тарифы для создателей игр со скидкой до 50%",
     "Lowest Price of the Year": "Лучшая цена года",
     "Keep Building Without Running Out of Quota": "Делайте игры, не упираясь в лимит",
-    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**7 дней безлимитного DeepSeek V4.1 Flash**. Годовые тарифы добавляют **7 дней безлимитных GPT Image 2.0, Nano Banana 2 и Seedream 5.5 / 5.0**, в первый год **скидка до 50%**. Только Go Pro и Max."
+    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**7 дней безлимитного DeepSeek V4.1 Flash**. Годовые тарифы добавляют **7 дней безлимитных GPT Image 2.0, Nano Banana 2 и Seedream 5.5 / 5.0**, в первый год **скидка до 50%**. Только Go Pro и Max.",
+    "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash без лимита",
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 и Seedream 5.5 без лимита",
+    "Go Pro & Go Max only · images need annual": "Только Go Pro и Go Max · изображения — на годовом тарифе",
+    "Up to 50% off annual": "До −50% за год",
+    "Unlimited game characters, scenes & props for 7 days": "Персонажи, сцены и предметы для игр — 7 дней безлимита",
+    "Black Friday game assets 7 days unlimited hero": "Чёрная пятница: 7 дней безлимитных ассетов для игр"
   },
   "es": {
     "Black Friday campaign banner": "Banner de la campaña Black Friday",
@@ -288,10 +306,7 @@
     "Free credits": "Créditos gratis",
     "Black Friday flagship image 7 days unlimited hero": "Portada Black Friday: generación de imágenes 7 días ilimitados",
     "Black Friday round ends in {hours} hours {minutes} minutes {seconds} seconds": "Esta ronda de Black Friday termina en {hours} h {minutes} min {seconds} s",
-    "Flagship Image · 7 Days Unlimited": "Imágenes insignia · 7 días ilimitados",
     "Annual Pro & Max": "Pro y Max anual",
-    "API Supported": "Compatible con API",
-    "Up to 50% off annual": "Hasta 50 % dto. anual",
     "Claim 50% Off": "Obtener 50 % dto.",
     "Collapse hero to explore": "Contraer portada para explorar",
     "7 Days Unlimited": "7 días ilimitados",
@@ -319,7 +334,13 @@
     "Black Friday: up to 50% off plans for game creators": "Black Friday: planes para creadores de juegos con hasta 50 % dto.",
     "Lowest Price of the Year": "El precio más bajo del año",
     "Keep Building Without Running Out of Quota": "Crea juegos sin quedarte sin cuota",
-    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash ilimitado 7 días**. Los planes anuales añaden **GPT Image 2.0, Nano Banana 2 y Seedream 5.5 / 5.0 ilimitados 7 días**, con **hasta 50 % dto.** el primer año. Solo Go Pro y Max."
+    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash ilimitado 7 días**. Los planes anuales añaden **GPT Image 2.0, Nano Banana 2 y Seedream 5.5 / 5.0 ilimitados 7 días**, con **hasta 50 % dto.** el primer año. Solo Go Pro y Max.",
+    "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash ilimitado",
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 y Seedream 5.5 ilimitados",
+    "Go Pro & Go Max only · images need annual": "Solo Go Pro y Go Max · imágenes con plan anual",
+    "Up to 50% off annual": "Hasta 50 % dto. anual",
+    "Unlimited game characters, scenes & props for 7 days": "Personajes, escenarios y objetos de juego ilimitados 7 días",
+    "Black Friday game assets 7 days unlimited hero": "Black Friday: assets de juego ilimitados 7 días"
   },
   "pt-BR": {
     "Black Friday campaign banner": "Banner da campanha Black Friday",
@@ -334,10 +355,7 @@
     "Free credits": "Créditos grátis",
     "Black Friday flagship image 7 days unlimited hero": "Destaque Black Friday: imagens principais ilimitadas por 7 dias",
     "Black Friday round ends in {hours} hours {minutes} minutes {seconds} seconds": "Esta rodada de Black Friday termina em {hours} h {minutes} min {seconds} s",
-    "Flagship Image · 7 Days Unlimited": "Imagens de ponta · 7 dias ilimitados",
     "Annual Pro & Max": "Pro e Max anual",
-    "API Supported": "Suporte a API",
-    "Up to 50% off annual": "Até 50% off no anual",
     "Claim 50% Off": "Garantir 50% off",
     "Collapse hero to explore": "Recolher destaque para explorar",
     "7 Days Unlimited": "7 dias ilimitados",
@@ -365,7 +383,13 @@
     "Black Friday: up to 50% off plans for game creators": "Black Friday: planos para criadores de jogos com até 50% OFF",
     "Lowest Price of the Year": "Menor preço do ano",
     "Keep Building Without Running Out of Quota": "Crie jogos sem ficar sem cota",
-    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash ilimitado por 7 dias**. Os planos anuais somam **GPT Image 2.0, Nano Banana 2 e Seedream 5.5 / 5.0 ilimitados por 7 dias**, com **até 50% OFF** no primeiro ano. Só Go Pro e Max."
+    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash ilimitado por 7 dias**. Os planos anuais somam **GPT Image 2.0, Nano Banana 2 e Seedream 5.5 / 5.0 ilimitados por 7 dias**, com **até 50% OFF** no primeiro ano. Só Go Pro e Max.",
+    "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash ilimitado",
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 e Seedream 5.5 ilimitados",
+    "Go Pro & Go Max only · images need annual": "Só Go Pro e Go Max · imagens no plano anual",
+    "Up to 50% off annual": "Até 50% off no anual",
+    "Unlimited game characters, scenes & props for 7 days": "Personagens, cenários e itens de jogo ilimitados por 7 dias",
+    "Black Friday game assets 7 days unlimited hero": "Black Friday: assets de jogo ilimitados por 7 dias"
   },
   "it": {
     "Black Friday campaign banner": "Banner della campagna Black Friday",
@@ -380,10 +404,7 @@
     "Free credits": "Crediti gratis",
     "Black Friday flagship image 7 days unlimited hero": "Hero Black Friday: generazione immagini illimitata per 7 giorni",
     "Black Friday round ends in {hours} hours {minutes} minutes {seconds} seconds": "Questo turno del Black Friday termina tra {hours} h {minutes} min {seconds} s",
-    "Flagship Image · 7 Days Unlimited": "Immagini flagship · 7 giorni illimitati",
     "Annual Pro & Max": "Pro e Max annuale",
-    "API Supported": "API supportata",
-    "Up to 50% off annual": "Fino al 50% sull’annuale",
     "Claim 50% Off": "Ottieni il 50% off",
     "Collapse hero to explore": "Comprimi l’hero per esplorare",
     "7 Days Unlimited": "7 giorni illimitati",
@@ -411,7 +432,13 @@
     "Black Friday: up to 50% off plans for game creators": "Black Friday: piani per creatori di giochi fino al 50% di sconto",
     "Lowest Price of the Year": "Il prezzo più basso dell’anno",
     "Keep Building Without Running Out of Quota": "Crea giochi senza restare senza quota",
-    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash illimitato 7 giorni**. I piani annuali aggiungono **GPT Image 2.0, Nano Banana 2 e Seedream 5.5 / 5.0 illimitati 7 giorni**, con **fino al 50% di sconto** il primo anno. Solo Go Pro e Max."
+    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash illimitato 7 giorni**. I piani annuali aggiungono **GPT Image 2.0, Nano Banana 2 e Seedream 5.5 / 5.0 illimitati 7 giorni**, con **fino al 50% di sconto** il primo anno. Solo Go Pro e Max.",
+    "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash illimitato",
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 e Seedream 5.5 illimitati",
+    "Go Pro & Go Max only · images need annual": "Solo Go Pro e Go Max · immagini con piano annuale",
+    "Up to 50% off annual": "Fino al 50% sull’annuale",
+    "Unlimited game characters, scenes & props for 7 days": "Personaggi, scenari e oggetti di gioco illimitati per 7 giorni",
+    "Black Friday game assets 7 days unlimited hero": "Black Friday: asset di gioco illimitati per 7 giorni"
   },
   "tr": {
     "Black Friday campaign banner": "Black Friday kampanya banner'ı",
@@ -426,10 +453,7 @@
     "Free credits": "Ücretsiz kredi",
     "Black Friday flagship image 7 days unlimited hero": "Black Friday amiral gemisi görsel 7 gün sınırsız bölümü",
     "Black Friday round ends in {hours} hours {minutes} minutes {seconds} seconds": "Bu Black Friday turunun bitimine {hours} sa {minutes} dk {seconds} sn kaldı",
-    "Flagship Image · 7 Days Unlimited": "Amiral Görsel · 7 Gün Sınırsız",
     "Annual Pro & Max": "Yıllık Pro ve Max",
-    "API Supported": "API Destekli",
-    "Up to 50% off annual": "Yıllıkta %50’ye varan indirim",
     "Claim 50% Off": "%50 İndirimi Al",
     "Collapse hero to explore": "Keşfetmek için bölümü daralt",
     "7 Days Unlimited": "7 Gün Sınırsız",
@@ -457,6 +481,12 @@
     "Black Friday: up to 50% off plans for game creators": "Black Friday: oyun yapımcılarına %50’ye varan plan indirimi",
     "Lowest Price of the Year": "Yılın En Düşük Fiyatı",
     "Keep Building Without Running Out of Quota": "Kota bitmeden oyun yapmaya devam et",
-    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**7 gün sınırsız DeepSeek V4.1 Flash**. Yıllık planlar **7 gün sınırsız GPT Image 2.0, Nano Banana 2 ve Seedream 5.5 / 5.0** ekler, ilk yıl **%50’ye varan indirim**. Yalnızca Go Pro ve Max."
+    "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**7 gün sınırsız DeepSeek V4.1 Flash**. Yıllık planlar **7 gün sınırsız GPT Image 2.0, Nano Banana 2 ve Seedream 5.5 / 5.0** ekler, ilk yıl **%50’ye varan indirim**. Yalnızca Go Pro ve Max.",
+    "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash sınırsız",
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 ve Seedream 5.5 sınırsız",
+    "Go Pro & Go Max only · images need annual": "Yalnızca Go Pro ve Go Max · görseller yıllık planda",
+    "Up to 50% off annual": "Yıllıkta %50’ye varan indirim",
+    "Unlimited game characters, scenes & props for 7 days": "7 gün sınırsız oyun karakteri, sahne ve eşya",
+    "Black Friday game assets 7 days unlimited hero": "Black Friday: 7 gün sınırsız oyun görseli"
   }
 }
