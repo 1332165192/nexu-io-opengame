@@ -3,6 +3,7 @@ import { Button } from 'open-design-ui/button';
 import { useRef, useState } from 'react';
 import { Popover } from '../components/ui/Popover';
 import { Tooltip } from '../components/ui/Tooltip';
+import { Toggle } from '../ui';
 import { useI18n } from '../i18n/I18n';
 import { ENABLED_PUBLISH_PLATFORMS, gamePublishPlatform } from './gamePublish/platforms';
 import { PLAYABLE_NETWORKS } from './gamePublish/playableNetworks';
@@ -44,7 +45,14 @@ function TargetMark({ target }: { target: Target }) {
     : <span className="om-game-target-badge" aria-hidden="true">{target.badge}</span>;
 }
 
-export function PublishTargets() {
+/**
+ * The publish-and-earn strip under the Game Studio composer. With `onAutoPublishChange` it also carries the
+ * Agent's auto-publish switch: when on, the Agent publishes the finished game itself (see GAME_AUTO_PUBLISH_DIRECTIVE).
+ */
+export function PublishTargets({ autoPublish = false, onAutoPublishChange }: {
+  autoPublish?: boolean;
+  onAutoPublishChange?: (next: boolean) => void;
+} = {}) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const pinned = useRef(false);
@@ -62,8 +70,21 @@ export function PublishTargets() {
   };
 
   return (
-    <div className="om-game-targets">
-      <span>{t('Publish to')}</span>
+    <div className="om-game-targets" data-auto-publish={autoPublish || undefined}>
+      {onAutoPublishChange ? (
+        <Tooltip
+          label={t('When on, the Agent publishes your game to OpenDesign as soon as it is built and checked, and gives you a link to share and earn. WeChat, TapTap and other stores need your own account, so they stay in the Publish panel.')}
+          side="top"
+        >
+          {/* Not a <label>: Base UI's switch already owns a hidden input, and a wrapping label would flip it twice. */}
+          <span className="om-game-targets-auto">
+            <Toggle label={t('Auto-publish when done')} checked={autoPublish} onCommit={onAutoPublishChange} />
+            <span aria-hidden="true" onClick={() => onAutoPublishChange(!autoPublish)}>{t('Auto-publish when done')}</span>
+          </span>
+        </Tooltip>
+      ) : (
+        <span>{t('Publish to')}</span>
+      )}
       <ul className="om-game-targets-featured" aria-label={t('Platforms')}>
         {featured.map(target => (
           <li key={target.key}>

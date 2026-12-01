@@ -37,3 +37,27 @@ it('features five publishing destinations and opens the full platform and ad net
     host.remove();
   }
 });
+
+it('carries the auto-publish switch only when the composer passes a handler', async () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const changes: boolean[] = [];
+  try {
+    await act(async () => root.render(<I18nProvider initialLocale="en"><PublishTargets /></I18nProvider>));
+    expect(host.querySelector('[role="switch"]')).toBeNull();
+
+    await act(async () => root.render(<I18nProvider initialLocale="en"><PublishTargets autoPublish={false} onAutoPublishChange={next => changes.push(next)} /></I18nProvider>));
+    const toggle = host.querySelector<HTMLElement>('[role="switch"]')!;
+    expect(toggle.getAttribute('aria-label')).toBe('Auto-publish when done');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    await act(async () => toggle.click());
+    expect(changes).toEqual([true]);
+
+    await act(async () => root.render(<I18nProvider initialLocale="en"><PublishTargets autoPublish onAutoPublishChange={next => changes.push(next)} /></I18nProvider>));
+    expect(host.querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('true');
+    expect(host.querySelector('.om-game-targets')!.hasAttribute('data-auto-publish')).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

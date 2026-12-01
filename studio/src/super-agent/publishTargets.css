@@ -91,3 +91,16 @@
   gap: var(--motion-space-6);
   overflow-wrap: anywhere;
 }
+
+/* Auto-publish switch: the strip's lead-in becomes the Agent parameter. */
+.om-game-targets-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--motion-space-6);
+  cursor: pointer;
+  user-select: none;
+}
+
+.om-game-targets[data-auto-publish] .om-game-targets-auto {
+  color: var(--motion-text);
+}

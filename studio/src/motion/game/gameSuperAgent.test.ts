@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { GameProjects } from '../../../../game-projects';
 import { isReadyBuiltInTemplate, type GameCard } from '../../../../shared/game-contract';
 import { isPlayableAdArtifact } from '../../../../shared/super-agent';
-import { canChoosePlayableAd, DEFAULT_MODE_COMPOSER_OPTIONS, effectiveGameOrientation, formatModePromptPrefix, isPlayableAd, withoutImplicitPlayableAd } from '../../super-agent/ModeComposerControls';
+import { buildModeHiddenDirective, canChoosePlayableAd, DEFAULT_MODE_COMPOSER_OPTIONS, effectiveGameOrientation, formatModePromptPrefix, GAME_AUTO_PUBLISH_DIRECTIVE, isPlayableAd, withAutoPublishDirective, withoutAutoPublish, withoutImplicitPlayableAd } from '../../super-agent/ModeComposerControls';
 import {
   buildDirectGamePrompt,
   buildGameHiddenInstructions,
@@ -312,5 +312,30 @@ describe('editing a playable remix copy', () => {
     );
     expect(prefix).toContain('Players: Single player');
     expect(prefix).toContain('Format hint: Playable ad (UI default, non-binding)');
+  });
+});
+
+describe('auto-publish agent parameter', () => {
+  const gameMode = { id: 'game', label: 'Game Studio' } as Parameters<typeof formatModePromptPrefix>[0];
+
+  it('stays off by default and adds nothing to the brief', () => {
+    expect(DEFAULT_MODE_COMPOSER_OPTIONS.gameAutoPublish).toBe(false);
+    expect(formatModePromptPrefix(gameMode, DEFAULT_MODE_COMPOSER_OPTIONS)).not.toContain('Auto-publish');
+    expect(buildModeHiddenDirective(gameMode, DEFAULT_MODE_COMPOSER_OPTIONS)).toBeUndefined();
+    expect(withAutoPublishDirective('base', false)).toBe('base');
+  });
+
+  it('turns an opt-in into an explicit publish request for the agent', () => {
+    const options = { ...DEFAULT_MODE_COMPOSER_OPTIONS, gameAutoPublish: true };
+    expect(formatModePromptPrefix(gameMode, options)).toContain('Publish: Auto-publish when done (user opted in)');
+    expect(buildModeHiddenDirective(gameMode, options)).toBe(GAME_AUTO_PUBLISH_DIRECTIVE);
+    expect(GAME_AUTO_PUBLISH_DIRECTIVE).toContain('web_publish');
+    expect(GAME_AUTO_PUBLISH_DIRECTIVE).toContain('Sign in & publish');
+    expect(withAutoPublishDirective('base', true)).toBe(`base\n\n${GAME_AUTO_PUBLISH_DIRECTIVE}`);
+    expect(withAutoPublishDirective(undefined, true)).toBe(GAME_AUTO_PUBLISH_DIRECTIVE);
+  });
+
+  it('never republishes on follow-up turns', () => {
+    expect(withoutAutoPublish({ ...DEFAULT_MODE_COMPOSER_OPTIONS, gameAutoPublish: true }).gameAutoPublish).toBe(false);
   });
 });

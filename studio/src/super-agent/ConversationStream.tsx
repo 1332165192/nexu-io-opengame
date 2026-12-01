@@ -107,6 +107,8 @@ import {
   ModeComposerTopBar,
   effectiveGameOrientation,
   isPlayableAd,
+  withAutoPublishDirective,
+  withoutAutoPublish,
   withoutImplicitPlayableAd,
   researchDesignScenario,
   visualizationDesignScenario,
@@ -1241,12 +1243,17 @@ export function ConversationStream({
             )
           : undefined;
         const effectiveFollowUp = isRunning ? (overrideBehavior ?? followUpBehavior) : undefined;
+        const autoPublish = activeModeOptions.gameAutoPublish;
+        const copyHiddenInstructions = withAutoPublishDirective(hiddenInstructions, autoPublish);
         clearComposerAfterSubmit({ clearAttachments: true, resetMode: true });
         followRef.current = true;
         const ok = await onSend(trimmedInput || buildGameUserPrompt(remixCopy, locale), {
           ...(outgoingSegments ? { segments: outgoingSegments } : {}),
-          ...(hiddenInstructions ? { hiddenInstructions } : {}),
-          contextTags: buildGameContextTags(copyForInstructions, t),
+          ...(copyHiddenInstructions ? { hiddenInstructions: copyHiddenInstructions } : {}),
+          contextTags: [
+            ...buildGameContextTags(copyForInstructions, t),
+            ...(autoPublish ? [{ kind: 'param' as const, label: t('Auto-publish') }] : []),
+          ],
           mode: 'game',
           overrideAttachments: cappedAttachments,
           ...(effectiveFollowUp ? { followUpBehavior: effectiveFollowUp } : {}),
@@ -1363,7 +1370,7 @@ export function ConversationStream({
                   : created.game.playableAd,
               }
             : created.game;
-          const hiddenInstructions = buildGameHiddenInstructions(
+          const hiddenInstructions = withAutoPublishDirective(buildGameHiddenInstructions(
             effectiveGameForInstructions,
             created.agentInstruction,
             selectedTemplate && remixUserNotes ? remixUserNotes : undefined,
@@ -1376,7 +1383,7 @@ export function ConversationStream({
                   locale,
                 }
               : undefined,
-          );
+          ), activeModeOptions.gameAutoPublish);
           const contextTags: SuperAgentContextTag[] = [
             ...buildGameContextTags(
               { ...effectiveGameForInstructions, playableAd: isPlayableAd(activeModeOptions) || Boolean(effectiveGameForInstructions.playableAd) },
@@ -1385,6 +1392,7 @@ export function ConversationStream({
             ...(selectedTemplate
               ? [{ kind: 'param' as const, label: `${t('Remix')} · ${localizedGameTitle(selectedTemplate, locale)}` }]
               : []),
+            ...(activeModeOptions.gameAutoPublish ? [{ kind: 'param' as const, label: t('Auto-publish') }] : []),
           ];
           const nextAttachments = [...cappedAttachments, toGameResourceAttachment(effectiveGameForInstructions, displayTitle)];
           clearComposerAfterSubmit({ clearAttachments: true, resetMode: true });
@@ -1429,7 +1437,7 @@ export function ConversationStream({
       };
       // The default-on playable ad only shapes a brand-new game; edits keep the attached game's format.
       const startsNewGame = activeMode?.id === 'game' && !chat?.messages.length && !cappedAttachments.some(att => att.kind === 'game-project');
-      const promptModeOptions = startsNewGame ? activeModeOptions : withoutImplicitPlayableAd(activeModeOptions);
+      const promptModeOptions = startsNewGame ? activeModeOptions : withoutAutoPublish(withoutImplicitPlayableAd(activeModeOptions));
       const prefix = activeMode
         ? formatModePromptPrefix(activeMode, promptModeOptions, mediaModelsRef.current, mediaExtra)
         : '';

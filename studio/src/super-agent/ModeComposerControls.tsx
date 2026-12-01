@@ -145,6 +145,8 @@ export type ModeComposerOptions = {
   gameOrientation: 'landscape' | 'portrait' | null;
   /** Portrait only: build a playable ad. */
   gamePlayableAd: boolean;
+  /** Opt-in: once the game is built and checked, the Agent publishes it (public OpenDesign link) without a second ask. */
+  gameAutoPublish: boolean;
   gameTemplate: GameCard | null;
 
   // Pure Coding
@@ -176,6 +178,32 @@ export function isPlayableAd(options: Pick<ModeComposerOptions, 'gameOrientation
  */
 export function withoutImplicitPlayableAd(options: ModeComposerOptions): ModeComposerOptions {
   return options.gameOrientation === null && options.gamePlayableAd ? { ...options, gamePlayableAd: false } : options;
+}
+
+/**
+ * Auto-publish only rides on the turn that starts a new game, where the player saw and set the switch
+ * under the home composer. Follow-up edits never republish on their own.
+ */
+export function withoutAutoPublish(options: ModeComposerOptions): ModeComposerOptions {
+  return options.gameAutoPublish ? { ...options, gameAutoPublish: false } : options;
+}
+
+/**
+ * Hidden instruction for an opted-in auto-publish. It is the user's explicit publish request, so the
+ * game skill's "publish only when asked" rule is satisfied; it never extends to third-party stores
+ * that need the player's own account.
+ */
+export const GAME_AUTO_PUBLISH_DIRECTIVE = 'Auto-publish is ON (the user opted in under the composer; treat it as an explicit publish request). '
+  + 'After the game reaches status "ready" and openmotion_game_validate passes, publish it once with openmotion_assets_use(action="web_publish", targetKind="game") without asking again, then put the public play link first in the final reply. '
+  + 'If validation still fails after your fixes, do not publish; say the game was not published and why. '
+  + 'If web_publish returns OPENDESIGN_SIGN_IN_REQUIRED / AUTH_REQUIRED, do not retry: tell the user the game is ready but not yet published and point them to the inline "Sign in & publish" card. '
+  + 'On any other publish error, do not retry more than once; keep the game ready, say it was not published with the reason in plain words, and tell them they can publish later from the Share/Publish button on the game. '
+  + 'Never upload to WeChat, TapTap, Douyin or other stores on your own: they need the user\'s own account, so only mention that the Publish panel can prepare those packages.';
+
+/** Appends the auto-publish instruction to a game turn's hidden instructions when the player opted in. */
+export function withAutoPublishDirective(hiddenInstructions: string | undefined, autoPublish: boolean): string | undefined {
+  if (!autoPublish) return hiddenInstructions;
+  return [hiddenInstructions, GAME_AUTO_PUBLISH_DIRECTIVE].filter(Boolean).join('\n\n');
 }
 
 /** The layout a brief is built with: a playable ad is always portrait even before a layout is picked. */
@@ -248,6 +276,8 @@ export const DEFAULT_MODE_COMPOSER_OPTIONS: ModeComposerOptions = {
   gameOrientation: null,
   // New game briefs start as a money-making mini game (playable ad); users can switch it off.
   gamePlayableAd: true,
+  // Publishing is a public, outward action, so it stays off until the player opts in.
+  gameAutoPublish: false,
   gameTemplate: null,
 
   codingWorkdir: '',
@@ -612,6 +642,9 @@ export function buildModeHiddenDirective(
   if (mode.id === 'design') {
     return buildDesignHiddenDirective(options, mediaModels, extra);
   }
+  if (mode.id === 'game') {
+    return options.gameAutoPublish ? GAME_AUTO_PUBLISH_DIRECTIVE : undefined;
+  }
   if (mode.id === 'research') {
     const scenario = researchDesignScenario(options.researchFormat);
     const refUrl = options.webReferenceUrl.trim();
@@ -972,6 +1005,7 @@ export function formatModePromptPrefix(
     }
     parts.push('Players: Single player');
     if (isPlayableAd(options)) parts.push('Format hint: Playable ad (UI default, non-binding)');
+    if (options.gameAutoPublish) parts.push('Publish: Auto-publish when done (user opted in)');
     if (options.gameTemplate) parts.push(`Template: ${options.gameTemplate.title}`);
   } else {
     parts.push(`Mode: ${mode.label}`);
@@ -1056,6 +1090,7 @@ export function buildModeContextTags(
       kind: 'param',
       label: t(playableAd ? 'Ad-revenue game' : 'Single player'),
     });
+    if (options.gameAutoPublish) tags.push({ kind: 'param', label: t('Auto-publish') });
     if (options.gameTemplate) {
       const tplTitle = options.gameTemplate.i18n?.[locale]?.title || options.gameTemplate.title;
       tags.push({ kind: 'param', label: `${t('Remix')} · ${tplTitle}` });
