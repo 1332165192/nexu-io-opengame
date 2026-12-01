@@ -26,7 +26,7 @@ const CLOUD_QUERY_CONTROL_PARAMS = new Set([
   'od_device_id', 'od_placement_id', 'od_campaign_id',
   'auth_token', 'token', 'access_token', 'id_token', 'code', 'state', 'od_auth', 'od_flow', 'od_flow_at',
   'redirect', 'return_to', 'email',
-  MAGI2_MODAL_SEEN_PARAM, 'bf_modal_preview',
+  MAGI2_MODAL_SEEN_PARAM, 'bf_modal_preview', 'bf_modal_variant',
 ]);
 
 export type ModalScriptKind = 'zh' | 'cjk' | 'latin';
@@ -78,7 +78,8 @@ export function parseMagi2ModalDescription(text: string): Magi2ModalDescSegment[
  * OpenGame A/B test (2026-12-01): OpenGame no longer shows the MAGI-2 video benefit, which does not match
  * game creators. Each OpenGame device is assigned once to one of two game-oriented benefits; OpenMotion keeps
  * the MAGI-2 modal. Each arm has its own hook_id, so modal views, closes, claims and payments
- * (via od_entry_source) stay separable from each other and from the top Black Friday banner (`bf_banner`).
+ * stay separable from each other and from the top Black Friday banner (`bf_banner`). Checkout keeps the
+ * AMR-registered `od_entry_source=bf_banner`; payments split by arm through the claim click's `entry_id`.
  */
 export const OPENGAME_MODAL_VARIANTS = ['image_unlimited', 'annual_discount'] as const;
 export type OpenGameModalVariant = (typeof OPENGAME_MODAL_VARIANTS)[number];
@@ -139,7 +140,7 @@ export function resolveMagi2ModalArm(productId: ProductId = currentProductId(), 
 export const OPENGAME_IMAGE_MODAL_DESCRIPTION_SOURCE =
   'Draw characters, scenes and props for your game: an annual **Go Pro or Go Max** plan unlocks **7×24h unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0** from purchase, with annual plans **up to 50% OFF** in year one.';
 export const OPENGAME_DISCOUNT_MODAL_DESCRIPTION_SOURCE =
-  '**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.';
+  '**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.';
 
 export function resolveMagi2ModalCopy(locale: Locale, t: Translate, arm: Magi2ModalArm = 'magi2'): Magi2ModalCopy {
   if (arm === 'image_unlimited') {
@@ -311,7 +312,6 @@ export function buildMagi2ConsolePlanUrl(
     at?: Date;
     locationHref?: string;
     campaign?: boolean;
-    hookId?: EntitlementHookId;
   },
 ): string {
   const at = options?.at ?? new Date();
@@ -320,7 +320,7 @@ export function buildMagi2ConsolePlanUrl(
 
   target.searchParams.set('billing', 'plan');
   target.searchParams.set('od_origin', currentProductId());
-  target.searchParams.set('od_entry_source', options?.hookId ?? 'bf_banner');
+  target.searchParams.set('od_entry_source', 'bf_banner');
   target.searchParams.set('od_entry_id', attributedEntryId(entryId));
   target.searchParams.set('od_entry_at', at.toISOString());
   target.searchParams.set('od_placement_id', buildPlacementId('gui', 'studio', 'explore', 'all'));

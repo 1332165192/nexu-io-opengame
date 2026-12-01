@@ -242,7 +242,7 @@ export function Magi2LaunchModal({
   }
 
   const copy = resolveMagi2ModalCopy(locale, t, arm);
-  const ctaHref = buildMagi2ConsolePlanUrl(entryId, { hookId });
+  const ctaHref = buildMagi2ConsolePlanUrl(entryId);
   if (!initialCountdownRef.current) {
     initialCountdownRef.current = readMagi2CountdownParts(Date.now(), forcePreview);
   }
@@ -261,7 +261,7 @@ export function Magi2LaunchModal({
       hook_id: hookId,
       interaction_method: method,
     });
-    event.currentTarget.href = buildMagi2ConsolePlanUrl(clickedEntryId, { hookId });
+    event.currentTarget.href = buildMagi2ConsolePlanUrl(clickedEntryId);
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
     closeModal(false);
   };

@@ -482,7 +482,15 @@ describe('OpenGame Black Friday modal A/B test', () => {
     expect(document.querySelector('[data-testid="magi2-launch-modal-headline"]')?.textContent).toBe('做游戏素材，7 天无限生图');
     expect(trackMotion).toHaveBeenCalledWith('surface_view', expect.objectContaining({ element: 'modal', hook_id: 'bf_modal_image' }));
     const cta = document.querySelector<HTMLAnchorElement>('[data-testid="magi2-launch-modal-cta"]');
-    expect(new URL(cta!.href).searchParams.get('od_entry_source')).toBe('bf_modal_image');
+    // Checkout keeps the AMR-registered entry source; the arm joins payments through the claim's entry_id.
+    expect(new URL(cta!.href).searchParams.get('od_entry_source')).toBe('bf_banner');
+    const pinned = new URL(
+      buildMagi2ConsolePlanUrl('11111111-2222-3333-4444-555555555555', {
+        locationHref: 'https://game.open-design.ai/?bf_modal_variant=image_unlimited&utm_source=x',
+      }),
+    );
+    expect(pinned.searchParams.has('bf_modal_variant')).toBe(false);
+    expect(pinned.searchParams.get('utm_source')).toBe('x');
     act(() => {
       document.querySelector<HTMLButtonElement>('[data-testid="magi2-launch-modal-close"]')?.click();
     });

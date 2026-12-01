@@ -769,7 +769,8 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
   (`game_publish_telegram_signin`), each with `studio_id=game` and `publish_target=game`.
 - Click: attributed `ui_click` events carry `hook_id` + `entry_id` across header Pricing (`header_pricing`), header
   sign-in (`header_signin`), Black Friday banner & Explore hero (`bf_banner`, `explore_bf_hero`), OpenGame Black
-  Friday modal arms (`bf_modal_image`, `bf_modal_discount`; also sent as `od_entry_source`), Model Hub header pill
+  Friday modal arms (`bf_modal_image`, `bf_modal_discount`; checkout keeps the registered `od_entry_source=bf_banner`
+  and joins payments to an arm through the claim click's `entry_id`), Model Hub header pill
   and cards (`model_hub_bf_pill`, `model_hub_signin`, `model_hub_upgrade`), Settings sign-in/subscription actions
   (`settings_signin`, `settings_subscription`, plus `open_browser_signin` when a sign-in attribution is active), Media
   & Sound composer gates (`studio_generate`, `studio_free_gate`), and Cloud Share / Game Publish
