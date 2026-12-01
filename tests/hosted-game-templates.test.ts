@@ -10,7 +10,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { GameProjects } from '../game-projects.ts';
-import { buildGameTemplateBundles, checkGameDownloadIndex, readGameDownloadIndex, stageOptimizedGameBundles } from '../scripts/game-template-publication.ts';
+import { buildGameTemplateBundles, gameDeliveryManifest, checkGameDownloadIndex, readGameDownloadIndex, stageOptimizedGameBundles } from '../scripts/game-template-publication.ts';
 import { HostedGameTemplates, defaultLfsBatchUrl, gameBundleUrl, lfsBatchUrlFromRemote } from '../shared/hosted-game-templates.ts';
 import { readProjectZip } from '../shared/project-zip.ts';
 import { mediaDigest } from '../shared/repository-media.ts';
@@ -566,4 +566,35 @@ test('HostedGameTemplates tracks streaming byte progress, retries stalled downlo
   assert.equal(backoffCalls, 2);
   assert.equal((await readFile(path.join(freshDir, 'index.html'), 'utf8')), '<h1>Racer</h1>');
   assert.equal((await backoffHosted.getStatus('racer')).cached, true);
+});
+
+test('a hosted source edit reconstructs the pinned ZIP and the main build exports public catalog data', async t => {
+  const temp = await mkdtemp(path.join(tmpdir(), 'opengame-hosted-edit-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const root = path.join(temp, 'games');
+  const changes = path.join(temp, 'game-edits', 'demo');
+  await mkdir(path.join(changes, 'files'), { recursive: true });
+  await mkdir(path.join(root, 'demo'), { recursive: true });
+  const meta = Buffer.from(JSON.stringify({ id: 'demo', title: 'Demo', status: 'published' }));
+  const file = (name: string, body: string | Buffer) => ({ name, data: Buffer.from(body) });
+  const base = zip([file('game.json', meta), file('index.html', 'old'), file('old.js', 'retired')], { deflate: true });
+  const candidate = zip([file('game.json', meta), file('index.html', 'new')], { deflate: true });
+  const lock = (buffer: Buffer) => ({ sha256: mediaDigest(buffer), bytes: buffer.length });
+  await writeFile(path.join(changes, 'edits.json'), JSON.stringify({ base: lock(base), removed: ['old.js'] }));
+  await writeFile(path.join(changes, 'files', 'index.html'), 'new');
+  await writeFile(path.join(root, 'demo', 'game.json'), meta);
+  const index = path.join(temp, 'game-downloads.json');
+  await writeFile(index, JSON.stringify({ schemaVersion: 1, games: { demo: lock(candidate) } }));
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, gameBundleUrl(lock(base).sha256));
+    return new Response(new Uint8Array(base));
+  });
+  const options = { publishHostedEdits: true, reconcileHostedCards: true };
+  const emitted: Buffer[] = [];
+  const games = await buildGameTemplateBundles(root, async (_, data) => { emitted.push(data); }, options);
+  assert.deepEqual(emitted, [candidate]);
+  const manifest = await gameDeliveryManifest(root, '1'.repeat(40), games);
+  assert.deepEqual(manifest.games.map(row => [row.id, row.bundle]), [['demo', lock(candidate)]]);
+  await writeFile(path.join(changes, 'files', 'index.html'), 'unreviewed');
+  await assert.rejects(buildGameTemplateBundles(root, undefined, options), /integrity/);
 });
