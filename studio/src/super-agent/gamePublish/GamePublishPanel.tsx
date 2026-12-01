@@ -1,9 +1,10 @@
 import { Button } from 'open-design-ui/button';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { useAccountSummary } from '../../motion/AccountSettings';
 import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, newCampaignEntryId, useBlackFridayActive } from '../../motion/campaignAttribution';
+import { routeUpgradeClick } from '../../motion/upgradeRouting';
 import { readAccountPlan, useCheckoutReturnRefresh } from '../../motion/entitlementAttribution';
 import { reportEntitlementGateClick, reportEntitlementGateView } from '../../motion/pageTracking';
 import { gamePublishActions, useGamePublishSession, type GamePublishSession } from './gamePublishStore';
@@ -288,14 +289,20 @@ function OpenDesignChoice({
     }
   }, [needsSignIn, isFreePlan, upgradeEntryId, campaign]);
 
-  function handleUpgradeClick() {
+  function handleUpgradeClick(event: MouseEvent<HTMLAnchorElement>) {
     const clickedId = upgradeEntryId;
     markCheckoutReturn(clickedId);
-    reportEntitlementGateClick('creative_studio', 'open_pricing', 'game_publish_unlisted_upgrade', {
-      studio_id: 'game',
-      publish_target: 'game',
-      entry_id: clickedId,
-      ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+    // The upgrade link shows only to a signed-in Free account: open the console plans dialog directly.
+    routeUpgradeClick(event, 'opengame_publish_unlisted', clickedId, {
+      context: { studioId: 'game', modality: 'all' },
+      signedIn,
+      report: destination => reportEntitlementGateClick('creative_studio', 'open_pricing', 'game_publish_unlisted_upgrade', {
+        studio_id: 'game',
+        publish_target: 'game',
+        entry_id: clickedId,
+        destination,
+        ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+      }),
     });
     window.setTimeout(() => setUpgradeEntryId(newCampaignEntryId()), 0);
   }
@@ -379,6 +386,7 @@ function OpenDesignChoice({
             target="_blank"
             rel="noopener noreferrer"
             onClick={handleUpgradeClick}
+            onAuxClick={event => { if (event.button === 1) handleUpgradeClick(event); }}
           >
             <RemixIcon name="sparkling-line" size={13} />
             <span>{campaign ? t('Upgrade · 50% OFF') : t('Upgrade to Go+')}</span>
