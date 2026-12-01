@@ -29,7 +29,7 @@ import { AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { LocalAgentDirectory, resolveLocalAgent } from './local-agents.ts';
 import type { ClaudeTurnRunner } from './super-agent.ts';
 import {
-  AcpBootstrapError,
+  canTryAlternateAcpLaunch,
   runAcpAdapter,
   runAgyPrintStreamAdapter,
   runCliFallbackAdapter,
@@ -880,7 +880,7 @@ export async function startAgentBridge(options: AgentBridgeOptions): Promise<Age
             callbacks,
           });
         } catch (err) {
-          if (err instanceof AcpBootstrapError && def.id === 'antigravity' && !runController.signal.aborted) {
+          if (canTryAlternateAcpLaunch(err) && def.id === 'antigravity' && !runController.signal.aborted) {
             await runAgyPrintStreamAdapter({
               bin,
               cwd: execCwd,

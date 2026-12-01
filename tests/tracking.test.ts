@@ -12,7 +12,7 @@ import { APP_COMMIT, normalizeAppCommit, resolveAppCommit, resolveFullAppCommit 
 import { buildUnifiedAiGenerationEvent } from '../shared/session-trace-common.ts';
 import { omEvents, studioEvents, superAgentFeedbackReasons } from '../tracking/events.ts';
 import { SUPER_AGENT_FEEDBACK_REASONS } from '../shared/super-agent.ts';
-import { assetActions, gameResultStatusIsLifecycle, gameToolFields, superAgentError, superAgentErrorCodes, superAgentFailedStages, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
+import { assetActions, gameResultStatusIsLifecycle, gameToolFields, superAgentError, superAgentErrorAttribution, superAgentErrorCodes, superAgentFailedStages, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
 import { closeTracking, createAppTracking, saveTrackingPreference, trackingError } from '../shared/tracking.ts';
 import { Phase1Service } from '../phase1.ts';
 import { cancelExport, renderNext, technicalCheckResult, trackExportTerminal } from '../server.ts';
@@ -1055,6 +1055,27 @@ test('super_agent_turn_result classifies granular failure codes and rejects arbi
   assert.equal(superAgentError('Agent process exited unexpectedly (code 1)'), 'PROCESS_EXITED');
   assert.equal(superAgentError('Claude Code exited with status 2'), 'PROCESS_EXITED');
   assert.equal(superAgentError('Unexpected internal glitch'), 'TURN_FAILED');
+  assert.deepEqual(superAgentErrorAttribution('The operation was aborted due to timeout'), {
+    error_code: 'TIMEOUT', error_domain: 'external_upstream', error_detail: 'upstream_timeout',
+  });
+  assert.equal(superAgentError('The operation was aborted due to timeout', true), 'ABORTED');
+  for (const message of [
+    'HTTP 403: Account or API key is out of credit',
+    'Credit balance is too low',
+    'API Error: 429 {"type":"insufficient_quota"}',
+    'Free usage limit reached',
+  ]) {
+    assert.equal(superAgentErrorAttribution(message).error_code, 'BALANCE_LOW', message);
+  }
+  assert.equal(superAgentErrorAttribution('No API key found for the selected model').error_detail, 'auth_missing');
+  assert.equal(superAgentErrorAttribution('spawn ENAMETOOLONG').error_code, 'SPAWN_FAILED');
+  assert.equal(superAgentErrorAttribution('flags provided but not defined: -output-format').error_detail, 'cli_incompatible');
+  assert.equal(superAgentErrorAttribution('Internal error: RAM low: request stopped').error_detail, 'low_memory');
+  assert.equal(superAgentErrorAttribution('tool input is invalid JSON').error_detail, 'malformed_model_response');
+  assert.equal(superAgentErrorAttribution('stream ended before message_stop').error_detail, 'model_stream_closed');
+  assert.equal(superAgentErrorAttribution('workspace routing discovery failed').error_detail, 'workspace_routing');
+  assert.equal(superAgentErrorAttribution('Sub2API chat completion returned HTTP 502').error_detail, 'upstream_proxy_error');
+
 
   const baseTurn = {
     runtime_kind: 'local-direct',

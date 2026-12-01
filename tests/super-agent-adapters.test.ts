@@ -16,9 +16,9 @@ import {
   superAgentIntentMeta,
 } from '../shared/super-agent.ts';
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
-import { resolveAcpModelAndEffort, runAcpAdapter } from '../gateway/super-agent-adapters.ts';
+import { resolveAcpModelAndEffort, runAcpAdapter, runAgyPrintStreamAdapter, type ProviderAdapterCallbacks } from '../gateway/super-agent-adapters.ts';
 import { AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
-import { superAgentError } from '../tracking/tool-fields.ts';
+import { superAgentError, superAgentErrorAttribution } from '../tracking/tool-fields.ts';
 import { localAgents } from '../shared/local-agents.ts';
 import { fixture } from './fixtures.ts';
 
@@ -1300,7 +1300,7 @@ test('SuperAgentConversations Codex falls back to fresh thread/start with carrie
   }
 }));
 
-test('SuperAgentConversations attributes Codex interrupted turn as unknown rather than user_cancelled, while explicit stop emits user_cancelled', () => fixture(async store => {
+test('SuperAgentConversations records Codex interruption as a failure and excludes an explicit user stop', () => fixture(async store => {
   const tracked: Array<{ event: string; props: Record<string, unknown> }> = [];
   const tracking: any = {
     track(event: string, props: Record<string, unknown>) {
@@ -1339,7 +1339,7 @@ test('SuperAgentConversations attributes Codex interrupted turn as unknown rathe
   });
 
   try {
-    // 1. Codex-side interrupted turn without user cancel -> Fail-Closed unknown (not user_cancelled).
+    // A provider interruption is a failed turn.
     mode = 'interrupted';
     const chat1 = await service.create({ engine: 'codex', model: 'gpt-5.3-codex', permissionMode: 'auto' });
     await service.start(chat1.id, {
@@ -1350,11 +1350,12 @@ test('SuperAgentConversations attributes Codex interrupted turn as unknown rathe
     for (let i = 0; i < 100 && (await service.get(chat1.id)).state === 'running'; i++) {
       await new Promise(r => setTimeout(r, 15));
     }
-    assert.equal((await service.get(chat1.id)).state, 'cancelled');
+    assert.equal((await service.get(chat1.id)).state, 'failed');
     const interruptedEvent = tracked.find(e => e.event === 'super_agent_turn_result')?.props;
-    assert.equal(interruptedEvent?.outcome, 'cancelled');
-    assert.equal(interruptedEvent?.error_domain, 'unknown');
-    assert.equal(interruptedEvent?.error_detail, 'unknown');
+    assert.equal(interruptedEvent?.outcome, 'failed');
+    assert.equal(interruptedEvent?.error_code, 'INTERRUPTED');
+    assert.equal(interruptedEvent?.error_domain, 'client');
+    assert.equal(interruptedEvent?.error_detail, 'process_interrupted');
 
     // 2. Explicit user cancel via stop(..., { userCancelled: true }) -> user_cancelled / user_aborted.
     mode = 'hang';
@@ -1376,3 +1377,79 @@ test('SuperAgentConversations attributes Codex interrupted turn as unknown rathe
     await service.close();
   }
 }));
+
+test('ACP preserves structured billing errors and does not try another CLI or session', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'acp-provider-errors-'));
+  const script = path.join(dir, 'agent.mjs');
+  const calls = path.join(dir, 'calls');
+  try {
+    await writeFile(script, `
+import { appendFileSync } from 'node:fs';
+import readline from 'node:readline';
+const calls = ${JSON.stringify(calls)};
+appendFileSync(calls, 'launch ' + process.argv.slice(2).join(' ') + '\\n');
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method } = JSON.parse(line);
+  appendFileSync(calls, method + '\\n');
+  const result = { agentCapabilities: { loadSession: true } };
+  const error = { code: -32603, message: 'Internal error', data: { status: 403, code: 'insufficient_user_quota' } };
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...(method === 'initialize' ? { result } : { error }) }) + '\\n');
+});
+`);
+    const dsh = localAgents.find(agent => agent.id === 'deepseek-harness')!;
+    await assert.rejects(runAcpAdapter({
+      agentDef: { ...dsh, acpArgs: [script, ...dsh.acpArgs!], acpFallbacks: [[script, ...dsh.acpFallbacks![0]]] },
+      bin: process.execPath,
+      cwd: dir,
+      prompt: 'continue',
+      threadId: 'previous-session',
+      permissionMode: 'on-request',
+      mcpServers: [],
+      signal: new AbortController().signal,
+      callbacks: { onStatus: () => {} } as ProviderAdapterCallbacks,
+    }), error => {
+      assert.equal(superAgentErrorAttribution(error).error_detail, 'balance_low');
+      return true;
+    });
+    assert.equal(await readFile(calls, 'utf8'), 'launch --profile acp\ninitialize\nsession/load\n');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Antigravity headless fallback sends long prompts over stdin and checks for an actual result', { skip: process.platform === 'win32' }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'agy-headless-'));
+  const bin = path.join(dir, 'agy');
+  try {
+    await writeFile(bin, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args.includes('--help')) {
+  console.log('Usage: agy --input-format stream-json --output-format stream-json');
+} else {
+  if (!args.includes('--input-format') || args.some(arg => arg.startsWith('-p='))) process.exit(1);
+  let input = '';
+  for await (const chunk of process.stdin) input += chunk;
+  const { event, message } = JSON.parse(input);
+  if (event !== 'user' || !message.content.startsWith('instructions\\n\\n') || message.content.length < 50000) process.exit(2);
+  if (!args.includes('no-result')) console.log(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'Done' } }));
+}
+`, { mode: 0o755 });
+    const replies: string[] = [];
+    const opts = {
+      bin, cwd: dir, prompt: 'x'.repeat(50000), instructions: 'instructions',
+      permissionMode: 'on-request' as const, signal: new AbortController().signal,
+      callbacks: {
+        onStatus: () => {},
+        onMessageComplete: (_id: string, text: string) => { replies.push(text); },
+      } as ProviderAdapterCallbacks,
+    };
+    await runAgyPrintStreamAdapter(opts);
+    assert.deepEqual(replies, ['Done']);
+    await assert.rejects(runAgyPrintStreamAdapter({ ...opts, model: 'no-result' }), /without a final result/);
+
+    await writeFile(bin, `#!${process.execPath}\nconsole.log('Usage: agy -p prompt');\n`, { mode: 0o755 });
+    await assert.rejects(runAgyPrintStreamAdapter(opts), /supports --output-format/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

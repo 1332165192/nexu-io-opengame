@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import readline from 'node:readline';
 import type { AgentDefinition } from '../shared/local-agents.ts';
@@ -24,6 +24,7 @@ function isStaleAcpSessionError(error: unknown): boolean {
     category === 'ABORTED'
     || category === 'TIMEOUT'
     || category === 'AUTH_ERROR'
+    || category === 'BALANCE_LOW'
     || category === 'RATE_LIMITED'
     || category === 'NETWORK_ERROR'
     || category === 'MODEL_ERROR'
@@ -37,10 +38,30 @@ function isStaleAcpSessionError(error: unknown): boolean {
 }
 
 export class AcpBootstrapError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(cause: Error) {
+    super(cause.message, { cause });
     this.name = 'AcpBootstrapError';
   }
+}
+
+export function canTryAlternateAcpLaunch(error: unknown): boolean {
+  if (!(error instanceof AcpBootstrapError)) return false;
+  const code = superAgentError(error);
+  return code !== 'AUTH_ERROR' && code !== 'BALANCE_LOW' && code !== 'RATE_LIMITED' && code !== 'ABORTED';
+}
+
+function acpResponseError(value: { message?: unknown; code?: unknown; data?: unknown }): Error {
+  const data = value.data && typeof value.data === 'object'
+    ? value.data as { code?: unknown; status?: unknown; statusCode?: unknown }
+    : undefined;
+  const diagnostic = typeof value.message === 'string' ? value.message : 'Agent ACP request failed';
+  const message = diagnostic.split(/\bReceived arguments:/i, 1)[0].trim();
+  const code = typeof data?.code === 'string' ? data.code : value.code;
+  const status = data?.status ?? data?.statusCode;
+  return Object.assign(new Error(message), {
+    ...(typeof code === 'string' ? { code } : {}),
+    ...(typeof status === 'number' && status >= 400 && status < 600 ? { status } : {}),
+  });
 }
 
 export type ProviderAdapterCallbacks = {
@@ -436,7 +457,7 @@ async function runSingleAcpAttempt(
       const force = setTimeout(() => { try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* ignore */ } }, 1500);
       force.unref();
       if (!promptStarted && !signal.aborted && !(err instanceof AcpBootstrapError)) {
-        reject(new AcpBootstrapError(err.message));
+        reject(new AcpBootstrapError(err));
       } else {
         reject(err);
       }
@@ -789,7 +810,7 @@ async function runSingleAcpAttempt(
           clearTimeout(entry.timer);
           if (entry.maxTimer) clearTimeout(entry.maxTimer);
           if (msg.error) {
-            entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+            entry.reject(acpResponseError(msg.error));
           } else {
             entry.resolve(msg.result);
           }
@@ -833,6 +854,8 @@ async function runSingleAcpAttempt(
           sessionResult = await request(loadMethod, { sessionId: threadId, cwd, mcpServers }, 30_000);
           acpSessionId = threadId;
         } catch (loadError) {
+          const errorCode = superAgentError(loadError);
+          if (errorCode === 'AUTH_ERROR' || errorCode === 'BALANCE_LOW' || errorCode === 'RATE_LIMITED') throw loadError;
           acpSessionId = null;
           staleLoadRecovered = isStaleAcpSessionError(loadError);
         } finally {
@@ -961,7 +984,7 @@ export async function runAcpAdapter(opts: AcpAdapterOptions): Promise<void> {
       return;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
-      if (!(err instanceof AcpBootstrapError) || opts.signal.aborted) {
+      if (!canTryAlternateAcpLaunch(err) || opts.signal.aborted) {
         throw lastError;
       }
     }
@@ -971,7 +994,7 @@ export async function runAcpAdapter(opts: AcpAdapterOptions): Promise<void> {
 }
 
 /**
- * Print-mode JSONL fallback for Antigravity CLI (`agy --output-format stream-json -p=...`).
+ * Antigravity headless fallback. Prefer JSONL input so long prompts stay off the command line.
  */
 export async function runAgyPrintStreamAdapter(opts: {
   bin: string;
@@ -987,25 +1010,45 @@ export async function runAgyPrintStreamAdapter(opts: {
 }): Promise<void> {
   opts.signal.throwIfAborted();
   const fullPrompt = opts.instructions ? `${opts.instructions}\n\n${opts.prompt}` : opts.prompt;
+  await opts.callbacks.onStage?.('spawn');
+  const probe = await agentInvocation(opts.bin, ['--help'], { allowShell: true });
+  const help = await new Promise<string>((resolve, reject) => {
+    adoptAgentProcess(execFile(probe.bin, probe.args, {
+      ...probe.spawnOptions, cwd: opts.cwd, timeout: 5000, maxBuffer: 256 * 1024, windowsHide: true, signal: opts.signal,
+    }, (error, stdout, stderr) => {
+      // Some versions print help to stderr and exit with a usage status.
+      const usage = `${stdout}\n${stderr}`;
+      if (error && !/usage|--?output-format/i.test(usage)) reject(error);
+      else resolve(usage);
+    }), probe.spawnOptions);
+  });
+  opts.signal.throwIfAborted();
+  if (!/(?:^|\s)--?output-format(?:\s|=|$)/m.test(help)) {
+    throw new Error('Antigravity needs a CLI version that supports --output-format. Update the Antigravity CLI and try again.');
+  }
+  const streamInput = /(?:^|\s)--?input-format(?:\s|=|$)/m.test(help);
+  if (!streamInput && process.platform === 'win32' && fullPrompt.length > 7000) {
+    throw new Error('Antigravity needs a CLI version that supports --input-format for long prompts on Windows. Update the CLI and try again.');
+  }
   const args = [
     '--output-format', 'stream-json',
     ...(opts.permissionMode === 'auto' ? ['--dangerously-skip-permissions'] : []),
     ...(opts.model && opts.model !== 'default' ? ['--model', opts.model] : []),
     ...(opts.reasoning && opts.reasoning !== 'default' ? ['--effort', opts.reasoning] : []),
     ...(opts.threadId ? ['--conversation', opts.threadId] : []),
-    `-p=${fullPrompt}`,
+    ...(streamInput ? ['--input-format', 'stream-json'] : [`-p=${fullPrompt}`]),
   ];
 
-  await opts.callbacks.onStage?.('spawn');
   const command = await agentInvocation(opts.bin, args, { allowShell: true });
   await opts.callbacks.onStage?.('initialize');
   await opts.callbacks.onStatus('connecting', 'Antigravity');
+  opts.signal.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
     const spawnOptions = withCallerSurfaceEnv(command.spawnOptions, 'studio_super_agent');
     const child = adoptAgentProcess(spawn(command.bin, command.args, {
       ...spawnOptions,
       cwd: opts.cwd,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: 'pipe',
       windowsHide: true,
     }), spawnOptions);
     let buffer = '';
@@ -1014,17 +1057,16 @@ export async function runAgyPrintStreamAdapter(opts: {
     let queue: Promise<unknown> = Promise.resolve();
     const stepBuffers = new Map<number, { id: string; text: string; startedAt: number; rawTool?: any; cleanArgs?: Record<string, unknown> }>();
     let finalResponseSent = false;
+    let gotResult = false;
 
     const fail = (err: Error) => {
       if (settled) return;
       settled = true;
       opts.signal.removeEventListener('abort', onAbort);
+      try { child.kill('SIGTERM'); } catch { /* ignore */ }
       reject(err);
     };
-    const onAbort = () => {
-      try { child.kill('SIGTERM'); } catch { /* ignore */ }
-      fail(new Error('Agent conversation stopped'));
-    };
+    const onAbort = () => fail(new Error('Agent conversation stopped'));
     opts.signal.addEventListener('abort', onAbort, { once: true });
 
     const processLine = async (ev: any) => {
@@ -1113,14 +1155,15 @@ export async function runAgyPrintStreamAdapter(opts: {
       }
       if (ev.event === 'result' && ev.result) {
         const r = ev.result;
+        if (r.status && r.status !== 'SUCCESS') {
+          throw new Error(typeof r.error === 'string' ? r.error : `Antigravity returned status ${r.status}`);
+        }
+        gotResult = true;
         if (!finalResponseSent && typeof r.response === 'string' && r.response.trim()) {
           await opts.callbacks.onMessageComplete(`agy-result-${randomUUID().slice(0, 8)}`, r.response);
         }
         const usage = normalizeUsage(r.usage);
         if (usage) await opts.callbacks.onUsageUpdate(usage);
-        if (r.status && r.status !== 'SUCCESS') {
-          throw new Error(typeof r.error === 'string' ? r.error : `Antigravity returned status ${r.status}`);
-        }
       }
     };
 
@@ -1131,6 +1174,10 @@ export async function runAgyPrintStreamAdapter(opts: {
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       buffer += chunk;
+      if (buffer.length > 16_000_000) {
+        fail(new Error('Agent stream output exceeded limit'));
+        return;
+      }
       let idx: number;
       while ((idx = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, idx).trim();
@@ -1144,18 +1191,27 @@ export async function runAgyPrintStreamAdapter(opts: {
         }
       }
     });
-    child.once('error', err => fail(err));
+    child.stdin.on('error', () => { /* The close handler reports stderr when the CLI refuses the input. */ });
+    child.once('error', fail);
+    if (streamInput) child.stdin.end(JSON.stringify({ event: 'user', message: { content: fullPrompt } }) + '\n');
+    else child.stdin.end();
     child.once('close', code => {
-      opts.signal.removeEventListener('abort', onAbort);
-      void queue.then(() => {
+      void queue.then(async () => {
+        if (settled) return;
+        if (code !== 0 || !gotResult) {
+          if (/(?:flags? provided but not defined|unknown (?:flag|option)).{0,80}output-format/i.test(stderr)) {
+            fail(new Error('Antigravity needs a CLI version that supports --output-format. Update the Antigravity CLI and try again.'));
+          } else {
+            fail(new Error(stderr.trim() || `Antigravity exited without a final result (status ${code ?? 'signal'})`));
+          }
+          return;
+        }
+        await opts.callbacks.onStage?.('finalize');
         if (settled) return;
         settled = true;
-        if (code && code !== 0 && !finalResponseSent) {
-          reject(new Error(stderr.trim() || `Antigravity exited with status ${code}`));
-        } else {
-          resolve();
-        }
-      }, fail);
+        opts.signal.removeEventListener('abort', onAbort);
+        resolve();
+      }).catch(fail);
     });
   });
 }

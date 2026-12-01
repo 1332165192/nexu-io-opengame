@@ -283,7 +283,7 @@ test('cmd-shim resolves Scoop absolute executables and nested bundled-Node wrapp
     '@echo off\r\n"%~dp0\\versions\\2026.11\\node.exe" "%~dp0\\versions\\2026.11\\index.js" %*\r\n',
   );
   assert.deepEqual(await agentInvocation(nestedNodeShim, ['acp'], { allowShell: true }), {
-    bin: process.execPath,
+    bin: path.join(root, 'versions', '2026.11', 'node.exe'),
     args: [path.join(root, 'versions', '2026.11', 'index.js'), 'acp'],
   });
 });

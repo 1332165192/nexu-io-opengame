@@ -12,6 +12,7 @@ import { assetOperation } from './asset-operations.ts';
 import { gatewayFor } from './service.ts';
 import { resolveAgent } from './agents.ts';
 import { adoptAgentProcess, agentInvocation, withCallerSurfaceEnv, type AgentInvocation } from './agent-discovery.ts';
+import { superAgentErrorAttribution } from '../tracking/tool-fields.ts';
 
 export const codexAppServerArgs = ['app-server', '--listen', 'stdio://'];
 
@@ -33,10 +34,21 @@ export function classifyAgentCloseError(details: {
   }
   const lower = (details.privateStderr || '').toLowerCase();
   if (lower) {
-    if (/(?:401|403|unauthorized|not logged in|login required|please (?:log|sign) in|authentication|invalid api key|expired token|missing.*api.?key)/i.test(lower)) {
-      return new Error('Agent authentication required. Sign in to the local Agent CLI and try again.');
+    const failure = superAgentErrorAttribution(lower);
+    if (failure.error_code === 'BALANCE_LOW') {
+      return new Error('Agent provider balance is too low. Add credits or select a different provider or model.');
     }
-    if (/(?:429|rate limit|too many requests|quota|insufficient_quota)/i.test(lower)) {
+    if (failure.error_detail === 'workspace_routing') {
+      return new Error(failure.error_code === 'TIMEOUT'
+        ? 'Agent workspace routing discovery timed out. Try again once the provider is reachable.'
+        : 'Agent workspace routing discovery failed. Check the provider connection and try again.');
+    }
+    if (failure.error_code === 'AUTH_ERROR') {
+      return new Error(failure.error_detail === 'auth_missing'
+        ? 'No API key is configured for the selected Agent provider. Configure a key in the Agent CLI and try again.'
+        : 'Agent authentication required. Sign in to the local Agent CLI and try again.');
+    }
+    if (failure.error_code === 'RATE_LIMITED') {
       return new Error('Agent rate limit reached. Wait a moment and try again.');
     }
     if (/(?:econnreset|econnrefused|enotfound|etimedout|socket hang up|fetch failed|network|proxy|tls|ssl|\b50[234]\b)/i.test(lower)) {
