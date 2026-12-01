@@ -5673,6 +5673,103 @@ test('Super Agent automatically recovers from stale Codex thread/resume and stal
   }
 }));
 
+test('Super Agent sign-in failure records errorCode, keeps hidden instructions, and switching Agent carries the conversation', () => fixture(async store => {
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents, entrypoint: 'worker', enabled: true, flushIntervalMs: 0,
+    send: async batch => { tracked.push(...batch); return 'accepted'; },
+  });
+  let codexPrompt = '';
+  let codexFailNextTurn = false;
+  class RecordingCodexRpc {
+    private onMessage: (m: any) => void;
+    constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) { this.onMessage = onMessage; }
+    send(_payload: any) {}
+    async request(method: string, params: any) {
+      if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
+      if (method === 'model/list') return { data: [] };
+      if (method === 'thread/start') return { thread: { id: 'codex-after-switch' } };
+      if (method === 'thread/resume') return { thread: { id: params.threadId } };
+      if (method === 'turn/start') {
+        codexPrompt = String(params?.input?.[0]?.text ?? '');
+        if (codexFailNextTurn) {
+          codexFailNextTurn = false;
+          throw new Error('HTTP 401 Unauthorized: please login');
+        }
+        setTimeout(() => {
+          this.onMessage({ method: 'item/completed', params: { item: { id: 'a1', type: 'agentMessage', text: 'Done on Codex' } } });
+          this.onMessage({ method: 'turn/completed', params: { turn: { id: 't1', status: 'completed' } } });
+        }, 5);
+        return { turn: { id: 't1' } };
+      }
+      return {};
+    }
+    close() {}
+  }
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => '/usr/local/bin/agent',
+    rpc: RecordingCodexRpc as unknown as typeof AssetAgentRpc,
+    tracking,
+    runClaude: async () => {
+      // Claude CLI exits non-zero with only its own stderr: the exit fact must survive for attribution.
+      throw Object.assign(new Error('Invalid API key · Please run /login'), { exitCode: 1 });
+    },
+  });
+  try {
+    const chat = await service.create({ engine: 'claude', permissionMode: 'auto' });
+    await service.start(chat.id, {
+      requestId: 'auth-r1', text: 'Make a neon space shooter', hiddenInstructions: 'Selected image model: test-model', mode: 'game',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const failed = await service.waitForChat(chat.id);
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.errorCode, 'AUTH_ERROR');
+    const firstUser = failed.messages.find(m => m.role === 'user');
+    assert.equal(firstUser?.hiddenInstructions, 'Selected image model: test-model');
+    assert.equal(firstUser?.mode, 'game');
+
+    // "Use Codex instead" whose first turn also fails keeps the carried conversation for the next retry.
+    codexFailNextTurn = true;
+    await service.start(chat.id, {
+      requestId: 'auth-r1b', text: 'Make a neon space shooter', engine: 'codex',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const switchFailed = await service.waitForChat(chat.id);
+    assert.equal(switchFailed.state, 'failed');
+    assert.match(codexPrompt, /continues with a different Agent/);
+    assert.ok(switchFailed.engineSwitchHistory);
+    codexPrompt = '';
+
+    // Retry on Codex: the fresh session still receives the conversation so far.
+    await service.start(chat.id, {
+      requestId: 'auth-r2', text: 'Make a neon space shooter', hiddenInstructions: 'Selected image model: test-model', engine: 'codex',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const switched = await service.waitForChat(chat.id);
+    assert.equal(switched.state, 'idle');
+    assert.equal(switched.engine, 'codex');
+    assert.equal(switched.errorCode, undefined);
+    assert.match(codexPrompt, /continues with a different Agent/);
+    assert.match(codexPrompt, /Selected image model: test-model/);
+    assert.equal(switched.engineSwitchHistory, undefined);
+
+    await tracking.flush();
+    const turnEvents = tracked.filter(e => e.event === 'super_agent_turn_result');
+    assert.equal(turnEvents[0].properties.error_code, 'AUTH_ERROR');
+    assert.equal(turnEvents[0].properties.error_detail, 'auth_rejected');
+    assert.equal(turnEvents[0].properties.error_signature, 'exit_1');
+    assert.equal(turnEvents[1].properties.error_code, 'AUTH_ERROR');
+    assert.equal(turnEvents[2].properties.outcome, 'completed');
+    assert.equal(turnEvents[2].properties.error_signature, undefined);
+  } finally {
+    await service.close();
+  }
+}));
+
 test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping untouched scaffolds in building state and emits granular turn telemetry', () => fixture(async store => {
   const phase1 = new Phase1Service(store, pluginRoot, {
     origin: () => 'http://127.0.0.1:4173',
@@ -5722,7 +5819,7 @@ test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping 
           setTimeout(() => void serviceRef.stop(activeChatId, 'Agent session timed out. Existing projects and assets remain saved.'), 15);
         }
       } else if (payload?.id === 702) {
-        setTimeout(() => void serviceRef.stop(activeChatId, 'Agent session timed out. Existing projects and assets remain saved.'), 15);
+        setTimeout(() => void serviceRef.stop(activeChatId, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), { turnLimitReached: true })), 15);
       }
     }
     async request(method: string) {
@@ -5761,6 +5858,8 @@ test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping 
     });
     const done1 = await serviceRef.waitForChat(chat1.id);
     assert.equal(done1.state, 'failed');
+    assert.equal(done1.errorCode, 'TIMEOUT');
+    assert.equal(done1.turnLimitReached, true);
     const game1 = await gameProjectsFor(store.directory).get(createdGameId);
     assert.equal(game1?.status, 'ready');
     const card1 = done1.artifacts.find(a => a.id === `game:${createdGameId}`);
@@ -5778,6 +5877,8 @@ test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping 
     });
     const done2 = await serviceRef.waitForChat(chat2.id);
     assert.equal(done2.state, 'failed');
+    assert.equal(done2.errorCode, 'TIMEOUT');
+    assert.equal(done2.turnLimitReached, undefined);
     const game2 = await gameProjectsFor(store.directory).get(createdGameId);
     assert.equal(game2?.status, 'draft');
     assert.equal(done2.artifacts.find(a => a.id === `game:${createdGameId}`)?.buildPhase, undefined);

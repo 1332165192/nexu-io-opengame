@@ -119,8 +119,16 @@ it('reports leaderboard exposure and clicks with the board, data source and rank
   expect(JSON.stringify(click)).not.toContain('Secret Title');
   tracking.reportLeaderboardTabShown();
   tracking.reportLeaderboardChipClick({ id: 'monetize', data: 'curated' });
+  tracking.reportLeaderboardRemix({ id: 'market_trends', data: 'live' }, 1, card());
+  tracking.reportLeaderboardRegionChange('cn');
+  tracking.reportLeaderboardOpportunityClick('stone-gacha', 1);
   expect(of('surface_view').at(-1)).toEqual(expect.objectContaining({ area: 'game_leaderboard', element: 'library' }));
-  expect(of('ui_click').at(-1)).toEqual(expect.objectContaining({ area: 'game_leaderboard', element: 'collection_tab', leaderboard_id: 'monetize', leaderboard_data: 'curated' }));
+  expect(of('ui_click').slice(-4)).toEqual([
+    expect.objectContaining({ area: 'game_leaderboard', element: 'collection_tab', leaderboard_id: 'monetize', leaderboard_data: 'curated' }),
+    expect.objectContaining({ area: 'game_leaderboard', element: 'remix_game', leaderboard_id: 'market_trends', leaderboard_data: 'live', position: 1, game_id: 'tennis-go-wild' }),
+    expect.objectContaining({ area: 'game_leaderboard', element: 'filter_option', filter_value: 'cn' }),
+    expect.objectContaining({ area: 'game_leaderboard', element: 'try_prompt', leaderboard_id: 'opportunities', leaderboard_data: 'live', position: 1, filter_value: 'stone-gacha' }),
+  ]);
   expectAdmitted();
 });
 

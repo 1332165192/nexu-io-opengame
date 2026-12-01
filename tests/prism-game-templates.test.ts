@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { mediaDigest } from '../shared/repository-media.ts';
-import { prismCatalogUrl } from '../shared/prism-publication.ts';
+import { prismCatalogUrl, prismPublicOrigin } from '../shared/prism-publication.ts';
 import { GameProjects } from '../game-projects.ts';
 import { syncPrismGameTemplates } from '../shared/prism-game-templates.ts';
 import { zip } from '../scripts/zip.mjs';
@@ -88,7 +88,7 @@ test('cached Prism cards expose Brazilian Portuguese under the Studio locale', a
   assert.deepEqual(games[0].i18n?.['pt-br'], copy);
 });
 
-test('a cold catalog outage preserves games in the workspace', async t => {
+test('a cold catalog outage preserves workspace games, falls back to built-in templates, routes detail/staticFile through the fallback hosted index, and backs off retries', async t => {
   const workspace = await mkdtemp(path.join(tmpdir(), 'prism-workspace-'));
   t.after(() => rm(workspace, { recursive: true, force: true }));
   const previous = process.env.OPENGAME_PRISM_ENV;
@@ -97,10 +97,117 @@ test('a cold catalog outage preserves games in the workspace', async t => {
     if (previous === undefined) delete process.env.OPENGAME_PRISM_ENV;
     else process.env.OPENGAME_PRISM_ENV = previous;
   });
-  t.mock.method(globalThis, 'fetch', async () => { throw new Error('offline'); });
+  const downloadsIndex = JSON.parse(await readFile(new URL('../templates/game-downloads.json', import.meta.url), 'utf8'));
+  const cardOnlyId = 'gold-miner';
+  const cardOnlyLock = downloadsIndex.games[cardOnlyId];
+  assert.ok(cardOnlyLock?.sha256, `expected ${cardOnlyId} in templates/game-downloads.json`);
+  // Seed the local hosted cache directory for this card-only built-in template so offline playback and inspection can resolve it.
+  const cachedDir = path.join(workspace, 'game-template-cache', cardOnlyLock.sha256);
+  await mkdir(cachedDir, { recursive: true });
+  await writeFile(path.join(cachedDir, 'index.html'), '<!doctype html><canvas id="gold-miner"></canvas>');
+  await writeFile(path.join(cachedDir, 'main.js'), 'window.__goldMiner = true;');
+
+  let fetchCalls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    fetchCalls += 1;
+    throw new Error('offline');
+  });
   const service = new GameProjects(workspace);
   const { game } = await service.create({ prompt: 'A space race', genre: 'racing', setting: 'space', style: 'pixel', multiplayer: false });
   const catalog = await service.catalog();
-  assert.deepEqual(catalog.games.map(item => item.id), [game.id]);
+  const ids = catalog.games.map(item => item.id);
+  assert.ok(ids.includes(game.id), 'workspace game must remain visible during cold Prism outage');
+  assert.ok(ids.includes('tidebreaker'), 'built-in starter template must remain available as offline fallback');
+  assert.ok(ids.includes(cardOnlyId), 'card-only built-in template must remain listed during fallback');
+  assert.equal(catalog.templateSource, undefined, 'fallback catalog must not advertise Prism as active source');
   assert.match(catalog.issues![0].message, /offline/);
+
+  // Opening detail() and serving staticFile() for a card-only template must use fallbackHosted rather than throwing ENOENT.
+  const inspected = await service.detail(cardOnlyId);
+  assert.ok(inspected.files.some(file => file.path === 'index.html'), 'detail() must resolve cached fallback bundle files');
+  assert.ok(inspected.files.some(file => file.path === 'main.js'), 'detail() must include scripts from cached fallback bundle');
+  const html = await service.staticFile(cardOnlyId, 'index.html');
+  assert.match(html.data.toString('utf8'), /gold-miner/);
+  const script = await service.staticFile(cardOnlyId, 'main.js');
+  assert.match(script.data.toString('utf8'), /__goldMiner/);
+
+  // Subsequent catalog reads during backoff window should not immediately hammer fetch again.
+  await service.catalog();
+  assert.equal(fetchCalls, 1);
+});
+
+test('Prism loader accepts dev cover origins and legacy public archives without OPENGAME_PRISM_INTERNAL_ORIGIN', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'prism-dev-cover-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const oldCover = Buffer.from('old-cover-bytes');
+  const newCover = Buffer.from('new-dev-cover-bytes');
+  const newCoverHash = mediaDigest(newCover);
+  const archiveBytes = zip([
+    { name: 'game.json', data: Buffer.from(JSON.stringify({ id: 'demo', title: 'Original', cover: 'cover.webp' })) },
+    { name: 'index.html', data: Buffer.from('<canvas></canvas>') },
+    { name: 'cover.webp', data: oldCover },
+  ]);
+  const archiveHash = mediaDigest(archiveBytes);
+  const savedOrigin = process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
+  delete process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
+  t.after(() => {
+    if (savedOrigin === undefined) delete process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
+    else process.env.OPENGAME_PRISM_INTERNAL_ORIGIN = savedOrigin;
+  });
+  const devOrigin = prismPublicOrigin('dev');
+  const prodOrigin = prismPublicOrigin('prod');
+  const devCoverUrl = `${devOrigin}/files/${newCoverHash}`;
+  const legacyArchiveUrl = `${devOrigin}/files/${archiveHash}`;
+  const pub = {
+    resourceId: 'b298833a-6acd-4353-8244-1b9353648f67',
+    environment: 'dev',
+    channel: 'default',
+    publicationId: '00000000-0000-4000-8000-000000000010',
+    defaultLocale: 'en',
+    content: {
+      en: {
+        pageId: 'templates.game',
+        games: [{
+          id: 'demo',
+          name: 'Dev Cover Game',
+          summary: 'Dev environment cover sync test',
+          controls: 'Click',
+          isVisible: true,
+          creationPrompt: `Archive pinned at ${legacyArchiveUrl}`,
+          coverImageUrl: devCoverUrl,
+        }],
+      },
+    },
+  };
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === prismCatalogUrl('dev', pub.resourceId)) return Response.json(pub);
+    if (url === legacyArchiveUrl) return new Response(new Uint8Array(archiveBytes));
+    if (url === devCoverUrl) return new Response(new Uint8Array(newCover));
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  });
+  const synced = await syncPrismGameTemplates('dev', root);
+  assert.deepEqual(synced.issues, []);
+  assert.deepEqual(await readFile(path.join(synced.templates, 'demo/cover.webp')), newCover);
+
+  // Prod environment must still reject dev cover origins.
+  const prodPub = { ...pub, environment: 'prod', publicationId: '00000000-0000-4000-8000-000000000011' };
+  const prodArchiveUrl = `${prodOrigin}/files/${archiveHash}`;
+  prodPub.content = {
+    en: {
+      pageId: 'templates.game',
+      games: [{
+        ...pub.content.en.games[0],
+        creationPrompt: `Archive pinned at ${prodArchiveUrl}`,
+        coverImageUrl: devCoverUrl,
+      }],
+    },
+  };
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === prismCatalogUrl('prod', prodPub.resourceId)) return Response.json(prodPub);
+    if (url === prodArchiveUrl) return new Response(new Uint8Array(archiveBytes));
+    throw new Error(`Unexpected fetch URL: ${url}`);
+  });
+  const prodSynced = await syncPrismGameTemplates('prod', root);
+  assert.equal(prodSynced.issues.length, 1);
+  assert.match(prodSynced.issues[0].message, /Invalid game cover/);
 });
