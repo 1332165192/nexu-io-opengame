@@ -155,11 +155,9 @@ export class AssetLibrary {
     const filename = `media.${media.extension}`, target = await this.file(`files/${id}/${versionId}/${filename}`);
     await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
     try {
-      let renamed = false;
       for (let attempt = 0; attempt < 5; attempt++) {
         try {
           await rename(prepared.file, target);
-          renamed = true;
           break;
         } catch (err) {
           const code = (err as NodeJS.ErrnoException)?.code;
@@ -170,7 +168,6 @@ export class AssetLibrary {
           throw err;
         }
       }
-      if (!renamed) throw new Error('Could not commit uploaded asset file');
       const now = Date.now();
       const resolvedAudioKind = media.modality === 'audio'
         ? (isAudioKind(input.version.audioKind)

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { classifyGuideOpenError, guideDraftKey, handleGuideAction, validGuideRpc } from './actions';
 import { validProperties } from '../../../tracking/core.ts';
 import { studioEvents } from '../../../tracking/events.ts';
-import { uploadResponseError } from '../motion/assetUploadError';
 const lovable = 'motion-be2a4af0-0183-4979-ab05-2a68413c0890';
 const stripe = 'motion-80dceb1d-5219-4e1f-9394-6baacf5d0166';
 const draft = { title: 'My product', accent: '#7050da' };
@@ -101,7 +100,7 @@ it('opens only the catalog-owned original source and constructs a pinned library
   expect(await handleGuideAction(lovable, 'library', undefined, 'en')).toEqual({ url: `${location.origin}/?templates=1&template=${lovable}` });
 });
 
-it('still returns the created project URL when openmotion_open_preview fails, and validates telemetry fixes', async () => {
+it('still returns the created project URL when openmotion_open_preview fails, and tags create_failed on open errors', async () => {
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
     const { name } = JSON.parse(init.body as string);
     if (name === 'openmotion_get_template') return new Response(JSON.stringify({ title: 'Lovable', hasHtmlProject: true }));
@@ -115,40 +114,28 @@ it('still returns the created project URL when openmotion_open_preview fails, an
     url: `${location.origin}/?project=11111111-1111-4111-8111-111111111111`,
     projectId: '11111111-1111-4111-8111-111111111111',
   });
+
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    const { name } = JSON.parse(init.body as string);
+    if (name === 'openmotion_get_template') return new Response(JSON.stringify({ title: 'Stripe', hasHtmlProject: true }));
+    return new Response(JSON.stringify({ error: 'Invalid draft', applied: false }), { status: 400 });
+  }));
+  let createError: unknown;
+  try {
+    await handleGuideAction(stripe, 'open', draft, 'en');
+  } catch (error) {
+    createError = error;
+  }
+  expect(createError).toMatchObject({ guideErrorCode: 'create_failed' });
+  expect(classifyGuideOpenError(createError)).toBe('create_failed');
   expect(classifyGuideOpenError(new Error('GUIDE_NOT_EDITABLE'))).toBe('not_editable');
+  expect(classifyGuideOpenError(new Error('INVALID_PREVIEW_URL'))).toBe('invalid_preview');
   expect(validProperties(studioEvents, 'template_guide_interaction', {
     page_name: 'studio',
-    template_id: lovable,
+    template_id: stripe,
     view_id: crypto.randomUUID(),
     action: 'open_editor',
     outcome: 'failure',
-    error_code: 'create_failed',
+    error_code: classifyGuideOpenError(createError),
   })).toBe(true);
-  expect(validProperties(studioEvents, 'template_project_result', {
-    page_name: 'studio',
-    template_id: lovable,
-    operation_id: crypto.randomUUID(),
-    handoff_attempt_id: crypto.randomUUID(),
-    stage: 'create',
-    outcome: 'success',
-    resource_kind: 'editable_project',
-    detail_view_id: crypto.randomUUID(),
-    detail_mode: 'modal',
-    library_view_id: crypto.randomUUID(),
-    sort: 'recommended',
-    applied_filter_count: 0,
-    project_id: '11111111-1111-4111-8111-111111111111',
-  })).toBe(true);
-  expect(validProperties(studioEvents, 'web_publish_result', {
-    publish_target: 'game',
-    action: 'publish',
-    outcome: 'success',
-    publish_attempt_id: crypto.randomUUID(),
-    account_state: 'signed_out',
-    is_guest: true,
-  })).toBe(true);
-  expect(uploadResponseError(400, { error: 'This file is not readable image, video, audio or GLB 3D media', applied: false })).toMatchObject({
-    outcome: 'rejected',
-    reason: 'unreadable',
-  });
 });

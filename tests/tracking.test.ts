@@ -914,6 +914,17 @@ test('template handoff admits observed results and rejects content, made-up outc
   const ids = { template_id: 'motion-example', operation_id: crypto.randomUUID(), handoff_attempt_id: crypto.randomUUID(), detail_view_id: crypto.randomUUID() };
   const valid = { ...ids, page_name: 'studio', stage: 'open', outcome: 'success', project_id: crypto.randomUUID() };
   assert.equal(validProperties(studioEvents, 'template_project_result', valid), true);
+  assert.equal(validProperties(studioEvents, 'template_project_result', {
+    ...valid,
+    detail_mode: 'modal',
+    library_view_id: crypto.randomUUID(),
+    discovery_id: crypto.randomUUID(),
+    result_set_id: crypto.randomUUID(),
+    sort: 'recommended',
+    applied_filter_count: 1,
+    series_id: 'series-0123456789abcdef',
+    series_surface: 'template_detail',
+  }), true);
   const click = { page_name: 'studio', area: 'template_detail', element: 'start_use', template_action: 'open_edit', operation_id: ids.operation_id };
   assert.equal(validProperties(studioEvents, 'ui_click', click), true);
   assert.equal(validProperties(studioEvents, 'ui_click', { ...click, operation_id: 'private-path' }), false);
