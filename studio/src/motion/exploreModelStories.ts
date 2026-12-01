@@ -38,7 +38,7 @@ export const seedanceStory: ModelStory = {
 
 export const gptImageStory: ModelStory = {
   id: 'gpt-image', modality: 'image', title: 'GPT Image 2.6', family: /gpt[\s._/-]*image[\s._/-]*v?2[.\s_-]6(?!\d|\.\d)/i,
-  description: 'Design a character, lay out a two-ink gig poster or light a product portrait.',
+  description: 'Create and edit images.',
   cases: [
     { destination: mediaEditorDestination('text-to-image'), example: { title: 'Paint an anime character', prompt: 'Paint a young witch in an oversized hat, lit from below by a shower of sparks. Use a dark teal background and keep the silhouette clear.', poster: character, posterPosition: '50% 32%', credit: artCredit, creditUrl: 'https://www.peppercarrot.com/en/viewer/artworks-src__2021-10-10_Pepper_by-David-Revoy.html' } },
     { destination: mediaEditorDestination('text-to-image'), example: { title: 'Two-ink retro print poster', prompt: 'Design a gig poster in two inks on rough paper. Set the band name in tall condensed type above a halftone illustration.', poster } },

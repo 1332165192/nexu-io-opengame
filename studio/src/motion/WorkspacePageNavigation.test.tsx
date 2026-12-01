@@ -827,6 +827,7 @@ it('shows community templates and media examples in Explore and opens Skills fro
   expect(sections[3].getAttribute('aria-labelledby')).toBe('explore-claude');
   expect(explore.querySelector('#fable-spotlight-heading-explore')).toBeNull();
   expect(explore.querySelector('[aria-labelledby="explore-seedance"] header p')?.textContent).toBe('Create cinematic video.');
+  expect(explore.querySelector('[aria-labelledby="explore-gpt-image"] header p')?.textContent).toBe('Create and edit images.');
   expect(explore.querySelector('#explore-highlights')).toBeNull();
   const scenes = [...explore.querySelectorAll<HTMLElement>('.om-explore-feed .om-feed-group [data-scene]')];
   expect(scenes.map(card => card.dataset.scene)).toEqual(expect.arrayContaining(['image-edit', 'remove-background']));
