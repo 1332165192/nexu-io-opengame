@@ -1,4 +1,5 @@
-import { attributedEntryId, buildPlacementId, currentProductId } from '../../../shared/product-identity';
+import { attributedEntryId, buildPlacementId, currentProductId, type ProductId } from '../../../shared/product-identity';
+import type { EntitlementHookId } from '../../../tracking/events.ts';
 import type { Locale, Translate } from '../i18n/I18n';
 import {
   BLACK_FRIDAY_CAMPAIGN,
@@ -73,7 +74,98 @@ export function parseMagi2ModalDescription(text: string): Magi2ModalDescSegment[
   return segments;
 }
 
-export function resolveMagi2ModalCopy(locale: Locale, t: Translate): Magi2ModalCopy {
+/**
+ * OpenGame A/B test (2026-12-01): OpenGame no longer shows the MAGI-2 video benefit, which does not match
+ * game creators. Each OpenGame device is assigned once to one of two game-oriented benefits; OpenMotion keeps
+ * the MAGI-2 modal. Each arm has its own hook_id, so modal views, closes, claims and payments
+ * (via od_entry_source) stay separable from each other and from the top Black Friday banner (`bf_banner`).
+ */
+export const OPENGAME_MODAL_VARIANTS = ['image_unlimited', 'annual_discount'] as const;
+export type OpenGameModalVariant = (typeof OPENGAME_MODAL_VARIANTS)[number];
+export type Magi2ModalArm = 'magi2' | OpenGameModalVariant;
+export const OPENGAME_MODAL_VARIANT_STORAGE_NAME = 'od_og_bf_modal_variant';
+export const OPENGAME_MODAL_VARIANT_PARAM = 'bf_modal_variant';
+
+const MODAL_ARM_HOOK_IDS: Record<Magi2ModalArm, EntitlementHookId> = {
+  magi2: 'bf_banner',
+  image_unlimited: 'bf_modal_image',
+  annual_discount: 'bf_modal_discount',
+};
+
+export function modalArmHookId(arm: Magi2ModalArm): EntitlementHookId {
+  return MODAL_ARM_HOOK_IDS[arm];
+}
+
+function parseOpenGameModalVariant(value: unknown): OpenGameModalVariant | undefined {
+  return (OPENGAME_MODAL_VARIANTS as readonly unknown[]).includes(value) ? (value as OpenGameModalVariant) : undefined;
+}
+
+/** Sticky 50/50 assignment per browser profile; a preview URL may pin an arm without persisting it. */
+export function readOpenGameModalVariant(
+  options?: { search?: string; storage?: Pick<Storage, 'getItem' | 'setItem'> | null; random?: () => number },
+): OpenGameModalVariant {
+  try {
+    const raw = options?.search ?? (typeof window !== 'undefined' ? window.location.search : '');
+    const forced = parseOpenGameModalVariant(new URLSearchParams(raw).get(OPENGAME_MODAL_VARIANT_PARAM));
+    if (forced) return forced;
+  } catch {
+    // Ignore malformed search strings.
+  }
+  let storage: Pick<Storage, 'getItem' | 'setItem'> | null = null;
+  try {
+    storage = options?.storage !== undefined ? options.storage : typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    storage = null;
+  }
+  try {
+    const stored = parseOpenGameModalVariant(storage?.getItem(OPENGAME_MODAL_VARIANT_STORAGE_NAME));
+    if (stored) return stored;
+  } catch {
+    // Ignore storage unavailability.
+  }
+  const assigned: OpenGameModalVariant = (options?.random ?? Math.random)() < 0.5 ? 'image_unlimited' : 'annual_discount';
+  try {
+    storage?.setItem(OPENGAME_MODAL_VARIANT_STORAGE_NAME, assigned);
+  } catch {
+    // Without storage the arm stays fixed for this mounted modal only.
+  }
+  return assigned;
+}
+
+export function resolveMagi2ModalArm(productId: ProductId = currentProductId(), search?: string): Magi2ModalArm {
+  return productId === 'opengame' ? readOpenGameModalVariant({ search }) : 'magi2';
+}
+
+export const OPENGAME_IMAGE_MODAL_DESCRIPTION_SOURCE =
+  'Draw characters, scenes and props for your game: an annual **Go Pro or Go Max** plan unlocks **7×24h unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0** from purchase, with annual plans **up to 50% OFF** in year one.';
+export const OPENGAME_DISCOUNT_MODAL_DESCRIPTION_SOURCE =
+  'Black Friday plans: annual **up to 50% OFF** in year one, monthly **20% off** the first month. Upgrade for **more generation quota** while you build your game.';
+
+export function resolveMagi2ModalCopy(locale: Locale, t: Translate, arm: Magi2ModalArm = 'magi2'): Magi2ModalCopy {
+  if (arm === 'image_unlimited') {
+    return {
+      script: modalScriptKind(locale),
+      dialogLabel: t('Black Friday: 7 days unlimited image generation for game assets'),
+      eyebrow: t('Annual Pro & Max'),
+      headline: t('Game Assets · 7 Days Unlimited Images'),
+      description: parseMagi2ModalDescription(t(OPENGAME_IMAGE_MODAL_DESCRIPTION_SOURCE)),
+      cta: t('Start Unlimited'),
+      countdownPrefix: t('Ends in', undefined, 'MAGI-2 modal'),
+      closeLabel: t('Close Black Friday popup'),
+    };
+  }
+  if (arm === 'annual_discount') {
+    return {
+      script: modalScriptKind(locale),
+      dialogLabel: t('Black Friday: up to 50% off plans for game creators'),
+      eyebrow: t('Lowest price of the year · Up to 50% off'),
+      headline: t('Keep Building Without Running Out of Quota'),
+      description: parseMagi2ModalDescription(t(OPENGAME_DISCOUNT_MODAL_DESCRIPTION_SOURCE)),
+      cta: t('Claim 50% Off'),
+      countdownPrefix: t('Ends in', undefined, 'MAGI-2 modal'),
+      closeLabel: t('Close Black Friday popup'),
+    };
+  }
   return {
     script: modalScriptKind(locale),
     dialogLabel: t('MAGI-2 first launch 7 days unlimited Black Friday offer'),
@@ -219,6 +311,7 @@ export function buildMagi2ConsolePlanUrl(
     at?: Date;
     locationHref?: string;
     campaign?: boolean;
+    hookId?: EntitlementHookId;
   },
 ): string {
   const at = options?.at ?? new Date();
@@ -227,7 +320,7 @@ export function buildMagi2ConsolePlanUrl(
 
   target.searchParams.set('billing', 'plan');
   target.searchParams.set('od_origin', currentProductId());
-  target.searchParams.set('od_entry_source', 'bf_banner');
+  target.searchParams.set('od_entry_source', options?.hookId ?? 'bf_banner');
   target.searchParams.set('od_entry_id', attributedEntryId(entryId));
   target.searchParams.set('od_entry_at', at.toISOString());
   target.searchParams.set('od_placement_id', buildPlacementId('gui', 'studio', 'explore', 'all'));
