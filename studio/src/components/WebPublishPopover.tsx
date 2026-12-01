@@ -14,6 +14,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { notifyProvidersChanged } from '../motion/useProviderDirectory';
+import { publishAccountAttribution } from '../motion/pageTracking';
 import { newTrackingId, send } from '../motion/reporting';
 import { Popover } from './ui/Popover';
 import { WebPublishApiError, webPublishClient } from './webPublishClient';
@@ -43,6 +44,8 @@ export interface WebPublishPopoverProps {
   onOpenAccount?: () => void;
   /** Optional external status observer so sibling surfaces (e.g. sidebar stats card) stay synced. */
   onStatusChange?: (status: WebPublishStatusResponse | null) => void;
+  /** Optional observer of the popover opening and closing, so a parent can avoid covering it. */
+  onOpenChange?: (open: boolean) => void;
   /** Optional play count provided by a parent surface so the Share trigger can display a live badge before opening. */
   triggerPlaysCount?: number;
 }
@@ -140,10 +143,16 @@ export function WebPublishPopover({
   onCopyUrl,
   onOpenAccount,
   onStatusChange,
+  onOpenChange,
   triggerPlaysCount,
 }: WebPublishPopoverProps) {
   const { t, locale } = useI18n();
   const [open, setOpenState] = useState(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  useEffect(() => {
+    onOpenChangeRef.current?.(open);
+  }, [open]);
   // Opening the popover is the share intent; the operations below report their observed results.
   const openRef = useRef(false);
   const setOpen = useCallback((next: boolean) => {
@@ -151,13 +160,25 @@ export function WebPublishPopover({
     openRef.current = next;
     setOpenState(next);
   }, [targetKind]);
-  const publishHookId = targetKind === 'game' ? 'game_publish_signin' as const : 'cloud_share_signin' as const;
-  const reportPublish = useCallback((action: 'publish' | 'resume' | 'new_link' | 'stop' | 'copy_link' | 'sign_in', outcome: 'success' | 'failure' | 'cancelled',
-    extra: { copied?: boolean; error_kind?: 'auth_required' | 'conflict' | 'other'; hook_id?: typeof publishHookId; entry_id?: string } = {}) => {
-    send('web_publish_result', { publish_target: targetKind, action, outcome, publish_attempt_id: newTrackingId(), ...extra });
-  }, [targetKind]);
   const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy });
+  const publishHookId = targetKind === 'game' ? 'game_publish_signin' as const : 'cloud_share_signin' as const;
   const [status, setStatus] = useState<WebPublishStatusResponse | null>(null);
+  const resolvedAccountState: AccountSummary['state'] | undefined =
+    account?.state ?? status?.accountState ?? (status ? (status.accountSignedIn ? 'signed-in' : 'signed-out') : undefined);
+  const accountStateRef = useRef<AccountSummary['state'] | undefined>(resolvedAccountState);
+  accountStateRef.current = resolvedAccountState;
+  const reportPublish = useCallback((action: 'publish' | 'resume' | 'new_link' | 'stop' | 'copy_link' | 'sign_in', outcome: 'success' | 'failure' | 'cancelled',
+    extra: { copied?: boolean; error_kind?: 'auth_required' | 'conflict' | 'other'; hook_id?: typeof publishHookId; entry_id?: string; accountState?: AccountSummary['state'] } = {}) => {
+    const { accountState: explicitAccountState, ...rest } = extra;
+    send('web_publish_result', {
+      publish_target: targetKind,
+      action,
+      outcome,
+      publish_attempt_id: newTrackingId(),
+      ...publishAccountAttribution(explicitAccountState ?? accountStateRef.current),
+      ...rest,
+    });
+  }, [targetKind]);
   const [loading, setLoading] = useState(false);
   const [activeOp, setActiveOp] = useState<ActiveOp>(null);
   const [authBusy, setAuthBusy] = useState(false);
@@ -371,9 +392,13 @@ export function WebPublishPopover({
     try {
       const payload = action === 'login' && entryId ? { hookId: publishHookId, entryId } : {};
       const next = await gatewayRequest<AccountSummary>(`settings/account/${action}`, 'POST', payload);
-      // The sign-in itself is reported by the connector (account_sign_in_result); this records that it started from sharing.
-      reportPublish('sign_in', action === 'cancel' ? 'cancelled' : 'success', entryId ? { hook_id: publishHookId, entry_id: entryId } : {});
+      accountStateRef.current = next.state;
       setAccount(next);
+      // The sign-in itself is reported by the connector (account_sign_in_result); this records that it started from sharing.
+      reportPublish('sign_in', action === 'cancel' ? 'cancelled' : 'success', {
+        accountState: next.state,
+        ...(entryId ? { hook_id: publishHookId, entry_id: entryId } : {}),
+      });
       notifyProvidersChanged();
       window.dispatchEvent(new Event('motion:account-changed'));
       if (action === 'login' && next.state === 'signed-in' && deployAfterSignInTargetRef.current === targetAtSignIn) {
@@ -390,7 +415,7 @@ export function WebPublishPopover({
   };
 
   const accountResolved = account !== null || status !== null;
-  const accountState = account?.state ?? status?.accountState ?? (status?.accountSignedIn ? 'signed-in' : 'signed-out');
+  const accountState = resolvedAccountState ?? 'signed-out';
   const signedIn = accountState === 'signed-in';
   const authorizing = accountState === 'authorizing';
   const signInGateReportedRef = useRef(false);

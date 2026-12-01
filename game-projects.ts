@@ -30,9 +30,211 @@ import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { isGameCatalogListId } from './shared/game-tools.ts';
 import { lookupCommunityShowcaseDetail } from './shared/community-games.ts';
+import {
+  emptyExternalPlayableCatalog,
+  isAllowedExternalCoverUrl,
+  isSafeExternalUrl,
+  parseExternalPlayableCatalog,
+  type ExternalPlayableCatalog,
+  type ExternalPlayableProvider,
+} from './shared/external-playable-feed.ts';
 
 const templatesRoot = fileURLToPath(new URL('./templates/games/', import.meta.url));
 const kitsRoot = fileURLToPath(new URL('./templates/game-kits/', import.meta.url));
+const externalPlayableFeedPath = fileURLToPath(new URL('./shared/external-playable-games.json', import.meta.url));
+const EXTERNAL_FEED_REMOTE_TTL_MS = 5 * 60 * 1000;
+const EXTERNAL_FEED_LOCAL_TTL_MS = 30 * 1000;
+// A remote feed that just failed keeps the verified local snapshot in charge for a short window, so
+// feed and cover requests never re-wait on the 5 s fetch timeout while the remote stays down.
+const EXTERNAL_FEED_REMOTE_FAILURE_TTL_MS = 60 * 1000;
+const EXTERNAL_FEED_MAX_BYTES = 1024 * 1024;
+const EXTERNAL_COVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const EXTERNAL_COVER_MAX_ENTRIES = 64;
+const EXTERNAL_COVER_MAX_BYTES = 512 * 1024;
+const EXTERNAL_COVER_ALLOWED_MIMES = new Set(['image/webp', 'image/avif', 'image/png', 'image/jpeg', 'image/gif']);
+let cachedRemoteExternalFeed: { url: string; expiresAt: number; catalog: ExternalPlayableCatalog } | null = null;
+let cachedRemoteFeedFailure: { url: string; expiresAt: number } | null = null;
+let cachedLocalExternalFeed: { expiresAt: number; catalog: ExternalPlayableCatalog } | null = null;
+let inflightExternalFeedLoad: { key: string; promise: Promise<ExternalPlayableCatalog> } | null = null;
+const externalCoverCache = new Map<string, { data: Buffer; contentType: string; expiresAt: number }>();
+const externalCoverInflight = new Map<string, Promise<{ data: Buffer; contentType: string } | null>>();
+let externalCoverWarmStartedFor = '';
+
+async function readBoundedResponseBody(response: Response, maxBytes: number): Promise<Buffer | null> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return total > 0 ? Buffer.concat(chunks, total) : null;
+}
+
+async function fetchExternalCoverByUrl(
+  id: string,
+  provider: ExternalPlayableProvider,
+  coverUrl: string,
+): Promise<{ data: Buffer; contentType: string } | null> {
+  if (!isAllowedExternalCoverUrl(coverUrl, provider)) return null;
+  const cacheKey = `${id}\0${coverUrl}`;
+  const now = Date.now();
+  const cached = externalCoverCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) return { data: cached.data, contentType: cached.contentType };
+  const inflight = externalCoverInflight.get(cacheKey);
+  if (inflight) return inflight;
+
+  const task = (async () => {
+    try {
+      const response = await fetch(coverUrl, {
+        headers: { Accept: 'image/webp,image/avif,image/png,image/jpeg,image/gif' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) return null;
+      const contentType = (response.headers.get('content-type')?.split(';')[0]?.trim() || '').toLowerCase();
+      if (!EXTERNAL_COVER_ALLOWED_MIMES.has(contentType)) {
+        await response.body?.cancel().catch(() => {});
+        return null;
+      }
+      const data = await readBoundedResponseBody(response, EXTERNAL_COVER_MAX_BYTES);
+      if (!data) return null;
+      externalCoverCache.delete(cacheKey);
+      if (externalCoverCache.size >= EXTERNAL_COVER_MAX_ENTRIES) {
+        const oldestKey = externalCoverCache.keys().next().value;
+        if (oldestKey) externalCoverCache.delete(oldestKey);
+      }
+      externalCoverCache.set(cacheKey, { data, contentType, expiresAt: Date.now() + EXTERNAL_COVER_CACHE_TTL_MS });
+      return { data, contentType };
+    } catch {
+      return null;
+    } finally {
+      externalCoverInflight.delete(cacheKey);
+    }
+  })();
+
+  externalCoverInflight.set(cacheKey, task);
+  return task;
+}
+
+/**
+ * Lazily pre-warm the top verified external game covers with low concurrency (3 at a time)
+ * so slow overseas image CDNs never throttle the browser into rendering empty black thumbnails.
+ */
+function prewarmExternalCovers(catalog: ExternalPlayableCatalog): void {
+  if (!catalog.games.length || externalCoverWarmStartedFor === catalog.generatedAt) return;
+  if (process.argv.some(arg => arg.endsWith('.test.ts') || arg === '--test')) return;
+  externalCoverWarmStartedFor = catalog.generatedAt;
+  const targets = catalog.games
+    .slice(0, 12)
+    .filter(item => isAllowedExternalCoverUrl(item.coverUrl, item.provider));
+  let idx = 0;
+  const worker = async () => {
+    while (idx < targets.length) {
+      const item = targets[idx++];
+      if (item.coverUrl) await fetchExternalCoverByUrl(item.id, item.provider, item.coverUrl);
+    }
+  };
+  void Promise.all(Array.from({ length: 3 }, () => worker())).catch(() => {});
+}
+
+/**
+ * Load a single allowlisted external game cover by verified feed ID (zero SSRF / SVG XSS surface).
+ */
+export async function loadExternalPlayableCover(id: string): Promise<{ data: Buffer; contentType: string } | null> {
+  const catalog = await loadExternalPlayableFeed();
+  const entry = catalog.games.find(item => item.id === id);
+  if (!entry || !isAllowedExternalCoverUrl(entry.coverUrl, entry.provider)) return null;
+  return fetchExternalCoverByUrl(entry.id, entry.provider, entry.coverUrl);
+}
+
+/**
+ * Load the standalone external playable H5 feed (never mixed into `templates.game` source archives).
+ * Prefers `OPENGAME_EXTERNAL_FEED_URL` (HTTPS only, no redirects, bounded body, 5-minute TTL cache),
+ * deduplicates concurrent loads, and falls back cleanly to `shared/external-playable-games.json`.
+ * A failed remote attempt is negatively cached for a minute so the fallback stays instant.
+ */
+export async function loadExternalPlayableFeed(): Promise<ExternalPlayableCatalog> {
+  const remoteUrl = process.env.OPENGAME_EXTERNAL_FEED_URL?.trim() || '';
+  const validRemoteUrl = isSafeExternalUrl(remoteUrl) ? remoteUrl : '';
+  const now = Date.now();
+  if (validRemoteUrl && cachedRemoteExternalFeed && cachedRemoteExternalFeed.url === validRemoteUrl && cachedRemoteExternalFeed.expiresAt > now) {
+    return cachedRemoteExternalFeed.catalog;
+  }
+  // Stay on the local snapshot while the remote URL is inside its negative-cache window.
+  const remoteCoolingDown = Boolean(
+    validRemoteUrl
+    && cachedRemoteFeedFailure
+    && cachedRemoteFeedFailure.url === validRemoteUrl
+    && cachedRemoteFeedFailure.expiresAt > now,
+  );
+  if (!validRemoteUrl || remoteCoolingDown) {
+    if (cachedLocalExternalFeed && cachedLocalExternalFeed.expiresAt > now) {
+      return cachedLocalExternalFeed.catalog;
+    }
+  }
+  const loadKey = validRemoteUrl && !remoteCoolingDown ? validRemoteUrl : '__local__';
+  if (inflightExternalFeedLoad && inflightExternalFeedLoad.key === loadKey) {
+    return inflightExternalFeedLoad.promise;
+  }
+
+  const promise = (async () => {
+    if (validRemoteUrl && !remoteCoolingDown) {
+      try {
+        const response = await fetch(validRemoteUrl, {
+          headers: { Accept: 'application/json' },
+          redirect: 'error',
+          signal: AbortSignal.timeout(5000),
+        });
+        if (response.ok) {
+          const rawBody = await readBoundedResponseBody(response, EXTERNAL_FEED_MAX_BYTES);
+          const parsed = rawBody ? parseExternalPlayableCatalog(JSON.parse(rawBody.toString('utf8'))) : null;
+          if (parsed) {
+            cachedRemoteExternalFeed = { url: validRemoteUrl, expiresAt: Date.now() + EXTERNAL_FEED_REMOTE_TTL_MS, catalog: parsed };
+            cachedRemoteFeedFailure = null;
+            return parsed;
+          }
+        }
+      } catch {
+        /* Fall back to local verified snapshot when remote feed is unreachable. */
+      }
+      cachedRemoteFeedFailure = { url: validRemoteUrl, expiresAt: Date.now() + EXTERNAL_FEED_REMOTE_FAILURE_TTL_MS };
+    }
+    if (cachedLocalExternalFeed && cachedLocalExternalFeed.expiresAt > Date.now()) {
+      return cachedLocalExternalFeed.catalog;
+    }
+    try {
+      const raw = await readFile(externalPlayableFeedPath, 'utf8');
+      const parsed = parseExternalPlayableCatalog(JSON.parse(raw)) ?? emptyExternalPlayableCatalog();
+      cachedLocalExternalFeed = { expiresAt: Date.now() + EXTERNAL_FEED_LOCAL_TTL_MS, catalog: parsed };
+      return parsed;
+    } catch {
+      return emptyExternalPlayableCatalog();
+    }
+  })().finally(() => {
+    if (inflightExternalFeedLoad?.promise === promise) inflightExternalFeedLoad = null;
+  });
+
+  inflightExternalFeedLoad = { key: loadKey, promise };
+  return promise;
+}
 const LIMIT = 8 * 1024 * 1024;
 const gameCdnHosts = ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com'];
 const gameCdnOrigins = gameCdnHosts.map(host => `https://${host}`).join(' ');
@@ -1149,10 +1351,13 @@ export class GameProjects {
   runtimeRoot: string = pluginRoot;
   private pending: Promise<unknown> = Promise.resolve();
   private readonly hosted: HostedGameTemplates;
+  private readonly fallbackHosted?: HostedGameTemplates;
   private readonly prismEnvironment?: string;
   private prismRefresh?: Promise<string>;
   private prismIssues: GameCatalogIssue[] = [];
   private prismRefreshAt = 0;
+  private prismFailureCount = 0;
+  private prismFallbackActive = false;
   private readonly prewarmQueue: string[] = [];
   private readonly prewarmQueued = new Set<string>();
   private readonly prewarmActive = new Set<string>();
@@ -1161,8 +1366,18 @@ export class GameProjects {
   constructor(workspace: string, templates = process.env.OPENGAME_PRISM_TEMPLATE_DIR || templatesRoot, kits = kitsRoot) {
     this.root = path.resolve(workspace, 'games'); this.templates = templates; this.kits = kits;
     this.prismEnvironment = templates === templatesRoot ? process.env.OPENGAME_PRISM_ENV : undefined;
+    const cacheDir = path.resolve(workspace, 'game-template-cache');
     const indexRoot = this.prismEnvironment ? path.join(this.root, '.prism', 'games') : templates;
-    this.hosted = new HostedGameTemplates(path.join(indexRoot, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'), { usePrismBundleIndex: !this.prismEnvironment });
+    this.hosted = new HostedGameTemplates(path.join(indexRoot, '..', 'game-downloads.json'), cacheDir, { usePrismBundleIndex: !this.prismEnvironment });
+    if (this.prismEnvironment) {
+      this.fallbackHosted = new HostedGameTemplates(path.join(templates, '..', 'game-downloads.json'), cacheDir, { usePrismBundleIndex: false });
+    }
+  }
+  private activeHosted(): HostedGameTemplates {
+    return this.prismFallbackActive && this.fallbackHosted ? this.fallbackHosted : this.hosted;
+  }
+  private static prismRetryBackoffMs(failures: number): number {
+    return Math.min(300_000, 15_000 * 2 ** Math.min(4, Math.max(0, failures - 1)));
   }
   private templateDirectory(): Promise<string> {
     if (!this.prismEnvironment) return Promise.resolve(this.templates);
@@ -1170,12 +1385,22 @@ export class GameProjects {
       this.prismRefreshAt = Infinity;
       this.prismRefresh = syncPrismGameTemplates(this.prismEnvironment, path.join(this.root, '.prism'))
         .then(release => {
-          this.prismRefreshAt = Date.now() + (release.issues.length ? 5_000 : 60_000);
+          if (release.issues.length) {
+            this.prismFailureCount += 1;
+            this.prismRefreshAt = Date.now() + GameProjects.prismRetryBackoffMs(this.prismFailureCount);
+          } else {
+            this.prismFailureCount = 0;
+            this.prismRefreshAt = Date.now() + 60_000;
+          }
           this.prismIssues = release.issues;
+          this.prismFallbackActive = false;
           return release.templates;
         }, error => {
-          this.prismRefreshAt = Date.now() + 5_000;
-          throw error;
+          this.prismFailureCount += 1;
+          this.prismRefreshAt = Date.now() + GameProjects.prismRetryBackoffMs(this.prismFailureCount);
+          this.prismIssues = [{ id: 'templates', message: (error as Error).message }];
+          this.prismFallbackActive = true;
+          return this.templates;
         });
     }
     return this.prismRefresh;
@@ -1205,13 +1430,13 @@ export class GameProjects {
         cached: true,
       };
     }
-    return this.hosted.getStatus(card.resolvedId);
+    return this.activeHosted().getStatus(card.resolvedId);
   }
   /** Abort and clear any active or failed bundle download so the next request starts fresh. */
   async resetLoad(id: string): Promise<boolean> {
     const card = await this.locateCard(id);
     if (card.source !== 'template') return false;
-    return this.hosted.resetDownload(card.resolvedId);
+    return this.activeHosted().resetDownload(card.resolvedId);
   }
   /** Queue a template id for bounded non-blocking background materialization. */
   prewarm(id: string): void {
@@ -1277,7 +1502,7 @@ export class GameProjects {
   }
   async locate(id: string, mineOnly = false) {
     const card = await this.locateCard(id, mineOnly);
-    return card.source === 'template' ? { ...card, dir: await this.hosted.directory(card.resolvedId, card.dir) } : card;
+    return card.source === 'template' ? { ...card, dir: await this.activeHosted().directory(card.resolvedId, card.dir) } : card;
   }
   async get(id: string): Promise<GameCard> {
     await this.ensureStorage();
@@ -1313,7 +1538,7 @@ export class GameProjects {
     games.sort(compareGameCatalogOrder);
     const catalog: GameCatalog = { games };
     if (issues.length) catalog.issues = issues;
-    if (this.prismEnvironment) catalog.templateSource = 'prism';
+    if (this.prismEnvironment && !this.prismFallbackActive) catalog.templateSource = 'prism';
     return catalog;
   }
   /** Run a project-creating step; a failure removes the partly written folder so it never becomes an orphan. */
@@ -1502,7 +1727,7 @@ export class GameProjects {
     let bundleError: string | undefined;
     if (card.source === 'template') {
       try {
-        dir = await this.hosted.directory(card.resolvedId, card.dir);
+        dir = await this.activeHosted().directory(card.resolvedId, card.dir);
       } catch (error) {
         // Keep read-only inspection working when a hosted template bundle cannot be downloaded right now.
         bundleReady = false;
@@ -1603,7 +1828,7 @@ server.listen(port, '127.0.0.1', () => {
       for (const item of files) {
         // WeChat publish progress belongs to this computer, not to the game source.
         if (isPublishRecord(item.path)) continue;
-        if (/^(?:game\.json$|(?:trailer|design|assets\/playtests|assets-raw)(?:\/|$))/i.test(item.path)) continue;
+        if (/^(?:game\.json$|(?:trailer|design|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$))/i.test(item.path)) continue;
         total += item.bytes;
         if (total > maxExportBytes) throw new GameError('Game export exceeds 64 MiB limit', 413);
         entries.push({ name: item.path, data: await readFile(await safeFile(dir, item.path)) });
@@ -2372,10 +2597,11 @@ server.listen(port, '127.0.0.1', () => {
   async staticFile(id: string, relative: string) {
     if (relative.toLowerCase() === 'game.json' || relative.toLowerCase()==='trailer/job.json' || isPublishRecord(relative)) throw new GameError('Private game metadata', 404);
     const card = await this.locateCard(id);
-    const cachedTemplateDir = card.source === 'template' ? this.hosted.cachedDirectory(card.dir) : undefined;
+    const hosted = this.activeHosted();
+    const cachedTemplateDir = card.source === 'template' ? hosted.cachedDirectory(card.dir) : undefined;
     const root = relative.startsWith('trailer/') ? await this.trailerStorage(card.resolvedId)
       : card.source === 'template' && relative === 'index.html'
-        ? await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir))
+        ? await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir))
         : cachedTemplateDir ?? card.dir;
     let file: string;
     try { file = await safeFile(root, relative); }
@@ -2389,16 +2615,16 @@ server.listen(port, '127.0.0.1', () => {
       if (root !== card.dir) {
         const cacheExists = await access(root).then(() => true, () => false);
         if (cacheExists) throw error;
-        this.hosted.invalidateCachedDirectory(card.dir);
+        hosted.invalidateCachedDirectory(card.dir);
       }
       file = await safeFile(
-        await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir)),
+        await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir)),
         relative,
       );
     }
     let data = await readFile(file);
     if (card.source === 'template' && root === card.dir && lfsPointer(data)) {
-      const directory = await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir));
+      const directory = await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir));
       data = await readFile(await safeFile(directory, relative));
       if (lfsPointer(data)) throw new GameError(`Missing Git LFS data for ${card.resolvedId}/${relative}`, 503);
     }
@@ -2555,6 +2781,24 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
   try {
     const service = gameProjectsFor(workspace, runtimeRoot), parts = url.pathname.slice(prefix.length).split('/').filter(Boolean).map(decodeURIComponent);
     if (!parts.length) { if (req.method === 'GET') return json(200, await service.catalog()); if (req.method === 'POST') return json(201,await createSinglePlayerGame(service, await input(req, LIMIT))); }
+    if (parts.length === 1 && parts[0] === 'external-feed' && req.method === 'GET') {
+      const feed = await loadExternalPlayableFeed();
+      prewarmExternalCovers(feed);
+      return json(200, feed);
+    }
+    if (parts.length === 2 && parts[0] === 'external-cover' && req.method === 'GET') {
+      const cover = await loadExternalPlayableCover(parts[1]);
+      if (!cover) return json(404, { error: 'External game cover unavailable' });
+      res.writeHead(200, {
+        'Content-Type': cover.contentType,
+        'Content-Length': cover.data.length,
+        'Cache-Control': 'public, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+      });
+      res.end(cover.data);
+      return true;
+    }
     const [id, action, ...rest] = parts;
     if (action === 'preview-url' && !rest.length && req.method === 'GET') {
       const localPreviewUrl = options.localPreviewUrl;

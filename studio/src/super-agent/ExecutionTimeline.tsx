@@ -20,6 +20,7 @@ import {
   type SuperAgentTurnFeedback,
   type SuperAgentTurnFeedbackAction,
   type SuperAgentTurnFeedbackRating,
+  SUPER_AGENT_TURN_TIMEOUT_MS,
 } from '../../../shared/super-agent';
 import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n, type Translate } from '../i18n/I18n';
@@ -2054,6 +2055,10 @@ export function ExecutionTimeline({
   onOpenInBrandKit,
   onApprove,
   onContinue,
+  agentRecovery,
+  onSignInAgent,
+  onSwitchAgent,
+  onRetryTurn,
   renderTurnFooter,
 }: {
   chat: SuperAgentChat;
@@ -2082,6 +2087,11 @@ export function ExecutionTimeline({
   onOpenInBrandKit?: (kitId?: string) => void;
   onApprove: (approvalId: string, accepted: boolean, alwaysAllow?: boolean) => void;
   onContinue?: () => void;
+  /** Recovery details for a turn that failed because the local Agent is not signed in (errorCode AUTH_ERROR). */
+  agentRecovery?: SuperAgentAuthRecovery;
+  onSignInAgent?: () => void;
+  onSwitchAgent?: (engineId: string) => void;
+  onRetryTurn?: () => void;
   renderTurnFooter?: (turnIndex: number, isLastTurn: boolean) => ReactNode;
 }) {
   const { t, locale } = useI18n();
@@ -2652,7 +2662,29 @@ export function ExecutionTimeline({
             : null
       )}
 
-      {chat.error && (() => {
+      {chat.error && chat.errorCode === 'AUTH_ERROR' && (
+        <AgentAuthErrorCard
+          recovery={agentRecovery ?? { agentLabel: engineLabel || chat.engine, alternatives: [] }}
+          rawError={chat.error}
+          disabled={continueDisabled || busy || sending}
+          switchDisabled={busy || sending}
+          onSignIn={onSignInAgent}
+          onSwitch={onSwitchAgent}
+          onRetry={onRetryTurn}
+          onCopyText={onCopyText}
+        />
+      )}
+
+      {chat.error && chat.errorCode === 'TIMEOUT' && chat.turnLimitReached && (
+        <TurnTimeoutCard
+          chat={chat}
+          rawError={chat.error}
+          disabled={continueDisabled || busy || sending}
+          onContinue={onContinue}
+        />
+      )}
+
+      {chat.error && chat.errorCode !== 'AUTH_ERROR' && !(chat.errorCode === 'TIMEOUT' && chat.turnLimitReached) && (() => {
         const formattedErr = formatConsumerChatError(chat.error, t);
         return (
           <div className="om-sa-error-card" role="alert">
@@ -2771,6 +2803,140 @@ function TurnActionCard({
     return <AccountHandoffCard card={card} handoffKey={handoffKey} onResume={onResume} onOpenSettings={onOpenSettings} />;
   }
   return <GateActionCard card={card} handoffKey={handoffKey} onTrigger={onTrigger} onResume={onResume} />;
+}
+
+export type SuperAgentAuthRecovery = {
+  agentLabel: string;
+  /** Terminal command that signs the Agent in, e.g. `codex login`. */
+  loginCommand?: string;
+  /** Agent-specific sign-in hint when it has no login command (e.g. "Run /login in the Agent"). */
+  loginHint?: string;
+  /** Other Agents on this machine that are installed and not signed out. */
+  alternatives: { id: string; label: string }[];
+};
+
+function AgentAuthErrorCard({
+  recovery,
+  rawError,
+  disabled,
+  switchDisabled,
+  onSignIn,
+  onSwitch,
+  onRetry,
+  onCopyText,
+}: {
+  recovery: SuperAgentAuthRecovery;
+  rawError: string;
+  disabled?: boolean;
+  switchDisabled?: boolean;
+  onSignIn?: () => void;
+  onSwitch?: (engineId: string) => void;
+  onRetry?: () => void;
+  onCopyText: (text: string) => void;
+}) {
+  const { t } = useI18n();
+  const agent = recovery.agentLabel;
+  const alternatives = recovery.alternatives.slice(0, 3);
+  return (
+    <div className="om-sa-error-card om-sa-recovery-card" role="alert" data-recovery="auth">
+      <span className="om-sa-error-icon" aria-hidden="true">
+        <RemixIcon name="lock-line" size={18} />
+      </span>
+      <div className="om-sa-error-copy">
+        <strong>{t('{agent} is not signed in', { agent })}</strong>
+        <p className="om-muted" title={rawError}>
+          {t('This turn stopped because {agent} on this computer is not signed in or its sign-in expired. Sign in and retry, or switch to another Agent that is ready.', { agent })}
+        </p>
+        {recovery.loginCommand ? (
+          <div className="om-sa-recovery-command">
+            <span className="om-muted">{t('Run in a terminal:')}</span>
+            <code>{recovery.loginCommand}</code>
+            <IconButton
+              variant="plain"
+              className="om-sa-recovery-copy"
+              aria-label={t('Copy command')}
+              title={t('Copy command')}
+              onClick={() => onCopyText(recovery.loginCommand!)}
+              icon={<RemixIcon name="file-copy-line" size={14} />}
+            />
+          </div>
+        ) : recovery.loginHint ? (
+          <p className="om-muted">{t(recovery.loginHint)}</p>
+        ) : null}
+        <div className="om-sa-recovery-actions">
+          {onSignIn && (
+            <Button variant="plain" className="om-sa-continue-btn" data-primary onClick={onSignIn}>
+              <RemixIcon name="terminal-box-line" size={14} />
+              <span>{t('Sign in to {agent}', { agent })}</span>
+            </Button>
+          )}
+          {onRetry && (
+            <Button variant="plain" className="om-sa-continue-btn" disabled={disabled} onClick={onRetry}>
+              <RemixIcon name="refresh-line" size={14} />
+              <span>{t('Retry')}</span>
+            </Button>
+          )}
+          {onSwitch && alternatives.map(item => (
+            <Button
+              key={item.id}
+              variant="plain"
+              className="om-sa-continue-btn"
+              data-switch-engine={item.id}
+              disabled={switchDisabled}
+              onClick={() => onSwitch(item.id)}
+            >
+              <RemixIcon name="repeat-line" size={14} />
+              <span>{t('Use {agent} instead', { agent: item.label })}</span>
+            </Button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TurnTimeoutCard({
+  chat,
+  rawError,
+  disabled,
+  onContinue,
+}: {
+  chat: SuperAgentChat;
+  rawError: string;
+  disabled?: boolean;
+  onContinue?: () => void;
+}) {
+  const { t } = useI18n();
+  const minutes = Math.round(SUPER_AGENT_TURN_TIMEOUT_MS / 60_000);
+  const lastUserId = [...chat.messages].reverse().find(message => message.role === 'user')?.id;
+  const changedCount = lastUserId ? chat.turnChangedFiles?.[lastUserId]?.length ?? 0 : 0;
+  return (
+    <div className="om-sa-error-card om-sa-recovery-card" role="alert" data-recovery="timeout">
+      <span className="om-sa-error-icon" aria-hidden="true">
+        <RemixIcon name="time-line" size={18} />
+      </span>
+      <div className="om-sa-error-copy">
+        <strong>{t('This turn reached the {minutes}-minute limit', { minutes })}</strong>
+        <p className="om-muted" title={rawError}>
+          {changedCount > 0
+            ? t('Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.', { count: changedCount })
+            : t('Work so far is saved. Continue picks up in the same session instead of starting over.')}
+        </p>
+      </div>
+      {onContinue && (
+        <Button
+          variant="plain"
+          className="om-sa-continue-btn"
+          data-primary
+          disabled={disabled}
+          onClick={onContinue}
+        >
+          <RemixIcon name="play-fill" size={14} />
+          <span>{t('Continue')}</span>
+        </Button>
+      )}
+    </div>
+  );
 }
 
 function GateActionCard({

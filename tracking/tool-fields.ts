@@ -157,6 +157,9 @@ export const superAgentErrorDetails = [
   'cli_launch_failed',
   'thread_lock_conflict',
   'runtime_unavailable',
+  'quota_exhausted',
+  'upstream_server_error',
+  'model_context_limit',
   'unknown',
 ] as const;
 export type SuperAgentErrorDetail = typeof superAgentErrorDetails[number];
@@ -631,18 +634,57 @@ const superAgentClosedModelStream = /stream_closed|stream ended before message_s
 const superAgentIncompatibleCli = /flags? provided but not defined|(?:unknown|unrecognized|unsupported) (?:flag|option)|requires git-bash|needs a cli version that supports/;
 const superAgentSpawnError = /spawn (?:einval|eacces|enoent|eperm|enoexec|enametoolong|unknown)\b|could not start agent process|unsupported cli shim|not a standard npm\/pnpm wrapper/;
 
+const superAgentQuotaExhausted = /usage limit|credit balance|insufficient_quota|insufficient (?:balance|credits?|funds)|out of credits|quota exceeded|exceeded your (?:current )?quota|\b402\b|payment required/;
+const superAgentContextLimit = /context length|context_length|context window|prompt is too long|max_tokens|turn limit|maximum context/;
+// 5xx other than 502/503/504, which stay network/proxy failures.
+const superAgentUpstreamServerError = /(?:api error|status(?: code)?|http(?: status)?)[ :]+5(?:0[015-9]|[1-9][0-9])\b|internal server error/;
+
+/** Structured process / protocol facts attached by Agent adapters (never derived from free text). */
+function superAgentErrorProp(reported: Error | undefined, key: 'exitCode' | 'exitSignal' | 'rpcCode'): unknown {
+  for (const item of [reported, reported?.cause]) {
+    if (item && typeof item === 'object' && key in item) return (item as Record<string, unknown>)[key];
+  }
+  return undefined;
+}
+
 function superAgentErrorFields(error: unknown) {
   const reported = error instanceof Error ? error : undefined;
   const source = reported?.cause instanceof Error ? reported.cause : reported;
   const rawCode = source && 'code' in source && typeof source.code === 'string' ? source.code : '';
   const status = source && 'status' in source && typeof source.status === 'number' ? source.status : undefined;
   const message = reported?.message ?? (typeof error === 'string' ? error : '');
-  return { rawCode: rawCode.toUpperCase(), text: message.toLowerCase(), status };
+  const exitCodeRaw = superAgentErrorProp(reported, 'exitCode');
+  const exitSignalRaw = superAgentErrorProp(reported, 'exitSignal');
+  const rpcCodeRaw = superAgentErrorProp(reported, 'rpcCode');
+  const exitCode = Number.isSafeInteger(exitCodeRaw) && exitCodeRaw !== 0 ? exitCodeRaw as number : undefined;
+  const exitSignal = typeof exitSignalRaw === 'string' && /^SIG[A-Z0-9]{1,12}$/.test(exitSignalRaw) ? exitSignalRaw : undefined;
+  const rpcCode = Number.isSafeInteger(rpcCodeRaw) ? rpcCodeRaw as number : undefined;
+  return { rawCode: rawCode.toUpperCase(), text: message.toLowerCase(), status, exitCode, exitSignal, rpcCode };
+}
+
+/**
+ * A bounded, privacy-safe fingerprint of a Super Agent failure built only from structured codes:
+ * JSON-RPC error code, HTTP status, errno code or process exit code/signal. Never contains message text,
+ * prompts, paths or secrets. Returns undefined when the failure carries none of these facts.
+ */
+export function superAgentErrorSignature(error: unknown): string | undefined {
+  const { rawCode, status, text, exitCode, exitSignal, rpcCode } = superAgentErrorFields(error);
+  if (rpcCode !== undefined && rpcCode >= -99_999 && rpcCode <= 99_999) return `rpc_${rpcCode}`;
+  const httpStatus = status !== undefined && status >= 400 && status <= 599
+    ? status
+    : Number(/(?:api error|status(?: code)?|http(?: status)?|error)[ :]+([45][0-9]{2})\b/.exec(text)?.[1] ?? NaN);
+  if (Number.isInteger(httpStatus) && httpStatus >= 400 && httpStatus <= 599) return `http_${httpStatus}`;
+  if (/^E[A-Z0-9_]{2,30}$/.test(rawCode)) return `errno_${rawCode}`;
+  if (exitCode !== undefined && exitCode >= -2_147_483_648 && exitCode <= 4_294_967_295) return `exit_${exitCode}`;
+  if (exitSignal) return `signal_${exitSignal}`;
+  return undefined;
 }
 
 export function superAgentError(error: unknown, cancelled = false): SuperAgentErrorCode {
   if (cancelled) return 'ABORTED';
-  const { rawCode, status, text } = superAgentErrorFields(error);
+  const { rawCode, status, text, exitCode, exitSignal, rpcCode } = superAgentErrorFields(error);
+  // JSON-RPC -32000 is a generic implementation-defined server error (agents use it for auth, missing sessions and
+  // more), so it is reported only through error_signature and never decides the category on its own.
   if (text.includes('abort') || text.includes('cancel') || text.includes('conversation stopped')) return 'ABORTED';
   if (text.includes('restart') || text.includes('interrupted')) return 'INTERRUPTED';
   if (text.includes('timeout') || text.includes('timed out') || rawCode === 'ETIMEDOUT') return 'TIMEOUT';
@@ -652,6 +694,8 @@ export function superAgentError(error: unknown, cancelled = false): SuperAgentEr
   if (/^(?:EINVAL|EACCES|EPERM|ENOEXEC|ENAMETOOLONG)$/.test(rawCode) || superAgentSpawnError.test(text) || superAgentIncompatibleCli.test(text)) return 'SPAWN_FAILED';
   if (superAgentMalformedResponse.test(text) || (rawCode === 'MALFORMED_RESPONSE' || rawCode === 'INVALID_TOOL_ARGUMENTS') || text.includes('model not found')) return 'MODEL_ERROR';
   if (superAgentClosedModelStream.test(text) || rawCode === 'STREAM_CLOSED' || text.includes('workspace routing discovery') || rawCode === 'NETWORK_ERROR') return 'NETWORK_ERROR';
+  // Standard JSON-RPC faults (parse error, invalid request, method not found, invalid params); -32603 stays unclassified.
+  if (rpcCode !== undefined && rpcCode >= -32_700 && rpcCode <= -32_600 && rpcCode !== -32_603) return 'PROTOCOL_ERROR';
   if (
     rawCode === 'ENOENT'
     || text.includes('bwrap:') || text.includes('bad interpreter')
@@ -668,9 +712,10 @@ export function superAgentError(error: unknown, cancelled = false): SuperAgentEr
   ) return 'NETWORK_ERROR';
   if (
     text.includes('invalid model') || text.includes('unsupported model') || text.includes('rejected the selected model')
-    || text.includes('context length') || text.includes('context_length') || text.includes('max_tokens')
-    || text.includes('turn limit') || text.includes('overloaded') || text.includes('invalid_request_error')
+    || superAgentContextLimit.test(text)
+    || text.includes('overloaded') || text.includes('invalid_request_error')
   ) return 'MODEL_ERROR';
+  if (superAgentUpstreamServerError.test(text)) return 'NETWORK_ERROR';
   if (
     text.includes('invalid agent protocol') || text.includes('did not return a sessionid')
     || text.includes('json-rpc') || text.includes('parse error') || text.includes('stream output exceeded limit')
@@ -678,6 +723,8 @@ export function superAgentError(error: unknown, cancelled = false): SuperAgentEr
   if (
     text.includes('exited with') || text.includes('exited (') || text.includes('exited unexpectedly')
     || text.includes('terminated unexpectedly') || text.includes('agent connection closed')
+    // Adapters replace the "exited" wording with the CLI's own stderr; the structured exit facts still identify it.
+    || exitCode !== undefined || exitSignal !== undefined
   ) return 'PROCESS_EXITED';
   return 'TURN_FAILED';
 }
@@ -722,8 +769,18 @@ export function superAgentErrorAttribution(error: unknown, cancelled = false): S
   if (text.includes('high demand') || text.includes('overloaded')) {
     return { error_code, error_domain: 'external_upstream', error_detail: 'upstream_overloaded' };
   }
+  if ((error_code === 'RATE_LIMITED' || error_code === 'TURN_FAILED' || error_code === 'PROCESS_EXITED') && superAgentQuotaExhausted.test(text)) {
+    // The user's own Agent account ran out of plan usage or credits. error_code stays as classified (billing keeps TURN_FAILED).
+    return { error_code, error_domain: 'user_env', error_detail: 'quota_exhausted' };
+  }
   if (error_code === 'RATE_LIMITED') {
     return { error_code, error_domain: 'external_upstream', error_detail: 'rate_limited' };
+  }
+  if (error_code === 'MODEL_ERROR' && superAgentContextLimit.test(text)) {
+    return { error_code, error_domain: 'client', error_detail: 'model_context_limit' };
+  }
+  if (error_code === 'NETWORK_ERROR' && superAgentUpstreamServerError.test(text)) {
+    return { error_code, error_domain: 'external_upstream', error_detail: 'upstream_server_error' };
   }
   if (text.includes('already has an active writer')) {
     return { error_code, error_domain: 'client', error_detail: 'thread_lock_conflict' };
