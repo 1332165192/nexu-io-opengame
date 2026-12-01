@@ -683,8 +683,8 @@ export function superAgentErrorSignature(error: unknown): string | undefined {
 export function superAgentError(error: unknown, cancelled = false): SuperAgentErrorCode {
   if (cancelled) return 'ABORTED';
   const { rawCode, status, text, exitCode, exitSignal, rpcCode } = superAgentErrorFields(error);
-  // ACP reserves JSON-RPC -32000 for "authentication required".
-  if (rpcCode === -32000) return 'AUTH_ERROR';
+  // JSON-RPC -32000 is a generic implementation-defined server error (agents use it for auth, missing sessions and
+  // more), so it is reported only through error_signature and never decides the category on its own.
   if (text.includes('abort') || text.includes('cancel') || text.includes('conversation stopped')) return 'ABORTED';
   if (text.includes('restart') || text.includes('interrupted')) return 'INTERRUPTED';
   if (text.includes('timeout') || text.includes('timed out') || rawCode === 'ETIMEDOUT') return 'TIMEOUT';

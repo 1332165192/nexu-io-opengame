@@ -1077,8 +1077,10 @@ test('super_agent_turn_result classifies granular failure codes and rejects arbi
   assert.equal(superAgentErrorSignature(Object.assign(new Error('fatal'), { exitSignal: 'SIGKILL' })), 'signal_SIGKILL');
   // Text evidence still wins over the exit fact (an auth failure that also exits stays AUTH_ERROR).
   assert.equal(superAgentError(Object.assign(new Error('Invalid API key · Please run /login'), { exitCode: 1 })), 'AUTH_ERROR');
-  // ACP JSON-RPC codes: -32000 is "authentication required"; -32601/-32602 are protocol faults; -32603 stays unclassified.
-  assert.equal(superAgentError(Object.assign(new Error('Something went wrong'), { rpcCode: -32000 })), 'AUTH_ERROR');
+  // JSON-RPC codes: -32601/-32602 are protocol faults; generic -32000 and -32603 never decide the category alone.
+  assert.equal(superAgentError(Object.assign(new Error('Session not found'), { rpcCode: -32000 })), 'RUNTIME_UNAVAILABLE');
+  assert.equal(superAgentError(Object.assign(new Error('Something went wrong'), { rpcCode: -32000 })), 'TURN_FAILED');
+  assert.equal(superAgentErrorSignature(Object.assign(new Error('Something went wrong'), { rpcCode: -32000 })), 'rpc_-32000');
   assert.equal(superAgentError(Object.assign(new Error('Method not found'), { rpcCode: -32601 })), 'PROTOCOL_ERROR');
   assert.equal(superAgentError(Object.assign(new Error('Internal error'), { rpcCode: -32603 })), 'TURN_FAILED');
   assert.equal(superAgentErrorSignature(Object.assign(new Error('Internal error'), { rpcCode: -32603 })), 'rpc_-32603');
