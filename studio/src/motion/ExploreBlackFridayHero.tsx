@@ -11,7 +11,8 @@ import {
   type MutableRefObject,
   type PointerEvent,
 } from 'react';
-import { useI18n } from '../i18n/I18n';
+import { currentProductId, type ProductId } from '../../../shared/product-identity';
+import { useI18n, type Translate } from '../i18n/I18n';
 import styles from './ExploreBlackFridayHero.module.css';
 import { MODEL_LOGO_ASSETS, type ModelLogoAsset } from './exploreModelLogos';
 import { BLACK_FRIDAY_CORRIDOR_ARTWORKS } from './blackFridayCorridorArtworks';
@@ -41,6 +42,40 @@ const AUTO_COLLAPSE_DELAY_MS = 3200; // hold full-screen opening briefly, then g
 // Model names stay identical across locales; keep each one on a single line inside the widely tracked hero copy
 const HERO_MODEL_NAMES = ['DeepSeek V4.1 Flash', 'GPT Image 2.0', 'Nano Banana 2', 'Seedream 5.5'] as const;
 const HERO_MODEL_NAME_PATTERN = new RegExp(`(${HERO_MODEL_NAMES.map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`);
+
+/**
+ * OpenGame and OpenMotion share this hero. OpenGame frames the unlimited models as game-making tools
+ * (art for characters, scenes and props; DeepSeek V4.1 Flash for game code); OpenMotion keeps the
+ * model-led copy. Eligibility stays in the meta line for both: Go Pro / Go Max only, images need annual.
+ */
+export function resolveExploreHeroCopy(t: Translate, productId: ProductId = currentProductId()) {
+  const shared = {
+    sectionLabel: t('Black Friday flagship image 7 days unlimited hero'),
+    campaign: 'Black Friday',
+    serifLead: '7 Days',
+    serifItalic: 'Unlimited',
+    offerNote: t('Up to 50% off annual'),
+    primaryCta: t('Claim 50% Off'),
+    scrollHintAria: t('Collapse hero to explore'),
+  };
+  if (productId === 'opengame') {
+    return {
+      ...shared,
+      cnHeadline: t('Unlimited game art: characters, scenes & props'),
+      modalities: [
+        t('Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5'),
+        t('Unlimited DeepSeek V4.1 Flash to code your game'),
+      ] as readonly string[],
+      // Eligibility joins the discount line so the two benefit lines never wrap into a dangling separator
+      offerNote: `${t('Go Pro & Go Max only · images need annual')} · ${shared.offerNote}`,
+    };
+  }
+  return {
+    ...shared,
+    cnHeadline: t('Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5'),
+    modalities: [t('Unlimited DeepSeek V4.1 Flash'), t('Go Pro & Go Max only · images need annual')] as readonly string[],
+  };
+}
 
 function keepModelNamesTogether(text: string) {
   return text.split(HERO_MODEL_NAME_PATTERN).map((part, idx) =>
@@ -868,17 +903,7 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
   };
 
-  const copy = {
-    sectionLabel: t('Black Friday flagship image 7 days unlimited hero'),
-    campaign: 'Black Friday',
-    serifLead: '7 Days',
-    serifItalic: 'Unlimited',
-    cnHeadline: t('Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5'),
-    modalities: [t('Unlimited DeepSeek V4.1 Flash'), t('Go Pro & Go Max only · images need annual')] as const,
-    offerNote: t('Up to 50% off annual'),
-    primaryCta: t('Claim 50% Off'),
-    scrollHintAria: t('Collapse hero to explore'),
-  };
+  const copy = resolveExploreHeroCopy(t);
 
   const collapsedEditorialScale = collapsedHeight !== null
     ? Math.min(0.96, Math.max(0.78, (collapsedHeight - 36) / 480))
