@@ -1,5 +1,5 @@
 /**
- * Cloud bridge for OpenGame conversations, games and Agent runtime directories (OPEND-5989).
+ * Cloud bridge for conversations, games and Agent runtime directories (OPEND-5989).
  *
  * The cloud API (`src/entrypoints/api.ts`) authenticates the browser, then hands the raw Node
  * request and response to this module. The bridge runs the same `server.ts` handler the desktop
@@ -20,24 +20,24 @@ type ServerModule = typeof import('../server.ts');
 type WorkspaceModule = typeof import('../workspace.ts');
 type SuperAgentModule = typeof import('./super-agent.ts');
 
-export type OpenGameBridgeOptions = {
+export type CloudBridgeOptions = {
   /** Root of the persistent data disk; each workspace gets `<dataDir>/ws/<workspaceId>`. */
   dataDir: string;
   /** Public origin of the cloud app (`APP_PUBLIC_ORIGIN`). */
   publicOrigin: string;
 };
 
-export type OpenGameBridge = {
+export type CloudBridge = {
   /** Runs one request through `server.ts` for the given local workspace id. */
-  handleOpenGame(req: IncomingMessage, res: ServerResponse, workspaceId: string): Promise<void>;
+  handleRequest(req: IncomingMessage, res: ServerResponse, workspaceId: string): Promise<void>;
   /** Stops running conversations and ends open event streams before the HTTP server closes. */
-  closeOpenGame(): Promise<void>;
+  close(): Promise<void>;
 };
 
-export class OpenGameConfigError extends Error {
+export class CloudBridgeConfigError extends Error {
   constructor(message: string) {
-    super(`OpenGame cloud bridge: ${message}`);
-    this.name = 'OpenGameConfigError';
+    super(`cloud bridge: ${message}`);
+    this.name = 'CloudBridgeConfigError';
   }
 }
 
@@ -45,48 +45,43 @@ const WORKSPACE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
  * Validates the configuration and sets the environment `server.ts` reads.
- * Throws `OpenGameConfigError` instead of serving with a configuration that would misbehave.
+ * Throws `CloudBridgeConfigError` instead of serving with a configuration that would misbehave.
  */
 export function prepareCloudEnvironment(
-  options: OpenGameBridgeOptions,
+  options: CloudBridgeOptions,
   env: NodeJS.ProcessEnv = process.env,
 ): { dataDir: string; publicOrigin: URL } {
   const dataDir = options.dataDir.trim();
-  if (!dataDir) throw new OpenGameConfigError('MOTION_DATA_DIR is required');
-
-  const mode = env.MOTION_DEPLOYMENT_MODE?.trim();
-  if (mode && mode.toLowerCase() !== 'cloud') {
-    throw new OpenGameConfigError(`MOTION_DEPLOYMENT_MODE must be "cloud", got "${mode}"`);
-  }
+  if (!dataDir) throw new CloudBridgeConfigError('WORKSPACE_DATA_DIR is required');
 
   let publicOrigin: URL;
   try {
     publicOrigin = new URL(options.publicOrigin);
   } catch {
-    throw new OpenGameConfigError(`APP_PUBLIC_ORIGIN is not a valid URL: "${options.publicOrigin}"`);
+    throw new CloudBridgeConfigError(`APP_PUBLIC_ORIGIN is not a valid URL: "${options.publicOrigin}"`);
   }
 
+  // The names below are the environment variables `server.ts` already reads. They are always
+  // derived from the cloud configuration here, so operators never set them on the cloud app.
   env.MOTION_DEPLOYMENT_MODE = 'cloud';
-  // APP_PUBLIC_ORIGIN is the only public origin setting of the cloud app; `server.ts` reads the
-  // same value under its own name, so it is always derived here and never configured separately.
   env.MOTION_PUBLIC_ORIGIN = publicOrigin.origin;
   env.MOTION_DATA_DIR = path.resolve(dataDir);
   // The shared editor is a desktop feature; on macOS it would otherwise start with the server code.
-  env.MOTION_SHARED_EDITOR ??= '0';
+  env.MOTION_SHARED_EDITOR = '0';
   return { dataDir: path.resolve(dataDir), publicOrigin };
 }
 
 /** Prepares the environment, checks the data disk and loads `server.ts`. */
-export async function createOpenGameBridge(
-  options: OpenGameBridgeOptions,
+export async function createCloudBridge(
+  options: CloudBridgeOptions,
   env: NodeJS.ProcessEnv = process.env,
-): Promise<OpenGameBridge> {
+): Promise<CloudBridge> {
   const { dataDir, publicOrigin } = prepareCloudEnvironment(options, env);
   try {
     await mkdir(path.join(dataDir, 'ws'), { recursive: true });
     await access(path.join(dataDir, 'ws'), constants.R_OK | constants.W_OK);
   } catch (error) {
-    throw new OpenGameConfigError(
+    throw new CloudBridgeConfigError(
       `data directory "${dataDir}" is not writable (${(error as NodeJS.ErrnoException).code ?? String(error)})`,
     );
   }
@@ -98,7 +93,7 @@ export async function createOpenGameBridge(
     import('./agent-runtimes.ts'),
   ]);
   if (runtimes.isLocalDirectEnabled(env)) {
-    throw new OpenGameConfigError('local Agent CLIs are still enabled after setting the cloud deployment mode');
+    throw new CloudBridgeConfigError('local Agent CLIs are still enabled after setting the cloud deployment mode');
   }
 
   // Conversation services are cached per store object, so each workspace keeps one store for
@@ -120,9 +115,9 @@ export async function createOpenGameBridge(
   let closing = false;
 
   return {
-    async handleOpenGame(req, res, workspaceId) {
+    async handleRequest(req, res, workspaceId) {
       if (closing) {
-        res.writeHead(503, { 'Content-Type': 'application/json' }).end('{"code":"OPENGAME_SHUTTING_DOWN"}');
+        res.writeHead(503, { 'Content-Type': 'application/json' }).end('{"code":"SHUTTING_DOWN"}');
         return;
       }
       if (!WORKSPACE_ID.test(workspaceId)) {
@@ -136,7 +131,7 @@ export async function createOpenGameBridge(
       req.headers.host = publicOrigin.host;
       await server.handler(req, res, store, context);
     },
-    async closeOpenGame() {
+    async close() {
       closing = true;
       await Promise.allSettled(
         [...stores.values()].map(store => superAgent.superAgentConversations(store).close()),

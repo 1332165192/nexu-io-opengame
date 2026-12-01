@@ -2149,14 +2149,14 @@ describe('Cloud API Entrypoint — Models, Account, Catalog, Integration & P2 Ro
       assert.equal(body.code, 'FEATURE_DEFERRED_P2');
     }
 
-    // OpenGame conversations, games and Agent runtime directories need a data disk and the
+    // Conversations, games and Agent runtime directories need a data disk and the
     // native Node request, which app.request() does not provide (OPEND-5989).
-    const withDataDisk = createApiFixture({ config: { MOTION_DATA_DIR: '/tmp/opengame-data' } });
+    const withDataDisk = createApiFixture({ config: { WORKSPACE_DATA_DIR: '/tmp/workspace-data' } });
     for (const fixtureApp of [app, withDataDisk.app]) {
       for (const url of ['/motion-api/games', '/motion-api/super-agent/chats', '/motion-api/agent-runtimes']) {
         const res = await fixtureApp.request(url);
         assert.equal(res.status, 503, `expected 503 for ${url}`);
-        assert.equal(((await res.json()) as { code: string }).code, 'OPENGAME_BRIDGE_UNAVAILABLE');
+        assert.equal(((await res.json()) as { code: string }).code, 'CLOUD_BRIDGE_UNAVAILABLE');
       }
     }
 
@@ -2244,10 +2244,10 @@ describe('Cloud API Entrypoint — Static Assets, Read-Only GSAP & API 404 vs SP
       const spaHtml = await spaRes.text();
       assert.match(spaHtml, /<link rel="preconnect" href="https:\/\/r\.open-design\.ai" crossorigin>/);
       // Without a data disk the game studio stays hidden (OPEND-5989).
-      assert.doesNotMatch(spaHtml, /openmotion-cloud-features/);
-      const withGames = createApiFixture({ config: { MOTION_DATA_DIR: '/tmp/opengame-data' } });
+      assert.doesNotMatch(spaHtml, /cloud-features/);
+      const withGames = createApiFixture({ config: { WORKSPACE_DATA_DIR: '/tmp/workspace-data' } });
       const withGamesHtml = await (await withGames.app.request('/editor/client-route')).text();
-      assert.match(withGamesHtml, /<meta name="openmotion-cloud-features" content="gameStudio">/);
+      assert.match(withGamesHtml, /<meta name="cloud-features" content="gameStudio">/);
       const spaEtag = spaRes.headers.get('etag') ?? '';
       assert.match(spaEtag, /^"sha256:[a-f0-9]{64}"$/);
       const spaNotModified = await app.request('/editor/client-route', {

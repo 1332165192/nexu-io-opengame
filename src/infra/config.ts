@@ -118,8 +118,8 @@ const rawConfigSchema = z.object({
   AMR_IDENTITY_CACHE_TTL_SEC: z.coerce.number().int().min(1).max(60).default(60),
   OPENDESIGN_ASR_URL: optionalUrl,
   OPENDESIGN_BILLING_SYNC_ENABLED: booleanEnv.default(true),
-  // Persistent data disk for OpenGame conversations and games; unset keeps those routes disabled (503).
-  MOTION_DATA_DIR: optionalNonEmptyString,
+  // Persistent data disk for workspace conversations and games; unset keeps those routes disabled (503).
+  WORKSPACE_DATA_DIR: optionalNonEmptyString,
   ALLOW_DOH_FAKEIP_FALLBACK: booleanEnv.default(false),
 
   // Worker tuning, history coalescing & GC

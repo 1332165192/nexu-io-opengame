@@ -130,7 +130,7 @@ COPY library/templates/catalog/motion-a28f0e5d-aa8b-45a7-87f9-9afcac65a09b/sourc
      ./library/templates/catalog/motion-a28f0e5d-aa8b-45a7-87f9-9afcac65a09b/source/
 COPY scripts/verify-export.ts scripts/init-s3.ts scripts/lint-project.mjs scripts/zip.mjs ./scripts/
 COPY hyperframes.ts server.ts template-library.ts LICENSE ./
-# OpenGame conversations and games: the api process runs server.ts through gateway/cloud-bridge.ts
+# Conversations and games: the api process runs server.ts through gateway/cloud-bridge.ts
 # (OPEND-5989), so its import closure ships too. Game templates and kits stay out of the image.
 COPY browser.ts design-projects.ts editor-runtime.ts editor-server.ts game-projects.ts inline-video.ts \
      mcp.ts mcp-tools.ts phase1.ts phase1-versions.ts preview.ts prism-templates.ts project-archive.ts \

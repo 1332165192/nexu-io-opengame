@@ -6,34 +6,24 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { createOpenGameBridge, OpenGameConfigError, prepareCloudEnvironment, type OpenGameBridge } from '../gateway/cloud-bridge.ts';
+import { createCloudBridge, CloudBridgeConfigError, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
 
-const PUBLIC_ORIGIN = 'https://app.opengame.test';
+const PUBLIC_ORIGIN = 'https://app.example.test';
 const WORKSPACE_A = '00000000-0000-4000-8000-00000000000a';
 const WORKSPACE_B = '00000000-0000-4000-8000-00000000000b';
 
 describe('cloud bridge environment', () => {
   it('requires a data directory', () => {
-    assert.throws(() => prepareCloudEnvironment({ dataDir: ' ', publicOrigin: PUBLIC_ORIGIN }, {}), OpenGameConfigError);
+    assert.throws(() => prepareCloudEnvironment({ dataDir: ' ', publicOrigin: PUBLIC_ORIGIN }, {}), CloudBridgeConfigError);
   });
 
-  it('refuses any deployment mode other than cloud', () => {
-    for (const mode of ['local', 'hybrid']) {
-      assert.throws(
-        () => prepareCloudEnvironment({ dataDir: '/data', publicOrigin: PUBLIC_ORIGIN }, { MOTION_DEPLOYMENT_MODE: mode }),
-        /MOTION_DEPLOYMENT_MODE must be "cloud"/,
-      );
-    }
-  });
-
-  it('derives MOTION_PUBLIC_ORIGIN from the app origin', () => {
-    const env: NodeJS.ProcessEnv = { MOTION_PUBLIC_ORIGIN: 'https://other.example' };
-    prepareCloudEnvironment({ dataDir: '/data', publicOrigin: PUBLIC_ORIGIN }, env);
-    assert.equal(env.MOTION_PUBLIC_ORIGIN, PUBLIC_ORIGIN);
-  });
-
-  it('sets the cloud deployment mode and data directory when they are unset', () => {
-    const env: NodeJS.ProcessEnv = {};
+  it('derives the server environment from the cloud configuration, ignoring preset values', () => {
+    const env: NodeJS.ProcessEnv = {
+      MOTION_DEPLOYMENT_MODE: 'local',
+      MOTION_PUBLIC_ORIGIN: 'https://other.example',
+      MOTION_DATA_DIR: '/elsewhere',
+      MOTION_SHARED_EDITOR: '1',
+    };
     const prepared = prepareCloudEnvironment({ dataDir: '/data', publicOrigin: `${PUBLIC_ORIGIN}/` }, env);
     assert.equal(env.MOTION_DEPLOYMENT_MODE, 'cloud');
     assert.equal(env.MOTION_PUBLIC_ORIGIN, PUBLIC_ORIGIN);
@@ -45,16 +35,16 @@ describe('cloud bridge environment', () => {
 
 describe('cloud bridge requests', () => {
   let dataDir: string;
-  let bridge: OpenGameBridge;
+  let bridge: CloudBridge;
   let server: Server;
   let base: string;
 
   before(async () => {
-    dataDir = await mkdtemp(path.join(os.tmpdir(), 'opengame-cloud-bridge-'));
-    bridge = await createOpenGameBridge({ dataDir, publicOrigin: PUBLIC_ORIGIN });
+    dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-'));
+    bridge = await createCloudBridge({ dataDir, publicOrigin: PUBLIC_ORIGIN });
     // Stands in for the cloud API: the workspace comes from the authenticated session there.
     server = createServer((req, res) => {
-      bridge.handleOpenGame(req, res, String(req.headers['x-test-workspace'] ?? '')).catch(error => {
+      bridge.handleRequest(req, res, String(req.headers['x-test-workspace'] ?? '')).catch(error => {
         res.writeHead(500).end(String(error));
       });
     });
@@ -63,7 +53,7 @@ describe('cloud bridge requests', () => {
   });
 
   after(async () => {
-    await bridge.closeOpenGame();
+    await bridge.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(dataDir, { recursive: true, force: true });
   });

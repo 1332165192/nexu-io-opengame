@@ -14,12 +14,12 @@ export function setCloudFeatureOverridesForTest(
 
 /**
  * Features the serving cloud deployment turns on beyond the compiled defaults, read from
- * `<meta name="openmotion-cloud-features" content="gameStudio,...">` injected by the cloud API.
+ * `<meta name="cloud-features" content="gameStudio,...">` injected by the cloud API.
  */
 function serverEnabledCloudFeatures(): ReadonlySet<string> {
   if (typeof document === "undefined") return new Set();
   const content = document.head
-    ?.querySelector('meta[name="openmotion-cloud-features"]')
+    ?.querySelector('meta[name="cloud-features"]')
     ?.getAttribute("content");
   return new Set((content ?? "").split(",").map(name => name.trim()).filter(Boolean));
 }

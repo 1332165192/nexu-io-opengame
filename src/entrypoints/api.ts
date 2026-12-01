@@ -342,19 +342,19 @@ export type ApiEventBusPort = StudioEventBusPort &
   };
 
 // ---------------------------------------------------------------------------
-// OpenGame conversations, games and Agent runtime directories (OPEND-5989)
+// Cloud bridge: conversations, games and Agent runtime directories (OPEND-5989)
 // ---------------------------------------------------------------------------
 
 /** Shape of `gateway/cloud-bridge.ts`; declared here so the strict cloud type check never loads it. */
-interface OpenGameBridge {
-  handleOpenGame(req: IncomingMessage, res: ServerResponse, workspaceId: string): Promise<void>;
-  closeOpenGame(): Promise<void>;
+interface CloudBridge {
+  handleRequest(req: IncomingMessage, res: ServerResponse, workspaceId: string): Promise<void>;
+  close(): Promise<void>;
 }
-interface OpenGameBridgeModule {
-  createOpenGameBridge(options: { dataDir: string; publicOrigin: string }): Promise<OpenGameBridge>;
+interface CloudBridgeModule {
+  createCloudBridge(options: { dataDir: string; publicOrigin: string }): Promise<CloudBridge>;
 }
 
-const OPENGAME_ROUTES = [
+const CLOUD_BRIDGE_ROUTES = [
   '/motion-api/super-agent',
   '/motion-api/super-agent/*',
   '/motion-api/games',
@@ -363,27 +363,27 @@ const OPENGAME_ROUTES = [
   '/motion-api/agent-runtimes/*',
 ] as const;
 
-let openGameBridge: Promise<OpenGameBridge> | undefined;
+let cloudBridge: Promise<CloudBridge> | undefined;
 
 /** The bridge is enabled only when a persistent data disk is configured. */
-export function isOpenGameBridgeEnabled(config: Pick<AppConfig, 'MOTION_DATA_DIR'>): boolean {
-  return Boolean(config.MOTION_DATA_DIR);
+export function isCloudBridgeEnabled(config: Pick<AppConfig, 'WORKSPACE_DATA_DIR'>): boolean {
+  return Boolean(config.WORKSPACE_DATA_DIR);
 }
 
 /**
  * Loads `gateway/cloud-bridge.ts` once. The module URL is computed so `tsc -p tsconfig.cloud.json`
  * does not follow it into `server.ts`, which is outside the strict cloud type check.
  */
-export function loadOpenGameBridge(config: Pick<AppConfig, 'MOTION_DATA_DIR' | 'APP_PUBLIC_ORIGIN'>): Promise<OpenGameBridge> {
-  openGameBridge ??= (async () => {
+export function loadCloudBridge(config: Pick<AppConfig, 'WORKSPACE_DATA_DIR' | 'APP_PUBLIC_ORIGIN'>): Promise<CloudBridge> {
+  cloudBridge ??= (async () => {
     const moduleUrl = new URL('../../gateway/cloud-bridge.ts', import.meta.url).href;
-    const bridgeModule = (await import(moduleUrl)) as OpenGameBridgeModule;
-    return bridgeModule.createOpenGameBridge({
-      dataDir: config.MOTION_DATA_DIR ?? '',
+    const bridgeModule = (await import(moduleUrl)) as CloudBridgeModule;
+    return bridgeModule.createCloudBridge({
+      dataDir: config.WORKSPACE_DATA_DIR ?? '',
       publicOrigin: config.APP_PUBLIC_ORIGIN,
     });
   })();
-  return openGameBridge;
+  return cloudBridge;
 }
 
 export interface CreateApiAppDeps {
@@ -3085,23 +3085,23 @@ export function createApiApp(deps: CreateApiAppDeps): {
   );
 
   // -------------------------------------------------------------------------
-  // 7b. OpenGame conversations, games and Agent runtime directories (OPEND-5989)
+  // 7b. Conversations, games and Agent runtime directories (OPEND-5989)
   //     Authenticated requests go to `server.ts` through `gateway/cloud-bridge.ts`,
   //     with one data directory per workspace. Without a data disk they return 503.
   // -------------------------------------------------------------------------
 
-  const openGameEnabled = isOpenGameBridgeEnabled(config);
-  const toOpenGame = async (c: Context) => {
+  const cloudBridgeEnabled = isCloudBridgeEnabled(config);
+  const toCloudBridge = async (c: Context) => {
     const bindings = c.env as Partial<HttpBindings> | undefined;
-    if (!openGameEnabled || !bindings?.incoming || !bindings.outgoing) {
-      return c.json({ code: 'OPENGAME_BRIDGE_UNAVAILABLE', error: 'Games and conversations are not available on this server.' }, 503);
+    if (!cloudBridgeEnabled || !bindings?.incoming || !bindings.outgoing) {
+      return c.json({ code: 'CLOUD_BRIDGE_UNAVAILABLE', error: 'Games and conversations are not available on this server.' }, 503);
     }
     const auth = getAuthContext(c);
-    const bridge = await loadOpenGameBridge(config);
-    await bridge.handleOpenGame(bindings.incoming, bindings.outgoing, auth.workspaceId);
+    const bridge = await loadCloudBridge(config);
+    await bridge.handleRequest(bindings.incoming, bindings.outgoing, auth.workspaceId);
     return RESPONSE_ALREADY_SENT;
   };
-  for (const route of OPENGAME_ROUTES) app.all(route, authMiddleware, toOpenGame);
+  for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, toCloudBridge);
 
   // -------------------------------------------------------------------------
   // 8. Explicit P2 Deferred Routes (`501 FEATURE_DEFERRED_P2`)
@@ -3388,7 +3388,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
           : []),
       ].join('');
       // Features this server turns on beyond the compiled cloud defaults (shared/cloud-features.ts).
-      const cloudFeaturesMeta = openGameEnabled ? '<meta name="openmotion-cloud-features" content="gameStudio">' : '';
+      const cloudFeaturesMeta = cloudBridgeEnabled ? '<meta name="cloud-features" content="gameStudio">' : '';
       const previewOriginMeta = previewHostIsolationEnabled && previewOriginUrl
         ? `<meta name="openmotion-preview-origin" content="${previewOriginUrl.origin}">`
         : '';
@@ -3525,10 +3525,10 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
   const authCache = createRedisAuthCache(redisCmd);
   const mcpSessionStore = new RedisMcpSessionStore(redisCmd);
 
-  // Load the OpenGame bridge before serving so a wrong deployment mode or data disk stops startup.
-  if (isOpenGameBridgeEnabled(config)) {
-    await loadOpenGameBridge(config);
-    logger.info('OpenGame bridge enabled', { dataDir: config.MOTION_DATA_DIR });
+  // Load the cloud bridge before serving so a wrong deployment mode or data disk stops startup.
+  if (isCloudBridgeEnabled(config)) {
+    await loadCloudBridge(config);
+    logger.info('Cloud bridge enabled', { dataDir: config.WORKSPACE_DATA_DIR });
   }
 
   const { app, services, cloudTracking } = createApiApp({
@@ -3586,9 +3586,9 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     });
   });
   // Runs before 'http-server' (LIFO): ends conversation event streams so close() is not held open.
-  if (isOpenGameBridgeEnabled(config)) {
-    shutdown.register('opengame-bridge', async () => {
-      await (await loadOpenGameBridge(config)).closeOpenGame();
+  if (isCloudBridgeEnabled(config)) {
+    shutdown.register('cloud-bridge', async () => {
+      await (await loadCloudBridge(config)).close();
     });
   }
 
