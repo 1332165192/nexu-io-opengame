@@ -13821,10 +13821,7 @@
 }
 
 :where([data-theme='paper']) .om-sa-game-stage[data-theme='money'] .om-sa-mode-hero-copy h2 {
-  color: var(--motion-neutral-n11);
-  -webkit-text-fill-color: currentColor;
-  background: none;
-  filter: none;
+  filter: drop-shadow(0 1px 2px var(--motion-game-hero-night));
 }
 
 :where([data-theme='paper']) .om-sa-mode-hero:has(.om-sa-game-stage)::before {
