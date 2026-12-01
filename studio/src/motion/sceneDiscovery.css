@@ -75,9 +75,9 @@
 .om-discovery-heading .om-choice-tabs .om-nav-item { flex: none; white-space: nowrap; }
 .om-feed-group {
   --feed-columns: 3;
-  display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--motion-space-24) var(--motion-space-16);
+  display: grid; grid-template-columns: repeat(var(--feed-columns), minmax(0, 1fr)); align-items: start; gap: var(--motion-space-24) var(--motion-space-16);
 }
-.om-feed-group > :is(.om-scene-tile, .om-gallery-card) { flex: 1 1 calc((100% + var(--motion-space-16)) / var(--feed-columns) - var(--motion-space-16)); min-width: 0; margin: 0; }
+.om-feed-group > :is(.om-scene-tile, .om-gallery-card) { min-width: 0; margin: 0; }
 .om-explore-feed > .om-feed-status { margin-top: var(--motion-space-20); }
 .om-explore-feed > .om-discovery-heading > .om-control-row { margin-inline-start: auto; justify-content: flex-end; }
 .om-feed-group .om-gallery-card-media, .om-feed-group .om-scene-tile .om-scene-tile-art { aspect-ratio: 16/9; }
@@ -181,16 +181,7 @@
 .om-capability-index .om-nav-item:not(.om-index-models .om-nav-item):focus-visible { outline: 2px solid var(--motion-on-signature-band); outline-offset: 1px; }
 .om-capability-index .om-index-skill-links .om-muted { color: var(--motion-signature-band-muted); }
 .om-capability-index .om-index-models { padding: var(--motion-space-8); border: 1px solid var(--motion-border-subtle); border-radius: var(--motion-radius-lg); background: var(--motion-raised); color: var(--motion-text); }
-/* Share a single trailing card with the preceding row's last card. */
-@container discovery (min-width: 1320px) {
-  .om-feed-group { --feed-columns: 4; }
-  .om-feed-group > :nth-child(4n):nth-last-child(2),
-  .om-feed-group > :nth-child(4n):nth-last-child(2) + :last-child { flex-basis: calc(50% - var(--motion-space-16)); }
-}
-@container discovery (850px < width < 1320px) {
-  .om-feed-group > :nth-child(3n):nth-last-child(2),
-  .om-feed-group > :nth-child(3n):nth-last-child(2) + :last-child { flex-basis: calc(50% - var(--motion-space-16)); }
-}
+@container discovery (min-width: 1320px) { .om-feed-group { --feed-columns: 4; } }
 @container discovery (max-width: 850px) { .om-feed-group { --feed-columns: 2; } .om-capability-columns, .om-capability-columns:not(:has(> :nth-child(5))) { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @container discovery (max-width: 1100px) {
   .om-capability-inner { grid-template-columns: minmax(0, 1fr); gap: var(--motion-space-28); padding-block: var(--motion-space-48) var(--motion-space-56); }
