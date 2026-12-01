@@ -493,7 +493,7 @@ The font picker offers detected local fonts, imported project fonts and fonts de
 - **并发边界：** macOS 同目录多个 MCP 连接共用后台，各自绑定工程；工作区使用一个原生 Studio 服务进程，按需保留多个工程的原生上下文；后台仍只有一个等待/运行的导出。导出固定工程与快照，重启将中断任务持久化为失败且不重放。文件锁和 revision 保护工具写入；人工与 Agent 同时编辑同一文件仍需协调，不能当作跨工具数据库事务。
 - **数据归属：** 产品文档描述数据类别与流程，不复制用户的私有工程、访问凭据或个人机器配置。
 
-The template library's opt-in `brandStoriesPreview=1` surface groups the existing
+The template library's brand-story surface groups the existing
 catalogue into brand posting histories, reached from TOP100 or sparsely interleaved
 masonry cards. It reuses template media, instruction builders and full details;
 there is no parallel project catalogue or automatic creation. Discovery samples
