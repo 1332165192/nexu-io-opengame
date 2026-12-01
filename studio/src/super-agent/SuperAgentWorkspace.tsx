@@ -3191,7 +3191,8 @@ export function SuperAgentWorkspace({
                 onGameUpdated: updateGameRecord,
               } : undefined}
               buildStartedAt={buildStartedAt}
-              onPlayWhileBuilding={viewerStudioMode === 'game' ? handlePlayWhileBuilding : undefined}
+              // Only a build running in this chat can be followed; a standalone preview has no chat to come back to.
+              onPlayWhileBuilding={viewerStudioMode === 'game' && activeChat ? handlePlayWhileBuilding : undefined}
             />
           </Suspense>
         </div>
