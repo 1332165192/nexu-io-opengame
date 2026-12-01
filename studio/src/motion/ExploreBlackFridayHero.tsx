@@ -61,13 +61,14 @@ export function resolveExploreHeroCopy(t: Translate, productId: ProductId = curr
   if (productId === 'opengame') {
     return {
       ...shared,
-      cnHeadline: t('Unlimited game art: characters, scenes & props'),
+      serifLead: 'Games',
+      cnHeadline: t('Unlimited game characters, scenes & props for 7 days'),
       modalities: [
         t('Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5'),
-        t('Unlimited DeepSeek V4.1 Flash to code your game'),
+        t('Unlimited DeepSeek V4.1 Flash'),
       ] as readonly string[],
-      // Eligibility joins the discount line so the two benefit lines never wrap into a dangling separator
-      offerNote: `${t('Go Pro & Go Max only · images need annual')} · ${shared.offerNote}`,
+      // OpenGame drops the fine-print line (PM decision 2026-12-01); the CTA still carries the 50% off claim
+      offerNote: '',
     };
   }
   return {
@@ -973,7 +974,7 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
               </span>
             ))}
           </span>
-          <span>{copy.offerNote}</span>
+          {copy.offerNote && <span>{copy.offerNote}</span>}
         </p>
 
         <div className={styles.actions}>

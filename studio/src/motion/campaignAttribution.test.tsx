@@ -262,35 +262,37 @@ it('localizes the Explore Black Friday hero across all 10 non-English locales wi
     const section = container.querySelector('section[data-bf-hero]')!;
     expect(section.getAttribute('aria-label')).toBe(messages['Black Friday flagship image 7 days unlimited hero']);
     expect(section.getAttribute('data-script')).toBe(locale === 'zh-CN' ? 'zh' : (locale === 'ja' || locale === 'ko') ? 'cjk' : 'latin');
-    expect(container.textContent).toContain('7 DaysUnlimited');
+    expect(container.textContent).toContain(currentProductId() === 'opengame' ? 'GamesUnlimited' : '7 DaysUnlimited');
     expect(container.textContent).toContain(messages['Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5']);
     expect(container.textContent).toContain(messages['Claim 50% Off']);
     if (currentProductId() === 'opengame') {
-      expect(container.textContent).toContain(messages['Unlimited game art: characters, scenes & props']);
-      expect(container.textContent).toContain(messages['Unlimited DeepSeek V4.1 Flash to code your game']);
+      expect(container.textContent).toContain(messages['Unlimited game characters, scenes & props for 7 days']);
+      expect(container.textContent).toContain(messages['Unlimited DeepSeek V4.1 Flash']);
+      expect(container.textContent).not.toContain(messages['Go Pro & Go Max only · images need annual']);
     } else {
       expect(container.textContent).toContain(messages['Unlimited DeepSeek V4.1 Flash']);
+      expect(container.textContent).toContain(messages['Go Pro & Go Max only · images need annual']);
+      expect(container.textContent).toContain(messages['Up to 50% off annual']);
     }
-    expect(container.textContent).toContain(messages['Go Pro & Go Max only · images need annual']);
-    expect(container.textContent).toContain(messages['Up to 50% off annual']);
   }
 });
 
 it('frames the Explore hero around game making in OpenGame and keeps the model-led copy in OpenMotion', () => {
   const t = ((key: string) => key) as Parameters<typeof resolveExploreHeroCopy>[0];
   const game = resolveExploreHeroCopy(t, 'opengame');
-  expect(game.cnHeadline).toBe('Unlimited game art: characters, scenes & props');
+  expect(`${game.serifLead} ${game.serifItalic}`).toBe('Games Unlimited');
+  expect(game.cnHeadline).toBe('Unlimited game characters, scenes & props for 7 days');
   expect(game.modalities).toEqual([
     'Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5',
-    'Unlimited DeepSeek V4.1 Flash to code your game',
+    'Unlimited DeepSeek V4.1 Flash',
   ]);
-  expect(game.offerNote).toBe('Go Pro & Go Max only · images need annual · Up to 50% off annual');
+  expect(game.offerNote).toBe('');
   const motion = resolveExploreHeroCopy(t, 'openmotion');
   expect(motion.cnHeadline).toBe('Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5');
   expect(motion.modalities).toEqual(['Unlimited DeepSeek V4.1 Flash', 'Go Pro & Go Max only · images need annual']);
   expect(motion.offerNote).toBe('Up to 50% off annual');
+  expect(`${motion.serifLead} ${motion.serifItalic}`).toBe('7 Days Unlimited');
   for (const copy of [game, motion]) {
-    expect(`${copy.serifLead} ${copy.serifItalic}`).toBe('7 Days Unlimited');
     expect(JSON.stringify(copy)).not.toMatch(/MAGI|Pro & Max\b/);
   }
 });
