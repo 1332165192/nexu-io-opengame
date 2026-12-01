@@ -1,10 +1,11 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { HorizontalRail } from './HorizontalRail';
 import { findTechniqueStudio, type CreativeStudio } from '../../../shared/studio-catalog';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { Skeleton } from '../components/ui/Skeleton';
+import { Tab, TabPanel, Tabs, TabsList } from '../components/ui/Tabs';
 import { ModelStoryGallery, StoryCard } from './ModelStoryGallery';
 import { ProviderAvatar } from './settingsPrimitives';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
@@ -13,9 +14,9 @@ import { floatingCity, seedanceStory, gptImageStory, storyModels, type ModelStor
 import { animeOpeningScenario, mcpCapabilities } from './mcpCapabilities';
 import { supportsScene, type StudioDestination } from './creativeStudios';
 import { archivedSkillPoster } from './skillCatalog';
-import { bundledGames, communityGames, coverUrl, gameApi, genreLabels, styleLabels } from './game/gameCatalog';
-import { localizedGameDescription, localizedGameTitle } from './game/gameSuperAgent';
-import castleValleyPoster from './game/community/omw-castle-valley.jpg';
+import { bundledGames, communityGames, coverUrl, gameApi, genreCovers, genreLabels, isMarketGame } from './game/gameCatalog';
+import { buildGameLeaderboards, LEADERBOARD_IP_EXCLUDED } from './game/gameLeaderboardData';
+import { localizedGameTitle } from './game/gameSuperAgent';
 
 const sale = archivedSkillPoster('sale-countdown');
 const shorts = archivedSkillPoster('multi-clips-to-reels');
@@ -43,7 +44,6 @@ export const ExploreHighlights = memo(function ExploreHighlights({ onChooseStudi
     <header className="om-discovery-heading"><h2 id="explore-highlights">{t('Explore highlights')}</h2></header>
     <HorizontalRail label="Explore highlights" className="om-highlights" viewportClassName="om-stories-rail">
       <StoryCard title={seedanceStory.title} poster={paintedFilm} label={t('Cinema Studio') + ' · ' + t('Video')} description={seedanceStory.description} onClick={() => jump('seedance')} />
-      <StoryCard title="Game Studio" poster={castleValleyPoster} label={t('Super Agent') + ' · ' + t('Game Studio')} description={t('Build, play, and share web games with your Agent')} onClick={() => jump('games')} />
       <StoryCard title="Black Friday collection" poster={sale} label={t('Template library')} description="Browse Black Friday video references and Skills for your sale." onClick={event => onOpenBlackFriday(event.currentTarget)} />
       <StoryCard title="Claude Fable 5.2" poster={blueprint} label="Claude Code · OpenMotion MCP" description="From a keyframe to an anime opening" onClick={() => jump('claude')} />
       <StoryCard title={gptImageStory.title} poster={printCover} label={t('Design Studio') + ' · ' + t('Image')} description={gptImageStory.description} onClick={() => jump('gpt-image')} />
@@ -73,83 +73,62 @@ export const ModelCollection = memo(function ModelCollection({ story, gateway, o
   </section>;
 });
 
-const gameTemplateHighlights = bundledGames.slice(0, 8);
+const fallbackGameCatalog = [...communityGames, ...bundledGames];
+const exploreGameTabs = [
+  { id: 'money', label: 'Money-making games', note: 'Curated monetization templates' },
+  { id: 'play', label: 'For players', note: 'By original post views' },
+  { id: 'make', label: 'For creators', note: 'Newest reusable game templates' },
+] as const;
+const exploreGameLimit = 5;
 
 export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenGame }: { onOpenGame: (id?: string) => void }) {
   const { t, locale } = useI18n();
-  const [templates, setTemplates] = useState(gameTemplateHighlights);
+  const [catalog, setCatalog] = useState(fallbackGameCatalog);
 
   useEffect(() => {
     let active = true;
-    void gameApi.catalog().then(({ games }) => {
-      if (!active) return;
-      const byId = new Map(games.filter(game => game.source === 'template').map(game => [game.id, game]));
-      setTemplates(gameTemplateHighlights.map(template => byId.get(template.id) ?? template));
+    void gameApi.catalog().then(({ games, templateSource }) => {
+      if (active && (games.length || templateSource === 'prism')) {
+        setCatalog([...communityGames, ...games]);
+      }
     }).catch(() => {
-      // The bundled templates still open when the local catalog is unavailable.
+      // The bundled and community lists are available while the local catalog is offline.
     });
     return () => { active = false; };
   }, []);
 
+  const gamesByTab = useMemo(() => {
+    const boards = buildGameLeaderboards(catalog);
+    const gamesOn = (id: 'monetize' | 'social') =>
+      (boards.find(board => board.id === id)?.entries ?? []).slice(0, exploreGameLimit).map(entry => entry.game);
+    const templates = catalog.filter(game => game.source === 'template' && isMarketGame(game) && !LEADERBOARD_IP_EXCLUDED.has(game.id))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return { money: gamesOn('monetize'), play: gamesOn('social'), make: templates.slice(0, exploreGameLimit) };
+  }, [catalog]);
+
   return <section aria-labelledby="explore-game-templates">
     <header className="om-discovery-heading">
-      <h2 id="explore-game-templates">{t('Game templates')}</h2>
+      <h2 id="explore-game-templates">{t('Featured games')}</h2>
       <Button type="button" variant="ghost" className="om-button h-auto" onClick={() => onOpenGame()}>
         {t('Explore games')}<RemixIcon name="arrow-right-line" size={16} />
       </Button>
     </header>
-    <HorizontalRail label="Game templates" className="om-highlights" viewportClassName="om-stories-rail">
-      {templates.map(game => (
-        <StoryCard key={game.id} title={localizedGameTitle(game, locale)} label={t(genreLabels[game.genre])}
-          description="" poster={coverUrl(game) ?? ''} onClick={() => onOpenGame(game.id)} />
+    <Tabs defaultValue="money" className="om-explore-game-tabs">
+      <TabsList aria-label={t('Featured games')}>
+        {exploreGameTabs.map(tab => <Tab key={tab.id} value={tab.id}>{t(tab.label)}</Tab>)}
+      </TabsList>
+      {exploreGameTabs.map(tab => (
+        <TabPanel key={tab.id} value={tab.id} className="om-explore-game-panel">
+          <p className="om-muted">{t(tab.note)}</p>
+          {gamesByTab[tab.id].length ? <HorizontalRail label={tab.label} className="om-highlights" viewportClassName="om-stories-rail">
+            {gamesByTab[tab.id].map(game => (
+              <StoryCard key={game.id} title={localizedGameTitle(game, locale)} label={t(genreLabels[game.genre])}
+                poster={coverUrl(game) ?? genreCovers[game.genre] ?? ''} onClick={() => onOpenGame(game.id)} />
+            ))}
+          </HorizontalRail> : <p className="om-muted">{t('No games yet')}</p>}
+        </TabPanel>
       ))}
-    </HorizontalRail>
-  </section>;
-});
-
-const FEATURED_GAME_IDS = ['community-little-prince', 'community-tennis-go-wild'] as const;
-
-export const GameStories = memo(function GameStories({ onOpenGameStudio, onBuildGameInSuperAgent }: {
-  onOpenGameStudio: (gameId?: string) => void;
-  onBuildGameInSuperAgent?: () => void;
-}) {
-  const { t, locale } = useI18n();
-  const preferred = FEATURED_GAME_IDS.map(id => communityGames.find(game => game.id === id)).filter((game): game is NonNullable<typeof game> => Boolean(game));
-  const featured = preferred.length === 2 ? preferred : communityGames.slice(0, 2);
-  return <section className="om-card om-claude-stories" aria-labelledby="explore-games">
-    <div className="om-claude-intro">
-      <span className="om-feed-card-label"><RemixIcon name="gamepad-line" size={16} />{t('Super Agent')} · {t('Playable web games')}</span>
-      <div className="om-discovery-heading"><h2 id="explore-games" tabIndex={-1}>{t('Game Studio')}</h2></div>
-      <p className="om-muted">{t('Describe a single-player game in one line, refine it with Super Agent, and publish a shareable link.')}</p>
-      <div className="om-story-intro-actions">
-        {onBuildGameInSuperAgent && (
-          <Button type="button" variant="primary" className="om-button" data-primary onClick={onBuildGameInSuperAgent}>
-            {t('Build a game')}<RemixIcon name="arrow-right-line" size={16} />
-          </Button>
-        )}
-        <Button
-          type="button"
-          variant={onBuildGameInSuperAgent ? 'secondary' : 'primary'}
-          className="om-button"
-          data-primary={onBuildGameInSuperAgent ? undefined : true}
-          onClick={() => onOpenGameStudio()}
-        >
-          {t('Explore games')}<RemixIcon name="arrow-right-line" size={16} />
-        </Button>
-      </div>
-    </div>
-    {featured.map(game => (
-      <StoryCard
-        key={game.id}
-        title={localizedGameTitle(game, locale)}
-        label={[t(genreLabels[game.genre]), game.style ? t(styleLabels[game.style]) : ''].filter(Boolean).join(' · ')}
-        poster={game.cover ?? ''}
-        credit={game.external ? `${game.external.author} · ${game.external.model}` : undefined}
-        creditUrl={game.external?.postUrl}
-        description={localizedGameDescription(game, locale)}
-        onClick={() => onOpenGameStudio(game.id)}
-      />
-    ))}
+    </Tabs>
   </section>;
 });
 

@@ -1456,7 +1456,7 @@ it('recovers community templates and opens the library from the community headin
   expect(spotlight.querySelector('.om-featured-caption strong')?.textContent).toBe('first');
   const sections = [...container.querySelector('.om-explore-sections')!.children].slice(0, 10);
   expect(sections.map(section => section.getAttribute('aria-labelledby') ?? section.getAttribute('data-studio') ?? section.className))
-    .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-highlights', 'explore-games', 'explore-claude', 'explore-seedance', 'image', 'design', 'explore-gpt-image']);
+    .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-highlights', 'explore-claude', 'explore-seedance', 'image', 'design', 'explore-gpt-image', 'om-feed-heading']);
   for (const id of ['explore-seedance', 'explore-gpt-image']) {
     const heading = container.querySelector(`#${id}`)!;
     expect(heading.previousElementSibling).toBeNull();
@@ -2234,32 +2234,37 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   await clickWorkspaceBack();
   expect(page().explore).toBe(true);
 
-  const gameTemplate = container.querySelector<HTMLButtonElement>('[aria-labelledby="explore-game-templates"] .om-story-card')!;
+  const gameShelf = container.querySelector<HTMLElement>('[aria-labelledby="explore-game-templates"]')!;
+  expect([...gameShelf.querySelectorAll('[role="tab"]')].map(tab => tab.textContent))
+    .toEqual(['Money-making games', 'For players', 'For creators']);
+  expect(gameShelf.querySelector('[role="tabpanel"] p')?.textContent).toBe('Curated monetization templates');
+  expect(gameShelf.querySelectorAll('.om-story-card')).toHaveLength(5);
+  const gameTemplate = gameShelf.querySelector<HTMLButtonElement>('.om-story-card')!;
   await act(async () => gameTemplate.click());
   expect(page().specialty?.id).toBe('game');
   expect(page().gameId).toBeTruthy();
   expect(page().gameId).not.toMatch(/^community-/);
   await clickWorkspaceBack();
 
-  const gameBand = container.querySelector<HTMLElement>('section[aria-labelledby="explore-games"]')!;
-  expect(gameBand).toBeTruthy();
-  expect(gameBand.querySelector('h2#explore-games')?.textContent).toBe('Game Studio');
-  const storyTitles = [...gameBand.querySelectorAll('.om-story-card strong')].map(el => el.textContent);
-  expect(storyTitles).toEqual(['The Little Prince: Star Journey', 'Tennis (Go Wild)']);
-
-  await act(async () => {
-    gameBand.querySelectorAll<HTMLButtonElement>('.om-story-card')[0].click();
-  });
-  expect(page().specialty?.id).toBe('game');
-  expect(page().gameId).toBe('community-little-prince');
-  expect(location.pathname).toBe('/studios/game');
-
+  const playerTab = container.querySelector<HTMLButtonElement>('[data-tab-id="play"]')!;
+  await act(async () => playerTab.click());
+  const playerPanel = container.querySelector<HTMLElement>('[aria-labelledby="explore-game-templates"] [role="tabpanel"]')!;
+  expect(playerPanel.querySelector('p')?.textContent).toBe('By original post views');
+  expect(playerPanel.querySelectorAll('.om-stories-rail')).toHaveLength(1);
+  await act(async () => playerPanel.querySelector<HTMLButtonElement>('.om-story-card')!.click());
+  expect(page().gameId).toMatch(/^community-/);
   await clickWorkspaceBack();
-  expect(page().explore).toBe(true);
 
-  const buildGameBtn = [...gameBand.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.includes('Build a game'))!;
-  expect(buildGameBtn).toBeTruthy();
-  await act(async () => buildGameBtn.click());
+  expect(container.querySelector('[aria-labelledby="explore-games"]')).toBeNull();
+  const creatorTab = container.querySelector<HTMLButtonElement>('[data-tab-id="make"]')!;
+  await act(async () => creatorTab.click());
+  const creatorPanel = container.querySelector('[aria-labelledby="explore-game-templates"] [role="tabpanel"]')!;
+  expect(creatorPanel.querySelector('p')?.textContent).toBe('Newest reusable game templates');
+  expect(creatorPanel.querySelectorAll('.om-story-card')).toHaveLength(5);
+
+  const visibleSpotlight = container.querySelector('.om-feature-carousel')!;
+  await act(async () => visibleSpotlight.querySelector<HTMLButtonElement>('button[aria-label="Featured · Game Studio"]')!.click());
+  await act(async () => visibleSpotlight.querySelector<HTMLButtonElement>('.om-feature-slide:not([inert]) [data-slide-action="game-agent"]')!.click());
   expect(page().superAgent).toBe(true);
   expect(location.pathname).toBe('/agent');
 });
