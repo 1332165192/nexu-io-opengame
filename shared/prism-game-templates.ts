@@ -1,13 +1,16 @@
 // Materialize the selected Prism release for the local Game Studio and its MCP tools.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isListedGameTemplate, type GameCatalogIssue } from './game-contract.ts';
 import { matchesPrismPublication, prismCatalogUrl, prismInternalOrigin } from './prism-publication.ts';
+import { withProcessLock } from './process-lock.ts';
 import { readProjectZip } from './project-zip.ts';
 import { boundedMediaBody, mediaDigest } from './repository-media.ts';
 import { catalogLocale } from './template-locale.ts';
 
+const publicationIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+const retirementGraceMs = 60 * 60 * 1000;
 const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
 type Card = {
   id: string; name: string; summary: string; controls: string; isVisible?: boolean;
@@ -24,7 +27,7 @@ async function download(url: string, limit: number) {
 
 function parsePublication(body: Buffer, environment: string) {
   const pub: Publication = JSON.parse(body.toString());
-  assert(matchesPrismPublication(pub, environment, resourceId) && /^[a-f0-9-]{36}$/.test(pub.publicationId), 'Invalid game publication');
+  assert(matchesPrismPublication(pub, environment, resourceId) && publicationIdPattern.test(pub.publicationId), 'Invalid game publication');
   const locale = catalogLocale(Object.keys(pub.content), 'en', pub.defaultLocale);
   assert(pub.content[locale], 'Missing game catalog locale');
   for (const page of Object.values(pub.content)) {
@@ -89,7 +92,48 @@ async function materialize(card: Card, translations: Map<string, Card>, archiveC
   return cacheHit;
 }
 
-export async function syncPrismGameTemplates(environment: string, root: string) {
+async function retireCachedGames(root: string, current: Publication) {
+  const releases = path.join(root, current.environment);
+  const now = new Date();
+  await utimes(path.join(releases, current.publicationId), now, now);
+  const cutoff = now.getTime() - retirementGraceMs;
+  for (const entry of await readdir(releases, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !publicationIdPattern.test(entry.name) || entry.name === current.publicationId) continue;
+    const dir = path.join(releases, entry.name);
+    if ((await stat(dir)).mtimeMs < cutoff) await rm(dir, { recursive: true, force: true });
+  }
+
+  // Objects are shared between environments. An unreadable snapshot must prevent object eviction.
+  const other = current.environment === 'dev' ? 'prod' : 'dev';
+  const otherSnapshot = await readFile(path.join(root, other, 'publication.json')).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  });
+  const publications = [current];
+  if (otherSnapshot) publications.push(parsePublication(otherSnapshot, other).pub);
+  const retained = new Set<string>();
+  for (const pub of publications) {
+    for (const page of Object.values(pub.content)) {
+      for (const row of page.games) {
+        if (!row || row.isVisible === false || !isListedGameTemplate(row.id)) continue;
+        const digest = /\/files\/([a-f0-9]{64})$/.exec(row.source ?? '')?.[1];
+        if (digest) retained.add(digest);
+        for (const match of String(row.creationPrompt ?? '').matchAll(/https:\/\/r\.open-design\.ai\/files\/([a-f0-9]{64})\b/g)) retained.add(match[1]);
+      }
+    }
+  }
+  const objects = path.join(root, 'objects');
+  for (const entry of await readdir(objects, { withFileTypes: true })) {
+    const digest = /^([a-f0-9]{64})\.zip$/.exec(entry.name)?.[1];
+    if (entry.isFile() && digest && !retained.has(digest)) await rm(path.join(objects, entry.name));
+  }
+}
+
+export function syncPrismGameTemplates(environment: string, root: string) {
+  return withProcessLock(path.join(root, '.sync.lock'), () => syncPublication(environment, root), 10 * 60_000);
+}
+
+async function syncPublication(environment: string, root: string) {
   assert(environment === 'dev' || environment === 'prod', 'Invalid OPENGAME_PRISM_ENV');
   const releases = path.join(root, environment);
   const snapshot = path.join(releases, 'publication.json');
@@ -150,6 +194,8 @@ export async function syncPrismGameTemplates(environment: string, root: string) 
       const temp = path.join(stage, 'publication.json');
       await writeFile(temp, JSON.stringify(pub));
       await rename(temp, snapshot);
+      try { await retireCachedGames(root, pub); }
+      catch (error) { issues.push({ id: 'templates', message: 'Prism cache cleanup: ' + (error as Error).message }); }
     }
     return { environment, publicationId: pub.publicationId, templates, cacheHits, internalDownloads, issues };
   } finally {

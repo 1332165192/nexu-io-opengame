@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -56,6 +56,23 @@ test('a Prism refresh pins internal source bytes and atomically replaces visible
   const second = await syncPrismGameTemplates('dev', root);
   assert.deepEqual(await readdir(second.templates), []);
   assert.equal(await readFile(path.join(first.templates, 'demo/index.html'), 'utf8'), '<canvas></canvas>');
+  // Both environments share the archive cache. Keep the other environment's pin.
+  const prod = { ...pub, environment: 'prod', content: { fr: { ...page, games: [{ ...card, isVisible: true }] } } };
+  await mkdir(path.join(root, 'prod'));
+  await writeFile(path.join(root, 'prod/publication.json'), JSON.stringify(prod));
+  const objects = path.join(root, 'objects');
+  await writeFile(path.join(objects, digest + '.zip'), bytes);
+  const obsolete = 'a'.repeat(64) + '.zip';
+  await writeFile(path.join(objects, obsolete), 'obsolete');
+  const old = new Date(Date.now() - 2 * 60 * 60_000);
+  await utimes(path.dirname(first.templates), old, old);
+  pub.publicationId = '00000000-0000-4000-8000-000000000003';
+  page.games.length = 0;
+  const third = await syncPrismGameTemplates('dev', root);
+  assert.deepEqual(third.issues, []);
+  await assert.rejects(readFile(path.join(first.templates, 'demo/index.html')), { code: 'ENOENT' });
+  assert.deepEqual(await readdir(second.templates), []);
+  assert.deepEqual(await readdir(objects), [digest + '.zip']);
   assert.equal(downloads, 2);
 });
 

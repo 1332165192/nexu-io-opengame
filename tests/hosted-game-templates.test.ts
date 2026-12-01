@@ -199,6 +199,33 @@ test('Prism index pins migrated archives and preserves the release origin for ot
   assert.deepEqual(urls, [privateUrl, privateUrl, releaseUrl]);
 });
 
+test('missing and broken Prism mounts isolate bad entries and recover on the same service', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'opengame-index-recovery-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const index = path.join(root, 'local.json');
+  const mount = path.join(root, 'prism.json');
+  const previous = process.env.OPENGAME_PRISM_BUNDLE_INDEX;
+  process.env.OPENGAME_PRISM_BUNDLE_INDEX = mount;
+  t.after(() => {
+    if (previous === undefined) delete process.env.OPENGAME_PRISM_BUNDLE_INDEX;
+    else process.env.OPENGAME_PRISM_BUNDLE_INDEX = previous;
+  });
+  const pin = { sha256: 'a'.repeat(64), bytes: 12 };
+  await writeFile(index, JSON.stringify({ schemaVersion: 1, games: { shipped: pin } }));
+  const service = new HostedGameTemplates(index, path.join(root, 'cache'));
+  assert.equal((await service.getStatus('shipped')).totalBytes, 12);
+  await writeFile(mount, 'invalid json');
+  assert.equal(await service.directory('in-repo', root), root);
+  const writeMount = (bytes: number) => writeFile(mount, JSON.stringify({
+    schemaVersion: 1, games: { healthy: pin, broken: { ...pin, bytes } },
+  }));
+  await writeMount(-1);
+  assert.equal((await service.getStatus('healthy')).totalBytes, 12);
+  await assert.rejects(service.directory('broken', root), /Invalid Prism game bundle: broken/);
+  await writeMount(24);
+  assert.equal((await service.getStatus('broken')).totalBytes, 24);
+});
+
 test('lfsBatchUrlFromRemote maps HTTPS, SSH, and loopback remotes and rejects file or plain remote HTTP', () => {
   assert.equal(lfsBatchUrlFromRemote('https://github.com/nexu-io/opengame.git'), defaultLfsBatchUrl);
   assert.equal(lfsBatchUrlFromRemote('https://github.com/nexu-io/opengame/'), defaultLfsBatchUrl);
