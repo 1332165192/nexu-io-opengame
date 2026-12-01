@@ -77,6 +77,8 @@ export function useOpenDesignPublishSignIn(
         action: 'sign_in',
         outcome: next.state === 'signed-in' || next.state === 'authorizing' ? 'success' : 'failure',
         publish_attempt_id: newTrackingId(),
+        account_state: next.state === 'signed-in' ? 'signed_in' : next.state === 'authorizing' ? 'authorizing' : next.state === 'reauth-required' ? 'reauth_required' : 'signed_out',
+        is_guest: next.state !== 'signed-in',
         hook_id: hookId,
         entry_id: entryId,
       });
@@ -91,6 +93,8 @@ export function useOpenDesignPublishSignIn(
         action: 'sign_in',
         outcome: 'failure',
         publish_attempt_id: newTrackingId(),
+        account_state: account?.state === 'signed-in' ? 'signed_in' : account?.state === 'authorizing' ? 'authorizing' : account?.state === 'reauth-required' ? 'reauth_required' : account?.state === 'signed-out' ? 'signed_out' : 'unknown',
+        ...(account?.state ? { is_guest: account.state !== 'signed-in' } : {}),
         hook_id: hookId,
         entry_id: entryId,
       });

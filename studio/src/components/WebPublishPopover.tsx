@@ -151,12 +151,28 @@ export function WebPublishPopover({
     openRef.current = next;
     setOpenState(next);
   }, [targetKind]);
+  const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy });
   const publishHookId = targetKind === 'game' ? 'game_publish_signin' as const : 'cloud_share_signin' as const;
+  const accountStateRef = useRef<AccountSummary['state'] | undefined>(account?.state);
+  accountStateRef.current = account?.state;
   const reportPublish = useCallback((action: 'publish' | 'resume' | 'new_link' | 'stop' | 'copy_link' | 'sign_in', outcome: 'success' | 'failure' | 'cancelled',
     extra: { copied?: boolean; error_kind?: 'auth_required' | 'conflict' | 'other'; hook_id?: typeof publishHookId; entry_id?: string } = {}) => {
-    send('web_publish_result', { publish_target: targetKind, action, outcome, publish_attempt_id: newTrackingId(), ...extra });
+    const rawState = accountStateRef.current;
+    const account_state = rawState === 'signed-in' ? 'signed_in'
+      : rawState === 'signed-out' ? 'signed_out'
+        : rawState === 'authorizing' ? 'authorizing'
+          : rawState === 'reauth-required' ? 'reauth_required'
+            : 'unknown';
+    send('web_publish_result', {
+      publish_target: targetKind,
+      action,
+      outcome,
+      publish_attempt_id: newTrackingId(),
+      account_state,
+      ...(account_state !== 'unknown' ? { is_guest: account_state !== 'signed_in' } : {}),
+      ...extra,
+    });
   }, [targetKind]);
-  const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy });
   const [status, setStatus] = useState<WebPublishStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [activeOp, setActiveOp] = useState<ActiveOp>(null);
