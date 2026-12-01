@@ -1,0 +1,306 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import type { SessionConfig } from '@powerformer-internal/pilot-sdk';
+import { buildPilotInstructions, PILOT_INSTRUCTIONS_MAX_BYTES } from '../gateway/cloud/pilot/instructions.ts';
+import {
+  createPilotSessions,
+  PILOT_SESSION_RESTARTED_NOTICE,
+  PilotSessionError,
+  type PilotSessionGame,
+  type PilotSessionsClient,
+  type PilotSessionsDeps,
+  type PilotTurn,
+} from '../gateway/cloud/pilot/sessions.ts';
+import type { SuperAgentChat, SuperAgentMessage } from '../shared/super-agent.ts';
+
+class SdkLikeError extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
+type CreateCall = { requestId: string; config: SessionConfig; recorded?: string; threadIdAtCall?: string };
+
+/** A Pilot stand-in that deduplicates session creation by request ID, as Pilot does. */
+function fakePilot() {
+  const sessions = new Map<string, { id: string; config: SessionConfig }>();
+  const calls: CreateCall[] = [];
+  const failures: (string | 'hang')[] = [];
+  let chat: SuperAgentChat | undefined;
+  const client = {
+    createSession(config: SessionConfig, requestId?: string) {
+      const id = requestId!;
+      return {
+        requestId: id,
+        execute: async (signal?: AbortSignal) => {
+          calls.push({ requestId: id, config, recorded: chat?.remote?.session?.pendingRequestId, threadIdAtCall: chat?.threadId });
+          const failure = failures.shift();
+          if (failure === 'hang') {
+            await new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new SdkLikeError('aborted'))));
+          }
+          if (failure === 'lost') {
+            // Pilot created the session but the answer never arrived.
+            if (!sessions.has(id)) sessions.set(id, { id: `session-${sessions.size + 1}`, config });
+            throw new SdkLikeError('result_uncertain');
+          }
+          if (failure) throw new SdkLikeError(failure);
+          const existing = sessions.get(id);
+          if (existing && JSON.stringify(existing.config) !== JSON.stringify(config)) throw new SdkLikeError('request_conflict');
+          if (!existing) sessions.set(id, { id: `session-${sessions.size + 1}`, config });
+          return { sessionId: sessions.get(id)!.id };
+        },
+      };
+    },
+    sendInput() { throw new Error('not used'); },
+    getInput() { throw new Error('not used'); },
+    waitForInput() { throw new Error('not used'); },
+  } as unknown as PilotSessionsClient;
+  return { client, calls, failures, sessions, watch(value: SuperAgentChat) { chat = value; } };
+}
+
+function message(id: string, role: SuperAgentMessage['role'], text: string, gameId?: string): SuperAgentMessage {
+  return {
+    id,
+    role,
+    text,
+    createdAt: 1,
+    ...(gameId ? { attachments: [{ id: gameId, kind: 'game-project', title: 'Game' }] } : {}),
+  };
+}
+
+function newChat(): SuperAgentChat {
+  return {
+    id: 'chat-1',
+    title: 'Chat',
+    engine: 'pilot',
+    model: 'vela/claude-haiku-5.5',
+    permissionMode: 'default',
+    createdAt: 1,
+    updatedAt: 1,
+    state: 'running',
+    messages: [],
+    artifacts: [],
+    approvals: [],
+  } as SuperAgentChat;
+}
+
+/** Adds a user message to the conversation and returns the turn that starts with it. */
+function userTurn(chat: SuperAgentChat, id: string, text: string, gameId?: string): PilotTurn {
+  chat.messages.push(message(id, 'user', text, gameId));
+  return { chat, turnUserMessageId: id };
+}
+
+const OWN_GAMES = new Set(['game-a', 'game-b']);
+
+function setup(overrides: Partial<PilotSessionsDeps> = {}) {
+  const pilot = fakePilot();
+  const chat = newChat();
+  pilot.watch(chat);
+  const persisted: string[] = [];
+  const logs: { message: string; detail: Record<string, unknown> }[] = [];
+  const sessions = createPilotSessions({
+    workspaceDir: '/unused',
+    persist: async turn => { persisted.push(JSON.stringify(turn.chat.remote ?? null)); },
+    client: () => pilot.client,
+    locateGame: async (gameId): Promise<PilotSessionGame> => {
+      if (!OWN_GAMES.has(gameId)) throw Object.assign(new Error('Game not found'), { status: 404 });
+      return { gameId };
+    },
+    log: (message, detail) => logs.push({ message, detail }),
+    ...overrides,
+  });
+  return { pilot, chat, sessions, persisted, logs };
+}
+
+async function rejectsWith(promise: Promise<unknown>, code: string) {
+  await assert.rejects(promise, (error: unknown) => {
+    assert.ok(error instanceof PilotSessionError);
+    assert.equal(error.code, code);
+    return true;
+  });
+}
+
+describe('Pilot session management', () => {
+  it('creates a session on the first turn and reuses it on the next', async () => {
+    const { pilot, chat, sessions, logs } = setup();
+    const first = await sessions.ensureSession(userTurn(chat, 'm1', 'Make a snake game', 'game-a'));
+    assert.deepEqual(first, { sessionId: 'session-1', fresh: true, game: { gameId: 'game-a' } });
+    assert.equal(chat.threadId, 'session-1');
+    assert.deepEqual(chat.remote?.session, {
+      seq: 1, gameId: 'game-a', modelProvider: 'vela', modelId: 'claude-haiku-5.5', instructionsVersion: 1,
+    });
+    assert.equal(pilot.calls[0].requestId, 'og-chat:chat-1:1');
+    assert.equal(pilot.calls[0].config.modelProvider, 'vela');
+    assert.equal(pilot.calls[0].config.modelId, 'claude-haiku-5.5');
+    assert.match(pilot.calls[0].config.instructions, /game-a/);
+
+    const second = await sessions.ensureSession(userTurn(chat, 'm2', 'Make it faster'));
+    assert.deepEqual(second, { sessionId: 'session-1', fresh: false, game: { gameId: 'game-a' } });
+    assert.equal(pilot.calls.length, 1);
+    assert.equal(pilot.sessions.size, 1);
+    assert.deepEqual(logs.map(item => [item.message, item.detail.reason, item.detail.seq]), [['Pilot session created', 'first', 1]]);
+    assert.ok(!JSON.stringify(logs).includes('ticket'));
+  });
+
+  it('records the create request in the conversation before calling Pilot', async () => {
+    const { pilot, chat, sessions, persisted } = setup();
+    await sessions.ensureSession(userTurn(chat, 'm1', 'Hi'));
+    assert.equal(pilot.calls[0].recorded, 'og-chat:chat-1:1');
+    assert.equal(pilot.calls[0].threadIdAtCall, undefined);
+    assert.match(persisted[0], /"pendingRequestId":"og-chat:chat-1:1"/);
+    assert.doesNotMatch(persisted.at(-1)!, /pendingRequestId/);
+  });
+
+  it('retries a create with an uncertain result using the same request, without a second session', async () => {
+    const { pilot, chat, sessions } = setup();
+    pilot.failures.push('lost');
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Hi', 'game-a')), 'pilot_unavailable');
+    assert.equal(chat.threadId, undefined);
+    assert.equal(chat.remote?.session?.pendingRequestId, 'og-chat:chat-1:1');
+
+    const retried = await sessions.ensureSession(userTurn(chat, 'm2', 'Hi again'));
+    assert.equal(pilot.calls[1].requestId, 'og-chat:chat-1:1');
+    assert.equal(retried.sessionId, 'session-1');
+    assert.equal(retried.fresh, true);
+    assert.equal(pilot.sessions.size, 1);
+    assert.equal(chat.remote?.session?.pendingRequestId, undefined);
+  });
+
+  it('gives up creating after the deadline and keeps the request for the next turn', async () => {
+    const { pilot, chat, sessions } = setup({ deadlineMs: 20 });
+    pilot.failures.push('hang');
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Hi')), 'pilot_unavailable');
+    assert.equal(chat.remote?.session?.pendingRequestId, 'og-chat:chat-1:1');
+    assert.equal(chat.threadId, undefined);
+  });
+
+  it('takes the next session number once when Pilot reports a request conflict', async () => {
+    const { pilot, chat, sessions } = setup();
+    pilot.failures.push('request_conflict');
+    const session = await sessions.ensureSession(userTurn(chat, 'm1', 'Hi'));
+    assert.deepEqual(pilot.calls.map(call => call.requestId), ['og-chat:chat-1:1', 'og-chat:chat-1:2']);
+    assert.equal(session.sessionId, 'session-1');
+    assert.equal(chat.remote?.session?.seq, 2);
+
+    const other = setup();
+    other.pilot.failures.push('request_conflict', 'request_conflict');
+    await rejectsWith(other.sessions.ensureSession(userTurn(other.chat, 'm1', 'Hi')), 'pilot_unavailable');
+    assert.equal(other.pilot.calls.length, 2);
+  });
+
+  it('reports a model Pilot no longer offers as unavailable and drops the pending request', async () => {
+    const { pilot, chat, sessions } = setup();
+    pilot.failures.push('unknown_model');
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Hi')), 'model_unavailable');
+    assert.equal(chat.remote?.session?.pendingRequestId, undefined);
+    assert.equal(chat.threadId, undefined);
+  });
+
+  it('refuses a conversation without a valid cloud model', async () => {
+    const { pilot, chat, sessions } = setup();
+    chat.model = 'default';
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Hi')), 'model_unavailable');
+    assert.equal(pilot.calls.length, 0);
+  });
+
+  it('replaces a session Pilot no longer has and tells the user', async () => {
+    const { pilot, chat, sessions, logs } = setup();
+    await sessions.ensureSession(userTurn(chat, 'm1', 'Make a snake game', 'game-a'));
+    chat.messages.push(message('a1', 'assistant', 'Done'));
+    const turn = userTurn(chat, 'm2', 'Add a score');
+    await sessions.ensureSession(turn);
+
+    const rebuilt = await sessions.rebuildSession(turn);
+    assert.deepEqual(rebuilt, { sessionId: 'session-2', fresh: true, game: { gameId: 'game-a' } });
+    assert.equal(chat.threadId, 'session-2');
+    assert.equal(chat.remote?.session?.seq, 2);
+    assert.equal(pilot.calls.at(-1)!.requestId, 'og-chat:chat-1:2');
+    assert.equal(chat.messages.at(-1)!.text, PILOT_SESSION_RESTARTED_NOTICE);
+    assert.equal(logs.at(-1)!.detail.reason, 'missing');
+
+    const summary = await sessions.sessionSummary(turn);
+    assert.match(summary, /Make a snake game/);
+    assert.doesNotMatch(summary, /Add a score/);
+    assert.doesNotMatch(summary, /session restarted/);
+  });
+
+  it('starts a new session after compaction clears the thread', async () => {
+    const { chat, sessions, logs } = setup();
+    await sessions.ensureSession(userTurn(chat, 'm1', 'Hi', 'game-a'));
+    chat.threadId = undefined;
+    const session = await sessions.ensureSession(userTurn(chat, 'm2', 'Continue'));
+    assert.deepEqual(session, { sessionId: 'session-2', fresh: true, game: { gameId: 'game-a' } });
+    assert.equal(logs.at(-1)!.detail.reason, 'restarted');
+  });
+
+  it('starts a session bound to the new game when the turn works on another game', async () => {
+    const { pilot, chat, sessions, logs } = setup();
+    await sessions.ensureSession(userTurn(chat, 'm1', 'Hi', 'game-a'));
+    const same = await sessions.ensureSession(userTurn(chat, 'm2', 'Again', 'game-a'));
+    assert.equal(same.fresh, false);
+
+    const switched = await sessions.ensureSession(userTurn(chat, 'm3', 'Now this one', 'game-b'));
+    assert.deepEqual(switched, { sessionId: 'session-2', fresh: true, game: { gameId: 'game-b' } });
+    assert.equal(chat.remote?.session?.gameId, 'game-b');
+    assert.match(pilot.calls.at(-1)!.config.instructions, /game-b/);
+    assert.equal(logs.at(-1)!.detail.reason, 'game-changed');
+  });
+
+  it('refuses a game that is not one of the workspace games without creating a session', async () => {
+    const { pilot, chat, sessions } = setup();
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Hi', 'someone-else')), 'game_not_found');
+    assert.equal(pilot.calls.length, 0);
+    assert.equal(chat.remote, undefined);
+  });
+
+  it('falls back to the latest game the conversation produced and ignores one that is gone', async () => {
+    const { chat, sessions } = setup();
+    chat.artifacts.push({ id: 'x', kind: 'game-project', title: 'Old', projectId: 'game-b', createdAt: 1, updatedAt: 1 });
+    const bound = await sessions.ensureSession(userTurn(chat, 'm1', 'Hi'));
+    assert.deepEqual(bound.game, { gameId: 'game-b' });
+
+    const other = setup();
+    other.chat.artifacts.push({ id: 'y', kind: 'game-project', title: 'Gone', projectId: 'deleted', createdAt: 1, updatedAt: 1 });
+    const unbound = await other.sessions.ensureSession(userTurn(other.chat, 'm1', 'Hi'));
+    assert.equal(unbound.game, undefined);
+    assert.equal(other.chat.remote?.session?.gameId, undefined);
+  });
+
+  it('reports a missing Pilot configuration', async () => {
+    const { chat, sessions } = setup({ client: () => null });
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Hi')), 'not_configured');
+    assert.throws(() => sessions.createPilotClient({ chat }), (error: unknown) => (error as PilotSessionError).code === 'not_configured');
+  });
+
+  it('summarizes nothing on the first turn', async () => {
+    const { chat, sessions } = setup();
+    assert.equal(await sessions.sessionSummary(userTurn(chat, 'm1', 'Hi')), '');
+  });
+
+  it('keeps the instructions within their size budget', () => {
+    assert.ok(Buffer.byteLength(buildPilotInstructions({ gameId: 'g'.repeat(100) })) < PILOT_INSTRUCTIONS_MAX_BYTES);
+    assert.match(buildPilotInstructions(), /no game yet/);
+  });
+
+  it('only binds games the workspace owns when using the game store', async () => {
+    const workspaceDir = await mkdtemp(path.join(tmpdir(), 'pilot-sessions-'));
+    try {
+      await mkdir(path.join(workspaceDir, 'games', 'mine'), { recursive: true });
+      await writeFile(path.join(workspaceDir, 'games', 'mine', 'game.json'), '{"title":"Mine"}');
+      const pilot = fakePilot();
+      const chat = newChat();
+      const sessions = createPilotSessions({ workspaceDir, persist: async () => {}, client: () => pilot.client, log: () => {} });
+      const session = await sessions.ensureSession(userTurn(chat, 'm1', 'Hi', 'mine'));
+      assert.deepEqual(session.game, { gameId: 'mine' });
+      await rejectsWith(sessions.ensureSession(userTurn(chat, 'm2', 'Hi', 'not-mine')), 'game_not_found');
+      await rejectsWith(sessions.ensureSession(userTurn(chat, 'm3', 'Hi', '../escape')), 'game_not_found');
+    } finally {
+      await rm(workspaceDir, { recursive: true, force: true });
+    }
+  });
+});
