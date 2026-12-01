@@ -5819,7 +5819,7 @@ test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping 
           setTimeout(() => void serviceRef.stop(activeChatId, 'Agent session timed out. Existing projects and assets remain saved.'), 15);
         }
       } else if (payload?.id === 702) {
-        setTimeout(() => void serviceRef.stop(activeChatId, 'Agent session timed out. Existing projects and assets remain saved.'), 15);
+        setTimeout(() => void serviceRef.stop(activeChatId, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), { turnLimitReached: true })), 15);
       }
     }
     async request(method: string) {
@@ -5858,6 +5858,8 @@ test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping 
     });
     const done1 = await serviceRef.waitForChat(chat1.id);
     assert.equal(done1.state, 'failed');
+    assert.equal(done1.errorCode, 'TIMEOUT');
+    assert.equal(done1.turnLimitReached, true);
     const game1 = await gameProjectsFor(store.directory).get(createdGameId);
     assert.equal(game1?.status, 'ready');
     const card1 = done1.artifacts.find(a => a.id === `game:${createdGameId}`);
@@ -5875,6 +5877,8 @@ test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping 
     });
     const done2 = await serviceRef.waitForChat(chat2.id);
     assert.equal(done2.state, 'failed');
+    assert.equal(done2.errorCode, 'TIMEOUT');
+    assert.equal(done2.turnLimitReached, undefined);
     const game2 = await gameProjectsFor(store.directory).get(createdGameId);
     assert.equal(game2?.status, 'draft');
     assert.equal(done2.artifacts.find(a => a.id === `game:${createdGameId}`)?.buildPhase, undefined);

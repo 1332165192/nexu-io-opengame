@@ -2187,7 +2187,7 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
 });
 
 describe('failed turn recovery cards', () => {
-  function failedChat(errorCode: SuperAgentChat['errorCode'], error: string): SuperAgentChat {
+  function failedChat(errorCode: SuperAgentChat['errorCode'], error: string, turnLimitReached?: boolean): SuperAgentChat {
     const now = Date.now();
     return {
       id: 'chat-failed-turn',
@@ -2208,6 +2208,7 @@ describe('failed turn recovery cards', () => {
       ] },
       error,
       errorCode,
+      ...(turnLimitReached ? { turnLimitReached } : {}),
     };
   }
 
@@ -2265,7 +2266,7 @@ describe('failed turn recovery cards', () => {
     const onContinue = vi.fn();
     await render(
       <ExecutionTimeline
-        chat={failedChat('TIMEOUT', 'Agent session timed out. Existing projects and assets remain saved.')}
+        chat={failedChat('TIMEOUT', 'Agent session timed out. Existing projects and assets remain saved.', true)}
         busy={false}
         sending={false}
         engineLabel="Codex"
@@ -2282,6 +2283,32 @@ describe('failed turn recovery cards', () => {
     expect(card.textContent).toContain('2 files changed');
     await act(async () => (card.querySelector('.om-sa-continue-btn') as HTMLButtonElement).click());
     expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps idle or request timeouts on the generic paused card', async () => {
+    await render(
+      <ExecutionTimeline
+        chat={failedChat('TIMEOUT', 'OpenCode ACP "session/prompt" timed out (no activity)')}
+        busy={false}
+        sending={false}
+        onOpenArtifactId={vi.fn()}
+        onPreviewAttachment={vi.fn()}
+        onCopyText={vi.fn()}
+        onApprove={vi.fn()}
+        onContinue={vi.fn()}
+      />,
+    );
+    expect(container!.textContent).toContain('Conversation paused');
+    expect(container!.querySelector('[data-recovery="timeout"]')).toBeNull();
+  });
+
+  it('uses singular wording for one changed file', async () => {
+    const chat = failedChat('TIMEOUT', 'Agent session timed out. Existing projects and assets remain saved.', true);
+    chat.turnChangedFiles = { u1: [{ action: 'create', path: 'games/g1/index.html' }] };
+    await render(
+      <ExecutionTimeline chat={chat} busy={false} sending={false} onOpenArtifactId={vi.fn()} onPreviewAttachment={vi.fn()} onCopyText={vi.fn()} onApprove={vi.fn()} onContinue={vi.fn()} />,
+    );
+    expect(container!.textContent).toContain('1 file changed');
   });
 
   it('keeps the generic paused card for other failures', async () => {

@@ -2836,7 +2836,7 @@ export class SuperAgentConversations {
         runtimeId: resolvedRuntimeId,
         bin: resolvedBin,
         abortController: new AbortController(),
-        timer: setTimeout(() => void this.stop(id, 'Agent session timed out. Existing projects and assets remain saved.'), SUPER_AGENT_TURN_TIMEOUT_MS),
+        timer: setTimeout(() => void this.stop(id, Object.assign(new Error('Agent session timed out. Existing projects and assets remain saved.'), { turnLimitReached: true })), SUPER_AGENT_TURN_TIMEOUT_MS),
       };
       this.active.set(id, active);
       active.unsubscribeMediaProgress = subscribeCapabilityProgress(id, event => {
@@ -2865,6 +2865,7 @@ export class SuperAgentConversations {
       chat.state = 'running';
       chat.error = undefined;
       chat.errorCode = undefined;
+      chat.turnLimitReached = undefined;
       chat.approvals = [];
       chat.lastTurnDurationMs = undefined;
       chat.lastTurnUsage = undefined;
@@ -6427,6 +6428,10 @@ export class SuperAgentConversations {
     if (!error && state === 'idle') active.chat.engineSwitchHistory = undefined;
     // Closed failure category so Studio can offer the right recovery (sign in, switch Agent, continue after timeout).
     active.chat.errorCode = error ? errorAttribution?.error_code : undefined;
+    // Only the per-turn timer stop (not idle, request or network timeouts) is the hard turn limit.
+    active.chat.turnLimitReached = failure instanceof Error && (failure as Error & { turnLimitReached?: boolean }).turnLimitReached === true
+      ? true
+      : undefined;
     active.chat.approvals = [];
     active.chat.intent = inferSuperAgentIntent(active.chat);
     this.syncProjectDir(active.chat);

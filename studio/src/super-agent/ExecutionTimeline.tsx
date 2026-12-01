@@ -2676,7 +2676,7 @@ export function ExecutionTimeline({
         />
       )}
 
-      {chat.error && chat.errorCode === 'TIMEOUT' && (
+      {chat.error && chat.errorCode === 'TIMEOUT' && chat.turnLimitReached && (
         <TurnTimeoutCard
           chat={chat}
           rawError={chat.error}
@@ -2685,7 +2685,7 @@ export function ExecutionTimeline({
         />
       )}
 
-      {chat.error && chat.errorCode !== 'AUTH_ERROR' && chat.errorCode !== 'TIMEOUT' && (() => {
+      {chat.error && chat.errorCode !== 'AUTH_ERROR' && !(chat.errorCode === 'TIMEOUT' && chat.turnLimitReached) && (() => {
         const formattedErr = formatConsumerChatError(chat.error, t);
         return (
           <div className="om-sa-error-card" role="alert">

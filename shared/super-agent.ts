@@ -575,6 +575,8 @@ export type SuperAgentChat = {
   error?: string;
   /** Closed failure category of the last failed turn (same values as `super_agent_turn_result.error_code`). */
   errorCode?: SuperAgentErrorCode;
+  /** True when the last turn was stopped by the hard per-turn limit (`SUPER_AGENT_TURN_TIMEOUT_MS`). */
+  turnLimitReached?: boolean;
   requestReceipts?: { requestId: string; inputHash: string }[];
 };
 

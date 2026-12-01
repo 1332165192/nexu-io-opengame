@@ -5047,7 +5047,10 @@
     "Sign in to {agent}": "Bei {agent} anmelden",
     "Use {agent} instead": "Stattdessen {agent} verwenden",
     "This turn reached the {minutes}-minute limit": "Dieser Durchlauf hat das Limit von {minutes} Minuten erreicht",
-    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": "Der bisherige Stand ist gespeichert ({count} Dateien geändert). Weiter setzt in derselben Sitzung fort, statt neu zu beginnen.",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": {
+      "one": "Der bisherige Stand ist gespeichert ({count} Datei geändert). Weiter setzt in derselben Sitzung fort, statt neu zu beginnen.",
+      "other": "Der bisherige Stand ist gespeichert ({count} Dateien geändert). Weiter setzt in derselben Sitzung fort, statt neu zu beginnen."
+    },
     "Work so far is saved. Continue picks up in the same session instead of starting over.": "Der bisherige Stand ist gespeichert. Weiter setzt in derselben Sitzung fort, statt neu zu beginnen."
   },
   "fr": {
@@ -6312,7 +6315,10 @@
     "Sign in to {agent}": "Se connecter à {agent}",
     "Use {agent} instead": "Utiliser {agent} à la place",
     "This turn reached the {minutes}-minute limit": "Ce tour a atteint la limite de {minutes} minutes",
-    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": "Le travail effectué est enregistré ({count} fichiers modifiés). Continuer reprend dans la même session au lieu de tout recommencer.",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": {
+      "one": "Le travail effectué est enregistré ({count} fichier modifié). Continuer reprend dans la même session au lieu de tout recommencer.",
+      "other": "Le travail effectué est enregistré ({count} fichiers modifiés). Continuer reprend dans la même session au lieu de tout recommencer."
+    },
     "Work so far is saved. Continue picks up in the same session instead of starting over.": "Le travail effectué est enregistré. Continuer reprend dans la même session au lieu de tout recommencer."
   },
   "ru": {
@@ -8844,7 +8850,10 @@
     "Sign in to {agent}": "Iniciar sesión en {agent}",
     "Use {agent} instead": "Usar {agent} en su lugar",
     "This turn reached the {minutes}-minute limit": "Este turno alcanzó el límite de {minutes} minutos",
-    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": "Lo hecho hasta ahora está guardado ({count} archivos modificados). Continuar retoma en la misma sesión en lugar de empezar de cero.",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": {
+      "one": "Lo hecho hasta ahora está guardado ({count} archivo modificado). Continuar retoma en la misma sesión en lugar de empezar de cero.",
+      "other": "Lo hecho hasta ahora está guardado ({count} archivos modificados). Continuar retoma en la misma sesión en lugar de empezar de cero."
+    },
     "Work so far is saved. Continue picks up in the same session instead of starting over.": "Lo hecho hasta ahora está guardado. Continuar retoma en la misma sesión en lugar de empezar de cero."
   },
   "pt-BR": {
@@ -10109,7 +10118,10 @@
     "Sign in to {agent}": "Entrar no {agent}",
     "Use {agent} instead": "Usar {agent}",
     "This turn reached the {minutes}-minute limit": "Este turno atingiu o limite de {minutes} minutos",
-    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": "O que foi feito está salvo ({count} arquivos alterados). Continuar retoma na mesma sessão em vez de começar do zero.",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": {
+      "one": "O que foi feito está salvo ({count} arquivo alterado). Continuar retoma na mesma sessão em vez de começar do zero.",
+      "other": "O que foi feito está salvo ({count} arquivos alterados). Continuar retoma na mesma sessão em vez de começar do zero."
+    },
     "Work so far is saved. Continue picks up in the same session instead of starting over.": "O que foi feito está salvo. Continuar retoma na mesma sessão em vez de começar do zero."
   },
   "it": {
@@ -11374,7 +11386,10 @@
     "Sign in to {agent}": "Accedi a {agent}",
     "Use {agent} instead": "Usa {agent}",
     "This turn reached the {minutes}-minute limit": "Questo turno ha raggiunto il limite di {minutes} minuti",
-    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": "Il lavoro svolto è salvato ({count} file modificati). Continua riprende nella stessa sessione invece di ricominciare.",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": {
+      "one": "Il lavoro svolto è salvato ({count} file modificato). Continua riprende nella stessa sessione invece di ricominciare.",
+      "other": "Il lavoro svolto è salvato ({count} file modificati). Continua riprende nella stessa sessione invece di ricominciare."
+    },
     "Work so far is saved. Continue picks up in the same session instead of starting over.": "Il lavoro svolto è salvato. Continua riprende nella stessa sessione invece di ricominciare."
   },
   "tr": {
