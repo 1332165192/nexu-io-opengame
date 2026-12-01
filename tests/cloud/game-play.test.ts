@@ -127,6 +127,44 @@ class FakeDraftSource implements GamePlayContentSource {
   }
 }
 
+/** Share content source whose entry/file reads record the requested revision for pinning assertions. */
+class FakeShareSource implements GamePlayContentSource {
+  readonly kind = 'share' as const;
+  readonly resolveRevisions: Array<string | undefined> = [];
+  readonly readRevisions: Array<string | undefined> = [];
+
+  async resolveEntry(
+    gameId: string,
+    options?: { revision?: string },
+  ): Promise<GamePlayEntryResolution | null> {
+    if (gameId !== 'shared-neon') return null;
+    this.resolveRevisions.push(options?.revision);
+    return {
+      id: gameId,
+      kind: 'share',
+      revision: 'source-default-rev',
+      shareStatus: 'active',
+      title: 'Shared Neon',
+    };
+  }
+
+  async readFile(
+    gameId: string,
+    relativePath: string,
+    options?: { revision?: string },
+  ): Promise<GamePlayResolvedFile | null> {
+    if (gameId !== 'shared-neon') return null;
+    this.readRevisions.push(options?.revision);
+    if (relativePath !== 'index.html') return null;
+    return {
+      path: relativePath,
+      data: Buffer.from('<!doctype html><html><body>shared snapshot</body></html>', 'utf8'),
+      mime: 'text/html; charset=utf-8',
+      revision: options?.revision ?? 'source-default-rev',
+    };
+  }
+}
+
 function mountPlayApp(play: GamePlayService) {
   const resolveHeaderUser = (value: string | undefined): AuthContext | null => {
     if (value === 'user-a') return USER_A;
@@ -585,39 +623,141 @@ describe('SC-2 Game Play Engine & Isolated Preview Token', () => {
         fallbackToNextOnNotFound: true,
       });
       app.route('/motion-api/games', gamesRouter);
-      app.all('/motion-api/games/*', (c) =>
-        c.json({ handledBy: 'cloud-bridge', path: new URL(c.req.url).pathname }, 200),
-      );
+      app.route('/cloud-api/games', gamesRouter);
+      for (const prefix of ['/motion-api/games', '/cloud-api/games']) {
+        app.all(`${prefix}/*`, (c) =>
+          c.json({ handledBy: 'cloud-bridge', path: new URL(c.req.url).pathname }, 200),
+        );
+      }
 
-      // Workspace/remixed game missing from BuiltinTemplateGameSource falls through on main origin (even with gameStartup=1)
-      const remixRes = await app.request(
-        `${APP_ORIGIN}/motion-api/games/workspace-remix-9/play/index.html?gameStartup=1`,
-      );
-      assert.equal(remixRes.status, 200);
-      assert.equal((await remixRes.json()).handledBy, 'cloud-bridge');
+      // Every game prefix keeps identical behavior, including the platform-neutral `/cloud-api/games`
+      // mount that falls through to Cloud Bridge exactly like `/motion-api/games`.
+      for (const prefix of ['/motion-api/games', '/cloud-api/games']) {
+        // Workspace/remixed game missing from BuiltinTemplateGameSource falls through on main origin (even with gameStartup=1)
+        const remixRes = await app.request(
+          `${APP_ORIGIN}${prefix}/workspace-remix-9/play/index.html?gameStartup=1`,
+        );
+        assert.equal(remixRes.status, 200);
+        assert.equal((await remixRes.json()).handledBy, 'cloud-bridge');
 
-      // Workspace-recorded trailer missing from template dir falls through on main origin
-      const trailerRes = await app.request(
-        `${APP_ORIGIN}/motion-api/games/sample-tpl/play/trailer/trailer.mp4`,
-      );
-      assert.equal(trailerRes.status, 200);
-      assert.equal((await trailerRes.json()).handledBy, 'cloud-bridge');
+        // Workspace-recorded trailer missing from template dir falls through on main origin
+        const trailerRes = await app.request(`${APP_ORIGIN}${prefix}/sample-tpl/play/trailer/trailer.mp4`);
+        assert.equal(trailerRes.status, 200);
+        assert.equal((await trailerRes.json()).handledBy, 'cloud-bridge');
 
-      // Built-in template entry is served directly by SC-2 without hitting Cloud Bridge
-      const tplRes = await app.request(`${APP_ORIGIN}/motion-api/games/sample-tpl/play/index.html`);
-      assert.equal(tplRes.status, 200);
-      assert.ok((await tplRes.text()).includes('tpl'));
-      assert.equal(tplRes.headers.get('etag'), null);
+        // Built-in template entry is served directly by SC-2 without hitting Cloud Bridge
+        const tplRes = await app.request(`${APP_ORIGIN}${prefix}/sample-tpl/play/index.html`);
+        assert.equal(tplRes.status, 200);
+        assert.ok((await tplRes.text()).includes('tpl'));
+        assert.equal(tplRes.headers.get('etag'), null);
 
-      // Isolated preview origin NEVER falls through to Cloud Bridge (returns 404 directly)
-      const signed = signGamePreviewToken({ gameId: 'sample-tpl', kind: 'template', revision: 'v1' }, SECRET);
-      const isoMissing = await app.request(
-        `${PREVIEW_ORIGIN}/motion-api/games/sample-tpl/play/~t/${encodeURIComponent(signed.token)}/trailer/trailer.mp4`,
-      );
-      assert.equal(isoMissing.status, 404);
+        // Isolated preview origin NEVER falls through to Cloud Bridge (returns 404 directly)
+        const signed = signGamePreviewToken({ gameId: 'sample-tpl', kind: 'template', revision: 'v1' }, SECRET);
+        const isoMissing = await app.request(
+          `${PREVIEW_ORIGIN}${prefix}/sample-tpl/play/~t/${encodeURIComponent(signed.token)}/trailer/trailer.mp4`,
+        );
+        assert.equal(isoMissing.status, 404);
+      }
     } finally {
       await rm(tempRoot, { recursive: true, force: true });
     }
+  });
+
+  it('pins share playback to the snapshot revision and fails closed on missing or revoked shares', async () => {
+    const shareSnapshot = {
+      slug: 'shared-neon',
+      gameId: 'shared-neon',
+      title: 'Shared Neon',
+      description: 'Pinned share snapshot',
+      coverUrl: null,
+      revision: 'snap-2026-11',
+      status: 'active' as const,
+      updatedAt: '2026-11-30T10:00:00.000Z',
+    };
+
+    // 1. Client-supplied `?rev=` never overrides the pinned snapshot revision.
+    const shareSource = new FakeShareSource();
+    const pinnedPlay = new GamePlayService({
+      sources: [shareSource],
+      tokenSecret: SECRET,
+      appOrigin: APP_ORIGIN,
+      previewOrigin: PREVIEW_ORIGIN,
+      shares: { getShareSnapshot: async () => shareSnapshot },
+    });
+    const pinnedApp = mountPlayApp(pinnedPlay);
+
+    const previewRes = await pinnedApp.request(
+      `${APP_ORIGIN}/motion-api/games/shared-neon/preview-url?kind=share&rev=tampered`,
+    );
+    assert.equal(previewRes.status, 200);
+    const previewData = await previewRes.json();
+    assert.equal(previewData.kind, 'share');
+    assert.equal(previewData.revision, 'snap-2026-11');
+    assert.ok(previewData.url.includes('rev=snap-2026-11'), previewData.url);
+    assert.ok(!previewData.url.includes('tampered'), previewData.url);
+    const pathToken = extractGamePreviewToken(new Request(previewData.url));
+    assert.ok(pathToken);
+    assert.equal(
+      verifyGamePreviewToken(pathToken, SECRET, { expectedGameId: 'shared-neon' })?.rev,
+      'snap-2026-11',
+    );
+    assert.deepEqual(shareSource.resolveRevisions, ['snap-2026-11']);
+
+    // Plain play with a tampered `rev` still reads the pinned snapshot revision.
+    const playRes = await pinnedApp.request(
+      `${APP_ORIGIN}/motion-api/games/shared-neon/play/index.html?rev=tampered`,
+    );
+    assert.equal(playRes.status, 200);
+    assert.match(await playRes.text(), /shared snapshot/);
+    assert.deepEqual(shareSource.readRevisions, ['snap-2026-11']);
+
+    // Path-embedded preview token plus a tampered `rev` also reads the pinned revision.
+    const tokenRes = await pinnedApp.request(
+      `${APP_ORIGIN}/motion-api/games/shared-neon/play/~t/${encodeURIComponent(pathToken)}/index.html?rev=tampered`,
+    );
+    assert.equal(tokenRes.status, 200);
+    assert.deepEqual(shareSource.readRevisions, ['snap-2026-11', 'snap-2026-11']);
+    assert.ok(shareSource.resolveRevisions.every((revision) => revision === 'snap-2026-11'));
+
+    // 2. A wired share snapshot port without a snapshot fails closed (404) even though the source holds the ID.
+    const missingSource = new FakeShareSource();
+    const missingPlay = new GamePlayService({
+      sources: [missingSource],
+      tokenSecret: SECRET,
+      appOrigin: APP_ORIGIN,
+      previewOrigin: PREVIEW_ORIGIN,
+      shares: { getShareSnapshot: async () => null },
+    });
+    const missingApp = mountPlayApp(missingPlay);
+    const missingPreview = await missingApp.request(
+      `${APP_ORIGIN}/motion-api/games/shared-neon/preview-url?kind=share`,
+    );
+    assert.equal(missingPreview.status, 404);
+    assert.equal((await missingPreview.json()).code, 'NOT_FOUND');
+    const missingEntry = await missingApp.request(`${APP_ORIGIN}/motion-api/games/shared-neon/play/index.html`);
+    assert.equal(missingEntry.status, 404);
+    assert.deepEqual(missingSource.resolveRevisions, []);
+    assert.deepEqual(missingSource.readRevisions, []);
+
+    // 3. A non-active share returns 410 Gone and never reads files.
+    const revokedSource = new FakeShareSource();
+    const revokedPlay = new GamePlayService({
+      sources: [revokedSource],
+      tokenSecret: SECRET,
+      appOrigin: APP_ORIGIN,
+      previewOrigin: PREVIEW_ORIGIN,
+      shares: { getShareSnapshot: async () => ({ ...shareSnapshot, status: 'revoked' as const }) },
+    });
+    const revokedApp = mountPlayApp(revokedPlay);
+    const revokedPreview = await revokedApp.request(
+      `${APP_ORIGIN}/motion-api/games/shared-neon/preview-url?kind=share`,
+    );
+    assert.equal(revokedPreview.status, 410);
+    assert.equal((await revokedPreview.json()).code, 'NOT_FOUND');
+    const revokedEntry = await revokedApp.request(`${APP_ORIGIN}/motion-api/games/shared-neon/play/index.html`);
+    assert.equal(revokedEntry.status, 410);
+    assert.deepEqual(revokedSource.resolveRevisions, []);
+    assert.deepEqual(revokedSource.readRevisions, []);
   });
 
   it('fails closed on project draft authz, enforces token wid/uid binding, rejects anonymous load-reset, and handles ENOTDIR/weak-ETag/symlink root', async () => {

@@ -744,22 +744,24 @@ export class GamePlayService {
       }
 
       if (kind === 'share') {
+        // A wired share snapshot port is authoritative: it pins the playable revision and fails
+        // closed on missing or revoked snapshots instead of falling through to the content source.
+        const share = this.shares ? await this.shares.getShareSnapshot(gameId) : null;
         if (this.shares) {
-          const share = await this.shares.getShareSnapshot(gameId);
-          if (share && share.status !== 'active') {
+          if (!share) continue;
+          if (share.status !== 'active') {
             sawRevokedShare = true;
             continue;
           }
         }
-        const entry = await source.resolveEntry(gameId, {
-          revision: options.revision ?? options.previewToken?.rev,
-        });
+        const pinnedRevision = share ? share.revision : (options.revision ?? options.previewToken?.rev);
+        const entry = await source.resolveEntry(gameId, { revision: pinnedRevision });
         if (!entry) continue;
         if (entry.shareStatus && entry.shareStatus !== 'active') {
           sawRevokedShare = true;
           continue;
         }
-        return { entry, source };
+        return { entry: share ? { ...entry, revision: share.revision } : entry, source };
       }
 
       const entry = await source.resolveEntry(gameId, {
@@ -812,7 +814,10 @@ export class GamePlayService {
       source.prewarm(gameId);
     }
 
-    const revision = sanitizeRevisionToken(input.revision ?? entry.revision);
+    // Share playback is pinned to the snapshot revision, so client-supplied revisions never sign a token.
+    const requestedRevision =
+      entry.kind === 'share' ? entry.revision : (input.revision ?? entry.revision);
+    const revision = sanitizeRevisionToken(requestedRevision);
     const signed = signGamePreviewToken(
       {
         gameId,
@@ -885,7 +890,10 @@ export class GamePlayService {
     let file: GamePlayResolvedFile | null;
     try {
       file = await resolved.source.readFile(gameId, normalizedPath, {
-        revision: input.previewToken?.rev ?? input.query.rev ?? resolved.entry.revision,
+        // Share playback ignores client-supplied `rev` and always reads the pinned snapshot revision.
+        revision: resolved.entry.kind === 'share'
+          ? resolved.entry.revision
+          : (input.previewToken?.rev ?? input.query.rev ?? resolved.entry.revision),
         auth: input.isolatedPreview ? null : input.auth,
       });
     } catch (error) {

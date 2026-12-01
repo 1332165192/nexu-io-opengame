@@ -2214,7 +2214,7 @@ function canUseIsolatedPreview(game: GameCard) {
 }
 
 export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: URL, workspace: string, input: (req: IncomingMessage, maxBytes?: number) => Promise<any>, runtimeRoot?: string, options: GameHttpOptions = {}) {
-  const prefix = /^\/(?:api|motion-api)\/games(?=\/|$)/.exec(url.pathname)?.[0];
+  const prefix = /^\/(?:api|motion-api|cloud-api)\/games(?=\/|$)/.exec(url.pathname)?.[0];
   if (!prefix) return false;
   const json = (status: number, data: unknown) => { res.writeHead(status, { 'Content-Type':'application/json', 'Cache-Control':'no-store' }); res.end(JSON.stringify(data)); return true; };
   try {
@@ -2336,8 +2336,8 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       const origin = new URL(url); if (req.headers?.host) origin.host = req.headers.host;
       const encodedId = encodeURIComponent(id);
       const assetOrigins = options.isolatedPreview ? '' : `${origin.origin}/api/assets/ ${origin.origin}/motion-api/assets/`;
-      const playOrigins = `${origin.origin}/api/games/${encodedId}/play/ ${origin.origin}/motion-api/games/${encodedId}/play/`;
-      const sockets = options.isolatedPreview ? '' : ['/api/games', '/motion-api/games'].map(prefix => `${origin.protocol === 'https:' ? 'wss:' : 'ws:'}//${origin.host}${prefix}/${id}/rooms/`).join(' ');
+      const playOrigins = `${origin.origin}/api/games/${encodedId}/play/ ${origin.origin}/motion-api/games/${encodedId}/play/ ${origin.origin}/cloud-api/games/${encodedId}/play/`;
+      const sockets = options.isolatedPreview ? '' : ['/api/games', '/motion-api/games', '/cloud-api/games'].map(prefix => `${origin.protocol === 'https:' ? 'wss:' : 'ws:'}//${origin.host}${prefix}/${id}/rooms/`).join(' ');
       const executable = /^(?:text\/html|image\/svg\+xml)/.test(file.mime);
       const sandbox = options.isolatedPreview ? ' allow-same-origin' : '';
       const isolation = options.isolatedPreview ? "; object-src 'none'; base-uri 'none'" : '';

@@ -394,6 +394,8 @@ const CLOUD_BRIDGE_ROUTES = [
   '/cloud-api/agent-runtimes/*',
   '/cloud-api/settings/agents',
   '/cloud-api/settings/agents/*',
+  '/cloud-api/games',
+  '/cloud-api/games/*',
   '/motion-api/super-agent',
   '/motion-api/super-agent/*',
   '/motion-api/games',
