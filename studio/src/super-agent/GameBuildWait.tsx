@@ -148,10 +148,10 @@ export function GameBuildWaitStage({
         </div>
       )}
       {notifyState === 'default' && (
-        <button type="button" className="om-sa-build-wait-notify" onClick={enableNotifications}>
+        <Button variant="plain" type="button" className="om-sa-build-wait-notify" onClick={enableNotifications}>
           <RemixIcon name="alert-line" size={14} />
           <span>{t('Notify me when it’s ready')}</span>
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -191,13 +191,13 @@ export function GameBuildWaitBanner({
           : <RemixIcon name={phase === 'ready' ? 'check-line' : 'error-warning-line'} size={14} />}
       </span>
       <span className="om-sa-build-wait-banner-label">{label}</span>
-      <button type="button" className="om-sa-build-wait-banner-action" onClick={onBack}>
+      <Button variant="plain" type="button" className="om-sa-build-wait-banner-action" onClick={onBack}>
         {phase === 'ready' ? t('Play now') : phase === 'stopped' ? t('Take a look') : t('Back to my game')}
-      </button>
+      </Button>
       {phase !== 'building' && (
-        <button type="button" className="om-sa-build-wait-banner-close" aria-label={t('Dismiss')} onClick={onDismiss}>
+        <Button variant="plain" type="button" className="om-sa-build-wait-banner-close" aria-label={t('Dismiss notice')} onClick={onDismiss}>
           <RemixIcon name="close-line" size={14} />
-        </button>
+        </Button>
       )}
     </div>
   );

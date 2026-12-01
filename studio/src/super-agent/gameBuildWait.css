@@ -2,7 +2,7 @@
 .om-sa-build-wait-elapsed {
   font-size: var(--motion-text-sm);
   font-variant-numeric: tabular-nums;
-  color: var(--motion-text-muted);
+  color: var(--motion-muted);
 }
 
 .om-sa-build-wait-track {
@@ -91,7 +91,7 @@
   border: 0;
   border-radius: var(--motion-radius-sm);
   background: transparent;
-  color: var(--motion-text-muted);
+  color: var(--motion-muted);
   font-size: var(--motion-text-sm);
   cursor: pointer;
 }
@@ -126,7 +126,7 @@
 }
 
 .om-sa-build-wait-banner[data-phase="ready"] .om-sa-build-wait-banner-icon {
-  color: var(--motion-success, #22c55e);
+  color: var(--motion-success);
 }
 
 .om-sa-build-wait-banner[data-phase="stopped"] .om-sa-build-wait-banner-icon {
@@ -155,7 +155,7 @@
 
 .om-sa-build-wait-banner[data-phase="ready"] .om-sa-build-wait-banner-action {
   background: var(--motion-accent);
-  color: var(--motion-accent-contrast, #fff);
+  color: var(--motion-on-action);
 }
 
 .om-sa-build-wait-banner-close {
@@ -165,7 +165,7 @@
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--motion-text-muted);
+  color: var(--motion-muted);
   cursor: pointer;
 }
 
@@ -175,7 +175,7 @@
   padding: var(--motion-space-10) var(--motion-space-20);
   border-radius: 999px;
   background: var(--motion-accent);
-  color: var(--motion-accent-contrast);
+  color: var(--motion-on-action);
   font-weight: 600;
 }
 
@@ -210,7 +210,7 @@
   z-index: 120;
   justify-content: center;
   max-width: none;
-  height: var(--om-build-wait-strip-height, 36px);
+  height: 36px;
   padding: 0 var(--motion-space-8);
   border-radius: var(--motion-radius-md, 8px);
   box-shadow: none;
@@ -226,5 +226,5 @@
 }
 
 body:has(> .om-sa-build-wait-banner[data-floating="true"]) .om-app-stage-body {
-  padding-top: calc(var(--om-build-wait-strip-height, 36px) + 2 * var(--motion-space-4));
+  padding-top: calc(36px + 2 * var(--motion-space-4));
 }
