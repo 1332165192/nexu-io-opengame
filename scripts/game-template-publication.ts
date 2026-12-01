@@ -176,7 +176,7 @@ export async function buildGameTemplateBundles(
       const metadata = await readFile(path.join(dir, 'game.json'));
       const { cover } = JSON.parse(metadata.toString());
       const replacements = new Map([['game.json', metadata]]);
-      if (cover) {
+      if (cover && !/^(?:[a-z]+:|\/)/i.test(cover)) {
         assert(!path.isAbsolute(cover) && !cover.split(/[\\/]/).includes('..'));
         replacements.set(cover, await readFile(path.join(dir, cover)));
       }

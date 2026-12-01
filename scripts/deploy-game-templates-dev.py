@@ -12,8 +12,8 @@ import uuid
 
 REPO = 'nexu-io/opengame'
 RESOURCE = 'b298833a-6acd-4353-8244-1b9353648f67'
-CHANNEL = f'https://r.powerformer.net/resources/{RESOURCE}/channels/default/main.json'
-FILES = 'https://r-internal.powerformer.net/files/'
+CHANNEL = os.getenv('OPENGAME_PRISM_DEV_CHANNEL_URL', '')
+FILES = os.getenv('OPENGAME_PRISM_INTERNAL_ORIGIN', '').rstrip('/') + '/files/'
 BUNDLES = 'https://releases.open-design.ai/open-game/games/objects/'
 HASH = r'[0-9a-f]{64}'
 SLUG = r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}'
@@ -50,6 +50,9 @@ def from_github(commit, directory):
 
 
 def published():
+    require(re.fullmatch(r'https://[a-zA-Z0-9.-]+/files/', FILES), 'Configure OPENGAME_PRISM_INTERNAL_ORIGIN')
+    require(re.fullmatch(r'https://[a-zA-Z0-9.-]+/resources/' + re.escape(RESOURCE) + '/channels/default/main.json', CHANNEL),
+            'Configure OPENGAME_PRISM_DEV_CHANNEL_URL for the game directory')
     release = fetch_json(CHANNEL)
     require(release['resourceId'] == RESOURCE and release['environment'] == 'dev'
             and release['channel'] == 'default' and release['content'], 'Unexpected Prism publication')
@@ -124,6 +127,9 @@ def run(args):
         pages, changed, added = plan(manifest, base, args.player)
         print(f'{args.commit[:12]} -> dev/default {base["version"]}: {len(changed)} changed, '
               f'{len(added)} newly introduced (hidden), {len(pages)} locales', flush=True)
+        if os.getenv('GITHUB_STEP_SUMMARY'):
+            with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                summary.write(f'Template plan: {len(changed)} changed, {len(added)} new (hidden), {len(pages)} locales.\n')
         if getattr(args, 'diff', False):
             for locale, page in pages.items():
                 previous = {row['id']: row for row in base['content'][locale]['games']}

@@ -9,6 +9,11 @@ import { downloadVerifiedBytes, mediaDigest } from '../shared/repository-media.t
 import { zip } from './zip.mjs';
 import { writeJSON } from './runtime-assets.mjs';
 
+function checkEditFile(name: string, data: Buffer) {
+  assert(data.length <= 1024 * 1024, 'Changed source exceeds the 1 MiB Git edit limit: ' + name);
+  assert(!data.subarray(0, 50).toString().startsWith('version https://git-lfs.github.com/spec/v1'), 'Unresolved LFS pointer: ' + name);
+}
+
 type Edits = { base: GameBundle; removed: string[] };
 async function optionalJson(file: string) {
   try { return JSON.parse(await readFile(file, 'utf8')); }
@@ -56,7 +61,10 @@ export async function editedBundle(root: string, id: string): Promise<Buffer | u
     if (error.code !== 'ENOENT') throw error;
     return [];
   });
-  for (const [name, bytes] of changes) files.set(name, bytes);
+  for (const [name, bytes] of changes) {
+    checkEditFile(name, bytes);
+    files.set(name, bytes);
+  }
   return archive(id, files);
 }
 
@@ -69,16 +77,16 @@ async function writeFiles(dir: string, files: Map<string, Buffer>) {
   }
 }
 
-async function edit(command: string, id: string, workspace: string) {
+export async function edit(command: string, id: string, workspace: string, templates = path.resolve('templates')) {
   assert(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$/.test(id));
-  const root = 'templates/games', indexPath = 'templates/game-downloads.json';
+  const root = path.join(templates, 'games'), indexPath = path.join(templates, 'game-downloads.json');
   const index = JSON.parse(await readFile(indexPath, 'utf8'));
   const lock = index.games[id];
   assert(lock, 'Edit source-backed games directly in templates/games');
-  const editRoot = 'templates/game-edits';
+  const editRoot = path.join(templates, 'game-edits');
   const dir = path.join(editRoot, id);
   const dest = path.resolve(workspace, id);
-  assert(!dest.startsWith(path.resolve('templates') + path.sep), 'Choose a separate development directory');
+  assert(!dest.startsWith(templates + path.sep), 'Choose a separate development directory');
   const previous: Edits | undefined = await optionalJson(path.join(dir, 'edits.json'));
   const base = previous?.base ?? lock;
   if (command === 'open') {
@@ -106,6 +114,7 @@ async function edit(command: string, id: string, workspace: string) {
   const bytes = archive(id, current);
   const card = JSON.parse(current.get('game.json')!.toString());
   const changes = new Map([...current].filter(([name, value]) => !original.get(name)?.equals(value)));
+  for (const [name, data] of changes) checkEditFile(name, data);
   const removed = [...original.keys()].filter(name => !current.has(name)).sort();
   await mkdir(editRoot, { recursive: true });
   const staged = await mkdtemp(path.join(editRoot, '.stage-'));

@@ -10,6 +10,7 @@ file = Path(__file__).resolve().parents[1] / 'scripts/deploy-game-templates-dev.
 spec = importlib.util.spec_from_file_location('delivery', file)
 delivery = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(delivery)
+delivery.FILES = 'https://prism.test/files/'
 commit = '1' * 40
 player = delivery.FILES + 'a' * 64
 

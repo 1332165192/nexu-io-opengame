@@ -10,6 +10,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { GameProjects } from '../game-projects.ts';
+import { edit } from '../scripts/game-template-edits.ts';
 import { buildGameTemplateBundles, gameDeliveryManifest, checkGameDownloadIndex, readGameDownloadIndex, stageOptimizedGameBundles } from '../scripts/game-template-publication.ts';
 import { HostedGameTemplates, defaultLfsBatchUrl, gameBundleUrl, lfsBatchUrlFromRemote } from '../shared/hosted-game-templates.ts';
 import { readProjectZip } from '../shared/project-zip.ts';
@@ -597,4 +598,40 @@ test('a hosted source edit reconstructs the pinned ZIP and the main build export
   assert.deepEqual(manifest.games.map(row => [row.id, row.bundle]), [['demo', lock(candidate)]]);
   await writeFile(path.join(changes, 'files', 'index.html'), 'unreviewed');
   await assert.rejects(buildGameTemplateBundles(root, undefined, options), /integrity/);
+});
+
+test('contributors can open a remote-cover game, save an edit twice and reconstruct it before publication', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'opengame-contribution-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const templates = path.join(root, 'templates');
+  const cards = path.join(templates, 'games');
+  const card = { id: 'demo', title: 'Demo', status: 'published', cover: '/covers/demo.png' };
+  const metadata = JSON.stringify(card);
+  const base = zip([{ name: 'game.json', data: Buffer.from(metadata) }, { name: 'index.html', data: Buffer.from('original') }]);
+  const pin = { sha256: mediaDigest(base), bytes: base.length };
+  const indexPath = path.join(templates, 'game-downloads.json');
+  await mkdir(path.join(cards, 'demo'), { recursive: true });
+  await writeFile(path.join(cards, 'demo', 'game.json'), metadata);
+  await writeFile(indexPath, JSON.stringify({ schemaVersion: 1, games: { demo: pin } }));
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, gameBundleUrl(pin.sha256));
+    return new Response(new Uint8Array(base));
+  });
+  const working = path.join(root, 'working');
+  const page = path.join(working, 'demo', 'index.html');
+  await edit('open', 'demo', working, templates);
+  assert.equal(await readFile(page, 'utf8'), 'original');
+  await writeFile(page, Buffer.alloc(1024 * 1024 + 1));
+  await assert.rejects(edit('save', 'demo', working, templates), /1 MiB/);
+  await writeFile(page, 'updated');
+  await edit('save', 'demo', working, templates);
+  const savedIndex = await readFile(indexPath, 'utf8');
+  const delta = path.join(templates, 'game-edits', 'demo');
+  assert.deepEqual(JSON.parse(await readFile(path.join(delta, 'edits.json'), 'utf8')), { base: pin, removed: [] });
+  assert.deepEqual(await readdir(path.join(delta, 'files')), ['index.html']);
+  await edit('save', 'demo', working, templates);
+  assert.equal(await readFile(indexPath, 'utf8'), savedIndex);
+  await buildGameTemplateBundles(cards, undefined, { indexPath, publishHostedEdits: true, reconcileHostedCards: true });
+  await edit('open', 'demo', path.join(root, 'review'), templates);
+  assert.equal(await readFile(path.join(root, 'review', 'demo', 'index.html'), 'utf8'), 'updated');
 });
