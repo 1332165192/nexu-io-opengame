@@ -32,21 +32,32 @@ def fetch_json(url):
     return cli_json('curl', '--fail', '--silent', '--show-error', '--max-time', '90', url)
 
 
-def from_github(commit, directory):
-    workflow = 'publish-game-templates.yml'
-    runs = cli_json('gh', 'api', f'repos/{REPO}/actions/workflows/{workflow}/runs'
-                    f'?branch=main&head_sha={commit}&status=success&per_page=100')
-    for run in runs['workflow_runs']:
-        if (run['head_sha'] == commit and run['head_branch'] == 'main'
-                and run['head_repository']['full_name'] == REPO and run['conclusion'] == 'success'
-                and run['event'] in ('push', 'workflow_dispatch')):
-            artifact = 'game-templates-' + commit
+def from_github(commit, directory, build_run=None):
+    # A staged artifact is available as soon as the hosted packaging job succeeds.
+    # Older main builds supplied only a catalog and published their ZIPs to the CDN.
+    sources = [('deploy-game-templates-dev.yml', 'prism-games-', False)]
+    if not build_run:
+        sources.append(('publish-game-templates.yml', 'game-templates-', True))
+    for workflow, prefix, legacy in sources:
+        if build_run:
+            runs = [cli_json('gh', 'api', f'repos/{REPO}/actions/runs/{int(build_run)}')]
+        else:
+            runs = cli_json('gh', 'api', f'repos/{REPO}/actions/workflows/{workflow}/runs'
+                            f'?branch=main&head_sha={commit}&per_page=100')['workflow_runs']
+        for run in runs:
+            if (run['path'] != '.github/workflows/' + workflow or run['head_sha'] != commit
+                    or run['head_branch'] != 'main' or run['head_repository']['full_name'] != REPO
+                    or run['event'] not in (('push', 'workflow_dispatch') if legacy else ('push',))
+                    or (legacy and run['conclusion'] != 'success')):
+                continue
+            artifact = prefix + commit
             artifacts = cli_json('gh', 'api', f'repos/{REPO}/actions/runs/{run["id"]}/artifacts?name={artifact}')
             if any(a['name'] == artifact and not a['expired'] for a in artifacts['artifacts']):
                 subprocess.run(['gh', 'run', 'download', str(run['id']), '--repo', REPO, '--name',
                                 artifact, '--dir', directory], check=True)
+                require(legacy or (directory / 'objects').is_dir(), 'Staged archive directory is missing')
                 return json.loads((directory / 'game-templates.json').read_text())
-    raise ValueError('No successful main publication with this catalog artifact; run the R2 publisher on main first')
+    raise ValueError('No verified template artifact found for this main commit')
 
 
 def published():
@@ -121,7 +132,7 @@ def run(args):
     require(not (args.manifest and args.apply), 'Local manifests are only accepted for read-only plans')
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
-        manifest = json.loads(args.manifest.read_text()) if args.manifest else from_github(args.commit, work)
+        manifest = json.loads(args.manifest.read_text()) if args.manifest else from_github(args.commit, work, getattr(args, 'build_run', None))
         require(manifest['commit'] == args.commit, 'Artifact commit mismatch')
         base = published()
         pages, changed, added = plan(manifest, base, args.player)
@@ -209,21 +220,31 @@ def run(args):
 def mirror(prism, work, args, slug, lock):
     digest = lock['sha256']
     archive = work / 'bundle.zip'
+    def verify(file):
+        with file.open('rb') as f:
+            require(file.stat().st_size == lock['bytes'] and hashlib.file_digest(f, 'sha256').hexdigest() == digest,
+                    'Invalid bundle bytes: ' + slug)
+
     def download(url):
         subprocess.run(['curl', '--fail', '--silent', '--show-error', '--max-time', '180', '--max-filesize',
                         str(lock['bytes']), '--output', archive, url], check=True)
-        with archive.open('rb') as f:
-            require(archive.stat().st_size == lock['bytes'] and hashlib.file_digest(f, 'sha256').hexdigest() == digest,
-                    'Invalid bundle bytes: ' + slug)
+        verify(archive)
     # Only hashes cross the boundary; all HTTP origins and CLI operations are fixed here.
     status = subprocess.check_output(['curl', '--head', '--silent', '--show-error', '--max-time', '30',
                                       '--output', os.devnull, '--write-out', '%{http_code}', FILES + digest], text=True)
     if status == '404':
-        download(BUNDLES + digest + '.zip')
+        staged = work / 'objects' / (digest + '.zip')
+        if staged.parent.is_dir():
+            require(staged.is_file(), 'Staged bundle is missing: ' + slug)
+            verify(staged)
+        else:
+            # Legacy publisher artifacts contain only the catalog.
+            download(BUNDLES + digest + '.zip')
+            staged = archive
         receipt = args.receipts / ('upload-' + digest + '.json')
         require(not receipt.exists(), f'Inspect the previous upload using prism recover --receipt {receipt}')
         prism('resources', 'files', 'upload', '--workspace', args.workspace, '--folder', args.folder,
-              '--visibility', 'internal', '--name', f'{slug}-{digest}.zip', '--file', str(archive),
+              '--visibility', 'internal', '--name', f'{slug}-{digest}.zip', '--file', str(staged),
               '--mime', 'application/zip', '--receipt', str(receipt))
     else:
         require(status == '200', f'Internal storage returned {status} for {slug}')
@@ -234,6 +255,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--commit', required=True)
     p.add_argument('--manifest', type=Path, help='Local manifest for read-only planning')
+    p.add_argument('--build-run', type=int, help='Read the staged artifact from this main push run')
     p.add_argument('--diff', action='store_true', help='List the fields that will change on each card and locale')
     p.add_argument('--apply', action='store_true', help='Publish to dev/default')
     p.add_argument('--version')
