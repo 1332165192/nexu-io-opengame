@@ -109,7 +109,7 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
   return <section aria-labelledby="explore-game-templates">
     <Tabs defaultValue="money">
       <header className="om-discovery-heading om-explore-game-heading">
-        <h2 id="explore-game-templates">{t('Featured games')}</h2>
+        <h2 id="explore-game-templates">{t('Game leaderboards')}</h2>
         <TabsList aria-labelledby="explore-game-templates">
           {exploreGameTabs.map(tab => <Tab key={tab.id} value={tab.id}>{t(tab.label)}</Tab>)}
         </TabsList>
@@ -121,9 +121,10 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
       {exploreGameTabs.map(tab => (
         <TabPanel key={tab.id} value={tab.id}>
           {gamesByTab[tab.id].length ? <HorizontalRail label={tab.label} className="om-highlights" viewportClassName="om-stories-rail">
-            {gamesByTab[tab.id].map(game => (
+            {gamesByTab[tab.id].map((game, index) => (
               <StoryCard key={game.id} title={localizedGameTitle(game, locale)} label={t(genreLabels[game.genre])}
-                poster={coverUrl(game) ?? genreCovers[game.genre] ?? ''} onClick={() => onOpenGame(game.id)} />
+                poster={coverUrl(game) ?? genreCovers[game.genre] ?? ''} rank={index < 3 ? index + 1 : undefined}
+                onClick={() => onOpenGame(game.id)} />
             ))}
           </HorizontalRail> : <p className="om-muted">{t('No games yet')}</p>}
         </TabPanel>

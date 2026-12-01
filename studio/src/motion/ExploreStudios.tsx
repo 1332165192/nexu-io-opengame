@@ -242,7 +242,7 @@ const StudioCollection = memo(function StudioCollection({ active, studio, medium
     <header className="om-discovery-heading"><div><h2>{t(title)}</h2><p className="om-muted">{t(description)}</p></div>
       <Button variant="ghost" className="om-button h-auto" onClick={openCollection}>{t(imageEditor ? mediaLabels.image : studio.title)}<RemixIcon name="arrow-right-line" size={16} /></Button>
     </header>
-    <HorizontalRail label={title} viewportClassName="om-studio-collection-cards">{cards}</HorizontalRail>
+    <HorizontalRail label={title} viewportClassName={imageEditor ? 'om-image-creation-cards' : 'om-studio-collection-cards'}>{cards}</HorizontalRail>
   </section>;
   if (!imageEditor || !onSelectDesignScene || !onOpenDesignProject) return collection;
   return <>{collection}

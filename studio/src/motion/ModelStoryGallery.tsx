@@ -7,14 +7,18 @@ import { TemplatePoster } from './TemplateGalleryCard';
 import type { ModelStory } from './exploreModelStories';
 import { supportsScene, type StudioDestination } from './creativeStudios';
 
-export function StoryCard({ title, label, description, poster, position, credit, creditUrl, onClick, disabled, brandedFallback = true }: {
+export function StoryCard({ title, label, description, poster, position, credit, creditUrl, rank, onClick, disabled, brandedFallback = true }: {
   title: string; label?: string; description?: string; poster: string; position?: string; credit?: string; creditUrl?: string;
-  onClick: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; brandedFallback?: boolean;
+  rank?: number; onClick: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; brandedFallback?: boolean;
 }) {
   const { t } = useI18n();
   return <article className="om-story-item"><Button type="button" variant="ghost" className="om-scene-tile om-story-card h-auto whitespace-normal font-normal items-stretch justify-normal enabled:hover:bg-transparent enabled:active:scale-100" onClick={onClick} disabled={disabled}>
     <span className="om-scene-tile-art" style={{ objectPosition: position }}>
       <TemplatePoster key={poster} template={{ title: t(title), posterUrl: poster }} brandedFallback={brandedFallback} />
+      {rank !== undefined && <span className="om-story-rank" data-first={rank === 1 || undefined}>
+        <span aria-hidden="true">{rank === 1 ? 'TOP 1' : `#${rank}`}</span>
+        <span className="sr-only">{t('Rank {rank}', { rank })}</span>
+      </span>}
     </span>
     {label && <span className="om-feed-card-label">{label}</span>}
     <strong>{t(title)}<RemixIcon name="arrow-right-up-line" size={16} /></strong>

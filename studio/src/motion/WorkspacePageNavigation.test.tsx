@@ -1182,6 +1182,7 @@ it('shows dedicated Studio collections in Explore and opens the selected example
   expect(collections()).toEqual(['image', 'design', 'motion', 'cinema', 'sound', 'shorts', 'marketing', 'explainer', '3d']);
   const imageCollection = container.querySelector('.om-studio-collection[data-studio="image"]')!;
   expect(imageCollection.querySelector('h2')?.textContent).toBe('Image creation');
+  expect(imageCollection.querySelectorAll('.om-image-creation-cards > .om-scene-tile')).toHaveLength(9);
   expect(imageCollection.querySelector('[data-scene="image-edit"] .om-feed-card-label')).toBeNull();
   expect(container.querySelector('.om-studio-collection[data-studio="cinema"] .om-feed-card-label')).toBeNull();
   expect(container.querySelector('.om-studio-collection[data-studio="sound"] [data-scene="speech"] .om-feed-card-label')?.textContent).toBe('Audio · Text to speech');
@@ -2235,11 +2236,14 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(page().explore).toBe(true);
 
   const gameShelf = container.querySelector<HTMLElement>('[aria-labelledby="explore-game-templates"]')!;
+  expect(gameShelf.querySelector('header h2')?.textContent).toBe('Game leaderboards');
   expect([...gameShelf.querySelectorAll('header [role="tab"]')].map(tab => tab.textContent))
     .toEqual(['Money-making games', 'For players', 'For creators']);
   expect(gameShelf.querySelector('header button[aria-label="All games"]')).not.toBeNull();
   expect(gameShelf.querySelector('[role="tabpanel"] > p')).toBeNull();
   expect(gameShelf.querySelectorAll('.om-story-card')).toHaveLength(5);
+  expect([...gameShelf.querySelectorAll('.om-story-rank [aria-hidden="true"]')].map(badge => badge.textContent))
+    .toEqual(['TOP 1', '#2', '#3']);
   const gameTemplate = gameShelf.querySelector<HTMLButtonElement>('.om-story-card')!;
   await act(async () => gameTemplate.click());
   expect(page().specialty?.id).toBe('game');
