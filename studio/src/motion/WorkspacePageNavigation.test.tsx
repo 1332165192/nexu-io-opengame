@@ -1460,6 +1460,10 @@ it('recovers community templates and opens the library from the bottom of the Co
   const sections = [...container.querySelector('.om-explore-sections')!.children].slice(0, 9);
   expect(sections.map(section => section.getAttribute('aria-labelledby') ?? section.getAttribute('data-studio') ?? section.className))
     .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-claude', 'explore-seedance', 'image', 'explore-gpt-image', 'explore-featured-studios', 'om-feed-heading']);
+  const modelHeaders = container.querySelectorAll('.om-model-feature-copy');
+  expect(Array.from(modelHeaders, header => Array.from(header.children).slice(0, 2).map(item => item.tagName)))
+    .toEqual([['H2', 'P'], ['H2', 'P'], ['H2', 'P']]);
+  expect(modelHeaders[0].querySelector('button')?.firstChild?.nodeName.toLowerCase()).toBe('svg');
   for (const id of ['explore-seedance', 'explore-gpt-image']) {
     const heading = container.querySelector(`#${id}`)!;
     expect(heading.previousElementSibling).toBeNull();

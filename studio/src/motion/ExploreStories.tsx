@@ -8,7 +8,6 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Tab, TabPanel, Tabs, TabsList } from '../components/ui/Tabs';
 import { ModelStoryGallery, StoryCard } from './ModelStoryGallery';
-import { ProviderAvatar } from './settingsPrimitives';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import type { useMediaCatalog } from './useMediaCatalog';
 import { floatingCity, storyModels, type ModelStory } from './exploreModelStories';
@@ -27,13 +26,12 @@ type StoryActions = {
   onClaude: (example?: string) => void;
 };
 
-function ModelFeature({ heading, title, tone, description, eyebrow, action, children }: {
+function ModelFeature({ heading, title, tone, description, action, children }: {
   heading: string; title: string; tone: string; description: string;
-  eyebrow?: ReactNode; action: ReactNode; children: ReactNode;
+  action: ReactNode; children: ReactNode;
 }) {
   return <section className="om-model-feature" aria-labelledby={heading} data-tone={tone}>
     <header className="om-model-feature-copy">
-      {eyebrow}
       <h2 id={heading} tabIndex={-1}>{title}</h2>
       <p>{description}</p>
       {action}
@@ -122,8 +120,7 @@ export const ClaudeStories = memo(function ClaudeStories({ onClaude }: Pick<Stor
   const film = mcpCapabilities.find(capability => capability.id === 'create')!;
   return <ModelFeature heading="explore-claude" title="Claude Fable 5.2" tone="agent"
     description={t('Choose Fable in Claude Code to plan shots, work with your media models and build an editable film through MCP.')}
-    eyebrow={<span className="om-feed-card-label"><ProviderAvatar name="Claude" provider={{ id: 'claude-code', custom: false }} />OpenMotion MCP</span>}
-    action={<Button type="button" variant="primary" className="om-button" data-primary onClick={() => onClaude()}>{t('Connect Claude Code')}<RemixIcon name="plug-line" size={16} /></Button>}>
+    action={<Button type="button" variant="primary" className="om-button" data-primary onClick={() => onClaude()}><RemixIcon name="plug-line" size={16} />{t('Connect Claude Code')}</Button>}>
     <StoryCard title={animeOpeningScenario.title} label="GPT Image 2.6 → Seedance 2.5" poster={floatingCity.poster} credit={floatingCity.credit} creditUrl={floatingCity.creditUrl} description={animeOpeningScenario.description} onClick={() => onClaude(animeOpeningScenario.id)} />
     <StoryCard title={film.title} label={'Claude Code · ' + t('Motion Studio')} poster={launch} description={film.description} onClick={() => onClaude(film.id)} />
   </ModelFeature>;
