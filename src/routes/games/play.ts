@@ -1,0 +1,274 @@
+import { Hono, type Context, type MiddlewareHandler, type Next } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { AuthEnv } from '../../auth/index.ts';
+import {
+  extractGamePreviewToken,
+  type GamePreviewTokenPayload,
+} from '../../auth/game-preview-token.ts';
+import type { AuthContext } from '../../contracts/auth.ts';
+import { CloudError, isCloudError } from '../../contracts/errors.ts';
+import type { GamePlayKind } from '../../services/game-ports.ts';
+import type { GamePlayService } from '../../services/game-play-service.ts';
+
+export interface GamePlayRoutesLogger {
+  error(message: string, meta?: Record<string, unknown>): void;
+}
+
+export interface GamePlayRoutesDeps {
+  readonly play: GamePlayService;
+  readonly requireAuth?: MiddlewareHandler<AuthEnv>;
+  readonly optionalAuth?: MiddlewareHandler<AuthEnv>;
+  readonly isIsolatedPreviewRequest?: (request: Request) => boolean;
+  /**
+   * When true, non-isolated main-origin requests that return `NOT_FOUND` fall through via `next()`
+   * so downstream handlers (e.g. Cloud Bridge workspace games) can serve them.
+   * Never applies to isolated preview-origin requests.
+   */
+  readonly fallbackToNextOnNotFound?: boolean;
+  readonly logger?: GamePlayRoutesLogger;
+}
+
+function getOptionalAuth(c: Context<AuthEnv>): AuthContext | null {
+  return (c.get('auth') as AuthContext | undefined) ?? null;
+}
+
+function parseOptionalKind(raw: string | undefined): GamePlayKind | undefined {
+  if (!raw) return undefined;
+  if (raw === 'template' || raw === 'project' || raw === 'share') return raw;
+  throw new CloudError('INVALID_ARGUMENT', `Invalid game kind '${raw}'`, {
+    status: 400,
+    applied: false,
+  });
+}
+
+function safeDecodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw new CloudError('INVALID_PATH', 'Malformed percent-encoding in game asset path', {
+      status: 400,
+      applied: false,
+    });
+  }
+}
+
+/**
+ * Extract the relative asset path from `/motion-api/games/:id/play[/*]` or `/cloud-api/games/:id/play[/*]`
+ * (or `/games/:id/play[/*]` when mounted standalone), anchoring strictly after `/:id/play` so IDs containing
+ * `play` (e.g. `playground`) parse cleanly, trimming trailing slashes so directory URLs resolve to `index.html`,
+ * and rejecting obfuscated `/play` segments or encoded traversal (`%2e%2e`).
+ */
+function extractPlayRelativePath(requestUrl: string): string {
+  const pathname = new URL(requestUrl).pathname;
+  const playMatch = /(?:^|\/)(?:motion-api\/games|cloud-api\/games|api\/games|games)\/[^/]+\/play(?:\/(.*))?$/.exec(pathname)
+    ?? /^\/[^/]+\/play(?:\/(.*))?$/.exec(pathname);
+  if (!playMatch) {
+    throw new CloudError('INVALID_PATH', 'Malformed game play path', {
+      status: 400,
+      applied: false,
+    });
+  }
+  const rawTail = playMatch[1] ?? '';
+  const tail = rawTail.replace(/^\/+|\/+$/g, '');
+  if (!tail) return 'index.html';
+
+  const rawSegments = tail.split('/');
+  const decoded: string[] = [];
+  for (let i = 0; i < rawSegments.length; i++) {
+    const seg = safeDecodeSegment(rawSegments[i]);
+    if (i === 0 && seg === '~t' && rawSegments.length >= 2) {
+      // Skip path-embedded preview token prefix `/~t/<token>/...`
+      i += 1;
+      continue;
+    }
+    if (!seg || seg === '.' || seg === '..' || seg.includes('/') || seg.includes('\\')) {
+      throw new CloudError('INVALID_PATH', 'Game asset path contains traversal or invalid segment', {
+        status: 400,
+        applied: false,
+      });
+    }
+    decoded.push(seg);
+  }
+  return decoded.length > 0 ? decoded.join('/') : 'index.html';
+}
+
+/**
+ * Cloud game play and preview-token routes mounted under `/motion-api/games` and `/cloud-api/games`.
+ * - `GET  /:id/preview-url`
+ * - `GET  /:id/play` and `GET /:id/play/*` (including `/~t/:token/*`)
+ * - `GET  /:id/load-status`
+ * - `POST /:id/load-reset`
+ */
+export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
+  const router = new Hono<AuthEnv>();
+  router.onError((error, c) => {
+    if (isCloudError(error)) {
+      return c.json(error.toJSON(), error.status as ContentfulStatusCode);
+    }
+    deps.logger?.error('Unhandled game play route error', {
+      error,
+      method: c.req.method,
+      path: c.req.path,
+    });
+    return c.json({ code: 'INTERNAL_ERROR', error: 'Internal server error' }, 500);
+  });
+  const maybeAuth: MiddlewareHandler<AuthEnv> =
+    deps.optionalAuth ?? (async (_c, next) => next());
+  const resetAuth: MiddlewareHandler<AuthEnv> = deps.requireAuth ?? maybeAuth;
+
+  const shouldFallthrough = (error: unknown, isolatedPreview: boolean): boolean =>
+    !isolatedPreview &&
+    Boolean(deps.fallbackToNextOnNotFound) &&
+    isCloudError(error) &&
+    error.code === 'NOT_FOUND';
+
+  router.get('/:id/preview-url', maybeAuth, async (c, next) => {
+    const auth = getOptionalAuth(c);
+    const id = c.req.param('id') ?? '';
+    const rev = c.req.query('rev') || undefined;
+    const kind = parseOptionalKind(c.req.query('kind'));
+    const warm = c.req.query('warm') === '1';
+
+    try {
+      const result = await deps.play.resolvePreviewUrl({
+        auth,
+        gameId: id,
+        revision: rev,
+        kind,
+        warm,
+      });
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        {
+          url: result.url,
+          isolated: result.isolated,
+          kind: result.kind,
+          revision: result.revision,
+          expiresAt: result.expiresAt,
+        },
+        200,
+      );
+    } catch (error) {
+      if (shouldFallthrough(error, false)) {
+        await next();
+        return;
+      }
+      throw error;
+    }
+  });
+
+  router.get('/:id/load-status', maybeAuth, async (c, next) => {
+    const auth = getOptionalAuth(c);
+    const id = c.req.param('id') ?? '';
+    try {
+      const status = await deps.play.loadStatus(id, auth);
+      c.header('Cache-Control', 'no-store');
+      return c.json(status, 200);
+    } catch (error) {
+      if (shouldFallthrough(error, false)) {
+        await next();
+        return;
+      }
+      throw error;
+    }
+  });
+
+  router.post('/:id/load-reset', resetAuth, async (c, next) => {
+    const auth = getOptionalAuth(c);
+    if (!auth) {
+      throw new CloudError('UNAUTHORIZED', 'Sign in to reset game load state', {
+        status: 401,
+        applied: false,
+      });
+    }
+    const id = c.req.param('id') ?? '';
+    try {
+      const result = await deps.play.resetLoad(id, auth);
+      c.header('Cache-Control', 'no-store');
+      return c.json(result, 200);
+    } catch (error) {
+      if (shouldFallthrough(error, false)) {
+        await next();
+        return;
+      }
+      throw error;
+    }
+  });
+
+  const handleServePlay = async (c: Context<AuthEnv>, next: Next) => {
+    const id = c.req.param('id') ?? '';
+    const isolatedPreview = Boolean(deps.isIsolatedPreviewRequest?.(c.req.raw));
+    const rawToken = extractGamePreviewToken(c.req.raw);
+    let verifiedToken: GamePreviewTokenPayload | null = null;
+
+    if (rawToken) {
+      verifiedToken = deps.play.verifyPreviewToken(rawToken, id);
+      if (!verifiedToken) {
+        throw new CloudError('UNAUTHORIZED', 'Invalid or expired game preview token', {
+          status: 401,
+          applied: false,
+        });
+      }
+    } else if (isolatedPreview) {
+      throw new CloudError(
+        'UNAUTHORIZED',
+        'Valid game preview token is required on the isolated preview origin',
+        { status: 401, applied: false },
+      );
+    }
+
+    const relativePath = extractPlayRelativePath(c.req.url);
+    const reqUrl = new URL(c.req.url);
+
+    try {
+      const served = await deps.play.servePlayFile({
+        gameId: id,
+        relativePath,
+        requestOrigin: reqUrl.origin,
+        isolatedPreview,
+        auth: isolatedPreview ? null : getOptionalAuth(c),
+        previewToken: verifiedToken,
+        ifNoneMatch: c.req.header('if-none-match') ?? null,
+        rangeHeader: c.req.header('range') ?? null,
+        query: {
+          rev: reqUrl.searchParams.get('rev') || undefined,
+          gameStartup: reqUrl.searchParams.get('gameStartup') === '1',
+          omBridge: reqUrl.searchParams.get('omBridge'),
+          audioBridge: reqUrl.searchParams.get('audioBridge') === '1',
+          omViewportGuard: reqUrl.searchParams.get('omViewportGuard') === '1',
+          isIframeDest: c.req.header('sec-fetch-dest') === 'iframe',
+        },
+      });
+
+      const body = served.status === 304 || served.status === 416 ? null : new Uint8Array(served.body);
+      return new Response(body, {
+        status: served.status,
+        headers: served.headers,
+      });
+    } catch (error) {
+      if (shouldFallthrough(error, isolatedPreview)) {
+        await next();
+        return;
+      }
+      throw error;
+    }
+  };
+
+  const handlePlayOptions = () =>
+    new Response(null, {
+      status: 204,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+        'Access-Control-Allow-Headers': 'Range, If-None-Match, x-opengame-preview-token',
+        'Access-Control-Max-Age': '600',
+      },
+    });
+
+  router.options('/:id/play', handlePlayOptions);
+  router.options('/:id/play/*', handlePlayOptions);
+  router.get('/:id/play', maybeAuth, handleServePlay);
+  router.get('/:id/play/*', maybeAuth, handleServePlay);
+
+  return router;
+}

@@ -60,7 +60,7 @@ async function materialize(card: Card, translations: Map<string, Card>, archiveC
   assert.equal(pins.size, 1, 'Expected one published source archive');
   const [hash] = pins;
   const file = path.join(archiveCache, hash + '.zip');
-  let bytes = await readFile(file).catch(error => {
+  let bytes: Buffer | undefined = await readFile(file).catch(error => {
     if (error.code !== 'ENOENT') throw error;
     return undefined;
   });
