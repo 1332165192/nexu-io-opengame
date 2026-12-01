@@ -71,6 +71,14 @@ export interface GamePublishWechatState {
   portStatusVars?: Record<string, string | number>;
   /** Explicit step index chosen via the 3-step WeChat top stepper (0: 配置, 1: 转包, 2: 预览与上传). */
   selectedStep?: number;
+  /** User chose to preview despite a source-size estimate over a WeChat limit (WeChat checks the built package). */
+  sizeWarningAccepted?: boolean;
+}
+
+/** A verified port whose size estimate also fits WeChat's limits (or the user chose to let WeChat check the built size). */
+export function wechatPortComplete(status: WechatPublishStatus | undefined, sizeWarningAccepted = false): boolean {
+  const project = status?.project;
+  return Boolean(project?.portReady && (!project.sizeWarning || sizeWarningAccepted));
 }
 
 export interface GamePublishSession {
@@ -291,7 +299,7 @@ export function extractWechatPortSpec(markdown: string): string {
 function wechatPortInstructions(session: GamePublishSession) {
   const project = session.wechat?.status?.project;
   const retryGuidance: string[] = [];
-  if (project?.exists && !project.portReady) {
+  if (project?.exists && (!project.portReady || project.sizeWarning)) {
     const sizeIssue = wechatSizeIssue(project);
     if (sizeIssue?.scope === 'main') {
       retryGuidance.push(
@@ -918,6 +926,7 @@ export const gamePublishActions = {
     patchWechat(artifactId, {
       busyAction: 'port',
       actionError: undefined,
+      sizeWarningAccepted: undefined,
       portFailure: undefined,
       portStatusKey: undefined,
       portStatusVars: undefined,
@@ -1048,7 +1057,7 @@ export const gamePublishActions = {
         await gamePublishActions.refreshWechat(artifactId);
         if (cancelled || !isCurrent()) return false;
         const latestStatus = sessions.get(artifactId)?.wechat?.status;
-        if (latestStatus?.project?.portReady) {
+        if (wechatPortComplete(latestStatus)) {
           patchWechat(artifactId, {
             busyAction: undefined,
             actionError: undefined,
@@ -1118,6 +1127,13 @@ export const gamePublishActions = {
     update(artifactId, { status: WAITING });
     void gamePublishActions.refreshWechat(artifactId);
   },
+  /** Lets WeChat judge the built package when only the source-size estimate is over the limit. */
+  acceptWechatSizeWarning(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session?.wechat || session.platformId !== 'wechat') return;
+    patchWechat(artifactId, { sizeWarningAccepted: true, portFailure: undefined });
+    gamePublishActions.setWechatStep(artifactId, 2);
+  },
   /** Hands off a failed WeChat Mini Game port into the user's active conversation so the user and Agent can make trade-offs together. */
   askWechatPortHelp(artifactId: string) {
     const session = sessions.get(artifactId);
@@ -1141,6 +1157,7 @@ export const gamePublishActions = {
         `Failure reason shown to the user: ${reasonText}`,
         facts,
         'Read the porting section of openmotion_read_workflow(workflow="game", section="wechat"), call openmotion_game_wechat(id, action="status"), and inspect the source game files and wechat-minigame/ using openmotion_game_* tools.',
+        'If the game is still over WeChat\u2019s 30 MB total after non-destructive compression, offer the user these choices and let them pick before changing anything: (a) a lighter WeChat edition with lower image/audio quality, listing the largest files and their sizes; (b) a shorter WeChat edition that keeps the first levels and links to the full web game; (c) keep the full game on the web/TapTap only and skip WeChat.',
         'Explain the specific blocker concisely in plain language. If resolving it requires product trade-offs (for example, trimming or compressing large images, audio, or 3D models or moving them into subpackages to fit WeChat’s 4 MB main package / 30 MB total limits, or simplifying unsupported DOM/WebGL features), present concrete options and ask the user how they would like to proceed before making destructive asset cuts.',
         'Once resolved, ensure wechat-minigame/ passes node wechat-minigame/mock-wx-test.js and writes wechat-minigame/port-report.json with {"smokeTest":"passed",...} so the right-hand publish panel updates automatically.',
       ].join('\n'),

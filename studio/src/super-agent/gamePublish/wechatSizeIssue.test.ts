@@ -16,3 +16,14 @@ describe('wechatSizeIssue', () => {
     expect(wechatSizeIssue({ ...base, totalBytes: 5 * MB })).toEqual({ scope: 'main', size: 5 * MB, limit: 4 * MB });
   });
 });
+
+describe('wechatPortComplete', () => {
+  const status = (project: Partial<WechatProjectSummary>) => ({ project: { ...base, ...project } }) as any;
+  it('needs a verified port and a size estimate within limits, unless the user lets WeChat check the size', async () => {
+    const { wechatPortComplete } = await import('./gamePublishStore');
+    expect(wechatPortComplete(status({ portReady: true, sizeWarning: null }))).toBe(true);
+    expect(wechatPortComplete(status({ portReady: true, sizeWarning: 'over 30 MB' }))).toBe(false);
+    expect(wechatPortComplete(status({ portReady: true, sizeWarning: 'over 30 MB' }), true)).toBe(true);
+    expect(wechatPortComplete(status({ portReady: false }), true)).toBe(false);
+  });
+});
