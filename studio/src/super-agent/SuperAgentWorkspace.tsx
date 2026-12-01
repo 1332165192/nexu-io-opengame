@@ -42,6 +42,11 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
 import { consumeSuperAgentHandoff, holdSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
+import {
+  fetchExternalPlayableCatalog,
+  getExternalPlayableGameById,
+  isExternalEmbedRemixBlocked,
+} from '../motion/game/externalPlayableGames';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
@@ -2159,7 +2164,7 @@ export function SuperAgentWorkspace({
   const remixedCopyIdRef = useRef<string | null>(null);
 
   const handleRemixGame = useCallback(async (game: GameCard): Promise<GameCard | null> => {
-    if (remixInFlightRef.current) return null;
+    if (game.multiplayer || isExternalEmbedRemixBlocked(game.id) || remixInFlightRef.current) return null;
     remixInFlightRef.current = true;
     try {
       const created = await gameApi.remix(game.id, { ready: true });
@@ -2261,9 +2266,10 @@ export function SuperAgentWorkspace({
   const handleUseGameInAgent = useCallback(async (artifact: SuperAgentArtifact) => {
     if (isMultiplayerGameArtifact(artifact)) return;
     const gameId = artifact.projectId || (artifact.id.startsWith('game:') ? artifact.id.slice('game:'.length) : '');
+    if (gameId && isExternalEmbedRemixBlocked(gameId)) return;
     let game: GameCard | null =
       (gameId ? playedGamesRef.current.get(gameId) ?? null : null)
-      ?? (gameId ? [...communityGames, ...bundledGames].find(item => item.id === gameId) ?? null : null);
+      ?? (gameId ? getExternalPlayableGameById(gameId) ?? [...communityGames, ...bundledGames].find(item => item.id === gameId) ?? null : null);
 
     if (!game && gameId) {
       try {
@@ -2276,6 +2282,7 @@ export function SuperAgentWorkspace({
     }
 
     if (game?.multiplayer) return;
+    if (game && isExternalEmbedRemixBlocked(game.id)) return;
     if (game && game.source !== 'mine') {
       if (!game.external) {
         await handleRemixGame(game);
@@ -2308,10 +2315,25 @@ export function SuperAgentWorkspace({
     handledRequestedGameRef.current = requestedGameId;
 
     let cancelled = false;
-    const staticMatch = [...communityGames, ...bundledGames].find(item => item.id === requestedGameId);
+    const staticMatch =
+      getExternalPlayableGameById(requestedGameId)
+      ?? [...communityGames, ...bundledGames].find(item => item.id === requestedGameId);
     if (staticMatch) {
       void handlePlayGame(staticMatch);
       return;
+    }
+
+    if (requestedGameId.startsWith('ext-')) {
+      void fetchExternalPlayableCatalog()
+        .then(() => {
+          if (cancelled) return;
+          const externalMatch = getExternalPlayableGameById(requestedGameId);
+          if (externalMatch) void handlePlayGame(externalMatch);
+        })
+        .catch(() => { /* ignore if external feed is unavailable */ });
+      return () => {
+        cancelled = true;
+      };
     }
 
     void gameApi.catalog()
