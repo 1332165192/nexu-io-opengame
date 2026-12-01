@@ -4,7 +4,6 @@ import { IconButton } from 'open-design-ui/icon-button';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { gameGenres, gameSettings, gameStyles, isReadyBuiltInTemplate, type GameCard, type GameCreated, type GameGenre, type GameSetting, type GameStyle } from '../../../../shared/game-contract';
-import { rankSearchResults } from '../../../../shared/fuzzy-search';
 import { buildSuperAgentHandoff } from '../../../../shared/capability-hub';
 import type { AccountSummary } from '../../../../shared/provider-directory';
 import type { WebPublishStatusResponse } from '../../../../shared/web-publish';
@@ -48,6 +47,7 @@ import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage } from './GameFeedStage';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
 import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG } from './gameCatalog';
+import { buildGameSearchCreatePrompt, popularGameSearchTopics, searchGamesWithFallback } from './gameSearch';
 import { buildGameContextTags, buildGameHiddenInstructions, buildGameUserPrompt, toGameArtifact, toGameCapabilityRef } from './gameSuperAgent';
 import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
@@ -225,6 +225,9 @@ export function GameStudio({
   const [games, setGames] = useState<GameCard[]>(bundledGames);
   const [offline, setOffline] = useState(false);
   const [query, setQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchComposing, setSearchComposing] = useState(false);
+  const searchComposingRef = useRef(false);
   const [category, setCategory] = useState<GameGenre | 'all' | 'portrait' | 'top-earning'>('all');
   const [sort, setSort] = useState<Sort>('relevance');
   // The open project is tracked by id so polling updates reach it.
@@ -464,41 +467,62 @@ export function GameStudio({
     setOpenId(picked.id);
   };
 
+  const applySearchQuery = (next: string) => {
+    setQuery(next);
+    if (!searchComposingRef.current) setSearchQuery(next);
+  };
+  const commitSearchQuery = (next: string) => {
+    searchComposingRef.current = false;
+    setSearchComposing(false);
+    setQuery(next);
+    setSearchQuery(next);
+  };
+  const createFromSearchQuery = (needle: string) => {
+    const draftPrompt = buildGameSearchCreatePrompt(needle, locale);
+    if (!draftPrompt) return;
+    setPrompt(draftPrompt);
+    hero.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    window.setTimeout(() => input.current?.focus(), 180);
+  };
+
   // Popular games from social media lead the market, followed by the built-in templates and the user's games.
   const all = useMemo(() => [...communityGames, ...games], [games]);
+  const publishedAll = useMemo(() => all.filter(game => game.source !== 'mine' && game.status === 'published'), [all]);
   const opened = openId ? all.find(game => game.id === openId) ?? null : null;
   const fanned = all.filter(game => game.source !== 'mine' && game.status === 'published' && coverUrl(game)).slice(0, 5);
-  const visible = useMemo(() => {
-    const needle = query.trim();
+  const searchOutcome = useMemo(() => {
+    const needle = searchQuery.trim();
     // Explore lists templates and community games only; games made here live in Assets → Games.
-    const byCategory = all.filter(game => game.source !== 'mine' && game.status === 'published'
-      && (category === 'all'
+    const byCategory = publishedAll.filter(game =>
+      category === 'all'
         || (category === 'portrait' ? game.orientation === 'portrait'
           : category === 'top-earning' ? isTopEarningGame(game)
-          : game.genre === category)));
-    const list = needle
-      ? rankSearchResults(byCategory, needle, game => ({
-          id: game.id,
-          title: game.i18n?.[locale]?.title ?? game.title,
-          subtitle: t(genreLabels[game.genre]),
-          description: game.i18n?.[locale]?.description ?? game.description,
-          tags: [game.genre, ...(game.style ? [game.style] : []), ...(game.setting ? [game.setting] : []), ...(game.tags ?? [])],
-          aliases: [
-            game.title,
-            game.description,
-            ...Object.values(game.i18n ?? {}).flatMap(loc => [loc?.title ?? '', loc?.description ?? '']),
-          ],
-        })).map(r => r.item)
-      : byCategory;
-    if (sort === 'plays') return [...list].sort((a, b) => b.plays - a.plays);
-    if (sort === 'newest') return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return needle ? list : interleavePortrait(list);
-  }, [all, category, query, sort, t, locale]);
+          : game.genre === category),
+    );
+    const result = searchGamesWithFallback(byCategory, publishedAll, needle, {
+      locale,
+      t,
+      isFilteredCategory: category !== 'all',
+    });
+    const orderedMatches = sort === 'plays'
+      ? [...result.matches].sort((a, b) => b.plays - a.plays)
+      : sort === 'newest'
+        ? [...result.matches].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        : needle ? [...result.matches] : interleavePortrait(result.matches);
+    return {
+      matches: orderedMatches,
+      fallbackKind: result.fallbackKind,
+      fallbackGames: result.fallbackGames,
+    };
+  }, [publishedAll, category, searchQuery, sort, t, locale]);
+  const visible = searchOutcome.matches;
+  const popularSearchTopics = useMemo(() => popularGameSearchTopics(locale), [locale]);
   // The user's own games, newest first, live in the side list like projects in the Motion editor.
   const mine = useMemo(() => games.filter(game => game.source === 'mine').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [games]);
   const lastSearchKey = useRef('');
   useEffect(() => {
-    const trimmed = query.trim();
+    if (searchComposing) return;
+    const trimmed = searchQuery.trim();
     if (!trimmed) { lastSearchKey.current = ''; return; }
     const key = `${trimmed}\0${category}\0${visible.length}`;
     if (key === lastSearchKey.current) return;
@@ -507,8 +531,8 @@ export function GameStudio({
       reportGameSearch(newTrackingId(), trimmed, visible.length, category);
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [query, category, visible.length]);
-  const browsing = category === 'all' && !query.trim();
+  }, [searchQuery, searchComposing, category, visible.length]);
+  const browsing = category === 'all' && !searchQuery.trim();
   const rows = [
     ...(browsing ? [
       { id: 'featured', title: t('Templates'), icon: 'gamepad-line', games: visible },
@@ -600,7 +624,27 @@ export function GameStudio({
             <Button variant="plain" role="tab" className="om-game-genre-chip" aria-selected={category === 'portrait'} onClick={() => { if (category !== 'portrait') reportGameClick('game_market', 'category_select', null, optionFilter('portrait')); setCategory('portrait'); }}><RemixIcon name="smartphone-line" size={15} />{t('Portrait')}</Button>
           </div>
           <span className="om-game-selects">
-            <span className="om-field om-game-search"><RemixIcon name="search-line" size={15} /><input value={query} placeholder={t('Search')} aria-label={t('Search games')} onFocus={() => reportGameClick('game_market', 'search_focus')} onChange={event => setQuery(event.target.value)} /></span>
+            <span className="om-field om-game-search">
+              <RemixIcon name="search-line" size={15} />
+              <input
+                value={query}
+                placeholder={t('Search')}
+                aria-label={t('Search games')}
+                onFocus={() => reportGameClick('game_market', 'search_focus')}
+                onCompositionStart={() => { searchComposingRef.current = true; setSearchComposing(true); }}
+                onCompositionEnd={event => commitSearchQuery(event.currentTarget.value)}
+                onChange={event => applySearchQuery(event.target.value)}
+              />
+              {query && (
+                <IconButton
+                  variant="plain"
+                  className="om-game-search-clear"
+                  aria-label={t('Clear')}
+                  onClick={() => commitSearchQuery('')}
+                  icon={<RemixIcon name="close-line" size={12} />}
+                />
+              )}
+            </span>
             <label className="om-field"><RemixIcon name="sort-desc" size={15} /><select value={sort} aria-label={t('Sort')} onChange={event => { reportGameClick('game_market', 'sort_option', null, optionFilter(event.target.value)); setSort(event.target.value as Sort); }}>
               <option value="relevance">{t('Relevance')}</option><option value="plays">{t('Most played')}</option><option value="newest">{t('Newest')}</option></select></label>
             <Button variant="plain" type="button" className="om-game-surprise-btn" onClick={openSurpriseGame}>
@@ -615,7 +659,78 @@ export function GameStudio({
           {row.games.length ? <GameMasonry games={row.games} active={!opened} minColumn={280} render={(game, coverAspectRatio, preview) => (
             <GameTile key={game.id} game={game} coverAspectRatio={coverAspectRatio} preview={preview} locale={locale} onOpen={() => open(game)} />
           )} />
-            : <div className="om-discovery-empty"><span>{t('No games match these filters.')}</span></div>}
+            : searchQuery.trim() ? (
+              <div className="om-game-search-recovery" data-fallback-kind={searchOutcome.fallbackKind}>
+                <div className="om-game-search-fallback">
+                  <p className="om-game-search-fallback-text">
+                    {searchOutcome.fallbackKind === 'cross-category'
+                      ? t('Found matching games in all categories for "{query}"', { query: searchQuery.trim() })
+                      : searchOutcome.fallbackKind === 'similar'
+                        ? t('No exact match for "{query}". Try similar games below or build it with AI.', { query: searchQuery.trim() })
+                        : t('No exact match for "{query}". Try these popular games or build it with AI.', { query: searchQuery.trim() })}
+                  </p>
+                  <div className="om-game-search-fallback-actions">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      type="button"
+                      onClick={() => createFromSearchQuery(searchQuery.trim())}
+                    >
+                      <RemixIcon name="sparkling-line" size={14} />
+                      <span>{t('Create "{query}" with AI', { query: searchQuery.trim() })}</span>
+                    </Button>
+                    {category !== 'all' && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        type="button"
+                        onClick={() => setCategory('all')}
+                      >
+                        {t('Show all categories')}
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      onClick={() => commitSearchQuery('')}
+                    >
+                      {t('Clear')}
+                    </Button>
+                  </div>
+                  <div className="om-game-search-topics">
+                    <span className="om-eyebrow">{t('Try popular topics')}</span>
+                    <div className="om-game-search-topic-list">
+                      {popularSearchTopics.map(topic => (
+                        <Button
+                          key={topic}
+                          variant="secondary"
+                          size="sm"
+                          type="button"
+                          className="om-game-search-topic-chip"
+                          onClick={() => {
+                            setCategory('all');
+                            commitSearchQuery(topic);
+                          }}
+                        >
+                          {topic}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                {searchOutcome.fallbackGames.length > 0 && (
+                  <GameMasonry
+                    games={searchOutcome.fallbackGames}
+                    active={!opened}
+                    minColumn={280}
+                    render={(game, coverAspectRatio, preview) => (
+                      <GameTile key={game.id} game={game} coverAspectRatio={coverAspectRatio} preview={preview} locale={locale} onOpen={() => open(game)} />
+                    )}
+                  />
+                )}
+              </div>
+            ) : <div className="om-discovery-empty"><span>{t('No games match these filters.')}</span></div>}
         </section>)}
       </section>
     </div>

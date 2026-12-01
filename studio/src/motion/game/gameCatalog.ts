@@ -16,6 +16,7 @@ export const genrePlaceholders: Record<GameGenre | 'none', string> = {
   casual: 'A one-tap game you can play with one thumb',
   racing: 'A night-time street race with drifting',
   horror: 'A dark maze where something follows your torch',
+  strategy: 'A tower defense game where you place turrets to stop enemy waves',
 };
 
 /** The brief sent to the Agent: chosen options first, then the user's words. */
