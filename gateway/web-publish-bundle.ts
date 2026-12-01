@@ -398,7 +398,7 @@ async function collectSourceFiles(
         continue;
       }
       const relPosix = relDir ? `${relDir}/${entry.name}` : entry.name;
-      if (kind === 'game' && /^(?:game\.json$|(?:trailer|design|publish|assets\/playtests|assets-raw)(?:\/|$))/i.test(relPosix)) {
+      if (kind === 'game' && /^(?:game\.json$|(?:trailer|design|publish|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$))/i.test(relPosix)) {
         continue;
       }
       const absPath = path.join(resolvedRoot, relPosix);

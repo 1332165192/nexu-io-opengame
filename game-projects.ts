@@ -1373,7 +1373,12 @@ export class GameProjects {
     assertSinglePlayerAuthoring(original.multiplayer);
     const { dir, source } = await this.locate(id), newId = randomUUID(), target = path.join(this.root, newId);
     return this.populate(target, async () => {
-    for (const file of await inventory(dir)) { if (isPublishRecord(file.path)) continue; const dest = path.join(target, file.path); await mkdir(path.dirname(dest), { recursive: true }); await writeFile(dest, await readFile(await safeFile(dir, file.path))); }
+    for (const file of await inventory(dir)) {
+      if (isPublishRecord(file.path) || isWechatPortArtifact(file.path) || isPlaytestArtifact(file.path)) continue;
+      const dest = path.join(target, file.path);
+      await mkdir(path.dirname(dest), { recursive: true });
+      await writeFile(dest, await readFile(await safeFile(dir, file.path)));
+    }
     const originalMeta = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
     const readyBuiltInTemplate = isReadyBuiltInTemplate({ ...originalMeta, source, external: original.external });
     const genre = overrides.genre ?? original.genre;
@@ -1601,8 +1606,8 @@ server.listen(port, '127.0.0.1', () => {
       let total = 0;
       entries = [];
       for (const item of files) {
-        // WeChat publish progress belongs to this computer, not to the game source.
-        if (isPublishRecord(item.path)) continue;
+        // WeChat publish progress and derived Mini Game ports belong to the platform target, not the web game source.
+        if (isPublishRecord(item.path) || isWechatPortArtifact(item.path)) continue;
         if (/^(?:game\.json$|(?:trailer|design|assets\/playtests|assets-raw)(?:\/|$))/i.test(item.path)) continue;
         total += item.bytes;
         if (total > maxExportBytes) throw new GameError('Game export exceeds 64 MiB limit', 413);
@@ -2478,8 +2483,15 @@ export function gameProjectsFor(workspace: string, runtimeRoot?: string) {
   const key = path.resolve(workspace); if (!services.has(key)) services.set(key,new GameProjects(key));
   const service = services.get(key)!; if (runtimeRoot) service.runtimeRoot = runtimeRoot; return service;
 }
+function normalizeGameArtifactPath(relative: string) {
+  return path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '');
+}
 /** publish/ holds this computer's publish records (WeChat AppID, preview code): never served, exported or remixed. */
-function isPublishRecord(relative: string) { return /^publish(?:\/|$)/i.test(path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '')); }
+function isPublishRecord(relative: string) { return /^publish(?:\/|$)/i.test(normalizeGameArtifactPath(relative)); }
+/** wechat-minigame/ holds a derived platform port and smoke-test report: never inherited by remixes or web exports. */
+function isWechatPortArtifact(relative: string) { return /^wechat-minigame(?:\/|$)/i.test(normalizeGameArtifactPath(relative)); }
+/** assets/playtests/ holds ephemeral playtest captures for the source game: never inherited by remixes. */
+function isPlaytestArtifact(relative: string) { return /^assets\/playtests(?:\/|$)/i.test(normalizeGameArtifactPath(relative)); }
 
 export async function dispatchGameTool(name: string, args: any, workspace: string, runtimeRoot?: string) {
   const service = gameProjectsFor(workspace, runtimeRoot);
