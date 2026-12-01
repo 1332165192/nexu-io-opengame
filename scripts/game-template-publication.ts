@@ -219,7 +219,11 @@ export async function gameDeliveryManifest(root: string, commit: string, locks: 
 function verifiedHostedGame(id: string, lock: GameBundle, archive: Buffer) {
   assert(archive.length === lock.bytes && mediaDigest(archive) === lock.sha256, `Game bundle integrity check failed: ${id}`);
   const files = readProjectZip(archive);
-  assert(JSON.parse(files.get('game.json')?.toString() ?? 'null')?.id === id && files.has('index.html'), `Invalid game bundle: ${id}`);
+  const card = JSON.parse(files.get('game.json')?.toString() ?? 'null');
+  assert(card?.id === id && files.has('index.html'), `Invalid game bundle: ${id}`);
+  if (typeof card.cover === 'string' && card.cover && !/^(?:[a-z]+:|\/)/i.test(card.cover)) {
+    assert(files.has(card.cover), `Missing cover file in game bundle: ${id}/${card.cover}`);
+  }
   return files;
 }
 
