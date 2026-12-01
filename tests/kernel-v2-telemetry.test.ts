@@ -1,0 +1,486 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { rpc } from '../mcp.ts';
+import { WorkspaceStore } from '../workspace.ts';
+import { createTracker, validProperties, type PendingEvent } from '../tracking/core.ts';
+import { mcpRawToolNames, mcpToolNames, omEvents } from '../tracking/events.ts';
+import {
+  resolveCanonicalMcpToolName,
+  resolveKernelToolStudioId,
+  toolFailureDimensions,
+} from '../tracking/tool-fields.ts';
+import {
+  OPENDESIGN_KERNEL_TOOLS,
+  opendesignAutomationTool,
+  opendesignShowVideoTool,
+} from '../shared/opendesign-kernel-tools.ts';
+import { OPENDESIGN_KERNEL_ALL_TOOL_NAMES } from '../shared/opendesign-kernel-tool-names.ts';
+import { mapKernelPhase1Tracking, isProviderSetupOpenTool, providerSetupOpenedFields } from '../shared/tracking.ts';
+import {
+  extractSkillsFromText,
+  isCompletedExportToolResult,
+  isOpenDesignMcpTool,
+  stripMcpToolPrefix,
+} from '../shared/session-trace-common.ts';
+
+async function withTrackedStore(
+  fn: (ctx: { store: WorkspaceStore; events: PendingEvent[]; flush: () => Promise<void> }) => Promise<void>,
+) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'om-kernel-v2-telemetry-'));
+  const events: PendingEvent[] = [];
+  const tracking = createTracker({
+    registry: omEvents,
+    entrypoint: 'mcp',
+    enabled: true,
+    flushIntervalMs: 0,
+    send: async batch => {
+      events.push(...batch);
+      return 'accepted';
+    },
+  });
+  const store = new WorkspaceStore(dir);
+  store.tracking = tracking;
+  try {
+    await fn({
+      store,
+      events,
+      flush: async () => {
+        while (tracking.pending() > 0) await tracking.flush();
+      },
+    });
+  } finally {
+    tracking.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test('schema-telemetry contract: every Kernel v2 top-level input field is registered in invalidFields and all v2 tools are in mcpToolNames/mcpRawToolNames', () => {
+  const allowedInvalidFields = new Set<string>(toolFailureDimensions.invalid_field);
+  for (const tool of [...OPENDESIGN_KERNEL_TOOLS, opendesignAutomationTool, opendesignShowVideoTool]) {
+    assert.ok((mcpToolNames as readonly string[]).includes(tool.name), `Missing mcpToolNames entry: ${tool.name}`);
+    assert.ok(mcpRawToolNames.includes(tool.name), `Missing mcpRawToolNames entry: ${tool.name}`);
+    const props = (tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
+    for (const key of Object.keys(props)) {
+      assert.ok(allowedInvalidFields.has(key), `Missing invalidFields entry for ${tool.name}.${key}`);
+    }
+  }
+  assert.equal(OPENDESIGN_KERNEL_ALL_TOOL_NAMES.length, 18);
+});
+
+test('Plan A canonical resolver maps every Kernel v2 Game, Design, Motion, and Media operation deterministically', () => {
+  const cases: Array<[string, Record<string, unknown>, string, string | undefined]> = [
+    // Game funnel & editing
+    ['opendesign_project_write', { studio: 'game', action: 'create', prompt: 'space shooter' }, 'motion_game_create', 'game'],
+    ['opendesign_project_write', { studio: 'game', action: 'duplicate', projectId: 'g-1' }, 'motion_game_create', 'game'],
+    ['opendesign_project_write', { studio: 'game', action: 'update_meta', projectId: 'g-1', title: 'New' }, 'motion_game_update_meta', 'game'],
+    ['opendesign_project_write', { studio: 'game', action: 'set_status', projectId: 'g-1', status: 'ready' }, 'motion_game_set_status', 'game'],
+    ['opendesign_project_read', { studio: 'game', action: 'get', projectId: 'g-1' }, 'motion_game_get', 'game'],
+    ['opendesign_project_read', { studio: 'game', action: 'list' }, 'motion_game_get', 'game'],
+    ['opendesign_file_read', { studio: 'game', projectId: 'g-1', path: 'index.html' }, 'motion_game_read_file', 'game'],
+    ['opendesign_file_read', { studio: 'game', projectId: 'g-1' }, 'motion_game_get', 'game'],
+    ['opendesign_file_write', { studio: 'game', action: 'write', projectId: 'g-1' }, 'motion_game_write_files', 'game'],
+    ['opendesign_verify', { studio: 'game', projectId: 'g-1', verifier: 'validate' }, 'motion_game_validate', 'game'],
+    ['opendesign_verify', { studio: 'game', projectId: 'g-1', verifier: 'playtest' }, 'motion_game_playtest', 'game'],
+    ['opendesign_verify', { studio: 'game', projectId: 'g-1', verifier: 'simulate' }, 'motion_game_simulate', 'game'],
+    ['opendesign_studio_action', { studio: 'game', projectId: 'g-1', action: 'capture_cover' }, 'motion_game_capture_cover', 'game'],
+    ['opendesign_studio_action', { studio: 'game', projectId: 'g-1', action: 'trailer' }, 'motion_game_trailer', 'game'],
+    ['opendesign_publish', { target: 'local_market', projectId: 'g-1' }, 'motion_game_publish', 'game'],
+    ['opendesign_publish', { target: 'wechat_minigame', projectId: 'g-1', action: 'status' }, 'motion_game_wechat', 'game'],
+    ['opendesign_present', { target: 'artifact', studio: 'game', projectId: 'g-1' }, 'motion_open_preview', 'game'],
+    // Design studio
+    ['opendesign_project_write', { studio: 'design', action: 'create', scenario: 'landing-page' }, 'motion_design_project', 'design'],
+    ['opendesign_file_write', { studio: 'design', action: 'write', projectId: 'd-1' }, 'motion_design_edit', 'design'],
+    ['opendesign_studio_action', { studio: 'design', action: 'comments', projectId: 'd-1' }, 'motion_design_comments', 'design'],
+    ['opendesign_catalog', { kind: 'design_systems', action: 'list' }, 'motion_design_catalog', 'design'],
+    ['opendesign_publish', { target: 'cloud_web', studio: 'design', projectId: 'd-1', action: 'deploy' }, 'motion_design_project', 'design'],
+    // Motion studio
+    ['opendesign_project_write', { studio: 'motion', action: 'create', projectType: 'natural_language' }, 'motion_create_project', 'motion'],
+    ['opendesign_project_write', { studio: 'motion', action: 'restore_version', projectId: 'm-1' }, 'motion_restore_version', 'motion'],
+    ['opendesign_project_write', { studio: 'motion', action: 'archive', projectId: 'm-1' }, 'motion_manage_project', 'motion'],
+    ['opendesign_project_read', { studio: 'motion', action: 'versions', projectId: 'm-1' }, 'motion_list_versions', 'motion'],
+    ['opendesign_file_write', { studio: 'motion', action: 'write', projectId: 'm-1' }, 'motion_edit_project', 'motion'],
+    ['opendesign_file_write', { studio: 'motion', action: 'import_asset', projectId: 'm-1', items: [{ itemId: '1', sourcePath: '/a.png' }] }, 'motion_import_assets', 'motion'],
+    ['opendesign_studio_action', { studio: 'motion', action: 'export', projectId: 'm-1' }, 'motion_export_request', 'motion'],
+    ['opendesign_studio_action', { studio: 'motion', action: 'archive', projectId: 'm-1' }, 'motion_project_archive', 'motion'],
+    ['opendesign_job_write', { studio: 'motion', action: 'cancel', jobId: 'j-1' }, 'motion_export_cancel', 'motion'],
+    ['opendesign_show_video', { projectId: 'm-1', workId: randomUUID() }, 'motion_show_video', 'motion'],
+    // Media & shared
+    ['opendesign_discover', { target: 'capabilities', action: 'list' }, 'motion_capability_discover', 'media'],
+    ['opendesign_capability_run', { requestId: 'req-1', capabilityId: 'text-to-image' }, 'motion_capability_run', 'media'],
+    ['opendesign_job_read', { action: 'status', jobId: 'j-1' }, 'motion_job_manage', 'media'],
+    ['opendesign_job_write', { action: 'resume', jobId: 'j-1' }, 'motion_job_manage', 'media'],
+    ['opendesign_asset_read', { action: 'list' }, 'motion_asset_manage', 'media'],
+    ['opendesign_asset_write', { action: 'import' }, 'motion_asset_manage', 'media'],
+    ['opendesign_present', { target: 'workspace_surface', surface: 'providers' }, 'motion_open_preview', undefined],
+    ['opendesign_show_templates', {}, 'motion_show_template_recommendations', undefined],
+    // Fallback when unmappable or missing studio
+    ['opendesign_project_write', { action: 'create' }, 'opendesign_project_write', undefined],
+    ['opendesign_project_read', { action: 'list' }, 'opendesign_project_read', undefined],
+    ['opendesign_publish', { target: 'cloud_web', studio: 'game', projectId: 'g-1' }, 'opendesign_publish', 'game'],
+    ['opendesign_catalog', { kind: 'workflows', action: 'get', id: 'game/start' }, 'opendesign_catalog', 'game'],
+    ['opendesign_automation', { kind: 'scenario', command: 'list' }, 'opendesign_automation', undefined],
+  ];
+
+  for (const [rawTool, args, expectedTool, expectedStudio] of cases) {
+    assert.equal(
+      resolveCanonicalMcpToolName(rawTool, args),
+      expectedTool,
+      `canonical tool mismatch for ${rawTool}(${JSON.stringify(args)})`,
+    );
+    assert.equal(
+      resolveKernelToolStudioId(rawTool, args),
+      expectedStudio,
+      `studio_id mismatch for ${rawTool}(${JSON.stringify(args)})`,
+    );
+  }
+});
+
+test('rpc() emits Plan A canonical mcp_tool_started/finished + game_id/status + provider_setup_opened in Kernel v2 mode', () => withTrackedStore(async ({ store, events, flush }) => {
+  const createdGameId = randomUUID();
+  const reqId = randomUUID();
+  const callPhase1 = async ({ name, arguments: args }: { name: string; arguments: any }) => {
+    if (name === 'opendesign_project_write' && args.action === 'create') {
+      return { studio: 'game', id: createdGameId, game: { id: createdGameId, status: 'draft' } };
+    }
+    if (name === 'opendesign_project_write' && args.action === 'set_status') {
+      return { id: createdGameId, status: 'failed', studio: 'game' };
+    }
+    if (name === 'opendesign_verify') {
+      return { ok: true, id: args.projectId };
+    }
+    if (name === 'opendesign_publish' && args.target === 'local_market') {
+      return { id: args.projectId, game: { id: args.projectId, status: 'published' } };
+    }
+    if (name === 'opendesign_capability_run') {
+      return { capabilityId: 'text-to-image', executorKind: 'model', dryRun: true, modality: 'image' };
+    }
+    if (name === 'opendesign_present' && args.target === 'workspace_surface' && args.surface === 'providers') {
+      return { previewUrl: 'http://127.0.0.1:4310/settings/providers' };
+    }
+    return { ok: true };
+  };
+
+  // 1. Game create via v2
+  const r1: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_project_write',
+        arguments: { action: 'create', studio: 'game', prompt: 'retro arcade shooter' },
+      },
+    },
+    store,
+    undefined,
+    undefined,
+    undefined,
+    { kernelMode: 'v2', callPhase1 },
+  );
+  assert.equal(Boolean(r1.result?.isError), false);
+
+  // 2. Game set_status to 'failed' (GameCard lifecycle status must NOT mark tool outcome as failure)
+  const r2: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_project_write',
+        arguments: { action: 'set_status', studio: 'game', projectId: createdGameId, status: 'failed' },
+      },
+    },
+    store,
+    undefined,
+    undefined,
+    undefined,
+    { kernelMode: 'v2', callPhase1 },
+  );
+  assert.equal(Boolean(r2.result?.isError), false);
+
+  // 3. Game playtest via opendesign_verify
+  const r3: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_verify',
+        arguments: { studio: 'game', projectId: createdGameId, verifier: 'playtest' },
+      },
+    },
+    store,
+    undefined,
+    undefined,
+    undefined,
+    { kernelMode: 'v2', callPhase1 },
+  );
+  assert.equal(Boolean(r3.result?.isError), false);
+
+  // 4. Local market publish via opendesign_publish
+  const r4: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_publish',
+        arguments: { target: 'local_market', projectId: createdGameId },
+      },
+    },
+    store,
+    undefined,
+    undefined,
+    undefined,
+    { kernelMode: 'v2', callPhase1 },
+  );
+  assert.equal(Boolean(r4.result?.isError), false);
+
+  // 5. Capability dryRun via opendesign_capability_run
+  const r5: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_capability_run',
+        arguments: { requestId: reqId, capabilityId: 'text-to-image', modality: 'image', dryRun: true },
+      },
+    },
+    store,
+    undefined,
+    undefined,
+    undefined,
+    { kernelMode: 'v2', callPhase1 },
+  );
+  assert.equal(Boolean(r5.result?.isError), false);
+
+  // 6. Providers surface via opendesign_present triggers provider_setup_opened
+  const r6: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_present',
+        arguments: { target: 'workspace_surface', surface: 'providers', entry: 'agent_game_publish_signed_out' },
+      },
+    },
+    store,
+    undefined,
+    undefined,
+    undefined,
+    { kernelMode: 'v2', callPhase1 },
+  );
+  assert.equal(Boolean(r6.result?.isError), false);
+
+  // 7. Validation failure (missing studio on opendesign_project_write): 0 started, 1 finished with fallback tool_name
+  const r7: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_project_write',
+        arguments: { action: 'create' },
+      },
+    },
+    store,
+    undefined,
+    undefined,
+    undefined,
+    { kernelMode: 'v2', callPhase1 },
+  );
+  assert.equal(r7.result?.isError, true);
+
+  // 8. Internal probe must emit 0 events
+  await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 8,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_discover',
+        arguments: { target: 'workspace' },
+        _meta: { 'openmotion/internalProbe': true },
+      },
+    },
+    store,
+    undefined,
+    undefined,
+    undefined,
+    { kernelMode: 'v2', callPhase1 },
+  );
+
+  // 9. Legacy v1 call inside v2 runtime still reports kernel_version='v1'
+  const r9: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 9,
+      method: 'tools/call',
+      params: {
+        name: 'openmotion_game_validate',
+        arguments: { id: createdGameId },
+      },
+    },
+    store,
+    undefined,
+    undefined,
+    undefined,
+    { kernelMode: 'v2', callPhase1 },
+  );
+  assert.equal(Boolean(r9.result?.isError), false);
+
+  await flush();
+
+  const started = events.filter(e => e.event === 'mcp_tool_started');
+  const finished = events.filter(e => e.event === 'mcp_tool_finished');
+  const setupOpened = events.filter(e => e.event === 'provider_setup_opened');
+
+  assert.equal(started.length, 7, '6 valid v2 calls + 1 valid legacy call; validation failure and probe excluded');
+  assert.equal(finished.length, 8, '7 non-probe v2 calls + 1 legacy call; probe excluded');
+  assert.equal(setupOpened.length, 1);
+  assert.equal(setupOpened[0].properties.entry_from, 'agent_game_publish_signed_out');
+  assert.equal(setupOpened[0].properties.studio_id, 'game');
+
+  // Verify every finished event matches strict Plan A fields
+  const [fCreate, fStatus, fPlaytest, fPublish, fCap, fPresent, fInvalid, fLegacy] = finished.map(e => e.properties);
+
+  assert.equal(fCreate.tool_name, 'motion_game_create');
+  assert.equal(fCreate.raw_tool_name, 'opendesign_project_write');
+  assert.equal(fCreate.kernel_version, 'v2');
+  assert.equal(fCreate.studio_id, 'game');
+  assert.equal(fCreate.game_id, createdGameId);
+  assert.equal(fCreate.game_status, 'draft');
+  assert.equal(fCreate.outcome, 'success');
+
+  assert.equal(fStatus.tool_name, 'motion_game_set_status');
+  assert.equal(fStatus.raw_tool_name, 'opendesign_project_write');
+  assert.equal(fStatus.outcome, 'success');
+  assert.equal(fStatus.game_status, 'failed');
+
+  assert.equal(fPlaytest.tool_name, 'motion_game_playtest');
+  assert.equal(fPlaytest.raw_tool_name, 'opendesign_verify');
+  assert.equal(fPlaytest.action, 'playtest');
+  assert.equal(fPlaytest.game_id, createdGameId);
+
+  assert.equal(fPublish.tool_name, 'motion_game_publish');
+  assert.equal(fPublish.raw_tool_name, 'opendesign_publish');
+  assert.equal(fPublish.target, 'local_market');
+  assert.equal(fPublish.game_id, createdGameId);
+  assert.equal(fPublish.game_status, 'published');
+
+  assert.equal(fCap.tool_name, 'motion_capability_run');
+  assert.equal(fCap.raw_tool_name, 'opendesign_capability_run');
+  assert.equal(fCap.capability_id, 'text-to-image');
+  assert.equal(fCap.executor_kind, 'model');
+  assert.equal(fCap.dry_run, true);
+  assert.equal(fCap.modality, 'image');
+  assert.equal(fCap.operation_id, reqId);
+  assert.equal(fCap.studio_id, 'media');
+
+  assert.equal(fPresent.tool_name, 'motion_open_preview');
+  assert.equal(fPresent.raw_tool_name, 'opendesign_present');
+  assert.equal(fPresent.target, 'workspace_surface');
+
+  assert.equal(fInvalid.tool_name, 'opendesign_project_write');
+  assert.equal(fInvalid.raw_tool_name, 'opendesign_project_write');
+  assert.equal(fInvalid.kernel_version, 'v2');
+  assert.equal(fInvalid.accepted, false);
+  assert.equal(fInvalid.outcome, 'failure');
+  assert.equal(fInvalid.error_code, 'INVALID_ARGUMENT');
+  assert.equal(fInvalid.invalid_field, 'studio');
+
+  assert.equal(fLegacy.tool_name, 'motion_game_validate');
+  assert.equal(fLegacy.raw_tool_name, 'openmotion_game_validate');
+  assert.equal(fLegacy.kernel_version, 'v1');
+  assert.equal(fLegacy.studio_id, 'game');
+  assert.equal(fLegacy.game_id, createdGameId);
+
+  // Started & finished call_id and tool_name match 1:1 for all accepted calls
+  for (const s of started) {
+    const match = finished.find(f => f.properties.call_id === s.properties.call_id);
+    assert.ok(match, `Missing finished event for call_id ${s.properties.call_id}`);
+    assert.equal(match.properties.tool_name, s.properties.tool_name);
+    assert.equal(match.properties.raw_tool_name, s.properties.raw_tool_name);
+    assert.equal(match.properties.kernel_version, s.properties.kernel_version);
+  }
+
+  // Every event satisfies the strict registry validator
+  for (const ev of events) {
+    assert.equal(validProperties(omEvents, ev.event, ev.properties), true, `Invalid event properties for ${ev.event}`);
+  }
+}));
+
+test('rpc() records failure outcome when authorizeToolCall throws JSON-RPC error in Kernel v2', () => withTrackedStore(async ({ store, events, flush }) => {
+  const reply: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_publish',
+        arguments: { target: 'local_market', projectId: 'game-auth-1' },
+      },
+    },
+    store,
+    undefined,
+    undefined,
+    undefined,
+    {
+      kernelMode: 'v2',
+      authorizeToolCall: () => {
+        throw Object.assign(new Error('Forbidden'), { jsonRpcCode: -32001 });
+      },
+    },
+  );
+  assert.equal(reply.error?.code, -32001);
+  await flush();
+  const fin = events.find(e => e.event === 'mcp_tool_finished');
+  assert.ok(fin);
+  assert.equal(fin.properties.tool_name, 'motion_game_publish');
+  assert.equal(fin.properties.raw_tool_name, 'opendesign_publish');
+  assert.equal(fin.properties.outcome, 'failure');
+}));
+
+test('mapKernelPhase1Tracking and providerSetupOpened helpers map Kernel v2 Motion & providers calls', () => {
+  assert.equal(mapKernelPhase1Tracking('opendesign_project_write', { studio: 'motion', action: 'create', projectType: 'template' }, {})?.name, 'motion_create_project');
+  assert.equal(mapKernelPhase1Tracking('opendesign_file_write', { studio: 'motion', action: 'write' }, {})?.name, 'motion_edit_project');
+  assert.equal(mapKernelPhase1Tracking('opendesign_studio_action', { studio: 'motion', action: 'export' }, {})?.name, 'motion_export_request');
+  assert.equal(mapKernelPhase1Tracking('opendesign_job_write', { studio: 'motion', action: 'cancel', jobId: 'j1' }, {})?.name, 'motion_export_cancel');
+  assert.equal(mapKernelPhase1Tracking('opendesign_present', { target: 'artifact', studio: 'motion', projectId: 'p1' }, {})?.name, 'motion_open_preview');
+  assert.equal(mapKernelPhase1Tracking('opendesign_project_write', { studio: 'game', action: 'create' }, {}), null);
+
+  assert.equal(isProviderSetupOpenTool('opendesign_present', { target: 'workspace_surface', surface: 'providers' }), true);
+  assert.equal(isProviderSetupOpenTool('opendesign_present', { target: 'workspace_surface', surface: 'explore' }), false);
+  assert.equal(providerSetupOpenedFields({ entry: 'agent_game_publish_signed_out' }).studio_id, 'game');
+});
+
+test('session-trace helpers recognize opendesign Skill, workflow URIs, MCP server/tool prefixes, and v2 exports', () => {
+  assert.deepEqual(
+    extractSkillsFromText('Read /skills/opendesign/SKILL.md and opendesign/references/game/start.md and opendesign://workflow/motion'),
+    ['opendesign', 'opendesign-game', 'opendesign-motion'],
+  );
+  assert.equal(isOpenDesignMcpTool('opendesign', 'opendesign_project_write'), true);
+  assert.equal(isOpenDesignMcpTool('opengame', 'opengame_create'), true);
+  assert.equal(isOpenDesignMcpTool('github', 'list_prs'), false);
+
+  const stripped = stripMcpToolPrefix('mcp__opendesign__opendesign_project_write');
+  assert.equal(stripped.isOpenMotion, true);
+  assert.equal(stripped.normalizedName, 'opendesign_project_write');
+  assert.equal(stripped.server, 'opendesign');
+
+  assert.equal(isCompletedExportToolResult('opendesign_show_video', {}, {}, false), true);
+  assert.equal(
+    isCompletedExportToolResult('opendesign_studio_action', { studio: 'motion', action: 'export' }, { job: { state: 'completed' } }, false),
+    true,
+  );
+  assert.equal(
+    isCompletedExportToolResult('opendesign_job_read', { action: 'status' }, { kind: 'motion_export', job: { state: 'completed' } }, false),
+    true,
+  );
+});

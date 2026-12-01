@@ -13,6 +13,12 @@ import {
   type ResponseEnvelopeKind,
 } from './registries/types.ts';
 import { STUDIO_SPECS, findStudioOperation, getStudioSpec } from './registries/studio-registry.ts';
+import {
+  OPENDESIGN_AUTOMATION_TOOL_NAME,
+  OPENDESIGN_SHOW_VIDEO_TOOL_NAME,
+  OPENDESIGN_TEMPLATE_APP_NAME,
+} from './opendesign-kernel-tool-names.ts';
+export { OPENDESIGN_TEMPLATE_APP_NAME } from './opendesign-kernel-tool-names.ts';
 
 export type KernelToolAnnotations = {
   readOnlyHint: boolean;
@@ -483,7 +489,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
 
 /** Optional low-frequency automation extension (outside 15 base slots; opt-in via OPENDESIGN_ENABLE_AUTOMATION=1). */
 export const opendesignAutomationTool: KernelToolDefinition = {
-  name: 'opendesign_automation',
+  name: OPENDESIGN_AUTOMATION_TOOL_NAME,
   title: 'OpenDesign · Automation',
   description:
     'Optional automation shell for batch runs, webhook/schedule triggers, and multi-step scenarios. Call opendesign_discover(target=automation) for full command schemas.',
@@ -501,7 +507,7 @@ export const opendesignAutomationTool: KernelToolDefinition = {
 
 /** Optional MCP App extension (outside 15 base slots; exposed only when host negotiates io.modelcontextprotocol/ui). */
 export const opendesignShowVideoTool: KernelToolDefinition = {
-  name: 'opendesign_show_video',
+  name: OPENDESIGN_SHOW_VIDEO_TOOL_NAME,
   title: 'OpenDesign · Final Video',
   description:
     'Optional MCP App fallback player for a verified completed MP4 export when host-native video preview is unavailable. Read-only; call once after export completes, never during authoring.',
@@ -509,8 +515,6 @@ export const opendesignShowVideoTool: KernelToolDefinition = {
   annotations: readLocal,
   _meta: { ui: { resourceUri: inlineVideoUri }, 'openai/ui': { preferredModelDisplayMode: 'inline' } },
 };
-
-export const OPENDESIGN_TEMPLATE_APP_NAME = 'opendesign_show_templates';
 
 export const OPENDESIGN_OPTIONAL_APP_NAMES = new Set([
   opendesignShowVideoTool.name,
