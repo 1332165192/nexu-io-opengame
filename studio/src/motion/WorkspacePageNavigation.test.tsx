@@ -1464,6 +1464,12 @@ it('recovers community templates and opens the library from the bottom of the Co
   expect(Array.from(modelHeaders, header => Array.from(header.children).slice(0, 2).map(item => item.tagName)))
     .toEqual([['H2', 'P'], ['H2', 'P'], ['H2', 'P']]);
   expect(modelHeaders[0].querySelector('button')?.firstChild?.nodeName.toLowerCase()).toBe('svg');
+  const modelCards = container.querySelectorAll('.om-model-feature-examples .om-story-card');
+  expect(modelCards).toHaveLength(6);
+  for (const card of modelCards) {
+    expect(card.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
+    expect(card.querySelector(':scope > strong')).toBeNull();
+  }
   for (const id of ['explore-seedance', 'explore-gpt-image']) {
     const heading = container.querySelector(`#${id}`)!;
     expect(heading.previousElementSibling).toBeNull();
@@ -1994,6 +2000,7 @@ it('opens model cases with a compatible provider and the same prompt from both d
   await choose(section(), '.om-story-item:last-child button');
   expect(page().studio).toMatchObject({ model: edit.id, landing: true, scene: { id: 'image-edit' } });
   await traverse(-1);
+  expect(section().querySelector('header button')?.textContent).toBe('View examples');
   await choose(section(), 'header button');
   expect(page().modelOverview).toBe(image.id);
   expect(breadcrumb()?.textContent).toBe('Explore');

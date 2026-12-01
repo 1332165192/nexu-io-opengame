@@ -50,7 +50,7 @@ export const ModelCollection = memo(function ModelCollection({ story, gateway, o
     ?? models.find(model => story.cases.some(c => supportsScene(model, c.destination.scene)));
   const action = loading ? <Skeleton className="om-story-action-skeleton" />
     : gateway.failed ? <Button type="button" variant="secondary" className="om-button" onClick={gateway.retry}>{t('Retry loading models')}</Button>
-      : <Button type="button" variant="secondary" className="om-button" onClick={featured ? () => onModel(featured.id) : openModelSettings}>{t(featured ? 'Model details' : 'Manage providers')}<RemixIcon name="arrow-right-line" size={16} /></Button>;
+      : <Button type="button" variant="secondary" className="om-button" onClick={featured ? () => onModel(featured.id) : openModelSettings}>{t(featured ? 'View examples' : 'Manage providers')}<RemixIcon name="arrow-right-line" size={16} /></Button>;
   return <ModelFeature heading={'explore-' + story.id} title={story.title} tone={story.modality} description={t(story.description)} action={action}>
     <ModelStoryGallery story={story} models={models} loading={loading} onNavigate={onNavigate} brandedFallback showLabels={false} preview />
   </ModelFeature>;
@@ -121,7 +121,7 @@ export const ClaudeStories = memo(function ClaudeStories({ onClaude }: Pick<Stor
   return <ModelFeature heading="explore-claude" title="Claude Fable 5.2" tone="agent"
     description={t('Choose Fable in Claude Code to plan shots, work with your media models and build an editable film through MCP.')}
     action={<Button type="button" variant="primary" className="om-button" data-primary onClick={() => onClaude()}><RemixIcon name="plug-line" size={16} />{t('Connect Claude Code')}</Button>}>
-    <StoryCard title={animeOpeningScenario.title} label="GPT Image 2.6 → Seedance 2.5" poster={floatingCity.poster} credit={floatingCity.credit} creditUrl={floatingCity.creditUrl} description={animeOpeningScenario.description} onClick={() => onClaude(animeOpeningScenario.id)} />
-    <StoryCard title={film.title} label={'Claude Code · ' + t('Motion Studio')} poster={launch} description={film.description} onClick={() => onClaude(film.id)} />
+    <StoryCard title={animeOpeningScenario.title} label="GPT Image 2.6 → Seedance 2.5" poster={floatingCity.poster} credit={floatingCity.credit} creditUrl={floatingCity.creditUrl} description={animeOpeningScenario.description} coverCaption onClick={() => onClaude(animeOpeningScenario.id)} />
+    <StoryCard title={film.title} label={'Claude Code · ' + t('Motion Studio')} poster={launch} description={film.description} coverCaption onClick={() => onClaude(film.id)} />
   </ModelFeature>;
 });

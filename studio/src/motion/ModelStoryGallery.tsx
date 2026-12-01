@@ -68,7 +68,7 @@ export function ModelStoryGallery({ story, models, loading, exact, onNavigate, b
     if (exact && !model) return null;
     const action = !loading && !model ? 'Choose a model' : destination.scene.label;
     return <StoryCard key={example.title} {...example} label={showLabels ? t(destination.studio.title) + ' · ' + t(action) : undefined}
-      position={example.posterPosition} description={example.prompt} disabled={loading} brandedFallback={brandedFallback}
+      position={example.posterPosition} description={example.prompt} disabled={loading} brandedFallback={brandedFallback} coverCaption={preview}
       onClick={() => onNavigate({ ...destination, model: model?.id ?? null }, t(example.prompt))} />;
   })}</div>;
 }

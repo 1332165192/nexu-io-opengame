@@ -505,6 +505,9 @@
 .om-story-card .om-gallery-poster, .om-story-card .om-gallery-poster img { object-position: inherit; }
 .om-explore-cover-preview .om-story-card .om-scene-tile-art {
   aspect-ratio: var(--preview-cover-aspect);
+}
+.om-explore-cover-preview .om-story-card .om-scene-tile-art,
+.om-model-feature-examples .om-story-item .om-scene-tile-art {
   margin-block-end: 0;
   /* Clip both artwork layers to the same corners. */
   clip-path: inset(0 round var(--motion-radius-lg));
@@ -631,6 +634,13 @@
   .om-story-gallery > :first-child .om-scene-tile-art { aspect-ratio: 2 / 1; }
 }
 .om-model-feature-examples .om-story-item .om-scene-tile-art { height: auto; aspect-ratio: 4 / 3; }
+.om-model-feature-examples .om-story-cover-caption > strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 @container discovery (max-width: 470px) {
   .om-model-feature-examples,
   .om-model-feature-examples > .om-story-gallery { grid-template-columns: minmax(0, 1fr); }
