@@ -76,6 +76,18 @@ test('a Prism refresh pins internal source bytes and atomically replaces visible
   assert.equal(downloads, 2);
 });
 
+test('cached Prism cards expose Brazilian Portuguese under the Studio locale', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'prism-game-locale-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const templates = path.join(root, 'templates');
+  await mkdir(path.join(templates, 'demo'), { recursive: true });
+  const copy = { title: 'Jogo', description: 'Uma aventura', controls: 'Toque para jogar' };
+  await writeFile(path.join(templates, 'demo/game.json'), JSON.stringify({ id: 'demo', i18n: { 'pt-br': copy } }));
+  const { games } = await new GameProjects(root, templates).catalog();
+  assert.deepEqual(games[0].i18n?.['pt-BR'], copy);
+  assert.deepEqual(games[0].i18n?.['pt-br'], copy);
+});
+
 test('a cold catalog outage preserves games in the workspace', async t => {
   const workspace = await mkdtemp(path.join(tmpdir(), 'prism-workspace-'));
   t.after(() => rm(workspace, { recursive: true, force: true }));
