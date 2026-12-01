@@ -13820,26 +13820,12 @@
   letter-spacing: 0.045em;
 }
 
-:where([data-theme='paper']) .om-sa-game-stage[data-theme='money'] .om-sa-mode-hero-copy {
-  display: grid;
-  justify-items: center;
-}
-
-/* Share the headline's grid cell so the backdrop follows wrapped titles without adding a row. */
-:where([data-theme='paper']) .om-sa-game-stage[data-theme='money'] .om-sa-mode-hero-copy::before {
-  content: '';
-  grid-area: 1 / 1;
-  place-self: stretch;
-  margin: calc(-1 * var(--motion-space-8)) calc(-1 * var(--motion-space-24));
-  border-radius: var(--motion-radius-pill);
-  background: var(--motion-video-overlay);
-  filter: blur(var(--motion-space-6));
-  pointer-events: none;
-}
-
-:where([data-theme='paper']) .om-sa-game-stage[data-theme='money'] .om-sa-mode-hero-copy h2 {
-  grid-area: 1 / 1;
-  filter: drop-shadow(0 1px 2px var(--motion-game-hero-night));
+:where([data-theme='paper']) .om-sa-mode-hero:has(.om-sa-game-stage) .om-sa-mode-hero-copy h2 {
+  color: var(--motion-neutral-n11);
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  filter: none;
+  animation: om-sa-title-in 560ms var(--motion-ease-out) both;
 }
 
 :where([data-theme='paper']) .om-sa-mode-hero:has(.om-sa-game-stage)::before {
@@ -13925,16 +13911,11 @@
 .om-sa-game-cover-grid {
   --cover-gap: clamp(var(--motion-space-4), 1cqi, var(--motion-space-16));
   --cover-mask-start: black;
-  --money-scrim: var(--motion-game-hero-night);
   inset-block-start: 0;
   grid-template-columns: minmax(0, 20fr) minmax(0, 25fr) minmax(0, 31fr) minmax(0, 24fr);
   gap: var(--cover-gap);
   padding-inline: clamp(var(--motion-space-8), 2.5cqi, var(--motion-space-40));
   pointer-events: none;
-}
-
-:where([data-theme='paper']) .om-sa-game-cover-grid {
-  --money-scrim: var(--motion-neutral-n7);
 }
 
 .om-sa-game-cover-grid::after {
@@ -13943,7 +13924,7 @@
   inset: auto 0 0;
   height: calc(var(--fade-length) + var(--fade-tail));
   z-index: 1;
-  background: linear-gradient(to bottom, transparent, var(--money-scrim) calc(100% - var(--fade-tail)));
+  background: linear-gradient(to bottom, transparent, var(--motion-game-hero-night) calc(100% - var(--fade-tail)));
 }
 
 .om-sa-game-cover-column {
@@ -14016,6 +13997,12 @@
     color-mix(in srgb, var(--motion-game-hero-night) 14%, transparent) calc(30% - var(--fade-tail) * .3),
     color-mix(in srgb, var(--motion-game-hero-night) 55%, transparent) calc(62% - var(--fade-tail) * .62),
     var(--motion-game-hero-night) calc(94% - var(--fade-tail)));
+}
+
+:where([data-theme='paper']) :is(.om-sa-game-cover-grid, .om-sa-game-cover-stage)::after {
+  inset: auto 0 0;
+  height: calc(var(--fade-length) + var(--fade-tail));
+  background: linear-gradient(to bottom, transparent, var(--motion-neutral-n0) calc(100% - var(--fade-tail)));
 }
 
 .om-sa-game-cover-stage::before {
