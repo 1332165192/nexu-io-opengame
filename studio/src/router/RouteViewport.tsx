@@ -270,7 +270,6 @@ export function RouteViewport({
               active={!connectionsOpen}
               onCategory={scenarioCategory => navigatePage({ scenarioCategory }, true)}
               onOpenScenario={(id, runId) => openScenario(id, runId, true)}
-              onExplore={returnToExplore}
             />
           </RouteSurface>
         </div>

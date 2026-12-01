@@ -32,7 +32,6 @@ export const ScenarioHighlights = memo(function ScenarioHighlights({
             key={scenario.id}
             scenario={scenario}
             variant="card"
-            coverAction
             onStart={() => {
               reportCreativeClick('explore', 'explore_featured', 'select_scene', {
                 navTarget: 'workflows',

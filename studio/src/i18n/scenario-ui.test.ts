@@ -272,7 +272,6 @@ describe('scenario workflow i18n resources', () => {
       'Workflow actions',
       'More workflow actions',
       'Workflow categories',
-      'Pick a workflow to build step by step with shared Assets, or copy its Skills to your Agent.',
       'Start any workflow above to keep your ideas, visuals, and exports organized in one place.',
       'Loading workflow…',
       'Could not load workflow',
