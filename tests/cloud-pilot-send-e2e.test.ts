@@ -3,10 +3,13 @@
 // the input to a local stand-in that speaks Pilot's HTTP protocol.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gameProjectsFor } from '../game-projects.ts';
+import { createCloudBridge } from '../gateway/cloud-bridge.ts';
+import { AmrPilotAuthClient } from '../src/auth/amr-pilot-auth.ts';
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import { PILOT_RUNTIME_ID } from '../shared/agent-runtimes.ts';
 import { fixture } from './fixtures.ts';
@@ -15,7 +18,8 @@ type Received = { sessionId: string; requestId: string; text: string; recordOnDi
 type Created = { requestId: string; modelProvider: string; modelId: string; instructions: string };
 
 /** Pilot's HTTP protocol, reduced to the calls a send makes. */
-function startPilot(readRecord: () => Promise<any>) {
+function startPilot(readRecord: () => Promise<any>, isComplete = () => true) {
+  const requests: Array<{ path: string; method?: string; authorization?: string }> = [];
   const sessions = new Map<string, Map<string, string>>();
   const created = new Map<string, Created & { sessionId: string }>();
   const received: Received[] = [];
@@ -30,6 +34,7 @@ function startPilot(readRecord: () => Promise<any>) {
   };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://pilot.test');
+    requests.push({ path: url.pathname, method: req.method, authorization: req.headers.authorization });
     if (req.method === 'GET' && url.pathname === '/v1/models') {
       return reply(res, 200, { models: [{ provider: 'vela', id: 'claude-haiku-5.5', label: 'Claude Haiku', default: true }] });
     }
@@ -56,9 +61,9 @@ function startPilot(readRecord: () => Promise<any>) {
     }
     const requestId = url.searchParams.get('requestId') ?? '';
     if (!inputs.has(requestId)) return reply(res, 404, { error: { code: 'not_found' } });
-    return reply(res, 200, { requestId, state: 'completed', finalCursor: '1', reason: null });
+    return reply(res, 200, { requestId, state: isComplete() ? 'completed' : 'processing', finalCursor: '1', reason: null });
   });
-  return { server, sessions, created, received };
+  return { server, sessions, created, received, requests };
 }
 
 test('cloud turn: the message reaches Pilot once, with game facts, after the send ID is on disk', () => fixture(async store => {
@@ -121,5 +126,115 @@ test('cloud turn: the message reaches Pilot once, with game facts, after the sen
   } finally {
     process.env = saved;
     await new Promise<void>(resolve => pilot.server.close(() => resolve()));
+  }
+}));
+
+test('cloud bridge uses a fresh AMR grant for models and each turn, then revokes on completion, stop and logout', () => fixture(async store => {
+  const saved = { ...process.env };
+  const serviceToken = 'dummy-service-token-'.repeat(2);
+  const identity = { actor: 'amr-user', workspace: 'amr-workspace' };
+  const workspaceId = '00000000-0000-4000-8000-00000000000a';
+  const publicOrigin = 'http://app.example.test';
+  const authorizations: Array<{ path: string; method?: string; body: unknown }> = [];
+  let grants = 0;
+  let complete = true;
+  let signedIn = false;
+  const ticket = (number: number) => `amr-grant-${String(number).padStart(43, '0')}`;
+  const amrPilotAuth = new AmrPilotAuthClient({
+    baseUrl: 'https://amr.example.test',
+    serviceToken,
+    fetch: async (url, init) => {
+      assert.equal(new Headers(init?.headers).get('x-opengame-service-token'), serviceToken);
+      const { pathname } = new URL(String(url));
+      authorizations.push({ path: pathname, method: init?.method, body: JSON.parse(String(init?.body)) });
+      if (init?.method === 'DELETE') return new Response(null, { status: 204 });
+      grants += 1;
+      return Response.json({
+        ...identity, id: `grant-${grants}`, token: ticket(grants), expires: '9999-01-01T00:00:00Z',
+      }, { status: 201 });
+    },
+  });
+  const pilot = startPilot(async () => null, () => complete);
+  await new Promise<void>(resolve => pilot.server.listen(0, '127.0.0.1', resolve));
+  process.env.PILOT_URLS = `http://127.0.0.1:${(pilot.server.address() as AddressInfo).port}`;
+  process.env.PILOT_TICKET = 'dummy-fallback-must-not-be-used';
+  const bridge = await createCloudBridge({ dataDir: store.directory, publicOrigin, amrPilotAuth });
+  const app = createServer((req, res) => {
+    const session = signedIn ? { key: 'test-session', readIdentity: async () => signedIn ? identity : null } : undefined;
+    void bridge.handleRequest(req, res, workspaceId, session).catch(error => {
+      res.writeHead(500).end(String(error));
+    });
+  });
+  await new Promise<void>(resolve => app.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
+  const request = (path: string, body?: object) => fetch(`${base}/cloud-api/${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      origin: publicOrigin,
+      'content-type': 'application/json',
+      'x-amr-actor': 'forged-actor',
+      'x-amr-workspace': 'forged-workspace',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const expectOk = async (response: Response) => {
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  };
+  const waitFor = async (predicate: () => Promise<boolean> | boolean) => {
+    const deadline = Date.now() + 5_000;
+    while (!await predicate()) {
+      assert.ok(Date.now() < deadline, 'timed out waiting for the turn');
+      await delay(20);
+    }
+  };
+  try {
+    assert.equal((await request('agent-runtimes')).status, 401);
+    assert.equal(grants, 0);
+    signedIn = true;
+
+    await expectOk(await request('agent-runtimes'));
+    const createChat = async () => {
+      const { conversation } = await expectOk(await request('super-agent/chats', {}));
+      return `super-agent/chats/${conversation.id}`;
+    };
+    const path = await createChat();
+    const turn = async (chat: string, requestId: string) =>
+      expectOk(await request(`${chat}/turn`, { requestId, text: 'Make a game' }));
+
+    await turn(path, 'finish');
+    await waitFor(async () => (await expectOk(await request(path))).conversation.state === 'idle');
+    await waitFor(() => authorizations.some(call => call.path.endsWith('/grant-2')));
+
+    complete = false;
+    await turn(path, 'stop');
+    await waitFor(() => pilot.requests.some(call => call.method === 'GET' && call.authorization === `Bearer ${ticket(3)}`));
+    assert.equal((await expectOk(await request(`${path}/stop`, {}))).conversation.state, 'cancelled');
+
+    const logoutPath = await createChat();
+    await turn(logoutPath, 'logout');
+    await waitFor(() => pilot.requests.some(call => call.method === 'GET' && call.authorization === `Bearer ${ticket(4)}`));
+    signedIn = false;
+    await bridge.stopPilotSession('test-session');
+    assert.equal((await expectOk(await request(logoutPath))).conversation.state, 'cancelled');
+
+    const authorizationPath = '/api/internal/pilot/authorizations';
+    assert.deepEqual(authorizations, [1, 2, 3, 4].flatMap(number => [
+      { path: authorizationPath, method: 'POST', body: identity },
+      { path: `${authorizationPath}/grant-${number}`, method: 'DELETE', body: { actor: identity.actor } },
+    ]));
+    assert.deepEqual(pilot.requests.filter(call => call.authorization === `Bearer ${ticket(2)}`).map(({ method, path }) => [method, path]), [
+      ['GET', '/v1/models'],
+      ['POST', '/v1/sessions'],
+      ['POST', '/v1/sessions/s-1/inputs'],
+      ['GET', '/v1/sessions/s-1/inputs'],
+    ]);
+    assert.equal(pilot.requests[0].authorization, `Bearer ${ticket(1)}`);
+    assert.ok(pilot.requests.every(call => call.authorization?.startsWith('Bearer amr-grant-')));
+  } finally {
+    await bridge.close();
+    await new Promise<void>(resolve => app.close(() => resolve()));
+    await new Promise<void>(resolve => pilot.server.close(() => resolve()));
+    process.env = saved;
   }
 }));

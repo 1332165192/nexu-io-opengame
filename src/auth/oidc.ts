@@ -9,6 +9,7 @@ import { isUuid } from '../../shared/project-validation.ts';
 import type { AuthContext, PatScope } from '../contracts/auth.ts';
 import { CloudError } from '../contracts/errors.ts';
 import type { AppConfig } from '../infra/config.ts';
+import type { AmrPilotAuthClient, AmrPilotIdentity } from './amr-pilot-auth.ts';
 import type { AmrIdentityClient } from './amr-identity.ts';
 import {
   assertSafeReturnTo,
@@ -351,6 +352,7 @@ export class OidcService {
       iss?: string | null;
       error?: string | null;
       amrIdentity?: AmrIdentityClient;
+      amrPilotAuth?: AmrPilotAuthClient;
     },
   ): Promise<{
     membership: MembershipResolution;
@@ -358,6 +360,7 @@ export class OidcService {
     oneTapVerified: boolean;
     idToken: string;
     motionSessionProof: string | null;
+    amrPilotIdentity?: AmrPilotIdentity;
   }> {
     if (input.error) {
       if (input.state) {
@@ -448,6 +451,7 @@ export class OidcService {
     if (!sub) {
       throw new CloudError('UNAUTHORIZED', 'OIDC id_token missing subject claim', { status: 401 });
     }
+    const amrPilotIdentity = await input.amrPilotAuth?.resolveIdentity(sub);
     const email = readStringClaim(payload, this.cfg.claimEmail);
     const displayName =
       readStringClaim(payload, this.cfg.claimName) ?? email ?? `User ${sub.slice(0, 8)}`;
@@ -481,7 +485,7 @@ export class OidcService {
         ? payload.motion_session_proof.trim()
         : null;
 
-    return { membership, returnTo: tx.returnTo, oneTapVerified, idToken: tokenJson.id_token, motionSessionProof };
+    return { membership, returnTo: tx.returnTo, oneTapVerified, idToken: tokenJson.id_token, motionSessionProof, amrPilotIdentity };
   }
 
   /**

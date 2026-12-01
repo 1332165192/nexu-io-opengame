@@ -9,7 +9,7 @@ ARG NODE_VERSION=26.11.1
 FROM node:${NODE_VERSION}-bookworm-slim AS deps-build
 WORKDIR /app
 
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci --no-audit --no-fund
 
 COPY . .
@@ -68,7 +68,7 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # Application source, migrations, skills, design-system, and runtime helpers.
@@ -165,6 +165,12 @@ ENV NODE_ENV=production \
     TMPDIR=/tmp
 
 USER node
+# Import the lane init commands and verify the migration files without contacting S3 or PostgreSQL.
+RUN node --experimental-strip-types --input-type=module -e " \
+  await import('./scripts/init-s3.ts'); \
+  await import('./src/db/migrate.ts'); \
+  const { readMigrationFiles } = await import('drizzle-orm/migrator'); \
+  if (!readMigrationFiles({ migrationsFolder: './src/db/migrations' }).length) throw new Error('Database migrations missing');"
 EXPOSE 4173
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||'4173')+'/api/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

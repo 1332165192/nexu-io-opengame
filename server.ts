@@ -7,6 +7,7 @@ import { projectArchiveHttp } from './gateway/project-archive-http.ts';
 import { modelMetadata } from './gateway/model-metadata.ts';
 import { assetConversations } from './gateway/asset-chat.ts';
 import { agentRuntimesFor, deploymentMode, isHostAllowed, isLocalDirectEnabled, resolvePublicOrigin } from './gateway/agent-runtimes.ts';
+import type { PilotAccess } from './gateway/cloud/pilot/authorization.ts';
 import { CloudTurnError } from './gateway/cloud/pilot/models.ts';
 import { SUPER_AGENT_API } from './shared/super-agent.ts';
 import { renderBridgeInstallPowerShellScript, renderBridgeInstallShellScript, renderStandaloneBridgeScript } from './gateway/agent-bridge-script.ts';
@@ -505,7 +506,7 @@ const sideEffectingGet = [/^\/api\/settings\/account$/, /^\/api\/models$/, /^\/a
   /^\/api\/publish\/wechat\/(?:state|preview-image)\//,
   /^\/api\/brand-kits\/(?:catalog\/)?[^/]+\/(?:cover|favicon)$/];
 
-export async function handler(req: IncomingMessage, res: ServerResponse, store = sharedStore, context = service) {
+export async function handler(req: IncomingMessage, res: ServerResponse, store = sharedStore, context = service, pilotAccess?: PilotAccess) {
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Cache-Control', 'no-store');
   if (req.method && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && context.poller) {
     res.once('finish', () => context.poller?.nudge());
@@ -584,7 +585,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       }
 
       if (url.pathname === '/api/agent-runtimes' && req.method === 'GET') {
-        return json(res, 200, await registry.directory(publicOrigin));
+        return json(res, 200, await registry.directory(publicOrigin, pilotAccess));
       }
       if (url.pathname === '/api/agent-runtimes/default' && req.method === 'PUT') {
         const data = await input(req, 16 * 1024);
@@ -1158,7 +1159,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const id = decodeURIComponent(rawId);
         const queueId = rawQueueId ? decodeURIComponent(rawQueueId) : undefined;
         if (!queueId && req.method === 'POST') {
-          return json(res, 200, { conversation: await superAgent.enqueueMessage(id, await input(req, 512 * 1024)) });
+          return json(res, 200, { conversation: await superAgent.enqueueMessage(id, await input(req, 512 * 1024), pilotAccess) });
         }
         if (queueId && !action) {
           if (req.method === 'PATCH') {
@@ -1171,6 +1172,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         if (queueId && action === 'send' && req.method === 'POST') {
           return json(res, 200, {
             conversation: await superAgent.sendQueuedMessageNow(id, queueId, {
+              pilotAccess,
               origin: originUrl,
               phase1: () => ensurePhase1(store, context, originUrl),
               runtimeRoot: context.runtimeRoot,
@@ -1208,6 +1210,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           if (action === 'turn') {
             return json(res, 200, {
               conversation: await superAgent.start(id, data, {
+                pilotAccess,
                 origin: originUrl,
                 phase1: () => ensurePhase1(store, context, originUrl),
                 runtimeRoot: context.runtimeRoot,

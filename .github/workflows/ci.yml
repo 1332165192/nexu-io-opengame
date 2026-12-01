@@ -77,6 +77,11 @@ jobs:
           npm run typecheck:backend
           npm run typecheck:cloud
           npm run build:observability
+      - name: Check OpenGame cloud authentication and Pilot turns
+        if: steps.scope.outputs.full == 'true'
+        run: |
+          node --test tests/cloud/amr-pilot-auth.test.ts tests/cloud/auth-oidc-dev.test.ts \
+            tests/cloud-pilot-sessions.test.ts tests/cloud-pilot-send.test.ts tests/cloud-pilot-send-e2e.test.ts
       - name: Check desktop contracts, connection and release policy
         if: steps.scope.outputs.full == 'true'
         run: |

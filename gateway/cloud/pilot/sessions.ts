@@ -36,6 +36,7 @@ export interface PilotTurn {
   readonly chat: SuperAgentChat;
   /** The user message that started this turn; its game attachment decides the turn's game. */
   readonly turnUserMessageId?: string;
+  readonly abortController?: AbortController;
 }
 
 export type PilotSessionGame = { gameId: string; shelfProjectId?: string };
@@ -169,9 +170,12 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
       && previous.modelId === model.id
       && previous.instructionsVersion === PILOT_INSTRUCTIONS_VERSION;
     let seq = resend ? previous.seq : (previous?.seq ?? 0) + 1;
-    const deadline = AbortSignal.timeout(deadlineMs);
+    const timeout = AbortSignal.timeout(deadlineMs);
+    const signal = turn.abortController?.signal;
+    const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
     for (let attempt = 0; ; attempt += 1) {
+      deadline.throwIfAborted();
       const requestId = pilotSessionRequestId(chat.id, seq);
       const record: SuperAgentPilotSession = {
         seq,
@@ -187,6 +191,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
       chat.remote = { ...chat.remote, session: record };
       await deps.persist(turn);
       try {
+        deadline.throwIfAborted();
         const { sessionId } = await client
           .createSession({ modelProvider: model.provider, modelId: model.id, instructions }, requestId)
           .execute(deadline);
@@ -203,6 +208,7 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
         });
         return { sessionId, fresh: true, ...(game ? { game } : {}) };
       } catch (error) {
+        signal?.throwIfAborted();
         const code = errorCode(error);
         // The ID was used with other parameters (for example after an instructions change): take the next number once.
         if (code === 'request_conflict' && attempt === 0) {

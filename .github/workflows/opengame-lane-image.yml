@@ -1,0 +1,85 @@
+name: Build OpenGame lane image
+
+on:
+  push:
+    branches: ['cloud/main']
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: opengame-lane-image
+  cancel-in-progress: true
+
+jobs:
+  api:
+    runs-on: nexu-runners-medium
+    timeout-minutes: 45
+    env:
+      IMAGE: ghcr.io/nexu-io/opengame-api
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute source tag
+        id: inputs
+        run: echo "sha_tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push API image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile.services
+          target: api
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.inputs.outputs.sha_tag }}
+            ${{ env.IMAGE }}:cloud-main
+
+      - name: Record immutable image
+        id: artifact
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "uri=$IMAGE@$DIGEST" >> "$GITHUB_OUTPUT"
+          printf 'API image %s@%s\n' "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Register release in Orbit
+        env:
+          ORBIT_BUILD_TOKEN: ${{ secrets.ORBIT_OPENGAME_BUILD_TOKEN }}
+          ORBIT_APP_ID: ${{ vars.ORBIT_OPENGAME_APP_ID }}
+          IMAGE_URI: ${{ steps.artifact.outputs.uri }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ORBIT_BUILD_TOKEN" ]]; then exit 0; fi
+          : "${ORBIT_APP_ID:?Set the ORBIT_OPENGAME_APP_ID repository variable to the Orbit application ID}"
+          jq -n \
+            --arg appId "$ORBIT_APP_ID" \
+            --arg sha "$GITHUB_SHA" \
+            --arg ref "$GITHUB_REF" \
+            --arg uri "$IMAGE_URI" \
+            --arg digest "$DIGEST" \
+            --arg buildId "github-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --arg buildUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '{appId: $appId, sourceSha: $sha, sourceRef: $ref, artifact: {kind: "container", uri: $uri, digest: $digest}, buildId: $buildId, buildUrl: $buildUrl}' \
+            | curl --silent --show-error --fail --max-time 30 \
+                --header "Authorization: Bearer $ORBIT_BUILD_TOKEN" \
+                --header 'Content-Type: application/json' \
+                --data-binary @- https://orbit.powerformer.net/api/automation/v1/releases \
+            | jq -er '.id | strings | select(length > 0)' \
+            | xargs -r printf 'Orbit release %s\n' >> "$GITHUB_STEP_SUMMARY"

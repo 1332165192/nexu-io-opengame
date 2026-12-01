@@ -107,6 +107,8 @@ const rawConfigSchema = z.object({
 
   // Unified OpenDesign Model Gateway & AMR Identity
   MODEL_GATEWAY_MODE: z.enum(['opendesign', 'mock']).default('opendesign'),
+  AMR_API_INTERNAL_URL: optionalUrl,
+  OPENGAME_INTERNAL_API_TOKEN: optionalNonEmptyString.pipe(z.string().min(32).optional()),
   OPENDESIGN_API_URL: z.string().url().default('https://amr-api.open-design.ai'),
   OPENDESIGN_LINK_URL: z.string().url().default('https://amr-link.open-design.ai'),
   // OpenDesign web console that account/plan links open; non-production environments point at their own console.
@@ -169,6 +171,13 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   const config = parsed.data;
+  if (config.OPENGAME_INTERNAL_API_TOKEN) {
+    config.AMR_API_INTERNAL_URL ??= config.OPENDESIGN_API_URL;
+    const url = new URL(config.AMR_API_INTERNAL_URL);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+      throw new Error('AMR_API_INTERNAL_URL must be an HTTP(S) URL without credentials.');
+    }
+  }
 
   // Hard production safety latch: never allow dev auth bypass in production unless explicitly overridden.
   if (config.NODE_ENV === 'production' && config.AUTH_MODE === 'dev' && !config.ALLOW_INSECURE_DEV_AUTH) {

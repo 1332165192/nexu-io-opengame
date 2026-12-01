@@ -33,7 +33,8 @@ import {
   validateServiceEndpoint,
   type RemoteServiceConnectionConfig,
 } from './agent-service-adapter.ts';
-import { listCloudModels, type CloudModel } from './cloud/pilot/models.ts';
+import { withPilotGrant, type PilotAccess } from './cloud/pilot/authorization.ts';
+import { listGrantedCloudModels, listCloudModels, type CloudModel } from './cloud/pilot/models.ts';
 import { localAgentsFor } from './local-agents.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
@@ -370,8 +371,11 @@ export class AgentRuntimeRegistry {
     };
   }
 
-  async directory(fallbackOrigin: string): Promise<AgentRuntimeDirectory> {
-    if (deploymentMode() === 'cloud') return cloudRuntimeDirectory(await listCloudModels(), resolvePublicOrigin(fallbackOrigin));
+  async directory(fallbackOrigin: string, pilotAccess?: PilotAccess): Promise<AgentRuntimeDirectory> {
+    if (deploymentMode() === 'cloud') {
+      const models = pilotAccess ? await withPilotGrant(pilotAccess, listGrantedCloudModels) : await listCloudModels();
+      return cloudRuntimeDirectory(models, resolvePublicOrigin(fallbackOrigin));
+    }
     const state = await this.loadState();
     const localDirectAvailable = isLocalDirectEnabled();
     const runtimes: AgentRuntimeInfo[] = [];

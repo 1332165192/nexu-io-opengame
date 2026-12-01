@@ -5,7 +5,7 @@
  * - `PILOT_URLS`: one or more Pilot HTTP addresses, comma-separated. Without it the client is not created
  *   and cloud models are reported as unavailable.
  * - `PILOT_TICKET_FILE` or `PILOT_TICKET`: the ticket sent to Pilot. This is a development stand-in; the
- *   per-user ticket exchange replaces it in a later change.
+ *   fallback for deployments that do not configure AMR Pilot authorization.
  */
 import { readFile } from 'node:fs/promises';
 import { PilotClient, type ClientOptions } from '@powerformer-internal/pilot-sdk';
@@ -29,11 +29,11 @@ function ticketSource(env: NodeJS.ProcessEnv): ClientOptions['getTicket'] {
 /** Creates a client from the environment, or returns null when no Pilot address is configured. */
 export function createPilotClient(
   env: NodeJS.ProcessEnv = process.env,
-  options: Partial<Omit<ClientOptions, 'addresses' | 'getTicket'>> = {},
+  options: Partial<Omit<ClientOptions, 'addresses'>> = {},
+  addresses = pilotAddresses(env),
 ): PilotClient | null {
-  const addresses = pilotAddresses(env);
   if (!addresses.length) return null;
-  return new PilotClient({ ...options, addresses, getTicket: ticketSource(env) });
+  return new PilotClient({ getTicket: ticketSource(env), ...options, addresses });
 }
 
 let shared: PilotClient | null | undefined;

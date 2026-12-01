@@ -14,6 +14,8 @@ import { constants } from 'node:fs';
 import { access, mkdir } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
+import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 
@@ -26,11 +28,13 @@ export type CloudBridgeOptions = {
   dataDir: string;
   /** Public origin of the cloud app (`APP_PUBLIC_ORIGIN`). */
   publicOrigin: string;
+  amrPilotAuth?: AmrPilotAuthClient;
 };
 
 export type CloudBridge = {
   /** Runs one request through `server.ts` for the given local workspace id. */
-  handleRequest(req: IncomingMessage, res: ServerResponse, workspaceId: string): Promise<void>;
+  handleRequest(req: IncomingMessage, res: ServerResponse, workspaceId: string, session?: AmrPilotSession): Promise<void>;
+  stopPilotSession(sessionKey: string): Promise<void>;
   /** Stops running conversations and ends open event streams before the HTTP server closes. */
   close(): Promise<void>;
 };
@@ -112,12 +116,13 @@ export async function createCloudBridge(
     await mkdir(store.directory, { recursive: true });
     return store;
   };
-  // One context for the process; cloud requests run without the desktop editor, browser or tracking.
+  // The process-wide handler context is separate from authenticated Pilot access.
   const context: Parameters<ServerModule['handler']>[3] = {};
+  const pilotAuthorization = options.amrPilotAuth && createPilotAuthorization(options.amrPilotAuth, env);
   let closing = false;
 
   return {
-    async handleRequest(req, res, workspaceId) {
+    async handleRequest(req, res, workspaceId, session) {
       if (closing) {
         res.writeHead(503, { 'Content-Type': 'application/json' }).end('{"code":"SHUTTING_DOWN"}');
         return;
@@ -131,7 +136,14 @@ export async function createCloudBridge(
       // The cloud app has one public origin, so requests are handled as if they arrived on it
       // even when a proxy rewrote the Host header.
       req.headers.host = publicOrigin.host;
-      await server.handler(req, res, store, context);
+      const pilotAccess = pilotAuthorization?.access(session);
+      await server.handler(req, res, store, context, pilotAccess);
+    },
+    async stopPilotSession(sessionKey) {
+      await Promise.all([
+        pilotAuthorization?.revokeSession(sessionKey),
+        ...[...stores.values()].map(store => superAgent.superAgentConversations(store).stopPilotSession(sessionKey)),
+      ]);
     },
     async close() {
       closing = true;

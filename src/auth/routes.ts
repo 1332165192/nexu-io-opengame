@@ -1,10 +1,11 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { isCloudError } from '../contracts/errors.ts';
+import { CloudError, isCloudError } from '../contracts/errors.ts';
 import { sanitizeBrowserDeviceId, sanitizeEntryId, sanitizeHookId, type CloudTrackingHandle } from '../cloud-tracking.ts';
 import type { AppConfig } from '../infra/config.ts';
 import { createLogger } from '../infra/logger.ts';
 import { isUuid } from '../../shared/project-validation.ts';
+import { amrPilotAuthFromConfig } from './amr-pilot-auth.ts';
 import { isAmrOneTapError, type AmrOneTapAttribution, type AmrOneTapError } from './amr-identity.ts';
 import {
   DESKTOP_OIDC_CTX_TTL_SEC,
@@ -43,6 +44,7 @@ import {
   createBrowserSession,
   isHttpsOrigin,
   oidcIdTokenCacheKey,
+  amrPilotSessionCacheKey,
   oneTapChallengeCookieName,
   oneTapRevokedBindingCacheKey,
   oneTapSessionBindingCacheKey,
@@ -334,6 +336,7 @@ function parseBasicClientAuth(header: string | undefined): { clientId: string; c
 export interface AuthRoutesDeps extends AuthMiddlewareDeps {
   oauth21?: OAuth21Config;
   cloudTracking?: CloudTrackingHandle;
+  onBrowserLogout?: (sessionKey: string) => Promise<void>;
 }
 
 const AUTH_ATTR_COOKIE_NAME = 'om_auth_attr';
@@ -381,6 +384,7 @@ function parseAuthAttributionCookie(raw: string | undefined): {
  * - `/motion-api/tokens` (GET/POST), `/motion-api/tokens/:id` (DELETE)
  */
 export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
+  const amrPilotAuth = amrPilotAuthFromConfig(deps.config);
   const app = new Hono<AuthEnv>();
   const oauthCfg = deps.oauth21 ?? buildOAuth21Config(deps.config);
   const oauthLog = createLogger({ bindings: { component: 'oauth' } });
@@ -627,20 +631,32 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
         return new Response(null, { status: 302, headers });
       }
 
-      const { membership, returnTo, oneTapVerified, idToken, motionSessionProof } = await deps.oidc.completeCallback(deps.store, {
+      const { membership, returnTo, oneTapVerified, idToken, motionSessionProof, amrPilotIdentity } = await deps.oidc.completeCallback(deps.store, {
         code,
         state,
         txCookieValue,
         iss,
         error: oauthError,
         amrIdentity: deps.amrIdentity,
+        amrPilotAuth,
       });
 
+      if (amrPilotIdentity && !deps.cache) {
+        throw new CloudError('AUTH_UNAVAILABLE', 'Unable to save your AMR session.', { status: 503 });
+      }
       const session = await createBrowserSession(deps.store, {
         userId: membership.user.id,
         workspaceId: membership.workspace.id,
         ttlSec: DEFAULT_SESSION_TTL_SEC,
       });
+      if (amrPilotIdentity) {
+        try {
+          await deps.cache!.set(amrPilotSessionCacheKey(session.tokenHash), JSON.stringify(amrPilotIdentity), DEFAULT_SESSION_TTL_SEC);
+        } catch {
+          await revokeBrowserSession(deps.store, { sessionId: session.sessionId });
+          throw new CloudError('AUTH_UNAVAILABLE', 'Unable to save your AMR session.', { status: 503 });
+        }
+      }
       await deps.cache?.set(oidcIdTokenCacheKey(session.token), idToken, DEFAULT_SESSION_TTL_SEC).catch(() => {});
       if (motionSessionProof) {
         await saveSessionProof(session.tokenHash, motionSessionProof, SESSION_PROOF_TTL_SEC);
@@ -726,6 +742,11 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
       }).catch(() => null);
       await deleteSessionProof(tokenHash);
       await revokeBrowserSession(deps.store, { rawToken: rawSession }, deps.cache);
+      if (deps.onBrowserLogout) {
+        await deps.onBrowserLogout(tokenHash).catch(() => {
+          console.warn('[auth] Failed to clean up active Pilot turns on logout');
+        });
+      }
       const idTokenKey = oidcIdTokenCacheKey(rawSession);
       cachedIdToken = (await deps.cache?.get(idTokenKey).catch(() => null)) ?? null;
       await deps.cache?.del(idTokenKey).catch(() => {});
