@@ -33,7 +33,7 @@ import { ExploreBlackFridaySpotlight } from './ExploreBlackFridaySpotlight';
 import type { ExploreCampaign } from './campaignAttribution';
 import { SkillMedia } from './SkillMedia';
 import { ExploreShelf } from './ExploreShelf';
-import { TemplateGalleryCard, TemplatePoster, TopBrandsLabel } from './TemplateGalleryCard';
+import { TemplateCoverArrow, TemplateGalleryCard, TemplatePoster, TopBrandsLabel } from './TemplateGalleryCard';
 import { MediaModelChoices } from './MediaModelChoices';
 import { useMediaCatalog } from './useMediaCatalog';
 import { destinationTarget, reportCreativeClick, type CreativeTarget } from './exploreTracking';
@@ -116,15 +116,16 @@ type ExploreProps = {
   filters: ExploreFilters;
 };
 
-const FeedCard = memo(function FeedCard({ title, action, badge, studioLabel, description, poster, posterPosition, credit, onClick, sceneId, skillId, children }: {
+const FeedCard = memo(function FeedCard({ title, action, badge, studioLabel, description, poster, posterPosition, credit, onClick, sceneId, skillId, coverArrow, children }: {
   title: string; action?: 'Use this prompt' | 'Use Skill'; badge?: string; studioLabel?: string; description: string; poster?: string; posterPosition?: string; credit?: string; onClick: () => void; sceneId?: string;
-  children?: ReactNode; skillId?: string;
+  children?: ReactNode; skillId?: string; coverArrow?: boolean;
 }) {
   const summary = <span className="om-feed-card-description">{description}</span>;
   return <Button variant="plain" className="om-scene-tile" data-scene={sceneId} data-skill-id={skillId} onClick={onClick}>
     <span className="om-scene-tile-art">
       {sceneId && <ExploreCoverImage src={poster} position={posterPosition} />}{children}
       {credit && <small className="om-scene-credit">{credit}</small>}
+      {coverArrow && <span className="om-gallery-card-bottom om-feed-cover-arrow"><TemplateCoverArrow /></span>}
     </span>
     <span className="om-feed-template-copy">
       <span className="om-feed-card-title">
@@ -149,7 +150,7 @@ const SceneFeedCard = memo(function SceneFeedCard({ target, example, section, on
   }, [community, example.prompt, onNavigate, section, t, target]);
   // Name the top tab the card opens, matching the navigation it highlights.
   const destinationLabel = target.landing || target.mediaTab ? t(mediaLabels[studio.surface === 'media' ? studio.primaryModality : scene.modality]) : t(studio.title);
-  return <FeedCard sceneId={scene.id} action={compact ? undefined : 'Use this prompt'} title={t(example.title)}
+  return <FeedCard sceneId={scene.id} action={compact ? undefined : 'Use this prompt'} title={t(example.title)} coverArrow={compact && section === 'feed'}
     studioLabel={['cinema', 'design', 'feed'].includes(section) ? undefined : destinationLabel + ' · ' + t(scene.label)}
     description={t(scene.hint)} poster={example.poster} posterPosition={example.posterPosition} credit={example.credit}
     onClick={handleClick} />;

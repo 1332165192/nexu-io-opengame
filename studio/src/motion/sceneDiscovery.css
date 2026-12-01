@@ -137,6 +137,7 @@
 .om-explore-workflow-preview > .om-feed-group { align-items: stretch; }
 .om-explore-workflow-preview .om-scenario-card { min-width: 0; }
 .om-explore-feed > .om-feed-status { margin-top: var(--motion-space-20); }
+.om-feed-cover-arrow { justify-content: flex-end; pointer-events: none; }
 .om-explore-feed > .om-discovery-heading > .om-control-row { margin-inline-start: auto; justify-content: flex-end; }
 .om-feed-group .om-gallery-card-media, .om-feed-group .om-scene-tile .om-scene-tile-art { aspect-ratio: 16/9; }
 .om-feed-group .om-gallery-cover { height: 100%; }

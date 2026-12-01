@@ -65,6 +65,10 @@ export function TemplatePoster({ template, eager = false, coverUrl, brandedFallb
   </div>;
 }
 
+export function TemplateCoverArrow() {
+  return <span className="om-gallery-card-arrow" aria-hidden="true"><MotionIcon name="arrow-up-right" size={18} /></span>;
+}
+
 export const TemplateGalleryCard = memo(function TemplateGalleryCard({
   template, onSelect, active, onPriority, playbackId, footer, brandCredit = false, resourceKind = 'template', animatedPreview, coverUrl, showAvatar = true, showCoverDuration = true, brandedFallback = false,
 }: {
@@ -120,7 +124,7 @@ export const TemplateGalleryCard = memo(function TemplateGalleryCard({
       {!linkedSource && <span className="om-gallery-card-bottom">
         {showAvatar && <TemplateIdentity template={template} brand={Boolean(brandName)} />}
         <span className="om-gallery-card-caption" data-brand-credit={brandName ? true : undefined}><strong>{brandName || template.title}</strong><small>{brandName ? template.title : credit}</small></span>
-        <span className="om-gallery-card-arrow"><MotionIcon name="arrow-up-right" size={18} /></span>
+        <TemplateCoverArrow />
       </span>}
     </Button>
     </div>

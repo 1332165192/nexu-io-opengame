@@ -831,6 +831,7 @@ it('shows community templates and media examples in Explore and opens Skills fro
   expect(explore.querySelector('#explore-highlights')).toBeNull();
   const scenes = [...explore.querySelectorAll<HTMLElement>('.om-explore-feed .om-feed-group [data-scene]')];
   expect(scenes.map(card => card.dataset.scene)).toEqual(expect.arrayContaining(['image-edit', 'remove-background']));
+  expect(scenes.every(card => card.querySelector('.om-gallery-card-arrow[aria-hidden="true"]'))).toBe(true);
   await click('Featured · Gemini 4 Neon');
   expect(container.querySelector('.om-discovery-hero')?.getAttribute('data-scene')).toBe('hub-gemini-4');
   await click('Preview template Product Promo');

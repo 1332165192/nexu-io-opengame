@@ -70,7 +70,8 @@
 .om-gallery-card-caption strong { font-size: var(--motion-text-md); font-weight: var(--motion-weight-medium); line-height: var(--motion-leading-body); }
 .om-gallery-card-caption small { font-size: var(--motion-text-xs); opacity: .75; }
 .om-gallery-card-arrow { flex: 0 0 28px; width: 28px; height: 28px; border-radius: var(--motion-radius-full); background: var(--motion-overlay-ink); color: var(--motion-video-ink); display: grid; place-items: center; opacity: 0; }
-.om-gallery-cover:is(:hover, :focus-visible) :is(.om-gallery-card-shade, .om-gallery-card-top, .om-gallery-card-caption, .om-gallery-card-arrow) { opacity: 1; transform: none; }
+.om-gallery-cover:is(:hover, :focus-visible) :is(.om-gallery-card-shade, .om-gallery-card-top, .om-gallery-card-caption) { opacity: 1; transform: none; }
+:is(.om-gallery-cover, .om-scene-tile):is(:hover, :focus-visible) .om-gallery-card-arrow { opacity: 1; }
 .om-gallery-cover:focus-visible { outline: 1px solid var(--motion-focus); outline-offset: 1px; }
 @media (prefers-reduced-motion: no-preference) {
   .om-gallery-cover > video, .om-gallery-poster img, .om-gallery-avatar img, .om-gallery-card-shade, .om-gallery-card-top, .om-gallery-card-caption { transition: opacity var(--motion-duration-normal), transform var(--motion-duration-normal); }
