@@ -207,15 +207,59 @@ export class MotionProjectService {
     return new ProjectVersions(this.store.forProject(projectId), this.runtimeRoot, this.host.nativeUrl(projectId));
   }
 
-  async publicJob(jobId: string) {
-    const job = (await this.store.status(jobId)).exportJob;
-    if (!job) throw new Error('EXPORT_NOT_FOUND');
+  async publicJob(jobId: string, projectId?: string) {
+    const scoped = projectId ? this.store.forProject(projectId) : this.store;
+    const job = (await scoped.status(jobId)).exportJob;
+    if (!job || (projectId && job.projectId !== projectId)) {
+      throw new Error('EXPORT_NOT_FOUND: job does not belong to project');
+    }
     const { token, workerPid, trackingHost, ...safe } = job;
     return {
       ...safe,
       ...(job.state === 'completed'
         ? { path: path.join(this.store.directory, job.file!), downloadUrl: this.host.origin() + '/api/exports/' + job.id + '/file' }
         : {}),
+    };
+  }
+
+  async listExports(args: { projectId?: string; limit?: number } = {}) {
+    if (args.projectId) {
+      this.store.forProject(args.projectId);
+    }
+    const ids = await readdir(path.join(this.store.directory, 'jobs')).catch(error => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    });
+    const matched = [];
+    for (const id of ids) {
+      const raw = await this.store.job(id).catch(() => null);
+      if (!raw) continue;
+      if (args.projectId && raw.projectId !== args.projectId) continue;
+      matched.push(raw);
+    }
+    matched.sort((a, b) => b.createdAt - a.createdAt);
+    const cap = typeof args.limit === 'number' ? Math.max(1, Math.min(100, args.limit)) : 100;
+    const jobs = [];
+    for (const raw of matched.slice(0, cap)) {
+      const targetProjectId = args.projectId ?? raw.projectId;
+      try {
+        jobs.push(await this.publicJob(raw.id, targetProjectId));
+      } catch {
+        // Fallback when a historical job references a trashed or deleted project.
+        const { token: _t, workerPid: _w, trackingHost: _h, ...safe } = raw;
+        jobs.push({
+          ...safe,
+          ...(raw.state === 'completed' && raw.file
+            ? { path: path.join(this.store.directory, raw.file), downloadUrl: this.host.origin() + '/api/exports/' + raw.id + '/file' }
+            : {}),
+        });
+      }
+    }
+    return {
+      kind: 'motion_export' as const,
+      studio: 'motion' as const,
+      ...(args.projectId ? { projectId: args.projectId } : {}),
+      jobs,
     };
   }
 
