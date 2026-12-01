@@ -809,7 +809,7 @@ export function gamePlaytestAssertions(input: {before:any;after:any;clients:numb
   return [
     ...(input.autoJoin?[{name:'autoJoin',passed:input.autoJoin.joined&&input.autoJoin.elapsedMs!==null&&input.autoJoin.elapsedMs<=5000,expected:'joined within 5000ms without clicks or typing',actual:input.autoJoin,reason:input.autoJoin.joined?undefined:'No joined socket message or authoritative self player before inputs'}]:[]),
     {name:'playerCount',passed:count===input.clients,expected:input.clients,actual:count,reason:state?undefined:'Missing authoritative __omGame state'},
-    {name:'phase',passed:input.expectedPhase?phase===input.expectedPhase:['breather','combat','playing','explore','sandbox','win','won','loss','lost','over'].includes(phase),expected,actual:phase??null},
+    {name:'phase',passed:input.expectedPhase?phase===input.expectedPhase:['breather','combat','playing','explore','sandbox','win','loss','over'].includes(phase),expected,actual:phase??null},
     // movementThreshold 0 marks a game with no moving player (tap puzzles, pull-the-pin). Movement is then not asserted, and the
     // record says so; authoritative state is still required, so a missing hook or selfId fails instead of passing silently.
     input.movementThreshold===0
@@ -1028,7 +1028,7 @@ export async function startGameBrowserPage(
       if (!readState && typeof hook.getStats !== 'function') return true;
       const state = readState ? readState() : null, current = state?.tick ?? hook.getStats?.()?.tick;
       if (tick !== null && typeof current === 'number') return current > tick;
-      return state?.running === true || ['playing', 'running', 'explore', 'sandbox', 'win', 'won', 'loss', 'lost', 'over'].includes(state?.phase);
+      return state?.running === true || ['playing', 'running', 'explore', 'sandbox', 'win', 'loss'].includes(state?.phase);
     }, { timeout: 5000 }, initialTick);
     return { autoStarted: true, autoStartTimedOut: false };
   } catch {
@@ -2103,7 +2103,7 @@ server.listen(port, '127.0.0.1', () => {
     const keys=['w','d','s','a'];
     for(let index=0;index<3;index++){
       if(index)await new Promise(resolve=>setTimeout(resolve,2000+index*1000));
-      const ended=await page.evaluate(()=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():null;return Boolean(s?.result||s?.phase==='won'||s?.phase==='lost'||s?.phase==='win'||s?.phase==='loss'||s?.phase==='over');});
+      const ended=await page.evaluate(()=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():null;return Boolean(s?.result||s?.phase==='win'||s?.phase==='loss'||s?.phase==='over');});
       if(ended){const restart=await page.$('#restart:not([disabled])');if(restart)await restart.click();else await page.evaluate(()=>{const h=(window as any).__omGame;if(typeof h?.restart==='function'){h.restart();if(typeof h?.start==='function')h.start();}});}
       const isKit=await page.evaluate(()=>{const h=(window as any).__omGame;const s=typeof h?.getState==='function'?h.getState():typeof h?.state==='function'?h.state():null;return Boolean(s?.rules);});
       const actions:GameBrowserAction[]=[
