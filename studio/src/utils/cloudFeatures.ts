@@ -12,6 +12,18 @@ export function setCloudFeatureOverridesForTest(
   testOverrides = overrides;
 }
 
+/**
+ * Features the serving cloud deployment turns on beyond the compiled defaults, read from
+ * `<meta name="openmotion-cloud-features" content="gameStudio,...">` injected by the cloud API.
+ */
+function serverEnabledCloudFeatures(): ReadonlySet<string> {
+  if (typeof document === "undefined") return new Set();
+  const content = document.head
+    ?.querySelector('meta[name="openmotion-cloud-features"]')
+    ?.getAttribute("content");
+  return new Set((content ?? "").split(",").map(name => name.trim()).filter(Boolean));
+}
+
 export function isCloudFeatureEnabled(
   feature: CloudFeatureKey,
   cloudDiskless = getCachedCloudDisklessMode(),
@@ -20,7 +32,7 @@ export function isCloudFeatureEnabled(
     return Boolean(testOverrides[feature]);
   }
   if (!cloudDiskless) return true;
-  return CLOUD_P1_FEATURES[feature];
+  return CLOUD_P1_FEATURES[feature] || serverEnabledCloudFeatures().has(feature);
 }
 
 export function useCloudFeatureEnabled(feature: CloudFeatureKey): boolean {

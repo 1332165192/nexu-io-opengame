@@ -21,6 +21,7 @@ afterEach(() => {
   root = undefined;
   document.body.innerHTML = '';
   document.head.querySelector('meta[name="openmotion-runtime"]')?.remove();
+  document.head.querySelector('meta[name="openmotion-cloud-features"]')?.remove();
   setCloudFeatureOverridesForTest(null);
   setCachedCloudDisklessMode(null);
 });
@@ -51,6 +52,17 @@ describe('cloudFeatures', () => {
     expect(isCloudFeatureEnabled('workflows')).toBe(false);
     expect(isCloudFeatureEnabled('modelProviders')).toBe(false);
     expect(isCloudFeatureEnabled('customVoiceId')).toBe(false);
+  });
+
+  it('turns on only the features the serving deployment lists', () => {
+    setCachedCloudDisklessMode(true);
+    const meta = document.createElement('meta');
+    meta.name = 'openmotion-cloud-features';
+    meta.content = 'gameStudio';
+    document.head.append(meta);
+    expect(isCloudFeatureEnabled('gameStudio')).toBe(true);
+    expect(isCloudFeatureEnabled('workflows')).toBe(false);
+    expect(isCloudFeatureEnabled('localAgents')).toBe(false);
   });
 
   it('reacts to cloud-diskless updates and test overrides in React hooks', async () => {
