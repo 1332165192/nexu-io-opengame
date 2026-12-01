@@ -23,6 +23,25 @@ export function isSuperAgentDesignModule(value: unknown): value is SuperAgentDes
   return typeof value === 'string' && (SUPER_AGENT_DESIGN_MODULES as readonly string[]).includes(value);
 }
 
+/**
+ * Strip host-specific MCP prefixes from an OpenMotion tool name so every engine
+ * reports the canonical `openmotion_*` name.
+ *
+ * - Claude/Codex style: `mcp__openmotion__openmotion_x`, `mcp_openmotion_openmotion_x`
+ *   (the `opendesign` and `opengame` server names are accepted too).
+ * - ACP `<server>_<tool>` style (OpenCode joins the relay server name `openmotion`
+ *   and the tool name with `_`): `openmotion_openmotion_x`, plus `.`, `:`, `/` or `-`
+ *   separators used by other hosts.
+ *
+ * A canonical name such as `openmotion_open_preview` is returned unchanged; the
+ * server-prefix form is only stripped when what remains is itself `openmotion_*`.
+ */
+export function normalizeOpenMotionToolName(toolName: string): string {
+  return toolName
+    .replace(/^mcp_+(?:openmotion|opendesign|opengame)_+/, '')
+    .replace(/^(?:mcp[_.:/-]+)?(?:openmotion|opendesign|opengame)(?:_+|[.:/-]+)(?=openmotion_)/, '');
+}
+
 export type SuperAgentEngine = string;
 export type SuperAgentPermissionMode = 'on-request' | 'auto';
 export type SuperAgentFollowUpMode = 'steer' | 'queue';
@@ -731,7 +750,7 @@ function validationDecision(output: unknown): boolean | undefined {
 }
 
 export function stripSuperAgentMcpPrefix(tool: string): string {
-  return tool.replace(/^mcp_+(?:openmotion|opendesign|opengame)_+/, '');
+  return normalizeOpenMotionToolName(tool);
 }
 
 export type StructuredToolSemantics = {
@@ -1856,7 +1875,7 @@ export function inferSuperAgentIntent(
   let sawCodingTool = false;
   for (const msg of chat.messages ?? []) {
     if (msg.role !== 'tool' || !msg.toolEvent) continue;
-    const rawTool = msg.toolEvent.tool.replace(/^mcp_+openmotion_+/, '');
+    const rawTool = normalizeOpenMotionToolName(msg.toolEvent.tool);
     if (rawTool.startsWith('openmotion_game_')) return 'game';
     if (rawTool.startsWith('openmotion_design_')) return 'website';
     if (rawTool === 'openmotion_create_project' || rawTool === 'openmotion_edit_project' || rawTool === 'openmotion_export_request') {

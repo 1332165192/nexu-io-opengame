@@ -13,13 +13,14 @@ import {
   generateSuperAgentTitle,
   inferSuperAgentIntent,
   modeToSuperAgentIntent,
+  normalizeOpenMotionToolName,
   superAgentIntentMeta,
 } from '../shared/super-agent.ts';
-import { SuperAgentConversations } from '../gateway/super-agent.ts';
+import { SuperAgentConversations, extractActionCardFromTool } from '../gateway/super-agent.ts';
 import { resolveAcpModelAndEffort, runAcpAdapter, runAgyPrintStreamAdapter, type ProviderAdapterCallbacks } from '../gateway/super-agent-adapters.ts';
 import { AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
 import { superAgentError, superAgentErrorAttribution } from '../tracking/tool-fields.ts';
-import { localAgents } from '../shared/local-agents.ts';
+import { agentSupportsOpenMotionTools, localAgents } from '../shared/local-agents.ts';
 import { fixture } from './fixtures.ts';
 
 function fakePhase1(store: any) {
@@ -77,6 +78,102 @@ test('classifySuperAgentTool and unified diff helpers normalize Codex, Claude, A
   assert.equal(acpMcpSingle.category, 'file_edit');
   assert.equal(acpMcpSingle.label, 'Updated HTML/CSS/JS source');
   assert.equal(acpMcpSingle.summary, 'index.html');
+});
+
+test('normalizeOpenMotionToolName strips host MCP prefixes, including the OpenCode <server>_<tool> form', () => {
+  assert.equal(normalizeOpenMotionToolName('mcp__openmotion__openmotion_open_preview'), 'openmotion_open_preview');
+  assert.equal(normalizeOpenMotionToolName('mcp_openmotion_openmotion_open_preview'), 'openmotion_open_preview');
+  // OpenCode names relay tools `${server}_${tool}`; the relay server is registered as `openmotion`.
+  assert.equal(normalizeOpenMotionToolName('openmotion_openmotion_open_preview'), 'openmotion_open_preview');
+  assert.equal(normalizeOpenMotionToolName('openmotion_openmotion_assets_use'), 'openmotion_assets_use');
+  assert.equal(normalizeOpenMotionToolName('openmotion.openmotion_media_use'), 'openmotion_media_use');
+  assert.equal(normalizeOpenMotionToolName('openmotion__openmotion_game_create'), 'openmotion_game_create');
+  assert.equal(normalizeOpenMotionToolName('mcp__opengame__openmotion_game_get'), 'openmotion_game_get');
+  assert.equal(normalizeOpenMotionToolName('opengame_openmotion_open_preview'), 'openmotion_open_preview');
+  // Canonical and unrelated names stay untouched.
+  assert.equal(normalizeOpenMotionToolName('openmotion_open_preview'), 'openmotion_open_preview');
+  assert.equal(normalizeOpenMotionToolName('openmotion_game_set_status'), 'openmotion_game_set_status');
+  assert.equal(normalizeOpenMotionToolName('bash'), 'bash');
+  assert.equal(normalizeOpenMotionToolName('mcp__github__openmotion_x'), 'mcp__github__openmotion_x');
+
+  // OpenCode-named gate calls must still produce the in-chat sign-in / upgrade cards.
+  assert.equal(
+    extractActionCardFromTool('openmotion_openmotion_open_preview', { target: 'providers', entry: 'agent_media_signed_out' }, { opened: true }, true)?.kind,
+    'sign_in',
+  );
+  assert.equal(
+    extractActionCardFromTool('openmotion_openmotion_open_preview', { target: 'providers', entry: 'agent_media_upgrade_free' }, { opened: true }, true)?.kind,
+    'upgrade_free',
+  );
+
+  const openCodeMcp = classifySuperAgentTool('openmotion_openmotion_design_project', { action: 'create', title: 'Landing' });
+  assert.equal(openCodeMcp.category, 'mcp');
+  assert.equal(openCodeMcp.label, 'Created HTML design project');
+});
+
+test('agentSupportsOpenMotionTools marks Agents without an MCP tool channel', () => {
+  const byId = (id: string) => localAgents.find(agent => agent.id === id)!;
+  for (const id of ['codex', 'claude', 'openclaude', 'opencode', 'gemini', 'antigravity', 'vibe', 'amp']) {
+    assert.equal(agentSupportsOpenMotionTools(byId(id)), true, id);
+  }
+  // Pi RPC mode has no MCP support; Aider runs through the plain CLI fallback.
+  assert.equal(agentSupportsOpenMotionTools(byId('pi')), false);
+  assert.equal(agentSupportsOpenMotionTools(byId('aider')), false);
+  // Bridge payloads drop launch fields such as acpArgs; capability still follows the Agent ID.
+  assert.equal(agentSupportsOpenMotionTools({ id: 'opencode' }), true);
+  assert.equal(agentSupportsOpenMotionTools({ id: 'pi' }), false);
+  assert.equal(agentSupportsOpenMotionTools({ id: 'custom-remote-agent' }), true);
+});
+
+test('runAcpAdapter reports OpenCode title-only relay tools under their canonical OpenMotion names', async () => {
+  const scriptDir = await mkdtemp(path.join(os.tmpdir(), 'openmotion-opencode-acp-'));
+  try {
+    const acpBin = path.join(scriptDir, 'mock-opencode-acp.mjs');
+    // Mirrors the session/update shape recorded from `opencode acp` 1.18.13: no `name`,
+    // the tool id lives in `title`, arguments arrive on a later update, completion has neither.
+    await writeFile(acpBin, `#!/usr/bin/env node
+import readline from 'node:readline';
+const send = obj => process.stdout.write(JSON.stringify(obj) + '\\n');
+const notif = update => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'oc-1', update } });
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'oc-1' } });
+  else if (msg.method === 'session/prompt') {
+    notif({ sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'openmotion_openmotion_open_preview', kind: 'other', rawInput: {}, status: 'pending' });
+    notif({ sessionUpdate: 'tool_call_update', toolCallId: 'call-1', title: 'openmotion_openmotion_open_preview', kind: 'other', rawInput: { target: 'providers', entry: 'agent_media_signed_out' }, status: 'in_progress' });
+    notif({ sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'completed', rawOutput: { output: '{"opened":true}' } });
+    send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+  } else if (msg.id !== undefined) send({ jsonrpc: '2.0', id: msg.id, result: {} });
+});
+`, { mode: 0o755 });
+    const started: string[] = [];
+    const finished: { tool: string; args?: Record<string, unknown> }[] = [];
+    const noop = () => {};
+    await runAcpAdapter({
+      agentDef: { ...localAgents.find(agent => agent.id === 'opencode')!, acpArgs: [] },
+      bin: acpBin,
+      cwd: scriptDir,
+      prompt: 'make a pixel runner game',
+      permissionMode: 'auto',
+      mcpServers: [],
+      signal: new AbortController().signal,
+      callbacks: {
+        onThreadId: noop, onStatus: noop, onReasoningDelta: noop, onReasoningComplete: noop,
+        onMessageDelta: noop, onMessageComplete: noop, onToolUpdated: noop, onPlanUpdate: noop, onUsageUpdate: noop,
+        onApprovalRequest: async () => true,
+        onToolStarted: ev => { started.push(ev.tool); },
+        onToolFinished: (ev, _raw, args) => { finished.push({ tool: ev.tool, args }); },
+      },
+    });
+    assert.deepEqual(started, ['openmotion_open_preview']);
+    assert.equal(finished.length, 1);
+    assert.equal(finished[0].tool, 'openmotion_open_preview');
+    assert.equal(finished[0].args?.target, 'providers');
+    assert.equal(finished[0].args?.entry, 'agent_media_signed_out');
+  } finally {
+    await rm(scriptDir, { recursive: true, force: true });
+  }
 });
 
 test('SuperAgentConversations executes ACP Agent end-to-end with mcp-http-relay, diffs, plans, permission gate, and usage', () => fixture(async store => {

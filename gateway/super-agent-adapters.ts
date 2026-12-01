@@ -5,6 +5,7 @@ import type { AgentDefinition } from '../shared/local-agents.ts';
 import {
   classifySuperAgentTool,
   countUnifiedDiffStats,
+  normalizeOpenMotionToolName,
   type SuperAgentApproval,
   type SuperAgentFileOperation,
   type SuperAgentPermissionMode,
@@ -249,13 +250,13 @@ function unwrapToolNameAndArgs(
     }
     if (innerTool) {
       return {
-        toolName: innerTool.replace(/^mcp_+openmotion_+/, ''),
+        toolName: normalizeOpenMotionToolName(innerTool),
         args: innerArgs,
       };
     }
   }
   return {
-    toolName: cleanName.replace(/^mcp_+openmotion_+/, ''),
+    toolName: normalizeOpenMotionToolName(cleanName),
     args: rawArgs,
   };
 }
