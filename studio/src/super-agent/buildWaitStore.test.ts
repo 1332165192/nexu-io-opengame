@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
-import { readBuildWait, updateBuildWait, writeBuildWait } from './buildWaitStore';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { finishedBuildPhase, readBuildWait, updateBuildWait, writeBuildWait } from './buildWaitStore';
 
 const base = { chatId: 'chat-1', artifactId: 'game:g1', title: 'Fruit Catch', startedAt: 1000, phase: 'building' as const, updatedAt: 0 };
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  writeBuildWait(null);
   window.localStorage.clear();
 });
 
@@ -28,5 +30,22 @@ describe('buildWaitStore', () => {
     expect(readBuildWait()).toBeNull();
     window.localStorage.setItem('opengame.build-wait.v1', JSON.stringify({ ...base, updatedAt: Date.now() - 2 * 24 * 3600 * 1000 }));
     expect(readBuildWait()).toBeNull();
+  });
+
+  it('keeps the build in memory when storage refuses writes', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    writeBuildWait(base);
+    expect(readBuildWait()).toMatchObject({ chatId: 'chat-1', phase: 'building' });
+    updateBuildWait({ phase: 'ready' });
+    expect(readBuildWait()).toMatchObject({ phase: 'ready' });
+  });
+});
+
+describe('finishedBuildPhase', () => {
+  it('trusts a playable game over a failed run', () => {
+    expect(finishedBuildPhase('failed', { buildPhase: 'ready' })).toBe('ready');
+    expect(finishedBuildPhase('cancelled', { playableRevision: 'r3' })).toBe('ready');
+    expect(finishedBuildPhase('failed', { buildPhase: 'building' })).toBe('stopped');
+    expect(finishedBuildPhase('idle', undefined)).toBe('ready');
   });
 });

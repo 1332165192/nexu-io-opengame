@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useI18n } from '../i18n/I18n';
 import { reportGameClick } from '../motion/game/gameTracking';
 import { GameBuildWaitBanner, notifyBuildFinishedInBackground } from './GameBuildWait';
-import { readBuildWait, updateBuildWait, useBuildWait, writeBuildWait } from './buildWaitStore';
+import { finishedBuildPhase, readBuildWait, updateBuildWait, useBuildWait, writeBuildWait } from './buildWaitStore';
 import { getSuperAgentChat } from './superAgentClient';
 
 const POLL_MS = 10_000;
@@ -33,7 +33,8 @@ export function GameBuildReadyNotice({
         if (cancelled || !state || state === 'running' || state === 'waiting') return;
         const current = readBuildWait();
         if (!current || current.chatId !== chatId || current.phase !== 'building') return;
-        updateBuildWait({ phase: state === 'failed' || state === 'cancelled' ? 'stopped' : 'ready' });
+        const artifact = res.conversation?.artifacts?.find(item => item.id === current.artifactId);
+        updateBuildWait({ phase: finishedBuildPhase(state, artifact) });
       } catch {
         // A missed poll is retried on the next tick.
       }

@@ -34,25 +34,37 @@ function useNow(enabled: boolean): number {
   return now;
 }
 
-/** Bottom edge of the app's top navigation, so the app-wide bar sits right under it. */
-function useNavigationBottom(enabled: boolean): number | null {
-  const [bottom, setBottom] = useState<number | null>(null);
+/** Where the app-wide strip goes: the top of the main stage, right of the sidebar and under any campaign banner. */
+const STRIP_ANCHOR = '.om-app-stage-body';
+const STRIP_GAP = 4;
+
+type StripPlacement = { top: number; left: number; right: number };
+
+function useStripPlacement(enabled: boolean): StripPlacement | null {
+  const [placement, setPlacement] = useState<StripPlacement | null>(null);
   useLayoutEffect(() => {
     if (!enabled) return;
-    const header = document.querySelector<HTMLElement>('.om-app-header');
-    if (!header) return;
-    const measure = () => setBottom(Math.round(header.getBoundingClientRect().bottom));
+    const anchor = document.querySelector<HTMLElement>(STRIP_ANCHOR);
+    if (!anchor) return;
+    const measure = () => {
+      const rect = anchor.getBoundingClientRect();
+      setPlacement({
+        top: Math.round(rect.top) + STRIP_GAP,
+        left: Math.round(rect.left) + STRIP_GAP,
+        right: Math.round(window.innerWidth - rect.right) + STRIP_GAP,
+      });
+    };
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    observer?.observe(header);
-    if (header.parentElement) observer?.observe(header.parentElement);
+    observer?.observe(anchor);
+    if (anchor.parentElement) observer?.observe(anchor.parentElement);
     window.addEventListener('resize', measure);
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', measure);
     };
   }, [enabled]);
-  return bottom;
+  return placement;
 }
 
 type NotificationState = 'unavailable' | NotificationPermission;
@@ -152,7 +164,7 @@ export function GameBuildWaitBanner({
 }) {
   const { t } = useI18n();
   const now = useNow(phase === 'building' && startedAt !== null);
-  const navigationBottom = useNavigationBottom(floating);
+  const placement = useStripPlacement(floating);
   const label = phase === 'ready'
     ? t('{title} is ready', { title })
     : phase === 'stopped'
@@ -161,7 +173,7 @@ export function GameBuildWaitBanner({
         ? t('{title} is building', { title })
         : t('{title} is building · {time}', { title, time: formatBuildElapsed(now - startedAt) });
   const banner = (
-    <div className="om-sa-build-wait-banner" data-phase={phase} data-floating={floating ? 'true' : undefined} style={floating && navigationBottom !== null ? { top: navigationBottom } : undefined} role="status" aria-live="polite">
+    <div className="om-sa-build-wait-banner" data-phase={phase} data-floating={floating ? 'true' : undefined} style={floating && placement ? placement : undefined} role="status" aria-live="polite">
       <span className="om-sa-build-wait-banner-icon" aria-hidden>
         {phase === 'building'
           ? <span className="om-sa-build-wait-banner-spinner" />

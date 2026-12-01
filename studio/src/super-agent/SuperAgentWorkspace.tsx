@@ -46,8 +46,8 @@ import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalo
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
 import { reportGameAction, reportGameClick, reportGameCreate } from '../motion/game/gameTracking';
-import { GameBuildWaitBanner } from './GameBuildWait';
-import { updateBuildWait, useBuildWait, writeBuildWait } from './buildWaitStore';
+import { GameBuildWaitBanner, notifyBuildFinishedInBackground } from './GameBuildWait';
+import { finishedBuildPhase, updateBuildWait, useBuildWait, writeBuildWait } from './buildWaitStore';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
@@ -2141,8 +2141,21 @@ export function SuperAgentWorkspace({
   // hide it while the built game itself is on screen.
   const buildWait = useBuildWait();
 
-  const handlePlayWhileBuilding = useCallback((artifact: SuperAgentArtifact) => {
+  const handlePlayWhileBuilding = useCallback((artifact: SuperAgentArtifact, intent: 'play' | 'follow' = 'play') => {
     if (!activeChat) return;
+    if (intent === 'follow') {
+      // Notifications were turned on: keep tracking this build so its end is announced even if the player leaves.
+      if (buildWait?.chatId === activeChat.id && buildWait.artifactId === artifact.id) return;
+      writeBuildWait({
+        chatId: activeChat.id,
+        artifactId: artifact.id,
+        title: artifact.title || t('Your game'),
+        startedAt: buildStartedAt,
+        phase: 'building',
+        updatedAt: Date.now(),
+      });
+      return;
+    }
     const ownId = artifact.projectId ?? null;
     const current = gameFeed.currentGame;
     const next = current && current.id !== ownId && current.source !== 'mine'
@@ -2176,7 +2189,7 @@ export function SuperAgentWorkspace({
     } else {
       void handleSwitchFeedGame(next);
     }
-  }, [activeChat, buildStartedAt, gameFeed.currentGame, handleSwitchFeedGame, onPlayCommunityGame, pickSurpriseGame, showToast, t]);
+  }, [activeChat, buildStartedAt, buildWait, gameFeed.currentGame, handleSwitchFeedGame, onPlayCommunityGame, pickSurpriseGame, showToast, t]);
 
   const returnToBuiltGame = useCallback((element: 'back_to_build' | 'play_built_game') => {
     if (!buildWait) return;
@@ -2185,21 +2198,25 @@ export function SuperAgentWorkspace({
     setOpenTabIds(prev => (prev.includes(builtId) ? prev : [...prev, builtId]));
     setActiveTabId(builtId);
     setViewerOpen(true);
-    writeBuildWait(null);
+    // Still building: keep tracking it, so leaving again brings the strip back and its end is announced.
+    if (buildWait.phase !== 'building') writeBuildWait(null);
   }, [buildWait]);
 
   // This chat's run ended: mark the build finished at once (the app-level notice also polls).
   useEffect(() => {
     if (!buildWait || buildWait.phase !== 'building') return;
     if (activeChat?.id !== buildWait.chatId || activeChatRunning) return;
-    if (viewerOpen && activeTabId === buildWait.artifactId) {
-      // The player came back on their own and watched it finish.
+    const phase = finishedBuildPhase(activeChat.state, activeChat.artifacts.find(item => item.id === buildWait.artifactId));
+    if (active && viewerOpen && activeTabId === buildWait.artifactId) {
+      // The build finished on screen. Only a hidden page (another browser tab) still needs the system notification.
+      if (!buildWait.notified) {
+        notifyBuildFinishedInBackground(phase === 'stopped' ? t('Your game stopped building') : t('Your game is ready'), buildWait.title);
+      }
       writeBuildWait(null);
       return;
     }
-    const stopped = activeChat.state === 'failed' || activeChat.state === 'cancelled';
-    updateBuildWait({ phase: stopped ? 'stopped' : 'ready' });
-  }, [activeChat, activeChatRunning, activeTabId, buildWait, viewerOpen]);
+    updateBuildWait({ phase });
+  }, [active, activeChat, activeChatRunning, activeTabId, buildWait, t, viewerOpen]);
 
   // Arriving from the app-level notice: open the built game once its chat is on screen.
   useEffect(() => {

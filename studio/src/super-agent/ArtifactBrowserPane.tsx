@@ -1154,7 +1154,8 @@ function GameProjectArtifactView({
   audioVolume?: number;
   onChangeAudioPref?: (next: GameAudioPref) => void;
   buildStartedAt?: number | null;
-  onPlayWhileBuilding?: (artifact: SuperAgentArtifact) => void;
+  /** 'play' leaves for a community game; 'follow' only keeps the build tracked for the ready notice. */
+  onPlayWhileBuilding?: (artifact: SuperAgentArtifact, intent?: 'play' | 'follow') => void;
 }) {
   const { t } = useI18n();
   const { account: feedAccount } = useAccountSummary({
@@ -1610,9 +1611,12 @@ function GameProjectArtifactView({
         startedAt={buildStartedAt}
         onPlayWhileWaiting={onPlayWhileBuilding && gameMeta ? () => {
           reportGameClick('game_build_wait', 'play_while_waiting', gameMeta);
-          onPlayWhileBuilding(artifact);
+          onPlayWhileBuilding(artifact, 'play');
         } : undefined}
-        onEnableNotifications={gameMeta ? () => reportGameClick('game_build_wait', 'enable_notifications', gameMeta) : undefined}
+        onEnableNotifications={gameMeta ? () => {
+          reportGameClick('game_build_wait', 'enable_notifications', gameMeta);
+          onPlayWhileBuilding?.(artifact, 'follow');
+        } : undefined}
       />
     );
   }
@@ -2373,7 +2377,8 @@ export function ArtifactBrowserPane({
   gameFeed?: GameFeedPaneBridge;
   /** When the running build started, for the elapsed time on the building stage. */
   buildStartedAt?: number | null;
-  onPlayWhileBuilding?: (artifact: SuperAgentArtifact) => void;
+  /** 'play' leaves for a community game; 'follow' only keeps the build tracked for the ready notice. */
+  onPlayWhileBuilding?: (artifact: SuperAgentArtifact, intent?: 'play' | 'follow') => void;
 }) {
   const { t } = useI18n();
   const fallbackPreviewSessionIdRef = useRef(

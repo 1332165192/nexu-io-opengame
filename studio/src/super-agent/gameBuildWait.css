@@ -153,7 +153,7 @@
   .om-sa-build-wait-banner-spinner { animation: none; }
 }
 
-/* App-level copy of the banner: a strip right under the top navigation on every page. The page below
+/* App-level copy of the banner: a strip across the top of the main stage on every page. The stage content
    moves down by the strip's height, so it never covers content (a portrait game's HUD, for one). */
 .om-sa-build-wait-banner[data-floating="true"] {
   position: fixed;
@@ -178,6 +178,6 @@
   transform: translateY(-50%);
 }
 
-body:has(> .om-sa-build-wait-banner[data-floating="true"]) .om-application > .motion-workspace {
-  margin-top: calc(var(--om-build-wait-strip-height, 36px) + var(--motion-space-4));
+body:has(> .om-sa-build-wait-banner[data-floating="true"]) .om-app-stage-body {
+  padding-top: calc(var(--om-build-wait-strip-height, 36px) + 2 * var(--motion-space-4));
 }

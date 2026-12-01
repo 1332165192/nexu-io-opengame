@@ -22,6 +22,8 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined;
 let cachedRecord: BuildWaitRecord | null = null;
+/** Used instead of localStorage once a write to it failed (private mode, full quota). */
+let memoryOnly = false;
 
 function parse(raw: string | null): BuildWaitRecord | null {
   if (!raw) return null;
@@ -57,6 +59,7 @@ function readRaw(): string | null {
 
 export function readBuildWait(): BuildWaitRecord | null {
   if (typeof window === 'undefined') return null;
+  if (memoryOnly) return cachedRecord;
   const raw = readRaw();
   if (raw !== cachedRaw) {
     cachedRaw = raw;
@@ -70,10 +73,11 @@ export function writeBuildWait(next: BuildWaitRecord | null): void {
   try {
     if (next) window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...next, updatedAt: Date.now() }));
     else window.localStorage.removeItem(STORAGE_KEY);
+    memoryOnly = false;
   } catch {
     // Storage can be unavailable (private mode); the in-memory copy still drives this tab.
-    cachedRaw = undefined;
-    cachedRecord = next;
+    memoryOnly = true;
+    cachedRecord = next ? { ...next, updatedAt: Date.now() } : null;
   }
   for (const listener of listeners) listener();
 }
@@ -97,4 +101,16 @@ function subscribe(listener: () => void): () => void {
 
 export function useBuildWait(): BuildWaitRecord | null {
   return useSyncExternalStore(subscribe, readBuildWait, () => null);
+}
+
+/**
+ * How a finished run ended for the game it was building. A run can fail or time out after the game
+ * already became playable; the game's own build phase wins over the chat state then.
+ */
+export function finishedBuildPhase(
+  chatState: string | undefined,
+  artifact: { buildPhase?: string; playableRevision?: unknown } | undefined,
+): 'ready' | 'stopped' {
+  if (artifact?.buildPhase === 'ready' || artifact?.playableRevision) return 'ready';
+  return chatState === 'failed' || chatState === 'cancelled' ? 'stopped' : 'ready';
 }
