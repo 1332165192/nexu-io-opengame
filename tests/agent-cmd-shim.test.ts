@@ -551,7 +551,7 @@ test('Windows discovery finds .bat and %LOCALAPPDATA%/%APPDATA% wrappers and rou
   assert.equal(await resolveLocalAgent('gemini'), geminiCmd);
   assert.equal(await resolveLocalAgent('cursor-agent'), cursorCmd);
   assert.deepEqual(await agentInvocation(cursorCmd, ['acp'], { allowShell: true }), {
-    bin: process.execPath,
+    bin: path.join(cursorDir, 'versions', '2026.11', 'node.exe'),
     args: [path.join(cursorDir, 'versions', '2026.11', 'index.js'), 'acp'],
   });
   assert.equal(await resolveLocalAgent('pi'), piBat);
