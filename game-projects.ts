@@ -1149,10 +1149,13 @@ export class GameProjects {
   runtimeRoot: string = pluginRoot;
   private pending: Promise<unknown> = Promise.resolve();
   private readonly hosted: HostedGameTemplates;
+  private readonly fallbackHosted?: HostedGameTemplates;
   private readonly prismEnvironment?: string;
   private prismRefresh?: Promise<string>;
   private prismIssues: GameCatalogIssue[] = [];
   private prismRefreshAt = 0;
+  private prismFailureCount = 0;
+  private prismFallbackActive = false;
   private readonly prewarmQueue: string[] = [];
   private readonly prewarmQueued = new Set<string>();
   private readonly prewarmActive = new Set<string>();
@@ -1161,8 +1164,18 @@ export class GameProjects {
   constructor(workspace: string, templates = process.env.OPENGAME_PRISM_TEMPLATE_DIR || templatesRoot, kits = kitsRoot) {
     this.root = path.resolve(workspace, 'games'); this.templates = templates; this.kits = kits;
     this.prismEnvironment = templates === templatesRoot ? process.env.OPENGAME_PRISM_ENV : undefined;
+    const cacheDir = path.resolve(workspace, 'game-template-cache');
     const indexRoot = this.prismEnvironment ? path.join(this.root, '.prism', 'games') : templates;
-    this.hosted = new HostedGameTemplates(path.join(indexRoot, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'), { usePrismBundleIndex: !this.prismEnvironment });
+    this.hosted = new HostedGameTemplates(path.join(indexRoot, '..', 'game-downloads.json'), cacheDir, { usePrismBundleIndex: !this.prismEnvironment });
+    if (this.prismEnvironment) {
+      this.fallbackHosted = new HostedGameTemplates(path.join(templates, '..', 'game-downloads.json'), cacheDir, { usePrismBundleIndex: false });
+    }
+  }
+  private activeHosted(): HostedGameTemplates {
+    return this.prismFallbackActive && this.fallbackHosted ? this.fallbackHosted : this.hosted;
+  }
+  private static prismRetryBackoffMs(failures: number): number {
+    return Math.min(300_000, 15_000 * 2 ** Math.min(4, Math.max(0, failures - 1)));
   }
   private templateDirectory(): Promise<string> {
     if (!this.prismEnvironment) return Promise.resolve(this.templates);
@@ -1170,12 +1183,22 @@ export class GameProjects {
       this.prismRefreshAt = Infinity;
       this.prismRefresh = syncPrismGameTemplates(this.prismEnvironment, path.join(this.root, '.prism'))
         .then(release => {
-          this.prismRefreshAt = Date.now() + (release.issues.length ? 5_000 : 60_000);
+          if (release.issues.length) {
+            this.prismFailureCount += 1;
+            this.prismRefreshAt = Date.now() + GameProjects.prismRetryBackoffMs(this.prismFailureCount);
+          } else {
+            this.prismFailureCount = 0;
+            this.prismRefreshAt = Date.now() + 60_000;
+          }
           this.prismIssues = release.issues;
+          this.prismFallbackActive = false;
           return release.templates;
         }, error => {
-          this.prismRefreshAt = Date.now() + 5_000;
-          throw error;
+          this.prismFailureCount += 1;
+          this.prismRefreshAt = Date.now() + GameProjects.prismRetryBackoffMs(this.prismFailureCount);
+          this.prismIssues = [{ id: 'templates', message: (error as Error).message }];
+          this.prismFallbackActive = true;
+          return this.templates;
         });
     }
     return this.prismRefresh;
@@ -1205,13 +1228,13 @@ export class GameProjects {
         cached: true,
       };
     }
-    return this.hosted.getStatus(card.resolvedId);
+    return this.activeHosted().getStatus(card.resolvedId);
   }
   /** Abort and clear any active or failed bundle download so the next request starts fresh. */
   async resetLoad(id: string): Promise<boolean> {
     const card = await this.locateCard(id);
     if (card.source !== 'template') return false;
-    return this.hosted.resetDownload(card.resolvedId);
+    return this.activeHosted().resetDownload(card.resolvedId);
   }
   /** Queue a template id for bounded non-blocking background materialization. */
   prewarm(id: string): void {
@@ -1277,7 +1300,7 @@ export class GameProjects {
   }
   async locate(id: string, mineOnly = false) {
     const card = await this.locateCard(id, mineOnly);
-    return card.source === 'template' ? { ...card, dir: await this.hosted.directory(card.resolvedId, card.dir) } : card;
+    return card.source === 'template' ? { ...card, dir: await this.activeHosted().directory(card.resolvedId, card.dir) } : card;
   }
   async get(id: string): Promise<GameCard> {
     await this.ensureStorage();
@@ -1313,7 +1336,7 @@ export class GameProjects {
     games.sort(compareGameCatalogOrder);
     const catalog: GameCatalog = { games };
     if (issues.length) catalog.issues = issues;
-    if (this.prismEnvironment) catalog.templateSource = 'prism';
+    if (this.prismEnvironment && !this.prismFallbackActive) catalog.templateSource = 'prism';
     return catalog;
   }
   /** Run a project-creating step; a failure removes the partly written folder so it never becomes an orphan. */
@@ -1502,7 +1525,7 @@ export class GameProjects {
     let bundleError: string | undefined;
     if (card.source === 'template') {
       try {
-        dir = await this.hosted.directory(card.resolvedId, card.dir);
+        dir = await this.activeHosted().directory(card.resolvedId, card.dir);
       } catch (error) {
         // Keep read-only inspection working when a hosted template bundle cannot be downloaded right now.
         bundleReady = false;
@@ -1603,7 +1626,7 @@ server.listen(port, '127.0.0.1', () => {
       for (const item of files) {
         // WeChat publish progress belongs to this computer, not to the game source.
         if (isPublishRecord(item.path)) continue;
-        if (/^(?:game\.json$|(?:trailer|design|assets\/playtests|assets-raw)(?:\/|$))/i.test(item.path)) continue;
+        if (/^(?:game\.json$|(?:trailer|design|wechat-minigame|assets\/playtests|assets-raw)(?:\/|$))/i.test(item.path)) continue;
         total += item.bytes;
         if (total > maxExportBytes) throw new GameError('Game export exceeds 64 MiB limit', 413);
         entries.push({ name: item.path, data: await readFile(await safeFile(dir, item.path)) });
@@ -2372,10 +2395,11 @@ server.listen(port, '127.0.0.1', () => {
   async staticFile(id: string, relative: string) {
     if (relative.toLowerCase() === 'game.json' || relative.toLowerCase()==='trailer/job.json' || isPublishRecord(relative)) throw new GameError('Private game metadata', 404);
     const card = await this.locateCard(id);
-    const cachedTemplateDir = card.source === 'template' ? this.hosted.cachedDirectory(card.dir) : undefined;
+    const hosted = this.activeHosted();
+    const cachedTemplateDir = card.source === 'template' ? hosted.cachedDirectory(card.dir) : undefined;
     const root = relative.startsWith('trailer/') ? await this.trailerStorage(card.resolvedId)
       : card.source === 'template' && relative === 'index.html'
-        ? await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir))
+        ? await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir))
         : cachedTemplateDir ?? card.dir;
     let file: string;
     try { file = await safeFile(root, relative); }
@@ -2389,16 +2413,16 @@ server.listen(port, '127.0.0.1', () => {
       if (root !== card.dir) {
         const cacheExists = await access(root).then(() => true, () => false);
         if (cacheExists) throw error;
-        this.hosted.invalidateCachedDirectory(card.dir);
+        hosted.invalidateCachedDirectory(card.dir);
       }
       file = await safeFile(
-        await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir)),
+        await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir)),
         relative,
       );
     }
     let data = await readFile(file);
     if (card.source === 'template' && root === card.dir && lfsPointer(data)) {
-      const directory = await this.runForegroundTemplateDownload(() => this.hosted.directory(card.resolvedId, card.dir));
+      const directory = await this.runForegroundTemplateDownload(() => hosted.directory(card.resolvedId, card.dir));
       data = await readFile(await safeFile(directory, relative));
       if (lfsPointer(data)) throw new GameError(`Missing Git LFS data for ${card.resolvedId}/${relative}`, 503);
     }
