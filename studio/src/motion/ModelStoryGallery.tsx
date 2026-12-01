@@ -69,7 +69,7 @@ export function StoryCard({ title, labels, featureLabel, description, poster, po
           {featureLabel && <span className="om-feed-card-label"><RemixIcon name="sparkling-line" size={13} />{t(featureLabel)}</span>}
         </span>}
       </span>}
-      {coverAction && !disabled && <span className="om-story-cover-action">
+      {coverAction && !disabled && <span className="om-cover-action om-story-cover-action">
         {coverAction}<RemixIcon name="arrow-right-line" size={14} aria-hidden="true" />
       </span>}
     </span>

@@ -596,16 +596,6 @@
   position: absolute;
   inset-block-start: var(--motion-space-12);
   inset-inline-end: var(--motion-space-12);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--motion-space-6);
-  padding: var(--motion-space-4) var(--motion-space-8);
-  border-radius: var(--motion-radius-full);
-  background: var(--motion-media-action-bg);
-  color: var(--motion-overlay-ink);
-  font-size: var(--motion-text-sm);
-  font-weight: var(--motion-weight-medium);
-  pointer-events: none;
 }
 @media (hover: hover) and (pointer: fine) {
   .om-story-card:not(:hover, :focus-visible) .om-story-cover-action { opacity: 0; }

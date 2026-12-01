@@ -385,7 +385,7 @@
   --om-tone: var(--motion-accent);
 }
 
-.om-scenario-card-cta {
+.om-scenario-card-body > .om-scenario-card-cta {
   display: inline-flex;
   align-items: center;
   gap: var(--motion-space-4);
@@ -400,15 +400,6 @@
   position: absolute;
   inset-inline-end: var(--motion-space-12);
   inset-block-end: var(--motion-space-12);
-  justify-content: center;
-  min-height: var(--motion-control);
-  max-inline-size: calc(100% - 2 * var(--motion-space-12));
-  margin: 0;
-  padding: var(--motion-space-4) var(--motion-space-12);
-  border-radius: var(--motion-radius-md);
-  background: var(--motion-neutral-n0);
-  color: var(--motion-neutral-n11);
-  pointer-events: none;
 }
 
 @media (hover: hover) and (pointer: fine) {

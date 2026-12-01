@@ -31,7 +31,7 @@ export function ScenarioCard({ scenario, variant, onStart, meta }: ScenarioCardP
   const skillCount = scenarioSkills(scenario).length;
   const showSteps = variant !== 'compact';
   const startAction = variant !== 'compact' && (
-    <span className="om-scenario-card-cta">
+    <span className={variant === 'card' ? 'om-cover-action om-scenario-card-cta' : 'om-scenario-card-cta'}>
       <span>{t(variant === 'tile' ? 'Start' : 'Start workflow')}</span>
       <RemixIcon name="arrow-right-line" size={14} />
     </span>
