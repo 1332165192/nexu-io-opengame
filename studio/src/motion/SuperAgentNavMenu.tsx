@@ -54,6 +54,9 @@ export function SuperAgentNavMenu({ onSelect, studios, workflow }: {
           ))}
         </div>
       </section>
+    </div>
+    <div className="om-agent-nav-footer">
+      {workflow}
       <Button type="button" variant="plain" className="om-audio-menu-spotlight" onClick={() => onSelect('game')}>
         <span className="om-audio-menu-spotlight-copy">
           <span className="om-badge" data-nav-badge="New" lang="en">New</span>
@@ -66,6 +69,5 @@ export function SuperAgentNavMenu({ onSelect, studios, workflow }: {
         </span>
       </Button>
     </div>
-    {workflow && <div className="om-agent-nav-footer">{workflow}</div>}
   </div>;
 }

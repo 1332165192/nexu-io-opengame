@@ -206,6 +206,7 @@ export function CreativeNavigation({ specialty, onChooseStudio, destination, sou
           studios={navStudios.map(studio => studioItem(studio, true))}
           workflow={onOpenScenarioHub && (
             <Button variant="secondary" type="button" className="om-agent-nav-workflow" aria-current={scenarioActive ? 'page' : undefined}
+              icon={<RemixIcon name="route-line" size={16} aria-hidden="true" />}
               onPointerEnter={() => prefetchStudioTarget('workflows')} onFocus={() => prefetchStudioTarget('workflows')}
               onClick={() => { track('nav_studio', { navTarget: 'workflows', inOverflow: true }); choose(onOpenScenarioHub); }}>
               {t('All workflows')}<RemixIcon name="arrow-right-line" size={15} aria-hidden="true" />

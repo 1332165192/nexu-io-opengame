@@ -111,7 +111,10 @@ it('puts studios inside Super Agent and opens the workflow hub from the menu foo
   expect(footer?.parentElement?.lastElementChild).toBe(footer);
   expect(footer?.previousElementSibling?.className).toBe('om-agent-nav-content');
   expect(workflow.textContent).toBe('All workflows');
-  expect(workflow.querySelector('svg[data-remix-icon="arrow-right-line"]')).toBeTruthy();
+  expect([...workflow.querySelectorAll('svg')].map(icon => icon.getAttribute('data-remix-icon')))
+    .toEqual(['route-line', 'arrow-right-line']);
+  expect(footer?.firstElementChild).toBe(workflow);
+  expect(footer?.lastElementChild?.classList.contains('om-audio-menu-spotlight')).toBe(true);
   expect(workflow.getAttribute('aria-current')).toBe('page');
   await act(async () => workflow.click());
   expect(props.onOpenScenarioHub).toHaveBeenCalledOnce();

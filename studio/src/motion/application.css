@@ -551,13 +551,15 @@
 .om-agent-nav-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--motion-space-4); }
 .om-agent-nav-list .om-nav-item { min-width: 0; text-align: start; color: var(--motion-strong); white-space: normal; }
 .om-agent-nav-footer {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: none;
-  justify-content: flex-end;
+  gap: var(--motion-space-8);
   margin-block-start: var(--motion-space-8);
   padding-block-start: var(--motion-space-8);
   border-block-start: 1px solid var(--motion-border-subtle);
 }
+.om-agent-nav-footer > .om-agent-nav-workflow { justify-self: start; }
 .om-agent-nav-list svg { flex: none; color: var(--motion-muted); }
 .om-agent-nav-menu .om-audio-menu-spotlight-copy .om-badge[data-nav-badge] {
   padding-inline: var(--motion-space-6);
