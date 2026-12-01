@@ -1,4 +1,5 @@
 /** Shared local Game Studio service. HTTP and MCP operate on the same projects. */
+import { syncPrismGameTemplates } from './shared/prism-game-templates.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile, rename, rm, lstat, realpath, copyFile, access, rmdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -981,14 +982,40 @@ export class GameProjects {
   runtimeRoot: string = pluginRoot;
   private pending: Promise<unknown> = Promise.resolve();
   private readonly hosted: HostedGameTemplates;
+  private readonly prismEnvironment?: string;
+  private readonly prismRoot: string;
+  private prismRefresh?: Promise<string>;
+  private prismIssues: GameCatalogIssue[] = [];
+  private prismRefreshAt = 0;
   private readonly prewarmQueue: string[] = [];
   private readonly prewarmQueued = new Set<string>();
   private readonly prewarmActive = new Set<string>();
   private readonly prewarmDone = new Set<string>();
   private foregroundActiveCount = 0;
-  constructor(workspace: string, templates = templatesRoot, kits = kitsRoot) {
+  constructor(workspace: string, templates = process.env.OPENGAME_PRISM_TEMPLATE_DIR || templatesRoot, kits = kitsRoot) {
     this.root = path.resolve(workspace, 'games'); this.templates = templates; this.kits = kits;
-    this.hosted = new HostedGameTemplates(path.join(templates, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'));
+    this.prismEnvironment = templates === templatesRoot ? process.env.OPENGAME_PRISM_ENV : undefined;
+    this.prismRoot = process.env.MOTION_DEPLOYMENT_MODE === 'cloud'
+      ? path.resolve(process.env.OPENGAME_PRISM_CACHE_DIR || path.join(tmpdir(), 'opengame-prism-games'))
+      : path.join(this.root, '.prism');
+    const indexRoot = this.prismEnvironment ? path.join(this.prismRoot, 'games') : templates;
+    this.hosted = new HostedGameTemplates(path.join(indexRoot, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'), { usePrismBundleIndex: !this.prismEnvironment });
+  }
+  private templateDirectory(): Promise<string> {
+    if (!this.prismEnvironment) return Promise.resolve(this.templates);
+    if (!this.prismRefresh || Date.now() >= this.prismRefreshAt) {
+      this.prismRefreshAt = Infinity;
+      this.prismRefresh = syncPrismGameTemplates(this.prismEnvironment, this.prismRoot)
+        .then(release => {
+          this.prismRefreshAt = Date.now() + (release.issues.length ? 5_000 : 60_000);
+          this.prismIssues = release.issues;
+          return release.templates;
+        }, error => {
+          this.prismRefreshAt = Date.now() + 5_000;
+          throw error;
+        });
+    }
+    return this.prismRefresh;
   }
   private async runForegroundTemplateDownload<T>(task: () => Promise<T>): Promise<T> {
     this.foregroundActiveCount += 1;
@@ -1071,11 +1098,17 @@ export class GameProjects {
   }
   private async locateCard(id: string, mineOnly = false) {
     idPart(id);
-    for (const [root, source] of [[this.root, 'mine'], [this.templates, 'template']] as const) {
-      if (source === 'template' && (mineOnly || !isListedGameTemplate(id))) continue;
-      const dir = path.join(root, id);
-      try { await safeFile(dir, 'game.json'); return { dir, source }; }
-      catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+    const lower = id.toLowerCase();
+    const templateCandidates = lower !== id ? [lower, id] : [id];
+    for (const source of ['mine', 'template'] as const) {
+      if (source === 'template' && mineOnly) continue;
+      const root = source === 'mine' ? this.root : await this.templateDirectory();
+      for (const candidate of source === 'template' ? templateCandidates : [id]) {
+        if (source === 'template' && !isListedGameTemplate(candidate)) continue;
+        const dir = path.join(root, candidate);
+        try { await safeFile(dir, 'game.json'); return { dir, source, resolvedId: candidate }; }
+        catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+      }
     }
     throw new GameError('Game not found', 404);
   }
@@ -1087,6 +1120,8 @@ export class GameProjects {
     await this.ensureStorage();
     const { dir, source } = await this.locateCard(id);
     const { rawPrompt: _rawPrompt, kit: _kit, trailer:_storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, ...stored } = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
+    // Prism uses a lowercase region tag; Studio uses the canonical spelling.
+    if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
     const viewer = (Object.hasOwn(state, id) ? state[id] : undefined) ?? { plays: 0, reaction: 0, favorite: false };
     const trailer=await this.readTrailer(id);
@@ -1094,17 +1129,28 @@ export class GameProjects {
   }
   async catalog(): Promise<GameCatalog> {
     const games: GameCard[] = [], issues: GameCatalogIssue[] = [];
-    for (const root of [this.templates, this.root]) {
+    let templates: string | undefined;
+    try {
+      templates = await this.templateDirectory();
+      issues.push(...this.prismIssues);
+    } catch (error) {
+      issues.push({ id: 'templates', message: (error as Error).message });
+    }
+    for (const root of [templates, this.root]) {
+      if (!root) continue;
       const entries = await readdir(root, { withFileTypes: true }).catch(e => { if (e.code === 'ENOENT') return []; throw e; });
       // One unreadable folder (an interrupted create, a malformed game.json) is reported, not allowed to hide every other game.
       for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith('.')) {
-        if (root === this.templates && !isListedGameTemplate(entry.name)) continue;
+        if (root === templates && !isListedGameTemplate(entry.name)) continue;
         try { games.push(await this.get(entry.name)); }
         catch (error) { issues.push({ id: entry.name, message: (error as Error).message }); }
       }
     }
     games.sort(compareGameCatalogOrder);
-    return issues.length ? { games, issues } : { games };
+    const catalog: GameCatalog = { games };
+    if (issues.length) catalog.issues = issues;
+    if (this.prismEnvironment) catalog.templateSource = 'prism';
+    return catalog;
   }
   /** Run a project-creating step; a failure removes the partly written folder so it never becomes an orphan. */
   private async populate<T>(dir: string, run: () => Promise<T>): Promise<T> {
