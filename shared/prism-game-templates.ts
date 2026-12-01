@@ -190,10 +190,8 @@ async function syncPublication(environment: string, root: string, previous?: Syn
   assert(environment === 'dev' || environment === 'prod', `Invalid ${RuntimeEnv.nameOf('prismEnv')}`);
   const releases = path.join(root, environment);
   const snapshot = path.join(releases, 'publication.json');
-  const issues: GameCatalogIssue[] = [];
   let publication: ReturnType<typeof parsePublication>;
-  let online = true;
-  let hasPreviousSnapshot = false;
+  let cached: ReturnType<typeof parsePublication> | undefined;
   try {
     const channel = new URL('.', prismCatalogUrl(environment, resourceId));
     const manifest = JSON.parse((await download(new URL('manifest.json', channel).href, 128 * 1024)).toString());
@@ -203,8 +201,7 @@ async function syncPublication(environment: string, root: string, previous?: Syn
       if (error.code !== 'ENOENT') throw error;
       return undefined;
     });
-    const cached = saved && parsePublication(saved, environment);
-    hasPreviousSnapshot = Boolean(cached);
+    cached = saved && parsePublication(saved, environment);
     if (cached && cached.pub.publicationId === manifest.publicationId) {
       publication = cached;
     } else {
@@ -216,13 +213,36 @@ async function syncPublication(environment: string, root: string, previous?: Syn
       assert.equal(publication.pub.publicationId, manifest.publicationId);
     }
   } catch (error) {
-    online = false;
     const saved = await readFile(snapshot).catch(() => undefined);
     if (!saved) throw error;
-    publication = parsePublication(saved, environment);
-    issues.push({ id: 'templates', message: String(error) });
+    const release = await materializePublication(root, parsePublication(saved, environment), false);
+    release.issues.unshift({ id: 'templates', message: String(error) });
+    return release;
   }
+  const release = await materializePublication(root, publication, true);
+  if (release.gameIds.size || !release.issues.length || !cached || cached.pub.publicationId === release.publicationId) return release;
+
+  // Read the committed index. Another worker may have activated a newer release than our in-memory one.
+  const publicationId = cached.pub.publicationId;
+  const dir = path.join(releases, publicationId);
+  try {
+    const ids: unknown = JSON.parse(await readFile(path.join(dir, 'listed-games.json'), 'utf8'));
+    assert(Array.isArray(ids) && ids.every(id => typeof id === 'string'), 'Invalid cached game index');
+    return { ...release, publicationId, templates: path.join(dir, 'games'), gameIds: new Set<string>(ids) };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    // Older caches predate the per-publication and active game indexes.
+    const active = await materializePublication(root, cached, false);
+    active.issues.push(...release.issues);
+    return active;
+  }
+}
+
+async function materializePublication(root: string, publication: ReturnType<typeof parsePublication>, online: boolean): Promise<SyncResult> {
   const { pub, locale } = publication;
+  const environment = pub.environment;
+  const releases = path.join(root, environment);
+  const issues: GameCatalogIssue[] = [];
   const translations = new Map<string, Map<string, Card>>();
   const duplicates = new Set<string>();
   for (const [language, page] of Object.entries(pub.content)) {
@@ -266,19 +286,21 @@ async function syncPublication(environment: string, root: string, previous?: Syn
         await rm(staged, { recursive: true, force: true });
       }
     }
+    const release = { environment, publicationId: pub.publicationId, templates, gameIds, cacheHits, internalDownloads, issues };
+    if (!gameIds.size && issues.length) return release;
     const index = path.join(stage, 'listed-games.json');
     for (const file of [path.join(releases, pub.publicationId, 'listed-games.json'), path.join(releases, 'active-games.json')]) {
       await writeFile(index, JSON.stringify([...gameIds]));
       await rename(index, file);
     }
-    if (online && (!issues.length || hasPreviousSnapshot || gameIds.size)) {
+    if (online) {
       const temp = path.join(stage, 'publication.json');
       await writeFile(temp, JSON.stringify(pub));
-      await rename(temp, snapshot);
+      await rename(temp, path.join(releases, 'publication.json'));
       try { await retireCachedGames(root, pub); }
       catch (error) { issues.push({ id: 'templates', message: 'Prism cache cleanup: ' + (error as Error).message }); }
     }
-    return { environment, publicationId: pub.publicationId, templates, gameIds, cacheHits, internalDownloads, issues };
+    return release;
   } finally {
     await rm(stage, { recursive: true, force: true });
   }
