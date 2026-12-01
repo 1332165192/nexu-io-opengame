@@ -499,6 +499,7 @@ export function SuperAgentWorkspace({
   requestedMode = null,
   requestedDesignModule = null,
   requestedGameId = null,
+  browseGameTemplates = false,
   onBack,
   onChangeRequestedMode,
   onChatIdChange,
@@ -519,6 +520,7 @@ export function SuperAgentWorkspace({
   requestedMode?: SuperAgentCreationModeId | null;
   requestedDesignModule?: SuperAgentDesignModuleId | null;
   requestedGameId?: string | null;
+  browseGameTemplates?: boolean;
   onBack?: () => void;
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
   onChatIdChange: (id: string | null, replace?: boolean, mode?: SuperAgentCreationModeId | null) => void;
@@ -2310,6 +2312,16 @@ export function SuperAgentWorkspace({
     };
   }, [active, requestedGameId, handlePlayGame]);
 
+  const closeViewer = useCallback(() => {
+    setPendingDeployArtifactId(null);
+    setViewerExpanded(false);
+    setViewerOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (active && browseGameTemplates) closeViewer();
+  }, [active, browseGameTemplates, closeViewer]);
+
   const handleCloseTab = (tabId: string) => {
     const target = viewerArtifacts.find(item => item.id === tabId);
     const isLocalPreview = previewArtifactIdsRef.current.has(tabId);
@@ -2851,6 +2863,7 @@ export function SuperAgentWorkspace({
             activeArtifacts={viewerArtifacts}
             requestedMode={requestedMode}
             requestedDesignModule={requestedDesignModule}
+            browseGameTemplates={browseGameTemplates}
             playingGameId={playingGameId}
             loading={loadingChat}
             loadFailed={loadFailed}
@@ -3045,11 +3058,7 @@ export function SuperAgentWorkspace({
               }}
               onOpenResource={item => void handleOpenResource(item)}
               onToggleExpand={() => setViewerExpanded(v => !v)}
-              onClosePane={() => {
-                setPendingDeployArtifactId(null);
-                setViewerExpanded(false);
-                setViewerOpen(false);
-              }}
+              onClosePane={closeViewer}
               onAttachArtifact={handleAttachArtifact}
               onUseGameInAgent={artifact => void handleUseGameInAgent(artifact)}
               pendingDeployArtifactId={pendingDeployArtifactId}

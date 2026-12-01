@@ -19,7 +19,6 @@ import { StudioToastViewport } from '../components/StudioToastViewport';
 import { useToast } from '../hooks/useToast';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
-import { BackToExploreButton } from '../motion/BackToExploreButton';
 import { ScenarioCard } from './ScenarioCard';
 import { peekCachedScenarioList, scenarioClient } from './scenarioClient';
 import { scenarioCover } from './scenarioCovers';
@@ -34,7 +33,6 @@ export type ScenarioHubProps = {
   active: boolean;
   onCategory(category: ScenarioCategory | null): void;
   onOpenScenario(id: ScenarioId, runId?: string): void;
-  onExplore(): void;
 };
 
 function RunCoverThumb({ scenarioId }: { scenarioId: ScenarioId }) {
@@ -68,7 +66,6 @@ export function ScenarioHub({
   active,
   onCategory,
   onOpenScenario,
-  onExplore,
 }: ScenarioHubProps) {
   const { t, formatDate } = useI18n();
   const toast = useToast();
@@ -269,10 +266,6 @@ export function ScenarioHub({
       aria-label={t('Workflows')}
     >
       <div className="om-scenario-hub-inner">
-        <div className="om-scenario-hub-topbar">
-          <BackToExploreButton onClick={onExplore} />
-        </div>
-
         <header className="om-scenario-hub-hero">
           <h1 className="om-title om-scenario-hub-title">{t('Workflows')}</h1>
 

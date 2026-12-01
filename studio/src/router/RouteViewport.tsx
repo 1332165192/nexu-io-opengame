@@ -209,13 +209,13 @@ export function RouteViewport({
             }
             onStartScenario={id => openScenario(id, undefined, true)}
             onOpenScenarioHub={() => openScenarioHub(true)}
-            onOpenGameStudio={gameId => {
+            onOpenGameStudio={(gameId, view) => {
               const gameStudio = creativeStudios.find(
                 (s): s is TechniqueStudio => s.surface === 'techniques' && s.id === 'game',
               );
               if (gameStudio) {
                 navigatePage(
-                  { specialty: gameStudio, gameId: gameId ?? null, skill: null, templates: false, ...lastExplore },
+                  { specialty: gameStudio, gameId: gameId ?? null, gameTemplates: view === 'templates', skill: null, templates: false, ...lastExplore },
                   false,
                   'from-page',
                 );
@@ -241,7 +241,6 @@ export function RouteViewport({
               active={!connectionsOpen}
               onCategory={scenarioCategory => navigatePage({ scenarioCategory }, true)}
               onOpenScenario={(id, runId) => openScenario(id, runId, true)}
-              onExplore={returnToExplore}
             />
           </RouteSurface>
         </div>
@@ -502,6 +501,7 @@ export function RouteViewport({
             requestedMode={gameStudioActive ? 'game' : (page.superAgentMode ?? null)}
             requestedDesignModule={gameStudioActive ? null : (page.superAgentDesignModule ?? null)}
             requestedGameId={gameStudioActive ? (page.gameId ?? null) : null}
+            browseGameTemplates={gameStudioActive && page.gameTemplates}
             onBack={gameStudioActive ? returnToExplore : undefined}
             onChangeRequestedMode={mode => {
               navigatePage(

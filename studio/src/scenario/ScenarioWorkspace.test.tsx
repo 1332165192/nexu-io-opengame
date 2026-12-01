@@ -333,7 +333,6 @@ describe('ScenarioWorkspace', () => {
             active
             onCategory={onCategory}
             onOpenScenario={onOpenScenario}
-            onExplore={vi.fn()}
           />
         </I18nProvider>,
       );
@@ -1336,7 +1335,6 @@ describe('ScenarioWorkspace', () => {
             active
             onCategory={vi.fn()}
             onOpenScenario={vi.fn()}
-            onExplore={vi.fn()}
           />
         </I18nProvider>,
       );
@@ -1345,6 +1343,7 @@ describe('ScenarioWorkspace', () => {
     });
 
     expect(container.querySelector('.om-scenario-hub-title')?.textContent).toBe('Workflows');
+    expect(container.querySelector('.om-scenario-hub-inner')?.firstElementChild?.tagName).toBe('HEADER');
     expect(container.querySelector('.om-scenario-hub-hero p')).toBeNull();
     const categories = container.querySelector('[role="tablist"][aria-label="Workflow categories"]')!;
     expect(categories.querySelectorAll('[role="tab"]')).toHaveLength(4);
@@ -1370,7 +1369,6 @@ describe('ScenarioWorkspace', () => {
             active
             onCategory={vi.fn()}
             onOpenScenario={vi.fn()}
-            onExplore={vi.fn()}
           />
         </I18nProvider>,
       );

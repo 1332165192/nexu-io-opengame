@@ -64,7 +64,7 @@ const exploreGameTabs = [
 ] as const;
 const exploreGameLimit = 8;
 
-export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenGame }: { onOpenGame: (id?: string) => void }) {
+export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenGame }: { onOpenGame: (id?: string, view?: 'templates') => void }) {
   const { t, locale } = useI18n();
   const [catalog, setCatalog] = useState(fallbackGameCatalog);
 
@@ -102,7 +102,7 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
       {exploreGameTabs.map(tab => (
         <TabPanel key={tab.id} value={tab.id} className="om-route-surface">
           {!gamesByTab[tab.id].length && <p className="om-muted">{t('No games yet')}</p>}
-          <ExploreGridPreview className="om-explore-cover-preview" onViewAll={() => onOpenGame()}
+          <ExploreGridPreview className="om-explore-cover-preview" onViewAll={() => onOpenGame(undefined, 'templates')}
             cards={gamesByTab[tab.id].map((game, index) => (
               <StoryCard key={game.id} title={localizedGameTitle(game, locale)} label={t(genreLabels[game.genre])}
                 featureLabel={!game.multiplayer && isReadyBuiltInTemplate(game) ? '1-Click Remix' : undefined}

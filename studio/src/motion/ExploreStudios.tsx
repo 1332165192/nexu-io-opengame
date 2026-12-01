@@ -110,7 +110,7 @@ type ExploreProps = {
   onOpenDesignProject?: (projectId: string) => void;
   onStartScenario?: (id: ScenarioId) => void;
   onOpenScenarioHub?: () => void;
-  onOpenGameStudio?: (gameId?: string) => void;
+  onOpenGameStudio?: (gameId?: string, view?: 'templates') => void;
   onBuildGameInSuperAgent?: () => void;
   active: boolean;
   filters: ExploreFilters;
@@ -531,10 +531,10 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
   for (let i = 0; i < Math.max(sceneCards.length, firstTemplates.length, skillCards.length); i++) {
     firstGroup.push(...[firstTemplates[i], sceneCards[i], skillCards[i]].filter(Boolean));
   }
-  const openGameStudio = useCallback((gameId?: string) => {
+  const openGameStudio = useCallback((gameId?: string, view?: 'templates') => {
     track('explore_featured', 'open_studio', { studio: 'game' });
     if (onOpenGameStudio) {
-      onOpenGameStudio(gameId);
+      onOpenGameStudio(gameId, view);
       return;
     }
     const studio = findTechniqueStudio('game');

@@ -2281,7 +2281,9 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   await act(async () => allGames.click());
   expect(page().specialty?.id).toBe('game');
   expect(page().gameId).toBeUndefined();
+  expect(page().gameTemplates).toBe(true);
   expect(location.pathname).toBe('/studios/game');
+  expect(new URLSearchParams(location.search).get('view')).toBe('templates');
   await clickWorkspaceBack();
 
   const visibleSpotlight = container.querySelector('.om-feature-carousel')!;

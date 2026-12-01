@@ -450,12 +450,6 @@
   gap: var(--motion-space-24);
 }
 
-.om-scenario-hub-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .om-scenario-hub-hero {
   display: flex;
   flex-direction: column;
