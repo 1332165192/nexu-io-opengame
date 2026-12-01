@@ -78,6 +78,17 @@
   transition: opacity var(--motion-duration-slow) var(--motion-ease-out), transform var(--motion-duration-slow) var(--motion-ease-out);
 }
 
+.om-sa-share-guide-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--motion-space-4);
+}
+
+.om-sa-share-guide-emoji {
+  font-size: var(--motion-text-body);
+  line-height: 1;
+}
+
 .om-sa-share-guide-line[data-current] {
   opacity: 1;
   transform: none;

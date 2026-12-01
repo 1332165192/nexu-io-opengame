@@ -134,7 +134,7 @@ describe('GameShareGuide', () => {
   it('alternates between the two reasons to share', () => {
     vi.useFakeTimers();
     const { unmount } = mount(<GameShareGuide gameId="fruit-catch" eligible>{shareButton}</GameShareGuide>);
-    const current = () => document.querySelector('.om-sa-share-guide-line[data-current]')?.textContent;
+    const current = () => document.querySelector('.om-sa-share-guide-line[data-current] > span:last-child')?.textContent;
     expect(current()).toBe('Send it to friends to play');
     act(() => { vi.advanceTimersByTime(SHARE_GUIDE_ROTATE_MS); });
     expect(current()).toBe('Deploy it and play anytime');

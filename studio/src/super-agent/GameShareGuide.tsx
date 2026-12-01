@@ -139,7 +139,11 @@ export function GameShareGuide({ gameId, eligible, children }: {
   }, [active]);
 
   // Both lines share one grid cell, so the bubble keeps the longer line's width and never jumps between them.
-  const messages = [t('Send it to friends to play'), t('Deploy it and play anytime')];
+  // The emoji stay out of the translations so every locale shows the same one; screen readers skip them.
+  const messages = [
+    { emoji: '👫', text: t('Send it to friends to play') },
+    { emoji: '🚀', text: t('Deploy it and play anytime') },
+  ];
   const [messageIndex, setMessageIndex] = useState(0);
   useEffect(() => {
     if (!active) return;
@@ -184,8 +188,9 @@ export function GameShareGuide({ gameId, eligible, children }: {
           <span className="om-sa-share-guide-bubble" role="status">
             <span className="om-sa-share-guide-text">
               {messages.map((message, index) => (
-                <span key={message} className="om-sa-share-guide-line" data-current={index === messageIndex || undefined} aria-hidden={index !== messageIndex}>
-                  {message}
+                <span key={message.emoji} className="om-sa-share-guide-line" data-current={index === messageIndex || undefined} aria-hidden={index !== messageIndex}>
+                  <span className="om-sa-share-guide-emoji" aria-hidden="true">{message.emoji}</span>
+                  <span>{message.text}</span>
                 </span>
               ))}
             </span>
