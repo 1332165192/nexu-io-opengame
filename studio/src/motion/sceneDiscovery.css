@@ -674,6 +674,11 @@
 .om-model-feature[data-tone="agent"] > :is(.om-model-feature-copy, .om-model-feature-examples) {
   width: min(100%, var(--model-feature-content-width));
 }
+.om-model-feature[data-tone="agent"] .om-model-feature-copy {
+  flex-flow: row wrap;
+  align-items: center;
+  column-gap: var(--motion-space-16);
+}
 .om-model-feature[data-tone="agent"] .om-model-feature-examples { grid-template-columns: minmax(0, 1fr); }
 @container discovery (min-width: 760px) {
   .om-model-feature[data-tone="agent"] { --model-feature-content-width: 1080px; }
