@@ -17,9 +17,8 @@ export const SHARE_GUIDE_RECENT_MS = 24 * 60 * 60 * 1000;
 const STORAGE_KEY = 'opengame.share-guide.seen.v1';
 const MAX_REMEMBERED = 200;
 
-export type ShareGuideCopy = 'friends' | 'deploy';
-/** "Send it to friends to play" is the default: it names the outcome a player wants, not the mechanism. */
-export const DEFAULT_SHARE_GUIDE_COPY: ShareGuideCopy = 'friends';
+/** The bubble alternates between two reasons to share: playing with friends, then playing anytime online. */
+export const SHARE_GUIDE_ROTATE_MS = 4000;
 
 let memorySeen: string[] | null = null;
 
@@ -83,11 +82,10 @@ export function shouldOfferShareGuide(input: ShareGuideCandidate): boolean {
  * the bubble explains it; a click on Share, the close button or the timeout ends the tip. Showing it marks
  * the game as seen, so `eligible` may turn false right away without hiding the tip.
  */
-export function GameShareGuide({ gameId, eligible, copy = DEFAULT_SHARE_GUIDE_COPY, children }: {
+export function GameShareGuide({ gameId, eligible, children }: {
   /** The game whose Share button this wraps, if any. */
   gameId: string | null;
   eligible: boolean;
-  copy?: ShareGuideCopy;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -140,7 +138,15 @@ export function GameShareGuide({ gameId, eligible, copy = DEFAULT_SHARE_GUIDE_CO
     setActiveId(null);
   }, [active]);
 
-  const message = copy === 'deploy' ? t('Deploy it and play anytime') : t('Send it to friends to play');
+  // Both lines share one grid cell, so the bubble keeps the longer line's width and never jumps between them.
+  const messages = [t('Send it to friends to play'), t('Deploy it and play anytime')];
+  const [messageIndex, setMessageIndex] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    setMessageIndex(0);
+    const timer = window.setInterval(() => setMessageIndex(index => (index + 1) % messages.length), SHARE_GUIDE_ROTATE_MS);
+    return () => window.clearInterval(timer);
+  }, [active, messages.length]);
 
   // The toolbar clips its overflow, so the hand and bubble float in a page-level layer anchored to Share.
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
@@ -175,8 +181,14 @@ export function GameShareGuide({ gameId, eligible, copy = DEFAULT_SHARE_GUIDE_CO
           <span className="om-sa-share-guide-hand" aria-hidden="true">
             <img src={guideHandUrl} alt="" width={46} height={60} decoding="async" />
           </span>
-          <span className="om-sa-share-guide-bubble" role="status" aria-live="polite">
-            <span className="om-sa-share-guide-text">{message}</span>
+          <span className="om-sa-share-guide-bubble" role="status">
+            <span className="om-sa-share-guide-text">
+              {messages.map((message, index) => (
+                <span key={message} className="om-sa-share-guide-line" data-current={index === messageIndex || undefined} aria-hidden={index !== messageIndex}>
+                  {message}
+                </span>
+              ))}
+            </span>
             <IconButton
               variant="ghost"
               size="sm"

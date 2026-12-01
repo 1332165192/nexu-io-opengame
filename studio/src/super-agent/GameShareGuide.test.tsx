@@ -12,6 +12,7 @@ const {
   GameShareGuide,
   SHARE_GUIDE_DURATION_MS,
   SHARE_GUIDE_RECENT_MS,
+  SHARE_GUIDE_ROTATE_MS,
   hasSeenShareGuide,
   resetShareGuideMemoryForTests,
   shouldOfferShareGuide,
@@ -123,11 +124,21 @@ describe('GameShareGuide', () => {
   });
 
   it('closes from the bubble and reports the dismissal', () => {
-    const { container, unmount } = mount(<GameShareGuide gameId="fruit-catch" eligible copy="deploy">{shareButton}</GameShareGuide>);
-    expect(document.body.textContent).toContain('Deploy it and play anytime');
+    const { unmount } = mount(<GameShareGuide gameId="fruit-catch" eligible>{shareButton}</GameShareGuide>);
     act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Dismiss share tip"]')!.click());
     expect(reportGameClick).toHaveBeenCalledWith('game_share_guide', 'dismiss_share_guide');
     expect(document.querySelector('.om-sa-share-guide-bubble')).toBeNull();
+    unmount();
+  });
+
+  it('alternates between the two reasons to share', () => {
+    vi.useFakeTimers();
+    const { unmount } = mount(<GameShareGuide gameId="fruit-catch" eligible>{shareButton}</GameShareGuide>);
+    const current = () => document.querySelector('.om-sa-share-guide-line[data-current]')?.textContent;
+    expect(current()).toBe('Send it to friends to play');
+    act(() => { vi.advanceTimersByTime(SHARE_GUIDE_ROTATE_MS); });
+    expect(current()).toBe('Deploy it and play anytime');
+    expect(document.querySelectorAll('.om-sa-share-guide-line')).toHaveLength(2);
     unmount();
   });
 

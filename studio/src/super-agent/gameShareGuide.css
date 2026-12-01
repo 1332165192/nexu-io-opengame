@@ -65,6 +65,22 @@
   animation: om-sa-share-guide-in var(--motion-duration-normal) var(--motion-ease-out) both;
 }
 
+.om-sa-share-guide-text {
+  display: grid;
+}
+
+.om-sa-share-guide-line {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transform: translate3d(0, 4px, 0);
+  transition: opacity var(--motion-duration-slow) var(--motion-ease-out), transform var(--motion-duration-slow) var(--motion-ease-out);
+}
+
+.om-sa-share-guide-line[data-current] {
+  opacity: 1;
+  transform: none;
+}
+
 .om-sa-share-guide-close.om-button {
   flex-shrink: 0;
   color: var(--motion-dim);
@@ -90,5 +106,10 @@
   .om-sa-share-guide-bubble,
   .om-sa-share-guide[data-active] .om-sa-share-guide-target button {
     animation: none;
+  }
+
+  .om-sa-share-guide-line {
+    transform: none;
+    transition: none;
   }
 }
