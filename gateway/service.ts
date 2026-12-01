@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, link, lstat, mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, link, lstat, mkdir, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { ATOMIC_FILE_RENAME_DELAYS_MS, renameWithRetry } from '../scripts/runtime-assets.mjs';
 import type { OmTracking } from '../shared/tracking.ts';
 import { WorkspaceStore } from '../workspace.ts';
 import { accountResumableMedia, isModelRunnableOnProvider, legacyRemoteTerminal, modelReferenceLimit, resumableJob, mediaProviders, modalities, type Agent, type GenerateInput, type GenerationJob, type GatewayStatus, type Model, type Modality, type ProviderId, type ProviderState } from '../shared/gateway.ts';
@@ -145,7 +146,10 @@ async function readJson<T>(file: string, fallback: T): Promise<T> {
 async function atomic(file: string, value: unknown) {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = file + '.' + randomUUID() + '.tmp';
-  try { await writeFile(temp, JSON.stringify(value, null, 2), { mode: 0o600 }); await rename(temp, file); }
+  try {
+    await writeFile(temp, JSON.stringify(value, null, 2), { mode: 0o600 });
+    await renameWithRetry(temp, file, { delaysMs: ATOMIC_FILE_RENAME_DELAYS_MS });
+  }
   finally { await rm(temp, { force: true }); }
 }
 function providerId(value: unknown): asserts value is ProviderId {

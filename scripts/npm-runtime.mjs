@@ -342,14 +342,17 @@ function computeFailureBackoff(errorCode, attempts, now = Date.now()) {
 }
 
 /**
- * Migrate legacy failed status files written before retryable/nextRetryAt existed so upgraded
- * installations automatically recover from old failed/download states without manual Retry.
+ * Migrate legacy failed status files written before retryable/nextRetryAt existed—as well as
+ * single-attempt permission failures persisted as retryable=false before Windows transient EPERM
+ * rename recovery—so upgraded installations auto-recover without manual Retry.
  */
 function normalizeFailedComponentState(state) {
   if (!state || state.stage !== 'failed') return state;
-  if (typeof state.retryable === 'boolean' || state.nextRetryAt !== undefined) return state;
   const code = typeof state.errorCode === 'string' && state.errorCode ? state.errorCode : 'download';
   const attempts = Number.isFinite(state.attempts) && state.attempts > 0 ? state.attempts : 1;
+  const isLegacyMissingMetadata = typeof state.retryable !== 'boolean' && state.nextRetryAt === undefined;
+  const isLegacyOneShotPermission = code === 'permission' && attempts <= 1 && state.retryable === false && state.nextRetryAt === null;
+  if (!isLegacyMissingMetadata && !isLegacyOneShotPermission) return state;
   const baselineTime = typeof state.failedAt === 'number'
     ? state.failedAt
     : (typeof state.updatedAt === 'number' ? state.updatedAt : 0);

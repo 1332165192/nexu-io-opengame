@@ -648,6 +648,19 @@ test('legacy failed status without nextRetryAt/retryable migrates on upgrade and
     error: 'legacy network error',
     updatedAt: Date.now() - 120_000,
   });
+  // Simulate a single-attempt permission failure persisted with explicit retryable=false by earlier builds.
+  const ffprobeStatusPath = path.join(native.cache, 'ffprobe-' + assets.ffprobe.sha256 + '.status.json');
+  await writeJSON(ffprobeStatusPath, {
+    pid: 2147483647,
+    stage: 'failed',
+    errorCode: 'permission',
+    error: 'EPERM: operation not permitted, rename',
+    failedAt: Date.now() - 120_000,
+    attempts: 1,
+    retryable: false,
+    nextRetryAt: null,
+    updatedAt: Date.now() - 120_000,
+  });
   // Legacy permanent platform failure stays non-retryable.
   const browserStatusPath = path.join(native.cache, 'browser-' + assets.browser.sha256 + '.status.json');
   await writeJSON(browserStatusPath, {
@@ -658,30 +671,55 @@ test('legacy failed status without nextRetryAt/retryable migrates on upgrade and
     updatedAt: Date.now() - 120_000,
   });
 
-  const before = await nativeRuntimeStatus(root, ['ffmpeg', 'browser']);
+  const before = await nativeRuntimeStatus(root, ['ffmpeg', 'ffprobe', 'browser']);
   const ffmpegBefore = before.components.find((c: any) => c.id === 'ffmpeg');
+  const ffprobeBefore = before.components.find((c: any) => c.id === 'ffprobe');
   const browserBefore = before.components.find((c: any) => c.id === 'browser');
   assert.equal(ffmpegBefore?.stage, 'failed');
   assert.equal(ffmpegBefore?.retryable, true);
   assert.equal(typeof ffmpegBefore?.nextRetryAt, 'number');
   assert(ffmpegBefore.nextRetryAt <= Date.now());
+  assert.equal(ffprobeBefore?.stage, 'failed');
+  assert.equal(ffprobeBefore?.retryable, true);
+  assert.equal(typeof ffprobeBefore?.nextRetryAt, 'number');
+  assert(ffprobeBefore.nextRetryAt <= Date.now());
   assert.equal(browserBefore?.stage, 'failed');
   assert.equal(browserBefore?.retryable, false);
   assert.equal(browserBefore?.nextRetryAt, null);
 
-  // Calling startNativePreparation without manual retry=true must auto-claim and recover legacy failed/download.
-  await startNativePreparation(root, false, ['ffmpeg']);
+  // Calling startNativePreparation without manual retry=true must auto-claim and recover both legacy failed/download
+  // and one-shot failed/permission states.
+  await startNativePreparation(root, false, ['ffmpeg', 'ffprobe']);
   const deadline = Date.now() + 10_000;
   let recovered = false;
   while (Date.now() < deadline) {
-    const status = await nativeRuntimeStatus(root, ['ffmpeg']);
-    if (status.components.find((c: any) => c.id === 'ffmpeg')?.stage === 'ready') {
+    const status = await nativeRuntimeStatus(root, ['ffmpeg', 'ffprobe']);
+    const readyFfmpeg = status.components.find((c: any) => c.id === 'ffmpeg')?.stage === 'ready';
+    const readyFfprobe = status.components.find((c: any) => c.id === 'ffprobe')?.stage === 'ready';
+    if (readyFfmpeg && readyFfprobe) {
       recovered = true;
       break;
     }
     await delay(25);
   }
-  assert.equal(recovered, true, 'Expected legacy failed/download status to auto-recover without manual retry');
+  assert.equal(recovered, true, 'Expected legacy failed/download and one-shot permission states to auto-recover without manual retry');
+
+  // Exhausted second-attempt permission failure (attempts >= 2) must remain non-retryable.
+  await writeJSON(browserStatusPath, {
+    pid: 2147483647,
+    stage: 'failed',
+    errorCode: 'permission',
+    error: 'EACCES: persistent directory denial',
+    failedAt: Date.now() - 120_000,
+    attempts: 2,
+    retryable: false,
+    nextRetryAt: null,
+    updatedAt: Date.now() - 120_000,
+  });
+  const afterExhausted = await nativeRuntimeStatus(root, ['browser']);
+  const browserExhausted = afterExhausted.components.find((c: any) => c.id === 'browser');
+  assert.equal(browserExhausted?.retryable, false);
+  assert.equal(browserExhausted?.nextRetryAt, null);
 });
 
 test('renameWithRetry and removeWithRetry recover from transient Windows EPERM/EBUSY/EACCES locks', async t => {

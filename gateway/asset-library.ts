@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { ATOMIC_FILE_RENAME_DELAYS_MS, renameWithRetry } from '../scripts/runtime-assets.mjs';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import type { WorkspaceStore } from '../workspace.ts';
@@ -34,7 +35,10 @@ export const assetHash = (value: unknown) => createHash('sha256').update(JSON.st
 export async function atomicAssetJson(file: string, value: unknown) {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
-  try { await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: 'wx' }); await rename(temp, file); }
+  try {
+    await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: 'wx' });
+    await renameWithRetry(temp, file, { delaysMs: ATOMIC_FILE_RENAME_DELAYS_MS });
+  }
   finally { await rm(temp, { force: true }); }
 }
 export function assetName(value: unknown) {
@@ -147,7 +151,7 @@ export class AssetLibrary {
     const filename = `media.${media.extension}`, target = await this.file(`files/${id}/${versionId}/${filename}`);
     await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
     try {
-      await rename(prepared.file, target);
+      await renameWithRetry(prepared.file, target, { delaysMs: ATOMIC_FILE_RENAME_DELAYS_MS });
       const now = Date.now();
       const resolvedAudioKind = media.modality === 'audio'
         ? (isAudioKind(input.version.audioKind)

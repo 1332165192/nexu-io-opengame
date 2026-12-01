@@ -10,6 +10,7 @@ import { pipeline } from 'node:stream/promises';
 
 const TRANSIENT_FS_LOCK_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const DEFAULT_FS_RETRY_DELAYS_MS = [100, 200, 400, 800, 1500, 2500];
+export const ATOMIC_FILE_RENAME_DELAYS_MS = [15, 30, 60, 120, 250, 500];
 
 export function isTransientFsLockError(error) {
   return Boolean(error && typeof error === 'object' && TRANSIENT_FS_LOCK_CODES.has(error.code));
@@ -344,7 +345,7 @@ async function obtainLockedAsset(asset, filename, allowLocal, progress) {
   try {
     await copyFile(fileURLToPath(url), temporary);
     assert.equal(await sha256(temporary), asset.sha256, 'SHA256 mismatch: local asset');
-    await rename(temporary, filename);
+    await renameWithRetry(temporary, filename);
   } finally { await rm(temporary, { force: true }); }
 }
 
@@ -362,7 +363,7 @@ export async function writeJSON(filename, value) {
 
 export async function writeAtomic(filename, value) {
   const temporary = filename + '.' + randomUUID() + '.tmp';
-  try { await writeFile(temporary, value, { mode: 0o600 }); await rename(temporary, filename); }
+  try { await writeFile(temporary, value, { mode: 0o600 }); await renameWithRetry(temporary, filename, { delaysMs: ATOMIC_FILE_RENAME_DELAYS_MS }); }
   finally { await rm(temporary, { force: true }); }
 }
 
