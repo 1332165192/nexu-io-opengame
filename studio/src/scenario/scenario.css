@@ -189,52 +189,22 @@
   padding: var(--motion-space-12);
 }
 
-.om-scenario-card-eyebrow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--motion-space-8);
-  font-size: var(--motion-text-xs);
-  color: var(--motion-muted);
-}
-
-.om-scenario-card-category {
-  --om-tone: var(--motion-accent);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--motion-space-4);
-  padding: var(--motion-space-2) var(--motion-space-8);
-  border-radius: var(--motion-radius-pill);
-  background: color-mix(in srgb, var(--om-tone) 13%, var(--motion-panel));
-  border: 0;
-  color: var(--om-tone);
-  font-weight: var(--motion-weight-semibold);
-}
-
-.om-scenario-card-category[data-category="topic"],
 .om-scenario-header-category[data-category="topic"],
 .om-scenario-workflow-badge[data-category="topic"],
 .om-scenario-header-crumb[data-category="topic"] {
   --om-tone: var(--motion-creative-video);
 }
 
-.om-scenario-card-category[data-category="campaign"],
 .om-scenario-header-category[data-category="campaign"],
 .om-scenario-workflow-badge[data-category="campaign"],
 .om-scenario-header-crumb[data-category="campaign"] {
   --om-tone: var(--motion-creative-audio);
 }
 
-.om-scenario-card-category[data-category="role"],
 .om-scenario-header-category[data-category="role"],
 .om-scenario-workflow-badge[data-category="role"],
 .om-scenario-header-crumb[data-category="role"] {
   --om-tone: var(--motion-creative-agent);
-}
-
-.om-scenario-card-step-count {
-  font-variant-numeric: tabular-nums;
-  color: var(--motion-dim);
 }
 
 .om-scenario-card-title {
@@ -264,7 +234,7 @@
   overflow: hidden;
 }
 
-.om-scenario-card-steps {
+.om-scenario-card-outputs {
   display: flex;
   flex-wrap: wrap;
   gap: var(--motion-space-4);
