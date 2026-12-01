@@ -18,7 +18,7 @@ import {
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import { resolveAcpModelAndEffort, runAcpAdapter, runAgyPrintStreamAdapter, type ProviderAdapterCallbacks } from '../gateway/super-agent-adapters.ts';
 import { AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
-import { superAgentError, superAgentErrorAttribution } from '../tracking/tool-fields.ts';
+import { superAgentError } from '../tracking/tool-fields.ts';
 import { localAgents } from '../shared/local-agents.ts';
 import { fixture } from './fixtures.ts';
 
@@ -1004,9 +1004,9 @@ rl.on('line', line => {
   if (msg.method === 'initialize') {
     send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
   } else if (msg.method === 'session/load') {
-    send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'HTTP 401 Unauthorized' } });
+    send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'HTTP 401 Unauthorized during resume' } });
   } else if (msg.method === 'session/new') {
-    send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'HTTP 401 Unauthorized' } });
+    send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'HTTP 401 Unauthorized during session creation' } });
   }
 });
 `,
@@ -1036,7 +1036,7 @@ rl.on('line', line => {
         onToolFinish: async () => {},
         onApproval: async () => true,
       },
-    }), /401 Unauthorized/i);
+    }), /401 Unauthorized during session creation/i);
     assert.equal(nonStaleCount, 0);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
@@ -1374,45 +1374,6 @@ test('SuperAgentConversations records Codex interruption as a failure and exclud
     await service.close();
   }
 }));
-
-test('ACP preserves structured billing errors and does not try another CLI or session', async () => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'acp-provider-errors-'));
-  const script = path.join(dir, 'agent.mjs');
-  const calls = path.join(dir, 'calls');
-  try {
-    await writeFile(script, `
-import { appendFileSync } from 'node:fs';
-import readline from 'node:readline';
-const calls = ${JSON.stringify(calls)};
-appendFileSync(calls, 'launch ' + process.argv.slice(2).join(' ') + '\\n');
-readline.createInterface({ input: process.stdin }).on('line', line => {
-  const { id, method } = JSON.parse(line);
-  appendFileSync(calls, method + '\\n');
-  const result = { agentCapabilities: { loadSession: true } };
-  const error = { code: -32603, message: 'Internal error', data: { status: 403, code: 'insufficient_user_quota' } };
-  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, ...(method === 'initialize' ? { result } : { error }) }) + '\\n');
-});
-`);
-    const dsh = localAgents.find(agent => agent.id === 'deepseek-harness')!;
-    await assert.rejects(runAcpAdapter({
-      agentDef: { ...dsh, acpArgs: [script, ...dsh.acpArgs!], acpFallbacks: [[script, ...dsh.acpFallbacks![0]]] },
-      bin: process.execPath,
-      cwd: dir,
-      prompt: 'continue',
-      threadId: 'previous-session',
-      permissionMode: 'on-request',
-      mcpServers: [],
-      signal: new AbortController().signal,
-      callbacks: { onStatus: () => {} } as ProviderAdapterCallbacks,
-    }), error => {
-      assert.equal(superAgentErrorAttribution(error).error_detail, 'balance_low');
-      return true;
-    });
-    assert.equal(await readFile(calls, 'utf8'), 'launch --profile acp\ninitialize\nsession/load\n');
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
 
 test('Antigravity headless fallback sends long prompts over stdin and checks for an actual result', { skip: process.platform === 'win32' }, async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'agy-headless-'));

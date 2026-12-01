@@ -134,7 +134,7 @@ import { buildMediaSettingsHandoff, resolveMediaSetupEntry } from './media-use.t
 import { gatewayFor } from './service.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
 import {
-  canTryAlternateAcpLaunch,
+  AcpBootstrapError,
   runAcpAdapter,
   runAgyPrintStreamAdapter,
   runCliFallbackAdapter,
@@ -3792,7 +3792,6 @@ export class SuperAgentConversations {
           && category !== 'ABORTED'
           && category !== 'AUTH_ERROR'
           && category !== 'RATE_LIMITED'
-          && category !== 'BALANCE_LOW'
           && category !== 'PROCESS_EXITED'
           && category !== 'SPAWN_FAILED';
         if (!canRestartFresh) throw error;
@@ -4294,7 +4293,7 @@ export class SuperAgentConversations {
           callbacks,
         });
       } catch (err) {
-        if (canTryAlternateAcpLaunch(err) && agentDef.id === 'antigravity' && !active.stopped && !signal.aborted) {
+        if (err instanceof AcpBootstrapError && agentDef.id === 'antigravity' && !active.stopped && !signal.aborted) {
           await runAgyPrintStreamAdapter({
             bin,
             cwd,
@@ -6329,16 +6328,11 @@ export class SuperAgentConversations {
     active.abortController?.abort();
     const initialRpc = active.rpc;
     const rpcClosePromise = closeRpcAndWait(initialRpc);
-    let error = failure instanceof Error ? failure.message || 'Agent failed' : failure;
+    const error = failure instanceof Error ? failure.message || 'Agent failed' : failure;
     const errorAttribution = error || state === 'cancelled'
       ? superAgentErrorAttribution(failure, options?.userCancelled === true)
       : undefined;
-    if (errorAttribution?.error_code === 'BALANCE_LOW') {
-      error = 'Agent provider balance or quota is exhausted. Add credits or choose a provider or model with available quota.';
-    } else if (errorAttribution?.error_detail === 'auth_missing') {
-      error = 'No API key is configured for the selected Agent provider. Configure a key in the Agent CLI and try again.';
-    }
-    const isTimeout = errorAttribution?.error_code === 'TIMEOUT';
+    const isTimeout = Boolean(error) && superAgentError(error) === 'TIMEOUT';
     let gameReadyAfterTurn = false;
     if (((!error && state === 'idle') || isTimeout) && !active.deleted) {
       const games = gameProjectsFor(this.store.directory);

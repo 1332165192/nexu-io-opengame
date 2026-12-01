@@ -24,7 +24,6 @@ function isStaleAcpSessionError(error: unknown): boolean {
     category === 'ABORTED'
     || category === 'TIMEOUT'
     || category === 'AUTH_ERROR'
-    || category === 'BALANCE_LOW'
     || category === 'RATE_LIMITED'
     || category === 'NETWORK_ERROR'
     || category === 'MODEL_ERROR'
@@ -44,23 +43,17 @@ export class AcpBootstrapError extends Error {
   }
 }
 
-export function canTryAlternateAcpLaunch(error: unknown): boolean {
-  if (!(error instanceof AcpBootstrapError)) return false;
-  const code = superAgentError(error);
-  return code !== 'AUTH_ERROR' && code !== 'BALANCE_LOW' && code !== 'RATE_LIMITED' && code !== 'ABORTED';
-}
-
 function acpResponseError(value: { message?: unknown; code?: unknown; data?: unknown }): Error {
   const data = value.data && typeof value.data === 'object'
     ? value.data as { code?: unknown; status?: unknown; statusCode?: unknown }
     : undefined;
-  const diagnostic = typeof value.message === 'string' ? value.message : 'Agent ACP request failed';
+  const diagnostic = typeof value.message === 'string' && value.message ? value.message : JSON.stringify(value);
   const message = diagnostic.split(/\bReceived arguments:/i, 1)[0].trim();
   const code = typeof data?.code === 'string' ? data.code : value.code;
   const status = data?.status ?? data?.statusCode;
   return Object.assign(new Error(message), {
-    ...(typeof code === 'string' ? { code } : {}),
-    ...(typeof status === 'number' && status >= 400 && status < 600 ? { status } : {}),
+    ...(typeof code === 'string' && /^(MALFORMED_RESPONSE|INVALID_TOOL_ARGUMENTS|STREAM_CLOSED)$/i.test(code) ? { code } : {}),
+    ...(status === 502 || status === 503 || status === 504 ? { status } : {}),
   });
 }
 
@@ -854,8 +847,6 @@ async function runSingleAcpAttempt(
           sessionResult = await request(loadMethod, { sessionId: threadId, cwd, mcpServers }, 30_000);
           acpSessionId = threadId;
         } catch (loadError) {
-          const errorCode = superAgentError(loadError);
-          if (errorCode === 'AUTH_ERROR' || errorCode === 'BALANCE_LOW' || errorCode === 'RATE_LIMITED') throw loadError;
           acpSessionId = null;
           staleLoadRecovered = isStaleAcpSessionError(loadError);
         } finally {
@@ -984,7 +975,7 @@ export async function runAcpAdapter(opts: AcpAdapterOptions): Promise<void> {
       return;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
-      if (!canTryAlternateAcpLaunch(err) || opts.signal.aborted) {
+      if (!(err instanceof AcpBootstrapError) || opts.signal.aborted) {
         throw lastError;
       }
     }

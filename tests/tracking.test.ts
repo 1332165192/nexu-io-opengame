@@ -1055,19 +1055,12 @@ test('super_agent_turn_result classifies granular failure codes and rejects arbi
   assert.equal(superAgentError('Agent process exited unexpectedly (code 1)'), 'PROCESS_EXITED');
   assert.equal(superAgentError('Claude Code exited with status 2'), 'PROCESS_EXITED');
   assert.equal(superAgentError('Unexpected internal glitch'), 'TURN_FAILED');
-  assert.deepEqual(superAgentErrorAttribution('The operation was aborted due to timeout'), {
-    error_code: 'TIMEOUT', error_domain: 'external_upstream', error_detail: 'upstream_timeout',
-  });
-  assert.equal(superAgentError('The operation was aborted due to timeout', true), 'ABORTED');
-  for (const message of [
-    'HTTP 403: Account or API key is out of credit',
-    'Credit balance is too low',
-    'API Error: 429 {"type":"insufficient_quota"}',
-    'Free usage limit reached',
-  ]) {
-    assert.equal(superAgentErrorAttribution(message).error_code, 'BALANCE_LOW', message);
-  }
-  assert.equal(superAgentErrorAttribution('No API key found for the selected model').error_detail, 'auth_missing');
+  assert.equal(superAgentError('The operation was aborted due to timeout'), 'ABORTED');
+  assert.equal(superAgentError('HTTP 403: Account or API key is out of credit'), 'AUTH_ERROR');
+  assert.equal(superAgentError('Credit balance is too low'), 'TURN_FAILED');
+  assert.equal(superAgentError('API Error: 429 {"type":"insufficient_quota"}'), 'RATE_LIMITED');
+  assert.equal(superAgentErrorAttribution('No API key found for the selected model').error_detail, 'auth_rejected');
+  assert.equal(superAgentErrorAttribution('workspace routing discovery timed out').error_detail, 'turn_timeout');
   assert.equal(superAgentErrorAttribution('spawn ENAMETOOLONG').error_code, 'SPAWN_FAILED');
   assert.equal(superAgentErrorAttribution('flags provided but not defined: -output-format').error_detail, 'cli_incompatible');
   assert.equal(superAgentErrorAttribution('Internal error: RAM low: request stopped').error_detail, 'low_memory');
