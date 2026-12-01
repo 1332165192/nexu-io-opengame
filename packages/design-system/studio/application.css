@@ -474,8 +474,20 @@
 [data-motion-studio] .om-button.om-filter-pill:hover { background: var(--motion-hover); color: var(--motion-strong); }
 [data-motion-studio] .om-button.om-filter-pill[aria-pressed="true"] { background: var(--motion-accent-soft); color: var(--motion-accent); }
 [data-motion-studio] :is(.om-explore-shelf, .om-scenario-hub-tabs) .om-button.om-filter-pill:is([aria-pressed="false"], [aria-selected="false"]) { background: transparent; }
+[data-motion-studio] .om-app-header .om-creative-strip {
+  --om-header-active-dark: color-mix(in srgb, var(--motion-chrome-active) 55%, var(--motion-shell));
+}
 [data-motion-studio] .om-app-header .om-creative-strip > [data-nav-slot] > .om-nav-item[aria-current="page"],
-[data-motion-studio] .om-app-header .om-creative-strip > [data-nav-slot] > .om-creative-split[data-active="true"]:not(:has(> .om-super-agent-nav-link)),
+[data-motion-studio] .om-app-header .om-creative-strip > [data-nav-slot] > .om-creative-split[data-active="true"]:not(:has(> .om-super-agent-nav-link)) {
+  background: light-dark(var(--motion-hover), var(--om-header-active-dark));
+  color: var(--motion-accent);
+}
+[data-motion-studio] .om-app-header .om-creative-strip > [data-nav-slot] > .om-nav-item[aria-current="location"] {
+  background: light-dark(var(--motion-nav-hover), var(--om-header-active-dark));
+}
+[data-motion-studio] .om-app-header .om-creative-strip > [data-nav-slot] > .om-creative-split[data-active="true"]:has(> .om-super-agent-nav-link) {
+  background: light-dark(var(--motion-chrome-active), var(--om-header-active-dark));
+}
 [data-motion-studio] :is(.om-explore-shelf, .om-scenario-hub-tabs) .om-button.om-filter-pill:is([aria-pressed="true"], [aria-selected="true"]) {
   background: light-dark(var(--motion-hover), var(--motion-chrome-active));
   color: var(--motion-accent);
