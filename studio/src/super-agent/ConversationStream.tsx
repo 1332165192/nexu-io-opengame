@@ -1445,6 +1445,13 @@ export function ConversationStream({
       // attached) and never for later edits in the same chat.
       const firstTurnOptions = chat?.messages.length ? withoutAutoPublish(activeModeOptions) : activeModeOptions;
       const promptModeOptions = startsNewGame ? firstTurnOptions : withoutImplicitPlayableAd(firstTurnOptions);
+      // A first turn on an attached game: open that game's picked platform once the turn has built it.
+      const attachedGameForPublish = activeMode?.id === 'game' && promptModeOptions.gamePublishTarget
+        ? cappedAttachments.find(att => att.kind === 'game-project')
+        : undefined;
+      if (attachedGameForPublish && promptModeOptions.gamePublishTarget) {
+        rememberAutoPublishTarget(attachedGameForPublish.id, promptModeOptions.gamePublishTarget);
+      }
       const prefix = activeMode
         ? formatModePromptPrefix(activeMode, promptModeOptions, mediaModelsRef.current, mediaExtra)
         : '';

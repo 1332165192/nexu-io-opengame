@@ -120,7 +120,6 @@ export function PublishTargets({ selected = null, onSelect }: {
           );
         })}
       </ul>
-      {selectedTarget && <span className="om-game-targets-picked">{displayName(selectedTarget)}</span>}
       <Popover
         open={open}
         onOpenChange={changeOpen}

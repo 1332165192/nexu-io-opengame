@@ -2504,11 +2504,19 @@ export function ArtifactBrowserPane({
   const gameMetaStatus = gameMeta?.status;
   const gameMetaSource = gameMeta?.source;
   const gameMetaOrientation = gameMeta?.orientation;
+  // Games whose build turn was seen running here: a copy of a ready template is "ready" before its turn starts,
+  // so the panel only opens after the turn has actually run and ended.
+  const autoPublishSeenRunning = useRef(new Set<string>());
   useEffect(() => {
     if (!activeArtifact || activeArtifact.kind !== 'game-project' || !publishGameId) return;
-    if (chatRunning || gameMetaStatus !== 'ready') return;
     const target = pendingAutoPublishTarget(publishGameId);
     if (!target) return;
+    if (chatRunning) {
+      autoPublishSeenRunning.current.add(publishGameId);
+      return;
+    }
+    if (!autoPublishSeenRunning.current.has(publishGameId) || gameMetaStatus !== 'ready') return;
+    autoPublishSeenRunning.current.delete(publishGameId);
     clearAutoPublishTarget(publishGameId);
     const input = buildGamePublishOpenInput(activeArtifact, {
       chatId,
@@ -2520,6 +2528,9 @@ export function ArtifactBrowserPane({
     gamePublishActions.open(input);
     // The account is not known here; the panel resolves the OpenDesign link the same way as a manual pick.
     gamePublishActions.choose(activeArtifact.id, target, { deferLink: true });
+    // The player picked only this platform, so no public OpenDesign link unless they tick it in the panel.
+    // Telegram's flow is the link itself, so it keeps it.
+    if (target !== 'telegram') gamePublishActions.setLinkToo(activeArtifact.id, false);
   }, [activeArtifact, publishGameId, chatRunning, gameMetaStatus, gameMetaSource, gameMetaOrientation, chatId]);
 
   const webState = activeArtifact?.kind === 'web' && webStateEntry?.artifactId === activeArtifact.id

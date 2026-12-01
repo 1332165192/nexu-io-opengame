@@ -92,7 +92,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Picker mode: each mark is a button; the picked one gets a ring and its name after the strip. */
+/* Picker mode: each mark is a button; the picked one gets a ring (no extra text, so the centred strip never shifts under the pointer). */
 .om-game-targets .om-game-target-pick {
   display: inline-flex;
   padding: var(--motion-space-2);
@@ -116,14 +116,12 @@
   opacity: 0.45;
 }
 
-.om-game-targets-picked {
-  color: var(--motion-text);
-  font-weight: var(--motion-weight-semibold);
-}
-
-.om-game-targets .om-game-targets-option {
+.om-game-targets-directory .om-game-targets-option {
   display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
   align-items: center;
+  height: auto;
   gap: var(--motion-space-6);
   width: 100%;
   min-height: 0;
@@ -134,11 +132,11 @@
   text-align: start;
 }
 
-.om-game-targets .om-game-targets-option:is(:hover, :focus-visible) {
+.om-game-targets-directory .om-game-targets-option:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--motion-text) 8%, transparent);
 }
 
-.om-game-targets .om-game-targets-option[data-active] {
+.om-game-targets-directory .om-game-targets-option[data-active] {
   background: color-mix(in srgb, var(--motion-action) 16%, transparent);
   color: var(--motion-text);
 }

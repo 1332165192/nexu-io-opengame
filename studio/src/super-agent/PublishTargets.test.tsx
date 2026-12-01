@@ -59,7 +59,6 @@ it('turns the marks into a single-select publish target only when the composer p
     await act(async () => render('wechat'));
     const picked = host.querySelector<HTMLButtonElement>('.om-game-targets-featured button[aria-pressed="true"]')!;
     expect(picked.getAttribute('aria-label')).toBe('WeChat Mini Game');
-    expect(host.querySelector('.om-game-targets-picked')?.textContent).toBe('WeChat Mini Game');
     await act(async () => picked.click());
     expect(picks).toEqual(['wechat', null]);
 
