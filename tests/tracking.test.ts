@@ -9,7 +9,7 @@ import { createTracker, deviceContext, validProperties } from '../tracking/core.
 import { createNodeTracking, createPosthogSender, loadIdentity } from '../tracking/node.ts';
 import { omEvents, studioEvents, superAgentFeedbackReasons } from '../tracking/events.ts';
 import { SUPER_AGENT_FEEDBACK_REASONS } from '../shared/super-agent.ts';
-import { assetActions, gameResultStatusIsLifecycle, gameToolFields, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
+import { assetActions, gameResultStatusIsLifecycle, gameToolFields, superAgentError, superAgentErrorCodes, superAgentFailedStages, toolFailureFields, toolInputFields } from '../tracking/tool-fields.ts';
 import { closeTracking, createAppTracking, saveTrackingPreference, trackingError } from '../shared/tracking.ts';
 import { Phase1Service } from '../phase1.ts';
 import { cancelExport, renderNext, technicalCheckResult, trackExportTerminal } from '../server.ts';
@@ -235,6 +235,31 @@ test('review comment tracking keeps closed action and error fields without revie
     assert.deepEqual(normalized, { error_code: code });
     assert(validProperties(omEvents, 'mcp_tool_finished', { tool_name: legacyToolName('openmotion_manage_project'), accepted: true, call_id: crypto.randomUUID(), action: 'comments', outcome: 'failure', duration_ms: 1, ...normalized }));
   }
+});
+
+test('scenario type-discriminated refs/outputs and skillId failures keep granular telemetry fields and SKILL_NOT_FOUND', () => {
+  const assetsSchema = phase1Tools.find(tool => tool.name === 'openmotion_assets_use')!.inputSchema;
+  const skillSchema = phase1Tools.find(tool => tool.name === 'openmotion_get_skill')!.inputSchema;
+  const runId = crypto.randomUUID();
+  const baseScenario = { runId, expectedRevision: 1, requestId: 'req-1' };
+
+  for (const [schema, toolName, args, field, rule] of [
+    [assetsSchema, legacyToolName('openmotion_assets_use'), { action: 'scenario', scenario: { command: 'add_pool', ...baseScenario, items: [{ source: 'agent', ref: { type: 'asset' } }] } }, 'scenario.items[].ref.assetId', 'missing'],
+    [assetsSchema, legacyToolName('openmotion_assets_use'), { action: 'scenario', scenario: { command: 'add_pool', ...baseScenario, items: [{ source: 'agent', ref: { type: 'unknown' } }] } }, 'scenario.items[].ref.type', 'invalid_enum'],
+    [assetsSchema, legacyToolName('openmotion_assets_use'), { action: 'scenario', scenario: { command: 'add_iteration', ...baseScenario, stepId: 'step-1', iteration: { source: 'agent', outputs: [{ type: 'pool' }] } } }, 'scenario.iteration.outputs[].poolItemId', 'missing'],
+    [skillSchema, legacyToolName('openmotion_get_skill'), {}, 'skillId', 'missing'],
+  ] as const) {
+    assert.throws(() => validateInput(schema, args), error => {
+      const normalized = toolFailureFields(error);
+      assert.deepEqual(normalized, { error_code: 'INVALID_ARGUMENT', invalid_field: field, validation_rule: rule });
+      assert(validProperties(omEvents, 'mcp_tool_finished', { tool_name: toolName, accepted: false, call_id: crypto.randomUUID(), outcome: 'failure', duration_ms: 1, ...normalized }));
+      return true;
+    });
+  }
+
+  const skillNotFound = toolFailureFields(Object.assign(new Error('SKILL_NOT_FOUND: PRIVATE'), { code: 'SKILL_NOT_FOUND' }));
+  assert.deepEqual(skillNotFound, { error_code: 'SKILL_NOT_FOUND' });
+  assert(validProperties(omEvents, 'mcp_tool_finished', { tool_name: 'motion_get_skill', accepted: true, call_id: crypto.randomUUID(), outcome: 'failure', duration_ms: 5, ...skillNotFound }));
 });
 
 test('bounded queue rejects private properties, preserves UUID/time on retries and serializes flushes', async () => {
@@ -1008,6 +1033,61 @@ test('super_agent_turn_feedback keeps reason tags aligned with shared contract a
   assert.equal(validProperties(omEvents, 'super_agent_turn_feedback', { ...base, prompt: 'Private prompt' }), false);
   assert.equal(validProperties(omEvents, 'super_agent_turn_feedback', { ...base, primary_reason: 'free_text_reason' }), false);
   assert.equal(validProperties(omEvents, 'super_agent_turn_feedback', { ...base, reason_tags: 'not valid spaces' }), false);
+});
+
+test('super_agent_turn_result classifies granular failure codes and rejects arbitrary error strings', () => {
+  assert.equal(superAgentError('Agent conversation stopped'), 'ABORTED');
+  assert.equal(superAgentError('interrupted by restart'), 'INTERRUPTED');
+  assert.equal(superAgentError('Agent session timed out. Existing projects and assets remain saved.'), 'TIMEOUT');
+  assert.equal(superAgentError('Agent authentication required. Sign in to the local Agent CLI and try again.'), 'AUTH_ERROR');
+  assert.equal(superAgentError('429 Too Many Requests'), 'RATE_LIMITED');
+  assert.equal(superAgentError(Object.assign(new Error('spawn EINVAL'), { code: 'EINVAL' })), 'SPAWN_FAILED');
+  assert.equal(superAgentError('Could not start Agent process (ENOENT)'), 'SPAWN_FAILED');
+  assert.equal(superAgentError('Unsupported CLI shim claude.cmd; use the official executable'), 'SPAWN_FAILED');
+  assert.equal(superAgentError('Install Codex and sign in in Settings → Local Agents'), 'RUNTIME_UNAVAILABLE');
+  assert.equal(superAgentError('Bridge machine is offline'), 'RUNTIME_UNAVAILABLE');
+  assert.equal(superAgentError('Agent network connection failed. Check your network or proxy and try again.'), 'NETWORK_ERROR');
+  assert.equal(superAgentError('Agent rejected the selected model. Switch models and try again.'), 'MODEL_ERROR');
+  assert.equal(superAgentError('Invalid Agent protocol response'), 'PROTOCOL_ERROR');
+  assert.equal(superAgentError('Agent process exited unexpectedly (code 1)'), 'PROCESS_EXITED');
+  assert.equal(superAgentError('Claude Code exited with status 2'), 'PROCESS_EXITED');
+  assert.equal(superAgentError('Unexpected internal glitch'), 'TURN_FAILED');
+
+  const baseTurn = {
+    runtime_kind: 'local-direct',
+    engine: 'codex',
+    permission_mode: 'auto',
+    outcome: 'failed',
+    duration_ms: 1200,
+    tool_call_count: 0,
+    approval_count: 0,
+    artifact_count: 0,
+  };
+  for (const code of superAgentErrorCodes) {
+    assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_code: code }), true, code);
+  }
+  for (const stage of superAgentFailedStages) {
+    assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_code: 'TURN_FAILED', failed_stage: stage }), true, stage);
+  }
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', {
+    ...baseTurn,
+    outcome: 'completed',
+    model_id: 'gpt-5.3-codex',
+    turn_artifact_count: 1,
+    game_ready_after_turn: true,
+    turn_index: 2,
+    is_resume: true,
+    resumed_from_stale: true,
+  }), true);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_code: 'RAW_STDERR_TEXT' }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_code: 'SPAWN_FAILED', stderr: 'forbidden' }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, failed_stage: 'unknown_stage' }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, game_ready_after_turn: 'yes' }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, is_resume: 1 }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, resumed_from_stale: 'true' }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, turn_index: -1 }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, turn_artifact_count: 1.5 }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, thread_id: 'private-thread-id' }), false);
 });
 
 test('Phase1 export acceptance, display observation and review checks retain caller host_context', () => fixture(async store => {

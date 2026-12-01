@@ -32,14 +32,21 @@ export function sameWorkspaceDirectory(actual, expected) {
   catch { return false; }
 }
 
-export function checkTransport(config, expectedVersion, { expectedTools, dataDirectory } = {}) {
+export function checkTransport(config, expectedVersion, { expectedTools, dataDirectory, kernelMode } = {}) {
   const transport = validateTransport(config);
+  const profiles = JSON.parse(fs.readFileSync(new URL('../shared/mcp-profiles.json', import.meta.url), 'utf8'));
+  const explicitV2 = kernelMode === 'v2' || (Array.isArray(expectedTools) && expectedTools.includes('opendesign_discover'));
+  const explicitLegacy = kernelMode === 'legacy' || (Array.isArray(expectedTools) && expectedTools.includes('openmotion_get_project'));
+  const envV2 = (transport.env?.OPENDESIGN_MCP_KERNEL ?? process.env.OPENDESIGN_MCP_KERNEL) === 'v2';
+  const useV2Probe = explicitV2 || (!explicitLegacy && !Array.isArray(expectedTools) && envV2);
+  const probeTool = useV2Probe ? 'opendesign_discover' : 'openmotion_get_project';
+  const probeArgs = useV2Probe ? { target: 'workspace' } : {};
   const messages = [
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'openmotion-install-check', version: '1' } } },
     { jsonrpc: '2.0', method: 'notifications/initialized' },
     { jsonrpc: '2.0', id: 2, method: 'tools/list' },
   ];
-  if (dataDirectory) messages.push({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'openmotion_get_project', arguments: {}, _meta: { 'openmotion/internalProbe': true } } });
+  if (dataDirectory) messages.push({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: probeTool, arguments: probeArgs, _meta: { 'openmotion/internalProbe': true } } });
   const environment = { ...process.env, ...(transport.env || {}) };
   const result = spawnSync(transport.command, transport.args, { cwd: transport.cwd,
     env: environment, encoding: 'utf8', timeout: 15_000, maxBuffer: 4 * 1024 * 1024,
@@ -57,13 +64,14 @@ export function checkTransport(config, expectedVersion, { expectedTools, dataDir
   if (!initialization?.serverInfo) throw failure('MCP_INITIALIZATION_FAILED', 'The MCP process did not complete initialization. Inspect its startup output in the host.');
   if (initialization.serverInfo.version !== expectedVersion) throw failure('MCP_VERSION_MISMATCH', 'The MCP application version does not match this installation.');
   const names = Array.isArray(listed) ? listed.map(tool => tool?.name) : [];
-  const expected = expectedTools || JSON.parse(fs.readFileSync(new URL('../shared/mcp-profiles.json', import.meta.url), 'utf8')).phase1.tools;
+  const detectedV2 = initialization.serverInfo.name === 'opendesign' || names.includes('opendesign_discover');
+  const expected = expectedTools || (detectedV2 && profiles.opendesign?.tools ? profiles.opendesign.tools : profiles.phase1.tools);
   if (names.length !== expected.length || !expected.every(name => names.includes(name))) throw failure('MCP_TOOLS_MISMATCH', 'The MCP tool list does not match this installation. Refresh the host tool discovery after correcting the installation.');
   if (dataDirectory) {
     const read = responses.find(response => response.id === 3);
-    if (!read?.result || read.error || read.result.isError) throw failure('MCP_READ_FAILED', 'openmotion_get_project failed: ' + redact(JSON.stringify(read?.error || read?.result?.structuredContent || read?.result?.content || 'No result returned'), environment));
+    if (!read?.result || read.error || read.result.isError) throw failure('MCP_READ_FAILED', `${probeTool} failed: ` + redact(JSON.stringify(read?.error || read?.result?.structuredContent || read?.result?.content || 'No result returned'), environment));
     const directory = read?.result?.structuredContent?.dataDirectory;
-    if (typeof directory !== 'string' || !sameWorkspaceDirectory(directory, dataDirectory)) throw failure('MCP_WORKSPACE_MISMATCH', 'openmotion_get_project did not confirm the installation data directory. Do not switch workspaces or create a replacement project.');
+    if (typeof directory !== 'string' || !sameWorkspaceDirectory(directory, dataDirectory)) throw failure('MCP_WORKSPACE_MISMATCH', `${probeTool} did not confirm the installation data directory. Do not switch workspaces or create a replacement project.`);
   }
   return { version: expectedVersion, cwd: transport.cwd, tools: names, ...(dataDirectory ? { dataDirectory } : {}) };
 }
@@ -71,7 +79,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const root = fileURLToPath(new URL('../', import.meta.url));
     const version = JSON.parse(fs.readFileSync(path.join(root, '.codex-plugin/plugin.json'), 'utf8')).version;
-    let result = spawnSync('codex', ['mcp', 'get', 'openmotion', '--json'], { encoding: 'utf8', timeout: 15_000 });
+    let result = spawnSync('codex', ['mcp', 'get', 'opendesign', '--json'], { encoding: 'utf8', timeout: 15_000 });
+    if (!result.error && result.status !== 0 && /No MCP server named ['\"]opendesign['\"] found/.test(result.stderr)) result = spawnSync('codex', ['mcp', 'get', 'openmotion', '--json'], { encoding: 'utf8', timeout: 15_000 });
     if (!result.error && result.status !== 0 && /No MCP server named ['\"]openmotion['\"] found/.test(result.stderr)) result = spawnSync('codex', ['mcp', 'get', 'motion', '--json'], { encoding: 'utf8', timeout: 15_000 });
     if (result.error || result.status !== 0) throw new Error('无法读取 Codex 实际 MCP 配置：' + (result.error?.message || result.stderr.slice(-500)));
     const checked = checkTransport(JSON.parse(result.stdout), version);

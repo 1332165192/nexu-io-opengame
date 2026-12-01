@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { access, open, readdir, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import os from 'node:os';
@@ -6,13 +6,20 @@ import path from 'node:path';
 import type { Agent } from '../shared/gateway.ts';
 import { BoundedLruCache } from '../shared/lifecycle.ts';
 import { localAgents } from '../shared/local-agents.ts';
-import { agentInvocation, probeAgent } from './agent-discovery.ts';
-import { mediaType } from './network.ts';
+import { adoptAgentProcess, agentInvocation, probeAgent } from './agent-discovery.ts';
+import { mediaType, withErrorMeta } from './network.ts';
+import { isExplicitSafetyRejectionText, type MediaGenerationUpstreamErrorCode } from '../tracking/tool-fields.ts';
+
+const WIN32_BIN_SUFFIXES = ['.exe', '.cmd', '.bat'] as const;
 
 async function findPathAgent(bin: string): Promise<string | null> {
   const override = process.env[`${bin.toUpperCase()}_BIN`];
   const dirs = [...(process.env.PATH || '').split(path.delimiter), path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin'];
-  const candidates = [override, ...dirs.filter(Boolean).map(dir => path.join(dir, bin + (process.platform === 'win32' ? '.exe' : '')))];
+  const suffixes = process.platform === 'win32' ? WIN32_BIN_SUFFIXES : [''];
+  const candidates = [
+    override,
+    ...dirs.filter(Boolean).flatMap(dir => suffixes.map(suffix => path.join(dir, bin + suffix))),
+  ];
   for (const candidate of candidates) {
     if (!candidate || !path.isAbsolute(candidate)) continue;
     try { await access(candidate, constants.X_OK); return candidate; } catch { /* continue */ }
@@ -31,6 +38,25 @@ const resolveCache = new BoundedLruCache<string, { resolved: string | null; expi
 
 export function clearLocalAgentResolveCache(): void {
   resolveCache.clear();
+}
+
+type WindowsEnv = Readonly<Record<string, string | undefined>>;
+
+/** Common per-user Windows CLI shim directories (npm, pnpm, Volta, Cursor, WinGet, Scoop). */
+export function windowsLocalAgentDirs(home: string, env: WindowsEnv): string[] {
+  const win = path.win32;
+  return [
+    ...(env.APPDATA ? [win.join(env.APPDATA, 'npm')] : []),
+    ...(env.LOCALAPPDATA
+      ? [
+          win.join(env.LOCALAPPDATA, 'pnpm'),
+          win.join(env.LOCALAPPDATA, 'Volta', 'bin'),
+          win.join(env.LOCALAPPDATA, 'cursor-agent'),
+          win.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links'),
+        ]
+      : []),
+    win.join(home, 'scoop', 'shims'),
+  ];
 }
 
 async function findLocalAgent(bin: string): Promise<string | null> {
@@ -53,9 +79,9 @@ async function findLocalAgent(bin: string): Promise<string | null> {
     path.join(home, '.kiro/bin'),
     '/opt/homebrew/bin',
     '/usr/local/bin',
-    ...(process.platform === 'win32' && process.env.APPDATA ? [path.join(process.env.APPDATA, 'npm')] : []),
+    ...(process.platform === 'win32' ? windowsLocalAgentDirs(home, process.env) : []),
   ];
-  for (const dir of dirs) for (const name of names) for (const suffix of process.platform === 'win32' ? ['.exe', '.cmd'] : ['']) {
+  for (const dir of dirs) for (const name of names) for (const suffix of process.platform === 'win32' ? WIN32_BIN_SUFFIXES : ['']) {
     const file = path.join(dir, name + suffix);
     try {
       await access(file, constants.X_OK);
@@ -65,11 +91,56 @@ async function findLocalAgent(bin: string): Promise<string | null> {
   return null;
 }
 
+// Layouts inside a Windows app install that may hold the bundled Codex CLI. The macOS app ships it at
+// Resources/codex-cli/bin/codex; these Windows equivalents are inferred from that layout and from
+// Electron's `resources` folder. They are NOT verified against a real Windows install yet.
+const WINDOWS_CODEX_IN_APP = [
+  ['resources', 'codex-cli', 'bin', 'codex.exe'],
+  ['resources', 'codex-cli', 'codex.exe'],
+  ['resources', 'bin', 'codex.exe'],
+  ['resources', 'codex.exe'],
+  ['app', 'resources', 'codex-cli', 'bin', 'codex.exe'],
+  ['app', 'resources', 'bin', 'codex.exe'],
+] as const;
+const WINDOWS_APP_DIRS = ['Codex', 'OpenAI Codex', 'ChatGPT'] as const;
+// Store (MSIX) package folders such as `OpenAI.Codex_1.2.3.0_x64__abc`. Also inferred, not verified.
+const WINDOWS_STORE_PACKAGE = /^OpenAI\.(?:Codex|ChatGPT)[^\\/]*_/i;
+
+/**
+ * Where a Windows Codex or ChatGPT desktop app may keep its bundled `codex.exe`, most specific first.
+ * Pure apart from `listDir`, which reads a directory's entry names and may throw when it is missing
+ * or unreadable (the WindowsApps folder usually is for standard users). Paths use Windows separators.
+ */
+export async function windowsCodexAppCandidates(env: WindowsEnv, listDir: (dir: string) => Promise<string[]>): Promise<string[]> {
+  const win = path.win32;
+  const roots: string[] = [];
+  if (env.LOCALAPPDATA) {
+    // Per-user installers (Squirrel/NSIS) put apps under %LOCALAPPDATA%\Programs\<App> or %LOCALAPPDATA%\<App>.
+    for (const app of WINDOWS_APP_DIRS) roots.push(win.join(env.LOCALAPPDATA, 'Programs', app), win.join(env.LOCALAPPDATA, app));
+  }
+  const programFiles = [...new Set([env.ProgramW6432, env.ProgramFiles].filter((dir): dir is string => Boolean(dir)))];
+  for (const base of programFiles) for (const app of WINDOWS_APP_DIRS) roots.push(win.join(base, app));
+  for (const base of programFiles) {
+    const store = win.join(base, 'WindowsApps');
+    let entries: string[] = [];
+    try { entries = await listDir(store); } catch { /* not listable for standard users */ }
+    for (const entry of entries.filter(name => WINDOWS_STORE_PACKAGE.test(name)).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) roots.push(win.join(store, entry));
+  }
+  const candidates = roots.flatMap(root => WINDOWS_CODEX_IN_APP.map(parts => win.join(root, ...parts)));
+  // The app may also install a per-user execution alias or download the CLI under ~/.codex (inferred).
+  if (env.LOCALAPPDATA) candidates.push(win.join(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'codex.exe'));
+  if (env.USERPROFILE) candidates.push(win.join(env.USERPROFILE, '.codex', 'bin', 'codex.exe'));
+  return candidates;
+}
+
 async function bundledCodex(hostBin: string | undefined): Promise<string | null> {
   const candidates = [hostBin];
   if (process.platform === 'darwin') {
     const bundle = 'ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
     candidates.push(path.join(os.homedir(), 'Applications', bundle), path.join('/Applications', bundle));
+  }
+  if (process.platform === 'win32') {
+    candidates.push(...await windowsCodexAppCandidates(process.env, dir => readdir(dir)));
   }
   for (const candidate of candidates) {
     if (!candidate || !path.isAbsolute(candidate)) continue;
@@ -130,7 +201,7 @@ async function preferNewerCodex(standalone: string | null, hostBin: string | und
 export async function resolveLocalAgent(bin: string): Promise<string | null> {
   const hostCodex = bin === 'codex' ? process.env.CODEX_APP_RUNTIME_CLI_PATH : undefined;
   const override = process.env[`${bin.toUpperCase()}_BIN`];
-  const pathKey = `${bin}\0${process.env.PATH || ''}\0${override ?? ''}\0${hostCodex ?? ''}`;
+  const pathKey = `${bin}\0${process.env.PATH || ''}\0${override ?? ''}\0${hostCodex ?? ''}\0${process.env.APPDATA ?? ''}\0${process.env.LOCALAPPDATA ?? ''}`;
   const now = Date.now();
   const hit = resolveCache.get(pathKey);
   if (hit && hit.expiresAt > now) return hit.resolved;
@@ -147,25 +218,83 @@ export function resolveAgent(bin: string): Promise<string | null> {
   return bin === 'codex' ? resolveLocalAgent(bin) : findPathAgent(bin);
 }
 
-async function probe(bin: string, args: string[]): Promise<{ ok: boolean; text: string }> {
+const CODEX_PROBE_TIMEOUT_MS = 15_000;
+const CODEX_PROBE_KILL_GRACE_MS = 2_000;
+const CODEX_PROBE_MAX_BYTES = 256 * 1024;
+
+async function probe(bin: string, args: string[], timeoutMs = CODEX_PROBE_TIMEOUT_MS): Promise<{ ok: boolean; text: string; timedOut: boolean }> {
   try {
-    const command = await agentInvocation(bin, args);
-    return await new Promise(resolve => execFile(command.bin, command.args, { timeout: 5000, maxBuffer: 256 * 1024, windowsHide: true }, (error, stdout, stderr) => resolve({ ok: !error, text: stdout + stderr })));
+    const command = await agentInvocation(bin, args, { allowShell: true });
+    return await new Promise(resolve => {
+      const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
+      let text = '';
+      let timedOut = false;
+      let settled = false;
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (killTimer) clearTimeout(killTimer);
+        resolve({ ok, text, timedOut });
+      };
+      const append = (chunk: Buffer) => {
+        if (text.length >= CODEX_PROBE_MAX_BYTES) return;
+        text += chunk.toString('utf8', 0, Math.min(chunk.length, CODEX_PROBE_MAX_BYTES - text.length));
+      };
+      child.stdout?.on('data', append);
+      child.stderr?.on('data', append);
+      const timer = setTimeout(() => {
+        timedOut = true;
+        try { child.kill('SIGTERM'); } catch { /* ignore */ }
+        killTimer = setTimeout(() => {
+          try { child.kill('SIGKILL'); } catch { /* ignore */ }
+          finish(false);
+        }, CODEX_PROBE_KILL_GRACE_MS);
+        killTimer.unref?.();
+      }, timeoutMs);
+      timer.unref?.();
+      child.once('error', () => finish(false));
+      child.once('close', (code, signal) => finish(!timedOut && code === 0 && !signal));
+    });
   } catch {
-    return { ok: false, text: '' };
+    return { ok: false, text: '', timedOut: false };
   }
 }
-export async function detectAgents(): Promise<Agent[]> {
+export async function detectAgents(options: { probeTimeoutMs?: number } = {}): Promise<Agent[]> {
+  const probeTimeoutMs = options.probeTimeoutMs ?? CODEX_PROBE_TIMEOUT_MS;
   return Promise.all([['codex', 'Codex'], ['claude', 'Claude Code'], ['gemini', 'Gemini CLI']].map(async ([id, label]) => {
     const bin = await resolveAgent(id);
     if (!bin) return { id, label, installed: false, authenticated: false, imageGeneration: false, available: false, reason: 'Not installed' };
     if (id !== 'codex') return { id, label, installed: true, authenticated: false, imageGeneration: false, available: false, reason: 'Detected; no built-in media adapter registered' };
-    const [login, features, help] = await Promise.all([probe(bin, ['login', 'status']), probe(bin, ['features', 'list']), probe(bin, ['exec', '--help'])]);
+    const [login, features, help] = await Promise.all([
+      probe(bin, ['login', 'status'], probeTimeoutMs),
+      probe(bin, ['features', 'list'], probeTimeoutMs),
+      probe(bin, ['exec', '--help'], probeTimeoutMs),
+    ]);
     const authenticated = login.ok && /logged in|authenticated/i.test(login.text);
     const imageGeneration = features.ok && /^image_generation\s+.*\btrue\s*$/m.test(features.text);
     const compatible = help.ok && help.text.includes('--ephemeral');
-    return { id, label, installed: true, authenticated, imageGeneration, available: authenticated && imageGeneration && compatible,
-      reason: !authenticated ? 'Run codex login first' : !imageGeneration ? 'Codex image_generation is not enabled' : !compatible ? 'Update Codex to a CLI with ephemeral exec support' : 'Local Codex is authenticated and image generation is enabled' };
+    const available = authenticated && imageGeneration && compatible;
+    // Only report probeTimedOut when no check returned a definitive non-timeout failure
+    // (so a confirmed logout can never be masked by another probe timing out).
+    const definitiveFailure = (!authenticated && !login.timedOut)
+      || (!imageGeneration && !features.timedOut)
+      || (!compatible && !help.timedOut);
+    const probeTimedOut = !available && !definitiveFailure && (login.timedOut || features.timedOut || help.timedOut);
+    return {
+      id, label, installed: true, authenticated, imageGeneration, available,
+      ...(probeTimedOut ? { probeTimedOut: true } : {}),
+      reason: probeTimedOut
+        ? 'Local Codex status check timed out; retrying automatically'
+        : !authenticated
+          ? 'Run codex login first'
+          : !imageGeneration
+            ? 'Codex image_generation is not enabled'
+            : !compatible
+              ? 'Update Codex to a CLI with ephemeral exec support'
+              : 'Local Codex is authenticated and image generation is enabled',
+    };
   }));
 }
 const CODEX_IMAGE_MAX_BYTES = 80 * 1024 * 1024;
@@ -247,14 +376,15 @@ export async function generateCodexImage(
   const maxAttempts = Math.max(1, Math.min(2, options.maxAttempts ?? 2));
   const timeoutMs = Math.max(100, options.timeoutMs ?? 10 * 60_000);
   const args = ['exec', '--ephemeral', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '-c', 'approval_policy="never"', '-C', directory, ...(referenceImage ? ['--image', referenceImage] : []), '-'];
-  const command = await agentInvocation(bin, args);
+  const command = await agentInvocation(bin, args, { allowShell: true });
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     signal.throwIfAborted();
     const existing = await snapshotDirectoryFiles(directory);
     let failure = '', finalMessage = '', stdout = '', stderr = '', skipping = false, hasImageCall = false;
     let inlineImageBase64 = '';
-    // Keep only bounded, relevant diagnostics. Never persist the CLI transcript or stderr.
+    // Keep only bounded, relevant diagnostics. Never persist raw CLI transcripts; on non-zero exit only
+    // filtered, secret-redacted diagnostic lines from stderr are used for local error classification.
     const consume = (line: string) => {
       try {
         const event = JSON.parse(line);
@@ -271,7 +401,7 @@ export async function generateCodexImage(
       ? 'Your previous run produced no image file. You must invoke the built-in image generation tool now and save the resulting raster image directly as image.png in the current working directory. '
       : '';
     const exitCode = await new Promise<number | null>((resolve, reject) => {
-      const child = spawn(command.bin, command.args, { cwd: directory, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd: directory, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
       child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
         for (const part of chunk.split(/(?<=\n)/)) {
@@ -303,29 +433,45 @@ export async function generateCodexImage(
     });
     signal.throwIfAborted();
     if (timedOut) {
-      throw new Error(codexImageFailure(failure || finalMessage, 'Codex image generation timed out; no automatic retry was made'));
+      throw withErrorMeta(
+        new Error(codexImageFailure(failure || finalMessage, 'Codex image generation timed out; no automatic retry was made')),
+        { upstreamCode: 'timeout', errorSource: 'local' },
+      );
     }
     if (exitCode !== 0) {
-      throw new Error(codexImageFailure(failure || finalMessage, `Codex image generation exited (${exitCode ?? 'terminated'})`));
+      const stderrDetail = extractCodexStderrDiagnostic(stderr);
+      const detail = failure || finalMessage || stderrDetail;
+      throw withErrorMeta(
+        new Error(codexImageFailure(detail, `Codex image generation exited (${exitCode ?? 'terminated'})`)),
+        { upstreamCode: codexDetailUpstreamCode(detail, 'codex_exit_nonzero'), errorSource: 'local' },
+      );
     }
-    // Accept a single newly-created raster file (including nested subdirectories),
-    // never the reference, a stale output, a symlink, or an arbitrary path outside this job.
+    // Accept a single newly-created raster file (including nested subdirectories), or the explicit
+    // root `image.png` when Codex also leaves a draft/temp raster behind — never the reference,
+    // a stale output, a symlink, or an arbitrary path outside this job.
     const { files: candidates, sawSymlink } = await collectNewRasterCandidates(directory, existing, referenceImage);
     if (sawSymlink) {
-      throw new Error('Codex output must be a regular image file under 80 MB');
+      throw withErrorMeta(new Error('Codex output must be a regular image file under 80 MB'), { upstreamCode: 'codex_invalid_output', errorSource: 'local' });
     }
-    if (candidates.length === 1) {
-      const file = await open(candidates[0], constants.O_RDONLY | constants.O_NOFOLLOW);
+    const selected = selectCodexImageCandidate(directory, candidates);
+    if (selected) {
+      const file = await open(selected, constants.O_RDONLY | constants.O_NOFOLLOW);
       try {
         const info = await file.stat();
-        if (!info.isFile() || !info.size || info.size > CODEX_IMAGE_MAX_BYTES) throw new Error('Codex output must be a regular image file under 80 MB');
+        if (!info.isFile() || !info.size || info.size > CODEX_IMAGE_MAX_BYTES) {
+          throw withErrorMeta(new Error('Codex output must be a regular image file under 80 MB'), { upstreamCode: 'codex_invalid_output', errorSource: 'local' });
+        }
         const bytes = await file.readFile();
         signal.throwIfAborted();
         return bytes;
       } finally { await file.close(); }
     }
     if (candidates.length > 1) {
-      throw new Error(codexImageFailure(failure || finalMessage, 'Codex returned multiple images; no output was selected automatically'));
+      const detail = failure || finalMessage;
+      throw withErrorMeta(
+        new Error(codexImageFailure(detail, 'Codex returned multiple images; no output was selected automatically')),
+        { upstreamCode: codexDetailUpstreamCode(detail, 'codex_multiple_images'), errorSource: 'local' },
+      );
     }
     if (inlineImageBase64) {
       const decoded = decodeCodexInlineImage(inlineImageBase64);
@@ -335,9 +481,44 @@ export async function generateCodexImage(
     if (attempt < maxAttempts && !failure && !/personal engine key required|401\s*Unauthorized|authentication_error|image generation failed:|content[_ ]?policy|safety|blocked|insufficient|quota|rate[_ ]?limit|unavailable/i.test(finalMessage)) {
       continue;
     }
-    throw new Error(codexImageFailure(failure || finalMessage, 'Codex returned no generated image. Check image generation access in the local Codex client.'));
+    const detail = failure || finalMessage;
+    throw withErrorMeta(
+      new Error(codexImageFailure(detail, 'Codex returned no generated image. Check image generation access in the local Codex client.')),
+      { upstreamCode: codexDetailUpstreamCode(detail, 'codex_empty_output'), errorSource: 'local' },
+    );
   }
-  throw new Error('Codex returned no generated image. Check image generation access in the local Codex client.');
+  throw withErrorMeta(
+    new Error('Codex returned no generated image. Check image generation access in the local Codex client.'),
+    { upstreamCode: 'codex_empty_output', errorSource: 'local' },
+  );
+}
+
+function selectCodexImageCandidate(directory: string, candidates: string[]): string | undefined {
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length <= 1) return undefined;
+  const preferred = candidates.filter(file => /^image\.png$/i.test(path.relative(directory, file)));
+  return preferred.length === 1 ? preferred[0] : undefined;
+}
+
+function extractCodexStderrDiagnostic(stderr: string): string {
+  const cleaned = stderr
+    .replace(/\u001b\[[0-9;]*m/g, '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => Boolean(line) && !/^warning:/i.test(line));
+  if (!cleaned.length) return '';
+  const errorLines = cleaned.filter(line => /error|fail|unauth|401|403|429|502|503|504|not logged in|login|quota|insufficient|credit|billing|balance|rate[_ ]?limit|timeout|timed out|econn|enotfound|bad gateway|proxy|denied|invalid/i.test(line));
+  const picked = (errorLines.length ? errorLines : cleaned).slice(-4).join('\n');
+  return picked.slice(0, 800);
+}
+
+function codexDetailUpstreamCode(detail: string, fallback: MediaGenerationUpstreamErrorCode): MediaGenerationUpstreamErrorCode {
+  if (/personal engine key required/i.test(detail)) return 'codex_proxy_auth_required';
+  if (/401\s*Unauthorized|authentication_error|not logged in|run codex login|login required|invalid[_ ]api[_ ]key|token expired|expired token|refresh token|\bunauthorized\b/i.test(detail)) return 'codex_auth_required';
+  if (isExplicitSafetyRejectionText(detail)) return 'content_policy_violation';
+  if (/\b429\b|rate[_ ]?limit|too many requests|usage limit|high demand|overloaded/i.test(detail)) return 'rate_limit_exceeded';
+  if (/insufficient|quota|credit|billing|balance/i.test(detail)) return 'insufficient_balance';
+  return fallback;
 }
 
 function codexImageFailure(detail: string, fallback: string): string {

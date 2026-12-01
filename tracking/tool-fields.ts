@@ -88,6 +88,7 @@ export const mediaGenerationUpstreamErrorCodes = [
   'asset_too_large', 'unsupported_media_type',
   'content_policy_violation', 'safety_blocked', 'rate_limit_exceeded',
   'timeout', 'provider_deadline_exceeded', 'media_link_timeout', 'media_operation_timeout', 'upstream_timeout',
+  'codex_proxy_auth_required', 'codex_auth_required', 'codex_empty_output', 'codex_multiple_images', 'codex_invalid_output', 'codex_exit_nonzero',
   'cancelled', 'internal_error', 'service_unavailable', 'other',
 ] as const;
 export type MediaGenerationUpstreamErrorCode = typeof mediaGenerationUpstreamErrorCodes[number];
@@ -114,8 +115,37 @@ export const mediaGenerationResolutions = [
 ] as const;
 export type MediaGenerationResolution = typeof mediaGenerationResolutions[number];
 export const superAgentErrorCodes = [
-  'ABORTED', 'INTERRUPTED', 'TIMEOUT', 'AUTH_ERROR', 'RATE_LIMITED', 'RUNTIME_UNAVAILABLE', 'TURN_FAILED',
+  'ABORTED', 'INTERRUPTED', 'TIMEOUT', 'AUTH_ERROR', 'RATE_LIMITED', 'RUNTIME_UNAVAILABLE',
+  'SPAWN_FAILED', 'PROCESS_EXITED', 'NETWORK_ERROR', 'MODEL_ERROR', 'PROTOCOL_ERROR',
+  'TURN_FAILED',
 ] as const;
+export type SuperAgentErrorCode = typeof superAgentErrorCodes[number];
+export const superAgentFailedStages = [
+  'resolve', 'spawn', 'initialize', 'session', 'turn', 'finalize',
+] as const;
+export type SuperAgentFailedStage = typeof superAgentFailedStages[number];
+
+export const superAgentErrorDomains = [
+  'client', 'user_env', 'external_upstream', 'user_cancelled', 'unknown',
+] as const;
+export type SuperAgentErrorDomain = typeof superAgentErrorDomains[number];
+
+export const superAgentErrorDetails = [
+  'user_aborted',
+  'process_interrupted',
+  'turn_timeout',
+  'auth_rejected',
+  'rate_limited',
+  'upstream_overloaded',
+  'upstream_proxy_error',
+  'network_transport',
+  'local_env_broken',
+  'cli_launch_failed',
+  'thread_lock_conflict',
+  'runtime_unavailable',
+  'unknown',
+] as const;
+export type SuperAgentErrorDetail = typeof superAgentErrorDetails[number];
 
 // Mirror of `defaultCapabilities.map(c => c.id)` in `shared/capability-registry.ts` (kept local for Studio/WebMCP bundle isolation; pinned by tests).
 export const approvedCapabilityIds = [
@@ -220,6 +250,17 @@ export function extractUpstreamErrorCode(error: unknown): MediaGenerationUpstrea
   const record = error as { upstreamCode?: unknown };
   // Only read explicit upstreamCode attached by gateway/account error parsers; never read Node/undici errno strings.
   return normalizeUpstreamErrorCode(record.upstreamCode);
+}
+
+function extractInvalidReason(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const direct = (error as { invalidReason?: unknown }).invalidReason;
+  if (typeof direct === 'string') return direct;
+  const wrapped = (error as { cause?: unknown }).cause;
+  if (wrapped && typeof wrapped === 'object' && typeof (wrapped as { invalidReason?: unknown }).invalidReason === 'string') {
+    return (wrapped as { invalidReason: string }).invalidReason;
+  }
+  return undefined;
 }
 
 export const toolDimensions = {
@@ -489,8 +530,10 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
     upstreamCode === 'upstream_provider_forbidden'
     || upstreamCode === 'audio_upstream_unavailable'
     || upstreamCode === 'audio_metering_unavailable'
+    || extractInvalidReason(error) === 'model_unavailable'
   ) return 'PROVIDER_UNAVAILABLE';
-  if (upstreamCode === 'unauthorized' || status === 401) return 'AUTH_REJECTED';
+  if (upstreamCode === 'unauthorized' || upstreamCode === 'codex_proxy_auth_required' || upstreamCode === 'codex_auth_required' || status === 401) return 'AUTH_REJECTED';
+  if (upstreamCode === 'codex_invalid_output') return 'INVALID_MEDIA';
   if (upstreamCode === 'invalid_request' || upstreamCode === 'asset_too_large' || upstreamCode === 'unsupported_media_type') return 'INVALID_REQUEST';
   const explicitSafetyRejection = isExplicitSafetyRejectionText(text);
   const allowLooseSafetyText = status === undefined && !isSafetyOutageText(lower)
@@ -527,7 +570,7 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   if (lower.includes('configuration changed') || lower.includes('origin changed') || lower.includes('account changed')) return 'CONFIG_CHANGED';
   if (lower.includes('no longer available') || lower.includes('unavailable')) return 'PROVIDER_UNAVAILABLE';
   if (lower.includes('worker stopped') || lower.includes('interrupted')) return 'WORKER_INTERRUPTED';
-  if (lower.includes('returned no media') || lower.includes('returned no images') || lower.includes('returned no generated image') || lower.includes('without media output')) return 'EMPTY_OUTPUT';
+  if (upstreamCode === 'codex_empty_output' || lower.includes('returned no media') || lower.includes('returned no images') || lower.includes('returned no generated image') || lower.includes('without media output')) return 'EMPTY_OUTPUT';
   if (lower.includes('unsupported media') || lower.includes('could not be decoded') || lower.includes('did not return valid')) return 'INVALID_MEDIA';
   if (lower.includes('download')) return 'DOWNLOAD_FAILED';
   if (causeKind === 'network' || lower.includes('fetch failed') || isTerminatedTransportText(lower) || lower.includes('premature close') || lower.includes('other side closed') || lower.includes('econnreset') || lower.includes('enotfound') || lower.includes('econnrefused') || lower.includes('socket hang up') || lower.includes('public dns') || lower.includes('check your connection')) return 'NETWORK_ERROR';
@@ -560,16 +603,137 @@ export function mediaGenerationErrorCategory(
   return 'upstream_error';
 }
 
-export function superAgentError(error: unknown, cancelled = false): typeof superAgentErrorCodes[number] {
+export type SuperAgentErrorAttribution = {
+  error_code: SuperAgentErrorCode;
+  error_domain: SuperAgentErrorDomain;
+  error_detail: SuperAgentErrorDetail;
+};
+
+export function superAgentError(error: unknown, cancelled = false): SuperAgentErrorCode {
   if (cancelled) return 'ABORTED';
+  const rawCode = error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code.toUpperCase()
+    : '';
   const text = (error instanceof Error ? error.message : typeof error === 'string' ? error : '').toLowerCase();
-  if (text.includes('abort') || text.includes('cancel')) return 'ABORTED';
+  if (text.includes('abort') || text.includes('cancel') || text.includes('conversation stopped')) return 'ABORTED';
   if (text.includes('restart') || text.includes('interrupted')) return 'INTERRUPTED';
-  if (text.includes('timeout') || text.includes('timed out')) return 'TIMEOUT';
-  if (text.includes('401') || text.includes('403') || text.includes('auth') || text.includes('login') || text.includes('credential') || text.includes('api key')) return 'AUTH_ERROR';
-  if (text.includes('429') || text.includes('rate limit') || text.includes('quota')) return 'RATE_LIMITED';
-  if (text.includes('bridge') || text.includes('offline') || text.includes('unavailable') || text.includes('not installed') || text.includes('not found')) return 'RUNTIME_UNAVAILABLE';
+  if (text.includes('timeout') || text.includes('timed out') || rawCode === 'ETIMEDOUT') return 'TIMEOUT';
+  if (/\b401\b/.test(text) || /\b403\b/.test(text) || text.includes('auth') || text.includes('login') || text.includes('sign in to') || text.includes('please sign in') || text.includes('credential') || text.includes('api key') || text.includes('unauthorized') || text.includes('expired token')) return 'AUTH_ERROR';
+  if (/\b429\b/.test(text) || text.includes('rate limit') || text.includes('too many requests') || text.includes('quota') || text.includes('high demand')) return 'RATE_LIMITED';
+  if (
+    rawCode === 'EINVAL' || rawCode === 'EACCES' || rawCode === 'EPERM' || rawCode === 'ENOEXEC'
+    || text.includes('spawn einval') || text.includes('spawn eacces') || text.includes('spawn enoent')
+    || text.includes('unsupported cli shim') || text.includes('not a standard npm/pnpm wrapper')
+    || text.includes('could not start agent process')
+  ) return 'SPAWN_FAILED';
+  if (
+    rawCode === 'ENOENT'
+    || text.includes('bwrap:') || text.includes('bad interpreter')
+    || text.includes('bridge') || text.includes('offline') || text.includes('unavailable')
+    || text.includes('not installed') || text.includes('not found') || text.includes('no longer installed')
+    || text.startsWith('install ')
+  ) return 'RUNTIME_UNAVAILABLE';
+  if (
+    rawCode === 'ECONNRESET' || rawCode === 'ECONNREFUSED' || rawCode === 'ENOTFOUND' || rawCode === 'EAI_AGAIN'
+    || text.includes('econnreset') || text.includes('econnrefused') || text.includes('enotfound')
+    || text.includes('fetch failed') || text.includes('socket hang up') || text.includes('network')
+    || text.includes('proxy') || text.includes('tls') || text.includes('ssl')
+    || /\b502\b/.test(text) || /\b503\b/.test(text) || /\b504\b/.test(text)
+  ) return 'NETWORK_ERROR';
+  if (
+    text.includes('invalid model') || text.includes('unsupported model') || text.includes('rejected the selected model')
+    || text.includes('context length') || text.includes('context_length') || text.includes('max_tokens')
+    || text.includes('turn limit') || text.includes('overloaded') || text.includes('invalid_request_error')
+  ) return 'MODEL_ERROR';
+  if (
+    text.includes('invalid agent protocol') || text.includes('did not return a sessionid')
+    || text.includes('json-rpc') || text.includes('parse error') || text.includes('stream output exceeded limit')
+  ) return 'PROTOCOL_ERROR';
+  if (
+    text.includes('exited with') || text.includes('exited (') || text.includes('exited unexpectedly')
+    || text.includes('terminated unexpectedly') || text.includes('agent connection closed')
+  ) return 'PROCESS_EXITED';
   return 'TURN_FAILED';
+}
+
+export function superAgentErrorAttribution(error: unknown, cancelled = false): SuperAgentErrorAttribution {
+  const error_code = superAgentError(error, cancelled);
+  if (cancelled) {
+    return { error_code, error_domain: 'user_cancelled', error_detail: 'user_aborted' };
+  }
+  const rawCode = error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code.toUpperCase()
+    : '';
+  const text = (error instanceof Error ? error.message : typeof error === 'string' ? error : '').toLowerCase();
+  if (text.includes('agent conversation stopped')) {
+    return { error_code, error_domain: 'user_cancelled', error_detail: 'user_aborted' };
+  }
+  if (error_code === 'ABORTED') {
+    // Non-user cancellation (e.g. agent returned stopReason=cancelled) stays Fail-Closed in unknown domain.
+    return { error_code, error_domain: 'unknown', error_detail: 'unknown' };
+  }
+  if (error_code === 'INTERRUPTED') {
+    return { error_code, error_domain: 'client', error_detail: 'process_interrupted' };
+  }
+  if (error_code === 'TIMEOUT') {
+    return { error_code, error_domain: 'client', error_detail: 'turn_timeout' };
+  }
+  if (error_code === 'AUTH_ERROR') {
+    return { error_code, error_domain: 'user_env', error_detail: 'auth_rejected' };
+  }
+  if (text.includes('high demand') || text.includes('overloaded')) {
+    return { error_code, error_domain: 'external_upstream', error_detail: 'upstream_overloaded' };
+  }
+  if (error_code === 'RATE_LIMITED') {
+    return { error_code, error_domain: 'external_upstream', error_detail: 'rate_limited' };
+  }
+  if (text.includes('already has an active writer')) {
+    return { error_code, error_domain: 'client', error_detail: 'thread_lock_conflict' };
+  }
+  if (
+    rawCode === 'EINVAL'
+    || text.includes('spawn einval')
+    || text.includes('unsupported cli shim')
+    || text.includes('not a standard npm/pnpm wrapper')
+  ) {
+    return { error_code, error_domain: 'client', error_detail: 'cli_launch_failed' };
+  }
+  if (
+    rawCode === 'ENOENT' || rawCode === 'EACCES'
+    || text.includes('bwrap:')
+    || text.includes('bad interpreter')
+    || text.includes('spawn enoent')
+    || text.includes('spawn eacces')
+    || text.includes('command not found')
+  ) {
+    return { error_code, error_domain: 'user_env', error_detail: 'local_env_broken' };
+  }
+  if (
+    text.includes('502 bad gateway')
+    || text.includes('503 service unavailable')
+    || text.includes('504 gateway')
+    || text.includes('local proxy failed')
+    || (text.includes('proxy') && (/\b502\b/.test(text) || /\b503\b/.test(text) || /\b504\b/.test(text) || text.includes('failed') || text.includes('refused')))
+  ) {
+    return { error_code, error_domain: 'external_upstream', error_detail: 'upstream_proxy_error' };
+  }
+  if (
+    rawCode === 'ECONNRESET' || rawCode === 'ECONNREFUSED' || rawCode === 'ENOTFOUND' || rawCode === 'EAI_AGAIN'
+    || text.includes('econnreset')
+    || text.includes('econnrefused')
+    || text.includes('socket hang up')
+    || text.includes('enotfound')
+  ) {
+    return { error_code, error_domain: 'external_upstream', error_detail: 'network_transport' };
+  }
+  if (text.includes('not installed') || text.includes('no longer installed')) {
+    return { error_code, error_domain: 'user_env', error_detail: 'runtime_unavailable' };
+  }
+  if (error_code === 'RUNTIME_UNAVAILABLE') {
+    // Generic bridge/unavailable/not-found messages (e.g. session/thread not found) remain Fail-Closed in unknown domain.
+    return { error_code, error_domain: 'unknown', error_detail: 'runtime_unavailable' };
+  }
+  return { error_code, error_domain: 'unknown', error_detail: 'unknown' };
 }
 
 export const validationRules = ['missing', 'invalid_type', 'invalid_enum', 'invalid_format', 'out_of_range', 'unknown_field', 'invalid_combination'] as const;
@@ -630,10 +794,21 @@ const invalidFields = [
   'scenario.changes.pinned', 'scenario.stepId', 'scenario.status', 'scenario.draft', 'scenario.bindings',
   'scenario.activeIterationId', 'scenario.iterationNote', 'scenario.iterationNote.iterationId',
   'scenario.iterationNote.note', 'scenario.items', 'scenario.items[]', 'scenario.items[].ref',
+  'scenario.items[].ref.type', 'scenario.items[].ref.assetId', 'scenario.items[].ref.versionId',
+  'scenario.items[].ref.projectId', 'scenario.items[].ref.revision', 'scenario.items[].ref.sessionId',
+  'scenario.items[].ref.stepId', 'scenario.items[].ref.iterationId',
   'scenario.items[].label', 'scenario.items[].tags', 'scenario.items[].tags[]', 'scenario.items[].stepId',
   'scenario.items[].source', 'scenario.poolItemId', 'scenario.iteration', 'scenario.iteration.source',
   'scenario.iteration.prompt', 'scenario.iteration.settings', 'scenario.iteration.inputs',
   'scenario.iteration.inputs[]', 'scenario.iteration.outputs', 'scenario.iteration.outputs[]',
+  'scenario.iteration.outputs[].type', 'scenario.iteration.outputs[].poolItemId',
+  'scenario.iteration.outputs[].values', 'scenario.iteration.outputs[].text',
+  'scenario.iteration.outputs[].posts', 'scenario.iteration.outputs[].posts[]',
+  'scenario.iteration.outputs[].posts[].id', 'scenario.iteration.outputs[].posts[].platform',
+  'scenario.iteration.outputs[].posts[].title', 'scenario.iteration.outputs[].posts[].text',
+  'scenario.iteration.outputs[].posts[].hashtags', 'scenario.iteration.outputs[].posts[].hashtags[]',
+  'scenario.iteration.outputs[].posts[].mediaPoolItemIds', 'scenario.iteration.outputs[].posts[].mediaPoolItemIds[]',
+  'scenario.iteration.outputs[].posts[].link', 'scenario.iteration.outputs[].posts[].aspect',
   'scenario.iteration.note', 'scenario.iterationId', 'scenario.modality', 'scenario.model', 'scenario.mode',
   'scenario.prompt', 'scenario.parameters', 'scenario.referencePoolItemIds', 'scenario.referencePoolItemIds[]',
   'scenario.scene', 'scenario.templateId', 'scenario.designProjectId', 'scenario.expectedDesignRevision',
@@ -653,6 +828,7 @@ const invalidFields = [
   'scripts[][].intervalMs', 'scripts[][].action',
   'scripts[][].fromTick', 'scripts[][].toTick',
   'players', 'maxTicks', 'appid', 'step', 'version', 'desc', 'confirmMissing', 'present',
+  'skillId',
 ] as const;
 export const toolErrorCodes = [
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
@@ -663,7 +839,7 @@ export const toolErrorCodes = [
   'COMMENT_TARGET_NOT_FOUND', 'COMMENT_NOT_FOUND', 'COMMENT_CONFLICT', 'COMMENT_LIMIT', 'NOT_FOUND', 'UNSUPPORTED',
   'INVALID_ARGUMENT', 'VERSION_CONFLICT', 'PROJECT_NOT_BOUND', 'PROJECT_NOT_FOUND', 'PROJECT_SESSION_MISMATCH',
   'REQUEST_ID_CONFLICT', 'REQUEST_STATE_UNKNOWN', 'MCP_TOOL_NOT_EXPOSED', 'EXPORT_BUSY', 'EXPORT_NOT_FOUND',
-  'EXPORT_NOT_COMPLETED', 'TEMPLATE_NOT_FOUND', 'TEMPLATE_NOT_EDITABLE', 'SOURCE_BATCH_TOO_LARGE',
+  'EXPORT_NOT_COMPLETED', 'TEMPLATE_NOT_FOUND', 'TEMPLATE_NOT_EDITABLE', 'SKILL_NOT_FOUND', 'SOURCE_BATCH_TOO_LARGE',
   'INVALID_FILE_TYPE_OR_RESERVED_PATH', 'PROJECT_VALIDATION_FAILED', 'VERSION_NOT_FOUND',
   'WORK_CLOSED', 'WORK_NOT_FOUND', 'WORK_VERSION_MISMATCH', 'WORK_GENERATION_UNTRACKED', 'GENERATION_CONTENT_UNCHANGED',
   'GENERATION_ARTIFACT_INVALID', 'VERSION_NOT_RESTORABLE', 'REVIEW_VERSION_MISMATCH', 'REVIEW_OBJECT_MISMATCH',

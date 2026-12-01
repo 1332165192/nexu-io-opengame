@@ -53,6 +53,7 @@ export interface GameFeedFramePoolProps {
   onNext?: () => void;
   onActiveBackgroundLoadingChange?: (loading: boolean) => void;
   onActiveLoadedChange?: (loaded: boolean) => void;
+  onActivePlayOutcome?: (game: GameCard, outcome: 'success' | 'failure', attemptKey: string) => void;
 }
 
 type WarmSlotRole = 'active' | 'next' | 'next2' | 'prev';
@@ -221,6 +222,7 @@ interface GameFeedWarmSlotProps {
   onActiveFrameLoad?: () => void;
   onReadyChange?: (gameId: string, ready: boolean) => void;
   onLoadedChange?: (gameId: string, loaded: boolean) => void;
+  onPlayOutcome?: (game: GameCard, outcome: 'success' | 'failure', attemptKey: string) => void;
   onDownloadBusyChange?: (gameId: string, busy: boolean) => void;
   onBackgroundLoadingChange?: (gameId: string, loading: boolean) => void;
   onNext?: () => void;
@@ -237,6 +239,7 @@ function GameFeedWarmSlot({
   onActiveFrameLoad,
   onReadyChange,
   onLoadedChange,
+  onPlayOutcome,
   onDownloadBusyChange,
   onBackgroundLoadingChange,
   onNext,
@@ -349,6 +352,15 @@ function GameFeedWarmSlot({
   useEffect(() => {
     onLoadedChange?.(game.id, frameLoaded);
   }, [frameLoaded, game.id, onLoadedChange]);
+
+  useEffect(() => {
+    if (!isActive) return;
+    if (frameLoaded) {
+      onPlayOutcome?.(game, 'success', attemptIdentity);
+    } else if (isFailed) {
+      onPlayOutcome?.(game, 'failure', attemptIdentity);
+    }
+  }, [attemptIdentity, frameLoaded, game, isActive, isFailed, onPlayOutcome]);
 
   useEffect(() => {
     onDownloadBusyChange?.(game.id, isDownloadingBundle);
@@ -745,6 +757,7 @@ export function GameFeedFramePool({
   onNext,
   onActiveBackgroundLoadingChange,
   onActiveLoadedChange,
+  onActivePlayOutcome,
 }: GameFeedFramePoolProps) {
   const [readyById, setReadyById] = useState<Record<string, boolean>>({});
   const [loadedById, setLoadedById] = useState<Record<string, boolean>>({});
@@ -903,6 +916,7 @@ export function GameFeedFramePool({
           onActiveFrameLoad={slot.role === 'active' ? onActiveFrameLoad : undefined}
           onReadyChange={handleReadyChange}
           onLoadedChange={handleLoadedChange}
+          onPlayOutcome={slot.role === 'active' ? onActivePlayOutcome : undefined}
           onDownloadBusyChange={handleDownloadBusyChange}
           onBackgroundLoadingChange={handleBackgroundLoadingChange}
           onNext={slot.role === 'active' ? onNext : undefined}
