@@ -966,14 +966,20 @@ export function AppSidebar({
               variant="plain"
               type="button"
               className="om-app-sidebar-item"
-              data-active={assetsOpen || undefined}
-              aria-current={assetsOpen ? 'page' : undefined}
-              onPointerEnter={() => prefetchStudioTarget('assets')}
-              onFocus={() => prefetchStudioTarget('assets')}
+              data-active={assetsOpen || settings === 'brand-kit' || undefined}
+              aria-current={assetsOpen || settings === 'brand-kit' ? 'page' : undefined}
+              onPointerEnter={() => {
+                prefetchStudioTarget('assets');
+                preloadWorkspacePage('brandKit');
+              }}
+              onFocus={() => {
+                prefetchStudioTarget('assets');
+                preloadWorkspacePage('brandKit');
+              }}
               onClick={() => navigateAndClose(openAssets)}
             >
               <span className="om-app-sidebar-item-icon" aria-hidden="true">
-                <RemixIcon name={assetsOpen ? 'folder-open-fill' : 'folder-open-line'} size={16} />
+                <RemixIcon name={assetsOpen || settings === 'brand-kit' ? 'folder-open-fill' : 'folder-open-line'} size={16} />
               </span>
               <span className="om-app-sidebar-item-label">{t('Library')}</span>
             </Button>

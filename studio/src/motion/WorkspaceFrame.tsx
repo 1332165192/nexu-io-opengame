@@ -639,6 +639,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   }, [navigatePage]);
 
   const collapsedPageTitle = (() => {
+    if (navSettings === 'brand-kit') return t('Library');
     if (navSettings) return t('Settings');
     if (navPage.assets && !navSettings && !navTemplatesPage) return t('Library');
     if (navCurrentPage === 'explore') return t('Explore');
