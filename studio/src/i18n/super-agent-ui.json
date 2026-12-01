@@ -1251,7 +1251,15 @@
     "Mobile {percent}%": "移动端 {percent}%",
     "Could not refresh play stats. Showing last known data.": "刷新游玩数据失败，当前显示的是上次缓存数据。",
     "Refresh status": "刷新状态",
-    "Share your link to invite players — live plays and session time will show up here.": "快去分享让大家来玩，玩家人数与时长会实时显示在这里。"
+    "Share your link to invite players — live plays and session time will show up here.": "快去分享让大家来玩，玩家人数与时长会实时显示在这里。",
+    "{agent} is not signed in": "{agent} 未登录",
+    "This turn stopped because {agent} on this computer is not signed in or its sign-in expired. Sign in and retry, or switch to another Agent that is ready.": "这一轮停了：本机的 {agent} 没有登录，或登录已过期。登录后重试，或换一个已就绪的 Agent。",
+    "Run in a terminal:": "在终端运行：",
+    "Sign in to {agent}": "登录 {agent}",
+    "Use {agent} instead": "改用 {agent}",
+    "This turn reached the {minutes}-minute limit": "这一轮已达到 {minutes} 分钟上限",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": "已做的内容都已保存（改动了 {count} 个文件）。点「继续」会在同一会话里接着做，不会从头开始。",
+    "Work so far is saved. Continue picks up in the same session instead of starting over.": "已做的内容都已保存。点「继续」会在同一会话里接着做，不会从头开始。"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2505,7 +2513,15 @@
     "Mobile {percent}%": "モバイル {percent}%",
     "Could not refresh play stats. Showing last known data.": "プレイ統計を更新できませんでした。前回取得したデータを表示しています。",
     "Refresh status": "ステータスを更新",
-    "Share your link to invite players — live plays and session time will show up here.": "リンクをシェアしてプレイヤーを招待しよう。プレイ回数とプレイ時間がここにリアルタイム表示されます。"
+    "Share your link to invite players — live plays and session time will show up here.": "リンクをシェアしてプレイヤーを招待しよう。プレイ回数とプレイ時間がここにリアルタイム表示されます。",
+    "{agent} is not signed in": "{agent} にサインインしていません",
+    "This turn stopped because {agent} on this computer is not signed in or its sign-in expired. Sign in and retry, or switch to another Agent that is ready.": "このコンピューターの {agent} がサインインしていないか、サインインの有効期限が切れたため、このターンは停止しました。サインインして再試行するか、準備済みの別の Agent に切り替えてください。",
+    "Run in a terminal:": "ターミナルで実行：",
+    "Sign in to {agent}": "{agent} にサインイン",
+    "Use {agent} instead": "{agent} を使う",
+    "This turn reached the {minutes}-minute limit": "このターンは {minutes} 分の上限に達しました",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": "ここまでの作業は保存されています（{count} 個のファイルを変更）。「続行」を押すと、最初からではなく同じセッションで続きから再開します。",
+    "Work so far is saved. Continue picks up in the same session instead of starting over.": "ここまでの作業は保存されています。「続行」を押すと、最初からではなく同じセッションで続きから再開します。"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3759,7 +3775,15 @@
     "Mobile {percent}%": "모바일 {percent}%",
     "Could not refresh play stats. Showing last known data.": "플레이 통계를 새로고침하지 못했습니다. 마지막으로 확인된 데이터를 표시합니다.",
     "Refresh status": "상태 새로고침",
-    "Share your link to invite players — live plays and session time will show up here.": "링크를 공유해 플레이어를 초대해 보세요. 실시간 플레이 횟수와 시간이 여기에 표시됩니다."
+    "Share your link to invite players — live plays and session time will show up here.": "링크를 공유해 플레이어를 초대해 보세요. 실시간 플레이 횟수와 시간이 여기에 표시됩니다.",
+    "{agent} is not signed in": "{agent}에 로그인되어 있지 않습니다",
+    "This turn stopped because {agent} on this computer is not signed in or its sign-in expired. Sign in and retry, or switch to another Agent that is ready.": "이 컴퓨터의 {agent}에 로그인되어 있지 않거나 로그인이 만료되어 이번 턴이 중단되었습니다. 로그인 후 다시 시도하거나 준비된 다른 Agent로 전환하세요.",
+    "Run in a terminal:": "터미널에서 실행:",
+    "Sign in to {agent}": "{agent} 로그인",
+    "Use {agent} instead": "{agent} 사용",
+    "This turn reached the {minutes}-minute limit": "이번 턴이 {minutes}분 제한에 도달했습니다",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": "지금까지의 작업은 저장되었습니다({count}개 파일 변경). 계속을 누르면 처음부터가 아니라 같은 세션에서 이어서 진행합니다.",
+    "Work so far is saved. Continue picks up in the same session instead of starting over.": "지금까지의 작업은 저장되었습니다. 계속을 누르면 처음부터가 아니라 같은 세션에서 이어서 진행합니다."
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -5016,7 +5040,18 @@
     "Mobile {percent}%": "Mobil {percent}%",
     "Could not refresh play stats. Showing last known data.": "Spielstatistiken konnten nicht aktualisiert werden. Es werden die zuletzt bekannten Daten angezeigt.",
     "Refresh status": "Status aktualisieren",
-    "Share your link to invite players — live plays and session time will show up here.": "Teile deinen Link und lade Spieler ein — Live-Spiele und Spielzeit erscheinen hier."
+    "Share your link to invite players — live plays and session time will show up here.": "Teile deinen Link und lade Spieler ein — Live-Spiele und Spielzeit erscheinen hier.",
+    "{agent} is not signed in": "{agent} ist nicht angemeldet",
+    "This turn stopped because {agent} on this computer is not signed in or its sign-in expired. Sign in and retry, or switch to another Agent that is ready.": "Dieser Durchlauf wurde gestoppt, weil {agent} auf diesem Computer nicht angemeldet ist oder die Anmeldung abgelaufen ist. Melde dich an und versuche es erneut, oder wechsle zu einem anderen einsatzbereiten Agent.",
+    "Run in a terminal:": "Im Terminal ausführen:",
+    "Sign in to {agent}": "Bei {agent} anmelden",
+    "Use {agent} instead": "Stattdessen {agent} verwenden",
+    "This turn reached the {minutes}-minute limit": "Dieser Durchlauf hat das Limit von {minutes} Minuten erreicht",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": {
+      "one": "Der bisherige Stand ist gespeichert ({count} Datei geändert). Weiter setzt in derselben Sitzung fort, statt neu zu beginnen.",
+      "other": "Der bisherige Stand ist gespeichert ({count} Dateien geändert). Weiter setzt in derselben Sitzung fort, statt neu zu beginnen."
+    },
+    "Work so far is saved. Continue picks up in the same session instead of starting over.": "Der bisherige Stand ist gespeichert. Weiter setzt in derselben Sitzung fort, statt neu zu beginnen."
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -6273,7 +6308,18 @@
     "Mobile {percent}%": "Mobile {percent} %",
     "Could not refresh play stats. Showing last known data.": "Impossible d’actualiser les statistiques. Affichage des dernières données connues.",
     "Refresh status": "Actualiser le statut",
-    "Share your link to invite players — live plays and session time will show up here.": "Partagez votre lien pour inviter des joueurs — les parties et la durée s’afficheront ici en direct."
+    "Share your link to invite players — live plays and session time will show up here.": "Partagez votre lien pour inviter des joueurs — les parties et la durée s’afficheront ici en direct.",
+    "{agent} is not signed in": "{agent} n’est pas connecté",
+    "This turn stopped because {agent} on this computer is not signed in or its sign-in expired. Sign in and retry, or switch to another Agent that is ready.": "Ce tour s’est arrêté car {agent} n’est pas connecté sur cet ordinateur ou sa connexion a expiré. Connectez-vous puis réessayez, ou passez à un autre Agent prêt.",
+    "Run in a terminal:": "Exécutez dans un terminal :",
+    "Sign in to {agent}": "Se connecter à {agent}",
+    "Use {agent} instead": "Utiliser {agent} à la place",
+    "This turn reached the {minutes}-minute limit": "Ce tour a atteint la limite de {minutes} minutes",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": {
+      "one": "Le travail effectué est enregistré ({count} fichier modifié). Continuer reprend dans la même session au lieu de tout recommencer.",
+      "other": "Le travail effectué est enregistré ({count} fichiers modifiés). Continuer reprend dans la même session au lieu de tout recommencer."
+    },
+    "Work so far is saved. Continue picks up in the same session instead of starting over.": "Le travail effectué est enregistré. Continuer reprend dans la même session au lieu de tout recommencer."
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7532,7 +7578,15 @@
     "Mobile {percent}%": "Мобильные {percent}%",
     "Could not refresh play stats. Showing last known data.": "Не удалось обновить статистику. Показаны последние сохранённые данные.",
     "Refresh status": "Обновить статус",
-    "Share your link to invite players — live plays and session time will show up here.": "Поделитесь ссылкой, чтобы пригласить игроков — запуски и время игры появятся здесь."
+    "Share your link to invite players — live plays and session time will show up here.": "Поделитесь ссылкой, чтобы пригласить игроков — запуски и время игры появятся здесь.",
+    "{agent} is not signed in": "{agent}: вход не выполнен",
+    "This turn stopped because {agent} on this computer is not signed in or its sign-in expired. Sign in and retry, or switch to another Agent that is ready.": "Этот ход остановлен: в {agent} на этом компьютере не выполнен вход или срок входа истёк. Войдите и повторите попытку или переключитесь на другой готовый Agent.",
+    "Run in a terminal:": "Выполните в терминале:",
+    "Sign in to {agent}": "Войти в {agent}",
+    "Use {agent} instead": "Использовать {agent}",
+    "This turn reached the {minutes}-minute limit": "Этот ход достиг лимита в {minutes} мин",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": "Уже сделанное сохранено (изменено файлов: {count}). «Продолжить» продолжит в том же сеансе, а не начнёт заново.",
+    "Work so far is saved. Continue picks up in the same session instead of starting over.": "Уже сделанное сохранено. «Продолжить» продолжит в том же сеансе, а не начнёт заново."
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8789,7 +8843,18 @@
     "Mobile {percent}%": "Móvil {percent}%",
     "Could not refresh play stats. Showing last known data.": "No se pudieron actualizar las estadísticas. Mostrando los últimos datos conocidos.",
     "Refresh status": "Actualizar estado",
-    "Share your link to invite players — live plays and session time will show up here.": "Comparte tu enlace para invitar jugadores: las partidas y el tiempo de juego aparecerán aquí."
+    "Share your link to invite players — live plays and session time will show up here.": "Comparte tu enlace para invitar jugadores: las partidas y el tiempo de juego aparecerán aquí.",
+    "{agent} is not signed in": "{agent} no ha iniciado sesión",
+    "This turn stopped because {agent} on this computer is not signed in or its sign-in expired. Sign in and retry, or switch to another Agent that is ready.": "Este turno se detuvo porque {agent} no ha iniciado sesión en este equipo o la sesión caducó. Inicia sesión y reintenta, o cambia a otro Agent que esté listo.",
+    "Run in a terminal:": "Ejecuta en una terminal:",
+    "Sign in to {agent}": "Iniciar sesión en {agent}",
+    "Use {agent} instead": "Usar {agent} en su lugar",
+    "This turn reached the {minutes}-minute limit": "Este turno alcanzó el límite de {minutes} minutos",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": {
+      "one": "Lo hecho hasta ahora está guardado ({count} archivo modificado). Continuar retoma en la misma sesión en lugar de empezar de cero.",
+      "other": "Lo hecho hasta ahora está guardado ({count} archivos modificados). Continuar retoma en la misma sesión en lugar de empezar de cero."
+    },
+    "Work so far is saved. Continue picks up in the same session instead of starting over.": "Lo hecho hasta ahora está guardado. Continuar retoma en la misma sesión en lugar de empezar de cero."
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -10046,7 +10111,18 @@
     "Mobile {percent}%": "Celular {percent}%",
     "Could not refresh play stats. Showing last known data.": "Não foi possível atualizar as estatísticas. Exibindo os últimos dados conhecidos.",
     "Refresh status": "Atualizar status",
-    "Share your link to invite players — live plays and session time will show up here.": "Compartilhe seu link para convidar jogadores — partidas e tempo de jogo aparecerão aqui ao vivo."
+    "Share your link to invite players — live plays and session time will show up here.": "Compartilhe seu link para convidar jogadores — partidas e tempo de jogo aparecerão aqui ao vivo.",
+    "{agent} is not signed in": "{agent} não está conectado",
+    "This turn stopped because {agent} on this computer is not signed in or its sign-in expired. Sign in and retry, or switch to another Agent that is ready.": "Este turno parou porque o {agent} neste computador não está conectado ou o login expirou. Entre e tente de novo, ou troque para outro Agent pronto.",
+    "Run in a terminal:": "Execute em um terminal:",
+    "Sign in to {agent}": "Entrar no {agent}",
+    "Use {agent} instead": "Usar {agent}",
+    "This turn reached the {minutes}-minute limit": "Este turno atingiu o limite de {minutes} minutos",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": {
+      "one": "O que foi feito está salvo ({count} arquivo alterado). Continuar retoma na mesma sessão em vez de começar do zero.",
+      "other": "O que foi feito está salvo ({count} arquivos alterados). Continuar retoma na mesma sessão em vez de começar do zero."
+    },
+    "Work so far is saved. Continue picks up in the same session instead of starting over.": "O que foi feito está salvo. Continuar retoma na mesma sessão em vez de começar do zero."
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -11303,7 +11379,18 @@
     "Mobile {percent}%": "Mobile {percent}%",
     "Could not refresh play stats. Showing last known data.": "Impossibile aggiornare le statistiche. Visualizzazione degli ultimi dati noti.",
     "Refresh status": "Aggiorna stato",
-    "Share your link to invite players — live plays and session time will show up here.": "Condividi il link per invitare giocatori: partite e durata appariranno qui in tempo reale."
+    "Share your link to invite players — live plays and session time will show up here.": "Condividi il link per invitare giocatori: partite e durata appariranno qui in tempo reale.",
+    "{agent} is not signed in": "{agent} non ha effettuato l’accesso",
+    "This turn stopped because {agent} on this computer is not signed in or its sign-in expired. Sign in and retry, or switch to another Agent that is ready.": "Questo turno si è fermato perché {agent} su questo computer non ha effettuato l’accesso o l’accesso è scaduto. Accedi e riprova, oppure passa a un altro Agent pronto.",
+    "Run in a terminal:": "Esegui in un terminale:",
+    "Sign in to {agent}": "Accedi a {agent}",
+    "Use {agent} instead": "Usa {agent}",
+    "This turn reached the {minutes}-minute limit": "Questo turno ha raggiunto il limite di {minutes} minuti",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": {
+      "one": "Il lavoro svolto è salvato ({count} file modificato). Continua riprende nella stessa sessione invece di ricominciare.",
+      "other": "Il lavoro svolto è salvato ({count} file modificati). Continua riprende nella stessa sessione invece di ricominciare."
+    },
+    "Work so far is saved. Continue picks up in the same session instead of starting over.": "Il lavoro svolto è salvato. Continua riprende nella stessa sessione invece di ricominciare."
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -12557,6 +12644,14 @@
     "Mobile {percent}%": "Mobil %{percent}",
     "Could not refresh play stats. Showing last known data.": "Oyun istatistikleri yenilenemedi. Son bilinen veriler gösteriliyor.",
     "Refresh status": "Durumu yenile",
-    "Share your link to invite players — live plays and session time will show up here.": "Oyuncuları davet etmek için bağlantını paylaş — canlı oyun sayısı ve süre burada görünecek."
+    "Share your link to invite players — live plays and session time will show up here.": "Oyuncuları davet etmek için bağlantını paylaş — canlı oyun sayısı ve süre burada görünecek.",
+    "{agent} is not signed in": "{agent} oturumu açık değil",
+    "This turn stopped because {agent} on this computer is not signed in or its sign-in expired. Sign in and retry, or switch to another Agent that is ready.": "Bu tur durdu çünkü bu bilgisayardaki {agent} oturum açmamış veya oturumun süresi dolmuş. Oturum açıp yeniden deneyin ya da hazır olan başka bir Agent'a geçin.",
+    "Run in a terminal:": "Terminalde çalıştırın:",
+    "Sign in to {agent}": "{agent} oturumunu aç",
+    "Use {agent} instead": "Bunun yerine {agent} kullan",
+    "This turn reached the {minutes}-minute limit": "Bu tur {minutes} dakikalık sınıra ulaştı",
+    "Work so far is saved ({count} files changed). Continue picks up in the same session instead of starting over.": "Şu ana kadarki çalışma kaydedildi ({count} dosya değişti). Devam, baştan başlamak yerine aynı oturumda kaldığı yerden sürer.",
+    "Work so far is saved. Continue picks up in the same session instead of starting over.": "Şu ana kadarki çalışma kaydedildi. Devam, baştan başlamak yerine aynı oturumda kaldığı yerden sürer."
   }
 }

@@ -23,6 +23,7 @@ import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
 import { FableCollectionSpotlight } from '../motion/FableShowcasePrimitives';
 import { FABLE_5_2_HUB_ID } from '../motion/model-hubs/fableCollection';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
+import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
 import {
   bundledGames,
@@ -102,6 +103,8 @@ export type CuratedReferenceImage = {
 export type PickPromptMeta = {
   optionsPatch?: Partial<ModeComposerOptions>;
   referenceImage?: CuratedReferenceImage | null;
+  autoSend?: boolean;
+  clearGameAttachments?: boolean;
 };
 
 export type SuperAgentModeSpec = {
@@ -1066,9 +1069,12 @@ export function ModeResourceShowcase({
   const [designProjects, setDesignProjects] = useState<SuperAgentResourceAttachment[] | null>(null);
   const [designSkills, setDesignSkills] = useState<SuperAgentResourceAttachment[] | null>(null);
   const [gameCatalog, setGameCatalog] = useState<GameCard[]>(() => [...communityGames, ...bundledGames]);
+  // External H5 single games stay isolated from Explore's template grid and only feed the dedicated leaderboard column.
+  const externalPlayableGames = useExternalPlayableGames(mode.id === 'game');
   const [loadingKind, setLoadingKind] = useState<string | null>(null);
   // Template tile whose "Remix" click is still creating the copy.
   const [remixingGameId, setRemixingGameId] = useState<string | null>(null);
+  const remixingRef = useRef(false);
 
   useEffect(() => {
     if (!latestRemixedGame) return;
@@ -1718,7 +1724,7 @@ export function ModeResourceShowcase({
 
   const selectedKeys = useMemo(() => new Set(attachments.map(resourceKey)), [attachments]);
   const selectGameForAgent = (game: GameCard) => {
-    if (game.multiplayer) return;
+    if (game.multiplayer || isExternalEmbedRemixBlocked(game.id)) return;
     const title = localizedGameTitle(game, locale);
     if (game.source === 'mine') {
       const att = toGameResourceAttachment(game, title);
@@ -1749,7 +1755,8 @@ export function ModeResourceShowcase({
   // Remixing a template used to only queue it for the composer; the tile now copies it
   // into the user's own games right away, which is what makes this a workbench.
   const remixShowcaseGame = (game: GameCard) => {
-    if (!onRemixGame || remixingGameId) return;
+    if (!onRemixGame || remixingGameId || remixingRef.current) return;
+    remixingRef.current = true;
     reportGameClick('game_market', 'remix_game', game);
     setRemixingGameId(game.id);
     void Promise.resolve(onRemixGame(game))
@@ -1758,7 +1765,10 @@ export function ModeResourceShowcase({
           setGameCatalog(prev => [created, ...prev.filter(item => item.id !== created.id)]);
         }
       })
-      .finally(() => setRemixingGameId(null));
+      .finally(() => {
+        remixingRef.current = false;
+        setRemixingGameId(null);
+      });
   };
   const lastGameSearchKeyRef = useRef('');
   useEffect(() => {
@@ -1882,7 +1892,7 @@ export function ModeResourceShowcase({
                 icon={<RemixIcon name="share-forward-line" size={13} />}
               />
             )}
-            {!game.multiplayer && (
+            {!game.multiplayer && !isExternalEmbedRemixBlocked(game.id) && (
               <Button
                 variant="plain"
                 type="button"
@@ -2467,7 +2477,36 @@ export function ModeResourceShowcase({
         )}
 
         {mode.id === 'game' && activeFilter === 'leaderboard' ? (
-          <GameLeaderboards games={publishedGameTemplates} getTitle={game => localizedGameTitle(game, locale)} onOpen={game => playShowcaseGame(game, { fromLeaderboard: true })} />
+          <GameLeaderboards
+            games={publishedGameTemplates}
+            externalGames={externalPlayableGames}
+            getTitle={game => localizedGameTitle(game, locale)}
+            onOpen={game => playShowcaseGame(game, { fromLeaderboard: true })}
+            onRemix={game => {
+              if (isExternalEmbedRemixBlocked(game.id)) return;
+              // Start remix creation directly with the template attached and its prompt auto-sent,
+              // rather than opening the game player sidebar.
+              const title = localizedGameTitle(game, locale);
+              onPickPrompt(t('Make a game based on {title}.', { title }), {
+                optionsPatch: { gameTemplate: game },
+                autoSend: true,
+              });
+              onApplyTemplate();
+            }}
+            remixingGameId={remixingGameId}
+            onCreateFromTrend={(opportunity) => {
+              onPickPrompt(opportunity.prompt, {
+                optionsPatch: {
+                  gameGenre: opportunity.gameGenre,
+                  gameOrientation: opportunity.orientation,
+                  gameTemplate: null,
+                },
+                clearGameAttachments: true,
+                autoSend: true,
+              });
+              onApplyTemplate();
+            }}
+          />
         ) : visibleGames ? (
           visibleGames.length === 0 ? (
             committedGameQuery.trim() ? (

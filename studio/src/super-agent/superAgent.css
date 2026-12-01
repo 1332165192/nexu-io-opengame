@@ -11299,6 +11299,57 @@
   cursor: not-allowed;
 }
 
+.om-sa-recovery-card {
+  align-items: flex-start;
+}
+
+.om-sa-recovery-card .om-sa-error-copy {
+  gap: var(--motion-space-6);
+}
+
+.om-sa-recovery-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--motion-space-6);
+  font-size: var(--motion-text-xs);
+}
+
+.om-sa-recovery-command code {
+  padding: 2px var(--motion-space-6);
+  border-radius: var(--motion-radius-sm);
+  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
+  color: var(--motion-strong);
+  font-family: var(--motion-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  user-select: all;
+}
+
+.om-sa-recovery-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--motion-radius-sm);
+  background: transparent;
+  color: var(--motion-muted);
+  cursor: pointer;
+}
+
+.om-sa-recovery-copy:hover {
+  background: color-mix(in srgb, var(--motion-text) 9%, transparent);
+  color: var(--motion-strong);
+}
+
+.om-sa-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--motion-space-8);
+  margin-top: var(--motion-space-4);
+}
+
 .om-sa-approval-dock {
   width: 100%;
   max-width: 780px;

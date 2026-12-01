@@ -68,6 +68,7 @@ import {
   writeGameAudioPref,
   type GameAudioPref,
 } from '../motion/game/gameAudioPref';
+import { getExternalPlayableGameById, isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
 import { GameFeedStage } from '../motion/game/GameFeedStage';
 import { reportGameAction, reportGameClick, reportGameDetailShown } from '../motion/game/gameTracking';
 import { useAccountSummary } from '../motion/AccountSettings';
@@ -1662,7 +1663,7 @@ function GameProjectArtifactView({
         transitionDirection={gameFeed.transitionDirection}
         cycledNotice={gameFeed.cycledNotice}
         iframeRef={bridge.iframeRef}
-        canRemix={Boolean(canRemixFeed)}
+        canRemix={Boolean(canRemixFeed) && !isExternalEmbedRemixBlocked(resolvedFeedGame.id)}
         reloadKey={reloadKey}
         useWarmFramePool
         viewportOverride={feedViewportOverride}
@@ -2690,7 +2691,11 @@ export function ArtifactBrowserPane({
   const isMultiplayerGame = Boolean(activeArtifact?.kind === 'game-project' && (
     bundledMatch?.multiplayer || gameMeta?.multiplayer || isMultiplayerGameArtifact(activeArtifact)
   ));
-  const toolbarGameAction = isGameTrial && !isMultiplayerGame ? onUseGameInAgent : undefined;
+  const activeGameId = activeArtifact?.kind === 'game-project'
+    ? (activeArtifact.projectId || (activeArtifact.id.startsWith('game:') ? activeArtifact.id.slice('game:'.length) : activeArtifact.id))
+    : '';
+  const isPlayOnlyExternalGame = Boolean(activeGameId && isExternalEmbedRemixBlocked(activeGameId));
+  const toolbarGameAction = isGameTrial && !isMultiplayerGame && !isPlayOnlyExternalGame ? onUseGameInAgent : undefined;
 
   const webColorScheme: BrowserColorScheme = webState?.colorScheme ?? 'auto';
   const webZoom = webState?.zoom ?? 1;
@@ -3006,8 +3011,15 @@ export function ArtifactBrowserPane({
     { id: 'browser', label: 'Browser', icon: 'global-line', tone: 'video' },
   ];
 
+  const activeExternalGameId = activeArtifact?.kind === 'game-project' && !activeArtifact.projectId && activeArtifact.id.startsWith('game:ext-')
+    ? activeArtifact.id.slice('game:'.length)
+    : null;
+  const externalPlayableGames = useExternalPlayableGames(Boolean(activeExternalGameId));
   const communityMatch = activeArtifact?.kind === 'game-project' && !activeArtifact.projectId
     ? communityGames.find(game => `game:${game.id}` === activeArtifact.id)
+      ?? (activeExternalGameId
+        ? externalPlayableGames.find(game => game.id === activeExternalGameId) ?? getExternalPlayableGameById(activeExternalGameId)
+        : undefined)
     : undefined;
   const sourceCredit = communityMatch?.external;
   const externalHref = activeArtifact

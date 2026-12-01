@@ -86,7 +86,7 @@ export class AssetAgentRpc {
           const message = JSON.parse(line), pending = this.pending.get(message.id);
           if (!message.method && pending) {
             this.pending.delete(message.id); clearTimeout(pending.timer);
-            if (message.error) pending.reject(new Error(message.error.message || 'Agent request failed')); else pending.resolve(message.result);
+            if (message.error) pending.reject(Object.assign(new Error(message.error.message || 'Agent request failed'), Number.isSafeInteger(message.error.code) ? { rpcCode: message.error.code } : {})); else pending.resolve(message.result);
           } else onMessage(message);
         } catch { onClose(new Error('Invalid Agent protocol response')); this.close(); }
       }
