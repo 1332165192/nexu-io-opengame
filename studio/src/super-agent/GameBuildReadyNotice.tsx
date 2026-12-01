@@ -35,8 +35,13 @@ export function GameBuildReadyNotice({
         if (!current || current.chatId !== chatId || current.phase !== 'building') return;
         const artifact = res.conversation?.artifacts?.find(item => item.id === current.artifactId);
         updateBuildWait({ phase: finishedBuildPhase(state, artifact) });
-      } catch {
-        // A missed poll is retried on the next tick.
+      } catch (error) {
+        // The chat was deleted: nothing will ever finish, so stop following it. Other failures retry next tick.
+        const message = error instanceof Error ? error.message : '';
+        if (!cancelled && /CONVERSATION_NOT_FOUND|\(404\)/.test(message)) {
+          const current = readBuildWait();
+          if (current?.chatId === chatId) writeBuildWait(null);
+        }
       }
     };
     void check();

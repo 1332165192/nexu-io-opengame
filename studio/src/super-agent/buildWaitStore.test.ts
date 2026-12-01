@@ -46,6 +46,8 @@ describe('finishedBuildPhase', () => {
     expect(finishedBuildPhase('failed', { buildPhase: 'ready' })).toBe('ready');
     expect(finishedBuildPhase('cancelled', { playableRevision: 'r3' })).toBe('ready');
     expect(finishedBuildPhase('failed', { buildPhase: 'building' })).toBe('stopped');
+    expect(finishedBuildPhase('idle', { buildPhase: 'building' })).toBe('stopped');
+    expect(finishedBuildPhase('idle', { buildPhase: 'playable_preview' })).toBe('ready');
     expect(finishedBuildPhase('idle', undefined)).toBe('ready');
   });
 });

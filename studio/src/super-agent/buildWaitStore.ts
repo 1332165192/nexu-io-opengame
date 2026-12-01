@@ -105,12 +105,15 @@ export function useBuildWait(): BuildWaitRecord | null {
 
 /**
  * How a finished run ended for the game it was building. A run can fail or time out after the game
- * already became playable; the game's own build phase wins over the chat state then.
+ * already became playable, or end normally without a playable game; the game's own build phase wins
+ * over the chat state whenever the artifact reports one.
  */
 export function finishedBuildPhase(
   chatState: string | undefined,
   artifact: { buildPhase?: string; playableRevision?: unknown } | undefined,
 ): 'ready' | 'stopped' {
-  if (artifact?.buildPhase === 'ready' || artifact?.playableRevision) return 'ready';
+  if (artifact?.buildPhase === 'ready' || artifact?.buildPhase === 'playable_preview' || artifact?.playableRevision) return 'ready';
+  // The run ended but the game never became playable (a tool failed and the reply still finished).
+  if (artifact?.buildPhase === 'building') return 'stopped';
   return chatState === 'failed' || chatState === 'cancelled' ? 'stopped' : 'ready';
 }

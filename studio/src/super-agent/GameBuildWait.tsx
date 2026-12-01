@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
+import guideHandUrl from '../motion/game/art/guide-hand.webp';
 import './gameBuildWait.css';
 
 /** After this long the build is described as slower than usual instead of showing an estimate. */
@@ -88,6 +89,15 @@ export function notifyBuildFinishedInBackground(title: string, body: string): vo
   }
 }
 
+/** The game boards' pointing hand, tapping the button so the way out of the wait is obvious at a glance. */
+function TapHint() {
+  return (
+    <span className="om-sa-build-wait-hand" aria-hidden="true">
+      <img src={guideHandUrl} alt="" width={31} height={40} decoding="async" />
+    </span>
+  );
+}
+
 export function GameBuildWaitStage({
   startedAt,
   onPlayWhileWaiting,
@@ -134,6 +144,7 @@ export function GameBuildWaitStage({
             <RemixIcon name="gamepad-line" size={16} />
             <span>{t('Play games while you wait')}</span>
           </Button>
+          <TapHint />
         </div>
       )}
       {notifyState === 'default' && (
