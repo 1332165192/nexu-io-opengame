@@ -139,14 +139,14 @@ export function resolveMagi2ModalArm(productId: ProductId = currentProductId(), 
 export const OPENGAME_IMAGE_MODAL_DESCRIPTION_SOURCE =
   'Draw characters, scenes and props for your game: an annual **Go Pro or Go Max** plan unlocks **7×24h unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0** from purchase, with annual plans **up to 50% OFF** in year one.';
 export const OPENGAME_DISCOUNT_MODAL_DESCRIPTION_SOURCE =
-  '**Unlimited DeepSeek V4.1 Flash**. Annual plans add **unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**. Annual **up to 50% OFF** in year one.';
+  '**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.';
 
 export function resolveMagi2ModalCopy(locale: Locale, t: Translate, arm: Magi2ModalArm = 'magi2'): Magi2ModalCopy {
   if (arm === 'image_unlimited') {
     return {
       script: modalScriptKind(locale),
       dialogLabel: t('Black Friday: 7 days unlimited image generation for game assets'),
-      eyebrow: t('Annual Pro & Max'),
+      eyebrow: t('7 Days Unlimited!'),
       headline: t('Game Assets · 7 Days Unlimited Images'),
       description: parseMagi2ModalDescription(t(OPENGAME_IMAGE_MODAL_DESCRIPTION_SOURCE)),
       cta: t('Start Unlimited'),
@@ -158,7 +158,7 @@ export function resolveMagi2ModalCopy(locale: Locale, t: Translate, arm: Magi2Mo
     return {
       script: modalScriptKind(locale),
       dialogLabel: t('Black Friday: up to 50% off plans for game creators'),
-      eyebrow: t('Go Pro & Max · 7 Days Unlimited'),
+      eyebrow: t('Lowest Price of the Year'),
       headline: t('Keep Building Without Running Out of Quota'),
       description: parseMagi2ModalDescription(t(OPENGAME_DISCOUNT_MODAL_DESCRIPTION_SOURCE)),
       cta: t('Claim 50% Off'),
