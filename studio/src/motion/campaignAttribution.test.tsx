@@ -267,7 +267,7 @@ it('localizes the Explore Black Friday hero across all 10 non-English locales wi
     expect(container.textContent).toContain(messages['Claim 50% Off']);
     expect(container.textContent).toContain(messages['Unlimited DeepSeek V4.1 Flash']);
     expect(container.textContent).toContain(messages['Go Pro & Go Max only · images need annual']);
-    expect(container.textContent).toContain(messages['First year up to 50% off']);
+    expect(container.textContent).toContain(messages['Up to 50% off annual']);
   }
 });
 
