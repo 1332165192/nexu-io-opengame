@@ -14,6 +14,27 @@ import {
   type SuperAgentUsage,
 } from '../shared/super-agent.ts';
 import { adoptAgentProcess, agentInvocation } from './agent-discovery.ts';
+import { superAgentError, type SuperAgentFailedStage } from '../tracking/tool-fields.ts';
+
+const STALE_ACP_SESSION_RE = /(?:thread|session|conversation|rollout).*(?:not found|missing|does not exist|expired|invalid|unknown)|(?:no conversation found|no session found|could not resume|failed to resume|cannot resume|could not load|failed to load|cannot load|unknown session|session expired)/i;
+
+function isStaleAcpSessionError(error: unknown): boolean {
+  const category = superAgentError(error);
+  if (
+    category === 'ABORTED'
+    || category === 'TIMEOUT'
+    || category === 'AUTH_ERROR'
+    || category === 'RATE_LIMITED'
+    || category === 'NETWORK_ERROR'
+    || category === 'MODEL_ERROR'
+    || category === 'PROCESS_EXITED'
+    || category === 'SPAWN_FAILED'
+  ) {
+    return false;
+  }
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return STALE_ACP_SESSION_RE.test(message);
+}
 
 export class AcpBootstrapError extends Error {
   constructor(message: string) {
@@ -24,6 +45,9 @@ export class AcpBootstrapError extends Error {
 
 export type ProviderAdapterCallbacks = {
   onThreadId: (threadId: string) => Promise<void> | void;
+  onModelResolved?: (modelId: string) => Promise<void> | void;
+  onStage?: (stage: SuperAgentFailedStage) => Promise<void> | void;
+  onStaleResume?: () => Promise<void> | void;
   onStatus: (
     phase: SuperAgentTurnActivity['phase'],
     label?: string,
@@ -49,6 +73,9 @@ export type AcpMcpServerEntry = {
   env: { name: string; value: string }[];
 };
 
+export const ACP_PROMPT_IDLE_TIMEOUT_MS = 10 * 60_000;
+export const ACP_PROMPT_MAX_TIMEOUT_MS = 30 * 60_000;
+
 export type AcpAdapterOptions = {
   agentDef: AgentDefinition;
   bin: string;
@@ -61,6 +88,8 @@ export type AcpAdapterOptions = {
   permissionMode: SuperAgentPermissionMode;
   mcpServers: AcpMcpServerEntry[];
   resolveBin?: (bin: string) => Promise<string | null>;
+  promptIdleTimeoutMs?: number;
+  promptMaxTimeoutMs?: number;
   signal: AbortSignal;
   callbacks: ProviderAdapterCallbacks;
 };
@@ -352,6 +381,7 @@ async function runSingleAcpAttempt(
   opts: AcpAdapterOptions,
 ): Promise<void> {
   opts.signal.throwIfAborted();
+  await opts.callbacks.onStage?.('spawn');
   const command = await agentInvocation(bin, args, { allowShell: true });
   const { callbacks, cwd, mcpServers, model, reasoning, threadId, permissionMode, instructions, prompt, signal } = opts;
 
@@ -364,7 +394,15 @@ async function runSingleAcpAttempt(
     }), command.spawnOptions);
 
     let seq = 0;
-    const pending = new Map<number, { resolve: (val: any) => void; reject: (err: Error) => void; timer: NodeJS.Timeout }>();
+    const pending = new Map<number, {
+      resolve: (val: any) => void;
+      reject: (err: Error) => void;
+      timer: NodeJS.Timeout;
+      maxTimer?: NodeJS.Timeout;
+      idleTimeoutMs?: number;
+      method: string;
+      paused?: boolean;
+    }>();
     let buffer = '';
     let stderr = '';
     let settled = false;
@@ -378,11 +416,13 @@ async function runSingleAcpAttempt(
     let thoughtStartedAt = 0;
     let msgId = randomUUID();
     let msgText = '';
+    let pendingApprovals = 0;
     const toolsById = new Map<string, { event: SuperAgentToolEvent; startedAt: number; rawName: string; rawArgs: Record<string, unknown>; cleanArgs: Record<string, unknown> }>();
 
     const cleanupTimers = () => {
       for (const entry of pending.values()) {
         clearTimeout(entry.timer);
+        if (entry.maxTimer) clearTimeout(entry.maxTimer);
       }
     };
 
@@ -418,15 +458,94 @@ async function runSingleAcpAttempt(
       }
     };
 
-    const request = (method: string, params: unknown, timeoutMs = 45_000): Promise<any> => {
+    const armIdleTimer = (id: number, entry: { reject: (err: Error) => void; timer: NodeJS.Timeout; maxTimer?: NodeJS.Timeout; idleTimeoutMs?: number; method: string; paused?: boolean }) => {
+      if (settled || !entry.idleTimeoutMs || entry.paused) return;
+      clearTimeout(entry.timer);
+      entry.timer = setTimeout(() => {
+        if (!pending.has(id)) return;
+        pending.delete(id);
+        if (entry.maxTimer) clearTimeout(entry.maxTimer);
+        entry.reject(new Error(`${opts.agentDef.label} ACP "${entry.method}" timed out (no activity)`));
+      }, entry.idleTimeoutMs);
+      entry.timer.unref();
+    };
+
+    const touchActivity = () => {
+      for (const [id, entry] of pending.entries()) {
+        if (entry.idleTimeoutMs && !entry.paused) {
+          armIdleTimer(id, entry);
+        }
+      }
+    };
+
+    const hasRunningTools = () => {
+      for (const rec of toolsById.values()) {
+        if (rec.event.status === 'running') return true;
+      }
+      return false;
+    };
+
+    const syncActivityTimersPaused = () => {
+      const paused = pendingApprovals > 0 || hasRunningTools();
+      for (const [id, entry] of pending.entries()) {
+        if (!entry.idleTimeoutMs) continue;
+        entry.paused = paused;
+        if (paused) {
+          clearTimeout(entry.timer);
+        } else {
+          armIdleTimer(id, entry);
+        }
+      }
+    };
+
+    const request = (
+      method: string,
+      params: unknown,
+      timeoutMs = 45_000,
+      activityOpts?: { idleTimeoutMs?: number; maxTimeoutMs?: number },
+    ): Promise<any> => {
       const id = ++seq;
       return new Promise((res, rej) => {
+        const idleTimeoutMs = activityOpts?.idleTimeoutMs;
+        const maxTimeoutMs = activityOpts?.maxTimeoutMs;
+        if (idleTimeoutMs) {
+          const entry: {
+            resolve: (val: any) => void;
+            reject: (err: Error) => void;
+            timer: NodeJS.Timeout;
+            maxTimer?: NodeJS.Timeout;
+            idleTimeoutMs: number;
+            method: string;
+            paused: boolean;
+          } = {
+            resolve: res,
+            reject: rej,
+            timer: setTimeout(() => {}, 0),
+            idleTimeoutMs,
+            method,
+            paused: false,
+          };
+          clearTimeout(entry.timer);
+          if (maxTimeoutMs && maxTimeoutMs > 0) {
+            entry.maxTimer = setTimeout(() => {
+              if (!pending.has(id)) return;
+              pending.delete(id);
+              clearTimeout(entry.timer);
+              rej(new Error(`${opts.agentDef.label} ACP "${method}" timed out`));
+            }, maxTimeoutMs);
+            entry.maxTimer.unref();
+          }
+          pending.set(id, entry);
+          armIdleTimer(id, entry);
+          sendRaw({ jsonrpc: '2.0', id, method, params });
+          return;
+        }
         const timer = setTimeout(() => {
           pending.delete(id);
           rej(new Error(`${opts.agentDef.label} ACP "${method}" timed out`));
         }, timeoutMs);
         timer.unref();
-        pending.set(id, { resolve: res, reject: rej, timer });
+        pending.set(id, { resolve: res, reject: rej, timer, method });
         sendRaw({ jsonrpc: '2.0', id, method, params });
       });
     };
@@ -553,6 +672,7 @@ async function runSingleAcpAttempt(
             startedAt,
           };
           toolsById.set(callId, { event: ev, startedAt, rawName, rawArgs, cleanArgs });
+          syncActivityTimersPaused();
           await callbacks.onStatus('tool', ev.label, toolName);
           await callbacks.onToolStarted(ev);
           if (!isDone) return;
@@ -584,7 +704,9 @@ async function runSingleAcpAttempt(
         record.event = updatedEvent;
         if (isDone) {
           await callbacks.onToolFinished(updatedEvent, parsed, record.cleanArgs);
+          syncActivityTimersPaused();
         } else {
+          syncActivityTimersPaused();
           await callbacks.onStatus('tool', updatedEvent.label, toolName);
           await callbacks.onToolUpdated(updatedEvent);
         }
@@ -614,7 +736,15 @@ async function runSingleAcpAttempt(
           return;
         }
         await callbacks.onStatus('waiting_approval', title);
-        const accepted = await callbacks.onApprovalRequest(kind, title, JSON.stringify(rawCall, null, 2));
+        pendingApprovals += 1;
+        syncActivityTimersPaused();
+        let accepted = false;
+        try {
+          accepted = await callbacks.onApprovalRequest(kind, title, JSON.stringify(rawCall, null, 2));
+        } finally {
+          pendingApprovals = Math.max(0, pendingApprovals - 1);
+          syncActivityTimersPaused();
+        }
         const optId = choosePermissionOption(params.options, accepted);
         sendRaw({
           jsonrpc: '2.0',
@@ -650,17 +780,20 @@ async function runSingleAcpAttempt(
           continue;
         }
         if (msg.method && msg.id !== undefined) {
+          touchActivity();
           queue = queue.then(() => handleServerRequest(msg)).catch(err => fail(err instanceof Error ? err : new Error(String(err))));
         } else if (msg.id !== undefined && pending.has(msg.id)) {
           const entry = pending.get(msg.id)!;
           pending.delete(msg.id);
           clearTimeout(entry.timer);
+          if (entry.maxTimer) clearTimeout(entry.maxTimer);
           if (msg.error) {
             entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
           } else {
             entry.resolve(msg.result);
           }
         } else if (msg.method === 'session/update' && msg.params?.update) {
+          touchActivity();
           queue = queue
             .then(() => handleSessionUpdate(msg.params.update))
             .catch(err => fail(err instanceof Error ? err : new Error(String(err))));
@@ -679,6 +812,7 @@ async function runSingleAcpAttempt(
     });
 
     void (async () => {
+      await callbacks.onStage?.('initialize');
       await callbacks.onStatus('connecting', opts.agentDef.label);
       const initResult = await request('initialize', {
         protocolVersion: 1,
@@ -688,15 +822,18 @@ async function runSingleAcpAttempt(
       const caps = initResult?.agentCapabilities ?? {};
       const canLoad = Boolean(caps.loadSession || caps.load_session || caps.sessionCapabilities?.load || caps.sessionCapabilities?.resume);
 
+      await callbacks.onStage?.('session');
       let sessionResult: any;
+      let staleLoadRecovered = false;
       if (threadId && canLoad) {
         replaySuppress = true;
         try {
           const loadMethod = caps.sessionCapabilities?.resume ? 'session/resume' : 'session/load';
           sessionResult = await request(loadMethod, { sessionId: threadId, cwd, mcpServers }, 30_000);
           acpSessionId = threadId;
-        } catch {
+        } catch (loadError) {
           acpSessionId = null;
+          staleLoadRecovered = isStaleAcpSessionError(loadError);
         } finally {
           replaySuppress = false;
         }
@@ -707,6 +844,9 @@ async function runSingleAcpAttempt(
         sessionResult = await request('session/new', { cwd, mcpServers }, 45_000);
         acpSessionId = String(sessionResult?.sessionId || '');
         if (!acpSessionId) throw new Error(`${opts.agentDef.label} ACP did not return a sessionId`);
+        if (staleLoadRecovered) {
+          await callbacks.onStaleResume?.();
+        }
         await callbacks.onThreadId(acpSessionId);
       }
 
@@ -736,7 +876,16 @@ async function runSingleAcpAttempt(
           activeConfigOptions = modelSetRes.configOptions;
         }
       }
-      const { thoughtOpt } = pickConfigValues(activeConfigOptions);
+      const { modelOpt: finalModelOpt, thoughtOpt } = pickConfigValues(activeConfigOptions);
+      const resolvedModel =
+        (typeof finalModelOpt?.currentValue === 'string' && finalModelOpt.currentValue.trim())
+        || (typeof sessionResult?.models?.currentModelId === 'string' && sessionResult.models.currentModelId.trim())
+        || (typeof sessionResult?.model === 'string' && sessionResult.model.trim())
+        || (typeof sessionResult?.modelId === 'string' && sessionResult.modelId.trim())
+        || undefined;
+      if (resolvedModel && resolvedModel !== 'default') {
+        await callbacks.onModelResolved?.(resolvedModel);
+      }
       const finalResolved = resolveAcpModelAndEffort(model, reasoning, activeConfigOptions);
       const effortToApply = finalResolved.effortValue ?? initialResolved.effortValue;
       if (effortToApply && thoughtOpt?.id) {
@@ -748,14 +897,20 @@ async function runSingleAcpAttempt(
       }
 
       promptStarted = true;
+      await callbacks.onStage?.('turn');
       await callbacks.onStatus('thinking');
       const fullText = isFreshSession && instructions
         ? `${instructions}\n\n${prompt}`
         : prompt;
+      const promptIdleTimeoutMs = opts.promptIdleTimeoutMs ?? ACP_PROMPT_IDLE_TIMEOUT_MS;
+      const promptMaxTimeoutMs = opts.promptMaxTimeoutMs ?? ACP_PROMPT_MAX_TIMEOUT_MS;
       const promptResult = await request('session/prompt', {
         sessionId: acpSessionId,
         prompt: [{ type: 'text', text: fullText }],
-      }, 25 * 60_000);
+      }, promptMaxTimeoutMs, {
+        idleTimeoutMs: promptIdleTimeoutMs,
+        maxTimeoutMs: promptMaxTimeoutMs,
+      });
 
       await queue;
       await flushThought();
@@ -769,6 +924,7 @@ async function runSingleAcpAttempt(
       if (stopReason === 'max_tokens' || stopReason === 'max_turn_requests') {
         throw new Error('Agent reached its turn limit before finishing. Click Continue to keep going.');
       }
+      await callbacks.onStage?.('finalize');
       succeed();
     })().catch(err => {
       if (!promptStarted && err instanceof Error) {
@@ -839,7 +995,9 @@ export async function runAgyPrintStreamAdapter(opts: {
     `-p=${fullPrompt}`,
   ];
 
+  await opts.callbacks.onStage?.('spawn');
   const command = await agentInvocation(opts.bin, args, { allowShell: true });
+  await opts.callbacks.onStage?.('initialize');
   await opts.callbacks.onStatus('connecting', 'Antigravity');
   await new Promise<void>((resolve, reject) => {
     const child = adoptAgentProcess(spawn(command.bin, command.args, {
@@ -870,6 +1028,10 @@ export async function runAgyPrintStreamAdapter(opts: {
     const processLine = async (ev: any) => {
       if (!ev || typeof ev !== 'object') return;
       if (ev.event === 'init' && typeof ev.conversation_id === 'string') {
+        if (typeof ev.model === 'string' && ev.model.trim() && ev.model.trim() !== 'default') {
+          await opts.callbacks.onModelResolved?.(ev.model.trim());
+        }
+        await opts.callbacks.onStage?.('turn');
         await opts.callbacks.onThreadId(ev.conversation_id);
         await opts.callbacks.onStatus('thinking');
         return;
@@ -1016,8 +1178,10 @@ export async function runPiRpcAdapter(opts: {
     ...(opts.model && opts.model !== 'default' ? ['--model', opts.model] : []),
     ...(opts.reasoning && opts.reasoning !== 'default' ? ['--thinking', opts.reasoning] : []),
   ];
+  await opts.callbacks.onStage?.('spawn');
   const command = await agentInvocation(opts.bin, args, { allowShell: true });
 
+  await opts.callbacks.onStage?.('turn');
   await opts.callbacks.onStatus('connecting', 'Pi');
   await new Promise<void>((resolve, reject) => {
     const child = adoptAgentProcess(spawn(command.bin, command.args, { ...command.spawnOptions, cwd: opts.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), command.spawnOptions);
@@ -1148,7 +1312,9 @@ export async function runCliFallbackAdapter(opts: {
     args.push('--yes-always', '--no-auto-commits', '--no-pretty', '--message', fullPrompt);
   }
 
+  await opts.callbacks.onStage?.('spawn');
   const command = await agentInvocation(opts.bin, args, { allowShell: true });
+  await opts.callbacks.onStage?.('turn');
   await opts.callbacks.onStatus('connecting', opts.agentDef?.label || 'Agent');
   const msgId = randomUUID();
 

@@ -108,7 +108,7 @@ export type GameTrailer = {
 
 /** A game folder the catalog could not read (an interrupted create or a malformed game.json); the other games still load. */
 export type GameCatalogIssue = { id: string; message: string };
-export type GameCatalog = { games: GameCard[]; issues?: GameCatalogIssue[] };
+export type GameCatalog = { games: GameCard[]; issues?: GameCatalogIssue[]; templateSource?: 'prism' };
 
 /** Optional metadata overrides applied when remixing an existing local game or template. */
 export type GameRemixOptions = {

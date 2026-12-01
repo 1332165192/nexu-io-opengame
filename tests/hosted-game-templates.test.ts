@@ -152,6 +152,80 @@ test('catalog and cover work offline; play and Remix share a verified, retryable
   assert.equal(request.mock.callCount(), 2);
 });
 
+test('Prism index pins migrated archives and preserves the release origin for other games', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'opengame-prism-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const index = path.join(root, 'game-downloads.json');
+  const prismIndex = path.join(root, 'prism.json');
+  const archive = (id: string) => zip([
+    { name: 'game.json', data: Buffer.from(JSON.stringify({ id })) },
+    { name: 'index.html', data: Buffer.from(id) },
+  ]);
+  const migrated = archive('migrated'), existing = archive('existing');
+  const pin = (bytes: Buffer) => ({ sha256: mediaDigest(bytes), bytes: bytes.length });
+  const savedOrigin = process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
+  process.env.OPENGAME_PRISM_INTERNAL_ORIGIN = 'https://files.example.test';
+  t.after(() => {
+    if (savedOrigin === undefined) delete process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
+    else process.env.OPENGAME_PRISM_INTERNAL_ORIGIN = savedOrigin;
+  });
+  const privateUrl = 'https://files.example.test/files/' + pin(migrated).sha256;
+  const releaseUrl = gameBundleUrl(pin(existing).sha256);
+  await writeFile(index, JSON.stringify({ schemaVersion: 1, games: { migrated: pin(existing), existing: pin(existing) } }));
+  await writeFile(prismIndex, JSON.stringify({ schemaVersion: 1, games: { migrated: pin(migrated) } }));
+  const previous = process.env.OPENGAME_PRISM_BUNDLE_INDEX;
+  process.env.OPENGAME_PRISM_BUNDLE_INDEX = prismIndex;
+  t.after(() => {
+    if (previous === undefined) delete process.env.OPENGAME_PRISM_BUNDLE_INDEX;
+    else process.env.OPENGAME_PRISM_BUNDLE_INDEX = previous;
+  });
+  const urls: string[] = [];
+  let corrupt = true;
+  const service = new HostedGameTemplates(index, path.join(root, 'cache'), {
+    retryBackoffsMs: [],
+    fetcher: async url => {
+      urls.push(String(url));
+      const bytes = String(url) === privateUrl ? migrated : existing;
+      return new Response(new Uint8Array(corrupt ? Buffer.alloc(bytes.length) : bytes));
+    },
+  });
+  await assert.rejects(service.directory('migrated', root), /Could not download game template/);
+  assert.deepEqual(urls, [privateUrl]);
+  corrupt = false;
+  const first = await service.directory('migrated', root);
+  const second = await service.directory('existing', root);
+  assert.equal(await readFile(path.join(first, 'index.html'), 'utf8'), 'migrated');
+  assert.equal(await readFile(path.join(second, 'index.html'), 'utf8'), 'existing');
+  assert.deepEqual(urls, [privateUrl, privateUrl, releaseUrl]);
+});
+
+test('missing and broken Prism mounts isolate bad entries and recover on the same service', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'opengame-index-recovery-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const index = path.join(root, 'local.json');
+  const mount = path.join(root, 'prism.json');
+  const previous = process.env.OPENGAME_PRISM_BUNDLE_INDEX;
+  process.env.OPENGAME_PRISM_BUNDLE_INDEX = mount;
+  t.after(() => {
+    if (previous === undefined) delete process.env.OPENGAME_PRISM_BUNDLE_INDEX;
+    else process.env.OPENGAME_PRISM_BUNDLE_INDEX = previous;
+  });
+  const pin = { sha256: 'a'.repeat(64), bytes: 12 };
+  await writeFile(index, JSON.stringify({ schemaVersion: 1, games: { shipped: pin } }));
+  const service = new HostedGameTemplates(index, path.join(root, 'cache'));
+  assert.equal((await service.getStatus('shipped')).totalBytes, 12);
+  await writeFile(mount, 'invalid json');
+  assert.equal(await service.directory('in-repo', root), root);
+  const writeMount = (bytes: number) => writeFile(mount, JSON.stringify({
+    schemaVersion: 1, games: { healthy: pin, broken: { ...pin, bytes } },
+  }));
+  await writeMount(-1);
+  assert.equal((await service.getStatus('healthy')).totalBytes, 12);
+  await assert.rejects(service.directory('broken', root), /Invalid Prism game bundle: broken/);
+  await writeMount(24);
+  assert.equal((await service.getStatus('broken')).totalBytes, 24);
+});
+
 test('lfsBatchUrlFromRemote maps HTTPS, SSH, and loopback remotes and rejects file or plain remote HTTP', () => {
   assert.equal(lfsBatchUrlFromRemote('https://github.com/nexu-io/opengame.git'), defaultLfsBatchUrl);
   assert.equal(lfsBatchUrlFromRemote('https://github.com/nexu-io/opengame/'), defaultLfsBatchUrl);
