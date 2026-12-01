@@ -29,43 +29,43 @@ export function SuperAgentNavMenu({ onSelect, studios, workflow }: {
 }) {
   const { t } = useI18n();
   return <div className="om-agent-nav-menu">
-    {workflow}
-    <div className="om-media-menu-grid om-media-mega-entries">
-      {featuredModes.map(({ mode, label, poster }) => (
-        <Button type="button" variant="plain" key={mode} className="om-scene-tile" onClick={() => onSelect(mode)}>
-          <span className="om-scene-tile-art">
-            <img src={poster} alt="" decoding="async" />
-            {mode === 'game' && <span className="om-badge" data-nav-badge="New" lang="en">New</span>}
-          </span>
-          <strong>{t(label)}</strong>
-        </Button>
-      ))}
-    </div>
-    <section className="om-agent-nav-more" aria-label={t('Studios')}>
-      <h2>{t('Studios')}</h2>
-      <div className="om-agent-nav-list">{studios}</div>
-    </section>
-    <section className="om-agent-nav-more" aria-label={t('More features')}>
-      <h2>{t('More features')}</h2>
-      <div className="om-agent-nav-list">
-        {moreModes.map(({ mode, label, icon }) => (
-          <Button type="button" variant="plain" key={mode} className="om-nav-item" onClick={() => onSelect(mode)}>
-            <RemixIcon name={icon} size={16} />
-            {t(label)}
+    <div className="om-agent-nav-content">
+      <div className="om-media-menu-grid om-media-mega-entries">
+        {featuredModes.map(({ mode, label, poster }) => (
+          <Button type="button" variant="plain" key={mode} className="om-scene-tile" onClick={() => onSelect(mode)}>
+            <span className="om-scene-tile-art">
+              <img src={poster} alt="" decoding="async" />
+              {mode === 'game' && <span className="om-badge" data-nav-badge="New" lang="en">New</span>}
+            </span>
+            <strong>{t(label)}</strong>
           </Button>
         ))}
       </div>
-    </section>
-    <Button type="button" variant="plain" className="om-audio-menu-spotlight" onClick={() => onSelect('game')}>
-      <span className="om-audio-menu-spotlight-copy">
-        <span className="om-badge" data-nav-badge="New" lang="en">New</span>
-        <strong className="om-audio-menu-spotlight-title">{t('Build a minigame in minutes')}</strong>
-        <span className="om-audio-menu-spotlight-desc">{t('Turn one sentence into a game you can play in your browser')}</span>
-      </span>
-      <span className="om-audio-menu-spotlight-cta">
-        <span>{t('Try now')}</span>
-        <RemixIcon name="arrow-right-s-line" size={16} />
-      </span>
-    </Button>
+      <section className="om-agent-nav-more" aria-label={t('Studios')}>
+        <div className="om-agent-nav-list">{studios}</div>
+      </section>
+      <section className="om-agent-nav-more" aria-label={t('More features')}>
+        <div className="om-agent-nav-list">
+          {moreModes.map(({ mode, label, icon }) => (
+            <Button type="button" variant="plain" key={mode} className="om-nav-item" onClick={() => onSelect(mode)}>
+              <RemixIcon name={icon} size={16} />
+              {t(label)}
+            </Button>
+          ))}
+        </div>
+      </section>
+      <Button type="button" variant="plain" className="om-audio-menu-spotlight" onClick={() => onSelect('game')}>
+        <span className="om-audio-menu-spotlight-copy">
+          <span className="om-badge" data-nav-badge="New" lang="en">New</span>
+          <strong className="om-audio-menu-spotlight-title">{t('Build a minigame in minutes')}</strong>
+          <span className="om-audio-menu-spotlight-desc">{t('Turn one sentence into a game you can play in your browser')}</span>
+        </span>
+        <span className="om-audio-menu-spotlight-cta">
+          <span>{t('Try now')}</span>
+          <RemixIcon name="arrow-right-s-line" size={16} />
+        </span>
+      </Button>
+    </div>
+    {workflow && <div className="om-agent-nav-footer">{workflow}</div>}
   </div>;
 }

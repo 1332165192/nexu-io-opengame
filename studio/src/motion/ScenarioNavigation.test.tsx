@@ -85,7 +85,7 @@ it('opens Super Agent creation modes and launches game creation from the navigat
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 });
 
-it('puts studios inside Super Agent and opens the workflow hub from the first row', async () => {
+it('puts studios inside Super Agent and opens the workflow hub from the menu footer', async () => {
   const props = await renderNav({ scenarioActive: 'hub' });
   const slots = [...container.querySelectorAll('.om-creative-strip > [data-nav-slot]')];
   expect(slots.map(slot => {
@@ -96,6 +96,7 @@ it('puts studios inside Super Agent and opens the workflow hub from the first ro
   const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Super Agent · Features"]')!;
   await act(async () => trigger.click());
   const menu = document.querySelector('.om-agent-nav-menu')!;
+  expect(menu.querySelector('h2')).toBeNull();
   const studios = [...menu.querySelectorAll<HTMLButtonElement>('[aria-label="Studios"] button')];
   expect(studios.map(studio => studio.getAttribute('aria-label'))).toEqual([
     'Design Studio', 'Motion Studio', 'Cinema Studio', 'Sound Studio',
@@ -106,7 +107,9 @@ it('puts studios inside Super Agent and opens the workflow hub from the first ro
 
   await act(async () => trigger.click());
   const workflow = document.querySelector<HTMLButtonElement>('.om-agent-nav-workflow')!;
-  expect(workflow.parentElement?.firstElementChild).toBe(workflow);
+  const footer = workflow.closest('.om-agent-nav-footer');
+  expect(footer?.parentElement?.lastElementChild).toBe(footer);
+  expect(footer?.previousElementSibling?.className).toBe('om-agent-nav-content');
   expect(workflow.textContent).toBe('All workflows');
   expect(workflow.querySelector('svg[data-remix-icon="arrow-right-line"]')).toBeTruthy();
   expect(workflow.getAttribute('aria-current')).toBe('page');
