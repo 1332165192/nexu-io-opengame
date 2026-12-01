@@ -25,6 +25,7 @@ import {
   type SuperAgentArtifact,
   type SuperAgentChat,
   type SuperAgentDesignModuleId,
+  type SuperAgentEngine,
   type SuperAgentChatSummary,
   type SuperAgentContextTag,
   type SuperAgentFileOperation,
@@ -1461,6 +1462,8 @@ export function SuperAgentWorkspace({
       requestId?: string;
       /** Leave the composer's draft attachments untouched (system-initiated sends such as account resume). */
       keepDraftAttachments?: boolean;
+      /** Run this turn on another Agent (recovery after a sign-in failure); the selection follows it. */
+      engine?: SuperAgentEngine;
     },
   ): Promise<boolean> => {
     setSending(true);
@@ -1478,12 +1481,16 @@ export function SuperAgentWorkspace({
         ...(meta?.mode ? { mode: meta.mode } : {}),
         ...(meta?.workingDir ? { workingDir: meta.workingDir } : {}),
         ...(selection.runtimeId ? { runtimeId: selection.runtimeId } : {}),
-        engine: selection.engine,
-        model: selection.model,
-        reasoning: selection.reasoning,
+        engine: meta?.engine ?? selection.engine,
+        model: meta?.engine && meta.engine !== selection.engine ? 'default' : selection.model,
+        reasoning: meta?.engine && meta.engine !== selection.engine ? 'default' : selection.reasoning,
         permissionMode,
         attachments: outgoingAttachments,
       };
+      if (meta?.engine && meta.engine !== selection.engine) {
+        userPickedEngineRef.current = true;
+        setSelection(prev => ({ ...prev, engine: meta.engine!, model: 'default', reasoning: 'default' }));
+      }
       if (activeChat?.state === 'running' && !(activeChat.approvals?.length)) {
         const effectiveBehavior = meta?.followUpBehavior ?? followUpBehavior;
         if (effectiveBehavior === 'queue') {
