@@ -42,9 +42,9 @@
     "Keep Building Without Running Out of Quota": "做游戏不再被额度卡住",
     "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash 7 天无限用**，年付再加 **GPT Image 2.0、Nano Banana 2、Seedream 5.5 / 5.0 7 天无限生图**，首年**低至 5 折**。限 Go Pro / Max。",
     "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash 无限用",
-    "Go Pro & Go Max annual only": "限 Go Pro / Go Max 年付",
     "First year up to 50% off": "首年低至 5 折",
-    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0、Nano Banana 2、Seedream 5.5 无限生图"
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0、Nano Banana 2、Seedream 5.5 无限生图",
+    "Go Pro & Go Max only · images need annual": "限 Go Pro / Go Max，生图需年付"
   },
   "ja": {
     "Black Friday campaign banner": "ブラックフライデーキャンペーンバナー",
@@ -89,9 +89,9 @@
     "Keep Building Without Running Out of Quota": "クレジット切れを気にせずゲーム制作",
     "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash が7日間使い放題**。年間プランなら **GPT Image 2.0・Nano Banana 2・Seedream 5.5 / 5.0 も7日間使い放題**、初年度**最大50%オフ**。Go Pro / Max 限定。",
     "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash 使い放題",
-    "Go Pro & Go Max annual only": "Go Pro / Go Max 年額プラン限定",
     "First year up to 50% off": "初年度最大 50% オフ",
-    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0、Nano Banana 2、Seedream 5.5 使い放題"
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0、Nano Banana 2、Seedream 5.5 使い放題",
+    "Go Pro & Go Max only · images need annual": "Go Pro / Go Max 限定・画像は年額プラン"
   },
   "ko": {
     "Black Friday campaign banner": "블랙프라이데이 캠페인 배너",
@@ -136,9 +136,9 @@
     "Keep Building Without Running Out of Quota": "한도 걱정 없이 게임 제작",
     "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash 7일 무제한**. 연간 플랜은 **GPT Image 2.0, Nano Banana 2, Seedream 5.5 / 5.0 7일 무제한**까지, 첫해 **최대 50% 할인**. Go Pro / Max 전용.",
     "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash 무제한",
-    "Go Pro & Go Max annual only": "Go Pro / Go Max 연간 플랜 전용",
     "First year up to 50% off": "첫해 최대 50% 할인",
-    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2, Seedream 5.5 무제한"
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2, Seedream 5.5 무제한",
+    "Go Pro & Go Max only · images need annual": "Go Pro / Go Max 전용 · 이미지는 연간 플랜"
   },
   "de": {
     "Black Friday campaign banner": "Black-Friday-Aktionsbanner",
@@ -183,9 +183,9 @@
     "Keep Building Without Running Out of Quota": "Spiele bauen ohne Kontingent-Stopp",
     "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**7 Tage DeepSeek V4.1 Flash unbegrenzt**. Jahresabos zusätzlich **7 Tage unbegrenzt GPT Image 2.0, Nano Banana 2 und Seedream 5.5 / 5.0**, im ersten Jahr **bis zu 50 % günstiger**. Nur Go Pro & Max.",
     "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash unbegrenzt",
-    "Go Pro & Go Max annual only": "Nur Go Pro & Go Max jährlich",
     "First year up to 50% off": "Erstes Jahr bis zu 50 % Rabatt",
-    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 und Seedream 5.5 unbegrenzt"
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 und Seedream 5.5 unbegrenzt",
+    "Go Pro & Go Max only · images need annual": "Nur Go Pro & Go Max · Bilder nur im Jahresabo"
   },
   "fr": {
     "Black Friday campaign banner": "Bannière de la campagne Black Friday",
@@ -230,9 +230,9 @@
     "Keep Building Without Running Out of Quota": "Créez vos jeux sans manquer de quota",
     "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash illimité 7 jours**. Les forfaits annuels ajoutent **GPT Image 2.0, Nano Banana 2 et Seedream 5.5 / 5.0 en illimité 7 jours**, **jusqu’à -50 %** la première année. Go Pro & Max uniquement.",
     "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash en illimité",
-    "Go Pro & Go Max annual only": "Go Pro et Go Max annuels uniquement",
     "First year up to 50% off": "Jusqu'à -50 % la première année",
-    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 et Seedream 5.5 en illimité"
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 et Seedream 5.5 en illimité",
+    "Go Pro & Go Max only · images need annual": "Go Pro et Go Max uniquement · images avec l’annuel"
   },
   "ru": {
     "Black Friday campaign banner": "Баннер акции «Чёрная пятница»",
@@ -277,9 +277,9 @@
     "Keep Building Without Running Out of Quota": "Делайте игры, не упираясь в лимит",
     "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**7 дней безлимитного DeepSeek V4.1 Flash**. Годовые тарифы добавляют **7 дней безлимитных GPT Image 2.0, Nano Banana 2 и Seedream 5.5 / 5.0**, в первый год **скидка до 50%**. Только Go Pro и Max.",
     "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash без лимита",
-    "Go Pro & Go Max annual only": "Только Go Pro и Go Max на год",
     "First year up to 50% off": "Скидка до 50% на первый год",
-    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 и Seedream 5.5 без лимита"
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 и Seedream 5.5 без лимита",
+    "Go Pro & Go Max only · images need annual": "Только Go Pro и Go Max · изображения — на годовом тарифе"
   },
   "es": {
     "Black Friday campaign banner": "Banner de la campaña Black Friday",
@@ -324,9 +324,9 @@
     "Keep Building Without Running Out of Quota": "Crea juegos sin quedarte sin cuota",
     "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash ilimitado 7 días**. Los planes anuales añaden **GPT Image 2.0, Nano Banana 2 y Seedream 5.5 / 5.0 ilimitados 7 días**, con **hasta 50 % dto.** el primer año. Solo Go Pro y Max.",
     "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash ilimitado",
-    "Go Pro & Go Max annual only": "Solo Go Pro y Go Max anuales",
     "First year up to 50% off": "Hasta 50% de descuento el primer año",
-    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 y Seedream 5.5 ilimitados"
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 y Seedream 5.5 ilimitados",
+    "Go Pro & Go Max only · images need annual": "Solo Go Pro y Go Max · imágenes con plan anual"
   },
   "pt-BR": {
     "Black Friday campaign banner": "Banner da campanha Black Friday",
@@ -371,9 +371,9 @@
     "Keep Building Without Running Out of Quota": "Crie jogos sem ficar sem cota",
     "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash ilimitado por 7 dias**. Os planos anuais somam **GPT Image 2.0, Nano Banana 2 e Seedream 5.5 / 5.0 ilimitados por 7 dias**, com **até 50% OFF** no primeiro ano. Só Go Pro e Max.",
     "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash ilimitado",
-    "Go Pro & Go Max annual only": "Só Go Pro e Go Max anuais",
     "First year up to 50% off": "Até 50% de desconto no primeiro ano",
-    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 e Seedream 5.5 ilimitados"
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 e Seedream 5.5 ilimitados",
+    "Go Pro & Go Max only · images need annual": "Só Go Pro e Go Max · imagens no plano anual"
   },
   "it": {
     "Black Friday campaign banner": "Banner della campagna Black Friday",
@@ -418,9 +418,9 @@
     "Keep Building Without Running Out of Quota": "Crea giochi senza restare senza quota",
     "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**DeepSeek V4.1 Flash illimitato 7 giorni**. I piani annuali aggiungono **GPT Image 2.0, Nano Banana 2 e Seedream 5.5 / 5.0 illimitati 7 giorni**, con **fino al 50% di sconto** il primo anno. Solo Go Pro e Max.",
     "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash illimitato",
-    "Go Pro & Go Max annual only": "Solo Go Pro e Go Max annuali",
     "First year up to 50% off": "Fino al 50% di sconto il primo anno",
-    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 e Seedream 5.5 illimitati"
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 e Seedream 5.5 illimitati",
+    "Go Pro & Go Max only · images need annual": "Solo Go Pro e Go Max · immagini con piano annuale"
   },
   "tr": {
     "Black Friday campaign banner": "Black Friday kampanya banner'ı",
@@ -465,8 +465,8 @@
     "Keep Building Without Running Out of Quota": "Kota bitmeden oyun yapmaya devam et",
     "**7 days unlimited DeepSeek V4.1 Flash**. Annual plans add **7 days unlimited GPT Image 2.0, Nano Banana 2 and Seedream 5.5 / 5.0**, **up to 50% OFF** in year one. Go Pro & Max only.": "**7 gün sınırsız DeepSeek V4.1 Flash**. Yıllık planlar **7 gün sınırsız GPT Image 2.0, Nano Banana 2 ve Seedream 5.5 / 5.0** ekler, ilk yıl **%50’ye varan indirim**. Yalnızca Go Pro ve Max.",
     "Unlimited DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash sınırsız",
-    "Go Pro & Go Max annual only": "Yalnızca yıllık Go Pro ve Go Max",
     "First year up to 50% off": "İlk yıl %50’ye varan indirim",
-    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 ve Seedream 5.5 sınırsız"
+    "Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5": "GPT Image 2.0, Nano Banana 2 ve Seedream 5.5 sınırsız",
+    "Go Pro & Go Max only · images need annual": "Yalnızca Go Pro ve Go Max · görseller yıllık planda"
   }
 }

@@ -874,7 +874,7 @@ export function ExploreBlackFridayHero({ active = true, onExpire }: { active?: b
     serifLead: '7 Days',
     serifItalic: 'Unlimited',
     cnHeadline: t('Unlimited GPT Image 2.0, Nano Banana 2 & Seedream 5.5'),
-    modalities: [t('Unlimited DeepSeek V4.1 Flash'), t('Go Pro & Go Max annual only')] as const,
+    modalities: [t('Unlimited DeepSeek V4.1 Flash'), t('Go Pro & Go Max only · images need annual')] as const,
     offerNote: t('First year up to 50% off'),
     primaryCta: t('Claim 50% Off'),
     scrollHintAria: t('Collapse hero to explore'),
