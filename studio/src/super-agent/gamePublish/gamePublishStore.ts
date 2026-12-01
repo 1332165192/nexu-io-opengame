@@ -306,34 +306,38 @@ export function extractWechatPortSpec(markdown: string): string {
   return match ? markdown.slice(match.index).trim() : markdown.trim();
 }
 
+/** Every blocker from the last port attempt, entry files first, so one retry can fix all of them. */
+export function wechatPortRetryGuidance(project: WechatPublishStatus['project'] | undefined): string[] {
+  const guidance: string[] = [];
+  if (!project?.exists || (project.portReady && !project.sizeWarning)) return guidance;
+  if (!project.hasGameJs || !project.hasGameJson) {
+    guidance.push('Previous attempt left wechat-minigame/ incomplete (missing game.js or game.json). Finish generating all required files.');
+  }
+  if (project.missingSubpackageEntries?.length) {
+    guidance.push(
+      `Previous attempt declared subpackages without their entry file: create ${project.missingSubpackageEntries.map(file => `wechat-minigame/${file}`).join(', ')} (an empty file is fine for asset-only subpackages). The smoke test does not need to be re-run for this.`,
+    );
+  }
+  const sizeIssue = wechatSizeIssue(project);
+  if (sizeIssue?.scope === 'main') {
+    guidance.push(
+      `Previous attempt exceeded WeChat's ${formatBytes(sizeIssue.limit)} main package limit (currently ${formatBytes(sizeIssue.size)}). Follow the Package size section: compress images and audio non-destructively, then move assets not needed for boot and the first screen into subpackages declared in game.json and load them with wx.loadSubpackage — never delete core gameplay art/models/audio to force a pass.`,
+    );
+  } else if (sizeIssue) {
+    guidance.push(
+      `Previous attempt exceeded WeChat's ${formatBytes(sizeIssue.limit)} limit for all packages together (currently ${formatBytes(sizeIssue.size)}). Compress images and audio non-destructively and remove genuinely unused files; if it still cannot fit, stop and leave the real size so the user can decide — never delete core gameplay art/models/audio to force a pass.`,
+    );
+  }
+  if (!guidance.length && !project.portReady) {
+    guidance.push('Previous files exist in wechat-minigame/ but the smoke test did not pass yet. Inspect the existing files, fix any errors, run node wechat-minigame/mock-wx-test.js until it passes, and write port-report.json.');
+  }
+  return guidance;
+}
+
 /** Hidden instructions for silent background WeChat Mini Game porting (never touches the user's conversation). */
 function wechatPortInstructions(session: GamePublishSession) {
   const project = session.wechat?.status?.project;
-  const retryGuidance: string[] = [];
-  if (project?.exists && (!project.portReady || project.sizeWarning)) {
-    const sizeIssue = wechatSizeIssue(project);
-    if (sizeIssue?.scope === 'main') {
-      retryGuidance.push(
-        `Previous attempt exceeded WeChat's ${formatBytes(sizeIssue.limit)} main package limit (currently ${formatBytes(sizeIssue.size)}). Follow the Package size section: compress images and audio non-destructively, then move assets not needed for boot and the first screen into subpackages declared in game.json and load them with wx.loadSubpackage — never delete core gameplay art/models/audio to force a pass.`,
-      );
-    } else if (sizeIssue) {
-      retryGuidance.push(
-        `Previous attempt exceeded WeChat's ${formatBytes(sizeIssue.limit)} limit for all packages together (currently ${formatBytes(sizeIssue.size)}). Compress images and audio non-destructively and remove genuinely unused files; if it still cannot fit, stop and leave the real size so the user can decide — never delete core gameplay art/models/audio to force a pass.`,
-      );
-    } else if (project.missingSubpackageEntries?.length) {
-      retryGuidance.push(
-        `Previous attempt declared subpackages without their entry file: create ${project.missingSubpackageEntries.map(file => `wechat-minigame/${file}`).join(', ')} (an empty file is fine for asset-only subpackages). The smoke test does not need to be re-run for this.`,
-      );
-    } else if (!project.hasGameJs || !project.hasGameJson) {
-      retryGuidance.push(
-        'Previous attempt left wechat-minigame/ incomplete (missing game.js or game.json). Finish generating all required files.',
-      );
-    } else {
-      retryGuidance.push(
-        'Previous files exist in wechat-minigame/ but the smoke test did not pass yet. Inspect the existing files, fix any errors, run node wechat-minigame/mock-wx-test.js until it passes, and write port-report.json.',
-      );
-    }
-  }
+  const retryGuidance = wechatPortRetryGuidance(project);
   return [
     extractWechatPortSpec(wechatPortGuide),
     '',

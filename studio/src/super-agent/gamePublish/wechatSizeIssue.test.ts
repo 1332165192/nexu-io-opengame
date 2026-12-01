@@ -36,3 +36,18 @@ describe('diagnoseWechatPortFailure', () => {
     expect(failure?.reasonVars).toEqual({ files: 'assets/game.js' });
   });
 });
+
+describe('wechatPortRetryGuidance', () => {
+  it('asks for missing subpackage entries even when the size estimate is also over', async () => {
+    const { wechatPortRetryGuidance } = await import('./gamePublishStore');
+    const guidance = wechatPortRetryGuidance({ ...base, totalBytes: 9 * MB, mainPackageBytes: 5 * MB, totalLimitBytes: 30 * MB, missingSubpackageEntries: ['assets/game.js'] } as any);
+    expect(guidance).toHaveLength(2);
+    expect(guidance[0]).toContain('wechat-minigame/assets/game.js');
+    expect(guidance[1]).toContain('main package limit');
+  });
+  it('falls back to the smoke test only when nothing else explains the failure', async () => {
+    const { wechatPortRetryGuidance } = await import('./gamePublishStore');
+    expect(wechatPortRetryGuidance({ ...base, totalBytes: MB, mainPackageBytes: MB } as any)[0]).toContain('smoke test');
+    expect(wechatPortRetryGuidance({ ...base, portReady: true, totalBytes: MB } as any)).toEqual([]);
+  });
+});
