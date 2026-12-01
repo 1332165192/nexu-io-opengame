@@ -868,6 +868,9 @@ test('main-package size excludes declared subpackages and upload-ignored files; 
   assert.equal(status.project.portReady, false, 'undeclared folder counts toward the main package');
   await writeFile(path.join(dir, 'game.json'), JSON.stringify({ deviceOrientation: 'portrait', subpackages: [{ name: 'stage2', root: 'stage2/' }] }));
   status = await service.status('demo');
+  assert.equal(status.project.portReady, false, 'folder subpackage without game.js is not ready');
+  await writeFile(path.join(dir, 'stage2', 'game.js'), '');
+  status = await service.status('demo');
   assert.deepEqual(status.project.subpackageRoots, ['stage2']);
   assert.ok(status.project.mainPackageBytes < 4096, 'subpackage and mock-*.js are not main-package bytes');
   assert.equal(status.project.totalBytes, status.project.mainPackageBytes + 5 * 1024 * 1024);
@@ -876,4 +879,15 @@ test('main-package size excludes declared subpackages and upload-ignored files; 
   assert.equal((await service.status('demo')).project.portReady, true, 'legacy subPackages key is honoured');
   await writeFile(path.join(dir, 'stage2', 'huge.bin'), Buffer.alloc(26 * 1024 * 1024));
   assert.equal((await service.status('demo')).project.portReady, false, 'all packages over 30 MB');
+}));
+
+test('project.config.json packOptions.ignore entries do not count toward package size', () => fixture(async workspace => {
+  const dir = await project(workspace), service = serviceFor(workspace);
+  await mkdir(path.join(dir, 'raw'));
+  await writeFile(path.join(dir, 'raw', 'source.png'), Buffer.alloc(5 * 1024 * 1024));
+  await writeFile(path.join(dir, 'notes.psd'), Buffer.alloc(5 * 1024 * 1024));
+  assert.equal((await service.status('demo')).project.portReady, false);
+  await writeFile(path.join(dir, 'project.config.json'), JSON.stringify({ compileType: 'game', packOptions: { ignore: [{ type: 'folder', value: 'raw' }, { type: 'suffix', value: '.psd' }] } }));
+  const status = await service.status('demo');
+  assert.ok(status.project.totalBytes < 4096); assert.equal(status.project.portReady, true);
 }));

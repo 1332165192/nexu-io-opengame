@@ -253,6 +253,26 @@ function subpackageRoots(gameJson: unknown): string[] {
   }
   return roots;
 }
+/** `packOptions.ignore` rules from project.config.json that WeChat tooling applies when packing (folder/file/suffix/prefix). */
+type PackIgnore = { type: 'folder' | 'file' | 'suffix' | 'prefix'; value: string };
+function packIgnores(projectConfig: unknown): PackIgnore[] {
+  const config = projectConfig && typeof projectConfig === 'object' ? projectConfig as Record<string, any> : {};
+  const list = Array.isArray(config.packOptions?.ignore) ? config.packOptions.ignore : [];
+  const rules: PackIgnore[] = [];
+  for (const entry of list) {
+    const type = entry?.type, value = entry?.value;
+    if (!['folder', 'file', 'suffix', 'prefix'].includes(type) || typeof value !== 'string' || !value) continue;
+    rules.push({ type, value: type === 'folder' || type === 'file' ? value.replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/\/+$/, '') : value });
+  }
+  return rules;
+}
+const packIgnored = (relative: string, rules: PackIgnore[]) => rules.some(({ type, value }) => {
+  const name = relative.slice(relative.lastIndexOf('/') + 1);
+  if (type === 'folder') return relative.startsWith(`${value}/`);
+  if (type === 'file') return relative === value;
+  if (type === 'suffix') return name.endsWith(value);
+  return name.startsWith(value);
+});
 const inSubpackage = (relative: string, roots: string[]) => roots.some(root => relative === root || relative.startsWith(`${root}/`));
 const mib = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 
@@ -543,19 +563,31 @@ export class WechatMinigame {
     if (root) await walk();
     const hasFile = async (name: string) => Boolean((await info(path.join(projectDir, name)))?.isFile());
     const hasGameJson = await hasFile('game.json');
-    let roots: string[] = [];
-    if (hasGameJson) {
-      try { roots = subpackageRoots(JSON.parse(await readFile(path.join(projectDir, 'game.json'), 'utf8'))); }
-      catch { /* A malformed game.json declares no subpackages; WeChat CI reports the syntax error itself. */ }
+    const readJson = async (name: string) => {
+      try { return JSON.parse(await readFile(path.join(projectDir, name), 'utf8')); }
+      catch { return undefined; /* Missing or malformed: WeChat CI reports syntax errors itself. */ }
+    };
+    const roots = hasGameJson ? subpackageRoots(await readJson('game.json')) : [];
+    const ignores = packIgnores(await readJson('project.config.json'));
+    const packed = sized.filter(file => !packIgnored(file.path, ignores));
+    totalBytes = packed.reduce((sum, file) => sum + file.bytes, 0);
+    const mainPackageBytes = packed.reduce((sum, file) => inSubpackage(file.path, roots) ? sum : sum + file.bytes, 0);
+    // A folder subpackage needs its own game.js entry; a .js root is itself the entry.
+    const missingSubpackageEntries: string[] = [];
+    for (const subRoot of roots) {
+      const entry = /\.js$/.test(subRoot) ? subRoot : `${subRoot}/game.js`;
+      if (!(await info(path.join(projectDir, entry)))?.isFile()) missingSubpackageEntries.push(entry);
     }
-    const mainPackageBytes = sized.reduce((sum, file) => inSubpackage(file.path, roots) ? sum : sum + file.bytes, 0);
     return { gameId, projectDir, exists: Boolean(root), files, totalBytes, mainPackageBytes, mainPackageLimitBytes: WECHAT_MAIN_PACKAGE_LIMIT_BYTES,
-      totalLimitBytes: WECHAT_TOTAL_PACKAGE_LIMIT_BYTES, subpackageRoots: roots,
+      totalLimitBytes: WECHAT_TOTAL_PACKAGE_LIMIT_BYTES, subpackageRoots: roots, missingSubpackageEntries,
       hasGameJs: await hasFile('game.js'), hasGameJson, hasProjectConfig: await hasFile('project.config.json') };
   }
   /** One readiness rule for the status step and for preview/upload: files present, sizes within WeChat limits, smoke test passed. */
   private async portCheck(project: Awaited<ReturnType<WechatMinigame['project']>>): Promise<{ ready: boolean; reason?: string }> {
     if (!project.exists || !project.hasGameJs || !project.hasGameJson) return { ready: false, reason: 'WeChat project requires game.js and game.json' };
+    if (project.missingSubpackageEntries.length) {
+      return { ready: false, reason: `Subpackage entry missing: ${project.missingSubpackageEntries.join(', ')}; every folder subpackage declared in game.json needs its own game.js (an empty file is fine for asset-only subpackages)` };
+    }
     if (project.mainPackageBytes > project.mainPackageLimitBytes) {
       return { ready: false, reason: `Main package is ${mib(project.mainPackageBytes)}, over the WeChat ${mib(project.mainPackageLimitBytes)} limit; compress assets or move them into subpackages declared in game.json` };
     }
