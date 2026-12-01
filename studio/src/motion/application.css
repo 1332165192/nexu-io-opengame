@@ -358,8 +358,8 @@
   content: "";
   flex: none;
   inline-size: 1px;
-  block-size: var(--motion-space-16);
-  background: var(--motion-border-strong);
+  block-size: var(--motion-space-12);
+  background: var(--motion-border);
   pointer-events: none;
 }
 /* Keep intrinsic widths measurable while excluding overflow items from layout and interaction. */
