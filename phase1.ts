@@ -5,6 +5,7 @@ import { projectArchive } from './project-archive.ts';
 import { isFontFilePath } from './shared/import-font.ts';
 import { publicToolName, legacyToolName, publicToolResult } from './shared/public-names.mjs';
 import { requireNativeRuntime } from './scripts/npm-runtime.mjs';
+import { isStaticImageOrGlbFilename } from './gateway/asset-probe.ts';
 import { recordDiagnostic } from './scripts/diagnostics.mjs';
 import { mediaUse, type McpChannel } from './gateway/media-use.ts';
 import { assetOperation } from './gateway/asset-operations.ts';
@@ -248,7 +249,7 @@ export class Phase1Service {
     }
     if (
       operationKey === 'motion.file.import_asset'
-      && !args.items.every((item: any) => isFontFilePath(item.sourcePath) || /\.(?:glb|png|jpe?g|webp|gif)$/i.test(String(item.sourcePath ?? '')))
+      && !args.items.every((item: any) => isFontFilePath(item.sourcePath) || isStaticImageOrGlbFilename(item.sourcePath))
     ) await requireNativeRuntime(pluginRoot, 'media');
     if (operationKey === 'motion.export.request') await requireNativeRuntime(pluginRoot, 'export');
     const record = {

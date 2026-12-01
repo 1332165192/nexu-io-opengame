@@ -163,7 +163,12 @@ async function resolveAndFingerprint(binary: string): Promise<{ resolvedPath: st
   }
 }
 
-async function probeSingleBinary(name: string, binary: string, source: 'override' | 'managed' | 'system' | 'none'): Promise<Error | null> {
+async function probeSingleBinary(
+  name: string,
+  binary: string,
+  source: 'override' | 'managed' | 'system' | 'none',
+  retryScope: 'same_request' | 'new_request' = 'new_request',
+): Promise<Error | null> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -190,8 +195,11 @@ async function probeSingleBinary(name: string, binary: string, source: 'override
         error: lastError instanceof Error ? lastError.message : String(lastError),
       }).catch(() => {});
     }
+    const retryHint = retryScope === 'same_request'
+      ? 'then retry with the same requestId.'
+      : 'wait until media components are ready, then submit a new requestId.';
     return Object.assign(
-      new Error(`ASSET_MEDIA_RUNTIME_NOT_READY: ${name} is unavailable. Download or repair media components in Studio (or run openmotion prepare), or install FFmpeg and configure HYPERFRAMES_FFMPEG_PATH and HYPERFRAMES_FFPROBE_PATH, then retry with the same requestId. No model request was made by this check.`),
+      new Error(`ASSET_MEDIA_RUNTIME_NOT_READY: ${name} is unavailable. Download or repair media components in Studio (or run openmotion prepare), or install FFmpeg and configure HYPERFRAMES_FFMPEG_PATH and HYPERFRAMES_FFPROBE_PATH, ${retryHint} No model request was made by this check.`),
       {
         code: 'ASSET_MEDIA_RUNTIME_NOT_READY',
         retryable: true,
@@ -206,9 +214,10 @@ async function probeSingleBinary(name: string, binary: string, source: 'override
 async function probeMediaBinaries(
   binaries: { ffmpeg: string; ffprobe: string },
   source: 'override' | 'managed' | 'system' | 'none',
+  retryScope: 'same_request' | 'new_request' = 'new_request',
 ): Promise<void> {
   // Probe ffmpeg and ffprobe in parallel so cold-start latency stays bounded to one probe budget.
-  const errors = await Promise.all(Object.entries(binaries).map(([name, binary]) => probeSingleBinary(name, binary, source)));
+  const errors = await Promise.all(Object.entries(binaries).map(([name, binary]) => probeSingleBinary(name, binary, source, retryScope)));
   const firstError = errors.find((err): err is Error => err !== null);
   if (firstError) throw firstError;
 }
@@ -279,7 +288,7 @@ export async function checkPreQueueMediaRuntime(options: { signal?: AbortSignal 
   if (options.signal?.aborted) throw signalAbortError(options.signal);
   if (status.managed) {
     if (status.capabilities.media) {
-      await requireLibraryMediaRuntime({ signal: options.signal, waitForPreparationMs: 0 });
+      await requireLibraryMediaRuntime({ signal: options.signal, waitForPreparationMs: 0, retryScope: 'same_request' });
       return;
     }
     const now = Date.now();
@@ -290,20 +299,26 @@ export async function checkPreQueueMediaRuntime(options: { signal?: AbortSignal 
     await startNativePreparation(pluginRoot, false, ['media', 'ffmpeg', 'ffprobe']).catch(() => {});
     if (hasBlockingFailure) {
       // Throw structured NATIVE_RUNTIME_NOT_READY synchronously instead of enqueueing a job that fails in 5ms.
-      await requireNativeRuntime(pluginRoot, 'media', { waitMs: 0, signal: options.signal });
+      await requireNativeRuntime(pluginRoot, 'media', { waitMs: 0, signal: options.signal, retryScope: 'same_request' });
     }
     return;
   }
   // Unmanaged (Desktop without pinned target / source checkout): verify cached or system binaries immediately.
-  await requireLibraryMediaRuntime({ signal: options.signal, waitForPreparationMs: 0 });
+  await requireLibraryMediaRuntime({ signal: options.signal, waitForPreparationMs: 0, retryScope: 'same_request' });
 }
 
 /** Check local saving prerequisites before a generation can incur model usage. */
-export async function requireLibraryMediaRuntime(options: { signal?: AbortSignal; waitForPreparationMs?: number } = {}) {
+export async function requireLibraryMediaRuntime(options: {
+  signal?: AbortSignal;
+  waitForPreparationMs?: number;
+  retryScope?: 'same_request' | 'new_request';
+} = {}) {
   if (options.signal?.aborted) throw signalAbortError(options.signal);
+  const retryScope = options.retryScope ?? 'new_request';
   await requireNativeRuntime(pluginRoot, 'media', {
     waitMs: options.waitForPreparationMs ?? 0,
     signal: options.signal,
+    retryScope,
   });
   if (options.signal?.aborted) throw signalAbortError(options.signal);
   const { binaries, source, cacheKey } = await resolveMediaBinaries();
@@ -315,7 +330,7 @@ export async function requireLibraryMediaRuntime(options: { signal?: AbortSignal
     }
     let probe = inFlightMediaRuntimeProbes.get(cacheKey);
     if (!probe) {
-      probe = probeMediaBinaries(binaries, source)
+      probe = probeMediaBinaries(binaries, source, retryScope)
         .then(() => {
           if (verifiedMediaRuntimeCache.size >= 16) verifiedMediaRuntimeCache.clear();
           verifiedMediaRuntimeCache.set(cacheKey, Date.now() + MEDIA_RUNTIME_CACHE_TTL_MS);
@@ -333,7 +348,7 @@ export async function requireLibraryMediaRuntime(options: { signal?: AbortSignal
     return binaries;
   }
   // Never positively cache unresolved executables; still honor caller abort cleanly.
-  const directProbe = probeMediaBinaries(binaries, source);
+  const directProbe = probeMediaBinaries(binaries, source, retryScope);
   directProbe.catch(() => {});
   await raceWithSignal(directProbe, options.signal);
   return binaries;

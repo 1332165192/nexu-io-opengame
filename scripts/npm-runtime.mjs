@@ -16,19 +16,23 @@ export const nativeCacheDirectory = home => path.join(home, 'cache/native');
 
 const autoManagedEnvPaths = new Map();
 const SYSTEM_MEDIA_CACHE_TTL_MS = 5 * 60_000;
+const SYSTEM_MEDIA_NEGATIVE_CACHE_TTL_MS = 15_000;
 const systemMediaProbeCache = new Map();
+const negativeSystemMediaCache = new Map();
 const inFlightMediaPairProbes = new Map();
 const RETRYABLE_ERROR_CODES = new Set(['download', 'timeout', 'checking', 'execution', 'integrity']);
 const DEFAULT_BACKOFF_STEPS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_000];
 
 export function clearNativeRuntimeProbeCache() {
   systemMediaProbeCache.clear();
+  negativeSystemMediaCache.clear();
   inFlightMediaPairProbes.clear();
 }
 
 export function resetNativeRuntimeCachesForTest() {
   autoManagedEnvPaths.clear();
   systemMediaProbeCache.clear();
+  negativeSystemMediaCache.clear();
   inFlightMediaPairProbes.clear();
 }
 
@@ -173,15 +177,28 @@ export async function probeSystemMediaBinaries(options = {}) {
   if (options.allowSystemFallback === false || env.OPENMOTION_DISABLE_SYSTEM_FFMPEG_FALLBACK === '1') {
     return { available: false };
   }
+  const negKey = `${options.platform ?? process.platform}\0${env.PATH ?? ''}\0${env.OPENMOTION_SKIP_COMMON_BIN_DIRS ?? ''}\0${options.includeCommonDirs ?? ''}\0${options.home ?? os.homedir()}`;
+  const negUntil = negativeSystemMediaCache.get(negKey);
+  if (negUntil !== undefined && negUntil > Date.now()) {
+    return { available: false };
+  }
   const [ffmpeg, ffprobe] = await Promise.all([
     discoverSystemTool('ffmpeg', options),
     discoverSystemTool('ffprobe', options),
   ]);
   if (!ffmpeg || !ffprobe) {
+    if (negativeSystemMediaCache.size >= 16) negativeSystemMediaCache.clear();
+    negativeSystemMediaCache.set(negKey, Date.now() + SYSTEM_MEDIA_NEGATIVE_CACHE_TTL_MS);
     return { available: false, ...(ffmpeg ? { ffmpeg } : {}), ...(ffprobe ? { ffprobe } : {}) };
   }
   const ok = await probeVerifiedMediaPair(ffmpeg, ffprobe);
-  return ok ? { available: true, ffmpeg, ffprobe } : { available: false };
+  if (ok) {
+    negativeSystemMediaCache.delete(negKey);
+    return { available: true, ffmpeg, ffprobe };
+  }
+  if (negativeSystemMediaCache.size >= 16) negativeSystemMediaCache.clear();
+  negativeSystemMediaCache.set(negKey, Date.now() + SYSTEM_MEDIA_NEGATIVE_CACHE_TTL_MS);
+  return { available: false };
 }
 
 function desktopManagedEnabled() {
@@ -494,8 +511,9 @@ async function prepareComponent(native, component) {
   const task = withCacheLock(destination + '.lock', async () => {
     if (await ready(native, component)) return;
     const prior = await readJSONSafe(destination + '.status.json');
-    const priorAttempts = prior?.stage === 'failed' && Number.isFinite(prior.attempts) ? prior.attempts : 0;
-    let state = { pid: process.pid, stage: 'waiting' }, lastProgress = 0;
+    // Preserve prior failure attempts even after startNativePreparation claims an auto-retry into stage='waiting'.
+    const priorAttempts = prior?.stage !== 'ready' && Number.isFinite(prior?.attempts) ? prior.attempts : 0;
+    let state = { pid: process.pid, stage: 'waiting', ...(priorAttempts > 0 ? { attempts: priorAttempts } : {}) }, lastProgress = 0;
     const update = async change => {
       if (change.stage === 'downloading' && state.stage === 'downloading' && change.receivedBytes !== undefined && state.receivedBytes > 0 && Date.now() - lastProgress < 500) return;
       lastProgress = Date.now(); state = { ...state, ...change, updatedAt: Date.now() };
@@ -692,13 +710,15 @@ function summarizeRuntimeDiagnostics(details, capability) {
   };
 }
 
-function nativeRuntimeNotReadyError(details, capability) {
+function nativeRuntimeNotReadyError(details, capability, retryScope = 'new_request') {
   const diag = summarizeRuntimeDiagnostics(details, capability);
   const actionHint = details?.managed
     ? 'Download or retry media components in Studio (or run openmotion prepare), or install FFmpeg on your machine'
     : 'Install FFmpeg on your machine or configure HYPERFRAMES_FFMPEG_PATH and HYPERFRAMES_FFPROBE_PATH';
   const retryHint = capability === 'media'
-    ? 'then retry with the same requestId. No model request was made.'
+    ? (retryScope === 'same_request'
+      ? 'then retry with the same requestId. No model request was made.'
+      : 'wait for preparation to finish, then submit a new requestId. No model request was made.')
     : 'then retry this operation.';
   return Object.assign(
     new Error(`NATIVE_RUNTIME_NOT_READY: Local media components are not ready. ${actionHint}, ${retryHint}`),
@@ -709,6 +729,7 @@ function nativeRuntimeNotReadyError(details, capability) {
 export async function requireNativeRuntime(root, capability, options = {}) {
   assert(['capture', 'media', 'export'].includes(capability), 'Unknown native capability');
   const signal = options?.signal;
+  const retryScope = options?.retryScope === 'same_request' ? 'same_request' : 'new_request';
   const waitMs = Math.max(0, Number(options?.waitMs) || 0);
   const pollMs = Math.max(50, Math.min(2000, Number(options?.pollMs) || 500));
   const deadline = waitMs > 0 ? Date.now() + waitMs : null;
@@ -722,11 +743,11 @@ export async function requireNativeRuntime(root, capability, options = {}) {
   let status = await raceWithBudget(nativeRuntimeStatus(root, requiredIds, statusOptions), signal, deadline);
   if (signal?.aborted) throw abortError(signal);
   if (status === DEADLINE_EXCEEDED) {
-    throw nativeRuntimeNotReadyError({ managed: true, components: [], capabilities: { capture: false, media: false, export: false } }, capability);
+    throw nativeRuntimeNotReadyError({ managed: true, components: [], capabilities: { capture: false, media: false, export: false } }, capability, retryScope);
   }
   if (!status.managed) {
     if (capability === 'media' && options?.requireUnmanagedMedia && !status.capabilities.media) {
-      throw nativeRuntimeNotReadyError(status, capability);
+      throw nativeRuntimeNotReadyError(status, capability, retryScope);
     }
     return;
   }
@@ -778,7 +799,7 @@ export async function requireNativeRuntime(root, capability, options = {}) {
     }
   }
   if (signal?.aborted) throw abortError(signal);
-  throw nativeRuntimeNotReadyError(status, capability);
+  throw nativeRuntimeNotReadyError(status, capability, retryScope);
 }
 
 function isMainEntry() {

@@ -10,6 +10,7 @@ import { verificationBinaries } from '../scripts/verify-export.ts';
 import { AssetLibrary, assetHash } from '../gateway/asset-library.ts';
 import { audioAssetTitle, classifyAudioKind } from '../shared/audio-kind.ts';
 import { probeLibraryMedia, resetMediaRuntimeCacheForTest } from '../gateway/asset-probe.ts';
+import { resetNativeRuntimeCachesForTest } from '../scripts/npm-runtime.mjs';
 import { clearLearnedOpenDesignUploadLimits } from '../gateway/reference-upload.ts';
 import { OPEN_DESIGN_LEGACY_UPLOAD_LIMIT_BYTES } from '../shared/asset-limits.ts';
 import { ModelGateway, gatewayFor } from '../gateway/service.ts';
@@ -902,4 +903,50 @@ test('audio assets persist probed waveforms, filter by server-side audioKind, se
   assert.equal((await library.list({ modality: 'audio', audioKind: 'music' })).total, 0);
   // Searching by friendly voice name finds assets storing the raw ElevenLabs voice ID.
   assert.equal((await library.list({ modality: 'audio', query: 'Rachel' })).assets.map(a => a.id).includes(speech.id), true);
+}, false));
+
+test('audio uploads are pre-gated before streaming when media runtime is unavailable while static images still upload', () => fixture(async store => {
+  const origFfmpeg = process.env.HYPERFRAMES_FFMPEG_PATH;
+  const origFfprobe = process.env.HYPERFRAMES_FFPROBE_PATH;
+  const origPath = process.env.PATH;
+  const origSkipCommon = process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS;
+  const png1x1 = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  try {
+    process.env.HYPERFRAMES_FFMPEG_PATH = '/missing/ffmpeg';
+    process.env.HYPERFRAMES_FFPROBE_PATH = '/missing/ffprobe';
+    process.env.PATH = '';
+    process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS = '1';
+    resetNativeRuntimeCachesForTest();
+    resetMediaRuntimeCacheForTest();
+
+    const fetch = transport(store);
+    const audioRes = await fetch('/motion-api/assets/upload?requestId=pregate-audio-1', {
+      method: 'POST',
+      headers: { 'X-File-Name': 'voiceover.mp3' },
+      body: new Blob([Buffer.from('ID3\x03\x00\x00\x00\x00\x00\x00')]),
+    });
+    assert.equal(audioRes.status, 409);
+    const audioBody = await audioRes.json();
+    assert.equal(audioBody.code, 'NATIVE_RUNTIME_NOT_READY');
+    assert.equal(audioBody.applied, false);
+    assert.match(audioBody.error, /same requestId/);
+
+    const imageRes = await fetch('/motion-api/assets/upload?requestId=pregate-image-1', {
+      method: 'POST',
+      headers: { 'X-File-Name': 'sprite.png' },
+      body: new Blob([png1x1]),
+    });
+    assert.equal(imageRes.status, 200, await imageRes.clone().text());
+    assert.equal((await new AssetLibrary(store).list()).total, 1);
+  } finally {
+    if (origFfmpeg === undefined) delete process.env.HYPERFRAMES_FFMPEG_PATH; else process.env.HYPERFRAMES_FFMPEG_PATH = origFfmpeg;
+    if (origFfprobe === undefined) delete process.env.HYPERFRAMES_FFPROBE_PATH; else process.env.HYPERFRAMES_FFPROBE_PATH = origFfprobe;
+    if (origPath === undefined) delete process.env.PATH; else process.env.PATH = origPath;
+    if (origSkipCommon === undefined) delete process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS; else process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS = origSkipCommon;
+    resetNativeRuntimeCachesForTest();
+    resetMediaRuntimeCacheForTest();
+  }
 }, false));

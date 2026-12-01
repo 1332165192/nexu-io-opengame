@@ -545,3 +545,88 @@ test('Desktop mode activates managed configuration from runtime-lock.json withou
   assert.equal(native.managedOrigin, 'desktop');
   assert.equal(native.config.cacheDirectory, path.join(directory, 'desktop-cache'));
 });
+
+test('claimed auto-retries preserve attempt count and stop retrying repeated integrity failures', { skip: process.platform === 'win32', timeout: 20_000 }, async t => {
+  const { directory, root, assets } = await fixture(t);
+  const native = await nativeConfiguration(root);
+  assert(native);
+  // Corrupt the local archive so checksum verification always fails with errorCode='integrity'.
+  await writeFile(new URL(assets.ffmpeg.url), 'corrupted-archive');
+
+  await assert.rejects(ensureNativeRuntime(root, ['ffmpeg']), /SHA256/);
+  const statusPath = path.join(native.cache, 'ffmpeg-' + assets.ffmpeg.sha256 + '.status.json');
+  const firstFailure = JSON.parse(await readFile(statusPath, 'utf8'));
+  assert.equal(firstFailure.stage, 'failed');
+  assert.equal(firstFailure.errorCode, 'integrity');
+  assert.equal(firstFailure.attempts, 1);
+  assert.equal(firstFailure.retryable, true);
+  assert.equal(typeof firstFailure.nextRetryAt, 'number');
+
+  // Make the first failure due for automatic retry, then let startNativePreparation claim and spawn the worker.
+  await writeJSON(statusPath, { ...firstFailure, nextRetryAt: Date.now() - 1_000 });
+  const beforeSecond = Date.now();
+  await startNativePreparation(root, false, ['ffmpeg']);
+
+  let secondFailure: any = null;
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const current = JSON.parse(await readFile(statusPath, 'utf8'));
+    if (current.stage === 'failed' && current.failedAt >= beforeSecond) {
+      secondFailure = current;
+      break;
+    }
+    await delay(25);
+  }
+  assert(secondFailure, 'Expected auto-retried detached worker to record a second failure');
+  assert.equal(secondFailure.errorCode, 'integrity');
+  assert.equal(secondFailure.attempts, 2);
+  assert.equal(secondFailure.retryable, false);
+  assert.equal(secondFailure.nextRetryAt, null);
+});
+
+test('requireNativeRuntime honors retryScope and caches negative system media discovery until cleared', { skip: process.platform === 'win32' }, async t => {
+  const { directory, root, assets } = await fixture(t);
+  const binDir = path.join(directory, 'empty-bin');
+  await mkdir(binDir, { recursive: true });
+  const origPath = process.env.PATH;
+  const origSkipCommon = process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS;
+  process.env.PATH = binDir;
+  process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS = '1';
+  resetNativeRuntimeCachesForTest();
+  t.after(() => {
+    if (origPath === undefined) delete process.env.PATH; else process.env.PATH = origPath;
+    if (origSkipCommon === undefined) delete process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS;
+    else process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS = origSkipCommon;
+    resetNativeRuntimeCachesForTest();
+  });
+
+  const native = await nativeConfiguration(root);
+  await mkdir(native.cache, { recursive: true });
+  await writeJSON(path.join(native.cache, 'ffmpeg-' + assets.ffmpeg.sha256 + '.status.json'), {
+    pid: 2147483647, stage: 'failed', errorCode: 'download', error: 'offline', retryable: false, nextRetryAt: null,
+  });
+
+  // Default retryScope is 'new_request'; pre-queue callers pass 'same_request'.
+  await assert.rejects(
+    requireNativeRuntime(root, 'media', { waitMs: 0 }),
+    (err: any) => err?.code === 'NATIVE_RUNTIME_NOT_READY' && /new requestId/.test(err.message) && !/same requestId/.test(err.message),
+  );
+  await assert.rejects(
+    requireNativeRuntime(root, 'media', { waitMs: 0, retryScope: 'same_request' }),
+    (err: any) => err?.code === 'NATIVE_RUNTIME_NOT_READY' && /same requestId/.test(err.message) && !/new requestId/.test(err.message),
+  );
+
+  // Installing tools on PATH stays hidden behind the negative cache until explicit recheck clears it.
+  for (const tool of ['ffmpeg', 'ffprobe']) {
+    const target = path.join(binDir, tool);
+    await writeFile(target, '#!/bin/sh\necho system-tool\n');
+    await chmod(target, 0o755);
+  }
+  const cachedMiss = await nativeRuntimeStatus(root, ['ffmpeg', 'ffprobe']);
+  assert.equal(cachedMiss.capabilities.media, false);
+
+  clearNativeRuntimeProbeCache();
+  const recovered = await nativeRuntimeStatus(root, ['ffmpeg', 'ffprobe']);
+  assert.equal(recovered.capabilities.media, true);
+  assert.equal(recovered.mediaSource, 'system');
+});
