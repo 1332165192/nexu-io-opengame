@@ -95,10 +95,10 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
       </HorizontalRail>
       {exploreGameTabs.map(tab => (
         <TabPanel key={tab.id} value={tab.id}>
-          {gamesByTab[tab.id].length ? <HorizontalRail label={tab.label} className="om-highlights" viewportClassName="om-stories-rail">
+          {gamesByTab[tab.id].length ? <HorizontalRail label={tab.label} className="om-highlights" viewportClassName="om-stories-rail" showArrows={false}>
             {gamesByTab[tab.id].map((game, index) => (
               <StoryCard key={game.id} title={localizedGameTitle(game, locale)} label={t(genreLabels[game.genre])}
-                poster={coverUrl(game) ?? genreCovers[game.genre] ?? ''} rank={index < 3 ? index + 1 : undefined}
+                poster={coverUrl(game) ?? genreCovers[game.genre] ?? ''} rank={index < 3 ? index + 1 : undefined} coverCaption
                 onClick={() => onOpenGame(game.id)} />
             ))}
           </HorizontalRail> : <p className="om-muted">{t('No games yet')}</p>}

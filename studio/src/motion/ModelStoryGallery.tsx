@@ -7,11 +7,13 @@ import { TemplatePoster } from './TemplateGalleryCard';
 import type { ModelStory } from './exploreModelStories';
 import { supportsScene, type StudioDestination } from './creativeStudios';
 
-export function StoryCard({ title, label, description, poster, position, credit, creditUrl, rank, onClick, disabled, brandedFallback = true }: {
+export function StoryCard({ title, label, description, poster, position, credit, creditUrl, rank, coverCaption = false, onClick, disabled, brandedFallback = true }: {
   title: string; label?: string; description?: string; poster: string; position?: string; credit?: string; creditUrl?: string;
-  rank?: number; onClick: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; brandedFallback?: boolean;
+  rank?: number; coverCaption?: boolean; onClick: MouseEventHandler<HTMLButtonElement>; disabled?: boolean; brandedFallback?: boolean;
 }) {
   const { t } = useI18n();
+  const heading = <strong>{t(title)}{!coverCaption && <RemixIcon name="arrow-right-up-line" size={16} />}</strong>;
+  const category = label && <span className="om-feed-card-label">{label}</span>;
   return <article className="om-story-item"><Button type="button" variant="ghost" className="om-scene-tile om-story-card h-auto whitespace-normal font-normal items-stretch justify-normal enabled:hover:bg-transparent enabled:active:scale-100" onClick={onClick} disabled={disabled}>
     <span className="om-scene-tile-art" style={{ objectPosition: position }}>
       <TemplatePoster key={poster} template={{ title: t(title), posterUrl: poster }} brandedFallback={brandedFallback} />
@@ -19,9 +21,9 @@ export function StoryCard({ title, label, description, poster, position, credit,
         <span className="om-story-rank-label" aria-hidden="true">{'TOP '}<span>{rank}</span></span>
         <span className="sr-only">{t('Rank {rank}', { rank })}</span>
       </span>}
+      {coverCaption && <span className="om-story-cover-caption">{heading}{category}</span>}
     </span>
-    {label && <span className="om-feed-card-label">{label}</span>}
-    <strong>{t(title)}<RemixIcon name="arrow-right-up-line" size={16} /></strong>
+    {!coverCaption && <>{category}{heading}</>}
     {description && <span className="om-feed-card-description">{t(description)}</span>}
   </Button>
     {credit && <small className="om-story-credit">{creditUrl ? <a className="om-text-link" data-quiet href={creditUrl} target="_blank" rel="noreferrer">{credit}</a> : credit}</small>}

@@ -842,7 +842,8 @@ it('shows community templates and media examples in Explore and opens Skills fro
   expect(explore.querySelector('nav[aria-label="Communities"], [aria-label="Media type"]')).toBeNull();
   const sections = [...explore.querySelector('.om-explore-sections')!.children];
   expect(sections[0].classList.contains('om-explore-features')).toBe(true);
-  expect(sections[0].querySelector('.om-featured-caption strong')?.textContent).toBe('Product Promo');
+  expect(sections[0].getAttribute('data-split')).toBe('false');
+  expect(sections[0].querySelector('.om-feature-slide:not([inert]) h2')?.textContent).toBe('Game Studio');
   expect(sections[1].getAttribute('aria-labelledby')).toBe('explore-game-templates');
   expect(sections[1].querySelectorAll('.om-stories-rail .om-story-card').length).toBeGreaterThan(4);
   expect(sections[2].getAttribute('aria-labelledby')).toBe('explore-workflows');
@@ -1216,8 +1217,6 @@ it('shows one Featured studios row in Explore and opens each studio and image cr
   await chooseStudio('Design Studio');
   expect(page()).toMatchObject({ designScene: 'prototype', studio: null });
   await traverse(-1);
-  await click('Creators');
-  expect(page()).toMatchObject({ explore: true, templates: true, creators: true });
 });
 
 it('opens a saved media collection and returns to the full feed from the global Explore entry', async () => {
@@ -1435,7 +1434,7 @@ it('carries a community template brief and an audio example into the matching st
   expect(fetcher.mock.calls.some(([, options]) => options?.body && String(options.body).includes('"action":"generate"'))).toBe(false);
 });
 
-it('recovers community templates and opens the library from the community heading', async () => {
+it('recovers community templates and opens the library from the bottom of the Community preview', async () => {
   const fallback = fetcher.getMockImplementation()!;
   const template = (id: string) => ({ id, title: id, description: 'A product reveal.', kind: 'builtin', tags: [] });
   let failures = 0;
@@ -1447,11 +1446,10 @@ it('recovers community templates and opens the library from the community headin
     return Response.json({ offset: 0, items: ['first', 'second', 'second'].map(template), next: 2 });
   });
   await mount(); await click('Explore');
-  const spotlight = container.querySelector('.om-explore-features')!;
-  expect(spotlight.textContent).toContain('Templates could not be loaded.');
+  const feed = container.querySelector('.om-explore-feed')!;
+  expect(feed.textContent).toContain('Templates could not be loaded.');
   expect(container.querySelector('.om-feed-group [data-scene="music"]')).not.toBeNull();
   await click('Retry');
-  expect(spotlight.querySelector('.om-featured-caption strong')?.textContent).toBe('first');
   const sections = [...container.querySelector('.om-explore-sections')!.children].slice(0, 9);
   expect(sections.map(section => section.getAttribute('aria-labelledby') ?? section.getAttribute('data-studio') ?? section.className))
     .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-claude', 'explore-seedance', 'image', 'explore-gpt-image', 'explore-featured-studios', 'om-feed-heading']);
@@ -1461,11 +1459,13 @@ it('recovers community templates and opens the library from the community headin
     expect(heading.closest('section')!.querySelector('.om-feed-card-label')).toBeNull();
   }
   expect(container.querySelector('.om-image-creation-cards .om-feed-card-label')).toBeNull();
-  const picks = container.querySelector('.om-explore-feed')!;
-  expect([...picks.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'))).toEqual(['second']);
-  const communityActions = [...container.querySelectorAll<HTMLButtonElement>('.om-explore-feed > header button')];
-  expect(communityActions.map(action => action.textContent)).toEqual(['View all templates', 'Creators']);
-  await act(async () => communityActions[0].click());
+  expect([...feed.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'))).toEqual(['first', 'second']);
+  expect(feed.querySelector('header button')).toBeNull();
+  expect(feed.querySelector('.om-community-preview > .om-feed-group')?.childElementCount).toBe(9);
+  expect(feed.querySelector('.om-community-preview-teaser')?.hasAttribute('inert')).toBe(true);
+  const more = feed.querySelector<HTMLButtonElement>('.om-community-preview-action')!;
+  expect(more.textContent).toBe('View all');
+  await act(async () => more.click());
   expect(page()).toMatchObject({ explore: true, templates: true, creators: false });
 });
 
@@ -2092,7 +2092,7 @@ it('opens the same libraries from the Explore header, shelf actions and Skills f
   }
 });
 
-it('opens Creators in the shared Explore shell and keeps its search and history', async () => {
+it('opens Creators through a Community template credit and keeps its search and history', async () => {
   const fallback = fetcher.getMockImplementation()!;
   fetcher.mockImplementation(async (input: string, init?: RequestInit) => {
     const path = new URL(input, location.origin).pathname;
@@ -2107,9 +2107,10 @@ it('opens Creators in the shared Explore shell and keeps its search and history'
   await mount();
   await click('Explore');
   const header = container.querySelector('.om-app-header');
-  const entry = [...container.querySelectorAll<HTMLButtonElement>('.om-explore-feed header button')].find(node => node.textContent === 'Creators')!;
-  expect(entry.className).toBe(button('Manage providers').className);
+  const entry = container.querySelector<HTMLButtonElement>('.om-explore-feed [aria-label="Preview template First work"]')!;
   await act(async () => { entry.focus(); entry.click(); });
+  await click('Jane');
+  await click('← Creators');
 
   const directory = container.querySelector<HTMLElement>('[data-workspace-gallery][aria-label="Creators"]')!;
   expect(page()).toMatchObject({ explore: true, templates: true, creators: true });
@@ -2235,6 +2236,9 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect([...gameShelf.querySelectorAll('.om-story-rank [aria-hidden="true"]')].map(badge => badge.textContent))
     .toEqual(['TOP 1', 'TOP 2', 'TOP 3']);
   const gameTemplate = gameShelf.querySelector<HTMLButtonElement>('.om-story-card')!;
+  expect(gameTemplate.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
+  expect(gameTemplate.querySelector('.om-scene-tile-art .om-story-cover-caption .om-feed-card-label')?.textContent).toBeTruthy();
+  expect(gameShelf.querySelector('[role="tabpanel"] .om-rail-arrow')).toBeNull();
   await act(async () => gameTemplate.click());
   expect(page().specialty?.id).toBe('game');
   expect(page().gameId).toBeTruthy();
