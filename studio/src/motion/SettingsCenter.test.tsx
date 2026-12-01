@@ -88,7 +88,7 @@ it('renders Auto-generate multimodal assets toggle in General settings defaultin
   let failNextPatch = false;
   const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (url.endsWith('/motion-api/super-agent/preferences')) {
+    if (url.endsWith('/cloud-api/super-agent/preferences')) {
       if (init?.method === 'PATCH') {
         if (failNextPatch) {
           return new Response(JSON.stringify({ error: 'Disk full' }), { status: 500 });
@@ -134,7 +134,7 @@ it('renders Auto-generate multimodal assets toggle in General settings defaultin
     expect(savedAutoMultimodalGeneration()).toBe(false);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(fetchSpy).toHaveBeenCalledWith(
-      '/motion-api/super-agent/preferences',
+      '/cloud-api/super-agent/preferences',
       expect.objectContaining({ method: 'PATCH' }),
     );
   } finally {
@@ -150,7 +150,7 @@ it('ignores a slow mount GET response that arrives after the user toggles Auto-g
   let resolveSlowGet!: (res: Response) => void;
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (url.endsWith('/motion-api/super-agent/preferences')) {
+    if (url.endsWith('/cloud-api/super-agent/preferences')) {
       if (init?.method === 'PATCH') {
         const body = JSON.parse(String(init.body ?? '{}')) as { autoMultimodalGeneration?: boolean };
         return Promise.resolve(new Response(JSON.stringify({ preferences: { autoMultimodalGeneration: Boolean(body.autoMultimodalGeneration) } }), { status: 200 }));

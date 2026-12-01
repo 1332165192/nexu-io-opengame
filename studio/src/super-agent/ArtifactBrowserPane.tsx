@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { ModelAssetPreview } from '../motion/ModelAssetPreview';
 import { ModelCatalogView, type CatalogDimension } from './ModelCatalogView';
 import { GameAssetPreview } from '../motion/gameAssetPreview';
+import { apiRelativePath } from '../../../shared/api-paths';
 import { detectGameAssetPreview } from '../../../shared/game-asset-preview';
 import { isMediaArtifact } from './assetPresentation';
 import { brandCatalogFile, type BrandCatalogEntry } from '../../../shared/brand-catalog';
@@ -1827,17 +1828,20 @@ function WorkspaceFileArtifactView({
   const lineCount = useMemo(() => (data?.content ? data.content.split('\n').length : 0), [data?.content]);
   const sizeLabel = formatAttachmentBytes(data?.sizeBytes ?? artifact.sizeBytes);
   const previewKind = data && (data.previewKind === undefined ? detectGameAssetPreview(data.path, data.content) : data.previewKind);
-  const previewUrl = data?.previewUrl && (data.previewUrl.startsWith(`${SUPER_AGENT_API}/file-content?`) || data.previewUrl.startsWith(`${SUPER_AGENT_API}/uploads/`))
-    ? data.previewUrl : undefined;
-  const documentRootKey = previewUrl?.startsWith(`${SUPER_AGENT_API}/file-content?`)
+  // Older conversations store these links with the previous API prefix (OPEND-5964).
+  const previewPath = data?.previewUrl ? apiRelativePath(data.previewUrl) : null;
+  const isFileContentPreview = Boolean(previewPath?.startsWith('/super-agent/file-content?'));
+  const previewUrl = previewPath && (isFileContentPreview || previewPath.startsWith('/super-agent/uploads/'))
+    ? data!.previewUrl : undefined;
+  const documentRootKey = previewUrl && isFileContentPreview
     ? new URL(previewUrl, location.origin).searchParams.get('rootKey') ?? artifact.rootKey : undefined;
   const resolveFileUrl = useCallback((path: string) => {
-    if (!previewUrl || !previewUrl.startsWith(`${SUPER_AGENT_API}/file-content?`)) return null;
+    if (!previewUrl || !isFileContentPreview) return null;
     if (!path || /[:?#%\\\x00-\x1f]/.test(path) || path.split('/').some(part => !part || part === '..' || part === '.')) return null;
     const params = new URLSearchParams(previewUrl.slice(previewUrl.indexOf('?') + 1));
     params.set('path', path);
     return `${SUPER_AGENT_API}/file-content?${params}`;
-  }, [previewUrl]);
+  }, [previewUrl, isFileContentPreview]);
   const downloadHref = previewKind ? previewUrl : artifact.downloadUrl || previewUrl || artifact.url;
 
   const handleCopyText = async (value: string, markCopied = false) => {

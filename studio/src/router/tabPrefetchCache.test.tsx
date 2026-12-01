@@ -399,7 +399,7 @@ describe('top-bar & chat tab prefetch caches', () => {
     expect(urls.some(u => u.includes('"action":"scenario"'))).toBe(true);
     expect(urls.some(u => u.includes('/motion-api/integration'))).toBe(true);
     expect(urls.some(u => u.includes('/catalog/templates'))).toBe(true);
-    expect(urls.some(u => u.includes('/motion-api/super-agent/chats'))).toBe(true);
+    expect(urls.some(u => u.includes('/cloud-api/super-agent/chats'))).toBe(true);
 
     clearAllCaches();
     urls.length = 0;

@@ -1,4 +1,5 @@
 import * as legacyDesktop from './legacyDesktopHost';
+import { SUPER_AGENT_API } from '../../../shared/super-agent';
 export { getDesktopBridge, inferNavigatorDesktopPlatform, resolveInitialDesktopChrome } from './legacyDesktopHost';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { setObservabilityContext } from '@openmotion/observability/browser';
@@ -788,7 +789,7 @@ export async function openLocalPreviewFile(file: LocalPreviewFile): Promise<void
   if (file.kind === 'workspace-file' && file.conversationId.trim() && file.path.trim()) {
     const params = new URLSearchParams({ chatId: file.conversationId, path: file.path, raw: '1' });
     if (file.rootKey) params.set('rootKey', file.rootKey);
-    window.open(`/motion-api/super-agent/file-content?${params}`, '_blank', 'noopener,noreferrer');
+    window.open(`${SUPER_AGENT_API}/file-content?${params}`, '_blank', 'noopener,noreferrer');
   } else if (file.kind === 'library-asset' && /^[\w-]+$/.test(file.assetId) && /^[\w-]+$/.test(file.versionId)) {
     window.open(`/motion-api/assets/${file.assetId}/versions/${file.versionId}/file`, '_blank', 'noopener,noreferrer');
   } else throw new Error('Invalid file reference');

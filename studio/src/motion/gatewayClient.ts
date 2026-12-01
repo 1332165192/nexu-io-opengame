@@ -1,4 +1,5 @@
 import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { apiUrl } from '../../../shared/api-paths';
 import { classifyAuthHttpError, notifyAuthRecovery } from './authRecoveryStore';
 import type { CapabilityDefinition } from '../../../shared/capability-registry';
 import type { GatewayStatus, Model, GenerationJob, GenerateInput } from '../../../shared/gateway';
@@ -61,7 +62,7 @@ export async function gatewayRequest<T>(
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (trackingContext) headers['X-Tracking-Context'] = trackingContext;
-  const response = await fetch('/motion-api/' + path, {
+  const response = await fetch(apiUrl(path), {
     method,
     headers: Object.keys(headers).length ? headers : undefined,
     body: body === undefined ? undefined : JSON.stringify(body),

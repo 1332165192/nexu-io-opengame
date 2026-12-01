@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
-import type { AgentRuntimeInfo } from '../../../shared/agent-runtimes';
+import { PILOT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import { designRoutes, findDesignScenario, isDesignScenario } from '../../../shared/design-project';
 import { designClient } from '../design/designClient';
 import { isReadyBuiltInTemplate, type GameCard } from '../../../shared/game-contract';
@@ -2501,6 +2501,7 @@ export function ConversationStream({
                 onChangeSelection={onChangeSelection}
                 onOpenRuntimeSettings={onOpenRuntimeSettings}
                 onOpenAgentSettings={onOpenAgentSettings}
+                modelLocked={activeRuntime?.id === PILOT_RUNTIME_ID && Boolean(chat?.threadId)}
               />
             </div>
 

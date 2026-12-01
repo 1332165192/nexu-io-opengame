@@ -1192,7 +1192,11 @@
     "Add supported assets directly or ask the Agent to download an item.": "可直接添加支持的素材，也可让 Agent 下载所选素材。",
     "Opened game asset catalog": "已打开游戏素材库",
     "Searched game assets": "已搜索游戏素材",
-    "Downloaded game asset": "已下载游戏素材"
+    "Downloaded game asset": "已下载游戏素材",
+    "Cloud models": "云端模型",
+    "{count} models available": "{count} 个模型可用",
+    "Cloud models are temporarily unavailable.": "云端模型暂时不可用。",
+    "Start a new conversation to use another model": "要换模型，请新开一段对话"
   },
   "ja": {
     "Game asset catalog": "ゲーム素材カタログ",
@@ -2387,7 +2391,11 @@
     "Add supported assets directly or ask the Agent to download an item.": "対応する素材を直接追加するか、Agent にダウンロードを依頼できます。",
     "Opened game asset catalog": "ゲーム素材カタログを開きました",
     "Searched game assets": "ゲーム素材を検索しました",
-    "Downloaded game asset": "ゲーム素材をダウンロードしました"
+    "Downloaded game asset": "ゲーム素材をダウンロードしました",
+    "Cloud models": "クラウドモデル",
+    "{count} models available": "{count} 個のモデルを利用可能",
+    "Cloud models are temporarily unavailable.": "クラウドモデルは一時的に利用できません。",
+    "Start a new conversation to use another model": "別のモデルを使うには新しい会話を始めてください"
   },
   "ko": {
     "Game asset catalog": "게임 에셋 카탈로그",
@@ -3582,7 +3590,11 @@
     "Add supported assets directly or ask the Agent to download an item.": "지원되는 에셋을 바로 추가하거나 Agent에게 다운로드를 요청하세요.",
     "Opened game asset catalog": "게임 에셋 카탈로그를 열었습니다",
     "Searched game assets": "게임 에셋을 검색했습니다",
-    "Downloaded game asset": "게임 에셋을 다운로드했습니다"
+    "Downloaded game asset": "게임 에셋을 다운로드했습니다",
+    "Cloud models": "클라우드 모델",
+    "{count} models available": "{count}개 모델 사용 가능",
+    "Cloud models are temporarily unavailable.": "클라우드 모델을 일시적으로 사용할 수 없습니다.",
+    "Start a new conversation to use another model": "다른 모델을 사용하려면 새 대화를 시작하세요"
   },
   "de": {
     "Game asset catalog": "Spielasset-Katalog",
@@ -4780,7 +4792,11 @@
     "Add supported assets directly or ask the Agent to download an item.": "Unterstützte Assets direkt hinzufügen oder den Agent um den Download bitten.",
     "Opened game asset catalog": "Spielasset-Katalog geöffnet",
     "Searched game assets": "Spielassets gesucht",
-    "Downloaded game asset": "Spielasset heruntergeladen"
+    "Downloaded game asset": "Spielasset heruntergeladen",
+    "Cloud models": "Cloud-Modelle",
+    "{count} models available": "{count} Modelle verfügbar",
+    "Cloud models are temporarily unavailable.": "Cloud-Modelle sind vorübergehend nicht verfügbar.",
+    "Start a new conversation to use another model": "Starte ein neues Gespräch, um ein anderes Modell zu verwenden"
   },
   "fr": {
     "Game asset catalog": "Catalogue de ressources de jeu",
@@ -5978,7 +5994,11 @@
     "Add supported assets directly or ask the Agent to download an item.": "Ajoutez directement une ressource compatible ou demandez à l’Agent de la télécharger.",
     "Opened game asset catalog": "Catalogue de ressources de jeu ouvert",
     "Searched game assets": "Ressources de jeu recherchées",
-    "Downloaded game asset": "Ressource de jeu téléchargée"
+    "Downloaded game asset": "Ressource de jeu téléchargée",
+    "Cloud models": "Modèles cloud",
+    "{count} models available": "{count} modèles disponibles",
+    "Cloud models are temporarily unavailable.": "Les modèles cloud sont temporairement indisponibles.",
+    "Start a new conversation to use another model": "Démarrez une nouvelle conversation pour utiliser un autre modèle"
   },
   "ru": {
     "Game asset catalog": "Каталог игровых ресурсов",
@@ -7178,7 +7198,11 @@
     "Add supported assets directly or ask the Agent to download an item.": "Добавьте поддерживаемый ресурс напрямую или попросите Агента скачать его.",
     "Opened game asset catalog": "Каталог игровых ресурсов открыт",
     "Searched game assets": "Выполнен поиск игровых ресурсов",
-    "Downloaded game asset": "Игровой ресурс скачан"
+    "Downloaded game asset": "Игровой ресурс скачан",
+    "Cloud models": "Облачные модели",
+    "{count} models available": "Доступно моделей: {count}",
+    "Cloud models are temporarily unavailable.": "Облачные модели временно недоступны.",
+    "Start a new conversation to use another model": "Чтобы выбрать другую модель, начните новый разговор"
   },
   "es": {
     "Game asset catalog": "Catálogo de recursos de juego",
@@ -8376,7 +8400,11 @@
     "Add supported assets directly or ask the Agent to download an item.": "Añade directamente los recursos compatibles o pide al Agente que descargue un recurso.",
     "Opened game asset catalog": "Catálogo de recursos de juego abierto",
     "Searched game assets": "Recursos de juego buscados",
-    "Downloaded game asset": "Recurso de juego descargado"
+    "Downloaded game asset": "Recurso de juego descargado",
+    "Cloud models": "Modelos en la nube",
+    "{count} models available": "{count} modelos disponibles",
+    "Cloud models are temporarily unavailable.": "Los modelos en la nube no están disponibles temporalmente.",
+    "Start a new conversation to use another model": "Inicia una nueva conversación para usar otro modelo"
   },
   "pt-BR": {
     "Game asset catalog": "Catálogo de recursos de jogos",
@@ -9574,7 +9602,11 @@
     "Add supported assets directly or ask the Agent to download an item.": "Adicione os recursos compatíveis diretamente ou peça ao Agente para baixar um item.",
     "Opened game asset catalog": "Catálogo de recursos de jogos aberto",
     "Searched game assets": "Recursos de jogos pesquisados",
-    "Downloaded game asset": "Recurso de jogo baixado"
+    "Downloaded game asset": "Recurso de jogo baixado",
+    "Cloud models": "Modelos na nuvem",
+    "{count} models available": "{count} modelos disponíveis",
+    "Cloud models are temporarily unavailable.": "Os modelos na nuvem estão temporariamente indisponíveis.",
+    "Start a new conversation to use another model": "Inicie uma nova conversa para usar outro modelo"
   },
   "it": {
     "Game asset catalog": "Catalogo delle risorse di gioco",
@@ -10772,7 +10804,11 @@
     "Add supported assets directly or ask the Agent to download an item.": "Aggiungi direttamente le risorse supportate o chiedi all’Agente di scaricare una risorsa.",
     "Opened game asset catalog": "Catalogo delle risorse di gioco aperto",
     "Searched game assets": "Ricerca delle risorse di gioco eseguita",
-    "Downloaded game asset": "Risorsa di gioco scaricata"
+    "Downloaded game asset": "Risorsa di gioco scaricata",
+    "Cloud models": "Modelli cloud",
+    "{count} models available": "{count} modelli disponibili",
+    "Cloud models are temporarily unavailable.": "I modelli cloud sono temporaneamente non disponibili.",
+    "Start a new conversation to use another model": "Avvia una nuova conversazione per usare un altro modello"
   },
   "tr": {
     "Game asset catalog": "Oyun varlığı kataloğu",
@@ -11967,6 +12003,10 @@
     "Add supported assets directly or ask the Agent to download an item.": "Desteklenen varlıkları doğrudan ekleyin veya Agent’tan bir öğeyi indirmesini isteyin.",
     "Opened game asset catalog": "Oyun varlığı kataloğu açıldı",
     "Searched game assets": "Oyun varlıkları arandı",
-    "Downloaded game asset": "Oyun varlığı indirildi"
+    "Downloaded game asset": "Oyun varlığı indirildi",
+    "Cloud models": "Bulut modelleri",
+    "{count} models available": "{count} model kullanılabilir",
+    "Cloud models are temporarily unavailable.": "Bulut modelleri geçici olarak kullanılamıyor.",
+    "Start a new conversation to use another model": "Başka bir model kullanmak için yeni bir sohbet başlatın"
   }
 }

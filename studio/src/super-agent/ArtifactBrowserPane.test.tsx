@@ -429,7 +429,7 @@ it('restores 2D topics across preview tabs and distinguishes source pages, previ
 });
 
 it('reads workspace model bytes from the authorized preview URL and changes the clip on the same stage', async () => {
-  const previewUrl = '/motion-api/super-agent/file-content?rootKey=game&path=assets%2Fhero.glb&raw=1';
+  const previewUrl = '/cloud-api/super-agent/file-content?rootKey=game&path=assets%2Fhero.glb&raw=1';
   const model: SuperAgentArtifact = {
     id: 'first', kind: 'workspace-file', title: 'Hero idle', filePath: 'assets/hero.glb', rootKey: 'game',
     url: 'https://example.org/ignored.glb', animation: 'Idle', createdAt: 1, updatedAt: 1,
@@ -449,7 +449,7 @@ it('reads workspace model bytes from the authorized preview URL and changes the 
 
 it.each(['atlas', 'tilemap', null])('uses the workspace metadata kind %s for a truncated JSON excerpt', async previewKind => {
   const path = 'assets/level.json';
-  const previewUrl = `/motion-api/super-agent/file-content?rootKey=game&path=${path}&raw=1`;
+  const previewUrl = `/cloud-api/super-agent/file-content?rootKey=game&path=${path}&raw=1`;
   const artifact: SuperAgentArtifact = { id: 'json', kind: 'workspace-file', title: path, filePath: path, rootKey: 'game', createdAt: 1, updatedAt: 1 };
   // For a rejected document, the excerpt alone looks like a complete map.
   const content = (previewKind ? '' : '{"type":"map","layers":[],"tilesets":[]}').padEnd(256 * 1024);
@@ -966,7 +966,7 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
         uploadedTargets.push(url);
         return Response.json({
           id: 'shot-standalone-1',
-          screenshotUrl: '/motion-api/super-agent/preview-annotations/preview-session-1/shot-standalone-1.png',
+          screenshotUrl: '/cloud-api/super-agent/preview-annotations/preview-session-1/shot-standalone-1.png',
           screenshotPath: '/tmp/preview-session-1/shot-standalone-1.png',
         });
       }
@@ -986,7 +986,7 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     });
 
     const endpointBefore = container.querySelector('[data-testid="mock-web-browser"]')?.getAttribute('data-endpoint');
-    expect(endpointBefore).toBe('/motion-api/super-agent/browser/preview-session-1/web-ref-1');
+    expect(endpointBefore).toBe('/cloud-api/super-agent/browser/preview-session-1/web-ref-1');
 
     // Capture screenshot before a chat exists -> uses standalone /preview-annotations/:sessionId
     const captureBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Capture screenshot to chat"]')!;
@@ -995,11 +995,11 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
       captureBtn.click();
       await Promise.resolve();
     });
-    expect(uploadedTargets).toEqual(['/motion-api/super-agent/preview-annotations/preview-session-1']);
+    expect(uploadedTargets).toEqual(['/cloud-api/super-agent/preview-annotations/preview-session-1']);
     expect(onAttachBrowserAnnotation).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: 'browser-annotation',
-        previewUrl: '/motion-api/super-agent/preview-annotations/preview-session-1/shot-standalone-1.png',
+        previewUrl: '/cloud-api/super-agent/preview-annotations/preview-session-1/shot-standalone-1.png',
       }),
       false,
     );
@@ -1012,7 +1012,7 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
       onAttachBrowserAnnotation,
     });
     const endpointAfter = container.querySelector('[data-testid="mock-web-browser"]')?.getAttribute('data-endpoint');
-    expect(endpointAfter).toBe('/motion-api/super-agent/browser/preview-session-1/web-ref-1');
+    expect(endpointAfter).toBe('/cloud-api/super-agent/browser/preview-session-1/web-ref-1');
   });
 
   it('exposes Motion project toolbar actions cleanly and dismisses open topbar popovers on tab switch', async () => {

@@ -2162,6 +2162,15 @@
   grid-template-columns: 46px minmax(0, 1fr) 198px;
 }
 
+/* One Agent (the cloud): no Agent rail. */
+.om-sa-model-grid[data-single-agent] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.om-sa-model-grid[data-single-agent][data-has-thinking] {
+  grid-template-columns: minmax(0, 1fr) 198px;
+}
+
 .om-sa-model-rail {
   display: flex;
   flex-direction: column;

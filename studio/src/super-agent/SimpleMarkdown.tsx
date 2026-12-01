@@ -177,7 +177,7 @@ function parseBlocks(source: string): Block[] {
 
 function isInternalAppHref(raw: string): boolean {
   const trimmed = raw.trim();
-  return trimmed.startsWith('/api/') || trimmed.startsWith('/motion-api/')
+  return trimmed.startsWith('/api/') || trimmed.startsWith('/motion-api/') || trimmed.startsWith('/cloud-api/')
     || (trimmed.startsWith('/') && !trimmed.startsWith('//') && isSpaRoutePath(trimmed.split(/[?#]/)[0]));
 }
 

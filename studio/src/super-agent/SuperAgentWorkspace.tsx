@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
-import { LOCAL_DIRECT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
+import { LOCAL_DIRECT_RUNTIME_ID, PILOT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import { pickPreferredLocalAgent } from '../../../shared/local-agents';
 import { assetMediaUrl } from '../../../shared/asset-library';
 import { motionApi } from '../motion/useWorkspace';
@@ -741,10 +741,14 @@ export function SuperAgentWorkspace({
     if (!preferred) return;
 
     const firstEngine = preferred.runnableAgentIds[0] ?? preferred.agents[0]?.id ?? selection.engine;
+    // The cloud preselects the model Pilot marks as default, so the picker shows a concrete model (OPEND-5964).
+    const cloudDefault = preferred.id === PILOT_RUNTIME_ID
+      ? preferred.agents.find(agent => agent.id === firstEngine)?.models.find(model => model.default)?.id
+      : undefined;
     setSelection({
       runtimeId: preferred.id,
       engine: firstEngine,
-      model: 'default',
+      model: cloudDefault ?? 'default',
       reasoning: 'default',
     });
   }, [runtimesDir, activeChat, selection.runtimeId, selection.engine]);
@@ -2038,6 +2042,13 @@ export function SuperAgentWorkspace({
       ? targetRuntime.agents.filter(item => item.installed && item.auth !== 'signed-out')
       : [];
 
+    if (targetRuntime?.id === PILOT_RUNTIME_ID || runtimesDir?.deploymentMode === 'cloud') {
+      // The cloud has one runtime (Pilot); report its models rather than Agents and machines (OPEND-5964).
+      const modelCount = readyAgents.reduce((total, agent) => total + agent.models.length, 0);
+      return modelCount > 0
+        ? { label: t('Cloud models'), detail: t('{count} models available', { count: modelCount }), ready: true, count: readyAgents.length, loading: false }
+        : { label: t('Cloud models'), detail: t('Cloud models are temporarily unavailable.'), ready: false, count: 0, loading: false };
+    }
     if (readyOnlineRuntimes.length > 0 && readyAgents.length > 0) {
       const activeFirst = [
         ...readyAgents.filter(item => item.id === selection.engine),

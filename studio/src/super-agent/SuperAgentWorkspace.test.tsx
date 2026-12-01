@@ -262,7 +262,7 @@ beforeEach(() => {
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({
         agents: [
           {
@@ -1677,7 +1677,7 @@ it('opens clickable Markdown files and web links from Reasoning & Assistant in r
     const json = (data: unknown) =>
       new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -1953,7 +1953,7 @@ it('enters pure Coding mode from Explore more and renders sidebar/header intent 
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({
         agents: [{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [{ id: 'gpt-5', label: 'GPT-5' }] }],
       });
@@ -2323,12 +2323,12 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({
         agents: [{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [{ id: 'gpt-5', label: 'GPT-5' }] }],
       });
     }
-    if (url.startsWith('/motion-api/agent-runtimes')) {
+    if (url.startsWith('/cloud-api/agent-runtimes')) {
       return json({
         localDirectAvailable: true,
         runtimes: [
@@ -2570,7 +2570,7 @@ it('supports web preview device toolbar, browser options menu, and visual elemen
     if (url === `${SUPER_AGENT_API}/chats/${WEB_CHAT_ID}/annotations` && init?.method === 'POST') {
       return json({
         id: 'shot-1',
-        screenshotUrl: `/motion-api/super-agent/chats/${WEB_CHAT_ID}/annotations/shot-1.png`,
+        screenshotUrl: `/cloud-api/super-agent/chats/${WEB_CHAT_ID}/annotations/shot-1.png`,
         screenshotPath: '/tmp/shot-1.png',
       });
     }
@@ -2776,7 +2776,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
         ],
       });
     }
-    if (url.includes('/motion-api/agent-runtimes')) {
+    if (url.includes('/cloud-api/agent-runtimes')) {
       return json({
         runtimes: [
           {
@@ -3156,7 +3156,7 @@ it('supports unified Phase 2 Game preview console drawer ("Fix with Agent"), ele
     if (url === `${SUPER_AGENT_API}/chats/${GAME_CHAT_ID}/annotations` && init?.method === 'POST') {
       return json({
         id: 'game-shot-1',
-        screenshotUrl: `/motion-api/super-agent/chats/${GAME_CHAT_ID}/annotations/game-shot-1.png`,
+        screenshotUrl: `/cloud-api/super-agent/chats/${GAME_CHAT_ID}/annotations/game-shot-1.png`,
         screenshotPath: '/tmp/game-shot-1.png',
       });
     }
@@ -3825,11 +3825,11 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method || 'GET').toUpperCase();
-    if (url.includes('/motion-api/super-agent/chats') && method === 'POST') {
+    if (url.includes('/cloud-api/super-agent/chats') && method === 'POST') {
       chatCreateCalls += 1;
     }
-    if (url.includes('/motion-api/super-agent/chats')) return jsonResponse({ conversations: [] });
-    if (url.includes('/motion-api/super-agent/resources')) return jsonResponse({ items: [], counts: { assets: 0, designProjects: 0, motionProjects: 0, brandKits: 0, templates: 0, skills: 0, total: 0 } });
+    if (url.includes('/cloud-api/super-agent/chats')) return jsonResponse({ conversations: [] });
+    if (url.includes('/cloud-api/super-agent/resources')) return jsonResponse({ items: [], counts: { assets: 0, designProjects: 0, motionProjects: 0, brandKits: 0, templates: 0, skills: 0, total: 0 } });
     if (url.includes('/settings/agents')) {
       return jsonResponse({ agents: [{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [{ id: 'gpt-5', label: 'GPT-5', reasoning: ['medium'] }] }] });
     }
@@ -4058,7 +4058,7 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
     await flush();
     expect(viewer?.querySelector('[data-testid="mock-web-browser"]')?.textContent).toContain('https://example.com/');
   }, { timeout: 5000 });
-  expect(viewer?.querySelector('[data-testid="mock-web-browser"]')?.getAttribute('data-endpoint')).toContain('/motion-api/super-agent/browser/');
+  expect(viewer?.querySelector('[data-testid="mock-web-browser"]')?.getAttribute('data-endpoint')).toContain('/cloud-api/super-agent/browser/');
   expect(chatCreateCalls).toBe(0);
   expect(gameInput.textContent).toBe('Keep my draft intact');
   expect(container.querySelector('.om-sa-deliverables')).toBeNull();
@@ -4172,16 +4172,16 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method || 'GET').toUpperCase();
-    if (url.includes('/motion-api/super-agent/chats') && method === 'POST' && !url.includes('/turn')) {
+    if (url.includes('/cloud-api/super-agent/chats') && method === 'POST' && !url.includes('/turn')) {
       return jsonResponse({ conversation: createdChat });
     }
-    if (url.includes(`/motion-api/super-agent/chats/${REMIX_CHAT_ID}/turn`) && method === 'POST') {
+    if (url.includes(`/cloud-api/super-agent/chats/${REMIX_CHAT_ID}/turn`) && method === 'POST') {
       turnBody = JSON.parse(String(init?.body ?? '{}'));
       return jsonResponse({ conversation: { ...createdChat, state: 'running' } });
     }
-    if (url.includes(`/motion-api/super-agent/chats/${REMIX_CHAT_ID}`)) return jsonResponse({ conversation: createdChat });
-    if (url.includes('/motion-api/super-agent/chats')) return jsonResponse({ conversations: [] });
-    if (url.includes('/motion-api/super-agent/resources')) return jsonResponse({ items: [], counts: { assets: 0, designProjects: 0, motionProjects: 0, brandKits: 0, templates: 0, skills: 0, total: 0 } });
+    if (url.includes(`/cloud-api/super-agent/chats/${REMIX_CHAT_ID}`)) return jsonResponse({ conversation: createdChat });
+    if (url.includes('/cloud-api/super-agent/chats')) return jsonResponse({ conversations: [] });
+    if (url.includes('/cloud-api/super-agent/resources')) return jsonResponse({ items: [], counts: { assets: 0, designProjects: 0, motionProjects: 0, brandKits: 0, templates: 0, skills: 0, total: 0 } });
     if (url.includes('/settings/agents')) {
       return jsonResponse({ agents: [{ id: 'codex', label: 'Codex', icon: 'codex', installed: true, auth: 'signed-in', models: [{ id: 'gpt-5', label: 'GPT-5', reasoning: ['medium'] }] }] });
     }
@@ -4334,16 +4334,16 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method || 'GET').toUpperCase();
-    if (url.includes('/motion-api/super-agent/chats') && method === 'POST' && !url.includes('/turn')) {
+    if (url.includes('/cloud-api/super-agent/chats') && method === 'POST' && !url.includes('/turn')) {
       return jsonResponse({ conversation: createdChat }, 201);
     }
-    if (url.includes(`/motion-api/super-agent/chats/${CHAT_ID}/turn`) && method === 'POST') {
+    if (url.includes(`/cloud-api/super-agent/chats/${CHAT_ID}/turn`) && method === 'POST') {
       turnBody = JSON.parse(String(init?.body ?? '{}'));
       return jsonResponse({ conversation: { ...createdChat, state: 'running' } });
     }
-    if (url.includes(`/motion-api/super-agent/chats/${CHAT_ID}`)) return jsonResponse({ conversation: createdChat });
-    if (url.includes('/motion-api/super-agent/chats')) return jsonResponse({ conversations: [] });
-    if (url.includes('/motion-api/super-agent/resources')) {
+    if (url.includes(`/cloud-api/super-agent/chats/${CHAT_ID}`)) return jsonResponse({ conversation: createdChat });
+    if (url.includes('/cloud-api/super-agent/chats')) return jsonResponse({ conversations: [] });
+    if (url.includes('/cloud-api/super-agent/resources')) {
       return jsonResponse({ items: [], counts: { assets: 0, designProjects: 0, motionProjects: 0, brandKits: 0, templates: 0, skills: 0, total: 0 } });
     }
     if (url.includes('/settings/agents')) {
@@ -4586,7 +4586,7 @@ it('keeps Skill handoff instructions out of visible user messages and renders hu
     const json = (data: unknown) =>
       new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -4916,7 +4916,7 @@ it('SuperAgentWorkspace shows task project directory in header and opens changed
     const url = typeof input === 'string' ? input : input.toString();
     const json = (data: unknown) =>
       new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: [{ id: 'antigravity', label: 'Antigravity', installed: true, auth: 'signed-in', models: [] }] });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -5129,7 +5129,7 @@ function setupDesignStudioMocks({ assetLoadFailures = 0, extraVideoAssets = 0, a
     const url = String(input);
     const method = (init?.method ?? 'GET').toUpperCase();
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({
         agents: [
           {
@@ -5143,7 +5143,7 @@ function setupDesignStudioMocks({ assetLoadFailures = 0, extraVideoAssets = 0, a
         ],
       });
     }
-    if (url.startsWith('/motion-api/agent-runtimes')) {
+    if (url.startsWith('/cloud-api/agent-runtimes')) {
       return json({
         runtimes: [
           {
@@ -5800,7 +5800,7 @@ it('docks pending approvals above the locked composer and keeps failed tool step
     const json = (data: unknown) =>
       new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -5972,7 +5972,7 @@ async function setupMultimodalSsotMocks() {
     const json = (data: unknown) =>
       new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -6355,7 +6355,7 @@ it('defaults to Steer while running and flips to Queue on Ctrl/Cmd+Enter', async
     const json = (data: unknown) =>
       new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -6497,7 +6497,7 @@ it('queues follow-ups with attachments and supports Edit backfill, Send Now, and
     const json = (data: unknown) =>
       new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -6717,7 +6717,7 @@ it('opens categorized mention menu via + and @ triggers, filters categories, and
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -6990,7 +6990,7 @@ it('renders scenario icons instead of broken HTML preview images and falls back 
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -7083,7 +7083,7 @@ it('uploads arbitrary non-media files via file input, drag-and-drop, and clipboa
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -7204,7 +7204,7 @@ it('renders clickable inline mention chips in UserMessageBubble, previews worksp
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: [{ id: 'codex', label: 'Codex', installed: true, auth: 'signed-in', models: [] }] });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -7380,7 +7380,7 @@ it('auto-attaches sample reference images for edit cards, syncs scene/audioType,
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({
         agents: [
           {
@@ -8377,7 +8377,7 @@ it('switches Agent, model, thinking level across Antigravity/Claude/Codex and bo
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? 'GET').toUpperCase();
-    if (url.startsWith('/motion-api/settings/agents')) {
+    if (url.startsWith('/cloud-api/settings/agents')) {
       return json({ agents: multiAgents, default: { agent: 'antigravity', model: 'gemini-4-neon', reasoning: 'high' } });
     }
     if (url.startsWith('/motion-api/settings/agent-runtimes')) {
@@ -9262,7 +9262,7 @@ it('handles mode switching, tab release, publish state cleanup, and session tran
     await flush();
     expect(container.querySelector('.om-sa-viewer')?.getAttribute('data-studio-mode')).toBe('default');
   }, { timeout: 3000 });
-  expect(deleteUrls.some(u => u.includes('/motion-api/super-agent/browser/preview-'))).toBe(true);
+  expect(deleteUrls.some(u => u.includes('/cloud-api/super-agent/browser/preview-'))).toBe(true);
 
   // 5. In default (non-game) mode, opening a web URL from New Tab creates a local preview tab without mutating chat.artifacts
   const defaultNewTabBtn = container.querySelector<HTMLButtonElement>('.om-sa-new-tab-btn')!;
@@ -9285,7 +9285,7 @@ it('handles mode switching, tab release, publish state cleanup, and session tran
   const newTaskBtn = container.querySelector<HTMLButtonElement>('.om-sa-new-chat-btn')!;
   await act(async () => newTaskBtn.click());
   await flush();
-  expect(deleteUrls.some(u => u.includes('/motion-api/super-agent/browser/preview-'))).toBe(true);
+  expect(deleteUrls.some(u => u.includes('/cloud-api/super-agent/browser/preview-'))).toBe(true);
 });
 
 it('preserves a standalone Game mode preview web tab across chatId creation (null -> uuid) without duplicating artifacts', async () => {
@@ -9383,7 +9383,7 @@ it('preserves a standalone Game mode preview web tab across chatId creation (nul
     expect(browserEl?.textContent).toContain('https://phaser.io/');
     capturedEndpointBefore = browserEl?.getAttribute('data-endpoint') ?? null;
   }, { timeout: 3000 });
-  expect(capturedEndpointBefore).toContain('/motion-api/super-agent/browser/preview-');
+  expect(capturedEndpointBefore).toContain('/cloud-api/super-agent/browser/preview-');
 
   // Now send a prompt to create the chat -> chatId transitions null -> CREATED_CHAT_ID
   const input = getComposerEditor(container);

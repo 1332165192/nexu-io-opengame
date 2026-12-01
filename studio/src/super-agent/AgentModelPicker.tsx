@@ -1,7 +1,7 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AgentRuntimeInfo } from '../../../shared/agent-runtimes';
+import { PILOT_RUNTIME_ID, type AgentRuntimeInfo } from '../../../shared/agent-runtimes';
 import type { AgentModel, LocalAgent } from '../../../shared/local-agents';
 import type { SuperAgentEngine } from '../../../shared/super-agent';
 import { Popover } from '../components/ui/Popover';
@@ -155,10 +155,13 @@ export function AgentModelPicker({
   onChangeSelection,
   onOpenRuntimeSettings,
   onOpenAgentSettings,
+  modelLocked,
 }: {
   open: boolean;
   onOpenChange: (next: boolean) => void;
   disabled?: boolean;
+  /** The conversation already runs on its model; a new conversation is needed to change it. */
+  modelLocked?: boolean;
   selection: AgentSelection;
   activeAgent: LocalAgent | undefined;
   activeRuntime: AgentRuntimeInfo | undefined;
@@ -197,12 +200,16 @@ export function AgentModelPicker({
   const selectedModelReasoning = selectedModelMeta?.reasoning ?? [];
   const activeReasoningMatched = matchSupportedReasoning(selectedModelReasoning, selection.reasoning);
 
+  // The cloud offers one runtime with one Agent, so only its models are shown (OPEND-5964).
+  const cloud = activeRuntime?.id === PILOT_RUNTIME_ID;
   const activeProviderRef = { id: activeAgent?.icon ?? selection.engine, custom: false };
   const triggerPrimaryLabel = selectedModelMeta?.label
     ?? (selection.model !== 'default' ? selection.model : activeAgent?.label ?? selection.engine);
   const triggerSecondaryLabel = activeReasoningMatched
     ? formatReasoningLabel(activeReasoningMatched, t)
-    : selection.model !== 'default'
+    : cloud
+      ? null
+      : selection.model !== 'default'
       ? (activeAgent?.label ?? selection.engine)
       : t('Default');
   const triggerSecondaryTone = activeReasoningMatched ? 'reasoning' : selection.engine;
@@ -347,9 +354,11 @@ export function AgentModelPicker({
           variant="plain"
           type="button"
           className="om-sa-model-trigger"
-          disabled={disabled}
+          disabled={disabled || modelLocked}
           title={
-            activeReasoningMatched
+            modelLocked
+              ? t('Start a new conversation to use another model')
+              : activeReasoningMatched
               ? `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel} · ${formatReasoningLabel(activeReasoningMatched, t)}`
               : `${activeAgent?.label ?? selection.engine} · ${triggerPrimaryLabel}`
           }
@@ -367,7 +376,7 @@ export function AgentModelPicker({
               {triggerSecondaryLabel}
             </span>
           )}
-          {activeRuntime && activeRuntime.kind !== 'local-direct' && (
+          {activeRuntime && activeRuntime.kind !== 'local-direct' && !cloud && (
             <span className="om-sa-runtime-chip">
               <RemixIcon name={activeRuntime.kind === 'local-bridge' ? 'link' : 'plug-line'} size={11} />
               <span>{t(activeRuntime.name)}</span>
@@ -378,7 +387,7 @@ export function AgentModelPicker({
       }
     >
       <div className="om-sa-model-menu" data-has-thinking={hasThinkingColumn || undefined}>
-        {runtimes && (runtimes.length > 1 || (activeRuntime && activeRuntime.kind !== 'local-direct')) && (
+        {!cloud && runtimes && (runtimes.length > 1 || (activeRuntime && activeRuntime.kind !== 'local-direct')) && (
           <div className="om-sa-runtime-pills" role="group" aria-label={t('Execution runtime')}>
             {runtimes.map(rt => {
               const isRtActive = activeRuntime?.id === rt.id;
@@ -419,9 +428,9 @@ export function AgentModelPicker({
           </div>
         )}
 
-        <div className="om-sa-model-grid" data-has-thinking={hasThinkingColumn || undefined}>
+        <div className="om-sa-model-grid" data-has-thinking={hasThinkingColumn || undefined} data-single-agent={cloud || undefined}>
           {/* Left rail: Favorites + Installed Agents */}
-          <div className="om-sa-model-rail" role="tablist" aria-label={t('Local Agent')}>
+          {!cloud && <div className="om-sa-model-rail" role="tablist" aria-label={t('Local Agent')}>
             <Button
               variant="plain"
               type="button"
@@ -481,7 +490,7 @@ export function AgentModelPicker({
                 </Button>
               );
             })}
-          </div>
+          </div>}
 
           {/* Middle column: Search + Model list */}
           <div className="om-sa-model-col">
@@ -555,7 +564,7 @@ export function AgentModelPicker({
                           </span>
                           <span className="om-sa-model-option-text">
                             <strong>{model.label}</strong>
-                            <span className="om-sa-model-tag" data-tone={choice.id}>{choice.label}</span>
+                            {!cloud && <span className="om-sa-model-tag" data-tone={choice.id}>{choice.label}</span>}
                             {hasReasoning && (
                               <span className="om-sa-model-tag" data-tone="reasoning" aria-hidden="true">
                                 <RemixIcon name="sparkling-fill" size={10} />
@@ -595,7 +604,7 @@ export function AgentModelPicker({
                 : allModels;
               const providerRef = { id: choice.agent?.icon ?? choice.id, custom: false };
               const isDefaultSelected = selection.engine === choice.id && selection.model === 'default';
-              const showDefaultRow = !query || choice.label.toLowerCase().includes(query) || 'default'.includes(query);
+              const showDefaultRow = !cloud && (!query || choice.label.toLowerCase().includes(query) || 'default'.includes(query));
               const hasCustomSelected =
                 !query
                 && selection.engine === choice.id
@@ -607,7 +616,9 @@ export function AgentModelPicker({
                   {!choice.ready ? (
                     <div className="om-sa-model-unavailable">
                       <p className="om-muted">
-                        {!runtimeOnline
+                        {cloud && !runtimeOnline
+                          ? t('Cloud models are temporarily unavailable.')
+                          : !runtimeOnline
                           ? t('This runtime is currently offline.')
                           : !choice.agent?.installed
                             ? t('Not installed')
@@ -657,7 +668,7 @@ export function AgentModelPicker({
                             </span>
                             <span className="om-sa-model-option-text">
                               <strong>{selection.model}</strong>
-                              <span className="om-sa-model-tag" data-tone={choice.id}>{choice.label}</span>
+                              {!cloud && <span className="om-sa-model-tag" data-tone={choice.id}>{choice.label}</span>}
                             </span>
                           </Button>
                           <div className="om-sa-model-row-end">
@@ -768,7 +779,7 @@ export function AgentModelPicker({
           )}
         </div>
 
-        <div className="om-sa-model-menu-foot">
+        {!cloud && <div className="om-sa-model-menu-foot">
           <Button
             variant="plain"
             type="button"
@@ -795,7 +806,7 @@ export function AgentModelPicker({
             <span>{t('Manage Local Agents')}</span>
             <RemixIcon name="arrow-right-up-line" size={13} />
           </Button>
-        </div>
+        </div>}
       </div>
     </Popover>
   );
