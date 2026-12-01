@@ -5,10 +5,13 @@ import type { loadGateway } from './gatewayClient';
 import { archivedSkillPoster } from './skillCatalog';
 import sunset from './scene-art/komona-sunset.webp';
 import character from './scene-art/pepper.webp';
+import surrealPoster from './model-hubs/gpt-image-2-6/surreal-3d-poster.avif';
 
 const poster = archivedSkillPoster('retro-print-poster');
 
 const artCredit = 'David Revoy · CC BY 4.0';
+
+type ModelStoryCase = { destination: StudioDestination; example: SceneExample };
 
 export interface ModelStory {
   id: string;
@@ -16,7 +19,8 @@ export interface ModelStory {
   description: string;
   family: RegExp;
   modality: Model['modality'];
-  cases: { destination: StudioDestination; example: SceneExample }[];
+  cases: ModelStoryCase[];
+  wideCase?: ModelStoryCase;
 }
 
 export const floatingCity: SceneExample = {
@@ -34,6 +38,10 @@ export const seedanceStory: ModelStory = {
     { destination: mediaEditorDestination('text-to-video'), example: sceneExamples['text-to-video'][0] },
     { destination: mediaEditorDestination('image-to-video'), example: sceneExamples['image-to-video'][0] },
   ],
+  wideCase: {
+    destination: mediaEditorDestination('video-multi-shot'),
+    example: { ...sceneExamples['video-multi-shot'][0], credit: 'NASA · AS11-40-5903' },
+  },
 };
 
 export const gptImageStory: ModelStory = {
@@ -44,6 +52,14 @@ export const gptImageStory: ModelStory = {
     { destination: mediaEditorDestination('text-to-image'), example: { title: 'Two-ink retro print poster', prompt: 'Design a gig poster in two inks on rough paper. Set the band name in tall condensed type above a halftone illustration.', poster } },
     { destination: mediaEditorDestination('image-edit'), example: sceneExamples['image-edit'][0] },
   ],
+  wideCase: {
+    destination: mediaEditorDestination('text-to-image'),
+    example: {
+      title: 'Surreal 3D Art Direction',
+      prompt: 'Surreal minimalist 3D art direction key visual with sculptural glossy forms, dramatic studio rim light, rich atmospheric contrast, museum exhibition poster composition.',
+      poster: surrealPoster,
+    },
+  },
 };
 
 export const modelStories = [seedanceStory, gptImageStory];

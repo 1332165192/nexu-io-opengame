@@ -94,6 +94,7 @@
 .om-explore-grid-preview {
   --preview-cover-aspect: calc(16 / 9);
   --preview-cover-fraction: .375;
+  --preview-card-width: calc((100cqi - (var(--feed-columns) - 1) * var(--motion-space-16)) / var(--feed-columns));
   container-type: inline-size;
 }
 .om-explore-grid-preview[data-full-rows="2"] { --preview-cover-fraction: .5; }
@@ -115,7 +116,7 @@
 .om-explore-grid-teaser {
   justify-self: stretch;
   /* Derive the visible height from one cover, excluding the column gaps. */
-  block-size: calc((100cqi - (var(--feed-columns) - 1) * var(--motion-space-16)) / var(--feed-columns) / var(--preview-cover-aspect) * var(--preview-cover-fraction));
+  block-size: calc(var(--preview-card-width) / var(--preview-cover-aspect) * var(--preview-cover-fraction));
   min-block-size: calc(var(--motion-control) + 2 * var(--motion-space-8));
   overflow: clip;
   mask-image: linear-gradient(180deg, currentColor, color-mix(in srgb, currentColor 87%, transparent) 20%, color-mix(in srgb, currentColor 43%, transparent) 52%, color-mix(in srgb, currentColor 15%, transparent) 78%, transparent);
@@ -136,6 +137,11 @@
 }
 .om-explore-workflow-preview > .om-feed-group { align-items: stretch; }
 .om-explore-workflow-preview .om-scenario-card { min-width: 0; }
+.om-explore-workflow-preview .om-explore-grid-teaser > :only-child {
+  grid-column: 1 / -1;
+  justify-self: center;
+  inline-size: var(--preview-card-width);
+}
 .om-explore-feed > .om-feed-status { margin-top: var(--motion-space-20); }
 .om-feed-cover-arrow { justify-content: flex-end; pointer-events: none; }
 .om-explore-feed > .om-discovery-heading > .om-control-row { margin-inline-start: auto; justify-content: flex-end; }
@@ -648,9 +654,9 @@
 .om-model-feature {
   --model-feature-tone: var(--motion-creative-agent);
   --model-feature-columns: 3;
+  container: model-feature / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
   gap: clamp(var(--motion-space-16), 1.6cqi, var(--motion-space-20));
   padding: clamp(var(--motion-space-16), 2cqi, var(--motion-space-24)) clamp(var(--motion-space-16), 2.2cqi, var(--motion-space-32));
   border: 1px solid var(--motion-border-subtle);
@@ -662,7 +668,6 @@
 .om-model-feature[data-tone="image"] { --model-feature-tone: var(--motion-creative-image); }
 .om-model-feature[data-tone="video"] { --model-feature-tone: var(--motion-creative-video); }
 .om-model-feature > :is(.om-model-feature-copy, .om-model-feature-examples) {
-  width: min(100%, 1080px);
   min-width: 0;
 }
 .om-model-feature-copy {
@@ -723,6 +728,12 @@
 .om-model-feature-examples > .om-story-gallery {
   grid-column: 1 / -1;
   grid-template-columns: inherit;
+}
+@container model-feature (min-width: 1180px) {
+  .om-model-feature-examples { --model-feature-columns: 4; }
+}
+@container model-feature (width < 1180px) {
+  .om-model-feature-examples .om-story-item:nth-child(n + 4) { display: none; }
 }
 
 @container discovery (max-width: 700px) {

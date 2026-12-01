@@ -47,6 +47,7 @@ export const ModelCollection = memo(function ModelCollection({ story, gateway, o
   const { t } = useI18n(), { openModelSettings } = useWorkspaceChrome();
   const models = storyModels(story, gateway.catalog);
   const loading = !gateway.catalog && !gateway.failed;
+  const previewStory = story.wideCase ? { ...story, cases: [...story.cases, story.wideCase] } : story;
   const featured = models.find(model => supportsScene(model, story.cases[0].destination.scene))
     ?? models.find(model => story.cases.some(c => supportsScene(model, c.destination.scene)));
   const action = loading ? <Skeleton className="om-story-action-skeleton" />
@@ -55,7 +56,7 @@ export const ModelCollection = memo(function ModelCollection({ story, gateway, o
         ? <Button type="button" variant="ghost" size="lg" className="text-step-14" onClick={() => onModel(featured.id)}>{t('View examples')}<RemixIcon name="arrow-right-line" size={18} /></Button>
         : <Button type="button" variant="secondary" className="om-button" onClick={openModelSettings}>{t('Manage providers')}<RemixIcon name="arrow-right-line" size={16} /></Button>;
   return <ModelFeature heading={'explore-' + story.id} title={story.title} tone={story.modality} description={t(story.description)} action={action}>
-    <ModelStoryGallery story={story} models={models} loading={loading} onNavigate={onNavigate} brandedFallback showLabels={false} preview />
+    <ModelStoryGallery story={previewStory} models={models} loading={loading} onNavigate={onNavigate} brandedFallback showLabels={false} preview />
   </ModelFeature>;
 });
 
@@ -150,6 +151,13 @@ export const ClaudeStories = memo(function ClaudeStories({ onConnect, onSkill, o
       poster: scenarioCover('black-friday'),
       action: 'Start workflow',
       open: () => onStartScenario('black-friday'),
+    },
+    {
+      title: 'Growth reverse-engineering',
+      studio: 'Marketing Studio',
+      poster: archivedSkillPoster('growth-teardown'),
+      action: 'Use Skill',
+      open: () => onSkill('openmotion-growth-teardown'),
     },
   ];
   return <ModelFeature heading="explore-claude" title="Claude Fable 5.2" tone="agent"

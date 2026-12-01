@@ -1431,29 +1431,30 @@ it('recovers community templates and opens the library from the bottom of the Co
   expect(modelHeaders[0].querySelector('button')?.getAttribute('data-tone')).toBe('brand');
   expect(modelHeaders[0].querySelector('button')?.firstChild?.nodeName.toLowerCase()).toBe('svg');
   const modelCards = container.querySelectorAll('.om-model-feature-examples .om-story-card');
-  expect(modelCards).toHaveLength(9);
+  expect(modelCards).toHaveLength(12);
   for (const card of modelCards) {
     expect(card.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
     expect(card.querySelector(':scope > strong')).toBeNull();
   }
   expect(sections[3].querySelector('.om-feed-card-description')).toBeNull();
   expect([...sections[3].querySelectorAll('.om-story-cover-action')].map(action => action.textContent))
-    .toEqual(['Use Skill', 'Use prompt', 'Start workflow']);
+    .toEqual(['Use Skill', 'Use prompt', 'Start workflow', 'Use Skill']);
   expect([...sections[3].querySelectorAll('.om-story-card')].map(card =>
     [...card.querySelectorAll('.om-story-cover-labels .om-feed-card-label')].map(tag => tag.textContent),
   )).toEqual([
     ['Claude Code', 'Motion Studio'],
     ['Claude Code', 'Cinema Studio'],
     ['Claude Code', 'Workflows'],
+    ['Claude Code', 'Marketing Studio'],
   ]);
   for (const id of ['explore-seedance', 'explore-gpt-image']) {
     const heading = container.querySelector(`#${id}`)!;
     expect(heading.previousElementSibling).toBeNull();
     const feature = heading.closest('section')!;
     expect(feature.querySelector('.om-feed-card-label, .om-feed-card-description')).toBeNull();
-    expect(feature.querySelectorAll('.om-story-card')).toHaveLength(3);
+    expect(feature.querySelectorAll('.om-story-card')).toHaveLength(4);
     expect([...feature.querySelectorAll('.om-story-cover-action')].map(action => action.textContent))
-      .toEqual(['Use prompt', 'Use prompt', 'Use prompt']);
+      .toEqual(['Use prompt', 'Use prompt', 'Use prompt', 'Use prompt']);
   }
   expect(container.querySelector('.om-studio-collection[data-studio="image"] .om-feed-card-label')).toBeNull();
   expect([...feed.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'))).toEqual(['first', 'second']);
@@ -1945,7 +1946,9 @@ it('opens model cases with a compatible provider and the same prompt from both d
   const prompt = draft();
   expect(prompt).toContain('young witch');
   await traverse(-1);
-  await choose(section(), '.om-story-item:last-child button');
+  const editCase = [...section().querySelectorAll<HTMLButtonElement>('.om-story-card')]
+    .find(card => card.querySelector('strong')?.textContent === 'From studio to living room')!;
+  await act(async () => editCase.click());
   expect(page().studio).toMatchObject({ model: edit.id, landing: true, scene: { id: 'image-edit' } });
   await traverse(-1);
   await choose(section(), 'header button');
@@ -2016,7 +2019,7 @@ it.each([
   expect(page().modelOverview).toBe(id);
 });
 
-it('opens the matching skill, camera draft and workflow from Claude examples', async () => {
+it('opens the matching skills, workflow and prompt drafts from Explore model examples', async () => {
   await mount(); await click('Explore');
   const fallback = container.querySelector<HTMLButtonElement>('[aria-labelledby="explore-seedance"] .om-story-card')!;
   expect(fallback.querySelector('.om-feed-card-label')).toBeNull();
@@ -2024,10 +2027,21 @@ it('opens the matching skill, camera draft and workflow from Claude examples', a
   expect(page().studio).toMatchObject({ model: null, studio: { id: 'cinema' }, scene: { id: 'text-to-video' } });
   expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain('floating city');
   await traverse(-1);
+  for (const [panel, scene, prompt] of [
+    ['explore-seedance', 'video-multi-shot', 'silver lunar ridge'],
+    ['explore-gpt-image', 'text-to-image', 'sculptural glossy forms'],
+  ] as const) {
+    const card = container.querySelector<HTMLButtonElement>(`[aria-labelledby="${panel}"] .om-story-item:nth-child(4) .om-story-card`)!;
+    await act(async () => card.click());
+    expect(page().studio?.scene.id).toBe(scene);
+    expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain(prompt);
+    await traverse(-1);
+  }
   for (const [title, destination] of [
     ['From an idea to an editable film', { skills: true, skill: 'openmotion-premium-halo' }],
     ['Direct camera movement in video', { studio: { scene: { id: 'video-camera-control' } } }],
     ['Run the Black Friday campaign workflow', { scenario: 'black-friday' }],
+    ['Growth reverse-engineering', { specialty: { id: 'marketing' }, skill: 'openmotion-growth-teardown' }],
   ] as const) {
     const card = [...container.querySelectorAll<HTMLButtonElement>('[aria-labelledby="explore-claude"] .om-story-card')]
       .find(item => item.querySelector('strong')?.textContent === title)!;
