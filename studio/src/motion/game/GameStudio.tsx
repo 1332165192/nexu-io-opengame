@@ -48,6 +48,7 @@ import { GameFeedStage } from './GameFeedStage';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
 import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG } from './gameCatalog';
 import { buildGameSearchCreatePrompt, popularGameSearchTopics, searchGamesWithFallback } from './gameSearch';
+import { GameSearchRecovery } from './GameSearchRecovery';
 import { buildGameContextTags, buildGameHiddenInstructions, buildGameUserPrompt, toGameArtifact, toGameCapabilityRef } from './gameSuperAgent';
 import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
@@ -681,64 +682,19 @@ export function GameStudio({
           )} />
             : searchQuery.trim() ? (
               <div className="om-game-search-recovery" data-fallback-kind={searchOutcome.fallbackKind}>
-                <div className="om-game-search-fallback">
-                  <p className="om-game-search-fallback-text">
-                    {searchOutcome.fallbackKind === 'cross-category'
-                      ? t('Found matching games in all categories for "{query}"', { query: searchQuery.trim() })
-                      : searchOutcome.fallbackKind === 'similar'
-                        ? t('No exact match for "{query}". Try similar games below or build it with AI.', { query: searchQuery.trim() })
-                        : t('No exact match for "{query}". Try these popular games or build it with AI.', { query: searchQuery.trim() })}
-                  </p>
-                  <div className="om-game-search-fallback-actions">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      type="button"
-                      onClick={() => createFromSearchQuery(searchQuery.trim())}
-                    >
-                      <RemixIcon name="sparkling-line" size={14} />
-                      <span>{t('Create "{query}" with AI', { query: searchQuery.trim() })}</span>
-                    </Button>
-                    {category !== 'all' && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        type="button"
-                        onClick={() => setCategory('all')}
-                      >
-                        {t('Show all categories')}
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      onClick={() => commitSearchQuery('')}
-                    >
-                      {t('Clear')}
-                    </Button>
-                  </div>
-                  <div className="om-game-search-topics">
-                    <span className="om-eyebrow">{t('Try popular topics')}</span>
-                    <div className="om-game-search-topic-list">
-                      {popularSearchTopics.map(topic => (
-                        <Button
-                          key={topic}
-                          variant="secondary"
-                          size="sm"
-                          type="button"
-                          className="om-game-search-topic-chip"
-                          onClick={() => {
-                            setCategory('all');
-                            commitSearchQuery(topic);
-                          }}
-                        >
-                          {topic}
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                <GameSearchRecovery
+                  fallbackKind={searchOutcome.fallbackKind}
+                  query={searchQuery}
+                  topics={popularSearchTopics}
+                  showAllCategories={category !== 'all'}
+                  onCreateWithAi={() => createFromSearchQuery(searchQuery.trim())}
+                  onShowAllCategories={() => setCategory('all')}
+                  onClear={() => commitSearchQuery('')}
+                  onPickTopic={topic => {
+                    setCategory('all');
+                    commitSearchQuery(topic);
+                  }}
+                />
                 {searchOutcome.fallbackGames.length > 0 && (
                   <GameMasonry
                     games={searchOutcome.fallbackGames}

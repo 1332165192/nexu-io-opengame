@@ -5,7 +5,6 @@ import { preconnect } from 'react-dom';
 import { blackFridayTemplates } from '../../../shared/black-friday-collection';
 import type { GalleryTemplate } from '../../../shared/catalog';
 import { designScenarios, isDesignScenario } from '../../../shared/design-project';
-import { rankSearchResults } from '../../../shared/fuzzy-search';
 import { gameGenres, type GameCard, type GameGenre } from '../../../shared/game-contract';
 import type { Modality } from '../../../shared/gateway';
 import type { SuperAgentDesignModuleId, SuperAgentResourceAttachment } from '../../../shared/super-agent';
@@ -47,6 +46,7 @@ import {
   popularGameSearchTopics,
   searchGamesWithFallback,
 } from '../motion/game/gameSearch';
+import { GameSearchRecovery } from '../motion/game/GameSearchRecovery';
 import { reportGameClick, reportGameSearch } from '../motion/game/gameTracking';
 import { newTrackingId, optionId as optionFilter } from '../motion/reporting';
 import { gamePreviewUrl } from '../motion/game/gamePreviewUrl';
@@ -2449,71 +2449,26 @@ export function ModeResourceShowcase({
         ) : visibleGames ? (
           visibleGames.length === 0 ? (
             committedGameQuery.trim() ? (
-              <div className="om-sa-game-search-recovery" data-fallback-kind={gameSearchOutcome.fallbackKind}>
-                <div className="om-sa-game-search-fallback">
-                  <p className="om-sa-game-search-fallback-text">
-                    {gameSearchOutcome.fallbackKind === 'cross-category'
-                      ? t('Found matching games in all categories for "{query}"', { query: committedGameQuery.trim() })
-                      : gameSearchOutcome.fallbackKind === 'similar'
-                        ? t('No exact match for "{query}". Try similar games below or build it with AI.', { query: committedGameQuery.trim() })
-                        : t('No exact match for "{query}". Try these popular games or build it with AI.', { query: committedGameQuery.trim() })}
-                  </p>
-                  <div className="om-sa-game-search-fallback-actions">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      type="button"
-                      onClick={() => {
-                        const draft = buildGameSearchCreatePrompt(committedGameQuery.trim(), locale);
-                        if (!draft) return;
-                        onPickPrompt(draft);
-                        onApplyTemplate();
-                        onFocusComposer?.();
-                      }}
-                    >
-                      <RemixIcon name="sparkling-line" size={14} />
-                      <span>{t('Create "{query}" with AI', { query: committedGameQuery.trim() })}</span>
-                    </Button>
-                    {activeFilter !== 'all' && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        type="button"
-                        onClick={() => setActiveFilter('all')}
-                      >
-                        {t('Show all categories')}
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      onClick={() => commitGameQuery('')}
-                    >
-                      {t('Clear')}
-                    </Button>
-                  </div>
-                  <div className="om-sa-game-search-topics">
-                    <span className="om-eyebrow">{t('Try popular topics')}</span>
-                    <div className="om-sa-game-search-topic-list">
-                      {popularGameTopics.map(topic => (
-                        <Button
-                          key={topic}
-                          variant="secondary"
-                          size="sm"
-                          type="button"
-                          className="om-sa-game-search-topic-chip"
-                          onClick={() => {
-                            setActiveFilter('all');
-                            commitGameQuery(topic);
-                          }}
-                        >
-                          {topic}
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+              <div className="om-game-search-recovery" data-fallback-kind={gameSearchOutcome.fallbackKind}>
+                <GameSearchRecovery
+                  fallbackKind={gameSearchOutcome.fallbackKind}
+                  query={committedGameQuery}
+                  topics={popularGameTopics}
+                  showAllCategories={activeFilter !== 'all'}
+                  onCreateWithAi={() => {
+                    const draft = buildGameSearchCreatePrompt(committedGameQuery.trim(), locale);
+                    if (!draft) return;
+                    onPickPrompt(draft);
+                    onApplyTemplate();
+                    onFocusComposer?.();
+                  }}
+                  onShowAllCategories={() => setActiveFilter('all')}
+                  onClear={() => commitGameQuery('')}
+                  onPickTopic={topic => {
+                    setActiveFilter('all');
+                    commitGameQuery(topic);
+                  }}
+                />
                 {gameSearchOutcome.fallbackGames.length > 0 && (
                   <GameMasonry
                     games={gameSearchOutcome.fallbackGames}

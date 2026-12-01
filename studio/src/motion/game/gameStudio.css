@@ -145,6 +145,7 @@ button.om-game-chip:hover, .om-game-chip[aria-expanded="true"] { background: var
 }
 @media (max-width: 640px) {
   .om-game-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .om-game-options[data-menu="genre"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .om-game-header h1 { font-size: var(--motion-text-heading); }
   .om-game-page { width: calc(100% - 2 * var(--motion-space-16)); padding-block-end: 120px; }
   .om-game-dock { padding-inline: var(--motion-space-16); }
@@ -252,10 +253,3 @@ button.om-game-chip:hover, .om-game-chip[aria-expanded="true"] { background: var
 .om-game-feed-frame-wrap[data-orientation="portrait"] iframe { position: absolute; inset-block: var(--motion-space-16); inset-inline: 0; margin-inline: auto; width: auto; height: calc(100% - 2 * var(--motion-space-16)); max-width: calc(100% - 2 * var(--motion-space-16)); aspect-ratio: 9 / 16; border-radius: var(--motion-radius-xl); box-shadow: 0 0 0 1px var(--motion-border); }
 .om-game-search-clear { flex: 0 0 auto; width: 20px; height: 20px; padding: 0; color: var(--motion-muted); }
 .om-game-search-clear:hover { color: var(--motion-text); }
-.om-game-search-recovery { display: grid; gap: var(--motion-space-16); }
-.om-game-search-fallback { display: grid; gap: var(--motion-space-12); padding: var(--motion-space-16) var(--motion-space-20); border: 1px solid var(--motion-border-subtle); border-radius: var(--motion-radius-lg); background: var(--motion-panel); }
-.om-game-search-fallback-text { margin: 0; color: var(--motion-text); font-size: var(--motion-text-sm); line-height: var(--motion-leading-body); }
-.om-game-search-fallback-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--motion-space-8); }
-.om-game-search-topics { display: grid; gap: var(--motion-space-6); }
-.om-game-search-topic-list { display: flex; flex-wrap: wrap; gap: var(--motion-space-6); }
-.om-game-search-topic-chip { border-radius: var(--motion-radius-full); }
