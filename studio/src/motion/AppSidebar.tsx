@@ -1281,8 +1281,12 @@ export function AppSidebar({
         />
       </div>
 
+      {currentPage !== 'agent' && (
+        <div className="om-app-sidebar-upgrade" onPointerEnter={() => scheduleCloseFlyout(70)}>
+          <PricingEntry trackingPage={trackingPage} layout="sidebar" />
+        </div>
+      )}
       <div className="om-app-sidebar-foot" onPointerEnter={() => scheduleCloseFlyout(70)}>
-        {currentPage !== 'agent' && <PricingEntry trackingPage={trackingPage} layout="sidebar" />}
         <div className="om-app-sidebar-foot-account">
           <ApplicationAccountMenu
             variant="sidebar"
