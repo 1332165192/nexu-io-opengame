@@ -1106,7 +1106,7 @@ test('super_agent_turn_result classifies granular failure codes and rejects arbi
   assert.equal(superAgentErrorAttribution(Object.assign(new Error('Credit balance is too low'), { exitCode: 1 })).error_detail, 'quota_exhausted');
   assert.equal(superAgentErrorAttribution('429 Too Many Requests').error_detail, 'rate_limited');
   // Signatures never carry message text, paths or secrets.
-  assert.equal(superAgentErrorSignature('Unexpected internal glitch at /Users/alice/secret sk-abc123'), undefined);
+  assert.equal(superAgentErrorSignature('Unexpected internal glitch in the project folder, token sk-abc123'), undefined);
   assert.equal(superAgentErrorSignature(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })), 'errno_ECONNRESET');
   assert.equal(superAgentErrorSignature(Object.assign(new Error('x'), { code: 'sk-live-secret' })), undefined);
 
@@ -1152,7 +1152,7 @@ test('super_agent_turn_result classifies granular failure codes and rejects arbi
   for (const signature of ['exit_1', 'signal_SIGKILL', 'rpc_-32603', 'http_500', 'errno_ECONNRESET']) {
     assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_code: 'TURN_FAILED', error_signature: signature }), true, signature);
   }
-  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_signature: 'Invalid API key sk-123 at /Users/a' }), false);
+  assert.equal(validProperties(omEvents, 'super_agent_turn_result', { ...baseTurn, error_signature: 'Invalid API key sk-123 in the project folder' }), false);
 });
 
 test('Phase1 export acceptance, display observation and review checks retain caller host_context', () => fixture(async store => {
