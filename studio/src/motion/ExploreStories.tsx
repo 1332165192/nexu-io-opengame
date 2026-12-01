@@ -80,17 +80,19 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
   }, [catalog]);
 
   return <section aria-labelledby="explore-game-templates">
-    <Tabs defaultValue="money">
+    <Tabs defaultValue="money" className="om-explore-shelf">
       <header className="om-discovery-heading om-explore-game-heading">
         <h2 id="explore-game-templates">{t('Game leaderboards')}</h2>
-        <TabsList className="bg-transparent p-0" aria-labelledby="explore-game-templates">
-          {exploreGameTabs.map(tab => <Tab key={tab.id} value={tab.id}>{t(tab.label)}</Tab>)}
-        </TabsList>
         <Button type="button" variant="ghost" className="om-button om-explore-game-action h-auto"
           aria-label={t('All games')} onClick={() => onOpenGame()}>
           <span>{t('All games')}</span><RemixIcon name="arrow-right-line" size={16} />
         </Button>
       </header>
+      <HorizontalRail label="Game leaderboards" className="om-category-strip" viewportClassName="om-category-strip-viewport" plainArrows>
+        <TabsList className="om-category-strip-track bg-transparent" aria-labelledby="explore-game-templates">
+          {exploreGameTabs.map(tab => <Tab key={tab.id} value={tab.id} className="om-button om-filter-pill h-ctl font-medium">{t(tab.label)}</Tab>)}
+        </TabsList>
+      </HorizontalRail>
       {exploreGameTabs.map(tab => (
         <TabPanel key={tab.id} value={tab.id}>
           {gamesByTab[tab.id].length ? <HorizontalRail label={tab.label} className="om-highlights" viewportClassName="om-stories-rail">

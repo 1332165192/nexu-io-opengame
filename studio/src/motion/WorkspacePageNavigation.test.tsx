@@ -2225,8 +2225,9 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(page().explore).toBe(true);
 
   const gameShelf = container.querySelector<HTMLElement>('[aria-labelledby="explore-game-templates"]')!;
-  expect(gameShelf.querySelector('header h2')?.textContent).toBe('Game leaderboards');
-  expect([...gameShelf.querySelectorAll('header [role="tab"]')].map(tab => tab.textContent))
+  const gameHeading = gameShelf.querySelector('header')!;
+  expect(gameHeading.querySelector('h2')?.textContent).toBe('Game leaderboards');
+  expect([...gameHeading.nextElementSibling!.querySelectorAll('[role="tab"]')].map(tab => tab.textContent))
     .toEqual(['Money-making games', 'For players', 'For creators']);
   expect(gameShelf.querySelector('header button[aria-label="All games"]')).not.toBeNull();
   expect(gameShelf.querySelector('[role="tabpanel"] > p')).toBeNull();

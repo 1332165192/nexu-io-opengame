@@ -570,7 +570,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
                 onSelect={handleSelectShelfTemplate} />)}
           </div>}
       </ExploreShelf>
-      <ExploreShelf title="Skills" categoriesLabel="Skill category" categories={skillFilters} selected={skillFilter}
+      <ExploreShelf title="Skills" categoriesLabel="Skill category" categories={skillFilters} selected={skillFilter} plainCategoryArrows
         onCategory={next => {
           send('ui_click', { page_name: 'explore', area: 'explore_feed', element: 'skill_category', ...(next === 'all' ? {} : { skill_category: skillCategoryId(next) }) });
           setSkillFilter(next);
