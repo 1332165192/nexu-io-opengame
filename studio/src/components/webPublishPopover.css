@@ -631,7 +631,7 @@
 }
 
 .om-game-share-card-kpi-value {
-  font-size: 20px;
+  font-size: var(--motion-text-title);
   font-weight: var(--motion-weight-semibold);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;

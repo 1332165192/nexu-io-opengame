@@ -55,7 +55,7 @@ export const mediaGenerationRejectionCategories = [
 export type MediaGenerationRejectionCategory = typeof mediaGenerationRejectionCategories[number];
 export const mediaGenerationRejectionReasons = [
   'INVALID_PROMPT', 'INVALID_PARAMETERS', 'INVALID_MODE', 'INVALID_DESTINATION', 'INVALID_USAGE',
-  'INVALID_IDEMPOTENCY_KEY', 'IDEMPOTENCY_CONFLICT', 'PROJECT_NOT_FOUND', 'PROJECT_NOT_OPEN',
+  'INVALID_IDEMPOTENCY_KEY', 'IDEMPOTENCY_CONFLICT', 'REQUEST_IN_PROGRESS', 'PROJECT_NOT_FOUND', 'PROJECT_NOT_OPEN',
   'STUDIO_NOT_OPEN', 'NATIVE_RUNTIME_MISSING',
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
   'CAPABILITY_UNAVAILABLE', 'CAPABILITY_MODEL_INCOMPATIBLE',
@@ -534,6 +534,9 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   ) return 'PROVIDER_UNAVAILABLE';
   if (upstreamCode === 'unauthorized' || upstreamCode === 'codex_proxy_auth_required' || upstreamCode === 'codex_auth_required' || status === 401) return 'AUTH_REJECTED';
   if (upstreamCode === 'codex_invalid_output') return 'INVALID_MEDIA';
+  // Structured Codex empty-output exit takes precedence over free-text heuristics (auth/quota/safety
+  // failures from Codex are structurally encoded at the adapter boundary via codexDetailUpstreamCode).
+  if (upstreamCode === 'codex_empty_output') return 'EMPTY_OUTPUT';
   if (upstreamCode === 'invalid_request' || upstreamCode === 'asset_too_large' || upstreamCode === 'unsupported_media_type') return 'INVALID_REQUEST';
   const explicitSafetyRejection = isExplicitSafetyRejectionText(text);
   const allowLooseSafetyText = status === undefined && !isSafetyOutageText(lower)
@@ -570,7 +573,7 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   if (lower.includes('configuration changed') || lower.includes('origin changed') || lower.includes('account changed')) return 'CONFIG_CHANGED';
   if (lower.includes('no longer available') || lower.includes('unavailable')) return 'PROVIDER_UNAVAILABLE';
   if (lower.includes('worker stopped') || lower.includes('interrupted')) return 'WORKER_INTERRUPTED';
-  if (upstreamCode === 'codex_empty_output' || lower.includes('returned no media') || lower.includes('returned no images') || lower.includes('returned no generated image') || lower.includes('without media output')) return 'EMPTY_OUTPUT';
+  if (lower.includes('returned no media') || lower.includes('returned no images') || lower.includes('returned no generated image') || lower.includes('without media output')) return 'EMPTY_OUTPUT';
   if (lower.includes('unsupported media') || lower.includes('could not be decoded') || lower.includes('did not return valid')) return 'INVALID_MEDIA';
   if (lower.includes('download')) return 'DOWNLOAD_FAILED';
   if (causeKind === 'network' || lower.includes('fetch failed') || isTerminatedTransportText(lower) || lower.includes('premature close') || lower.includes('other side closed') || lower.includes('econnreset') || lower.includes('enotfound') || lower.includes('econnrefused') || lower.includes('socket hang up') || lower.includes('public dns') || lower.includes('check your connection')) return 'NETWORK_ERROR';
@@ -838,7 +841,7 @@ export const toolErrorCodes = [
   'GAME_SCRIPT_INVALID', 'GAME_VALIDATION_FAILED',
   'COMMENT_TARGET_NOT_FOUND', 'COMMENT_NOT_FOUND', 'COMMENT_CONFLICT', 'COMMENT_LIMIT', 'NOT_FOUND', 'UNSUPPORTED',
   'INVALID_ARGUMENT', 'VERSION_CONFLICT', 'PROJECT_NOT_BOUND', 'PROJECT_NOT_FOUND', 'PROJECT_SESSION_MISMATCH',
-  'REQUEST_ID_CONFLICT', 'REQUEST_STATE_UNKNOWN', 'MCP_TOOL_NOT_EXPOSED', 'EXPORT_BUSY', 'EXPORT_NOT_FOUND',
+  'REQUEST_ID_CONFLICT', 'REQUEST_IN_PROGRESS', 'OPTIONS_INVALID', 'REQUEST_STATE_UNKNOWN', 'MCP_TOOL_NOT_EXPOSED', 'EXPORT_BUSY', 'EXPORT_NOT_FOUND',
   'EXPORT_NOT_COMPLETED', 'TEMPLATE_NOT_FOUND', 'TEMPLATE_NOT_EDITABLE', 'SKILL_NOT_FOUND', 'SOURCE_BATCH_TOO_LARGE',
   'INVALID_FILE_TYPE_OR_RESERVED_PATH', 'PROJECT_VALIDATION_FAILED', 'VERSION_NOT_FOUND',
   'WORK_CLOSED', 'WORK_NOT_FOUND', 'WORK_VERSION_MISMATCH', 'WORK_GENERATION_UNTRACKED', 'GENERATION_CONTENT_UNCHANGED',

@@ -226,7 +226,9 @@ test('standalone MCP SDK accepts stateless requests without node_modules', async
 
 test('offline game kit, handbook, binary characters, inspector and licenses survive lightweight packaging', async () => {
   for (const profile of ['phase1', 'legacy']) {
-    const files = new Set(await distributionFiles(profile, file => file.startsWith('templates/game-kits/') || file.startsWith('skills/openmotion-game/') || file === 'scripts/game-glb-inspect.mjs'));
+    const files = new Set(await distributionFiles(profile, file =>
+      file.startsWith('templates/game-kits/') || file.startsWith('skills/') || file === 'scripts/game-glb-inspect.mjs',
+    ));
     const entries = await readdir(new URL('../templates/game-kits/', import.meta.url), {recursive:true,withFileTypes:true});
     assert(files.has('scripts/game-glb-inspect.mjs'));
     assert(files.has('skills/openmotion-game/SKILL.md'));

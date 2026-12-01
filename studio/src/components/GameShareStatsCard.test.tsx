@@ -302,13 +302,13 @@ describe('GameShareStatsCard', () => {
     expect(card.textContent).toContain('Stats unavailable');
     expect(card.textContent).not.toContain('Waiting for player #1');
 
-    // Manual refresh failure surfaces feedback both inline and via toast.
+    // Manual refresh failure surfaces feedback via floating toast without inserting an in-flow alert.
     const refreshBtn = card.querySelector('button[aria-label="Refresh status"]') as HTMLButtonElement;
     await act(async () => {
       refreshBtn.click();
     });
     await flushUi();
-    expect(card.querySelector('[data-testid="game-share-card-refresh-error"]')?.textContent).toContain('Could not refresh play stats');
+    expect(card.querySelector('[data-testid="game-share-card-refresh-error"]')).toBeNull();
     expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('Could not refresh play stats'), 'error');
 
     // Active stats card keeps last known figures visible when manual refresh fails.
@@ -360,7 +360,7 @@ describe('GameShareStatsCard', () => {
     });
     await flushUi();
     expect(activeCard.querySelector('[data-testid="game-share-kpi-plays"]')?.textContent).toContain('128');
-    expect(activeCard.querySelector('[data-testid="game-share-card-refresh-error"]')).toBeTruthy();
+    expect(activeCard.querySelector('[data-testid="game-share-card-refresh-error"]')).toBeNull();
     expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('Could not refresh play stats'), 'error');
   });
 });

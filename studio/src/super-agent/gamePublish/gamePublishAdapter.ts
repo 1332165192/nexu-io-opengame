@@ -12,7 +12,6 @@
  *    (miniprogram-ci `ci.upload`, `cli upload`, tt-minigame-ide-cli `tmg upload`);
  *  - itch.io `butler push`, Telegram bot creation, review-status callbacks.
  */
-import type { WebPublishStats } from '../../../../shared/web-publish';
 import { WebPublishApiError, webPublishClient } from '../../components/webPublishClient';
 
 export interface GamePublishLinkTarget {
@@ -32,7 +31,7 @@ export interface GamePublishLinkError {
 export async function publishGameLink(
   target: GamePublishLinkTarget,
   deployMode: 'publish' | 'resume' = 'publish',
-): Promise<{ url: string; updated: boolean; stats?: WebPublishStats }> {
+): Promise<{ url: string; updated: boolean }> {
   const published = await webPublishClient.publish('game', target.targetId, {
     filePath: target.filePath,
     embedUrl: target.embedUrl,
@@ -40,26 +39,7 @@ export async function publishGameLink(
     name: target.title,
   });
   if (!published.url) throw new Error('Published, but no link came back');
-  return { url: published.url, updated: published.updated, stats: published.publication?.stats };
-}
-
-export async function fetchGameLinkStatus(
-  target: GamePublishLinkTarget,
-  refresh = true,
-): Promise<{ url?: string; stats?: WebPublishStats } | null> {
-  if (typeof webPublishClient.getStatus !== 'function') return null;
-  const status = await webPublishClient.getStatus('game', target.targetId, {
-    filePath: target.filePath,
-    embedUrl: target.embedUrl,
-    title: target.title,
-    refresh,
-  });
-  const active = status.active;
-  if (!active || active.status !== 'published') return null;
-  return {
-    ...(active.url ? { url: active.url } : {}),
-    ...(active.stats ? { stats: active.stats } : {}),
-  };
+  return { url: published.url, updated: published.updated };
 }
 
 export function describeLinkError(error: unknown): GamePublishLinkError {

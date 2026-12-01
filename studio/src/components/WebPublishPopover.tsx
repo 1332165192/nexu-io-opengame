@@ -214,16 +214,14 @@ export function WebPublishPopover({
       if (requestGeneration !== statusGenerationRef.current) return;
       setStatus(next);
       if (refreshRemote && !options.silent && next.refreshFailed) {
-        const msg = t('Could not refresh play stats. Showing last known data.');
-        setError(msg);
-        onNotifyRef.current?.(msg, 'error');
+        onNotifyRef.current?.(t('Could not refresh play stats. Showing last known data.'), 'error');
       }
     } catch (err) {
       if (requestGeneration !== statusGenerationRef.current) return;
       if (!options.silent) {
         const msg = formatPublishError(err, t('Could not check share status'), t);
-        setError(msg);
         if (refreshRemote) onNotifyRef.current?.(msg, 'error');
+        else setError(msg);
       }
     } finally {
       if (!options.silent && requestGeneration === statusGenerationRef.current) {

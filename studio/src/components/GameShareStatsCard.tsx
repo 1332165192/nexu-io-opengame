@@ -33,7 +33,6 @@ export function GameShareStatsCard({
 }: GameShareStatsCardProps) {
   const { t, locale } = useI18n();
   const [refreshing, setRefreshing] = useState(false);
-  const [refreshFailed, setRefreshFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const autoRefreshedRef = useRef<string | null>(null);
   const requestSeqRef = useRef(0);
@@ -51,7 +50,6 @@ export function GameShareStatsCard({
     const seq = ++requestSeqRef.current;
     if (!silent) {
       setRefreshing(true);
-      setRefreshFailed(false);
     }
     try {
       const next = await webPublishClient.getStatus('game', gameId, {
@@ -60,19 +58,13 @@ export function GameShareStatsCard({
       });
       if (seq !== requestSeqRef.current) return;
       onStatusChangeRef.current(next);
-      if (next.refreshFailed) {
-        if (!silent) {
-          setRefreshFailed(true);
-          onNotifyRef.current?.(t('Could not refresh play stats. Showing last known data.'), 'error');
-        }
-      } else {
-        setRefreshFailed(false);
+      if (next.refreshFailed && !silent) {
+        onNotifyRef.current?.(t('Could not refresh play stats. Showing last known data.'), 'error');
       }
     } catch {
       if (seq !== requestSeqRef.current) return;
-      // Preserve existing snapshot; surface explicit feedback on user-triggered manual refresh.
+      // Preserve existing snapshot; surface explicit floating toast on user-triggered manual refresh.
       if (!silent) {
-        setRefreshFailed(true);
         onNotifyRef.current?.(t('Could not refresh play stats. Showing last known data.'), 'error');
       }
     } finally {
@@ -83,7 +75,6 @@ export function GameShareStatsCard({
   // Read cached status on mount or game switch so the card hydrates immediately.
   useEffect(() => {
     autoRefreshedRef.current = null;
-    setRefreshFailed(false);
     void loadStatus(false, true);
   }, [gameId, loadStatus]);
 
@@ -151,12 +142,6 @@ export function GameShareStatsCard({
   }
 
   const stats = pub.stats;
-  const refreshNotice = refreshFailed ? (
-    <div className="om-game-share-card-alert" data-testid="game-share-card-refresh-error" role="status">
-      <RemixIcon name="error-warning-line" size={13} />
-      <span>{t('Could not refresh play stats. Showing last known data.')}</span>
-    </div>
-  ) : null;
 
   // State 2a: Published, but cloud stats are missing/unavailable — do not claim zero plays.
   if (!stats) {
@@ -183,7 +168,6 @@ export function GameShareStatsCard({
         <p className="om-game-share-card-copy">
           {t('Play stats aren’t available for this link yet. Try refreshing again shortly.')}
         </p>
-        {refreshNotice}
         <div className="om-game-share-card-actions">
           <Button variant="plain" type="button" className="om-game-share-card-cta" data-primary="true" onClick={() => void handleCopy()}>
             <RemixIcon name={copied ? 'check-line' : 'file-copy-line'} size={14} />
@@ -242,7 +226,6 @@ export function GameShareStatsCard({
             <span className="om-game-share-card-slot-lbl">{t('Avg time')}</span>
           </div>
         </div>
-        {refreshNotice}
         <div className="om-game-share-card-actions">
           <Button variant="plain" type="button" className="om-game-share-card-cta" data-primary="true" onClick={() => void handleCopy()}>
             <RemixIcon name={copied ? 'check-line' : 'file-copy-line'} size={14} />
@@ -353,8 +336,6 @@ export function GameShareStatsCard({
           )}
         </div>
       </div>
-
-      {refreshNotice}
 
       {stats.errorCount > 0 && (
         <div className="om-game-share-card-alert" data-testid="game-share-card-errors" role="status">

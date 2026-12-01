@@ -1005,6 +1005,6 @@ it('shows Stats unavailable when stats are missing and surfaces manual refresh f
   });
   await flushUi(6);
 
-  expect(document.body.querySelector('.om-web-publish-error')?.textContent).toContain('Could not refresh play stats');
+  expect(document.body.querySelector('.om-web-publish-error')).toBeNull();
   expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('Could not refresh play stats'), 'error');
 });

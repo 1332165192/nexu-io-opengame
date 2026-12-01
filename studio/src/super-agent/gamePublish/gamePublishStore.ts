@@ -7,10 +7,9 @@
  * packages, and WeChat local-service actions (gateway/wechat-minigame.ts).
  */
 import { useSyncExternalStore } from 'react';
-import type { WebPublishStats } from '../../../../shared/web-publish';
 import { buildPlatformPackage, buildPlayablePackage, formatBytes, gameSlug, taptapFolderName, type GamePackageResult, type GamePackageTarget } from './gamePackage';
 import { buildTaptapStoreArt } from './taptapStoreArt';
-import { describeLinkError, fetchGameLinkStatus, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
+import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
 import { sessionPublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
 import { playableNetwork, type PlayableNetworkId } from './playableNetworks';
@@ -98,7 +97,6 @@ export interface GamePublishSession {
   stepProblem?: string;
   status: GamePublishStatus;
   linkUrl?: string;
-  linkStats?: WebPublishStats;
   linkPublishing: boolean;
   /** OpenDesign is selected by default: picking a platform also publishes the OpenDesign play link. */
   linkToo: boolean;
@@ -419,28 +417,11 @@ export const gamePublishActions = {
     }
     update(artifactId, { linkPublishing: true, linkDeferred: false, linkError: undefined });
     try {
-      const { url, stats } = await publishGameLink(session.link, deployMode);
-      update(artifactId, { linkUrl: url, ...(stats ? { linkStats: stats } : {}), linkPublishing: false });
+      const { url } = await publishGameLink(session.link, deployMode);
+      update(artifactId, { linkUrl: url, linkPublishing: false });
     } catch (error) {
       const linkError = describeLinkError(error);
       update(artifactId, { linkPublishing: false, linkError });
-    }
-  },
-  /** Refreshes existing OpenDesign play link URL and stats quietly when available. */
-  async refreshLinkStats(artifactId: string): Promise<void> {
-    const session = sessions.get(artifactId);
-    if (!session?.link || session.linkPublishing) return;
-    try {
-      const latest = await fetchGameLinkStatus(session.link, true);
-      if (!latest) return;
-      const current = sessions.get(artifactId);
-      if (!current) return;
-      update(artifactId, {
-        ...(!current.linkUrl && latest.url ? { linkUrl: latest.url } : {}),
-        ...(latest.stats ? { linkStats: latest.stats } : {}),
-      });
-    } catch {
-      // Non-fatal: keep existing link state when stats refresh is unavailable.
     }
   },
   choose(artifactId: string, platformId: GamePublishPlatformId, options?: GamePublishChooseOptions) {
@@ -741,6 +722,7 @@ export const gamePublishActions = {
         `Gameplay screenshots: TapTap needs at least 3 different ones. Take them yourself without waiting to be asked, as the reference's "Gameplay screenshots" section says: ${session.orientation === 'portrait' ? portraitShots : session.orientation === 'landscape' ? landscapeShots : `check the orientation first; landscape: ${landscapeShots}; portrait: ${portraitShots}`}. These real frames are the fallback and the source of the designed screenshots below; upload the final 3 with the other store images and fill the screenshots field.`,
         'Store visuals: in the same message where you agree the scope, recommend image generation to turn the real frames into designed store screenshots with a short selling-point caption each, plus a 16:9 key art image, as the reference\'s "Designed store screenshots with image generation" section says. Check openmotion_media_use(action="inspect", modality="image") first, then offer only the ways that are usable now and let the user pick (for TapTap store visuals this overrides the media Skill\'s rule of choosing the provider yourself): their own Agent (local Codex image generation, or your own image tool) on their own subscription, or OpenDesign image generation; when OpenDesign is not usable yet, still mention it with its Plus note. If only one way is usable and OpenDesign is entitled, name it in the spend question instead of asking which, as the reference\'s step 2 says. Follow TapTap\'s rules there: the unaltered real frame covers at least 50% of every screenshot, no scenes the game does not have, at most 2 pure promotional images. If the user picks OpenDesign and the account cannot generate images yet (Free, Go or signed out), say it needs OpenDesign Plus and open the sign-in/upgrade card with openmotion_open_preview. Ask for spend approval before generating. If the user declines, publish with the raw frames.',
         'Agree the scope once (new game name and category, or the existing app ID), then dry-run and run each write without asking again. Never handle the user\'s codes or tokens, never accept TapTap agreements, never answer qualification facts and never submit for review for the user. Finish by reporting what TapTap returned and what is still missing, exactly as analyze-status returns it.',
+        'For TapTap image delivery, use openmotion_asset_manage(action="import", sourcePath=...) for each available final: screenshot-1, screenshot-2, screenshot-3 (PNG or JPEG) and promo-1920x1080.jpg from a single taptap-store-images directory. Show only the final image cards and report any missing slots. Keep input frames, intermediate renders, the upload icon and any retries out of the final reply. Do not make a collage or overview image.',
       ].join('\n'),
       mode: 'game',
       newChat: !session.chatId,

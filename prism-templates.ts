@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isShortFormTemplate, templatePage, templateWorkflow, type GalleryTemplate } from './shared/catalog.ts';
+import { matchesPrismPublication, prismCatalogUrl } from './shared/prism-publication.ts';
 import { catalogLocale } from './shared/template-locale.ts';
 import { templateConfig } from './shared/template-config.ts';
 import { libraryTemplates, templateRecipe } from './template-catalog.ts';
@@ -63,14 +64,13 @@ export class TemplateCatalog {
     this.locale = options.locale ?? config.locale;
     this.source = options.source ?? config.source;
     this.repositoryRoot = options.repositoryRoot ?? repositoryCatalogRoot;
-    const origin = this.environment === 'dev' ? 'https://r.powerformer.net' : 'https://r.open-design.ai';
-    this.url = this.source === 'hosted' ? hostedCatalogUrl : `${origin}/resources/${encodeURIComponent(this.resourceId)}/channels/default/main.json`;
+    this.url = this.source === 'hosted' ? hostedCatalogUrl : prismCatalogUrl(this.environment, this.resourceId);
     this.directory = path.resolve(dataDirectory, 'template-cache', hash(this.source + ':' + this.url + this.locale).slice(0, 16));
     this.request = options.fetch ?? fetch;
   }
 
   private entries(publication: Publication, requested = this.locale): PrismTemplate[] {
-    if (this.source === 'cms' && (publication.resourceId !== this.resourceId || publication.environment !== this.environment || publication.channel !== 'default' || !publication.publicationId)) {
+    if (this.source === 'cms' && !matchesPrismPublication(publication, this.environment, this.resourceId)) {
       throw new Error('模板目录的发布身份不匹配');
     }
     const locale = catalogLocale(Object.keys(publication.content ?? {}), requested, publication.defaultLocale);
