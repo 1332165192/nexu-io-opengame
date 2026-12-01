@@ -1345,7 +1345,10 @@ describe('ScenarioWorkspace', () => {
     });
 
     expect(container.querySelector('.om-scenario-hub-title')?.textContent).toBe('Workflows');
-    expect(container.querySelector('[role="tablist"][aria-label="Workflow categories"]')).toBeTruthy();
+    expect(container.querySelector('.om-scenario-hub-hero p')).toBeNull();
+    const categories = container.querySelector('[role="tablist"][aria-label="Workflow categories"]')!;
+    expect(categories.querySelectorAll('[role="tab"]')).toHaveLength(4);
+    expect(categories.querySelector('svg')).toBeNull();
     const firstCard = container.querySelector<HTMLElement>('[data-scenario-card]')!;
     expect(firstCard.querySelector('.om-scenario-card-cover .om-scenario-card-cta')?.textContent).toBe('Start workflow');
     expect(firstCard.querySelector('.om-scenario-card-body .om-scenario-card-cta')).toBeNull();

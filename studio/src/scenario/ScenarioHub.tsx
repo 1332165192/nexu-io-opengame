@@ -274,28 +274,22 @@ export function ScenarioHub({
         </div>
 
         <header className="om-scenario-hub-hero">
-          <div className="om-scenario-hub-hero-copy">
-            <h1 className="om-title om-scenario-hub-title">{t('Workflows')}</h1>
-            <p className="om-muted">
-              {t('Pick a workflow to build step by step with shared Assets, or copy its Skills to your Agent.')}
-            </p>
-          </div>
+          <h1 className="om-title om-scenario-hub-title">{t('Workflows')}</h1>
 
           <nav aria-label={t('Workflow categories')}>
             <Tabs
               value={category ?? 'all'}
               onValueChange={value => onCategory(value === 'all' ? null : (value as ScenarioCategory))}
             >
-              <TabsList aria-label={t('Workflow categories')} className="om-scenario-hub-tabs">
-                <Tab value="all">
+              <TabsList aria-label={t('Workflow categories')} className="om-scenario-hub-tabs bg-transparent p-0">
+                <Tab value="all" className="om-button om-filter-pill h-ctl font-medium">
                   <span>{t('All')}</span>
                   <span className="om-scenario-tab-count">{scenarioDefinitions.length}</span>
                 </Tab>
                 {scenarioCategories.map(cat => {
                   const count = scenarioDefinitions.filter(s => s.category === cat.id).length;
                   return (
-                    <Tab key={cat.id} value={cat.id}>
-                      <RemixIcon name={cat.icon} size={14} />
+                    <Tab key={cat.id} value={cat.id} className="om-button om-filter-pill h-ctl font-medium">
                       <span>{t(cat.label)}</span>
                       <span className="om-scenario-tab-count">{count}</span>
                     </Tab>
