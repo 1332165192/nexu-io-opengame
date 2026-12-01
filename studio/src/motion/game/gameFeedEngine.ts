@@ -407,26 +407,6 @@ export function selectRandomGameFeed(
   };
 }
 
-export function buildCuratedSurpriseCoverUrls(
-  pool: GameFeedPoolIndex,
-  count = 3,
-): string[] {
-  const seenUrls = new Set<string>();
-  const covers: string[] = [];
-  const ordered = [
-    ...pool.items.filter(item => item.curatedRank !== null).sort((a, b) => a.curatedRank! - b.curatedRank!),
-    ...pool.items.filter(item => item.curatedRank === null),
-  ];
-  for (const item of ordered) {
-    const url = coverUrl(item.game);
-    if (!url || seenUrls.has(url)) continue;
-    seenUrls.add(url);
-    covers.push(url);
-    if (covers.length >= count) break;
-  }
-  return covers;
-}
-
 /**
  * Deterministic seeded community baseline like count so every title displays active,
  * tiered engagement that ticks up organically when the player clicks Like.

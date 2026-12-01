@@ -516,7 +516,7 @@ function EpicGameCoverStage() {
         <figure key={id} className="om-sa-game-hero-cover">
           {playback !== 'hidden' && (
             <video key={playback} className="om-sa-game-highlight" src={gamePreviewUrl(`hero-${id}`)}
-              autoPlay={playback === 'play'} muted loop playsInline preload="auto" />
+              autoPlay={playback === 'play'} muted loop playsInline preload={playback === 'play' ? 'auto' : 'metadata'} />
           )}
         </figure>
       ))}
