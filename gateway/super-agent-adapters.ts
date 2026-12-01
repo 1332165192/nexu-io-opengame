@@ -984,6 +984,9 @@ export async function runAcpAdapter(opts: AcpAdapterOptions): Promise<void> {
   if (lastError) throw lastError;
 }
 
+const AGY_HELP_PROBE_TIMEOUT_MS = 15_000;
+const AGY_OUTPUT_FORMAT_HINT = 'Antigravity needs a CLI version that supports --output-format. Update the Antigravity CLI and try again.';
+
 /**
  * Antigravity headless fallback. Prefer JSONL input so long prompts stay off the command line.
  */
@@ -1005,17 +1008,19 @@ export async function runAgyPrintStreamAdapter(opts: {
   const probe = await agentInvocation(opts.bin, ['--help'], { allowShell: true });
   const help = await new Promise<string>((resolve, reject) => {
     adoptAgentProcess(execFile(probe.bin, probe.args, {
-      ...probe.spawnOptions, cwd: opts.cwd, timeout: 5000, maxBuffer: 256 * 1024, windowsHide: true, signal: opts.signal,
+      ...probe.spawnOptions, cwd: opts.cwd, timeout: AGY_HELP_PROBE_TIMEOUT_MS, maxBuffer: 256 * 1024, windowsHide: true, signal: opts.signal,
     }, (error, stdout, stderr) => {
+      if ((error as NodeJS.ErrnoException | null)?.syscall?.startsWith('spawn')) {
+        reject(error);
+        return;
+      }
       // Some versions print help to stderr and exit with a usage status.
-      const usage = `${stdout}\n${stderr}`;
-      if (error && !/usage|--?output-format/i.test(usage)) reject(error);
-      else resolve(usage);
+      resolve(`${stdout}\n${stderr}`);
     }), probe.spawnOptions);
   });
   opts.signal.throwIfAborted();
   if (!/(?:^|\s)--?output-format(?:\s|=|$)/m.test(help)) {
-    throw new Error('Antigravity needs a CLI version that supports --output-format. Update the Antigravity CLI and try again.');
+    throw new Error(AGY_OUTPUT_FORMAT_HINT);
   }
   const streamInput = /(?:^|\s)--?input-format(?:\s|=|$)/m.test(help);
   if (!streamInput && process.platform === 'win32' && fullPrompt.length > 7000) {
@@ -1191,7 +1196,7 @@ export async function runAgyPrintStreamAdapter(opts: {
         if (settled) return;
         if (code !== 0 || !gotResult) {
           if (/(?:flags? provided but not defined|unknown (?:flag|option)).{0,80}output-format/i.test(stderr)) {
-            fail(new Error('Antigravity needs a CLI version that supports --output-format. Update the Antigravity CLI and try again.'));
+            fail(new Error(AGY_OUTPUT_FORMAT_HINT));
           } else {
             fail(new Error(stderr.trim() || `Antigravity exited without a final result (status ${code ?? 'signal'})`));
           }

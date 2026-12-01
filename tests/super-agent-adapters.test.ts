@@ -18,7 +18,7 @@ import {
 import { SuperAgentConversations } from '../gateway/super-agent.ts';
 import { resolveAcpModelAndEffort, runAcpAdapter, runAgyPrintStreamAdapter, type ProviderAdapterCallbacks } from '../gateway/super-agent-adapters.ts';
 import { AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
-import { superAgentError } from '../tracking/tool-fields.ts';
+import { superAgentError, superAgentErrorAttribution } from '../tracking/tool-fields.ts';
 import { localAgents } from '../shared/local-agents.ts';
 import { fixture } from './fixtures.ts';
 
@@ -1407,6 +1407,19 @@ if (args.includes('--help')) {
 
     await writeFile(bin, `#!${process.execPath}\nconsole.log('Usage: agy -p prompt');\n`, { mode: 0o755 });
     await assert.rejects(runAgyPrintStreamAdapter(opts), /supports --output-format/);
+
+    await writeFile(bin, `#!${process.execPath}\nprocess.exitCode = 1;\n`);
+    await assert.rejects(runAgyPrintStreamAdapter(opts), (error: Error) => {
+      assert.match(error.message, /Update the Antigravity CLI/);
+      assert.equal(superAgentErrorAttribution(error).error_detail, 'cli_incompatible');
+      return true;
+    });
+
+    const missing = path.join(dir, 'missing-agy');
+    await assert.rejects(runAgyPrintStreamAdapter({ ...opts, bin: missing }), { code: 'ENOENT' });
+    const nonExecutable = path.join(dir, 'non-executable');
+    await writeFile(nonExecutable, '#!/bin/sh\nexit 0\n', { mode: 0o644 });
+    await assert.rejects(runAgyPrintStreamAdapter({ ...opts, bin: nonExecutable }), { code: 'EACCES' });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
