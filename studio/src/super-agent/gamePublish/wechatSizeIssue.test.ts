@@ -45,9 +45,12 @@ describe('wechatPortRetryGuidance', () => {
     expect(guidance[0]).toContain('wechat-minigame/assets/game.js');
     expect(guidance[1]).toContain('main package limit');
   });
-  it('falls back to the smoke test only when nothing else explains the failure', async () => {
+  it('keeps the smoke-test line whenever entry files are complete but the port is not ready', async () => {
     const { wechatPortRetryGuidance } = await import('./gamePublishStore');
     expect(wechatPortRetryGuidance({ ...base, totalBytes: MB, mainPackageBytes: MB } as any)[0]).toContain('smoke test');
     expect(wechatPortRetryGuidance({ ...base, portReady: true, totalBytes: MB } as any)).toEqual([]);
+    const both = wechatPortRetryGuidance({ ...base, totalBytes: 5 * MB, mainPackageBytes: 5 * MB } as any);
+    expect(both).toHaveLength(2);
+    expect(both[0]).toContain('main package limit'); expect(both[1]).toContain('smoke test');
   });
 });

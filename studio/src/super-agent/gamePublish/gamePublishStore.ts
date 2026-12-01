@@ -328,7 +328,9 @@ export function wechatPortRetryGuidance(project: WechatPublishStatus['project'] 
       `Previous attempt exceeded WeChat's ${formatBytes(sizeIssue.limit)} limit for all packages together (currently ${formatBytes(sizeIssue.size)}). Compress images and audio non-destructively and remove genuinely unused files; if it still cannot fit, stop and leave the real size so the user can decide — never delete core gameplay art/models/audio to force a pass.`,
     );
   }
-  if (!guidance.length && !project.portReady) {
+  // With entry files in place, a port that is still not ready has a failing smoke test — keep that line next to size advice.
+  const entriesComplete = project.hasGameJs && project.hasGameJson && !project.missingSubpackageEntries?.length;
+  if (entriesComplete && !project.portReady) {
     guidance.push('Previous files exist in wechat-minigame/ but the smoke test did not pass yet. Inspect the existing files, fix any errors, run node wechat-minigame/mock-wx-test.js until it passes, and write port-report.json.');
   }
   return guidance;
