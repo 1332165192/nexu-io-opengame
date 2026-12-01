@@ -1620,7 +1620,7 @@ it('localizes every top navigation Studio label in Chinese while keeping English
   await click('Super Agent · 功能');
   expect([...document.querySelectorAll('.om-agent-nav-menu section[aria-label="工作室"] button')].map(node => node.getAttribute('aria-label')))
     .toEqual(['设计工作室', 'Motion 工作室', '影视工作室', '音频工作室', '短视频工作室', '营销工作室', '讲解视频工作室', '3D 工作室']);
-  expect(document.querySelector('.om-agent-nav-workflow')?.textContent).toBe('工作流');
+  expect(document.querySelector('.om-agent-nav-workflow')?.textContent).toBe('全部工作流');
   const badges = [...document.querySelectorAll(':is(.om-creative-navigation, .om-agent-nav-menu) button[aria-describedby]')].map(node => {
     const badge = document.getElementById(node.getAttribute('aria-describedby')!);
     return [node.getAttribute('aria-label'), badge?.textContent, badge?.getAttribute('lang')];
@@ -2343,6 +2343,14 @@ it('opens the general Super Agent home from the top navigation and preserves exp
   expect(location.pathname + location.search).toBe('/agent');
   expect(container.querySelector('.om-sa-home')).not.toBeNull();
   expect(container.querySelector('.om-sa-stream')?.getAttribute('data-mode')).toBeNull();
+
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-starter-card-more')!.click());
+  const extraActions = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-more-item')];
+  expect(extraActions.slice(0, 5).map(action => action.textContent)).toEqual([
+    'Sound Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio', '3D Studio',
+  ]);
+  await act(async () => extraActions.find(action => action.textContent === 'Shorts Studio')!.click());
+  expect(location.pathname).toBe('/studios/shorts');
 });
 
 it('returns to the originating Super Agent conversation from Assets back action and top-nav Super Agent', async () => {

@@ -657,7 +657,7 @@ it('renders Super Agent empty home, opens Resource Picker, and applies selected 
   expect(container.querySelector('.om-sa-home canvas')).toBeNull();
   expect(container.querySelector('.om-sa-home')?.textContent).not.toContain('My creations');
   expect([...container.querySelectorAll('.om-sa-starter-card strong')].map(node => node.textContent)).toEqual([
-    'Anyone can build games that earn.', 'Design Studio', 'Make a video', 'Create slides', 'Explore more',
+    'Anyone can build games that earn.', 'Design Studio', 'Motion Studio', 'Cinema Studio', 'Explore more',
   ]);
 
   // No standalone Resources entry button in the stream header
@@ -2031,12 +2031,13 @@ it('enters pure Coding mode from Explore more and renders sidebar/header intent 
   await act(async () => more.click());
   const items = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-more-menu .om-sa-more-item')];
   expect(items.map(item => item.textContent)).toEqual([
+    'Sound Studio',
     'Research a topic',
     'Visualization',
     'Document',
     'Generate image',
     'Build a website',
-    'Create audio',
+    'Create slides',
     'Coding',
   ]);
   const codingItem = items.find(item => item.textContent === 'Coding')!;
@@ -8080,7 +8081,7 @@ it('clamps out-of-range bounded numeric SSOT parameters on blur and emits clampe
   expect(turnBodies[0]?.hiddenInstructions).toContain('"num_frames":161');
 });
 
-it('keeps Motion graphics inside video creation and separates its templates from AI Video', async () => {
+it('opens Motion and Cinema Studio with the matching video engine and templates', async () => {
   setupDesignStudioMocks({ extraVideoAssets: 24, assetPageFailures: 1 });
   const flushMore = async () => {
     await flush();
@@ -8106,26 +8107,18 @@ it('keeps Motion graphics inside video creation and separates its templates from
   });
   await flushMore();
 
-  // 1) Create audio is tucked inside Explore more
+  // Sound Studio is available from Explore more.
   const moreBtn = [...container.querySelectorAll('.om-sa-starter-card')].find(
     el => el.textContent?.includes('Explore more'),
   ) as HTMLButtonElement;
   await act(async () => moreBtn.click());
   await flush();
-  expect(document.querySelector('.om-sa-more-menu')?.textContent).toContain('Create audio');
+  expect(document.querySelector('.om-sa-more-menu')?.textContent).toContain('Sound Studio');
   await act(async () => moreBtn.click());
   await flush();
 
-  // Motion graphics remains available through the engine picker in video mode.
-  expect(container.querySelector('.om-sa-starter-grid')?.textContent).not.toContain('Motion graphics');
   await act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.om-sa-starter-card')]
-    .find(el => el.textContent?.includes('Make a video'))!).click());
-  await flushMore();
-  await act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.om-sa-composer-top-bar button')]
-    .find(el => el.textContent?.includes('AI Video'))!).click());
-  await flush();
-  await act(async () => ([...document.querySelectorAll<HTMLButtonElement>('.om-sa-popover-pill')]
-    .find(el => el.textContent?.includes('Motion graphics'))!).click());
+    .find(el => el.querySelector('strong')?.textContent === 'Motion Studio')!).click());
   await flushMore();
 
   expect(container.querySelector('.om-sa-composer-top-bar')?.textContent).toContain('Motion graphics');
@@ -8157,12 +8150,12 @@ it('keeps Motion graphics inside video creation and separates its templates from
   expect(videoTabsText).not.toContain('TOP 100 brands');
   expect(videoTabsText).not.toContain('Motion graphics');
 
-  // 4) Closing back to home and clicking Make a video directly opens AI Video with pure Video templates
+  // Cinema Studio opens directly in AI Video.
   const closeBtn = container.querySelector('button[aria-label="Close"]') as HTMLButtonElement;
   await act(async () => closeBtn.click());
   await flush();
   const videoStarter = [...container.querySelectorAll('.om-sa-starter-card')].find(
-    el => el.textContent?.includes('Make a video'),
+    el => el.querySelector('strong')?.textContent === 'Cinema Studio',
   ) as HTMLButtonElement;
   expect(videoStarter).toBeTruthy();
   await act(async () => videoStarter.click());
@@ -8423,7 +8416,7 @@ it('embeds Motion Studio Editor in Super Agent without remounting on revision up
   }
 });
 
-it('enters Slide deck from primary Create slides card and Document from Explore more', async () => {
+it('enters Slide deck and Document from Explore more', async () => {
   setupDesignStudioMocks();
   const flushMore = async () => {
     await flush();
@@ -8449,9 +8442,11 @@ it('enters Slide deck from primary Create slides card and Document from Explore 
   });
   await flushMore();
 
-  // 1) Primary Create slides -> Design Studio Slide deck module
-  const slidesCard = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-starter-card')].find(
-    el => el.textContent?.includes('Create slides'),
+  const moreBtn = container.querySelector<HTMLButtonElement>('.om-sa-starter-card-more')!;
+  await act(async () => moreBtn.click());
+  await flushMore();
+  const slidesCard = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-more-menu .om-sa-more-item')].find(
+    el => el.textContent === 'Create slides',
   )!;
   expect(slidesCard).toBeTruthy();
   await act(async () => slidesCard.click());
@@ -8465,9 +8460,8 @@ it('enters Slide deck from primary Create slides card and Document from Explore 
   await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-chip-remove[aria-label="Clear mode"]')?.click());
   await flushMore();
 
-  // 2) Explore more -> Document -> Design Studio Document module + A4 Portrait pill + scaffold
-  const moreBtn = container.querySelector<HTMLButtonElement>('.om-sa-starter-card-more')!;
-  await act(async () => moreBtn.click());
+  // Explore more leads to the Document module.
+  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-starter-card-more')!.click());
   await flushMore();
 
   const docItem = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-more-menu .om-sa-more-item')].find(

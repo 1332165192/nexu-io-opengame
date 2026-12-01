@@ -1,3 +1,4 @@
+import type { TechniqueStudio } from '../../../shared/studio-catalog';
 import { Dialog } from '@base-ui/react/dialog';
 import { flushSync } from 'react-dom';
 import { Button } from 'open-design-ui/button';
@@ -506,6 +507,7 @@ export function SuperAgentWorkspace({
   onOpenDesignProject,
   onOpenMotionProject,
   onOpenGameStudio,
+  onOpenStudio,
   onOpenAsset,
   onOpenBrandKit,
   onOpenAgentSettings,
@@ -527,6 +529,7 @@ export function SuperAgentWorkspace({
   onOpenDesignProject: (projectId: string) => void;
   onOpenMotionProject: (projectId: string) => void;
   onOpenGameStudio?: (gameId?: string) => void;
+  onOpenStudio?: (studio: TechniqueStudio) => void;
   onOpenAsset: (assetId: string, versionId?: string) => void;
   onOpenBrandKit: (kitId?: string) => void;
   onOpenAgentSettings: () => void;
@@ -2944,6 +2947,7 @@ export function SuperAgentWorkspace({
             onOpenRuntimeSettings={openRuntimes}
             onOpenModelSettings={onOpenModelSettings}
             onOpenGameStudio={onOpenGameStudio ? () => onOpenGameStudio() : undefined}
+            onOpenStudio={onOpenStudio}
             onOpenMcp={onOpenMcp}
             onError={message => showToast(message)}
           />

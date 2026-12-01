@@ -131,7 +131,7 @@
 .om-sa-home .om-sa-starter-card[data-tone=video] {
   --sa-card-glow-color: var(--motion-creation-home-video-glow);
 }
-.om-sa-home .om-sa-starter-card[data-tone=slides] {
+.om-sa-home .om-sa-starter-card[data-tone=cinema] {
   --sa-card-glow-color: var(--motion-creation-home-slides-glow);
 }
 .om-sa-home .om-sa-starter-card-more {

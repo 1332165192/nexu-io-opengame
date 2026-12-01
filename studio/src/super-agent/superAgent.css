@@ -910,6 +910,9 @@
 .om-sa-more-popover {
   min-width: min(352px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
+  max-height: var(--available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--motion-space-8);
   border-radius: var(--motion-radius-lg);
 }

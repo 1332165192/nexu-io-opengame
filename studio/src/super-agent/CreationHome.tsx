@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
+import { creativeStudios, type TechniqueStudio } from '../../../shared/studio-catalog';
 import type { SuperAgentDesignModuleId } from '../../../shared/super-agent';
 import { Popover } from '../components/ui/Popover';
 import { useI18n } from '../i18n/I18n';
@@ -7,6 +8,10 @@ import { RemixIcon } from '../icons/RemixIcons';
 import type { ModeComposerOptions } from './ModeComposerControls';
 import type { SuperAgentCreationModeId } from './ModeResourceShowcase';
 import './creationHome.css';
+
+const moreStudios = creativeStudios.filter(
+  (studio): studio is TechniqueStudio => studio.surface === 'techniques' && studio.id !== 'game',
+);
 
 const EXTRA_STARTERS: {
   key: string;
@@ -22,7 +27,7 @@ const EXTRA_STARTERS: {
   { key: 'document', id: 'design', designModule: 'document', tone: 'image', icon: 'file-text-line', title: 'Document' },
   { key: 'image', id: 'design', designModule: 'image', tone: 'image', icon: 'image-line', title: 'Generate image' },
   { key: 'website', id: 'design', designModule: 'prototype', tone: 'image', icon: 'layout-line', title: 'Build a website' },
-  { key: 'audio', id: 'audio', tone: 'audio', icon: 'music-2-line', title: 'Create audio' },
+  { key: 'slides', id: 'design', designModule: 'deck', tone: 'image', icon: 'slideshow-line', title: 'Create slides' },
   { key: 'coding', id: 'coding', tone: 'coding', icon: 'code-s-slash-line', title: 'Coding' },
 ];
 
@@ -135,8 +140,9 @@ function bindCardMotion(card: HTMLButtonElement, motion: MediaQueryList) {
   };
 }
 
-export function CreationHome({ active, onEnterMode }: {
+export function CreationHome({ active, onEnterMode, onOpenStudio }: {
   active: boolean;
+  onOpenStudio?: (studio: TechniqueStudio) => void;
   onEnterMode: (mode: SuperAgentCreationModeId, designModule?: SuperAgentDesignModuleId, patch?: Partial<ModeComposerOptions>) => void;
 }) {
   const { t } = useI18n();
@@ -152,6 +158,20 @@ export function CreationHome({ active, onEnterMode }: {
     const cleanup = Array.from(cards, card => bindCardMotion(card, motion));
     return () => cleanup.forEach(stop => stop());
   }, [active]);
+  const moreActions = [
+    { key: 'sound', title: 'Sound Studio', icon: 'music-2-line', tone: 'audio', open: () => onEnterMode('audio') },
+    ...(onOpenStudio ? moreStudios.map(studio => ({
+      key: studio.id,
+      title: studio.title,
+      icon: studio.icon,
+      tone: 'video',
+      open: () => onOpenStudio(studio),
+    })) : []),
+    ...EXTRA_STARTERS.map(card => ({
+      ...card,
+      open: () => onEnterMode(card.id, card.designModule, card.optionsPatch),
+    })),
+  ];
   return (
     <div className="om-sa-home">
       <div className="om-sa-home-hero">
@@ -172,11 +192,11 @@ export function CreationHome({ active, onEnterMode }: {
         <Button type="button" variant="plain" className="om-sa-starter-card" data-tone="image" onClick={() => onEnterMode('design')}>
           <TileContent icon="palette-line" title={t('Design Studio')} description={t('Design interfaces and assets')} />
         </Button>
-        <Button type="button" variant="plain" className="om-sa-starter-card" data-tone="video" onClick={() => onEnterMode('motion', undefined, { motionEngine: 'video-model' })}>
-          <TileContent icon="clapperboard-line" title={t('Make a video')} description={t('Turn ideas into films')} />
+        <Button type="button" variant="plain" className="om-sa-starter-card" data-tone="video" onClick={() => onEnterMode('motion')}>
+          <TileContent icon="movie-line" title={t('Motion Studio')} description={t('Direct an editable Motion film')} />
         </Button>
-        <Button type="button" variant="plain" className="om-sa-starter-card" data-tone="slides" onClick={() => onEnterMode('design', 'deck')}>
-          <TileContent icon="slideshow-line" title={t('Create slides')} description={t('Present your ideas clearly')} />
+        <Button type="button" variant="plain" className="om-sa-starter-card" data-tone="cinema" onClick={() => onEnterMode('media')}>
+          <TileContent icon="clapperboard-line" title={t('Cinema Studio')} description={t('Direct cinema shots')} />
         </Button>
         <Popover
           open={moreStartersOpen}
@@ -198,7 +218,7 @@ export function CreationHome({ active, onEnterMode }: {
           }
         >
           <div className="om-sa-more-menu">
-            {EXTRA_STARTERS.map(card => (
+            {moreActions.map(card => (
               <Button
                 key={card.key}
                 variant="plain"
@@ -206,7 +226,7 @@ export function CreationHome({ active, onEnterMode }: {
                 className="om-sa-more-item"
                 onClick={() => {
                   setMoreStartersOpen(false);
-                  onEnterMode(card.id, card.designModule, card.optionsPatch);
+                  card.open();
                 }}
               >
                 <span className="om-sa-starter-icon" data-tone={card.tone} aria-hidden="true">

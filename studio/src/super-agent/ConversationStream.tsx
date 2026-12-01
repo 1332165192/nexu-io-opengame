@@ -113,6 +113,7 @@ import {
   type ModeComposerOptions,
 } from './ModeComposerControls';
 import { CreationHome } from './CreationHome';
+import type { TechniqueStudio } from '../../../shared/studio-catalog';
 
 export function resolveCreationModeEntry(
   mode: SuperAgentCreationModeId | null,
@@ -310,6 +311,7 @@ export function ConversationStream({
   onOpenRuntimeSettings,
   onOpenModelSettings,
   onOpenGameStudio,
+  onOpenStudio,
   onOpenMcp,
   onError,
 }: {
@@ -417,6 +419,7 @@ export function ConversationStream({
   onOpenRuntimeSettings?: () => void;
   onOpenModelSettings?: () => void;
   onOpenGameStudio?: () => void;
+  onOpenStudio?: (studio: TechniqueStudio) => void;
   onOpenMcp: () => void;
   onError: (message: string) => void;
 }) {
@@ -2023,6 +2026,7 @@ export function ConversationStream({
           ) : (
             <CreationHome
               active={active}
+              onOpenStudio={onOpenStudio}
               onEnterMode={(mode, designModule, options) => {
                 enterMode(mode, designModule, options);
                 focusEditor();

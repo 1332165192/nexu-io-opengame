@@ -539,6 +539,7 @@ export function RouteViewport({
               'from-page',
             )}
             onOpenBrandKit={kitId => navigatePage({ settings: 'brand-kit', brandKit: kitId && !kitId.startsWith('catalog:') ? kitId : null, templates: false })}
+            onOpenStudio={studio => chooseStudio(studio, undefined, true)}
             onOpenAgentSettings={() => openSettings('local')}
             onOpenModelSettings={() => openSettings('models')}
             onOpenProviderSettings={openProviderSettings}

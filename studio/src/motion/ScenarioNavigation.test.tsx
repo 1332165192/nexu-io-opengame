@@ -107,7 +107,8 @@ it('puts studios inside Super Agent and opens the workflow hub from the first ro
   await act(async () => trigger.click());
   const workflow = document.querySelector<HTMLButtonElement>('.om-agent-nav-workflow')!;
   expect(workflow.parentElement?.firstElementChild).toBe(workflow);
-  expect(workflow.textContent).toBe('Workflows');
+  expect(workflow.textContent).toBe('All workflows');
+  expect(workflow.querySelector('svg[data-remix-icon="arrow-right-line"]')).toBeTruthy();
   expect(workflow.getAttribute('aria-current')).toBe('page');
   await act(async () => workflow.click());
   expect(props.onOpenScenarioHub).toHaveBeenCalledOnce();
