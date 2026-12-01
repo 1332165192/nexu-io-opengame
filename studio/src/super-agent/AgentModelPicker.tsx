@@ -156,6 +156,7 @@ export function AgentModelPicker({
   onChangeSelection,
   onOpenRuntimeSettings,
   onOpenAgentSettings,
+  mediaToolsExpected = true,
   side = 'top',
 }: {
   open: boolean;
@@ -175,6 +176,8 @@ export function AgentModelPicker({
   onChangeSelection: (next: AgentSelection) => void;
   onOpenRuntimeSettings?: () => void;
   onOpenAgentSettings: () => void;
+  /** False when the current conversation runs without media tools (for example coding mode). */
+  mediaToolsExpected?: boolean;
   side?: 'top' | 'bottom';
 }) {
   const { t } = useI18n();
@@ -468,7 +471,7 @@ export function AgentModelPicker({
               const isTabActive = !isFavoritesTab && activeRailChoice?.id === choice.id;
               const isCurrentEngine = selection.engine === choice.id;
               const statusHint = choice.ready
-                ? agentSupportsOpenMotionTools(choice.agent ?? { id: choice.id })
+                ? !mediaToolsExpected || agentSupportsOpenMotionTools(choice.agent ?? { id: choice.id })
                   ? choice.label
                   : `${choice.label} · ${t('Can’t generate AI media')}`
                 : `${choice.label} · ${
@@ -653,10 +656,14 @@ export function AgentModelPicker({
                     </div>
                   ) : (
                     <>
-                      {!agentSupportsOpenMotionTools(choice.agent ?? { id: choice.id }) && (
+                      {mediaToolsExpected && !agentSupportsOpenMotionTools(choice.agent ?? { id: choice.id }) && (
                         <div className="om-sa-model-capability-note" data-agent-capability="no-media-tools">
                           <RemixIcon name="information-fill" size={14} aria-hidden="true" />
-                          <span>{t('This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.')}</span>
+                          <span>
+                            {mediaReadyChoice
+                              ? t('This Agent can’t generate AI images, video or audio here. Switch to {agent} to create media.', { agent: mediaReadyChoice.label })
+                              : t('This Agent can’t generate AI images, video or audio here. Switch to Codex, Claude Code or OpenCode to create media.')}
+                          </span>
                           {mediaReadyChoice && (
                             <Button
                               variant="plain"

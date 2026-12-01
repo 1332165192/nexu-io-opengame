@@ -2411,6 +2411,7 @@
 
 .om-sa-model-capability-note {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--motion-space-6);
   margin: 0 var(--motion-space-6) var(--motion-space-6);
@@ -2421,10 +2422,6 @@
   color: var(--motion-muted);
   font-size: var(--motion-text-sm);
   line-height: 1.45;
-}
-
-.om-sa-model-capability-note {
-  flex-wrap: wrap;
 }
 
 .om-sa-model-capability-note > span {

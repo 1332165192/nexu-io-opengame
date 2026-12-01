@@ -733,6 +733,9 @@ export function ConversationStream({
   const hasDraft = Boolean(text.trim()) || hasInlineMentions || hasBrowserAnnotation || hasGameStudioBrief;
   const canSubmit = hasDraft && !sending && !scaffoldingGame && !hasPendingApproval && !loading && (Boolean(editingQueuedId) || runnableEngines.length > 0);
 
+  // Coding turns run without OpenMotion media tools on every engine, so the media hint does not apply.
+  const codingConversation = activeMode?.id === 'coding' || chat?.intent === 'coding';
+
   const engineChoices = useMemo(() => {
     if (activeRuntime?.kind === 'remote-service') {
       return effectiveAgents.map(agent => ({
@@ -1858,6 +1861,7 @@ export function ConversationStream({
             onChangeSelection={onChangeSelection}
             onOpenRuntimeSettings={onOpenRuntimeSettings}
             onOpenAgentSettings={onOpenAgentSettings}
+            mediaToolsExpected={!codingConversation}
           />
           {chat && <span className="om-app-agent-header-sep" aria-hidden="true" />}
           {chat && renaming ? (
@@ -2727,6 +2731,7 @@ export function ConversationStream({
                 onChangeSelection={onChangeSelection}
                 onOpenRuntimeSettings={onOpenRuntimeSettings}
                 onOpenAgentSettings={onOpenAgentSettings}
+                mediaToolsExpected={!codingConversation}
               />
             </div>
 
