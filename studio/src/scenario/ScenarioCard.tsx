@@ -14,11 +14,12 @@ import './scenario.css';
 export type ScenarioCardProps = {
   scenario: ScenarioDefinition;
   variant: 'tile' | 'card' | 'compact';
+  coverAction?: boolean;
   onStart(): void;
   meta?: ReactNode;
 };
 
-export function ScenarioCard({ scenario, variant, onStart, meta }: ScenarioCardProps) {
+export function ScenarioCard({ scenario, variant, coverAction, onStart, meta }: ScenarioCardProps) {
   const { t } = useI18n();
   const coverSrc = scenarioCover(scenario.id);
   const [imgFailed, setImgFailed] = useState(false);
@@ -30,7 +31,12 @@ export function ScenarioCard({ scenario, variant, onStart, meta }: ScenarioCardP
   const category = scenarioCategories.find(item => item.id === scenario.category);
   const skillCount = scenarioSkills(scenario).length;
   const showSteps = variant !== 'compact';
-  const showCta = variant === 'card' || variant === 'tile';
+  const startAction = variant !== 'compact' && (
+    <span className="om-scenario-card-cta">
+      <span>{t(variant === 'tile' ? 'Start' : 'Start workflow')}</span>
+      <RemixIcon name="arrow-right-line" size={14} />
+    </span>
+  );
 
   return (
     <article
@@ -62,6 +68,7 @@ export function ScenarioCard({ scenario, variant, onStart, meta }: ScenarioCardP
               {t(scenario.badge === 'Top' ? 'Featured' : scenario.badge)}
             </span>
           )}
+          {coverAction && startAction}
         </div>
 
         <div className="om-scenario-card-body">
@@ -99,12 +106,7 @@ export function ScenarioCard({ scenario, variant, onStart, meta }: ScenarioCardP
             </div>
           )}
 
-          {showCta && (
-            <span className="om-scenario-card-cta">
-              <span>{t(variant === 'tile' ? 'Start' : 'Start workflow')}</span>
-              <RemixIcon name="arrow-right-line" size={14} />
-            </span>
-          )}
+          {!coverAction && startAction}
         </div>
       </Button>
 

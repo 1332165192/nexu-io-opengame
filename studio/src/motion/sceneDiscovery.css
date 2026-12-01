@@ -442,6 +442,11 @@
 .om-discovery-heading > .om-control-row > :is(button, a) { white-space: nowrap; }
 .om-feed-topics { width: fit-content; max-width: 100%; min-width: 0; }
 .om-shelf-toolbar { display: flex; align-items: center; gap: var(--motion-space-12); min-width: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .om-explore-sections[data-explore-home="true"] .om-explore-shelf .om-filter-pill {
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
+  }
+}
 .om-shelf-toolbar > :not(.om-category-strip) { flex: none; }
 @container discovery (max-width: 600px) {
   .om-shelf-toolbar { flex-wrap: wrap; gap: var(--motion-space-8); }

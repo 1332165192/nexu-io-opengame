@@ -102,7 +102,7 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
         </TabsList>
       </HorizontalRail>
       {exploreGameTabs.map(tab => (
-        <TabPanel key={tab.id} value={tab.id}>
+        <TabPanel key={tab.id} value={tab.id} className="om-route-surface">
           {!gamesByTab[tab.id].length && <p className="om-muted">{t('No games yet')}</p>}
           <ExploreGridPreview className="om-explore-cover-preview" onViewAll={() => onOpenGame()}
             cards={gamesByTab[tab.id].map((game, index) => (

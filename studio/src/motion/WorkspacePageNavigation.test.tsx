@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { skillCategories } from './skillCategories';
 import { skillSubmissionUrl } from './SkillSubmissionLink';
-import { templateContributionUrl } from './templateContribution';
 import { act, useEffect } from 'react';
 import { gemini4Videos } from './gemini4Videos';
 import { createRoot, type Root } from 'react-dom/client';
@@ -994,9 +993,7 @@ it('browses both Explore shelves, opens exact details and restores the selected 
     await act(async () => trigger.click());
   };
   const templates = shelf('Templates'), skills = shelf('Skills');
-  const templateSubmission = templates.querySelector('header a');
-  expect(templateSubmission?.getAttribute('href')).toBe(templateContributionUrl);
-  expect(templateSubmission?.textContent).toBe('Submit template');
+  expect(templates.querySelector('header a, .om-gallery-dropdown')).toBeNull();
   expect(skills.querySelector('header a')?.getAttribute('href')).toBe(skillSubmissionUrl);
   expect(skills.querySelector('.om-feed-skill-badge, .om-feed-card-detail')).toBeNull();
   expect([...skills.querySelectorAll('[aria-label="Skill category"] button')].map(button => button.textContent)).toEqual(['All', ...skillCategories]);

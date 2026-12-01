@@ -470,19 +470,18 @@ test('Explore aligns gallery previews and plays the featured artwork in place', 
           }, { timeout: 5_000 }, grid);
         }
         const toolbarGeometry = await page.$eval('.om-explore-shelf[aria-label="Templates"]', section => {
-          const submit = section.querySelector<HTMLAnchorElement>('header a[href*="CONTRIBUTING.md"]');
+          const submit = section.querySelector('header a');
           const dropdown = section.querySelector<HTMLButtonElement>('.om-shelf-toolbar .om-gallery-dropdown');
           const strip = section.querySelector<HTMLElement>('.om-shelf-toolbar .om-category-strip');
-          const dr = dropdown?.getBoundingClientRect();
           const sr = strip?.getBoundingClientRect();
           return {
             hasSubmit: Boolean(submit),
-            dropdownSingleLine: Boolean(dr && dr.height <= 40 && dr.right <= innerWidth + 1 && dropdown!.scrollWidth <= dropdown!.clientWidth + 1),
+            hasIndustryFilter: Boolean(dropdown),
             noHorizontalOverflow: document.querySelector('.om-explore')!.scrollWidth <= document.querySelector('.om-explore')!.clientWidth + 1,
             stripFits: Boolean(sr && sr.left >= 0 && sr.right <= innerWidth + 1),
           };
         });
-        assert.deepEqual(toolbarGeometry, { hasSubmit: true, dropdownSingleLine: true, noHorizontalOverflow: true, stripFits: true }, 'Template shelf controls fit on one line at ' + width);
+        assert.deepEqual(toolbarGeometry, { hasSubmit: false, hasIndustryFilter: false, noHorizontalOverflow: true, stripFits: true }, 'The home template categories fit on one line at ' + width);
         if (width === 320) {
           const strip = '.om-explore-shelf[aria-label="Templates"] .om-category-strip';
           await page.waitForSelector(strip + ' button[aria-label^="Next"]:enabled');
@@ -504,6 +503,14 @@ test('Explore aligns gallery previews and plays the featured artwork in place', 
         }
       }
       await page.setViewport({ width: 1280, height: 850 });
+      const workflow = '[aria-labelledby="explore-workflows"] .om-explore-grid-preview > .om-feed-group > .om-scenario-card:first-child .om-scenario-card-trigger';
+      const workflowAction = workflow + ' .om-scenario-card-cover > .om-scenario-card-cta';
+      await page.mouse.move(1, 1);
+      await page.$eval(workflow, card => card.scrollIntoView({ block: 'center' }));
+      assert.equal(await page.$eval(workflowAction, cue => getComputedStyle(cue).opacity), '0');
+      await page.hover(workflow);
+      assert.equal(await page.$eval(workflowAction, cue => getComputedStyle(cue).opacity), '1');
+      assert.equal(await page.$(workflow + ' .om-scenario-card-body .om-scenario-card-cta'), null);
       const gameCard = await page.waitForSelector('[aria-labelledby="explore-game-templates"] .om-story-item:first-child .om-story-card');
       await gameCard!.evaluate(card => card.scrollIntoView({ block: 'center' }));
       const bounds = (await gameCard!.boundingBox())!;

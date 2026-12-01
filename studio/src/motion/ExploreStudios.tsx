@@ -309,7 +309,7 @@ function FeaturedStudios({ onOpenGame, onSkill, onNavigate, onChooseStudio }: {
           {featuredStudios.map(([id, studio]) => <Tab key={id} value={id} className="om-button om-filter-pill h-ctl font-medium">{t(studio.title)}</Tab>)}
         </TabsList>
       </HorizontalRail>
-      {featuredStudios.map(([id, studio]) => <TabPanel key={id} value={id}>
+      {featuredStudios.map(([id, studio]) => <TabPanel key={id} value={id} className="om-route-surface">
         <ExploreGridPreview cards={cards[id]} className="om-explore-cover-preview om-explore-studio-preview" onViewAll={() => {
           track('explore_collection', 'open_studio', { studio: studio.id, collection: 'featured_studios' });
           onChooseStudio(studio);
@@ -598,8 +598,8 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
       </div>}
     </section>
     {showShelves && <>
-      <ExploreShelf title="Templates" categoriesLabel="Template categories" categories={shelf.categories} selected={templateFilter} plainCategoryArrows
-        filters={<TemplateIndustryMenu portal industries={shelf.industries} selected={facet?.key === 'industries' ? [facet.value] : undefined}
+      <ExploreShelf title="Templates" categoriesLabel="Template categories" categories={shelf.categories} selected={templateFilter} plainCategoryArrows animateSelection={home}
+        filters={!home && <TemplateIndustryMenu portal industries={shelf.industries} selected={facet?.key === 'industries' ? [facet.value] : undefined}
           onSelect={value => {
             const next = value ? industryCollection(value) : 'all';
             send('ui_click', { page_name: 'explore', area: 'explore_feed', element: 'category_select', filter_group: 'industries', ...(value ? optionId(value) : { filter_value: 'all' }), ...slugField('collection_id', next) });
@@ -610,7 +610,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
           send('ui_click', { page_name: 'explore', area: 'explore_feed', element: 'category_select', ...templateShelfTarget(next) });
           setTemplateFilter(next);
         }}
-        extraAction={<a className="om-button" data-primary data-borderless href={templateContributionUrl} target="_blank" rel="noopener noreferrer"
+        extraAction={!home && <a className="om-button" data-primary data-borderless href={templateContributionUrl} target="_blank" rel="noopener noreferrer"
           onClick={() => track('explore_feed', 'submit_video')}>{t('Submit template')}<MotionIcon name="arrow-up-right" size={15} /></a>}>
         {shelf.error && <div className="om-discovery-empty" role="alert"><span>{t('Templates could not be loaded.')}</span><Button type="button" variant="secondary" className="om-button" onClick={shelf.retry}>{t('Retry')}</Button></div>}
         {!shelf.error && !shelf.loading && !shelfItems.length && <p className="om-muted">{t('No templates available. Open the library or try again later.')}</p>}
@@ -623,7 +623,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
               brandCredit={shelf.collection === 'top-100-brands' || facet?.key === 'industries'} onSelect={handleSelectShelfTemplate} />)} />
         </div>
       </ExploreShelf>
-      <ExploreShelf title="Skills" categoriesLabel="Skill category" categories={skillFilters} selected={skillFilter} plainCategoryArrows
+      <ExploreShelf title="Skills" categoriesLabel="Skill category" categories={skillFilters} selected={skillFilter} plainCategoryArrows animateSelection={home}
         onCategory={next => {
           send('ui_click', { page_name: 'explore', area: 'explore_feed', element: 'skill_category', ...(next === 'all' ? {} : { skill_category: skillCategoryId(next) }) });
           setSkillFilter(next);
