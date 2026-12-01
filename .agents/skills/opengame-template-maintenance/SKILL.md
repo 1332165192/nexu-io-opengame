@@ -14,9 +14,14 @@ Start with the requested player-visible change. Resolve the game name to its sta
 - The dev importer syncs Git-provided names, summaries and controls, including translations supplied by Git. Fix durable copy changes at their source. It preserves CMS-only cards, editorial visibility and custom cover/preview overrides. Updating gameplay in a game with a standalone preview also requires checking that preview. New imported cards start hidden. Hiding a listing leaves existing personal copies intact.
 - **Withdraw from all official catalogs.** For a permanent withdrawal covering the public checkout too, add the stable ID to `withdrawnGameTemplates` in `shared/game-contract.ts`. Carry the change through the R2 publication, dev import and authorized production publication. Verify absence in both catalogs. For a temporary Prism-only hide, change the target locales’ visibility in Prism.
 
-## Give product reviewers a playable candidate
+## Preview a contribution on a colleague's computer
 
-Handle the PR diff and technical checks yourself. For a pre-merge playtest, identify the exact PR head and game. Use an existing authorized preview for that commit if available and verify that it loads the changed game. When working on the reviewer's machine, start the PR version in an isolated local workspace, open the game and keep it running for the reviewer. A localhost address only works on the machine hosting it. For a remote reviewer, provide a verified, accessible test link if available; otherwise explain the gap and offer to run it on their machine. Never present a PR, a ZIP or a previously released build as the candidate playtest. Ask for gameplay feedback in ordinary language and relay requested changes with the reviewer's authorization.
+Use a separate checkout of the requested PR head on the colleague's machine. Identify the game ID, use the Node version from CI and install missing dependencies with `npm ci`. Start Studio from that checkout:
+
+- For a game with a local `templates/games/<id>/index.html`, run `npm run dev`.
+- For a hosted game, run `node scripts/game-template-edits.ts open <id> <fresh-directory>`, then set `OPENGAME_PRISM_TEMPLATE_DIR` to that directory's absolute path for `npm run dev`. This reconstructs the submitted files before the new bundle is published.
+
+Open the local Studio URL printed at startup, find the game in Game Studio and click its play button. Verify one change from the PR and leave the preview running for the colleague. This playtest uses the public catalog or R2 base and requires no Prism account. A request for local preview ends here.
 
 ## Bring a contributor change to production
 
