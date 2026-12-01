@@ -31,7 +31,7 @@ function noKey(value: unknown) {
   assert.ok(!serialized.includes('-----BEGIN'));
   assert.ok(!serialized.includes(key.split('\n')[1]));
 }
-async function project(workspace: string) {
+async function project(workspace: string, { ported = true } = {}) {
   const dir = path.join(workspace, 'games', 'demo');
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, 'game.json'), JSON.stringify({ title: 'Orbit', description: 'Collect stars', controls: 'Tap to fly' }));
@@ -39,6 +39,7 @@ async function project(workspace: string) {
   await mkdir(projectDir);
   await writeFile(path.join(projectDir, 'game.js'), 'start();');
   await writeFile(path.join(projectDir, 'game.json'), '{}');
+  if (ported) await writeFile(path.join(projectDir, 'port-report.json'), '{"smokeTest":"passed"}');
   return projectDir;
 }
 function fakeCi(overrides: Record<string, any> = {}) {
@@ -67,7 +68,8 @@ test('fresh state derives ordered progress, metadata and next version without wr
   const service = serviceFor(workspace);
   const status = await service.status('demo');
   assert.equal(status.appid, null); assert.equal(status.hasKey, false);
-  assert.deepEqual(status.project, { exists: false, hasGameJs: false, hasGameJson: false, totalBytes: 0, mainPackageLimitBytes: 4194304, portReady: false });
+  assert.deepEqual(status.project, { exists: false, hasGameJs: false, hasGameJson: false, totalBytes: 0, mainPackageBytes: 0, mainPackageLimitBytes: 4194304,
+    totalLimitBytes: 31457280, subpackageRoots: [], missingSubpackageEntries: [], portReady: false, sizeWarning: null });
   assert.equal(status.current, 'account'); assert.equal(status.nextVersion, '1.0.0');
   assert.deepEqual(status.game, { title: 'Orbit', description: 'Collect stars', controls: 'Tap to fly' });
   assert.equal(status.steps.length, 12); assert(status.steps.every(step => step.status === 'todo'));
@@ -183,14 +185,16 @@ test('a key WeChat refuses is flagged until a new key is saved or a call succeed
 }));
 
 test('port readiness requires files, package size and a passed smoke test report', () => fixture(async workspace => {
-  const dir = await project(workspace), service = serviceFor(workspace);
+  const dir = await project(workspace, { ported: false }), service = serviceFor(workspace);
   assert.equal((await service.status('demo')).project.portReady, false);
   for (const report of ['invalid JSON', '{"smokeTest":"failed"}', '{"smokeTest":"passed"}']) {
     await writeFile(path.join(dir, 'port-report.json'), report);
     assert.equal((await service.status('demo')).project.portReady, report.includes('passed'));
   }
   await writeFile(path.join(dir, 'oversized.bin'), Buffer.alloc(4194304));
-  assert.equal((await service.status('demo')).project.portReady, false);
+  const oversized = (await service.status('demo')).project;
+  assert.equal(oversized.portReady, true, 'source size is an estimate and does not lock the step');
+  assert.match(oversized.sizeWarning!, /over the WeChat 4\.00 MB limit/);
   await rm(path.join(dir, 'oversized.bin')); await rm(path.join(dir, 'game.json'));
   assert.equal((await service.status('demo')).project.portReady, false);
 }));
@@ -314,7 +318,7 @@ test('credentials validate, save atomically with private permissions, list and d
 
 test('project lookup uses the game store, skips hidden/dependency files and caps inventory', () => fixture(async workspace => {
   const service = serviceFor(workspace);
-  const projectDir = await project(workspace);
+  const projectDir = await project(workspace, { ported: false });
   await mkdir(path.join(projectDir, 'assets'));
   await mkdir(path.join(projectDir, 'node_modules'));
   await writeFile(path.join(projectDir, '.secret'), key);
@@ -835,4 +839,59 @@ test('invalid confirm step returns allowlist-only 1-hop recovery guidance withou
     () => validateInput(tool.inputSchema, { id: 'demo', action: 'confirm', step: 'appid' }),
     (err: any) => err.code === 'INVALID_ARGUMENT' && /set_appid/.test(err.message),
   );
+}));
+
+test('preview and upload refuse an unverified port but leave the real size limit to WeChat CI', () => fixture(async workspace => {
+  let calls = 0;
+  const ci = fakeCi({ preview: async (options: any) => { calls++; await writeFile(options.qrcodeOutputDest, 'png'); }, upload: async () => { calls++; return {}; } });
+  const service = await configured(workspace, ci);
+  const dir = path.join(workspace, 'games/demo/wechat-minigame');
+  await rm(path.join(dir, 'port-report.json'));
+  for (const route of ['/preview', '/upload']) {
+    const result = await request(service, 'POST', route, { appid, gameId: 'demo', version: '1.0.0', desc: 'x' });
+    assert.equal(result.status, 409); assert.equal(errorCode(result), 'PORT_NOT_READY');
+  }
+  await writeFile(path.join(dir, 'game.json'), JSON.stringify({ subpackages: [{ root: 'stage2/' }] }));
+  await writeFile(path.join(dir, 'port-report.json'), '{"smokeTest":"passed"}');
+  await assert.rejects(action(service, 'preview'), { code: 'PORT_NOT_READY', message: /stage2\/game\.js/ });
+  assert.equal(calls, 0);
+  await writeFile(path.join(dir, 'game.json'), '{}');
+  // Source size is only an estimate (WeChat minifies and applies its own pack rules), so it does not block the CI call.
+  await writeFile(path.join(dir, 'big.bin'), Buffer.alloc(4194305));
+  assert.ok((await service.status('demo')).project.sizeWarning);
+  assert.ok((await action(service, 'preview')).preview); assert.equal(calls, 1);
+}));
+
+test('main-package size excludes declared subpackages and upload-ignored files; total package limit still applies', () => fixture(async workspace => {
+  const dir = await project(workspace), service = serviceFor(workspace);
+  await mkdir(path.join(dir, 'stage2'));
+  await writeFile(path.join(dir, 'stage2', 'level.bin'), Buffer.alloc(5 * 1024 * 1024));
+  await writeFile(path.join(dir, 'mock-wx-test.js'), Buffer.alloc(4194304));
+  let status = await service.status('demo');
+  assert.ok(status.project.sizeWarning, 'undeclared folder counts toward the main package');
+  await writeFile(path.join(dir, 'game.json'), JSON.stringify({ deviceOrientation: 'portrait', subpackages: [{ name: 'stage2', root: 'stage2/' }] }));
+  status = await service.status('demo');
+  assert.equal(status.project.portReady, false, 'folder subpackage without game.js is not ready');
+  assert.deepEqual(status.project.missingSubpackageEntries, ['stage2/game.js']);
+  await writeFile(path.join(dir, 'stage2', 'game.js'), '');
+  status = await service.status('demo');
+  assert.deepEqual(status.project.subpackageRoots, ['stage2']);
+  assert.ok(status.project.mainPackageBytes < 4096, 'subpackage and mock-*.js are not main-package bytes');
+  assert.equal(status.project.totalBytes, status.project.mainPackageBytes + 5 * 1024 * 1024);
+  assert.equal(status.project.portReady, true); assert.equal(status.project.sizeWarning, null);
+  await writeFile(path.join(dir, 'game.json'), JSON.stringify({ subPackages: [{ root: 'stage2' }] }));
+  assert.equal((await service.status('demo')).project.sizeWarning, null, 'legacy subPackages key is honoured');
+  await writeFile(path.join(dir, 'stage2', 'huge.bin'), Buffer.alloc(26 * 1024 * 1024));
+  assert.match((await service.status('demo')).project.sizeWarning!, /30\.00 MB/, 'all packages over 30 MB');
+}));
+
+test('project.config.json packOptions.ignore entries do not count toward package size', () => fixture(async workspace => {
+  const dir = await project(workspace), service = serviceFor(workspace);
+  await mkdir(path.join(dir, 'raw'));
+  await writeFile(path.join(dir, 'raw', 'source.png'), Buffer.alloc(5 * 1024 * 1024));
+  await writeFile(path.join(dir, 'notes.psd'), Buffer.alloc(5 * 1024 * 1024));
+  assert.ok((await service.status('demo')).project.sizeWarning);
+  await writeFile(path.join(dir, 'project.config.json'), JSON.stringify({ compileType: 'game', packOptions: { ignore: [{ type: 'folder', value: 'raw' }, { type: 'suffix', value: '.PSD' }] } }));
+  const status = await service.status('demo');
+  assert.ok(status.project.totalBytes < 4096); assert.equal(status.project.sizeWarning, null);
 }));

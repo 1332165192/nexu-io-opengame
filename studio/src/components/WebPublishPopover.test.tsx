@@ -16,6 +16,7 @@ vi.mock('../motion/reporting', async importOriginal => {
 });
 
 import { I18nProvider } from '../i18n/I18n';
+import { publishAccountAttribution } from '../motion/pageTracking';
 import { buildShareOnXUrl, WebPublishPopover } from './WebPublishPopover';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -216,6 +217,11 @@ it('signs in with OpenDesign in-place and automatically deploys and copies the l
   expect(popover.textContent).toContain(shareUrl);
   expect(popover.textContent).toContain('Share link copied');
   expect(notifications).toContain('Deployed and copied share link');
+
+  const signInReport = reportedEvents.find(e => e.event === 'web_publish_result' && e.properties.action === 'sign_in');
+  expect(signInReport?.properties).toMatchObject({ outcome: 'success', account_state: 'signed_in', is_guest: false });
+  const publishReport = reportedEvents.find(e => e.event === 'web_publish_result' && e.properties.action === 'publish');
+  expect(publishReport?.properties).toMatchObject({ outcome: 'success', account_state: 'signed_in', is_guest: false });
 });
 
 it('renders Link access switch, Update live link when outdated, new_link rotation when stopped, and compact trigger', async () => {
@@ -1006,4 +1012,102 @@ it('shows the share-invitation strip when stats are missing and surfaces manual 
 
   expect(document.body.querySelector('.om-web-publish-error')).toBeNull();
   expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('Could not refresh play stats'), 'error');
+});
+
+it('normalizes web_publish_result account attribution consistently and falls back to status state in lazy popovers', async () => {
+  expect(publishAccountAttribution('signed-in')).toEqual({ account_state: 'signed_in', is_guest: false });
+  expect(publishAccountAttribution('signed-out')).toEqual({ account_state: 'signed_out', is_guest: true });
+  expect(publishAccountAttribution('authorizing')).toEqual({ account_state: 'authorizing', is_guest: false });
+  expect(publishAccountAttribution('reauth-required')).toEqual({ account_state: 'reauth_required', is_guest: true });
+  expect(publishAccountAttribution('unavailable')).toEqual({ account_state: 'unknown' });
+  expect(publishAccountAttribution(undefined)).toEqual({ account_state: 'unknown' });
+
+  const shareUrl = 'https://open-design.app/artifact/66666666-6666-5666-8666-666666666666/ffffffff-ffff-4fff-8fff-ffffffffffff?kind=game';
+  const activePub = {
+    schemaVersion: 1,
+    targetKind: 'game',
+    targetId: 'g-lazy',
+    cloudProjectId: '66666666-6666-5666-8666-666666666666',
+    projectId: 'g-lazy',
+    filePath: 'index.html',
+    entryPath: 'index.html',
+    name: 'Lazy Popover Game',
+    workspaceId: 'ws_1',
+    workspaceName: 'Maker Personal',
+    ownerMemberId: 'm_1',
+    resourceId: 'res_1',
+    sourceFileId: 'sf_1',
+    sourceKey: 'sk_1',
+    slug: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+    version: 1,
+    versionId: 'v1',
+    status: 'published',
+    url: shareUrl,
+    publishedAt: 1700000000000,
+    updatedAt: 1700000000000,
+    statsFetchedAt: Date.now(),
+    fileCount: 2,
+    totalBytes: 1024,
+    contentFingerprint: 'fp-lazy',
+    sourceRevision: '1',
+  };
+
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/motion-api/settings/account')) {
+      // Simulate account summary still in flight while publish status has already resolved.
+      return new Promise<Response>(() => {});
+    }
+    if (url.includes('/motion-api/web-publish/game/g-lazy')) {
+      return Promise.resolve(jsonResponse({
+        targetKind: 'game',
+        targetId: 'g-lazy',
+        projectId: 'g-lazy',
+        title: 'Lazy Popover Game',
+        accountSignedIn: true,
+        accountState: 'signed-in',
+        freshness: 'fresh',
+        fileCount: 2,
+        totalBytes: 1024,
+        publications: [activePub],
+        deployments: [activePub],
+        active: activePub,
+      }));
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  }));
+
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  });
+
+  await act(async () => {
+    root!.render(
+      <I18nProvider initialLocale="en">
+        <WebPublishPopover targetKind="game" targetId="g-lazy" title="Lazy Popover Game" lazy />
+      </I18nProvider>,
+    );
+  });
+  await flushUi();
+
+  const trigger = container!.querySelector('button.om-web-publish-trigger') as HTMLButtonElement;
+  await act(async () => {
+    trigger.click();
+  });
+  await flushUi(8);
+
+  const copyBtn = Array.from(document.body.querySelectorAll('.om-web-publish-popover button')).find(b =>
+    b.textContent?.includes('Copy share link'),
+  ) as HTMLButtonElement;
+  expect(copyBtn).toBeTruthy();
+
+  await act(async () => {
+    copyBtn.click();
+  });
+  await flushUi();
+
+  const copyReport = reportedEvents.find(e => e.event === 'web_publish_result' && e.properties.action === 'copy_link');
+  expect(copyReport?.properties).toMatchObject({ outcome: 'success', copied: true, account_state: 'signed_in', is_guest: false });
 });

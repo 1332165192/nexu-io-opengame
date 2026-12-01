@@ -4,7 +4,7 @@ import type { EntitlementHookId } from '../../../../tracking/events.ts';
 import { useI18n } from '../../i18n/I18n';
 import { useAccountSummary } from '../../motion/AccountSettings';
 import { gatewayRequest } from '../../motion/gatewayClient';
-import { reportEntitlementGateClick, reportEntitlementGateView } from '../../motion/pageTracking';
+import { publishAccountAttribution, reportEntitlementGateClick, reportEntitlementGateView } from '../../motion/pageTracking';
 import { newTrackingId, send } from '../../motion/reporting';
 import { notifyProvidersChanged } from '../../motion/useProviderDirectory';
 import { gamePublishActions } from './gamePublishStore';
@@ -77,6 +77,7 @@ export function useOpenDesignPublishSignIn(
         action: 'sign_in',
         outcome: next.state === 'signed-in' || next.state === 'authorizing' ? 'success' : 'failure',
         publish_attempt_id: newTrackingId(),
+        ...publishAccountAttribution(next.state),
         hook_id: hookId,
         entry_id: entryId,
       });
@@ -91,6 +92,7 @@ export function useOpenDesignPublishSignIn(
         action: 'sign_in',
         outcome: 'failure',
         publish_attempt_id: newTrackingId(),
+        ...publishAccountAttribution(account?.state),
         hook_id: hookId,
         entry_id: entryId,
       });

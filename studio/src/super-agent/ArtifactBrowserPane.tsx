@@ -37,6 +37,7 @@ import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { Popover } from '../components/ui/Popover';
 import { MenuPanel } from '../components/ui/MenuPanel';
 import { WebPublishPopover } from '../components/WebPublishPopover';
+import { GameShareGuide, shouldOfferShareGuide } from './GameShareGuide';
 import type { WebPublishStatusResponse } from '../../../shared/web-publish';
 import { Select } from '../components/ui/Select';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -1141,6 +1142,8 @@ function GameProjectArtifactView({
     multiplayer: boolean;
     orientation?: GameCard['orientation'];
     shareStats?: GameCard['shareStats'];
+    status?: GameCard['status'];
+    createdAt?: string;
   }) => void;
   onBuildUpdateState?: (state: { hasPendingUpdate: boolean; isOptimizing: boolean }) => void;
   onBackgroundLoadingChange?: (loading: boolean) => void;
@@ -1242,6 +1245,8 @@ function GameProjectArtifactView({
         multiplayer: instantMeta.multiplayer === true,
         orientation: instantMeta.orientation,
         shareStats: instantMeta.shareStats,
+        status: instantMeta.status,
+        createdAt: instantMeta.createdAt,
       });
     }
     let cancelled = false;
@@ -1260,6 +1265,8 @@ function GameProjectArtifactView({
           multiplayer: (found ?? bundledMatch)?.multiplayer === true,
           orientation: (found ?? bundledMatch)?.orientation,
           shareStats: found?.shareStats,
+          status: found?.status,
+          createdAt: found?.createdAt,
         });
       })
       .catch(() => {
@@ -2395,12 +2402,15 @@ export function ArtifactBrowserPane({
     multiplayer: boolean;
     orientation?: GameCard['orientation'];
     shareStats?: GameCard['shareStats'];
+    status?: GameCard['status'];
+    createdAt?: string;
   } | null>(null);
   const [shareStatusEntry, setShareStatusEntry] = useState<{
     artifactId: string;
     status: WebPublishStatusResponse | null;
   } | null>(null);
   const [localShareAutoOpenArtifactId, setLocalShareAutoOpenArtifactId] = useState<string | null>(null);
+  const [sharePanelOpenArtifactId, setSharePanelOpenArtifactId] = useState<string | null>(null);
   const [gameBuildUpdateEntry, setGameBuildUpdateEntry] = useState<{
     artifactId: string;
     hasPendingUpdate: boolean;
@@ -3335,7 +3345,7 @@ export function ArtifactBrowserPane({
     </Tooltip>
   ) : null;
 
-  const sharePopoverNode = canCloudShare && activeArtifact && (activeArtifact.kind === 'game-project' || activeArtifact.kind === 'design-project' || activeArtifact.kind === 'motion-project') ? (
+  const sharePopoverCore = canCloudShare && activeArtifact && (activeArtifact.kind === 'game-project' || activeArtifact.kind === 'design-project' || activeArtifact.kind === 'motion-project') ? (
     <WebPublishPopover
       compact
       targetKind={activeArtifact.kind === 'game-project' ? 'game' : activeArtifact.kind === 'motion-project' ? 'motion' : 'design'}
@@ -3349,9 +3359,27 @@ export function ArtifactBrowserPane({
       revisionKey={activeArtifact.revision ?? String(activeArtifact.updatedAt)}
       triggerPlaysCount={liveSharePlays}
       onStatusChange={next => setShareStatusEntry({ artifactId: activeArtifact.id, status: next })}
+      onOpenChange={open => setSharePanelOpenArtifactId(prev => (open ? activeArtifact.id : prev === activeArtifact.id ? null : prev))}
       onOpenAccount={onOpenAccountSettings}
       onNotify={onNotify}
     />
+  ) : null;
+  // Right after the player's own game finishes building, the pointing hand suggests sharing it (once per game).
+  const shareGuideEligible = Boolean(activeArtifact?.kind === 'game-project' && activeGameProjectId && sharePopoverCore) && shouldOfferShareGuide({
+    gameId: activeGameProjectId,
+    source: gameMeta?.source,
+    status: gameMeta?.status,
+    createdAt: gameMeta?.createdAt,
+    chatRunning: Boolean(chatRunning),
+    alreadyShared: liveSharePlays !== undefined,
+    shareAvailable: !isGameTrial && viewMode === 'preview' && !publishPanelOpen
+      && pendingDeployArtifactId !== activeArtifact?.id && localShareAutoOpenArtifactId !== activeArtifact?.id
+      && sharePanelOpenArtifactId !== activeArtifact?.id,
+  });
+  const sharePopoverNode = sharePopoverCore ? (
+    <GameShareGuide gameId={activeArtifact?.kind === 'game-project' ? activeGameProjectId ?? null : null} eligible={shareGuideEligible}>
+      {sharePopoverCore}
+    </GameShareGuide>
   ) : null;
 
   const publishTriggerNode = !showNewTab && activeArtifact?.kind === 'game-project' && publishGameId ? (

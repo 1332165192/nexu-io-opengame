@@ -44,7 +44,7 @@ vi.mock('./useMediaCatalog', () => ({
 
 const { ModelHub } = await import('./ModelHub');
 const { findModelHub } = await import('./modelHubs');
-const { FableCollectionSpotlight } = await import('./FableShowcasePrimitives');
+const { FableCollectionSpotlight, resetFableBannerImpressions } = await import('./FableShowcasePrimitives');
 const {
   FABLE_5_2_HUB_ID,
   getFableCollectionGames,
@@ -53,6 +53,8 @@ const {
   resolveFableAgentSelection,
 } = await import('./model-hubs/fableCollection');
 const { coverUrl } = await import('./game/gameCatalog');
+const { reportExploreCollectionBannerView } = await import('./exploreTracking');
+const { reportGameCollectionBannerView } = await import('./game/gameTracking');
 const { loadReportingTransport } = await import('./reporting');
 const { closeMonetizationGate, getMonetizationGateSnapshot } = await import('./monetization/monetizationGateBus');
 const { I18nProvider } = await import('../i18n/I18n');
@@ -87,6 +89,7 @@ function makeClaudeAgent(models: LocalAgent['models']): LocalAgent {
 beforeEach(() => {
   sent.length = 0;
   closeMonetizationGate();
+  resetFableBannerImpressions();
   mockState.account = { state: 'signed-in', plan: 'plus', billingUnavailable: false, consoleUrl: 'https://open-design.ai/cloud' };
   mockState.agents = [
     makeClaudeAgent([{ id: 'claude-fable-5-2', label: 'Claude Fable 5.2', source: 'cli' }]),
@@ -466,4 +469,124 @@ it('renders the concise Fable 5.2 campaign banners (banner & explore) without te
   expect(exploreBanner!.textContent).not.toContain('33');
   await act(async () => exploreBanner!.querySelector<HTMLButtonElement>('.om-story-card')!.click());
   expect(onOpen).toHaveBeenCalledTimes(2);
+});
+
+it('reports schema-valid surface_view impressions for Fable 5.2 entry banners and the Black Friday pill', async () => {
+  // 1. Entry banner impressions only fire once active, survive remounts (e.g., locale/community switches),
+  //    and emit schema-valid payloads independently per placement.
+  const onExploreImpression = vi.fn(() => reportExploreCollectionBannerView(FABLE_5_2_HUB_ID));
+  const onGameImpression = vi.fn(() => reportGameCollectionBannerView(FABLE_5_2_HUB_ID));
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="zh-CN">
+        <FableCollectionSpotlight key="zh-CN/" variant="explore" active={false} onImpression={onExploreImpression} onOpen={() => {}} />
+      </I18nProvider>,
+    );
+  });
+  expect(onExploreImpression).not.toHaveBeenCalled();
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="zh-CN">
+        <FableCollectionSpotlight key="zh-CN/" variant="explore" active onImpression={onExploreImpression} onOpen={() => {}} />
+      </I18nProvider>,
+    );
+  });
+  // Remount with a new key (matching ExploreCollection's `key={locale + '/' + community}`) must not double-count.
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <FableCollectionSpotlight key="en/" variant="explore" active onImpression={onExploreImpression} onOpen={() => {}} />
+      </I18nProvider>,
+    );
+  });
+  expect(onExploreImpression).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <FableCollectionSpotlight key="game-1" variant="banner" active onImpression={onGameImpression} onOpen={() => {}} />
+      </I18nProvider>,
+    );
+  });
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="en">
+        <FableCollectionSpotlight key="game-2" variant="banner" active onImpression={onGameImpression} onOpen={() => {}} />
+      </I18nProvider>,
+    );
+  });
+  expect(onGameImpression).toHaveBeenCalledTimes(1);
+
+  const bannerViews = sent.filter(row => row.event === 'surface_view');
+  expect(bannerViews).toHaveLength(2);
+  expect(bannerViews[0].properties).toEqual({
+    page_name: 'explore',
+    area: 'explore_collection',
+    element: 'banner',
+    collection_id: FABLE_5_2_HUB_ID,
+    hub_id: FABLE_5_2_HUB_ID,
+  });
+  expect(bannerViews[1].properties).toEqual({
+    page_name: 'creative_studio',
+    studio_id: 'game',
+    area: 'game_market',
+    element: 'banner',
+    collection_id: FABLE_5_2_HUB_ID,
+    hub_id: FABLE_5_2_HUB_ID,
+  });
+  for (const row of bannerViews) {
+    expect(validProperties(studioEvents, 'surface_view', row.properties)).toBe(true);
+  }
+
+  // 2. Fable 5.2 hub Black Friday pill emits surface_view and shares entry_id with its click event.
+  sent.length = 0;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.parse('2026-11-25T12:00:00+08:00'));
+  try {
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <ModelHub
+            id={FABLE_5_2_HUB_ID}
+            onExplore={() => {}}
+            onProvider={() => {}}
+            onModel={() => {}}
+            onUse={() => {}}
+            onSettings={() => {}}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    const bfViews = sent.filter(
+      row => row.event === 'surface_view' && row.properties.hook_id === 'model_hub_bf_pill',
+    );
+    expect(bfViews).toHaveLength(1);
+    expect(bfViews[0].properties).toMatchObject({
+      page_name: 'model_hub',
+      area: 'hub_header',
+      element: 'banner',
+      hook_id: 'model_hub_bf_pill',
+      campaign_id: 'black_friday_2026',
+      hub_id: FABLE_5_2_HUB_ID,
+      signed_in: true,
+    });
+    expect(typeof bfViews[0].properties.entry_id).toBe('string');
+    expect(validProperties(studioEvents, 'surface_view', bfViews[0].properties)).toBe(true);
+
+    const bfPill = container.querySelector<HTMLAnchorElement>('.om-hub-promo-pill')!;
+    expect(bfPill).not.toBeNull();
+    await act(async () => {
+      bfPill.addEventListener('click', event => event.preventDefault(), { once: true });
+      bfPill.click();
+    });
+
+    const bfClick = clicks().find(c => c.element === 'claim_offer' && c.hook_id === 'model_hub_bf_pill');
+    expect(bfClick).toBeDefined();
+    expect(bfClick?.entry_id).toBe(bfViews[0].properties.entry_id);
+    expect(validProperties(studioEvents, 'ui_click', bfClick!)).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

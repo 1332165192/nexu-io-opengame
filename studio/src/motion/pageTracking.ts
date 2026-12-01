@@ -4,6 +4,7 @@
 import { slug } from '../../../tracking/core.ts';
 import { providerSetupEntries, type EntitlementHookId, type ProviderSetupEntry } from '../../../tracking/events.ts';
 import type { BrandKit } from '../../../shared/brand-kit';
+import type { AccountSummary } from '../../../shared/provider-directory';
 import type { CopyMethod } from '../utils/clipboard';
 import type { MotionSkill, SkillParameters } from './skillCatalog';
 import type { SearchItemKind, SearchScope } from './workspaceSearchTypes';
@@ -339,4 +340,21 @@ export function reportCommandPaletteTopic(searchId: string | undefined) {
 }
 export function reportCommandPaletteAskAgent(searchId: string | undefined) {
   send('ui_click', { ...palettePage, element: 'ask_super_agent', ...(searchId ? { search_id: searchId } : {}) });
+}
+
+// ---------- Web publish ----------
+export type PublishAccountState = NonNullable<Fields<'web_publish_result'>['account_state']>;
+
+/** Maps gateway AccountSummary['state'] to normalized web_publish_result attribution fields. */
+export function publishAccountAttribution(
+  rawState?: AccountSummary['state'],
+): { account_state: PublishAccountState; is_guest?: boolean } {
+  const account_state: PublishAccountState = rawState === 'signed-in' ? 'signed_in'
+    : rawState === 'signed-out' ? 'signed_out'
+      : rawState === 'authorizing' ? 'authorizing'
+        : rawState === 'reauth-required' ? 'reauth_required'
+          : 'unknown';
+  return account_state === 'unknown'
+    ? { account_state }
+    : { account_state, is_guest: account_state === 'signed_out' || account_state === 'reauth_required' };
 }
