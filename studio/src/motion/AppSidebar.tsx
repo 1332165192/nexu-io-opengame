@@ -471,6 +471,8 @@ export function AppSidebar({
   const closeFlyoutNow = useCallback(() => {
     clearFlyoutTimers();
     activeAnchorRef.current = null;
+    activeTriggerRef.current = null;
+    openedByKeyboardRef.current = false;
     setOpenFlyout(null);
   }, [clearFlyoutTimers]);
 
@@ -486,6 +488,7 @@ export function AppSidebar({
   const scheduleOpenFlyout = useCallback((id: SidebarFlyoutId, anchorEl?: HTMLElement | null) => {
     if (inDrawer) return;
     clearFlyoutTimers();
+    activeTriggerRef.current = null;
     openedByKeyboardRef.current = false;
     if (id !== 'studios') prefetchStudioTarget(id);
     if (openFlyoutRef.current !== null) {
@@ -505,6 +508,8 @@ export function AppSidebar({
     closeTimerRef.current = window.setTimeout(() => {
       closeTimerRef.current = null;
       activeAnchorRef.current = null;
+      activeTriggerRef.current = null;
+      openedByKeyboardRef.current = false;
       setOpenFlyout(null);
     }, delay);
   }, [clearFlyoutTimers]);
@@ -574,9 +579,9 @@ export function AppSidebar({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         const trigger = activeTriggerRef.current;
-        openedByKeyboardRef.current = false;
+        const shouldRestore = openedByKeyboardRef.current || Boolean(flyoutRef.current?.contains(document.activeElement));
         closeFlyoutNow();
-        trigger?.focus();
+        if (shouldRestore) trigger?.focus();
       }
     };
     const onPointerDown = (event: PointerEvent) => {
