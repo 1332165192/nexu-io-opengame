@@ -2024,7 +2024,6 @@ if (isMain(import.meta.url)) {
     } else {
       const running = await startServer();
       console.log(`Motion + Hyperframes Studio: http://localhost:${runtimeEnv.raw('port') || 4173}`);
-      for (const notice of runtimeEnv.legacyNotices()) console.warn(notice);
       let stopping = false;
       let parentWatchdog: ReturnType<typeof setInterval> | undefined;
       const stop = async () => {

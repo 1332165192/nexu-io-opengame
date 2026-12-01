@@ -11,7 +11,7 @@ vi.mock('./StudioHost', () => ({ useMvpEditor: () => true }));
 vi.mock('./TemplateLibraryDialog', () => ({ TemplateLibraryDialog: () => <div>Template library fixture</div> }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const info = { name: 'OpenMotion', version: '1.2.3', previewUrl: 'http://127.0.0.1:4567', dataDirectory: '/fixture/data',
-  transport: { type: 'stdio', command: 'node', args: ['/fixture/mcp.ts'], cwd: '/fixture', env: { MOTION_DATA_DIR: '/fixture/data' } }, tools: [] };
+  transport: { type: 'stdio', command: 'node', args: ['/fixture/mcp.ts'], cwd: '/fixture', env: { APP_DATA_DIR: '/fixture/data' } }, tools: [] };
 let root: Root | undefined;
 afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ''; vi.restoreAllMocks(); vi.unstubAllGlobals(); setCachedCloudDisklessMode(null); });
 async function mount(section: 'setup' | 'templates' = 'setup') {

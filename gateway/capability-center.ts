@@ -86,7 +86,7 @@ let remoteConfigFetcher: CapabilityRemoteConfigFetcher | undefined;
 
 /**
  * Extension hook for OpenDesign Cloud / AMR remote capability directory.
- * Registering a fetcher (or setting `OPENMOTION_CAPABILITY_CONFIG_URL`) enables
+ * Registering a fetcher (or setting `APP_CAPABILITY_CONFIG_URL`) enables
  * zero-release capability hot-swapping and soft-deprecation cached per workspace.
  */
 export function setCapabilityRemoteConfigFetcher(fetcher: CapabilityRemoteConfigFetcher | undefined) {

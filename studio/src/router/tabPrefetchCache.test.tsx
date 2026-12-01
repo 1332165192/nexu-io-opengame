@@ -105,7 +105,7 @@ const sampleIntegration: IntegrationInfo = {
     type: 'stdio',
     command: 'node',
     args: ['cli.js'],
-    env: { MOTION_DATA_DIR: '/tmp/openmotion-test' },
+    env: { APP_DATA_DIR: '/tmp/openmotion-test' },
   },
   tools: [{ name: 'openmotion_assets_use', description: 'Assets tool' }],
 };

@@ -3,7 +3,7 @@
  * and native `crashReporter` integration.
  *
  * Design principles (aligned with `@openmotion/observability`):
- * - Default-off: without a valid DSN (or when `DO_NOT_TRACK=1` / `OPENMOTION_TELEMETRY=0`),
+ * - Default-off: without a valid DSN (or when `DO_NOT_TRACK=1` / `APP_TELEMETRY=0`),
  *   zero outbound requests are made and `crashReporter` is never started.
  * - Zero preload / IPC footprint: never injects code into renderer windows, popups,
  *   iframes, or `/auth/*` routes — preserving strict thin-shell isolation.

@@ -35,11 +35,11 @@ import { resolveNodeProductId } from '../../shared/product-identity.ts';
 const VALID_TOKEN = 'phc_testToken1234567890';
 const TEST_RUN_UUID = '33333333-3333-4333-8333-333333333333';
 const BASE_ENV: NodeJS.ProcessEnv = {
-  OPENMOTION_TRACKING_ENABLED: '1',
-  OPENMOTION_POSTHOG_TOKEN: VALID_TOKEN,
-  OPENMOTION_POSTHOG_HOST: 'https://us.i.posthog.com',
-  OPENMOTION_TRACKING_ENV: 'test',
-  OPENMOTION_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
+  APP_TRACKING_ENABLED: '1',
+  APP_POSTHOG_TOKEN: VALID_TOKEN,
+  APP_POSTHOG_HOST: 'https://us.i.posthog.com',
+  APP_TRACKING_ENV: 'test',
+  APP_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
 };
 
 function makePacket(event: string, properties: Record<string, unknown> = {}) {
@@ -107,8 +107,8 @@ function createMockSinks() {
   return { posthogEvents, tracertEvents, posthogFetch, tracertFetch };
 }
 
-test('createCloudTracking honors OPENMOTION_TELEMETRY=0 and DO_NOT_TRACK=1 opt-outs', () => {
-  const telemetryOff = createCloudTracking('1.0.0', { ...BASE_ENV, OPENMOTION_TELEMETRY: '0' });
+test('createCloudTracking honors APP_TELEMETRY=0 and DO_NOT_TRACK=1 opt-outs', () => {
+  const telemetryOff = createCloudTracking('1.0.0', { ...BASE_ENV, APP_TELEMETRY: '0' });
   assert.equal(telemetryOff.isEnabled(), false);
   assert.equal(telemetryOff.lockReason(), 'environment');
   assert.equal(telemetryOff.acceptBrowserBatch([]), 0);
@@ -118,11 +118,11 @@ test('createCloudTracking honors OPENMOTION_TELEMETRY=0 and DO_NOT_TRACK=1 opt-o
   assert.equal(dntOn.lockReason(), 'environment');
 });
 
-test('createCloudTracking suppresses telemetry in test contexts without OPENMOTION_TRACKING_TEST_RUN_ID', () => {
+test('createCloudTracking suppresses telemetry in test contexts without APP_TRACKING_TEST_RUN_ID', () => {
   const withoutRunId = createCloudTracking('1.0.0', {
-    OPENMOTION_TRACKING_ENABLED: '1',
-    OPENMOTION_POSTHOG_TOKEN: VALID_TOKEN,
-    OPENMOTION_POSTHOG_HOST: 'https://us.i.posthog.com',
+    APP_TRACKING_ENABLED: '1',
+    APP_POSTHOG_TOKEN: VALID_TOKEN,
+    APP_POSTHOG_HOST: 'https://us.i.posthog.com',
     NODE_TEST_CONTEXT: 'child-v8',
   });
   assert.equal(withoutRunId.isEnabled(), false);
@@ -134,9 +134,9 @@ test('createCloudTracking suppresses telemetry in test contexts without OPENMOTI
   assert.equal(withRunId.isEnabled(), true);
 });
 
-test('createCloudTracking fails closed instead of throwing when OPENMOTION_POSTHOG_HOST is malformed', () => {
+test('createCloudTracking fails closed instead of throwing when APP_POSTHOG_HOST is malformed', () => {
   for (const badHost of ['', 'not-a-url', 'http://example.com', 'https://us.i.posthog.com/subpath']) {
-    const tracker = createCloudTracking('1.0.0', { ...BASE_ENV, OPENMOTION_POSTHOG_HOST: badHost });
+    const tracker = createCloudTracking('1.0.0', { ...BASE_ENV, APP_POSTHOG_HOST: badHost });
     assert.equal(tracker.isEnabled(), false, `expected disabled handle for host=${JSON.stringify(badHost)}`);
     assert.equal(tracker.acceptBrowserBatch([]), 0);
   }
@@ -170,18 +170,18 @@ test('acceptBrowserBatch preserves event identity, deduplicates event_id, and re
   assert.equal(tracker.acceptBrowserBatch({ events: [validStudioEvent] }), 0);
 });
 
-test('createCloudTracking falls back to OPENMOTION_POSTHOG_KEY when OPENMOTION_POSTHOG_TOKEN is empty or whitespace', () => {
+test('createCloudTracking falls back to APP_POSTHOG_KEY when APP_POSTHOG_TOKEN is empty or whitespace', () => {
   const fromComposeEmpty = createCloudTracking('1.0.0', {
     ...BASE_ENV,
-    OPENMOTION_POSTHOG_TOKEN: '',
-    OPENMOTION_POSTHOG_KEY: VALID_TOKEN,
+    APP_POSTHOG_TOKEN: '',
+    APP_POSTHOG_KEY: VALID_TOKEN,
   });
   assert.equal(fromComposeEmpty.isEnabled(), true);
 
   const fromWhitespace = createCloudTracking('1.0.0', {
     ...BASE_ENV,
-    OPENMOTION_POSTHOG_TOKEN: '   ',
-    OPENMOTION_POSTHOG_KEY: VALID_TOKEN,
+    APP_POSTHOG_TOKEN: '   ',
+    APP_POSTHOG_KEY: VALID_TOKEN,
   });
   assert.equal(fromWhitespace.isEnabled(), true);
 });
@@ -294,7 +294,7 @@ test('Tracert runtime config helpers validate spmA, optional endpoint, environme
   });
 });
 
-test('createCloudTracking supports self-hosted default-off, Tracert-only, Scheme A dual-write, and OPENMOTION_CLOUD_TRACKING_FULL', () => {
+test('createCloudTracking supports self-hosted default-off, Tracert-only, Scheme A dual-write, and APP_CLOUD_TRACKING_FULL', () => {
   const selfHosted = createCloudTracking('1.0.0', {});
   assert.equal(selfHosted.isEnabled(), false);
   assert.equal(selfHosted.isPosthogEnabled(), false);
@@ -307,11 +307,11 @@ test('createCloudTracking supports self-hosted default-off, Tracert-only, Scheme
     tracert: null,
   });
 
-  const { OPENMOTION_TRACKING_TEST_RUN_ID: _omitRunId, ...nonTestBaseEnv } = BASE_ENV;
+  const { APP_TRACKING_TEST_RUN_ID: _omitRunId, ...nonTestBaseEnv } = BASE_ENV;
   const dual = createCloudTracking('1.2.3', {
     ...nonTestBaseEnv,
-    OPENMOTION_TRACERT_SPM_A: '12',
-    OPENMOTION_TRACKING_ENV: 'development',
+    APP_TRACERT_SPM_A: '12',
+    APP_TRACKING_ENV: 'development',
   });
   assert.equal(dual.isEnabled(), true);
   assert.equal(dual.isPosthogEnabled(), true);
@@ -330,17 +330,17 @@ test('createCloudTracking supports self-hosted default-off, Tracert-only, Scheme
 
   const dualFull = createCloudTracking('1.2.3', {
     ...nonTestBaseEnv,
-    OPENMOTION_TRACERT_SPM_A: '12',
-    OPENMOTION_TRACKING_ENV: 'development',
-    OPENMOTION_CLOUD_TRACKING_FULL: '1',
+    APP_TRACERT_SPM_A: '12',
+    APP_TRACKING_ENV: 'development',
+    APP_CLOUD_TRACKING_FULL: '1',
   });
   assert.equal(dualFull.browserConfig().allowlistEnabled, false);
 
   const tracertOnly = createCloudTracking('1.2.3', {
-    OPENMOTION_TRACERT_SPM_A: 'openmotion-web',
-    OPENMOTION_TRACERT_ENDPOINT: '/t/events',
-    OPENMOTION_TRACKING_ENV: 'production',
-    OPENMOTION_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
+    APP_TRACERT_SPM_A: 'openmotion-web',
+    APP_TRACERT_ENDPOINT: '/t/events',
+    APP_TRACKING_ENV: 'production',
+    APP_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
   });
   assert.equal(tracertOnly.isEnabled(), true);
   assert.equal(tracertOnly.isPosthogEnabled(), false);
@@ -361,8 +361,8 @@ test('createCloudTracking supports self-hosted default-off, Tracert-only, Scheme
 
   const optedOut = createCloudTracking('1.2.3', {
     ...BASE_ENV,
-    OPENMOTION_TRACERT_SPM_A: '12',
-    OPENMOTION_TELEMETRY: '0',
+    APP_TRACERT_SPM_A: '12',
+    APP_TELEMETRY: '0',
   });
   assert.equal(optedOut.isEnabled(), false);
   assert.equal(optedOut.browserConfig().tracert, null);
@@ -386,17 +386,16 @@ test('parseConfig validates OPENMOTION_TRACERT_* env vars and API injects tracki
   assert.equal(defaultCfg.APP_TRACERT_SPM_A, undefined);
   assert.equal(defaultCfg.APP_TRACERT_ENDPOINT, undefined);
 
-  // Earlier names still configure the cloud.
   const validCfg = parseConfig({
     ...baseEnv,
-    OPENMOTION_TRACERT_SPM_A: '15',
-    OPENMOTION_TRACERT_ENDPOINT: '/t/events',
+    APP_TRACERT_SPM_A: '15',
+    APP_TRACERT_ENDPOINT: '/t/events',
   });
   assert.equal(validCfg.APP_TRACERT_SPM_A, '15');
   assert.equal(validCfg.APP_TRACERT_ENDPOINT, '/t/events');
 
   assert.throws(
-    () => parseConfig({ ...baseEnv, OPENMOTION_TRACERT_ENDPOINT: 'http://collector.example.com/t/events' }),
+    () => parseConfig({ ...baseEnv, APP_TRACERT_ENDPOINT: 'http://collector.example.com/t/events' }),
     /INVALID_CONFIG/,
   );
 
@@ -437,8 +436,8 @@ test('parseConfig validates OPENMOTION_TRACERT_* env vars and API injects tracki
   assert.equal(disabledJson.tracert, null);
 
   const enabledApi = makeApi(
-    { OPENMOTION_TRACERT_SPM_A: '88' },
-    { ...BASE_ENV, OPENMOTION_TRACERT_SPM_A: '88' },
+    { APP_TRACERT_SPM_A: '88' },
+    { ...BASE_ENV, APP_TRACERT_SPM_A: '88' },
   );
   const enabledHtml = await (await enabledApi.app.request('/')).text();
   assert.ok(enabledHtml.includes(`<script type="application/json" id="${TRACKING_RUNTIME_CONFIG_ELEMENT_ID}">`));
@@ -596,7 +595,7 @@ test('createCloudTracking dual-writes all OPEND-5807 P0-2 server & worker result
     '1.5.0',
     {
       ...BASE_ENV,
-      OPENMOTION_TRACERT_SPM_A: '3',
+      APP_TRACERT_SPM_A: '3',
     },
     {
       posthogFetch: sinks.posthogFetch,
@@ -740,9 +739,9 @@ test('createCloudTracking reports account_sign_in_result via TracertNode with ca
   const tracker = createCloudTracking(
     '1.4.0',
     {
-      OPENMOTION_TRACERT_SPM_A: '3',
-      OPENMOTION_TRACKING_ENV: 'test',
-      OPENMOTION_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
+      APP_TRACERT_SPM_A: '3',
+      APP_TRACKING_ENV: 'test',
+      APP_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
     },
     { tracertFetch: mockFetch },
   );
@@ -812,7 +811,7 @@ test('createCloudTracking reports account_sign_in_result via TracertNode with ca
   assert.equal(capturedRequests.length, beforeCount);
 });
 
-test('createCloudTracking handles relative OPENMOTION_TRACERT_ENDPOINT safely for Node TracertNode', async () => {
+test('createCloudTracking handles relative APP_TRACERT_ENDPOINT safely for Node TracertNode', async () => {
   const seenUrls: string[] = [];
   const mockFetch: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -831,10 +830,10 @@ test('createCloudTracking handles relative OPENMOTION_TRACERT_ENDPOINT safely fo
   const withoutOrigin = createCloudTracking(
     '1.4.0',
     {
-      OPENMOTION_TRACERT_SPM_A: '3',
-      OPENMOTION_TRACERT_ENDPOINT: '/t/events',
-      OPENMOTION_TRACKING_ENV: 'test',
-      OPENMOTION_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
+      APP_TRACERT_SPM_A: '3',
+      APP_TRACERT_ENDPOINT: '/t/events',
+      APP_TRACKING_ENV: 'test',
+      APP_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
     },
     { tracertFetch: mockFetch },
   );
@@ -847,10 +846,10 @@ test('createCloudTracking handles relative OPENMOTION_TRACERT_ENDPOINT safely fo
     '1.4.0',
     {
       APP_PUBLIC_ORIGIN: 'https://app.open-design.ai',
-      OPENMOTION_TRACERT_SPM_A: '3',
-      OPENMOTION_TRACERT_ENDPOINT: '/t/events',
-      OPENMOTION_TRACKING_ENV: 'test',
-      OPENMOTION_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
+      APP_TRACERT_SPM_A: '3',
+      APP_TRACERT_ENDPOINT: '/t/events',
+      APP_TRACKING_ENV: 'test',
+      APP_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
     },
     { tracertFetch: mockFetch },
   );
@@ -914,9 +913,9 @@ test('createCloudTracking shutdown drains all queued PostHog batches (> 16 event
 
 test('the cloud service stays disabled when tracking is requested without PostHog credentials', async () => {
   const tracker = createCloudTracking('1.0.0', {
-    OPENMOTION_TRACKING_ENABLED: '1',
-    OPENMOTION_TRACKING_ENV: 'test',
-    OPENMOTION_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
+    APP_TRACKING_ENABLED: '1',
+    APP_TRACKING_ENV: 'test',
+    APP_TRACKING_TEST_RUN_ID: TEST_RUN_UUID,
   });
   assert.equal(tracker.isEnabled(), false);
   assert.equal(tracker.isPosthogEnabled(), false);
@@ -1005,20 +1004,20 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
     }
   });
 
-  it('allows full pass-through when OPENMOTION_CLOUD_TRACKING_FULL=1 is set', () => {
+  it('allows full pass-through when APP_CLOUD_TRACKING_FULL=1 is set', () => {
     const noisy = makePacket('playback', { action: 'play' });
     const card = makePacket('surface_view', { page_name: 'explore', area: 'template_card', element: 'card' });
-    assert.equal(isCloudBrowserEventAllowed(noisy, { OPENMOTION_CLOUD_TRACKING_FULL: '1' }), true);
-    assert.equal(isCloudBrowserEventAllowed(card, { OPENMOTION_CLOUD_TRACKING_FULL: 'true' }), true);
+    assert.equal(isCloudBrowserEventAllowed(noisy, { APP_CLOUD_TRACKING_FULL: '1' }), true);
+    assert.equal(isCloudBrowserEventAllowed(card, { APP_CLOUD_TRACKING_FULL: 'true' }), true);
   });
 
   it('filters acceptBrowserBatch through the allowlist while queuing valid monetization events', () => {
     const tracker = createCloudTracking('0.0.1-test', {
-      OPENMOTION_TRACKING_ENABLED: '1',
-      OPENMOTION_POSTHOG_TOKEN: 'phc_test_token_1234567890',
-      OPENMOTION_POSTHOG_HOST: 'https://us.i.posthog.com',
-      OPENMOTION_TRACKING_ENV: 'test',
-      OPENMOTION_TRACKING_TEST_RUN_ID: crypto.randomUUID(),
+      APP_TRACKING_ENABLED: '1',
+      APP_POSTHOG_TOKEN: 'phc_test_token_1234567890',
+      APP_POSTHOG_HOST: 'https://us.i.posthog.com',
+      APP_TRACKING_ENV: 'test',
+      APP_TRACKING_TEST_RUN_ID: crypto.randomUUID(),
     });
     assert.equal(tracker.isEnabled(), true);
 
@@ -1070,11 +1069,11 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
     const tracker = createCloudTracking(
       '0.0.1-test',
       {
-        OPENMOTION_TRACKING_ENABLED: '1',
-        OPENMOTION_POSTHOG_TOKEN: 'phc_test_token_1234567890',
-        OPENMOTION_POSTHOG_HOST: 'https://us.i.posthog.com',
-        OPENMOTION_TRACKING_ENV: 'test',
-        OPENMOTION_TRACKING_TEST_RUN_ID: crypto.randomUUID(),
+        APP_TRACKING_ENABLED: '1',
+        APP_POSTHOG_TOKEN: 'phc_test_token_1234567890',
+        APP_POSTHOG_HOST: 'https://us.i.posthog.com',
+        APP_TRACKING_ENV: 'test',
+        APP_TRACKING_TEST_RUN_ID: crypto.randomUUID(),
       },
       {
         posthogFetch: async (_url, init) => {
@@ -1122,14 +1121,14 @@ describe('cloud tracking allowlist (shared PostHog & Tracert strict filtering)',
     assert.equal(cancelEv.properties.distinct_id, browserDeviceId);
   });
 
-  it('attributes PostHog utm_source, TracertNode product, and sign-in source_product/source_detail to opengame when OPENMOTION_PRODUCT=opengame', async () => {
+  it('attributes PostHog utm_source, TracertNode product, and sign-in source_product/source_detail to opengame when APP_PRODUCT=opengame', async () => {
     const sinks = createMockSinks();
     const tracker = createCloudTracking(
       '1.6.0',
       {
         ...BASE_ENV,
-        OPENMOTION_PRODUCT: 'opengame',
-        OPENMOTION_TRACERT_SPM_A: '11',
+        APP_PRODUCT: 'opengame',
+        APP_TRACERT_SPM_A: '11',
       },
       {
         posthogFetch: sinks.posthogFetch,

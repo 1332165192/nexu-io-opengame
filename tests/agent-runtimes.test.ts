@@ -33,19 +33,19 @@ const execFileAsync = promisify(execFile);
 test('deployment policy & host helpers control local-direct availability and public hosts', () => {
   assert.equal(deploymentMode({}), 'local');
   assert.equal(isLocalDirectEnabled({}), true);
-  assert.equal(deploymentMode({ MOTION_DEPLOYMENT_MODE: 'cloud' }), 'cloud');
-  assert.equal(isLocalDirectEnabled({ MOTION_DEPLOYMENT_MODE: 'cloud' }), false);
-  assert.equal(isLocalDirectEnabled({ MOTION_DEPLOYMENT_MODE: 'hybrid', MOTION_DISABLE_LOCAL_DIRECT: '1' }), false);
+  assert.equal(deploymentMode({ APP_DEPLOYMENT_MODE: 'cloud' }), 'cloud');
+  assert.equal(isLocalDirectEnabled({ APP_DEPLOYMENT_MODE: 'cloud' }), false);
+  assert.equal(isLocalDirectEnabled({ APP_DEPLOYMENT_MODE: 'hybrid', APP_DISABLE_LOCAL_DIRECT: '1' }), false);
 
   assert.equal(resolvePublicOrigin('http://127.0.0.1:4173', {}), 'http://127.0.0.1:4173');
   assert.equal(
-    resolvePublicOrigin('http://127.0.0.1:4173', { MOTION_PUBLIC_ORIGIN: 'https://studio.example.com/path' }),
+    resolvePublicOrigin('http://127.0.0.1:4173', { APP_PUBLIC_ORIGIN: 'https://studio.example.com/path' }),
     'https://studio.example.com',
   );
 
   const hosts = allowedHosts({
-    MOTION_ALLOWED_HOSTS: 'cloud.example.com, internal.example.com:8443',
-    MOTION_PUBLIC_ORIGIN: 'https://app.example.com',
+    APP_ALLOWED_HOSTS: 'cloud.example.com, internal.example.com:8443',
+    APP_PUBLIC_ORIGIN: 'https://app.example.com',
   });
   assert.ok(hosts.has('localhost'));
   assert.ok(hosts.has('127.0.0.1'));
@@ -55,7 +55,7 @@ test('deployment policy & host helpers control local-direct availability and pub
 
   assert.equal(isHostAllowed('127.0.0.1:4173', {}), true);
   assert.equal(isHostAllowed('evil.example.com', {}), false);
-  assert.equal(isHostAllowed('cloud.example.com:443', { MOTION_ALLOWED_HOSTS: 'cloud.example.com' }), true);
+  assert.equal(isHostAllowed('cloud.example.com:443', { APP_ALLOWED_HOSTS: 'cloud.example.com' }), true);
 });
 
 test('standalone bridge script passes node --check, embeds all 29 Agents, and install.sh validates inputs', async () => {

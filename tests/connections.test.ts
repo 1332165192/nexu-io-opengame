@@ -18,7 +18,7 @@ test('MCP connection configs launch the native tools in the exact workspace and 
     assert.equal(info.dataDirectory, directory);
     assert.equal(info.transport.env.PORT, '4173');
     const config = JSON.parse(integrationConfig(info, 'mcp').text).mcpServers.openmotion;
-    assert.equal(config.env.MOTION_DATA_DIR, directory);
+    assert.equal(config.env.APP_DATA_DIR, directory);
     assert.ok(path.isAbsolute(config.command)); assert.ok(path.isAbsolute(config.args[1]));
     const messages = [
       { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
@@ -41,14 +41,14 @@ test('MCP connection configs launch the native tools in the exact workspace and 
       const capture = spawnSync('/bin/sh', ['-c', `${host}() { printf '%s\\000' "$@"; }; ${command}`], { encoding: 'utf8', timeout: 5000 });
       assert.equal(capture.status, 0, capture.stderr);
       const args = capture.stdout.split('\0');
-      assert.ok(args.includes(`MOTION_DATA_DIR=${directory}`)); assert.ok(args.includes(config.command)); assert.ok(args.includes(config.args[1]));
+      assert.ok(args.includes(`APP_DATA_DIR=${directory}`)); assert.ok(args.includes(config.command)); assert.ok(args.includes(config.args[1]));
     }
     const download = await request('/connect/config?host=claude');
-    assert.equal(JSON.parse(await download.text()).mcpServers.openmotion.env.MOTION_DATA_DIR, directory);
+    assert.equal(JSON.parse(await download.text()).mcpServers.openmotion.env.APP_DATA_DIR, directory);
     const yaml = await (await request('/connect/config?host=deepseek')).text();
     assert.match(yaml, /^- insert:\n    - id: mcp-openmotion/);
     assert.match(yaml, /name: '@deepseek-ai\/dsh-mcp-client'/);
-    assert.ok(yaml.includes(`MOTION_DATA_DIR: ${JSON.stringify(directory)}`));
+    assert.ok(yaml.includes(`APP_DATA_DIR: ${JSON.stringify(directory)}`));
     for (const host of ['codex', 'claude', 'deepseek', 'chatgpt', 'mcp']) {
       const redirect = await request('/connect?host=' + host);
       assert.equal(redirect.status, 302); assert.equal(redirect.headers.get('Location'), '/?panel=connections&host=' + host);

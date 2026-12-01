@@ -497,7 +497,7 @@ test('resolvePackagedReleaseChannel preserves test channel from bundle metadata 
       packageChannel: 'stable',
     }),
     'stable',
-    'packaged builds must not allow MOTION_DESKTOP_CHANNEL=dev override',
+    'packaged builds must not allow APP_DESKTOP_CHANNEL=dev override',
   );
   assert.equal(
     resolvePackagedReleaseChannel({

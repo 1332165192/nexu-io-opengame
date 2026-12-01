@@ -34,7 +34,7 @@ async function fixture(t: any) {
     if (launched) await waitForPreparation();
     await rm(directory, { recursive: true, force: true });
   });
-  const keys = ['HYPERFRAMES_BROWSER_PATH', 'HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'MOTION_BROWSER_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH'];
+  const keys = ['HYPERFRAMES_BROWSER_PATH', 'HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'APP_BROWSER_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH'];
   const previous = keys.map(key => process.env[key]); keys.forEach(key => delete process.env[key]);
   t.after(() => keys.forEach((key, i) => previous[i] === undefined ? delete process.env[key] : process.env[key] = previous[i]));
   const root = path.join(directory, 'app'); await mkdir(path.join(root, 'scripts'), { recursive: true });

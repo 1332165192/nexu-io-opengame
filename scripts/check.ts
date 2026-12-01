@@ -61,9 +61,8 @@ export async function check() {
   assert.equal(mcp.mcpServers.openmotion.cwd, '.');
   assert.ok(!JSON.stringify(mcp).includes('${'), 'MCP launch paths cannot depend on placeholder expansion');
   for (const key of ['dataDir', 'port', 'templateEnv', 'templateSource', 'templateResourceId', 'templateLocale'] as const) {
-    for (const name of RuntimeEnv.names(key)) {
-      assert.ok(mcp.mcpServers.openmotion.env_vars.includes(name), `.mcp.json must forward ${name}`);
-    }
+    const name = RuntimeEnv.nameOf(key);
+    assert.ok(mcp.mcpServers.openmotion.env_vars.includes(name), `.mcp.json must forward ${name}`);
   }
   assert.equal(marketplace.plugins[0].source.path, './');
   for (const folder of ['src', 'web', 'shared', 'scripts', 'tests', 'gateway', 'tracking']) {

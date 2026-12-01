@@ -95,7 +95,6 @@ logger.markSessionStarted({
   platform,
   arch: process.arch,
 });
-for (const notice of runtimeEnv.legacyNotices()) logger.warn('main', notice);
 
 const sidecar = new DesktopSidecarManager({ appRoot, dataDir, logDir, logger });
 const updater = new DesktopUpdaterController({

@@ -78,7 +78,7 @@ export function resolveBuildTrustAnchors(env = process.env) {
   }
 
   let sentryDsn = '';
-  const rawSentryDsn = (env.SENTRY_DESKTOP_DSN || env.OPENMOTION_DESKTOP_SENTRY_DSN || '').trim();
+  const rawSentryDsn = (env.SENTRY_DESKTOP_DSN || env.APP_DESKTOP_SENTRY_DSN || '').trim();
   if (rawSentryDsn) {
     let parsedDsn = null;
     try {

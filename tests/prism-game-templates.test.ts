@@ -17,11 +17,11 @@ test('a Prism refresh pins internal source bytes and atomically replaces visible
     { name: 'index.html', data: Buffer.from('<canvas></canvas>') },
   ]);
   const digest = mediaDigest(bytes);
-  const savedOrigin = process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
-  process.env.OPENGAME_PRISM_INTERNAL_ORIGIN = 'https://files.example.test';
+  const savedOrigin = process.env.APP_PRISM_INTERNAL_ORIGIN;
+  process.env.APP_PRISM_INTERNAL_ORIGIN = 'https://files.example.test';
   t.after(() => {
-    if (savedOrigin === undefined) delete process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
-    else process.env.OPENGAME_PRISM_INTERNAL_ORIGIN = savedOrigin;
+    if (savedOrigin === undefined) delete process.env.APP_PRISM_INTERNAL_ORIGIN;
+    else process.env.APP_PRISM_INTERNAL_ORIGIN = savedOrigin;
   });
   const card = { id: 'demo', name: 'Published title', controls: 'Click', summary: 'Demo game',
     isVisible: true, source: 'https://files.example.test/files/' + digest };
@@ -91,11 +91,11 @@ test('cached Prism cards expose Brazilian Portuguese under the Studio locale', a
 test('a cold catalog outage preserves games in the workspace', async t => {
   const workspace = await mkdtemp(path.join(tmpdir(), 'prism-workspace-'));
   t.after(() => rm(workspace, { recursive: true, force: true }));
-  const previous = process.env.OPENGAME_PRISM_ENV;
-  process.env.OPENGAME_PRISM_ENV = 'dev';
+  const previous = process.env.APP_PRISM_ENV;
+  process.env.APP_PRISM_ENV = 'dev';
   t.after(() => {
-    if (previous === undefined) delete process.env.OPENGAME_PRISM_ENV;
-    else process.env.OPENGAME_PRISM_ENV = previous;
+    if (previous === undefined) delete process.env.APP_PRISM_ENV;
+    else process.env.APP_PRISM_ENV = previous;
   });
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('offline'); });
   const service = new GameProjects(workspace);
@@ -109,7 +109,7 @@ test('cloud workspaces share a pod-local catalog and keep drafts private', async
   const root = await mkdtemp(path.join(tmpdir(), 'cloud-prism-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const cache = path.join(root, 'catalog-cache');
-  const env = { ...process.env, MOTION_DEPLOYMENT_MODE: 'cloud', OPENGAME_PRISM_ENV: 'dev', OPENGAME_PRISM_CACHE_DIR: cache };
+  const env = { ...process.env, APP_DEPLOYMENT_MODE: 'cloud', APP_PRISM_ENV: 'dev', APP_PRISM_CACHE_DIR: cache };
   t.mock.property(process, 'env', env);
   const publicationId = '00000000-0000-4000-8000-000000000001';
   const page = { pageId: 'templates.game', games: [] };

@@ -36,5 +36,5 @@ export async function browserExecutable(): Promise<string> {
       // Try next candidate.
     }
   }
-  throw new Error('未找到 Chrome / Chromium，请安装浏览器或配置 MOTION_BROWSER_PATH。');
+  throw new Error('未找到 Chrome / Chromium，请安装浏览器或配置 APP_BROWSER_PATH。');
 }

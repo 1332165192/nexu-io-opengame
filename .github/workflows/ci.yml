@@ -118,7 +118,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     env:
-      OPENMOTION_TELEMETRY: '0'
+      APP_TELEMETRY: '0'
     steps:
       - uses: actions/checkout@v6.0.2
         with:
@@ -143,7 +143,7 @@ jobs:
   studio:
     name: Studio regression (${{ matrix.shard }}/2)
     env:
-      OPENMOTION_TELEMETRY: '0'
+      APP_TELEMETRY: '0'
     strategy:
       fail-fast: false
       matrix:
@@ -186,7 +186,7 @@ jobs:
       run:
         shell: bash
     env:
-      OPENMOTION_TELEMETRY: '0'
+      APP_TELEMETRY: '0'
       HYPERFRAMES_BROWSER_PATH: /usr/bin/google-chrome
       HYPERFRAMES_FFMPEG_PATH: /usr/bin/ffmpeg
       HYPERFRAMES_FFPROBE_PATH: /usr/bin/ffprobe

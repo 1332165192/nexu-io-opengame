@@ -9,7 +9,7 @@ Turn a brief or built-in template into a verified, playable single-player browse
 
 ## Connect once
 
-Discover the current host's OpenGame MCP tools first (`openmotion_game_*`, such as `openmotion_game_get` or `openmotion_game_create`). Preserve existing games, credentials, `APP_DATA_DIR` (earlier `MOTION_DATA_DIR`), and unrelated host settings. Do not reinstall a working connection.
+Discover the current host's OpenGame MCP tools first (`openmotion_game_*`, such as `openmotion_game_get` or `openmotion_game_create`). Preserve existing games, credentials, `APP_DATA_DIR`, and unrelated host settings. Do not reinstall a working connection.
 
 If OpenGame is missing or disconnected, read the maintained [OpenGame setup guide](https://github.com/nexu-io/opengame/blob/main/docs/opengame-setup.md) and follow its local source-checkout and stdio MCP instructions. Skip the guide's Skills CLI step when this `opengame` Skill is already installed from `nexu-io/opengame`.
 

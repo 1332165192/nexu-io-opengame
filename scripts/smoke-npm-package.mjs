@@ -25,7 +25,7 @@ export async function smokeNpm(filename, codexJS) {
   const candidate = path.join(out, 'candidate.tgz');
   await cp(installer, candidate);
   const env = { ...process.env, npm_config_cache: path.join(out, 'npm-cache'), CODEX_HOME: profile, ...RuntimeEnv.childEnv({ port: runtimeEnv.get('port') || String(await testPort()) }) };
-  for (const key of ['HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'HYPERFRAMES_BROWSER_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH', ...RuntimeEnv.names('browserPath')]) delete env[key];
+  for (const key of ['HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'HYPERFRAMES_BROWSER_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH', RuntimeEnv.nameOf('browserPath')]) delete env[key];
   const npm = process.env.npm_execpath || path.join(path.dirname(process.execPath), process.platform === 'win32' ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js');
   const setup = [npm, 'exec', '--yes', '--package', candidate, '--', 'openmotion', 'setup', '--host', 'codex', '--home', home, '--data-dir', data, '--skills-dir', skills, '--codex', codexJS];
   console.error('Install final npm artifact into isolated profile: ' + out);

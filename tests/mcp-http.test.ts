@@ -252,7 +252,7 @@ test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped t
       assert.equal(postDeleteRes.status, 404);
 
       // Auth-required cloud enforcement blocks anonymous requests and revoked tokens
-      process.env.MOTION_MCP_REQUIRE_AUTH = '1';
+      process.env.APP_MCP_REQUIRE_AUTH = '1';
       try {
         const unauthRes = await fetch(mcpUrl, {
           method: 'POST',
@@ -277,7 +277,7 @@ test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped t
         });
         assert.equal(revokedCall.status, 401);
       } finally {
-        delete process.env.MOTION_MCP_REQUIRE_AUTH;
+        delete process.env.APP_MCP_REQUIRE_AUTH;
       }
     } finally {
       await running.close();

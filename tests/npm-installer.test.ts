@@ -26,7 +26,7 @@ async function archive(directory: string, source: string, name: string) {
   return { url: pathToFileURL(output).href, sha256: await sha256(output) };
 }
 function clearNativeEnvironment(t: any) {
-  const keys = ['HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'HYPERFRAMES_BROWSER_PATH', 'MOTION_BROWSER_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH'];
+  const keys = ['HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'HYPERFRAMES_BROWSER_PATH', 'APP_BROWSER_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH'];
   const previous = keys.map(key => process.env[key]);
   for (const key of keys) delete process.env[key];
   t.after(() => keys.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; }));
@@ -41,8 +41,8 @@ async function setupFixture(t: any) {
     await cp(new URL('../' + file, import.meta.url), path.join(application, file));
   }
   await writeFile(path.join(application, 'shared/tracking.ts'), 'export function trackingLocked(){return false} export function trackingPreference(){return true} export async function createAppTracking(){return {track(){}}} export async function closeTracking(){}');
-  await writeFile(path.join(application, 'workspace.ts'), 'export class WorkspaceStore { constructor(directory = process.env.MOTION_DATA_DIR) { this.directory = directory; } }');
-  await writeFile(path.join(application, 'preview.ts'), `export async function ensureService(store) { if (store.directory !== process.env.MOTION_DATA_DIR) throw new Error('Wrong workspace'); return { previewUrl: 'http://127.0.0.1:4173' }; }`);
+  await writeFile(path.join(application, 'workspace.ts'), 'export class WorkspaceStore { constructor(directory = process.env.APP_DATA_DIR) { this.directory = directory; } }');
+  await writeFile(path.join(application, 'preview.ts'), `export async function ensureService(store) { if (store.directory !== process.env.APP_DATA_DIR) throw new Error('Wrong workspace'); return { previewUrl: 'http://127.0.0.1:4173' }; }`);
   await writeFile(path.join(application, 'skills/openmotion-video/SKILL.md'), '---\nname: openmotion-video\ndescription: fixture\n---\nFixture');
   await writeJSON(path.join(application, 'shared/template-config.json'), { environment: 'prod' });
   await cp(new URL('../shared/mcp-profiles.json', import.meta.url), path.join(application, 'shared/mcp-profiles.json'));
@@ -836,7 +836,7 @@ test('setup records an explicit attribution source and preserves it on untagged 
   assert.equal(updated.installation_id, first.installation_id);
 });
 
-test('callInstalled resolves a sole non-Codex registered host when --host is omitted and forwards OPENMOTION_HOST_AGENT', { skip: process.platform === 'win32' }, async t => {
+test('callInstalled resolves a sole non-Codex registered host when --host is omitted and forwards APP_HOST_AGENT', { skip: process.platform === 'win32' }, async t => {
   const options = await setupFixture(t);
   const installed: any = await setup({ ...options, host: 'opencode', codex: undefined });
   const tools = JSON.parse(await readFile(path.join(installed.appRoot, 'shared/mcp-profiles.json'), 'utf8')).phase1.tools;
@@ -847,7 +847,7 @@ test('callInstalled resolves a sole non-Codex registered host when --host is omi
         ? { serverInfo: { version: '1.2.3' } }
         : q.method === 'tools/list'
           ? { tools: ${JSON.stringify(tools.map((name: string) => ({ name, inputSchema: { type: 'object' } })))} }
-          : { structuredContent: { dataDirectory: ${JSON.stringify(installed.dataDirectory)}, hostEnv: process.env.OPENMOTION_HOST_AGENT || '' } };
+          : { structuredContent: { dataDirectory: ${JSON.stringify(installed.dataDirectory)}, hostEnv: process.env.APP_HOST_AGENT || '' } };
       console.log(JSON.stringify({ jsonrpc: '2.0', id: q.id, result }));
     }`);
   const cli = fileURLToPath(new URL('../scripts/npm-installer.mjs', import.meta.url));

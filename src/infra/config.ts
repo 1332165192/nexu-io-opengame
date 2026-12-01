@@ -145,7 +145,7 @@ export type AppConfig = z.infer<typeof rawConfigSchema>;
 
 /**
  * Settings that the cloud shares with the rest of the product are read through the runtime
- * environment, so their earlier names keep working; every other setting is read as is.
+ * environment class; every other setting is read as is.
  */
 function cloudInput(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const runtime = new RuntimeEnv(env);

@@ -1089,7 +1089,7 @@ describe('3-Way Cloud openmotion_import_assets & Streamable HTTP Config Contract
         type: 'stdio' as const,
         command: 'node',
         args: ['--experimental-strip-types', 'mcp.ts'],
-        env: { MOTION_DATA_DIR: '/synthetic/workspace' },
+        env: { APP_DATA_DIR: '/synthetic/workspace' },
       },
       tools: [],
     };

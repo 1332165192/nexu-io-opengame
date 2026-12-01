@@ -9,7 +9,7 @@
  * Privacy invariants:
  * - Only allowlisted enum/numeric fields are stored; arbitrary strings, URLs,
  *   tokens, emails, and filesystem paths are rejected/stripped.
- * - Respects `DO_NOT_TRACK=1` and `OPENMOTION_TELEMETRY=0`.
+ * - Respects `DO_NOT_TRACK=1` and `APP_TELEMETRY=0`.
  * - Optional remote flush transport (disabled unless explicitly configured) is
  *   strictly restricted to `isUrlInAllowedDomainScope`.
  */

@@ -36,8 +36,8 @@ globalThis.fetch = async (input, init) => {
  if (url.startsWith('http://127.0.0.1:')) return original(input, init);
  throw new Error('Unexpected network request: ' + url);
 };`);
-    const env = { ...process.env, MOTION_DATA_DIR: path.join(directory, 'data'), OPENMOTION_TELEMETRY: '0' };
-    delete env.MOTION_TEMPLATE_SOURCE;
+    const env = { ...process.env, APP_DATA_DIR: path.join(directory, 'data'), APP_TELEMETRY: '0' };
+    delete env.APP_TEMPLATE_SOURCE;
     const firstId = built.catalog.templateIds[0];
     const messages = ['openmotion_list_templates', 'openmotion_get_template'].map((name, index) => ({ jsonrpc: '2.0', id: index + 1, method: 'tools/call', params: { name, arguments: index ? { templateId: firstId } : {} } }));
     const replies = execFileSync(process.execPath, ['--import', hook, path.join(application, 'mcp.ts')], { cwd: directory, env, input: messages.map(value => JSON.stringify(value)).join('\n') + '\n', encoding: 'utf8', timeout: 30_000 }).trim().split('\n').map(line => JSON.parse(line));
@@ -54,7 +54,7 @@ globalThis.fetch = async (input, init) => {
     await writeFile(script, `import {createServer} from 'node:http';
 import {handler} from ${url('server.ts')};
 import {WorkspaceStore} from ${url('workspace.ts')};
-const store = new WorkspaceStore(process.env.MOTION_DATA_DIR);
+const store = new WorkspaceStore(process.env.APP_DATA_DIR);
 const server = createServer((req,res) => handler(req,res,store,{}));
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
 try {
@@ -158,7 +158,7 @@ test('test npm artifacts contain their application, locked manifest and no bundl
       assert.ok(!source.includes('../shared/runtime-env.ts'), `${name} must import the generated runtime-env.mjs`);
     }
     const installerEnv = await import(pathToFileURL(path.join(installer, 'package/scripts/runtime-env.mjs')).href);
-    assert.deepEqual(installerEnv.RuntimeEnv.names('dataDir'), ['APP_DATA_DIR', 'MOTION_DATA_DIR']);
+    assert.deepEqual(installerEnv.RuntimeEnv.names('dataDir'), ['APP_DATA_DIR', 'APP_DATA_DIR']);
     const gameIndex = await json(path.join(application, 'templates/game-downloads.json'));
     assert.deepEqual(gameIndex, release.gameTemplates, 'Public readback must check the objects pinned inside this application');
     for (const [id, bundle] of Object.entries(gameIndex.games) as [string, { sha256: string }][]) {
@@ -171,7 +171,7 @@ test('test npm artifacts contain their application, locked manifest and no bundl
     }
     assert(Object.hasOwn(gameIndex.games, 'sky-runner'));
     await access(path.join(application, 'templates/games/tidebreaker/index.html'));
-    const sourceEnv = { ...process.env }; delete sourceEnv.MOTION_TEMPLATE_SOURCE;
+    const sourceEnv = { ...process.env }; delete sourceEnv.APP_TEMPLATE_SOURCE;
     const sourceMode = await runFile(process.execPath, ['--input-type=module', '-e', `import {templateConfig} from ${JSON.stringify(pathToFileURL(path.join(application, 'shared/template-config.ts')).href)}; process.stdout.write(templateConfig().source);`], { env: sourceEnv });
     assert.equal(sourceMode, 'hosted', 'An npm application without repository templates must read the latest hosted catalog');
     await assert.rejects(readFile(path.join(application, 'library/templates/catalog/catalog.json')), { code: 'ENOENT' });

@@ -163,21 +163,21 @@ test('Prism index pins migrated archives and preserves the release origin for ot
   ]);
   const migrated = archive('migrated'), existing = archive('existing');
   const pin = (bytes: Buffer) => ({ sha256: mediaDigest(bytes), bytes: bytes.length });
-  const savedOrigin = process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
-  process.env.OPENGAME_PRISM_INTERNAL_ORIGIN = 'https://files.example.test';
+  const savedOrigin = process.env.APP_PRISM_INTERNAL_ORIGIN;
+  process.env.APP_PRISM_INTERNAL_ORIGIN = 'https://files.example.test';
   t.after(() => {
-    if (savedOrigin === undefined) delete process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
-    else process.env.OPENGAME_PRISM_INTERNAL_ORIGIN = savedOrigin;
+    if (savedOrigin === undefined) delete process.env.APP_PRISM_INTERNAL_ORIGIN;
+    else process.env.APP_PRISM_INTERNAL_ORIGIN = savedOrigin;
   });
   const privateUrl = 'https://files.example.test/files/' + pin(migrated).sha256;
   const releaseUrl = gameBundleUrl(pin(existing).sha256);
   await writeFile(index, JSON.stringify({ schemaVersion: 1, games: { migrated: pin(existing), existing: pin(existing) } }));
   await writeFile(prismIndex, JSON.stringify({ schemaVersion: 1, games: { migrated: pin(migrated) } }));
-  const previous = process.env.OPENGAME_PRISM_BUNDLE_INDEX;
-  process.env.OPENGAME_PRISM_BUNDLE_INDEX = prismIndex;
+  const previous = process.env.APP_PRISM_BUNDLE_INDEX;
+  process.env.APP_PRISM_BUNDLE_INDEX = prismIndex;
   t.after(() => {
-    if (previous === undefined) delete process.env.OPENGAME_PRISM_BUNDLE_INDEX;
-    else process.env.OPENGAME_PRISM_BUNDLE_INDEX = previous;
+    if (previous === undefined) delete process.env.APP_PRISM_BUNDLE_INDEX;
+    else process.env.APP_PRISM_BUNDLE_INDEX = previous;
   });
   const urls: string[] = [];
   let corrupt = true;
@@ -204,11 +204,11 @@ test('missing and broken Prism mounts isolate bad entries and recover on the sam
   t.after(() => rm(root, { recursive: true, force: true }));
   const index = path.join(root, 'local.json');
   const mount = path.join(root, 'prism.json');
-  const previous = process.env.OPENGAME_PRISM_BUNDLE_INDEX;
-  process.env.OPENGAME_PRISM_BUNDLE_INDEX = mount;
+  const previous = process.env.APP_PRISM_BUNDLE_INDEX;
+  process.env.APP_PRISM_BUNDLE_INDEX = mount;
   t.after(() => {
-    if (previous === undefined) delete process.env.OPENGAME_PRISM_BUNDLE_INDEX;
-    else process.env.OPENGAME_PRISM_BUNDLE_INDEX = previous;
+    if (previous === undefined) delete process.env.APP_PRISM_BUNDLE_INDEX;
+    else process.env.APP_PRISM_BUNDLE_INDEX = previous;
   });
   const pin = { sha256: 'a'.repeat(64), bytes: 12 };
   await writeFile(index, JSON.stringify({ schemaVersion: 1, games: { shipped: pin } }));

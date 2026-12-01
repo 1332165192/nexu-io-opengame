@@ -154,7 +154,7 @@ export function supportsChatgptCloud(info: IntegrationInfo | null | undefined): 
 /** Host clients enter legacy docker stdio containers; Streamable HTTP needs no docker exec wrapper. */
 export function containerIntegration(info: IntegrationInfo, containerName?: string): IntegrationInfo {
   if (!containerName || isStreamableHttpTransport(info.transport)) return info;
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(containerName)) throw new Error('Invalid MOTION_CONTAINER_NAME');
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(containerName)) throw new Error('Invalid APP_CONTAINER_NAME');
   const { command, args, cwd, env } = info.transport;
   const containerEnvironment = Object.entries(env).flatMap(([key, value]) => ['--env', `${key}=${value}`]);
   return { ...info, deployment: { type: 'docker', containerName }, transport: {
@@ -580,7 +580,7 @@ ${manualConnection(info, host)}
 \`\`\`${host === 'deepseek' ? 'yaml' : host === 'codex' ? 'toml' : 'json'}
 ${integrationConfig(info, host).text}\`\`\`
 
-配置中的绝对路径、MOTION_DATA_DIR 和 PORT 来自正在运行的服务，不要换成其他副本。必要时新建会话加载工具。
+配置中的绝对路径、APP_DATA_DIR 和 PORT 来自正在运行的服务，不要换成其他副本。必要时新建会话加载工具。
 通过 initialize 和 tools/list 确认工具加载，再调用 openmotion_get_project，核对返回的 dataDirectory。
 网页可达或复制配置不代表 MCP 已连接。只验证接入时不要修改工程。
 If tools are missing, inspect this host's server status and startup output before authoring. Follow the connection diagnosis and recovery section in the shared production guide. A separate command-line probe cannot reconnect or verify this chat; after the host reconnects, read the expected data directory and original project/version through its actual MCP connection.

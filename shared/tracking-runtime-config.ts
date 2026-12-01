@@ -9,7 +9,7 @@ export const TRACKING_RUNTIME_CONFIG_PLACEHOLDER = '<!-- openmotion:tracking-con
  * cutting high-volume editor micro-interactions (playback, shortcuts, audio_fx_*), internal SDK/GSAP
  * shadow diagnostics, and card-level gallery impressions.
  *
- * Set `OPENMOTION_CLOUD_TRACKING_FULL=1` on the API server to bypass the allowlist on both sinks
+ * Set `APP_CLOUD_TRACKING_FULL=1` on the API server to bypass the allowlist on both sinks
  * during diagnostics.
  */
 export const CLOUD_ALLOWED_STUDIO_EVENTS: ReadonlySet<string> = new Set([

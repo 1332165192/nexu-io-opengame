@@ -499,7 +499,7 @@ test('resolveSidecarRuntimeBinary uses LSUIElement Helper on macOS to prevent du
     resolveSidecarRuntimeBinary({
       platform: 'darwin',
       execPath: packagedExec,
-      env: { MOTION_NODE_BINARY: '/usr/local/bin/node' },
+      env: { APP_NODE_BINARY: '/usr/local/bin/node' },
       exists: () => true,
     }),
     '/usr/local/bin/node',

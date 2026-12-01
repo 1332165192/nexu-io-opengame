@@ -30,15 +30,15 @@ const core = (send: Parameters<typeof createTracker>[0]['send'], maxQueue = 64) 
   createTracker({ registry: omEvents, entrypoint: 'mcp', enabled: true, flushIntervalMs: 0, maxQueue, send });
 
 async function withTelemetryEnvUnlocked<T>(fn: () => Promise<T>): Promise<T> {
-  const prevTelemetry = process.env.OPENMOTION_TELEMETRY;
+  const prevTelemetry = process.env.APP_TELEMETRY;
   const prevDnt = process.env.DO_NOT_TRACK;
-  delete process.env.OPENMOTION_TELEMETRY;
+  delete process.env.APP_TELEMETRY;
   delete process.env.DO_NOT_TRACK;
   try {
     return await fn();
   } finally {
-    if (prevTelemetry === undefined) delete process.env.OPENMOTION_TELEMETRY;
-    else process.env.OPENMOTION_TELEMETRY = prevTelemetry;
+    if (prevTelemetry === undefined) delete process.env.APP_TELEMETRY;
+    else process.env.APP_TELEMETRY = prevTelemetry;
     if (prevDnt === undefined) delete process.env.DO_NOT_TRACK;
     else process.env.DO_NOT_TRACK = prevDnt;
   }
@@ -420,14 +420,14 @@ test('DO_NOT_TRACK creates no identity and sends nothing', () => fixture(async s
 }, false));
 
 test('default configuration reports without opt-in; saved opt-out covers runtimes, restart and re-enable', t => fixture(async store => {
-  const keys = ['OPENMOTION_TELEMETRY', 'DO_NOT_TRACK', 'OPENMOTION_POSTHOG_HOST', 'OPENMOTION_POSTHOG_KEY', 'OPENMOTION_TRACKING_ENV', 'OPENMOTION_TRACKING_TEST_RUN_ID'];
+  const keys = ['APP_TELEMETRY', 'DO_NOT_TRACK', 'APP_POSTHOG_HOST', 'APP_POSTHOG_KEY', 'APP_TRACKING_ENV', 'APP_TRACKING_TEST_RUN_ID'];
   const before = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   const bodies: any[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: any, init: RequestInit) => { bodies.push(JSON.parse(String(init.body))); return Response.json({ status: 'Ok' }); });
   const runtimes: Awaited<ReturnType<typeof createAppTracking>>[] = [];
   try {
     for (const key of keys) delete process.env[key];
-    process.env.OPENMOTION_TRACKING_ENV = 'test'; process.env.OPENMOTION_TRACKING_TEST_RUN_ID = crypto.randomUUID();
+    process.env.APP_TRACKING_ENV = 'test'; process.env.APP_TRACKING_TEST_RUN_ID = crypto.randomUUID();
     const mcp = await createAppTracking(store.directory, 'mcp'), worker = await createAppTracking(store.directory, 'worker'); runtimes.push(mcp, worker);
     assert.equal(mcp.enabled(), true); assert.equal(worker.enabled(), true);
     mcp.ingest(packet()); assert.equal(await mcp.flush(), 'accepted'); assert.equal(bodies.length, 1);
@@ -456,8 +456,8 @@ test('default configuration reports without opt-in; saved opt-out covers runtime
     assert.equal((await set(true)).status, 200);
     assert.equal(new Set(bodies.flatMap(body => body.batch.map((event: any) => event.properties.installation_id))).size, 1);
     assert.equal(restarted.enabled(), true);
-    process.env.OPENMOTION_TELEMETRY = '0'; assert.equal(restarted.ingest(packet()), 'disabled');
-    assert.equal((await set(true)).status, 403); delete process.env.OPENMOTION_TELEMETRY;
+    process.env.APP_TELEMETRY = '0'; assert.equal(restarted.ingest(packet()), 'disabled');
+    assert.equal((await set(true)).status, 403); delete process.env.APP_TELEMETRY;
     await writeFile(path.join(store.directory, 'tracking/preferences.json'), 'corrupted');
     assert.equal(restarted.ingest(packet()), 'disabled');
   } finally {

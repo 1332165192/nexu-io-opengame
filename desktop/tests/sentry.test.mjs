@@ -205,7 +205,7 @@ test('resolveDesktopSentryDsn prefers a runtime override and falls back to the e
   );
   assert.equal(
     resolveDesktopSentryDsn(
-      { SENTRY_DESKTOP_DSN: '  ', OPENMOTION_DESKTOP_SENTRY_DSN: 'https://alt@example.com/8' },
+      { SENTRY_DESKTOP_DSN: '  ', APP_DESKTOP_SENTRY_DSN: 'https://alt@example.com/8' },
       TEST_DSN,
     ),
     'https://alt@example.com/8',

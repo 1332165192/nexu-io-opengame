@@ -32,7 +32,7 @@ export async function browserExecutable() {
     process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google/Chrome/Application/chrome.exe'),
     process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe')];
   for (const candidate of candidates) if (candidate) { try { await access(candidate, constants.X_OK); return candidate; } catch {} }
-  throw new Error('未找到 Chrome / Chromium，请安装浏览器或配置 MOTION_BROWSER_PATH。');
+  throw new Error('未找到 Chrome / Chromium，请安装浏览器或配置 APP_BROWSER_PATH。');
 }
 
 type TabViewport = { width: number; height: number; deviceScaleFactor: number };

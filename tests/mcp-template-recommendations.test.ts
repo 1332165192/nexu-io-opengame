@@ -152,8 +152,8 @@ test('actual stdio preserves negotiated UI state and disabling template cards re
   for (const disabled of [false, true]) {
     const child = spawnSync(process.execPath, ['--experimental-strip-types', 'mcp.ts'], {
       input, encoding: 'utf8', timeout: 10_000,
-      env: { ...process.env, MOTION_DATA_DIR: store.directory, OPENMOTION_TELEMETRY: '0',
-        OPENMOTION_TEMPLATE_CARDS: disabled ? '0' : '1' },
+      env: { ...process.env, APP_DATA_DIR: store.directory, APP_TELEMETRY: '0',
+        APP_TEMPLATE_CARDS: disabled ? '0' : '1' },
     });
     assert.equal(child.status, 0, child.stderr);
     const responses = child.stdout.trim().split('\n').map(line => JSON.parse(line));
@@ -165,7 +165,7 @@ test('actual stdio preserves negotiated UI state and disabling template cards re
 
 test('actual stdio accepts stateless discovery and request-scoped MCP Apps capabilities', () => fixture(async store => {
   const child = spawn(process.execPath, ['--experimental-strip-types', 'mcp.ts'], {
-    env: { ...process.env, MOTION_DATA_DIR: store.directory, OPENMOTION_TELEMETRY: '0', OPENMOTION_TEMPLATE_CARDS: '1' },
+    env: { ...process.env, APP_DATA_DIR: store.directory, APP_TELEMETRY: '0', APP_TEMPLATE_CARDS: '1' },
     stdio: ['pipe', 'pipe', 'pipe'], timeout: 8_000,
   });
   child.stderr.resume();

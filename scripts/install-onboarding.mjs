@@ -93,7 +93,7 @@ export async function prepareInstallationFlow(options) {
     try { configuration = JSON.parse(await readFile(path.join(options.appRoot, '.mcp.json'), 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     const server = configuration?.mcpServers?.openmotion;
-    // Accept the current and earlier names an installed Agent host configuration may declare.
+    // Read the data directory an installed Agent host configuration declares.
     const declared = new RuntimeEnv(server?.env ?? {}).raw('dataDir');
     if (declared !== undefined && declared !== '') {
       const expand = value => {

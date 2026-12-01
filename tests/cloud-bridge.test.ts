@@ -19,16 +19,16 @@ describe('cloud bridge environment', () => {
 
   it('derives the server environment from the cloud configuration, ignoring preset values', () => {
     const env: NodeJS.ProcessEnv = {
-      MOTION_DEPLOYMENT_MODE: 'local',
-      MOTION_PUBLIC_ORIGIN: 'https://other.example',
-      MOTION_DATA_DIR: '/elsewhere',
-      MOTION_SHARED_EDITOR: '1',
+      APP_DEPLOYMENT_MODE: 'local',
+      APP_PUBLIC_ORIGIN: 'https://other.example',
+      APP_DATA_DIR: '/elsewhere',
+      APP_SHARED_EDITOR: '1',
     };
     const prepared = prepareCloudEnvironment({ dataDir: '/data', publicOrigin: `${PUBLIC_ORIGIN}/` }, env);
-    assert.equal(env.MOTION_DEPLOYMENT_MODE, 'cloud');
-    assert.equal(env.MOTION_PUBLIC_ORIGIN, PUBLIC_ORIGIN);
-    assert.equal(env.MOTION_DATA_DIR, path.resolve('/data'));
-    assert.equal(env.MOTION_SHARED_EDITOR, '0');
+    assert.equal(env.APP_DEPLOYMENT_MODE, 'cloud');
+    assert.equal(env.APP_PUBLIC_ORIGIN, PUBLIC_ORIGIN);
+    assert.equal(env.APP_DATA_DIR, path.resolve('/data'));
+    assert.equal(env.APP_SHARED_EDITOR, '0');
     assert.equal(prepared.dataDir, path.resolve('/data'));
   });
 });
@@ -65,7 +65,7 @@ describe('cloud bridge requests', () => {
     });
 
   it('runs server.ts in the cloud deployment mode', () => {
-    assert.equal(process.env.MOTION_DEPLOYMENT_MODE, 'cloud');
+    assert.equal(process.env.APP_DEPLOYMENT_MODE, 'cloud');
   });
 
   it('keeps conversations of different workspaces apart', async () => {

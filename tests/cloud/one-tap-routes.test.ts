@@ -75,11 +75,11 @@ function sha256Hex(value: string): string {
 }
 
 const TRACKING_TEST_ENV: NodeJS.ProcessEnv = {
-  OPENMOTION_TRACKING_ENABLED: '1',
-  OPENMOTION_POSTHOG_TOKEN: 'phc_test_fixture',
-  OPENMOTION_POSTHOG_HOST: 'https://us.i.posthog.com',
-  OPENMOTION_TRACKING_ENV: 'test',
-  OPENMOTION_TRACKING_TEST_RUN_ID: '44444444-4444-4444-8444-444444444444',
+  APP_TRACKING_ENABLED: '1',
+  APP_POSTHOG_TOKEN: 'phc_test_fixture',
+  APP_POSTHOG_HOST: 'https://us.i.posthog.com',
+  APP_TRACKING_ENV: 'test',
+  APP_TRACKING_TEST_RUN_ID: '44444444-4444-4444-8444-444444444444',
 };
 
 /** Captures what the cloud tracking pipeline sends to PostHog. */
@@ -120,9 +120,9 @@ function assertDesignSystemNotice(res: Response, html: string): void {
 }
 
 describe('Same-Origin Google One Tap & Upgrade Handoff Routes', () => {
-  // CI exports OPENMOTION_TELEMETRY=0; these cases exercise enabled telemetry,
+  // CI exports APP_TELEMETRY=0; these cases exercise enabled telemetry,
   // so isolate them from the runner's opt-out variables.
-  const telemetryOptOutKeys = ['OPENMOTION_TELEMETRY', 'DO_NOT_TRACK'] as const;
+  const telemetryOptOutKeys = ['APP_TELEMETRY', 'DO_NOT_TRACK'] as const;
   const savedTelemetryEnv = new Map<string, string | undefined>();
   before(() => {
     for (const key of telemetryOptOutKeys) {

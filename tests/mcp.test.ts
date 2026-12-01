@@ -11,7 +11,7 @@ test('actual MCP stdio exposes exactly phase-one tools and rejects hidden writes
     { id: 3, method: 'tools/call', params: { name: 'openmotion_write_files', arguments: { expectedRevision: before.revision, files: [{ path: 'notes.md', content: 'hidden' }] } } },
     { id: 4, method: 'tools/call', params: { name: 'openmotion_edit_project', arguments: {} } },
   ];
-  const child = spawnSync(process.execPath, ['--experimental-strip-types', 'mcp.ts'], { input: messages.map(m => JSON.stringify({ jsonrpc: '2.0', ...m })).join('\n') + '\n', encoding: 'utf8', env: { ...process.env, MOTION_DATA_DIR: store.directory }, timeout: 10_000 });
+  const child = spawnSync(process.execPath, ['--experimental-strip-types', 'mcp.ts'], { input: messages.map(m => JSON.stringify({ jsonrpc: '2.0', ...m })).join('\n') + '\n', encoding: 'utf8', env: { ...process.env, APP_DATA_DIR: store.directory }, timeout: 10_000 });
   assert.equal(child.status, 0, child.stderr);
   const responses = child.stdout.trim().split('\n').map(line => JSON.parse(line));
   assert.equal(responses[0].result.serverInfo.name, 'openmotion');

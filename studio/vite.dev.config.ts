@@ -33,7 +33,7 @@ export default mergeConfig(studioConfig, defineConfig({
       const target = new URL(backend);
       if (target.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)
         || !target.port || target.pathname !== '/' || target.username || target.password || target.search || target.hash) {
-        throw new Error('OPENMOTION_STUDIO_BACKEND must be an HTTP loopback origin with a port.');
+        throw new Error('APP_DEV_STUDIO_BACKEND must be an HTTP loopback origin with a port.');
       }
 
       // Preserve the browser Host so Studio can check it against Origin on writes.

@@ -230,7 +230,7 @@ test('24-hour TTL skips repeated checks with zero git remote probes until interv
   const { checkout, dataDir } = await createGitFixtures(t);
   const tracker = createTrackingExec();
   let clock = 1_764_000_000_000;
-  const env = { ...process.env, OPENMOTION_AUTO_UPDATE: '1' };
+  const env = { ...process.env, APP_AUTO_UPDATE: '1' };
 
   const first = await checkSourceUpdate({
     repoRoot: checkout,
@@ -282,7 +282,7 @@ test('automatic update respects opt-out env, non-git installs, npm installs, and
     repoRoot: checkout,
     dataDirectory: dataDir,
     automatic: true,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '0' },
+    env: { ...process.env, APP_AUTO_UPDATE: '0' },
     exec: tracker.exec,
   });
   assert.equal(disabled.status, 'disabled');
@@ -295,7 +295,7 @@ test('automatic update respects opt-out env, non-git installs, npm installs, and
     repoRoot: nonGit,
     dataDirectory: dataDir,
     automatic: true,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec: tracker.exec,
   });
   assert.equal(unsupported.status, 'unsupported');
@@ -307,7 +307,7 @@ test('automatic update respects opt-out env, non-git installs, npm installs, and
     repoRoot: nonGit,
     dataDirectory: dataDir,
     automatic: true,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec: tracker.exec,
   });
   assert.equal(npmInst.status, 'unsupported');
@@ -319,7 +319,7 @@ test('automatic update respects opt-out env, non-git installs, npm installs, and
     repoRoot: checkout,
     dataDirectory: dataDir,
     automatic: true,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec: tracker.exec,
   });
   assert.equal(featureBranch.status, 'non_target_branch');
@@ -329,7 +329,7 @@ test('automatic update respects opt-out env, non-git installs, npm installs, and
 test('silent auto-update fast-forwards backend+skill updates without running npm ci or build:studio and syncs host Skills safely', async t => {
   const { checkout, dataDir, fakeHome, commitUpstream } = await createGitFixtures(t);
   const tracker = createTrackingExec();
-  const env = { ...process.env, OPENMOTION_AUTO_UPDATE: '1' };
+  const env = { ...process.env, APP_AUTO_UPDATE: '1' };
 
   // Installer-created marketplace.json must NOT block updates.
   await mkdir(path.join(checkout, '.agents/plugins'), { recursive: true });
@@ -407,7 +407,7 @@ test('silent auto-update fast-forwards backend+skill updates without running npm
 test('dirty working tree blocks update without overwriting local edits', async t => {
   const { checkout, dataDir, commitUpstream } = await createGitFixtures(t);
   const tracker = createTrackingExec();
-  const env = { ...process.env, OPENMOTION_AUTO_UPDATE: '1' };
+  const env = { ...process.env, APP_AUTO_UPDATE: '1' };
 
   await commitUpstream({ 'game-projects.ts': 'export const gameVersion = 99;\n' }, 'Upstream update');
   await writeFile(path.join(checkout, 'game-projects.ts'), 'export const gameVersion = 42; // local edit\n');
@@ -429,7 +429,7 @@ test('dirty working tree blocks update without overwriting local edits', async t
 test('incremental rebuild runs build:studio on Studio changes and npm ci + build:studio on lockfile changes', async t => {
   const { checkout, dataDir, commitUpstream } = await createGitFixtures(t);
   const tracker = createTrackingExec();
-  const env = { ...process.env, OPENMOTION_AUTO_UPDATE: '1' };
+  const env = { ...process.env, APP_AUTO_UPDATE: '1' };
 
   // 1) Frontend change -> build:studio only (no npm ci)
   await commitUpstream({ 'studio/src/app.ts': 'export const v = 2;\n' }, 'Update Studio UI');
@@ -478,7 +478,7 @@ test('build failure rolls back checkout, restores dependencies for previous lock
   const result = await applySourceUpdate({
     repoRoot: checkout,
     dataDirectory: dataDir,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec: tracker.exec,
     restartBackend: false,
   });
@@ -510,7 +510,7 @@ test('local commits on main are never overwritten (non_fast_forward guard)', asy
   const result = await applySourceUpdate({
     repoRoot: checkout,
     dataDirectory: dataDir,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec: tracker.exec,
     restartBackend: false,
   });
@@ -532,7 +532,7 @@ test('complete clones stay complete while file:// shallow clones stay fast-forwa
   const fullRes = await applySourceUpdate({
     repoRoot: checkout,
     dataDirectory: dataDir,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec: tracker.exec,
     restartBackend: false,
   });
@@ -556,7 +556,7 @@ test('complete clones stay complete while file:// shallow clones stay fast-forwa
   const shallowRes = await applySourceUpdate({
     repoRoot: shallowCheckout,
     dataDirectory: shallowData,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec: tracker.exec,
     restartBackend: false,
   });
@@ -571,7 +571,7 @@ test('custom npm registry configured in .npmrc is respected without overriding t
     'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/demo': { version: '2.0.0', integrity: 'sha512-corp' } } }),
   }, 'Update lockfile');
 
-  const env = { ...process.env, OPENMOTION_AUTO_UPDATE: '1' };
+  const env = { ...process.env, APP_AUTO_UPDATE: '1' };
   delete env.npm_config_registry;
   const result = await applySourceUpdate({
     repoRoot: checkout,
@@ -592,7 +592,7 @@ test('failed apply backs off for 1 hour (ERROR_RETRY_BACKOFF_MS) instead of full
   await commitUpstream({ 'studio/src/app.ts': 'export const v = 999;\n' }, 'Broken Studio');
 
   let clock = 1_764_000_000_000;
-  const env = { ...process.env, OPENMOTION_AUTO_UPDATE: '1' };
+  const env = { ...process.env, APP_AUTO_UPDATE: '1' };
   const failing = createTrackingExec({ failOnNpmRun: true });
 
   const first = await maybeAutoUpdateBeforeCreation({
@@ -646,7 +646,7 @@ test('transient network error during check backs off for 1 hour instead of stall
   const { checkout, dataDir } = await createGitFixtures(t);
   const tracker = createTrackingExec({ failOnLsRemote: true });
   let clock = 1_764_000_000_000;
-  const env = { ...process.env, OPENMOTION_AUTO_UPDATE: '1' };
+  const env = { ...process.env, APP_AUTO_UPDATE: '1' };
 
   const first = await checkSourceUpdate({
     repoRoot: checkout,
@@ -808,7 +808,7 @@ test('HTTP MCP creation update reports restartDeferred: true when backend restar
           dataDirectory: ctx.dataDirectory,
           homeDirectory: fakeHome,
           restartBackend: ctx.restartBackend,
-          env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+          env: { ...process.env, APP_AUTO_UPDATE: '1' },
         });
       },
     },
@@ -906,7 +906,7 @@ test('rollback restores studio/build and leaves no untracked .rollback-* leftove
   const result = await applySourceUpdate({
     repoRoot: checkout,
     dataDirectory: dataDir,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec,
     restartBackend: false,
   });
@@ -955,7 +955,7 @@ test('shallow fetch fallback preserves ancestry proof and non-1 merge-base error
   const shallowRes = await applySourceUpdate({
     repoRoot: shallowCheckout,
     dataDirectory: shallowData,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec: execRejectSince,
     restartBackend: false,
   });
@@ -974,7 +974,7 @@ test('shallow fetch fallback preserves ancestry proof and non-1 merge-base error
   const errRes = await applySourceUpdate({
     repoRoot: checkout,
     dataDirectory: dataDir,
-    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    env: { ...process.env, APP_AUTO_UPDATE: '1' },
     exec: execMergeBaseTimeout,
     restartBackend: false,
   });

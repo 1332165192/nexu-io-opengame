@@ -274,7 +274,6 @@ const previousSession = logger.markSessionStarted({
   platform,
   arch: process.arch,
 });
-for (const notice of runtimeEnv.legacyNotices()) logger.warn('main', notice);
 if (previousSession.previousExitUnclean) {
   void desktopSentry.captureMessage('Previous session ended without a clean exit', 'warning', {
     area: 'lifecycle',

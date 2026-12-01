@@ -287,13 +287,13 @@ function stableDeploymentInstallationId(env: NodeJS.ProcessEnv, host: string, to
 /**
  * Env-controlled PostHog + Tracert web/server/worker runtime configuration for OpenMotion Cloud.
  *
- * - PostHog stays disabled unless `OPENMOTION_TRACKING_ENABLED=1/true` and a valid
- *   public PostHog token (`OPENMOTION_POSTHOG_TOKEN` or `OPENMOTION_POSTHOG_KEY=phc_...`) are set.
- * - Tracert web/server reporting stays disabled unless `OPENMOTION_TRACERT_SPM_A` is set.
+ * - PostHog stays disabled unless `APP_TRACKING_ENABLED=1/true` and a valid
+ *   public PostHog token (`APP_POSTHOG_TOKEN` or `APP_POSTHOG_KEY=phc_...`) are set.
+ * - Tracert web/server reporting stays disabled unless `APP_TRACERT_SPM_A` is set.
  * - Self-hosted deployments with neither configured emit zero telemetry.
- * - Both channels honor `OPENMOTION_TELEMETRY=0`, `DO_NOT_TRACK=1`, test-context
- *   suppression (unless `OPENMOTION_TRACKING_TEST_RUN_ID` is set), strict shared browser allowlist
- *   (unless `OPENMOTION_CLOUD_TRACKING_FULL=1`), and fail-closed validation.
+ * - Both channels honor `APP_TELEMETRY=0`, `DO_NOT_TRACK=1`, test-context
+ *   suppression (unless `APP_TRACKING_TEST_RUN_ID` is set), strict shared browser allowlist
+ *   (unless `APP_CLOUD_TRACKING_FULL=1`), and fail-closed validation.
  */
 export function createCloudTracking(
   appVersion: string,

@@ -68,7 +68,7 @@ enter the right container. When running the image without Compose, set
 
 ## Settings
 
-Application settings use the `APP_` prefix. Earlier `MOTION_*` and `OPENMOTION_*` names in an existing `.env` are still accepted; when both are set, the `APP_` name wins.
+Application settings use the `APP_` prefix.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
