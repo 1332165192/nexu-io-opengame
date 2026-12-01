@@ -1300,7 +1300,7 @@ test('SuperAgentConversations Codex falls back to fresh thread/start with carrie
   }
 }));
 
-test('SuperAgentConversations records Codex interruption as a failure and excludes an explicit user stop', () => fixture(async store => {
+test('SuperAgentConversations records Codex interruption as a failure and excludes an explicit user stop', { timeout: 5_000 }, () => fixture(async store => {
   const tracked: Array<{ event: string; props: Record<string, unknown> }> = [];
   const tracking: any = {
     track(event: string, props: Record<string, unknown>) {
@@ -1347,10 +1347,7 @@ test('SuperAgentConversations records Codex interruption as a failure and exclud
       text: 'Interrupted by agent',
       model: 'gpt-5.3-codex',
     }, { origin: 'http://127.0.0.1:4173', phase1: () => fakePhase1(store) });
-    for (let i = 0; i < 100 && (await service.get(chat1.id)).state === 'running'; i++) {
-      await new Promise(r => setTimeout(r, 15));
-    }
-    assert.equal((await service.get(chat1.id)).state, 'failed');
+    assert.equal((await service.waitForChat(chat1.id)).state, 'failed');
     const interruptedEvent = tracked.find(e => e.event === 'super_agent_turn_result')?.props;
     assert.equal(interruptedEvent?.outcome, 'failed');
     assert.equal(interruptedEvent?.error_code, 'INTERRUPTED');
