@@ -8,6 +8,51 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+const TRANSIENT_FS_LOCK_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const DEFAULT_FS_RETRY_DELAYS_MS = [100, 200, 400, 800, 1500, 2500];
+
+export function isTransientFsLockError(error) {
+  return Boolean(error && typeof error === 'object' && TRANSIENT_FS_LOCK_CODES.has(error.code));
+}
+
+function fsRetryDelaysMs(customDelays) {
+  if (Array.isArray(customDelays) && customDelays.length > 0) return customDelays;
+  const baseOverride = Number(process.env.OPENMOTION_FS_RETRY_BASE_MS);
+  if (Number.isFinite(baseOverride) && baseOverride > 0) {
+    const scale = baseOverride / DEFAULT_FS_RETRY_DELAYS_MS[0];
+    return DEFAULT_FS_RETRY_DELAYS_MS.map(ms => Math.max(1, Math.round(ms * scale)));
+  }
+  return DEFAULT_FS_RETRY_DELAYS_MS;
+}
+
+/**
+ * Retry transient filesystem lock errors (Windows AV/indexer/handle release after executing freshly
+ * extracted binaries commonly surfaces EPERM/EBUSY/EACCES on rename or rm).
+ */
+export async function retryFsOperation(operation, options = {}) {
+  const delays = fsRetryDelaysMs(options.delaysMs);
+  let attempt = 0;
+  while (true) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isTransientFsLockError(error) || attempt >= delays.length) throw error;
+      const waitMs = delays[attempt++];
+      await new Promise(resolve => setTimeout(resolve, waitMs));
+    }
+  }
+}
+
+export async function removeWithRetry(target, options = {}) {
+  const rmFn = options.rmFn ?? rm;
+  await retryFsOperation(() => rmFn(target, { recursive: true, force: true }), options);
+}
+
+export async function renameWithRetry(from, to, options = {}) {
+  const renameFn = options.renameFn ?? rename;
+  await retryFsOperation(() => renameFn(from, to), options);
+}
+
 export async function sha256(filename) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(filename)) hash.update(chunk);
@@ -59,6 +104,10 @@ export async function download(asset, filename, progress = async () => {}) {
   let lastError;
   for (let urlIndex = 0; urlIndex < urls.length; urlIndex++) {
     const candidateUrl = urls[urlIndex];
+    // Clear any leftover partial file when switching mirrors so fragments from one mirror never poison another.
+    if (urlIndex > 0) {
+      await removeWithRetry(filename + '.part').catch(() => {});
+    }
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         await downloadAttempt({ ...asset, url: candidateUrl }, filename, progress, attempt, maxAttempts);
@@ -123,13 +172,24 @@ async function downloadAttempt(asset, filename, progress, attempt, maxAttempts) 
     let resumeOffset = 0;
     let totalBytes;
     const encoding = response.headers.get('content-encoding');
-    if (response.status === 206 && existingBytes > 0) {
+    if (response.status === 206) {
       const rangeHeader = response.headers.get('content-range') ?? '';
       const rangeMatch = rangeHeader.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
-      if (rangeMatch && Number(rangeMatch[1]) === existingBytes) {
-        resumeOffset = existingBytes;
-        if (rangeMatch[3] !== '*') totalBytes = Number(rangeMatch[3]) || undefined;
+      const rangeStart = rangeMatch ? Number(rangeMatch[1]) : NaN;
+      const rangeEnd = rangeMatch ? Number(rangeMatch[2]) : NaN;
+      const rangeTotal = rangeMatch && rangeMatch[3] !== '*' ? Number(rangeMatch[3]) : undefined;
+      const validRange = existingBytes > 0
+        && Boolean(rangeMatch)
+        && rangeStart === existingBytes
+        && rangeEnd >= rangeStart
+        && (rangeTotal === undefined || rangeEnd < rangeTotal);
+      if (!validRange) {
+        await response.body?.cancel();
+        removePartialOnExit = true;
+        throw Object.assign(new Error(`Download ${url.hostname}${url.pathname}: invalid HTTP 206 Content-Range`), { retryable: true });
       }
+      resumeOffset = existingBytes;
+      if (rangeTotal) totalBytes = rangeTotal;
     }
     if (totalBytes === undefined && (!encoding || encoding === 'identity')) {
       const contentLength = Number(response.headers.get('content-length')) || 0;
@@ -151,9 +211,13 @@ async function downloadAttempt(asset, filename, progress, attempt, maxAttempts) 
     const actualHash = await sha256(temporary);
     if (actualHash !== asset.sha256) {
       removePartialOnExit = true;
+      // A stale or modified partial file can cause a SHA256 mismatch on resume; discard .part and retry cleanly from byte 0.
+      if (resumeOffset > 0 && attempt < maxAttempts) {
+        throw Object.assign(new Error(`SHA256 mismatch after resume: ${url.pathname}`), { retryable: true });
+      }
       assert.equal(actualHash, asset.sha256, `SHA256 mismatch: ${url.pathname}`);
     }
-    await rename(temporary, filename);
+    await renameWithRetry(temporary, filename);
   } catch (error) {
     const finalError = controller.signal.aborted ? controller.signal.reason : error;
     if (!isTransientDownloadError(finalError)) removePartialOnExit = true;

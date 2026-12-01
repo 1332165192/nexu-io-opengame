@@ -167,7 +167,7 @@ async function probeSingleBinary(
   name: string,
   binary: string,
   source: 'override' | 'managed' | 'system' | 'none',
-  retryScope: 'same_request' | 'new_request' = 'new_request',
+  retryScope: 'same_request' | 'new_request' = 'same_request',
 ): Promise<Error | null> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -214,7 +214,7 @@ async function probeSingleBinary(
 async function probeMediaBinaries(
   binaries: { ffmpeg: string; ffprobe: string },
   source: 'override' | 'managed' | 'system' | 'none',
-  retryScope: 'same_request' | 'new_request' = 'new_request',
+  retryScope: 'same_request' | 'new_request' = 'same_request',
 ): Promise<void> {
   // Probe ffmpeg and ffprobe in parallel so cold-start latency stays bounded to one probe budget.
   const errors = await Promise.all(Object.entries(binaries).map(([name, binary]) => probeSingleBinary(name, binary, source, retryScope)));
@@ -314,7 +314,7 @@ export async function requireLibraryMediaRuntime(options: {
   retryScope?: 'same_request' | 'new_request';
 } = {}) {
   if (options.signal?.aborted) throw signalAbortError(options.signal);
-  const retryScope = options.retryScope ?? 'new_request';
+  const retryScope = options.retryScope ?? 'same_request';
   await requireNativeRuntime(pluginRoot, 'media', {
     waitMs: options.waitForPreparationMs ?? 0,
     signal: options.signal,

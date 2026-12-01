@@ -1652,6 +1652,7 @@ export class ModelGateway {
           await requireLibraryMediaRuntime({
             signal: controller.signal,
             waitForPreparationMs: this.options.mediaRuntimeWaitMs ?? DEFAULT_MEDIA_RUNTIME_WAIT_MS,
+            retryScope: 'new_request',
           });
         }
         controller.signal.throwIfAborted();

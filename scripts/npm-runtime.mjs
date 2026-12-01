@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { constants, realpathSync } from 'node:fs';
-import { access, mkdir, mkdtemp, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, open, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { executable, extractArchive, nativeComponents, obtainAsset, readJSON, readJSONSafe, relativePath, runFile, withCacheLock, writeJSON, processAlive } from './runtime-assets.mjs';
+import { executable, extractArchive, nativeComponents, obtainAsset, readJSON, readJSONSafe, relativePath, removeWithRetry, renameWithRetry, runFile, withCacheLock, writeJSON, processAlive } from './runtime-assets.mjs';
 
 export function defaultInstallationHome(environment = 'prod') {
   const base = process.platform === 'win32' ? process.env.LOCALAPPDATA || os.homedir() : path.join(os.homedir(), '.local/share');
@@ -18,21 +18,27 @@ const autoManagedEnvPaths = new Map();
 const SYSTEM_MEDIA_CACHE_TTL_MS = 5 * 60_000;
 const SYSTEM_MEDIA_NEGATIVE_CACHE_TTL_MS = 15_000;
 const systemMediaProbeCache = new Map();
+const positiveSystemMediaCache = new Map();
 const negativeSystemMediaCache = new Map();
+const systemToolDiscoveryCache = new Map();
 const inFlightMediaPairProbes = new Map();
-const RETRYABLE_ERROR_CODES = new Set(['download', 'timeout', 'checking', 'execution', 'integrity']);
+const RETRYABLE_ERROR_CODES = new Set(['download', 'timeout', 'checking', 'execution', 'integrity', 'permission']);
 const DEFAULT_BACKOFF_STEPS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_000];
 
 export function clearNativeRuntimeProbeCache() {
   systemMediaProbeCache.clear();
+  positiveSystemMediaCache.clear();
   negativeSystemMediaCache.clear();
+  systemToolDiscoveryCache.clear();
   inFlightMediaPairProbes.clear();
 }
 
 export function resetNativeRuntimeCachesForTest() {
   autoManagedEnvPaths.clear();
   systemMediaProbeCache.clear();
+  positiveSystemMediaCache.clear();
   negativeSystemMediaCache.clear();
+  systemToolDiscoveryCache.clear();
   inFlightMediaPairProbes.clear();
 }
 
@@ -104,9 +110,18 @@ export async function discoverSystemTool(name, options = {}) {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const includeCommonDirs = options.includeCommonDirs ?? (env.OPENMOTION_SKIP_COMMON_BIN_DIRS !== '1');
+  const home = options.home ?? os.homedir();
+  const discoveryKey = `${name}\0${platform}\0${env.PATH ?? ''}\0${includeCommonDirs}\0${home}`;
+  const cachedDiscovery = systemToolDiscoveryCache.get(discoveryKey);
+  if (cachedDiscovery && cachedDiscovery.expiresAt > Date.now()) {
+    if (cachedDiscovery.value === null || await isExecutableFile(cachedDiscovery.value)) {
+      return cachedDiscovery.value;
+    }
+    systemToolDiscoveryCache.delete(discoveryKey);
+  }
   const pathDirs = (env.PATH ?? '').split(platform === 'win32' ? ';' : path.delimiter).filter(Boolean);
   const extraDirs = includeCommonDirs
-    ? [...commonSystemBinDirs(platform, env, options.home ?? os.homedir()), ...(platform === 'win32' ? await discoverWinGetFfmpegDirs(env, options.home ?? os.homedir()) : [])]
+    ? [...commonSystemBinDirs(platform, env, home), ...(platform === 'win32' ? await discoverWinGetFfmpegDirs(env, home) : [])]
     : [];
   const dirs = [];
   const seen = new Set();
@@ -123,9 +138,15 @@ export async function discoverSystemTool(name, options = {}) {
   for (const dir of dirs) {
     for (const ext of exts) {
       const candidate = path.join(dir, name + ext);
-      if (await isExecutableFile(candidate)) return candidate;
+      if (await isExecutableFile(candidate)) {
+        if (systemToolDiscoveryCache.size >= 32) systemToolDiscoveryCache.clear();
+        systemToolDiscoveryCache.set(discoveryKey, { value: candidate, expiresAt: Date.now() + SYSTEM_MEDIA_CACHE_TTL_MS });
+        return candidate;
+      }
     }
   }
+  if (systemToolDiscoveryCache.size >= 32) systemToolDiscoveryCache.clear();
+  systemToolDiscoveryCache.set(discoveryKey, { value: null, expiresAt: Date.now() + SYSTEM_MEDIA_NEGATIVE_CACHE_TTL_MS });
   return null;
 }
 
@@ -177,8 +198,12 @@ export async function probeSystemMediaBinaries(options = {}) {
   if (options.allowSystemFallback === false || env.OPENMOTION_DISABLE_SYSTEM_FFMPEG_FALLBACK === '1') {
     return { available: false };
   }
-  const negKey = `${options.platform ?? process.platform}\0${env.PATH ?? ''}\0${env.OPENMOTION_SKIP_COMMON_BIN_DIRS ?? ''}\0${options.includeCommonDirs ?? ''}\0${options.home ?? os.homedir()}`;
-  const negUntil = negativeSystemMediaCache.get(negKey);
+  const cacheKey = `${options.platform ?? process.platform}\0${env.PATH ?? ''}\0${env.OPENMOTION_SKIP_COMMON_BIN_DIRS ?? ''}\0${options.includeCommonDirs ?? ''}\0${options.home ?? os.homedir()}`;
+  const cachedPositive = positiveSystemMediaCache.get(cacheKey);
+  if (cachedPositive && cachedPositive.expiresAt > Date.now()) {
+    return { available: true, ffmpeg: cachedPositive.ffmpeg, ffprobe: cachedPositive.ffprobe };
+  }
+  const negUntil = negativeSystemMediaCache.get(cacheKey);
   if (negUntil !== undefined && negUntil > Date.now()) {
     return { available: false };
   }
@@ -187,17 +212,21 @@ export async function probeSystemMediaBinaries(options = {}) {
     discoverSystemTool('ffprobe', options),
   ]);
   if (!ffmpeg || !ffprobe) {
+    positiveSystemMediaCache.delete(cacheKey);
     if (negativeSystemMediaCache.size >= 16) negativeSystemMediaCache.clear();
-    negativeSystemMediaCache.set(negKey, Date.now() + SYSTEM_MEDIA_NEGATIVE_CACHE_TTL_MS);
+    negativeSystemMediaCache.set(cacheKey, Date.now() + SYSTEM_MEDIA_NEGATIVE_CACHE_TTL_MS);
     return { available: false, ...(ffmpeg ? { ffmpeg } : {}), ...(ffprobe ? { ffprobe } : {}) };
   }
   const ok = await probeVerifiedMediaPair(ffmpeg, ffprobe);
   if (ok) {
-    negativeSystemMediaCache.delete(negKey);
+    negativeSystemMediaCache.delete(cacheKey);
+    if (positiveSystemMediaCache.size >= 16) positiveSystemMediaCache.clear();
+    positiveSystemMediaCache.set(cacheKey, { ffmpeg, ffprobe, expiresAt: Date.now() + SYSTEM_MEDIA_CACHE_TTL_MS });
     return { available: true, ffmpeg, ffprobe };
   }
+  positiveSystemMediaCache.delete(cacheKey);
   if (negativeSystemMediaCache.size >= 16) negativeSystemMediaCache.clear();
-  negativeSystemMediaCache.set(negKey, Date.now() + SYSTEM_MEDIA_NEGATIVE_CACHE_TTL_MS);
+  negativeSystemMediaCache.set(cacheKey, Date.now() + SYSTEM_MEDIA_NEGATIVE_CACHE_TTL_MS);
   return { available: false };
 }
 
@@ -300,17 +329,40 @@ function computeFailureBackoff(errorCode, attempts, now = Date.now()) {
     if (attempts > 1) return { retryable: false, nextRetryAt: null };
     return { retryable: true, nextRetryAt: now + Math.max(10, Math.round(3_600_000 * scale)) };
   }
+  if (errorCode === 'permission') {
+    // Allow one bounded auto-retry so transient Windows AV/handle locks recover from verified cache,
+    // while genuine persistent ACL/read-only permission denials terminate after the second failure.
+    if (attempts > 1) return { retryable: false, nextRetryAt: null };
+    return { retryable: true, nextRetryAt: now + Math.max(10, Math.round(DEFAULT_BACKOFF_STEPS_MS[0] * scale)) };
+  }
   const idx = Math.min(Math.max(0, attempts - 1), DEFAULT_BACKOFF_STEPS_MS.length - 1);
   const rawDelay = Math.max(10, Math.round(DEFAULT_BACKOFF_STEPS_MS[idx] * scale));
   const jitter = scale === 1 ? Math.round((Math.random() * 0.2 - 0.1) * rawDelay) : 0;
   return { retryable: true, nextRetryAt: now + Math.max(10, rawDelay + jitter) };
 }
 
+/**
+ * Migrate legacy failed status files written before retryable/nextRetryAt existed so upgraded
+ * installations automatically recover from old failed/download states without manual Retry.
+ */
+function normalizeFailedComponentState(state) {
+  if (!state || state.stage !== 'failed') return state;
+  if (typeof state.retryable === 'boolean' || state.nextRetryAt !== undefined) return state;
+  const code = typeof state.errorCode === 'string' && state.errorCode ? state.errorCode : 'download';
+  const attempts = Number.isFinite(state.attempts) && state.attempts > 0 ? state.attempts : 1;
+  const baselineTime = typeof state.failedAt === 'number'
+    ? state.failedAt
+    : (typeof state.updatedAt === 'number' ? state.updatedAt : 0);
+  const { retryable, nextRetryAt } = computeFailureBackoff(code, attempts, baselineTime);
+  return { ...state, attempts, retryable, nextRetryAt };
+}
+
 function isAutoRetryDue(component, now = Date.now()) {
-  return component.stage === 'failed'
-    && component.retryable !== false
-    && typeof component.nextRetryAt === 'number'
-    && now >= component.nextRetryAt;
+  const normalized = normalizeFailedComponentState(component);
+  return normalized?.stage === 'failed'
+    && normalized.retryable !== false
+    && typeof normalized.nextRetryAt === 'number'
+    && now >= normalized.nextRetryAt;
 }
 
 async function ready(native, component, useOverrides = true) {
@@ -458,15 +510,16 @@ export async function nativeRuntimeStatus(root, onlyComponents = null, options =
       const pid = typeof owner === 'number' ? owner : owner?.pid;
       if (processAlive(pid)) return { id, ...(state?.pid === pid && !['ready', 'failed'].includes(state.stage) ? state : { stage: 'waiting' }) };
       if (state?.stage === 'failed') {
+        const normalized = normalizeFailedComponentState(state);
         return {
           id,
           stage: 'failed',
-          error: state.error,
-          errorCode: state.errorCode,
-          ...(typeof state.failedAt === 'number' ? { failedAt: state.failedAt } : {}),
-          ...(typeof state.attempts === 'number' ? { attempts: state.attempts } : {}),
-          ...(state.nextRetryAt !== undefined ? { nextRetryAt: state.nextRetryAt } : {}),
-          ...(typeof state.retryable === 'boolean' ? { retryable: state.retryable } : {}),
+          error: normalized.error,
+          errorCode: normalized.errorCode,
+          ...(typeof normalized.failedAt === 'number' ? { failedAt: normalized.failedAt } : {}),
+          ...(typeof normalized.attempts === 'number' ? { attempts: normalized.attempts } : {}),
+          ...(normalized.nextRetryAt !== undefined ? { nextRetryAt: normalized.nextRetryAt } : {}),
+          ...(typeof normalized.retryable === 'boolean' ? { retryable: normalized.retryable } : {}),
         };
       }
       return { id, stage: 'idle' };
@@ -550,12 +603,12 @@ async function prepareComponent(native, component) {
           await runFile(filename, [component === 'browser' ? '--version' : '-version']);
         }
         await writeFile(path.join(temporary, 'ready.json'), JSON.stringify({ sha256: asset.sha256 }));
-        await rm(destination, { recursive: true, force: true });
-        await rename(temporary, destination);
-      } finally { await rm(temporary, { recursive: true, force: true }); }
+        await removeWithRetry(destination);
+        await renameWithRetry(temporary, destination);
+      } finally { await removeWithRetry(temporary).catch(() => {}); }
       await update({ stage: 'ready' });
     } catch (error) {
-      const errorCode = /SHA256/.test(error.message) ? 'integrity' : error.code === 'ENOSPC' ? 'disk_space' : ['EACCES', 'EPERM'].includes(error.code) ? 'permission' : /requires? (?:macOS|Windows)/i.test(error.message) ? 'platform' : error.name === 'TimeoutError' ? 'timeout' : state.stage === 'downloading' ? 'download' : 'checking';
+      const errorCode = /SHA256/.test(error.message) ? 'integrity' : error.code === 'ENOSPC' ? 'disk_space' : error.code === 'EBUSY' ? 'checking' : ['EACCES', 'EPERM'].includes(error.code) ? 'permission' : /requires? (?:macOS|Windows)/i.test(error.message) ? 'platform' : error.name === 'TimeoutError' ? 'timeout' : state.stage === 'downloading' ? 'download' : 'checking';
       const now = Date.now();
       const attempts = priorAttempts + 1;
       const { retryable, nextRetryAt } = computeFailureBackoff(errorCode, attempts, now);
@@ -599,9 +652,8 @@ export async function startNativePreparation(root, retry = false, onlyComponents
         const destination = location(native, component.id);
         let claimed = false;
         await withCacheLock(destination + '.lock', async () => {
-          const latest = await readJSONSafe(destination + '.status.json');
-          if (!latest || latest.stage !== 'failed') return;
-          if (latest.retryable === false || typeof latest.nextRetryAt !== 'number' || Date.now() < latest.nextRetryAt) return;
+          const latest = normalizeFailedComponentState(await readJSONSafe(destination + '.status.json'));
+          if (!latest || !isAutoRetryDue(latest)) return;
           claimed = true;
           await writeJSON(destination + '.status.json', {
             ...latest,
@@ -710,15 +762,15 @@ function summarizeRuntimeDiagnostics(details, capability) {
   };
 }
 
-function nativeRuntimeNotReadyError(details, capability, retryScope = 'new_request') {
+function nativeRuntimeNotReadyError(details, capability, retryScope = 'same_request') {
   const diag = summarizeRuntimeDiagnostics(details, capability);
   const actionHint = details?.managed
     ? 'Download or retry media components in Studio (or run openmotion prepare), or install FFmpeg on your machine'
     : 'Install FFmpeg on your machine or configure HYPERFRAMES_FFMPEG_PATH and HYPERFRAMES_FFPROBE_PATH';
   const retryHint = capability === 'media'
-    ? (retryScope === 'same_request'
-      ? 'then retry with the same requestId. No model request was made.'
-      : 'wait for preparation to finish, then submit a new requestId. No model request was made.')
+    ? (retryScope === 'new_request'
+      ? 'wait for preparation to finish, then submit a new requestId. No model request was made.'
+      : 'then retry with the same requestId. No model request was made.')
     : 'then retry this operation.';
   return Object.assign(
     new Error(`NATIVE_RUNTIME_NOT_READY: Local media components are not ready. ${actionHint}, ${retryHint}`),
@@ -729,7 +781,7 @@ function nativeRuntimeNotReadyError(details, capability, retryScope = 'new_reque
 export async function requireNativeRuntime(root, capability, options = {}) {
   assert(['capture', 'media', 'export'].includes(capability), 'Unknown native capability');
   const signal = options?.signal;
-  const retryScope = options?.retryScope === 'same_request' ? 'same_request' : 'new_request';
+  const retryScope = options?.retryScope === 'new_request' ? 'new_request' : 'same_request';
   const waitMs = Math.max(0, Number(options?.waitMs) || 0);
   const pollMs = Math.max(50, Math.min(2000, Number(options?.pollMs) || 500));
   const deadline = waitMs > 0 ? Date.now() + waitMs : null;

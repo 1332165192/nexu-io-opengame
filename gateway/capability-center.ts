@@ -1100,6 +1100,7 @@ export async function capabilityRun(
           if (scriptNeedsMediaRuntime) {
             await requireLibraryMediaRuntime({
               waitForPreparationMs: gateway.options.mediaRuntimeWaitMs ?? DEFAULT_MEDIA_RUNTIME_WAIT_MS,
+              retryScope: 'new_request',
             });
           }
           const resolvedRefs = await Promise.all(

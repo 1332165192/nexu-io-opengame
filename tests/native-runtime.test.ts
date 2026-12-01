@@ -17,7 +17,7 @@ import {
   resetNativeRuntimeCachesForTest,
   startNativePreparation,
 } from '../scripts/npm-runtime.mjs';
-import { download, runFile, sha256, writeJSON, withCacheLock } from '../scripts/runtime-assets.mjs';
+import { download, removeWithRetry, renameWithRetry, runFile, sha256, writeJSON, withCacheLock } from '../scripts/runtime-assets.mjs';
 import { nativeRouteCapability } from '../shared/native-runtime.ts';
 import { transport } from './http.ts';
 import { WorkspaceStore } from '../workspace.ts';
@@ -310,12 +310,14 @@ test('requireNativeRuntime supports bounded preparation wait, fails fast on fail
   const native = await nativeConfiguration(root);
   await mkdir(native.cache, { recursive: true });
 
-  // 1. Fail fast when a required media component is already in `failed` stage (do not burn waitMs).
+  // 1. Fail fast when a required media component is already in `failed` stage inside its retry backoff (do not burn waitMs).
   await writeJSON(path.join(native.cache, 'ffmpeg-' + assets.ffmpeg.sha256 + '.status.json'), {
     pid: 2147483647,
     stage: 'failed',
     errorCode: 'download',
     error: 'simulated download error',
+    retryable: true,
+    nextRetryAt: Date.now() + 60_000,
   });
   const failStart = Date.now();
   await assert.rejects(
@@ -606,14 +608,14 @@ test('requireNativeRuntime honors retryScope and caches negative system media di
     pid: 2147483647, stage: 'failed', errorCode: 'download', error: 'offline', retryable: false, nextRetryAt: null,
   });
 
-  // Default retryScope is 'new_request'; pre-queue callers pass 'same_request'.
+  // Default retryScope is 'same_request' for pre-mutation/import gates; post-enqueue workers opt into 'new_request'.
   await assert.rejects(
     requireNativeRuntime(root, 'media', { waitMs: 0 }),
-    (err: any) => err?.code === 'NATIVE_RUNTIME_NOT_READY' && /new requestId/.test(err.message) && !/same requestId/.test(err.message),
+    (err: any) => err?.code === 'NATIVE_RUNTIME_NOT_READY' && /same requestId/.test(err.message) && !/new requestId/.test(err.message),
   );
   await assert.rejects(
-    requireNativeRuntime(root, 'media', { waitMs: 0, retryScope: 'same_request' }),
-    (err: any) => err?.code === 'NATIVE_RUNTIME_NOT_READY' && /same requestId/.test(err.message) && !/new requestId/.test(err.message),
+    requireNativeRuntime(root, 'media', { waitMs: 0, retryScope: 'new_request' }),
+    (err: any) => err?.code === 'NATIVE_RUNTIME_NOT_READY' && /new requestId/.test(err.message) && !/same requestId/.test(err.message),
   );
 
   // Installing tools on PATH stays hidden behind the negative cache until explicit recheck clears it.
@@ -629,4 +631,181 @@ test('requireNativeRuntime honors retryScope and caches negative system media di
   const recovered = await nativeRuntimeStatus(root, ['ffmpeg', 'ffprobe']);
   assert.equal(recovered.capabilities.media, true);
   assert.equal(recovered.mediaSource, 'system');
+});
+
+test('legacy failed status without nextRetryAt/retryable migrates on upgrade and auto-recovers', { skip: process.platform === 'win32', timeout: 20_000 }, async t => {
+  const { root, assets } = await fixture(t);
+  const native = await nativeConfiguration(root);
+  assert(native);
+  await mkdir(native.cache, { recursive: true });
+
+  // Simulate a pre-upgrade failed/download status file with no retryable or nextRetryAt fields.
+  const ffmpegStatusPath = path.join(native.cache, 'ffmpeg-' + assets.ffmpeg.sha256 + '.status.json');
+  await writeJSON(ffmpegStatusPath, {
+    pid: 2147483647,
+    stage: 'failed',
+    errorCode: 'download',
+    error: 'legacy network error',
+    updatedAt: Date.now() - 120_000,
+  });
+  // Legacy permanent platform failure stays non-retryable.
+  const browserStatusPath = path.join(native.cache, 'browser-' + assets.browser.sha256 + '.status.json');
+  await writeJSON(browserStatusPath, {
+    pid: 2147483647,
+    stage: 'failed',
+    errorCode: 'platform',
+    error: 'Pinned browser runtime requires Windows 11 or later',
+    updatedAt: Date.now() - 120_000,
+  });
+
+  const before = await nativeRuntimeStatus(root, ['ffmpeg', 'browser']);
+  const ffmpegBefore = before.components.find((c: any) => c.id === 'ffmpeg');
+  const browserBefore = before.components.find((c: any) => c.id === 'browser');
+  assert.equal(ffmpegBefore?.stage, 'failed');
+  assert.equal(ffmpegBefore?.retryable, true);
+  assert.equal(typeof ffmpegBefore?.nextRetryAt, 'number');
+  assert(ffmpegBefore.nextRetryAt <= Date.now());
+  assert.equal(browserBefore?.stage, 'failed');
+  assert.equal(browserBefore?.retryable, false);
+  assert.equal(browserBefore?.nextRetryAt, null);
+
+  // Calling startNativePreparation without manual retry=true must auto-claim and recover legacy failed/download.
+  await startNativePreparation(root, false, ['ffmpeg']);
+  const deadline = Date.now() + 10_000;
+  let recovered = false;
+  while (Date.now() < deadline) {
+    const status = await nativeRuntimeStatus(root, ['ffmpeg']);
+    if (status.components.find((c: any) => c.id === 'ffmpeg')?.stage === 'ready') {
+      recovered = true;
+      break;
+    }
+    await delay(25);
+  }
+  assert.equal(recovered, true, 'Expected legacy failed/download status to auto-recover without manual retry');
+});
+
+test('renameWithRetry and removeWithRetry recover from transient Windows EPERM/EBUSY/EACCES locks', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'motion-fs-retry-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const src = path.join(dir, 'temp-dir');
+  const dst = path.join(dir, 'final-dir');
+  await mkdir(src, { recursive: true });
+  await writeFile(path.join(src, 'marker.txt'), 'ok');
+
+  let renameCalls = 0;
+  await renameWithRetry(src, dst, {
+    delaysMs: [1, 1, 1, 1],
+    renameFn: async (from, to) => {
+      renameCalls++;
+      if (renameCalls === 1) throw Object.assign(new Error('transient EPERM'), { code: 'EPERM' });
+      if (renameCalls === 2) throw Object.assign(new Error('transient EBUSY'), { code: 'EBUSY' });
+      if (renameCalls === 3) throw Object.assign(new Error('transient EACCES'), { code: 'EACCES' });
+      const { rename: realRename } = await import('node:fs/promises');
+      return await realRename(from, to);
+    },
+  });
+  assert.equal(renameCalls, 4);
+  assert.equal(await readFile(path.join(dst, 'marker.txt'), 'utf8'), 'ok');
+
+  // Non-lock errors fail immediately without retrying.
+  let nonLockCalls = 0;
+  await assert.rejects(
+    removeWithRetry(dst, {
+      delaysMs: [1, 1, 1],
+      rmFn: async () => {
+        nonLockCalls++;
+        throw Object.assign(new Error('invalid path'), { code: 'EINVAL' });
+      },
+    }),
+    (err: any) => err?.code === 'EINVAL',
+  );
+  assert.equal(nonLockCalls, 1);
+});
+
+test('download handles ignored Range (200), HTTP 416, malformed 206, stale partial SHA256 mismatch, and mirror partial cleanup', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'motion-dl-edges-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const payload = Buffer.from('0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ');
+  const expectedFile = path.join(dir, 'expected.bin');
+  await writeFile(expectedFile, payload);
+  const expectedHash = await sha256(expectedFile);
+  const origFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = origFetch; });
+
+  // 1. Server ignores Range header and returns 200 full body over existing .part.
+  const out1 = path.join(dir, 'case-200.tar.gz');
+  await writeFile(out1 + '.part', payload.subarray(0, 10));
+  globalThis.fetch = (async () => new Response(payload, { status: 200, headers: { 'content-length': String(payload.length) } })) as typeof fetch;
+  await download({ url: 'https://primary.example/a.tar.gz', sha256: expectedHash }, out1);
+  assert.equal(await sha256(out1), expectedHash);
+
+  // 2. HTTP 416 clears stale oversized .part and retries cleanly from byte 0.
+  const out2 = path.join(dir, 'case-416.tar.gz');
+  await writeFile(out2 + '.part', Buffer.alloc(payload.length + 16, 0x41));
+  let calls2 = 0;
+  globalThis.fetch = (async (_url, init) => {
+    calls2++;
+    if (calls2 === 1) {
+      assert.ok((init?.headers as Record<string, string>)?.Range);
+      return new Response('Range Not Satisfiable', { status: 416 });
+    }
+    assert.equal((init?.headers as Record<string, string>)?.Range, undefined);
+    return new Response(payload, { status: 200, headers: { 'content-length': String(payload.length) } });
+  }) as typeof fetch;
+  await download({ url: 'https://primary.example/b.tar.gz', sha256: expectedHash }, out2);
+  assert.equal(calls2, 2);
+  assert.equal(await sha256(out2), expectedHash);
+
+  // 3. Malformed 206 Content-Range (wrong start offset) discards .part and retries cleanly.
+  const out3 = path.join(dir, 'case-bad-206.tar.gz');
+  await writeFile(out3 + '.part', payload.subarray(0, 12));
+  let calls3 = 0;
+  globalThis.fetch = (async () => {
+    calls3++;
+    if (calls3 === 1) {
+      return new Response(payload.subarray(0, 20), { status: 206, headers: { 'content-range': `bytes 0-19/${payload.length}` } });
+    }
+    return new Response(payload, { status: 200, headers: { 'content-length': String(payload.length) } });
+  }) as typeof fetch;
+  await download({ url: 'https://primary.example/c.tar.gz', sha256: expectedHash }, out3);
+  assert.equal(calls3, 2);
+  assert.equal(await sha256(out3), expectedHash);
+
+  // 4. Stale corrupted .part produces SHA256 mismatch on 206 resume -> clears .part and recovers on next attempt.
+  const out4 = path.join(dir, 'case-stale-part.tar.gz');
+  await writeFile(out4 + '.part', Buffer.alloc(10, 0x78));
+  let calls4 = 0;
+  globalThis.fetch = (async () => {
+    calls4++;
+    if (calls4 === 1) {
+      return new Response(payload.subarray(10), { status: 206, headers: { 'content-range': `bytes 10-${payload.length - 1}/${payload.length}` } });
+    }
+    return new Response(payload, { status: 200, headers: { 'content-length': String(payload.length) } });
+  }) as typeof fetch;
+  await download({ url: 'https://primary.example/d.tar.gz', sha256: expectedHash }, out4);
+  assert.equal(calls4, 2);
+  assert.equal(await sha256(out4), expectedHash);
+
+  // 5. Broken mirror leaves partial bytes -> switching to primary URL clears .part and sends no Range header.
+  const out5 = path.join(dir, 'case-mirror-clean.tar.gz');
+  let sawPrimary = false;
+  globalThis.fetch = (async (input, init) => {
+    const href = String(input);
+    if (href.startsWith('https://mirror.example/')) {
+      // Simulate corrupted partial bytes left behind before permanent 403/failure on mirror.
+      await writeFile(out5 + '.part', Buffer.from('garbage-from-mirror'));
+      return new Response('Forbidden', { status: 403 });
+    }
+    sawPrimary = true;
+    assert.equal((init?.headers as Record<string, string>)?.Range, undefined);
+    return new Response(payload, { status: 200, headers: { 'content-length': String(payload.length) } });
+  }) as typeof fetch;
+  await download({
+    url: 'https://primary.example/e.tar.gz',
+    mirrors: ['https://mirror.example/e.tar.gz'],
+    sha256: expectedHash,
+  }, out5);
+  assert.equal(sawPrimary, true);
+  assert.equal(await sha256(out5), expectedHash);
 });
