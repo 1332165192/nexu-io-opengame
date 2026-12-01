@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { gameGenres, gameSettings, gameStyles, isReadyBuiltInTemplate, type GameCard, type GameCreated, type GameGenre, type GameSetting, type GameStyle } from '../../../../shared/game-contract';
 import { buildSuperAgentHandoff } from '../../../../shared/capability-hub';
@@ -25,6 +25,7 @@ import {
   pricingLinkTargetProps,
   useBlackFridayActive,
 } from '../campaignAttribution';
+import { routeUpgradeClick } from '../upgradeRouting';
 import { setPendingAttribution, useCheckoutReturnRefresh } from '../entitlementAttribution';
 import {
   detectMonetizationGateFromError,
@@ -1339,6 +1340,23 @@ function GameGuestGateCard({
     });
   }, [entryId, campaign]);
 
+  // Shared by click and middle click, so both arm the checkout-return refresh and report the click.
+  const upgrade = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    const clickedId = entryId;
+    markCheckoutReturn(clickedId);
+    routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, {
+      context: { studioId: 'game', modality: 'all' },
+      report: destination => reportEntitlementGateClick('creative_studio', 'open_pricing', 'studio_free_gate', {
+        entry_id: clickedId,
+        studio_id: 'game',
+        modality: 'all',
+        destination,
+        ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+      }),
+    });
+    window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
+  };
+
   return (
     <div className="om-creation-setup" role="status" data-testid={testId}>
       <RemixIcon name="sparkling-line" size={18} />
@@ -1371,17 +1389,8 @@ function GameGuestGateCard({
             modality: 'all',
           })}
           {...pricingLinkTargetProps()}
-          onClick={() => {
-            const clickedId = entryId;
-            markCheckoutReturn(clickedId);
-            reportEntitlementGateClick('creative_studio', 'open_pricing', 'studio_free_gate', {
-              entry_id: clickedId,
-              studio_id: 'game',
-              modality: 'all',
-              ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
-            });
-            window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
-          }}
+          onAuxClick={event => { if (event.button === 1) upgrade(event); }}
+          onClick={upgrade}
         >
           <RemixIcon name="sparkling-line" size={15} />
           {campaign ? t('Upgrade · 50% OFF') : t('Upgrade to Plus')}
