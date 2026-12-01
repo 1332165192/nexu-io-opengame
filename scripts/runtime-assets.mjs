@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, constants } from 'node:fs';
-import { access, copyFile, link, mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, link, mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -13,51 +13,129 @@ export async function sha256(filename) {
   for await (const chunk of createReadStream(filename)) hash.update(chunk);
   return hash.digest('hex');
 }
+
+function mirrorUrlsFor(asset) {
+  const candidates = [];
+  const seen = new Set();
+  const add = raw => {
+    if (typeof raw !== 'string' || !raw.trim()) return;
+    const parsed = new URL(raw.trim());
+    assert(parsed.protocol === 'https:', 'Require HTTPS runtime asset URL');
+    if (!seen.has(parsed.href)) {
+      seen.add(parsed.href);
+      candidates.push(parsed.href);
+    }
+  };
+  const mirrorOrigin = process.env.OPENMOTION_RUNTIME_MIRROR_ORIGIN?.trim();
+  if (mirrorOrigin) {
+    const base = new URL(mirrorOrigin.endsWith('/') ? mirrorOrigin : mirrorOrigin + '/');
+    assert(base.protocol === 'https:', 'OPENMOTION_RUNTIME_MIRROR_ORIGIN must use HTTPS');
+    const primary = new URL(asset.url);
+    const leaf = typeof asset.filename === 'string' && asset.filename && !/[\\/\x00-\x1f]/.test(asset.filename)
+      ? asset.filename
+      : `${asset.sha256}${primary.pathname.endsWith('.zip') ? '.zip' : '.tar.gz'}`;
+    add(new URL(leaf, base).href);
+  }
+  if (Array.isArray(asset.mirrors)) {
+    for (const mirror of asset.mirrors) add(mirror);
+  }
+  add(asset.url);
+  return candidates;
+}
+
+function isTransientDownloadError(error) {
+  return error?.name === 'TimeoutError'
+    || error?.name === 'TypeError'
+    || ['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN'].includes(error?.cause?.code)
+    || error?.retryable === true;
+}
+
 export async function download(asset, filename, progress = async () => {}) {
-  const url = new URL(asset.url);
-  assert(url.protocol === 'https:' && /^[a-f0-9]{64}$/.test(asset.sha256), 'Require HTTPS and a pinned SHA256');
+  assert(/^[a-f0-9]{64}$/.test(asset.sha256), 'Require HTTPS and a pinned SHA256');
+  const urls = mirrorUrlsFor(asset);
   try { if (await sha256(filename) === asset.sha256) return; } catch (error) { if (error.code !== 'ENOENT') throw error; }
   await mkdir(path.dirname(filename), { recursive: true });
   const maxAttempts = 3;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      await downloadAttempt(asset, filename, progress, attempt, maxAttempts);
-      return;
-    } catch (error) {
-      const transient = error.name === 'TimeoutError' || error.name === 'TypeError'
-        || ['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN'].includes(error.cause?.code)
-        || error.retryable === true;
-      if (!transient || attempt === maxAttempts) throw error;
-      await progress({ stage: 'waiting', attempt: attempt + 1, maxAttempts, receivedBytes: 0, totalBytes: undefined, downloadStartedAt: undefined });
-      await new Promise(resolve => setTimeout(resolve, attempt * 1000));
+  let lastError;
+  for (let urlIndex = 0; urlIndex < urls.length; urlIndex++) {
+    const candidateUrl = urls[urlIndex];
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await downloadAttempt({ ...asset, url: candidateUrl }, filename, progress, attempt, maxAttempts);
+        return;
+      } catch (error) {
+        lastError = error;
+        const transient = isTransientDownloadError(error);
+        if (!transient) {
+          // Permanent failure on a mirror can still fall through to the next configured URL;
+          // permanent failure on the last URL terminates immediately.
+          if (urlIndex + 1 < urls.length) break;
+          throw error;
+        }
+        if (attempt < maxAttempts) {
+          await progress({ stage: 'waiting', attempt: attempt + 1, maxAttempts, receivedBytes: 0, totalBytes: undefined, downloadStartedAt: undefined });
+          await new Promise(resolve => setTimeout(resolve, attempt * 1000));
+        }
+      }
     }
   }
+  throw lastError;
 }
 
 async function downloadAttempt(asset, filename, progress, attempt, maxAttempts) {
   const url = new URL(asset.url), temporary = filename + '.part';
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(new DOMException('Download made no progress for five minutes', 'TimeoutError')), 300_000);
+  let removePartialOnExit = false;
   try {
+    let existingBytes = 0;
+    try {
+      const partInfo = await stat(temporary);
+      if (partInfo.isFile() && partInfo.size > 0) existingBytes = partInfo.size;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+
     let current = url, response;
     const signal = controller.signal;
-    await progress({ stage: 'downloading', attempt, maxAttempts, receivedBytes: 0, totalBytes: undefined, downloadStartedAt: Date.now() });
+    const headers = existingBytes > 0 ? { Range: `bytes=${existingBytes}-` } : undefined;
+    await progress({ stage: 'downloading', attempt, maxAttempts, receivedBytes: existingBytes, totalBytes: undefined, downloadStartedAt: Date.now() });
     for (let redirects = 0; redirects <= 5; redirects++) {
       assert.equal(current.protocol, 'https:', 'Runtime redirects must use HTTPS');
-      response = await fetch(current, { redirect: 'manual', signal });
+      response = await fetch(current, { redirect: 'manual', signal, ...(headers ? { headers } : {}) });
       if (response.status < 300 || response.status > 399) break;
       const location = response.headers.get('location');
       await response.body?.cancel();
       assert(location && redirects < 5, 'Invalid or excessive runtime redirects');
       current = new URL(location, current);
     }
+    if (response.status === 416 && existingBytes > 0) {
+      await response.body?.cancel();
+      removePartialOnExit = true;
+      throw Object.assign(new Error(`Download ${url.hostname}${url.pathname}: HTTP 416`), { retryable: true });
+    }
     if (!response.ok || !response.body) {
       await response.body?.cancel();
-      throw Object.assign(new Error(`Download ${url.hostname}${url.pathname}: HTTP ${response.status}`), { retryable: response.status === 408 || response.status === 429 || response.status >= 500 });
+      const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+      if (!retryable) removePartialOnExit = true;
+      throw Object.assign(new Error(`Download ${url.hostname}${url.pathname}: HTTP ${response.status}`), { retryable });
     }
-    let receivedBytes = 0;
+    let resumeOffset = 0;
+    let totalBytes;
     const encoding = response.headers.get('content-encoding');
-    const totalBytes = !encoding || encoding === 'identity' ? Number(response.headers.get('content-length')) || undefined : undefined;
+    if (response.status === 206 && existingBytes > 0) {
+      const rangeHeader = response.headers.get('content-range') ?? '';
+      const rangeMatch = rangeHeader.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
+      if (rangeMatch && Number(rangeMatch[1]) === existingBytes) {
+        resumeOffset = existingBytes;
+        if (rangeMatch[3] !== '*') totalBytes = Number(rangeMatch[3]) || undefined;
+      }
+    }
+    if (totalBytes === undefined && (!encoding || encoding === 'identity')) {
+      const contentLength = Number(response.headers.get('content-length')) || 0;
+      if (contentLength > 0) totalBytes = resumeOffset + contentLength;
+    }
+    let receivedBytes = resumeOffset;
     async function* measured(source) {
       for await (const chunk of source) {
         timeout.refresh();
@@ -66,14 +144,24 @@ async function downloadAttempt(asset, filename, progress, attempt, maxAttempts) 
         yield chunk;
       }
     }
-    await pipeline(Readable.fromWeb(response.body), measured, createWriteStream(temporary));
+    const writeStream = createWriteStream(temporary, resumeOffset > 0 ? { flags: 'a' } : undefined);
+    await pipeline(Readable.fromWeb(response.body), measured, writeStream);
     clearTimeout(timeout);
     await progress({ stage: 'verifying' });
-    assert.equal(await sha256(temporary), asset.sha256, `SHA256 mismatch: ${url.pathname}`);
+    const actualHash = await sha256(temporary);
+    if (actualHash !== asset.sha256) {
+      removePartialOnExit = true;
+      assert.equal(actualHash, asset.sha256, `SHA256 mismatch: ${url.pathname}`);
+    }
     await rename(temporary, filename);
   } catch (error) {
-    throw controller.signal.aborted ? controller.signal.reason : error;
-  } finally { clearTimeout(timeout); await rm(temporary, { force: true }); }
+    const finalError = controller.signal.aborted ? controller.signal.reason : error;
+    if (!isTransientDownloadError(finalError)) removePartialOnExit = true;
+    throw finalError;
+  } finally {
+    clearTimeout(timeout);
+    if (removePartialOnExit) await rm(temporary, { force: true });
+  }
 }
 
 export async function runFile(command, args, options = {}) {
@@ -217,6 +305,14 @@ export async function writeAtomic(filename, value) {
 export async function readJSON(filename) {
   try { return JSON.parse(await readFile(filename, 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+}
+
+export async function readJSONSafe(filename) {
+  try { return JSON.parse(await readFile(filename, 'utf8')); }
+  catch (error) {
+    if (error.code === 'ENOENT' || error instanceof SyntaxError) return null;
+    throw error;
+  }
 }
 
 export async function executable(filename) { await access(filename, constants.X_OK); return filename; }

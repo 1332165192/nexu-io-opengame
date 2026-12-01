@@ -16,7 +16,12 @@ import { compatibleProvider } from './compatible.ts';
 import { OpenDesignAccount } from './account.ts';
 import { accountMediaState } from './account-media.ts';
 import { AssetLibrary } from './asset-library.ts';
-import { DEFAULT_MEDIA_RUNTIME_WAIT_MS, requireLibraryMediaRuntime } from './asset-probe.ts';
+import {
+  checkPreQueueMediaRuntime,
+  DEFAULT_MEDIA_RUNTIME_WAIT_MS,
+  modalityRequiresMediaRuntime,
+  requireLibraryMediaRuntime,
+} from './asset-probe.ts';
 import { assertOpenDesignMediaRequestParameters, generationOptions, resolveGenerationParameters, validateGenerationOptions } from '../shared/generation-options.ts';
 import { loadRegistry, toOpenMotionGenerationOptions } from '../packages/multimodal-models/src/query.ts';
 import { audioAssetTitle, classifyAudioKind } from '../shared/audio-kind.ts';
@@ -948,6 +953,18 @@ export class ModelGateway {
       const compatibleOrigin = preCompatState?.baseUrl;
       const compatibleRevision = preCompatState?.revision;
       const compatibleKeyHash = preCompatState?.keyHash;
+      const preProviderAvailable = Boolean(model && status.providers.find(p => p.id === model.provider)?.available);
+      if (modalityRequiresMediaRuntime(input.modality) && preProviderAvailable) {
+        const replayHit = await this.findExactReplay(input);
+        if (!replayHit) {
+          try {
+            await checkPreQueueMediaRuntime();
+          } catch (error) {
+            rejection = classifyRejectionError(error);
+            throw error;
+          }
+        }
+      }
       return await this.store.lock(async () => {
         if (!input.library) {
           if (!this.store.projectCatalog().projects.some(p => p.id === projectId)) failSubmit('PROJECT_NOT_FOUND', 'project_missing', 'Project not found');
@@ -1172,6 +1189,7 @@ export class ModelGateway {
         accountPlan: resolvedModel?.provider === 'account' ? resolvedAccountPlan : undefined,
         parameters: input.parameters && typeof input.parameters === 'object' && !Array.isArray(input.parameters)
           ? input.parameters as Record<string, unknown> : undefined,
+        cause: error,
       }, validHost);
       throw error;
     }
@@ -1630,10 +1648,12 @@ export class ModelGateway {
             throw withErrorMeta(new Error('Choose a voice in parameters.voice'), { upstreamCode: 'invalid_request', errorSource: 'local' });
           }
         }
-        await requireLibraryMediaRuntime({
-          signal: controller.signal,
-          waitForPreparationMs: this.options.mediaRuntimeWaitMs ?? DEFAULT_MEDIA_RUNTIME_WAIT_MS,
-        });
+        if (modalityRequiresMediaRuntime(job.modality)) {
+          await requireLibraryMediaRuntime({
+            signal: controller.signal,
+            waitForPreparationMs: this.options.mediaRuntimeWaitMs ?? DEFAULT_MEDIA_RUNTIME_WAIT_MS,
+          });
+        }
         controller.signal.throwIfAborted();
         // Always re-verify provider availability right at the submission boundary (closes wait-window disable races).
         await assertProviderAvailable();

@@ -246,7 +246,10 @@ export class Phase1Service {
       }
       throw new Error('REQUEST_STATE_UNKNOWN: 原请求未确认终态，未重复执行；请查询项目或任务状态');
     }
-    if (operationKey === 'motion.file.import_asset' && !args.items.every((item: any) => isFontFilePath(item.sourcePath))) await requireNativeRuntime(pluginRoot, 'media');
+    if (
+      operationKey === 'motion.file.import_asset'
+      && !args.items.every((item: any) => isFontFilePath(item.sourcePath) || /\.(?:glb|png|jpe?g|webp|gif)$/i.test(String(item.sourcePath ?? '')))
+    ) await requireNativeRuntime(pluginRoot, 'media');
     if (operationKey === 'motion.export.request') await requireNativeRuntime(pluginRoot, 'export');
     const record = {
       hashVersion: 2,

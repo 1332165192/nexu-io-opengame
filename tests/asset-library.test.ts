@@ -36,24 +36,63 @@ test('media download names preserve Unicode and keep version suffixes within por
   assert.ok(Buffer.byteLength(longName, 'utf8') < 255);
 });
 
-test('missing media tools reject library generation before invoking the model and preserve idempotency', () => fixture(async store => {
+test('missing media tools synchronously reject audio generation before queueing while image generation succeeds without FFmpeg', () => fixture(async store => {
   const original = process.env.HYPERFRAMES_FFPROBE_PATH;
+  const originalFfmpeg = process.env.HYPERFRAMES_FFMPEG_PATH;
   resetMediaRuntimeCacheForTest();
-  process.env.HYPERFRAMES_FFPROBE_PATH = path.join(store.directory, 'missing-ffprobe');
+  // Create a minimal valid 1x1 PNG buffer so image generation verifies end-to-end without FFmpeg/FFprobe.
+  const png1x1 = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
   let calls = 0;
-  const gateway = new ModelGateway(store, { detect: agents, codex: async () => { calls++; return Buffer.alloc(0); } });
+  const { gateway, modelId } = await setupCompatibleAudio(store);
+  const imgGateway = new ModelGateway(store, { detect: agents, codex: async () => { calls++; return png1x1; } });
+  process.env.HYPERFRAMES_FFPROBE_PATH = path.join(store.directory, 'missing-ffprobe');
+  process.env.HYPERFRAMES_FFMPEG_PATH = path.join(store.directory, 'missing-ffmpeg');
   try {
-    const input = { modality: 'image' as const, model: 'codex:image-generation', prompt: 'A lake', library: {}, idempotencyKey: 'missing-media' };
-    const job = await gateway.submit(input);
-    await gateway.tick(); await Promise.all([...gateway.active.values()].map(task => task.done));
-    const failed = await gateway.getJob(job.id);
-    assert.equal(failed.state, 'failed'); assert.match(failed.error!, /ASSET_MEDIA_RUNTIME_NOT_READY.*ffprobe/);
-    assert.equal(calls, 0); assert.equal((await new AssetLibrary(store).list()).total, 0);
-    assert.equal((await gateway.submit(input)).id, job.id);
-    await gateway.tick(); assert.equal(calls, 0);
+    // 1. Audio generation requires FFmpeg/FFprobe and is rejected synchronously before creating any job.
+    const audioInput = {
+      modality: 'audio' as const,
+      model: modelId,
+      mode: 'text-to-speech' as const,
+      prompt: 'Hello world',
+      library: {},
+      idempotencyKey: 'missing-media-audio',
+    };
+    await assert.rejects(
+      gateway.submit(audioInput),
+      /ASSET_MEDIA_RUNTIME_NOT_READY.*same requestId/,
+    );
+    assert.equal((await gateway.listJobs()).length, 0, 'Pre-queue rejection must not create a job');
+
+    // 2. Image generation succeeds cleanly even when FFmpeg/FFprobe are absent.
+    const imgInput = {
+      modality: 'image' as const,
+      model: 'codex:image-generation',
+      prompt: 'A lake',
+      library: {},
+      idempotencyKey: 'image-without-ffmpeg',
+    };
+    const imgJob = await imgGateway.submit(imgInput);
+    await imgGateway.tick();
+    await Promise.all([...imgGateway.active.values()].map(task => task.done));
+    const completed = await imgGateway.getJob(imgJob.id);
+    assert.equal(completed.state, 'completed');
+    assert.equal(calls, 1);
+    assert.equal((await new AssetLibrary(store).list()).total, 1);
+
+    // 3. Restoring FFmpeg/FFprobe allows retrying audio with the SAME requestId without conflict.
+    if (original === undefined) delete process.env.HYPERFRAMES_FFPROBE_PATH; else process.env.HYPERFRAMES_FFPROBE_PATH = original;
+    if (originalFfmpeg === undefined) delete process.env.HYPERFRAMES_FFMPEG_PATH; else process.env.HYPERFRAMES_FFMPEG_PATH = originalFfmpeg;
+    resetMediaRuntimeCacheForTest();
+    const audioJob = await gateway.submit(audioInput);
+    assert.equal(audioJob.idempotencyKey, 'missing-media-audio');
   } finally {
     await gateway.close();
+    await imgGateway.close();
     if (original === undefined) delete process.env.HYPERFRAMES_FFPROBE_PATH; else process.env.HYPERFRAMES_FFPROBE_PATH = original;
+    if (originalFfmpeg === undefined) delete process.env.HYPERFRAMES_FFMPEG_PATH; else process.env.HYPERFRAMES_FFMPEG_PATH = originalFfmpeg;
     resetMediaRuntimeCacheForTest();
   }
 }, false));

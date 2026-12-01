@@ -7,7 +7,16 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { ensureNativeRuntime, nativeConfiguration, nativeRuntimeStatus, requireNativeRuntime, startNativePreparation } from '../scripts/npm-runtime.mjs';
+import {
+  clearNativeRuntimeProbeCache,
+  ensureNativeRuntime,
+  markNativeComponentFailed,
+  nativeConfiguration,
+  nativeRuntimeStatus,
+  requireNativeRuntime,
+  resetNativeRuntimeCachesForTest,
+  startNativePreparation,
+} from '../scripts/npm-runtime.mjs';
 import { download, runFile, sha256, writeJSON, withCacheLock } from '../scripts/runtime-assets.mjs';
 import { nativeRouteCapability } from '../shared/native-runtime.ts';
 import { transport } from './http.ts';
@@ -191,7 +200,8 @@ test('a stalled response body is aborted by the idle timer and retries stay boun
     error => error.name === 'TimeoutError' && /no progress/.test(error.message));
   assert.equal(attempts, 3);
   assert.equal(aborts, 3);
-  await assert.rejects(readFile(filename + '.part'), { code: 'ENOENT' });
+  // Transient timeout retains the partial file so a subsequent retry can resume via HTTP Range.
+  assert.equal((await readFile(filename + '.part')).length, 50);
 });
 
 test('exhausted timeout retries remain actionable and successful components are reused', { skip: process.platform === 'win32' }, async t => {
@@ -288,6 +298,14 @@ test('an unreadable component state is reported without blocking basic service h
 });
 
 test('requireNativeRuntime supports bounded preparation wait, fails fast on failed components, and honors abort signal', { skip: process.platform === 'win32', timeout: 20_000 }, async t => {
+  const origDisableFallback = process.env.OPENMOTION_DISABLE_SYSTEM_FFMPEG_FALLBACK;
+  process.env.OPENMOTION_DISABLE_SYSTEM_FFMPEG_FALLBACK = '1';
+  resetNativeRuntimeCachesForTest();
+  t.after(() => {
+    if (origDisableFallback === undefined) delete process.env.OPENMOTION_DISABLE_SYSTEM_FFMPEG_FALLBACK;
+    else process.env.OPENMOTION_DISABLE_SYSTEM_FFMPEG_FALLBACK = origDisableFallback;
+    resetNativeRuntimeCachesForTest();
+  });
   const { root, assets } = await fixture(t);
   const native = await nativeConfiguration(root);
   await mkdir(native.cache, { recursive: true });
@@ -354,4 +372,176 @@ test('requireNativeRuntime supports bounded preparation wait, fails fast on fail
     if (origFfmpeg === undefined) delete process.env.HYPERFRAMES_FFMPEG_PATH; else process.env.HYPERFRAMES_FFMPEG_PATH = origFfmpeg;
     if (origBrowser === undefined) delete process.env.HYPERFRAMES_BROWSER_PATH; else process.env.HYPERFRAMES_BROWSER_PATH = origBrowser;
   }
+});
+
+test('download resumes partial transfers via HTTP Range and falls back across HTTPS mirrors', async t => {
+  const { directory, assets } = await fixture(t);
+  const bytes = await readFile(new URL(assets.browser.url));
+  const split = Math.floor(bytes.length / 2);
+  const seenUrls: string[] = [];
+  const seenRanges: Array<string | null> = [];
+  let mirrorHits = 0;
+
+  t.mock.method(globalThis, 'fetch', async (url: URL, init?: RequestInit) => {
+    const href = String(url);
+    seenUrls.push(href);
+    const range = new Headers(init?.headers).get('range');
+    seenRanges.push(range);
+    if (href.startsWith('https://mirror.invalid/')) {
+      mirrorHits++;
+      return new Response('mirror down', { status: 404 });
+    }
+    if (!range) {
+      let sent = false;
+      return new Response(new ReadableStream({
+        async pull(controller) {
+          if (!sent) {
+            sent = true;
+            controller.enqueue(bytes.subarray(0, split));
+            return;
+          }
+          await delay(30);
+          controller.error(Object.assign(new TypeError('network reset'), { cause: { code: 'ECONNRESET' } }));
+        },
+      }), { status: 200, headers: { 'content-length': String(bytes.length) } });
+    }
+    assert.equal(range, `bytes=${split}-`);
+    return new Response(bytes.subarray(split), {
+      status: 206,
+      headers: {
+        'content-length': String(bytes.length - split),
+        'content-range': `bytes ${split}-${bytes.length - 1}/${bytes.length}`,
+      },
+    });
+  });
+
+  const filename = path.join(directory, 'resumed.tar.gz');
+  await download({
+    ...assets.browser,
+    url: 'https://primary.invalid/browser.tar.gz',
+    mirrors: ['https://mirror.invalid/browser.tar.gz'],
+  }, filename);
+  assert.equal(mirrorHits, 1);
+  assert.equal(await sha256(filename), assets.browser.sha256);
+  assert(seenRanges.includes(`bytes=${split}-`));
+  assert(seenUrls.some(u => u.startsWith('https://primary.invalid/')));
+});
+
+test('failed managed component auto-retries after backoff and recovers corrupt ready.json and fake ready', { skip: process.platform === 'win32', timeout: 20_000 }, async t => {
+  const origDisableFallback = process.env.OPENMOTION_DISABLE_SYSTEM_FFMPEG_FALLBACK;
+  const origBaseMs = process.env.OPENMOTION_NATIVE_RETRY_BASE_MS;
+  process.env.OPENMOTION_DISABLE_SYSTEM_FFMPEG_FALLBACK = '1';
+  process.env.OPENMOTION_NATIVE_RETRY_BASE_MS = '25';
+  resetNativeRuntimeCachesForTest();
+  t.after(() => {
+    if (origDisableFallback === undefined) delete process.env.OPENMOTION_DISABLE_SYSTEM_FFMPEG_FALLBACK;
+    else process.env.OPENMOTION_DISABLE_SYSTEM_FFMPEG_FALLBACK = origDisableFallback;
+    if (origBaseMs === undefined) delete process.env.OPENMOTION_NATIVE_RETRY_BASE_MS;
+    else process.env.OPENMOTION_NATIVE_RETRY_BASE_MS = origBaseMs;
+    resetNativeRuntimeCachesForTest();
+  });
+
+  const { root, assets, waitForPreparation } = await fixture(t);
+  await ensureNativeRuntime(root, ['ffmpeg', 'ffprobe']);
+  const native = await nativeConfiguration(root);
+  const ffmpegDir = path.join(native.cache, 'ffmpeg-' + assets.ffmpeg.sha256);
+
+  // 1. Corrupt ready.json is treated as unready (never crashes status) and recovers cleanly.
+  await writeFile(path.join(ffmpegDir, 'ready.json'), '{corrupt');
+  assert.equal((await nativeRuntimeStatus(root, ['ffmpeg', 'ffprobe'])).capabilities.media, false);
+
+  // 2. markNativeComponentFailed invalidates fake ready and sets retryable backoff metadata.
+  await writeFile(path.join(ffmpegDir, 'ready.json'), JSON.stringify({ sha256: assets.ffmpeg.sha256 }));
+  await markNativeComponentFailed(root, 'ffmpeg', { errorCode: 'execution', error: 'broken binary' });
+  const failedStatus = await nativeRuntimeStatus(root, ['ffmpeg', 'ffprobe']);
+  const failedComp = failedStatus.components.find((c: any) => c.id === 'ffmpeg');
+  assert.equal(failedComp?.stage, 'failed');
+  assert.equal(failedComp?.errorCode, 'execution');
+  assert.equal(failedComp?.retryable, true);
+  assert.equal(typeof failedComp?.nextRetryAt, 'number');
+
+  // 3. Once nextRetryAt passes, startNativePreparation(root, false) auto-retries without manual retry=true.
+  await delay(40);
+  await startNativePreparation(root, false, ['ffmpeg', 'ffprobe']);
+  await waitForPreparation();
+  assert.equal((await nativeRuntimeStatus(root, ['ffmpeg', 'ffprobe'])).capabilities.media, true);
+});
+
+test('managed runtime falls back to verified system ffmpeg/ffprobe and supports hot recheck via /motion-api/runtime', { skip: process.platform === 'win32' }, async t => {
+  const { directory, root, assets } = await fixture(t);
+  const binDir = path.join(directory, 'sys-bin');
+  await mkdir(binDir, { recursive: true });
+  for (const tool of ['ffmpeg', 'ffprobe']) {
+    const target = path.join(binDir, tool);
+    await writeFile(target, '#!/bin/sh\necho system-tool\n');
+    await chmod(target, 0o755);
+  }
+  const origPath = process.env.PATH;
+  const origSkipCommon = process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS;
+  process.env.PATH = binDir;
+  process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS = '1';
+  resetNativeRuntimeCachesForTest();
+  t.after(() => {
+    if (origPath === undefined) delete process.env.PATH; else process.env.PATH = origPath;
+    if (origSkipCommon === undefined) delete process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS;
+    else process.env.OPENMOTION_SKIP_COMMON_BIN_DIRS = origSkipCommon;
+    resetNativeRuntimeCachesForTest();
+  });
+
+  // Mark managed ffmpeg as failed, yet verified system ffmpeg+ffprobe satisfies media capability immediately.
+  const native = await nativeConfiguration(root);
+  await mkdir(native.cache, { recursive: true });
+  await writeJSON(path.join(native.cache, 'ffmpeg-' + assets.ffmpeg.sha256 + '.status.json'), {
+    pid: 2147483647, stage: 'failed', errorCode: 'download', error: 'offline', retryable: false, nextRetryAt: null,
+  });
+  const status = await nativeRuntimeStatus(root, ['ffmpeg', 'ffprobe']);
+  assert.equal(status.capabilities.media, true);
+  assert.equal(status.mediaSource, 'system');
+  await requireNativeRuntime(root, 'media', { waitMs: 0 });
+
+  // Remove system tools and verify POST /motion-api/runtime { recheck: true } hot-clears probe cache.
+  await rm(path.join(binDir, 'ffprobe'), { force: true });
+  const store = new WorkspaceStore(path.join(directory, 'data-recheck'));
+  const request = transport(store, { nativeRoot: root, runtimeRoot: root, studio: { alive: () => true } as any });
+  const res = await request('/motion-api/runtime', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recheck: true }),
+  });
+  assert.equal(res.status, 200);
+  const updated = await res.json();
+  assert.equal(updated.capabilities.media, false);
+  clearNativeRuntimeProbeCache();
+});
+
+test('Desktop mode activates managed configuration from runtime-lock.json without .npm-install.json', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'motion-desktop-managed-'));
+  const origDesktop = process.env.MOTION_DESKTOP_APP;
+  const origCache = process.env.MOTION_DESKTOP_NATIVE_CACHE_DIR;
+  t.after(async () => {
+    if (origDesktop === undefined) delete process.env.MOTION_DESKTOP_APP; else process.env.MOTION_DESKTOP_APP = origDesktop;
+    if (origCache === undefined) delete process.env.MOTION_DESKTOP_NATIVE_CACHE_DIR; else process.env.MOTION_DESKTOP_NATIVE_CACHE_DIR = origCache;
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const root = path.join(directory, 'app');
+  await mkdir(path.join(root, 'scripts'), { recursive: true });
+  await writeJSON(path.join(root, 'scripts/runtime-lock.json'), {
+    targets: {
+      fixture: {
+        platform: process.platform,
+        arch: process.arch,
+        browser: { url: 'https://example.invalid/browser.zip', sha256: '1'.repeat(64), executable: 'browser' },
+        ffmpeg: { url: 'https://example.invalid/ffmpeg.zip', sha256: '2'.repeat(64), executable: 'ffmpeg' },
+        ffprobe: { url: 'https://example.invalid/ffprobe.zip', sha256: '3'.repeat(64), executable: 'ffprobe' },
+      },
+    },
+  });
+  process.env.MOTION_DESKTOP_APP = '1';
+  process.env.MOTION_DESKTOP_NATIVE_CACHE_DIR = path.join(directory, 'desktop-cache');
+
+  const native = await nativeConfiguration(root);
+  assert(native);
+  assert.equal(native.managedOrigin, 'desktop');
+  assert.equal(native.config.cacheDirectory, path.join(directory, 'desktop-cache'));
 });

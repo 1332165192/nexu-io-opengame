@@ -34,6 +34,9 @@ import {
   type MediaGenerationRouteChannel,
   type MediaGenerationSpatialKind,
   type MediaTelemetryModality,
+  type NativeRuntimeErrorCodeTelemetry,
+  type NativeRuntimeSourceTelemetry,
+  type NativeRuntimeStageTelemetry,
 } from '../tracking/tool-fields.ts';
 import { productionApi } from './opendesign.ts';
 
@@ -586,6 +589,43 @@ export function recordMediaGenerationRequested(
   }, undefined, 'worker', normalizeTrackingHost(host));
 }
 
+export type RuntimeTelemetryFields = {
+  runtime_managed?: boolean;
+  runtime_stage?: NativeRuntimeStageTelemetry;
+  runtime_error_code?: NativeRuntimeErrorCodeTelemetry;
+  runtime_source?: NativeRuntimeSourceTelemetry;
+};
+
+const ALLOWED_RUNTIME_STAGES = new Set<NativeRuntimeStageTelemetry>(['idle', 'waiting', 'downloading', 'verifying', 'extracting', 'checking', 'ready', 'failed', 'missing', 'unknown']);
+const ALLOWED_RUNTIME_ERROR_CODES = new Set<NativeRuntimeErrorCodeTelemetry>(['download', 'timeout', 'integrity', 'disk_space', 'permission', 'platform', 'checking', 'execution', 'missing', 'unknown']);
+const ALLOWED_RUNTIME_SOURCES = new Set<NativeRuntimeSourceTelemetry>(['override', 'managed', 'system', 'none', 'unknown']);
+
+export function extractRuntimeTelemetryFields(error: unknown): RuntimeTelemetryFields {
+  if (!error || typeof error !== 'object') return {};
+  const rec = error as Record<string, unknown>;
+  const out: RuntimeTelemetryFields = {};
+  if (typeof rec.runtimeManaged === 'boolean') out.runtime_managed = rec.runtimeManaged;
+  else if (rec.details && typeof rec.details === 'object' && typeof (rec.details as { managed?: unknown }).managed === 'boolean') {
+    out.runtime_managed = (rec.details as { managed: boolean }).managed;
+  }
+  if (typeof rec.runtimeStage === 'string') {
+    out.runtime_stage = ALLOWED_RUNTIME_STAGES.has(rec.runtimeStage as NativeRuntimeStageTelemetry)
+      ? rec.runtimeStage as NativeRuntimeStageTelemetry
+      : 'unknown';
+  }
+  if (typeof rec.runtimeErrorCode === 'string') {
+    out.runtime_error_code = ALLOWED_RUNTIME_ERROR_CODES.has(rec.runtimeErrorCode as NativeRuntimeErrorCodeTelemetry)
+      ? rec.runtimeErrorCode as NativeRuntimeErrorCodeTelemetry
+      : 'unknown';
+  }
+  if (typeof rec.runtimeSource === 'string') {
+    out.runtime_source = ALLOWED_RUNTIME_SOURCES.has(rec.runtimeSource as NativeRuntimeSourceTelemetry)
+      ? rec.runtimeSource as NativeRuntimeSourceTelemetry
+      : 'unknown';
+  }
+  return out;
+}
+
 export function recordMediaGenerationRejected(
   tracking: OmTracking | undefined,
   input: MediaGenerationCommonInput & {
@@ -593,6 +633,7 @@ export function recordMediaGenerationRejected(
     hasIdempotencyKey: boolean;
     reason: MediaGenerationRejectionReason;
     category: MediaGenerationRejectionCategory;
+    cause?: unknown;
   },
   host?: HostContext,
 ) {
@@ -602,6 +643,7 @@ export function recordMediaGenerationRejected(
     has_idempotency_key: input.hasIdempotencyKey,
     rejection_reason: input.reason,
     rejection_category: input.category,
+    ...extractRuntimeTelemetryFields(input.cause),
     ...commonFields(input),
   }, undefined, 'worker', normalizeTrackingHost(host));
 }
@@ -842,6 +884,7 @@ export function recordMediaGenerationResult(
     ...(errorCategory ? { error_category: errorCategory } : {}),
     ...(input.previousErrorCode ? { previous_error_code: input.previousErrorCode } : {}),
     ...(input.previousFailurePhase ? { previous_failure_phase: input.previousFailurePhase } : {}),
+    ...(input.jobState === 'failed' ? extractRuntimeTelemetryFields(input.cause) : {}),
   }, undefined, 'worker', normalizeTrackingHost(host));
   return { errorCode, errorCategory, httpStatus, upstreamErrorCode };
 }

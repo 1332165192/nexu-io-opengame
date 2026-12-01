@@ -22,7 +22,10 @@ export async function assetHttp(req: IncomingMessage, res: ServerResponse, url: 
     const expectedModality = url.searchParams.get('modality') === 'video' ? 'video' : undefined;
     if (!/^[\w-]{1,100}$/.test(requestId) || !name || name.length > 200) throw new Error('A filename and stable requestId are required');
     if (Number(req.headers['content-length']) > MAX_ASSET_BYTES) { res.writeHead(413); res.end(); return true; }
-    await requireNativeRuntime(pluginRoot, 'media');
+    // Only pre-gate explicit video uploads before streaming; images and GLB can be verified without FFmpeg.
+    if (expectedModality === 'video') {
+      await requireNativeRuntime(pluginRoot, 'media');
+    }
     const staging = await store.safePath('uploads', library.root);
     await mkdir(staging, { recursive: true, mode: 0o700 });
     const filename = path.join(staging, randomUUID()); let size = 0;

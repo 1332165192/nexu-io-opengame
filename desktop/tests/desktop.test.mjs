@@ -449,6 +449,17 @@ test('buildAppIconSvg, packPngFramesAsIco, and augmentDesktopPath produce valid 
 
   const augmented = augmentDesktopPath('/custom/bin');
   assert.ok(augmented.includes('/custom/bin'));
+
+  const winTmp = mkdtempSync(path.join(os.tmpdir(), 'desktop-win-path-'));
+  try {
+    const winFfmpegBin = path.join(winTmp, 'ffmpeg', 'bin');
+    mkdirSync(winFfmpegBin, { recursive: true });
+    const winAugmented = augmentDesktopPath('C:\\Windows\\System32', 'win32', { ProgramFiles: winTmp });
+    assert.ok(winAugmented.includes(winFfmpegBin));
+    assert.ok(winAugmented.includes('C:\\Windows\\System32'));
+  } finally {
+    rmSync(winTmp, { recursive: true, force: true });
+  }
 });
 
 test('resolveSidecarRuntimeBinary uses LSUIElement Helper on macOS to prevent duplicate Dock icons', () => {
