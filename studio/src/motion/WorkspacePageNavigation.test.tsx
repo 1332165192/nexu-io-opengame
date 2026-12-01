@@ -1456,6 +1456,9 @@ it('recovers community templates and opens the library from the bottom of the Co
     expect([...feature.querySelectorAll('.om-story-cover-action')].map(action => action.textContent))
       .toEqual(['Use prompt', 'Use prompt', 'Use prompt', 'Use prompt']);
   }
+  const lunarCredit = container.querySelector<HTMLAnchorElement>('[aria-labelledby="explore-seedance"] .om-story-cover-credit a[href^="https://images.nasa.gov/"]')!;
+  expect(lunarCredit.textContent).toBe('NASA · AS11-40-5903');
+  expect(lunarCredit.closest('button')).toBeNull();
   expect(container.querySelector('.om-studio-collection[data-studio="image"] .om-feed-card-label')).toBeNull();
   expect([...feed.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'))).toEqual(['first', 'second']);
   expect(feed.querySelector('header button')).toBeNull();

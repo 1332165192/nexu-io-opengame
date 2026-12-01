@@ -77,7 +77,9 @@ export function StoryCard({ title, labels, featureLabel, description, poster, po
     {description && <span className="om-feed-card-description">{t(description)}</span>}
   </Button>
     {tryGame && <span className="om-story-play-cue" ref={playCue} aria-hidden="true"><RemixIcon name="gamepad-line" size={15} />{t('Play now')}</span>}
-    {credit && <small className="om-story-credit">{creditUrl ? <a className="om-text-link" data-quiet href={creditUrl} target="_blank" rel="noreferrer">{credit}</a> : credit}</small>}
+    {credit && <small className={coverCaption ? 'om-story-credit om-story-cover-credit' : 'om-story-credit'}>
+      {creditUrl ? <a className="om-text-link" data-quiet href={creditUrl} target="_blank" rel="noreferrer">{credit}</a> : credit}
+    </small>}
   </article>;
 }
 

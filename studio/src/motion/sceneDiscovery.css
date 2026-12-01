@@ -111,6 +111,12 @@
   align-items: center;
   margin-block-start: var(--motion-space-24);
 }
+.om-explore-grid-tail:has(> .om-explore-grid-teaser > :only-child) {
+  margin-block-start: var(--motion-space-16);
+}
+.om-explore-sections[data-explore-home="true"] > :has(.om-explore-cover-preview .om-explore-grid-teaser > :only-child) {
+  margin-block-end: calc(-1 * var(--motion-space-12));
+}
 .om-explore-grid-teaser,
 .om-explore-grid-action { grid-area: 1 / 1; }
 .om-explore-grid-teaser {
@@ -137,7 +143,7 @@
 }
 .om-explore-workflow-preview > .om-feed-group { align-items: stretch; }
 .om-explore-workflow-preview .om-scenario-card { min-width: 0; }
-.om-explore-workflow-preview .om-explore-grid-teaser > :only-child {
+.om-explore-grid-teaser > :only-child {
   grid-column: 1 / -1;
   justify-self: center;
   inline-size: var(--preview-card-width);
@@ -551,6 +557,25 @@
 .om-story-item { min-width: 0; contain: layout style; }
 .om-story-credit { display: block; padding-inline: var(--motion-space-4); margin-top: var(--motion-space-4); color: var(--motion-muted); font-size: var(--motion-text-xs); }
 .om-story-credit .om-text-link { color: var(--motion-attribution-link); font-size: inherit; font-weight: var(--motion-weight-regular); }
+.om-story-item:has(> .om-story-cover-credit) { container: story-cover-credit / inline-size; }
+.om-story-cover-credit {
+  position: absolute;
+  inset-block-start: var(--motion-space-12);
+  inset-inline-start: var(--motion-space-12);
+  max-inline-size: calc(100% - 2 * var(--motion-space-12));
+  margin: 0;
+  padding: var(--motion-space-2) var(--motion-space-6);
+  border-radius: var(--motion-radius-pill);
+  background: var(--motion-video-overlay);
+  color: var(--motion-overlay-ink);
+  line-height: var(--motion-leading-tight);
+}
+.om-story-cover-credit .om-text-link { color: inherit; }
+@container story-cover-credit (max-width: 360px) {
+  .om-story-card:has(.om-story-cover-action) ~ .om-story-cover-credit {
+    inset-block-start: calc(var(--motion-space-12) + var(--motion-control) + var(--motion-space-6));
+  }
+}
 .om-story-card { align-content: start; }
 .om-story-card .om-scene-tile-art { aspect-ratio: 16 / 9; }
 .om-story-card .om-gallery-poster, .om-story-card .om-gallery-poster img { object-position: inherit; }

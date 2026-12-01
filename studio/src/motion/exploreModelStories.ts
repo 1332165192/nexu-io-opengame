@@ -40,7 +40,7 @@ export const seedanceStory: ModelStory = {
   ],
   wideCase: {
     destination: mediaEditorDestination('video-multi-shot'),
-    example: { ...sceneExamples['video-multi-shot'][0], credit: 'NASA · AS11-40-5903' },
+    example: sceneExamples['video-multi-shot'][0],
   },
 };
 
