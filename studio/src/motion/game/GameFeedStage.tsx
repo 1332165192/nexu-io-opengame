@@ -718,6 +718,10 @@ export function GameFeedStage({
     const clickedEntryId = bfEntryId;
     markCheckoutReturn(clickedEntryId);
     const interactionMethod = event.detail === 0 ? 'keyboard' as const : 'pointer' as const;
+    event.currentTarget.href = campaignPricingUrl(locale, 'openmotion_bf_banner', clickedEntryId, {
+      studioId: 'game',
+      modality: 'all',
+    });
     routeUpgradeClick(event, 'openmotion_bf_banner', clickedEntryId, {
       context: { studioId: 'game', modality: 'all' },
       report: destination => sendMotionReport('ui_click', {
@@ -732,10 +736,6 @@ export function GameFeedStage({
         modality: 'all',
         interaction_method: interactionMethod,
       }),
-    });
-    event.currentTarget.href = campaignPricingUrl(locale, 'openmotion_bf_banner', clickedEntryId, {
-      studioId: 'game',
-      modality: 'all',
     });
     window.setTimeout(() => setBfEntryId(newCampaignEntryId()), 0);
   }, [bfEntryId, locale, markCheckoutReturn]);

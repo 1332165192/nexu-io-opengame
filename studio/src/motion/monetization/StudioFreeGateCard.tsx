@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Button } from 'open-design-ui/button';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
@@ -57,6 +57,27 @@ export function StudioFreeGateCard({
     });
   }, [pageName, effectiveStudioId, modality, entryId, campaign]);
 
+  // Shared by click and middle click, so both arm the checkout-return refresh and report the click.
+  const upgrade = (event: MouseEvent<HTMLAnchorElement>) => {
+    const clickedId = entryId;
+    markCheckoutReturn(clickedId);
+    routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, {
+      context: { studioId: effectiveStudioId, modality: modality ?? 'all' },
+      report: destination => send('ui_click', {
+        page_name: pageName,
+        area: 'asset_create',
+        element: 'open_pricing',
+        hook_id: 'studio_free_gate',
+        entry_id: clickedId,
+        destination,
+        ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+        studio_id: effectiveStudioId,
+        ...(modality ? { modality } : {}),
+      }),
+    });
+    window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
+  };
+
   return (
     <div className="om-creation-setup" role="status" data-testid={testId}>
       <RemixIcon name="bank-card-line" size={iconSize} />
@@ -70,26 +91,8 @@ export function StudioFreeGateCard({
             modality: modality ?? 'all',
           })}
           {...pricingLinkTargetProps()}
-          onAuxClick={event => { if (event.button === 1) routeUpgradeClick(event, 'opengame_studio_free_gate', entryId, { context: { studioId: effectiveStudioId, modality: modality ?? 'all' } }); }}
-          onClick={event => {
-            const clickedId = entryId;
-            markCheckoutReturn(clickedId);
-            routeUpgradeClick(event, 'opengame_studio_free_gate', clickedId, {
-              context: { studioId: effectiveStudioId, modality: modality ?? 'all' },
-              report: destination => send('ui_click', {
-                page_name: pageName,
-                area: 'asset_create',
-                element: 'open_pricing',
-                hook_id: 'studio_free_gate',
-                entry_id: clickedId,
-                destination,
-                ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
-                studio_id: effectiveStudioId,
-                ...(modality ? { modality } : {}),
-              }),
-            });
-            window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
-          }}
+          onAuxClick={event => { if (event.button === 1) upgrade(event); }}
+          onClick={upgrade}
         >
           <RemixIcon name="sparkling-line" size={15} />
           {campaign ? t('Upgrade · 50% OFF') : t('Upgrade to Plus')}

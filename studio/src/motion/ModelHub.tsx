@@ -3,7 +3,7 @@ import { useDialogBehavior } from '../components/ui/useDialogBehavior';
 import { useToast } from '../hooks/useToast';
 import { StudioToastViewport } from '../components/StudioToastViewport';
 import { Button } from 'open-design-ui/button';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { MotionIcon } from './icons';
 import { GitHubLink } from './GitHubLink';
 import { useI18n } from '../i18n/I18n';
@@ -347,6 +347,21 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onModel, onUse,
   const summaryText = t(hub.summary);
   const primaryCtaText = hub.primaryCta ? t(hub.primaryCta) : t('Open in {studio}', { studio: t('Motion Studio') });
   const pricingHref = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', entryId);
+  const claimBfOffer = (event: MouseEvent<HTMLAnchorElement>) => {
+    const clickedId = entryId;
+    if (bfPillImpressionEntryRef.current?.hubId !== hub.id) {
+      bfPillImpressionEntryRef.current = { hubId: hub.id, entryId: clickedId };
+    }
+    markBfPillCheckoutReturn(clickedId);
+    event.currentTarget.href = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', clickedId);
+    routeUpgradeClick(event, 'opengame_model_hub_bf_pill', clickedId, { report: destination => track('hub_header', 'claim_offer', {
+      hookId: 'model_hub_bf_pill',
+      entryId: clickedId,
+      campaignId: BLACK_FRIDAY_CAMPAIGN,
+      destination,
+    }) });
+    window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
+  };
   // Signed in, "View plans" opens the console plans dialog directly; before, it went to Settings › Subscription first.
   const viewPlans = () => {
     const entryId = newTrackingId();
@@ -396,22 +411,8 @@ export function ModelHub({ id, backLabel, onExplore, onProvider, onModel, onUse,
                       className="om-hub-promo-pill"
                       href={pricingHref}
                       {...pricingLinkTargetProps()}
-                      onAuxClick={event => { if (event.button === 1) routeUpgradeClick(event, 'opengame_model_hub_bf_pill', entryId); }}
-                      onClick={event => {
-                        const clickedId = entryId;
-                        if (bfPillImpressionEntryRef.current?.hubId !== hub.id) {
-                          bfPillImpressionEntryRef.current = { hubId: hub.id, entryId: clickedId };
-                        }
-                        markBfPillCheckoutReturn(clickedId);
-                        routeUpgradeClick(event, 'opengame_model_hub_bf_pill', clickedId, { report: destination => track('hub_header', 'claim_offer', {
-                          hookId: 'model_hub_bf_pill',
-                          entryId: clickedId,
-                          campaignId: BLACK_FRIDAY_CAMPAIGN,
-                          destination,
-                        }) });
-                        event.currentTarget.href = campaignPricingUrl(locale, 'opengame_model_hub_bf_pill', clickedId);
-                        window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
-                      }}
+                      onAuxClick={event => { if (event.button === 1) claimBfOffer(event); }}
+                      onClick={claimBfOffer}
                     >
                       {promoBadgeText}
                     </a>

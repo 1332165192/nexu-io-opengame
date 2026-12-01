@@ -32,13 +32,13 @@ export function PricingEntry({
     const clickedEntryId = entryId;
     markCheckoutReturn(clickedEntryId);
     const interactionMethod = event.detail === 0 ? 'keyboard' as const : 'pointer' as const;
+    // Stamp the click time on the address the browser is about to open, then replace the id for the next click.
+    event.currentTarget.href = campaignPricingUrl(locale, 'openmotion_header_pricing', clickedEntryId, { studioId: 'header', modality: 'all' });
     routeUpgradeClick(event, 'openmotion_header_pricing', clickedEntryId, {
       context: { studioId: 'header', modality: 'all' },
       report: destination => void trackMotion('ui_click', { page_name: trackingPage, area: 'header', element: 'open_pricing', ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}), hook_id: 'header_pricing', entry_id: clickedEntryId,
         destination, interaction_method: interactionMethod }),
     });
-    // Stamp the click time on the address the browser is about to open, then replace the id for the next click.
-    event.currentTarget.href = campaignPricingUrl(locale, 'openmotion_header_pricing', clickedEntryId, { studioId: 'header', modality: 'all' });
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
   }
 
