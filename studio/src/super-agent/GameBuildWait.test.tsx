@@ -2,16 +2,16 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { I18nProvider } from '../i18n/I18n';
+import { I18nProvider, translate, type Locale } from '../i18n/I18n';
 import { BUILD_TAKING_LONG_MS, formatBuildElapsed, GameBuildWaitBanner, GameBuildWaitStage } from './GameBuildWait';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function mount(node: React.ReactNode) {
+function mount(node: React.ReactNode, locale: Locale = 'en') {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
-  act(() => root.render(<I18nProvider initialLocale="en">{node}</I18nProvider>));
+  act(() => root.render(<I18nProvider initialLocale={locale}>{node}</I18nProvider>));
   return { container, unmount: () => act(() => root.unmount()) };
 }
 
@@ -94,10 +94,25 @@ describe('GameBuildWaitBanner', () => {
       <GameBuildWaitBanner phase="ready" title="Fruit Catch" startedAt={null} onBack={onBack} onDismiss={onDismiss} />,
     );
     expect(document.body.textContent).toContain('Fruit Catch is ready');
+    expect(document.body.querySelector('.om-sa-build-wait-banner-action')?.textContent).toBe('Play now');
     act(() => document.body.querySelector<HTMLButtonElement>('.om-sa-build-wait-banner-action')!.click());
     expect(onBack).toHaveBeenCalledTimes(1);
     act(() => document.body.querySelector<HTMLButtonElement>('.om-sa-build-wait-banner-close')!.click());
     expect(onDismiss).toHaveBeenCalledTimes(1);
+    ready.unmount();
+  });
+
+  it.each([
+    ['zh-CN', '去玩', '试玩'],
+    ['ja', '遊ぶ', 'プレイ'],
+    ['de', 'Jetzt spielen', 'Spielen'],
+  ] as const)('keeps the finished-game action distinct from the leaderboard in %s', (locale, finished, leaderboard) => {
+    const ready = mount(
+      <GameBuildWaitBanner phase="ready" title="Fruit Catch" startedAt={null} onBack={() => {}} />,
+      locale,
+    );
+    expect(document.body.querySelector('.om-sa-build-wait-banner-action')?.textContent).toBe(finished);
+    expect(translate(locale, 'Play now')).toBe(leaderboard);
     ready.unmount();
   });
 });

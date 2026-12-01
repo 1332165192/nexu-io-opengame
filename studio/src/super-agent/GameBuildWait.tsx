@@ -202,7 +202,7 @@ export function GameBuildWaitBanner({
       </span>
       <span className="om-sa-build-wait-banner-label" aria-hidden="true">{label}</span>
       <Button variant="plain" type="button" className="om-sa-build-wait-banner-action" onClick={onBack}>
-        {phase === 'ready' ? t('Play now') : phase === 'stopped' ? t('Take a look') : t('Back to my game')}
+        {phase === 'ready' ? t('Play now', undefined, 'finished game') : phase === 'stopped' ? t('Take a look') : t('Back to my game')}
       </Button>
       {phase !== 'building' && (
         <Button variant="plain" type="button" className="om-sa-build-wait-banner-close" aria-label={t('Dismiss notice')} onClick={onDismiss}>
