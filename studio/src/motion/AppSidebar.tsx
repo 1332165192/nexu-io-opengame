@@ -1,6 +1,6 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Modality } from '../../../shared/gateway';
 import type { ScenarioId } from '../../../shared/scenarios';
@@ -11,7 +11,7 @@ import {
   type MediaStudio,
   type TechniqueStudio,
 } from '../../../shared/studio-catalog';
-import { superAgentIntentMeta, type SuperAgentChatSummary } from '../../../shared/super-agent';
+import type { SuperAgentChatSummary } from '../../../shared/super-agent';
 import { BrandLogo } from '../../../packages/design-system/react/BrandLogo';
 import { brand } from '../../../packages/design-system/index.js';
 import { Menu, MenuItem, MenuSeparator } from '../components/ui/Menu';
@@ -22,6 +22,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { preloadWorkspacePage } from '../router/lazyPages';
 import { prefetchStudioTarget } from '../router/routePrefetch';
 import { useOptionalAgentTasks } from '../super-agent/AgentTasksContext';
+import { ConversationRowContent } from '../super-agent/ConversationSidebar';
 import { getDesktopBridge, useDesktopChrome } from '../utils/platformHost';
 import { ApplicationAccountMenu } from './ApplicationChrome';
 import { AudioNavMenu } from './AudioNavMenu';
@@ -59,14 +60,6 @@ const FLYOUT_MIN_HEIGHT_PX = 416;
 
 const STUDIOS_EXPANDED_STORAGE_KEY = 'openmotion.app-sidebar.studios-expanded';
 
-const TASK_STATUS_LABELS = {
-  running: 'Working…',
-  waiting: 'Approval needed',
-  completed: 'Done',
-  failed: 'Stopped',
-  cancelled: 'Cancelled',
-} as const;
-
 const SIDEBAR_STUDIO_ORDER: readonly string[] = [
   'game',
   'motion',
@@ -92,46 +85,208 @@ function saveStudiosExpanded(expanded: boolean) {
   } catch { /* Ignore unavailable storage. */ }
 }
 
-function SidebarTaskContent({ item, resultRead }: { item: SuperAgentChatSummary; resultRead: boolean }) {
+const SidebarTasksSection = memo(function SidebarTasksSection({
+  conversations,
+  loading,
+  activeTaskId,
+  onSelectChat,
+  onNewTask,
+  onNotify,
+  onPointerEnter,
+  renameTask,
+  togglePinTask,
+  removeTask,
+  prefetchTask,
+  taskResultRead,
+}: {
+  conversations: SuperAgentChatSummary[];
+  loading: boolean;
+  activeTaskId: string | null;
+  onSelectChat: (chatId: string) => void;
+  onNewTask: () => void;
+  onNotify?: (message: string, tone?: 'info' | 'error') => void;
+  onPointerEnter: () => void;
+  renameTask?: (id: string, title: string) => Promise<unknown>;
+  togglePinTask?: (id: string, pinned: boolean) => Promise<unknown>;
+  removeTask?: (id: string) => Promise<void>;
+  prefetchTask?: (id: string) => void;
+  taskResultRead?: (item: SuperAgentChatSummary) => boolean;
+}) {
   const { t } = useI18n();
-  const intent = superAgentIntentMeta(item.intent, item);
-  const state = item.state === 'idle' && item.messageCount > 0 && !resultRead ? 'completed' : item.state;
-  const statusLabel = state === 'idle' ? undefined : t(TASK_STATUS_LABELS[state]);
-  const labelledStatus = state === 'waiting' || state === 'failed' || state === 'cancelled';
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState('');
+  const cancelRenameRef = useRef(false);
+
+  const commitRename = async (id: string) => {
+    const next = draftTitle.trim();
+    setEditingId(null);
+    if (!next || !renameTask) return;
+    try {
+      await renameTask(id, next);
+    } catch (error) {
+      onNotify?.(error instanceof Error ? error.message : t('Could not rename conversation'), 'error');
+    }
+  };
+
+  const handleTogglePin = async (id: string, pinned: boolean) => {
+    if (!togglePinTask) return;
+    try {
+      await togglePinTask(id, pinned);
+    } catch (error) {
+      onNotify?.(error instanceof Error ? error.message : t('Could not update conversation'), 'error');
+    }
+  };
+
+  const handleDeleteTask = async (id: string) => {
+    if (!removeTask) return;
+    try {
+      await removeTask(id);
+      if (activeTaskId === id) {
+        onNewTask();
+      }
+      onNotify?.(t('Conversation deleted'), 'info');
+    } catch (error) {
+      onNotify?.(error instanceof Error ? error.message : t('Could not delete conversation'), 'error');
+    }
+  };
+
+  const { pinned, recent } = useMemo(() => ({
+    pinned: conversations.filter(item => item.pinned),
+    recent: conversations.filter(item => !item.pinned),
+  }), [conversations]);
+
+  const renderTaskRow = (item: SuperAgentChatSummary) => {
+    const isActive = item.id === activeTaskId;
+    const isEditing = editingId === item.id;
+
+    if (isEditing) {
+      return (
+        <form
+          key={item.id}
+          className="om-sa-chat-rename"
+          onSubmit={event => {
+            event.preventDefault();
+            void commitRename(item.id);
+          }}
+        >
+          <input
+            autoFocus
+            maxLength={100}
+            value={draftTitle}
+            aria-label={t('Conversation name')}
+            onFocus={event => event.currentTarget.select()}
+            onChange={event => setDraftTitle(event.target.value)}
+            onBlur={() => {
+              if (cancelRenameRef.current) {
+                cancelRenameRef.current = false;
+                return;
+              }
+              if (editingId === item.id) void commitRename(item.id);
+            }}
+            onKeyDown={event => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                cancelRenameRef.current = true;
+                setEditingId(null);
+              }
+            }}
+          />
+        </form>
+      );
+    }
+
+    return (
+      <div key={item.id} className="om-sa-chat-row" data-active={isActive || undefined}>
+        <Button
+          variant="plain"
+          type="button"
+          className="om-sa-chat-row-btn"
+          aria-current={isActive ? 'page' : undefined}
+          onPointerEnter={() => prefetchTask?.(item.id)}
+          onFocus={() => prefetchTask?.(item.id)}
+          onClick={() => onSelectChat(item.id)}
+        >
+          <ConversationRowContent
+            item={item}
+            resultRead={taskResultRead ? taskResultRead(item) : true}
+          />
+        </Button>
+        <Menu
+          modal={false}
+          side="bottom"
+          align="end"
+          aria-label={t('Conversation actions')}
+          className="om-selection-panel om-menu-panel"
+          trigger={
+            <IconButton
+              variant="plain"
+              size="sm"
+              className="om-sa-chat-more"
+              aria-label={t('Conversation actions')}
+              icon={<RemixIcon name="more-2-line" size={14} />}
+            />
+          }
+        >
+          <MenuItem onClick={() => void handleTogglePin(item.id, !item.pinned)}>
+            <span className="om-menu-label">
+              <RemixIcon name={item.pinned ? 'poker-diamonds-fill' : 'poker-diamonds-line'} size={15} />
+              {t(item.pinned ? 'Unpin conversation' : 'Pin conversation')}
+            </span>
+          </MenuItem>
+          <MenuItem
+            onClick={() => {
+              setDraftTitle(item.title);
+              setEditingId(item.id);
+            }}
+          >
+            <span className="om-menu-label">
+              <RemixIcon name="edit-line" size={15} />
+              {t('Rename')}
+            </span>
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem onClick={() => void handleDeleteTask(item.id)}>
+            <span className="om-menu-label om-sa-danger-label">
+              <RemixIcon name="delete-bin-line" size={15} />
+              {t('Delete conversation')}
+            </span>
+          </MenuItem>
+        </Menu>
+      </div>
+    );
+  };
 
   return (
-    <>
-      <span className="om-sa-chat-icon-wrap" aria-hidden="true">
-        <span
-          className="om-sa-chat-icon"
-          data-tone={intent.tone}
-          data-intent={item.intent ?? 'chat'}
-          title={t(intent.label)}
-        >
-          <RemixIcon name={intent.icon} size={14} />
-        </span>
-      </span>
-      <span className="om-sa-chat-title">{item.title}</span>
-      {state !== 'idle' && (
-        <span
-          className={labelledStatus ? 'om-badge om-sa-chat-status-badge' : 'om-sa-chat-status'}
-          data-state={state}
-          role={labelledStatus ? undefined : 'img'}
-          aria-label={labelledStatus ? undefined : statusLabel}
-          title={statusLabel}
-        >
-          {labelledStatus ? (
-            <span>{statusLabel}</span>
-          ) : state === 'running' ? (
-            <RemixIcon name="loader-4-line" size={14} />
-          ) : (
-            <span className="om-sa-chat-dot" aria-hidden="true" />
-          )}
-        </span>
+    <div className="om-app-sidebar-tasks" aria-busy={loading} onPointerEnter={onPointerEnter}>
+      {pinned.length > 0 && (
+        <section className="om-sa-chat-group" aria-label={t('Pinned')}>
+          <h2 className="om-sa-chat-group-title">{t('Pinned')}</h2>
+          {pinned.map(renderTaskRow)}
+        </section>
       )}
-    </>
+
+      <section className="om-sa-chat-group" aria-label={t('Tasks')}>
+        <h2 className="om-sa-chat-group-title">{t('Tasks')}</h2>
+        {loading && !conversations.length ? (
+          <div className="om-sa-chat-skeletons" aria-hidden="true">
+            {['76%', '62%', '84%', '54%', '70%', '66%'].map((width, index) => (
+              <div key={index} className="om-sa-chat-skeleton-row">
+                <Skeleton className="om-sa-chat-skeleton-icon" />
+                <Skeleton className="om-sa-chat-skeleton-label" style={{ width }} />
+              </div>
+            ))}
+          </div>
+        ) : !conversations.length ? (
+          <p className="om-sa-chat-empty">
+            {t('Start a new conversation to create sites, games, films, or media.')}
+          </p>
+        ) : (
+          recent.map(renderTaskRow)
+        )}
+      </section>
+    </div>
   );
-}
+});
 
 export type AppNavigationProps = {
   currentPage: 'explore' | 'mcp' | 'agent' | null;
@@ -171,9 +326,11 @@ export function DesktopWindowControls({ floating = false }: { floating?: boolean
   const { t } = useI18n();
   const desktopChrome = useDesktopChrome();
   const desktopBridge = getDesktopBridge();
-  if (!desktopChrome?.customWindowControls || !desktopBridge) return null;
+  const showCustomControls = Boolean(desktopChrome?.customWindowControls && desktopBridge);
+  const needsTitlebarStrip = floating && Boolean(desktopChrome && (showCustomControls || desktopChrome.insetRight > 0));
+  if (!showCustomControls && !needsTitlebarStrip) return null;
 
-  const controls = (
+  const controls = showCustomControls && desktopBridge ? (
     <div className="om-desktop-window-controls" role="group" aria-label={t('Window controls')}>
       <IconButton
         variant="plain"
@@ -187,7 +344,7 @@ export function DesktopWindowControls({ floating = false }: { floating?: boolean
         variant="plain"
         type="button"
         className="om-nav-item"
-        aria-label={t(desktopChrome.maximized ? 'Restore window' : 'Maximize window')}
+        aria-label={t(desktopChrome!.maximized ? 'Restore window' : 'Maximize window')}
         onClick={() => void desktopBridge.windowToggleMaximize()}
         icon={<RemixIcon name="checkbox-blank-line" size={12} />}
       />
@@ -200,9 +357,13 @@ export function DesktopWindowControls({ floating = false }: { floating?: boolean
         icon={<RemixIcon name="close-line" size={14} />}
       />
     </div>
-  );
+  ) : null;
 
-  return floating ? <div className="om-app-floating-window-controls">{controls}</div> : controls;
+  return floating ? (
+    <div className="om-app-floating-window-controls" data-desktop-titlebar-strip="true">
+      {controls}
+    </div>
+  ) : controls;
 }
 
 export function AppSidebar({
@@ -269,9 +430,6 @@ export function AppSidebar({
     openFlyout === 'image' || openFlyout === 'video' || openFlyout === 'audio',
     openFlyout === 'image' || openFlyout === 'video',
   );
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draftTitle, setDraftTitle] = useState('');
-  const cancelRenameRef = useRef(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollTimerRef = useRef<number | null>(null);
@@ -472,144 +630,25 @@ export function AppSidebar({
   };
 
   const isNewTaskActive = currentPage === 'agent' && !activeChatId && !settings && !assetsOpen;
-
-  const commitRename = async (id: string) => {
-    const next = draftTitle.trim();
-    setEditingId(null);
-    if (!next || !agentTasks) return;
-    try {
-      await agentTasks.rename(id, next);
-    } catch (error) {
-      onNotify?.(error instanceof Error ? error.message : t('Could not rename conversation'), 'error');
-    }
-  };
-
-  const handleTogglePin = async (id: string, pinned: boolean) => {
-    if (!agentTasks) return;
-    try {
-      await agentTasks.togglePin(id, pinned);
-    } catch (error) {
-      onNotify?.(error instanceof Error ? error.message : t('Could not update conversation'), 'error');
-    }
-  };
-
-  const handleDeleteTask = async (id: string) => {
-    if (!agentTasks) return;
-    try {
-      await agentTasks.remove(id);
-      if (activeChatId === id) {
-        onNewTask();
-      }
-      onNotify?.(t('Conversation deleted'), 'info');
-    } catch (error) {
-      onNotify?.(error instanceof Error ? error.message : t('Could not delete conversation'), 'error');
-    }
-  };
-
-  const pinned = conversations.filter(item => item.pinned);
-  const recent = conversations.filter(item => !item.pinned);
   const hasWorkflows = Boolean(onOpenScenarioHub);
 
-  const renderTaskRow = (item: SuperAgentChatSummary) => {
-    const isActive = currentPage === 'agent' && item.id === activeChatId;
-    const isEditing = editingId === item.id;
-
-    if (isEditing) {
-      return (
-        <form
-          key={item.id}
-          className="om-sa-chat-rename"
-          onSubmit={event => {
-            event.preventDefault();
-            void commitRename(item.id);
-          }}
-        >
-          <input
-            autoFocus
-            maxLength={100}
-            value={draftTitle}
-            aria-label={t('Conversation name')}
-            onFocus={event => event.currentTarget.select()}
-            onChange={event => setDraftTitle(event.target.value)}
-            onBlur={() => {
-              if (cancelRenameRef.current) {
-                cancelRenameRef.current = false;
-                return;
-              }
-              if (editingId === item.id) void commitRename(item.id);
-            }}
-            onKeyDown={event => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                cancelRenameRef.current = true;
-                setEditingId(null);
-              }
-            }}
-          />
-        </form>
-      );
-    }
-
-    return (
-      <div key={item.id} className="om-sa-chat-row" data-active={isActive || undefined}>
-        <Button
-          variant="plain"
-          type="button"
-          className="om-sa-chat-row-btn"
-          aria-current={isActive ? 'page' : undefined}
-          onPointerEnter={() => agentTasks?.prefetch(item.id)}
-          onFocus={() => agentTasks?.prefetch(item.id)}
-          onClick={() => navigateAndClose(() => onSelectChat(item.id))}
-        >
-          <SidebarTaskContent
-            item={item}
-            resultRead={agentTasks ? agentTasks.taskResultRead(item) : true}
-          />
-        </Button>
-        <Menu
-          modal={false}
-          side="bottom"
-          align="end"
-          aria-label={t('Conversation actions')}
-          className="om-selection-panel om-menu-panel"
-          trigger={
-            <IconButton
-              variant="plain"
-              size="sm"
-              className="om-sa-chat-more"
-              aria-label={t('Conversation actions')}
-              icon={<RemixIcon name="more-2-line" size={14} />}
-            />
-          }
-        >
-          <MenuItem onClick={() => void handleTogglePin(item.id, !item.pinned)}>
-            <span className="om-menu-label">
-              <RemixIcon name={item.pinned ? 'poker-diamonds-fill' : 'poker-diamonds-line'} size={15} />
-              {t(item.pinned ? 'Unpin conversation' : 'Pin conversation')}
-            </span>
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              setDraftTitle(item.title);
-              setEditingId(item.id);
-            }}
-          >
-            <span className="om-menu-label">
-              <RemixIcon name="edit-line" size={15} />
-              {t('Rename')}
-            </span>
-          </MenuItem>
-          <MenuSeparator />
-          <MenuItem onClick={() => void handleDeleteTask(item.id)}>
-            <span className="om-menu-label om-sa-danger-label">
-              <RemixIcon name="delete-bin-line" size={15} />
-              {t('Delete conversation')}
-            </span>
-          </MenuItem>
-        </Menu>
-      </div>
-    );
-  };
+  const taskActionsRef = useRef({ onSelectChat, onNewTask, onNotify, onAfterNavigate, closeFlyoutNow });
+  taskActionsRef.current = { onSelectChat, onNewTask, onNotify, onAfterNavigate, closeFlyoutNow };
+  const handleSelectTask = useCallback((chatId: string) => {
+    const actions = taskActionsRef.current;
+    actions.closeFlyoutNow();
+    actions.onSelectChat(chatId);
+    actions.onAfterNavigate?.();
+  }, []);
+  const handleNewTaskFromList = useCallback(() => {
+    taskActionsRef.current.onNewTask();
+  }, []);
+  const handleNotifyFromList = useCallback((message: string, tone?: 'info' | 'error') => {
+    taskActionsRef.current.onNotify?.(message, tone);
+  }, []);
+  const handleTasksPointerEnter = useCallback(() => {
+    scheduleCloseFlyout(70);
+  }, [scheduleCloseFlyout]);
 
   const modalityIcons: Record<Modality, string> = {
     image: 'image-line',
@@ -929,8 +968,8 @@ export function AppSidebar({
               className="om-app-sidebar-item"
               data-active={assetsOpen || undefined}
               aria-current={assetsOpen ? 'page' : undefined}
-              onPointerEnter={() => preloadWorkspacePage('assets')}
-              onFocus={() => preloadWorkspacePage('assets')}
+              onPointerEnter={() => prefetchStudioTarget('assets')}
+              onFocus={() => prefetchStudioTarget('assets')}
               onClick={() => navigateAndClose(openAssets)}
             >
               <span className="om-app-sidebar-item-icon" aria-hidden="true">
@@ -1184,34 +1223,24 @@ export function AppSidebar({
           </div>
         </nav>
 
-        <div className="om-app-sidebar-tasks" aria-busy={tasksLoading} onPointerEnter={() => scheduleCloseFlyout(70)}>
-          {pinned.length > 0 && (
-            <section className="om-sa-chat-group" aria-label={t('Pinned')}>
-              <h2 className="om-sa-chat-group-title">{t('Pinned')}</h2>
-              {pinned.map(renderTaskRow)}
-            </section>
-          )}
-
-          <section className="om-sa-chat-group" aria-label={t('Tasks')}>
-            <h2 className="om-sa-chat-group-title">{t('Tasks')}</h2>
-            {tasksLoading && !conversations.length ? (
-              <div className="om-sa-chat-skeletons" aria-hidden="true">
-                <Skeleton style={{ width: '86%', height: 30 }} />
-                <Skeleton style={{ width: '72%', height: 30 }} />
-                <Skeleton style={{ width: '78%', height: 30 }} />
-              </div>
-            ) : !conversations.length ? (
-              <p className="om-sa-chat-empty">
-                {t('Start a new conversation to create sites, games, films, or media.')}
-              </p>
-            ) : (
-              recent.map(renderTaskRow)
-            )}
-          </section>
-        </div>
+        <SidebarTasksSection
+          conversations={conversations}
+          loading={tasksLoading}
+          activeTaskId={currentPage === 'agent' ? activeChatId : null}
+          onSelectChat={handleSelectTask}
+          onNewTask={handleNewTaskFromList}
+          onNotify={handleNotifyFromList}
+          onPointerEnter={handleTasksPointerEnter}
+          renameTask={agentTasks?.rename}
+          togglePinTask={agentTasks?.togglePin}
+          removeTask={agentTasks?.remove}
+          prefetchTask={agentTasks?.prefetch}
+          taskResultRead={agentTasks?.taskResultRead}
+        />
       </div>
 
       <div className="om-app-sidebar-foot" onPointerEnter={() => scheduleCloseFlyout(70)}>
+        {currentPage !== 'agent' && <PricingEntry trackingPage={trackingPage} layout="sidebar" />}
         <div className="om-app-sidebar-foot-account">
           <ApplicationAccountMenu
             variant="sidebar"

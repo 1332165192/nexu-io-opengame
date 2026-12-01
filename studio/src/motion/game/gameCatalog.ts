@@ -266,10 +266,19 @@ export const coverUrl = (game: GameCard) => game.cover && !game.cover.startsWith
 
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
+let inflightGameCatalog: Promise<GameCatalog> | null = null;
+
 export const gameApi = {
   catalog: async () => {
-    const catalog = await motionApi<GameCatalog>('/games');
-    return { ...catalog, games: catalog.games.filter(game => game.source !== 'template' || isListedGameTemplate(game.id)) };
+    if (inflightGameCatalog) return inflightGameCatalog;
+    const run = (async () => {
+      const catalog = await motionApi<GameCatalog>('/games');
+      return { ...catalog, games: catalog.games.filter(game => game.source !== 'template' || isListedGameTemplate(game.id)) };
+    })();
+    inflightGameCatalog = run;
+    return run.finally(() => {
+      if (inflightGameCatalog === run) inflightGameCatalog = null;
+    });
   },
   create: (brief: GameBrief) => motionApi<GameCreated>('/games', json(brief)),
   remix: (id: string, overrides?: GameRemixOptions) => motionApi<GameCreated>(`/games/${encodeURIComponent(id)}/remix`, json(overrides ?? {})),

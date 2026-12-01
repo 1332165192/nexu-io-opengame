@@ -21,21 +21,13 @@
   display: flex;
   border-right: 1px solid var(--motion-border-subtle);
   background: var(--motion-panel);
-  transition: flex-basis var(--motion-duration-normal) var(--motion-ease-out),
-    width var(--motion-duration-normal) var(--motion-ease-out),
-    border-color var(--motion-duration-fast) var(--motion-ease-out);
+  contain: layout style;
 }
 
 .om-app-sidebar-slot[data-collapsed='true'] {
   flex-basis: 0;
   width: 0;
   border-right-color: transparent;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .om-app-sidebar-slot {
-    transition: none;
-  }
 }
 
 .om-app-sidebar-drawer {
@@ -126,6 +118,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   gap: var(--motion-space-4);
@@ -478,6 +471,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  contain: layout style;
   background: var(--motion-bg);
 }
 
@@ -627,7 +621,7 @@
   padding-inline: var(--motion-space-4);
 }
 
-/* Non-overlapping desktop titlebar strip for custom window controls when sidebar is expanded on Windows/Linux */
+/* Non-overlapping desktop titlebar strip for custom window controls or Windows caption-button inset when sidebar is expanded */
 .om-app-floating-window-controls {
   position: static;
   flex: 0 0 auto;
@@ -635,7 +629,8 @@
   align-items: center;
   justify-content: flex-end;
   min-height: var(--om-desktop-titlebar-height, 36px);
-  padding-inline: var(--motion-space-8);
+  padding-inline-start: var(--motion-space-8);
+  padding-inline-end: calc(var(--motion-space-8) + var(--om-desktop-inset-right, 0px));
   background: var(--motion-bg);
 }
 
@@ -693,14 +688,14 @@
   background: transparent;
 }
 
-/* Standalone task-row & agent-status styles inside AppSidebar (so non-Agent routes render cleanly before superAgent.css loads) */
-.om-app-sidebar .om-sa-chat-group {
+/* Standalone task-row & agent-status styles inside AppSidebar (locked at studio specificity so lazy-loading superAgent.css never shifts sidebar rows) */
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-chat-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.om-app-sidebar .om-sa-chat-group-title {
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-chat-group-title {
   margin: 0;
   padding: var(--motion-space-10) var(--motion-space-8) var(--motion-space-4);
   font-size: var(--motion-text-xs);
@@ -709,7 +704,7 @@
   letter-spacing: 0.01em;
 }
 
-.om-app-sidebar .om-sa-chat-empty {
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-chat-empty {
   padding: var(--motion-space-10) var(--motion-space-10);
   font-size: var(--motion-text-sm);
   color: var(--motion-muted);
@@ -717,11 +712,33 @@
   line-height: 1.45;
 }
 
-.om-app-sidebar .om-sa-chat-skeletons {
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-chat-skeletons {
   display: flex;
   flex-direction: column;
-  gap: var(--motion-space-6);
-  padding: var(--motion-space-4) var(--motion-space-6);
+  gap: 2px;
+  padding: 0;
+}
+
+.om-app-sidebar .om-sa-chat-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: var(--motion-space-8);
+  height: 30px;
+  min-height: 30px;
+  padding: 0 var(--motion-space-8);
+  border-radius: var(--motion-radius-md);
+}
+
+.om-app-sidebar .om-sa-chat-skeleton-icon {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border-radius: var(--motion-radius-sm);
+}
+
+.om-app-sidebar .om-sa-chat-skeleton-label {
+  height: 12px;
+  border-radius: var(--motion-radius-sm);
 }
 
 :root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-chat-row {
@@ -812,7 +829,12 @@
   white-space: nowrap;
 }
 
-.om-app-sidebar .om-sa-chat-status {
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-chat-row-btn:not(:has(> :is(.om-sa-chat-status, .om-sa-chat-status-badge))) {
+  padding: 0 var(--motion-space-8);
+}
+
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-chat-row-btn > .om-sa-chat-status,
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-chat-status {
   display: inline-flex;
   flex: 0 0 14px;
   height: 14px;
@@ -1052,6 +1074,10 @@
   animation: om-sidebar-flyout-in 110ms var(--motion-ease-out) both;
 }
 
+:root[data-motion-studio]:not([data-theme='paper']) .om-sidebar-flyout-panel {
+  border-color: var(--motion-border);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .om-sidebar-flyout-panel {
     animation: none;
@@ -1077,13 +1103,11 @@
 
 .om-sidebar-flyout-panel.om-creative-client-menu {
   width: min(440px, calc(100vw - 268px));
-  min-height: 416px;
   padding: var(--motion-space-16);
 }
 
 .om-sidebar-flyout-panel.om-sidebar-studios-flyout {
   width: min(300px, calc(100vw - 268px));
-  min-height: 416px;
   padding: var(--motion-space-12);
 }
 

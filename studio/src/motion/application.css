@@ -712,6 +712,21 @@
 .om-super-agent-host { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 0; height: 100%; overflow: hidden; display: flex; contain: layout style; }
 .om-super-agent-host[hidden] { display: none; }
 .om-super-agent-host:has(.om-gf-container[data-fallback-fullscreen="true"]) { contain: none; overflow: visible; }
+/* Keep-alive route slots skip rendering while hidden via content-visibility: hidden so Blink retains
+   their ComputedStyle & layout tree instead of tearing down and rebuilding thousands of nodes on return. */
+:root[data-motion-ui][data-motion-studio] .om-keep-alive-slot[hidden] {
+  display: flex !important;
+  content-visibility: hidden;
+  contain: strict;
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+:root[data-motion-ui][data-motion-studio] .om-keep-alive-slot[hidden] * {
+  animation-play-state: paused !important;
+}
 
 @keyframes om-runtime-reveal {
   from { opacity: 0; transform: translateY(-4px); }

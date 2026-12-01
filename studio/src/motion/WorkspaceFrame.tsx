@@ -13,7 +13,7 @@ import { hasStudioHome, scenesForStudio, studioDestination, studioDraftKey, type
 import type { AssetDraft } from './AssetComposer';
 import type { SkillParameters } from './skillCatalog';
 import { findCinemaTemplate } from './cinemaTemplates';
-import { useState, useRef, useCallback, useEffect, useTransition, type ReactNode } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo, useTransition, type ReactNode } from 'react';
 import { useInRouterContext, useLocation } from 'react-router';
 import { queueSuperAgentHandoff } from './superAgentHandoff';
 import type { SuperAgentHandoffPayload } from '../../../shared/capability-hub';
@@ -345,7 +345,8 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   // Hiding a notice never clears an editor's write guard. New errors reset the dismissal.
   const visibleNotice = notice && dismissedNotice !== noticeKey;
   if (!notice && dismissedNotice !== null) setDismissedNotice(null);
-  const openLibrary: WorkspaceChrome['openLibrary'] = (trigger, template, collection) => {
+  const openLibraryImplRef = useRef<WorkspaceChrome['openLibrary']>(() => {});
+  openLibraryImplRef.current = (trigger, template, collection) => {
     if (templatesPage && !page.creators && page.templateCollection === (collection ?? null) && !template) return;
     libraryTrigger.current = trigger ?? null;
     workspace.clearError();
@@ -354,10 +355,13 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     navigatePage({ templates: openCollection, template: template?.id ?? null, templateCollection: openCollection ? (collection ?? null) : null, creators: false, creator: null, ...(page.templateCollection === 'black-friday' && { skill: null }) },
       false, collection === 'black-friday' && page.explore && !connectionsOpen ? 'from-page' : undefined);
   };
-  const openMotionTemplates = (trigger?: HTMLElement) => {
+  const openLibrary: WorkspaceChrome['openLibrary'] = useCallback((trigger, template, collection) => {
+    openLibraryImplRef.current(trigger, template, collection);
+  }, []);
+  const openMotionTemplates = useCallback((trigger?: HTMLElement) => {
     openLibrary(trigger);
     if (narrow) setSidebarOpen(false);
-  };
+  }, [openLibrary, narrow]);
   const openInSuperAgent = useCallback((payload: SuperAgentHandoffPayload) => {
     queueSuperAgentHandoff(payload);
     preloadWorkspaceSurface('agent');
@@ -375,27 +379,79 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     preloadWorkspaceSurface('agent');
     navigatePage({ superAgent: true, superAgentChat: chatId, settings: null, assets: false, skills: false, templates: false, template: null });
   }, [navigatePage]);
-  const value: WorkspaceChrome = { workspace, switchingDisabled, saveState: editorState?.saveState || saveState, registerEditor, beforeViewChange,
-    openLibrary,
-    openConnections: entry => {
-      connectionEntry.current = entry;
-      navigatePage({ settings: 'mcp', templates: false }, false, 'from-page');
-    },
-    openModelSettings: () => openSettings('providers'),
-    openProviderSettings: (provider?: string, entryFrom?: ProviderSetupEntry) => navigatePage(
-      { settings: 'providers', provider: provider ?? null, ...(entryFrom ? { entryFrom } : {}), assets: false, skills: false, templates: false },
-      false,
-      entryFrom ? 'from-page' : undefined,
-    ),
-    openAccountSettings: () => openSettings('account'),
-    openSubscriptionSettings: () => openSettings('subscription'),
-    openHome, openAssets, openInSuperAgent, openSuperAgentChat, preloadSurface: preloadWorkspaceSurface, assetsOpen: assetsOpen && !settings && !templatesPage, openSkills, skillsOpen: skillsOpen && !settings, toggleSidebar, sidebarOpen, navigationCollapsed,
-    projectNavigation: !hostChrome && editorActive ? <span className="motion-project-navigation-trigger" hidden={sidebarOpen && !narrow}>
+  const openConnections = useCallback((entry: McpEntry) => {
+    connectionEntry.current = entry;
+    navigatePage({ settings: 'mcp', templates: false }, false, 'from-page');
+  }, [navigatePage]);
+  const openModelSettings = useCallback(() => openSettings('providers'), [openSettings]);
+  const openProviderSettings = useCallback((provider?: string, entryFrom?: ProviderSetupEntry) => navigatePage(
+    { settings: 'providers', provider: provider ?? null, ...(entryFrom ? { entryFrom } : {}), assets: false, skills: false, templates: false },
+    false,
+    entryFrom ? 'from-page' : undefined,
+  ), [navigatePage]);
+  const openAccountSettings = useCallback(() => openSettings('account'), [openSettings]);
+  const openSubscriptionSettings = useCallback(() => openSettings('subscription'), [openSettings]);
+  const effectiveSaveState = editorState?.saveState || saveState;
+  const chromeAssetsOpen = assetsOpen && !settings && !templatesPage;
+  const chromeSkillsOpen = skillsOpen && !settings;
+  const chromeSettingsOpen = Boolean(settings) || pageOpen;
+  const projectNavigation = useMemo(() => (
+    !hostChrome && editorActive ? <span className="motion-project-navigation-trigger" hidden={sidebarOpen && !narrow}>
       <WorkspaceProjectsButton applicationRef={applicationRef} expanded={sidebarOpen} previewEnabled={!narrow && !sidebarOpen} onToggle={toggleSidebar}>
         {close => <WorkspaceSidebar archives={archives} currentId={projectId} close={close} expand={() => { close(); toggleSidebar(); }} onNavigate={close} query={projectQuery} setQuery={setProjectQuery} openSettings={openSettings} openTemplates={openMotionTemplates} />}
       </WorkspaceProjectsButton>
-    </span> : null,
-    settingsOpen: Boolean(settings) || pageOpen };
+    </span> : null
+  ), [hostChrome, editorActive, sidebarOpen, narrow, toggleSidebar, archives, projectId, projectQuery, openSettings, openMotionTemplates]);
+  const value: WorkspaceChrome = useMemo(() => ({
+    workspace,
+    switchingDisabled,
+    saveState: effectiveSaveState,
+    registerEditor,
+    beforeViewChange,
+    openLibrary,
+    openConnections,
+    openModelSettings,
+    openProviderSettings,
+    openAccountSettings,
+    openSubscriptionSettings,
+    openHome,
+    openAssets,
+    openInSuperAgent,
+    openSuperAgentChat,
+    preloadSurface: preloadWorkspaceSurface,
+    assetsOpen: chromeAssetsOpen,
+    openSkills,
+    skillsOpen: chromeSkillsOpen,
+    toggleSidebar,
+    sidebarOpen,
+    navigationCollapsed,
+    projectNavigation,
+    settingsOpen: chromeSettingsOpen,
+  }), [
+    workspace,
+    switchingDisabled,
+    effectiveSaveState,
+    registerEditor,
+    beforeViewChange,
+    openLibrary,
+    openConnections,
+    openModelSettings,
+    openProviderSettings,
+    openAccountSettings,
+    openSubscriptionSettings,
+    openHome,
+    openAssets,
+    openInSuperAgent,
+    openSuperAgentChat,
+    chromeAssetsOpen,
+    openSkills,
+    chromeSkillsOpen,
+    toggleSidebar,
+    sidebarOpen,
+    navigationCollapsed,
+    projectNavigation,
+    chromeSettingsOpen,
+  ]);
   const openSkill = (skill: string) => {
     const specialty = creativeStudios.find((entry): entry is TechniqueStudio => entry.surface === 'techniques' && entry.techniques.some(id => id === skill));
     navigatePage({ ...(specialty ? { specialty } : { skills: true }), skill, templates: false, ...lastExplore.current });
@@ -647,7 +703,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     <StudioConnectionToast reconnecting={reconnecting} />
     {archives.manager}
     <Dialog.Root open={sidebarOpen && narrow && editorActive} onOpenChange={setSidebarOpen}>
-    <div ref={applicationRef} className="om-application" data-embedded={presentation.embedded} data-host-chrome={hostChrome} data-has-bf-banner={bfBannerVisible || undefined} data-navigation-collapsed={navigationCollapsed} data-app-sidebar-open={(!narrow && appSidebarOpen && !hostChrome) || undefined}>
+    <div ref={applicationRef} className="om-application" data-embedded={presentation.embedded} data-host-chrome={hostChrome} data-navigation-collapsed={navigationCollapsed}>
       <div className="om-app-shell">
         {!hostChrome && !narrow && (
           <div

@@ -711,22 +711,6 @@
   box-shadow: none;
 }
 
-.om-sa-stream-head[data-compact-landing] {
-  position: absolute;
-  top: 0;
-  inset-inline: 0;
-  z-index: 4;
-  min-height: 0;
-  padding: var(--motion-space-8) var(--motion-space-16);
-  border-bottom: 0;
-  pointer-events: none;
-}
-
-.om-sa-stream-head[data-compact-landing] button {
-  pointer-events: auto;
-  background: var(--motion-panel);
-}
-
 .om-sa-stream-head-left {
   display: flex;
   align-items: center;
@@ -5943,10 +5927,6 @@
 .om-sa-stream[data-mode='game'] .om-sa-showcase-panel {
   margin-block-start: var(--motion-space-8);
   scroll-margin-top: var(--motion-space-16);
-}
-
-.om-sa-stream[data-mode='game']:has(.om-sa-stream-head[data-compact-landing]) .om-sa-messages {
-  padding-top: var(--motion-space-12);
 }
 
 .om-sa-mode-hero {
@@ -11870,6 +11850,8 @@
   border-radius: var(--motion-radius-lg);
   overflow: hidden;
   background: var(--motion-inset);
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 240px;
   transition: transform var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -13953,12 +13935,13 @@
   animation: om-sa-thumb-flow 4s linear infinite;
 }
 
-/* Light sweep across the active pill. */
+/* Light sweep across the active pill (compositor-only transform to avoid 60Hz repaints). */
 .om-sa-game-mode-thumb::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--motion-game-hero-ink) 55%, transparent) 50%, transparent 70%) -150% 0 / 250% 100% no-repeat;
+  background: linear-gradient(105deg, transparent 28%, color-mix(in srgb, var(--motion-game-hero-ink) 55%, transparent) 50%, transparent 72%);
+  transform: translate3d(-120%, 0, 0);
   animation: om-sa-card-shine 3.2s ease-in-out 600ms infinite;
 }
 
@@ -14123,6 +14106,7 @@
   flex-direction: column;
   width: 100%;
   padding: 5px;
+  contain: layout style;
   border: 1.5px solid transparent;
   border-radius: 18px;
   background:
@@ -14173,13 +14157,14 @@
 
 .om-sa-game-float-media img[data-loaded] { opacity: 1; }
 
-/* A light sweep crosses each card in turn. */
+/* A light sweep crosses each card in turn (compositor-only transform to avoid 60Hz repaints). */
 .om-sa-game-float-media::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(115deg, transparent 35%, color-mix(in srgb, var(--motion-game-hero-ink) 45%, transparent) 50%, transparent 65%) -150% 0 / 250% 100% no-repeat;
+  background: linear-gradient(115deg, transparent 32%, color-mix(in srgb, var(--motion-game-hero-ink) 45%, transparent) 50%, transparent 68%);
   mix-blend-mode: overlay;
+  transform: translate3d(-120%, 0, 0);
   animation: om-sa-card-shine 4.8s ease-in-out calc(var(--float-delay) * 6 + 1s) infinite;
 }
 
@@ -14189,8 +14174,8 @@
 }
 
 @keyframes om-sa-card-shine {
-  0%, 60% { background-position: 150% 0; }
-  100% { background-position: -150% 0; }
+  0%, 60% { transform: translate3d(-120%, 0, 0); }
+  100% { transform: translate3d(120%, 0, 0); }
 }
 
 /* Cards spring out from the headline each time the mode changes, then drift. */

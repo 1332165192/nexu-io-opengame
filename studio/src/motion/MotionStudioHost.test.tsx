@@ -575,3 +575,45 @@ it('renders non-overlapping desktop window controls while the app sidebar is exp
     window.__OPENMOTION_DESKTOP__ = prevDesktop;
   }
 });
+
+it('reserves a non-overlapping titlebar strip on Windows desktop while the app sidebar is expanded', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+  layoutStyle = document.createElement('style');
+  layoutStyle.textContent = ['./appSidebar.css'].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
+  document.head.append(layoutStyle);
+  const chrome = {
+    platform: 'win32' as const,
+    titleBarStyle: 'overlay' as const,
+    insetLeft: 0,
+    insetRight: 138,
+    titleBarHeight: 40,
+    customWindowControls: false,
+    fullscreen: false,
+    maximized: false,
+  };
+  const prevDesktop = window.__OPENMOTION_DESKTOP__;
+  window.__OPENMOTION_DESKTOP__ = {
+    initialChrome: chrome,
+    getChromeState: vi.fn(async () => chrome),
+    onChromeStateChange: vi.fn(() => () => {}),
+    windowMinimize: vi.fn(async () => {}),
+    windowToggleMaximize: vi.fn(async () => {}),
+    windowClose: vi.fn(async () => {}),
+  } as unknown as typeof window.__OPENMOTION_DESKTOP__;
+  try {
+    render();
+    await act(async () => { await Promise.resolve(); });
+    expect(container.querySelector('aside.om-app-sidebar')).not.toBeNull();
+    expect(container.querySelector('.om-app-collapsed-bar')).toBeNull();
+    const strip = container.querySelector<HTMLElement>('.om-app-floating-window-controls[data-desktop-titlebar-strip="true"]')!;
+    const workspace = container.querySelector<HTMLElement>('.motion-workspace')!;
+    expect(strip).not.toBeNull();
+    expect(strip.parentElement).toBe(workspace.parentElement);
+    expect(strip.nextElementSibling).toBe(workspace);
+    expect(getComputedStyle(strip).position).toBe('static');
+    expect(getComputedStyle(strip).flexShrink).toBe('0');
+    expect(strip.querySelector('[role="group"][aria-label="窗口控制"]')).toBeNull();
+  } finally {
+    window.__OPENMOTION_DESKTOP__ = prevDesktop;
+  }
+});

@@ -1,164 +1,27 @@
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
-import type { ExploreCommunity } from '../../../shared/studio-catalog';
-import { BrandLogo } from '../../../packages/design-system/react/BrandLogo';
-import { brand } from '../../../packages/design-system/index.js';
 import { RemixIcon } from '../icons/RemixIcons';
 import { Menu, MenuItem, MenuSeparator, MenuSubmenu, MenuRadioGroup, MenuRadioItem } from '../components/ui/Menu';
 import { Tooltip } from '../components/ui/Tooltip';
 import { languages, useI18n, type Locale } from '../i18n/I18n';
 import { setStudioTheme, useStudioThemePreference } from '../utils/studioTheme';
-import {
-  exportDesktopDiagnosticBundle,
-  getDesktopBridge,
-  isDesktopApp,
-  useDesktopChrome,
-} from '../utils/platformHost';
-import { useWorkspaceChrome } from './WorkspaceFrame';
+import { exportDesktopDiagnosticBundle, getDesktopBridge, isDesktopApp } from '../utils/platformHost';
 import { useAccountSummary } from './AccountSettings';
-import { CommunityLink } from './CommunityLink';
 import { clickMethod, clickOption, trackStudioClick } from './editorTracking';
+import type { CreativePage } from './exploreTracking';
 import { send } from './reporting';
-import { GitHubLink } from './GitHubLink';
 import { repositorySupportLinks } from './githubRepository';
-import type { DesignSceneTarget, SettingsSection } from './workspacePageRouting';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-
-import { CreativeNavigation, type CreativeNavigationProps } from './CreativeNavigation';
-import { PricingEntry } from './PricingEntry';
-import { SourceUpdateNotice } from './SourceUpdateNotice';
+import type { SettingsSection } from './workspacePageRouting';
+import { useEffect, useRef } from 'react';
 import { StartEntry } from './StartEntry';
 import { AccountAvatar, BalanceMenuItem, planLabel, quotaShare } from './BalanceEntry';
 import balanceStyles from './BalanceEntry.module.css';
 import { notifyProvidersChanged } from './useProviderDirectory';
-import { WorkspaceResourceActions } from './WorkspaceResourceActions';
-import { WorkspaceSearch } from './WorkspaceSearch';
 import { preloadWorkspacePage } from '../router/lazyPages';
 
 const avatarSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const themeLabels = { light: 'Light', dark: 'Dark', system: 'System' } as const;
 
-export function ApplicationHeader({
-  settings,
-  atExploreHome,
-  onSkill,
-  openAsset,
-  onCommunity,
-  openSettings,
-  onNewAgentChat,
-  onAgentChat,
-  onOpenDesignScene,
-  onOpenDesignProject,
-  onOpenMotionProject,
-  onOpenGame,
-  onOpenBrandKit,
-  onOpenMcp,
-  onNotify,
-  ...navigation
-}: CreativeNavigationProps & {
-  onSkill: (id: string) => void;
-  atExploreHome: boolean;
-  settings: SettingsSection | null;
-  openSettings: (section: SettingsSection) => void;
-  openAsset: (assetId: string, version: string) => void;
-  onCommunity: (community: ExploreCommunity) => void;
-  onNewAgentChat?: () => void;
-  onAgentChat?: (chatId: string) => void;
-  onOpenDesignScene?: (scene: DesignSceneTarget) => void;
-  onOpenDesignProject?: (id: string, scenario?: DesignSceneTarget) => void;
-  onOpenMotionProject?: (id: string) => void;
-  onOpenGame?: (gameId: string) => void;
-  onOpenBrandKit?: (kitId?: string | null) => void;
-  onOpenMcp?: () => void;
-  onNotify?: (message: string, tone?: 'info' | 'error') => void;
-}) {
-  const { t } = useI18n();
-  const { openAssets, openHome } = useWorkspaceChrome();
-  const homeHint = atExploreHome ? undefined : t('Back to Explore');
-  const header = useRef<HTMLElement>(null);
-  const desktopChrome = useDesktopChrome();
-  const desktopBridge = getDesktopBridge();
-  const [compactActions, setCompactActions] = useState(false);
-  useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setCompactActions(entry.contentRect.width <= 560));
-    observer.observe(header.current!);
-    return () => observer.disconnect();
-  }, []);
-
-  function workspaceSearchControl() {
-    return (
-      <WorkspaceSearch
-        onSkill={onSkill}
-        destination={navigation.destination}
-        onLibrary={openAssets}
-        onAccount={() => openSettings('account')}
-        onAsset={openAsset}
-        onScene={navigation.onNavigate}
-        onStudio={navigation.onChooseStudio}
-        onCommunity={onCommunity}
-        onNewAgentChat={onNewAgentChat}
-        onAgentChat={onAgentChat}
-        onOpenDesignScene={onOpenDesignScene}
-        onOpenDesignProject={onOpenDesignProject}
-        onOpenMotionProject={onOpenMotionProject}
-        onOpenGame={onOpenGame}
-        onOpenBrandKit={onOpenBrandKit}
-        onOpenMcp={onOpenMcp}
-        onOpenSettings={openSettings}
-        onOpenScenario={id => navigation.onOpenScenario?.(id)}
-        onOpenScenarioHub={navigation.onOpenScenarioHub}
-        onNotify={onNotify}
-      />
-    );
-  }
-
-  function workspaceActions(closeMenu?: () => void) {
-    return (
-      <WorkspaceResourceActions onBrandKit={() => openSettings('brand-kit')} brandKitOpen={settings === 'brand-kit'} closeMenu={closeMenu} />
-    );
-  }
-
-  return <header ref={header} className="om-app-header">
-    <Tooltip label={homeHint} side="bottom"><Button variant="plain" type="button" className="om-nav-item om-app-brand" onPointerEnter={() => preloadWorkspacePage('explore')} onFocus={() => preloadWorkspacePage('explore')} onClick={openHome} aria-label={homeHint ? `${brand.editorName} · ${homeHint}` : brand.editorName}><BrandLogo variant="editor" compact /></Button></Tooltip>
-    <CreativeNavigation {...navigation} overflowActions={compactActions ? workspaceActions : undefined} />
-    <div className="om-app-header-actions">
-      {workspaceSearchControl()}
-      {!compactActions && workspaceActions()}
-      <SourceUpdateNotice onNotify={onNotify} />
-      <div className="om-app-header-links"><CommunityLink /><GitHubLink /></div>
-      <PricingEntry trackingPage={navigation.trackingPage} />
-      <ApplicationAccountMenu settings={settings} openSettings={openSettings} trackingPage={navigation.trackingPage} />
-      {desktopChrome?.customWindowControls && desktopBridge && (
-        <div className="om-desktop-window-controls" role="group" aria-label={t('Window controls')}>
-          <IconButton
-            variant="plain"
-            type="button"
-            className="om-nav-item"
-            aria-label={t('Minimize window')}
-            onClick={() => void desktopBridge.windowMinimize()}
-            icon={<RemixIcon name="subtract-line" size={14} />}
-          />
-          <IconButton
-            variant="plain"
-            type="button"
-            className="om-nav-item"
-            aria-label={t(desktopChrome.maximized ? 'Restore window' : 'Maximize window')}
-            onClick={() => void desktopBridge.windowToggleMaximize()}
-            icon={<RemixIcon name="checkbox-blank-line" size={12} />}
-          />
-          <IconButton
-            variant="plain"
-            type="button"
-            className="om-nav-item om-desktop-window-close"
-            aria-label={t('Close window')}
-            onClick={() => void desktopBridge.windowClose()}
-            icon={<RemixIcon name="close-line" size={14} />}
-          />
-        </div>
-      )}
-    </div>
-  </header>;
-}
 export function WorkspaceUtilityActions({ openSettings }: { openSettings: (section: SettingsSection) => void }) {
   const { t } = useI18n();
   const item = (label: string, icon: string, action: () => void) => (
@@ -181,7 +44,7 @@ export function ApplicationAccountMenu({
 }: {
   settings: SettingsSection | null;
   openSettings: (section: SettingsSection) => void;
-  trackingPage?: CreativeNavigationProps['trackingPage'];
+  trackingPage?: CreativePage;
   variant?: 'header' | 'sidebar';
 }) {
   const { t, locale, setLocale } = useI18n();
