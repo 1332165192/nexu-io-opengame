@@ -83,8 +83,7 @@ const optionArt = import.meta.glob('./art/*.webp', { eager: true, query: '?url',
 const art = (name: string) => optionArt[`./art/${name}.webp`] ?? null;
 export const genreCovers = Object.fromEntries(gameGenres.map(genre => [genre, art('genre-' + genre)])) as Record<GameGenre, string | null>;
 // The horror bear and racing car are AI-generated artwork.
-// The platformer cutout is Mario from Nintendo's official character gallery:
-// https://www.nintendo.com/us/explore/characters/mario/friends/
+// The platformer cutout comes from the existing genre cover. See art/SOURCES.md for provenance.
 export const genreFigures = Object.fromEntries(gameGenres.map(genre => [genre, art('genre-figure-' + genre)])) as Record<GameGenre, string | null>;
 export const styleCovers = Object.fromEntries(gameStyles.map(style => [style, art('style-' + style)])) as Record<GameStyle, string | null>;
 export const settingCovers = Object.fromEntries(gameSettings.map(setting => [setting, art('setting-' + setting)])) as Record<GameSetting, string | null>;
