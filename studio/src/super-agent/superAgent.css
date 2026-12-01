@@ -13529,14 +13529,6 @@
   --hero-sweep: var(--motion-game-hero-ink);
 }
 
-.om-sa-game-stage[data-theme='money'] {
-  anchor-scope: --money-headline;
-}
-
-.om-sa-game-stage[data-theme='money'] h2 {
-  anchor-name: --money-headline;
-}
-
 .om-sa-stream[data-mode='game'] .om-sa-mode-hero:has(.om-sa-game-stage) {
   padding-block: var(--motion-space-8) 0;
   margin-bottom: 0;
@@ -13874,8 +13866,18 @@
   pointer-events: none;
 }
 
+.om-sa-game-cover-grid,
 .om-sa-game-cover-stage {
+  --fade-tail: clamp(48px, 6cqi, 80px);
+  --fade-length: clamp(112px, 15cqi, 200px);
   position: absolute;
+  inset-block-end: calc(var(--motion-space-12) - var(--fade-tail));
+  padding-block-end: var(--fade-tail);
+  /* Keep the fade behind the platform row, with the same endpoint in either mode. */
+  mask-image: linear-gradient(to bottom, var(--cover-mask-start),
+    black calc(100% - var(--fade-length)),
+    color-mix(in srgb, black 50%, transparent) calc(100% - var(--fade-length) / 2),
+    color-mix(in srgb, black 12%, transparent) calc(100% - var(--fade-length) / 5), transparent);
   z-index: -1;
   left: 50%;
   width: 100cqi;
@@ -13907,23 +13909,26 @@
 
 .om-sa-game-cover-grid {
   --cover-gap: clamp(var(--motion-space-4), 1cqi, var(--motion-space-16));
-  position: absolute;
-  z-index: -1;
-  top: 0;
-  /* The artwork fades out halfway through the headline as the layout resizes. */
-  bottom: calc(var(--motion-control) + var(--motion-space-6) + 1em);
-  bottom: anchor(--money-headline center, calc(var(--motion-control) + var(--motion-space-6) + 1em));
-  left: 50%;
-  transform: translateX(-50%);
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
+  --cover-mask-start: black;
+  --money-scrim: var(--motion-game-hero-night);
+  inset-block-start: 0;
   grid-template-columns: minmax(0, 20fr) minmax(0, 25fr) minmax(0, 31fr) minmax(0, 24fr);
-  width: 100cqi;
-  box-sizing: border-box;
   gap: var(--cover-gap);
   padding-inline: clamp(var(--motion-space-8), 2.5cqi, var(--motion-space-40));
   pointer-events: none;
-  mask-image: linear-gradient(to bottom, black 64%, transparent);
+}
+
+:where([data-theme='paper']) .om-sa-game-cover-grid {
+  --money-scrim: var(--motion-neutral-n7);
+}
+
+.om-sa-game-cover-grid::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--fade-length) + var(--fade-tail));
+  z-index: 1;
+  background: linear-gradient(to bottom, transparent, var(--money-scrim) calc(100% - var(--fade-tail)));
 }
 
 .om-sa-game-cover-column {
@@ -13977,20 +13982,13 @@
 
 /* The cover slot anchors the switch. Epic artwork spans the full foreground stack. */
 .om-sa-game-cover-stage {
-  --fade-tail: clamp(48px, 6cqi, 80px);
-  --fade-length: clamp(112px, 15cqi, 200px);
-  inset-block: calc(-1 * var(--motion-space-16)) calc(var(--motion-space-12) - var(--fade-tail));
-  /* Extend the scrim below the CTA while preserving the cards' grid height. */
-  padding-block-end: var(--fade-tail);
+  --cover-mask-start: transparent, black 5%;
+  inset-block-start: calc(-1 * var(--motion-space-16));
   overflow: clip;
   /* Center the progressively shorter covers to keep their upper arc shallow. */
   align-items: center;
   grid-template-columns: 1fr 1.05fr 1.1fr 1.2fr 1.1fr 1.05fr 1fr;
   column-gap: clamp(4px, .8cqi, 14px);
-  mask-image: linear-gradient(to bottom, transparent, black 5%,
-    black calc(100% - var(--fade-length)),
-    color-mix(in srgb, black 50%, transparent) calc(100% - var(--fade-length) / 2),
-    color-mix(in srgb, black 12%, transparent) calc(100% - var(--fade-length) / 5), transparent);
 }
 
 .om-sa-game-cover-stage::after {

@@ -78,10 +78,11 @@ export function storedInstruction(id: string): string | null {
 export const isLocalOnly = (url: string) => url.startsWith('blob:') || isLocalGamePreviewUrl(url)
   || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/)/.test(new URL(url, location.href).href);
 
-// Option artwork generated for OpenMotion (one consistent set for genres, styles and settings).
+// Covers and figures for the genre, style and setting pickers.
 const optionArt = import.meta.glob('./art/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const art = (name: string) => optionArt[`./art/${name}.webp`] ?? null;
 export const genreCovers = Object.fromEntries(gameGenres.map(genre => [genre, art('genre-' + genre)])) as Record<GameGenre, string | null>;
+// The horror bear and racing car are AI-generated artwork.
 // The platformer cutout is Mario from Nintendo's official character gallery:
 // https://www.nintendo.com/us/explore/characters/mario/friends/
 export const genreFigures = Object.fromEntries(gameGenres.map(genre => [genre, art('genre-figure-' + genre)])) as Record<GameGenre, string | null>;
