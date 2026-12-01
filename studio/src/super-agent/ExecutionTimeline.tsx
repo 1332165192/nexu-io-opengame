@@ -41,6 +41,7 @@ import { InlineMentionChip } from './MentionNode';
 import { ResourceThumbImage, resourceIcon, resourceImagePreviewUrl, resourceKey } from './ResourcePickerDialog';
 import { SimpleMarkdown } from './SimpleMarkdown';
 import { PreviewLink, PreviewLinkContext } from './PreviewLink';
+import { taptapStoreImages } from './gamePublish/taptapStoreImages';
 
 type TurnGroup = {
   id: string;
@@ -2316,10 +2317,14 @@ export function ExecutionTimeline({
             />
 
             {(() => {
-              const presentations = turn.artifacts.filter(artifact => explicitIds.has(artifact.id));
-              const deliverableArtifacts = isActiveTurn ? [] : turn.artifacts.filter(artifact =>
+              const storeImages = taptapStoreImages(turn.workItems, turn.artifacts);
+              const otherArtifacts = storeImages
+                ? turn.artifacts.filter(artifact => artifact.kind !== 'asset-image')
+                : turn.artifacts;
+              const presentations = otherArtifacts.filter(artifact => explicitIds.has(artifact.id));
+              const deliverableArtifacts = isActiveTurn ? [] : [...otherArtifacts.filter(artifact =>
                 artifact.kind !== 'workspace-file' && !explicitIds.has(artifact.id),
-              );
+              ), ...(storeImages ?? [])];
               const isConsumerCreativeTurn = Boolean(chat.intent && chat.intent !== 'coding');
               const primaryKinds = new Set<SuperAgentArtifact['kind']>([
                 'game-project',
