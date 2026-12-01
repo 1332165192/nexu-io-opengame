@@ -97,6 +97,8 @@ import { resolveCloudTurnModel } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
+import { runPilotTurn } from './cloud/pilot/run.ts';
+import { createPilotSessions, type PilotSessions } from './cloud/pilot/sessions.ts';
 import { AssetAgentRpc } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
 import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
@@ -1260,6 +1262,7 @@ export class SuperAgentConversations {
   private emitTimers = new Map<string, NodeJS.Timeout>();
   private heartbeatTimer: NodeJS.Timeout;
   private preferencesCache?: SuperAgentPreferences;
+  private pilotSessions?: PilotSessions;
   readonly options: {
     resolve?: (bin: string) => Promise<string | null>;
     resolveAgent?: (bin: string) => Promise<string | null>;
@@ -1268,6 +1271,8 @@ export class SuperAgentConversations {
     runAcp?: (opts: AcpAdapterOptions) => Promise<void>;
     statusPollWaitMs?: number;
     tracking?: OmTracking;
+    /** Pilot session management for cloud turns; defaults to OPEND-5965's, bound to this workspace. */
+    pilotSessions?: PilotSessions;
   };
 
   constructor(store: WorkspaceStore, options: SuperAgentConversations['options'] = {}) {
@@ -2949,6 +2954,10 @@ export class SuperAgentConversations {
     input: SuperAgentTurnInput,
     runtime: SuperAgentRuntimeContext,
   ) {
+    if (active.runtimeId === PILOT_RUNTIME_ID) {
+      await this.runPilot(active, input);
+      return;
+    }
     const scratchCwd = await this.store.safePath(`work/${active.chat.id}`, this.root);
     await mkdir(scratchCwd, { recursive: true, mode: 0o700 });
     if (active.stopped) return;
@@ -3157,6 +3166,26 @@ export class SuperAgentConversations {
         : fullPrompt }],
     });
     active.turnId = turn.turn.id;
+  }
+
+  /**
+   * Runs a cloud turn on Pilot (OPEND-5966). Pilot gets the user's message and the game's facts; the
+   * prompt built for local Agents (local paths, hidden instructions, local tool names) is not sent.
+   */
+  private async runPilot(active: ActiveSuperAgentChat, input: SuperAgentTurnInput) {
+    this.pilotSessions ??= this.options.pilotSessions ?? createPilotSessions({
+      workspaceDir: this.store.directory,
+      persist: turn => this.persist(turn as ActiveSuperAgentChat, true),
+    });
+    const outcome = await runPilotTurn(active, input, {
+      sessions: this.pilotSessions,
+      readGame: gameId => gameProjectsFor(this.store.directory).get(gameId),
+      persist: () => this.persist(active, true),
+      signal: active.abortController!.signal,
+      log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
+    });
+    if (outcome.state === 'stopped' || active.stopped) return;
+    await this.stop(active.chat.id, outcome.state === 'failed' ? outcome.error : undefined, outcome.state);
   }
 
   private async runOverRuntime(

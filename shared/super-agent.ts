@@ -476,9 +476,19 @@ export type SuperAgentPilotSession = {
   pendingRequestId?: string;
 };
 
+/** A turn input sent to the Pilot session, recorded before sending so it can be found after a restart. */
+export type SuperAgentPilotInput = {
+  /** The Pilot input request ID, `og-turn:<chat ID>:<turn request ID>`. */
+  requestId: string;
+  sessionId: string;
+  startedAt: number;
+};
+
 /** State of the conversation on the cloud Agent service (Pilot). */
 export type SuperAgentRemoteState = {
   session?: SuperAgentPilotSession;
+  /** The turn input Pilot may still be running; cleared once the turn has a known outcome. */
+  activeInput?: SuperAgentPilotInput;
 };
 
 export type SuperAgentChat = {
