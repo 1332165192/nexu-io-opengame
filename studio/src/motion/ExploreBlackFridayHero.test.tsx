@@ -102,6 +102,7 @@ it('shows the Black Friday hero and spotlight cards during the campaign window a
   const gptImageCard = container.querySelector<HTMLButtonElement>('[data-scene="gpt-image-2-6"]')!;
   expect(seedanceCard).not.toBeNull();
   expect(gptImageCard).not.toBeNull();
+  expect(gptImageCard.textContent).toContain('GPT Image 2.6');
 
   act(() => seedanceCard.click());
   act(() => gptImageCard.click());

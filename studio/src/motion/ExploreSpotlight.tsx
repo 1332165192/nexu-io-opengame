@@ -6,6 +6,8 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { mediaEditorDestination, motionStudio, type StudioDestination, type StudioScene } from './creativeStudios';
 import { studioExamples } from './sceneShowcase';
 import { gemini4Spotlight as geminiHub } from './gemini4Spotlight';
+import { gptImageStory, seedanceStory } from './exploreModelStories';
+import { findModelHub } from './modelHubs';
 import { motionSkills, motionStudioCover } from './skillCatalog';
 import { useSkillPreview } from './useSkillPreview';
 import { destinationTarget, reportCreativeClick } from './exploreTracking';
@@ -23,6 +25,8 @@ export const featuredSceneIds: readonly StudioScene['id'][] = ['text-to-video', 
 const spotlightScenes = [mediaEditorDestination('text-to-image')];
 const slideDuration = 6000;
 const blackFridayPoster = motionSkills.find(skill => skill.id === 'openmotion-sale-carousel')?.cover?.poster ?? '';
+const seedanceHub = findModelHub('seedance-2-5')!;
+const gptImageHub = findModelHub('gpt-image-2-6')!;
 interface FeaturedSlide {
   id: string; title: string; subtitle: string; hint: string; icon: string; poster: string; clip?: string; credit?: string;
   scene?: { target: StudioDestination; prompt: string };
@@ -53,6 +57,12 @@ const slides: FeaturedSlide[] = [{
 }, {
   id: 'hub-' + geminiHub.id, title: geminiHub.latestModel, subtitle: geminiHub.eyebrow, icon: 'sparkling-line', poster: geminiHub.poster, hub: geminiHub.id,
   hint: geminiHub.summary, scenario: 'gemini-4-neon',
+}, {
+  id: seedanceHub.id, title: seedanceHub.latestModel, subtitle: 'Video', icon: 'film-line',
+  poster: seedanceHub.poster, hub: seedanceHub.id, hint: seedanceStory.description,
+}, {
+  id: gptImageHub.id, title: gptImageHub.latestModel, subtitle: 'Image', icon: 'image-line',
+  poster: gptImageHub.poster, hub: gptImageHub.id, hint: gptImageStory.description,
 }, ...spotlightScenes.map(target => {
   const { scene } = target;
   const { id } = scene;

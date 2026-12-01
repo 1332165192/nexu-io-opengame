@@ -240,7 +240,7 @@ export function CreativeNavigation({ specialty, onChooseStudio, destination, sou
   const hidden = indices.slice(visibleCount);
   return <nav ref={rail} className="om-creative-navigation" aria-label={t('Creative studio')}>
     <div className="om-creative-strip" ref={strip}>
-      {indices.map(index => <div key={index} data-nav-slot=""
+      {indices.map(index => <div key={index} data-nav-slot={headerEntries[index]}
         data-stowed={index >= visibleCount || undefined} inert={index >= visibleCount}>{item(index)}</div>)}
       <div ref={more} data-stowed={!hasMore || undefined} inert={!hasMore}>
         <Popover container={popupHost} modal={false} align="end" openOnHover hoverDelay={headerHoverDelay} open={moreOpen && hasMore}

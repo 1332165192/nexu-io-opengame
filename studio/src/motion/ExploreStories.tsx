@@ -1,7 +1,6 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { HorizontalRail } from './HorizontalRail';
-import { findTechniqueStudio, type CreativeStudio } from '../../../shared/studio-catalog';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -10,7 +9,7 @@ import { ModelStoryGallery, StoryCard } from './ModelStoryGallery';
 import { ProviderAvatar } from './settingsPrimitives';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import type { useMediaCatalog } from './useMediaCatalog';
-import { floatingCity, seedanceStory, gptImageStory, storyModels, type ModelStory } from './exploreModelStories';
+import { floatingCity, storyModels, type ModelStory } from './exploreModelStories';
 import { animeOpeningScenario, mcpCapabilities } from './mcpCapabilities';
 import { supportsScene, type StudioDestination } from './creativeStudios';
 import { archivedSkillPoster } from './skillCatalog';
@@ -18,39 +17,13 @@ import { bundledGames, communityGames, coverUrl, gameApi, genreCovers, genreLabe
 import { buildGameLeaderboards, LEADERBOARD_IP_EXCLUDED } from './game/gameLeaderboardData';
 import { localizedGameTitle } from './game/gameSuperAgent';
 
-const sale = archivedSkillPoster('sale-countdown');
-const shorts = archivedSkillPoster('multi-clips-to-reels');
-const paintedFilm = archivedSkillPoster('footage-to-handpainted');
-const printCover = archivedSkillPoster('color-pop-poster');
-const blueprint = archivedSkillPoster('chalk-blueprint');
 const launch = archivedSkillPoster('premium-halo');
 
 type StoryActions = {
   onNavigate: (target: StudioDestination, prompt: string) => void;
   onModel: (id: string) => void;
   onClaude: (example?: string) => void;
-  onChooseStudio: (studio: CreativeStudio) => void;
-  onOpenBlackFriday: (button: HTMLButtonElement) => void;
 };
-
-export const ExploreHighlights = memo(function ExploreHighlights({ onChooseStudio, onOpenBlackFriday }: Pick<StoryActions, 'onChooseStudio' | 'onOpenBlackFriday'>) {
-  const { t } = useI18n();
-  const jump = (id: string) => {
-    const heading = document.getElementById('explore-' + id);
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView({ block: 'start' });
-  };
-  return <section aria-labelledby="explore-highlights">
-    <header className="om-discovery-heading"><h2 id="explore-highlights">{t('Explore highlights')}</h2></header>
-    <HorizontalRail label="Explore highlights" className="om-highlights" viewportClassName="om-stories-rail">
-      <StoryCard title={seedanceStory.title} poster={paintedFilm} label={t('Cinema Studio') + ' · ' + t('Video')} description={seedanceStory.description} onClick={() => jump('seedance')} />
-      <StoryCard title="Black Friday collection" poster={sale} label={t('Template library')} description="Browse Black Friday video references and Skills for your sale." onClick={event => onOpenBlackFriday(event.currentTarget)} />
-      <StoryCard title="Claude Fable 5.2" poster={blueprint} label="Claude Code · OpenMotion MCP" description="From a keyframe to an anime opening" onClick={() => jump('claude')} />
-      <StoryCard title={gptImageStory.title} poster={printCover} label={t('Design Studio') + ' · ' + t('Image')} description={gptImageStory.description} onClick={() => jump('gpt-image')} />
-      <StoryCard title="Shorts Studio" poster={shorts} label={t('Short-form video')} description="Cut a recording into vertical shorts or assemble several clips into one reel." onClick={() => onChooseStudio(findTechniqueStudio('shorts')!)} />
-    </HorizontalRail>
-  </section>;
-});
 
 export const ModelCollection = memo(function ModelCollection({ story, gateway, onNavigate, onModel }: {
   story: ModelStory; gateway: ReturnType<typeof useMediaCatalog>;

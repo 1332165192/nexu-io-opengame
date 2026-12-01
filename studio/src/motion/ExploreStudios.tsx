@@ -19,10 +19,11 @@ import { GITHUB_REPOSITORY } from './githubRepository';
 import { clickOption, trackStudioClick } from './editorTracking';
 import { creativeStudios, mediaEditorDestination, mediaLabels, motionStudio, scenesForStudio, studioScenes, type StudioDestination, type StudioScene } from './creativeStudios';
 import { sceneExamples, type SceneExample } from './sceneShowcase';
-import { editingPresets, motionSkills, skillCategories, type SkillCategory, type MotionSkill } from './skillCatalog';
+import { editingPresets, motionSkills, motionStudioCover, skillCategories, type SkillCategory, type MotionSkill } from './skillCatalog';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import { ExploreActionLabel, ExploreTemplateCard, TemplatePromptAction, useExploreTemplates, useExploreTemplateShelf, type ExploreTemplateFilter } from './ExploreTemplates';
-import { ClaudeStories, ExploreGameTemplates, ExploreHighlights, ModelCollection } from './ExploreStories';
+import { ClaudeStories, ExploreGameTemplates, ModelCollection } from './ExploreStories';
+import { StoryCard } from './ModelStoryGallery';
 import { gptImageStory, seedanceStory } from './exploreModelStories';
 import { ExploreSpotlight, featuredSceneIds } from './ExploreSpotlight';
 import { ExploreBlackFridayHero } from './ExploreBlackFridayHero';
@@ -40,6 +41,7 @@ import { ExploreDesignSection } from '../design/scenes/ExploreDesignSection';
 import type { DesignTabId } from '../design/scenes/DesignSceneTabs';
 import { scenarioDefinitions, type ScenarioId } from '../../../shared/scenarios';
 import { ScenarioHighlights } from './ScenarioHighlights';
+import lanternfallPoster from './game/community/lanternfall.jpg';
 import './sceneDiscovery.css';
 
 type ExploreArea = Parameters<typeof reportCreativeClick>[1];
@@ -63,6 +65,11 @@ const mediaCollections = {
   video: { title: 'Cinematic shots', description: 'Create a video shot from text or bring a still frame to life.' },
   audio: { title: 'Music and voiceover', description: 'Set a mood with music or turn a script into voiceover.' },
 } as const;
+const featuredStudios = [
+  { studio: findTechniqueStudio('game')!, poster: lanternfallPoster, description: 'Build, play, and share web games with your Agent' },
+  { studio: motionStudio, poster: motionStudioCover?.poster ?? '', description: 'Animate type and shapes, then edit their timing on the timeline.' },
+  { studio: findMediaStudio('cinema')!, poster: sceneExamples['video-camera-control'][0].poster, description: mediaCollections.video.description },
+];
 
 const templatePreviewLimit = 8;
 const skillFilters = [['all', 'All'], ...skillCategories.map(category => [category, category] as const)] as const;
@@ -443,7 +450,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
     return <SceneFeedCard key={scene.id} section="feed" target={mediaEditorDestination(scene)} example={sceneExamples[scene.id][0]}
       onNavigate={onNavigate} community={communityId} />;
   });
-  const skillCards = showMotion ? (community ? skills : skills.slice(0, 3)).map(skill => <SkillFeedCard key={skill.id} section="feed" skill={skill}
+  const skillCards = community && showMotion ? skills.map(skill => <SkillFeedCard key={skill.id} section="feed" skill={skill}
     onSkill={onSkill} community={communityId} />) : [];
   const templateCard = (item: GalleryTemplate) => <ExploreTemplateCard key={item.id} item={item}
     onOpen={handleCommunityTemplateOpen} onTry={handleCommunityTemplateTry} />;
@@ -476,7 +483,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
       }
     : undefined, [onBuildGameInSuperAgent]);
   const studioSection = (studio: CreativeStudio) => <StudioCollection key={studio.id} active={active} studio={studio} medium={medium}
-    onSelectDesignScene={props.onSelectDesignScene} onOpenDesignProject={props.onOpenDesignProject}
+    onSelectDesignScene={home ? undefined : props.onSelectDesignScene} onOpenDesignProject={home ? undefined : props.onOpenDesignProject}
     onNavigate={onNavigate} onChooseStudio={onChooseStudio} onSkill={onSkill} />;
   const initialLoading = templates.loading && !firstTemplatePage;
   const feedLoading = templates.loading && (medium || firstTemplatePage);
@@ -501,12 +508,22 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
       {props.onStartScenario && props.onOpenScenarioHub && (
         <ScenarioHighlights onStartScenario={props.onStartScenario} onOpenHub={props.onOpenScenarioHub} />
       )}
-      <ExploreHighlights onChooseStudio={onChooseStudio} onOpenBlackFriday={props.onOpenBlackFriday} />
       <ClaudeStories onClaude={example => props.onMcp('claude', example)} />
     </>}
     {showModelStories && medium !== 'image' && <ModelCollection story={seedanceStory} gateway={gateway} onNavigate={onNavigate} onModel={props.onModel} />}
     {home && studioSection(findMediaStudio('design')!)}
     {showModelStories && medium !== 'video' && <ModelCollection story={gptImageStory} gateway={gateway} onNavigate={onNavigate} onModel={props.onModel} />}
+    {home && <section aria-labelledby="explore-featured-studios">
+      <header className="om-discovery-heading"><h2 id="explore-featured-studios">{t('Featured studios')}</h2></header>
+      <HorizontalRail label="Featured studios" viewportClassName="om-studio-collection-cards">
+        {featuredStudios.map(({ studio, poster, description }) => (
+          <StoryCard key={studio.id} title={studio.title} poster={poster} description={description} onClick={() => {
+            track('explore_collection', 'open_studio', { studio: studio.id, collection: 'featured_studios' });
+            onChooseStudio(studio);
+          }} />
+        ))}
+      </HorizontalRail>
+    </section>}
     <section className="om-explore-feed" aria-labelledby="om-feed-heading">
       <header className="om-discovery-heading">
         <div><h2 id="om-feed-heading">{t(community?.id === '3d-motion' ? '3D techniques' : 'Communities')}</h2>
@@ -568,7 +585,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
           onSkill={onSkill} />)}</div>
       </ExploreShelf>
     </>}
-    {!community && discoveryStudios.filter(studio => !home || studio.id !== 'design').map(studioSection)}
+    {!community && !home && discoveryStudios.map(studioSection)}
   </>;
 }
 

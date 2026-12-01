@@ -203,7 +203,7 @@
     overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: var(--motion-space-4);
     padding: var(--motion-space-4); margin-inline: calc(-1 * var(--motion-space-4));
   }
-  .om-studio-collection-cards > button { scroll-snap-align: start; }
+  .om-studio-collection-cards > :is(button, .om-story-item) { scroll-snap-align: start; }
   .om-studio-collection-cards:has(> :only-child) { grid-auto-columns: 100%; }
   .om-explore-features[data-split="true"] { grid-template-columns: minmax(0, 1fr); gap: var(--motion-space-8); }
   .om-discovery-hero { min-height: 245px; }
@@ -482,18 +482,23 @@
 .om-story-rank {
   position: absolute;
   z-index: 1;
-  inset-block-start: var(--motion-space-8);
-  inset-inline-start: var(--motion-space-8);
-  padding: var(--motion-space-4) var(--motion-space-8);
-  border-radius: var(--motion-radius-sm);
-  background: var(--motion-media-action-bg);
-  color: var(--motion-overlay-ink);
+  inset-block-start: 0;
+  inset-inline-end: var(--motion-space-12);
+  display: grid;
+  place-items: center;
+  min-inline-size: var(--motion-space-32);
+  padding: var(--motion-space-6) var(--motion-space-8) var(--motion-space-10);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 85%, 0 100%);
+  background: var(--motion-neutral-n0);
+  color: var(--motion-neutral-n11);
   font-size: var(--motion-text-xs);
   font-weight: var(--motion-weight-bold);
   font-variant-numeric: tabular-nums;
   line-height: var(--motion-leading-tight);
 }
-.om-story-rank[data-first] { background: var(--motion-warning-soft); color: var(--motion-warning); }
+.om-story-rank[data-rank="1"] { background: var(--motion-game-hero-coin); }
+.om-story-rank-label { display: grid; justify-items: center; gap: var(--motion-space-2); line-height: 1; }
+.om-story-rank-label > span { font-size: var(--motion-text-heading); }
 .om-story-item { min-width: 0; contain: layout style; }
 .om-story-credit { display: block; padding-inline: var(--motion-space-4); margin-top: var(--motion-space-4); color: var(--motion-muted); font-size: var(--motion-text-xs); }
 .om-story-credit .om-text-link { color: var(--motion-attribution-link); font-size: inherit; font-weight: var(--motion-weight-regular); }

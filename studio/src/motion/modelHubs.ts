@@ -101,9 +101,9 @@ export const modelHubs: ModelHub[] = [
   },
   {
     id: 'gpt-image-2-6',
-    title: 'GPT Image 2.0',
-    modelName: 'GPT Image 2.0',
-    latestModel: 'GPT Image 2.0',
+    title: 'GPT Image 2.6',
+    modelName: 'GPT Image 2.6',
+    latestModel: 'GPT Image 2.6',
     vendor: 'OpenAI',
     eyebrow: 'Black Friday Unlimited',
 
@@ -116,7 +116,7 @@ export const modelHubs: ModelHub[] = [
     primaryDestination: designTextToImage,
     primaryCta: 'Create Image',
 
-    promoModels: ['GPT Image 2.0', 'Nano Banana 2', 'Seedream 5.0', 'Seedream 5.5'],
+    promoModels: ['GPT Image 2.6', 'Nano Banana 2', 'Seedream 5.0', 'Seedream 5.5'],
     promoBadge: '7 Days Unlimited',
 
     casesHeading: 'Featured Image Recipes',
