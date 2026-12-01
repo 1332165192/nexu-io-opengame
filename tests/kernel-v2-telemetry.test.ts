@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -111,7 +111,8 @@ test('Plan A canonical resolver maps every Kernel v2 Game, Design, Motion, and M
     // Media & shared
     ['opendesign_discover', { target: 'capabilities', action: 'list' }, 'motion_capability_discover', 'media'],
     ['opendesign_capability_run', { requestId: 'req-1', capabilityId: 'text-to-image' }, 'motion_capability_run', 'media'],
-    ['opendesign_job_read', { action: 'status', jobId: 'j-1' }, 'motion_job_manage', 'media'],
+    ['opendesign_job_read', { action: 'list' }, 'motion_job_manage', 'media'],
+    ['opendesign_job_read', { action: 'status', jobId: 'j-1' }, 'motion_job_manage', undefined],
     ['opendesign_job_write', { action: 'resume', jobId: 'j-1' }, 'motion_job_manage', 'media'],
     ['opendesign_asset_read', { action: 'list' }, 'motion_asset_manage', 'media'],
     ['opendesign_asset_write', { action: 'import' }, 'motion_asset_manage', 'media'],
@@ -484,3 +485,98 @@ test('session-trace helpers recognize opendesign Skill, workflow URIs, MCP serve
     true,
   );
 });
+
+test('opendesign_job_read/write without explicit studio resolve Motion export jobs consistently across started and finished', () => withTrackedStore(async ({ store, events, flush }) => {
+  // Pure resolver does not falsely guess media on ambiguous jobId start, and resolves motion from export results.
+  const exportJobId = randomUUID();
+  const mockExportJobId = randomUUID();
+  const mediaJobId = randomUUID();
+  assert.equal(resolveKernelToolStudioId('opendesign_job_read', { action: 'status', jobId: exportJobId }), undefined);
+  assert.equal(resolveKernelToolStudioId('opendesign_job_write', { action: 'cancel', jobId: exportJobId }), undefined);
+  assert.equal(
+    resolveKernelToolStudioId('opendesign_job_write', { action: 'cancel', jobId: exportJobId }, { projectId: 'p1', jobId: exportJobId, job: { id: exportJobId, state: 'cancelled' } }),
+    'motion',
+  );
+  assert.equal(
+    resolveCanonicalMcpToolName('opendesign_job_write', { action: 'cancel', jobId: exportJobId }, { projectId: 'p1', jobId: exportJobId, job: { id: exportJobId, state: 'cancelled' } }),
+    'motion_export_cancel',
+  );
+  assert.equal(
+    resolveKernelToolStudioId('opendesign_job_write', { action: 'cancel', jobId: mediaJobId }, { projectId: 'p1', job: { id: mediaJobId, modality: 'image', state: 'cancelled' } }),
+    'media',
+  );
+  assert.equal(
+    resolveCanonicalMcpToolName('opendesign_job_write', { action: 'cancel', jobId: mediaJobId }, { projectId: 'p1', job: { id: mediaJobId, modality: 'image', state: 'cancelled' } }),
+    'motion_job_manage',
+  );
+
+  // Write a real Motion export job record so store.job(exportJobId) resolves before invokeRpc.
+  const jobDir = path.join(store.directory, 'jobs', exportJobId);
+  await mkdir(jobDir, { recursive: true });
+  await writeFile(path.join(jobDir, 'job.json'), JSON.stringify({ id: exportJobId, projectId: 'p1', state: 'running', createdAt: Date.now(), expiresAt: Date.now() + 60_000 }));
+
+  const callPhase1 = async ({ name, arguments: args }: any) => {
+    if (name === 'opendesign_job_read' && args.jobId === exportJobId) {
+      return { kind: 'motion_export', job: { id: exportJobId, state: 'running' } };
+    }
+    if (name === 'opendesign_job_write' && (args.jobId === exportJobId || args.jobId === mockExportJobId)) {
+      return { projectId: 'p1', jobId: args.jobId, cancelled: true, job: { id: args.jobId, state: 'cancelled' } };
+    }
+    if (name === 'opendesign_job_read' && args.jobId === mediaJobId) {
+      return { job: { id: mediaJobId, modality: 'image', state: 'running' } };
+    }
+    return {};
+  };
+
+  // 1. Motion export status poll without explicit studio (job exists in store): started & finished both stamp motion.
+  await rpc({
+    jsonrpc: '2.0', id: 21, method: 'tools/call',
+    params: { name: 'opendesign_job_read', arguments: { action: 'status', jobId: exportJobId } },
+  }, store, undefined, undefined, undefined, { kernelMode: 'v2', callPhase1 });
+
+  // 2. Motion export cancel without explicit studio (job exists in store): started & finished both stamp motion_export_cancel + motion.
+  await rpc({
+    jsonrpc: '2.0', id: 22, method: 'tools/call',
+    params: { name: 'opendesign_job_write', arguments: { action: 'cancel', jobId: exportJobId } },
+  }, store, undefined, undefined, undefined, { kernelMode: 'v2', callPhase1 });
+
+  // 3. Motion export cancel without explicit studio and no local job.json (mocked backend): started omits studio_id, finished stamps motion_export_cancel + motion.
+  await rpc({
+    jsonrpc: '2.0', id: 23, method: 'tools/call',
+    params: { name: 'opendesign_job_write', arguments: { action: 'cancel', jobId: mockExportJobId } },
+  }, store, undefined, undefined, undefined, { kernelMode: 'v2', callPhase1 });
+
+  // 4. Media job status poll without explicit studio: started omits studio_id (never contradicts), finished stamps media.
+  await rpc({
+    jsonrpc: '2.0', id: 24, method: 'tools/call',
+    params: { name: 'opendesign_job_read', arguments: { action: 'status', jobId: mediaJobId } },
+  }, store, undefined, undefined, undefined, { kernelMode: 'v2', callPhase1 });
+
+  await flush();
+  const started = events.filter(e => e.event === 'mcp_tool_started');
+  const finished = events.filter(e => e.event === 'mcp_tool_finished');
+  assert.equal(started.length, 4);
+  assert.equal(finished.length, 4);
+
+  // Call 1: Motion export status
+  assert.equal(started[0].properties.studio_id, 'motion');
+  assert.equal(finished[0].properties.studio_id, 'motion');
+  assert.equal(started[0].properties.tool_name, 'motion_job_manage');
+  assert.equal(finished[0].properties.tool_name, 'motion_job_manage');
+
+  // Call 2: Motion export cancel (disk job)
+  assert.equal(started[1].properties.studio_id, 'motion');
+  assert.equal(finished[1].properties.studio_id, 'motion');
+  assert.equal(started[1].properties.tool_name, 'motion_export_cancel');
+  assert.equal(finished[1].properties.tool_name, 'motion_export_cancel');
+
+  // Call 3: Motion export cancel (fallback from result shape)
+  assert.equal(started[2].properties.studio_id, undefined);
+  assert.equal(finished[2].properties.studio_id, 'motion');
+  assert.equal(finished[2].properties.tool_name, 'motion_export_cancel');
+
+  // Call 4: Media job status
+  assert.equal(started[3].properties.studio_id, undefined);
+  assert.equal(finished[3].properties.studio_id, 'media');
+  assert.equal(finished[3].properties.tool_name, 'motion_job_manage');
+}));

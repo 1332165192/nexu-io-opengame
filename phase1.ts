@@ -114,8 +114,8 @@ export class Phase1Service {
     } catch (error) {
       let isMotionExportCancel = false;
       if (name === 'opendesign_job_write' && args?.action === 'cancel' && args?.studio !== 'motion' && typeof args?.jobId === 'string') {
-        const maybeExport = await this.store.status(args.jobId).catch(() => null);
-        isMotionExportCancel = Boolean(maybeExport?.exportJob);
+        const maybeExport = await this.store.job(args.jobId).catch(() => null);
+        isMotionExportCancel = Boolean(maybeExport);
       }
       const mapped = mapKernelPhase1Tracking(name, args, undefined, { isMotionExportCancel });
       if (mapped) {

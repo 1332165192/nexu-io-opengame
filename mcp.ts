@@ -163,13 +163,21 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
   if (definition) {
     try { validateInput(definition.inputSchema, args ?? {}); accepted = true; } catch { /* The invocation reports the validation failure. */ }
   }
-  const canonicalToolName = (isV2Tool ? resolveCanonicalMcpToolName(rawName, args) : name) as typeof mcpToolNames[number];
+  let trackingArgs = args;
+  if (isV2Tool && accepted && args && typeof args === 'object' && !Array.isArray(args)
+    && !args.studio && typeof args.jobId === 'string' && args.jobId.length > 0
+    && ((rawName === 'opendesign_job_read' && args.action === 'status')
+      || (rawName === 'opendesign_job_write' && args.action === 'cancel'))) {
+    const maybeExport = await store.job(args.jobId).catch(() => null);
+    if (maybeExport) trackingArgs = { ...args, studio: 'motion' };
+  }
+  const canonicalToolName = (isV2Tool ? resolveCanonicalMcpToolName(rawName, trackingArgs) : name) as typeof mcpToolNames[number];
   const rawToolForTracking = mcpRawToolNames.includes(rawName)
     ? rawName
     : mcpRawToolNames.includes(publicName)
       ? publicName
       : undefined;
-  const initialStudioId = resolveKernelToolStudioId(publicName, args);
+  const initialStudioId = resolveKernelToolStudioId(publicName, trackingArgs);
   const fields = {
     tool_name: canonicalToolName,
     ...(rawToolForTracking ? { raw_tool_name: rawToolForTracking } : {}),
@@ -210,11 +218,13 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
     value.structuredContent = visible;
     value.content = [{ type: 'text', text: JSON.stringify(visible) }];
   }
-  const finishedStudioId = resolveKernelToolStudioId(publicName, args, content) ?? initialStudioId;
+  const finishedCanonicalToolName = (isV2Tool ? resolveCanonicalMcpToolName(rawName, trackingArgs, content) : canonicalToolName) as typeof mcpToolNames[number];
+  const finishedStudioId = resolveKernelToolStudioId(publicName, trackingArgs, content) ?? initialStudioId;
   tracking.track('mcp_tool_finished', {
     ...fields,
+    tool_name: finishedCanonicalToolName,
     ...(finishedStudioId ? { studio_id: finishedStudioId } : {}),
-    ...toolFinishedFields(publicName, canonicalToolName, args, content, {
+    ...toolFinishedFields(publicName, finishedCanonicalToolName, args, content, {
       action: fields.action,
       isError: Boolean(value?.isError || rpcError),
       hasValue: Boolean(value),

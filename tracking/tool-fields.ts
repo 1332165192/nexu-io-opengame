@@ -324,6 +324,17 @@ function normalizeKernelStudio(raw: unknown): KernelStudioId | undefined {
  * Resolve the bounded Studio dimension (`game | design | motion | media`) for both
  * OpenDesign Kernel v2 tools and legacy v1 tools.
  */
+function isMotionExportJobResult(tool: string, args: Record<string, unknown>, value: Record<string, unknown>): boolean {
+  if (value.kind === 'motion_export') return true;
+  if (tool === 'opendesign_job_write' && args.action === 'cancel') {
+    const job = value.job && typeof value.job === 'object' && !Array.isArray(value.job)
+      ? value.job as Record<string, unknown>
+      : undefined;
+    if (typeof value.projectId === 'string' && !(job && 'modality' in job)) return true;
+  }
+  return false;
+}
+
 export function resolveKernelToolStudioId(tool: string, input: unknown, result?: unknown): KernelStudioId | undefined {
   const args = input && typeof input === 'object' && !Array.isArray(input)
     ? input as Record<string, unknown>
@@ -361,7 +372,11 @@ export function resolveKernelToolStudioId(tool: string, input: unknown, result?:
     return 'media';
   }
   if (tool === 'opendesign_job_read' || tool === 'opendesign_job_write') {
-    if (value.kind === 'motion_export') return 'motion';
+    if (isMotionExportJobResult(tool, args, value)) return 'motion';
+    const ambiguousJobLookup = typeof args.jobId === 'string' && args.jobId.length > 0
+      && ((tool === 'opendesign_job_read' && args.action === 'status')
+        || (tool === 'opendesign_job_write' && args.action === 'cancel'));
+    if (ambiguousJobLookup && (result === undefined || 'error' in value)) return undefined;
     return 'media';
   }
   if (tool === 'opendesign_publish') {
@@ -389,10 +404,13 @@ export function resolveKernelToolStudioId(tool: string, input: unknown, result?:
  * Falls back to the raw `opendesign_*` tool name whenever no unambiguous atomic mapping exists
  * (e.g., validation failures before `studio` is supplied, `opendesign_automation`, or `cloud_web`).
  */
-export function resolveCanonicalMcpToolName(rawTool: string, input: unknown): string {
+export function resolveCanonicalMcpToolName(rawTool: string, input: unknown, result?: unknown): string {
   if (!rawTool.startsWith('opendesign_')) return rawTool;
   const args = input && typeof input === 'object' && !Array.isArray(input)
     ? input as Record<string, unknown>
+    : {};
+  const value = result && typeof result === 'object' && !Array.isArray(result)
+    ? result as Record<string, unknown>
     : {};
   const studio = normalizeKernelStudio(args.studio);
   const action = typeof args.action === 'string' ? args.action : undefined;
@@ -411,7 +429,9 @@ export function resolveCanonicalMcpToolName(rawTool: string, input: unknown): st
     case 'opendesign_job_read':
       return 'motion_job_manage';
     case 'opendesign_job_write':
-      return studio === 'motion' && action === 'cancel' ? 'motion_export_cancel' : 'motion_job_manage';
+      return action === 'cancel' && (studio === 'motion' || isMotionExportJobResult(rawTool, args, value))
+        ? 'motion_export_cancel'
+        : 'motion_job_manage';
     case 'opendesign_show_video':
       return 'motion_show_video';
     case 'opendesign_show_templates':
