@@ -354,5 +354,7 @@ export function publishAccountAttribution(
       : rawState === 'authorizing' ? 'authorizing'
         : rawState === 'reauth-required' ? 'reauth_required'
           : 'unknown';
-  return account_state === 'unknown' ? { account_state } : { account_state, is_guest: account_state !== 'signed_in' };
+  return account_state === 'unknown'
+    ? { account_state }
+    : { account_state, is_guest: account_state === 'signed_out' || account_state === 'reauth_required' };
 }

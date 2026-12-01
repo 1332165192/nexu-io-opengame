@@ -130,6 +130,19 @@ it('still returns the created project URL when openmotion_open_preview fails, an
   expect(classifyGuideOpenError(createError)).toBe('create_failed');
   expect(classifyGuideOpenError(new Error('GUIDE_NOT_EDITABLE'))).toBe('not_editable');
   expect(classifyGuideOpenError(new Error('INVALID_PREVIEW_URL'))).toBe('invalid_preview');
+
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    const { name } = JSON.parse(init.body as string);
+    if (name === 'openmotion_get_template') return new Response(JSON.stringify({ title: 'Stripe', hasHtmlProject: true }));
+    return new Response(JSON.stringify({ projectId: '11111111-1111-4111-8111-111111111111', previewUrl: '   ' }));
+  }));
+  let previewError: unknown;
+  try {
+    await handleGuideAction(stripe, 'open', draft, 'en');
+  } catch (error) {
+    previewError = error;
+  }
+  expect(classifyGuideOpenError(previewError)).toBe('invalid_preview');
   expect(validProperties(studioEvents, 'template_guide_interaction', {
     page_name: 'studio',
     template_id: stripe,

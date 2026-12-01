@@ -1017,7 +1017,7 @@ it('shows the share-invitation strip when stats are missing and surfaces manual 
 it('normalizes web_publish_result account attribution consistently and falls back to status state in lazy popovers', async () => {
   expect(publishAccountAttribution('signed-in')).toEqual({ account_state: 'signed_in', is_guest: false });
   expect(publishAccountAttribution('signed-out')).toEqual({ account_state: 'signed_out', is_guest: true });
-  expect(publishAccountAttribution('authorizing')).toEqual({ account_state: 'authorizing', is_guest: true });
+  expect(publishAccountAttribution('authorizing')).toEqual({ account_state: 'authorizing', is_guest: false });
   expect(publishAccountAttribution('reauth-required')).toEqual({ account_state: 'reauth_required', is_guest: true });
   expect(publishAccountAttribution('unavailable')).toEqual({ account_state: 'unknown' });
   expect(publishAccountAttribution(undefined)).toEqual({ account_state: 'unknown' });

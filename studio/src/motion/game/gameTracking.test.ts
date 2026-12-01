@@ -64,7 +64,7 @@ it('admits every cloud-share result shape', () => {
     { publish_target: 'game', action: 'publish', outcome: 'success', copied: true, publish_attempt_id: crypto.randomUUID(), account_state: 'signed_in', is_guest: false },
     { publish_target: 'game', action: 'publish', outcome: 'success', copied: true, publish_attempt_id: crypto.randomUUID(), account_state: 'signed_out', is_guest: true },
     { publish_target: 'design', action: 'resume', outcome: 'failure', error_kind: 'auth_required', publish_attempt_id: crypto.randomUUID(), account_state: 'reauth_required', is_guest: true },
-    { publish_target: 'html', action: 'sign_in', outcome: 'cancelled', publish_attempt_id: crypto.randomUUID(), account_state: 'authorizing', is_guest: true },
+    { publish_target: 'html', action: 'sign_in', outcome: 'cancelled', publish_attempt_id: crypto.randomUUID(), account_state: 'authorizing', is_guest: false },
     { publish_target: 'game', action: 'sign_in', outcome: 'success', publish_attempt_id: crypto.randomUUID(), account_state: 'unknown', hook_id: 'game_publish_signin', entry_id: entryId },
   ]) expect(validProperties(studioEvents, 'web_publish_result', properties)).toBe(true);
   expect(validProperties(studioEvents, 'web_publish_result', { publish_target: 'game', action: 'publish', outcome: 'success', publish_attempt_id: crypto.randomUUID(), url: 'https://example.com' })).toBe(false);

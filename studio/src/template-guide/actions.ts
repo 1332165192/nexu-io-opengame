@@ -78,7 +78,14 @@ export async function handleGuideAction(id: string, action: GuideAction, value: 
     if (error && typeof error === 'object') (error as { guideErrorCode?: GuideOpenErrorCode }).guideErrorCode = 'create_failed';
     throw error;
   }
-  const url = new URL(project.previewUrl, location.href);
+  const rawPreviewUrl = typeof project?.previewUrl === 'string' ? project.previewUrl.trim() : '';
+  if (!rawPreviewUrl) throw new Error('INVALID_PREVIEW_URL');
+  let url: URL;
+  try {
+    url = new URL(rawPreviewUrl, location.href);
+  } catch {
+    throw new Error('INVALID_PREVIEW_URL');
+  }
   if (url.origin !== location.origin) throw new Error('INVALID_PREVIEW_URL');
   try {
     await guideTool('openmotion_open_preview', { projectId: project.projectId });
