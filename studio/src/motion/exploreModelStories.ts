@@ -28,7 +28,7 @@ export const floatingCity: SceneExample = {
 // Match versioned family names in the installation catalogue, including dated Cloud IDs.
 export const seedanceStory: ModelStory = {
   id: 'seedance', modality: 'video', title: 'Seedance 2.5', family: /seedance[\s._/-]*v?2[.\s_-]5(?!\d|\.\d)/i,
-  description: 'Direct an anime opening, freeze a splash or move the light across a product.',
+  description: 'Create cinematic video.',
   cases: [
     { destination: mediaEditorDestination('text-to-video'), example: floatingCity },
     { destination: mediaEditorDestination('text-to-video'), example: sceneExamples['text-to-video'][0] },

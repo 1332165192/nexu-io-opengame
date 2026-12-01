@@ -824,8 +824,9 @@ it('shows community templates and media examples in Explore and opens Skills fro
   expect(sections[2].querySelector('#explore-workflows')?.textContent).toBe('Workflows');
   expect(sections[2].querySelector('header button')).toBeNull();
   expect(sections[2].querySelector('.om-explore-grid-action')?.textContent).toBe('View all');
-  expect(sections[3].getAttribute('aria-labelledby')).toBe('fable-spotlight-heading-explore');
-  expect(sections[4].getAttribute('aria-labelledby')).toBe('explore-claude');
+  expect(sections[3].getAttribute('aria-labelledby')).toBe('explore-claude');
+  expect(explore.querySelector('#fable-spotlight-heading-explore')).toBeNull();
+  expect(explore.querySelector('[aria-labelledby="explore-seedance"] header p')?.textContent).toBe('Create cinematic video.');
   expect(explore.querySelector('#explore-highlights')).toBeNull();
   const scenes = [...explore.querySelectorAll<HTMLElement>('.om-explore-feed .om-feed-group [data-scene]')];
   expect(scenes.map(card => card.dataset.scene)).toEqual(expect.arrayContaining(['image-edit', 'remove-background']));
@@ -1419,9 +1420,9 @@ it('recovers community templates and opens the library from the bottom of the Co
   expect(feed.textContent).toContain('Templates could not be loaded.');
   expect(feed.querySelector('.om-feed-group [data-scene="image-edit"]')).not.toBeNull();
   await click('Retry');
-  const sections = [...container.querySelector('.om-explore-sections')!.children].slice(0, 10);
+  const sections = [...container.querySelector('.om-explore-sections')!.children].slice(0, 9);
   expect(sections.map(section => section.getAttribute('aria-labelledby') ?? section.getAttribute('data-studio') ?? section.className))
-    .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'fable-spotlight-heading-explore', 'explore-claude', 'explore-seedance', 'image', 'explore-gpt-image', 'explore-featured-studios', 'om-feed-heading']);
+    .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-claude', 'explore-seedance', 'image', 'explore-gpt-image', 'explore-featured-studios', 'om-feed-heading']);
   const modelHeaders = container.querySelectorAll('.om-model-feature-copy');
   expect(Array.from(modelHeaders, header => Array.from(header.children, item => item.tagName)))
     .toEqual([['H2', 'BUTTON', 'P'], ['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON']]);
@@ -1434,10 +1435,10 @@ it('recovers community templates and opens the library from the bottom of the Co
     expect(card.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
     expect(card.querySelector(':scope > strong')).toBeNull();
   }
-  expect(sections[4].querySelector('.om-feed-card-description')).toBeNull();
-  expect([...sections[4].querySelectorAll('.om-story-cover-action')].map(action => action.textContent))
+  expect(sections[3].querySelector('.om-feed-card-description')).toBeNull();
+  expect([...sections[3].querySelectorAll('.om-story-cover-action')].map(action => action.textContent))
     .toEqual(['View prompt', 'View prompt', 'View prompt']);
-  expect([...sections[4].querySelectorAll('.om-story-card')].map(card =>
+  expect([...sections[3].querySelectorAll('.om-story-card')].map(card =>
     [...card.querySelectorAll('.om-story-cover-labels .om-feed-card-label')].map(tag => tag.textContent),
   )).toEqual([
     ['Claude Code', 'Motion Studio'],
