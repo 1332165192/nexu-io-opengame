@@ -194,7 +194,7 @@ export function withoutAutoPublish(options: ModeComposerOptions): ModeComposerOp
  * that need the player's own account.
  */
 export const GAME_AUTO_PUBLISH_DIRECTIVE = 'Auto-publish is ON (the user opted in under the composer; treat it as an explicit publish request). '
-  + 'After the game reaches status "ready" and openmotion_game_validate passes, publish it once with openmotion_assets_use(action="web_publish", targetKind="game") without asking again, then put the public play link first in the final reply. '
+  + 'After the game reaches status "ready" and openmotion_game_validate passes, publish it once with openmotion_assets_use(action="web_publish", webPublish={command:"publish", targetKind:"game", targetId:<the game id>}) without asking again, then put the public play link first in the final reply. '
   + 'If validation still fails after your fixes, do not publish; say the game was not published and why. '
   + 'If web_publish returns OPENDESIGN_SIGN_IN_REQUIRED / AUTH_REQUIRED, do not retry: tell the user the game is ready but not yet published and point them to the inline "Sign in & publish" card. '
   + 'On any other publish error, do not retry more than once; keep the game ready, say it was not published with the reason in plain words, and tell them they can publish later from the Share/Publish button on the game. '

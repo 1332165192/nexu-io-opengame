@@ -1243,7 +1243,7 @@ export function ConversationStream({
             )
           : undefined;
         const effectiveFollowUp = isRunning ? (overrideBehavior ?? followUpBehavior) : undefined;
-        const autoPublish = activeModeOptions.gameAutoPublish;
+        const autoPublish = activeModeOptions.gameAutoPublish && !chat?.messages.length;
         const copyHiddenInstructions = withAutoPublishDirective(hiddenInstructions, autoPublish);
         clearComposerAfterSubmit({ clearAttachments: true, resetMode: true });
         followRef.current = true;
@@ -1437,7 +1437,10 @@ export function ConversationStream({
       };
       // The default-on playable ad only shapes a brand-new game; edits keep the attached game's format.
       const startsNewGame = activeMode?.id === 'game' && !chat?.messages.length && !cappedAttachments.some(att => att.kind === 'game-project');
-      const promptModeOptions = startsNewGame ? activeModeOptions : withoutAutoPublish(withoutImplicitPlayableAd(activeModeOptions));
+      // Auto-publish was set on the visible home switch, so it holds for the first turn (even with a game
+      // attached) and never for later edits in the same chat.
+      const firstTurnOptions = chat?.messages.length ? withoutAutoPublish(activeModeOptions) : activeModeOptions;
+      const promptModeOptions = startsNewGame ? firstTurnOptions : withoutImplicitPlayableAd(firstTurnOptions);
       const prefix = activeMode
         ? formatModePromptPrefix(activeMode, promptModeOptions, mediaModelsRef.current, mediaExtra)
         : '';
