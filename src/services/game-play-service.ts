@@ -11,6 +11,10 @@ import {
   verifyGamePreviewToken,
   type GamePreviewTokenPayload,
 } from '../auth/game-preview-token.ts';
+import {
+  injectCocosChunkGuardHtml,
+  injectCocosStartupHtml,
+} from '../../shared/cocos-preview.ts';
 import { isListedGameTemplate } from '../../shared/game-contract.ts';
 import { HostedGameTemplates } from '../../shared/hosted-game-templates.ts';
 import { getPrismGameRelease } from '../../shared/prism-game-templates.ts';
@@ -34,6 +38,9 @@ import {
   type GameProjectReadPort,
   type GameShareSnapshotPort,
 } from './game-ports.ts';
+
+// Re-exported so existing consumers keep importing the chunk guard from this service.
+export { injectCocosChunkGuardHtml };
 
 const DEFAULT_TEMPLATES_ROOT = fileURLToPath(new URL('../../templates/games/', import.meta.url));
 const DEFAULT_HOSTED_TEMPLATE_CACHE_DIR = path.join(tmpdir(), 'openmotion-game-template-cache');
@@ -134,88 +141,6 @@ const GAME_MIME_TYPES: Readonly<Record<string, string>> = {
   '.frag': 'text/plain; charset=utf-8',
 };
 
-const COCOS_CHUNK_GUARD_SCRIPT = `<script data-om-cocos-chunk-guard="1">(() => {
-  const sys = typeof System !== 'undefined' ? System : null;
-  if (!sys || sys.__omChunkGuard) return;
-  sys.__omChunkGuard = true;
-  const proto = Object.getPrototypeOf(sys);
-  if (!proto || typeof proto.register !== 'function' || typeof proto.instantiate !== 'function') return;
-  const origRegister = proto.register;
-  const origInstantiate = proto.instantiate;
-  const waiters = new Map();
-  proto.register = function (name) {
-    const res = origRegister.apply(this, arguments);
-    if (typeof name === 'string' && name.indexOf('chunks://') === 0) {
-      const pending = waiters.get(name);
-      if (pending && pending.length) {
-        waiters.delete(name);
-        const reg = this.registerRegistry && this.registerRegistry[name];
-        if (this.registerRegistry && reg) this.registerRegistry[name] = null;
-        for (let i = 0; i < pending.length; i++) pending[i](reg);
-      }
-    }
-    return res;
-  };
-  proto.instantiate = function (url, parent) {
-    if (typeof url === 'string' && url.indexOf('chunks://') === 0 && (!this.registerRegistry || !this.registerRegistry[url])) {
-      const self = this;
-      return new Promise((resolve, reject) => {
-        let settled = false;
-        const done = reg => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          if (reg) resolve(reg);
-          else Promise.resolve().then(() => origInstantiate.call(self, url, parent)).then(resolve, reject);
-        };
-        const timer = setTimeout(() => {
-          const list = waiters.get(url);
-          if (list) {
-            const idx = list.indexOf(done);
-            if (idx >= 0) list.splice(idx, 1);
-            if (!list.length) waiters.delete(url);
-          }
-          done(null);
-        }, 8000);
-        const list = waiters.get(url) || [];
-        list.push(done);
-        waiters.set(url, list);
-      });
-    }
-    return origInstantiate.call(this, url, parent);
-  };
-})();</script>`;
-
-const COCOS_STARTUP_SCRIPT = `<script>(() => {
-  const report = state => parent.postMessage({type:'opengame:startup',state}, '*');
-  let errorTimer = null;
-  const startupError = () => {
-    if (errorTimer !== null) return;
-    errorTimer = setTimeout(() => report('failed'), 1500);
-  };
-  addEventListener('error', startupError);
-  addEventListener('unhandledrejection', startupError);
-  report('loading');
-  const waitForGameScene = setInterval(() => {
-    if (!window.cc?.director?.getScene?.()) return;
-    clearInterval(waitForGameScene);
-    if (errorTimer !== null) {
-      clearTimeout(errorTimer);
-      errorTimer = null;
-    }
-    removeEventListener('error', startupError);
-    removeEventListener('unhandledrejection', startupError);
-    requestAnimationFrame(() => requestAnimationFrame(() => report('ready')));
-  }, 100);
-  addEventListener('pagehide', () => {
-    clearInterval(waitForGameScene);
-    if (errorTimer !== null) {
-      clearTimeout(errorTimer);
-      errorTimer = null;
-    }
-  }, {once:true});
-})()</script>`;
-
 export function gameMimeForPath(filePath: string): string {
   const ext = path.posix.extname(filePath).toLowerCase();
   return GAME_MIME_TYPES[ext] ?? 'application/octet-stream';
@@ -271,15 +196,6 @@ export function normalizeGamePlayAssetPath(raw: string): string {
     });
   }
   return normalized;
-}
-
-export function injectCocosChunkGuardHtml(payload: Buffer): Buffer {
-  const html = payload.toString('utf8');
-  if (html.includes('data-om-cocos-chunk-guard')) return payload;
-  const match = /<script\b[^>]*\bsrc=["'][^"']*system\.bundle\.js["'][^>]*>\s*<\/script>/i.exec(html);
-  if (!match) return payload;
-  const insertAt = match.index + match[0].length;
-  return Buffer.from(html.slice(0, insertAt) + COCOS_CHUNK_GUARD_SCRIPT + html.slice(insertAt), 'utf8');
 }
 
 function sanitizeRevisionToken(raw: string | undefined | null): string {
@@ -917,10 +833,7 @@ export class GamePlayService {
     if (isEntry && file.mime.startsWith('text/html')) {
       const htmlText = payload.toString('utf8');
       if (studioEntry && htmlText.includes('id="GameCanvas"') && htmlText.includes('cocos-js')) {
-        payload = Buffer.from(
-          htmlText.replace(/<head\b[^>]*>/i, (head) => head + COCOS_STARTUP_SCRIPT),
-          'utf8',
-        );
+        payload = injectCocosStartupHtml(payload);
       }
       payload = injectCocosChunkGuardHtml(payload);
       const bridgeToken = input.query.omBridge ?? null;

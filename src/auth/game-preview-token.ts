@@ -1,5 +1,9 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { GamePlayKind } from '../services/game-ports.ts';
+import {
+  signSignedTokenEnvelope,
+  verifySignedTokenEnvelope,
+  type SignedTokenEnvelopeFormat,
+} from './signed-token-envelope.ts';
 
 export const GAME_PREVIEW_TOKEN_TYPE = 'om_game_preview' as const;
 export const GAME_PREVIEW_TOKEN_PREFIX = 'om_gpt_' as const;
@@ -7,9 +11,11 @@ export const GAME_PREVIEW_TOKEN_QUERY_PARAM = 'gpt' as const;
 export const GAME_PREVIEW_TOKEN_HEADER = 'x-opengame-preview-token' as const;
 export const DEFAULT_GAME_PREVIEW_TOKEN_TTL_SEC = 900;
 
-const GAME_PREVIEW_KEY_DOMAIN = 'opengame:game-preview-token:hmac-sha256:v1';
-const MAX_GAME_PREVIEW_TOKEN_LENGTH = 2048;
-const BASE64URL_SEGMENT_RE = /^[A-Za-z0-9_-]+$/;
+const GAME_PREVIEW_ENVELOPE: SignedTokenEnvelopeFormat = {
+  prefix: GAME_PREVIEW_TOKEN_PREFIX,
+  keyDomain: 'opengame:game-preview-token:hmac-sha256:v1',
+  maxLength: 2048,
+};
 const VALID_GAME_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/;
 const VALID_REVISION_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/;
 
@@ -47,28 +53,6 @@ export interface VerifyGamePreviewTokenOptions {
   readonly nowMs?: number;
 }
 
-function deriveGamePreviewHmacKey(secret: string): Buffer {
-  const trimmed = secret.trim();
-  if (!trimmed) {
-    throw new Error('Game preview token signing secret must not be empty');
-  }
-  return createHash('sha256').update(`${GAME_PREVIEW_KEY_DOMAIN}:${trimmed}`, 'utf8').digest();
-}
-
-function encodeBase64UrlJson(value: unknown): string {
-  return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
-}
-
-function decodeBase64UrlJson(segment: string): unknown | null {
-  if (!segment || !BASE64URL_SEGMENT_RE.test(segment)) return null;
-  try {
-    const raw = Buffer.from(segment, 'base64url').toString('utf8');
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Sign a short-lived HMAC-SHA256 game preview token bound strictly to `(gameId, kind, revision)`
  * and optional tenant/user claims for private drafts.
@@ -103,13 +87,10 @@ export function signGamePreviewToken(
     exp,
   };
 
-  const payloadB64 = encodeBase64UrlJson(payload);
-  const signingInput = `${GAME_PREVIEW_TOKEN_PREFIX}${payloadB64}`;
-  const key = deriveGamePreviewHmacKey(secret);
-  const signatureB64 = createHmac('sha256', key).update(signingInput, 'utf8').digest('base64url');
+  const token = signSignedTokenEnvelope(payload, secret, GAME_PREVIEW_ENVELOPE);
 
   return {
-    token: `${signingInput}.${signatureB64}`,
+    token,
     expiresAt: new Date(exp * 1000).toISOString(),
     exp,
   };
@@ -125,43 +106,8 @@ export function verifyGamePreviewToken(
   options: VerifyGamePreviewTokenOptions = {},
 ): GamePreviewTokenPayload | null {
   if (typeof token !== 'string') return null;
-  const trimmed = token.trim();
-  if (!trimmed || trimmed.length > MAX_GAME_PREVIEW_TOKEN_LENGTH) return null;
-  if (!trimmed.startsWith(GAME_PREVIEW_TOKEN_PREFIX)) return null;
-
-  const segments = trimmed.split('.');
-  if (segments.length !== 2) return null;
-  const [prefixedPayload, sigB64] = segments;
-  const payloadB64 = prefixedPayload.slice(GAME_PREVIEW_TOKEN_PREFIX.length);
-  if (
-    !payloadB64 ||
-    !sigB64 ||
-    !BASE64URL_SEGMENT_RE.test(payloadB64) ||
-    !BASE64URL_SEGMENT_RE.test(sigB64)
-  ) {
-    return null;
-  }
-
-  let key: Buffer;
-  try {
-    key = deriveGamePreviewHmacKey(secret);
-  } catch {
-    return null;
-  }
-
-  const expectedSig = createHmac('sha256', key).update(prefixedPayload, 'utf8').digest();
-  let actualSig: Buffer;
-  try {
-    actualSig = Buffer.from(sigB64, 'base64url');
-  } catch {
-    return null;
-  }
-  if (actualSig.length !== expectedSig.length || !timingSafeEqual(actualSig, expectedSig)) {
-    return null;
-  }
-
-  const rawPayload = decodeBase64UrlJson(payloadB64);
-  if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) return null;
+  const rawPayload = verifySignedTokenEnvelope(token, secret, GAME_PREVIEW_ENVELOPE);
+  if (!rawPayload) return null;
   const payload = rawPayload as Partial<GamePreviewTokenPayload>;
 
   if (payload.typ !== GAME_PREVIEW_TOKEN_TYPE) return null;

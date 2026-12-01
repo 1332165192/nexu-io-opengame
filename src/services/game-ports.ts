@@ -1,5 +1,9 @@
 import type { AuthContext } from '../contracts/auth.ts';
 import type { GameGenre, GameStyle } from '../../shared/game-contract.ts';
+import type {
+  HostedTemplateLoadPhase,
+  HostedTemplateLoadStatus,
+} from '../../shared/hosted-game-templates.ts';
 
 /**
  * Draft visibility policy for private game projects.
@@ -10,25 +14,12 @@ export type GameDraftVisibilityPolicy = 'owner-only' | 'workspace-member';
 
 export type GamePlayKind = 'template' | 'project' | 'share';
 
-export type GameLoadPhase =
-  | 'idle'
-  | 'cached'
-  | 'downloading'
-  | 'verifying'
-  | 'extracting'
-  | 'ready'
-  | 'failed';
-
-export interface GameLoadStatusSnapshot {
-  readonly id: string;
-  readonly phase: GameLoadPhase;
-  readonly downloadedBytes: number;
-  readonly totalBytes: number;
-  readonly bytesPerSec: number;
-  readonly attempt: number;
-  readonly cached: boolean;
-  readonly error?: string;
-}
+/**
+ * Load progress reported by a content source. Re-exported from the hosted template loader so the
+ * Studio and cloud game routes share one phase/status contract instead of parallel declarations.
+ */
+export type GameLoadPhase = HostedTemplateLoadPhase;
+export type GameLoadStatusSnapshot = HostedTemplateLoadStatus;
 
 export interface GamePlayEntryResolution {
   readonly id: string;
