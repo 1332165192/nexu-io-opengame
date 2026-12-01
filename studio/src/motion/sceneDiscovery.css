@@ -14,6 +14,7 @@
   .om-explore:has(> section[data-curtain]) .om-explore-features { transition: opacity 720ms cubic-bezier(0.22, 1, 0.36, 1), transform 720ms cubic-bezier(0.22, 1, 0.36, 1); }
 }
 .om-explore-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--motion-space-40); }
+.om-explore-sections[data-explore-home="true"] { row-gap: var(--motion-space-56); }
 .om-explore-sections[data-explore-home="true"] > :not(.om-explore-features) { content-visibility: auto; contain-intrinsic-block-size: auto 480px; }
 .om-explore-sections > :is(section, .om-explore-features) { contain: layout style; }
 .om-feed-template-placeholder { width: 100%; aspect-ratio: 16/9; }
@@ -80,9 +81,13 @@
 .om-feed-group > :is(.om-scene-tile, .om-gallery-card) { min-width: 0; margin: 0; }
 .om-explore-grid-preview {
   --preview-cover-aspect: calc(16 / 9);
+  --preview-cover-fraction: .5;
   container-type: inline-size;
 }
-.om-explore-grid-preview.om-explore-game-preview { --preview-cover-aspect: calc(4 / 3); }
+.om-explore-grid-preview.om-explore-game-preview {
+  --preview-cover-aspect: calc(4 / 3);
+  --preview-cover-fraction: .375;
+}
 .om-explore-grid-tail {
   display: grid;
   justify-items: center;
@@ -93,8 +98,8 @@
 .om-explore-grid-action { grid-area: 1 / 1; }
 .om-explore-grid-teaser {
   justify-self: stretch;
-  /* Crop to half a cover after accounting for the gaps between columns. */
-  block-size: calc((100cqi - (var(--feed-columns) - 1) * var(--motion-space-16)) / var(--feed-columns) / var(--preview-cover-aspect) / 2);
+  /* Derive the visible height from one cover, excluding the column gaps. */
+  block-size: calc((100cqi - (var(--feed-columns) - 1) * var(--motion-space-16)) / var(--feed-columns) / var(--preview-cover-aspect) * var(--preview-cover-fraction));
   min-block-size: calc(var(--motion-control) + 2 * var(--motion-space-8));
   overflow: clip;
   mask-image: linear-gradient(180deg, currentColor, color-mix(in srgb, currentColor 87%, transparent) 20%, color-mix(in srgb, currentColor 43%, transparent) 52%, color-mix(in srgb, currentColor 15%, transparent) 78%, transparent);
@@ -104,6 +109,9 @@
   color: var(--motion-strong);
   font-size: var(--motion-text-heading);
   font-weight: var(--motion-weight-semibold);
+}
+[data-motion-studio] .om-explore-grid-tail > .om-explore-grid-action:hover {
+  background: color-mix(in srgb, var(--motion-nav-hover) 54%, transparent);
 }
 .om-explore-feed > .om-feed-status { margin-top: var(--motion-space-20); }
 .om-explore-feed > .om-discovery-heading > .om-control-row { margin-inline-start: auto; justify-content: flex-end; }
@@ -216,6 +224,7 @@
 }
 @container discovery (max-width: 600px) {
   .om-discovery-page { gap: var(--motion-space-20); padding: var(--motion-space-16); }
+  .om-explore-sections[data-explore-home="true"] { row-gap: var(--motion-space-48); }
   .om-studio-collection-cards {
     grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(80%, 18rem);
     overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: var(--motion-space-4);
@@ -494,7 +503,12 @@
 .om-story-card { align-content: start; }
 .om-story-card .om-scene-tile-art { aspect-ratio: 16 / 9; }
 .om-story-card .om-gallery-poster, .om-story-card .om-gallery-poster img { object-position: inherit; }
-.om-explore-game-preview .om-story-card .om-scene-tile-art { aspect-ratio: var(--preview-cover-aspect); margin-block-end: 0; }
+.om-explore-game-preview .om-story-card .om-scene-tile-art {
+  aspect-ratio: var(--preview-cover-aspect);
+  margin-block-end: 0;
+  /* Clip the composited backdrop and the cover to the same corners. */
+  clip-path: inset(0 round var(--motion-radius-lg));
+}
 .om-story-cover-caption {
   position: absolute;
   inset: auto 0 0;
@@ -516,7 +530,7 @@
   z-index: -2;
   -webkit-backdrop-filter: var(--motion-glass-backdrop);
   backdrop-filter: var(--motion-glass-backdrop);
-  mask-image: linear-gradient(180deg, transparent, color-mix(in srgb, currentColor 10%, transparent) 28%, color-mix(in srgb, currentColor 38%, transparent) 53%, color-mix(in srgb, currentColor 78%, transparent) 81%, currentColor);
+  mask-image: linear-gradient(180deg, transparent, color-mix(in srgb, currentColor 9%, transparent) 24%, color-mix(in srgb, currentColor 62%, transparent) 50%, color-mix(in srgb, currentColor 92%, transparent) 65%, currentColor 79%);
 }
 .om-story-cover-caption::after {
   z-index: -1;
