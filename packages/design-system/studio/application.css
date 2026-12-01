@@ -477,6 +477,12 @@
 [data-motion-studio] .om-app-header .om-creative-strip {
   --om-header-active-dark: color-mix(in srgb, var(--motion-chrome-active) 55%, var(--motion-shell));
 }
+[data-motion-studio] .om-app-header .om-creative-strip > [data-nav-slot] > :where(
+  .om-nav-item:is(:enabled:hover, [data-popup-open]),
+  .om-creative-split:is(:hover, :has(> [data-popup-open]))
+) {
+  background-color: light-dark(var(--motion-nav-hover), color-mix(in srgb, var(--motion-nav-hover), var(--motion-shell)));
+}
 [data-motion-studio] .om-app-header .om-creative-strip > [data-nav-slot] > .om-nav-item[aria-current="page"],
 [data-motion-studio] .om-app-header .om-creative-strip > [data-nav-slot] > .om-creative-split[data-active="true"]:not(:has(> .om-super-agent-nav-link)) {
   background: light-dark(var(--motion-hover), var(--om-header-active-dark));

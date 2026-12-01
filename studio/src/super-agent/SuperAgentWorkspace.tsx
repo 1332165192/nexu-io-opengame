@@ -501,7 +501,6 @@ export function SuperAgentWorkspace({
   requestedDesignModule = null,
   requestedGameId = null,
   browseGameTemplates = false,
-  onBack,
   onChangeRequestedMode,
   onChatIdChange,
   onOpenDesignProject,
@@ -523,7 +522,6 @@ export function SuperAgentWorkspace({
   requestedDesignModule?: SuperAgentDesignModuleId | null;
   requestedGameId?: string | null;
   browseGameTemplates?: boolean;
-  onBack?: () => void;
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
   onChatIdChange: (id: string | null, replace?: boolean, mode?: SuperAgentCreationModeId | null) => void;
   onOpenDesignProject: (projectId: string) => void;
@@ -2891,7 +2889,6 @@ export function SuperAgentWorkspace({
             selection={selection}
             permissionMode={permissionMode}
             followUpBehavior={followUpBehavior}
-            onBack={onBack}
             onChangeRequestedMode={mode => {
               setDraftSeed(null);
               onChangeRequestedMode?.(mode);

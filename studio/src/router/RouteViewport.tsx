@@ -500,7 +500,6 @@ export function RouteViewport({
             requestedDesignModule={gameStudioActive ? null : (page.superAgentDesignModule ?? null)}
             requestedGameId={gameStudioActive ? (page.gameId ?? null) : null}
             browseGameTemplates={gameStudioActive && page.gameTemplates}
-            onBack={gameStudioActive ? returnToExplore : undefined}
             onChangeRequestedMode={mode => {
               navigatePage(
                 {

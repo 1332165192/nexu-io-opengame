@@ -26,12 +26,13 @@ type StoryActions = {
   onClaude: (example?: string) => void;
 };
 
-function ModelFeature({ heading, title, tone, description, action, children }: {
-  heading: string; title: string; tone: string; description: string;
+function ModelFeature({ heading, title, tone, description, integration, action, children }: {
+  heading: string; title: string; tone: string; description: string; integration?: string;
   action: ReactNode; children: ReactNode;
 }) {
   return <section className="om-model-feature" aria-labelledby={heading} data-tone={tone}>
     <header className="om-model-feature-copy">
+      {integration && <span className="om-model-feature-integration">{integration}</span>}
       <h2 id={heading} tabIndex={-1}>{title}</h2>
       <p>{description}</p>
       {action}
@@ -118,9 +119,9 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
 export const ClaudeStories = memo(function ClaudeStories({ onClaude }: Pick<StoryActions, 'onClaude'>) {
   const { t } = useI18n();
   const film = mcpCapabilities.find(capability => capability.id === 'create')!;
-  return <ModelFeature heading="explore-claude" title="Claude Fable 5.2" tone="agent"
+  return <ModelFeature heading="explore-claude" title="Claude Fable 5.2" tone="agent" integration="OpenMotion MCP"
     description={t('Choose Fable in Claude Code to plan shots, work with your media models and build an editable film through MCP.')}
-    action={<Button type="button" variant="primary" className="om-button" data-primary onClick={() => onClaude()}><RemixIcon name="plug-line" size={16} />{t('Connect Claude Code')}</Button>}>
+    action={<Button type="button" variant="primary" size="lg" data-tone="brand" className="max-w-full" onClick={() => onClaude()}><RemixIcon name="plug-line" size={16} />{t('Connect Claude Code')}</Button>}>
     <StoryCard title={animeOpeningScenario.title} labels={['GPT Image 2.6', 'Seedance 2.5']} poster={floatingCity.poster} credit={floatingCity.credit} creditUrl={floatingCity.creditUrl} description={animeOpeningScenario.description} coverCaption onClick={() => onClaude(animeOpeningScenario.id)} />
     <StoryCard title={film.title} labels={['Claude Code', t('Motion Studio')]} poster={launch} description={film.description} coverCaption onClick={() => onClaude(film.id)} />
   </ModelFeature>;

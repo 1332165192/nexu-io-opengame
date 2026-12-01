@@ -1461,8 +1461,10 @@ it('recovers community templates and opens the library from the bottom of the Co
   expect(sections.map(section => section.getAttribute('aria-labelledby') ?? section.getAttribute('data-studio') ?? section.className))
     .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-claude', 'explore-seedance', 'image', 'explore-gpt-image', 'explore-featured-studios', 'om-feed-heading']);
   const modelHeaders = container.querySelectorAll('.om-model-feature-copy');
-  expect(Array.from(modelHeaders, header => Array.from(header.children).slice(0, 2).map(item => item.tagName)))
-    .toEqual([['H2', 'P'], ['H2', 'P'], ['H2', 'P']]);
+  expect(Array.from(modelHeaders, header => Array.from(header.children, item => item.tagName)))
+    .toEqual([['SPAN', 'H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON']]);
+  expect(modelHeaders[0].querySelector('.om-model-feature-integration')?.textContent).toBe('OpenMotion MCP');
+  expect(modelHeaders[0].querySelector('button')?.getAttribute('data-tone')).toBe('brand');
   expect(modelHeaders[0].querySelector('button')?.firstChild?.nodeName.toLowerCase()).toBe('svg');
   const modelCards = container.querySelectorAll('.om-model-feature-examples .om-story-card');
   expect(modelCards).toHaveLength(6);
@@ -2091,6 +2093,10 @@ it('keeps unlisted model briefs usable and links an Explore workflow to the Clau
   expect(document.activeElement?.id).toBe('mcp-example-anime-opening');
   await mount(1);
   expect(document.activeElement?.id).toBe('mcp-example-anime-opening');
+  await traverse(-1);
+  await click('Connect Claude Code');
+  expect(page()).toMatchObject({ settings: 'mcp', client: 'claude' });
+  expect(page().mcpExample).toBeFalsy();
 });
 
 it('opens the same libraries from the Explore header, shelf actions and Skills footer', async () => {
@@ -2249,7 +2255,8 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(page().specialty?.id).toBe('game');
   expect(location.pathname).toBe('/studios/game');
 
-  await clickWorkspaceBack();
+  expect(container.querySelector('.om-sa-stream-head-left .om-studio-back')).toBeNull();
+  await click('Explore');
   expect(page().explore).toBe(true);
 
   const gameShelf = container.querySelector<HTMLElement>('[aria-labelledby="explore-game-templates"]')!;
@@ -2272,7 +2279,7 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(page().specialty?.id).toBe('game');
   expect(page().gameId).toBeTruthy();
   expect(page().gameId).not.toMatch(/^community-/);
-  await clickWorkspaceBack();
+  await traverse(-1);
 
   const playerTab = container.querySelector<HTMLButtonElement>('[data-tab-id="play"]')!;
   await act(async () => playerTab.click());
@@ -2282,7 +2289,7 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(playerPanel.querySelector('.om-story-card')?.textContent).not.toContain('1-Click Remix');
   await act(async () => playerPanel.querySelector<HTMLButtonElement>('.om-story-card')!.click());
   expect(page().gameId).toMatch(/^community-/);
-  await clickWorkspaceBack();
+  await traverse(-1);
 
   expect(container.querySelector('[aria-labelledby="explore-games"]')).toBeNull();
   const creatorTab = container.querySelector<HTMLButtonElement>('[data-tab-id="make"]')!;
@@ -2298,7 +2305,7 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   expect(page().gameTemplates).toBe(true);
   expect(location.pathname).toBe('/studios/game');
   expect(new URLSearchParams(location.search).get('view')).toBe('templates');
-  await clickWorkspaceBack();
+  await traverse(-1);
 
   const visibleSpotlight = container.querySelector('.om-feature-carousel')!;
   await act(async () => visibleSpotlight.querySelector<HTMLButtonElement>('button[aria-label="Featured · Game Studio"]')!.click());

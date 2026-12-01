@@ -75,7 +75,6 @@ import { reportGameCreate } from '../motion/game/gameTracking';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { inspectBridgeAgent, notifyRuntimesChanged } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged } from '../motion/useLocalAgents';
-import { WorkspaceBack } from '../motion/WorkspaceBack';
 import { AgentModelPicker } from './AgentModelPicker';
 import { HostAppHandoff } from './HostAppHandoff';
 import { hostAppLabel } from '../../../shared/host-default-agent';
@@ -267,7 +266,6 @@ export function ConversationStream({
   selection,
   permissionMode,
   followUpBehavior = 'steer',
-  onBack,
   onChangeRequestedMode,
   onPlayGame,
   onDeployGame,
@@ -352,7 +350,6 @@ export function ConversationStream({
   selection: AgentSelection;
   permissionMode: SuperAgentPermissionMode;
   followUpBehavior?: SuperAgentFollowUpMode;
-  onBack?: () => void;
   onChangeRequestedMode?: (mode: SuperAgentCreationModeId | null) => void;
   onPlayGame?: (game: GameCard) => void;
   onDeployGame?: (game: GameCard) => void;
@@ -1776,7 +1773,6 @@ export function ConversationStream({
         data-compact-landing={(!chat && activeMode?.id === 'game' && !pendingSubmission && !loading && !loadFailed) || undefined}
       >
         <div className="om-sa-stream-head-left">
-          {onBack && <WorkspaceBack inline fallback={onBack} />}
           {!sidebarOpen && (
             <Tooltip label={t('Open sidebar')}>
               <IconButton
