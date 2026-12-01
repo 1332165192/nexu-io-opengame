@@ -52,8 +52,8 @@ function ModelFeature({ heading, title, tone, description, action, children }: {
   return <section className="om-model-feature" aria-labelledby={heading} data-tone={tone}>
     <header className="om-model-feature-copy">
       <h2 id={heading} tabIndex={-1}>{title}</h2>
-      <p>{description}</p>
       {action}
+      <p>{description}</p>
     </header>
     <div className="om-model-feature-examples">{children}</div>
   </section>;

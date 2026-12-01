@@ -1462,12 +1462,12 @@ it('recovers community templates and opens the library from the bottom of the Co
     .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-claude', 'explore-seedance', 'image', 'explore-gpt-image', 'explore-featured-studios', 'om-feed-heading']);
   const modelHeaders = container.querySelectorAll('.om-model-feature-copy');
   expect(Array.from(modelHeaders, header => Array.from(header.children, item => item.tagName)))
-    .toEqual([['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON']]);
+    .toEqual([['H2', 'BUTTON', 'P'], ['H2', 'BUTTON', 'P'], ['H2', 'BUTTON', 'P']]);
   expect(modelHeaders[0].querySelector('p')?.textContent).toBe('With Open Design MCP');
   expect(modelHeaders[0].querySelector('button')?.getAttribute('data-tone')).toBe('brand');
   expect(modelHeaders[0].querySelector('button')?.firstChild?.nodeName.toLowerCase()).toBe('svg');
   const modelCards = container.querySelectorAll('.om-model-feature-examples .om-story-card');
-  expect(modelCards).toHaveLength(7);
+  expect(modelCards).toHaveLength(9);
   for (const card of modelCards) {
     expect(card.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
     expect(card.querySelector(':scope > strong')).toBeNull();
@@ -1485,8 +1485,11 @@ it('recovers community templates and opens the library from the bottom of the Co
   for (const id of ['explore-seedance', 'explore-gpt-image']) {
     const heading = container.querySelector(`#${id}`)!;
     expect(heading.previousElementSibling).toBeNull();
-    expect(heading.closest('section')!.querySelector('.om-feed-card-label')).toBeNull();
-    expect(heading.closest('section')!.querySelectorAll('.om-story-card')).toHaveLength(2);
+    const feature = heading.closest('section')!;
+    expect(feature.querySelector('.om-feed-card-label, .om-feed-card-description')).toBeNull();
+    expect(feature.querySelectorAll('.om-story-card')).toHaveLength(3);
+    expect([...feature.querySelectorAll('.om-story-cover-action')].map(action => action.textContent))
+      .toEqual(['Use prompt', 'Use prompt', 'Use prompt']);
   }
   expect(container.querySelector('.om-studio-collection[data-studio="image"] .om-feed-card-label')).toBeNull();
   expect([...feed.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'))).toEqual(['first', 'second']);

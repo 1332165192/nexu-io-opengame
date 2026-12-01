@@ -86,13 +86,13 @@ export function ModelStoryGallery({ story, models, loading, exact, onNavigate, b
   onNavigate: (target: StudioDestination, prompt: string) => void;
 }) {
   const { t } = useI18n();
-  const cases = preview && story.cases.length > 2 ? [story.cases[0], story.cases[story.cases.length - 1]] : story.cases;
-  return <div className="om-story-gallery" aria-busy={Boolean(loading)}>{cases.map(({ destination, example }) => {
+  return <div className="om-story-gallery" aria-busy={Boolean(loading)}>{story.cases.map(({ destination, example }) => {
     const model = models.find(item => supportsScene(item, destination.scene));
     if (exact && !model) return null;
     const action = !loading && !model ? 'Choose a model' : destination.scene.label;
     return <StoryCard key={example.title} {...example} labels={showLabels ? [t(destination.studio.title) + ' · ' + t(action)] : undefined}
-      position={example.posterPosition} description={example.prompt} disabled={loading} brandedFallback={brandedFallback} coverCaption={preview}
+      position={example.posterPosition} description={preview ? undefined : example.prompt} disabled={loading}
+      brandedFallback={brandedFallback} coverCaption={preview} coverAction={preview ? t('Use prompt') : undefined}
       onClick={() => onNavigate({ ...destination, model: model?.id ?? null }, t(example.prompt))} />;
   })}</div>;
 }
