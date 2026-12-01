@@ -169,7 +169,14 @@
     "Hidden objects": "找物消除",
     "Publish to": "支持上架至",
     "Ad networks": "广告网络",
-    "Play a random game": "随机试玩"
+    "Play a random game": "随机试玩",
+    "Strategy": "策略塔防",
+    "A tower defense game where you place turrets to stop enemy waves": "一款布置炮塔阻挡敌人波次进攻的塔防游戏",
+    "Found matching games in all categories for \"{query}\"": "当前分类暂无结果，已在全部游戏中找到「{query}」相关内容",
+    "No exact match for \"{query}\". Try similar games below or build it with AI.": "暂未找到与「{query}」完全匹配的模板，试试下面的相似游戏，或让 AI 直接为你生成。",
+    "No exact match for \"{query}\". Try these popular games or build it with AI.": "暂未找到与「{query}」匹配的模板，可以先试玩这些热门游戏，或让 AI 直接为你生成。",
+    "Create \"{query}\" with AI": "用 AI 生成「{query}」游戏",
+    "Show all categories": "查看全部分类"
   },
   "ja": {
     "3D": "3D",
@@ -341,7 +348,14 @@
     "Hidden objects": "アイテム探し",
     "Publish to": "公開先",
     "Ad networks": "広告ネットワーク",
-    "Play a random game": "ランダムに試遊"
+    "Play a random game": "ランダムに試遊",
+    "Strategy": "ストラテジー",
+    "A tower defense game where you place turrets to stop enemy waves": "タレットを配置して敵のウェーブを食い止めるタワーディフェンスゲーム",
+    "Found matching games in all categories for \"{query}\"": "全カテゴリから「{query}」に一致するゲームが見つかりました",
+    "No exact match for \"{query}\". Try similar games below or build it with AI.": "「{query}」に完全一致するゲームはありません。下の類似ゲームを試すか、AI で作成できます。",
+    "No exact match for \"{query}\". Try these popular games or build it with AI.": "「{query}」に一致するゲームはありません。人気ゲームを試すか、AI で作成できます。",
+    "Create \"{query}\" with AI": "AI で「{query}」を作成",
+    "Show all categories": "すべてのカテゴリを表示"
   },
   "ko": {
     "3D": "3D",
@@ -513,7 +527,14 @@
     "Hidden objects": "숨은 물건 찾기",
     "Publish to": "출시 가능 플랫폼",
     "Ad networks": "광고 네트워크",
-    "Play a random game": "무작위 게임 플레이"
+    "Play a random game": "무작위 게임 플레이",
+    "Strategy": "전략·타워 디펜스",
+    "A tower defense game where you place turrets to stop enemy waves": "포탑을 배치해 밀려오는 적의 웨이브를 막는 타워 디펜스 게임",
+    "Found matching games in all categories for \"{query}\"": "전체 카테고리에서 \"{query}\"와 일치하는 게임을 찾았습니다",
+    "No exact match for \"{query}\". Try similar games below or build it with AI.": "\"{query}\"와 정확히 일치하는 게임이 없습니다. 아래 비슷한 게임을 플레이하거나 AI로 만들어 보세요.",
+    "No exact match for \"{query}\". Try these popular games or build it with AI.": "\"{query}\"와 일치하는 게임이 없습니다. 인기 게임을 플레이하거나 AI로 직접 만들어 보세요.",
+    "Create \"{query}\" with AI": "AI로 \"{query}\" 만들기",
+    "Show all categories": "전체 카테고리 보기"
   },
   "de": {
     "3D": "3D",
@@ -685,7 +706,14 @@
     "Hidden objects": "Wimmelbild",
     "Publish to": "Veröffentlichen auf",
     "Ad networks": "Werbenetzwerke",
-    "Play a random game": "Zufälliges Spiel spielen"
+    "Play a random game": "Zufälliges Spiel spielen",
+    "Strategy": "Strategie",
+    "A tower defense game where you place turrets to stop enemy waves": "Ein Tower-Defense-Spiel, in dem du Geschütztürme platzierst, um Gegnerwellen aufzuhalten",
+    "Found matching games in all categories for \"{query}\"": "Passende Spiele für „{query}“ in allen Kategorien gefunden",
+    "No exact match for \"{query}\". Try similar games below or build it with AI.": "Keine genaue Übereinstimmung für „{query}“. Probiere ähnliche Spiele unten oder erstelle es mit KI.",
+    "No exact match for \"{query}\". Try these popular games or build it with AI.": "Keine Übereinstimmung für „{query}“. Probiere diese beliebten Spiele oder erstelle es mit KI.",
+    "Create \"{query}\" with AI": "„{query}“ mit KI erstellen",
+    "Show all categories": "Alle Kategorien anzeigen"
   },
   "fr": {
     "3D": "3D",
@@ -857,7 +885,14 @@
     "Hidden objects": "Objets cachés",
     "Publish to": "Publier sur",
     "Ad networks": "Réseaux publicitaires",
-    "Play a random game": "Essayer un jeu au hasard"
+    "Play a random game": "Essayer un jeu au hasard",
+    "Strategy": "Stratégie",
+    "A tower defense game where you place turrets to stop enemy waves": "Un jeu de tower defense où vous placez des tourelles pour stopper des vagues d’ennemis",
+    "Found matching games in all categories for \"{query}\"": "Jeux correspondants à « {query} » trouvés dans toutes les catégories",
+    "No exact match for \"{query}\". Try similar games below or build it with AI.": "Aucune correspondance exacte pour « {query} ». Essayez des jeux similaires ci-dessous ou créez-le avec l’IA.",
+    "No exact match for \"{query}\". Try these popular games or build it with AI.": "Aucune correspondance pour « {query} ». Essayez ces jeux populaires ou créez-le avec l’IA.",
+    "Create \"{query}\" with AI": "Créer « {query} » avec l’IA",
+    "Show all categories": "Afficher toutes les catégories"
   },
   "ru": {
     "3D": "3D",
@@ -1029,7 +1064,14 @@
     "Hidden objects": "Поиск предметов",
     "Publish to": "Публикация на",
     "Ad networks": "Рекламные сети",
-    "Play a random game": "Сыграть в случайную игру"
+    "Play a random game": "Сыграть в случайную игру",
+    "Strategy": "Стратегия",
+    "A tower defense game where you place turrets to stop enemy waves": "Игра в жанре Tower Defense, где вы ставите турели, чтобы остановить волны врагов",
+    "Found matching games in all categories for \"{query}\"": "Найдены подходящие игры по запросу «{query}» во всех категориях",
+    "No exact match for \"{query}\". Try similar games below or build it with AI.": "Точных совпадений для «{query}» нет. Попробуйте похожие игры ниже или создайте игру с ИИ.",
+    "No exact match for \"{query}\". Try these popular games or build it with AI.": "По запросу «{query}» ничего не найдено. Попробуйте популярные игры ниже или создайте свою с ИИ.",
+    "Create \"{query}\" with AI": "Создать «{query}» с ИИ",
+    "Show all categories": "Показать все категории"
   },
   "es": {
     "3D": "3D",
@@ -1201,7 +1243,14 @@
     "Hidden objects": "Objetos ocultos",
     "Publish to": "Publicar en",
     "Ad networks": "Redes publicitarias",
-    "Play a random game": "Probar un juego al azar"
+    "Play a random game": "Probar un juego al azar",
+    "Strategy": "Estrategia",
+    "A tower defense game where you place turrets to stop enemy waves": "Un juego de defensa de torres donde colocas torretas para detener oleadas de enemigos",
+    "Found matching games in all categories for \"{query}\"": "Se encontraron juegos para «{query}» en todas las categorías",
+    "No exact match for \"{query}\". Try similar games below or build it with AI.": "No hay coincidencias exactas para «{query}». Prueba juegos similares abajo o créalo con IA.",
+    "No exact match for \"{query}\". Try these popular games or build it with AI.": "No hay coincidencias para «{query}». Prueba estos juegos populares o créalo con IA.",
+    "Create \"{query}\" with AI": "Crear «{query}» con IA",
+    "Show all categories": "Mostrar todas las categorías"
   },
   "pt-BR": {
     "3D": "3D",
@@ -1373,7 +1422,14 @@
     "Hidden objects": "Objetos escondidos",
     "Publish to": "Publicar em",
     "Ad networks": "Redes de anúncios",
-    "Play a random game": "Testar um jogo aleatório"
+    "Play a random game": "Testar um jogo aleatório",
+    "Strategy": "Estratégia",
+    "A tower defense game where you place turrets to stop enemy waves": "Um jogo de tower defense em que você posiciona torres para deter ondas de inimigos",
+    "Found matching games in all categories for \"{query}\"": "Jogos correspondentes a \"{query}\" encontrados em todas as categorias",
+    "No exact match for \"{query}\". Try similar games below or build it with AI.": "Nenhuma correspondência exata para \"{query}\". Experimente jogos parecidos abaixo ou crie com IA.",
+    "No exact match for \"{query}\". Try these popular games or build it with AI.": "Nenhuma correspondência para \"{query}\". Experimente estes jogos populares ou crie com IA.",
+    "Create \"{query}\" with AI": "Criar \"{query}\" com IA",
+    "Show all categories": "Mostrar todas as categorias"
   },
   "it": {
     "3D": "3D",
@@ -1545,7 +1601,14 @@
     "Hidden objects": "Oggetti nascosti",
     "Publish to": "Pubblica su",
     "Ad networks": "Reti pubblicitarie",
-    "Play a random game": "Prova un gioco a caso"
+    "Play a random game": "Prova un gioco a caso",
+    "Strategy": "Strategia",
+    "A tower defense game where you place turrets to stop enemy waves": "Un gioco tower defense in cui posizioni torrette per fermare ondate di nemici",
+    "Found matching games in all categories for \"{query}\"": "Trovati giochi corrispondenti a \"{query}\" in tutte le categorie",
+    "No exact match for \"{query}\". Try similar games below or build it with AI.": "Nessuna corrispondenza esatta per \"{query}\". Prova i giochi simili qui sotto o crealo con l’IA.",
+    "No exact match for \"{query}\". Try these popular games or build it with AI.": "Nessuna corrispondenza per \"{query}\". Prova questi giochi popolari o crealo con l’IA.",
+    "Create \"{query}\" with AI": "Crea \"{query}\" con l’IA",
+    "Show all categories": "Mostra tutte le categorie"
   },
   "tr": {
     "3D": "3D",
@@ -1717,6 +1780,13 @@
     "Hidden objects": "Gizli nesneler",
     "Publish to": "Yayınlanabilen platformlar",
     "Ad networks": "Reklam ağları",
-    "Play a random game": "Rastgele bir oyun dene"
+    "Play a random game": "Rastgele bir oyun dene",
+    "Strategy": "Strateji",
+    "A tower defense game where you place turrets to stop enemy waves": "Düşman dalgalarını durdurmak için taretler yerleştirdiğin bir kule savunma oyunu",
+    "Found matching games in all categories for \"{query}\"": "Tüm kategorilerde \"{query}\" ile eşleşen oyunlar bulundu",
+    "No exact match for \"{query}\". Try similar games below or build it with AI.": "\"{query}\" için tam eşleşme bulunamadı. Aşağıdaki benzer oyunları dene veya yapay zeka ile oluştur.",
+    "No exact match for \"{query}\". Try these popular games or build it with AI.": "\"{query}\" için eşleşme bulunamadı. Bu popüler oyunları dene veya yapay zeka ile oluştur.",
+    "Create \"{query}\" with AI": "Yapay zeka ile \"{query}\" oluştur",
+    "Show all categories": "Tüm kategorileri göster"
   }
 }
