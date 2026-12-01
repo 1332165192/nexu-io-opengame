@@ -78,11 +78,12 @@ export function storedInstruction(id: string): string | null {
 export const isLocalOnly = (url: string) => url.startsWith('blob:') || isLocalGamePreviewUrl(url)
   || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/)/.test(new URL(url, location.href).href);
 
-// Option artwork generated for OpenMotion (one consistent set for genres, styles and settings).
+// Covers and figures for the genre, style and setting pickers.
 const optionArt = import.meta.glob('./art/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const art = (name: string) => optionArt[`./art/${name}.webp`] ?? null;
 export const genreCovers = Object.fromEntries(gameGenres.map(genre => [genre, art('genre-' + genre)])) as Record<GameGenre, string | null>;
-export const genreHomeCovers = Object.fromEntries(gameGenres.map(genre => [genre, art('genre-home-' + genre) ?? genreCovers[genre]])) as Record<GameGenre, string | null>;
+// See art/SOURCES.md for the generated genre figures and their provenance.
+export const genreFigures = Object.fromEntries(gameGenres.map(genre => [genre, art('genre-figure-' + genre)])) as Record<GameGenre, string | null>;
 export const styleCovers = Object.fromEntries(gameStyles.map(style => [style, art('style-' + style)])) as Record<GameStyle, string | null>;
 export const settingCovers = Object.fromEntries(gameSettings.map(setting => [setting, art('setting-' + setting)])) as Record<GameSetting, string | null>;
 
