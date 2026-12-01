@@ -200,8 +200,6 @@ interface ActiveSuperAgentChat {
   turnIndex: number;
   isResume: boolean;
   resumedFromStale?: boolean;
-  /** Digest of the conversation when this turn moved to a different Agent engine (fresh session, no thread). */
-  engineSwitchHistory?: string;
   stage: SuperAgentFailedStage;
   reasoningStartedAt?: Map<string, number>;
   codexMessagePhases?: Map<string, SuperAgentMessagePhase>;
@@ -2708,7 +2706,6 @@ export class SuperAgentConversations {
         resolvedRuntimeId = fallback.id;
       }
 
-      let engineSwitchHistory = '';
       const prevRuntimeId = chat.runtimeId || LOCAL_DIRECT_RUNTIME_ID;
       if (resolvedRuntimeId !== prevRuntimeId) {
         chat.threadId = undefined;
@@ -2728,7 +2725,7 @@ export class SuperAgentConversations {
           || (svc.agents.some(a => a.id === chat.engine) ? chat.engine : svc.agents[0]?.id || chat.engine);
         if (nextEngine !== chat.engine) {
           // A different Agent starts a fresh session; carry a digest of the conversation so far into it.
-          if (chat.messages.some(m => m.role === 'user')) engineSwitchHistory = conversationDigest(chat);
+          if (chat.messages.some(m => m.role === 'user')) chat.engineSwitchHistory = conversationDigest(chat);
           chat.engine = nextEngine;
           chat.threadId = undefined;
         }
@@ -2740,7 +2737,7 @@ export class SuperAgentConversations {
             : 'codex';
         if (nextEngine !== chat.engine) {
           // A different Agent starts a fresh session; carry a digest of the conversation so far into it.
-          if (chat.messages.some(m => m.role === 'user')) engineSwitchHistory = conversationDigest(chat);
+          if (chat.messages.some(m => m.role === 'user')) chat.engineSwitchHistory = conversationDigest(chat);
           chat.engine = nextEngine;
           chat.threadId = undefined;
         }
@@ -2824,7 +2821,6 @@ export class SuperAgentConversations {
         turnStartedAt: startedAt,
         turnIndex: 1,
         isResume: Boolean(chat.threadId),
-        ...(engineSwitchHistory ? { engineSwitchHistory } : {}),
         stage: 'resolve',
         reasoningStartedAt: new Map(),
         codexMessagePhases: new Map(),
@@ -3666,9 +3662,10 @@ export class SuperAgentConversations {
     if (taskDirectiveParts.length > 0) {
       blocks.push(`<openmotion-task-instructions>\n${taskDirectiveParts.join('\n\n')}\n</openmotion-task-instructions>`);
     }
-    if (!active.chat.threadId && active.engineSwitchHistory?.trim()) {
+    // Kept until a turn on the new engine finishes cleanly: a session whose first turn failed never saw it.
+    if (active.chat.engineSwitchHistory?.trim()) {
       blocks.push(
-        `<openmotion-compacted-history>\nThis conversation continues with a different Agent in a new session. Earlier messages:\n${active.engineSwitchHistory.trim()}\n</openmotion-compacted-history>`,
+        `<openmotion-compacted-history>\nThis conversation continues with a different Agent in a new session. Earlier messages:\n${active.chat.engineSwitchHistory.trim()}\n</openmotion-compacted-history>`,
       );
     } else if (!active.chat.threadId && active.chat.compactedSummary?.trim()) {
       blocks.push(
@@ -6424,6 +6421,8 @@ export class SuperAgentConversations {
     }
     active.chat.state = error ? 'failed' : state;
     active.chat.error = error?.slice(0, 1000);
+    // The new Agent session has received the carried conversation once a turn finishes cleanly.
+    if (!error && state === 'idle') active.chat.engineSwitchHistory = undefined;
     // Closed failure category so Studio can offer the right recovery (sign in, switch Agent, continue after timeout).
     active.chat.errorCode = error ? errorAttribution?.error_code : undefined;
     active.chat.approvals = [];

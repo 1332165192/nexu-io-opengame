@@ -552,6 +552,8 @@ export type SuperAgentChat = {
   threadTools?: string;
   compactedSummary?: string;
   compactedAt?: number;
+  /** Conversation digest to hand to a newly selected Agent engine until one of its turns finishes cleanly. */
+  engineSwitchHistory?: string;
   feedback?: SuperAgentFeedbackEntry[];
   createdAt: number;
   updatedAt: number;

@@ -5687,6 +5687,7 @@ test('Super Agent sign-in failure records errorCode, keeps hidden instructions, 
     send: async batch => { tracked.push(...batch); return 'accepted'; },
   });
   let codexPrompt = '';
+  let codexFailNextTurn = false;
   class RecordingCodexRpc {
     private onMessage: (m: any) => void;
     constructor(_bin: string, _cwd: string, onMessage: (m: any) => void) { this.onMessage = onMessage; }
@@ -5695,8 +5696,13 @@ test('Super Agent sign-in failure records errorCode, keeps hidden instructions, 
       if (method === 'initialize') return { userAgent: 'codex-cli 0.166.0' };
       if (method === 'model/list') return { data: [] };
       if (method === 'thread/start') return { thread: { id: 'codex-after-switch' } };
+      if (method === 'thread/resume') return { thread: { id: params.threadId } };
       if (method === 'turn/start') {
         codexPrompt = String(params?.input?.[0]?.text ?? '');
+        if (codexFailNextTurn) {
+          codexFailNextTurn = false;
+          throw new Error('HTTP 401 Unauthorized: please login');
+        }
         setTimeout(() => {
           this.onMessage({ method: 'item/completed', params: { item: { id: 'a1', type: 'agentMessage', text: 'Done on Codex' } } });
           this.onMessage({ method: 'turn/completed', params: { turn: { id: 't1', status: 'completed' } } });
@@ -5727,7 +5733,18 @@ test('Super Agent sign-in failure records errorCode, keeps hidden instructions, 
     const firstUser = failed.messages.find(m => m.role === 'user');
     assert.equal(firstUser?.hiddenInstructions, 'Selected image model: test-model');
 
-    // "Use Codex instead": the same request on another engine starts a fresh session carrying the conversation.
+    // "Use Codex instead" whose first turn also fails keeps the carried conversation for the next retry.
+    codexFailNextTurn = true;
+    await service.start(chat.id, {
+      requestId: 'auth-r1b', text: 'Make a neon space shooter', engine: 'codex',
+    }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
+    const switchFailed = await service.waitForChat(chat.id);
+    assert.equal(switchFailed.state, 'failed');
+    assert.match(codexPrompt, /continues with a different Agent/);
+    assert.ok(switchFailed.engineSwitchHistory);
+    codexPrompt = '';
+
+    // Retry on Codex: the fresh session still receives the conversation so far.
     await service.start(chat.id, {
       requestId: 'auth-r2', text: 'Make a neon space shooter', hiddenInstructions: 'Selected image model: test-model', engine: 'codex',
     }, { origin: 'http://127.0.0.1:4173', phase1: () => phase1 });
@@ -5737,14 +5754,16 @@ test('Super Agent sign-in failure records errorCode, keeps hidden instructions, 
     assert.equal(switched.errorCode, undefined);
     assert.match(codexPrompt, /continues with a different Agent/);
     assert.match(codexPrompt, /Selected image model: test-model/);
+    assert.equal(switched.engineSwitchHistory, undefined);
 
     await tracking.flush();
     const turnEvents = tracked.filter(e => e.event === 'super_agent_turn_result');
     assert.equal(turnEvents[0].properties.error_code, 'AUTH_ERROR');
     assert.equal(turnEvents[0].properties.error_detail, 'auth_rejected');
     assert.equal(turnEvents[0].properties.error_signature, 'exit_1');
-    assert.equal(turnEvents[1].properties.outcome, 'completed');
-    assert.equal(turnEvents[1].properties.error_signature, undefined);
+    assert.equal(turnEvents[1].properties.error_code, 'AUTH_ERROR');
+    assert.equal(turnEvents[2].properties.outcome, 'completed');
+    assert.equal(turnEvents[2].properties.error_signature, undefined);
   } finally {
     await service.close();
   }
