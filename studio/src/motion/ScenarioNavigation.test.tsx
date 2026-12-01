@@ -264,3 +264,28 @@ it('leads the studio group with Game Studio then Motion Studio and keeps every o
   expect(labels.filter(label => label === 'Game Studio' || label === 'Motion Studio')).toHaveLength(2);
   expect(labels).toContain('Cinema Studio');
 });
+
+it('announces controlled flyout panels and moves/restores keyboard focus on open and Escape', async () => {
+  await renderNav();
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Workflows · Topics, campaigns and roles"]')!;
+  expect(trigger.getAttribute('aria-controls')).toBeNull();
+  trigger.focus();
+
+  // detail === 0 models keyboard activation (Enter/Space) on a native button.
+  await act(async () => {
+    trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+
+  const panel = document.getElementById('om-sidebar-flyout-workflows')!;
+  expect(panel).not.toBeNull();
+  expect(trigger.getAttribute('aria-controls')).toBe('om-sidebar-flyout-workflows');
+  expect(panel.contains(document.activeElement)).toBe(true);
+
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+
+  expect(document.getElementById('om-sidebar-flyout-workflows')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});

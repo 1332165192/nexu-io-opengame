@@ -4,7 +4,7 @@
  */
 
 import { Popover as BasePopover } from "@base-ui/react/popover";
-import { useRef, type ComponentPropsWithoutRef, type ReactElement, type ReactNode } from "react";
+import type { ComponentPropsWithoutRef, ReactElement, ReactNode } from "react";
 import { cn } from "./cn";
 import { Tooltip } from "./Tooltip";
 import {
@@ -32,16 +32,10 @@ const arrowPlace = cn(
 interface PopoverProps extends Omit<ComponentPropsWithoutRef<typeof BasePopover.Root>, "children"> {
   /** A single element. It becomes the trigger; no wrapper is added around it. */
   trigger: ReactElement;
-  /** An adjacent action that previews the panel on hover and keeps its own click behavior. */
-  primaryAction?: ReactElement;
   /** Standard hover/focus hint for the popover trigger. */
   tooltip?: string;
   /** Also reveal a hoverable help panel; activation still pins it open. */
   openOnHover?: boolean;
-  /** Optional open delay in ms for hover-triggered popovers. */
-  hoverDelay?: number;
-  /** Optional close delay in ms so pointer travel across sideOffset stays open. */
-  closeDelay?: number;
   /** Arbitrary content. The popover owns none of its keys. */
   children: ReactNode;
   side?: "top" | "bottom" | "left" | "right";
@@ -73,11 +67,8 @@ interface PopoverProps extends Omit<ComponentPropsWithoutRef<typeof BasePopover.
 
 export function Popover({
   trigger,
-  primaryAction,
   tooltip,
   openOnHover = false,
-  hoverDelay,
-  closeDelay,
   children,
   side = "bottom",
   align = "center",
@@ -97,15 +88,10 @@ export function Popover({
   ...root
 }: PopoverProps) {
   const inline = useInlinePortal(container);
-  const primaryRef = useRef<HTMLButtonElement>(null);
-  const resolvedHoverDelay = hoverDelay ?? (primaryAction ? 0 : undefined);
   const menuTrigger = <BasePopover.Trigger render={trigger} openOnHover={openOnHover}
-    delay={resolvedHoverDelay} closeDelay={closeDelay} aria-describedby={describedBy} />;
+    aria-describedby={describedBy} />;
   return (
     <BasePopover.Root {...root} modal={modal}>
-      {primaryAction && <BasePopover.Trigger ref={primaryRef} render={primaryAction} openOnHover={openOnHover} delay={resolvedHoverDelay} closeDelay={closeDelay}
-        aria-haspopup={undefined} aria-expanded={undefined} aria-controls={undefined}
-        onClick={event => event.preventBaseUIHandler()} />}
       {tooltip === undefined ? menuTrigger : <Tooltip label={tooltip} wrap>{menuTrigger}</Tooltip>}
       {inline.host}
       <BasePopover.Portal {...inline.portal} keepMounted={keepMounted}>
@@ -113,7 +99,6 @@ export function Popover({
           <BasePopover.Backdrop className={cn("fixed inset-0 data-[closed]:pointer-events-none", POPUP_LAYER)} />
         )}
         <BasePopover.Positioner
-          anchor={primaryAction ? primaryRef : undefined}
           side={side}
           align={align}
           sideOffset={sideOffset}

@@ -433,6 +433,8 @@ export function AppSidebar({
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollTimerRef = useRef<number | null>(null);
+  const activeTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const openedByKeyboardRef = useRef(false);
   const [scrolling, setScrolling] = useState(false);
   const [fadeBottom, setFadeBottom] = useState(false);
 
@@ -484,6 +486,7 @@ export function AppSidebar({
   const scheduleOpenFlyout = useCallback((id: SidebarFlyoutId, anchorEl?: HTMLElement | null) => {
     if (inDrawer) return;
     clearFlyoutTimers();
+    openedByKeyboardRef.current = false;
     if (id !== 'studios') prefetchStudioTarget(id);
     if (openFlyoutRef.current !== null) {
       // Instant switch while a flyout is already open — zero flicker, zero unmount/remount stutter.
@@ -506,13 +509,21 @@ export function AppSidebar({
     }, delay);
   }, [clearFlyoutTimers]);
 
-  const toggleFlyoutClick = useCallback((id: SidebarFlyoutId, anchorEl?: HTMLElement | null) => {
+  const toggleFlyoutClick = useCallback((
+    id: SidebarFlyoutId,
+    anchorEl?: HTMLElement | null,
+    triggerEl?: HTMLButtonElement | null,
+    viaKeyboard = false,
+  ) => {
     clearFlyoutTimers();
     if (openFlyoutRef.current === id) {
       activeAnchorRef.current = null;
+      openedByKeyboardRef.current = false;
       setOpenFlyout(null);
       return;
     }
+    activeTriggerRef.current = triggerEl ?? null;
+    openedByKeyboardRef.current = viaKeyboard;
     openFlyoutNow(id, anchorEl);
   }, [clearFlyoutTimers, openFlyoutNow]);
 
@@ -553,8 +564,20 @@ export function AppSidebar({
 
   useEffect(() => {
     if (!openFlyout) return;
+    if (openedByKeyboardRef.current) {
+      const host = flyoutRef.current;
+      const focusable = host?.querySelector<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ) ?? host?.querySelector<HTMLElement>('[role="dialog"]');
+      focusable?.focus();
+    }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeFlyoutNow();
+      if (event.key === 'Escape') {
+        const trigger = activeTriggerRef.current;
+        openedByKeyboardRef.current = false;
+        closeFlyoutNow();
+        trigger?.focus();
+      }
     };
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
@@ -815,7 +838,9 @@ export function AppSidebar({
           onPointerLeave={() => scheduleCloseFlyout()}
         >
           <div
+            id={`om-sidebar-flyout-${openFlyout}`}
             role="dialog"
+            tabIndex={-1}
             aria-label={flyoutMeta[openFlyout].label}
             className={`om-selection-panel om-sidebar-flyout-panel ${flyoutMeta[openFlyout].className}`}
             data-flyout-id={openFlyout}
@@ -920,7 +945,8 @@ export function AppSidebar({
               className="om-app-sidebar-split-trigger"
               aria-label={`${t('New task')} · ${t('Features')}`}
               aria-expanded={openFlyout === 'agent'}
-              onClick={event => toggleFlyoutClick('agent', event.currentTarget.parentElement)}
+              aria-controls={openFlyout === 'agent' ? 'om-sidebar-flyout-agent' : undefined}
+              onClick={event => toggleFlyoutClick('agent', event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
             >
               <RemixIcon name="arrow-right-s-line" size={14} />
             </Button>
@@ -1022,7 +1048,8 @@ export function AppSidebar({
                       className="om-app-sidebar-split-trigger"
                       aria-label={menuLabel}
                       aria-expanded={expanded}
-                      onClick={event => toggleFlyoutClick(kind, event.currentTarget.parentElement)}
+                      aria-controls={expanded ? `om-sidebar-flyout-${kind}` : undefined}
+                      onClick={event => toggleFlyoutClick(kind, event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
                     >
                       <RemixIcon name="arrow-right-s-line" size={14} />
                     </Button>
@@ -1102,7 +1129,8 @@ export function AppSidebar({
                   className="om-app-sidebar-split-trigger"
                   aria-label={`${t('Studios')} · ${t('More Studio')}`}
                   aria-expanded={openFlyout === 'studios'}
-                  onClick={event => toggleFlyoutClick('studios', event.currentTarget.parentElement)}
+                  aria-controls={openFlyout === 'studios' ? 'om-sidebar-flyout-studios' : undefined}
+                  onClick={event => toggleFlyoutClick('studios', event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
                 >
                   <RemixIcon name="arrow-right-s-line" size={14} />
                 </Button>
@@ -1176,7 +1204,8 @@ export function AppSidebar({
                               className="om-app-sidebar-split-trigger"
                               aria-label={`${t('Workflows')} · ${t('Topics, campaigns and roles')}`}
                               aria-expanded={openFlyout === 'workflows'}
-                              onClick={event => toggleFlyoutClick('workflows', event.currentTarget.parentElement)}
+                              aria-controls={openFlyout === 'workflows' ? 'om-sidebar-flyout-workflows' : undefined}
+                              onClick={event => toggleFlyoutClick('workflows', event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
                             >
                               <RemixIcon name="arrow-right-s-line" size={14} />
                             </Button>
@@ -1220,7 +1249,8 @@ export function AppSidebar({
                   className="om-app-sidebar-split-trigger"
                   aria-label="Generate with Open Design MCP"
                   aria-expanded={openFlyout === 'mcp'}
-                  onClick={event => toggleFlyoutClick('mcp', event.currentTarget.parentElement)}
+                  aria-controls={openFlyout === 'mcp' ? 'om-sidebar-flyout-mcp' : undefined}
+                  onClick={event => toggleFlyoutClick('mcp', event.currentTarget.parentElement, event.currentTarget, event.detail === 0)}
                 >
                   <RemixIcon name="arrow-right-s-line" size={14} />
                 </Button>
