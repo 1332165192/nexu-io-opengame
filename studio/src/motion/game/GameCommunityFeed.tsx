@@ -162,7 +162,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   const feedRef = useCommunityImpressions<HTMLOListElement>('feed', shown, { scope: sort });
   // Related posts are counted once per Community visit, across every post opened in it.
   const [relatedImpressions] = useState(() => new Set<string>());
-  const hotPostsRef = useCommunityImpressions<HTMLOListElement>('hot_posts', hotPosts);
+  const hotPostsRef = useCommunityImpressions<HTMLOListElement>('hot_posts', hotPosts, { scope: sort });
   const newIds = useMemo(() => newCommunityItemIds(seenIds, source), [seenIds, source]);
 
   useEffect(() => {
@@ -266,6 +266,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
           items={source}
           reader={reader}
           relatedImpressions={relatedImpressions}
+          impressionScope={sort}
           games={games}
           getGameTitle={getGameTitle}
           liked={liked.has(openItem.id)}

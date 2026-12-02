@@ -39,7 +39,7 @@ const sourceTypeLabels: Record<CommunityFeedItem['sourceType'], string> = {
  * One post opened inside the Community tab: its pictures, our summary and the way to the original on the left;
  * games to play right away and related posts on the right. Likes and emoji reactions are OpenGame's own.
  */
-export function GameCommunityDetail({ item, items, reader, relatedImpressions, games, getGameTitle, liked, onBack, onOpenPost, onToggleLike, onCreate, onPlayGame, signedIn, onRequireSignIn }: {
+export function GameCommunityDetail({ item, items, reader, relatedImpressions, impressionScope, games, getGameTitle, liked, onBack, onOpenPost, onToggleLike, onCreate, onPlayGame, signedIn, onRequireSignIn }: {
   signedIn?: boolean;
   onRequireSignIn?: () => void;
   item: CommunityFeedItem;
@@ -47,6 +47,8 @@ export function GameCommunityDetail({ item, items, reader, relatedImpressions, g
   reader?: CommunityReader;
   /** Related-post impressions already counted in this Community visit. */
   relatedImpressions?: Set<string>;
+  /** The feed's current sort, so an impression under one sort is counted again under the other. */
+  impressionScope?: string;
   /** The whole feed, for related posts. */
   items?: CommunityFeedItem[];
   /** Playable games to suggest beside the post. */
@@ -64,7 +66,7 @@ export function GameCommunityDetail({ item, items, reader, relatedImpressions, g
   const text = useCommunityText(locale);
   // Read next: the same topic ranked by quality, then a how-to on the same platform, never what the reader has seen.
   const relatedPosts = useMemo(() => rankRelatedCommunityPosts(item, communityFeed(undefined, items), reader ?? communityReaderFromStorage()), [item, items, reader]);
-  const relatedRef = useCommunityImpressions<HTMLUListElement>('related', relatedPosts, { shared: relatedImpressions });
+  const relatedRef = useCommunityImpressions<HTMLUListElement>('related', relatedPosts, { shared: relatedImpressions, scope: impressionScope });
   const relatedGames = useMemo(() => relatedCommunityGames(item, games ?? []), [item, games]);
 
   const platform = communityGamePlatformLabels[item.gamePlatform];
