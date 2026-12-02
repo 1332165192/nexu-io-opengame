@@ -92,55 +92,19 @@
   overflow-wrap: anywhere;
 }
 
-/* Picker mode: each mark is a button; the picked one gets a ring (no extra text, so the centred strip never shifts under the pointer). */
-.om-game-targets .om-game-target-pick {
-  display: inline-flex;
-  padding: var(--motion-space-2);
-  min-height: 0;
-  border-radius: var(--motion-radius-full);
-  box-shadow: none;
-  opacity: 0.72;
-  transition: opacity var(--motion-duration-fast) var(--motion-ease-out), box-shadow var(--motion-duration-fast) var(--motion-ease-out);
+/* Composer "Publish when done" parameter: platform marks sized for the pill and the choice rows. */
+.om-sa-composer-top-pill .om-game-target-icon,
+.om-sa-composer-top-pill .om-game-target-badge {
+  --target-mark-size: var(--motion-space-16);
 }
 
-.om-game-targets .om-game-target-pick:is(:hover, :focus-visible) {
-  opacity: 1;
+.om-sa-game-publish-list {
+  max-height: min(50dvh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.om-game-targets .om-game-target-pick[data-active] {
-  opacity: 1;
-  box-shadow: 0 0 0 2px var(--motion-action);
-}
-
-.om-game-targets[data-selected] .om-game-target-pick:not([data-active]) {
-  opacity: 0.45;
-}
-
-.om-game-targets-directory .om-game-targets-option {
-  display: flex;
-  flex-direction: row;
-  justify-content: flex-start;
-  align-items: center;
-  height: auto;
-  gap: var(--motion-space-6);
-  width: 100%;
-  min-height: 0;
-  padding: var(--motion-space-4);
-  border-radius: var(--motion-radius-md);
-  color: inherit;
-  font: inherit;
-  text-align: start;
-}
-
-.om-game-targets-directory .om-game-targets-option:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
-}
-
-.om-game-targets-directory .om-game-targets-option[data-active] {
-  background: color-mix(in srgb, var(--motion-action) 16%, transparent);
-  color: var(--motion-text);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .om-game-targets .om-game-target-pick { transition: none; }
+.om-sa-game-publish-list .om-game-target-icon,
+.om-sa-game-publish-list .om-game-target-badge {
+  --target-mark-size: var(--motion-space-24);
 }

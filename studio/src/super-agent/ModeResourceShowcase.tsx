@@ -1738,12 +1738,7 @@ export function ModeResourceShowcase({
       ref={mode.id === 'game' ? gameTitleRef : undefined}
     >
       <h2>{t(mode.id === 'game' ? GAME_HERO_TITLES[gameTheme] : effectiveHeroMode.title)}</h2>
-      {mode.id === 'game' && (
-        <PublishTargets
-          selected={modeOptions?.gamePublishTarget ?? null}
-          onSelect={onChangeModeOptions ? next => onChangeModeOptions({ gamePublishTarget: next }) : undefined}
-        />
-      )}
+      {mode.id === 'game' && <PublishTargets />}
       {effectiveHeroMode.subtitle && <p className="om-muted">{t(effectiveHeroMode.subtitle)}</p>}
     </div>
   );
