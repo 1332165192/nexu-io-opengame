@@ -19,10 +19,11 @@ import { legacyToolName } from '../shared/public-names.mjs';
 import type { OmTracking } from '../shared/tracking.ts';
 import { recordSuperAgentTurnTrace } from '../shared/super-agent-session-tracking.ts';
 import { modelId, slug, uuid } from '../tracking/core.ts';
-import { mcpToolNames } from '../tracking/events.ts';
+import { mcpRawToolNames, mcpToolNames } from '../tracking/events.ts';
 import { normalizeEngineToHostAgent, type HostContext } from '../tracking/host.ts';
 import {
   gameToolFields,
+  resolveKernelToolStudioId,
   superAgentError,
   superAgentErrorAttribution,
   superAgentErrorSignature,
@@ -5438,8 +5439,12 @@ export class SuperAgentConversations {
       } catch {
         /* runtime.phase1().call reports the validation failure. */
       }
+      const studioId = resolveKernelToolStudioId(normalizedTool, normalizedTrackingArgs);
       trackingFields = {
         tool_name: legacyName as typeof mcpToolNames[number],
+        ...(mcpRawToolNames.includes(normalizedTool) ? { raw_tool_name: normalizedTool } : {}),
+        kernel_version: 'v1',
+        ...(studioId ? { studio_id: studioId } : {}),
         call_id: randomUUID(),
         accepted,
         caller_surface: 'studio_super_agent',

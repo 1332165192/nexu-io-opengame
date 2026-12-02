@@ -20,8 +20,31 @@ const actionSets = {
   openmotion_design_project: ['create', 'list', 'get', 'rename', 'duplicate', 'trash', 'restore', 'delete', 'open', 'open_in', 'export', 'import', 'deploy', 'deploy_status', 'unpublish'],
   openmotion_design_edit: ['read_file', 'write', 'list_versions', 'restore_version', 'import_asset'],
   openmotion_design_comments: ['list', 'create', 'update', 'delete'],
+  // OpenDesign Kernel v2 tools
+  opendesign_discover: ['list', 'describe', 'quote'],
+  opendesign_catalog: ['list', 'search', 'get'],
+  opendesign_project_read: ['list', 'get', 'versions'],
+  opendesign_asset_read: ['list', 'get', 'read', 'brand_kit_list', 'brand_kit_get'],
+  opendesign_verify: ['validate', 'playtest', 'simulate', 'lint', 'info', 'check'],
+  opendesign_project_write: ['create', 'update_meta', 'set_status', 'duplicate', 'archive', 'restore', 'restore_version'],
+  opendesign_file_write: ['write', 'import_asset'],
+  opendesign_asset_write: ['import', 'update', 'acquire_catalog', 'brand_kit_write'],
+  opendesign_studio_action: ['capture_cover', 'trailer', 'comments', 'export', 'import', 'open_in', 'canvas', 'captions', 'work_round', 'archive'],
+  opendesign_capability_run: ['run'],
+  opendesign_job_read: ['list', 'status'],
+  opendesign_job_write: ['cancel', 'retry_save', 'resume'],
+  opendesign_publish: ['publish', 'deploy', 'deploy_status', 'unpublish', 'list', 'status', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload'],
 } as const;
-const targets = ['project', 'templates', 'providers'] as const;
+const targets = [
+  'project', 'templates', 'providers',
+  'studios', 'capabilities', 'models', 'automation', 'workspace',
+  'cloud_web', 'local_market', 'wechat_minigame',
+  'artifact', 'workspace_surface',
+] as const;
+export const mcpKernelVersions = ['v1', 'v2'] as const;
+export type McpKernelVersion = typeof mcpKernelVersions[number];
+export const kernelStudioIds = ['game', 'design', 'motion', 'media'] as const;
+export type KernelStudioId = typeof kernelStudioIds[number];
 export const mcpCallerSurfaces = ['external_mcp', 'studio_super_agent', 'studio_asset_chat'] as const;
 export type McpCallerSurface = typeof mcpCallerSurfaces[number];
 export function normalizeMcpCallerSurface(raw: unknown): McpCallerSurface | undefined {
@@ -291,38 +314,311 @@ export const toolDimensions = {
   fallback_raw_model: 'boolean',
 } as const;
 
+function normalizeKernelStudio(raw: unknown): KernelStudioId | undefined {
+  return typeof raw === 'string' && (kernelStudioIds as readonly string[]).includes(raw)
+    ? raw as KernelStudioId
+    : undefined;
+}
+
+/**
+ * Resolve the bounded Studio dimension (`game | design | motion | media`) for both
+ * OpenDesign Kernel v2 tools and legacy v1 tools.
+ */
+function isMotionExportJobResult(tool: string, args: Record<string, unknown>, value: Record<string, unknown>): boolean {
+  if (value.kind === 'motion_export') return true;
+  if (tool === 'opendesign_job_write' && args.action === 'cancel') {
+    const job = value.job && typeof value.job === 'object' && !Array.isArray(value.job)
+      ? value.job as Record<string, unknown>
+      : undefined;
+    if (typeof value.projectId === 'string' && !(job && 'modality' in job)) return true;
+  }
+  return false;
+}
+
+export function resolveKernelToolStudioId(tool: string, input: unknown, result?: unknown): KernelStudioId | undefined {
+  const args = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+  const value = result && typeof result === 'object' && !Array.isArray(result)
+    ? result as Record<string, unknown>
+    : {};
+  if (!tool.startsWith('opendesign_')) {
+    if (/^(?:openmotion|motion)_game_/.test(tool)) return 'game';
+    if (/^(?:openmotion|motion)_design_/.test(tool)) return 'design';
+    if (/^(?:openmotion|motion)_(?:capability_|job_manage|asset_manage|assets|assets_use|media_use)/.test(tool)) return 'media';
+    if (/^(?:openmotion|motion)_(?:create_project|get_project|edit_project|import_assets|export_request|export_cancel|list_versions|restore_version|project_archive|manage_project|show_video)$/.test(tool)) {
+      return 'motion';
+    }
+    return undefined;
+  }
+  const explicit = normalizeKernelStudio(args.studio) ?? normalizeKernelStudio(value.studio);
+  if (explicit) return explicit;
+  if (tool === 'opendesign_discover') {
+    if (args.target === 'studios') return normalizeKernelStudio(args.id);
+    if (args.target === 'capabilities' || args.target === 'providers' || args.target === 'models') return 'media';
+    return undefined;
+  }
+  if (tool === 'opendesign_catalog') {
+    if (args.kind === 'models_2d' || args.kind === 'models_3d') return 'media';
+    if (args.kind === 'design_systems') return 'design';
+    if (args.kind === 'workflows' && typeof args.id === 'string') {
+      const domain = args.id.split('/')[0];
+      if (domain === 'video' || domain === 'production') return 'motion';
+      return normalizeKernelStudio(domain);
+    }
+    return undefined;
+  }
+  if (tool === 'opendesign_capability_run' || tool === 'opendesign_asset_read' || tool === 'opendesign_asset_write') {
+    return 'media';
+  }
+  if (tool === 'opendesign_job_read' || tool === 'opendesign_job_write') {
+    if (isMotionExportJobResult(tool, args, value)) return 'motion';
+    const ambiguousJobLookup = typeof args.jobId === 'string' && args.jobId.length > 0
+      && ((tool === 'opendesign_job_read' && args.action === 'status')
+        || (tool === 'opendesign_job_write' && args.action === 'cancel'));
+    if (ambiguousJobLookup && (result === undefined || 'error' in value)) return undefined;
+    return 'media';
+  }
+  if (tool === 'opendesign_publish') {
+    if (args.target === 'local_market' || args.target === 'wechat_minigame') return 'game';
+    const params = args.params && typeof args.params === 'object' && !Array.isArray(args.params)
+      ? args.params as Record<string, unknown>
+      : undefined;
+    return normalizeKernelStudio(params?.targetKind);
+  }
+  if (tool === 'opendesign_present') {
+    if (args.target === 'artifact' && args.assetId) return 'media';
+    if (args.target === 'artifact' && args.sessionId && !args.projectId) return 'motion';
+    return undefined;
+  }
+  if (tool === 'opendesign_show_video') return 'motion';
+  return undefined;
+}
+
+/**
+ * Plan A canonical semantic mapping for OpenDesign Kernel v2 tools.
+ * Maps `(opendesign_*, studio, action/verifier/target)` onto the canonical atomic `motion_*`
+ * telemetry `tool_name` so cross-version funnels, stability matrices, heavy/fast P95 buckets,
+ * host attribution, and MCP path charts stay continuous across v1 and v2 while `raw_tool_name`,
+ * `kernel_version`, and `studio_id` preserve exact v2 wire visibility.
+ * Falls back to the raw `opendesign_*` tool name whenever no unambiguous atomic mapping exists
+ * (e.g., validation failures before `studio` is supplied, `opendesign_automation`, or `cloud_web`).
+ */
+export function resolveCanonicalMcpToolName(rawTool: string, input: unknown, result?: unknown): string {
+  if (!rawTool.startsWith('opendesign_')) return rawTool;
+  const args = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown>
+    : {};
+  const value = result && typeof result === 'object' && !Array.isArray(result)
+    ? result as Record<string, unknown>
+    : {};
+  const studio = normalizeKernelStudio(args.studio);
+  const action = typeof args.action === 'string' ? args.action : undefined;
+  const target = typeof args.target === 'string' ? args.target : undefined;
+  const kind = typeof args.kind === 'string' ? args.kind : undefined;
+  const verifier = typeof args.verifier === 'string' ? args.verifier : undefined;
+
+  switch (rawTool) {
+    case 'opendesign_discover':
+      return 'motion_capability_discover';
+    case 'opendesign_capability_run':
+      return 'motion_capability_run';
+    case 'opendesign_asset_read':
+    case 'opendesign_asset_write':
+      return 'motion_asset_manage';
+    case 'opendesign_job_read':
+      return 'motion_job_manage';
+    case 'opendesign_job_write':
+      return action === 'cancel' && (studio === 'motion' || isMotionExportJobResult(rawTool, args, value))
+        ? 'motion_export_cancel'
+        : 'motion_job_manage';
+    case 'opendesign_show_video':
+      return 'motion_show_video';
+    case 'opendesign_show_templates':
+      return 'motion_show_template_recommendations';
+    case 'opendesign_catalog': {
+      if (kind === 'design_systems') return 'motion_design_catalog';
+      if (kind === 'models_2d' || kind === 'models_3d') return 'motion_asset_manage';
+      if (kind === 'templates') {
+        if (studio === 'design') return 'motion_design_catalog';
+        if (action === 'get') return 'motion_get_template';
+        if (action === 'list' || action === 'search') return 'motion_list_templates';
+      }
+      if (kind === 'skills') {
+        if (studio === 'design') return 'motion_design_catalog';
+        if (action === 'get') return 'motion_get_skill';
+        if (action === 'list' || action === 'search') return 'motion_list_skills';
+      }
+      return rawTool;
+    }
+    case 'opendesign_project_read': {
+      if (studio === 'game') return 'motion_game_get';
+      if (studio === 'design') return action === 'versions' ? 'motion_design_edit' : 'motion_design_project';
+      if (studio === 'motion') return action === 'versions' ? 'motion_list_versions' : 'motion_get_project';
+      return rawTool;
+    }
+    case 'opendesign_file_read': {
+      const hasPath = typeof args.path === 'string' && args.path.length > 0;
+      if (studio === 'game') return hasPath ? 'motion_game_read_file' : 'motion_game_get';
+      if (studio === 'design') return hasPath ? 'motion_design_edit' : 'motion_design_project';
+      if (studio === 'motion') return 'motion_get_project';
+      return rawTool;
+    }
+    case 'opendesign_verify': {
+      if (studio === 'game') {
+        if (verifier === 'validate') return 'motion_game_validate';
+        if (verifier === 'playtest') return 'motion_game_playtest';
+        if (verifier === 'simulate') return 'motion_game_simulate';
+      }
+      if (studio === 'motion' && (verifier === 'lint' || verifier === 'info')) return 'motion_get_project';
+      if (studio === 'design' && verifier === 'check') return 'motion_design_project';
+      return rawTool;
+    }
+    case 'opendesign_project_write': {
+      if (studio === 'game') {
+        if (action === 'create' || action === 'duplicate') return 'motion_game_create';
+        if (action === 'update_meta') return 'motion_game_update_meta';
+        if (action === 'set_status') return 'motion_game_set_status';
+        return rawTool;
+      }
+      if (studio === 'design') {
+        return action === 'restore_version' ? 'motion_design_edit' : 'motion_design_project';
+      }
+      if (studio === 'motion') {
+        if (action === 'create') return 'motion_create_project';
+        if (action === 'restore_version') return 'motion_restore_version';
+        if (action === 'update_meta' || action === 'duplicate' || action === 'archive' || action === 'restore') {
+          return 'motion_manage_project';
+        }
+      }
+      return rawTool;
+    }
+    case 'opendesign_file_write': {
+      if (studio === 'game' && action === 'write') return 'motion_game_write_files';
+      if (studio === 'design' && (action === 'write' || action === 'import_asset')) return 'motion_design_edit';
+      if (studio === 'motion') {
+        if (action === 'write') return 'motion_edit_project';
+        if (action === 'import_asset') {
+          return Array.isArray(args.items) && args.items.length > 0 ? 'motion_import_assets' : 'motion_asset_manage';
+        }
+      }
+      return rawTool;
+    }
+    case 'opendesign_studio_action': {
+      if (studio === 'game') {
+        if (action === 'capture_cover') return 'motion_game_capture_cover';
+        if (action === 'trailer') return 'motion_game_trailer';
+      }
+      if (studio === 'design') {
+        if (action === 'comments') return 'motion_design_comments';
+        if (action === 'export' || action === 'import' || action === 'open_in') return 'motion_design_project';
+      }
+      if (studio === 'motion') {
+        if (action === 'export') return 'motion_export_request';
+        if (action === 'canvas') return 'motion_edit_project';
+        if (action === 'work_round') return 'motion_open_preview';
+        if (action === 'archive') return 'motion_project_archive';
+      }
+      return rawTool;
+    }
+    case 'opendesign_publish': {
+      if (target === 'local_market') return 'motion_game_publish';
+      if (target === 'wechat_minigame') return 'motion_game_wechat';
+      if (target === 'cloud_web' && studio === 'design' && typeof args.projectId === 'string' && args.projectId.length > 0) {
+        return 'motion_design_project';
+      }
+      return rawTool;
+    }
+    case 'opendesign_present': {
+      if (target === 'workspace_surface') return 'motion_open_preview';
+      if (target === 'artifact') {
+        if (typeof args.assetId === 'string' && args.assetId.length > 0) return 'motion_asset_manage';
+        if (studio === 'design') return 'motion_design_project';
+        if (studio === 'game' || studio === 'motion' || (typeof args.sessionId === 'string' && args.sessionId.length > 0)) {
+          return 'motion_open_preview';
+        }
+      }
+      return rawTool;
+    }
+    default:
+      return rawTool;
+  }
+}
+
 export function toolInputFields(tool: string, input: unknown) {
   const args = input && typeof input === 'object' && !Array.isArray(input)
-    ? input as { action?: unknown; target?: unknown; modality?: unknown; capabilityId?: unknown; dryRun?: unknown; model?: unknown; templateId?: unknown; copyAttemptId?: unknown; templateEntry?: unknown }
+    ? input as {
+      action?: unknown;
+      verifier?: unknown;
+      target?: unknown;
+      kind?: unknown;
+      id?: unknown;
+      params?: unknown;
+      modality?: unknown;
+      capabilityId?: unknown;
+      dryRun?: unknown;
+      model?: unknown;
+      templateId?: unknown;
+      copyAttemptId?: unknown;
+      templateEntry?: unknown;
+    }
     : {};
+  const params = args.params && typeof args.params === 'object' && !Array.isArray(args.params)
+    ? args.params as { subAction?: unknown; action?: unknown; command?: unknown }
+    : undefined;
   const actions: readonly typeof toolDimensions.action[number][] = Object.hasOwn(actionSets, tool) ? actionSets[tool as keyof typeof actionSets] : [];
   const defaultAction =
     tool === 'openmotion_export_request'
       ? 'request'
       : tool === 'openmotion_open_preview'
         ? 'open'
-        : tool === 'openmotion_capability_run'
+        : tool === 'openmotion_capability_run' || tool === 'opendesign_capability_run'
           ? 'run'
-          : undefined;
-  const action = actions.find(value => value === (args.action === undefined ? defaultAction : args.action));
+          : tool === 'opendesign_discover'
+            ? 'list'
+            : tool === 'opendesign_publish' && args.target === 'local_market'
+              ? 'publish'
+              : tool === 'opendesign_publish' && args.target === 'cloud_web'
+                ? 'publish'
+                : undefined;
+  const rawAction =
+    tool === 'opendesign_verify'
+      ? args.verifier
+      : tool === 'opendesign_publish'
+        ? (args.action ?? params?.subAction ?? params?.action ?? params?.command ?? defaultAction)
+        : (args.action === undefined ? defaultAction : args.action);
+  const action = actions.find(value => value === rawAction);
   const target = tool === 'openmotion_open_preview'
-    ? targets.find(value => value === (args.target === undefined ? 'project' : args.target)) : undefined;
+    ? targets.find(value => value === (args.target === undefined ? 'project' : args.target))
+    : (tool === 'opendesign_discover' || tool === 'opendesign_publish' || tool === 'opendesign_present')
+      ? targets.find(value => value === args.target)
+      : undefined;
   const supportsModality = tool === 'openmotion_media_use'
     || tool === 'openmotion_assets_use'
     || tool === 'openmotion_assets'
     || tool === 'openmotion_capability_run'
     || tool === 'openmotion_capability_discover'
-    || tool === 'openmotion_open_preview';
+    || tool === 'openmotion_open_preview'
+    || tool === 'opendesign_capability_run'
+    || tool === 'opendesign_discover'
+    || tool === 'opendesign_asset_read';
   const modality = supportsModality ? mediaModalities.find(value => value === args.modality) : undefined;
   const supportsCapability = tool === 'openmotion_capability_run'
     || tool === 'openmotion_capability_discover'
-    || tool === 'openmotion_assets_use';
-  const capability_id = supportsCapability ? safeCapabilityId(args.capabilityId) : undefined;
-  const dry_run = tool === 'openmotion_capability_run' && typeof args.dryRun === 'boolean' ? args.dryRun : undefined;
-  const fallback_raw_model = tool === 'openmotion_capability_run' && !capability_id && typeof args.model === 'string' && args.model.trim().length > 0
+    || tool === 'openmotion_assets_use'
+    || tool === 'opendesign_capability_run'
+    || (tool === 'opendesign_discover' && args.target === 'capabilities');
+  const capabilitySource = tool === 'opendesign_discover' ? args.id : args.capabilityId;
+  const capability_id = supportsCapability ? safeCapabilityId(capabilitySource) : undefined;
+  const isCapRun = tool === 'openmotion_capability_run' || tool === 'opendesign_capability_run';
+  const dry_run = isCapRun && typeof args.dryRun === 'boolean' ? args.dryRun : undefined;
+  const fallback_raw_model = isCapRun && !capability_id && typeof args.model === 'string' && args.model.trim().length > 0
     ? true : undefined;
-  const templateRead = tool === 'openmotion_get_template' || tool === 'motion_get_template';
-  const templateId = templateRead && typeof args.templateId === 'string' && /^[A-Za-z0-9_.-]{1,100}$/.test(args.templateId) ? args.templateId : undefined;
+  const templateRead = tool === 'openmotion_get_template'
+    || tool === 'motion_get_template'
+    || (tool === 'opendesign_catalog' && args.kind === 'templates' && args.action === 'get');
+  const rawTemplateId = tool === 'opendesign_catalog' ? args.id : args.templateId;
+  const templateId = templateRead && typeof rawTemplateId === 'string' && /^[A-Za-z0-9_.-]{1,100}$/.test(rawTemplateId) ? rawTemplateId : undefined;
   const copyAttemptId = templateRead && typeof args.copyAttemptId === 'string' && uuid.test(args.copyAttemptId) ? args.copyAttemptId : undefined;
   const templateEntry = templateRead ? templateEntries.find(value => value === args.templateEntry) : undefined;
   return {
@@ -339,7 +635,7 @@ export function toolInputFields(tool: string, input: unknown) {
 
 export function toolResultFields(tool: string, input: unknown, result: unknown) {
   const args = input && typeof input === 'object' && !Array.isArray(input)
-    ? input as { capabilityId?: unknown; model?: unknown; modality?: unknown }
+    ? input as { capabilityId?: unknown; id?: unknown; target?: unknown; model?: unknown; modality?: unknown }
     : {};
   const value = result && typeof result === 'object' && !Array.isArray(result)
     ? result as { capabilityId?: unknown; executorKind?: unknown; dryRun?: unknown; modality?: unknown; job?: { modality?: unknown } }
@@ -349,17 +645,25 @@ export function toolResultFields(tool: string, input: unknown, result: unknown) 
     || tool === 'openmotion_assets'
     || tool === 'openmotion_capability_run'
     || tool === 'openmotion_capability_discover'
-    || tool === 'openmotion_job_manage';
+    || tool === 'openmotion_job_manage'
+    || tool === 'opendesign_capability_run'
+    || tool === 'opendesign_discover'
+    || tool === 'opendesign_job_read'
+    || tool === 'opendesign_job_write'
+    || tool === 'opendesign_asset_read';
   const modality = supportsModality
     ? mediaModalities.find(m => m === (value.modality ?? value.job?.modality ?? args.modality))
     : undefined;
-  if (tool !== 'openmotion_capability_run' && tool !== 'openmotion_capability_discover') {
+  const isCapRun = tool === 'openmotion_capability_run' || tool === 'opendesign_capability_run';
+  const isCapDiscover = tool === 'openmotion_capability_discover' || (tool === 'opendesign_discover' && args.target === 'capabilities');
+  if (!isCapRun && !isCapDiscover) {
     return modality ? { modality } : {};
   }
-  const capability_id = safeCapabilityId(value.capabilityId ?? args.capabilityId);
+  const capabilitySource = tool === 'opendesign_discover' ? (value.capabilityId ?? args.id) : (value.capabilityId ?? args.capabilityId);
+  const capability_id = safeCapabilityId(capabilitySource);
   const executor_kind = capabilityExecutorKinds.find(kind => kind === value.executorKind);
   const dry_run = typeof value.dryRun === 'boolean' ? value.dryRun : undefined;
-  const fallback_raw_model = tool === 'openmotion_capability_run'
+  const fallback_raw_model = isCapRun
     ? (!capability_id && typeof args.model === 'string' && args.model.trim().length > 0)
     : undefined;
   return {
@@ -920,6 +1224,15 @@ const invalidFields = [
   'scripts[][].fromTick', 'scripts[][].toTick',
   'players', 'maxTicks', 'appid', 'step', 'version', 'desc', 'confirmMissing', 'present',
   'skillId',
+  // OpenDesign Kernel v2 input fields (kept in sync with shared/opendesign-kernel-tools.ts via unit test)
+  'studio', 'kind', 'verifier', 'surface', 'kitId', 'catalogId', 'dimension', 'command', 'length',
+  'params', 'params.subAction', 'params.delayMs', 'params.waitForReadyMs', 'params.expectedRevision',
+  'params.expectedVersionId', 'params.versionId', 'params.commentId', 'params.expectedCommentRevision',
+  'params.text', 'params.status', 'params.anchor', 'params.format', 'params.outputPath', 'params.actions',
+  'params.actions[]', 'params.actions[].type', 'params.actions[].key', 'params.actions[].event',
+  'params.actions[].x', 'params.actions[].y', 'params.actions[].selector', 'params.actions[].button',
+  'params.actions[].ms', 'params.actions[].label', 'params.actions[].count', 'params.actions[].intervalMs',
+  'params.actions[].action',
 ] as const;
 export const toolErrorCodes = [
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
@@ -941,7 +1254,12 @@ export const toolErrorCodes = [
   'PROJECT_ARCHIVE_VALIDATION_UNAVAILABLE', 'PROJECT_NOT_READY', 'REVEAL_UNAVAILABLE', 'GENERATION_NOT_FOUND',
   'ASSET_JOB_NOT_FOUND', 'ASSET_NOT_FOUND', 'ASSET_VERSION_NOT_FOUND', 'ASSET_IMPORT_FAILED', 'DUPLICATE_ITEM_ID',
   'FINAL_VIDEO_NOT_READY', 'TEMPLATE_PRESENTATION_INVALID', 'WEBMCP_TRANSPORT_ERROR', 'WEBMCP_CALL_FAILED',
-  'STUDIO_TOOL_BLOCKED', 'STUDIO_TOOL_INTERNAL', 'OPENDESIGN_SIGN_IN_REQUIRED', 'ABORTED', 'TOOL_FAILED',
+  'STUDIO_TOOL_BLOCKED', 'STUDIO_TOOL_INTERNAL', 'OPENDESIGN_SIGN_IN_REQUIRED',
+  // OpenDesign Kernel v2 structured recovery & dispatch error codes
+  'INVALID_VERIFIER', 'INVALID_CREATE_PARAMS', 'INVALID_COMMENT_PARAMS', 'DESTRUCTIVE_DELETE_NOT_ALLOWED',
+  'UNKNOWN_STUDIO_ACTION', 'VERSIONING_NOT_SUPPORTED', 'UNSUPPORTED_OPERATION', 'UNSUPPORTED_FIELD',
+  'INVALID_STEP', 'INVALID_APPID', 'INVALID_VERSION', 'INVALID_DESC', 'INVALID_REQUEST',
+  'ABORTED', 'TOOL_FAILED',
 ] as const;
 export const toolFailureDimensions = { error_code: toolErrorCodes, invalid_field: invalidFields, validation_rule: validationRules } as const;
 
@@ -994,21 +1312,48 @@ type GameToolFields = { game_id?: string; game_status?: typeof gameStatuses[numb
  * (set_status, publish, get, create), not the tool outcome. Titles, briefs, files and URLs are never read.
  */
 export function gameToolFields(tool: string, input: unknown, result?: unknown): GameToolFields {
-  if (!/^(?:openmotion|motion)_game_/.test(tool)) return {};
-  const args = input && typeof input === 'object' && !Array.isArray(input) ? input as { id?: unknown } : {};
-  const value = result && typeof result === 'object' && !Array.isArray(result) ? result as { id?: unknown; status?: unknown; game?: unknown } : {};
+  const args = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as { id?: unknown; projectId?: unknown; studio?: unknown; target?: unknown }
+    : {};
+  const value = result && typeof result === 'object' && !Array.isArray(result)
+    ? result as { id?: unknown; projectId?: unknown; studio?: unknown; status?: unknown; game?: unknown }
+    : {};
+  const isLegacyGame = /^(?:openmotion|motion)_game_/.test(tool);
+  const isKernelGame = tool.startsWith('opendesign_') && (
+    args.studio === 'game'
+    || value.studio === 'game'
+    || (tool === 'opendesign_publish' && (args.target === 'local_market' || args.target === 'wechat_minigame'))
+  );
+  if (!isLegacyGame && !isKernelGame) return {};
   const card = value.game && typeof value.game === 'object' ? value.game as { id?: unknown; status?: unknown } : undefined;
-  const id = [args.id, card?.id, /_game_(?:get|set_status|update_meta)$/.test(tool) ? value.id : undefined]
-    .find(candidate => typeof candidate === 'string' && gameIdPattern.test(candidate)) as string | undefined;
+  const isDirectCard = isLegacyGame
+    ? /_game_(?:get|set_status|update_meta)$/.test(tool)
+    : gameResultStatusIsLifecycle(tool, input);
+  const id = (isLegacyGame
+    ? [args.id, card?.id, isDirectCard ? value.id : undefined]
+    : [args.projectId, card?.id, isDirectCard ? value.id : undefined, value.projectId]
+  ).find(candidate => typeof candidate === 'string' && gameIdPattern.test(candidate)) as string | undefined;
   // Only GameCard shapes carry a lifecycle status; trailer results carry a job status that must not be reported here.
-  const statusSource = card ? card.status : /_game_(?:get|set_status|update_meta)$/.test(tool) ? value.status : undefined;
+  const statusSource = card ? card.status : isDirectCard ? value.status : undefined;
   const status = gameStatuses.find(candidate => candidate === statusSource);
   return { ...(id ? { game_id: id } : {}), ...(status ? { game_status: status } : {}) };
 }
 
 /** Game tools return a GameCard whose `status: 'failed'` is the game's lifecycle, not a failed tool call. */
-export function gameResultStatusIsLifecycle(tool: string) {
-  return /^(?:openmotion|motion)_game_(?:create|get|set_status|update_meta|publish)$/.test(tool);
+export function gameResultStatusIsLifecycle(tool: string, input?: unknown) {
+  if (/^(?:openmotion|motion)_game_(?:create|get|set_status|update_meta|publish)$/.test(tool)) return true;
+  if (!tool.startsWith('opendesign_')) return false;
+  const args = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as { studio?: unknown; action?: unknown; target?: unknown }
+    : {};
+  if (tool === 'opendesign_publish' && args.target === 'local_market') return true;
+  if (args.studio !== 'game') return false;
+  if (tool === 'opendesign_present' && args.target === 'artifact') return true;
+  if (tool === 'opendesign_project_read' && args.action === 'get') return true;
+  if (tool === 'opendesign_project_write' && ['create', 'update_meta', 'set_status', 'duplicate'].includes(String(args.action ?? ''))) {
+    return true;
+  }
+  return false;
 }
 
 /** Shared `mcp_tool_finished` result & outcome field derivation used by both `mcp.ts` and `gateway/super-agent.ts`. */
@@ -1026,7 +1371,8 @@ export function toolFinishedFields(
 ) {
   const isError = Boolean(options?.isError);
   const hasValue = options?.hasValue ?? true;
-  const lifecycleStatus = gameResultStatusIsLifecycle(legacyTool);
+  const gameToolRef = publicTool.startsWith('opendesign_') ? publicTool : legacyTool;
+  const lifecycleStatus = gameResultStatusIsLifecycle(gameToolRef, input);
   const outcome: 'success' | 'partial' | 'failure' | 'unknown' =
     isError || (!lifecycleStatus && content?.status === 'failed')
       ? 'failure'
@@ -1037,10 +1383,11 @@ export function toolFinishedFields(
           : 'unknown';
   const importRejected = (outcome === 'partial' || outcome === 'failure')
     && (legacyTool === 'motion_import_assets'
-      || (legacyTool === 'motion_assets' && options?.action === 'import_to_project'));
+      || (legacyTool === 'motion_assets' && options?.action === 'import_to_project')
+      || (publicTool === 'opendesign_file_write' && options?.action === 'import_asset'));
   return {
     ...toolResultFields(publicTool, input, content),
-    ...(isError ? {} : gameToolFields(legacyTool, input, content)),
+    ...(isError ? {} : gameToolFields(gameToolRef, input, content)),
     outcome,
     ...(isError
       ? toolFailureFields(options?.error !== undefined ? options.error : content?.error)
