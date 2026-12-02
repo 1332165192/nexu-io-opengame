@@ -57,6 +57,20 @@ let root: Root, container: HTMLDivElement, fetcher: ReturnType<typeof vi.fn>;
 const page = () => readWorkspacePage(location.search, location.hash, location.pathname);
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(node => node.getAttribute('aria-label') === label || node.textContent?.trim() === label || node.querySelector('.om-app-sidebar-item-label')?.textContent?.trim() === label)!;
 const click = async (label: string) => { expect(button(label), label).toBeTruthy(); await act(async () => button(label).click()); };
+// `React.lazy` chunks commit in a later render pass, and React only flushes work when an `act` scope ends,
+// so poll in short `act` scopes instead of waiting inside one scope or sleeping for a fixed delay.
+async function waitForMount(query: () => unknown, message: string, attempts = 150) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (query()) return;
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  }
+  throw new Error(`Missing mounted element: ${message}`);
+}
+const clickSearchWorkspace = async (label: string) => {
+  await click('Search workspace');
+  await waitForMount(() => button(label), label);
+  await click(label);
+};
 async function accountAction(label: string) {
   await click('Account menu');
   const item = [...document.querySelectorAll<HTMLElement>('.om-account-menu [role="menuitem"]')].find(node => node.querySelector('.om-menu-label')?.textContent === label);
@@ -1422,7 +1436,7 @@ it('browses Cinema templates and opens editable generation drafts without submit
 });
 
 it('carries a Community template brief and an Explore image example without submitting generation', async () => {
-  await mount(); await click('Search workspace'); await click('Product films');
+  await mount(); await clickSearchWorkspace('Product films');
   expect(page().community).toBe('product-films');
   const collectionUrl = location.href;
   await click('Use this prompt');
@@ -1510,7 +1524,7 @@ it('recovers community templates and opens the library from the bottom of the Co
 });
 
 it('keeps Agent Skills available while the 3D studio is pending and preserves the community feed', async () => {
-  await mount(); await click('Search workspace'); await click('3D motion');
+  await mount(); await clickSearchWorkspace('3D motion');
   const feed = container.querySelector<HTMLElement>('.om-explore')!;
   feed.scrollTop = 326;
   await act(async () => feed.querySelector<HTMLButtonElement>('.om-scene-tile')!.click());
@@ -1819,7 +1833,7 @@ it('retains the active model and scene on same-modality entry and switches modal
 });
 
 it('opens image editing from its scene shortcut and returns to the same Explore collection', async () => {
-  await mount(); await click('Search workspace'); await click('Product films');
+  await mount(); await clickSearchWorkspace('Product films');
   await click('Image · Scenes');
   const edit = [...document.querySelectorAll<HTMLButtonElement>('.om-creative-menu button')].find(node => node.querySelector('strong')?.textContent === 'Edit image')!;
   await act(async () => edit.click());
@@ -2423,7 +2437,8 @@ it('returns to the originating Super Agent conversation from Assets back action 
 
   history.replaceState(null, '', `/agent/${chatId}`);
   await mount();
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  // `ConversationStream` lazy-loads `ExecutionTimeline`, so wait for the rendered card instead of a fixed delay.
+  await waitForMount(() => container.querySelector('button[aria-label="Open in Assets"]'), 'Open in Assets');
 
   // Open an asset directly from the supporting assets card in the Super Agent conversation.
   const openInAssetsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Open in Assets"]');

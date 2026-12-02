@@ -608,7 +608,7 @@ it('uses container queries for narrow-pane Fable banner layout, wrapping option 
   expect(host).not.toBeNull();
   expect(banner).not.toBeNull();
 
-  const discoveryCss = readFileSync(path.resolve(__dirname, 'sceneDiscovery.css'), 'utf8');
+  const discoveryCss = readFileSync(path.resolve(__dirname, 'fableSpotlight.css'), 'utf8');
   expect(discoveryCss).toMatch(/\.om-fable-spotlight-host\s*\{[^}]*container:\s*fable-spotlight\s*\/\s*inline-size/s);
   expect(discoveryCss).toMatch(/@container fable-spotlight \(width < 680px\)/);
   expect(discoveryCss).not.toMatch(/@media\s*\(max-width:\s*760px\)\s*\{\s*\.om-fable-spotlight\b/);

@@ -60,6 +60,7 @@ import {
 import { findCapability, type CapabilityDefinition } from '../shared/capability-registry.ts';
 import type { Modality } from '../shared/gateway.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
+import { parseDryRunFlag } from '../shared/tool-input-error.ts';
 import {
   DEFAULT_SUPER_AGENT_PREFERENCES,
   SUPER_AGENT_FEEDBACK_REASONS,
@@ -5353,9 +5354,10 @@ export class SuperAgentConversations {
       }
     }
     const isLegacyGenerate = (normalizedTool === 'openmotion_assets_use' || normalizedTool === 'openmotion_media_use') && args.action === 'generate';
+    const isCapabilityDryRun = normalizedTool === 'openmotion_capability_run' ? parseDryRunFlag(args.dryRun) : false;
     const isCapabilityRun = normalizedTool === 'openmotion_capability_run'
       && (args.action === undefined || args.action === 'run')
-      && args.dryRun !== true;
+      && !isCapabilityDryRun;
     if (isLegacyGenerate || isCapabilityRun) {
       const approvalTitle = isCapabilityRun && typeof args.capabilityId === 'string' && args.capabilityId.trim()
         ? `Run capability (${args.capabilityId.trim()})`
