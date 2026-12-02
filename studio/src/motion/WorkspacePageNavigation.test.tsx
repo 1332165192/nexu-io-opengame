@@ -2262,6 +2262,28 @@ it('shows neutral game cover placeholders until the catalog loads', async () => 
   expect(panel.querySelector('.om-explore-grid-preview > .om-feed-group > .om-cover-placeholder')).toBeNull();
 });
 
+it('opens workspace search separately from Game Studio attachment actions', async () => {
+  history.replaceState(null, '', '/studios/game');
+  await mount();
+  const composer = container.querySelector('.om-sa-stream[data-mode="game"] .om-sa-composer')!;
+  const plus = composer.querySelector<HTMLButtonElement>('[data-mention-trigger="plus"]')!;
+  const menu = () => document.querySelector('.om-sa-mention-menu');
+  const optionLabels = () => [...menu()!.querySelectorAll('[role="option"] strong')].map(label => label.textContent);
+
+  await act(async () => plus.click());
+  expect(optionLabels()).toEqual(['Upload files…', 'Attach folder…', 'Select from workspace']);
+  expect(menu()!.querySelector('input')).toBeNull();
+  await act(async () => menu()!.querySelectorAll<HTMLButtonElement>('[role="option"]')[2]!.click());
+  expect(menu()!.querySelector('input[aria-label="Search context to mention"]')).not.toBeNull();
+  expect(menu()!.querySelector('[data-entry-type="command"]')).toBeNull();
+  expect(menu()!.querySelector('[data-kind="action"]')).toBeNull();
+
+  await act(async () => menu()!.querySelector<HTMLButtonElement>('[aria-label="Back to attachment options"]')!.click());
+  expect(optionLabels()).toEqual(['Upload files…', 'Attach folder…', 'Select from workspace']);
+  await act(async () => plus.click());
+  expect(menu()).toBeNull();
+});
+
 it('surfaces Game Studio in the Explore spotlight carousel and featured showcase section and routes to Game Studio and Super Agent Game mode', async () => {
   await mount();
   await click('Explore');
@@ -2277,6 +2299,9 @@ it('surfaces Game Studio in the Explore spotlight carousel and featured showcase
   await act(async () => activeSlide.querySelector<HTMLButtonElement>('[data-slide-action="destination"]')!.click());
   expect(page().specialty?.id).toBe('game');
   expect(location.pathname).toBe('/studios/game');
+  const gameComposer = container.querySelector('.om-sa-stream[data-mode="game"] .om-sa-composer')!;
+  expect(gameComposer.querySelector('.om-sa-composer-top-bar')).not.toBeNull();
+  expect(gameComposer.querySelector('.om-sa-active-mode-pill')).toBeNull();
 
   await click('Explore');
   expect(page().explore).toBe(true);

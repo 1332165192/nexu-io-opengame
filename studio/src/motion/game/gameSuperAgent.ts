@@ -2,7 +2,7 @@ import { gameAssetInstructions, gameGenreLabels, gameGenres, gameSettings, gameS
 import type { CapabilityResourceRef } from '../../../../shared/capability-hub';
 import type { GameCard, GameGenre, GameSetting, GameStyle } from '../../../../shared/game-contract';
 import type { SuperAgentArtifact, SuperAgentContextTag, SuperAgentResourceAttachment } from '../../../../shared/super-agent';
-import { coverUrl, genreLabels, settingLabels, styleLabels } from './gameCatalog';
+import { coverUrl, genreLabels, styleLabels, worldSettingLabels } from './gameCatalog';
 
 export function gamePlayPath(id: string): string {
   return `/motion-api/games/${encodeURIComponent(id)}/play/index.html`;
@@ -89,7 +89,7 @@ export function buildGameContextTags(
     { kind: 'param', label: t(genreLabels[game.genre]) },
   ];
   if (game.style) tags.push({ kind: 'param', label: t(styleLabels[game.style]) });
-  if (game.setting) tags.push({ kind: 'param', label: t(settingLabels[game.setting]) });
+  if (game.setting) tags.push({ kind: 'param', label: t(worldSettingLabels[game.setting]) });
   tags.push({ kind: 'param', label: game.orientation === 'portrait' ? '9:16' : '16:9' });
   tags.push({
     kind: 'param',

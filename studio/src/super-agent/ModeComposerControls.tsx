@@ -1,5 +1,5 @@
 import { Button } from 'open-design-ui/button';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import {
   designScenarios,
   findDesignScenario,
@@ -28,6 +28,7 @@ import {
   settingLabels,
   styleCovers,
   styleLabels,
+  worldSettingLabels,
 } from '../motion/game/gameCatalog';
 import { providerRank, providerReady } from '../motion/imageMenuModels';
 import { ModelAvatar } from '../motion/settingsPrimitives';
@@ -1049,7 +1050,7 @@ export function buildModeContextTags(
     tags.push({ kind: 'mode', label: t('Game'), icon: 'gamepad-line', tone: 'agent' });
     if (options.gameGenre) tags.push({ kind: 'param', label: t(genreLabels[options.gameGenre]) });
     if (options.gameStyle) tags.push({ kind: 'param', label: t(styleLabels[options.gameStyle]) });
-    if (options.gameSetting) tags.push({ kind: 'param', label: t(settingLabels[options.gameSetting]) });
+    if (options.gameSetting) tags.push({ kind: 'param', label: t(worldSettingLabels[options.gameSetting]) });
     const layout = effectiveGameOrientation(options);
     if (layout) {
       tags.push({ kind: 'param', label: layout === 'portrait' ? '9:16' : '16:9' });
@@ -3382,6 +3383,9 @@ export function ModeComposerTopBar({
 
   if (modeId === 'game') {
     const gameOrientation = effectiveGameOrientation(options);
+    const displayedOrientation = gameOrientation ?? options.gameTemplate?.orientation ?? 'landscape';
+    const isPortrait = displayedOrientation === 'portrait';
+    const orientationLabel = t(isPortrait ? 'Portrait' : 'Landscape');
     const renderGameArtPicker = ({
       menuKey,
       fallbackIcon,
@@ -3394,7 +3398,7 @@ export function ModeComposerTopBar({
       onSelect,
     }: {
       menuKey: 'game-genre' | 'game-style' | 'game-setting';
-      fallbackIcon: string;
+      fallbackIcon: (size: number) => ReactElement;
       label: string;
       clearLabel: string;
       selectedId: string | null;
@@ -3403,6 +3407,7 @@ export function ModeComposerTopBar({
       covers: Record<string, string | null>;
       onSelect: (id: string | null) => void;
     }) => {
+      const isWorldSetting = menuKey === 'game-setting';
       const selectedCover = selectedId ? covers[selectedId] : null;
       return (
         <Popover
@@ -3410,7 +3415,7 @@ export function ModeComposerTopBar({
           onOpenChange={next => setOpenMenu(next ? menuKey : null)}
           side="top"
           align="start"
-          aria-label={t(label)}
+          aria-label={label}
           className="om-sa-mode-popover"
           trigger={
             <Button
@@ -3424,11 +3429,9 @@ export function ModeComposerTopBar({
               <span key={selectedId ?? 'any'} className="om-sa-pill-swap">
                 {selectedCover ? (
                   <img className="om-sa-game-pill-thumb" data-genre-figure={menuKey === 'game-genre' || undefined} src={selectedCover} alt="" />
-                ) : (
-                  <RemixIcon name={fallbackIcon} size={13} />
-                )}
+                ) : fallbackIcon(13)}
                 <span className="om-sa-composer-top-pill-label">
-                  {selectedId ? t(labels[selectedId]) : t(label)}
+                  {selectedId ? t(labels[selectedId]) : label}
                 </span>
               </span>
               <RemixIcon name="arrow-down-s-line" size={14} className="om-sa-pill-chevron" />
@@ -3437,7 +3440,7 @@ export function ModeComposerTopBar({
         >
           <div className="om-sa-mode-menu">
             <div className="om-sa-mode-menu-head">
-              <span className="om-sa-popover-label">{t(label)}</span>
+              <span className="om-sa-popover-label">{label}</span>
               {selectedId && (
                 <Button
                   variant="plain"
@@ -3448,11 +3451,11 @@ export function ModeComposerTopBar({
                     setOpenMenu(null);
                   }}
                 >
-                  {t(clearLabel)}
+                  {clearLabel}
                 </Button>
               )}
             </div>
-            <div className="om-sa-game-art-grid" role="group" aria-label={t(label)}>
+            <div className="om-sa-game-art-grid" data-layout={isWorldSetting ? 'list' : undefined} role="group" aria-label={label}>
               {items.map(id => {
                 const activeItem = selectedId === id;
                 const cover = covers[id];
@@ -3473,10 +3476,15 @@ export function ModeComposerTopBar({
                       <img src={cover} data-genre-figure={menuKey === 'game-genre' || undefined} alt="" />
                     ) : (
                       <span className="om-sa-game-art-fallback" aria-hidden="true">
-                        <RemixIcon name={fallbackIcon} size={18} />
+                        {fallbackIcon(18)}
                       </span>
                     )}
                     <span>{t(labels[id])}</span>
+                    {isWorldSetting && (
+                      <span className="om-sa-game-choice-check" aria-hidden="true">
+                        {activeItem && <RemixIcon name="check-line" size={15} />}
+                      </span>
+                    )}
                   </Button>
                 );
               })}
@@ -3490,9 +3498,16 @@ export function ModeComposerTopBar({
       <div className="om-sa-composer-top-bar" role="group" aria-label={t('Game studio options')}>
         {renderGameArtPicker({
           menuKey: 'game-genre',
-          fallbackIcon: 'gamepad-line',
-          label: 'Genre',
-          clearLabel: 'Any genre',
+          fallbackIcon: size => (
+            <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M8 5.5h8c2.5 0 4 1.6 4.6 4l1.3 5.8c.6 2.7-2.1 4.4-4 2.6L15 15H9l-2.9 2.9c-1.9 1.8-4.6.1-4-2.6l1.3-5.8c.6-2.4 2.1-4 4.6-4Z" />
+              <path d="M8 8.5v5m-2.5-2.5h5" />
+              <circle cx={15.5} cy={12} r={1} fill="currentColor" stroke="none" />
+              <circle cx={18} cy={9.5} r={1} fill="currentColor" stroke="none" />
+            </svg>
+          ),
+          label: t('Genre'),
+          clearLabel: t('Any genre'),
           selectedId: options.gameGenre,
           items: gameGenres,
           labels: genreLabels,
@@ -3501,9 +3516,9 @@ export function ModeComposerTopBar({
         })}
         {renderGameArtPicker({
           menuKey: 'game-style',
-          fallbackIcon: 'brush-line',
-          label: 'Art style',
-          clearLabel: 'Any style',
+          fallbackIcon: size => <RemixIcon name="brush-line" size={size} />,
+          label: t('Art style'),
+          clearLabel: t('Any style'),
           selectedId: options.gameStyle,
           items: gameStyles,
           labels: styleLabels,
@@ -3512,12 +3527,12 @@ export function ModeComposerTopBar({
         })}
         {renderGameArtPicker({
           menuKey: 'game-setting',
-          fallbackIcon: 'landscape-line',
-          label: 'Setting',
-          clearLabel: 'Any setting',
+          fallbackIcon: size => <RemixIcon name="landscape-line" size={size} />,
+          label: t('Setting', undefined, 'game world'),
+          clearLabel: t('Any setting', undefined, 'game world'),
           selectedId: options.gameSetting,
           items: gameSettings,
-          labels: settingLabels,
+          labels: worldSettingLabels,
           covers: settingCovers,
           onSelect: id => onChange({ gameSetting: id as GameSetting | null }),
         })}
@@ -3535,28 +3550,16 @@ export function ModeComposerTopBar({
               className="om-sa-composer-top-pill"
               data-active={Boolean(gameOrientation) || openMenu === 'game-orientation' || undefined}
               data-open={openMenu === 'game-orientation' || undefined}
+              aria-description={t('Screen layout')}
               aria-haspopup="listbox"
               aria-expanded={openMenu === 'game-orientation'}
               disabled={disabled}
             >
-              <span key={gameOrientation ?? 'any'} className="om-sa-pill-swap">
-                <RemixIcon
-                  name={
-                    gameOrientation === 'portrait'
-                      ? 'smartphone-line'
-                      : gameOrientation === 'landscape'
-                        ? 'computer-line'
-                        : 'layout-2-line'
-                  }
-                  size={13}
-                />
-                <span className="om-sa-composer-top-pill-label">
-                  {gameOrientation === 'portrait'
-                    ? t('Portrait')
-                    : gameOrientation === 'landscape'
-                      ? t('Landscape')
-                      : t('Screen layout')}
+              <span key={displayedOrientation} className="om-sa-pill-swap">
+                <span className="om-sa-pill-ratio-icon" aria-hidden="true">
+                  <span className="om-sa-ratio-glyph" data-ratio={isPortrait ? '9:16' : '16:9'} />
                 </span>
+                <span className="om-sa-composer-top-pill-label">{orientationLabel}</span>
               </span>
               <RemixIcon name="arrow-down-s-line" size={14} className="om-sa-pill-chevron" />
             </Button>

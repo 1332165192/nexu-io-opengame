@@ -41,6 +41,7 @@ import {
   mapResourceTabToMentionCategory,
   type ComposerCommandId,
   type ComposerMentionMenuHandle,
+  type ComposerMentionMenuSource,
   type MentionMenuCategory,
 } from './ComposerMentionMenu';
 import {
@@ -296,6 +297,7 @@ export function ConversationStream({
   requestedMode = null,
   requestedDesignModule = null,
   browseGameTemplates = false,
+  isGameStudioRoute = false,
   playingGameId = null,
   loading,
   loadFailed,
@@ -372,6 +374,7 @@ export function ConversationStream({
   homeVisit?: number;
   requestedDesignModule?: SuperAgentDesignModuleId | null;
   browseGameTemplates?: boolean;
+  isGameStudioRoute?: boolean;
   playingGameId?: string | null;
   loading: boolean;
   loadFailed: boolean;
@@ -482,7 +485,7 @@ export function ConversationStream({
   const [draftTitle, setDraftTitle] = useState('');
   const cancelRenameRef = useRef(false);
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false);
-  const [mentionMenuSource, setMentionMenuSource] = useState<'at' | 'plus' | 'slash'>('plus');
+  const [mentionMenuSource, setMentionMenuSource] = useState<ComposerMentionMenuSource>('plus');
   const [mentionQuery, setMentionQuery] = useState('');
   const [mentionCategory, setMentionCategory] = useState<MentionMenuCategory>('all');
   const mentionMenuOpenRef = useRef(mentionMenuOpen);
@@ -2616,6 +2619,10 @@ export function ConversationStream({
             selected={attachments}
             onQueryChange={setMentionQuery}
             onCategoryChange={setMentionCategory}
+            onAttachmentViewChange={view => {
+              setMentionQuery('');
+              setMentionMenuSource(view);
+            }}
             onSelectItem={handleSelectMentionItem}
             onUploadFiles={() => {
               if (mentionMenuSourceRef.current === 'at' || mentionMenuSourceRef.current === 'slash') {
@@ -2730,10 +2737,10 @@ export function ConversationStream({
                 aria-expanded={mentionMenuOpen}
                 disabled={uploading || hasPendingApproval}
                 onClick={() => {
-                  if (mentionMenuOpen && mentionMenuSource === 'plus') {
+                  if (mentionMenuOpen && mentionMenuSource !== 'at' && mentionMenuSource !== 'slash') {
                     setMentionMenuOpen(false);
                   } else {
-                    setMentionMenuSource('plus');
+                    setMentionMenuSource(isGameStudioRoute ? 'attachments' : 'plus');
                     setMentionQuery('');
                     setMentionCategory('all');
                     setMentionMenuOpen(true);
@@ -2742,7 +2749,7 @@ export function ConversationStream({
                 icon={<RemixIcon name={uploading ? 'loader-4-line' : 'add-line'} size={18} />}
               />
 
-              {active && activeMode && !gameConversation && (
+              {active && activeMode && !isGameStudioRoute && !gameConversation && (
                 <span className="om-sa-active-mode-pill" data-mode={activeMode.id}>
                   <Select
                     appearance="boxed"
