@@ -636,3 +636,5 @@
 }
 
 .om-remix-notice[role='status'] svg { animation: om-remix-spin 0.9s linear infinite; }
+
+.om-remix-strip-count strong { margin-inline-end: var(--motion-space-6); color: var(--motion-accent); font-weight: var(--motion-weight-semibold); }

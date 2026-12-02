@@ -95,7 +95,8 @@
     "Flying saucer": "飞碟",
     "Tracked robot": "履带机器人",
     "Cupcake truck": "纸杯蛋糕车",
-    "Gummy car": "软糖车"
+    "Gummy car": "软糖车",
+    "1-click remix": "一键 Remix"
   },
   "ja": {
     "Original version": "オリジナル版",
@@ -193,7 +194,8 @@
     "Flying saucer": "空飛ぶ円盤",
     "Tracked robot": "キャタピラロボット",
     "Cupcake truck": "カップケーキトラック",
-    "Gummy car": "グミカー"
+    "Gummy car": "グミカー",
+    "1-click remix": "ワンクリックでリミックス"
   },
   "ko": {
     "Original version": "원본 버전",
@@ -291,7 +293,8 @@
     "Flying saucer": "비행접시",
     "Tracked robot": "궤도 로봇",
     "Cupcake truck": "컵케이크 트럭",
-    "Gummy car": "젤리 자동차"
+    "Gummy car": "젤리 자동차",
+    "1-click remix": "원클릭 리믹스"
   },
   "de": {
     "Original version": "Originalversion",
@@ -389,7 +392,8 @@
     "Flying saucer": "Fliegende Untertasse",
     "Tracked robot": "Raupenroboter",
     "Cupcake truck": "Cupcake-Laster",
-    "Gummy car": "Gummibärchen-Auto"
+    "Gummy car": "Gummibärchen-Auto",
+    "1-click remix": "Remix mit einem Klick"
   },
   "fr": {
     "Original version": "Version d’origine",
@@ -487,7 +491,8 @@
     "Flying saucer": "Soucoupe volante",
     "Tracked robot": "Robot à chenilles",
     "Cupcake truck": "Camion cupcake",
-    "Gummy car": "Voiture en gélifié"
+    "Gummy car": "Voiture en gélifié",
+    "1-click remix": "Remix en un clic"
   },
   "ru": {
     "Original version": "Оригинальная версия",
@@ -585,7 +590,8 @@
     "Flying saucer": "Летающая тарелка",
     "Tracked robot": "Гусеничный робот",
     "Cupcake truck": "Капкейк-фургон",
-    "Gummy car": "Мармеладная машинка"
+    "Gummy car": "Мармеладная машинка",
+    "1-click remix": "Ремикс в один клик"
   },
   "es": {
     "Original version": "Versión original",
@@ -683,7 +689,8 @@
     "Flying saucer": "Platillo volante",
     "Tracked robot": "Robot con orugas",
     "Cupcake truck": "Camión de cupcakes",
-    "Gummy car": "Coche de gominola"
+    "Gummy car": "Coche de gominola",
+    "1-click remix": "Remix en un clic"
   },
   "pt-BR": {
     "Original version": "Versão original",
@@ -781,7 +788,8 @@
     "Flying saucer": "Disco voador",
     "Tracked robot": "Robô de esteiras",
     "Cupcake truck": "Caminhão de cupcake",
-    "Gummy car": "Carro de jujuba"
+    "Gummy car": "Carro de jujuba",
+    "1-click remix": "Remix em um clique"
   },
   "it": {
     "Original version": "Versione originale",
@@ -879,7 +887,8 @@
     "Flying saucer": "Disco volante",
     "Tracked robot": "Robot cingolato",
     "Cupcake truck": "Furgone dei cupcake",
-    "Gummy car": "Auto di caramella gommosa"
+    "Gummy car": "Auto di caramella gommosa",
+    "1-click remix": "Remix in un clic"
   },
   "tr": {
     "Original version": "Orijinal sürüm",
@@ -977,6 +986,7 @@
     "Flying saucer": "Uçan daire",
     "Tracked robot": "Paletli robot",
     "Cupcake truck": "Cupcake kamyonu",
-    "Gummy car": "Jelibon araba"
+    "Gummy car": "Jelibon araba",
+    "1-click remix": "Tek tıkla remix"
   }
 }

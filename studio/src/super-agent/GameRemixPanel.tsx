@@ -48,7 +48,7 @@ export function GameSkinStrip({ template, onPick }: { template: GameSkinTemplate
   if (template.skins.length < 2) return null;
   return (
     <div className="om-remix-strip" role="group" data-open={open || undefined} aria-label={t('{count} looks', { count: template.skins.length })} onPointerEnter={() => setOpen(true)} onFocus={() => setOpen(true)}>
-      <RemixIcon name="palette-line" size={13} />
+      <RemixIcon name="sparkling-fill" size={13} />
       {open && template.skins.slice(0, 4).map(skin => (
         <Button
           key={skin.id}
@@ -66,7 +66,7 @@ export function GameSkinStrip({ template, onPick }: { template: GameSkinTemplate
           <img src={gamePlayFileUrl(template.id, skin.thumb)} alt="" decoding="async" />
         </Button>
       ))}
-      <span className="om-remix-strip-count">{t('{count} looks', { count: template.skins.length })}</span>
+      <span className="om-remix-strip-count"><strong>{t('1-click remix')}</strong>{t('{count} looks', { count: template.skins.length })}</span>
     </div>
   );
 }
