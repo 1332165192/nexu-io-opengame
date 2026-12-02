@@ -230,6 +230,52 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
     const escapedText = redactDesktopText(JSON.stringify({ file: winFile }), [winRoot, winNested]);
     assert.equal(escapedText.includes('private-home'), false);
     assert.equal(JSON.parse(escapedText).file, '<REDACTED_PATH>\\project\\scene.html');
+
+    // Node.js system errors in log metadata and crash markers preserve diagnostic fields
+    // (code, errno, syscall, path) while still redacting path prefixes.
+    const errnoLogDir = path.join(logDir, 'errno-meta');
+    const missingDir = path.join(os.homedir(), 'private-missing-dir');
+    const missingFile = path.join(missingDir, 'absent.json');
+    const errnoLogger = new DesktopLogger({
+      logDir: errnoLogDir,
+      maxBytes: 64 * 1024,
+      maxFiles: 2,
+      redactPaths: [missingDir, winNested],
+    });
+    let realErrno;
+    try {
+      readFileSync(missingFile, 'utf8');
+    } catch (err) {
+      realErrno = err;
+    }
+    assert.ok(realErrno);
+    const winErrno = Object.assign(new Error(`ENOENT: open '${winFile}'`), {
+      code: 'ENOENT',
+      errno: -4058,
+      syscall: 'open',
+      path: winFile,
+    });
+    errnoLogger.error('main', 'failed to open file', { error: realErrno, winError: winErrno });
+    const errnoLine = readFileSync(path.join(errnoLogDir, 'main.log'), 'utf8').trim();
+    assert.equal(errnoLine.includes('private-missing-dir'), false);
+    assert.equal(errnoLine.includes('private-home'), false);
+    const errnoMeta = JSON.parse(errnoLine.slice(errnoLine.indexOf('{')));
+    assert.equal(errnoMeta.error.code, 'ENOENT');
+    assert.equal(typeof errnoMeta.error.errno, 'number');
+    assert.equal(errnoMeta.error.syscall, 'open');
+    assert.equal(errnoMeta.error.path, `<REDACTED_PATH>${path.sep}absent.json`);
+    assert.equal(errnoMeta.winError.code, 'ENOENT');
+    assert.equal(errnoMeta.winError.errno, -4058);
+    assert.equal(errnoMeta.winError.syscall, 'open');
+    assert.equal(errnoMeta.winError.path, '<REDACTED_PATH>\\project\\scene.html');
+
+    errnoLogger.writeCrashMarker('fs-crash', realErrno);
+    const errnoCrashRaw = readFileSync(path.join(errnoLogDir, 'crash-marker.json'), 'utf8');
+    assert.equal(errnoCrashRaw.includes('private-missing-dir'), false);
+    const errnoCrash = JSON.parse(errnoCrashRaw);
+    assert.equal(errnoCrash.details.code, 'ENOENT');
+    assert.equal(errnoCrash.details.syscall, 'open');
+    assert.equal(errnoCrash.details.path, `<REDACTED_PATH>${path.sep}absent.json`);
   } finally {
     rmSync(logDir, { recursive: true, force: true });
   }

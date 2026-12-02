@@ -85,6 +85,18 @@ function redactStructuredValue(
       if ('cause' in value && value.cause !== undefined) {
         errorRecord.cause = redactStructuredValue(value.cause, pathMatchers, seen);
       }
+      if ('errors' in value && Array.isArray((value as AggregateError).errors)) {
+        errorRecord.errors = redactStructuredValue((value as AggregateError).errors, pathMatchers, seen);
+      }
+      // Preserve own enumerable diagnostic fields on Node.js system errors (e.g. code, errno, syscall, path, dest)
+      // and custom Error subclasses while redacting every key and nested value.
+      for (const [key, entry] of Object.entries(value as unknown as Record<string, unknown>)) {
+        if (entry === undefined || typeof entry === 'function' || typeof entry === 'symbol') continue;
+        const redactedKey = redactWithMatchers(key, pathMatchers);
+        if (!(redactedKey in errorRecord)) {
+          errorRecord[redactedKey] = redactStructuredValue(entry, pathMatchers, seen);
+        }
+      }
       return errorRecord;
     } finally {
       seen.delete(value);
