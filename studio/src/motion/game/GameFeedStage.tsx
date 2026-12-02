@@ -43,6 +43,7 @@ import {
   apiValueToReaction,
   getGameReactionUserScope,
   reactionToApiValue,
+  readStoredGameReaction,
   resolveEffectiveGameReaction,
   writeStoredGameReaction,
   type GameReactionValue,
@@ -55,6 +56,23 @@ const LIKE_BURST_DURATION_MS = 760;
 const NEXT_TIP_SEEN_KEY = 'om.game-feed.next-tip.v1';
 const NUDGE_DISMISSED_SESSION_KEY = 'om.game-feed.nudge-dismissed.v1';
 const NUDGE_SHOW_DELAY_MS = 2200;
+
+/**
+ * Resolve the viewer's reaction before any cloud hydration has landed.
+ *
+ * Local mode keeps the device-scoped cache and may fall back to the card's own reaction. Cloud mode
+ * must never trust that field: a cloud catalogue card can still carry the viewer state of the
+ * retained workspace `.state.json`, which may be another account's. Only an identity-scoped cache
+ * entry is used there; otherwise the reaction stays unset until the authoritative account-scoped
+ * `interactions` response arrives (or a failed hydration leaves it safely empty).
+ */
+export function resolveViewerReaction(
+  game: Pick<GameCard, 'id' | 'reaction'>,
+  isCloudMode: boolean,
+): GameReactionValue {
+  if (!isCloudMode) return resolveEffectiveGameReaction(game);
+  return getGameReactionUserScope() ? readStoredGameReaction(game.id) : null;
+}
 
 type LikeBurstParticle = {
   dx: string;
@@ -268,11 +286,7 @@ export function GameFeedStage({
     [iframeRef],
   );
 
-  const [reaction, setReaction] = useState<GameReactionValue>(() =>
-    isCloudMode && !getGameReactionUserScope()
-      ? apiValueToReaction(game.reaction)
-      : resolveEffectiveGameReaction(game),
-  );
+  const [reaction, setReaction] = useState<GameReactionValue>(() => resolveViewerReaction(game, isCloudMode));
   const currentGameIdRef = useRef<string>(game.id);
   const latestGameRef = useRef<GameCard>(game);
   latestGameRef.current = game;
@@ -302,12 +316,12 @@ export function GameFeedStage({
     return () => window.removeEventListener('motion:account-changed', onAccountChanged);
   }, []);
 
+  // Cloud mode never follows the card's viewer fields: they can carry another account's retained state. Its
+  // reaction is re-seeded only when the game or the account changes, and otherwise comes from the hydration
+  // response or the user's own successful write.
+  const cardReactionSignal = isCloudMode ? null : game.reaction;
   useEffect(() => {
-    const resolved =
-      isCloudMode && !getGameReactionUserScope()
-        ? apiValueToReaction(game.reaction)
-        : resolveEffectiveGameReaction(game);
-    setReaction(resolved);
+    setReaction(resolveViewerReaction(game, isCloudMode));
     if (currentGameIdRef.current !== game.id) {
       currentGameIdRef.current = game.id;
       clearLikeBurstTimer();
@@ -315,7 +329,7 @@ export function GameFeedStage({
       setMoreOpen(false);
       setInfoOpen(false);
     }
-  }, [accountEpoch, clearLikeBurstTimer, game.id, game.reaction, isCloudMode]);
+  }, [accountEpoch, cardReactionSignal, clearLikeBurstTimer, game.id, isCloudMode]);
 
   // In cloud mode, hydrate authoritative account-scoped interaction state on load and account switches.
   useEffect(() => {

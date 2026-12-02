@@ -7,7 +7,8 @@ import { I18nProvider } from '../../i18n/I18n';
 import { setCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { setPrivateSwrIdentity } from '../swrCache';
 import { readGameAudioPref, writeGameAudioPref } from './gameAudioPref';
-import { GameFeedStage } from './GameFeedStage';
+import { writeStoredGameReaction } from './gameReactions';
+import { GameFeedStage, resolveViewerReaction } from './GameFeedStage';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -757,5 +758,236 @@ describe('GameFeedStage', () => {
       setPrivateSwrIdentity(null);
       vi.unstubAllGlobals();
     }
+  });
+
+  it('TC-SC-05: never shows a catalog card viewer state in cloud mode before account-scoped hydration', async () => {
+    setCachedCloudDisklessMode(true);
+    setPrivateSwrIdentity(null);
+    // Hydration fails: without an authoritative answer the card's own `.state.json` fields must not surface.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/cloud-api/games/interactions')
+          ? new Response(JSON.stringify({ code: 'INTERNAL_ERROR', error: 'hydration unavailable' }), {
+              status: 500,
+              headers: { 'content-type': 'application/json' },
+            })
+          : new Response(JSON.stringify({}), { status: 200 }),
+      ),
+    );
+
+    try {
+      const iframeRef = createRef<HTMLIFrameElement>();
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={sampleGame({ reaction: 1, favorite: true })}
+              totalPoolCount={291}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              canRemix
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+            >
+              <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(container.querySelector('button[aria-label="Liked"]')).toBeNull();
+      expect(container.querySelector('button[aria-label="Like"]')?.getAttribute('aria-pressed')).toBe('false');
+      expect(container.querySelector('button[aria-label="Disliked"]')).toBeNull();
+      // Nothing was written into unscoped guest storage for a signed-out cloud visitor.
+      expect(localStorage.getItem('om.game-feed.reactions')).toBeNull();
+    } finally {
+      setCachedCloudDisklessMode(null);
+      setPrivateSwrIdentity(null);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('TC-SC-06: replaces the previous account reaction with authoritative cloud state on account change', async () => {
+    setCachedCloudDisklessMode(true);
+    setPrivateSwrIdentity({ userId: 'user-a', workspaceId: 'ws-a' });
+    // Account A had liked this game on this browser.
+    writeStoredGameReaction('feed-game-1', 'like');
+    let serverReaction = 1;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes('/cloud-api/games/interactions')) {
+          return new Response(
+            JSON.stringify({
+              items: {
+                'feed-game-1': {
+                  id: 'feed-game-1',
+                  gameId: 'feed-game-1',
+                  source: 'community',
+                  reaction: serverReaction,
+                  favorite: false,
+                  likes: 12,
+                  dislikes: 0,
+                  favorites: 0,
+                  plays: 120,
+                },
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }),
+    );
+
+    try {
+      const iframeRef = createRef<HTMLIFrameElement>();
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={sampleGame({ reaction: 1 })}
+              totalPoolCount={291}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              canRemix
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+            >
+              <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('button[aria-label="Liked"]')?.getAttribute('aria-pressed')).toBe('true');
+
+      // Account B owns no reaction on the server: the previous account's like must disappear immediately.
+      serverReaction = 0;
+      setPrivateSwrIdentity({ userId: 'user-b', workspaceId: 'ws-b' });
+      await act(async () => {
+        window.dispatchEvent(new Event('motion:account-changed'));
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('button[aria-label="Liked"]')).toBeNull();
+      expect(container.querySelector('button[aria-label="Like"]')?.getAttribute('aria-pressed')).toBe('false');
+    } finally {
+      setCachedCloudDisklessMode(null);
+      setPrivateSwrIdentity(null);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('TC-SC-07: clears cached reactions when the account signs out, even if hydration then fails', async () => {
+    setCachedCloudDisklessMode(true);
+    setPrivateSwrIdentity({ userId: 'user-a', workspaceId: 'ws-a' });
+    writeStoredGameReaction('feed-game-1', 'like');
+    let hydrationFails = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes('/cloud-api/games/interactions')) {
+          if (hydrationFails) {
+            return new Response(JSON.stringify({ code: 'UNAUTHORIZED', error: 'Sign in required' }), {
+              status: 401,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          return new Response(
+            JSON.stringify({
+              items: {
+                'feed-game-1': {
+                  id: 'feed-game-1',
+                  gameId: 'feed-game-1',
+                  source: 'community',
+                  reaction: 1,
+                  favorite: false,
+                  likes: 13,
+                  dislikes: 0,
+                  favorites: 0,
+                  plays: 120,
+                },
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }),
+    );
+
+    try {
+      const iframeRef = createRef<HTMLIFrameElement>();
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={sampleGame({ reaction: 1 })}
+              totalPoolCount={291}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              canRemix
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+            >
+              <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('button[aria-label="Liked"]')?.getAttribute('aria-pressed')).toBe('true');
+
+      // Signing out and failing to re-hydrate must not fall back to the catalog card's viewer state.
+      hydrationFails = true;
+      setPrivateSwrIdentity(null);
+      await act(async () => {
+        window.dispatchEvent(new Event('motion:account-changed'));
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('button[aria-label="Liked"]')).toBeNull();
+      expect(container.querySelector('button[aria-label="Like"]')?.getAttribute('aria-pressed')).toBe('false');
+      // The former account keeps its own scoped entry; it is simply never read again without that identity.
+      expect(JSON.parse(localStorage.getItem('om.game-feed.reactions.v2:user-a:ws-a') ?? '{}')).toEqual({
+        'feed-game-1': 'like',
+      });
+    } finally {
+      setCachedCloudDisklessMode(null);
+      setPrivateSwrIdentity(null);
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('resolveViewerReaction', () => {
+  it('never falls back to the catalog card reaction in cloud mode', () => {
+    setCachedCloudDisklessMode(true);
+    setPrivateSwrIdentity(null);
+    // No identity scope: the card's own reaction must not leak into a signed-out cloud view.
+    expect(resolveViewerReaction({ id: 'feed-game-1', reaction: 1 }, true)).toBeNull();
+
+    setPrivateSwrIdentity({ userId: 'user-a', workspaceId: 'ws-a' });
+    writeStoredGameReaction('feed-game-1', 'dislike');
+    // The identity-scoped cache is the only pre-hydration source in cloud mode.
+    expect(resolveViewerReaction({ id: 'feed-game-1', reaction: 1 }, true)).toBe('dislike');
+    // Local mode still reads the device cache and may fall back to the card.
+    expect(resolveViewerReaction({ id: 'feed-game-1', reaction: 1 }, false)).toBe('dislike');
+    expect(resolveViewerReaction({ id: 'other-game', reaction: -1 }, false)).toBe('dislike');
+    expect(resolveViewerReaction({ id: 'other-game', reaction: -1 }, true)).toBeNull();
+
+    setCachedCloudDisklessMode(null);
+    setPrivateSwrIdentity(null);
   });
 });
