@@ -43,7 +43,7 @@ export const designSystemDocuments = Object.freeze([
 
 export const designSystemRuntimeFiles = Object.freeze([
   ...publicDesignFiles, 'index.js', 'metadata.js', 'provider-icons.js', 'platform-icons.js', 'package.json', 'tailwind.css', 'inline-feedback.ts',
-  'studio/theme.css', 'studio/tokens.css', 'studio/palette-reset.css',
+  'studio/shell.css', 'studio/theme.css', 'studio/tokens.css', 'studio/palette-reset.css',
 ]);
 
 export function resolveDesignSystemFile(pathname) {

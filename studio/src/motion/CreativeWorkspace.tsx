@@ -1,3 +1,6 @@
+import '../../../packages/design-system/studio/mcp.css';
+import './assets.css';
+import './sceneDiscovery.css';
 import { WorkspaceBack } from './WorkspaceBack';
 import { StudioComingSoon } from './StudioComingSoon';
 import { studioComingSoon } from './creativeStudios';

@@ -1,4 +1,4 @@
-import type { IconWeight } from "@phosphor-icons/react";
+import type { IconWeight } from "../../../packages/design-system/react/RemixIcons";
 
 const WEIGHTS = ["thin", "light", "regular", "bold", "fill", "duotone"] as const;
 

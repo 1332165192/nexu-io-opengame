@@ -72,7 +72,60 @@ it("renders every Motion alias without an external SVG request, including dialog
       expect(svg.getAttribute('viewBox')).toBe('0 0 24 24');
       expect(svg.getAttribute('fill')).toBe('currentColor');
       expect(svg.querySelector('use')).toBeNull();
-      expect(svg.querySelector('g')?.innerHTML).toBe(sprite.getElementById(`icon-${name}`)?.innerHTML);
+      const expectedSymbol = sprite.getElementById(`icon-${name}`)!;
+      const actualPaths = Array.from(svg.querySelectorAll('path'), (el) => ({
+        d: el.getAttribute('d'),
+        transform: el.getAttribute('transform'),
+      }));
+      const expectedPaths = Array.from(expectedSymbol.querySelectorAll('path'), (el) => ({
+        d: el.getAttribute('d'),
+        transform: el.getAttribute('transform'),
+      }));
+      expect(actualPaths, `icon-${name} paths`).toEqual(expectedPaths);
+      expect(svg.querySelector('g')?.getAttribute('transform') ?? null, `icon-${name} group transform`)
+        .toBe(expectedSymbol.querySelector('g')?.getAttribute('transform') ?? null);
     }
   } finally { act(() => root.unmount()); }
+});
+
+it("renders multi-path stroked Remix symbols faithfully from precompiled glyphs", () => {
+  const sprite = new DOMParser().parseFromString(readFileSync(path.resolve(import.meta.dirname, "../../../packages/design-system/icons.svg"), "utf8"), "image/svg+xml");
+  const expectedSymbol = sprite.getElementById("ri-ads-studio-line")!;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<icons.RemixIcon name="ads-studio-line" size={18} />));
+    const svg = host.querySelector("svg")!;
+    const expectedPaths = Array.from(expectedSymbol.querySelectorAll("path"), (el) => ({
+      d: el.getAttribute("d"),
+      fill: el.getAttribute("fill"),
+      stroke: el.getAttribute("stroke"),
+      strokeWidth: el.getAttribute("stroke-width"),
+      strokeLinecap: el.getAttribute("stroke-linecap"),
+      strokeLinejoin: el.getAttribute("stroke-linejoin"),
+    }));
+    const actualPaths = Array.from(svg.querySelectorAll("path"), (el) => ({
+      d: el.getAttribute("d"),
+      fill: el.getAttribute("fill"),
+      stroke: el.getAttribute("stroke"),
+      strokeWidth: el.getAttribute("stroke-width"),
+      strokeLinecap: el.getAttribute("stroke-linecap"),
+      strokeLinejoin: el.getAttribute("stroke-linejoin"),
+    }));
+    expect(actualPaths).toEqual(expectedPaths);
+  } finally { act(() => root.unmount()); }
+});
+
+it("uses precompiled icon path modules without runtime icons.svg?raw parsing or dangerouslySetInnerHTML", () => {
+  const files = [
+    path.resolve(import.meta.dirname, "../../../packages/design-system/react/IconGlyph.tsx"),
+    path.resolve(import.meta.dirname, "../../../packages/design-system/react/RemixIcons.tsx"),
+    path.resolve(import.meta.dirname, "../motion/icons.tsx"),
+  ];
+  for (const file of files) {
+    const content = readFileSync(file, "utf8");
+    expect(content, file).not.toContain("icons.svg?raw");
+    expect(content, file).not.toContain("dangerouslySetInnerHTML");
+    expect(content, file).not.toContain("@phosphor-icons/react");
+  }
 });

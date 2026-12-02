@@ -11,6 +11,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { TemplateGalleryCard } from './TemplateGalleryCard';
 import { motionApi } from './useWorkspace';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
+import './sceneDiscovery.css';
 
 // Each Explore collection owns its loaded pages. New pages append to the existing collection.
 export function useExploreTemplates(category: string | undefined, locale: string, search = '', limit = 8, firstPages?: Map<string, TemplatePage>) {
