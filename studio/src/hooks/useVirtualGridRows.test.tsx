@@ -7,9 +7,11 @@ import {
   computeGridColumns,
   extractPinnedVirtualRange,
   packJustifiedGenerationRows,
+  resolveAssetGridLayout,
   resolveGenerationRowHeight,
   useVirtualContainerMetrics,
   useVirtualRows,
+  useWindowViewportHeight,
 } from './useVirtualGridRows';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,6 +34,54 @@ describe('computeGridColumns', () => {
     expect(computeGridColumns(220, 276, 16)).toBe(1);
     expect(computeGridColumns(0, 276, 16)).toBe(1);
     expect(computeGridColumns(1200, 200, 20, 2)).toBe(2);
+  });
+});
+
+describe('resolveAssetGridLayout', () => {
+  // Parity with `assets.css`: the same list must not change density when it crosses the
+  // virtualization threshold, so these assertions mirror the stylesheet's own rules.
+  const layout = (overrides: Partial<Parameters<typeof resolveAssetGridLayout>[0]> = {}) =>
+    resolveAssetGridLayout({ galleryWidth: 1000, workspaceWidth: 1400, inAssetsMain: true, compact: false, ...overrides });
+
+  it('mirrors the filmstrip rule at any width', () => {
+    expect(layout({ compact: true, galleryWidth: 300 })).toEqual({ columns: 1, template: 'minmax(0, 1fr)', gap: 8, minColumnWidth: 0 });
+    expect(layout({ compact: true, galleryWidth: 1200 })).toEqual({ columns: 1, template: 'minmax(0, 1fr)', gap: 8, minColumnWidth: 0 });
+  });
+
+  it('mirrors `.om-assets-main .om-asset-grid` auto-fill at a 200px minimum and a 20px gap', () => {
+    expect(layout({ galleryWidth: 1000 })).toEqual({
+      columns: 4,
+      template: 'repeat(auto-fill, minmax(min(200px, 100%), 1fr))',
+      gap: 20,
+      minColumnWidth: 200,
+    });
+    // 620px fits three 190px columns (610px) but only two 200px ones (640px).
+    expect(layout({ galleryWidth: 620, inAssetsMain: false }).columns).toBe(3);
+    expect(layout({ galleryWidth: 620, inAssetsMain: true }).columns).toBe(2);
+  });
+
+  it('mirrors `@container asset-gallery (max-width: 520px)`', () => {
+    expect(layout({ galleryWidth: 520, workspaceWidth: 1400 })).toEqual({ columns: 2, template: 'repeat(2, minmax(0, 1fr))', gap: 12, minColumnWidth: 0 });
+    // One pixel wider falls back to auto-fill, still two columns but with the 20px gap.
+    expect(layout({ galleryWidth: 521, workspaceWidth: 1400 })).toEqual({
+      columns: 2,
+      template: 'repeat(auto-fill, minmax(min(200px, 100%), 1fr))',
+      gap: 20,
+      minColumnWidth: 200,
+    });
+    // The gallery query names the assets pane, so a picker at the same width keeps auto-fill.
+    expect(layout({ galleryWidth: 520, workspaceWidth: 1400, inAssetsMain: false }).gap).toBe(20);
+  });
+
+  it('mirrors `@container asset-workspace (max-width: 700px)` for any grid inside the workspace', () => {
+    expect(layout({ galleryWidth: 660, workspaceWidth: 700, inAssetsMain: false })).toEqual({ columns: 2, template: 'repeat(2, minmax(0, 1fr))', gap: 12, minColumnWidth: 0 });
+    expect(layout({ galleryWidth: 343, workspaceWidth: 500 })).toEqual({ columns: 2, template: 'repeat(2, minmax(0, 1fr))', gap: 12, minColumnWidth: 0 });
+    expect(layout({ galleryWidth: 720, workspaceWidth: 701 }).columns).toBe(3);
+    expect(layout({ galleryWidth: 720, workspaceWidth: 701 }).gap).toBe(20);
+  });
+
+  it('stays at one column when no geometry has been measured yet', () => {
+    expect(layout({ galleryWidth: 0, workspaceWidth: 0 }).columns).toBe(1);
   });
 });
 
@@ -68,6 +118,77 @@ describe('extractPinnedVirtualRange', () => {
   it('keeps out-of-viewport pinned row indexes mounted in sorted order', () => {
     const range = { startIndex: 0, endIndex: 4, overscan: 2, count: 40 };
     expect(extractPinnedVirtualRange(range, [25, 2, 99, -1])).toEqual([0, 1, 2, 3, 4, 5, 6, 25]);
+  });
+});
+
+describe('useWindowViewportHeight', () => {
+  it('follows the window viewport that `vh` resolves against, not the scroll container', () => {
+    const previous = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 640 });
+
+    function Harness() {
+      return <div data-height={String(useWindowViewportHeight())} />;
+    }
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    mountedRoots.push({ unmount: () => root.unmount(), host });
+
+    try {
+      act(() => root.render(<Harness />));
+      const node = host.querySelector<HTMLElement>('[data-height]')!;
+      expect(node.dataset.height).toBe('640');
+
+      act(() => {
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(node.dataset.height).toBe('900');
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: previous });
+    }
+  });
+});
+
+describe('useVirtualContainerMetrics context', () => {
+  it('reports the ancestor container widths that own the grid recipe', () => {
+    const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get() {
+        const owner = (this as HTMLElement).closest<HTMLElement>('[data-width]');
+        return Number(owner?.dataset.width ?? 0);
+      },
+    });
+
+    function Harness() {
+      const metrics = useVirtualContainerMetrics(true, {
+        contextSelectors: ['.om-assets-main', '.om-assets-host', '.om-assets-absent'],
+      });
+      return (
+        <div className="om-assets-host" data-width="900">
+          <div className="om-assets-main" data-width="640">
+            <div ref={metrics.containerRef} data-width="600" data-context={JSON.stringify(metrics.containerContext)} />
+          </div>
+        </div>
+      );
+    }
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    mountedRoots.push({ unmount: () => root.unmount(), host });
+
+    try {
+      act(() => root.render(<Harness />));
+      const context = JSON.parse(host.querySelector<HTMLElement>('[data-context]')!.dataset.context!) as Record<string, { matched: boolean; width: number }>;
+      expect(context['.om-assets-main']).toEqual({ matched: true, width: 640 });
+      expect(context['.om-assets-host']).toEqual({ matched: true, width: 900 });
+      expect(context['.om-assets-absent']).toEqual({ matched: false, width: 0 });
+    } finally {
+      if (origClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', origClientWidth);
+    }
   });
 });
 

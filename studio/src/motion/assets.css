@@ -91,7 +91,8 @@
   .om-assets-main { padding: var(--motion-space-16); }
   .om-assets-heading { align-items: flex-start; flex-wrap: wrap; }
   .om-asset-composer { width: 100%; max-width: none; flex: 1; padding: var(--motion-space-16); }
-  .om-asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--motion-space-12); }
+  /* Container queries add no specificity, so name the main-grid rule they must outrank. */
+  .om-asset-grid, .om-assets-main .om-asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--motion-space-12); }
   .om-asset-toolbar-divider { display: none; }
   .om-asset-filters { gap: var(--motion-space-8); }
   .om-asset-filters > [role="combobox"] { flex: 1; min-width: 100px; }
@@ -358,7 +359,7 @@
   .om-asset-filters { gap: var(--motion-space-8); }
   .om-asset-search { flex-basis: 100%; min-width: 0; }
   .om-asset-filters > [role="combobox"] { flex: 1; min-width: 0; }
-  .om-asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--motion-space-12); }
+  .om-asset-grid, .om-assets-main .om-asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--motion-space-12); }
 }
 @container asset-workspace (max-width: 799px) {
   .om-assets-view-switch { display: flex; }

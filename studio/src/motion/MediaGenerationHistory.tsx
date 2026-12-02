@@ -11,6 +11,7 @@ import {
   resolveGenerationRowHeight,
   useVirtualContainerMetrics,
   useVirtualRows,
+  useWindowViewportHeight,
 } from '../hooks/useVirtualGridRows';
 import { RemixIcon } from '../icons/RemixIcons';
 import { createMenuHandle, Menu, MenuItem, MenuRadioGroup, MenuRadioItem, SharedMenuRoot, SharedMenuTrigger } from '../components/ui/Menu';
@@ -34,7 +35,7 @@ import {
 
 type FeedDensity = 'compact' | 'comfortable' | 'large';
 
-type StreamItem =
+export type StreamItem =
   | { kind: 'job'; key: string; job: GenerationJob; asset?: LibraryAsset; timestamp: number }
   | { kind: 'asset'; key: string; asset: LibraryAsset; timestamp: number };
 
@@ -45,34 +46,34 @@ type VirtualGenRow =
 const GEN_FLOW_GAP = 10;
 const GEN_VIDEO_CAPTION_HEIGHT = 46;
 
-function resolveStreamItemAspect(item: StreamItem, assetsById: Map<string, LibraryAsset>): number {
-  if (item.kind === 'asset') {
-    const version = assetVersion(item.asset);
-    return resolveLayoutAspect({
-      width: version?.width,
-      height: version?.height,
-      parameters: version?.parameters,
-      modality: item.asset.modality,
-    });
-  }
-  if (item.asset) {
-    const version = assetVersion(item.asset);
-    return resolveLayoutAspect({
-      width: version?.width,
-      height: version?.height,
-      parameters: version?.parameters,
-      modality: item.asset.modality,
-    });
-  }
-  const { job } = item;
-  const refAsset = job.library?.references?.[0] ? assetsById.get(job.library.references[0].assetId) : undefined;
-  const refVersion = refAsset ? assetVersion(refAsset, job.library?.references?.[0].versionId) : undefined;
+/** One aspect ratio per asset: the value the card publishes as `--ar` and the row packer consumes. */
+export function resolveAssetAspect(asset: LibraryAsset): number {
+  const version = assetVersion(asset);
+  return resolveLayoutAspect({
+    width: version?.width,
+    height: version?.height,
+    parameters: version?.parameters,
+    modality: asset.modality,
+  });
+}
+
+/** One aspect ratio per pending job, including its first reference's ratio as the last fallback. */
+export function resolveJobAspect(job: GenerationJob, assetsById: Map<string, LibraryAsset>): number {
+  const reference = job.library?.references?.[0];
+  const refAsset = reference ? assetsById.get(reference.assetId) : undefined;
+  const refVersion = refAsset ? assetVersion(refAsset, reference?.versionId) : undefined;
   const fallbackRatio = refVersion?.width && refVersion?.height ? refVersion.width / refVersion.height : undefined;
   return resolveLayoutAspect({
     parameters: job.parameters,
     fallbackRatio,
     modality: job.modality,
   });
+}
+
+/** The aspect ratio a stream row packs against, shared with the card that renders it. */
+export function resolveStreamItemAspect(item: StreamItem, assetsById: Map<string, LibraryAsset>): number {
+  if (item.kind === 'asset') return resolveAssetAspect(item.asset);
+  return item.asset ? resolveAssetAspect(item.asset) : resolveJobAspect(item.job, assetsById);
 }
 
 const SKELETON_ASPECTS = [1, 1.77, 0.56, 1.33, 1, 0.75];
@@ -423,16 +424,22 @@ export function MediaGenerationHistory({
 
   const shouldVirtualize = renderedCount > DEFAULT_VIRTUALIZE_THRESHOLD;
   const virtualMetrics = useVirtualContainerMetrics(shouldVirtualize);
+  // `--gen-row-h` is declared in `vh`, which resolves against the window, not this pane.
+  const windowViewportHeight = useWindowViewportHeight();
 
-  const virtualGenRows = useMemo<VirtualGenRow[]>(() => {
-    if (virtualMetrics.phase !== 'virtual') return [];
-    const targetRowHeight = resolveGenerationRowHeight({
+  const targetRowHeight = useMemo(
+    () => resolveGenerationRowHeight({
       modality,
       density,
       containerWidth: virtualMetrics.containerWidth,
-      viewportHeight: virtualMetrics.viewportHeight,
+      viewportHeight: windowViewportHeight,
       isFew,
-    });
+    }),
+    [modality, density, virtualMetrics.containerWidth, windowViewportHeight, isFew],
+  );
+
+  const virtualGenRows = useMemo<VirtualGenRow[]>(() => {
+    if (virtualMetrics.phase !== 'virtual') return [];
     const showHeading = groups.length > 1 || assets.length > 0;
     const rows: VirtualGenRow[] = [];
     groups.forEach((group, groupIndex) => {
@@ -465,10 +472,8 @@ export function MediaGenerationHistory({
   }, [
     virtualMetrics.phase,
     virtualMetrics.containerWidth,
-    virtualMetrics.viewportHeight,
+    targetRowHeight,
     modality,
-    density,
-    isFew,
     groups,
     assets.length,
     assetsById,
@@ -521,7 +526,8 @@ export function MediaGenerationHistory({
     gap: GEN_FLOW_GAP,
     overscan: 3,
     pinnedRowIndexes,
-    measureKey: `${modality}|${density}|${virtualMetrics.containerWidth}`,
+    // A window resize changes `--gen-row-h`, so the packed rows and their measured heights change too.
+    measureKey: `${modality}|${density}|${virtualMetrics.containerWidth}|${windowViewportHeight}`,
   });
 
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
@@ -573,12 +579,7 @@ export function MediaGenerationHistory({
     const src = assetMediaUrl(asset.id, version.id);
     const promptText = version.prompt?.trim();
     const transparent = asset.modality === 'image' && version.parameters?.background === 'transparent';
-    const ar = resolveLayoutAspect({
-      width: version.width,
-      height: version.height,
-      parameters: version.parameters,
-      modality: asset.modality,
-    });
+    const ar = resolveAssetAspect(asset);
     const modelName = modelDisplayLabel(models, version.model);
     const ratioTag = formatAspectTag(version.width, version.height, version.parameters);
     const durTag = formatDurationShort(version.duration);
@@ -684,14 +685,7 @@ export function MediaGenerationHistory({
     if (asset) {
       return renderAssetCard(asset, key, revealingJobIds.has(job.id));
     }
-    const refAsset = job.library?.references?.[0] ? assetsById.get(job.library.references[0].assetId) : undefined;
-    const refVersion = refAsset ? assetVersion(refAsset, job.library?.references?.[0].versionId) : undefined;
-    const fallbackRatio = refVersion?.width && refVersion?.height ? refVersion.width / refVersion.height : undefined;
-    const ar = resolveLayoutAspect({
-      parameters: job.parameters,
-      fallbackRatio,
-      modality: job.modality,
-    });
+    const ar = resolveJobAspect(job, assetsById);
     const modelName = modelDisplayLabel(models, job.model.id, job.model.label);
     const ratioTag = formatAspectTag(undefined, undefined, job.parameters);
     const metaParts = [modelName || job.model.label, ratioTag].filter(Boolean);

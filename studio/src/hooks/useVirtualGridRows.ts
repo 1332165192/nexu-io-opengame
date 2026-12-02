@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   defaultRangeExtractor,
   useVirtualizer,
@@ -18,6 +18,24 @@ export interface VirtualContainerMetrics {
   readonly viewportHeight: number;
   readonly scrollMargin: number;
   readonly phase: VirtualListPhase;
+  /** Content-box widths of the ancestor containers named in `contextSelectors`, keyed by selector. */
+  readonly containerContext: Readonly<Record<string, VirtualContainerContext>>;
+}
+
+export interface VirtualContainerContext {
+  /** True when an ancestor matched the requested selector. */
+  readonly matched: boolean;
+  /** The matched ancestor's content-box inline size, the measure a CSS `@container` query uses. */
+  readonly width: number;
+}
+
+export interface VirtualContainerMetricsOptions {
+  /**
+   * Ancestor selectors that own the CSS `@container` queries this list's geometry follows, such as
+   * `.om-assets-host` for `asset-workspace`. Each match is reported in `containerContext` so a
+   * virtual layout can mirror the stylesheet's breakpoints instead of guessing them.
+   */
+  readonly contextSelectors?: readonly string[];
 }
 
 export interface JustifiedRowItem<T> {
@@ -46,6 +64,103 @@ export function computeGridColumns(
   }
   const safeGap = Math.max(0, gap);
   return Math.max(1, Math.floor((containerWidth + safeGap) / (minColumnWidth + safeGap)));
+}
+
+/**
+ * `assets.css` asset grid recipe, as the stylesheet declares it. The virtual rows and the static
+ * grid both read these values so a list cannot change density when it crosses the virtualization
+ * threshold.
+ */
+export const ASSET_GRID_AUTO_FILL_MIN_COLUMN = 190;
+export const ASSET_GRID_MAIN_MIN_COLUMN = 200;
+export const ASSET_GRID_GAP = 20;
+export const ASSET_GRID_NARROW_COLUMNS = 2;
+export const ASSET_GRID_NARROW_GAP = 12;
+export const ASSET_GRID_FILMSTRIP_COLUMNS = 1;
+export const ASSET_GRID_FILMSTRIP_GAP = 8;
+/** `@container asset-workspace (max-width: 700px)`. */
+export const ASSET_WORKSPACE_NARROW_MAX_WIDTH = 700;
+/** `@container asset-gallery (max-width: 520px)`. */
+export const ASSET_GALLERY_NARROW_MAX_WIDTH = 520;
+
+export interface AssetGridLayout {
+  readonly columns: number;
+  /** The `grid-template-columns` value the static grid resolves to at the same geometry. */
+  readonly template: string;
+  readonly gap: number;
+  readonly minColumnWidth: number;
+}
+
+export interface AssetGridLayoutInput {
+  /** Inline size the grid resolves against; equals the `asset-gallery` container's content box. */
+  readonly galleryWidth: number;
+  /** `.om-assets-host` content-box inline size, the `asset-workspace` container. */
+  readonly workspaceWidth: number;
+  /** True under `.om-assets-main`, whose rule raises the auto-fill minimum from 190px to 200px. */
+  readonly inAssetsMain: boolean;
+  /** Filmstrip presentation (`.om-asset-filmstrip`): one column at an 8px gap. */
+  readonly compact: boolean;
+}
+
+/**
+ * Resolves the column recipe `.om-asset-grid` computes, in stylesheet cascade order:
+ * `.om-asset-filmstrip` one column, then the two narrow container queries, then auto-fill.
+ */
+export function resolveAssetGridLayout({
+  galleryWidth,
+  workspaceWidth,
+  inAssetsMain,
+  compact,
+}: AssetGridLayoutInput): AssetGridLayout {
+  if (compact) {
+    return {
+      columns: ASSET_GRID_FILMSTRIP_COLUMNS,
+      template: 'minmax(0, 1fr)',
+      gap: ASSET_GRID_FILMSTRIP_GAP,
+      minColumnWidth: 0,
+    };
+  }
+  const narrow = (inAssetsMain && galleryWidth > 0 && galleryWidth <= ASSET_GALLERY_NARROW_MAX_WIDTH)
+    || (workspaceWidth > 0 && workspaceWidth <= ASSET_WORKSPACE_NARROW_MAX_WIDTH);
+  if (narrow) {
+    return {
+      columns: ASSET_GRID_NARROW_COLUMNS,
+      template: `repeat(${ASSET_GRID_NARROW_COLUMNS}, minmax(0, 1fr))`,
+      gap: ASSET_GRID_NARROW_GAP,
+      minColumnWidth: 0,
+    };
+  }
+  const minColumnWidth = inAssetsMain ? ASSET_GRID_MAIN_MIN_COLUMN : ASSET_GRID_AUTO_FILL_MIN_COLUMN;
+  return {
+    columns: computeGridColumns(galleryWidth, minColumnWidth, ASSET_GRID_GAP),
+    template: `repeat(auto-fill, minmax(min(${minColumnWidth}px, 100%), 1fr))`,
+    gap: ASSET_GRID_GAP,
+    minColumnWidth,
+  };
+}
+
+/**
+ * Reads the window viewport height. `--gen-row-h` is declared in `vh`, which resolves against the
+ * window, not against the generations pane's scroll container.
+ */
+export function useWindowViewportHeight(): number {
+  const read = () => (typeof window === 'undefined' ? 0 : Math.round(window.innerHeight));
+  const [height, setHeight] = useState(read);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const measure = () => setHeight(previous => {
+      const next = read();
+      return next === previous ? previous : next;
+    });
+    measure();
+    window.addEventListener('resize', measure);
+    window.addEventListener('orientationchange', measure);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('orientationchange', measure);
+    };
+  }, []);
+  return height;
 }
 
 /** Mirrors `.om-gen-history` CSS custom property `--gen-row-h` for justified row packing. */
@@ -163,24 +278,63 @@ function computeScrollMargin(listEl: HTMLElement, scrollEl: HTMLElement): number
   return Math.max(0, Math.round(listRect.top - scrollRect.top + scrollEl.scrollTop));
 }
 
+/** Content-box inline size, the size a CSS `@container` query compares against its breakpoint. */
+function contentInlineSize(element: HTMLElement): number {
+  const style = typeof window === 'undefined' ? null : window.getComputedStyle(element);
+  const paddingStart = style ? Number.parseFloat(style.paddingLeft) || 0 : 0;
+  const paddingEnd = style ? Number.parseFloat(style.paddingRight) || 0 : 0;
+  return Math.max(0, Math.round(element.clientWidth - paddingStart - paddingEnd));
+}
+
+function readContainerContext(
+  listEl: HTMLElement,
+  contextSelectors: readonly string[],
+): Record<string, VirtualContainerContext> {
+  const context: Record<string, VirtualContainerContext> = {};
+  for (const selector of contextSelectors) {
+    const ancestor = listEl.closest<HTMLElement>(selector);
+    context[selector] = ancestor
+      ? { matched: true, width: contentInlineSize(ancestor) }
+      : { matched: false, width: 0 };
+  }
+  return context;
+}
+
+function sameContainerContext(
+  left: Readonly<Record<string, VirtualContainerContext>>,
+  right: Readonly<Record<string, VirtualContainerContext>>,
+): boolean {
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every(key => left[key]?.matched === right[key]?.matched && left[key]?.width === right[key]?.width);
+}
+
 /**
  * Observes a list container's width, nearest vertical scroll container, viewport height,
  * and relative `scrollMargin`. Transitions synchronously before first paint in browsers
  * and falls back cleanly when layout geometry is zero (such as unit-test DOMs).
+ * Pass `contextSelectors` to also track the ancestor containers whose CSS `@container`
+ * breakpoints govern this list's column recipe.
  */
-export function useVirtualContainerMetrics(enabled: boolean): VirtualContainerMetrics {
+export function useVirtualContainerMetrics(
+  enabled: boolean,
+  { contextSelectors }: VirtualContainerMetricsOptions = {},
+): VirtualContainerMetrics {
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null);
+  const selectorsKey = (contextSelectors ?? []).join('|');
   const [state, setState] = useState<{
     scrollElement: HTMLElement | null;
     containerWidth: number;
     viewportHeight: number;
     scrollMargin: number;
+    containerContext: Record<string, VirtualContainerContext>;
     measuredForNode: HTMLDivElement | null;
   }>({
     scrollElement: null,
     containerWidth: 0,
     viewportHeight: 0,
     scrollMargin: 0,
+    containerContext: {},
     measuredForNode: null,
   });
 
@@ -190,12 +344,14 @@ export function useVirtualContainerMetrics(enabled: boolean): VirtualContainerMe
 
   useLayoutEffect(() => {
     if (!enabled || !listEl) return;
+    const selectors = selectorsKey === '' ? [] : selectorsKey.split('|');
 
     const measure = () => {
       const scrollEl = findScrollContainer(listEl);
       const containerWidth = Math.round(listEl.clientWidth);
       const viewportHeight = scrollEl ? Math.round(scrollEl.clientHeight) : 0;
       const scrollMargin = scrollEl ? computeScrollMargin(listEl, scrollEl) : 0;
+      const containerContext = readContainerContext(listEl, selectors);
 
       setState(prev => {
         // Keep the last valid geometry when a previously measured container is temporarily
@@ -216,6 +372,7 @@ export function useVirtualContainerMetrics(enabled: boolean): VirtualContainerMe
           && prev.containerWidth === containerWidth
           && prev.viewportHeight === viewportHeight
           && prev.scrollMargin === scrollMargin
+          && sameContainerContext(prev.containerContext, containerContext)
         ) {
           return prev;
         }
@@ -224,6 +381,7 @@ export function useVirtualContainerMetrics(enabled: boolean): VirtualContainerMe
           containerWidth,
           viewportHeight,
           scrollMargin,
+          containerContext,
           measuredForNode: listEl,
         };
       });
@@ -247,8 +405,12 @@ export function useVirtualContainerMetrics(enabled: boolean): VirtualContainerMe
       current = current.parentElement;
     }
     if (scrollEl) observer.observe(scrollEl);
+    for (const selector of selectors) {
+      const ancestor = listEl.closest<HTMLElement>(selector);
+      if (ancestor) observer.observe(ancestor);
+    }
     return () => observer.disconnect();
-  }, [enabled, listEl]);
+  }, [enabled, listEl, selectorsKey]);
 
   if (!enabled) {
     return {
@@ -258,6 +420,7 @@ export function useVirtualContainerMetrics(enabled: boolean): VirtualContainerMe
       viewportHeight: state.viewportHeight,
       scrollMargin: state.scrollMargin,
       phase: 'fallback',
+      containerContext: state.containerContext,
     };
   }
 
@@ -269,6 +432,7 @@ export function useVirtualContainerMetrics(enabled: boolean): VirtualContainerMe
       viewportHeight: 0,
       scrollMargin: 0,
       phase: 'pending',
+      containerContext: state.containerContext,
     };
   }
 
@@ -283,6 +447,7 @@ export function useVirtualContainerMetrics(enabled: boolean): VirtualContainerMe
     viewportHeight: state.viewportHeight,
     scrollMargin: state.scrollMargin,
     phase: canVirtualize ? 'virtual' : 'fallback',
+    containerContext: state.containerContext,
   };
 }
 

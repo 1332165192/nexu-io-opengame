@@ -6,8 +6,8 @@ import { assetMediaUrl, assetVersion, type AssetReference, type LibraryAsset, ty
 import type { AudioKind } from '../../../shared/audio-kind';
 import { useI18n } from '../i18n/I18n';
 import {
-  computeGridColumns,
   DEFAULT_VIRTUALIZE_THRESHOLD,
+  resolveAssetGridLayout,
   useVirtualContainerMetrics,
   useVirtualRows,
 } from '../hooks/useVirtualGridRows';
@@ -25,6 +25,8 @@ import { SettingsDialog } from './settingsPrimitives';
 import { assetRequest } from './assetClient';
 import { peekCachedAssetList, runCachedAssetList, type AssetListArgs, type AssetListResult } from './assetCache';
 export const assetKinds = [{ id: 'all', label: 'All assets', icon: 'folder-open-line' }, { id: 'image', label: 'Images', icon: 'image-line' }, { id: 'video', label: 'Videos', icon: 'movie-line' }, { id: 'audio', label: 'Audio', icon: 'music-2-line' }] as const;
+/** `assets.css` names these ancestors as the `asset-gallery` and `asset-workspace` containers. */
+const ASSET_GRID_CONTEXT_SELECTORS = ['.om-assets-main', '.om-assets-host'] as const;
 export type AssetKind = typeof assetKinds[number]['id'] | 'trash';
 export const AssetPreview = memo(function AssetPreview({ asset, version = assetVersion(asset)!, controls = false, previewing = false, autoPlay = false }: { asset: LibraryAsset; version?: AssetVersion; controls?: boolean; previewing?: boolean; autoPlay?: boolean }) {
   return <AssetPreviewContent key={`${asset.id}/${version.id}`} asset={asset} version={version} controls={controls} previewing={previewing} autoPlay={autoPlay} />;
@@ -196,11 +198,20 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
   const assetList = data?.assets ?? [];
   const totalItems = leadingList.length + assetList.length;
   const shouldVirtualize = Boolean((data || leadingList.length > 0) && totalItems > DEFAULT_VIRTUALIZE_THRESHOLD);
-  const virtualMetrics = useVirtualContainerMetrics(shouldVirtualize);
-  const narrowTwoColumn = !compact && virtualMetrics.containerWidth > 0 && virtualMetrics.containerWidth <= 472;
-  const gridGap = compact ? 8 : narrowTwoColumn ? 12 : 20;
-  const forceColumns = compact ? 1 : narrowTwoColumn ? 2 : undefined;
-  const columns = computeGridColumns(virtualMetrics.containerWidth, 200, gridGap, forceColumns);
+  // The virtual rows reuse the static grid's column recipe, so the list keeps one density
+  // whether it renders above or below the virtualization threshold.
+  const virtualMetrics = useVirtualContainerMetrics(shouldVirtualize, { contextSelectors: ASSET_GRID_CONTEXT_SELECTORS });
+  const assetsMain = virtualMetrics.containerContext['.om-assets-main'];
+  const workspace = virtualMetrics.containerContext['.om-assets-host'];
+  const workspaceWidth = workspace?.matched ? workspace.width : 0;
+  const gridLayout = resolveAssetGridLayout({
+    galleryWidth: virtualMetrics.containerWidth,
+    workspaceWidth,
+    inAssetsMain: Boolean(assetsMain?.matched),
+    compact,
+  });
+  const columns = gridLayout.columns;
+  const gridGap = gridLayout.gap;
   const rowCount = Math.ceil(totalItems / columns);
 
   const pinnedRowIndexes = useMemo(() => {
@@ -237,7 +248,7 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
     gap: gridGap,
     overscan: 3,
     pinnedRowIndexes,
-    measureKey: `${columns}|${gridGap}|${compact ? 1 : 0}`,
+    measureKey: `${gridLayout.template}|${gridGap}|${workspaceWidth}`,
   });
 
   const renderAssetTile = (asset: LibraryAsset) => {
@@ -307,7 +318,7 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
                     left: 0,
                     width: '100%',
                     display: 'grid',
-                    gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+                    gridTemplateColumns: gridLayout.template,
                     columnGap: gridGap,
                     transform: `translateY(${virtualRow.start - virtualRows.scrollMargin}px)`,
                   }}
