@@ -12,6 +12,10 @@ CREATE TABLE IF NOT EXISTS "game_user_interactions" (
 	CONSTRAINT "chk_game_user_interactions_source" CHECK ("game_user_interactions"."game_source" IN ('template', 'community', 'mine', 'share'))
 );
 --> statement-breakpoint
+-- Aggregate interaction counters deliberately start at 0 and are never backfilled from the legacy
+-- bridge `.state.json` files: cloud OpenGame is pre-launch on diskless containers, so there are no
+-- production cloud users whose existing totals would need to carry over. Only the aggregate row for a
+-- game moves from here on, as likes, dislikes, favorites and plays arrive.
 CREATE TABLE IF NOT EXISTS "game_interaction_stats" (
 	"game_id" varchar(160) PRIMARY KEY NOT NULL,
 	"game_source" varchar(24) DEFAULT 'template' NOT NULL,

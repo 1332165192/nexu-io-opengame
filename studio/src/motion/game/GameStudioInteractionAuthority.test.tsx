@@ -12,7 +12,13 @@ import { GameStudio } from './GameStudio';
 
 const TRAILER_GAME_ID = 'trailer-authority-fixture';
 const OTHER_GAME_ID = 'plain-authority-fixture';
+const HYDRATION_GAME_ID = 'hydration-race-fixture';
 const UPDATED_AT = '2026-11-20T00:00:00.000Z';
+
+/** A published community card whose interaction state the server hydrates on demand. */
+function hydrationRaceGame(): GameCard {
+  return { ...trailerGame(), id: HYDRATION_GAME_ID, title: 'Hydration Race Fixture', trailer: undefined };
+}
 
 /** A catalogue card with a trailer job still running, so the studio polls it in the background. */
 function trailerGame(): GameCard {
@@ -188,5 +194,84 @@ describe('GameStudio cloud interaction authority', () => {
     expect(interactionsRequests(requests).length).toBe(afterSwitch + 1);
     expect(interactionsRequests(requests).at(-1)).toContain(encodeURIComponent(TRAILER_GAME_ID));
     expect(favoriteButton()?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('never lets an in-flight hydration snapshot overwrite a newer interaction write', async () => {
+    const requests: string[] = [];
+    // Hydration answers are held open, so the reaction and favorite writes can settle first.
+    const pendingHydration: Array<() => void> = [];
+    const authoritative = (overrides: Record<string, unknown> = {}) => ({
+      id: HYDRATION_GAME_ID,
+      gameId: HYDRATION_GAME_ID,
+      source: 'community',
+      reaction: 0,
+      favorite: false,
+      likes: 0,
+      dislikes: 0,
+      favorites: 0,
+      plays: 3,
+      ...overrides,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requests.push(url);
+        const json = (body: unknown, status = 200) =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { 'content-type': 'application/json' },
+          });
+        if (url.includes('/games/interactions')) {
+          // The snapshot the server computed before the user's writes reached it.
+          return new Promise<Response>(resolve => {
+            pendingHydration.push(() => resolve(json({ items: { [HYDRATION_GAME_ID]: authoritative() } })));
+          });
+        }
+        if (/\/games\/[^/]+\/(reaction|favorite)$/.test(url)) {
+          return json(authoritative({ reaction: 1, favorite: true, likes: 1, favorites: 1, plays: 4 }));
+        }
+        if (/\/games\/[^/]+\/play$/.test(url)) {
+          return json(authoritative({ plays: 4 }));
+        }
+        if (/\/games$/.test(url)) return json({ games: [hydrationRaceGame()] });
+        return json({});
+      }),
+    );
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameStudio onExplore={vi.fn()} onOpenMcp={vi.fn()} initialGameId={HYDRATION_GAME_ID} />
+        </I18nProvider>,
+      );
+      await flush();
+    });
+    // Nothing is hydrated yet, so the viewer fields stay neutral.
+    expect(favoriteButton()?.getAttribute('aria-pressed')).toBe('false');
+    expect(interactionsRequests(requests).length).toBeGreaterThan(0);
+    expect(pendingHydration.length).toBeGreaterThan(0);
+
+    const click = async (label: string) => {
+      const button = document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`);
+      expect(button).not.toBeNull();
+      await act(async () => {
+        button!.click();
+        await flush();
+      });
+    };
+    await click('Add to favorites');
+    await click('Like');
+    // The writes are authoritative for this account.
+    expect(favoriteButton()?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector<HTMLButtonElement>('[aria-label="Like"]')?.getAttribute('aria-pressed')).toBe('true');
+
+    // The hydration snapshot that started before those writes now arrives with the old state.
+    await act(async () => {
+      for (const resolve of pendingHydration.splice(0)) resolve();
+      await flush();
+    });
+    expect(favoriteButton()?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector<HTMLButtonElement>('[aria-label="Like"]')?.getAttribute('aria-pressed')).toBe('true');
   });
 });
