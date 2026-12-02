@@ -111,6 +111,60 @@
     "topicId": "china-licence-filing"
   },
   {
+    "id": "gamemaker-adopts-godot-ai-contribution-guidelines",
+    "type": "trend",
+    "title": {
+      "en": "GameMaker adopts Godot's AI contribution rules: no AI agents submitting pull requests",
+      "zh-CN": "GameMaker 照搬 Godot 的 AI 贡献规则：不许 AI agent 代人提交 PR"
+    },
+    "summary": {
+      "en": "GamesIndustry.biz reports that GameMaker adopted four guidelines from the Godot project: no AI-generated text in human-to-human communication, no AI agents submitting pull requests for developers, and limits on AI-generated code and on user-facing media such as images and audio.",
+      "zh-CN": "GamesIndustry.biz 报道，GameMaker 采用了 Godot 项目的四条准则：人与人沟通不用 AI 生成文字、不许 AI agent 代开发者提交 PR、限制 AI 生成的代码，以及限制图像、音频等面向用户的 AI 生成内容。"
+    },
+    "sourceUrl": "https://www.gamesindustry.biz/gamemaker-adopts-godot-engine-projects-ai-contribution-guidelines-to-protect-the-ongoing-stability-and-maintainability-of-its-engine",
+    "sourceName": "GamesIndustry.biz · Sophie McEvoy",
+    "sourceSite": "media",
+    "sourceType": "reported",
+    "lang": "en",
+    "region": "uk",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-12-02",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The article describes the Godot update GameMaker follows as one that banned autonomous AI agents, prohibited vibe coding and required all code to be human-made.",
+        "GameMaker's stated aim is to keep the core codebase as stable and maintainable as possible while still letting developers shape the engine.",
+        "The company says it does not believe in 'No more hand-written code' and will not force AI-assisted workflows on users or replace editors with chatbots.",
+        "It acknowledges AI can be an effective tool for skilled developers, but says it has made low-effort contributions very easy to create without understanding the architecture.",
+        "This is a media report of GameMaker's statement; the statement itself was not read in this run."
+      ],
+      "zh-CN": [
+        "文章说 GameMaker 参照的那次 Godot 更新禁止自主运行的 AI agent、禁止 vibe coding，并要求所有代码由人编写。",
+        "GameMaker 给出的理由：既想让开发者参与塑造引擎，也要让核心代码库尽量稳定、好维护。",
+        "官方表示不认同“不再手写代码”，不会把 AI 工作流强加给用户，也不会用聊天机器人取代编辑器。",
+        "它承认 AI 在熟练开发者手里是有效工具，但也让不了解架构的人很容易提交低质量贡献。",
+        "本条是媒体对 GameMaker 声明的转述，本次没有读到声明原文。"
+      ]
+    },
+    "excerpt": {
+      "text": "Humans should be the first and last stop for contributions in GameMaker.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://assets.gnwcdn.com/IMG_0617_AQAmnup.JPG",
+    "images": [],
+    "topicId": "engine-and-tool-updates"
+  },
+  {
     "id": "roblox-web-play-public-beta",
     "type": "platform",
     "title": {
@@ -448,6 +502,62 @@
       "https://playgama.com/blog/wp-content/uploads/2026/12/1795775450486-1024x534.jpeg"
     ],
     "topicId": "ai-made-games-reality"
+  },
+  {
+    "id": "roblox-avatar-joint-upgrade-mandatory-feb-18-2027",
+    "type": "platform",
+    "title": {
+      "en": "Roblox makes Avatar Joint Upgrade mandatory for all R15 games on Feb 18, 2027",
+      "zh-CN": "Roblox：2027 年 2 月 18 日起所有 R15 游戏强制启用新版角色关节，不能再选择退出"
+    },
+    "summary": {
+      "en": "Roblox will enable Avatar Joint Upgrade for every R15 game on February 18, 2027 and remove the StarterPlayer.AvatarJointUpgrade opt-out. Engine-created R15 avatars switch from legacy joints to constraint instances, so custom animation, ragdoll, accessory and weapon systems may need changes.",
+      "zh-CN": "Roblox 宣布 2027 年 2 月 18 日对所有 R15 游戏启用 Avatar Joint Upgrade，并移除 StarterPlayer.AvatarJointUpgrade 退出开关。引擎生成的 R15 角色改用约束类关节，自定义动画、布娃娃、饰品和武器系统可能要改。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/action-required-avatar-joint-upgrade-on-february-18/5011479",
+    "sourceName": "Roblox DevForum · 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-12-01",
+    "signal": "official",
+    "engagement": {
+      "likes": 133,
+      "views": 1764,
+      "comments": 32,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "From February 18, 2027 the StarterPlayer.AvatarJointUpgrade property is removed and games can no longer opt out; Roblox says most games have already migrated.",
+        "Legacy R15 joints are replaced by AnimationConstraint, BallSocketConstraint and RigidConstraint instances; rigid R15 accessories use AccessoryRigidConstraint instead of AccessoryWeld.",
+        "Motor6D is not removed and existing Motor6Ds in models are not converted; only R15 avatars instantiated by the engine change.",
+        "Affected place files get a Studio notification linking to migration guidance starting December 1, 2026.",
+        "Suggested check: enable it in a test copy and test animations, ragdolls, accessories, custom rigs, weapons, VR and character physics, plus code that relies on Motor6D, C0, C1, Part0 or Part1.",
+        "R6 experiences are not affected."
+      ],
+      "zh-CN": [
+        "2027 年 2 月 18 日起 StarterPlayer.AvatarJointUpgrade 属性被移除，游戏无法再退出；官方称大多数游戏已完成迁移。",
+        "R15 旧关节换成 AnimationConstraint、BallSocketConstraint、RigidConstraint；刚性饰品改用 AccessoryRigidConstraint，不再是 AccessoryWeld。",
+        "Motor6D 类不会被删除，模型里已有的 Motor6D 也不会被替换；变的只是引擎生成的 R15 角色。",
+        "2026 年 12 月 1 日起，受影响的场景文件会在 Studio 里收到带迁移指南链接的通知。",
+        "建议先在测试副本里开启，检查动画、布娃娃、饰品、自定义骨架、武器、VR 和角色物理，以及依赖 Motor6D、C0、C1、Part0、Part1 的代码。",
+        "R6 游戏不受影响。"
+      ]
+    },
+    "excerpt": {
+      "text": "On February 18, 2027, Avatar Joint Upgrade (AJU) will be enabled for all R15 games.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://devforum.roblox.com/user_avatar/devforum.roblox.com/homeomorph/144/8938304_2.png",
+    "images": [],
+    "topicId": "roblox-creator-updates"
   },
   {
     "id": "steam-next-fest-feb-2027-cancelled",
@@ -1338,6 +1448,60 @@
     }
   },
   {
+    "id": "hn-ai-physics-breakthrough-simulator-satire-clicker",
+    "type": "trend",
+    "title": {
+      "en": "A satirical clicker about telling an AI 'yes, keep going' 2,000 times hits 189 points on Hacker News",
+      "zh-CN": "对 AI 说 2,000 次“继续”就能搞出物理学突破：一个讽刺小游戏在 Hacker News 拿到 189 分"
+    },
+    "summary": {
+      "en": "AI Physics Breakthrough Simulator is a one-page browser game: it is late, you have an idea, and your AI assistant is ready. Press 'yes, keep going' 2,000 times to reach a breakthrough while managing sleep debt and psychosis meters with coffee or eight hours of sleep. The page labels itself satire.",
+      "zh-CN": "AI Physics Breakthrough Simulator 是个单页网页小游戏：深夜你有了个想法，AI 助手随时奉陪。点 2,000 次“yes, keep going”就能“取得突破”，同时要靠喝咖啡或睡 8 小时管住“睡眠债”和“精神错乱”两个数值。页面自己写明是讽刺。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50678273",
+    "sourceName": "Hacker News · machinerychorus",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "clicker",
+    "publishedAt": "2026-11-28",
+    "signal": "hot",
+    "engagement": {
+      "likes": 189,
+      "views": null,
+      "comments": 73,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The whole interface is a prompt counter (0 / 2,000), a clock, two meters and three buttons: 'yes, keep going', 'Drink coffee' and 'Sleep 8 hours', plus 'Start over'.",
+        "The page states: 'Satire. The physics is nonsense on purpose.'",
+        "It is a single static page at pages.ethanmdavidson.com with no login or install.",
+        "In the thread the submitter said they had thought of psychosis as 'the bad ending'.",
+        "The link post had no description text; it reached 189 points and 73 comments."
+      ],
+      "zh-CN": [
+        "界面只有提示词计数（0 / 2,000）、时钟、两个数值条和三个按钮：“yes, keep going”“喝咖啡”“睡 8 小时”，外加“重新开始”。",
+        "页面上写着：这是讽刺，里面的物理是故意胡说的。",
+        "游戏是 pages.ethanmdavidson.com 上的一个静态单页，不用登录也不用安装。",
+        "提交者在讨论里说，自己原本把“精神错乱”当成坏结局。",
+        "这是一条没有正文的链接帖，拿到 189 分、73 条评论。"
+      ]
+    },
+    "excerpt": {
+      "text": "Tell it \"yes, keep going\" 2,000 times and you'll have a breakthrough.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "browser-toys-on-hn"
+  },
+  {
     "id": "show-hn-bouncemarket-prediction-game",
     "type": "trend",
     "title": {
@@ -1448,6 +1612,62 @@
       ]
     },
     "sourceAvatar": "https://cdn.v2ex.com/avatar/0b56/d838/108891_large.png?m=1795602949"
+  },
+  {
+    "id": "godot-4-8-rc1-release-candidate",
+    "type": "platform",
+    "title": {
+      "en": "Godot 4.8 reaches release candidate: features locked, C# builds now need .NET 10",
+      "zh-CN": "Godot 4.8 进入候选发布阶段：功能已锁定，C# 版最低要求升到 .NET 10"
+    },
+    "summary": {
+      "en": "Godot published 4.8 RC 1 on Nov 27. The team says known critical regressions are addressed and all planned features are locked in, so production projects can start integrating it after making a backup. The .NET build raises its minimum from .NET 8 to .NET 10.",
+      "zh-CN": "Godot 11 月 27 日发布 4.8 RC 1。官方称已知的严重回归问题已处理、计划内功能全部锁定，正式项目可以开始接入，升级前先备份。.NET 版的最低运行环境从 .NET 8 提高到 .NET 10。"
+    },
+    "sourceUrl": "https://godotengine.org/article/release-candidate-godot-4-8-rc-1/",
+    "sourceName": "Godot Engine 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-27",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Release-candidate status means known critical regressions have been addressed and planned features are fully locked in.",
+        "The team still asks the community to test widely and to copy or back up projects before upgrading.",
+        "Because merge policy tightens before RC, this snapshot holds few changes: mainly fixes in the editor, GUI, input, C#, Windows and macOS rendering.",
+        "The .NET build supports C# alongside GDScript and GDExtension and requires .NET 10.0 or newer.",
+        "The post was written by Thaddeus Crews and follows 4.8 beta 4 (Nov 18) and beta 5 (Nov 24)."
+      ],
+      "zh-CN": [
+        "进入候选发布阶段，意味着已知的严重回归问题已处理，计划内的功能全部锁定。",
+        "官方仍请社区大范围测试，并建议升级前复制或备份项目。",
+        "候选阶段前合并规则收紧，这一版改动不多，主要是编辑器、GUI、输入、C#、Windows 和 macOS 渲染方面的修复。",
+        ".NET 版同时支持 C#、GDScript 和 GDExtension，需要 .NET 10.0 或更高版本。",
+        "文章作者是 Thaddeus Crews；此前 11 月 18 日和 24 日分别发了 4.8 beta 4 和 beta 5。"
+      ]
+    },
+    "excerpt": {
+      "text": ".NET 10.0 or newer is required for this build, changing the minimal supported version from .NET 8 to 10.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://godotengine.org/storage/blog/covers/release-candidate-godot-4-8-rc-1.jpg"
+    ],
+    "topicId": "engine-and-tool-updates"
   },
   {
     "id": "reddit-rejected-draft-10000-copies-two-weeks",
@@ -2017,6 +2237,181 @@
     }
   },
   {
+    "id": "roblox-pixelated-resampling-pixel-art-3d",
+    "type": "platform",
+    "title": {
+      "en": "Roblox adds a Pixelated mode so pixel art stays sharp on meshes, decals and textures",
+      "zh-CN": "Roblox 新增 Pixelated 采样：像素画贴到 3D 表面不再发糊，不用先放大再上传"
+    },
+    "summary": {
+      "en": "Roblox shipped pixelated resampling for SurfaceAppearance, Decal and Texture. Set ResampleMode to Pixelated and each source pixel renders as a crisp square, so art can be uploaded at its original size. It is opt-in; a 32×32 original uses at least 30 times less memory than a 512×512 upscale.",
+      "zh-CN": "Roblox 给 SurfaceAppearance、Decal、Texture 加了 Pixelated 采样模式：每个源像素渲染成清晰方块，像素画可以按原始尺寸上传。需手动开启，旧游戏不受影响；32×32 原图比放大到 512×512 再压缩至少省 30 倍内存。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/keep-pixel-art-sharp-on-meshes-decals-and-textures/5003488",
+    "sourceName": "Roblox DevForum · 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-24",
+    "signal": "official",
+    "engagement": {
+      "likes": 1155,
+      "views": 11600,
+      "comments": 101,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The new Pixelated option sits in the ResampleMode property of SurfaceAppearance, Decal and Texture; it can also be set from Luau with Enum.ResamplerMode.Pixelated.",
+        "It is opt-in: existing games look the same until the setting is changed.",
+        "It does not apply to MeshPart.TextureID, terrain or MaterialVariant; for a mesh, add a SurfaceAppearance, Decal or Texture and set it there.",
+        "Pixelated textures keep their uploaded size, including non-power-of-2 sizes such as 30×20, so a tile enlarged to 512×512 should be re-uploaded at 32×32 first.",
+        "Trade-off: pixelated textures are stored uncompressed and stay fully loaded instead of streaming; even so a 32×32 original uses at least 30 times less memory than the 512×512 upscale.",
+        "With PBR maps, every map should match the colour map's size or highlights will not line up with the artwork."
+      ],
+      "zh-CN": [
+        "新选项在 SurfaceAppearance、Decal、Texture 的 ResampleMode 属性里，也可以用 Luau 设为 Enum.ResamplerMode.Pixelated。",
+        "默认不开启：不改设置，现有游戏的画面不变。",
+        "对 MeshPart.TextureID、地形和 MaterialVariant 不生效；网格要先加 SurfaceAppearance、Decal 或 Texture 再设置。",
+        "Pixelated 贴图保持上传时的尺寸，30×20 这类非 2 的幂也行；之前放大到 512×512 的图要先换回 32×32 原图。",
+        "代价：这类贴图不压缩、也不按低分辨率流式加载；即便如此，32×32 原图仍比放大后的 512×512 至少省 30 倍内存。",
+        "带 PBR 贴图时，各张贴图要和颜色贴图同尺寸，否则高光和细节对不上像素。"
+      ]
+    },
+    "excerpt": {
+      "text": "Pixelated resampling is now available for meshes, decals, and textures.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://devforum.roblox.com/user_avatar/devforum.roblox.com/ooftracing/144/8923497_2.png",
+    "images": [
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/c/f/1/b/cf1b034ea494386eed653fe53858c47f76863af2_2_690x390.png"
+    ],
+    "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "roblox-sounds-acoustic-simulation-studio-beta",
+    "type": "platform",
+    "title": {
+      "en": "Roblox Studio beta brings acoustic simulation to ordinary Sound instances, no migration needed",
+      "zh-CN": "Roblox Studio 测试版：普通 Sound 也能用声学模拟，不用迁移到新音频 API"
+    },
+    "summary": {
+      "en": "A Studio beta called Sounds Use Wiring rebuilds Sound on top of the Advanced Audio API, so games using plain Sound instances get occlusion, diffraction and reflections by switching on SoundService.AcousticSimulationEnabled. Every part blocks sound by default, so most games need some tuning.",
+      "zh-CN": "Studio 测试功能 Sounds Use Wiring 把 Sound 改为基于高级音频 API 实现：只用普通 Sound 的游戏，打开 SoundService.AcousticSimulationEnabled 就有遮挡、衍射和反射效果。所有部件默认都会挡声音，多数游戏开了之后要调一调。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/studio-beta-sounds-support-acoustic-simulation-for-more-immersive-audio/5003368",
+    "sourceName": "Roblox DevForum · 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-24",
+    "signal": "official",
+    "engagement": {
+      "likes": 354,
+      "views": 4980,
+      "comments": 41,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Turn on the Sounds Use Wiring beta under File > Beta Features, play audio in 3D with the Sound API, then enable SoundService.AcousticSimulationEnabled.",
+        "Every part blocks sound by default (AudioCanCollide = true), including decoration, invisible walls and effect parts; set it to false on parts that should not muffle audio.",
+        "Simulation follows a part's material, not its look: raise PhysicalProperties.AudioAbsorption to cut reverberation and Density to block more sound.",
+        "A per-sound Sound.AcousticSimulationEnabled property lets you switch simulation off on sounds that do not need it.",
+        "The rebuild also fixes old quirks, for example SoundEffects no longer cut out the moment the Sound stops and AmbientReverb is no longer attenuated twice by distance.",
+        "Roblox provides a Haunted Cathedral demo place file to try the effect."
+      ],
+      "zh-CN": [
+        "在 File > Beta Features 打开 Sounds Use Wiring，用 Sound API 播放 3D 声音，再开启 SoundService.AcousticSimulationEnabled。",
+        "所有部件默认挡声音（AudioCanCollide = true），装饰物、隐形墙、特效部件也算；不该闷住声音的部件要改成 false。",
+        "模拟看的是部件材质而不是外观：调高 PhysicalProperties.AudioAbsorption 减少混响，调高 Density 挡住更多声音。",
+        "每个 Sound 新增 AcousticSimulationEnabled 属性，不需要模拟的声音可以单独关掉。",
+        "这次重写顺带修了旧问题：Sound 停止时 SoundEffect 不再立刻被切断，AmbientReverb 不再被距离衰减两次。",
+        "官方给了一个 Haunted Cathedral 演示场景文件可以直接试听。"
+      ]
+    },
+    "excerpt": {
+      "text": "Every part blocks sound by default (`AudioCanCollide = true`), including decoration, invisible walls, and effect parts.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://devforum.roblox.com/user_avatar/devforum.roblox.com/cognitivetest_306/144/8570661_2.png",
+    "images": [
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/original/5X/5/a/8/8/5a88cfa822c21e449f28521ded711169dcfa09b2.jpeg"
+    ],
+    "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "gamediscoverco-steam-coop-survey-5500-fans",
+    "type": "trend",
+    "title": {
+      "en": "Survey of 5,500 Steam fans: only 24% mainly play single-player, and 37% of co-op players always team up with the same friends",
+      "zh-CN": "5,500 名 Steam 玩家调查：只有 24% 主要玩单机，联机玩家里 37% 永远是同一拨朋友"
+    },
+    "summary": {
+      "en": "GameDiscoverCo asked just over 5,500 of its Steam Fan Snapshot respondents about co-op. 29.3% play online co-op several sessions a week, 37% always play with the exact same friend crew and 19.6% mainly with matchmade strangers. Cheap games make it easier for a whole group to buy in, but time is the bigger limit.",
+      "zh-CN": "GameDiscoverCo 问了 5,500 多名 Steam 玩家的联机习惯：29.3% 每周联机多次，37% 永远和同一拨朋友玩，19.6% 主要靠匹配。便宜的游戏更容易让一整组朋友都买，但真正卡人的是时间。"
+    },
+    "sourceUrl": "https://newsletter.gamediscover.co/p/how-do-steam-fans-think-about-playing",
+    "sourceName": "GameDiscoverCo · Simon Carless",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-24",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": 17,
+      "views": null,
+      "comments": 0,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Frequency: 29.3% play online co-op across multiple sessions every week, 21.4% once every one or two weeks, 17.9% a few times a year, and 7.4% are mainly PvP-focused.",
+        "Who they play with: 37% the exact same friend crew, 25.9% a similar core crew with some rotation, 17.5% several friend groups with their own games, 19.6% mainly people met through matchmaking.",
+        "About 2,000 free-text answers on how often groups switch games: prices below $10 or $5 help more of the group pick a game up, and reluctant buyers follow the majority.",
+        "Schedules, not price, were the barrier several respondents named, especially for working adults.",
+        "Groups do not churn constantly: one respondent described revisiting the same 3-4 games over a year with a roughly 65/15/10/10 split.",
+        "The sample is Steam fans who actively buy games and follow giveaways, so it is not the general player population."
+      ],
+      "zh-CN": [
+        "频率：29.3% 每周联机多次，21.4% 一两周一次，17.9% 一年几次，7.4% 主要玩 PvP。",
+        "和谁玩：37% 永远是同一拨朋友，25.9% 是固定核心加几个轮换的人，17.5% 在几个朋友圈之间切换，19.6% 主要靠匹配认识的人。",
+        "约 2,000 条关于“多久换一款联机游戏”的文字回答显示：10 美元或 5 美元以下的定价能让更多人跟着买，不太想买的人会随大流。",
+        "不少人说卡住他们的不是价格而是时间，上班族尤其如此。",
+        "朋友组并不会不停换游戏：有人说一年里反复玩同样的三四款，时间大约按 65/15/10/10 分配。",
+        "样本是会主动买游戏、关注赠送活动的 Steam 核心玩家，不代表全部玩家。"
+      ]
+    },
+    "excerpt": {
+      "text": "only 24% of this audience said they mainly play single player games",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://substack-post-media.s3.amazonaws.com/public/images/244e7504-ba40-4456-a60a-462c99128070_546x546.jpeg",
+    "images": [
+      "https://substackcdn.com/image/fetch/$s_!WgIg!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F4e02fa7e-f40f-44c1-a8c2-f1f8fae7bbbd_1900x1069.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!2M2l!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F6d0f7e6c-cfa5-40cb-9f33-51716334a629_1900x1069.jpeg"
+    ],
+    "topicId": null
+  },
+  {
     "id": "reddit-devvit-hg-point-case-study",
     "type": "platform",
     "title": {
@@ -2410,6 +2805,119 @@
     },
     "sourceAvatar": null,
     "images": [],
+    "topicId": "engine-and-tool-updates"
+  },
+  {
+    "id": "roblox-friends-in-server-universe-apis",
+    "type": "platform",
+    "title": {
+      "en": "Roblox ships two APIs that return a player's friends in the same server or anywhere in your game",
+      "zh-CN": "Roblox 正式发布两个好友 API：一行代码拿到同服好友和同一游戏内的在线好友"
+    },
+    "summary": {
+      "en": "Player:GetFriendsInServerAsync returns the friends in a player's server as Player objects; Player:GetFriendsInUniverseAsync returns friends online anywhere in the same game with their place and server IDs. They replace hand-rolled lookups for friend lists, markers and teleport-to-friend buttons.",
+      "zh-CN": "Player:GetFriendsInServerAsync 返回同一服务器里的好友（Player 对象）；Player:GetFriendsInUniverseAsync 返回在同一游戏任意场景在线的好友及其场景 ID、服务器 ID。做好友列表、好友标记、传送到好友身边不用再自己拼查询。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/full-release-new-apis-to-get-users%E2%80%99-in-gamein-server-friends-lists/5002678",
+    "sourceName": "Roblox DevForum · 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-23",
+    "signal": "official",
+    "engagement": {
+      "likes": 220,
+      "views": 3841,
+      "comments": 17,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "GetFriendsInServerAsync returns an array of Player objects, excluding the player it is called on, so DisplayName, UserId and Character can be used directly.",
+        "It replaces combining Players:GetPlayers with Player:IsFriendsWithAsync, or filtering Player:GetFriendsOnlineAsync by job ID.",
+        "GetFriendsInUniverseAsync returns tables with User, PlaceId and GameId (the server JobId); friends online in a different game are not included.",
+        "GetFriendsInUniverseAsync can only be called on Players.LocalPlayer; calling it on another player raises an error.",
+        "Roblox advises wrapping each call in pcall and keeping the last successful result or hiding the social UI if a call fails; an empty array is a normal result."
+      ],
+      "zh-CN": [
+        "GetFriendsInServerAsync 返回 Player 对象数组，不含调用者本人，可直接读 DisplayName、UserId、Character。",
+        "它替代了 Players:GetPlayers 加 Player:IsFriendsWithAsync 的组合，或对 GetFriendsOnlineAsync 结果按 job ID 过滤的写法。",
+        "GetFriendsInUniverseAsync 返回含 User、PlaceId、GameId（服务器 JobId）的表；在别的游戏里在线的好友不会返回。",
+        "GetFriendsInUniverseAsync 只能对 Players.LocalPlayer 调用，对其他玩家调用会报错。",
+        "官方建议每次调用都包在 pcall 里，失败时沿用上次结果或隐藏社交界面；返回空数组属于正常结果。"
+      ]
+    },
+    "excerpt": {
+      "text": "An empty array is a normal result and means no friends are in that server or game.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://devforum.roblox.com/user_avatar/devforum.roblox.com/awepossum2002/144/9152842_2.png",
+    "images": [],
+    "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "unity-cli-agents-asset-store-ai-generators",
+    "type": "platform",
+    "title": {
+      "en": "Unity lets coding agents search the Asset Store, pull a single prefab and call 60+ AI asset generators",
+      "zh-CN": "Unity：编程 agent 可以直接搜 Asset Store、只下一个预制体，还能调用 60 多个 AI 素材生成模型"
+    },
+    "summary": {
+      "en": "Unity's CLI now connects agents such as Claude Code and Codex to the Asset Store and 60+ AI generators, so an agent can find, download or generate assets straight into a project. A new Asset Library plugin splits packs so one prefab can be fetched alone. Both features are in open beta.",
+      "zh-CN": "Unity CLI 现在把 Claude Code、Codex 等编程 agent 接到 Asset Store 和 60 多个 AI 素材生成模型上，agent 可以自己找素材、下载或生成并导入项目。新的 Asset Library 插件能把素材包拆开，只取一个预制体。两项功能都在公开测试。"
+    },
+    "sourceUrl": "https://unity.com/blog/unity-asset-store-ai-generators-coding-agents",
+    "sourceName": "Unity 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Named agents: Claude Code, Codex, Grok Build and Google Antigravity, all reaching the store through the same Unity CLI they use to drive the Editor.",
+        "The Asset Library plugin breaks up the old .unitypackage format: individual assets can be taken from a pack for free assets or ones you already own, and only the files that asset needs are downloaded.",
+        "Listings expose data the Asset Store did not show before, such as triangle count and animation rigging.",
+        "Generators cover sprites, 3D models and sound effects plus edits like background removal and upscaling; quotes are free, so the price is shown before credits are spent.",
+        "Every generated file records its model, prompt and cost.",
+        "CLI access to free Asset Store assets is open to anyone; AI generators in the CLI are included in all paid Unity plans and draw on the plan's credit allocation."
+      ],
+      "zh-CN": [
+        "点名支持的 agent 有 Claude Code、Codex、Grok Build 和 Google Antigravity，走的都是它们操作编辑器时用的同一个 Unity CLI。",
+        "Asset Library 插件拆开旧的 .unitypackage 格式：免费素材或已购素材包里可以只取单个素材，只下载它需要的文件。",
+        "素材信息里新增了以前 Asset Store 不显示的数据，比如三角面数和动画绑定情况。",
+        "生成模型覆盖精灵图、3D 模型、音效，还能去背景和放大；询价免费，花积分之前能看到价格。",
+        "每个生成的文件都会记录所用模型、提示词和花费。",
+        "通过 CLI 取免费素材人人可用；CLI 里的 AI 生成功能包含在所有 Unity 付费方案里，消耗方案自带的积分额度。"
+      ]
+    },
+    "excerpt": {
+      "text": "The Asset Store in the CLI and AI Generators in the CLI are both in open beta.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://mip.web.unity.com/img/7QPVdNjrYU_Or-SjAJf31eu-9c8gEhXEHAobnsz95zg/w:2559/h:1391/q:75/f:avif/aHR0cHM6Ly9jZG4uc2FuaXR5LmlvL2ltYWdlcy9mdXZiampscC9wcm9kdWN0aW9uLzNmMTg5M2JlYjEwMWU4NjRlZDBmYzU2M2UwZGVlYmJkNWU0ZjYxMDctMjU1OXgxMzkxLnBuZw.avif",
+      "https://mip.web.unity.com/img/wlDFGTyrkkhjjKx6umAuf6qTvLp4GkZiZk8OIo8NwrQ/w:2291/h:1375/r:0,9,2291,1375/q:75/f:avif/aHR0cHM6Ly9jZG4uc2FuaXR5LmlvL2ltYWdlcy9mdXZiampscC9wcm9kdWN0aW9uLzk3NWQ2MTY5ZmFjNzI1YTZiMThiNzNmNDBiNzRhYzEyMzQ5MDA1NWMtMjI5MXgxMzkxLnBuZw.avif"
+    ],
     "topicId": "engine-and-tool-updates"
   },
   {
@@ -2813,6 +3321,62 @@
     "sourceAvatar": "https://devforum.roblox.com/user_avatar/devforum.roblox.com/xwail4/144/9172894_2.png"
   },
   {
+    "id": "hn-drive-around-my-village-3d-claude",
+    "type": "trend",
+    "title": {
+      "en": "Show HN: a 3D driving game of the author's English village, built with Claude from UK LIDAR and OpenStreetMap data",
+      "zh-CN": "Show HN：用 Claude 把自己住的英国村子做成 3D 开车游戏，地形来自政府 LIDAR 和 OpenStreetMap"
+    },
+    "summary": {
+      "en": "A web and backend developer posted Cherwell Valley Motor Club, a browser game that started just over a week earlier as a way to drive his old car around his village and grew into a large map with races, events, several cars and multiplayer. He says he built it with Claude without reading the code.",
+      "zh-CN": "一位做网页和后端的开发者发布了 Cherwell Valley Motor Club：一周多前只是想在网页里开着老车逛自己的村子，后来扩成带比赛、活动、多款车和多人联机的大地图。他说全程用 Claude 做，没看过一行代码。"
+    },
+    "sourceUrl": "https://news.ycombinator.com/item?id=50574412",
+    "sourceName": "Hacker News · johnwards",
+    "sourceSite": "hn",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "uk",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-11-20",
+    "signal": "hot",
+    "engagement": {
+      "likes": 132,
+      "views": null,
+      "comments": 98,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The world is generated from UK government LIDAR data plus OpenStreetMap; the author says all of England and Wales would be possible but the data storage would be huge.",
+        "He describes himself as a web, app and backend developer and says the project is just over a week old.",
+        "In a comment he says he stayed 'full product manager': he looked only at screenshots, specs and plans and did the play testing.",
+        "A sim-racing user helped, and the game has a web driver that gives his rig full force feedback.",
+        "During the thread he launched a bigger map (press M to view it) and said he had built the Silverstone circuit over the weekend.",
+        "Early visitors reported slow loading; he replied that models were pulled directly from R2 and that he was optimising it."
+      ],
+      "zh-CN": [
+        "场景用英国政府的 LIDAR 数据加 OpenStreetMap 生成；作者说技术上能做整个英格兰和威尔士，但数据存储量太大。",
+        "他自称是做网页、应用和后端的开发者，项目动工才一周多。",
+        "他在评论里说自己全程只当“产品经理”：只看截图、规格和计划，再自己试玩。",
+        "一位模拟赛车玩家帮了忙，游戏有网页端驱动，能让他的方向盘设备获得完整力反馈。",
+        "讨论期间他上线了更大的地图（按 M 查看），还说周末做出了银石赛道。",
+        "早期访客反映加载慢，他回复说模型是直接从 R2 拉的，正在优化。"
+      ]
+    },
+    "excerpt": {
+      "text": "Uses LIDAR data from the UK Gov + OpenStreetMap data to build the world.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "browser-toys-on-hn"
+  },
+  {
     "id": "htmag-steam-queue-tracker",
     "type": "howto",
     "title": {
@@ -3210,6 +3774,118 @@
     "topicId": "ai-built-overnight"
   },
   {
+    "id": "roblox-ui-particles-particleemitter2d-studio-beta",
+    "type": "platform",
+    "title": {
+      "en": "Roblox Studio beta adds ParticleEmitter2D, a native particle system for UI",
+      "zh-CN": "Roblox Studio 测试版上线 ParticleEmitter2D：UI 终于有原生 2D 粒子"
+    },
+    "summary": {
+      "en": "Roblox released ParticleEmitter2D as a Studio beta: a UI modifier that emits 2D particles from any GuiObject, with sprite-sheet flipbooks, burst emission, gravity-like acceleration and colour, size and transparency curves. During the beta, games using it cannot be published live.",
+      "zh-CN": "Roblox 在 Studio 测试功能里放出 ParticleEmitter2D：挂在任意 GuiObject 下就能发射 2D 粒子，支持序列帧贴图、一次性爆发、类重力加速度，以及颜色、大小、透明度随生命周期变化。测试期间用了它的游戏还不能发布上线。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/studio-beta-ui-particles/4996850",
+    "sourceName": "Roblox DevForum · 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-19",
+    "signal": "official",
+    "engagement": {
+      "likes": 998,
+      "views": 10018,
+      "comments": 118,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Enable it in Studio under File > Beta Features > UI Particles, then restart Studio.",
+        "Insert a ParticleEmitter2D under any GuiObject and default particles start emitting; change TextureContent to use your own image.",
+        "Emit(n) fires a one-shot burst, Clear() removes all active particles, and TimeScale 0.5 gives slow motion while 0 freezes particles.",
+        "Sprite sheets are read through FlipbookLayout with preset grids of 2x2, 4x4 and 8x8 or a custom grid; FlipbookMode can be Loop, OneShot, PingPong or Random.",
+        "EmissionMode chooses between a single point at the centre of the GuiObject and anywhere inside its bounding box.",
+        "Until the feature ships to the client, live games cannot be published with ParticleEmitter2D."
+      ],
+      "zh-CN": [
+        "在 Studio 的 File > Beta Features 里勾选 UI Particles，重启 Studio 后可用。",
+        "在任意 GuiObject 下插入 ParticleEmitter2D 就会发射默认粒子；改 TextureContent 换成自己的图。",
+        "Emit(n) 触发一次性爆发，Clear() 清空粒子；TimeScale 设 0.5 是慢动作，设 0 是定格。",
+        "序列帧用 FlipbookLayout 读取，预设 2x2、4x4、8x8 网格，也可自定义；FlipbookMode 有 Loop、OneShot、PingPong、Random。",
+        "EmissionMode 决定粒子从 GuiObject 中心一点发出，还是从整个包围盒范围内发出。",
+        "功能推送到客户端之前，带 ParticleEmitter2D 的游戏不能发布上线。"
+      ]
+    },
+    "excerpt": {
+      "text": "During this Studio beta period, you can’t publish live games with ParticleEmitter2D.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://devforum.roblox.com/user_avatar/devforum.roblox.com/missmandypanda/144/8873319_2.png",
+    "images": [],
+    "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "roblox-web-play-switches-to-webgpu",
+    "type": "platform",
+    "title": {
+      "en": "Roblox Web Play now renders with WebGPU instead of WebGL; devices without WebGPU are cut off",
+      "zh-CN": "Roblox 网页版改用 WebGPU 渲染：草地、光照、头像变形等问题改善，不支持 WebGPU 的设备不能再玩"
+    },
+    "summary": {
+      "en": "Three weeks after the Oct 29 Creator Beta, Roblox moved Web Play from WebGL to WebGPU, improving missing grass, blurry icons, distorted avatars and lighting. Devices without WebGPU no longer work, and Web Play now ships weekly with the desktop client.",
+      "zh-CN": "10 月 29 日创作者测试开始三周后，Roblox 把网页版渲染从 WebGL 换成 WebGPU，草地不显示、图标模糊、头像变形、光照质量等问题得到改善。不支持 WebGPU 的设备不能再用网页版；网页版今后跟桌面客户端一起每周发版。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/sharper-web-play-rendering-with-webgpu/4996719",
+    "sourceName": "Roblox DevForum · 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-19",
+    "signal": "official",
+    "engagement": {
+      "likes": 122,
+      "views": 3752,
+      "comments": 20,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "WebGPU brings texture streaming and faster instancing, and improves grass and terrain decorations, blurry menu icons, distorted avatars, lighting quality and blurry emissive surfaces.",
+        "Some devices used for testing stopped working because they lack WebGPU; at player launch a device probe will block unsupported devices with a message.",
+        "Early Playtesting is temporarily disabled on the web until General Availability; regular playtesting still works in Web Play.",
+        "Fixes since launch include joins that hung during loading (mostly on Android), fewer Error 256 disconnects and TextBox typing crashes.",
+        "Known issues: background music can cut out, some games freeze, hitching when entering new areas, and higher memory use than the native client.",
+        "On Windows machines with both integrated and discrete GPUs, Chrome picks the integrated one."
+      ],
+      "zh-CN": [
+        "WebGPU 支持纹理流式加载和更快的实例化，并改善草地与地形装饰、菜单图标模糊、头像变形、光照质量、发光表面模糊等问题。",
+        "部分测试设备因不支持 WebGPU 已无法使用；面向玩家开放时会先探测设备，不支持的直接提示不能在浏览器里玩。",
+        "网页端的 Early Playtesting 暂时停用，到正式开放时恢复；常规测试仍可在网页版进行。",
+        "上线以来修掉的问题：加载时卡住进不去（多见于 Android）、Error 256 掉线减少、在 TextBox 里打字导致崩溃。",
+        "已知问题：背景音乐可能中断、部分游戏卡死、进入新区域时卡顿、内存占用高于原生客户端。",
+        "同时有集显和独显的 Windows 电脑上，Chrome 会选用集显。"
+      ]
+    },
+    "excerpt": {
+      "text": "Web Play now renders with WebGPU instead of WebGL.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://devforum.roblox.com/user_avatar/devforum.roblox.com/joshsedai/144/9082107_2.png",
+    "images": [],
+    "topicId": "roblox-creator-updates"
+  },
+  {
     "id": "roblox-pass-free-trials",
     "type": "platform",
     "title": {
@@ -3550,6 +4226,62 @@
     }
   },
   {
+    "id": "toss-update-nov-18-sdk3-deadline-onestore-ai-games",
+    "type": "platform",
+    "title": {
+      "en": "Apps in Toss: move to SDK 3.x by Feb 26, 2027; new ONE store 'AI game' listings are no longer accepted",
+      "zh-CN": "Toss 小程序平台：2027 年 2 月 26 日前要迁到 SDK 3.x，原 ONE store「AI 游戏」不再接受新上架"
+    },
+    "summary": {
+      "en": "Toss's Nov 18 update sets the SDK 2.x sunset: no bundle uploads after Feb 26, 2027 and service ends Jun 30, 2027. React Native mini-apps must be rebuilt as WebView; Unity ones only update a git package. Since Nov 5, ONE store 'AI games' can no longer be newly registered.",
+      "zh-CN": "Toss 11 月 18 日更新公布 SDK 2.x 退场时间：2027 年 2 月 26 日后不能再传包，6 月 30 日终止服务。React Native 小程序必须改成 WebView，Unity 只需把 git 包升到 3.x。另外 11 月 5 日起，ONE store「AI 游戏」不能再新登记到平台。"
+    },
+    "sourceUrl": "https://toss.im/apps-in-toss/blog/update-26-11-18",
+    "sourceName": "앱인토스 공식 블로그（Toss）",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "ko",
+    "region": "kr",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-11-18",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "SDK 2.x timeline: new features stopped on Nov 4, 2026; bundle uploads and technical support end Feb 26, 2027; SDK 2.x mini-apps shut down Jun 30, 2027.",
+        "After Feb 26 no fix bundles can be uploaded, even for security issues or policy violations, and a mini-app with a problem may be put into maintenance or hidden.",
+        "React Native is not supported by SDK 3.x: those mini-apps need a new WebView web project. WebView apps follow a migration guide; Unity apps update the git package to 3.x with no other settings changes.",
+        "Once a bundle built on SDK 3.x is released it cannot be rolled back to SDK 2.x.",
+        "ONE store AI games (games that run inside ONE store's 'AI game' menu without installation) cannot be newly registered from Nov 5; games already registered or under review continue, and ordinary ONE store games are unaffected.",
+        "The user-harm response policy applies to all mini-apps from Nov 21: refund and point requests must be handled within 7 business days."
+      ],
+      "zh-CN": [
+        "SDK 2.x 时间表：2026 年 11 月 4 日停止提供新功能，2027 年 2 月 26 日停止传包和技术支持，6 月 30 日 SDK 2.x 小程序终止服务。",
+        "2 月 26 日之后连修安全问题或违规的补丁包也传不了，出问题的小程序可能被转为维护状态或停止曝光。",
+        "SDK 3.x 不支持 React Native，这类小程序要新建 WebView 网页项目重做；WebView 按迁移指南升级，Unity 只需把 git 包更新到 3.x。",
+        "用 SDK 3.x 打的包一旦上线，就不能回滚到 SDK 2.x。",
+        "ONE store「AI 游戏」（在该商店 AI 游戏栏目里免安装直接运行的游戏）11 月 5 日起不能新登记；此前已登记或已送审的照常，普通 ONE store 游戏不受影响。",
+        "用户损害应对政策 11 月 21 日起适用于全部小程序：退款和积分发放请求须在 7 个工作日内处理。"
+      ]
+    },
+    "excerpt": {
+      "text": "11월 5일부터 원스토어 AI 게임은 앱인토스에 새로 등록할 수 없어요.",
+      "lang": "ko"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "apps-in-toss-games"
+  },
+  {
     "id": "unity-cli-1-0-agents-600m-commands",
     "type": "howto",
     "title": {
@@ -3605,6 +4337,64 @@
       "text": "About 98% of those runs come from coding agents and other automation.",
       "lang": "en"
     }
+  },
+  {
+    "id": "mobilegamer-solo-ai-game-makers-earnings-roundup",
+    "type": "earnings",
+    "title": {
+      "en": "Mobilegamer asked solo AI game makers what they earned: $6, $3, under €0.10, and one $3k seller",
+      "zh-CN": "Mobilegamer 挨个问了用 AI 做游戏的个人开发者赚了多少：6 美元、3 美元、不到 0.1 欧元，最好的一个卖了约 3,000 美元"
+    },
+    "summary": {
+      "en": "Mobilegamer.biz replied to developers pitching AI-made games and asked for downloads and revenue. Most self-reported almost nothing: 121 downloads and about $6; 74 players and about $3; 1,000 downloads and no revenue after $1,500 of AI spend. Tennis Tycoon's maker reports around $3k in sales.",
+      "zh-CN": "Mobilegamer.biz 给来信推销 AI 游戏的开发者逐个回信问下载量和收入。多数人自报几乎为零：121 次下载约 6 美元；74 名玩家约 3 美元；花 1,500 美元 AI 费用换来 1,000 次下载、零收入。Tennis Tycoon 作者自报销售额约 3,000 美元。"
+    },
+    "sourceUrl": "https://mobilegamer.biz/are-the-new-wave-of-solo-ai-game-makers-making-any-money-no-not-really/",
+    "sourceName": "Mobilegamer.biz · Neil Long",
+    "sourceSite": "media",
+    "sourceType": "reported",
+    "lang": "en",
+    "region": "uk",
+    "gamePlatform": "mobile",
+    "genre": null,
+    "publishedAt": "2026-11-17",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Sprout: Cozy Idle Garden (Google Play Aug 30, App Store Sep 30): 121 downloads and about $6 by Oct 28, $4 from in-app purchases and roughly $2 from ads.",
+        "Zen Ten Match: 24 players on iOS, 11 on Android and 39 in the browser as of Oct 13; about $3 from ads in the first three weeks.",
+        "Goblin Card RPG: Tower Trials took five months with Claude Code, PixelLab and ElevenLabs; 650 iOS installs and about 70 on Android after a month, with roughly $50 a month expected from ads.",
+        "Dusk Climber's maker spent $1,500 on AI tools and tokens: 1,000 downloads in a month and no revenue yet. Calc Quest claims over 25k players and around $120 in total.",
+        "The outliers: 38-0-0 has around 300k iOS and over 700k Android downloads and its creator says he could live off it; Tennis Tycoon made around $3k but cost thousands in tokens.",
+        "Fallmatch's maker spent about $500 on a Google App campaign and saw about 1,600 Google Play installs. All figures are the developers' own statements to the outlet."
+      ],
+      "zh-CN": [
+        "Sprout: Cozy Idle Garden（8 月 30 日上 Google Play，9 月 30 日上 App Store）：到 10 月 28 日 121 次下载、约 6 美元，内购 4 美元、广告约 2 美元。",
+        "Zen Ten Match：截至 10 月 13 日 iOS 24 人、Android 11 人、网页 39 人；头三周广告收入约 3 美元。",
+        "Goblin Card RPG: Tower Trials 用 Claude Code、PixelLab、ElevenLabs 做了五个月；上线一个月 iOS 650 次安装、Android 约 70 次，预计广告月入约 50 美元。",
+        "Dusk Climber 作者在 AI 工具和 token 上花了 1,500 美元：一个月 1,000 次下载，还没有收入。Calc Quest 自称玩家超 2.5 万，总收入约 120 美元。",
+        "少数例外：38-0-0 在 iOS 约 30 万、Android 超 70 万次下载，作者说够全职养活自己；Tennis Tycoon 卖了约 3,000 美元，但 token 花了几千美元。",
+        "Fallmatch 作者花约 500 美元投 Google 应用广告，换来约 1,600 次 Google Play 安装。以上数字都是开发者对媒体的自述。"
+      ]
+    },
+    "excerpt": {
+      "text": "right now there’s simply no viable market for these types of games",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://i0.wp.com/mobilegamer.biz/wp-content/uploads/2026/11/AI-games-app-store-google-play.jpg?fit=1447%2C653&ssl=1"
+    ],
+    "topicId": "ai-made-games-reality"
   },
   {
     "id": "roblox-news-incubator-jumpstart-applications",
