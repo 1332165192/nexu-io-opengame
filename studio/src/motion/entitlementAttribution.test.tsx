@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { Activity, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -56,4 +56,45 @@ it('arms one entry only when several without a studio share a hook, and ignores 
   expect(reported).not.toHaveBeenCalled();
   await plansOpenedThenReturn({ hookId: 'bf_banner', entryId, studioId: 'header' });
   expect(reported).toHaveBeenCalledOnce();
+});
+
+it('keeps pending checkout return and post-sign-in re-arm active while hidden inside React Activity', async () => {
+  let markCheckout!: (id: string) => void;
+  function HeroCheckoutEntry() {
+    markCheckout = useCheckoutReturnRefresh('explore', 'explore_bf_hero');
+    return null;
+  }
+
+  await act(async () => {
+    root.render(
+      <Activity mode="visible">
+        <HeroCheckoutEntry />
+      </Activity>,
+    );
+  });
+
+  // User clicks Claim on Explore hero, then switches away so Explore enters <Activity mode="hidden">.
+  markCheckout(entryId);
+  await act(async () => {
+    root.render(
+      <Activity mode="hidden">
+        <HeroCheckoutEntry />
+      </Activity>,
+    );
+  });
+
+  // 1. Returning from checkout/sign-in while Explore is hidden still refreshes entitlement once.
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(reported).toHaveBeenCalledTimes(1);
+  expect(reported.mock.calls[0]!.slice(0, 3)).toEqual(['explore', 'explore_bf_hero', entryId]);
+
+  // 2. Guest post-sign-in plans open still re-arms and fires on the next focus while Explore remains hidden.
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent(UPGRADE_PLANS_OPENED_EVENT, { detail: { hookId: 'explore_bf_hero', entryId } }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(reported).toHaveBeenCalledTimes(2);
+  expect(reported.mock.calls[1]!.slice(0, 3)).toEqual(['explore', 'explore_bf_hero', entryId]);
 });

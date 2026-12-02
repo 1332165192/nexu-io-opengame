@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { StrictMode, act, useRef, useState } from 'react';
+import { StrictMode, act, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { RouterProvider, useLocation, useMatches, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -171,6 +171,68 @@ describe('KeepAliveSlot and useKeepAliveVisited', () => {
     await act(async () => setActive('settings'));
     expect(assetsSlot.hidden).toBe(true);
     expect(container.querySelector<HTMLInputElement>('[aria-label="Settings input"]')?.value).toBe('initial');
+  });
+
+  it('suspends effects via React Activity on explore while keeping agent and assets effects alive when hidden', async () => {
+    const events: string[] = [];
+    let setActive!: (id: WorkspaceRouteId) => void;
+    let bumpExploreCounter!: () => void;
+
+    function TrackedChild({ id, onExpose }: { id: string; onExpose?: (inc: () => void) => void }) {
+      const [count, setCount] = useState(0);
+      if (onExpose) onExpose(() => setCount(v => v + 1));
+      useEffect(() => {
+        events.push(`mount:${id}`);
+        return () => {
+          events.push(`cleanup:${id}`);
+        };
+      }, [id]);
+      return <span data-tracked={id}>{count}</span>;
+    }
+
+    function Harness() {
+      const [activeId, setActiveId] = useState<WorkspaceRouteId>('explore');
+      setActive = setActiveId;
+      const visited = useKeepAliveVisited(activeId);
+      return (
+        <>
+          <KeepAliveSlot routeId="explore" active={activeId === 'explore'} visited={visited} className="slot-explore">
+            <TrackedChild id="explore" onExpose={fn => { bumpExploreCounter = fn; }} />
+          </KeepAliveSlot>
+          <KeepAliveSlot routeId="agent" active={activeId === 'agent'} visited={visited} className="slot-agent">
+            <TrackedChild id="agent" />
+          </KeepAliveSlot>
+          <KeepAliveSlot routeId="assets" active={activeId === 'assets'} visited={visited} className="slot-assets">
+            <TrackedChild id="assets" />
+          </KeepAliveSlot>
+        </>
+      );
+    }
+
+    await act(async () =>
+      root.render(
+        <StudioRouterProvider memory initialEntries={['/explore']}>
+          <Harness />
+        </StudioRouterProvider>,
+      ),
+    );
+
+    expect(events).toEqual(['mount:explore']);
+    await act(async () => bumpExploreCounter());
+    expect(container.querySelector('[data-tracked="explore"]')?.textContent).toBe('1');
+
+    // Hiding explore cleans up its effects via <Activity mode="hidden">, while preserving its state.
+    await act(async () => setActive('agent'));
+    expect(events).toEqual(['mount:explore', 'cleanup:explore', 'mount:agent']);
+
+    // Hiding agent (and visiting assets) must NOT tear down agent's live effects.
+    await act(async () => setActive('assets'));
+    expect(events).toEqual(['mount:explore', 'cleanup:explore', 'mount:agent', 'mount:assets']);
+
+    // Returning to explore re-attaches explore's effects, keeps preserved state, and leaves assets effects intact.
+    await act(async () => setActive('explore'));
+    expect(events).toEqual(['mount:explore', 'cleanup:explore', 'mount:agent', 'mount:assets', 'mount:explore']);
+    expect(container.querySelector('[data-tracked="explore"]')?.textContent).toBe('1');
   });
 });
 

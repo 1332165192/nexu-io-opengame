@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { isReadyBuiltInTemplate } from '../../../shared/game-contract';
 import type { ScenarioId } from '../../../shared/scenarios';
@@ -72,11 +72,14 @@ const loadingGameCards = Array.from({ length: exploreGameLimit }, (_, index) => 
 export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenGame }: { onOpenGame: (id?: string, view?: 'templates') => void }) {
   const { t, locale } = useI18n();
   const [catalog, setCatalog] = useState<typeof fallbackGameCatalog | null>(null);
+  const loadedRef = useRef(false);
 
   useEffect(() => {
+    if (loadedRef.current) return;
     let active = true;
     void gameApi.catalog().then(({ games, templateSource }) => {
       if (active) {
+        loadedRef.current = true;
         setCatalog(games.length || templateSource === 'prism' ? [...communityGames, ...games] : fallbackGameCatalog);
       }
     }).catch(() => {

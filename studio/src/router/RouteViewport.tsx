@@ -259,7 +259,7 @@ export function RouteViewport({
             }}
             filters={lastExplore}
             onChooseStudio={studio => chooseStudio(studio, undefined, true)}
-            active={page.explore && !connectionsOpen}
+            active={page.explore && !templatesPage && !connectionsOpen}
             onNavigate={openStudioFromPage}
             onSkill={openSkill}
           />
