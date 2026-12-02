@@ -31,8 +31,9 @@ import {
   studiosForScene,
   type StudioSceneId,
 } from './scenarioStudios';
-import '../design/design.css';
+import '../../../packages/design-system/studio/discovery.css';
 import '../motion/sceneDiscovery.css';
+import '../design/design.css';
 import './scenario.css';
 
 const LazySkillsPage = lazy(() =>

@@ -1,3 +1,4 @@
+import '../assets.css';
 import { Button } from 'open-design-ui/button';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { GameCard } from '../../../../shared/game-contract';

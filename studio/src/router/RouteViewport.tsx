@@ -3,12 +3,11 @@ import { Suspense, useCallback, useRef, useState, type ReactNode, type RefObject
 import type { GameCard } from '../../../shared/game-contract';
 import { creativeStudios, type CreativeStudio, type TechniqueStudio } from '../../../shared/studio-catalog';
 import type { ScenarioId } from '../../../shared/scenarios';
-import { scenarioStudio } from '../scenario/scenarioStudios';
+import { findScenarioRouting } from '../motion/routingMeta';
 import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { useI18n } from '../i18n/I18n';
 import type { AssetDraft } from '../motion/AssetComposer';
 import type { LibraryAssetTab } from '../motion/AssetsPage';
-import type { CinemaTemplate } from '../motion/cinemaTemplates';
 import { mediaEditorDestination, motionStudio, type StudioDestination } from '../motion/creativeStudios';
 import { reportCreativeClick } from '../motion/exploreTracking';
 import type { McpClient } from '../motion/mcpClients';
@@ -75,7 +74,6 @@ export type RouteViewportProps = {
   standaloneMcp: boolean;
   visibleSettings: SettingsSection | null;
   showStudioBackToExplore: boolean;
-  selectedCinemaTemplate?: CinemaTemplate;
   connectionEntry: McpEntry;
   studioVisit: number;
   agentHomeVisit: number;
@@ -122,7 +120,6 @@ export function RouteViewport({
   standaloneMcp,
   visibleSettings,
   showStudioBackToExplore,
-  selectedCinemaTemplate,
   connectionEntry,
   studioVisit,
   agentHomeVisit,
@@ -316,7 +313,10 @@ export function RouteViewport({
                     source={source}
                     destination={
                       page.scenario
-                        ? (isZh ? scenarioStudio(page.scenario).zhTitle : scenarioStudio(page.scenario).title)
+                        ? (() => {
+                            const meta = findScenarioRouting(page.scenario);
+                            return meta ? (isZh ? meta.studioZhTitle : meta.studioTitle) : 'OpenAds';
+                          })()
                         : 'OpenAds'
                     }
                   />
@@ -482,7 +482,7 @@ export function RouteViewport({
               destination={page.studio}
               visit={studioVisit}
               hasProject={Boolean(projectId)}
-              cinemaTemplate={selectedCinemaTemplate}
+              cinemaTemplateId={page.cinemaTemplate}
               onOpenStudio={studio => navigatePage({ studio, templates: false }, false, 'from-page')}
               onNavigate={(studio: StudioDestination, soundTab?: SoundTabId | null) =>
                 navigatePage(

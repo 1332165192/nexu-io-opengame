@@ -12,6 +12,7 @@ import type { EntitlementHookId } from '../../../../tracking/events.ts';
 import { GameShareStatsCard } from '../../components/GameShareStatsCard';
 import { StudioToastViewport } from '../../components/StudioToastViewport';
 import { WebPublishPopover } from '../../components/WebPublishPopover';
+import { gameSharePlayCounts, normalizeWebPublishStats } from '../../components/webPublishStats';
 import { useToast } from '../../hooks/useToast';
 import { useI18n } from '../../i18n/I18n';
 import { useVisibilityPolling } from '../../hooks/useVisibilityPolling';
@@ -56,6 +57,7 @@ import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
 import { newTrackingId } from '../reporting';
 import '../monetization/monetizationGate.css';
+import '../sceneDiscovery.css';
 import './gameStudio.css';
 
 type Menu = 'genre' | 'style' | 'setting';
@@ -815,13 +817,13 @@ function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
       {game.external ? <a className="om-muted" href={game.external.postUrl} target="_blank" rel="noopener noreferrer">{game.external.author}</a>
         : game.source === 'mine' && game.shareStats?.status === 'published' ? (
           <span className="om-muted om-game-tile-live-stats" data-testid="game-tile-live-stats">
-            {game.shareStats.plays > 0 ? (
+            {gameSharePlayCounts(game.shareStats).plays > 0 ? (
               <>
                 <RemixIcon name="bar-chart-box-line" size={13} />
                 <span>
                   {t('{players} players · {plays} plays', {
-                    players: game.shareStats.uniquePlayers.toLocaleString(locale),
-                    plays: game.shareStats.plays.toLocaleString(locale),
+                    players: gameSharePlayCounts(game.shareStats).uniquePlayers.toLocaleString(locale),
+                    plays: gameSharePlayCounts(game.shareStats).plays.toLocaleString(locale),
                   })}
                 </span>
               </>
@@ -909,9 +911,9 @@ function GameProject({
     setShareStatus(null);
   }, [game.id]);
   const liveTriggerPlays = shareStatus?.active?.status === 'published'
-    ? (shareStatus.active.stats?.plays ?? 0)
+    ? (normalizeWebPublishStats(shareStatus.active.stats)?.plays ?? 0)
     : !shareStatus && game.shareStats?.status === 'published'
-      ? game.shareStats.plays
+      ? gameSharePlayCounts(game.shareStats).plays
       : undefined;
   // One play result per opened game: success when the game frame finished loading, failure when no playable page could be resolved.
   // Reloads and the catalogue swapping the built-in copy for the served game are not new plays.
