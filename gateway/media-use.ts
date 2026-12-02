@@ -70,6 +70,8 @@ export function isCodexCircuitFailedJob(job: GenerationJob): boolean {
 
 const BREAKER_RELATED_JOB_ERROR_CODES = new Set([
   'PROVIDER_UNAVAILABLE',
+  'PROVIDER_ERROR',
+  'REMOTE_FAILED',
   'AUTH_REJECTED',
   'TIMEOUT',
   'NETWORK_ERROR',

@@ -661,7 +661,7 @@ export function codexDetailUpstreamCode(
   // ("temporarily unavailable", "not available right now", "currently unavailable", "at the moment", "try again")
   // as permanent `codex_tool_unsupported`.
   if (
-    !/(?:temporarily\s+(?:unavailable|not available)|(?:not available|unavailable)\s+(?:right now|at the moment|currently)|currently\s+(?:unavailable|not available)|try again)/i.test(detail)
+    !/\b(?:temporarily|right now|at the moment|currently|for now)\b|try again(?:\s+(?:later|shortly|soon|in\s+\d))?/i.test(detail)
     && (
       /\bimage_generation\b[^\n]{0,80}\b(?:not supported|unsupported|disabled|not enabled|unknown tool|not allowed|not available(?:\s+(?:for|on|in)\b)?)|(?:unsupported|unknown|invalid)\s+tool(?:[\s_-]+type)?\b|(?:unsupported|invalid)[\s_-]+tool[\s_-]+type|\bresponses\s+api\b[^\n]{0,60}(?:not supported|unsupported|not found|\b404\b)|does not support (?:the )?(?:image_generation|responses\s+api|built-in image)/i.test(detail)
     )
@@ -685,9 +685,10 @@ export function sanitizeCodexErrorDetail(detail: string): string {
     .replace(/([a-z][a-z0-9+.-]*:\/\/)([^@\s/]+)@/gi, '$1[redacted]@')
     // Redact URL query strings (may carry signed tokens, API keys, or session secrets)
     .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s?#"']+)\?[^\s#"']*/gi, '$1?[redacted]')
-    // Redact full local home-directory paths including usernames with spaces (macOS, Linux, Windows)
-    .replace(/(?:\/Users|\/home)\/[^\r\n"'`:;,()<>]+/g, '[local-path]')
-    .replace(/[A-Za-z]:\\Users\\[^\r\n"'`:;,()<>]+/g, '[local-path]')
+    // Redact full local home-directory paths through end-of-line so spaces, parentheses, apostrophes,
+    // and other valid POSIX/Windows filename characters never leak path suffixes.
+    .replace(/(?:\/Users|\/home)\/[^\r\n]+/g, '[local-path]')
+    .replace(/[A-Za-z]:\\Users\\[^\r\n]+/g, '[local-path]')
     .replace(/\b(?:Bearer|Basic)\s+[^\s"']+/gi, 'Bearer [redacted]')
     .replace(/\bsk-[\w-]+/g, '[redacted]')
     .replace(/((?:api[_-]?key|access[_-]?token|authorization|password|secret|token)\s*[=:]\s*)[^\s,;]+/gi, '$1[redacted]')

@@ -779,10 +779,23 @@ test('Codex trust boundary: prompt-echo replies keep retry and never trip breake
     codexDetailUpstreamCode('image_generation is not available right now', 'codex_exit_nonzero'),
     'codex_exit_nonzero',
   );
-  // Full home-directory paths (including usernames with spaces) are completely redacted.
-  const redactedSpacePath = sanitizeCodexErrorDetail('Failed reading /Users/Alice Smith/private/project/secret.png');
-  for (const leak of ['Alice', 'Smith', 'private', 'project', 'secret.png']) {
-    assert.equal(redactedSpacePath.includes(leak), false, `sanitizeCodexErrorDetail must not leak ${leak}`);
+  assert.equal(
+    codexDetailUpstreamCode('image_generation is currently disabled', 'codex_exit_nonzero'),
+    'codex_exit_nonzero',
+  );
+  assert.equal(
+    codexDetailUpstreamCode('image_generation is not supported at the moment', 'codex_exit_nonzero'),
+    'codex_exit_nonzero',
+  );
+  // Full home-directory paths (including spaces, parentheses, apostrophes) are completely redacted.
+  for (const sample of [
+    'Failed reading /Users/Alice Smith/private (draft)/secret.png',
+    "Failed reading /Users/Bob O'Brien/private/secret.png",
+  ]) {
+    const redacted = sanitizeCodexErrorDetail(sample);
+    for (const leak of ['Alice', 'Smith', 'Bob', 'Brien', 'draft', 'private', 'secret.png']) {
+      assert.equal(redacted.includes(leak), false, `sanitizeCodexErrorDetail must not leak ${leak}`);
+    }
   }
 
   // 2. Real subprocess prompt-echo replies: must retry once (2 attempts) and stay `codex_empty_output` (never trip circuit immediately).
