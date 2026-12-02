@@ -17,7 +17,8 @@ import { GAME_STUDIO_TAB_REGISTRY } from './GameStudioTopbar';
 import { resetGamePublishStore } from './gamePublish/gamePublishStore';
 
 vi.mock('../components/WebPublishPopover', () => ({
-  WebPublishPopover: () => null,
+  WebPublishPopover: ({ iconOnly, triggerClassName }: { iconOnly?: boolean; triggerClassName?: string }) =>
+    iconOnly ? <button type="button" aria-label="Share" className={triggerClassName} /> : null,
 }));
 
 const webCommandSpy = vi.fn();
@@ -194,6 +195,7 @@ type RenderViewerOptions = {
   onAttachBrowserAnnotation?: (attachment: any, sendImmediately?: boolean) => void;
   onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<void>;
   onUseGameInAgent?: (artifact: SuperAgentArtifact) => void;
+  onOpenInGameStudio?: (projectId: string) => void;
   onNotify?: (notice: { tone?: string; title?: string; message: string; key?: string }) => void;
   gameFeed?: GameFeedPaneBridge;
 };
@@ -259,6 +261,7 @@ async function renderViewer(
         onAttachBrowserAnnotation={merged?.onAttachBrowserAnnotation}
         onOpenInDesignStudio={noop}
         onOpenInMotionStudio={noop}
+        onOpenInGameStudio={merged?.onOpenInGameStudio}
         onOpenInAssets={noop}
         onOpenInBrandKit={noop}
         onUseGameInAgent={merged?.onUseGameInAgent}
@@ -692,7 +695,65 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
     expect(onSurpriseMe).toHaveBeenCalledTimes(2);
   });
 
-  it('threads signed-in account state through GameProjectArtifactView into GameFeedStage remix nudges', async () => {
+  it('keeps trial remix, share, and both open actions on the game feed rail', async () => {
+    const sample = bundledGames[0];
+    const artifact: SuperAgentArtifact = {
+      id: `game:${sample.id}`,
+      kind: 'game-project',
+      projectId: sample.id,
+      title: sample.title,
+      createdAt: 1000,
+      updatedAt: 1000,
+      presentedAt: 1000,
+    };
+    const onUseGameInAgent = vi.fn();
+    const onOpenInGameStudio = vi.fn();
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    await renderViewer([artifact], artifact.id, {
+      studioMode: 'game',
+      onUseGameInAgent,
+      onOpenInGameStudio,
+      gameFeed: {
+        currentGame: sample,
+        totalPoolCount: 1,
+        transitionDirection: null,
+        cycledNotice: false,
+        onNextGame: vi.fn(),
+        onPreviousGame: vi.fn(),
+        onSurpriseMe: vi.fn(),
+      },
+    });
+
+    const rail = container.querySelector('.om-gf-rail')!;
+    expect(container.querySelectorAll('button[aria-label="Remix"], button[aria-label="Share"]')).toHaveLength(2);
+    expect(rail.querySelector('button[aria-label="Share"]')).not.toBeNull();
+    await act(async () => rail.querySelector<HTMLButtonElement>('button[aria-label="Remix"]')!.click());
+    expect(onUseGameInAgent).toHaveBeenCalledWith(artifact);
+    expect(container.querySelector('button[aria-label="Open external"]')).not.toBeNull();
+
+    expect(container.querySelector('button[aria-label="Browser options"]')).toBeNull();
+    expect(container.querySelector('.om-sa-game-studio-center button[aria-label="Surprise me"]')).not.toBeNull();
+    expect(container.querySelector('.om-sa-game-studio-actions button[aria-label="Close viewer"]')).not.toBeNull();
+
+    const more = rail.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!;
+    const menuItem = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.om-gf-more-menu [role="menuitem"]')]
+      .find(item => item.textContent === label);
+
+    await act(async () => more.click());
+    const openExternal = menuItem('Open external');
+    expect(openExternal).toBeDefined();
+    await act(async () => openExternal!.click());
+    expect(open).toHaveBeenCalledWith(`/motion-api/games/${encodeURIComponent(sample.id)}/play/index.html`, '_blank', 'noopener,noreferrer');
+
+    await act(async () => more.click());
+    const openStudio = menuItem('Open in Game Studio');
+    expect(openStudio).toBeDefined();
+    await act(async () => openStudio!.click());
+    expect(onOpenInGameStudio).toHaveBeenCalledExactlyOnceWith(sample.id);
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it.each(['signed-in', 'signed-out'] as const)('threads %s account state through GameProjectArtifactView into GameFeedStage remix nudges', async state => {
     const sample = bundledGames[0];
     const bridge: GameFeedPaneBridge = {
       currentGame: sample,
@@ -715,14 +776,21 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
       presentedAt: 1000,
     };
 
+    // Iframe navigation uses the child window's fetch independently of Studio's API mock.
+    const { fetch: frameFetch } = (window as unknown as import('happy-dom').Window).happyDOM.settings;
+    const originalInterceptor = frameFetch.interceptor;
+    frameFetch.interceptor = {
+      beforeAsyncRequest: async ({ request, window: frame }) => {
+        if (new URL(request.url).pathname.endsWith(`/games/${sample.id}/play/index.html`)) {
+          return new frame.Response('<!doctype html><title>Game preview</title>', { headers: { 'Content-Type': 'text/html' } });
+        }
+      },
+    };
     try {
       vi.mocked(globalThis.fetch).mockImplementation(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.includes('/settings/account')) {
-          return new Response(JSON.stringify({ state: 'signed-in', email: 'player@example.com' }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          });
+          return Response.json({ state, email: state === 'signed-in' ? 'player@example.com' : undefined });
         }
         return new Response(JSON.stringify({ games: [sample] }), {
           status: 200,
@@ -751,9 +819,11 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
       });
       const dotLabels = [...container.querySelectorAll<HTMLButtonElement>('.om-gf-nudge-dot')]
         .map(dot => dot.getAttribute('aria-label'));
-      expect(dotLabels).toContain('1-Click Remix');
-      expect(dotLabels).not.toContain('1-Click Remix & Sign In');
+      const signedIn = state === 'signed-in';
+      expect(dotLabels).toContain(signedIn ? '1-Click Remix' : '1-Click Remix & Sign In');
+      expect(dotLabels).not.toContain(signedIn ? '1-Click Remix & Sign In' : '1-Click Remix');
     } finally {
+      frameFetch.interceptor = originalInterceptor;
       setMotionSignedIn(undefined);
     }
   });

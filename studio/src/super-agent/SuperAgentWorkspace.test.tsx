@@ -2472,6 +2472,7 @@ it('auto-sends queued game handoffs from Game Studio, renders gamepad-line icon,
   expect(sidebarIconSvg?.getAttribute('data-remix-icon')).toBe('gamepad-line');
   const headerIconSvg = document.querySelector('.om-sa-stream-title-icon svg');
   expect(headerIconSvg?.getAttribute('data-remix-icon')).toBe('gamepad-line');
+  expect(container.querySelector('.om-sa-stream-head button[aria-label="Artifact Viewer"]')).toBeTruthy();
 
   // Viewer opens game iframe in portrait viewport & supports Code inspection + Open in Game Studio
   const viewer = document.querySelector('.om-sa-viewer')!;
@@ -2913,7 +2914,9 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await act(async () => gameStarter.click());
     await flush();
 
-    // Verifies Game Studio hero, 7 genre strip buttons, top controls, and game market template cards
+    // The landing has a model picker in its composer. The conversation toolbar appears when there is a task.
+    expect(container.querySelector('.om-sa-stream-head')).toBeNull();
+    expect(container.querySelector('.om-sa-composer .om-sa-model-trigger')).toBeTruthy();
     expect(container.querySelector('.om-sa-mode-hero-copy h2')?.textContent).toBe('Build games. Turn play into pay.');
     expect(container.querySelector('.om-sa-mode-hero-copy p')).toBeNull();
     const genreCards = [...container.querySelectorAll('.om-sa-game-genre-card')];
@@ -3960,8 +3963,8 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   await flush();
   expect(chatCreateCalls).toBe(0);
 
-  // Clicking "Remix" in the Artifact Viewer adds a template chip and editable prompt.
-  const viewerUseBtn = viewer?.querySelector('.om-sa-game-use-btn') as HTMLButtonElement;
+  // Clicking "Remix" in the game feed rail adds a template chip and editable prompt.
+  const viewerUseBtn = viewer?.querySelector<HTMLButtonElement>('.om-gf-rail button[aria-label="Remix"]')!;
   expect(viewerUseBtn).toBeTruthy();
   expect(viewerUseBtn.textContent).toContain('Remix');
   await act(async () => viewerUseBtn.click());
@@ -4047,18 +4050,19 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   expect(originalFrame?.getAttribute('src')).toBe(sampleCommunity.external!.url);
   expect(communityCover.closest('.om-sa-game-tile')?.querySelector('.om-sa-game-tile-play-meta [data-playing]')?.textContent).toBe('Playing');
 
-  const browserOptions = viewer!.querySelector<HTMLButtonElement>('button[aria-label="Browser options"]')!;
-  await act(async () => browserOptions.click());
+  expect(viewer?.querySelector('button[aria-label="Browser options"]')).toBeNull();
+  const moreActions = viewer!.querySelector<HTMLButtonElement>('.om-gf-rail button[aria-label="More actions"]')!;
+  await act(async () => moreActions.click());
   await flush();
-  const menu = document.querySelector('.om-sa-browser-menu')!;
-  const openExternal = [...menu.querySelectorAll('[role="menuitem"]')]
-    .find(item => item.textContent === 'Open external')!;
-  const credit = openExternal.nextElementSibling;
+  const menu = document.querySelector('.om-gf-more-menu')!;
+  const menuItems = [...menu.querySelectorAll('[role="menuitem"]')];
+  expect(menuItems.some(item => item.textContent === 'Open external')).toBe(true);
+  const credit = menuItems.at(-1);
   expect(credit?.textContent).toBe(`Original author · ${sampleCommunity.external!.author}`);
   expect(credit?.getAttribute('href')).toBe(sampleCommunity.external!.postUrl);
   expect(credit?.getAttribute('target')).toBe('_blank');
   expect(menu.lastElementChild).toBe(credit);
-  await act(async () => browserOptions.click());
+  await act(async () => moreActions.click());
   await flush();
 
   await act(async () => communityCover.click());
@@ -4084,8 +4088,8 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const trialFrame = viewer?.querySelector<HTMLIFrameElement>('iframe[title="Gate Legion"]');
   expect(trialFrame?.getAttribute('src')).toContain('/motion-api/games/gate-legion/play/index.html');
   expect(trialFrame?.closest('.om-sa-iframe-stage')?.getAttribute('data-viewport')).toBe('mobile');
-  expect(viewer?.querySelector('.om-sa-game-use-btn')?.textContent).toContain('Remix');
-  expect(viewer?.querySelector('.om-sa-share-trigger')?.textContent).toContain('Share');
+  expect(viewer?.querySelector('.om-gf-rail button[aria-label="Remix"]')).not.toBeNull();
+  expect(viewer?.querySelector('.om-gf-rail button[aria-label="Share"]')).not.toBeNull();
   expect(viewer?.querySelector('.om-sa-view-mode-trigger, .om-sa-annotate-btn, .om-sa-publish-trigger')).toBeNull();
   const trialViewport = viewer!.querySelector<HTMLButtonElement>('button[aria-label="Viewport presets"]')!;
   await act(async () => trialViewport.click());
@@ -4236,19 +4240,18 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
     onOpenBrandKit={vi.fn()} onOpenAgentSettings={vi.fn()} onOpenMcp={vi.fn()} /></I18nProvider>));
   await flush();
   await flush();
-  const rail = container.querySelector<HTMLButtonElement>('.om-gf-rail-item[data-action="remix"] button')!;
-  expect(rail).toBeTruthy();
+  const remixButton = () => container.querySelector<HTMLButtonElement>('.om-gf-rail-item[data-action="remix"] button')!;
+  expect(remixButton()).toBeTruthy();
   expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`templatePublicationId=${firstGamePublication}`);
   expect(requests).toHaveLength(0);
   catalogCard = { ...card, templatePublicationId: nextGamePublication };
-  await act(async () => { rail.click(); rail.click(); });
+  await act(async () => { remixButton().click(); remixButton().click(); });
   expect(requests).toEqual([{ templatePublicationId: firstGamePublication, requestId: expect.any(String) }]);
-  const toolbar = container.querySelector<HTMLButtonElement>('.om-sa-game-use-btn')!;
-  await act(async () => toolbar.click());
+  await act(async () => remixButton().click());
   await flush();
   expect(requests).toHaveLength(2);
   expect(requests[1]).toEqual(requests[0]);
-  await act(async () => toolbar.click());
+  await act(async () => remixButton().click());
   await flush();
   expect(requests).toHaveLength(2);
   expect(chatRequestIds).toEqual([requests[0].requestId, requests[0].requestId]);
@@ -4269,7 +4272,7 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
   await act(async () => original.click());
   await flush();
   expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`templatePublicationId=${firstGamePublication}`);
-  await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-game-use-btn')!.click());
+  await act(async () => remixButton().click());
   await flush();
   expect(requests).toHaveLength(3);
   expect(requests[2].templatePublicationId).toBe(firstGamePublication);
@@ -4643,7 +4646,7 @@ it('creates a playable copy directly on 1-click Remix from a built-in template t
     await act(async () => templateCover.click());
     await flush();
     await flush();
-    const viewerRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-viewer .om-sa-game-use-btn')!;
+    const viewerRemixBtn = container.querySelector<HTMLButtonElement>('.om-sa-viewer .om-gf-rail button[aria-label="Remix"]')!;
     expect(viewerRemixBtn).toBeTruthy();
     await act(async () => {
       viewerRemixBtn.click();
