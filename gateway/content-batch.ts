@@ -302,11 +302,18 @@ export class ContentBatchService {
           throw new Error(`INVALID_ARGUMENT: Pipeline step "${step.id}" arguments must be an object`);
         }
         const stepAction = typeof step.arguments.action === 'string' ? step.arguments.action.trim() : '';
+        // Mirrors TriggerService.validateTarget: a batch grant is scoped to resourceKind "batch", so a
+        // pipeline step that re-enters the trigger or batch actions can never pass TriggerService approval
+        // checks. Reject it at creation time instead of failing a live approved run.
         if (
           (step.tool === 'openmotion_assets_use' || step.tool === 'openmotion_assets')
-          && (stepAction === 'batch' || (stepAction.includes('{{') && stepAction.includes('}}')))
+          && (
+            stepAction === 'batch'
+            || stepAction === 'trigger'
+            || (stepAction.includes('{{') && stepAction.includes('}}'))
+          )
         ) {
-          throw new Error('INVALID_ARGUMENT: Recursive or templated batch invocation inside pipeline is forbidden');
+          throw new Error('INVALID_ARGUMENT: Recursive or templated trigger/batch invocation inside pipeline is forbidden');
         }
       }
     }
@@ -524,6 +531,13 @@ export class ContentBatchService {
         let resetAny = false;
         for (const item of job.items) {
           if (item.state === 'failed' || item.state === 'cancelled') {
+            item.state = 'pending';
+            item.error = undefined;
+            resetAny = true;
+          } else if (item.state === 'running') {
+            // A persisted "running" item during a retry means a previous process exited mid-flight; live
+            // runs are already guarded by activeExecutions/startingBatchIds above, so nothing is executing
+            // it anymore. Reset it to pending so retryFailed does not leave the batch stuck.
             item.state = 'pending';
             item.error = undefined;
             resetAny = true;

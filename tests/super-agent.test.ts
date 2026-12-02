@@ -8409,6 +8409,66 @@ test('OPEND-6098 hardening: narrows child grants, blocks self-reentry/frequency 
     const normRun = await triggersFor(store).fire(normTrg.trigger.id, {}, bgHost, 'schedule', { wait: true });
     assert.equal(normRun.run.state, 'completed', `normalized mcp-tool batch trigger must succeed: ${normRun.run.error}`);
     assert.equal(paidDispatches, dispatchesBeforeCrashResume + 1);
+
+    // 7) Review follow-ups: batch pipelines must never carry a trigger sub-action, and retryFailed()
+    // must recover items orphaned in state='running' by a crashed process.
+    // 7a) openmotion_assets(_use) steps with action 'trigger' (or padded ' trigger ') are rejected up front,
+    // mirroring TriggerService.validateTarget, instead of failing later on the batch-scoped grant.
+    for (const tool of ['openmotion_assets_use', 'openmotion_assets']) {
+      for (const action of ['trigger', ' trigger ']) {
+        await assert.rejects(
+          () => contentBatchesFor(store).create({
+            title: `Trigger Step Rejected ${tool} ${action.trim()}`,
+            mode: 'mcp-pipeline',
+            pipeline: [{ id: 's1', tool, arguments: { action } }],
+            items: [{ label: 'A' }],
+          }),
+          /INVALID_ARGUMENT/,
+        );
+      }
+    }
+    const stillValidPipeline = await contentBatchesFor(store).create({
+      title: 'Non-Trigger Pipeline Still Accepted',
+      mode: 'mcp-pipeline',
+      pipeline: [{ id: 'g', tool: 'openmotion_assets_use', arguments: { action: 'generate', model: 'account:gpt-image-2', modality: 'image', prompt: 'allowed step' } }],
+      items: [{ label: 'A' }],
+    });
+    assert.equal(stillValidPipeline.batch.state, 'draft', 'rejecting trigger sub-actions must not block valid pipelines');
+
+    // 7b) A crashed scoped paid batch with a persisted 'running' job and item must recover through
+    // retryFailed(), while still failing closed without a fresh grant or explicit authority.
+    const stalledBatch = await contentBatchesFor(store).create(
+      {
+        title: 'Crashed Running Item Retry',
+        mode: 'mcp-pipeline',
+        autoStart: false,
+        pipeline: [{ id: 'g', tool: 'openmotion_assets_use', arguments: { action: 'generate', model: 'account:gpt-image-2', modality: 'image', prompt: 'retry after crash' } }],
+        items: [{ label: 'Item 1' }],
+      },
+      undefined,
+      { paidGuard: { enforce: false, scopeNewAutomation: true } },
+    );
+    const stalledFile = path.join(store.directory, 'content-batches', `${stalledBatch.batch.id}.json`);
+    const stalledJson = JSON.parse(await readFile(stalledFile, 'utf8'));
+    stalledJson.state = 'running';
+    stalledJson.items[0].state = 'running';
+    stalledJson.items[0].attempts = 1;
+    stalledJson.items[0].startedAt = Date.now();
+    await writeFile(stalledFile, JSON.stringify(stalledJson, null, 2));
+    await assert.rejects(
+      () => contentBatchesFor(store).retryFailed(stalledBatch.batch.id, bgHost, { wait: true }),
+      /APPROVAL_REQUIRED/,
+    );
+    const stalledDispatches = paidDispatches;
+    const stalledRetried = await contentBatchesFor(store).retryFailed(stalledBatch.batch.id, bgHost, {
+      wait: true,
+      callerAuthority: 'gui',
+    });
+    assert.equal(stalledRetried.state, 'completed', `orphaned running item must recover on retryFailed: ${stalledRetried.error}`);
+    assert.equal(stalledRetried.items[0].state, 'completed');
+    assert.equal(stalledRetried.items[0].attempts, 2, 'recovered item must run again from the reset pending state');
+    assert.equal(stalledRetried.items[0].error, undefined);
+    assert.equal(paidDispatches, stalledDispatches + 1, 'recovered item must dispatch exactly once');
   } finally {
     await parentService?.close();
     await childService?.close();
