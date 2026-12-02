@@ -5,7 +5,7 @@ import type { MouseEvent } from 'react';
 vi.mock('./gatewayClient', () => ({ gatewayRequest: vi.fn() }));
 vi.mock('./useProviderDirectory', () => ({ notifyProvidersChanged: vi.fn() }));
 const { gatewayRequest } = await import('./gatewayClient');
-const { setMotionSignedIn } = await import('./trackingContext');
+const { UPGRADE_PLANS_OPENED_EVENT, setMotionSignedIn } = await import('./trackingContext');
 const { resetPendingUpgradeSignIn, routeUpgradeClick, upgradeDestination } = await import('./upgradeRouting');
 const { campaignPricingUrl } = await import('./campaignAttribution');
 const { studioEvents } = await import('../../../tracking/events.ts');
@@ -54,13 +54,16 @@ it('signs a guest in with the click attribution, then opens the plans dialog onc
     });
     const changed = vi.fn();
     window.addEventListener('motion:account-changed', changed);
+    const plansOpened = vi.fn();
+    window.addEventListener(UPGRADE_PLANS_OPENED_EVENT, plansOpened);
     const event = clickOn(campaignPricingUrl('zh-CN', 'openmotion_header_pricing', entryId));
     const report = vi.fn();
     routeUpgradeClick(event, 'openmotion_header_pricing', entryId, { context: { studioId: 'header', modality: 'all' }, report });
     // The Pricing navigation is cancelled: nobody lands on public Pricing to sign in there.
     expect(event.preventDefault).toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(0);
-    expect(request).toHaveBeenCalledWith('settings/account/login', 'POST', { hookId: 'header_pricing', entryId });
+    // The sign-in carries the click's whole attribution, placement included.
+    expect(request).toHaveBeenCalledWith('settings/account/login', 'POST', { hookId: 'header_pricing', entryId, studioId: 'header', modality: 'all' });
     expect(report).toHaveBeenCalledExactlyOnceWith('sign_in');
     expect(calls('settings/account/subscription')).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1500);
@@ -70,11 +73,15 @@ it('signs a guest in with the click attribution, then opens the plans dialog onc
     expect(request).toHaveBeenCalledWith('settings/account/subscription', 'POST', { hookId: 'header_pricing', entryId, studioId: 'header', modality: 'all' });
     expect(upgradeDestination()).toBe('amr_plans');
     expect(changed).toHaveBeenCalled();
+    // Arms the entry's checkout-return refresh again, with the click's hook and entry.
+    expect(plansOpened).toHaveBeenCalledOnce();
+    expect((plansOpened.mock.calls[0]![0] as CustomEvent).detail).toMatchObject({ hookId: 'header_pricing', entryId });
     // Opens once: later polls do nothing.
     await vi.advanceTimersByTimeAsync(6000);
     expect(calls('settings/account/subscription')).toHaveLength(1);
     expect(window.open).not.toHaveBeenCalled();
     window.removeEventListener('motion:account-changed', changed);
+    window.removeEventListener(UPGRADE_PLANS_OPENED_EVENT, plansOpened);
   }
 });
 
@@ -110,6 +117,30 @@ it('opens nothing when the sign-in is cancelled, and lets a newer click replace 
   await vi.advanceTimersByTimeAsync(6000);
   expect(calls('settings/account/subscription')).toHaveLength(1);
   expect(calls('settings/account/subscription')[0]![2]).toMatchObject({ entryId: newer });
+});
+
+it('opens the plans dialog once when two clicks race on an account the page had not learned was signed in', async () => {
+  setMotionSignedIn(false);
+  serve({ 'settings/account': [signedInAccount], 'settings/account/subscription': [plans] });
+  const newer = '00000000-0000-4000-8000-000000000002';
+  routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_bf_banner', entryId);
+  routeUpgradeClick(clickOn('https://open-design.ai/pricing/'), 'openmotion_bf_banner', newer);
+  await flush();
+  expect(calls('settings/account/subscription')).toHaveLength(1);
+  expect(calls('settings/account/subscription')[0]![2]).toMatchObject({ entryId: newer });
+});
+
+it('lands on Pricing when the plans dialog cannot open after the sign-in, and keeps waiting past five minutes', async () => {
+  vi.useFakeTimers();
+  setMotionSignedIn(false);
+  const pricing = campaignPricingUrl('en', 'opengame_studio_free_gate', entryId, { studioId: 'game', modality: 'image' });
+  const waiting = Array.from({ length: 240 }, () => authorizing);
+  serve({ 'settings/account': [signedOut, ...waiting, signedInAccount], 'settings/account/login': [authorizing], 'settings/account/subscription': [new Error('offline')] });
+  routeUpgradeClick(clickOn(pricing), 'opengame_studio_free_gate', entryId, { context: { studioId: 'game', modality: 'image' } });
+  // Six minutes of authorizing polls, then the sign-in finishes.
+  await vi.advanceTimersByTimeAsync(241 * 1500 + 100);
+  expect(calls('settings/account/subscription')).toHaveLength(1);
+  expect(window.open).toHaveBeenCalledExactlyOnceWith(pricing, '_blank', 'noopener,noreferrer');
 });
 
 it('opens the activation page itself when the connector could not open a browser', async () => {

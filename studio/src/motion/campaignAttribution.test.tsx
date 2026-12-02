@@ -341,6 +341,28 @@ it('reports checkout-return plan upgrades and billing failures for PricingEntry 
   }
 });
 
+it('arms the checkout-return refresh again when the plans dialog opens after a guest sign-in', async () => {
+  await loadReportingTransport();
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async input =>
+    new Response(JSON.stringify({ state: 'signed-in', plan: String(input).includes('refresh=true') ? 'plus' : 'free' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  try {
+    render(<PricingEntry trackingPage="studio" />);
+    const entryId = '00000000-0000-4000-8000-000000000009';
+    // Another entry's hook is ignored; the matching one is taken once.
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('motion:upgrade-plans-opened', { detail: { hookId: 'bf_banner', entryId } }));
+      window.dispatchEvent(new CustomEvent('motion:upgrade-plans-opened', { detail: { hookId: 'header_pricing', entryId } }));
+    });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(tracked().filter(row => row.event === 'entitlement_refresh_result')).toEqual([
+      { event: 'entitlement_refresh_result', properties: { page_name: 'studio', hook_id: 'header_pricing', entry_id: entryId, outcome: 'success', plan_changed: true } },
+    ]);
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
+
 it('reads Upgrade once the visitor is signed in, on any plan', async () => {
   for (const plan of ['free', 'plus']) {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ state: 'signed-in', plan, user: { email: 'ada@example.com' } })));

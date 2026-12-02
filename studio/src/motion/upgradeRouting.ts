@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react';
 import { campaignPlansAttribution, type CampaignEntrySource, type CampaignPricingContext } from './campaignAttribution';
 import { gatewayRequest } from './gatewayClient';
-import { getMotionSignedIn, setMotionSignedIn } from './trackingContext';
+import { UPGRADE_PLANS_OPENED_EVENT, getMotionSignedIn, setMotionSignedIn, type UpgradePlansOpenedDetail } from './trackingContext';
 import { notifyProvidersChanged } from './useProviderDirectory';
 import { openExternalUrl } from '../utils/platformHost';
 import type { AccountSummary } from '../../../shared/provider-directory';
@@ -17,7 +17,8 @@ export type UpgradeDestination = 'amr_plans' | 'landing_pricing' | 'sign_in';
 type PlansAttribution = { hookId: EntitlementHookId; entryId: string; studioId?: string; modality?: MonetizationModality };
 
 const SIGN_IN_POLL_MS = 1500;
-const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
+// Longer than the connector keeps a browser authorization open, so the account's own end state stops the wait.
+const SIGN_IN_TIMEOUT_MS = 20 * 60_000;
 // One pending "sign in, then plans" at a time: a newer upgrade click replaces the one still waiting.
 let pendingSignIn = 0;
 /** Test-only: forget a sign-in that is still waiting to open the plans dialog. */
@@ -49,7 +50,7 @@ function announceAccount() {
 }
 
 /** Waits for the browser sign-in this click started, then opens the plans dialog with the click's attribution. */
-async function openPlansAfterSignIn(run: number, attribution: PlansAttribution) {
+async function openPlansAfterSignIn(run: number, attribution: PlansAttribution, pricingHref: string) {
   const deadline = Date.now() + SIGN_IN_TIMEOUT_MS;
   let reopened = false;
   while (run === pendingSignIn && Date.now() < deadline) {
@@ -62,8 +63,10 @@ async function openPlansAfterSignIn(run: number, attribution: PlansAttribution) 
       pendingSignIn++;
       setMotionSignedIn(true);
       announceAccount();
-      // Signed in either way: when the dialog cannot open now, the next upgrade click opens it.
-      await openPlansDialogWith(attribution).catch(() => {});
+      // The return from the sign-in page already spent the entry's checkout-return refresh: arm it again for checkout.
+      window.dispatchEvent(new CustomEvent<UpgradePlansOpenedDetail>(UPGRADE_PLANS_OPENED_EVENT, { detail: { hookId: attribution.hookId, entryId: attribution.entryId } }));
+      // The upgrade must land somewhere: Pricing when the dialog cannot open.
+      await openPlansDialogWith(attribution).catch(() => openExternalUrl(pricingHref)).catch(() => {});
       return;
     }
     // Cancelled or failed: the header and Settings › Account show why. Nothing opens behind the visitor's back.
@@ -78,23 +81,27 @@ async function openPlansAfterSignIn(run: number, attribution: PlansAttribution) 
 /**
  * An upgrade click from an account the app does not know to be signed in. Reads the account now (the app's own state
  * can lag a sign-in that just finished): signed in, it opens the plans dialog; otherwise it starts the local sign-in
- * with the click's `hookId` / `entryId` and opens the plans dialog once that sign-in finishes. Rejects when neither
+ * with the click's attribution and opens the plans dialog once that sign-in finishes. Rejects when neither
  * could start, so the caller falls back to public Pricing.
  */
-async function signInThenOpenPlans(attribution: PlansAttribution): Promise<UpgradeDestination> {
+async function signInThenOpenPlans(attribution: PlansAttribution, pricingHref: string): Promise<UpgradeDestination> {
   const run = ++pendingSignIn;
   let summary = await gatewayRequest<AccountSummary>('settings/account');
   if (summary.state !== 'signed-in') {
-    summary = await gatewayRequest<AccountSummary>('settings/account/login', 'POST', { hookId: attribution.hookId, entryId: attribution.entryId });
+    if (run !== pendingSignIn) return 'sign_in';
+    summary = await gatewayRequest<AccountSummary>('settings/account/login', 'POST', attribution);
     announceAccount();
   }
+  // A newer click took over while this one was reading the account: it opens the dialog, with its own attribution.
+  if (run !== pendingSignIn) return summary.state === 'signed-in' ? 'amr_plans' : 'sign_in';
   if (summary.state === 'signed-in') {
+    pendingSignIn++;
     setMotionSignedIn(true);
     await openPlansDialogWith(attribution);
     return 'amr_plans';
   }
   if (summary.state !== 'authorizing') throw new Error('OpenDesign sign-in did not start');
-  if (run === pendingSignIn) void openPlansAfterSignIn(run, attribution);
+  void openPlansAfterSignIn(run, attribution, pricingHref);
   return 'sign_in';
 }
 
@@ -124,7 +131,7 @@ export function routeUpgradeClick(
   const attribution = campaignPlansAttribution(source, entryId, options.context);
   const landing: Promise<UpgradeDestination> = (options.signedIn ?? getMotionSignedIn()) === true
     ? openPlansDialogWith(attribution).then(() => 'amr_plans' as const)
-    : signInThenOpenPlans(attribution);
+    : signInThenOpenPlans(attribution, pricingHref);
   // The click's own navigation was cancelled, so a failure opens the Pricing link through the host instead.
   void landing.then(report, () => {
     report('landing_pricing');
