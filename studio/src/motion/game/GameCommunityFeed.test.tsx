@@ -240,10 +240,15 @@ it('shows the topic as a hashtag on the card, narrows the feed from it and lets 
   localStorage.removeItem('openmotion.game.community.followedTopics');
 });
 
-it('lets a reader react to a post straight from its card', () => {
+it('keeps card reactions folded and lets a reader add one from the card', () => {
   localStorage.removeItem('openmotion.game.community.reactions');
-  const reaction = document.querySelector('[data-community-item="policy"] [data-reaction="love"]')!;
-  click(reaction);
+  const card = document.querySelector('[data-community-item="policy"]')!;
+  // The policy post has no counts yet, so the card shows only the add button.
+  expect(card.querySelectorAll('[data-reaction]')).toHaveLength(0);
+  click(card.querySelector('[data-reaction-add]')!);
+  click(card.querySelector('[data-reaction-picker] [data-reaction="love"]')!);
+  expect(card.querySelector('[data-reaction-picker]')).toBeNull();
+  const reaction = card.querySelector('[data-reaction="love"]')!;
   expect(reaction.getAttribute('aria-pressed')).toBe('true');
   expect(cards()).toEqual(['newest', 'policy', 'older']);
   localStorage.removeItem('openmotion.game.community.reactions');
@@ -270,7 +275,8 @@ it('sends a signed-out reader to sign-in instead of recording a like or reaction
   await act(async () => { root.render(<GameCommunityFeed items={items} signedIn={false} onRequireSignIn={requireSignIn} />); });
   const like = document.querySelector('[data-community-item="policy"] .om-game-community-like')!;
   click(like);
-  click(document.querySelector('[data-community-item="policy"] [data-reaction="love"]')!);
+  click(document.querySelector('[data-community-item="policy"] [data-reaction-add]')!);
+  click(document.querySelector('[data-community-item="policy"] [data-reaction-picker] [data-reaction="love"]')!);
   expect(requireSignIn).toHaveBeenCalledTimes(2);
   expect(like.getAttribute('aria-pressed')).toBe('false');
   expect(localStorage.getItem('openmotion.game.community.liked')).toBeNull();

@@ -135,6 +135,12 @@
 .om-game-community-reaction:hover { background: var(--motion-hover); }
 .om-game-community-reaction[aria-pressed="true"] { background: var(--motion-accent-soft); }
 .om-game-community-reaction[aria-pressed="true"] .om-game-community-reaction-count { color: var(--motion-accent); }
+.om-game-community-reactions[data-compact] { position: relative; }
+.om-game-community-reaction-add { gap: 1px; color: var(--motion-muted); }
+.om-game-community-reaction-add[aria-expanded="true"] { background: var(--motion-hover); }
+.om-game-community-reaction-picker { position: absolute; inset-block-end: calc(100% + var(--motion-space-6)); inset-inline-end: 0; z-index: 5;
+  display: flex; gap: var(--motion-space-4); padding: var(--motion-space-6); border: 1px solid var(--motion-border-subtle); border-radius: var(--motion-radius-full);
+  background: var(--motion-panel); box-shadow: var(--motion-shadow-md, var(--motion-shadow-sm)); }
 .om-game-community-reaction:focus-visible { outline: 1px solid var(--motion-accent); outline-offset: 2px; }
 .om-game-community-reaction-count { color: var(--motion-muted); font-size: var(--motion-text-xs); font-weight: var(--motion-weight-semibold); font-variant-numeric: tabular-nums; }
 

@@ -71,7 +71,8 @@
     "Original post: {url}": "原帖：{url}",
     "Sort (game community)": "排序",
     "Recommended (game community)": "综合排序",
-    "Latest (game community)": "最新发布"
+    "Latest (game community)": "最新发布",
+    "Add a reaction": "添加表情"
   },
   "ja": {
     "Community (game community)": "コミュニティ",
@@ -145,7 +146,8 @@
     "Original post: {url}": "元の投稿：{url}",
     "Sort (game community)": "並び順",
     "Recommended (game community)": "おすすめ順",
-    "Latest (game community)": "新着順"
+    "Latest (game community)": "新着順",
+    "Add a reaction": "リアクションを追加"
   },
   "ko": {
     "Community (game community)": "커뮤니티",
@@ -219,7 +221,8 @@
     "Original post: {url}": "원문: {url}",
     "Sort (game community)": "정렬",
     "Recommended (game community)": "추천순",
-    "Latest (game community)": "최신순"
+    "Latest (game community)": "최신순",
+    "Add a reaction": "반응 추가"
   },
   "de": {
     "Community (game community)": "Community",
@@ -293,7 +296,8 @@
     "Original post: {url}": "Originalbeitrag: {url}",
     "Sort (game community)": "Sortierung",
     "Recommended (game community)": "Empfohlen",
-    "Latest (game community)": "Neueste"
+    "Latest (game community)": "Neueste",
+    "Add a reaction": "Reaktion hinzufügen"
   },
   "fr": {
     "Community (game community)": "Communauté",
@@ -367,7 +371,8 @@
     "Original post: {url}": "Publication d’origine : {url}",
     "Sort (game community)": "Tri",
     "Recommended (game community)": "Recommandé",
-    "Latest (game community)": "Plus récents"
+    "Latest (game community)": "Plus récents",
+    "Add a reaction": "Ajouter une réaction"
   },
   "ru": {
     "Community (game community)": "Сообщество",
@@ -441,7 +446,8 @@
     "Original post: {url}": "Оригинал: {url}",
     "Sort (game community)": "Сортировка",
     "Recommended (game community)": "Рекомендуемые",
-    "Latest (game community)": "Новые"
+    "Latest (game community)": "Новые",
+    "Add a reaction": "Добавить реакцию"
   },
   "es": {
     "Community (game community)": "Comunidad",
@@ -515,7 +521,8 @@
     "Original post: {url}": "Publicación original: {url}",
     "Sort (game community)": "Orden",
     "Recommended (game community)": "Recomendados",
-    "Latest (game community)": "Más recientes"
+    "Latest (game community)": "Más recientes",
+    "Add a reaction": "Añadir reacción"
   },
   "pt-BR": {
     "Community (game community)": "Comunidade",
@@ -589,7 +596,8 @@
     "Original post: {url}": "Publicação original: {url}",
     "Sort (game community)": "Ordem",
     "Recommended (game community)": "Recomendados",
-    "Latest (game community)": "Mais recentes"
+    "Latest (game community)": "Mais recentes",
+    "Add a reaction": "Adicionar reação"
   },
   "it": {
     "Community (game community)": "Community",
@@ -663,7 +671,8 @@
     "Original post: {url}": "Post originale: {url}",
     "Sort (game community)": "Ordine",
     "Recommended (game community)": "Consigliati",
-    "Latest (game community)": "Più recenti"
+    "Latest (game community)": "Più recenti",
+    "Add a reaction": "Aggiungi reazione"
   },
   "tr": {
     "Community (game community)": "Topluluk",
@@ -737,6 +746,7 @@
     "Original post: {url}": "Özgün gönderi: {url}",
     "Sort (game community)": "Sıralama",
     "Recommended (game community)": "Önerilen",
-    "Latest (game community)": "En yeni"
+    "Latest (game community)": "En yeni",
+    "Add a reaction": "Tepki ekle"
   }
 }
