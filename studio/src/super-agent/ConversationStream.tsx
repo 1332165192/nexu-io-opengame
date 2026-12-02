@@ -2266,6 +2266,7 @@ export function ConversationStream({
             })()}
             busy={busy || sending}
             failed={displayChat.state === 'failed' || displayChat.state === 'cancelled'}
+            wasSent={prompt => displayChat.messages.some(message => message.role === 'user' && message.text === prompt)}
             onSend={prompt => {
               const shown = activeArtifacts?.find(item => item.id === activeViewerArtifactId);
               return shown && onSendGamePrompt ? onSendGamePrompt(shown, prompt) : onSend(prompt, { followUpBehavior: 'queue' });

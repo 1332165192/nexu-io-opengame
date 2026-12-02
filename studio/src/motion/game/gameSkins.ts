@@ -228,7 +228,12 @@ export function startAgentEdit(copyId: string, edit: Pick<GameAgentEdit, 'prompt
 export function finishAgentEdit(copyId: string, mock = false) {
   const edit = state.agentEdits[copyId];
   if (!edit || edit.finishedAt) return;
-  setState({ ...state, agentEdits: { ...state.agentEdits, [copyId]: { ...edit, finishedAt: Date.now(), ...(mock ? { mock: true } : {}) } } });
+  // The Agent redrew the hero inside the copy's own files: the picture picked earlier must not cover it.
+  const copy = state.copies[copyId];
+  const copies = edit.kind === 'swap' && !mock && copy?.hero
+    ? { ...state.copies, [copyId]: { templateId: copy.templateId, createdAt: copy.createdAt, skinId: copy.skinId, params: copy.params } }
+    : state.copies;
+  setState({ ...state, copies, agentEdits: { ...state.agentEdits, [copyId]: { ...edit, finishedAt: Date.now(), ...(mock ? { mock: true } : {}) } } });
 }
 
 export function clearAgentEdit(copyId: string) {

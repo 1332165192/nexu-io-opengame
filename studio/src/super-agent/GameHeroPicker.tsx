@@ -43,10 +43,12 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, si
   const entryIdRef = useRef<string>('');
   if (!entryIdRef.current) entryIdRef.current = newTrackingId();
   // The latest pick, so a slow upload or drawing only changes the hero and keeps everything chosen meanwhile.
-  const latest = useRef({ selection, onChange });
-  latest.current = { selection, onChange };
-  const setHero = useCallback((hero: string | undefined) => {
-    const { selection: current, onChange: change } = latest.current;
+  const latest = useRef({ selection, onChange, gameId });
+  latest.current = { selection, onChange, gameId };
+  // `forGame`: a result that arrives after the player moved to another game is dropped.
+  const setHero = useCallback((hero: string | undefined, forGame?: string) => {
+    const { selection: current, onChange: change, gameId: shown } = latest.current;
+    if (forGame && forGame !== shown) return;
     change({ skinId: current.skinId, params: current.params, ...(hero ? { hero } : {}) });
   }, []);
 
@@ -65,10 +67,11 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, si
     setJustDrawn(false);
     const startedAt = performance.now();
     const skinId = latest.current.selection.skinId;
+    const askedFor = gameId;
     drawHeroWithAi(template, skinId, sentence).then(result => {
       countHeroAiUse();
       addHeroToLibrary(template.id, result, 'ai');
-      setHero(result);
+      setHero(result, askedFor);
       setDrawing('idle');
       setJustDrawn(true);
       reportGameRemixResult('hero_ai_generate', game, performance.now() - startedAt);
@@ -76,7 +79,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, si
       setDrawing('failed');
       reportGameRemixResult('hero_ai_generate', game, performance.now() - startedAt, 'failure');
     });
-  }, [game, setHero, template]);
+  }, [game, gameId, setHero, template]);
 
   // Sign-in finished while a drawing was waiting: start it with the sentence that was kept.
   useEffect(() => {
@@ -122,10 +125,11 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, si
           event.target.value = '';
           if (!file) return;
           setUploadFailed(false);
+          const askedFor = gameId;
           void heroDataUrl(file).then(hero => {
             reportGameRemixClick('swap_hero', game, 'picture');
             addHeroToLibrary(template.id, hero, 'upload');
-            setHero(hero);
+            setHero(hero, askedFor);
           }).catch(() => setUploadFailed(true));
         }}
       />

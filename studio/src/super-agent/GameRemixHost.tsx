@@ -220,6 +220,7 @@ export function GameRemixHost({
   const touchedNow = Boolean(mode && template && selection && !isOriginalSelection(template, selection));
   useEffect(() => { if (touchedNow) setEngagedFor(gameId); }, [gameId, touchedNow]);
 
+  const heldRevision = useRef({ key: '', revision: '' });
   const readyReportedRef = useRef<string | null>(null);
   const handleEvent = useCallback((event: GameRemixEvent, sinceLoadMs: number) => {
     if (event.event === 'ready') {
@@ -247,7 +248,12 @@ export function GameRemixHost({
   // Until the player changes something, the ordinary game view stays (with its feed controls and tools);
   // the first change swaps in the remix frame, which then follows every later change without a reload.
   const remixFrame = Boolean(template && selection && !annotating && (showOriginal || engaged));
-  const revision = artifact.playableRevision || artifact.revision || '';
+  // Like the ordinary preview, a new revision from the Agent waits for the player's own reload, so a
+  // game in progress is never torn down under them.
+  const latestRevision = artifact.playableRevision || artifact.revision || '';
+  const revisionKey = `${gameId}|${reloadKey}`;
+  if (heldRevision.current.key !== revisionKey) heldRevision.current = { key: revisionKey, revision: latestRevision };
+  const revision = heldRevision.current.revision;
 
   return (
     <div className="om-remix-layout" data-testid="game-remix-layout" data-mode={mode}>

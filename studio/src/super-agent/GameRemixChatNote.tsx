@@ -9,7 +9,9 @@ import { reportGameRemixClick } from '../motion/game/gameTracking';
 import { AGENT_EDIT_MINUTES, clock, remixSuggestions } from './GameRemixPanel';
 import './gameRemixPanel.css';
 
-export function GameRemixChatNote({ gameId, busy, failed, onSend, onShare, onReplay, showMockControls }: {
+export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onShare, onReplay, showMockControls }: {
+  /** Whether the conversation holds this request. A queued request that was removed never ran. */
+  wasSent?: (prompt: string) => boolean;
   /** The turn ended without finishing (it failed or was stopped). */
   failed?: boolean;
   /** The game open in the viewer, when it is one. */
@@ -39,7 +41,8 @@ export function GameRemixChatNote({ gameId, busy, failed, onSend, onShare, onRep
     if (!gameId || !running) { sawBusyRef.current = false; return; }
     if (busy) sawBusyRef.current = true;
     // A turn that failed or was stopped changed nothing for sure: give the panel back instead of a result card.
-    else if (sawBusyRef.current) { if (failed) clearAgentEdit(gameId); else finishAgentEdit(gameId); }
+    else if (sawBusyRef.current) { if (failed || (wasSent && edit && !wasSent(edit.prompt))) clearAgentEdit(gameId); else finishAgentEdit(gameId); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, failed, gameId, running]);
 
   if (!gameId || !edit) return null;
