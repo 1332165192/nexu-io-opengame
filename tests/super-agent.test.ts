@@ -2618,6 +2618,103 @@ test('per-task projectDir, checkpoint diffing, and legacy hydration track all de
   await service.close();
 }));
 
+test('cloud mode never turns a persisted host workingDir into a turn-snapshot root', () => fixture(async store => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const os = await import('node:os');
+  const { createServer } = await import('node:http');
+  const { agentRuntimesFor } = await import('../gateway/agent-runtimes.ts');
+  const { AGENT_SERVICE_PROTOCOL } = await import('../shared/agent-runtimes.ts');
+
+  const hostDir = await mkdtemp(path.join(os.tmpdir(), 'om-cloud-hostdir-'));
+  const service = new SuperAgentConversations(store);
+  const registry = agentRuntimesFor(store.directory);
+  const prevMode = process.env.MOTION_DEPLOYMENT_MODE;
+  const mockAgent = createServer((req, res) => {
+    const url = req.url || '';
+    if (req.method === 'GET' && url === '/health') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ service: 'motion-agent', protocol: AGENT_SERVICE_PROTOCOL, version: '1.0.0' }));
+      return;
+    }
+    if (req.method === 'GET' && url === '/v1/agents') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ agents: [{ id: 'cloud-agent', label: 'Cloud Agent', installed: true }] }));
+      return;
+    }
+    if (req.method === 'POST' && url === '/v1/runs') {
+      req.resume();
+      req.on('end', () => {
+        // Simulate work that churns the server-side workingDir while the turn is running.
+        void (async () => {
+          await writeFile(path.join(hostDir, 'turn-created.txt'), 'created during turn\n');
+          await writeFile(path.join(hostDir, 'host-only.txt'), 'host secret\nedited during turn\n');
+          res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+          res.write(`event: message.delta\ndata: ${JSON.stringify({ type: 'message.delta', messageId: 'cloud-msg-1', delta: 'Cloud turn finished.' })}\n\n`);
+          res.write(`event: turn.completed\ndata: ${JSON.stringify({ type: 'turn.completed' })}\n\n`);
+          res.end();
+        })();
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>(resolve => mockAgent.listen(0, '127.0.0.1', resolve));
+  const mockPort = (mockAgent.address() as { port: number }).port;
+
+  try {
+    await writeFile(path.join(hostDir, 'host-only.txt'), 'host secret\n');
+    const hostChat = await service.create({ workingDir: hostDir });
+
+    process.env.MOTION_DEPLOYMENT_MODE = 'cloud';
+
+    // Root collection and snapshot capture must both drop the persisted host path without touching it.
+    const gatedRoots = collectTaskProjectRoots(store.directory, hostChat, { allowCustomRoots: false });
+    assert.deepEqual(gatedRoots, [], 'cloud mode must not collect a custom workingDir root');
+    assert.equal((await captureWorkspaceSnapshot(gatedRoots, { allowCustomRoots: false })).size, 0);
+    const defaultSnapshot = await captureWorkspaceSnapshot(collectTaskProjectRoots(store.directory, hostChat));
+    assert.equal(defaultSnapshot.size, 0, 'captureWorkspaceSnapshot must gate custom roots by deployment mode');
+
+    // Control: with local direct access the same chat does surface the host file.
+    process.env.MOTION_DEPLOYMENT_MODE = 'local';
+    const localSnapshot = await captureWorkspaceSnapshot(collectTaskProjectRoots(store.directory, hostChat));
+    assert.deepEqual([...localSnapshot.keys()], [`custom:${hostDir}`]);
+    assert.ok(localSnapshot.get(`custom:${hostDir}`)?.files.has('host-only.txt'));
+
+    // A full cloud turn on a chat with an existing server-side workingDir reports no host files.
+    process.env.MOTION_DEPLOYMENT_MODE = 'cloud';
+    const runtime = await registry.createService({
+      name: 'Cloud Agent',
+      endpoint: `http://127.0.0.1:${mockPort}`,
+    });
+    assert.equal(runtime.kind, 'remote-service');
+    const cloudChat = await service.create({ runtimeId: runtime.id, engine: 'cloud-agent', workingDir: hostDir });
+    await service.start(cloudChat.id, {
+      requestId: 'req-cloud-snapshot-1',
+      runtimeId: runtime.id,
+      text: 'Summarize the task',
+    }, {
+      origin: 'http://127.0.0.1:4120',
+      phase1: () => ({} as Phase1Service),
+    });
+    const finished = await service.waitForChat(cloudChat.id);
+    assert.equal(finished.state, 'idle', finished.error);
+    const turnUser = finished.messages.find(message => message.role === 'user');
+    assert.ok(turnUser);
+    assert.deepEqual(finished.turnChangedFiles?.[turnUser.id] ?? [], [], 'cloud turns must not report host workingDir files');
+    const serializedChanges = JSON.stringify(finished.turnChangedFiles ?? {});
+    assert.equal(serializedChanges.includes('host-only.txt'), false);
+    assert.equal(serializedChanges.includes('turn-created.txt'), false);
+  } finally {
+    if (prevMode === undefined) delete process.env.MOTION_DEPLOYMENT_MODE;
+    else process.env.MOTION_DEPLOYMENT_MODE = prevMode;
+    await registry.close();
+    await service.close();
+    await new Promise<void>(resolve => mockAgent.close(() => resolve()));
+    await rm(hostDir, { recursive: true, force: true });
+  }
+}));
+
 test('Codex and Claude Super Agent prompts share unified gameAssetInstructions without stale optional-generate guidance', () => {
   for (const prompt of [SUPER_AGENT_INSTRUCTIONS, CLAUDE_SUPER_AGENT_INSTRUCTIONS]) {
     assert.ok(prompt.includes(gameAssetInstructions), 'Super Agent prompt must embed gameAssetInstructions');

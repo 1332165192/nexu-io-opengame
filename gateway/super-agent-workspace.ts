@@ -175,6 +175,8 @@ export function collectTaskProjectRoots(
     designIds?: Iterable<string>;
     motionIds?: Iterable<string>;
     includeTaskCwd?: boolean;
+    /** When false, a persisted custom `workingDir` is never resolved into a root (cloud deployments). */
+    allowCustomRoots?: boolean;
   },
 ): TaskProjectRoot[] {
   const roots: TaskProjectRoot[] = [];
@@ -218,13 +220,16 @@ export function collectTaskProjectRoots(
   };
 
   if (extra?.includeTaskCwd !== false) {
-    if (typeof chat.workingDir === 'string' && chat.workingDir.trim()) {
-      const dir = chat.workingDir.trim();
+    const customDir = typeof chat.workingDir === 'string' ? chat.workingDir.trim() : '';
+    // Cloud deployments must never adopt a host path persisted by a local bridge as a task root.
+    if (customDir && extra?.allowCustomRoots === false) {
+      /* Skip the custom working directory root entirely. */
+    } else if (customDir) {
       addRoot({
-        key: `custom:${dir}`,
+        key: `custom:${customDir}`,
         kind: 'custom',
-        dir,
-        preferredLabel: path.basename(dir) || 'workspace',
+        dir: customDir,
+        preferredLabel: path.basename(customDir) || 'workspace',
       });
     } else {
       addRoot({
@@ -479,9 +484,15 @@ async function captureDirectoryRootSnapshot(root: TaskProjectRoot): Promise<Root
 }
 
 /** Capture a bounded filesystem or Git working-tree snapshot across all task project roots. */
-export async function captureWorkspaceSnapshot(roots: TaskProjectRoot[]): Promise<WorkspaceSnapshot> {
+export async function captureWorkspaceSnapshot(
+  roots: TaskProjectRoot[],
+  options: { allowCustomRoots?: boolean } = {},
+): Promise<WorkspaceSnapshot> {
   const snapshot: WorkspaceSnapshot = new Map();
+  const allowCustomRoots = options.allowCustomRoots ?? isLocalDirectEnabled();
   for (const root of roots) {
+    // Without local direct access a host path is never stat-ed, walked, read or queried through git.
+    if (!allowCustomRoots && root.kind === 'custom') continue;
     const st = await lstat(root.dir).catch(() => null);
     if (!st || st.isSymbolicLink() || !st.isDirectory()) continue;
     const useGit = root.kind === 'custom' && await isGitWorkTree(root.dir);

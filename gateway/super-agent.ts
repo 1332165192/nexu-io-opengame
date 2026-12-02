@@ -3689,6 +3689,7 @@ export class SuperAgentConversations {
         gameIds: attachedGameIds,
         designIds: attachedDesignIds,
         motionIds: attachedMotionIds,
+        allowCustomRoots: isLocalDirectEnabled(),
       }),
     ).catch(() => undefined);
 
@@ -6613,6 +6614,7 @@ export class SuperAgentConversations {
         gameIds: active.touchedGameIds,
         designIds: active.touchedDesignIds,
         motionIds: active.touchedMotionIds,
+        allowCustomRoots: isLocalDirectEnabled(),
       });
       const afterSnapshot = await captureWorkspaceSnapshot(postRoots).catch(() => undefined);
       const snapshotFiles = afterSnapshot ? diffWorkspaceSnapshots(active.beforeSnapshot, afterSnapshot) : [];
