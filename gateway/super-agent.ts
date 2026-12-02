@@ -93,6 +93,8 @@ import type { WorkspaceStore } from '../workspace.ts';
 import { accountMediaState } from './account-media.ts';
 import { normalizeAgentModels } from './agent-discovery.ts';
 import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled } from './agent-runtimes.ts';
+import { clientDirectory } from './client-directory.ts';
+import { dataDirKey } from '../shared/cloud-data-dir.ts';
 import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
 import { CloudTurnError, listGrantedCloudModels, resolveCloudTurnModel } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
@@ -136,7 +138,7 @@ import {
   type ProviderAdapterCallbacks,
 } from './super-agent-adapters.ts';
 import { buildResourceContextManifest, collectWorkspaceResources } from './super-agent-resources.ts';
-import { RuntimeEnv } from '../shared/runtime-env.ts';
+import { RuntimeEnv, runtimeEnv } from '../shared/runtime-env.ts';
 import {
   captureWorkspaceSnapshot,
   collectTaskProjectRoots,
@@ -734,8 +736,11 @@ function validateTurnInput(
   if (!input || typeof input.text !== 'string' || !input.text.trim() || input.text.length > 20_000) {
     throw new Error(requireRequestId ? 'A message and stable requestId are required' : 'A non-empty message is required');
   }
-  if (requireRequestId && (typeof input.requestId !== 'string' || !/^[\w-]{1,100}$/.test(input.requestId))) {
-    throw new Error('A message and stable requestId are required');
+  if (requireRequestId && !isClientRequestId(input.requestId)) {
+    // Older turn clients could start a key with a dash or underscore. Keep their retries valid.
+    if (typeof input.requestId !== 'string' || !/^[-_][\w-]{0,99}$/.test(input.requestId)) {
+      throw new Error('A message and stable requestId are required');
+    }
   }
   if (input.hiddenInstructions !== undefined && (typeof input.hiddenInstructions !== 'string' || input.hiddenInstructions.length > 20_000)) {
     throw new Error('Invalid hidden instructions');
@@ -1649,8 +1654,9 @@ export class SuperAgentConversations {
         : 'codex';
     const permissionMode: SuperAgentPermissionMode = input.permissionMode === 'on-request' ? 'on-request' : 'auto';
     const explicitTitle = typeof input.title === 'string' && input.title.trim() ? normalizeSuperAgentTitle(input.title) : undefined;
-    const workingDir = typeof input.workingDir === 'string' && input.workingDir.trim() && path.isAbsolute(input.workingDir.trim()) && !input.workingDir.includes('\0')
-      ? input.workingDir.trim().slice(0, 1024)
+    const requestedDir = clientDirectory(input.workingDir);
+    const workingDir = requestedDir && path.isAbsolute(requestedDir) && !requestedDir.includes('\0')
+      ? requestedDir.slice(0, 1024)
       : undefined;
     const chat: SuperAgentChat = {
       id,
@@ -1866,7 +1872,7 @@ export class SuperAgentConversations {
     const client = gameShelf();
     if (!client) return undefined;
     if (this.shelfAttachments?.client !== client) {
-      const workspaceKey = path.basename(path.dirname(this.root));
+      const workspaceKey = dataDirKey(path.dirname(this.root), runtimeEnv.get('dataDir'));
       this.shelfAttachments = { client, store: shelfAttachmentStore({ client, store: this.store, root: this.root, workspaceKey }) };
     }
     return this.shelfAttachments.store;
@@ -2513,7 +2519,7 @@ export class SuperAgentConversations {
         chat.permissionMode = input.permissionMode;
       }
       if (input.workingDir !== undefined) {
-        const trimmedDir = typeof input.workingDir === 'string' ? input.workingDir.trim() : '';
+        const trimmedDir = clientDirectory(input.workingDir);
         if (!trimmedDir) {
           chat.workingDir = undefined;
         } else {
@@ -2678,7 +2684,7 @@ export class SuperAgentConversations {
     const now = Date.now();
     const trimmedModel = typeof input.model === 'string' ? input.model.trim() : undefined;
     const trimmedReasoning = typeof input.reasoning === 'string' ? input.reasoning.trim() : undefined;
-    const trimmedDir = typeof input.workingDir === 'string' ? input.workingDir.trim() : undefined;
+    const trimmedDir = clientDirectory(input.workingDir);
     const item: SuperAgentQueuedMessage = {
       id: randomUUID(),
       requestId: input.requestId,
@@ -2739,7 +2745,7 @@ export class SuperAgentConversations {
       else delete item.mode;
     }
     if (patch.workingDir !== undefined) {
-      const trimmedDir = patch.workingDir.trim();
+      const trimmedDir = clientDirectory(patch.workingDir);
       if (trimmedDir) item.workingDir = trimmedDir;
       else delete item.workingDir;
     }

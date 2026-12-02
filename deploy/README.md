@@ -9,6 +9,8 @@ This is a local deployment: the Studio is opened from the same machine at
 
 ## Start
 
+Export `OPENGAME_NPM_REGISTRY` with the cloud maintainer's credential-free HTTPS registry URL before building. Compose supplies it during dependency installation. See the [build prerequisites](services.md#prerequisites).
+
 ```bash
 cd deploy
 cp .env.example .env

@@ -66,6 +66,7 @@ import {
   templateLibraryPreview,
 } from '../../shared/workspace-url.ts';
 import { CLOUD_P1_FEATURES } from '../../shared/cloud-features.ts';
+import type { CloudDataOwner } from '../../shared/cloud-data-dir.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 import {
   AmrIdentityClient,
@@ -386,7 +387,8 @@ export type ApiEventBusPort = StudioEventBusPort &
 
 /** Shape of `gateway/cloud-bridge.ts`; declared here so the strict cloud type check never loads it. */
 interface CloudBridge {
-  handleRequest(req: IncomingMessage, res: ServerResponse, workspaceId: string, session?: AmrPilotSession): Promise<void>;
+  getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
+  handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -2348,7 +2350,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // Cloud workspace games keep their files in Shelf when it is configured (OPEND-6092).
   const shelfForGames = isCloudBridgeEnabled(config) ? createGameShelfClient() : null;
   const shelfGames = shelfForGames && config.APP_DATA_DIR
-    ? new ShelfGameSource({ dataDir: config.APP_DATA_DIR, shelf: shelfForGames })
+    ? new ShelfGameSource({
+        dataDir: config.APP_DATA_DIR,
+        shelf: shelfForGames,
+        getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config)).getShelfBinding(owner, gameId),
+      })
     : null;
   const gameContentSources: readonly GamePlayContentSource[] = deps.gameContentSources ?? [
     new BuiltinTemplateGameSource({
@@ -2368,6 +2374,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     appOrigin: config.APP_PUBLIC_ORIGIN,
     previewOrigin: config.PREVIEW_PUBLIC_ORIGIN,
     projects: deps.gameProjectReadPort ?? shelfGames ?? undefined,
+    draftPolicy: shelfGames && gameContentSources.includes(shelfGames) ? 'owner-only' : undefined,
     shares: deps.gameShareSnapshotPort,
   });
 
@@ -3259,7 +3266,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // -------------------------------------------------------------------------
   // 7b. Conversations, games and Agent runtime directories (OPEND-5989)
   //     Authenticated requests go to `server.ts` through `gateway/cloud-bridge.ts`,
-  //     with one data directory per workspace. Without a data disk they return 503.
+  //     with one data directory per workspace and user. Without a data disk they return 503.
   // -------------------------------------------------------------------------
 
   const toCloudBridge = async (c: Context<AuthEnv>) => {
@@ -3278,7 +3285,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         return amrPilotIdentitySchema.parse(JSON.parse(raw));
       },
     } : undefined;
-    await bridge.handleRequest(bindings.incoming, bindings.outgoing, auth.workspaceId, session);
+    await bridge.handleRequest(bindings.incoming, bindings.outgoing, { workspaceId: auth.workspaceId, userId: auth.userId }, session);
     return RESPONSE_ALREADY_SENT;
   };
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, toCloudBridge);

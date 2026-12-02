@@ -254,8 +254,8 @@ export function McpConnectionPage({
     }
   }
 
-  const copyCreation = (text: string, includeSetup: boolean, kind: 'starter' | 'capability_example', capability: string) =>
-    copy(includeSetup ? `${examplePrompt}\n\n${t(text)}` : t(text), { kind, capability, includesSetup: includeSetup });
+  const capabilityPrompt = (item: { prompt: string; remixPrompt?: string }) =>
+    item.remixPrompt ? `${t(item.prompt)}\n\n${t(item.remixPrompt)}` : t(item.prompt);
 
   const copyCapability = async (item: (typeof mcpCapabilities)[number] | (typeof cloudMcpCapabilities)[number] | (typeof mcpScenarios)[number]) => {
     let instruction: string;
@@ -286,7 +286,9 @@ export function McpConnectionPage({
     } else if (item.id === 'platform-export') {
       instruction = platformExportExample(locale, info ?? undefined);
     } else {
-      await copyCreation(item.prompt, item.id !== 'media', 'capability_example', item.id);
+      const includesSetup = item.id !== 'media';
+      const prompt = capabilityPrompt(item);
+      await copy(includesSetup ? `${examplePrompt}\n\n${prompt}` : prompt, { kind: 'capability_example', capability: item.id, includesSetup });
       return;
     }
     setManualScenario(null);
@@ -620,7 +622,7 @@ export function McpConnectionPage({
             </div>
             <h2 className="om-subtitle">{t(matchedExample.title)}</h2>
             <p className="om-muted">{t(matchedExample.description)}</p>
-            <pre className="om-code-block">{t(matchedExample.prompt)}</pre>
+            <pre className="om-code-block">{capabilityPrompt(matchedExample)}</pre>
             <div className="om-control-row">
               <Button
                 variant="ghost"

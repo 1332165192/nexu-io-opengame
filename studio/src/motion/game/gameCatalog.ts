@@ -218,6 +218,19 @@ export async function resetGameLoad(id: string): Promise<void> {
   }
 }
 
+export function gameTrialPath(id: string, templatePublicationId?: string) {
+  const path = `/motion-api/games/${encodeURIComponent(id)}/play/index.html`;
+  return templatePublicationId ? `${path}?templatePublicationId=${encodeURIComponent(templatePublicationId)}` : path;
+}
+
+export function gameTrialPublication(url?: string) {
+  if (!url || !/^\/(?:motion-api|cloud-api)\/games\//.test(url)) return undefined;
+  return new URL(url, 'https://studio.invalid').searchParams.get('templatePublicationId') || undefined;
+}
+
+/** A published template copy already has a playable entry while its workspace lifecycle is draft. */
+export const isPlayableRemixDraft = (game: GameCard) => game.source === 'mine' && game.status === 'draft' && Boolean(game.remixOfPublicationId);
+
 /** Resolve a playable URL. Service URLs go through the Studio proxy; bundled pages become blob URLs. */
 export async function playableUrl(game: GameCard) {
   if (game.external) return game.external.url;
@@ -228,7 +241,7 @@ export async function playableUrl(game: GameCard) {
     if (needsGameService(html)) throw new Error('Start the local game service to play this template.');
     return URL.createObjectURL(new Blob([injectGameAudioBridgeText(html)], { type: 'text/html' }));
   }
-  const path = game.playUrl.replace(/^\/api\//, '/motion-api/');
+  const path = game.templatePublicationId ? gameTrialPath(game.id, game.templatePublicationId) : game.playUrl.replace(/^\/api\//, '/motion-api/');
   return game.source === 'template' && !game.multiplayer ? resolveGameFrameUrl(game.id, path) : path;
 }
 
@@ -354,12 +367,39 @@ export function mergeCardFields<K extends keyof GameCard>(
 
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
+/** Keep the selected publication and retry key together for the lifetime of one copy action. */
+export function gameRemixIntent(game: Pick<GameCard, 'id' | 'templatePublicationId'>) {
+  const { id, templatePublicationId } = game;
+  let requestId: string | undefined;
+  let previousOptions: string | undefined;
+  let result: Promise<GameCreated> | undefined;
+  return {
+    game,
+    get requestId() { return requestId; },
+    copy(options: GameRemixOptions = {}) {
+      const signature = JSON.stringify(options);
+      if (signature !== previousOptions) {
+        previousOptions = signature;
+        result = undefined;
+        requestId = options.requestId ?? (templatePublicationId ? crypto.randomUUID() : undefined);
+      }
+      if (!result) {
+        const pending = gameApi.remix(id, templatePublicationId ? { ...options, templatePublicationId, requestId } : options);
+        result = pending;
+        void pending.catch(() => { if (result === pending) result = undefined; });
+      }
+      return result;
+    },
+  };
+}
+
 export const gameApi = {
   catalog: async () => {
     const catalog = await motionApi<GameCatalog>('/games');
     return { ...catalog, games: catalog.games.filter(game => game.source !== 'template' || isListedGameTemplate(game.id)) };
   },
-  lookup: async (id: string) => {
+  lookup: async (id: string, templatePublicationId?: string) => {
+    if (templatePublicationId) return motionApi<GameCard>(`/games/${encodeURIComponent(id)}/card?templatePublicationId=${encodeURIComponent(templatePublicationId)}`);
     if (getCachedCloudDisklessMode()) return motionApi<GameCard>(`/games/${encodeURIComponent(id)}/card`);
     return (await gameApi.catalog()).games.find(game => game.id === id);
   },

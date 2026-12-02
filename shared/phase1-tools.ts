@@ -126,6 +126,13 @@ export function normalizeToolInput<T = unknown>(schema: any, value: T): T {
   }
   if (schema.type === 'object') {
     if (typeof value !== 'object' || Array.isArray(value)) return value;
+    // Select a closed form before dropping optional blanks. A malformed keyed request must never become an unkeyed write.
+    if (schema.anyOf?.every((form: any) => form.type === 'object' && form.additionalProperties === false)) {
+      const keys = Object.keys(value);
+      const form = schema.anyOf.find((candidate: any) => keys.every(key => Object.hasOwn(candidate.properties, key))
+        && candidate.required?.every((key: string) => Object.hasOwn(value, key)));
+      return form ? normalizeToolInput(form, value) : value;
+    }
     const required = new Set<string>(Array.isArray(schema.required) ? schema.required : []);
     const out: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(value as Record<string, unknown>)) {

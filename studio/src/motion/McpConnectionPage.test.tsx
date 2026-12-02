@@ -9,7 +9,8 @@ import { McpConnectionPage } from './McpConnectionPage';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { formatMcpAgentPrompt, localizedMcpExample, mcpHeroBeats, mcpShowcaseModules } from './mcpShowcaseData';
 import { mcpGalleryCards } from './mcpGallery';
-import { buildCloudIntegrationInfo, containerIntegration, manualConnection, setupPrompt, type IntegrationInfo } from '../../../shared/integration';
+import { mcpCapabilities } from './mcpCapabilities';
+import { buildCloudIntegrationInfo, containerIntegration, gameRemixInstruction, manualConnection, setupPrompt, type IntegrationInfo } from '../../../shared/integration';
 
 // Reporting is covered separately. Its lazy initialization/retries must not
 // add transport requests to this page's discovery and read-only assertions.
@@ -58,6 +59,33 @@ it.each(languages.filter(({ locale }) => locale !== 'en'))('localizes MCP copy i
     expect(prompt).toContain('https://github.com/nexu-io/openmotion#quick-start');
     expect(prompt).toContain('openmotion_get_project');
   }
+});
+
+it.each(languages)('shows and copies the localized pinned game remix prompt in $locale', async ({ locale }) => {
+  const game = mcpCapabilities.find(item => item.id === 'game-studio')!;
+  const t = (key: string) => translate(locale, key);
+  const tools = game.tools.filter(name => ['openmotion_game_create', 'openmotion_game_get'].includes(name))
+    .map(name => ({ name, description: name }));
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.includes('template-catalog') ? { items: [] } : { ...info, tools })));
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  const previousUrl = location.href;
+  history.replaceState(null, '', '/?page=mcp&example=game-studio');
+  try { await mount(locale); } finally { history.replaceState(null, '', previousUrl); }
+
+  const featured = document.querySelector('[data-mcp-featured-example="game-studio"]')!;
+  const remix = t(gameRemixInstruction);
+  const prompt = `${t(game.prompt)}\n\n${remix}`;
+  if (locale !== 'en') {
+    for (const key of [game.description, game.prompt, gameRemixInstruction]) expect(t(key)).not.toBe(key);
+  }
+  for (const token of ['openmotion_game_get', 'openmotion_game_create', 'action="remix"', 'templateId', 'templatePublicationId', 'requestId', 'game.id']) expect(remix).toContain(token);
+  expect(featured.querySelector('h2')?.textContent).toBe(t('Game Studio'));
+  expect(featured.querySelector('p')?.textContent).toBe(t(game.description));
+  expect(featured.querySelector('pre')?.textContent).toBe(prompt);
+  for (const key of ['Create a game', 'Game info']) expect(document.querySelector('.om-mcp-tool-grid')?.textContent).toContain(t(key));
+  const copyButton = [...featured.querySelectorAll('button')].find(node => node.textContent?.trim() === t('Copy prompt'))!;
+  await act(async () => copyButton.click());
+  expect(copy.mock.lastCall?.[0].endsWith(prompt)).toBe(true);
 });
 
 it.each(['en', 'zh-CN'] as const)('copies a workspace-bound review read plan and exposes raw-data/action guidance in %s', async locale => {

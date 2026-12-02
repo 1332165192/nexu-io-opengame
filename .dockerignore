@@ -40,6 +40,7 @@ research
 templates/games
 
 # Secrets and local environment overrides (keep .env.example files for reference)
+**/.npmrc
 .env
 .env.*
 !.env.example

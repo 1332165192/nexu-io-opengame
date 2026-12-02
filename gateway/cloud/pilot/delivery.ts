@@ -48,7 +48,13 @@ export async function checkPilotDelivery(input: {
 }): Promise<PilotDelivery> {
   const { gameId, games, shelf } = input;
   const log = input.log ?? (() => {});
-  const project = await games.shelfProject(gameId).catch(() => undefined);
+  let project;
+  try {
+    project = await games.shelfProject(gameId);
+  } catch (error) {
+    log('Could not verify the Shelf project for this game', { gameId, error: (error as Error)?.message });
+    return 'unreadable';
+  }
   if (!project) return 'not-in-shelf';
   if (!shelf) return 'unreadable';
   let files: ShelfFileEntry[];

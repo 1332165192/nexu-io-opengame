@@ -256,6 +256,22 @@ test('pilot turn: an earlier input Pilot never held does not block the next one'
   assert.deepEqual(await pending, { state: 'idle' });
 });
 
+test('pilot turn: settling an earlier input still requires the session binding check before a new send', async () => {
+  const earlier = earlierRecord();
+  const { chat, pilot, deps } = turnSetup(chatRecord({ remote: { activeInput: earlier } }));
+  pilot.inputs.set(earlier.requestId, { state: 'processing', reason: null, finalCursor: null });
+  deps.sessions.ensureSession = async () => {
+    assert.equal(pilot.inputs.get(earlier.requestId)?.state, 'cancelled');
+    throw Object.assign(new Error('The cloud Agent could not confirm the Shelf project for this game.'), {
+      code: 'project_binding_unverified',
+    });
+  };
+  assert.deepEqual(await runPilotTurn({ chat }, input, deps), {
+    state: 'failed', error: 'The cloud Agent could not confirm the Shelf project for this game.',
+  });
+  assert.deepEqual(pilot.sent, []);
+});
+
 test('pilot turn: nothing is sent while the earlier input cannot be settled', async () => {
   const unreachable = turnSetup(chatRecord({ remote: { activeInput: earlierRecord() } }));
   unreachable.pilot.reachable = false;

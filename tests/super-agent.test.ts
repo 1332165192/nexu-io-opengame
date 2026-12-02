@@ -345,15 +345,16 @@ test('SuperAgentConversations runs Codex RPC dynamic tools, extracts artifacts, 
     rpc: FakeRpc as unknown as typeof AssetAgentRpc,
   });
 
-  const chat = await service.create({ engine: 'codex', permissionMode: 'on-request' });
+  const requestId = 'og-first:217aa10c-fbb0-42e6-b98a-8153f1cd703c';
+  const chat = await service.create({ engine: 'codex', permissionMode: 'on-request', requestId });
   const runtime = { origin: 'http://127.0.0.1:4173', phase1: () => phase1 };
-  const turnInput = { requestId: 'req-turn-1', text: 'Build a retro arcade shooter game' };
+  const turnInput = { requestId, text: 'Build a retro arcade shooter game' };
 
   await service.start(chat.id, turnInput, runtime);
   // Idempotent retry with identical requestId succeeds; mismatched input fails with REQUEST_ID_CONFLICT
   await service.start(chat.id, turnInput, runtime);
   await assert.rejects(
-    () => service.start(chat.id, { requestId: 'req-turn-1', text: 'Different prompt' }, runtime),
+    () => service.start(chat.id, { ...turnInput, text: 'Different prompt' }, runtime),
     /REQUEST_ID_CONFLICT/,
   );
 

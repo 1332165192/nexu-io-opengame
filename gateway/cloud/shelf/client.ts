@@ -16,15 +16,25 @@
  * The OpenGame api pod also needs the `od.powerformer.net/amr-client: "true"` label to pass Shelf's network policy.
  */
 import { readFile } from 'node:fs/promises';
-import { createShelfClient, type ShelfClient } from '@powerformer-internal/shelf-sdk';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import type { ShelfClient } from '@powerformer-internal/shelf-sdk';
+import { runtimeEnv } from '../../../shared/runtime-env.ts';
 
 export type { ShelfClient };
+
+// Source-only template checks also import this module before npm dependencies are installed.
+// Resolve the SDK's ESM import entry only when a caller actually needs Shelf.
+const require = createRequire(import.meta.url);
+export function loadShelfSdk(): typeof import('@powerformer-internal/shelf-sdk') {
+  return require(fileURLToPath(import.meta.resolve('@powerformer-internal/shelf-sdk')));
+}
 
 /** The game page every Shelf project must contain at its root; play starts here. */
 export const SHELF_GAME_ENTRY = 'index.html';
 
 export function shelfAddress(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env.SHELF_BASE_URL?.trim() || undefined;
+  return env.SHELF_BASE_URL?.trim() || runtimeEnv.with(env).get('shelfUrl') || undefined;
 }
 
 /** The token to send: the first non-empty entry of a comma-separated list, so rotations need no code change. */
@@ -45,8 +55,13 @@ export function shelfAuthorization(env: NodeJS.ProcessEnv): () => Promise<string
 /** Creates a client from the environment, or returns null when no Shelf address is configured. */
 export function createGameShelfClient(env: NodeJS.ProcessEnv = process.env): ShelfClient | null {
   const baseUrl = shelfAddress(env);
-  if (!baseUrl) return null;
-  return createShelfClient({ baseUrl, getAuthorization: shelfAuthorization(env) });
+  if (env.SHELF_BASE_URL?.trim() && baseUrl) {
+    return loadShelfSdk().createShelfClient({ baseUrl, getAuthorization: shelfAuthorization(env) });
+  }
+  const token = runtimeEnv.with(env).get('shelfServiceToken');
+  if (!baseUrl && !token) return null;
+  if (!baseUrl || !token) throw new Error('Shelf requires both a service URL and a service token');
+  return loadShelfSdk().createShelfClient({ baseUrl, getAuthorization: () => `Bearer ${token}` });
 }
 
 let shared: ShelfClient | null | undefined;
@@ -62,9 +77,9 @@ export function setGameShelfForTesting(client: ShelfClient | null | undefined): 
   shared = client;
 }
 
-/** The Shelf create request ID of a game: one project per workspace game, so a retried create never makes two. */
-export function shelfProjectRequestId(workspaceKey: string, gameId: string): string {
-  return `og-game:${workspaceKey}:${gameId}`;
+/** The Shelf create request ID of a game: one project per game of one data directory, so a retried create never makes two. */
+export function shelfProjectRequestId(ownerKey: string, gameId: string): string {
+  return `og-game:${ownerKey}:${gameId}`;
 }
 
 export type ShelfFileEntry = { path: string; size: number; etag: string };

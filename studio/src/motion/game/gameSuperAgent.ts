@@ -2,10 +2,10 @@ import { gameAssetInstructions, gameGenreLabels, gameGenres, gameSettings, gameS
 import type { CapabilityResourceRef } from '../../../../shared/capability-hub';
 import type { GameCard, GameGenre, GameSetting, GameStyle } from '../../../../shared/game-contract';
 import type { SuperAgentArtifact, SuperAgentContextTag, SuperAgentResourceAttachment } from '../../../../shared/super-agent';
-import { coverUrl, genreLabels, settingLabels, styleLabels } from './gameCatalog';
+import { coverUrl, gameTrialPath, genreLabels, settingLabels, styleLabels } from './gameCatalog';
 
 export function gamePlayPath(id: string): string {
-  return `/motion-api/games/${encodeURIComponent(id)}/play/index.html`;
+  return gameTrialPath(id);
 }
 
 function playerLabel(game: GameCard): string {
@@ -65,7 +65,7 @@ export function toGameArtifact(game: GameCard, displayTitle: string): Partial<Su
     ...(isExternal ? {} : { projectId: game.id }),
     scenario: game.orientation === 'portrait' ? 'portrait' : 'landscape',
     revision: game.updatedAt,
-    url: game.external ? game.external.url : gamePlayPath(game.id),
+    url: game.external ? game.external.url : gameTrialPath(game.id, game.templatePublicationId),
   };
 }
 

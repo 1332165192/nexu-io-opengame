@@ -54,6 +54,8 @@ import {
   composeBrief,
   coverUrl,
   gameApi,
+  gameRemixIntent,
+  isPlayableRemixDraft,
   genreLabels,
   genrePlaceholders,
   rememberInstruction,
@@ -519,6 +521,7 @@ export function ConversationStream({
   modeOptionsRef.current = modeOptions;
   const layoutBeforeAdRef = useRef<ModeComposerOptions['gameOrientation'] | undefined>(undefined);
   const gameExampleDraftRef = useRef<string | null>(null);
+  const selectedRemix = useRef<ReturnType<typeof gameRemixIntent> | null>(null);
   const [templateRevision, setTemplateRevision] = useState(0);
   const updateModeOptions = useCallback((patch: Partial<ModeComposerOptions>) => {
     const current = modeOptionsRef.current;
@@ -581,7 +584,7 @@ export function ConversationStream({
     pendingHiddenInstructionsRef.current = draftSeed.hiddenInstructions?.trim() || undefined;
     pendingContextTagsRef.current = draftSeed.contextTags?.length ? draftSeed.contextTags : undefined;
     if (draftSeed.mode && !chat?.messages.length) {
-      enterMode(draftSeed.mode, draftSeed.designModule);
+      enterMode(draftSeed.mode, draftSeed.designModule, { gameTemplate: null });
     } else if (!draftSeed.mode) {
       setActiveModeId(null);
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
@@ -645,6 +648,8 @@ export function ConversationStream({
     if (picked.multiplayer) return;
     if (!chat?.messages.length) {
       setActiveModeId('game');
+      firstSendRef.current = null;
+      selectedRemix.current = gameRemixIntent(picked);
       updateModeOptions({ gameTemplate: picked });
     }
     setGameExampleDraft(getGameRemixPrompt(picked));
@@ -807,6 +812,7 @@ export function ConversationStream({
   useEffect(() => {
     if (homeVisit !== previousHomeVisit.current) {
       // A starter card can change the mode without changing the home URL.
+      firstSendRef.current = null;
       setActiveModeId(null);
       setModeOptions(prev => (prev.gameTemplate ? { ...prev, gameTemplate: null } : prev));
     } else if (requestedMode && !chat?.messages.length) {
@@ -1185,7 +1191,7 @@ export function ConversationStream({
 
       if (!editingQueuedId && activeMode?.id === 'game' && !chat?.messages.length && !cappedAttachments.some(att => att.kind === 'game-project')) {
         const selectedTemplate = activeModeOptions.gameTemplate?.multiplayer ? null : activeModeOptions.gameTemplate;
-        const firstSendId = firstSendRequestId(firstSendRef, JSON.stringify([snapText.trim(), activeModeOptions, selectedTemplate?.id ?? null]));
+        const firstSendId = firstSendRequestId(firstSendRef, JSON.stringify([snapText.trim(), activeModeOptions, outgoingSegments, cappedAttachments]));
         setScaffoldingGame(true);
         let gameScaffoldSent = false;
         try {
@@ -1197,8 +1203,11 @@ export function ConversationStream({
                 ...(activeModeOptions.gameOrientation ? { orientation: activeModeOptions.gameOrientation } : {}),
               }
             : undefined;
+          if (selectedTemplate && !selectedTemplate.external && selectedRemix.current?.game !== selectedTemplate) {
+            selectedRemix.current = gameRemixIntent(selectedTemplate);
+          }
           const created = selectedTemplate && !selectedTemplate.external
-            ? await gameApi.remix(selectedTemplate.id, { ...localRemixOverrides, requestId: firstSendId })
+            ? await selectedRemix.current!.copy({ ...localRemixOverrides, requestId: firstSendId })
             : await gameApi.create(
                 selectedTemplate?.external
                   ? {
@@ -1227,7 +1236,7 @@ export function ConversationStream({
               );
           rememberInstruction(created.game.id, created.agentInstruction);
           const displayTitle = localizedGameTitle(created.game, locale);
-          const ready = created.game.status === 'ready' || created.game.status === 'published';
+          const ready = created.game.status === 'ready' || created.game.status === 'published' || isPlayableRemixDraft(created.game);
           const userVisiblePrompt = snapText.trim()
             || (selectedTemplate
               ? t('Remix · {title}', { title: localizedGameTitle(selectedTemplate, locale) })
@@ -1313,6 +1322,10 @@ export function ConversationStream({
         } catch (error) {
           if (gameScaffoldSent) {
             restoreComposerDraft(draftSnapshot);
+            return;
+          }
+          if (selectedTemplate?.templatePublicationId) {
+            onError(error instanceof Error ? error.message : t('Could not remix template'));
             return;
           }
           // The cloud has no prompt-only fallback: the game must exist before the Agent can work on it.
@@ -1607,6 +1620,8 @@ export function ConversationStream({
     updateModeOptions(patch);
     if (!hasGameLanding) return;
     if (patch.gameTemplate !== undefined) {
+      firstSendRef.current = null;
+      selectedRemix.current = patch.gameTemplate ? gameRemixIntent(patch.gameTemplate) : null;
       setGameExampleDraft(patch.gameTemplate ? getGameRemixPrompt(patch.gameTemplate) : '');
     } else if (!hasRemix && patch.gameGenre !== undefined) {
       setGameExampleDraft(patch.gameGenre ? t(genrePlaceholders[patch.gameGenre]) : '');
