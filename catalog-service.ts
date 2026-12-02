@@ -11,9 +11,11 @@ import type { CatalogKind } from './shared/registries/types.ts';
 import { ToolInputError } from './shared/tool-input-error.ts';
 import { templateCatalogFor } from './prism-templates.ts';
 import { designCatalog } from './shared/design-catalog.ts';
+import { isShortFormTemplate, matchesTemplateCategory } from './shared/catalog.ts';
+import { rankSearchResults } from './shared/fuzzy-search.ts';
 import { gameProjectsFor } from './game-projects.ts';
 import { assetManage } from './gateway/capability-center.ts';
-import { getWorkflow, phase1WorkflowNames, readWorkflowResource, workflowRegistry } from './shared/workflow.ts';
+import { opendesignStartSkillByDomain, phase1WorkflowNames, readWorkflowResource, workflowRegistry } from './shared/workflow.ts';
 
 export type CatalogQueryInput = {
   kind: CatalogKind;
@@ -34,6 +36,140 @@ function matchesQuery(fields: Array<string | undefined>, query?: string): boolea
   return fields.some(f => typeof f === 'string' && f.toLowerCase().includes(q));
 }
 
+function sliceCatalogItems<T>(
+  items: T[],
+  limit?: number,
+  cursor?: string,
+): { items: T[]; total: number; nextCursor: string | null } {
+  const start = /^\d+$/.test(cursor ?? '') ? Number(cursor) : 0;
+  const safeLimit = typeof limit === 'number' ? Math.max(1, Math.floor(limit)) : undefined;
+  const sliced = safeLimit !== undefined
+    ? items.slice(start, start + safeLimit)
+    : items.slice(start);
+  const nextCursor = safeLimit !== undefined && start + safeLimit < items.length
+    ? String(start + safeLimit)
+    : null;
+  return {
+    items: sliced,
+    total: items.length,
+    nextCursor,
+  };
+}
+
+function listWorkflowCatalogEntries(studio?: 'game' | 'design' | 'motion') {
+  const motionEntry = (!studio || studio === 'motion')
+    ? [{
+        id: 'motion/start',
+        workflow: 'motion',
+        section: 'start',
+        uri: 'opendesign://workflow/motion/start',
+        documentId: opendesignStartSkillByDomain.motion,
+      }]
+    : [];
+  const registryItems = Object.entries(workflowRegistry)
+    .filter(([wf]) => phase1WorkflowNames.includes(wf))
+    .filter(([wf]) => !studio || (studio === 'motion' ? ['production', 'video', 'director', 'template', 'recreate', 'video-to-template'].includes(wf) : wf === studio))
+    .flatMap(([workflow, def]) =>
+      Object.keys(def.sections).map(section => ({
+        id: `${workflow}/${section}`,
+        workflow,
+        section,
+        uri: `opendesign://workflow/${workflow}/${section}`,
+        documentId: section === 'start' && Object.hasOwn(opendesignStartSkillByDomain, workflow)
+          ? opendesignStartSkillByDomain[workflow]
+          : (def.sections as Record<string, string>)[section],
+      })),
+    );
+  return [...motionEntry, ...registryItems];
+}
+
+function listGameSkillEntries(query?: string, limit?: number, cursor?: string) {
+  const gameWorkflows = listWorkflowCatalogEntries('game')
+    .filter(item => matchesQuery([item.id, item.workflow, item.section, item.uri, item.documentId], query));
+  const gameSkills = [
+    {
+      id: 'opendesign',
+      kind: 'skill' as const,
+      studio: 'game' as const,
+      title: 'OpenDesign',
+      description: 'Unified OpenDesign Kernel v2 skill covering Game Studio, Design Studio, Motion Studio, and Media capabilities.',
+      uri: 'opendesign://workflow/game/start',
+      documentId: 'skills/opendesign/SKILL.md',
+    },
+    {
+      id: 'openmotion-game',
+      kind: 'skill' as const,
+      studio: 'game' as const,
+      title: 'OpenMotion Game Studio',
+      description: 'Game Studio workflow skill for building, remixing, validating, playtesting, sourcing assets, and publishing 2D/3D/9:16 browser games.',
+      uri: 'opendesign://workflow/game/start',
+      documentId: opendesignStartSkillByDomain.game,
+    },
+    {
+      id: 'opengame',
+      kind: 'skill' as const,
+      studio: 'game' as const,
+      title: 'OpenGame',
+      description: 'OpenGame skill alias for building, remixing, validating, playtesting, and publishing playable browser games.',
+      uri: 'opendesign://workflow/game/start',
+      documentId: opendesignStartSkillByDomain.game,
+    },
+  ].filter(item => matchesQuery([item.id, item.title, item.description, item.uri, item.documentId], query));
+  const skillsPage = sliceCatalogItems(gameSkills, limit, cursor);
+  const workflowsPage = sliceCatalogItems(gameWorkflows, limit, cursor);
+  return {
+    total: skillsPage.total,
+    skills: skillsPage.items,
+    workflowsTotal: workflowsPage.total,
+    workflows: workflowsPage.items,
+    nextCursor: skillsPage.nextCursor ?? workflowsPage.nextCursor,
+  };
+}
+
+async function searchMotionTemplates(
+  store: WorkspaceStore,
+  options: { query?: string; category?: string; limit?: number; cursor?: string },
+) {
+  const catalog = templateCatalogFor(store.directory);
+  const all = await catalog.allTemplates();
+  const byCategory = options.category
+    ? all.filter(item => matchesTemplateCategory(item, options.category!))
+    : all;
+  const matched = options.query?.trim()
+    ? rankSearchResults(byCategory, options.query, item => ({
+        id: item.id,
+        title: item.title,
+        subtitle: item.subtitle,
+        description: item.description,
+        tags: [...item.tags, ...(item.uses ?? []), ...(item.styles ?? [])],
+        aliases: item.searchAliases,
+        author: item.authorName || item.author,
+        extra: [...(item.industries ?? [])],
+      })).map(entry => entry.item)
+    : byCategory;
+  const page = sliceCatalogItems(matched, options.limit, options.cursor);
+  const templates = page.items.map(item => ({
+    id: item.id,
+    templateId: item.id,
+    title: item.title,
+    subtitle: item.subtitle,
+    description: item.description,
+    kind: item.kind,
+    tags: item.tags,
+    ...(item.duration !== undefined ? { duration: item.duration } : {}),
+    ...(isShortFormTemplate(item) ? { shortForm: true } : {}),
+    ...(item.author ? { author: item.author } : {}),
+    ...(item.localSource ? { localSource: item.localSource } : {}),
+  }));
+  return {
+    total: page.total,
+    catalogTotal: all.length,
+    templates,
+    nextCursor: page.nextCursor,
+    source: catalog.source,
+  };
+}
+
 export async function dispatchCatalogQuery(
   store: WorkspaceStore,
   input: CatalogQueryInput,
@@ -47,7 +183,7 @@ export async function dispatchCatalogQuery(
 
   if (kind === 'workflows') {
     if (action === 'get') {
-      if (!id) throw new ToolInputError('id (workflow URI or domain/section) is required for workflows get', 'id', 'missing');
+      if (!id) throw new ToolInputError('id (workflow URI, domain/section, or documentId) is required for workflows get', 'id', 'missing');
       if (id.includes('://')) {
         const res = await readWorkflowResource(id, store.directory);
         if (res.mimeType === 'application/json') {
@@ -55,43 +191,39 @@ export async function dispatchCatalogQuery(
         }
         return { uri: res.uri, mimeType: res.mimeType, content: res.text };
       }
-      const parts = id.split('/');
-      const domain = parts[0];
-      const section = parts[1] ?? 'start';
-      const uri = `opendesign://workflow/${domain}/${section}`;
+      const catalogEntry = listWorkflowCatalogEntries().find(item => item.documentId === id || item.id === id);
+      let uri = catalogEntry?.uri;
+      if (!uri) {
+        // Also resolve legacy raw workflowRegistry document paths if supplied directly.
+        for (const [workflow, def] of Object.entries(workflowRegistry)) {
+          if (!phase1WorkflowNames.includes(workflow)) continue;
+          const matchedSection = Object.entries(def.sections).find(([, docPath]) => docPath === id)?.[0];
+          if (matchedSection) {
+            uri = `opendesign://workflow/${workflow}/${matchedSection}`;
+            break;
+          }
+        }
+      }
+      if (!uri) {
+        const parts = id.split('/');
+        const domain = parts[0];
+        const section = parts[1] ?? 'start';
+        uri = `opendesign://workflow/${domain}/${section}`;
+      }
       const res = await readWorkflowResource(uri, store.directory);
       if (res.mimeType === 'application/json') {
         return { uri: res.uri, ...JSON.parse(res.text) };
       }
       return { uri: res.uri, mimeType: res.mimeType, content: res.text };
     }
-    const registryItems = Object.entries(workflowRegistry)
-      .filter(([wf]) => phase1WorkflowNames.includes(wf))
-      .filter(([wf]) => !studio || (studio === 'motion' ? ['production', 'video', 'director', 'template', 'recreate', 'video-to-template'].includes(wf) : wf === studio))
-      .flatMap(([workflow, def]) =>
-        Object.keys(def.sections).map(section => ({
-          id: `${workflow}/${section}`,
-          workflow,
-          section,
-          uri: `opendesign://workflow/${workflow}/${section}`,
-          documentId: (def.sections as Record<string, string>)[section],
-        })),
-      );
-    const motionEntry = (!studio || studio === 'motion')
-      ? [{
-          id: 'motion/start',
-          workflow: 'motion',
-          section: 'start',
-          uri: 'opendesign://workflow/motion/start',
-          documentId: 'skills/opendesign/references/motion/start.md',
-        }]
-      : [];
-    const items = [...motionEntry, ...registryItems]
+    const items = listWorkflowCatalogEntries(studio)
       .filter(item => matchesQuery([item.id, item.workflow, item.section, item.uri, item.documentId], query));
+    const page = sliceCatalogItems(items, limit, cursor);
     return {
       kind: 'workflows',
-      total: items.length,
-      items: typeof limit === 'number' ? items.slice(0, limit) : items,
+      total: page.total,
+      items: page.items,
+      nextCursor: page.nextCursor,
     };
   }
 
@@ -103,7 +235,14 @@ export async function dispatchCatalogQuery(
       if (!detail) throw new Error(`NOT_FOUND: Design system ${id} not found`);
       return { system: detail };
     }
-    return { kind: 'design_systems', systems: catalog.systems({ q: query, category }) };
+    const systems = catalog.systems({ q: query, category });
+    const page = sliceCatalogItems(systems, limit, cursor);
+    return {
+      kind: 'design_systems',
+      total: page.total,
+      systems: page.items,
+      nextCursor: page.nextCursor,
+    };
   }
 
   if (kind === 'models_2d' || kind === 'models_3d') {
@@ -140,22 +279,59 @@ export async function dispatchCatalogQuery(
         if (!detail) throw new Error(`NOT_FOUND: Design skill ${id} not found`);
         return { skill: detail };
       }
-      return { kind: 'skills', studio: 'design', skills: catalog.skills({ scenario, q: query }) };
+      const skills = catalog.skills({ scenario, q: query });
+      const page = sliceCatalogItems(skills, limit, cursor);
+      return {
+        kind: 'skills',
+        studio: 'design',
+        total: page.total,
+        skills: page.items,
+        nextCursor: page.nextCursor,
+      };
     }
     if (action === 'get') {
       if (!id) throw new ToolInputError('id is required for skills get', 'id', 'missing');
-      const designDetail = designCatalog().skill(id);
-      if (designDetail && studio !== 'motion') return { studio: 'design', skill: designDetail };
-      return templateCatalogFor(store.directory).skillDetail(id);
+      if (studio !== 'motion' && studio !== 'game') {
+        const catalog = designCatalog();
+        const designDetail = catalog.skill(id);
+        if (designDetail) {
+          if (referencePath) {
+            const ref = catalog.skillReference(id, referencePath);
+            if (ref === null) throw new Error(`NOT_FOUND: Skill reference ${id}/${referencePath} not found`);
+            return { studio: 'design', id, referencePath, content: ref };
+          }
+          return { studio: 'design', skill: designDetail };
+        }
+      }
+      return templateCatalogFor(store.directory).skillDetail(id, { kernelMode: 'v2' });
+    }
+    if (studio === 'game') {
+      return {
+        kind: 'skills',
+        studio: 'game',
+        ...listGameSkillEntries(query, limit, cursor),
+      };
+    }
+    if (studio === 'motion') {
+      const motionIndex = await templateCatalogFor(store.directory).skillIndex();
+      return {
+        kind: 'skills',
+        studio: 'motion',
+        motion: motionIndex,
+      };
     }
     const [motionIndex, designSkills] = await Promise.all([
       templateCatalogFor(store.directory).skillIndex(),
-      studio === 'motion' ? Promise.resolve([]) : Promise.resolve(designCatalog().skills({ scenario, q: query })),
+      Promise.resolve(designCatalog().skills({ scenario, q: query })),
     ]);
+    const designPage = sliceCatalogItems(designSkills, limit, cursor);
     return {
       kind: 'skills',
       ...(motionIndex ? { motion: motionIndex } : {}),
-      ...(studio !== 'motion' ? { design: designSkills } : {}),
+      design: designPage.items,
+      designTotal: designPage.total,
+      designNextCursor: designPage.nextCursor,
+      game: listGameSkillEntries(query, limit, cursor),
     };
   }
 
@@ -196,23 +372,42 @@ export async function dispatchCatalogQuery(
     const templates = (catalog.games ?? [])
       .filter((g: any) => g.source === 'template')
       .filter((g: any) => matchesQuery([g.id, g.title, g.description, g.genre, g.style], query));
-    return { kind: 'templates', studio: 'game', total: templates.length, templates: typeof limit === 'number' ? templates.slice(0, limit) : templates };
+    const page = sliceCatalogItems(templates, limit, cursor);
+    return {
+      kind: 'templates',
+      studio: 'game',
+      total: page.total,
+      templates: page.items,
+      nextCursor: page.nextCursor,
+    };
   }
   if (studio === 'motion') {
+    const hasFilter = action === 'search' || Boolean(query?.trim()) || typeof limit === 'number' || Boolean(category) || Boolean(cursor);
+    if (hasFilter) {
+      return {
+        kind: 'templates',
+        studio: 'motion',
+        ...(await searchMotionTemplates(store, { query, category, limit, cursor })),
+      };
+    }
     return { kind: 'templates', studio: 'motion', ...(await templateCatalogFor(store.directory).index()) };
   }
-  const [motionIndex, designTemplates, gameCatalog] = await Promise.all([
-    templateCatalogFor(store.directory).index(),
+  const hasFilter = action === 'search' || Boolean(query?.trim()) || typeof limit === 'number' || Boolean(category) || Boolean(cursor);
+  const [motionResult, designTemplates, gameCatalog] = await Promise.all([
+    hasFilter
+      ? searchMotionTemplates(store, { query, category, limit: limit ?? 20, cursor })
+      : templateCatalogFor(store.directory).index(),
     Promise.resolve(designCatalog().templates({ scenario, q: query, limit: limit ?? 20, cursor })),
     gameProjectsFor(store.directory).catalog(),
   ]);
   const gameTemplates = (gameCatalog.games ?? [])
     .filter((g: any) => g.source === 'template')
     .filter((g: any) => matchesQuery([g.id, g.title, g.description, g.genre], query));
+  const gamePage = sliceCatalogItems(gameTemplates, limit ?? 20, cursor);
   return {
     kind: 'templates',
-    motion: motionIndex,
+    motion: motionResult,
     design: designTemplates,
-    game: { total: gameTemplates.length, templates: gameTemplates.slice(0, limit ?? 20) },
+    game: { total: gamePage.total, templates: gamePage.items, nextCursor: gamePage.nextCursor },
   };
 }

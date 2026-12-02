@@ -357,7 +357,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_capability_run',
     title: 'OpenDesign · Capability Run',
     description:
-      'Execute a registered multimodal capability (remove-background, relight, character, camera-control, multi-shot, native-audio, text-to-image, image-edit, text-to-video, image-to-video, music, sound-effects, speech, asr-transcribe, 3d-asset, 3d-world) or configured provider model directly. BILLING & IDEMPOTENCY REDLINE: requires a stable requestId—use a fresh unique requestId for every distinct prompt, edit, or variant, and reuse a requestId only on an identical retry. NEVER resubmit a paid task with a new requestId on timeout or uncertain outcome. Poll status with opendesign_job_read(status) and recover with opendesign_job_write(resume|retry_save); for script capabilities (3d-asset, 3d-world) re-invoke with the exact same requestId and inputs to resume without re-billing. Pass dryRun=true to inspect executor/model and quote without submitting a paid job. Errors carry retrySafe:false when resubmission risks double-billing.',
+      'Execute a registered multimodal capability (remove-background, relight, character, camera-control, multi-shot, native-audio, text-to-image, image-edit, text-to-video, image-to-video, music, sound-effects, speech, asr-transcribe, 3d-asset, 3d-world) or configured provider model directly. BILLING & IDEMPOTENCY REDLINE: paid runs require a stable requestId—use a fresh unique requestId for every distinct prompt, edit, or variant, and reuse a requestId only on an identical retry. NEVER resubmit a paid task with a new requestId on timeout or uncertain outcome. Poll status with opendesign_job_read(status) and recover with opendesign_job_write(resume|retry_save); for script capabilities (3d-asset, 3d-world) re-invoke with the exact same requestId and inputs to resume without re-billing. Pass dryRun=true (requestId optional) to inspect executor/model and quote without submitting a paid job. Errors carry retrySafe:false when resubmission risks double-billing.',
     inputSchema: obj(
       {
         requestId: reqId,
@@ -378,7 +378,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         language: { type: 'string', minLength: 2, maxLength: 32 },
         dryRun: { type: 'boolean' },
       },
-      ['requestId'],
+      [],
     ),
     annotations: writeOpen,
   },
@@ -409,7 +409,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_publish',
     title: 'OpenDesign · Publish',
     description:
-      'Publish or manage external/market releases. PUBLISH & WECHAT SECURITY REDLINE: requires explicit user authorization and passing validation before release; never auto-publish during drafting. target=local_market publishes a workspace game locally. target=cloud_web deploys, checks deploy_status, or unpublishes a live HTTPS OpenDesign Cloud link (returns settingsHandoff when signed out). target=wechat_minigame manages WeChat Mini Game steps (check action=status first and follow status.guidance; upload private keys are selected only via Studio\'s right-hand Publish → WeChat Mini Game panel—NEVER ask users for key text or local key paths; use set_appid for AppID and confirm only for account/testers/category/review/filing/release; ip_check/preview/upload contact WeChat; on uncertain upload ask user to check console then call confirm_upload(present), and retrying an uncertain version is blocked unless confirmMissing=true).',
+      'Publish or manage external/market releases. PUBLISH & WECHAT SECURITY REDLINE: requires explicit user authorization and passing validation before release; never auto-publish during drafting. target=local_market publishes a workspace game locally. target=cloud_web publishes/deploys, checks status/deploy_status, unpublishes, or lists live HTTPS OpenDesign Cloud links for game/design/motion (via studio+projectId) or standalone HTML (params.targetKind="html", params.sourcePath) (returns settingsHandoff when signed out). target=wechat_minigame manages WeChat Mini Game steps (check action=status first and follow status.guidance; upload private keys are selected only via Studio\'s right-hand Publish → WeChat Mini Game panel—NEVER ask users for key text or local key paths; use set_appid for AppID and confirm only for account/testers/category/review/filing/release; ip_check/preview/upload contact WeChat; on uncertain upload ask user to check console then call confirm_upload(present), and retrying an uncertain version is blocked unless confirmMissing=true).',
     inputSchema: obj(
       {
         target: { enum: ['cloud_web', 'local_market', 'wechat_minigame'] },
