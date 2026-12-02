@@ -16,6 +16,7 @@ import {
   MECHANIC_DESCRIPTORS,
   opportunityPromptForLocale,
   parseMarketTrendsSnapshot,
+  type MarketTrendRegion,
   type MarketTrendsSnapshot,
   type MechanicId,
 } from './gameMarketTrends';
@@ -80,6 +81,22 @@ const MECHANIC_TO_GAME_GENRE: Record<MechanicId, GameGenre> = {
   'slg-sim': 'strategy',
 };
 
+/** Broad genre labels for external trend-board games (distinct from narrow opportunity template titles). */
+export const TREND_BOARD_GENRE_LABELS: Record<MechanicId, string> = {
+  'puzzle-casual': 'Casual & Puzzle',
+  'action-arcade': 'Action & Arcade',
+  simulation: 'Simulation',
+  'match-merge': 'Match & Merge',
+  'roguelike-td': 'Tower Defense & Roguelike',
+  'rpg-idle': 'RPG & Idle',
+  'word-trivia': 'Trivia & Board',
+  'slg-sim': 'Strategy & War',
+  'screw-puzzle': 'Screw Puzzle',
+  'parking-sort': 'Traffic & Sort',
+  'organizing-unpack': 'Cozy Organizing',
+  'stone-gacha': 'Blind Box & Appraisal',
+};
+
 const CURATED_MECHANIC_KEYWORDS = new Map<MechanicId, readonly string[]>(
   [...bundledMarketTrendsSnapshot.regions.global, ...bundledMarketTrendsSnapshot.opportunities]
     .map(entry => [entry.mechanicId, entry.seoKeywords] as const),
@@ -96,6 +113,16 @@ export function formatTrendPlatformLabel(platform: string): string {
     .filter(Boolean)
     .map(part => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
+}
+
+export function mapMarketRegionToTrendBoardRegion(region: MarketTrendRegion): TrendBoardRegionFilter {
+  switch (region) {
+    case 'global': return 'all';
+    case 'cn': return 'cn';
+    case 'us': return 'us-eu';
+    case 'jp-kr': return 'jp-kr';
+    case 'h5': return 'global-h5';
+  }
 }
 
 export function itemMatchesRegionFilter(item: ProductTrendBoardItem, region: TrendBoardRegionFilter): boolean {
@@ -193,7 +220,10 @@ function itemMatchesQuery(item: ProductTrendBoardItem, normalizedQuery: string):
   if (formatTrendPlatformLabel(item.primaryPlatform).toLowerCase().includes(normalizedQuery)) return true;
   if (item.platforms.some(p => p.toLowerCase().includes(normalizedQuery))) return true;
   if (item.regions.some(r => r.toLowerCase().includes(normalizedQuery))) return true;
-  const mechanicTitle = MECHANIC_DESCRIPTORS[resolveTrendBoardMechanicId(item)]?.title.toLowerCase() ?? '';
+  const mechanicId = resolveTrendBoardMechanicId(item);
+  const genreTitle = (TREND_BOARD_GENRE_LABELS[mechanicId] ?? '').toLowerCase();
+  if (genreTitle && genreTitle.includes(normalizedQuery)) return true;
+  const mechanicTitle = MECHANIC_DESCRIPTORS[mechanicId]?.title.toLowerCase() ?? '';
   if (mechanicTitle && mechanicTitle.includes(normalizedQuery)) return true;
   for (const values of Object.values(item.tags)) {
     if (values.some(tag => tag.toLowerCase().includes(normalizedQuery))) return true;
@@ -312,6 +342,10 @@ function canFetchRelativeEndpoint(endpointUrl: string, fetcher: typeof fetch): b
     return false;
   }
   return true;
+}
+
+export function canAutoFetchProductTrendBoard(): boolean {
+  return !trendBoardSeededForTest && typeof fetch === 'function' && canFetchRelativeEndpoint(TREND_BOARD_FEED_ENDPOINT, fetch);
 }
 
 export async function fetchProductTrendBoardCatalog(

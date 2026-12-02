@@ -132,6 +132,27 @@ describe('parseProductTrendBoardCatalog & URL/slug hardening', () => {
           regions: ['global-h5'],
         },
         {
+          canonicalId: 'brainiq–trickypuzzlegame',
+          title: 'Brain IQ – Tricky Puzzle Game',
+          tier: 'B',
+          ageRating: 'all',
+          trendScore7d: 38.4,
+          primaryPlatform: 'gamedistribution',
+          platforms: ['gamedistribution'],
+          regions: ['global-h5'],
+          iconUrl: 'https://releases.open-design.ai/open-game/feeds/covers/tb-brainiq-1234567890.jpg',
+        },
+        {
+          canonicalId: '羊了个羊',
+          title: 'Sheep Match',
+          tier: 'A',
+          ageRating: 'all',
+          trendScore7d: 62.0,
+          primaryPlatform: 'wechat',
+          platforms: ['wechat'],
+          regions: ['cn'],
+        },
+        {
           canonicalId: 'unsafe-icon-item',
           title: 'Local Icon Stripped',
           tier: 'B',
@@ -146,12 +167,33 @@ describe('parseProductTrendBoardCatalog & URL/slug hardening', () => {
     });
 
     expect(parsed).not.toBeNull();
-    expect(parsed!.items.map(item => item.canonicalId)).toEqual(['valid-top', 'unsafe-icon-item']);
+    expect(parsed!.items.map(item => item.canonicalId)).toEqual([
+      'valid-top',
+      'brainiq–trickypuzzlegame',
+      '羊了个羊',
+      'unsafe-icon-item',
+    ]);
     expect(parsed!.items[0].iconUrl).toBe('https://img.poki-cdn.com/sky.webp');
     expect(parsed!.items[0].trendScore7d).toBe(78.4);
     expect(parsed!.items[0].tags.theme).toEqual(['clean-slug']);
     expect(Object.prototype.hasOwnProperty.call(parsed!.items[0].tags, '__proto__')).toBe(false);
-    expect(parsed!.items[1].iconUrl).toBeNull();
+    expect(parsed!.items[3].iconUrl).toBeNull();
+
+    // Missing or malformed snapshotDate + generatedAt never falls back to 1970-01-01 or arbitrary text.
+    const invalidDateParsed = parseProductTrendBoardCatalog({
+      schemaVersion: 1,
+      generatedAt: 'not-a-date',
+      snapshotDate: 'bad-date',
+      surface: 'trend_board',
+      items: [],
+    });
+    expect(invalidDateParsed?.snapshotDate).toBe('');
+    const missingDateParsed = parseProductTrendBoardCatalog({
+      schemaVersion: 1,
+      surface: 'trend_board',
+      items: [],
+    });
+    expect(missingDateParsed?.snapshotDate).toBe('');
 
     const oversized = parseProductTrendBoardCatalog({
       schemaVersion: 1,

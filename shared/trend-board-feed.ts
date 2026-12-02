@@ -50,7 +50,7 @@ export interface ProductTrendBoardCatalog {
 export const MAX_TREND_BOARD_ITEMS = 500;
 const VALID_TIERS = new Set<string>(TREND_BOARD_TIERS);
 const VALID_AGE_RATINGS = new Set<string>(['all', '12+', '16+']);
-const SAFE_CANONICAL_ID_RE = /^[a-z0-9][a-z0-9._:-]{0,159}$/i;
+const SAFE_CANONICAL_ID_RE = /^[\p{L}\p{N}][\p{L}\p{N}._:\u2013\u2014-]{0,159}$/u;
 const SAFE_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const MAX_STRING_LENGTH = 240;
 const MAX_TAG_AXES = 8;
@@ -216,12 +216,15 @@ export function parseProductTrendBoardCatalog(payload: unknown): ProductTrendBoa
     });
   }
 
-  const generatedAt = typeof candidate.generatedAt === 'string' && candidate.generatedAt.trim()
-    ? candidate.generatedAt.trim().slice(0, 64)
-    : new Date(0).toISOString();
-  const snapshotDate = typeof candidate.snapshotDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(candidate.snapshotDate.trim())
-    ? candidate.snapshotDate.trim()
-    : generatedAt.slice(0, 10);
+  const rawGeneratedAt = typeof candidate.generatedAt === 'string' ? candidate.generatedAt.trim().slice(0, 64) : '';
+  const generatedAt = rawGeneratedAt || new Date(0).toISOString();
+  const rawSnapshotDate = typeof candidate.snapshotDate === 'string' ? candidate.snapshotDate.trim() : '';
+  const generatedDateFallback = rawGeneratedAt.slice(0, 10);
+  const snapshotDate = /^\d{4}-\d{2}-\d{2}$/.test(rawSnapshotDate) && rawSnapshotDate !== '1970-01-01'
+    ? rawSnapshotDate
+    : (/^\d{4}-\d{2}-\d{2}$/.test(generatedDateFallback) && generatedDateFallback !== '1970-01-01'
+      ? generatedDateFallback
+      : '');
   const totalPublished = typeof candidate.totalPublished === 'number' && Number.isFinite(candidate.totalPublished) && candidate.totalPublished >= items.length
     ? Math.trunc(candidate.totalPublished)
     : items.length;

@@ -1,5 +1,5 @@
 import { Button } from 'open-design-ui/button';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { isAllowedExternalCoverUrl } from '../../../../shared/external-playable-feed';
 import type { GameCard, GameGenre } from '../../../../shared/game-contract';
 import { Select, type SelectOption } from '../../components/ui/Select';
@@ -17,22 +17,16 @@ import {
 } from './externalPlayableGames';
 import { coverUrl, formatPlays, genreCovers, genreLabels, settingCovers } from './gameCatalog';
 import {
-  boardOrderForRegion,
   buildGameLeaderboards,
-  buildOpportunityBoard,
   leaderboardAuthor,
   type GameLeaderboard,
   type LeaderboardEntry,
-  type LeaderboardId,
-  type OpportunityEntry,
-  type OpportunityLeaderboard,
 } from './gameLeaderboardData';
 import {
   bundledMarketTrendsSnapshot,
   detectDefaultTrendRegion,
   MARKET_TREND_REGIONS,
   MECHANIC_DESCRIPTORS,
-  opportunityPromptForLocale,
   REGION_LABELS,
   type MarketTrendRegion,
   type MarketTrendsSnapshot,
@@ -41,7 +35,6 @@ import {
 import {
   reportLeaderboardChipClick,
   reportLeaderboardClick,
-  reportLeaderboardOpportunityClick,
   reportLeaderboardRegionChange,
   reportLeaderboardRemix,
   reportLeaderboardShown,
@@ -49,12 +42,14 @@ import {
   reportTrendBoardCreateClick,
 } from './gameTracking';
 import {
+  canAutoFetchProductTrendBoard,
+  itemMatchesRegionFilter,
+  mapMarketRegionToTrendBoardRegion,
   useLiveMarketTrendsSnapshot,
   useProductTrendBoardCatalog,
   type ProductTrendBoardCatalog,
 } from './gameTrendBoard';
 import { MarketTrendBoardSection } from './MarketTrendBoardSection';
-import guideHandUrl from './art/guide-hand.webp';
 import './gameLeaderboards.css';
 
 export interface OpportunitySelection {
@@ -66,23 +61,24 @@ export interface OpportunitySelection {
   seoKeywords: string[];
 }
 
-const boardCopy: Record<LeaderboardId, { title: string; icon: string }> = {
-  h5_playable: { title: 'Global H5 playable', icon: 'gamepad-line' },
-  market_trends: { title: 'Regional gameplay trends', icon: 'bar-chart-box-line' },
-  opportunities: { title: 'Blue-ocean opportunities', icon: 'flashlight-line' },
-  monetize: { title: 'WeChat Mini Game earners', icon: 'gamepad-line' },
-  new: { title: 'New games', icon: 'time-line' },
-  social: { title: 'Viral on social', icon: 'share-forward-line' },
-  origin_earn: { title: 'Original hits', icon: 'bar-chart-box-line' },
-  hot: { title: 'Trending', icon: 'fire-line' },
-  remix: { title: 'Most remixed', icon: 'file-copy-line' },
+export type LeaderboardViewId = 'trend_board' | 'h5_playable' | 'studio_templates';
+type StudioTemplateSortId = 'market_trends' | 'social' | 'monetize' | 'new';
+
+const STUDIO_TEMPLATE_SORT_META: Record<StudioTemplateSortId, { label: string }> = {
+  market_trends: { label: 'Regional gameplay trends' },
+  social: { label: 'Viral on social' },
+  monetize: { label: 'WeChat Mini Game earners' },
+  new: { label: 'New games' },
 };
 
+const STUDIO_TEMPLATE_SORT_ORDER_DEFAULT: StudioTemplateSortId[] = ['market_trends', 'social', 'new', 'monetize'];
+const STUDIO_TEMPLATE_SORT_ORDER_CN: StudioTemplateSortId[] = ['market_trends', 'monetize', 'social', 'new'];
+
 /**
- * The Leaderboards tab of Discover templates:
- * 1. Board jump chips paired with a regional trend selector.
- * 2. Side-by-side ranked columns where every item is either a verified playable single game
- *    (embedded external H5 or OpenGame original template) or a blue-ocean original game brief.
+ * Streamlined Leaderboards tab with 3 clear, non-overlapping views:
+ * 1. Live global trend board (303 multi-platform games from R2 with tier/region/search/pagination + Create original)
+ * 2. Playable H5 (verified embedded external H5 games ready to play instantly)
+ * 3. Studio templates (OpenGame's own playable & remixable templates with compact sort/region switching)
  */
 export function GameLeaderboards({
   games,
@@ -95,6 +91,7 @@ export function GameLeaderboards({
   trendsSnapshot,
   trendBoardCatalog,
   defaultRegion,
+  defaultView,
 }: {
   games: GameCard[];
   externalGames?: GameCard[];
@@ -106,6 +103,7 @@ export function GameLeaderboards({
   trendsSnapshot?: MarketTrendsSnapshot;
   trendBoardCatalog?: ProductTrendBoardCatalog;
   defaultRegion?: MarketTrendRegion;
+  defaultView?: LeaderboardViewId;
 }) {
   const { t, locale } = useI18n();
   const activeTrendsSnapshot = useLiveMarketTrendsSnapshot(
@@ -116,12 +114,32 @@ export function GameLeaderboards({
   const resolvedTrendBoard = trendBoardCatalog
     ? { catalog: trendBoardCatalog, status: 'ready' as const }
     : liveTrendBoard;
+
   const [manualRegion, setManualRegion] = useState<MarketTrendRegion | null>(null);
   const detectedRegion = useMemo(
     () => defaultRegion ?? detectDefaultTrendRegion(locale),
     [defaultRegion, locale],
   );
-  const region = manualRegion ?? detectedRegion;
+  const hasTrendBoardItems = resolvedTrendBoard.catalog.items.length > 0;
+  // Avoid auto-landing on an empty trend board if the detected locale region currently has 0 items.
+  const effectiveDefaultRegion = useMemo<MarketTrendRegion>(() => {
+    if (defaultRegion || !hasTrendBoardItems || detectedRegion === 'global') return detectedRegion;
+    const mapped = mapMarketRegionToTrendBoardRegion(detectedRegion);
+    const hasMatch = resolvedTrendBoard.catalog.items.some(item => itemMatchesRegionFilter(item, mapped));
+    return hasMatch ? detectedRegion : 'global';
+  }, [defaultRegion, detectedRegion, hasTrendBoardItems, resolvedTrendBoard.catalog.items]);
+  const region = manualRegion ?? effectiveDefaultRegion;
+  const trendBoardRegion = mapMarketRegionToTrendBoardRegion(region);
+  const trendBoardRegionCount = useMemo(
+    () => (trendBoardRegion === 'all'
+      ? resolvedTrendBoard.catalog.items.length
+      : resolvedTrendBoard.catalog.items.filter(item => itemMatchesRegionFilter(item, trendBoardRegion)).length),
+    [resolvedTrendBoard.catalog.items, trendBoardRegion],
+  );
+
+  const [manualView, setManualView] = useState<LeaderboardViewId | null>(defaultView ?? null);
+  const [templateSort, setTemplateSort] = useState<StudioTemplateSortId>('market_trends');
+
   const remixPendingRef = useRef(false);
   const remixCooldownTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -140,32 +158,57 @@ export function GameLeaderboards({
     () => buildGameLeaderboards(games, { region, snapshot: activeTrendsSnapshot, externalGames }),
     [activeTrendsSnapshot, externalGames, games, region],
   );
-  const rawOpportunityBoard = useMemo(
-    () => buildOpportunityBoard(region, activeTrendsSnapshot),
-    [activeTrendsSnapshot, region],
-  );
-  const fallbackTemplateFor = useMemo(() => {
-    const byId = new Map(games.map(game => [game.id, game]));
-    return (entry: OpportunityEntry) => entry.recommendedTemplateIds.map(id => byId.get(id)).find((game): game is GameCard => Boolean(game)) ?? null;
-  }, [games]);
-  const opportunityBoard = useMemo<OpportunityLeaderboard>(() => {
-    if (onCreateFromTrend) return rawOpportunityBoard;
-    const actionable = rawOpportunityBoard.entries
-      .filter(entry => Boolean(fallbackTemplateFor(entry)))
-      .map((entry, index) => ({ ...entry, rank: index + 1 }));
-    return { ...rawOpportunityBoard, entries: actionable };
-  }, [fallbackTemplateFor, onCreateFromTrend, rawOpportunityBoard]);
 
-  const visibleBoards = useMemo(() => {
-    const byId = new Map<LeaderboardId, GameLeaderboard | OpportunityLeaderboard>();
-    for (const board of gameBoards) {
-      if (board.entries.length > 0) byId.set(board.id, board);
+  const boardsById = useMemo(
+    () => new Map<GameLeaderboard['id'], GameLeaderboard>(gameBoards.map(board => [board.id, board])),
+    [gameBoards],
+  );
+
+  const h5Board = boardsById.get('h5_playable') ?? null;
+  const availableTemplateSorts = useMemo(() => {
+    const order = region === 'cn' ? STUDIO_TEMPLATE_SORT_ORDER_CN : STUDIO_TEMPLATE_SORT_ORDER_DEFAULT;
+    return order.filter(id => (boardsById.get(id)?.entries.length ?? 0) > 0);
+  }, [boardsById, region]);
+
+  const activeTemplateSort: StudioTemplateSortId = availableTemplateSorts.includes(templateSort)
+    ? templateSort
+    : (availableTemplateSorts[0] ?? 'market_trends');
+  const activeTemplateBoard = boardsById.get(activeTemplateSort) ?? null;
+
+  const trendBoardPendingFetch = !trendBoardCatalog
+    && resolvedTrendBoard.status === 'idle'
+    && canAutoFetchProductTrendBoard();
+  const effectiveTrendBoardStatus = trendBoardPendingFetch ? 'loading' : resolvedTrendBoard.status;
+
+  const hasTrendBoard = resolvedTrendBoard.catalog.items.length > 0 || effectiveTrendBoardStatus === 'loading';
+  const hasH5 = Boolean(h5Board && h5Board.entries.length > 0);
+  const hasStudioTemplates = Boolean(activeTemplateBoard && activeTemplateBoard.entries.length > 0);
+
+  const availableViews = useMemo<LeaderboardViewId[]>(() => {
+    const views: LeaderboardViewId[] = [];
+    if (hasTrendBoard) views.push('trend_board');
+    if (hasH5) views.push('h5_playable');
+    if (hasStudioTemplates) views.push('studio_templates');
+    return views;
+  }, [hasH5, hasStudioTemplates, hasTrendBoard]);
+
+  // If the trend board fetch settles unavailable/empty and the user lands on a fallback tab,
+  // lock that view so a background retry does not yank the UI away while reading.
+  useEffect(() => {
+    if (manualView !== null) return;
+    if (hasTrendBoard) return;
+    if (effectiveTrendBoardStatus !== 'error' && effectiveTrendBoardStatus !== 'ready') return;
+    const fallback = availableViews[0];
+    if (fallback && fallback !== 'trend_board') {
+      setManualView(fallback);
     }
-    if (opportunityBoard.entries.length > 0) byId.set('opportunities', opportunityBoard);
-    return boardOrderForRegion(region)
-      .map(id => byId.get(id))
-      .filter((board): board is GameLeaderboard | OpportunityLeaderboard => Boolean(board));
-  }, [gameBoards, opportunityBoard, region]);
+  }, [availableViews, effectiveTrendBoardStatus, hasTrendBoard, manualView]);
+
+  const activeView: LeaderboardViewId = (manualView && availableViews.includes(manualView))
+    ? manualView
+    : (availableViews[0] ?? 'studio_templates');
+
+  const tabRefs = useRef<Partial<Record<LeaderboardViewId, HTMLButtonElement | null>>>({});
 
   const regionOptions = useMemo<SelectOption[]>(() => MARKET_TREND_REGIONS.map(id => ({
     value: id,
@@ -175,83 +218,8 @@ export function GameLeaderboards({
 
   const hasRegionSamples = (activeTrendsSnapshot.regionSamples?.[region] ?? 0) > 0;
 
-  const boardsRef = useRef<HTMLElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
-  const [current, setCurrent] = useState<LeaderboardId | null>(null);
-  const [guidedTarget, setGuidedTarget] = useState<{ boardId: LeaderboardId; itemKey: string } | null>(null);
-  const guideTriggeredRef = useRef(false);
-  const guideTimerRef = useRef<number | null>(null);
-  const dismissGuide = () => {
-    setGuidedTarget(null);
-    if (guideTimerRef.current !== null && typeof window !== 'undefined') {
-      window.clearTimeout(guideTimerRef.current);
-      guideTimerRef.current = null;
-    }
-  };
   // The tab mounts this component, so mounting is one tab view.
   useEffect(() => { reportLeaderboardTabShown(); }, []);
-
-  // Once the user scrolls the leaderboards into view, randomly spotlight one top-3 CTA button
-  // inside a currently visible column with a brief pointing-hand nudge animation.
-  useEffect(() => {
-    const node = boardsRef.current;
-    if (!node || !visibleBoards.length || guideTriggeredRef.current) return;
-    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      return;
-    }
-    if (typeof IntersectionObserver !== 'function') return;
-
-    const triggerRandomGuide = () => {
-      if (guideTriggeredRef.current) return;
-      const containerWidth = scroller.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 0);
-      const isNarrow = containerWidth > 0 && containerWidth < 720;
-      const activeBoardId = current && visibleBoards.some(b => b.id === current) ? current : visibleBoards[0].id;
-      const candidateBoards = isNarrow
-        ? visibleBoards.filter(b => b.id === activeBoardId)
-        : visibleBoards.slice(0, 3);
-      const pools = candidateBoards
-        .map(board => {
-          const topKeys: string[] = board.id === 'opportunities'
-            ? (board as OpportunityLeaderboard).entries.slice(0, 3).map(e => e.mechanicId)
-            : (board as GameLeaderboard).entries
-                .slice(0, 3)
-                .filter(e => isExternalEmbedRemixBlocked(e.game.id) || (Boolean(onRemix) && !e.game.multiplayer))
-                .map(e => e.game.id);
-          return { boardId: board.id, topKeys };
-        })
-        .filter(pool => pool.topKeys.length > 0);
-      if (!pools.length) return;
-      guideTriggeredRef.current = true;
-      const chosenBoard = pools[Math.floor(Math.random() * pools.length)];
-      const chosenKey = chosenBoard.topKeys[Math.floor(Math.random() * chosenBoard.topKeys.length)];
-      setGuidedTarget({ boardId: chosenBoard.boardId, itemKey: chosenKey });
-      if (typeof window !== 'undefined') {
-        guideTimerRef.current = window.setTimeout(() => {
-          setGuidedTarget(null);
-          guideTimerRef.current = null;
-        }, 4800);
-      }
-    };
-
-    const observer = new IntersectionObserver(entries => {
-      const hit = entries.some(entry => entry.isIntersecting && (entry.intersectionRatio === 0 || entry.intersectionRatio >= 0.2));
-      if (hit) {
-        triggerRandomGuide();
-        observer.disconnect();
-      }
-    }, { threshold: [0.2] });
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-    };
-  }, [current, onRemix, visibleBoards]);
-
-  useEffect(() => () => {
-    if (guideTimerRef.current !== null && typeof window !== 'undefined') {
-      window.clearTimeout(guideTimerRef.current);
-    }
-  }, []);
 
   // Warm DNS + TLS connections to external H5 hosts before the user clicks a row.
   useEffect(() => {
@@ -260,189 +228,292 @@ export function GameLeaderboards({
     }
   }, [externalGames]);
 
-  // Chips jump to a board; on narrow screens only one board is visible at a time.
-  const jump = (id: LeaderboardId) => {
-    setCurrent(id);
-    const node = scroller.current?.querySelector<HTMLElement>(`[data-board="${id}"]`);
-    if (node && scroller.current) scroller.current.scrollTo({ left: node.offsetLeft - scroller.current.offsetLeft, behavior: 'smooth' });
-  };
+  if (!hasTrendBoard && !hasH5 && !hasStudioTemplates) return null;
 
-  const handleSelectOpportunity = (entry: OpportunityEntry) => {
-    const descriptor = MECHANIC_DESCRIPTORS[entry.mechanicId];
-    if (!descriptor) return;
-    const title = t(descriptor.title);
-    if (onCreateFromTrend) {
-      reportLeaderboardOpportunityClick(entry.mechanicId, entry.rank);
-      onCreateFromTrend({
-        mechanicId: entry.mechanicId,
-        title,
-        gameGenre: entry.gameGenre,
-        orientation: entry.orientation,
-        prompt: opportunityPromptForLocale(entry.mechanicId, locale, entry.seoKeywords),
-        seoKeywords: entry.seoKeywords,
-      });
-      return;
+  const handleRemix = onRemix
+    ? (board: GameLeaderboard, entry: LeaderboardEntry) => {
+        if (isExternalEmbedRemixBlocked(entry.game.id)) return;
+        if (remixingGameId || remixPendingRef.current) return;
+        remixPendingRef.current = true;
+        reportLeaderboardRemix(board, entry.rank, entry.game);
+        onRemix(entry.game);
+        if (typeof window !== 'undefined') {
+          if (remixCooldownTimerRef.current !== null) window.clearTimeout(remixCooldownTimerRef.current);
+          remixCooldownTimerRef.current = window.setTimeout(() => {
+            remixCooldownTimerRef.current = null;
+            remixPendingRef.current = false;
+          }, 700);
+        } else {
+          remixPendingRef.current = false;
+        }
+      }
+    : undefined;
+
+  const primaryTabs: Array<{
+    id: LeaderboardViewId;
+    label: string;
+    icon: string;
+    count: number | null;
+    visible: boolean;
+  }> = [
+    {
+      id: 'trend_board',
+      label: t('Live global trend board'),
+      icon: 'fire-line',
+      count: resolvedTrendBoard.catalog.items.length > 0 ? trendBoardRegionCount : null,
+      visible: hasTrendBoard || activeView === 'trend_board',
+    },
+    {
+      id: 'h5_playable',
+      label: t('Playable H5'),
+      icon: 'gamepad-line',
+      count: h5Board?.entries.length ?? null,
+      visible: hasH5,
+    },
+    {
+      id: 'studio_templates',
+      label: t('Studio templates'),
+      icon: 'sparkling-line',
+      count: activeTemplateBoard?.entries.length ?? null,
+      visible: hasStudioTemplates,
+    },
+  ];
+
+  const handleSelectTab = (tabId: LeaderboardViewId) => {
+    setManualView(tabId);
+    if (tabId === 'trend_board') {
+      reportLeaderboardChipClick({ id: 'trend_board', data: 'live' });
+    } else if (tabId === 'h5_playable' && h5Board) {
+      reportLeaderboardChipClick(h5Board);
+    } else if (tabId === 'studio_templates' && activeTemplateBoard) {
+      reportLeaderboardChipClick(activeTemplateBoard);
     }
-    const fallbackTemplate = fallbackTemplateFor(entry);
-    if (!fallbackTemplate) return;
-    reportLeaderboardClick(opportunityBoard, entry.rank, fallbackTemplate);
-    onOpen(fallbackTemplate);
   };
 
-  if (!visibleBoards.length) return null;
-  const active = current && visibleBoards.some(board => board.id === current) ? current : visibleBoards[0].id;
+  const visibleTabs = primaryTabs.filter(tab => tab.visible);
 
-  return <section ref={boardsRef} className="om-game-boards" aria-label={t('Leaderboards')}>
-    <div className="om-game-boards-toolbar">
-      <div className="om-game-boards-chips" role="group" aria-label={t('Leaderboards')}>
-        {visibleBoards.map(board => (
-          <Button
-            key={board.id}
-            variant="plain"
-            type="button"
-            className="om-game-boards-chip"
-            aria-pressed={active === board.id}
-            onClick={() => {
-              dismissGuide();
-              reportLeaderboardChipClick(board);
-              jump(board.id);
-            }}
-          >
-            {t(boardCopy[board.id].title)}
-          </Button>
-        ))}
-      </div>
-      <div className="om-game-boards-region">
-        <Select
-          label={t('Trend region')}
-          value={region}
-          options={regionOptions}
-          className="om-game-region-select"
-          onCommit={(next) => {
-            dismissGuide();
-            const nextRegion = next as MarketTrendRegion;
-            setManualRegion(nextRegion);
-            reportLeaderboardRegionChange(nextRegion);
-          }}
-        />
-      </div>
-    </div>
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    if (visibleTabs.length < 2) return;
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % visibleTabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + visibleTabs.length) % visibleTabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = visibleTabs.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = visibleTabs[nextIndex];
+    if (!nextTab) return;
+    handleSelectTab(nextTab.id);
+    tabRefs.current[nextTab.id]?.focus();
+  };
 
-    <div ref={scroller} className="om-game-boards-scroll">
-      {visibleBoards.map((board, columnIndex) => (
-        board.id === 'opportunities'
-          ? <OpportunityColumn
-              key={board.id}
-              board={board as OpportunityLeaderboard}
-              columnIndex={columnIndex}
-              createsOriginal={Boolean(onCreateFromTrend)}
-              guidedItemKey={guidedTarget?.boardId === board.id ? guidedTarget.itemKey : null}
-              onCreate={entry => {
-                dismissGuide();
-                handleSelectOpportunity(entry);
-              }}
-            />
-          : <LeaderboardColumn
-              key={board.id}
-              board={board as GameLeaderboard}
-              columnIndex={columnIndex}
-              getTitle={getTitle}
-              remixingGameId={remixingGameId}
-              guidedItemKey={guidedTarget?.boardId === board.id ? guidedTarget.itemKey : null}
-              onOpen={(entry) => {
-                dismissGuide();
-                reportLeaderboardClick(board, entry.rank, entry.game);
-                onOpen(entry.game);
-              }}
-              onRemix={onRemix
-                ? (entry) => {
-                    dismissGuide();
-                    if (isExternalEmbedRemixBlocked(entry.game.id)) return;
-                    if (remixingGameId || remixPendingRef.current) return;
-                    remixPendingRef.current = true;
-                    reportLeaderboardRemix(board, entry.rank, entry.game);
-                    onRemix(entry.game);
-                    if (typeof window !== 'undefined') {
-                      if (remixCooldownTimerRef.current !== null) window.clearTimeout(remixCooldownTimerRef.current);
-                      remixCooldownTimerRef.current = window.setTimeout(() => {
-                        remixCooldownTimerRef.current = null;
-                        remixPendingRef.current = false;
-                      }, 700);
-                    } else {
-                      remixPendingRef.current = false;
-                    }
-                  }
-                : undefined}
-            />
-      ))}
-    </div>
-    {hasRegionSamples && (
-      <p className="om-game-boards-footnote">{t('Based on public chart samples')}</p>
-    )}
-    <MarketTrendBoardSection
-      catalog={resolvedTrendBoard.catalog}
-      status={resolvedTrendBoard.status}
-      onCreate={onCreateFromTrend
-        ? (opportunity, rank) => {
-            dismissGuide();
-            reportTrendBoardCreateClick(opportunity.mechanicId, rank);
-            onCreateFromTrend(opportunity);
-          }
-        : undefined}
-    />
-  </section>;
-}
-
-function PointingHandCue() {
   return (
-    <span className="om-game-board-guide-hand" aria-hidden="true">
-      <img src={guideHandUrl} alt="" width={31} height={40} decoding="async" />
-    </span>
+    <section className="om-game-boards" aria-label={t('Leaderboards')}>
+      <div className="om-game-boards-toolbar">
+        <div className="om-game-boards-tabs" role="tablist" aria-label={t('Leaderboards')}>
+          {visibleTabs.map((tab, index) => (
+            <Button
+              key={tab.id}
+              ref={node => { tabRefs.current[tab.id] = node; }}
+              id={`om-game-boards-tab-${tab.id}`}
+              variant="plain"
+              type="button"
+              role="tab"
+              tabIndex={activeView === tab.id ? 0 : -1}
+              aria-selected={activeView === tab.id}
+              aria-controls={`om-game-boards-panel-${tab.id}`}
+              className="om-game-boards-tab"
+              data-view-tab={tab.id}
+              onClick={() => handleSelectTab(tab.id)}
+              onKeyDown={event => handleTabKeyDown(event, index)}
+            >
+              <RemixIcon name={tab.icon} size={14} />
+              <span>{tab.label}</span>
+              {tab.count !== null && (
+                <span className="om-game-boards-tab-count">{formatPlays(tab.count, locale)}</span>
+              )}
+            </Button>
+          ))}
+        </div>
+        <div className="om-game-boards-region">
+          <Select
+            label={t('Trend region')}
+            value={region}
+            options={regionOptions}
+            className="om-game-region-select"
+            onCommit={next => {
+              const nextRegion = next as MarketTrendRegion;
+              setManualRegion(nextRegion);
+              reportLeaderboardRegionChange(nextRegion);
+            }}
+          />
+        </div>
+      </div>
+
+      {activeView === 'trend_board' && (
+        <div
+          id="om-game-boards-panel-trend_board"
+          role="tabpanel"
+          aria-labelledby="om-game-boards-tab-trend_board"
+        >
+          <MarketTrendBoardSection
+            catalog={resolvedTrendBoard.catalog}
+            status={effectiveTrendBoardStatus}
+            showEmptyFallback
+            region={trendBoardRegion}
+            onResetRegion={() => {
+              setManualRegion('global');
+              reportLeaderboardRegionChange('global');
+            }}
+            onCreate={onCreateFromTrend
+              ? (opportunity, rank) => {
+                  reportTrendBoardCreateClick(opportunity.mechanicId, rank);
+                  onCreateFromTrend(opportunity);
+                }
+              : undefined}
+          />
+        </div>
+      )}
+
+      {activeView === 'h5_playable' && h5Board && (
+        <div
+          id="om-game-boards-panel-h5_playable"
+          role="tabpanel"
+          aria-labelledby="om-game-boards-tab-h5_playable"
+        >
+          <GameBoardPanel
+            board={h5Board}
+            title={t('Playable H5')}
+            subtitle={t('Curated H5 games ready to play instantly in-frame')}
+            icon="gamepad-line"
+            getTitle={getTitle}
+            remixingGameId={remixingGameId}
+            onOpen={entry => {
+              reportLeaderboardClick(h5Board, entry.rank, entry.game);
+              onOpen(entry.game);
+            }}
+          />
+        </div>
+      )}
+
+      {activeView === 'studio_templates' && activeTemplateBoard && (
+        <div
+          id="om-game-boards-panel-studio_templates"
+          role="tabpanel"
+          aria-labelledby="om-game-boards-tab-studio_templates"
+        >
+          <GameBoardPanel
+            board={activeTemplateBoard}
+            title={t('Studio templates')}
+            subtitle={t('Original OpenGame templates — click to play or remix in one click')}
+            icon="sparkling-line"
+            getTitle={getTitle}
+            remixingGameId={remixingGameId}
+            controls={
+              <div className="om-game-board-controls">
+                <div className="om-game-board-subtabs" role="group" aria-label={t('Sort studio templates')}>
+                  {availableTemplateSorts.map(sortId => (
+                    <Button
+                      key={sortId}
+                      variant="plain"
+                      type="button"
+                      className="om-game-boards-chip"
+                      data-template-sort={sortId}
+                      aria-pressed={activeTemplateSort === sortId}
+                      onClick={() => {
+                        setTemplateSort(sortId);
+                        const nextBoard = boardsById.get(sortId);
+                        if (nextBoard) reportLeaderboardChipClick(nextBoard);
+                      }}
+                    >
+                      {t(STUDIO_TEMPLATE_SORT_META[sortId].label)}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            }
+            footnote={activeTemplateSort === 'market_trends' && hasRegionSamples
+              ? t('Based on public chart samples')
+              : undefined}
+            onOpen={entry => {
+              reportLeaderboardClick(activeTemplateBoard, entry.rank, entry.game);
+              onOpen(entry.game);
+            }}
+            onRemix={handleRemix ? entry => handleRemix(activeTemplateBoard, entry) : undefined}
+          />
+        </div>
+      )}
+    </section>
   );
 }
 
-function LeaderboardColumn({
+function GameBoardPanel({
   board,
-  columnIndex,
+  title,
+  subtitle,
+  icon,
   getTitle,
   remixingGameId,
-  guidedItemKey,
+  controls,
+  footnote,
   onOpen,
   onRemix,
 }: {
   board: GameLeaderboard;
-  columnIndex: number;
+  title: string;
+  subtitle: string;
+  icon: string;
   getTitle: (game: GameCard) => string;
   remixingGameId: string | null;
-  guidedItemKey: string | null;
+  controls?: React.ReactNode;
+  footnote?: string;
   onOpen: (entry: LeaderboardEntry) => void;
   onRemix?: (entry: LeaderboardEntry) => void;
 }) {
-  const { t } = useI18n();
-  const copy = boardCopy[board.id];
+  const { locale } = useI18n();
   const ref = useRef<HTMLElement>(null);
-  // Exposure uses the shared rule: the board header at least half visible, in a visible tab and not under a modal, for
-  // one unbroken second; once per board per visit. A whole board is taller than short windows, so its header stands in.
-  useCardImpressions(ref, board.id, true, board.data, () => { reportLeaderboardShown(board); return true; }, 'data-leaderboard-id');
-  return <section className="om-game-board" data-board={board.id} data-data={board.data} aria-label={t(copy.title)}>
-    <header ref={ref} className="om-game-board-header" data-leaderboard-id={board.id}>
-      <h3><RemixIcon name="sparkling-line" size={14} />{t(copy.title)}<RemixIcon name="sparkling-line" size={14} /></h3>
-    </header>
-    <ol className="om-game-board-list">
-      {board.entries.map(entry => <li key={entry.game.id}>
-        <LeaderboardRow
-          entry={entry}
-          columnIndex={columnIndex}
-          title={getTitle(entry.game)}
-          remixing={remixingGameId === entry.game.id}
-          remixBusy={Boolean(remixingGameId)}
-          guided={guidedItemKey === entry.game.id}
-          onOpen={() => onOpen(entry)}
-          onRemix={onRemix ? () => onRemix(entry) : undefined}
-        />
-      </li>)}
-    </ol>
-  </section>;
+  useCardImpressions(
+    ref,
+    board.id,
+    true,
+    board.data,
+    () => {
+      reportLeaderboardShown(board);
+      return true;
+    },
+    'data-leaderboard-id',
+  );
+
+  return (
+    <section className="om-game-board" data-board={board.id} data-data={board.data} aria-label={title}>
+      <header ref={ref} className="om-game-board-header" data-leaderboard-id={board.id}>
+        <div className="om-game-board-title-group">
+          <h3>
+            <RemixIcon name={icon} size={16} />
+            <span>{title}</span>
+            <span className="om-game-board-count">{formatPlays(board.entries.length, locale)}</span>
+          </h3>
+          <p className="om-game-board-subtitle">{subtitle}</p>
+        </div>
+      </header>
+      {controls}
+      <ol className="om-game-board-list">
+        {board.entries.map(entry => (
+          <li key={entry.game.id} value={entry.rank}>
+            <LeaderboardRow
+              entry={entry}
+              title={getTitle(entry.game)}
+              remixing={remixingGameId === entry.game.id}
+              remixBusy={Boolean(remixingGameId)}
+              onOpen={() => onOpen(entry)}
+              onRemix={onRemix ? () => onRemix(entry) : undefined}
+            />
+          </li>
+        ))}
+      </ol>
+      {footnote && <p className="om-game-boards-footnote">{footnote}</p>}
+    </section>
+  );
 }
 
 const distinctFallbackCoverPool: string[] = Array.from(
@@ -462,20 +533,16 @@ function fallbackCoverForGame(game: GameCard): string | null {
 
 function LeaderboardRow({
   entry,
-  columnIndex,
   title,
   remixing,
   remixBusy,
-  guided,
   onOpen,
   onRemix,
 }: {
   entry: LeaderboardEntry;
-  columnIndex: number;
   title: string;
   remixing: boolean;
   remixBusy: boolean;
-  guided: boolean;
   onOpen: () => void;
   onRemix?: () => void;
 }) {
@@ -511,8 +578,8 @@ function LeaderboardRow({
   const cover = coverCandidates.find(candidate => !failedCovers.includes(candidate)) ?? fallbackCover ?? null;
   const isRemoteCover = Boolean(cover && directRemoteCover && cover === directRemoteCover);
   const isProxyCover = Boolean(cover && proxyCover && cover === proxyCover);
-  const eagerThumb = columnIndex < 3 && entry.rank <= 5;
-  const highPriorityThumb = columnIndex < 2 && entry.rank <= 3;
+  const eagerThumb = entry.rank <= 6;
+  const highPriorityThumb = entry.rank <= 4;
   const metric = formatMetric(entry.metric, locale, t, entry.trendMeta);
   const remixBlocked = isExternalEmbedRemixBlocked(entry.game.id);
   const subtitle = entry.trendMeta
@@ -524,180 +591,95 @@ function LeaderboardRow({
     if (entry.game.external?.embeddable) warmExternalGameOrigins(entry.game.external.url);
   };
 
-  return <div
-    className="om-game-board-row"
-    data-top={entry.rank <= 3 || undefined}
-    data-guided-row={guided || undefined}
-    data-provider={externalMeta?.provider}
-    onPointerEnter={warmExternalOrigin}
-  >
-    <Button
-      variant="plain"
-      type="button"
-      className="om-game-board-main"
-      aria-label={`${t('Rank {rank}', { rank: entry.rank })} · ${t('Play {title}', { title })} · ${metric}`}
-      onFocus={warmExternalOrigin}
-      onClick={onOpen}
+  return (
+    <div
+      className="om-game-board-row"
+      data-top={entry.rank <= 3 || undefined}
+      data-provider={externalMeta?.provider}
+      onPointerEnter={warmExternalOrigin}
     >
-      <span className="om-game-board-rank" aria-hidden="true">{entry.rank}</span>
-      <span className="om-game-board-thumb" aria-hidden="true">
-        {cover && (
-          <img
-            src={cover}
-            alt=""
-            width={56}
-            height={56}
-            loading={eagerThumb ? 'eager' : 'lazy'}
-            fetchPriority={highPriorityThumb ? 'high' : undefined}
-            decoding="async"
-            referrerPolicy={isRemoteCover ? 'no-referrer' : undefined}
-            onLoad={() => {
-              if (isRemoteCover) reportExternalCoverOriginSuccess(directRemoteCover, 'direct');
-              else if (isProxyCover) reportExternalCoverOriginSuccess(directRemoteCover, 'proxy');
-            }}
-            onError={() => {
-              if (isRemoteCover) reportExternalCoverOriginFailure(directRemoteCover, 'direct');
-              else if (isProxyCover) reportExternalCoverOriginFailure(directRemoteCover, 'proxy');
-              if (cover) {
-                setCoverFailures(prev => {
-                  const base = prev.key === coverKey ? prev.failed : [];
-                  return base.includes(cover) ? prev : { key: coverKey, failed: [...base, cover] };
-                });
-              }
-            }}
-          />
-        )}
-        <span className="om-game-board-thumb-badge" data-kind="game">
-          <RemixIcon name="gamepad-line" size={11} />
+      <Button
+        variant="plain"
+        type="button"
+        className="om-game-board-main"
+        aria-label={`${t('Rank {rank}', { rank: entry.rank })} · ${t('Play {title}', { title })} · ${metric}`}
+        onFocus={warmExternalOrigin}
+        onClick={onOpen}
+      >
+        <span className="om-game-board-rank" aria-hidden="true">{entry.rank}</span>
+        <span className="om-game-board-thumb" aria-hidden="true">
+          {cover && (
+            <img
+              src={cover}
+              alt=""
+              width={52}
+              height={52}
+              loading={eagerThumb ? 'eager' : 'lazy'}
+              fetchPriority={highPriorityThumb ? 'high' : undefined}
+              decoding="async"
+              referrerPolicy={isRemoteCover ? 'no-referrer' : undefined}
+              onLoad={() => {
+                if (isRemoteCover) reportExternalCoverOriginSuccess(directRemoteCover, 'direct');
+                else if (isProxyCover) reportExternalCoverOriginSuccess(directRemoteCover, 'proxy');
+              }}
+              onError={() => {
+                if (isRemoteCover) reportExternalCoverOriginFailure(directRemoteCover, 'direct');
+                else if (isProxyCover) reportExternalCoverOriginFailure(directRemoteCover, 'proxy');
+                if (cover) {
+                  setCoverFailures(prev => {
+                    const base = prev.key === coverKey ? prev.failed : [];
+                    return base.includes(cover) ? prev : { key: coverKey, failed: [...base, cover] };
+                  });
+                }
+              }}
+            />
+          )}
+          <span className="om-game-board-thumb-badge" data-kind="game">
+            <RemixIcon name="gamepad-line" size={11} />
+          </span>
         </span>
-      </span>
-      <span className="om-game-board-name">
-        <strong>{title}</strong>
-        <span className="om-game-board-metric" aria-hidden="true">{metric}</span>
-        <span className="om-game-board-author" aria-hidden="true">{subtitle}</span>
-      </span>
-    </Button>
-    {remixBlocked ? (
-      <span className="om-game-board-action-wrap">
-        <Button
-          variant="plain"
-          type="button"
-          className="om-game-board-action"
-          data-action="play"
-          data-guided={guided || undefined}
-          title={t('Play {title}', { title })}
-          aria-label={t('Play {title}', { title })}
-          onClick={onOpen}
-        >
-          <RemixIcon name="play-fill" size={12} />
-          <span>{t('Play now')}</span>
-        </Button>
-        {guided && <PointingHandCue />}
-      </span>
-    ) : onRemix && !entry.game.multiplayer && (
-      <span className="om-game-board-action-wrap">
-        <Button
-          variant="plain"
-          type="button"
-          className="om-game-board-action"
-          data-action="remix"
-          data-composer-source
-          data-busy={remixing || undefined}
-          data-guided={guided || undefined}
-          disabled={remixBusy}
-          title={`${t('Remix')}: ${title}`}
-          aria-label={`${t('Remix')}: ${title}`}
-          onClick={onRemix}
-        >
-          <RemixIcon name={remixing ? 'loader-4-line' : 'sparkling-line'} size={12} />
-          <span>{t('Remix')}</span>
-        </Button>
-        {guided && <PointingHandCue />}
-      </span>
-    )}
-  </div>;
-}
-
-function OpportunityColumn({
-  board,
-  columnIndex,
-  createsOriginal,
-  guidedItemKey,
-  onCreate,
-}: {
-  board: OpportunityLeaderboard;
-  columnIndex: number;
-  createsOriginal: boolean;
-  guidedItemKey: string | null;
-  onCreate: (entry: OpportunityEntry) => void;
-}) {
-  const { t } = useI18n();
-  const copy = boardCopy.opportunities;
-  const ref = useRef<HTMLElement>(null);
-  useCardImpressions(ref, board.id, true, board.data, () => { reportLeaderboardShown(board); return true; }, 'data-leaderboard-id');
-
-  return <section className="om-game-board" data-board={board.id} data-data={board.data} aria-label={t(copy.title)}>
-    <header ref={ref} className="om-game-board-header" data-leaderboard-id={board.id}>
-      <h3><RemixIcon name="flashlight-line" size={14} />{t(copy.title)}<RemixIcon name="flashlight-line" size={14} /></h3>
-    </header>
-    <ol className="om-game-board-list">
-      {board.entries.map(entry => {
-        const descriptor = MECHANIC_DESCRIPTORS[entry.mechanicId];
-        if (!descriptor) return null;
-        const title = t(descriptor.title);
-        const cover = descriptor.coverKind.kind === 'genre'
-          ? genreCovers[descriptor.coverKind.key]
-          : settingCovers[descriptor.coverKind.key];
-        const gapText = t('{hits} market hits · {count} templates', {
-          hits: entry.marketHits,
-          count: entry.templateCount,
-        });
-        const keywords = entry.seoKeywords.slice(0, 2).join(' · ');
-        const ctaLabel = createsOriginal ? t('Create original') : t('Play now');
-        const eagerThumb = columnIndex < 3 && entry.rank <= 5;
-        return <li key={entry.mechanicId}>
-          <div className="om-game-board-row" data-top={entry.rank <= 3 || undefined} data-guided-row={guidedItemKey === entry.mechanicId || undefined} data-opportunity={entry.mechanicId}>
-            <Button
-              variant="plain"
-              type="button"
-              className="om-game-board-main"
-              aria-label={`${t('Rank {rank}', { rank: entry.rank })} · ${title} · ${gapText}`}
-              onClick={() => onCreate(entry)}
-            >
-              <span className="om-game-board-rank" aria-hidden="true">{entry.rank}</span>
-              <span className="om-game-board-thumb" aria-hidden="true">
-                {cover && <img src={cover} alt="" width={56} height={56} loading={eagerThumb ? 'eager' : 'lazy'} decoding="async" />}
-                <span className="om-game-board-thumb-badge" data-kind="mechanic">
-                  <RemixIcon name="puzzle-fill" size={11} />
-                </span>
-              </span>
-              <span className="om-game-board-name">
-                <strong>{title}</strong>
-                <span className="om-game-board-metric" aria-hidden="true">{gapText}</span>
-                <span className="om-game-board-author" aria-hidden="true">{keywords}</span>
-              </span>
-            </Button>
-            <span className="om-game-board-action-wrap">
-              <Button
-                variant="plain"
-                type="button"
-                className="om-game-board-action"
-                data-tone={createsOriginal ? 'accent' : undefined}
-                data-guided={guidedItemKey === entry.mechanicId || undefined}
-                title={`${ctaLabel}: ${title}`}
-                aria-label={`${ctaLabel}: ${title}`}
-                onClick={() => onCreate(entry)}
-              >
-                <RemixIcon name={createsOriginal ? 'flashlight-line' : 'play-fill'} size={12} />
-                <span>{ctaLabel}</span>
-              </Button>
-              {guidedItemKey === entry.mechanicId && <PointingHandCue />}
-            </span>
-          </div>
-        </li>;
-      })}
-    </ol>
-  </section>;
+        <span className="om-game-board-name">
+          <strong>{title}</strong>
+          <span className="om-game-board-metric" aria-hidden="true">{metric}</span>
+          <span className="om-game-board-author" aria-hidden="true">{subtitle}</span>
+        </span>
+      </Button>
+      {remixBlocked ? (
+        <span className="om-game-board-action-wrap">
+          <Button
+            variant="plain"
+            type="button"
+            className="om-game-board-action"
+            data-action="play"
+            title={t('Play {title}', { title })}
+            aria-label={t('Play {title}', { title })}
+            onClick={onOpen}
+          >
+            <RemixIcon name="play-fill" size={12} />
+            <span>{t('Play now')}</span>
+          </Button>
+        </span>
+      ) : onRemix && !entry.game.multiplayer && (
+        <span className="om-game-board-action-wrap">
+          <Button
+            variant="plain"
+            type="button"
+            className="om-game-board-action"
+            data-action="remix"
+            data-composer-source
+            data-busy={remixing || undefined}
+            disabled={remixBusy}
+            title={`${t('Remix')}: ${title}`}
+            aria-label={`${t('Remix')}: ${title}`}
+            onClick={onRemix}
+          >
+            <RemixIcon name={remixing ? 'loader-4-line' : 'sparkling-line'} size={12} />
+            <span>{t('Remix')}</span>
+          </Button>
+        </span>
+      )}
+    </div>
+  );
 }
 
 export function formatMetric(

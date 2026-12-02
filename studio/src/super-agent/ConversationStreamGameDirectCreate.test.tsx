@@ -7,11 +7,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { SuperAgentResourceAttachment } from '../../../shared/super-agent';
 import { NearScreenIntersectionObserver } from '../hooks/intersectionObserverTestUtils';
 import { I18nProvider } from '../i18n/I18n';
+import { seedProductTrendBoardCatalogForTest } from '../motion/game/gameTrendBoard';
 import { ConversationStream } from './ConversationStream';
 
 vi.mock('../motion/tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
-
-type SendPayload = { text: string; hiddenInstructions?: string; contextTags?: { label: string }[] };
 
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
@@ -25,6 +24,33 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', NearScreenIntersectionObserver);
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.includes('/motion-api/games/trend-board')) {
+      return new Response(JSON.stringify({
+        schemaVersion: 1,
+        generatedAt: '2026-12-02T12:00:00.000Z',
+        snapshotDate: '2026-12-02',
+        surface: 'trend_board',
+        totalPublished: 1,
+        items: [
+          {
+            canonicalId: 'slimekeyboardescape',
+            title: 'Slime Keyboard Escape',
+            tier: 'S',
+            ageRating: 'all',
+            trendScore7d: 71.5,
+            primaryPlatform: 'poki',
+            platforms: ['poki'],
+            regions: ['global-h5'],
+            embedPlayable: false,
+            iconUrl: null,
+            tags: { genre: ['puzzle-casual'] },
+          },
+        ],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.includes('/motion-api/games/market-trends')) {
+      return new Response(null, { status: 204 });
+    }
     if (url.includes('/motion-api/games')) {
       return new Response(JSON.stringify({ games: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
@@ -39,6 +65,7 @@ afterEach(() => {
   root = null;
   container?.remove();
   container = null;
+  seedProductTrendBoardCatalogForTest(null);
   vi.unstubAllGlobals();
 });
 
@@ -113,15 +140,20 @@ async function openLeaderboards() {
   await flush();
 }
 
-const boardAction = (board: 'market_trends' | 'opportunities') =>
-  container!.querySelector<HTMLButtonElement>(`[data-board="${board}"] .om-game-board-action`);
+const selectView = async (viewId: 'trend_board' | 'studio_templates') => {
+  const btn = container!.querySelector<HTMLButtonElement>(`[data-view-tab="${viewId}"]`);
+  expect(btn).toBeTruthy();
+  await act(async () => { btn!.click(); });
+  await flush();
+};
 
 it('auto-sends a leaderboard Remix pick exactly once with the picked template attached and a rapid second pick ignored', async () => {
   const harness = renderStream();
   await flush();
   await openLeaderboards();
+  await selectView('studio_templates');
 
-  const remix = boardAction('market_trends');
+  const remix = container!.querySelector<HTMLButtonElement>('[data-board="market_trends"] .om-game-board-action');
   expect(remix?.getAttribute('data-action')).toBe('remix');
   // A rapid double pick still queues exactly one direct-creation turn.
   await act(async () => {
@@ -149,7 +181,7 @@ it('auto-sends a leaderboard Create-original pick exactly once while clearing pr
   await flush();
   await openLeaderboards();
 
-  const createOriginal = boardAction('opportunities');
+  const createOriginal = container!.querySelector<HTMLButtonElement>('[data-board="trend_board"] .om-trend-board-cta');
   expect(createOriginal?.getAttribute('title')).toMatch(/^Create original: /);
   await act(async () => { createOriginal!.click(); });
   await flush();

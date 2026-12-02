@@ -12,6 +12,7 @@ import {
   filterAndPaginateTrendBoard,
   formatTrendPlatformLabel,
   resolveTrendBoardMechanicId,
+  TREND_BOARD_GENRE_LABELS,
   TREND_BOARD_REGION_LABELS,
   TREND_BOARD_REGION_OPTIONS,
   TREND_BOARD_TIERS,
@@ -30,6 +31,9 @@ interface MarketTrendBoardSectionProps {
   status: TrendBoardLoadStatus;
   onCreate?: (opportunity: OpportunitySelection, rank: number) => void;
   pageSize?: number;
+  showEmptyFallback?: boolean;
+  region?: TrendBoardRegionFilter;
+  onResetRegion?: () => void;
 }
 
 export function MarketTrendBoardSection({
@@ -37,14 +41,22 @@ export function MarketTrendBoardSection({
   status,
   onCreate,
   pageSize = DEFAULT_TREND_BOARD_PAGE_SIZE,
+  showEmptyFallback = false,
+  region: controlledRegion,
+  onResetRegion,
 }: MarketTrendBoardSectionProps) {
   const { t, locale } = useI18n();
   const sectionRef = useRef<HTMLElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const [tier, setTier] = useState<ProductTrendBoardTier | 'all'>('all');
-  const [region, setRegion] = useState<TrendBoardRegionFilter>('all');
+  const [localRegion, setLocalRegion] = useState<TrendBoardRegionFilter>('all');
   const [query, setQuery] = useState('');
-  const [page, setPage] = useState(1);
+  const [pageState, setPageState] = useState<{ key: string; page: number }>({ key: 'all|all|', page: 1 });
+
+  const region = controlledRegion ?? localRegion;
+  const filterKey = `${tier}|${region}|${query}`;
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (nextPage: number) => setPageState({ key: filterKey, page: nextPage });
 
   const hasItems = catalog.items.length > 0;
   useCardImpressions(
@@ -106,7 +118,20 @@ export function MarketTrendBoardSection({
   }
 
   if (!hasItems) {
-    return null;
+    if (!showEmptyFallback) return null;
+    return (
+      <section
+        id="om-live-trend-board"
+        className="om-trend-board"
+        aria-label={t('Live global trend board')}
+        data-board="trend_board"
+        data-trend-board-status={status}
+      >
+        <div className="om-trend-board-empty" role="status">
+          <span>{t('Live trend board is unavailable offline.')}</span>
+        </div>
+      </section>
+    );
   }
 
   const goToPage = (nextPage: number) => {
@@ -121,9 +146,13 @@ export function MarketTrendBoardSection({
 
   const resetFilters = () => {
     setTier('all');
-    setRegion('all');
+    if (controlledRegion === undefined) {
+      setLocalRegion('all');
+    } else if (controlledRegion !== 'all') {
+      onResetRegion?.();
+    }
     setQuery('');
-    setPage(1);
+    setPageState({ key: 'all|all|', page: 1 });
   };
 
   const tierChoices: Array<{ value: ProductTrendBoardTier | 'all'; label: string }> = [
@@ -137,6 +166,7 @@ export function MarketTrendBoardSection({
       id="om-live-trend-board"
       className="om-trend-board"
       aria-label={t('Live global trend board')}
+      data-board="trend_board"
       data-trend-board-status="ready"
     >
       <header ref={headerRef} className="om-trend-board-head" data-leaderboard-id="trend_board">
@@ -145,7 +175,7 @@ export function MarketTrendBoardSection({
             <RemixIcon name="fire-line" size={16} />
             <span>{t('Live global trend board')}</span>
             <span className="om-trend-board-count">
-              {formatPlays(catalog.items.length, locale)}
+              {formatPlays(pageData.tierCounts.all, locale)}
             </span>
           </h3>
           <p className="om-trend-board-subtitle">
@@ -171,7 +201,6 @@ export function MarketTrendBoardSection({
               aria-pressed={tier === choice.value}
               onClick={() => {
                 setTier(choice.value);
-                setPage(1);
               }}
             >
               <span>{choice.label}</span>
@@ -181,16 +210,17 @@ export function MarketTrendBoardSection({
         </div>
 
         <div className="om-trend-board-filters">
-          <Select
-            label={t('Filter trend board by region')}
-            value={region}
-            options={regionOptions}
-            className="om-trend-board-region-select"
-            onCommit={next => {
-              setRegion(next as TrendBoardRegionFilter);
-              setPage(1);
-            }}
-          />
+          {controlledRegion === undefined && (
+            <Select
+              label={t('Filter trend board by region')}
+              value={region}
+              options={regionOptions}
+              className="om-trend-board-region-select"
+              onCommit={next => {
+                setLocalRegion(next as TrendBoardRegionFilter);
+              }}
+            />
+          )}
           <div className="om-trend-board-search">
             <RemixIcon name="search-line" size={14} />
             <input
@@ -201,7 +231,6 @@ export function MarketTrendBoardSection({
               aria-label={t('Search trend board')}
               onChange={event => {
                 setQuery(event.target.value);
-                setPage(1);
               }}
             />
             {query && (
@@ -212,7 +241,6 @@ export function MarketTrendBoardSection({
                 aria-label={t('Clear search')}
                 onClick={() => {
                   setQuery('');
-                  setPage(1);
                 }}
               >
                 <RemixIcon name="close-line" size={13} />
@@ -310,7 +338,7 @@ function TrendBoardRow({
   const [failedIconUrl, setFailedIconUrl] = useState<string | null>(null);
   const showIcon = Boolean(item.iconUrl && failedIconUrl !== item.iconUrl);
   const mechanicId = resolveTrendBoardMechanicId(item);
-  const mechanicLabel = t(MECHANIC_DESCRIPTORS[mechanicId]?.title ?? mechanicId);
+  const genreLabel = t(TREND_BOARD_GENRE_LABELS[mechanicId] ?? MECHANIC_DESCRIPTORS[mechanicId]?.title ?? mechanicId);
   const platformLabel = formatTrendPlatformLabel(item.primaryPlatform);
   const monogram = item.title.trim().charAt(0).toUpperCase() || '?';
 
@@ -359,7 +387,7 @@ function TrendBoardRow({
           ) : null}
         </div>
         <div className="om-trend-board-meta">
-          <span className="om-trend-board-meta-item">{mechanicLabel}</span>
+          <span className="om-trend-board-meta-item">{genreLabel}</span>
           <span className="om-trend-board-meta-sep" aria-hidden="true">·</span>
           <span className="om-trend-board-meta-item">{platformLabel}</span>
           <span className="om-trend-board-meta-sep" aria-hidden="true">·</span>
@@ -373,8 +401,8 @@ function TrendBoardRow({
           variant="plain"
           type="button"
           className="om-trend-board-cta"
-          title={`${t('Create original')}: ${mechanicLabel}`}
-          aria-label={`${t('Rank {rank}', { rank })} · ${t('Create original')}: ${mechanicLabel} (${item.title})`}
+          title={`${t('Create original')}: ${genreLabel}`}
+          aria-label={`${t('Rank {rank}', { rank })} · ${t('Create original')}: ${genreLabel} (${item.title})`}
           onClick={onCreate}
         >
           <RemixIcon name="flashlight-line" size={12} />
