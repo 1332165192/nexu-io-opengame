@@ -129,6 +129,7 @@ import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.t
 import { CloudTurnError, listGrantedCloudModels, resolveCloudTurnModel } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
+import { chatStreamSnapshot, chatStreamUpdate, type ChatStreamState } from '../shared/super-agent-stream.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import {
   cancelPilotInput,
@@ -1808,6 +1809,9 @@ export class SuperAgentConversations {
   private queuedPilot = new Map<string, { chatId: string; access: PilotAccess }>();
   private steering = new Set<string>();
   private listeners = new Map<string, Set<ServerResponse>>();
+  /** What the last event of each subscribed conversation carried; the next event sends only what changed. */
+  private streamStates = new Map<string, ChatStreamState>();
+  private streamEventSeq = 0;
   private emitTimers = new Map<string, NodeJS.Timeout>();
   private heartbeatTimer: NodeJS.Timeout;
   private preferencesCache?: SuperAgentPreferences;
@@ -2663,7 +2667,14 @@ export class SuperAgentConversations {
       this.listeners.set(id, set);
     }
     set.add(res);
-    res.write(`event: chat\ndata: ${JSON.stringify(snapshot)}\n\n`);
+    // A running conversation is sent as of its last event, so the next change can follow as a patch.
+    const streamState = this.active.has(id) ? this.streamStates.get(id) : undefined;
+    if (streamState) {
+      res.write(`id: ${streamState.eventId}\nevent: chat\ndata: ${chatStreamSnapshot(streamState)}\n\n`);
+    } else {
+      this.streamStates.delete(id);
+      res.write(`event: chat\ndata: ${JSON.stringify(snapshot)}\n\n`);
+    }
     let externalPoll: NodeJS.Timeout | undefined;
     let lastUpdatedAt = snapshot.updatedAt;
     let lastState = snapshot.state;
@@ -2708,7 +2719,10 @@ export class SuperAgentConversations {
       const current = this.listeners.get(id);
       if (current) {
         current.delete(res);
-        if (!current.size) this.listeners.delete(id);
+        if (!current.size) {
+          this.listeners.delete(id);
+          this.streamStates.delete(id);
+        }
       }
     };
     res.once('close', detach);
@@ -2717,8 +2731,16 @@ export class SuperAgentConversations {
 
   private broadcast(id: string, snapshot: SuperAgentChat) {
     const set = this.listeners.get(id);
-    if (!set || !set.size) return;
-    const payload = `event: chat\ndata: ${JSON.stringify(snapshot)}\n\n`;
+    if (!set || !set.size) {
+      this.streamStates.delete(id);
+      return;
+    }
+    this.streamEventSeq += 1;
+    const { state, update } = chatStreamUpdate(this.streamStates.get(id), snapshot, String(this.streamEventSeq));
+    this.streamStates.set(id, state);
+    // A subscriber whose write is skipped below misses this event; its next patch names a state it does not
+    // hold, so it reconnects for the whole conversation.
+    const payload = `id: ${state.eventId}\nevent: ${update.event}\ndata: ${update.data}\n\n`;
     for (const res of set) {
       if (res.destroyed) set.delete(res);
       else if (res.writableLength < 2 * 1024 * 1024) res.write(payload);

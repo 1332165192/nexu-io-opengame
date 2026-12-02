@@ -49,6 +49,32 @@ import { createTracker, type PendingEvent } from '../tracking/core.ts';
 import { omEvents } from '../tracking/events.ts';
 import { fixture } from './fixtures.ts';
 import { transport } from './http.ts';
+import { applyChatPatch } from '../shared/super-agent-stream.ts';
+
+/**
+ * Replays a conversation event stream the way Studio does: a `chat` event is the whole conversation and a
+ * `chat-patch` event changes the conversation shown before it (OPEND-6160).
+ */
+function conversationStreamReader(onChat: (chat: SuperAgentChat) => void) {
+  let current: SuperAgentChat | undefined;
+  return (chunk: string) => {
+    for (const frame of String(chunk).split('\n\n')) {
+      const event = /^event: (.+)$/m.exec(frame)?.[1];
+      const data = /^data: (.*)$/m.exec(frame)?.[1];
+      if (!data) continue;
+      let parsed: unknown;
+      try { parsed = JSON.parse(data); } catch { continue; }
+      if (event === 'chat-patch') {
+        const next = current && applyChatPatch(current, parsed as Parameters<typeof applyChatPatch>[1]);
+        if (!next) continue;
+        current = next;
+      } else {
+        current = parsed as SuperAgentChat;
+      }
+      onChat(current);
+    }
+  };
+}
 
 test('Super Agent uses distinct task icons for design scenarios, media, and standalone modes', () => {
   const chat: SuperAgentChat = {
@@ -5187,19 +5213,18 @@ test('OPEND-5974: streams real capability progress into liveMediaJobs, marks sup
       writableEnded: false,
       writableLength: 0,
       writeHead: () => {},
-      write: (chunk: string) => {
-        for (const line of String(chunk).split('\n')) {
-          if (!line.startsWith('data: ')) continue;
-          try {
-            const parsed = JSON.parse(line.slice(6)) as SuperAgentChat;
-            for (const job of parsed.turnActivity?.liveMediaJobs ?? []) {
-              if (job.stage) seenStagesDuringRun.add(job.stage);
-              if (typeof job.progress === 'number') seenProgressDuringRun.add(job.progress);
-            }
-          } catch { /* ignore non-JSON keepalives */ }
-        }
-        return true;
-      },
+      write: (() => {
+        const read = conversationStreamReader(parsed => {
+          for (const job of parsed.turnActivity?.liveMediaJobs ?? []) {
+            if (job.stage) seenStagesDuringRun.add(job.stage);
+            if (typeof job.progress === 'number') seenProgressDuringRun.add(job.progress);
+          }
+        });
+        return (chunk: string) => {
+          read(chunk);
+          return true;
+        };
+      })(),
       end: () => { mockSseRes.writableEnded = true; },
       on: (event: string, fn: () => void) => {
         if (event === 'close') closeListeners.push(fn);
@@ -5510,17 +5535,13 @@ test('SuperAgentConversations preserves Codex agentMessage phase across item/sta
       writableLength: 0,
       writeHead: () => {},
       end: () => {},
-      write: (chunk: string) => {
-        for (const line of String(chunk).split('\n')) {
-          if (!line.startsWith('data: ')) continue;
-          const snapshot = JSON.parse(line.slice(6));
-          for (const msg of snapshot.messages ?? []) {
-            if (msg.role === 'assistant' && msg.status === 'streaming') {
-              streamedSnapshots.push({ id: msg.id, phase: msg.phase, status: msg.status });
-            }
+      write: conversationStreamReader(snapshot => {
+        for (const msg of snapshot.messages ?? []) {
+          if (msg.role === 'assistant' && msg.status === 'streaming') {
+            streamedSnapshots.push({ id: msg.id, phase: msg.phase, status: msg.status });
           }
         }
-      },
+      }),
       on: (event: string, fn: () => void) => {
         if (event === 'close') closeHandlers.push(fn);
       },

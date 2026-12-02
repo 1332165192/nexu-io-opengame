@@ -1,0 +1,65 @@
+// A conversation view applies the patches the server streams while a turn runs, and subscribes again when it
+// missed an event (OPEND-6160).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SuperAgentChat } from '../../../shared/super-agent';
+import { chatStreamUpdate } from '../../../shared/super-agent-stream';
+import { subscribeSuperAgentChat } from './superAgentClient';
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = [];
+  closed = false;
+  onerror: (() => void) | null = null;
+  listeners = new Map<string, ((event: MessageEvent) => void)[]>();
+  constructor(readonly url: string) {
+    FakeEventSource.instances.push(this);
+  }
+  addEventListener(type: string, listener: (event: MessageEvent) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  close() {
+    this.closed = true;
+  }
+  emit(type: string, data: string, lastEventId: string) {
+    for (const listener of this.listeners.get(type) ?? []) listener({ data, lastEventId } as MessageEvent);
+  }
+}
+
+const chat = (reply: string, updatedAt: number) => ({
+  id: 'chat-1', title: 'Snake', state: 'running', updatedAt, engine: 'pilot', artifacts: [], approvals: [],
+  messages: [
+    { id: 'm0', role: 'user', text: 'Make a snake game', createdAt: 0, status: 'completed' },
+    { id: 'm1', role: 'assistant', text: reply, createdAt: 1, status: 'streaming' },
+  ],
+}) as unknown as SuperAgentChat;
+
+describe('conversation stream', () => {
+  beforeEach(() => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('applies patches to the conversation and subscribes again after a missed event', () => {
+    const shown: SuperAgentChat[] = [];
+    const unsubscribe = subscribeSuperAgentChat('chat-1', next => shown.push(next));
+    const source = FakeEventSource.instances[0];
+
+    const one = chatStreamUpdate(undefined, chat('Buil', 1), '1');
+    source.emit('chat', one.update.data, '1');
+    const two = chatStreamUpdate(one.state, chat('Building', 2), '2');
+    expect(two.update.event).toBe('chat-patch');
+    source.emit('chat-patch', two.update.data, '2');
+    expect(shown.at(-1)).toEqual(chat('Building', 2));
+
+    // Event 3 never arrived; the patch for event 4 does not apply to what the view holds.
+    const three = chatStreamUpdate(two.state, chat('Building the', 3), '3');
+    const four = chatStreamUpdate(three.state, chat('Building the game', 4), '4');
+    source.emit('chat-patch', four.update.data, '4');
+    expect(shown).toHaveLength(2);
+    expect(source.closed).toBe(true);
+    expect(FakeEventSource.instances).toHaveLength(2);
+
+    unsubscribe();
+    expect(FakeEventSource.instances[1].closed).toBe(true);
+  });
+});
