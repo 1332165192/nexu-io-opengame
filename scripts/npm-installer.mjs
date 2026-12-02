@@ -188,7 +188,7 @@ export async function setup(options) {
       if (plan.host === 'codex') onboarding = await persistInstallationOnboarding(onboarding, path.join(home, 'onboarding'));
       let publicSkill = { status: 'skipped', reason: 'custom Skills directory' };
       if (!options.skillsDirectory) {
-        publicSkill = await installPublicSkill({ host: plan.host, ref: manifest.commit }).catch(error => {
+        publicSkill = await installPublicSkill({ host: plan.host, ref: manifest.publicSkillRef }).catch(error => {
           console.error('OpenMotion: public Skill installation failed; runtime remains installed. ' + error.message);
           return { status: 'failed', reason: error.message };
         });

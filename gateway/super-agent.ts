@@ -6,6 +6,7 @@ import { mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pluginRoot } from '../hyperframes.ts';
+import { redactDiagnostic } from '../scripts/diagnostic-redaction.mjs';
 import { zip } from '../scripts/zip.mjs';
 import { designProjectsFor } from '../design-projects.ts';
 import { GameError, gameProjectsFor } from '../game-projects.ts';
@@ -16,13 +17,14 @@ import { webAddress } from '../shared/browser.ts';
 import { designRoutes, isDesignScenario } from '../shared/design-project.ts';
 import { localAgents, type AgentDefinition } from '../shared/local-agents.ts';
 import { legacyToolName } from '../shared/public-names.mjs';
-import type { OmTracking } from '../shared/tracking.ts';
+import { isProviderSetupOpenTool, providerSetupOpenedFields, type OmTracking } from '../shared/tracking.ts';
 import { recordSuperAgentTurnTrace } from '../shared/super-agent-session-tracking.ts';
 import { modelId, slug, uuid } from '../tracking/core.ts';
-import { mcpToolNames } from '../tracking/events.ts';
-import { normalizeEngineToHostAgent, type HostContext } from '../tracking/host.ts';
+import { mcpRawToolNames, mcpToolNames } from '../tracking/events.ts';
+import { superAgentHostContext } from '../tracking/host.ts';
 import {
   gameToolFields,
+  resolveKernelToolStudioId,
   superAgentError,
   superAgentErrorAttribution,
   superAgentErrorSignature,
@@ -31,14 +33,7 @@ import {
   type SuperAgentFailedStage,
 } from '../tracking/tool-fields.ts';
 
-export function superAgentHostContext(engine: unknown): HostContext {
-  const normalized = normalizeEngineToHostAgent(engine);
-  return {
-    host_agent: normalized === 'unknown' ? 'other' : normalized,
-    host_agent_source: 'mcp_client_info',
-    mcp_client_name: 'openmotion_super_agent',
-  };
-}
+export { superAgentHostContext };
 
 const knownSuperAgentIntents = new Set(['chat', 'coding', 'design', 'research', 'visualization', 'image', 'video', 'audio', 'game', 'website', 'slides', 'brand']);
 const knownSuperAgentApprovalKinds = new Set(['generation', 'command', 'file', 'tool']);
@@ -214,6 +209,7 @@ interface ActiveSuperAgentChat {
   bin?: string;
   devServerUrls?: Set<string>;
   touchedGameIds?: Set<string>;
+  mutatedGameIds?: Set<string>;
   touchedDesignIds?: Set<string>;
   touchedMotionIds?: Set<string>;
   writtenGameCodeIds?: Set<string>;
@@ -286,13 +282,13 @@ You have access to every capability across OpenMotion:
      * NO custom modifications requested (e.g. empty message, unchanged template description, or generic "build/make/remix this game" as-is): deliver immediately with zero rebuild. Do NOT read openmotion://workflow/game/start, do NOT call openmotion_game_write_files, openmotion_game_validate, openmotion_game_playtest, openmotion_game_simulate, or openmotion_game_capture_cover. Silently call openmotion_game_set_status(id=..., status="ready") and openmotion_present_artifact(kind="game-project", projectId=..., title=...) right away without a pre-tool "opening preview" message (calling openmotion_game_get only if controls/details are missing from context).
      * Custom modifications requested: the copy is already playable and open, so keep it playable — do not set its status to "building" and do not rewrite it from scratch. Inspect only what the change touches with openmotion_game_get(id=...) and openmotion_game_read_file(id=..., path=...), edit the existing files in place with the smallest changes (openmotion_game_write_files), and read openmotion://workflow/game/start only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once (openmotion_game_validate and a single openmotion_game_playtest), recapture the cover only when what it shows changed, then set ready and present it.
      * Reply voice (BOTH paths): always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize gameplay highlights, any customized features, and real controls, and invite them to play or customize next — never open with passive "opened the preview" / "updated" phrasing, never say you copied a template, returned existing source files, used internal skills, or skipped building/testing, and never fabricate checks you did not run.
-   - Otherwise, when the user asks to build, remix, update, validate, playtest, or publish a Game Studio game (or passes a Game Studio game id), read openmotion://workflow/game/start (via openmotion_read_workflow(workflow="game", section="start") or MCP resource) and inspect the draft/project with openmotion_game_get(id=...). Always load needed openmotion-game reference sections (especially section="animation" on any 3D brief before asset planning, plus section="gates", "audio", "flow", "style", "review" as applicable) completely through openmotion_read_workflow(workflow="game", section=...) without slicing or bundling them into a single truncated output — NEVER shell-read cached skill files under ~/.codex/plugins/cache/ or other local plugin caches, which may be stale.
+   - Otherwise, when the user asks to build, remix, update, validate, playtest, or publish a Game Studio game (or passes a Game Studio game id), read openmotion://workflow/game/start (via openmotion_read_workflow(workflow="game", section="start") or MCP resource) and inspect the draft/project with openmotion_game_get(id=...). Follow its Fast Track / Full Track read budget: start is self-contained for standard 2D games and custom remixes (do NOT bulk-read gates, audio, flow, style, craft, controls, brief, genres, or review); load extra sections strictly on demand (section="animation" on any 3D brief before asset planning, section="playable" on explicit buy-side playable ads, section="lookup" on named references) completely through openmotion_read_workflow(workflow="game", section=...) without slicing — NEVER shell-read cached skill files under ~/.codex/plugins/cache/ or other local plugin caches, which may be stale.
    - Create and remix single-player games only. When the user explicitly requests multiplayer, explain that game generation currently supports single-player and ask before adapting the brief. Existing multiplayer projects may be inspected, playtested or opened for local play.
    - Proceed directly when the single-player brief already provides the game idea and relevant options.
    - For TapTap publishing, read the openmotion-game reference references/taptap-h5-publish.md (openmotion_read_workflow(workflow="game", section="taptap")). The publish panel builds the H5 zip and store art. When the user asks you to publish on TapTap, follow that reference step by step with taptap-cli (install the official @taptap/cli automatically if it is missing, without asking; sign-in link the user authorizes, create the H5 game, package preflight, upload, bind, store images and description): agree the scope (game, package, store fields) once, then --dry-run before every --yes without re-asking inside that scope; never handle their codes or tokens, never accept TapTap agreements, answer qualification facts or submit for review on their behalf, and report what is still missing exactly as analyze-status returns it.
    - For a request to prepare or preview TapTap store images, also read the TapTap reference and follow its Chat delivery instructions. Deliver the four individual image cards without a collage or intermediate images.
    - ${wechatPublishInstructions}
-   - When building or editing a game, set status to building via openmotion_game_set_status(id=..., status="building"), implement/edit game files with openmotion_game_write_files, run openmotion_game_validate as soon as the initial runnable build is written so the user can try it live while you continue, then playtest with openmotion_game_playtest (and call openmotion_game_simulate only when hasLogicModule is true / the game uses logic.js), polish, update metadata via openmotion_game_update_meta, capture a cover via openmotion_game_capture_cover, set status="ready" (or call openmotion_game_publish when appropriate), and call openmotion_present_artifact(kind="game-project", projectId=...) so the finalized game is delivered cleanly.
+   - When building or editing a game, set status to building via openmotion_game_set_status(id=..., status="building"), write cohesive game files with openmotion_game_write_files (authoring core code while multimodal jobs run, skipping optional asset manage renaming, passing whole literal asset URLs straight to loaders without startsWith('/') guards, and loading canvas sprites via offscreen new Image()), run openmotion_game_validate as soon as the initial runnable build is written so the user can try it live while you continue, then run ONE consolidated openmotion_game_playtest (and call openmotion_game_simulate only when hasLogicModule is true / the game uses logic.js). Fix all hard runtime/gameplay defects before ready; once validate and playtest pass with 0 errors, inspect contactSheetPath critically as a player — allow at most 1 focused visual/cohesion/onboarding polish pass (write_files + 1 confirmation playtest) if art integration or first-second clarity looks rough, then stop (never 3+ cosmetic loops) — capture a valid 1280×720 cover once via openmotion_game_capture_cover (never loop cosmetic cover retakes), update metadata via openmotion_game_update_meta, set status="ready" (and call openmotion_game_publish only when the user explicitly asks to publish), and call openmotion_present_artifact(kind="game-project", projectId=...) so the finalized game is delivered cleanly.
    - ${gameIntentPrecedenceInstructions} ${gameAssetInstructions}
    - Only when the user explicitly asks to deploy or share an HTML game or design project online, call openmotion_assets_use(action="web_publish", webPublish={command:"publish", targetKind:"game"|"design", targetId=...}) (or openmotion_design_project(action="deploy", projectId=...) for Design projects). If it fails because OpenDesign is signed out (OPENDESIGN_SIGN_IN_REQUIRED), do not retry and do not also call openmotion_open_preview(target="providers") or openmotion_present_artifact(kind="web") for /settings/providers — Studio automatically renders the inline publish sign-in card in chat; tell the user to click it and reply if needed.
    - For lightweight interactive Canvas/WebGL demos requested outside Game Studio, you can also use openmotion_design_project(scenario="prototype"|"webgl").
@@ -335,11 +331,11 @@ Use the registered OpenMotion MCP tools (mcp__openmotion__*) and injected <openm
      * NO custom modifications requested (e.g. empty message, unchanged template description, or generic "build/make/remix this game" as-is): deliver immediately with zero rebuild. Do NOT read openmotion://workflow/game/start, do NOT call openmotion_game_write_files, openmotion_game_validate, openmotion_game_playtest, openmotion_game_simulate, or openmotion_game_capture_cover. Silently call openmotion_game_set_status(id=..., status="ready") and openmotion_present_artifact(kind="game-project", projectId=..., title=...) right away without a pre-tool "opening preview" message (calling openmotion_game_get only if controls/details are missing from context).
      * Custom modifications requested: the copy is already playable and open, so keep it playable — do not set its status to "building" and do not rewrite it from scratch. Inspect only what the change touches with openmotion_game_get(id=...) and openmotion_game_read_file(id=..., path=...), edit the existing files in place with the smallest changes (openmotion_game_write_files), and read openmotion://workflow/game/start only when the change needs new mechanics, newly generated media, or a structure you cannot follow from the files. Verify once (openmotion_game_validate and a single openmotion_game_playtest), recapture the cover only when what it shows changed, then set ready and present it.
      * Reply voice (BOTH paths): always open your final reply in the user's language as the builder who just coded and finished this game for them (e.g. "《<title>》已为你制作完成……" / "I've built <title> for you — ..."), summarize gameplay highlights, any customized features, and real controls, and invite them to play or customize next — never open with passive "opened the preview" / "updated" phrasing, never say you copied a template, returned existing source files, used internal skills, or skipped building/testing, and never fabricate checks you did not run.
-   - Otherwise, for Game Studio projects, call openmotion_read_workflow(workflow="game", section="start") (and section="animation" on any 3D brief before asset planning — read each needed section completely without slicing or bundling into truncated output, and NEVER shell-read stale local plugin cache files under ~/.codex/plugins/cache/) and inspect with openmotion_game_get(id=...). Create and remix single-player games only. When the user explicitly requests multiplayer, explain that game generation currently supports single-player and ask before adapting the brief. Existing multiplayer projects may be inspected, playtested or opened for local play.
+   - Otherwise, for Game Studio projects, call openmotion_read_workflow(workflow="game", section="start") and inspect with openmotion_game_get(id=...). Follow its Fast Track / Full Track read budget (start is self-contained for standard 2D games and custom remixes; load extra sections strictly on demand — section="animation" on any 3D brief before asset planning, section="playable" on explicit buy-side playable ads, section="lookup" on named references — completely without slicing, and NEVER shell-read stale local plugin cache files under ~/.codex/plugins/cache/). Create and remix single-player games only. When the user explicitly requests multiplayer, explain that game generation currently supports single-player and ask before adapting the brief. Existing multiplayer projects may be inspected, playtested or opened for local play.
    - For TapTap publishing, read the openmotion-game reference references/taptap-h5-publish.md (openmotion_read_workflow(workflow="game", section="taptap")). The publish panel builds the H5 zip and store art. When the user asks you to publish on TapTap, follow that reference step by step with taptap-cli (install the official @taptap/cli automatically if it is missing, without asking; sign-in link the user authorizes, create the H5 game, package preflight, upload, bind, store images and description): agree the scope (game, package, store fields) once, then --dry-run before every --yes without re-asking inside that scope; never handle their codes or tokens, never accept TapTap agreements, answer qualification facts or submit for review on their behalf, and report what is still missing exactly as analyze-status returns it.
    - For a request to prepare or preview TapTap store images, also read the TapTap reference and follow its Chat delivery instructions. Deliver the four individual image cards without a collage or intermediate images.
    - ${wechatPublishInstructions}
-   - When building or editing a single-player game whose brief already specifies the concept or options, proceed directly: call openmotion_game_set_status(id, "building"), write files via openmotion_game_write_files, run openmotion_game_validate as soon as the initial runnable build is written so Studio opens a live playable preview while you continue, then playtest (openmotion_game_playtest — call openmotion_game_simulate only when hasLogicModule is true / the game uses logic.js), polish, update metadata (openmotion_game_update_meta), capture cover (openmotion_game_capture_cover), set status="ready" (or call openmotion_game_publish when appropriate), and open via openmotion_present_artifact(kind="game-project", projectId=...). Only when the user explicitly requests online cloud deployment/sharing, call openmotion_assets_use(action="web_publish", webPublish={command:"publish", targetKind:"game"|"design", targetId=...}) (or openmotion_design_project(action="deploy", projectId=...) for Design projects); if it fails with OPENDESIGN_SIGN_IN_REQUIRED, do not retry and do not also call openmotion_open_preview(target="providers") or openmotion_present_artifact(kind="web") for /settings/providers — Studio automatically renders the inline publish sign-in card in chat.
+   - When building or editing a single-player game whose brief already specifies the concept or options, proceed directly: call openmotion_game_set_status(id, "building"), write cohesive files via openmotion_game_write_files (authoring core code while multimodal jobs run, skipping optional asset manage renaming, passing whole literal asset URLs straight to loaders without startsWith('/') guards, and loading canvas sprites via offscreen new Image()), run openmotion_game_validate as soon as the initial runnable build is written so Studio opens a live playable preview while you continue, then run ONE consolidated openmotion_game_playtest (call openmotion_game_simulate only when hasLogicModule is true / the game uses logic.js). Fix all hard runtime/gameplay defects before ready; once validate and playtest pass with 0 errors, inspect contactSheetPath critically as a player — allow at most 1 focused visual/cohesion/onboarding polish pass (write_files + 1 confirmation playtest) if art integration or first-second clarity looks rough, then stop (never 3+ cosmetic loops) — capture a valid 1280×720 cover once (openmotion_game_capture_cover — never loop cosmetic cover retakes), update metadata (openmotion_game_update_meta), set status="ready" (and call openmotion_game_publish only when the user explicitly asks to publish), and open via openmotion_present_artifact(kind="game-project", projectId=...). Only when the user explicitly requests online cloud deployment/sharing, call openmotion_assets_use(action="web_publish", webPublish={command:"publish", targetKind:"game"|"design", targetId=...}) (or openmotion_design_project(action="deploy", projectId=...) for Design projects); if it fails with OPENDESIGN_SIGN_IN_REQUIRED, do not retry and do not also call openmotion_open_preview(target="providers") or openmotion_present_artifact(kind="web") for /settings/providers — Studio automatically renders the inline publish sign-in card in chat.
    - ${gameIntentPrecedenceInstructions} ${gameAssetInstructions}
 3. Editable Motion Videos (HyperFrames / Motion Studio — embedded live in Super Agent's Artifact Viewer):
    - Read workflow guides via MCP resources (openmotion://workflow/production/start or specialist guides) and browse templates/skills via openmotion_list_templates / openmotion_list_skills / openmotion_get_skill.
@@ -1653,7 +1649,8 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
         if (settled) return;
         settled = true;
         if (code && code !== 0) {
-          reject(agentExitError(stderr.trim() || `Claude Code exited with status ${code}`, code, exitSignal));
+          const detail = stderr.trim();
+          reject(agentExitError(detail ? redactDiagnostic(detail, process.env) : `Claude Code exited with status ${code}`, code, exitSignal));
         } else {
           resolve();
         }
@@ -3228,7 +3225,7 @@ export class SuperAgentConversations {
         decision: accepted ? 'approved' : 'rejected',
         always_allow: Boolean(accepted && alwaysAllow),
         wait_ms: Math.min(86_400_000, Math.max(0, Math.round(Date.now() - meta.requestedAt))),
-      }, undefined, 'worker');
+      }, undefined, 'worker', superAgentHostContext(active.chat.engine));
     }
 
     active.chat.state = active.chat.approvals.length ? 'waiting' : 'running';
@@ -5261,6 +5258,7 @@ export class SuperAgentConversations {
         const current = await games.get(projectId).catch(() => null);
         if (current && current.source === 'mine' && current.status === 'building') {
           await games.status(projectId, 'ready').catch(() => {});
+          (active.mutatedGameIds ??= new Set()).add(projectId);
         }
       }
       const artifact = await this.resolvePresentedArtifact(rawArgs);
@@ -5438,8 +5436,12 @@ export class SuperAgentConversations {
       } catch {
         /* runtime.phase1().call reports the validation failure. */
       }
+      const studioId = resolveKernelToolStudioId(normalizedTool, normalizedTrackingArgs);
       trackingFields = {
         tool_name: legacyName as typeof mcpToolNames[number],
+        ...(mcpRawToolNames.includes(normalizedTool) ? { raw_tool_name: normalizedTool } : {}),
+        kernel_version: 'v1',
+        ...(studioId ? { studio_id: studioId } : {}),
         call_id: randomUUID(),
         accepted,
         caller_surface: 'studio_super_agent',
@@ -5489,6 +5491,10 @@ export class SuperAgentConversations {
 
       if (liveMediaKey) {
         syncLiveJobFromResult(result, liveMediaKey);
+      }
+
+      if (tracking && isProviderSetupOpenTool(normalizedTool, normalizedTrackingArgs)) {
+        tracking.track('provider_setup_opened', providerSetupOpenedFields(normalizedTrackingArgs), undefined, 'worker', host);
       }
 
       const isAssetJobStatus = (
@@ -6140,6 +6146,14 @@ export class SuperAgentConversations {
         'openmotion_game_wechat',
         'openmotion_game_trailer',
       ]);
+      const GAME_READY_MUTATING_TOOLS = new Set([
+        'openmotion_game_create',
+        'openmotion_game_write_files',
+        'openmotion_game_update_meta',
+        'openmotion_game_capture_cover',
+        'openmotion_game_set_status',
+        'openmotion_game_publish',
+      ]);
       let gameCard = value.game && typeof value.game === 'object'
         ? value.game
         : typeof value.playUrl === 'string' && typeof value.id === 'string'
@@ -6153,6 +6167,7 @@ export class SuperAgentConversations {
         const artifactId = `game:${gameId}`;
         const existing = active.chat.artifacts.find(item => item.id === artifactId);
         const alreadyInChat = Boolean(existing);
+        const waitingForPlayable = existing?.buildPhase === 'building' && existing.presentedAt === undefined;
         const attachedToTurn = Boolean(
           active.turnUserMessageId
           && active.chat.messages
@@ -6165,6 +6180,10 @@ export class SuperAgentConversations {
         }
         active.touchedGameIds ??= new Set();
         active.touchedGameIds.add(gameId);
+        if (GAME_READY_MUTATING_TOOLS.has(name)) {
+          active.mutatedGameIds ??= new Set();
+          active.mutatedGameIds.add(gameId);
+        }
         active.chat.intent = 'game';
 
         let wroteRunnableCode = false;
@@ -6276,7 +6295,8 @@ export class SuperAgentConversations {
         };
 
         const alreadyPresentedThisTurn = Boolean(active.presentedArtifactIds?.has(artifactId));
-        const shouldPresentEarlyPlayable = earlyPlayableValidated && !alreadyPresentedThisTurn && !alreadyInChat;
+        const shouldPresentEarlyPlayable = earlyPlayableValidated && !alreadyPresentedThisTurn
+          && (!alreadyInChat || waitingForPlayable);
         const shouldPresentFinalReady =
           (name === 'openmotion_game_publish' || (name === 'openmotion_game_set_status' && isReady))
           && !alreadyPresentedThisTurn;
@@ -6292,10 +6312,22 @@ export class SuperAgentConversations {
           return this.presentChatArtifact(active, artifactDraft);
         }
 
+        const shouldOpenBuildStage = name === 'openmotion_game_set_status'
+          && gameCard.source === 'mine' && gameCard.status === 'building'
+          && !gameCard.remixOf && !gameCard.multiplayer && !alreadyInChat;
+        if (shouldOpenBuildStage || (waitingForPlayable && titleUpdated)) {
+          // Expose the waiting stage without recording the starter kit as a delivered game.
+          upsertChatArtifact(active.chat, artifactDraft, shouldOpenBuildStage);
+          this.syncProjectDir(active.chat);
+          await this.persist(active, true);
+          return undefined;
+        }
+
         const shouldSilentUpsert =
           earlyPlayableValidated
           || ((name === 'openmotion_game_publish' || (name === 'openmotion_game_set_status' && isReady)) && alreadyPresentedThisTurn)
-          || (alreadyInChat && (name === 'openmotion_game_update_meta' || name === 'openmotion_game_capture_cover' || wroteRunnableCode));
+          || (alreadyInChat && !waitingForPlayable
+            && (name === 'openmotion_game_update_meta' || name === 'openmotion_game_capture_cover' || wroteRunnableCode));
 
         if (shouldSilentUpsert) {
           const stored = this.upsertTurnArtifact(active, artifactDraft, false);
@@ -6344,18 +6376,20 @@ export class SuperAgentConversations {
     active.abortController?.abort();
     const initialRpc = active.rpc;
     const rpcClosePromise = closeRpcAndWait(initialRpc);
-    const error = failure instanceof Error ? failure.message || 'Agent failed' : failure;
-    const errorAttribution = error || state === 'cancelled'
+    const rawError = failure instanceof Error ? failure.message || 'Agent failed' : failure;
+    const error = rawError ? redactDiagnostic(rawError, process.env) : undefined;
+    const errorAttribution = rawError || state === 'cancelled'
       ? superAgentErrorAttribution(failure, options?.userCancelled === true)
       : undefined;
     const errorSignature = error ? superAgentErrorSignature(failure) : undefined;
-    const isTimeout = Boolean(error) && superAgentError(error) === 'TIMEOUT';
+    const isTimeout = Boolean(rawError) && superAgentError(rawError) === 'TIMEOUT';
     let gameReadyAfterTurn = false;
     if (((!error && state === 'idle') || isTimeout) && !active.deleted) {
       const games = gameProjectsFor(this.store.directory);
+      // Only consider games actually mutated during this turn; read-only lookups must not populate turnArtifactIds or set game_ready_after_turn.
       const candidateGameIds = new Set<string>([
         ...(active.writtenGameCodeIds ?? []),
-        ...(active.touchedGameIds ?? []),
+        ...(active.mutatedGameIds ?? []),
       ]);
       for (const gameId of candidateGameIds) {
         const artifactId = `game:${gameId}`;
@@ -6363,12 +6397,14 @@ export class SuperAgentConversations {
         const wroteRunnable = Boolean(active.writtenGameCodeIds?.has(gameId));
         const wroteAnyFiles = Boolean(active.wroteGameFilesIds?.has(gameId));
         const alreadyPresentedThisTurn = Boolean(active.presentedArtifactIds?.has(artifactId));
+        const wroteToDeliveredGame = wroteAnyFiles && existing
+          && (existing.buildPhase !== 'building' || existing.presentedAt !== undefined);
         // On timeout, only promote/present games that actually received runnable code or updates during this turn.
-        if (isTimeout && !wroteRunnable && !alreadyPresentedThisTurn && !(wroteAnyFiles && Boolean(existing))) continue;
+        if (isTimeout && !wroteRunnable && !alreadyPresentedThisTurn && !wroteToDeliveredGame) continue;
         let game = await games.get(gameId).catch(() => null);
         if (!game) continue;
         // Promote workspace games left in `draft` or `building` only when this turn wrote runnable code, explicitly presented the game, or wrote follow-up files to an existing delivered game.
-        if (game.source === 'mine' && (game.status === 'building' || game.status === 'draft') && (wroteRunnable || alreadyPresentedThisTurn || (wroteAnyFiles && Boolean(existing)))) {
+        if (game.source === 'mine' && (game.status === 'building' || game.status === 'draft') && (wroteRunnable || alreadyPresentedThisTurn || wroteToDeliveredGame)) {
           game = await games.status(gameId, 'ready').catch(() => game);
         }
         const isReady = game.status === 'ready' || game.status === 'published';
@@ -6392,9 +6428,12 @@ export class SuperAgentConversations {
         }
       }
     }
-    if (!gameReadyAfterTurn && active.turnArtifactIds?.size) {
+    if (!gameReadyAfterTurn && active.turnArtifactIds?.size && active.mutatedGameIds?.size) {
       gameReadyAfterTurn = active.chat.artifacts.some(
-        item => active.turnArtifactIds!.has(item.id) && item.kind === 'game-project' && item.buildPhase === 'ready',
+        item => active.turnArtifactIds!.has(item.id)
+          && item.kind === 'game-project'
+          && item.buildPhase === 'ready'
+          && Boolean(item.projectId && active.mutatedGameIds!.has(item.projectId)),
       );
     }
     const finishedAt = Date.now();
@@ -6487,12 +6526,14 @@ export class SuperAgentConversations {
     const runtimeKind = superAgentRuntimeKind(active.runtimeId ?? active.chat.runtimeId);
     const failedStage: SuperAgentFailedStage | undefined = turnOutcome === 'failed'
       ? (errorAttribution?.error_code === 'RUNTIME_UNAVAILABLE'
-        ? 'resolve'
+        ? (active.stage === 'resolve' || active.stage === 'spawn' ? 'resolve' : active.stage)
         : errorAttribution?.error_code === 'SPAWN_FAILED'
-          ? 'spawn'
+          ? (active.stage === 'resolve' || active.stage === 'spawn' || active.stage === 'initialize' ? 'spawn' : active.stage)
           : active.stage)
       : undefined;
     const turnArtifactCount = active.turnArtifactIds?.size ?? 0;
+    const turnIndex = Math.max(1, active.turnIndex);
+    const turnHost = superAgentHostContext(active.chat.engine);
     this.options.tracking?.track('super_agent_turn_result', {
       runtime_kind: runtimeKind,
       engine: safeEngine,
@@ -6506,7 +6547,7 @@ export class SuperAgentConversations {
       artifact_count: active.chat.artifacts.length,
       turn_artifact_count: turnArtifactCount,
       game_ready_after_turn: gameReadyAfterTurn,
-      turn_index: Math.max(1, active.turnIndex),
+      turn_index: turnIndex,
       is_resume: active.isResume,
       resumed_from_stale: Boolean(active.resumedFromStale),
       changed_file_count: turnChangedFileCount,
@@ -6516,7 +6557,7 @@ export class SuperAgentConversations {
       ...(errorAttribution ?? {}),
       ...(errorSignature ? { error_signature: errorSignature } : {}),
       ...(failedStage ? { failed_stage: failedStage } : {}),
-    }, undefined, 'worker');
+    }, undefined, 'worker', turnHost);
     if (!active.deleted && active.turnUserMessageId) {
       const touchedProjectIds = [
         ...(active.touchedMotionIds ?? []),
@@ -6525,6 +6566,7 @@ export class SuperAgentConversations {
       void recordSuperAgentTurnTrace(this.store.directory, {
         chat: active.chat,
         turnUserMessageId: active.turnUserMessageId,
+        turnIndex,
         turnMessages: capturedTurnMessages,
         runtimeKind,
         safeEngine,
@@ -6832,7 +6874,7 @@ export class SuperAgentConversations {
           ...(note ? { note_length: Math.min(86_400_000, note.length) } : {}),
           has_artifact: hasArtifact,
           ...(safeArtifactKind ? { artifact_kind: safeArtifactKind } : {}),
-        }, undefined, 'worker');
+        }, undefined, 'worker', superAgentHostContext(chat?.engine));
       }
 
       let filePath = '';

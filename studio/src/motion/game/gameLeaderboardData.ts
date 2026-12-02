@@ -96,7 +96,7 @@ export const LEADERBOARD_IP_EXCLUDED = new Set([
   'tetris-blast-boom', 'tetris-classic-pro', 'sand-tetris',
   'backpack-hero', 'battle-cats-clash', 'catch-goose-3d',
   'watermelon-merge-3d', 'flappy-pixel-bird', 'zuma-marble-blast',
-  'totoro-magic-tale', 'monkey-mart-idle',
+  'totoro-magic-tale', 'monkey-mart-idle', 'cut-the-rope-mini',
   'community-maad-maxxing', 'community-starfall-moba', 'community-rambo-dino',
   'community-i-would-have-gotten-away', 'community-tennis-go-wild', 'community-little-prince',
 ]);

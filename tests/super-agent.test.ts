@@ -19,9 +19,8 @@ import {
   isDevServerEligibleTool,
   resolveGameArtifactPreviewUrl,
   superAgentConversations,
-  superAgentHostContext,
 } from '../gateway/super-agent.ts';
-import { validHostContext } from '../tracking/host.ts';
+import { superAgentHostContext, validHostContext } from '../tracking/host.ts';
 import { normalizeTrackingHost } from '../gateway/media-telemetry.ts';
 import {
   captureWorkspaceSnapshot,
@@ -1130,7 +1129,7 @@ test('SuperAgentConversations supports game intent, initial game artifact, openm
   await service.close();
 }));
 
-test('game generation suppresses premature starter-kit artifacts during building and auto-presents on ready or turn completion', () => fixture(async store => {
+test('game generation opens the waiting stage without delivering starter files and still presents ready games', () => fixture(async store => {
   const phase1 = new Phase1Service(store, pluginRoot, {
     origin: () => 'http://127.0.0.1:4173',
     nativeUrl: () => undefined,
@@ -1148,7 +1147,7 @@ test('game generation suppresses premature starter-kit artifacts during building
   assert.equal(draftA.game.status, 'draft');
 
   let turnCount = 0;
-  let capturedSnapshots: Array<{ step: string; count: number; active?: string }> = [];
+  let capturedSnapshots: Array<{ step: string; phase?: string; active?: string; presentedAt?: number }> = [];
   let serviceRef!: SuperAgentConversations;
   let chatIdA = '';
 
@@ -1200,7 +1199,13 @@ test('game generation suppresses premature starter-kit artifacts during building
     send(payload: any) {
       const recordAndSend = async (step: string, nextMsg: any) => {
         const snap = await serviceRef.get(chatIdA);
-        capturedSnapshots.push({ step, count: snap.artifacts.length, active: snap.activeArtifactId });
+        const artifact = snap.artifacts.find(item => item.id === `game:${gameIdA}`);
+        capturedSnapshots.push({
+          step,
+          phase: artifact?.buildPhase,
+          active: snap.activeArtifactId,
+          presentedAt: artifact?.presentedAt,
+        });
         this.onNotification(nextMsg);
       };
       if (payload.id === 301) {
@@ -1295,12 +1300,16 @@ test('game generation suppresses premature starter-kit artifacts during building
 
   const afterTurn1 = await serviceRef.get(chatIdA);
   assert.equal(afterTurn1.state, 'idle');
-  assert.equal(afterTurn1.artifacts.length, 0, 'design/style.md and building status must not prematurely register starter kit');
-  assert.equal(afterTurn1.activeArtifactId, undefined);
-  for (const snap of capturedSnapshots) {
-    assert.equal(snap.count, 0, `expected 0 artifacts at ${snap.step}`);
-    assert.equal(snap.active, undefined, `expected no activeArtifactId at ${snap.step}`);
-  }
+  assert.equal((await gameProjectsFor(store.directory).get(gameIdA)).status, 'building');
+  assert.equal(afterTurn1.artifacts.length, 1);
+  assert.equal(afterTurn1.artifacts[0].buildPhase, 'building');
+  assert.equal(afterTurn1.artifacts[0].playableRevision, undefined);
+  assert.equal(afterTurn1.activeArtifactId, `game:${gameIdA}`);
+  assert.deepEqual(capturedSnapshots.map(({ step, phase, active, presentedAt }) => [step, phase, active, presentedAt]), [
+    ['after_read', undefined, undefined, undefined],
+    ['after_building', 'building', `game:${gameIdA}`, undefined],
+    ['after_style_md', 'building', `game:${gameIdA}`, undefined],
+  ]);
 
   // Turn 2: write runnable code -> update meta -> set status=ready -> must auto-present immediately
   capturedSnapshots = [];
@@ -1321,8 +1330,8 @@ test('game generation suppresses premature starter-kit artifacts during building
 
   const afterTurn2 = await serviceRef.get(chatIdA);
   assert.equal(afterTurn2.state, 'idle');
-  assert.equal(capturedSnapshots.find(s => s.step === 'after_code_still_building')?.count, 0);
-  assert.equal(capturedSnapshots.find(s => s.step === 'after_meta_still_building')?.count, 0);
+  assert.equal(capturedSnapshots.find(s => s.step === 'after_code_still_building')?.phase, 'building');
+  assert.equal(capturedSnapshots.find(s => s.step === 'after_meta_still_building')?.phase, 'building');
   assert.equal(capturedSnapshots.find(s => s.step === 'after_ready')?.active, `game:${gameIdA}`);
   const readyArt = afterTurn2.artifacts.find(item => item.id === `game:${gameIdA}`);
   assert.ok(readyArt);
@@ -4794,6 +4803,16 @@ test('OPEND-5975: validates runnable game to unlock early playable preview, igno
         const parsed = JSON.parse(payload.result?.contentItems?.[0]?.text ?? '{}');
         createdGameId = parsed.game?.id ?? '';
         void next('after_create', {
+          id: 510,
+          method: 'item/tool/call',
+          params: {
+            callId: 'pg-building',
+            tool: 'openmotion_game_set_status',
+            arguments: { id: createdGameId, status: 'building' },
+          },
+        });
+      } else if (payload.id === 510) {
+        void next('after_building', {
           id: 502,
           method: 'item/tool/call',
           params: { callId: 'pg-val-starter', tool: 'openmotion_game_validate', arguments: { id: createdGameId } },
@@ -4889,8 +4908,14 @@ test('OPEND-5975: validates runnable game to unlock early playable preview, igno
     assert.equal(done1.state, 'idle');
     assert.ok(createdGameId);
 
-    // Unmodified starter kit validation must NOT present prematurely.
-    assert.equal(snapshots.after_starter_validate.count, 0);
+    // A draft stays hidden until the build starts. Validating the unchanged starter kit keeps the waiting stage.
+    assert.equal(snapshots.after_create.count, 0);
+    assert.equal(snapshots.after_building.activeArtifactId, `game:${createdGameId}`);
+    assert.equal(snapshots.after_building.buildPhase, 'building');
+    assert.equal(snapshots.after_starter_validate.count, 1);
+    assert.equal(snapshots.after_starter_validate.buildPhase, 'building');
+    assert.equal(snapshots.after_starter_validate.playableRevision, undefined);
+    assert.equal(snapshots.after_starter_validate.presentedAt, undefined);
 
     // Passing validate right after writing runnable code unlocks early playable preview immediately.
     assert.equal(snapshots.after_val_v1.activeArtifactId, `game:${createdGameId}`);

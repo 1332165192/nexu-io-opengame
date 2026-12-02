@@ -355,12 +355,30 @@ export async function capabilityDiscover(
   host?: HostContext,
   mcpChannel: McpChannel = 'mcp_stdio',
 ) {
-  const inspectModality = args.modality === 'image' || args.modality === 'video' || args.modality === 'audio'
+  const inspectModality = args.modality === 'image' || args.modality === 'video' || args.modality === 'audio' || args.modality === '3d'
     ? args.modality
     : undefined;
   if (args.action === 'providers') {
     if (args.provider) return mediaUse(store, { action: 'reference', provider: args.provider }, tracking, host, { channel, mcpChannel });
-    return mediaUse(store, { action: 'inspect', ...(inspectModality ? { modality: inspectModality } : {}) }, tracking, host, { channel, mcpChannel });
+    let spatialAvailable: boolean | undefined;
+    if (inspectModality === '3d') {
+      const { live3d, liveWorld } = await discoverOpenDesignSpatial(store, args.refresh === true).catch(() => ({
+        live3d: { available: false, models: [] },
+        liveWorld: { available: false, models: [] },
+      }));
+      spatialAvailable = live3d.available || liveWorld.available;
+    }
+    return mediaUse(
+      store,
+      {
+        action: 'inspect',
+        ...(inspectModality ? { modality: inspectModality } : {}),
+        ...(spatialAvailable !== undefined ? { spatialAvailable } : {}),
+      },
+      tracking,
+      host,
+      { channel, mcpChannel },
+    );
   }
   if (args.action === 'models') {
     if (args.modality === '3d') {
@@ -550,15 +568,41 @@ export async function capabilityDiscover(
     if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 100)) {
       throw new ToolInputError('limit must be an integer between 1 and 100', 'limit', 'out_of_range');
     }
+    const rawQuery = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
+    const queryTokens = rawQuery ? rawQuery.split(/\s+/).filter(Boolean) : [];
     const entries = listCapabilitiesForChannel(catalog, channel, {
       modality: args.modality,
       includeComingSoon: args.includeComingSoon,
-    }).map(summarize);
+    })
+      .filter(cap => {
+        if (queryTokens.length === 0) return true;
+        const extraTags = Array.isArray((cap as { tags?: unknown }).tags)
+          ? ((cap as { tags?: unknown[] }).tags ?? []).filter((tag): tag is string => typeof tag === 'string')
+          : [];
+        const haystack = [
+          cap.id,
+          cap.title,
+          cap.summary,
+          cap.category,
+          cap.modality,
+          ...extraTags,
+        ]
+          .filter((field): field is string => typeof field === 'string' && field.length > 0)
+          .join(' ')
+          .toLowerCase();
+        return queryTokens.every(token => haystack.includes(token));
+      })
+      .map(summarize);
     const offset = args.offset ?? 0;
     const sliced = args.limit === undefined ? entries.slice(offset) : entries.slice(offset, offset + args.limit);
+    const spatialAvailable = inspectModality === '3d' ? (live3d.available || liveWorld.available) : undefined;
     const inspected = (await mediaUse(
       store,
-      { action: 'inspect', ...(inspectModality ? { modality: inspectModality } : {}) },
+      {
+        action: 'inspect',
+        ...(inspectModality ? { modality: inspectModality } : {}),
+        ...(spatialAvailable !== undefined ? { spatialAvailable } : {}),
+      },
       tracking,
       host,
       { channel, mcpChannel },
