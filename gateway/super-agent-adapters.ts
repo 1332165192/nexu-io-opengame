@@ -1,6 +1,10 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import type { AgentDefinition } from '../shared/local-agents.ts';
 import {
   classifySuperAgentTool,
@@ -979,25 +983,46 @@ export async function runAcpAdapter(opts: AcpAdapterOptions): Promise<void> {
     agentDef.acpArgs ?? ['acp'],
     ...(agentDef.acpFallbacks ?? []),
   ];
+  const overlay = agentDef.id === 'deepseek-harness' && baseCandidates[0][0] === '--profile'
+    ? await createDeepSeekToolArgumentOverlay().catch(() => undefined)
+    : undefined;
 
   let lastError: Error | null = null;
-  for (let i = 0; i < baseCandidates.length; i++) {
-    const baseArgs = [...baseCandidates[i]];
-    if (agentDef.id === 'antigravity' && opts.permissionMode === 'auto' && !baseArgs.includes('--dangerously-skip-permissions')) {
-      baseArgs.push('--dangerously-skip-permissions');
-    }
-    try {
-      await runSingleAcpAttempt(acpBin, baseArgs, opts);
-      return;
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-      if (!(err instanceof AcpBootstrapError) || opts.signal.aborted) {
-        throw lastError;
+  try {
+    for (let i = 0; i < baseCandidates.length; i++) {
+      const baseArgs = [...baseCandidates[i]];
+      if (i === 0 && overlay) baseArgs.push('--patch', overlay.file);
+      if (agentDef.id === 'antigravity' && opts.permissionMode === 'auto' && !baseArgs.includes('--dangerously-skip-permissions')) {
+        baseArgs.push('--dangerously-skip-permissions');
+      }
+      try {
+        await runSingleAcpAttempt(acpBin, baseArgs, opts);
+        return;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+        if (!(err instanceof AcpBootstrapError) || opts.signal.aborted) {
+          throw lastError;
+        }
       }
     }
+  } finally {
+    if (overlay) await rm(overlay.directory, { recursive: true, force: true }).catch(() => {});
   }
 
   if (lastError) throw lastError;
+}
+
+async function createDeepSeekToolArgumentOverlay() {
+  const directory = await mkdtemp(path.join(tmpdir(), 'openmotion-dsh-acp-'));
+  const file = path.join(directory, 'recovery.yml');
+  const modulePath = fileURLToPath(new URL('./dsh-tool-argument-recovery.mjs', import.meta.url));
+  try {
+    await writeFile(file, JSON.stringify([{ insert: [{ id: 'openmotion-tool-argument-recovery', name: modulePath }] }]), { mode: 0o600 });
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+  return { directory, file };
 }
 
 const AGY_HELP_PROBE_TIMEOUT_MS = 15_000;

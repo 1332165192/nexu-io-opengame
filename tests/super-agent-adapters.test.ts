@@ -19,9 +19,43 @@ import {
 import { SuperAgentConversations, extractActionCardFromTool } from '../gateway/super-agent.ts';
 import { resolveAcpModelAndEffort, runAcpAdapter, runAgyPrintStreamAdapter, type ProviderAdapterCallbacks } from '../gateway/super-agent-adapters.ts';
 import { AgentConnectionClosedError, AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
+import { apply as installDeepSeekToolArgumentRecovery } from '../gateway/dsh-tool-argument-recovery.mjs';
 import { superAgentError, superAgentErrorAttribution } from '../tracking/tool-fields.ts';
 import { agentSupportsOpenMotionTools, localAgents } from '../shared/local-agents.ts';
 import { fixture } from './fixtures.ts';
+
+test('DeepSeek recovers a malformed tool-call model step once per turn and leaves other failures alone', () => {
+  type RequestFailure = {
+    agent: { session: object };
+    turn: number;
+    failure: { code: string; message: string };
+    signal: AbortSignal;
+  };
+  let onError!: (request: RequestFailure, next: () => undefined) => { kind: string } | undefined;
+  installDeepSeekToolArgumentRecovery({
+    on(event: string, listener: typeof onError) {
+      assert.equal(event, 'agent/request-error');
+      onError = listener;
+    },
+  });
+  const request = {
+    agent: { session: {} },
+    turn: 1,
+    signal: new AbortController().signal,
+    failure: { code: 'MALFORMED_RESPONSE', message: 'DeepSeek Messages stream: tool input is invalid JSON' },
+  };
+  const next = () => undefined;
+  assert.equal(onError({ ...request, signal: AbortSignal.abort() }, next), undefined);
+  assert.equal(onError({ ...request, failure: { ...request.failure, code: 'MISSING_CREDENTIAL' } }, next), undefined);
+  assert.equal(onError({ ...request, failure: { ...request.failure, message: 'DeepSeek Messages stream: invalid block index' } }, next), undefined);
+  assert.deepEqual(onError(request, next), { kind: 'retry' });
+  assert.equal(onError(request, next), undefined);
+  assert.deepEqual(onError({
+    ...request,
+    turn: 2,
+    failure: { ...request.failure, message: 'Tool call "read_file": Expected property name in JSON at position 1 (line 1 column 2)' },
+  }, next), { kind: 'retry' });
+});
 
 function fakePhase1(store: any) {
   return new Phase1Service(store, pluginRoot, {
