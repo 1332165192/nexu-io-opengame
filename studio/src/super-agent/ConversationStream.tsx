@@ -339,6 +339,7 @@ export function ConversationStream({
   onPlayGame,
   onDeployGame,
   onRemixGame,
+  onSendGamePrompt,
   latestRemixedGame = null,
   onSurpriseMe,
   onPreloadGameFeed,
@@ -423,6 +424,8 @@ export function ConversationStream({
   onPlayGame?: (game: GameCard) => void;
   onDeployGame?: (game: GameCard) => void;
   onRemixGame?: (game: GameCard) => void | Promise<GameCard | null | void>;
+  /** Sends a ready-made edit request about one game, attaching that game whatever the draft holds. */
+  onSendGamePrompt?: (artifact: SuperAgentArtifact, prompt: string) => Promise<boolean>;
   latestRemixedGame?: GameCard | null;
   onSurpriseMe?: () => void;
   onPreloadGameFeed?: () => void;
@@ -2262,7 +2265,11 @@ export function ConversationStream({
               return shown?.kind === 'game-project' ? shown.projectId || shown.id.replace(/^game:/, '') : null;
             })()}
             busy={busy || sending}
-            onSend={prompt => onSend(prompt, { followUpBehavior: 'queue' })}
+            failed={displayChat.state === 'failed' || displayChat.state === 'cancelled'}
+            onSend={prompt => {
+              const shown = activeArtifacts?.find(item => item.id === activeViewerArtifactId);
+              return shown && onSendGamePrompt ? onSendGamePrompt(shown, prompt) : onSend(prompt, { followUpBehavior: 'queue' });
+            }}
             onShare={() => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger')?.click()}
             onReplay={() => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar [aria-label="' + t('Reload') + '"]')?.click()}
             showMockControls={import.meta.env.DEV}

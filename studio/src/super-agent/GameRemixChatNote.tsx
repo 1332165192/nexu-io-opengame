@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
-import { finishAgentEdit, startAgentEdit, useRemixState } from '../motion/game/gameSkins';
+import { clearAgentEdit, finishAgentEdit, startAgentEdit, useRemixState } from '../motion/game/gameSkins';
 import { reportGameRemixClick } from '../motion/game/gameTracking';
 import { AGENT_EDIT_MINUTES, clock, remixSuggestions } from './GameRemixPanel';
 import './gameRemixPanel.css';
 
-export function GameRemixChatNote({ gameId, busy, onSend, onShare, onReplay, showMockControls }: {
+export function GameRemixChatNote({ gameId, busy, failed, onSend, onShare, onReplay, showMockControls }: {
+  /** The turn ended without finishing (it failed or was stopped). */
+  failed?: boolean;
   /** The game open in the viewer, when it is one. */
   gameId: string | null;
   /** The conversation's Agent turn is running. */
@@ -36,8 +38,9 @@ export function GameRemixChatNote({ gameId, busy, onSend, onShare, onReplay, sho
   useEffect(() => {
     if (!gameId || !running) { sawBusyRef.current = false; return; }
     if (busy) sawBusyRef.current = true;
-    else if (sawBusyRef.current) finishAgentEdit(gameId);
-  }, [busy, gameId, running]);
+    // A turn that failed or was stopped changed nothing for sure: give the panel back instead of a result card.
+    else if (sawBusyRef.current) { if (failed) clearAgentEdit(gameId); else finishAgentEdit(gameId); }
+  }, [busy, failed, gameId, running]);
 
   if (!gameId || !edit) return null;
   const templateId = remix.copies[gameId]?.templateId;
@@ -86,7 +89,7 @@ export function GameRemixChatNote({ gameId, busy, onSend, onShare, onReplay, sho
             onClick={() => {
               reportGameRemixClick('remix_again', null, undefined, index + 1);
               startAgentEdit(gameId, { prompt: t(item), kind: 'gameplay' });
-              void onSend(t(item));
+              void Promise.resolve(onSend(t(item))).then(sent => { if (sent === false) clearAgentEdit(gameId); }, () => clearAgentEdit(gameId));
             }}
           >
             <span>{t(item)}</span>

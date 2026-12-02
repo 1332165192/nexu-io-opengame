@@ -126,11 +126,20 @@ export type GameCatalog = { games: GameCard[]; issues?: GameCatalogIssue[]; temp
  * reports `{ type: 'og-state', event }` (`ready`, `level_clear`, ...) to its parent window.
  */
 export type GameRemixSpec = {
-  /** The first look is the original. `thumb` is a file inside the game's playable bundle. */
-  skins: Array<{ id: string; name: string; thumb: string; swatch?: string }>;
+  /**
+   * The first look is the original. `thumb`, `hero` (the look's own hero picture) and each ready-made
+   * hero `src` are files inside the game's playable bundle.
+   */
+  skins: Array<{ id: string; name: string; thumb: string; hero?: string; heroes?: Array<{ id: string; name: string; src: string }> }>;
   params: Array<{ id: string; label: string; min: number; max: number; step: number; default: number; unit?: string }>;
   /** Name of the picture the player may replace with their own. */
   heroAsset?: string;
+  /**
+   * Drawing a hero with AI. `freeTries` is how many drawings a signed-in player gets before plans are
+   * offered (a product decision, kept in the card so it is not fixed in code). `mockResults` maps a
+   * look to the bundle picture the Studio shows while the drawing service is not connected.
+   */
+  heroAi?: { freeTries: number; mockResults?: Record<string, string> };
 };
 
 /** Optional metadata overrides applied when remixing an existing local game or template. */

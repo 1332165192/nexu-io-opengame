@@ -2333,6 +2333,14 @@ export function SuperAgentWorkspace({
     }
   }, [handlePlayGame, locale, showToast, t, updateGameRecord]);
 
+  // A ready-made edit request about one game: that game is attached whatever the draft currently holds.
+  const handleSendGamePrompt = (artifact: SuperAgentArtifact, prompt: string) => {
+    const id = artifact.projectId || artifact.id.replace(/^game:/, '');
+    const game = playedGamesRef.current.get(id) ?? null;
+    const att = game ? toGameResourceAttachment(game, localizedGameTitle(game, locale)) : artifactToResourceAttachment(artifact);
+    return handleSend(prompt, { ...(att ? { overrideAttachments: [att] } : {}), followUpBehavior: 'queue' });
+  };
+
   const handleDeployGame = useCallback(async (game: GameCard) => {
     const openedArtifactId = await handlePlayGame(game);
     if (openedArtifactId) {
@@ -3081,6 +3089,7 @@ export function SuperAgentWorkspace({
             onPlayGame={game => void handlePlayGame(game)}
             onDeployGame={game => void handleDeployGame(game)}
             onRemixGame={handleRemixGame}
+            onSendGamePrompt={handleSendGamePrompt}
             latestRemixedGame={latestRemixedGame}
             onSurpriseMe={handleSurpriseMe}
             onPreloadGameFeed={() => { ArtifactBrowserPane.preload?.(); }}
@@ -3246,12 +3255,7 @@ export function SuperAgentWorkspace({
               onClosePane={closeViewer}
               onAttachArtifact={handleAttachArtifact}
               onUseGameInAgent={(artifact, overrides) => handleUseGameInAgent(artifact, overrides)}
-              onSendGamePrompt={(artifact, prompt) => {
-                const id = artifact.projectId || artifact.id.replace(/^game:/, '');
-                const game = playedGamesRef.current.get(id) ?? null;
-                const att = game ? toGameResourceAttachment(game, localizedGameTitle(game, locale)) : artifactToResourceAttachment(artifact);
-                return handleSend(prompt, { ...(att ? { overrideAttachments: [att] } : {}), followUpBehavior: 'queue' });
-              }}
+              onSendGamePrompt={handleSendGamePrompt}
               pendingDeployArtifactId={pendingDeployArtifactId}
               onConsumeDeployRequest={() => setPendingDeployArtifactId(null)}
               pendingCodeFile={pendingCodeFile}

@@ -22,7 +22,9 @@ export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params'>;
  * Plays a remix-aware game. The look and the numbers at load time travel in the URL; later number and
  * hero changes are posted to the running game, so it never restarts for them.
  */
-export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, onEvent }: {
+export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, audio, onEvent }: {
+  /** The Studio's sound setting, passed on to the game like the ordinary preview does. */
+  audio?: { muted: boolean; volume: number };
   /** The game whose own files are played: the template during a trial, the copy afterwards. */
   gameId: string;
   title: string;
@@ -69,8 +71,13 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   }, []);
   const params = allParams(template, selection);
   const paramsKey = JSON.stringify(params);
-  const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, onEvent });
-  liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, onEvent };
+  const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio });
+  liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio };
+  const postAudio = useCallback(() => {
+    const current = liveRef.current.audio;
+    if (current) post({ type: 'om:preview-audio', muted: current.muted, volume: current.volume });
+  }, [post]);
+  useEffect(() => { postAudio(); }, [audio?.muted, audio?.volume, postAudio]);
 
   useEffect(() => { post({ type: 'og-tune', params: liveRef.current.params }); }, [paramsKey, post]);
   useEffect(() => {
@@ -80,18 +87,20 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
     const onMessage = (event: MessageEvent) => {
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
       const data = event.data as (GameRemixEvent & { type?: unknown }) | null;
+      if (data?.type === 'om:audio-guard-ready') { postAudio(); return; }
       if (!data || data.type !== 'og-state' || typeof data.event !== 'string') return;
       if (data.event === 'ready') {
         // The game just started: hand it everything the player has set so far.
         const current = liveRef.current;
         post({ type: 'og-tune', params: current.params });
         if (current.hero && current.heroAsset) post({ type: 'og-asset', name: current.heroAsset, src: current.hero });
+        postAudio();
       }
       liveRef.current.onEvent?.(data, Math.round(performance.now() - loadedAtRef.current));
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [post]);
+  }, [post, postAudio]);
 
   if (frame.key === loadKey && frame.failed) {
     return (
@@ -121,7 +130,7 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
 }
 
 export function GameRemixHost({
-  artifact, isTrial, previewing, annotating, templateGame, orientation, canRemix, reloadKey,
+  artifact, isTrial, previewing, annotating, templateGame, orientation, canRemix, reloadKey, audio,
   onMakeMine, onSendPrompt, onShare, onSignIn, children,
 }: {
   artifact: SuperAgentArtifact;
@@ -135,6 +144,7 @@ export function GameRemixHost({
   orientation?: GameCard['orientation'];
   canRemix: boolean;
   reloadKey: number;
+  audio?: { muted: boolean; volume: number };
   onMakeMine?: (overrides: GameRemixOverrides) => void | Promise<GameCard | null | void>;
   onSendPrompt?: (prompt: string) => void | Promise<unknown>;
   onShare?: () => void;
@@ -162,6 +172,9 @@ export function GameRemixHost({
   const signedIn = (!forcedSignedOut && getMotionSignedIn() === true) || remix.mockSignedIn;
   const pendingHere = mode === 'trial' && template ? remix.pendingMakeMine === template.id : false;
 
+  // Once the player has changed something, the remix frame stays for this game, so going back to the
+  // defaults is one more live change instead of a restart.
+  const [engagedFor, setEngagedFor] = useState<string | null>(null);
   useEffect(() => { setCompare('mine'); setMakeState('idle'); setResumed(false); setCleared(null); }, [gameId]);
   useEffect(() => { setCleared(null); }, [selection?.skinId, compare]);
 
@@ -204,6 +217,9 @@ export function GameRemixHost({
     return () => window.clearInterval(timer);
   }, [forcedSignedOut, makeState, pendingHere, runMakeMine, signedIn]);
 
+  const touchedNow = Boolean(mode && template && selection && !isOriginalSelection(template, selection));
+  useEffect(() => { if (touchedNow) setEngagedFor(gameId); }, [gameId, touchedNow]);
+
   const readyReportedRef = useRef<string | null>(null);
   const handleEvent = useCallback((event: GameRemixEvent, sinceLoadMs: number) => {
     if (event.event === 'ready') {
@@ -224,10 +240,13 @@ export function GameRemixHost({
 
   // Once the copy is handed to the Agent, the conversation carries every prompt and the panel steps aside.
   const handedToAgent = mode === 'copy' && Boolean(remix.agentEdits[gameId]);
-  const showOriginal = mode === 'copy' && compare === 'original' && Boolean(template);
+  // The comparison belongs to the panel; without the panel the copy itself is always what plays.
+  const showOriginal = mode === 'copy' && !handedToAgent && compare === 'original' && Boolean(template);
+  const touched = Boolean(template && selection && !isOriginalSelection(template, selection));
+  const engaged = touched || engagedFor === gameId;
   // Until the player changes something, the ordinary game view stays (with its feed controls and tools);
   // the first change swaps in the remix frame, which then follows every later change without a reload.
-  const remixFrame = Boolean(template && selection && !annotating && (showOriginal || !isOriginalSelection(template, selection)));
+  const remixFrame = Boolean(template && selection && !annotating && (showOriginal || engaged));
   const revision = artifact.playableRevision || artifact.revision || '';
 
   return (
@@ -242,6 +261,7 @@ export function GameRemixHost({
             selection={showOriginal ? defaultSelection(template) : selection}
             revision={showOriginal ? '' : revision}
             reloadKey={reloadKey}
+            audio={audio}
             onEvent={showOriginal ? undefined : handleEvent}
           />
         ) : children}
@@ -275,14 +295,12 @@ export function GameRemixHost({
             }
             void runMakeMine();
           }}
-          onSignIn={onSignIn}
-          onMockSignIn={() => setMockSignedIn(true)}
+          account={{ signedIn, onSignIn, onMockSignIn: () => setMockSignedIn(true), showMockControls: import.meta.env.DEV }}
           compare={compare}
           onCompare={setCompare}
           canCompare={Boolean(template)}
           onSendPrompt={onSendPrompt}
           onShare={onShare}
-          showMockControls={import.meta.env.DEV}
         />
       )}
     </div>

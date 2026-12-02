@@ -3,9 +3,12 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
-import { getRemixState, remixTemplateFor, resetGameSkinsForTest, startAgentEdit } from '../motion/game/gameSkins';
+import { countHeroAiUse, getRemixState, remixTemplateFor, resetGameSkinsForTest, startAgentEdit } from '../motion/game/gameSkins';
 
-vi.mock('../motion/game/gameTracking', () => ({ reportGameRemixClick: vi.fn(), reportGameRemixShown: vi.fn() }));
+vi.mock('../motion/game/gameTracking', () => ({ reportGameRemixClick: vi.fn(), reportGameRemixShown: vi.fn(), reportGameRemixResult: vi.fn() }));
+vi.mock('../motion/pageTracking', () => ({ reportEntitlementGateClick: vi.fn(), reportEntitlementGateView: vi.fn() }));
+const openBalanceGate = vi.fn();
+vi.mock('../motion/monetization/monetizationGateBus', () => ({ openBalanceGate: (...args: unknown[]) => openBalanceGate(...args) }));
 const { GameRemixPanel, GameSkinStrip } = await import('./GameRemixPanel');
 const { GameRemixChatNote } = await import('./GameRemixChatNote');
 type Props = import('./GameRemixPanel').GameRemixPanelProps;
@@ -43,27 +46,70 @@ describe('GameRemixPanel', () => {
     expect(q('remix-mock-note')).toBeTruthy();
   });
 
-  it('sends every slider step on so the running game follows without a restart', () => {
+  it('shows one design-system slider per declared number and puts the defaults back in one click', () => {
     const onChangeSelection = vi.fn();
-    show({ onChangeSelection });
-    const slider = container.querySelector<HTMLInputElement>('input[data-param="time"]')!;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '90');
-      slider.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'original', params: { time: 90 } });
     show({ selection: { skinId: 'original', params: { time: 90 } }, onChangeSelection });
-    expect(container.querySelector('.om-remix-param output')!.textContent).toBe('90 s');
+    expect(container.querySelectorAll('.om-remix-param [data-odui-component="slider"]')).toHaveLength(6);
+    expect(container.querySelector('[data-param="time"] output')!.textContent).toBe('90 s');
+    expect(container.querySelector('[data-param="time"]')!.hasAttribute('data-changed')).toBe(true);
+    expect(container.querySelector('[data-param="goal"] output')!.textContent).toBe('×1.0');
     click(q('remix-reset-params'));
     expect(onChangeSelection).toHaveBeenLastCalledWith({ skinId: 'original', params: {} });
   });
 
-  it('offers the hero picture swap and a way back to the original hero', () => {
+  it('swaps in a ready-made hero at once and keeps the rest of the pick', () => {
     const onChangeSelection = vi.fn();
-    show({ selection: { skinId: 'sea', params: {}, hero: 'data:image/png;base64,AA' }, onChangeSelection });
-    expect(q('remix-hero-upload')!.textContent).toContain('Change picture');
-    click(q('remix-hero-reset'));
-    expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'sea', params: {} });
+    show({ selection: { skinId: 'sea', params: { time: 90 } }, onChangeSelection });
+    const heroes = [...container.querySelectorAll<HTMLElement>('.om-remix-hero[data-kind]')].map(el => el.dataset.hero);
+    expect(heroes).toEqual(['default', 'h2', 'h3']);
+    click(container.querySelector('.om-remix-hero[data-hero="h2"]'));
+    expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'sea', params: { time: 90 }, hero: 'heroes/h2.png' });
+    show({ selection: { skinId: 'sea', params: { time: 90 }, hero: 'heroes/h2.png' }, onChangeSelection });
+    click(container.querySelector('.om-remix-hero[data-hero="default"]'));
+    expect(onChangeSelection).toHaveBeenLastCalledWith({ skinId: 'sea', params: { time: 90 } });
+  });
+
+  it('asks for sign-in before drawing a hero and keeps the description', () => {
+    show({ account: { signedIn: false, showMockControls: true } });
+    click(q('remix-hero-ai'));
+    click(all('remix-hero-example')[0]);
+    click(q('remix-hero-generate'));
+    expect(getRemixState().pendingHeroAi).toEqual({ gameId: 'gold-miner', prompt: 'A corgi driving a tiny excavator' });
+    show({ account: { signedIn: false, showMockControls: true } });
+    expect(q('remix-hero-sign-in')!.textContent).toContain('A corgi driving a tiny excavator');
+    expect(q('remix-hero-mock-sign-in')).toBeTruthy();
+  });
+
+  it('draws once signed in, keeps the result among the heroes, then offers plans when the free tries are used', async () => {
+    vi.useFakeTimers();
+    const onChangeSelection = vi.fn();
+    const account = { signedIn: true };
+    show({ account, onChangeSelection });
+    click(q('remix-hero-ai'));
+    click(all('remix-hero-example')[1]);
+    click(q('remix-hero-generate'));
+    expect(q('remix-hero-drawing')).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    vi.useRealTimers();
+    expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'original', params: {}, hero: 'heroes/h5.png' });
+    expect(getRemixState().heroLibrary['gold-miner'].map(item => item.kind)).toEqual(['ai']);
+    expect(getRemixState().heroAiUsed).toBe(1);
+    expect(q('remix-hero-drawn')).toBeTruthy();
+    click(q('remix-hero-ai'));
+    click(q('remix-hero-ai'));
+    expect(q('remix-hero-plans')).toBeTruthy();
+    click(q('remix-hero-see-plans'));
+    expect(openBalanceGate).toHaveBeenCalledWith(expect.objectContaining({ hookId: 'game_remix_hero_ai', modality: 'image', reason: 'quota_exceeded' }));
+    click(q('remix-hero-keep-current'));
+    expect(q('remix-hero-ai-panel')).toBeNull();
+  });
+
+  it('shows the plans card straight away when no free drawing is left', () => {
+    countHeroAiUse();
+    show({ account: { signedIn: true } });
+    click(q('remix-hero-ai'));
+    expect(q('remix-hero-plans')).toBeTruthy();
+    expect(q('remix-hero-generate')).toBeNull();
   });
 
   it('celebrates a cleared level beside the game', () => {
@@ -74,7 +120,7 @@ describe('GameRemixPanel', () => {
 
   it('holds the pick behind sign-in and shows what was kept', () => {
     const onSignIn = vi.fn();
-    show({ selection: { skinId: 'sea', params: {} }, makeMineState: 'needs-sign-in', onSignIn, showMockControls: true });
+    show({ selection: { skinId: 'sea', params: {} }, makeMineState: 'needs-sign-in', account: { signedIn: false, onSignIn, showMockControls: true } });
     expect(q('remix-sign-in-gate')!.textContent).toContain('Deep-sea treasure look');
     expect(q('remix-make-mine')).toBeNull();
     expect(q('remix-mock-sign-in')).toBeTruthy();
@@ -118,6 +164,16 @@ describe('GameRemixPanel', () => {
     show({ mode: 'copy', gameId: 'copy-2', template: null, selection: null });
     expect(q('remix-light-edits')).toBeNull();
     expect(all('remix-suggestion')).toHaveLength(3);
+  });
+
+  it('asks for look thumbnails on a tile only once the player points at the strip', () => {
+    const onPick = vi.fn();
+    act(() => root.render(<I18nProvider initialLocale="en"><GameSkinStrip template={goldMiner} onPick={onPick} /></I18nProvider>));
+    expect(container.querySelectorAll('.om-remix-strip img')).toHaveLength(0);
+    act(() => { container.querySelector('.om-remix-strip')!.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })); });
+    expect(container.querySelectorAll('.om-remix-strip img')).toHaveLength(4);
+    click(container.querySelector('.om-remix-strip-item[data-skin="candy"]'));
+    expect(onPick).toHaveBeenCalledWith('candy');
   });
 
   it('shows no strip for a single look', () => {

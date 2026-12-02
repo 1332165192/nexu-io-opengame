@@ -2384,7 +2384,7 @@ export function ArtifactBrowserPane({
   onAttachArtifact: (artifact: SuperAgentArtifact) => void;
   onUseGameInAgent?: (artifact: SuperAgentArtifact, overrides?: GameRemixOverrides) => void | Promise<GameCard | null | void>;
   /** Sends a ready-made edit request about the game on screen straight to the Agent. */
-  onSendGamePrompt?: (artifact: SuperAgentArtifact, prompt: string) => void | Promise<unknown>;
+  onSendGamePrompt?: (artifact: SuperAgentArtifact, prompt: string) => Promise<boolean>;
   pendingDeployArtifactId?: string | null;
   onConsumeDeployRequest?: () => void;
   pendingCodeFile?: { artifactId: string; filePath: string; seq: number } | null;
@@ -4675,6 +4675,7 @@ export function ArtifactBrowserPane({
             orientation={gameMeta?.orientation ?? bundledMatch?.orientation}
             canRemix={Boolean(toolbarGameAction)}
             reloadKey={reloadKey}
+            audio={{ muted: gameAudioMuted, volume: gameAudioVolume }}
             onMakeMine={toolbarGameAction ? overrides => toolbarGameAction(activeArtifact, overrides) : undefined}
             onSendPrompt={onSendGamePrompt ? prompt => onSendGamePrompt(activeArtifact, prompt) : undefined}
             onShare={() => viewerRef.current?.querySelector<HTMLButtonElement>('.om-sa-share-trigger')?.click()}

@@ -787,6 +787,15 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
   distinct impressions and clicks for the publish panel (`game_publish_panel_signin`), failed publish card
   (`game_publish_failed_signin`), post-publish share hook (`game_publish_post_signin`), and Telegram link step
   (`game_publish_telegram_signin`), each with `studio_id=game` and `publish_target=game`.
+  The game remix panel's "draw a hero with AI" step (`game_remix_hero_ai`, `studio_id=game`, `modality=image`) emits
+  one `entitlement_gate` impression for its sign-in card and one for its plans card, `start_sign_in` / `open_pricing`
+  clicks, and `game_action_result` with `action=hero_ai_sign_in` once sign-in completes and `action=hero_ai_generate`
+  (with `duration_ms`) for each drawing. Its other controls report `ui_click` with `area=game_remix`
+  (`skin_option`, `hero_option`, `swap_hero`, `hero_ai_open`, `hero_ai_generate`, `hero_ai_keep_current`,
+  `param_slider`, `reset_params`, `make_mine`, `compare_toggle`, `agent_suggestion`, `share_copy`, `remix_again`,
+  `play_new_version`); `filter_value` carries a look, number or option id, never free text. A remix-aware game's
+  first playable frame and cleared levels report `game_action_result` with `action=remix_ready` (`duration_ms`)
+  and `action=level_clear`.
 - Click: attributed `ui_click` events carry `hook_id` + `entry_id` across header Pricing (`header_pricing`), header
   sign-in (`header_signin`), Black Friday banner & Explore hero (`bf_banner`, `explore_bf_hero`), OpenGame Black
   Friday modal (`bf_modal_image`; `bf_modal_discount` only in 2026-12-01/02 test data; checkout keeps the registered

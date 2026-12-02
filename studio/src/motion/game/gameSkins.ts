@@ -11,7 +11,7 @@ import { bundledGames } from './gameCatalog';
 export type GameSkin = GameRemixSpec['skins'][number];
 export type GameParam = GameRemixSpec['params'][number];
 export type GameSkinTemplate = GameRemixSpec & { id: string; orientation?: GameCard['orientation'] };
-/** `hero` is a small data URL the player dropped in for the template's hero picture. */
+/** `hero` replaces the template's hero picture: a file in the game's bundle, or a small data URL the player uploaded. */
 export type GameSkinSelection = { skinId: string; params: Record<string, number>; hero?: string };
 /** MOCK: what a copy was made from. The service should store this on the game record instead. */
 export type GameCopyRecord = GameSkinSelection & { templateId: string; createdAt: number };
@@ -29,7 +29,14 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix'> | null | undefined): GameSkinTemplate | null {
   const spec = card?.remix;
   if (!card || !spec || typeof spec !== 'object') return null;
-  const skins = (Array.isArray(spec.skins) ? spec.skins : []).filter(skin => skin && safeId.test(skin.id) && typeof skin.name === 'string' && safePath(skin.thumb));
+  const skins = (Array.isArray(spec.skins) ? spec.skins : []).filter(skin => skin && safeId.test(skin.id) && typeof skin.name === 'string' && safePath(skin.thumb))
+    .map(skin => ({
+      id: skin.id, name: skin.name, thumb: skin.thumb,
+      ...(safePath(skin.hero) ? { hero: skin.hero } : {}),
+      heroes: (Array.isArray(skin.heroes) ? skin.heroes : []).filter(hero => hero && safeId.test(hero.id) && typeof hero.name === 'string' && safePath(hero.src)),
+    }));
+  const freeTries = spec.heroAi && Number.isInteger(spec.heroAi.freeTries) && spec.heroAi.freeTries >= 0 ? spec.heroAi.freeTries : null;
+  const mockResults = Object.fromEntries(Object.entries(spec.heroAi?.mockResults ?? {}).filter(([id, file]) => safeId.test(id) && safePath(file)));
   const params = (Array.isArray(spec.params) ? spec.params : []).filter(param => param && safeId.test(param.id) && typeof param.label === 'string'
     && finite(param.min) && finite(param.max) && param.max > param.min && finite(param.step) && param.step > 0 && finite(param.default));
   const heroAsset = typeof spec.heroAsset === 'string' && safeId.test(spec.heroAsset) ? spec.heroAsset : undefined;
@@ -40,6 +47,7 @@ export function readRemixSpec(card: Pick<GameCard, 'id' | 'orientation' | 'remix
     skins: skins.length ? skins : [{ id: ORIGINAL_SKIN_ID, name: 'Original version', thumb: 'cover.webp' }],
     params,
     ...(heroAsset ? { heroAsset } : {}),
+    ...(heroAsset && freeTries !== null ? { heroAi: { freeTries, mockResults } } : {}),
   };
 }
 
@@ -98,6 +106,25 @@ export function playQuery(template: GameSkinTemplate, selection: GameSkinSelecti
 /** A file inside a game's playable bundle. Asking for it makes the service fetch the bundle if needed. */
 export const gamePlayFileUrl = (gameId: string, file: string) => `/motion-api/games/${encodeURIComponent(gameId)}/play/${file.split('/').map(encodeURIComponent).join('/')}`;
 
+/** True for a hero picture kept in the game's bundle rather than uploaded by the player. */
+export const isBundleHero = (hero: string | undefined): hero is string => Boolean(hero) && !hero!.startsWith('data:') && safePath(hero);
+
+/** Where the Studio shows a hero picture from: the bundle file, or the uploaded data URL itself. */
+export const heroPreviewUrl = (gameId: string, hero: string) => (isBundleHero(hero) ? gamePlayFileUrl(gameId, hero) : hero);
+
+/**
+ * Draws a hero from a sentence.
+ * CALL POINT (MOCK): the drawing service is not connected. This waits a few seconds and answers with the
+ * bundle picture the card names for the look. The real call should send `prompt` and the look's style,
+ * store the result on the game, and reject with a 402-style error once the account's allowance is used.
+ */
+export function drawHeroWithAi(template: GameSkinTemplate, skinId: string, _prompt: string, waitMs = 5000): Promise<string> {
+  const result = template.heroAi?.mockResults?.[skinId] ?? Object.values(template.heroAi?.mockResults ?? {})[0];
+  return new Promise((resolve, reject) => {
+    window.setTimeout(() => (result ? resolve(result) : reject(new Error('No drawing available'))), waitMs);
+  });
+}
+
 /** Shrinks a picked image to a small PNG data URL that fits a postMessage and browser storage. */
 export async function heroDataUrl(file: Blob, maxSide = 256): Promise<string> {
   const bitmap = await createImageBitmap(file);
@@ -118,6 +145,12 @@ type RemixState = {
   agentEdits: Record<string, GameAgentEdit>;
   /** Template whose "make it mine" click is waiting for sign-in. */
   pendingMakeMine: string | null;
+  /** A hero drawing that is waiting for sign-in: the sentence is kept so it starts right after. */
+  pendingHeroAi: { gameId: string; prompt: string } | null;
+  /** Heroes the player uploaded or had drawn, per template, so they stay among the options. */
+  heroLibrary: Record<string, Array<{ id: string; src: string; kind: 'upload' | 'ai' }>>;
+  /** MOCK: drawings used so far in this browser; the account's real allowance belongs to the service. */
+  heroAiUsed: number;
   mockSignedIn: boolean;
 };
 const listeners = new Set<() => void>();
@@ -126,7 +159,7 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
-const SESSION_KEY = 'og.remix-flow.session.v2';
+const SESSION_KEY = 'og.remix-flow.session.v3';
 const COPIES_KEY = 'og.remix-flow.copies.v2';
 const read = <T,>(storage: 'sessionStorage' | 'localStorage', key: string, fallback: T): T => {
   try {
@@ -137,10 +170,11 @@ const read = <T,>(storage: 'sessionStorage' | 'localStorage', key: string, fallb
 const write = (storage: 'sessionStorage' | 'localStorage', key: string, value: unknown) => {
   try { window[storage].setItem(key, JSON.stringify(value)); } catch { /* private mode or full storage: state stays in memory */ }
 };
+const emptySession = (): Omit<RemixState, 'copies'> => ({ selections: {}, agentEdits: {}, pendingMakeMine: null, pendingHeroAi: null, heroLibrary: {}, heroAiUsed: 0, mockSignedIn: false });
 const initialState = (): RemixState => {
   const session = typeof window === 'undefined'
-    ? { selections: {}, agentEdits: {}, pendingMakeMine: null, mockSignedIn: false }
-    : read('sessionStorage', SESSION_KEY, { selections: {}, agentEdits: {}, pendingMakeMine: null as string | null, mockSignedIn: false });
+    ? emptySession()
+    : read('sessionStorage', SESSION_KEY, emptySession());
   const copies = typeof window === 'undefined' ? {} : read<Record<string, GameCopyRecord>>('localStorage', COPIES_KEY, {});
   return { ...session, copies };
 };
@@ -164,6 +198,18 @@ export function setSkinSelection(templateId: string, selection: GameSkinSelectio
 export function setPendingMakeMine(templateId: string | null) {
   if (state.pendingMakeMine !== templateId) setState({ ...state, pendingMakeMine: templateId });
 }
+export function setPendingHeroAi(pending: RemixState['pendingHeroAi']) {
+  setState({ ...state, pendingHeroAi: pending });
+}
+export function addHeroToLibrary(templateId: string, src: string, kind: 'upload' | 'ai') {
+  const existing = state.heroLibrary[templateId] ?? [];
+  if (existing.some(item => item.src === src)) return;
+  // Newest first, and only a handful: uploads are data URLs kept in browser storage.
+  setState({ ...state, heroLibrary: { ...state.heroLibrary, [templateId]: [{ id: `${kind}-${Date.now().toString(36)}`, src, kind }, ...existing].slice(0, 4) } });
+}
+export function countHeroAiUse() {
+  setState({ ...state, heroAiUsed: state.heroAiUsed + 1 });
+}
 export function setMockSignedIn(value: boolean) {
   setState({ ...state, mockSignedIn: value });
 }
@@ -185,8 +231,14 @@ export function finishAgentEdit(copyId: string, mock = false) {
   setState({ ...state, agentEdits: { ...state.agentEdits, [copyId]: { ...edit, finishedAt: Date.now(), ...(mock ? { mock: true } : {}) } } });
 }
 
+export function clearAgentEdit(copyId: string) {
+  if (!state.agentEdits[copyId]) return;
+  const { [copyId]: _removed, ...rest } = state.agentEdits;
+  setState({ ...state, agentEdits: rest });
+}
+
 /** Test seam. */
 export function resetGameSkinsForTest() {
-  state = { selections: {}, copies: {}, agentEdits: {}, pendingMakeMine: null, mockSignedIn: false };
+  state = { ...emptySession(), copies: {} };
   emit();
 }

@@ -32,26 +32,74 @@
       {
         "id": "original",
         "name": "Classic mine",
-        "swatch": "#c98a2b",
-        "thumb": "assets/mo_big_gold.png"
+        "thumb": "assets/mo_big_gold.png",
+        "hero": "assets/car.png",
+        "heroes": [
+          {
+            "id": "h0",
+            "name": "Mine-cart cat",
+            "src": "heroes/h0.png"
+          },
+          {
+            "id": "h1",
+            "name": "Digging mole",
+            "src": "heroes/h1.png"
+          }
+        ]
       },
       {
         "id": "sea",
         "name": "Deep-sea treasure",
-        "swatch": "#1f8fc4",
-        "thumb": "skins/sea/assets/mo_big_gold.png"
+        "thumb": "skins/sea/assets/mo_big_gold.png",
+        "hero": "skins/sea/assets/car.png",
+        "heroes": [
+          {
+            "id": "h2",
+            "name": "Duck boat",
+            "src": "heroes/h2.png"
+          },
+          {
+            "id": "h3",
+            "name": "Pirate ship",
+            "src": "heroes/h3.png"
+          }
+        ]
       },
       {
         "id": "space",
         "name": "Space mining",
-        "swatch": "#5b4bd6",
-        "thumb": "skins/space/assets/mo_big_gold.png"
+        "thumb": "skins/space/assets/mo_big_gold.png",
+        "hero": "skins/space/assets/car.png",
+        "heroes": [
+          {
+            "id": "h4",
+            "name": "Flying saucer",
+            "src": "heroes/h4.png"
+          },
+          {
+            "id": "h5",
+            "name": "Tracked robot",
+            "src": "heroes/h5.png"
+          }
+        ]
       },
       {
         "id": "candy",
         "name": "Candy land",
-        "swatch": "#ff8fbf",
-        "thumb": "skins/candy/assets/mo_big_gold.png"
+        "thumb": "skins/candy/assets/mo_big_gold.png",
+        "hero": "skins/candy/assets/car.png",
+        "heroes": [
+          {
+            "id": "h6",
+            "name": "Cupcake truck",
+            "src": "heroes/h6.png"
+          },
+          {
+            "id": "h7",
+            "name": "Gummy car",
+            "src": "heroes/h7.png"
+          }
+        ]
       }
     ],
     "params": [
@@ -109,6 +157,15 @@
         "default": 1
       }
     ],
-    "heroAsset": "car"
+    "heroAsset": "car",
+    "heroAi": {
+      "freeTries": 1,
+      "mockResults": {
+        "original": "heroes/h5.png",
+        "sea": "heroes/h0.png",
+        "space": "heroes/h0.png",
+        "candy": "heroes/h0.png"
+      }
+    }
   }
 }

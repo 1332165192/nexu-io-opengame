@@ -225,11 +225,6 @@
   font-weight: var(--motion-weight-semibold);
 }
 
-.om-remix-param input[type='range'] {
-  width: 100%;
-  margin: var(--motion-space-4) 0 0;
-  accent-color: var(--motion-accent);
-}
 
 .om-remix-warn { color: var(--motion-danger); font-size: var(--motion-text-xs); }
 
@@ -453,12 +448,14 @@
 }
 
 .om-remix-strip-item {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 2px solid var(--motion-raised);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 2px;
+  border: 2px solid transparent;
   border-radius: var(--motion-radius-full);
-  background: var(--motion-muted);
+  background: var(--motion-panel);
   cursor: pointer;
 }
 
@@ -537,3 +534,105 @@
 .om-remix-cleared p { margin: 0; color: var(--motion-muted); font-size: var(--motion-text-xs); }
 
 .om-remix-swap .om-button { align-self: flex-start; }
+
+.om-remix-strip > svg { margin-inline-start: var(--motion-space-4); color: var(--motion-accent); }
+
+.om-remix-strip-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Hero options: the look's own hero, ready-made ones, the player's pictures, upload and AI. */
+.om-remix-heroes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--motion-space-6);
+  margin-top: var(--motion-space-8);
+}
+
+.om-remix-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--motion-space-2);
+  aspect-ratio: 1;
+  padding: var(--motion-space-4);
+  border: 2px solid var(--motion-border);
+  border-radius: var(--motion-radius-lg);
+  background: var(--motion-raised);
+  color: var(--motion-text);
+  cursor: pointer;
+}
+
+.om-remix-hero:hover { border-color: var(--motion-accent-hover); }
+
+.om-remix-hero[data-active] {
+  border-color: var(--motion-accent);
+  background: var(--motion-accent-soft);
+}
+
+.om-remix-hero img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.om-remix-hero small {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 10px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.om-remix-hero[data-action='ai'] svg { color: var(--motion-accent); }
+
+.om-remix-hero-ai {
+  display: flex;
+  flex-direction: column;
+  gap: var(--motion-space-8);
+  margin-top: var(--motion-space-8);
+}
+
+.om-remix-hero-ai input[type='text'] {
+  width: 100%;
+  padding: var(--motion-space-8) var(--motion-space-10);
+  border: 1px solid var(--motion-border);
+  border-radius: var(--motion-radius-sm);
+  background: var(--motion-bg);
+  color: var(--motion-text);
+  font-size: var(--motion-text-sm);
+}
+
+.om-remix-hero-ai input[type='text']:focus-visible { outline: 2px solid var(--motion-accent); outline-offset: 1px; }
+
+.om-remix-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--motion-space-4);
+}
+
+.om-remix-chip {
+  padding: var(--motion-space-2) var(--motion-space-8);
+  border: 1px solid var(--motion-border);
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-raised);
+  color: var(--motion-muted);
+  font-size: var(--motion-text-xs);
+  cursor: pointer;
+}
+
+.om-remix-chip:hover { border-color: var(--motion-accent); color: var(--motion-text); }
+
+.om-remix-gate blockquote {
+  margin: 0;
+  padding-inline-start: var(--motion-space-8);
+  border-inline-start: 2px solid var(--motion-accent);
+  font-size: var(--motion-text-xs);
+}
+
+.om-remix-notice[role='status'] svg { animation: om-remix-spin 0.9s linear infinite; }

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  allParams, changedParams, defaultSelection, gamePlayFileUrl, getRemixState, isOriginalSelection, playQuery, readRemixSpec,
+  allParams, changedParams, defaultSelection, gamePlayFileUrl, getRemixState, heroPreviewUrl, isOriginalSelection, playQuery, readRemixSpec,
   recordGameCopy, remixTemplateFor, resetGameSkinsForTest, setSkinSelection, updateGameCopy,
 } from './gameSkins';
 
@@ -10,7 +10,7 @@ const card = {
   remix: {
     skins: [
       { id: 'original', name: 'Classic', thumb: 'assets/a.png' },
-      { id: 'sea', name: 'Sea', thumb: 'skins/sea/assets/a.png', swatch: '#1f8fc4' },
+      { id: 'sea', name: 'Sea', thumb: 'skins/sea/assets/a.png', hero: 'skins/sea/assets/car.png', heroes: [{ id: 'h1', name: 'Boat', src: 'heroes/h1.png' }, { id: 'h9', name: 'Escapes', src: '/etc/passwd' }] },
       { id: 'bad', name: 'Escapes', thumb: '../secret.png' },
     ],
     params: [
@@ -19,6 +19,7 @@ const card = {
       { id: 'broken', label: 'Broken', min: 5, max: 1, step: 1, default: 1 },
     ],
     heroAsset: 'car',
+    heroAi: { freeTries: 2, mockResults: { sea: 'heroes/h1.png', bad: '../x.png' } },
   },
 };
 
@@ -30,6 +31,10 @@ describe('game remix spec', () => {
     expect(template.skins.map(skin => skin.id)).toEqual(['original', 'sea']);
     expect(template.params.map(param => param.id)).toEqual(['time', 'gold']);
     expect(template.heroAsset).toBe('car');
+    expect(template.skins[1].heroes).toEqual([{ id: 'h1', name: 'Boat', src: 'heroes/h1.png' }]);
+    expect(template.heroAi).toEqual({ freeTries: 2, mockResults: { sea: 'heroes/h1.png' } });
+    expect(heroPreviewUrl('copy-1', 'heroes/h1.png')).toBe('/motion-api/games/copy-1/play/heroes/h1.png');
+    expect(heroPreviewUrl('copy-1', 'data:image/png;base64,AA')).toBe('data:image/png;base64,AA');
     expect(readRemixSpec({ id: 'plain', orientation: 'portrait' })).toBeNull();
     expect(readRemixSpec({ id: 'empty', orientation: 'portrait', remix: { skins: [card.remix.skins[0]], params: [] } })).toBeNull();
   });
@@ -52,6 +57,8 @@ describe('game remix spec', () => {
     expect(template.skins.map(skin => skin.id)).toEqual(['original', 'sea', 'space', 'candy']);
     expect(template.params.map(param => param.id)).toEqual(['time', 'hook', 'swing', 'gold', 'goal', 'bombs']);
     expect(template.heroAsset).toBe('car');
+    expect(template.skins.every(skin => skin.heroes?.length === 2 && skin.hero)).toBe(true);
+    expect(template.heroAi?.freeTries).toBe(1);
     expect(remixTemplateFor('block-blast')).toBeNull();
   });
 
