@@ -198,7 +198,9 @@
     "Your game": "你的游戏",
     "Your game stopped building": "游戏生成中断了",
     "Your game is ready": "你的游戏做好了",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "游戏会在后台继续生成。上下滑动可以切换游戏，做好了叫你回来。"
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "游戏会在后台继续生成。上下滑动可以切换游戏，做好了叫你回来。",
+    "Sign in to save your reaction.": "请先登录后再保存点赞/点踩。",
+    "Could not save reaction. Please try again.": "保存互动状态失败，请重试。"
   },
   "ja": {
     "3D": "3D",
@@ -399,7 +401,9 @@
     "Your game": "あなたのゲーム",
     "Your game stopped building": "ゲームの作成が止まりました",
     "Your game is ready": "ゲームが完成しました",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "ゲームはバックグラウンドで作成を続けます。上下にスワイプでゲームを切り替えられます。完成したらお知らせします。"
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "ゲームはバックグラウンドで作成を続けます。上下にスワイプでゲームを切り替えられます。完成したらお知らせします。",
+    "Sign in to save your reaction.": "リアクションを保存するにはサインインしてください。",
+    "Could not save reaction. Please try again.": "リアクションを保存できませんでした。もう一度お試しください。"
   },
   "ko": {
     "3D": "3D",
@@ -600,7 +604,9 @@
     "Your game": "내 게임",
     "Your game stopped building": "게임 생성이 중단되었습니다",
     "Your game is ready": "게임이 완성되었습니다",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "게임은 백그라운드에서 계속 만들어집니다. 위아래로 넘겨 게임을 바꿀 수 있고, 완성되면 알려 드릴게요."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "게임은 백그라운드에서 계속 만들어집니다. 위아래로 넘겨 게임을 바꿀 수 있고, 완성되면 알려 드릴게요.",
+    "Sign in to save your reaction.": "반응을 저장하려면 로그인하세요.",
+    "Could not save reaction. Please try again.": "반응을 저장하지 못했습니다. 다시 시도하세요."
   },
   "de": {
     "3D": "3D",
@@ -801,7 +807,9 @@
     "Your game": "Dein Spiel",
     "Your game stopped building": "Erstellung abgebrochen",
     "Your game is ready": "Dein Spiel ist fertig",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Dein Spiel wird im Hintergrund weiter erstellt. Wische nach oben oder unten, um Spiele zu wechseln – wir holen dich zurück, sobald es fertig ist."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Dein Spiel wird im Hintergrund weiter erstellt. Wische nach oben oder unten, um Spiele zu wechseln – wir holen dich zurück, sobald es fertig ist.",
+    "Sign in to save your reaction.": "Melde dich an, um deine Reaktion zu speichern.",
+    "Could not save reaction. Please try again.": "Reaktion konnte nicht gespeichert werden. Bitte versuche es erneut."
   },
   "fr": {
     "3D": "3D",
@@ -1002,7 +1010,9 @@
     "Your game": "Votre jeu",
     "Your game stopped building": "La création s’est arrêtée",
     "Your game is ready": "Votre jeu est prêt",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Votre jeu continue de se créer. Balayez vers le haut ou le bas pour changer de jeu — on vous rappelle quand il est prêt."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Votre jeu continue de se créer. Balayez vers le haut ou le bas pour changer de jeu — on vous rappelle quand il est prêt.",
+    "Sign in to save your reaction.": "Connectez-vous pour enregistrer votre réaction.",
+    "Could not save reaction. Please try again.": "Impossible d’enregistrer la réaction. Veuillez réessayer."
   },
   "ru": {
     "3D": "3D",
@@ -1203,7 +1213,9 @@
     "Your game": "Ваша игра",
     "Your game stopped building": "Создание игры остановлено",
     "Your game is ready": "Ваша игра готова",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Игра продолжает создаваться. Листайте вверх или вниз, чтобы менять игры, — мы позовём вас, когда она будет готова."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Игра продолжает создаваться. Листайте вверх или вниз, чтобы менять игры, — мы позовём вас, когда она будет готова.",
+    "Sign in to save your reaction.": "Войдите, чтобы сохранить реакцию.",
+    "Could not save reaction. Please try again.": "Не удалось сохранить реакцию. Попробуйте снова."
   },
   "es": {
     "3D": "3D",
@@ -1404,7 +1416,9 @@
     "Your game": "Tu juego",
     "Your game stopped building": "La creación se detuvo",
     "Your game is ready": "Tu juego está listo",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Tu juego sigue creándose. Desliza arriba o abajo para cambiar de juego: te avisaremos cuando esté listo."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Tu juego sigue creándose. Desliza arriba o abajo para cambiar de juego: te avisaremos cuando esté listo.",
+    "Sign in to save your reaction.": "Inicia sesión para guardar tu reacción.",
+    "Could not save reaction. Please try again.": "No se pudo guardar la reacción. Inténtalo de nuevo."
   },
   "pt-BR": {
     "3D": "3D",
@@ -1605,7 +1619,9 @@
     "Your game": "Seu jogo",
     "Your game stopped building": "A criação parou",
     "Your game is ready": "Seu jogo está pronto",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Seu jogo continua sendo criado. Deslize para cima ou para baixo para trocar de jogo — avisamos quando ficar pronto."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Seu jogo continua sendo criado. Deslize para cima ou para baixo para trocar de jogo — avisamos quando ficar pronto.",
+    "Sign in to save your reaction.": "Entre para salvar sua reação.",
+    "Could not save reaction. Please try again.": "Não foi possível salvar a reação. Tente novamente."
   },
   "it": {
     "3D": "3D",
@@ -1806,7 +1822,9 @@
     "Your game": "Il tuo gioco",
     "Your game stopped building": "Creazione interrotta",
     "Your game is ready": "Il tuo gioco è pronto",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Il tuo gioco continua a essere creato. Scorri su o giù per cambiare gioco: ti avvisiamo quando è pronto."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Il tuo gioco continua a essere creato. Scorri su o giù per cambiare gioco: ti avvisiamo quando è pronto.",
+    "Sign in to save your reaction.": "Accedi per salvare la tua reazione.",
+    "Could not save reaction. Please try again.": "Impossibile salvare la reazione. Riprova."
   },
   "tr": {
     "3D": "3D",
@@ -2007,6 +2025,8 @@
     "Your game": "Oyunun",
     "Your game stopped building": "Oluşturma durdu",
     "Your game is ready": "Oyunun hazır",
-    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Oyunun arka planda oluşturulmaya devam ediyor. Oyun değiştirmek için yukarı ya da aşağı kaydır; hazır olunca seni çağırırız."
+    "Your game keeps building. Swipe up or down to switch games — we’ll call you back when it’s ready.": "Oyunun arka planda oluşturulmaya devam ediyor. Oyun değiştirmek için yukarı ya da aşağı kaydır; hazır olunca seni çağırırız.",
+    "Sign in to save your reaction.": "Tepkini kaydetmek için giriş yap.",
+    "Could not save reaction. Please try again.": "Tepki kaydedilemedi. Lütfen tekrar dene."
   }
 }

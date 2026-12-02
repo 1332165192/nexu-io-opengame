@@ -287,6 +287,158 @@ export async function gameSource(game: GameCard) {
 export const coverUrl = (game: Pick<GameCard, 'id' | 'cover'>) => game.cover && !game.cover.startsWith('/') && !/^(blob|data|https?):/.test(game.cover)
   ?`/motion-api/games/${encodeURIComponent(game.id)}/play/${game.cover}` : game.cover?.replace(/^\/api\//, '/motion-api/') ?? null;
 
+export interface GameInteractionSummary {
+  id: string;
+  gameId: string;
+  source: 'template' | 'community' | 'mine' | 'share';
+  reaction: -1 | 0 | 1;
+  favorite: boolean;
+  likes: number;
+  dislikes: number;
+  favorites: number;
+  plays: number;
+}
+
+/** Merge either a full `GameCard` (local service) or a cloud `GameInteractionSummary` into an existing card. */
+export function mergeGameInteraction(
+  game: GameCard,
+  patch: GameCard | GameInteractionSummary | Partial<GameInteractionSummary>,
+): GameCard {
+  const title = 'title' in patch && typeof patch.title === 'string' ? patch.title : undefined;
+  return {
+    ...game,
+    ...(title !== undefined ? { title } : {}),
+    ...(typeof patch.plays === 'number' ? { plays: patch.plays } : {}),
+    ...(typeof patch.likes === 'number' ? { likes: patch.likes } : {}),
+    ...(typeof patch.dislikes === 'number' ? { dislikes: patch.dislikes } : {}),
+    ...(patch.reaction === -1 || patch.reaction === 0 || patch.reaction === 1
+      ? { reaction: patch.reaction }
+      : {}),
+    ...(typeof patch.favorite === 'boolean' ? { favorite: patch.favorite } : {}),
+  };
+}
+
+/**
+ * Whether this runtime records a server play ping for a game.
+ *
+ * Cloud mode serves community cards as first-class `community-*` ids, so their plays are counted
+ * like any other card. The local game service only serves games it owns, so embedded
+ * third-party cards stay out of the local play counter.
+ */
+export function recordsGamePlay(
+  game: Pick<GameCard, 'source' | 'external'>,
+  isCloudMode: boolean,
+): boolean {
+  return isCloudMode || (!game.external && game.source !== 'community');
+}
+
+export type GameInteractionPatch = Partial<
+  Pick<GameInteractionSummary, 'reaction' | 'favorite' | 'likes' | 'dislikes' | 'favorites' | 'plays'>
+>;
+
+/** Extract only reaction-owned fields so concurrent reaction and favorite writes cannot revert each other. */
+export function pickReactionPatch(
+  next: GameCard | GameInteractionSummary | Partial<GameInteractionSummary>,
+): GameInteractionPatch {
+  return {
+    ...(next.reaction === -1 || next.reaction === 0 || next.reaction === 1 ? { reaction: next.reaction } : {}),
+    ...(typeof next.likes === 'number' ? { likes: next.likes } : {}),
+    ...(typeof next.dislikes === 'number' ? { dislikes: next.dislikes } : {}),
+  };
+}
+
+/** Extract only favorite-owned fields so concurrent favorite and reaction writes cannot revert each other. */
+export function pickFavoritePatch(
+  next: GameCard | GameInteractionSummary | Partial<GameInteractionSummary>,
+): GameInteractionPatch {
+  return {
+    ...(typeof next.favorite === 'boolean' ? { favorite: next.favorite } : {}),
+    ...('favorites' in next && typeof next.favorites === 'number' ? { favorites: next.favorites } : {}),
+  };
+}
+
+/** Extract only play-counter updates so a slow mount-time play ping never reverts newer viewer writes. */
+export function pickPlayPatch(
+  next: GameCard | GameInteractionSummary | Partial<GameInteractionSummary>,
+): GameInteractionPatch {
+  return typeof next.plays === 'number' ? { plays: next.plays } : {};
+}
+
+/**
+ * Apply authoritative cloud interaction patches to catalogue cards.
+ *
+ * Cloud catalogue responses can still carry the viewer fields of the retained workspace
+ * `.state.json` — which may belong to a previous account, or to a load that failed after sign-out.
+ * Viewer fields are therefore neutralized before any partial or full patch is applied, so neither an
+ * unhydrated card nor a single-field patch (such as a favorite click before hydration finishes) can
+ * leak a stale like, dislike or favorite.
+ */
+export function applyCloudInteractionPatches(
+  cards: readonly GameCard[],
+  patches: Readonly<Record<string, Partial<GameInteractionSummary>>>,
+): GameCard[] {
+  return cards.map((game): GameCard => {
+    const neutralized: GameCard = { ...game, reaction: 0, favorite: false };
+    const patch = patches[game.id];
+    return patch ? mergeGameInteraction(neutralized, patch) : neutralized;
+  });
+}
+
+/**
+ * Merge a field-scoped authoritative interaction patch into the cloud overlay without clobbering
+ * unrelated fields settled by concurrent writes.
+ */
+export function applyScopedInteractionPatch(
+  patches: Readonly<Record<string, Partial<GameInteractionSummary>>>,
+  id: string,
+  patch: GameInteractionPatch,
+): Record<string, Partial<GameInteractionSummary>> {
+  return {
+    ...patches,
+    [id]: {
+      ...(patches[id] ?? {}),
+      id,
+      gameId: id,
+      ...patch,
+    },
+  };
+}
+
+/**
+ * Merge one authoritative interaction result into the cloud overlay.
+ *
+ * Only explicit interaction answers may call this: a play ping, a reaction or favorite write, an
+ * account-scoped `interactions` hydration response, or the feed's own reaction update. Card edits
+ * such as a trailer job notification keep the viewer fields of whatever card the caller captured,
+ * which after `motion:account-changed` still describes the previous account.
+ */
+export function applyInteractionPatch(
+  patches: Readonly<Record<string, Partial<GameInteractionSummary>>>,
+  card: GameCard,
+): Record<string, Partial<GameInteractionSummary>> {
+  return applyScopedInteractionPatch(patches, card.id, {
+    reaction: card.reaction,
+    favorite: card.favorite,
+    likes: card.likes,
+    dislikes: card.dislikes,
+    plays: card.plays,
+  });
+}
+
+/**
+ * Merge the fields one caller owns onto the latest card state for that id.
+ *
+ * Non-interaction updates (a trailer job, a regenerated cover) must go through this instead of
+ * replacing the whole card: their caller closure can predate an account switch and still carry the
+ * previous account's viewer state, so only the fields they own may be copied.
+ */
+export function mergeCardFields<K extends keyof GameCard>(
+  latest: GameCard,
+  fields: Pick<GameCard, K>,
+): GameCard {
+  return { ...latest, ...fields };
+}
+
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 /**
@@ -352,9 +504,26 @@ export const gameApi = {
   create: (brief: GameBrief) => motionApi<GameCreated>('/games', json(brief)),
   delete: (id: string) => motionApi<{ deleted: boolean; id: string }>(`/games/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   remix: (id: string, overrides?: GameRemixOptions) => motionApi<GameCreated>(`/games/${encodeURIComponent(id)}/remix`, json(overrides ?? {})),
-  play: (id: string) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/play`, json({})),
-  react: (id: string, value: -1 | 0 | 1) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/reaction`, json({ value })),
-  favorite: (id: string, favorite: boolean) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/favorite`, json({ favorite })),
+  interactions: (ids: readonly string[]) =>
+    motionApi<{ items: Record<string, GameInteractionSummary> }>(
+      `/games/interactions?ids=${encodeURIComponent(ids.join(','))}`,
+      { suppressAuthRecovery: true },
+    ),
+  play: (id: string, source?: GameCard['source']) =>
+    motionApi<GameCard | GameInteractionSummary>(
+      `/games/${encodeURIComponent(id)}/play`,
+      { ...json(source ? { source } : {}), suppressAuthRecovery: true },
+    ),
+  react: (id: string, value: -1 | 0 | 1, source?: GameCard['source']) =>
+    motionApi<GameCard | GameInteractionSummary>(
+      `/games/${encodeURIComponent(id)}/reaction`,
+      json(source ? { value, source } : { value }),
+    ),
+  favorite: (id: string, favorite: boolean, source?: GameCard['source']) =>
+    motionApi<GameCard | GameInteractionSummary>(
+      `/games/${encodeURIComponent(id)}/favorite`,
+      json(source ? { favorite, source } : { favorite }),
+    ),
   /** Start (or restart) the record-gameplay → compose → render trailer job; read its progress. */
   startTrailer: (id: string) => motionApi<GameTrailer>(`/games/${encodeURIComponent(id)}/trailer`, json({})),
   trailer: (id: string) => motionApi<GameTrailer>(`/games/${encodeURIComponent(id)}/trailer`),

@@ -43,7 +43,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
 import { consumeSuperAgentHandoff, holdSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
-import { bundledGames, communityGames, gameApi, gameRemixIntent, rememberInstruction } from '../motion/game/gameCatalog';
+import { bundledGames, communityGames, gameApi, gameRemixIntent, mergeGameInteraction, recordsGamePlay, rememberInstruction } from '../motion/game/gameCatalog';
 import { getCachedCloudDisklessMode, useCloudDisklessMode } from '../utils/cloudRuntime';
 import {
   fetchExternalPlayableCatalog,
@@ -679,6 +679,7 @@ export function SuperAgentWorkspace({
   const preflightCheckedRef = useRef(false);
   const [permissionMode, setPermissionMode] = useState<SuperAgentPermissionMode>(() => savedPermissionMode());
   const [followUpBehavior] = useFollowUpBehavior();
+  const isCloudMode = useCloudDisklessMode();
 
   const [narrow, setNarrow] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -2132,8 +2133,12 @@ export function SuperAgentWorkspace({
 
   const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
     playedGamesRef.current.set(game.id, game);
-    if (game.source !== 'community') {
-      void gameApi.play(game.id).then(updateGameRecord).catch(() => {});
+    // Cloud mode records community plays as well; the local service keeps its own games only.
+    if (recordsGamePlay(game, isCloudMode)) {
+      void gameApi
+        .play(game.id, game.source)
+        .then(next => updateGameRecord(mergeGameInteraction(game, next)))
+        .catch(() => {});
     }
     const displayTitle = localizedGameTitle(game, locale);
     const patch = toGameArtifact(game, displayTitle);
@@ -2174,7 +2179,7 @@ export function SuperAgentWorkspace({
     setActiveTabId(fullArtifact.id);
     setViewerOpen(true);
     if (narrow) setViewerExpanded(true);
-  }, [activeTabId, locale, narrow, previewArtifacts, updateGameRecord]);
+  }, [activeTabId, isCloudMode, locale, narrow, previewArtifacts, updateGameRecord]);
 
   const handleSurpriseMe = useCallback(async () => {
     ArtifactBrowserPane.preload?.();
