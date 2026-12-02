@@ -417,6 +417,50 @@ describe('TapTap publishing', () => {
     await expect(buildTaptapStoreArt({ gameId: 'g2', gameTitle: 'x', slug: 'x', fetchImpl, decode: vi.fn(), rasterize: vi.fn() })).rejects.toThrow('no cover');
   });
 
+  it('calls fetchImpl unbound so browser window.fetch never throws Illegal invocation while collecting screenshots', async () => {
+    const shotA = new Uint8Array([137, 80, 78, 71, 1, 1]);
+    const shotB = new Uint8Array([137, 80, 78, 71, 2, 2]);
+    const shotC = new Uint8Array([137, 80, 78, 71, 3, 3]);
+    async function strictWindowFetch(this: unknown, input: RequestInfo | URL): Promise<Response> {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
+      const url = String(input);
+      if (url.endsWith('/motion-api/games/g-strict')) {
+        return new Response(JSON.stringify({ title: 'Strict', description: 'Demo', orientation: 'landscape' }), { status: 200 });
+      }
+      if (url.endsWith('/files')) {
+        return new Response(JSON.stringify({
+          files: [
+            { path: 'screenshots/shot-1.png' },
+            { path: 'screenshots/shot-2.png' },
+            { path: 'screenshots/shot-3.png' },
+          ],
+        }), { status: 200 });
+      }
+      if (url.endsWith('shot-1.png')) return new Response(shotA, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      if (url.endsWith('shot-2.png')) return new Response(shotB, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      if (url.endsWith('shot-3.png')) return new Response(shotC, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      return new Response(new Uint8Array([137, 80, 78, 71, 9]), { status: 200, headers: { 'Content-Type': 'image/png' } });
+    }
+    const result = await buildTaptapStoreArt({
+      gameId: 'g-strict',
+      gameTitle: 'Strict',
+      orientation: 'landscape',
+      slug: 'strict',
+      fetchImpl: strictWindowFetch as unknown as typeof fetch,
+      decode: async () => ({ width: 1280, height: 720, close() {} }) as unknown as ImageBitmap,
+      rasterize: async () => new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' }),
+      iconEdges: async () => 'art',
+    });
+    expect(result.screenshots).toEqual({
+      required: 3,
+      included: 3,
+      missing: 0,
+      files: ['screenshot-1.png', 'screenshot-2.png', 'screenshot-3.png'],
+    });
+  });
+
   it('accepts the publish wizard clicks in the tracking schema', () => {
     for (const element of ['choose_platform', 'download_package', 'open_platform_link']) {
       expect(validProperties(studioEvents, 'ui_click', { page_name: 'creative_studio', area: 'game_publish', element, studio_id: 'game', publish_platform: 'taptap' })).toBe(true);

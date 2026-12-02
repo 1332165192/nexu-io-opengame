@@ -317,6 +317,8 @@ async function collectTapTapScreenshots(options: {
   decode: (blob: Blob) => Promise<ImageBitmap>;
   rasterize: Rasterize;
 }): Promise<Array<{ name: string; data: Uint8Array }>> {
+  // Detach from `options` so native `window.fetch` never receives `this === options` (Illegal invocation in browsers).
+  const { fetchImpl, decode, rasterize } = options;
   const candidateUrls: string[] = [];
   const seenUrls = new Set<string>();
   const pushUrl = (raw: string | undefined | null) => {
@@ -333,7 +335,7 @@ async function collectTapTapScreenshots(options: {
   }
 
   try {
-    const filesRes = await options.fetchImpl(`${options.base}/files`, { cache: 'no-store' });
+    const filesRes = await fetchImpl(`${options.base}/files`, { cache: 'no-store' });
     if (filesRes.ok) {
       const body = await filesRes.json() as { files?: Array<{ path?: unknown }> };
       const filePaths = (body.files ?? [])
@@ -354,13 +356,13 @@ async function collectTapTapScreenshots(options: {
     if (packed.length >= TAPTAP_SCREENSHOT_COUNT) break;
     let bitmap: ImageBitmap | undefined;
     try {
-      const res = await options.fetchImpl(url, { cache: 'no-store' });
+      const res = await fetchImpl(url, { cache: 'no-store' });
       if (!res.ok) continue;
       const blob = await res.blob();
       const rawBytes = new Uint8Array(await blob.arrayBuffer());
       if (rawBytes.length === 0 || seenRawBuffers.some(prev => bytesEqual(prev, rawBytes))) continue;
 
-      bitmap = await options.decode(blob);
+      bitmap = await decode(blob);
       if (!bitmap || bitmap.width <= 0 || bitmap.height <= 0) continue;
 
       const landscapeValid = bitmap.width >= 1280 && bitmap.height >= 720 && bitmap.width > bitmap.height;
@@ -380,7 +382,7 @@ async function collectTapTapScreenshots(options: {
         finalBytes = rawBytes;
         ext = fmt === 'jpeg' ? 'jpg' : 'png';
       } else {
-        const encoded = await underLimit(quality => options.rasterize(bitmap!, bitmap!.width, bitmap!.height, 'image/jpeg', quality));
+        const encoded = await underLimit(quality => rasterize(bitmap!, bitmap!.width, bitmap!.height, 'image/jpeg', quality));
         if (encoded.size > TAPTAP_IMAGE_LIMIT_BYTES) continue;
         finalBytes = new Uint8Array(await encoded.arrayBuffer());
         ext = 'jpg';
