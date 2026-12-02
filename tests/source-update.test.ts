@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -16,6 +17,7 @@ import {
   DEFAULT_GIT_RESET_TIMEOUT_MS,
   DEFAULT_IDLE_COOLDOWN_MS,
   DEFAULT_LOCAL_GIT_TIMEOUT_MS,
+  DEFAULT_STUDIO_BUILD_TIMEOUT_MS,
   defaultShutdownIdleBackend,
   isSourceUpdateApplying,
   isTimeoutOrNetworkError,
@@ -43,6 +45,19 @@ import {
   type ExecRunner,
 } from '../shared/source-update.ts';
 import { waitForProcessLockRelease } from '../shared/process-lock.ts';
+import {
+  isOfficialOpenGameRemoteUrl,
+  resolveGitMirrorUrl,
+  SOURCE_UPDATE_BUNDLES_PREFIX,
+  SOURCE_UPDATE_GIT_PREFIX,
+  SOURCE_UPDATE_MANIFEST_KEY,
+} from '../shared/source-update-artifacts.ts';
+import {
+  sourceBuildCurrent,
+  sourceBuildInputsFingerprint,
+  sourceBuildOutputsFingerprint,
+} from '../scripts/source-build-state.mjs';
+import { zip } from '../scripts/zip.mjs';
 import { editorBuild, ensureEditor } from '../editor-runtime.ts';
 import { openPreview, VERSION } from '../preview.ts';
 import { createTracker, type PendingEvent } from '../tracking/core.ts';
@@ -107,7 +122,7 @@ async function createGitFixtures(t: any) {
   await writeFile(path.join(upstreamWork, 'game-projects.ts'), 'export const gameVersion = 1;\n');
   await writeFile(path.join(upstreamWork, 'skills/openmotion-game/SKILL.md'), '---\nname: openmotion-game\ndescription: v1\n---\n# v1\n');
   await writeFile(path.join(upstreamWork, 'shared/game-tools.ts'), 'export const tools = 1;\n');
-  await writeFile(path.join(upstreamWork, '.gitignore'), 'node_modules/\n.artifacts/\nstudio/build/\nweb/inline-video.html\n');
+  await writeFile(path.join(upstreamWork, '.gitignore'), 'node_modules/\n.artifacts/\nstudio/build/\nweb/inline-video.html\n/mcp-ui/template-recommendations/build/\n');
 
   await runGit(upstreamWork, ['add', '.']);
   await runGit(upstreamWork, ['commit', '-m', 'Initial main commit']);
@@ -725,9 +740,11 @@ test('transient network error during check backs off for 1 hour instead of stall
     now: () => clock,
     env,
     exec: tracker.exec,
+    networkRetryDelayMs: 0,
   });
   assert.equal(first.status, 'check_failed');
-  assert.equal(tracker.gitCalls.filter(args => args.includes('ls-remote')).length, 1);
+  const callsAfterFirst = tracker.gitCalls.filter(args => args.includes('ls-remote')).length;
+  assert.equal(callsAfterFirst, 2, 'ls-remote retries once over HTTP/1.1 on transient network reset');
 
   clock += ERROR_RETRY_BACKOFF_MS - 1_000;
   const second = await checkSourceUpdate({
@@ -737,9 +754,10 @@ test('transient network error during check backs off for 1 hour instead of stall
     now: () => clock,
     env,
     exec: tracker.exec,
+    networkRetryDelayMs: 0,
   });
   assert.equal(second.status, 'skipped_ttl');
-  assert.equal(tracker.gitCalls.filter(args => args.includes('ls-remote')).length, 1);
+  assert.equal(tracker.gitCalls.filter(args => args.includes('ls-remote')).length, callsAfterFirst);
 
   const persisted = await readUpdateState(dataDir);
   assert.equal(persisted?.lastStatus, 'check_failed');
@@ -2467,4 +2485,312 @@ test('GET /motion-api/update/status suppresses restartRequired while .source-upd
   assert.notEqual(afterDone.updating, true);
   assert.equal(afterDone.restartRequired, true);
   assert.equal(afterDone.runningCommit, '0000000000000000000000000000000000000000');
+});
+
+test('P0: checkSourceUpdate prefers CDN manifest, guards against CI publish lag, and retries ls-remote once on network reset', async t => {
+  assert.equal(isOfficialOpenGameRemoteUrl('https://github.com/nexu-io/opengame.git'), true);
+  assert.equal(isOfficialOpenGameRemoteUrl('git@github.com:nexu-io/opengame.git'), true);
+  assert.equal(isOfficialOpenGameRemoteUrl('https://github.com/my-fork/opengame.git'), false);
+  assert.equal(resolveGitMirrorUrl({ OPENMOTION_UPDATE_GIT_MIRROR_URL: 'https://mirror.example.com/opengame.git' }), 'https://mirror.example.com/opengame.git');
+  assert.equal(resolveGitMirrorUrl({ OPENMOTION_UPDATE_GIT_MIRROR_URL: 'file:///tmp/evil' }), null);
+  assert.equal(resolveGitMirrorUrl({ OPENMOTION_UPDATE_GIT_MIRROR_URL: '--upload-pack=evil' }), null);
+
+  const { checkout, dataDir, commitUpstream } = await createGitFixtures(t);
+  const initialCommit = await runGit(checkout, ['rev-parse', 'HEAD']);
+  const upstreamCommit = await commitUpstream({ 'game-projects.ts': 'export const gameVersion = 50;\n' }, 'Upstream v50');
+  const tracker = createTrackingExec();
+  const cdnOrigin = 'https://cdn.test.invalid';
+  const env = { ...process.env, OPENMOTION_AUTO_UPDATE: '1' };
+
+  // 1) CDN manifest advertises upstreamCommit -> update_available without hitting git ls-remote
+  const cdnCheck = await checkSourceUpdate({
+    repoRoot: checkout,
+    dataDirectory: dataDir,
+    force: true,
+    automatic: true,
+    env,
+    exec: tracker.exec,
+    cdnOrigin,
+    fetcher: async (url) => {
+      assert.equal(String(url), `${cdnOrigin}/${SOURCE_UPDATE_MANIFEST_KEY}`);
+      return new Response(JSON.stringify({
+        schemaVersion: 1,
+        repo: 'nexu-io/opengame',
+        branch: 'main',
+        commit: upstreamCommit,
+        publishedAt: '2026-12-03T01:00:00.000Z',
+      }), { status: 200 });
+    },
+  });
+  assert.equal(cdnCheck.status, 'update_available');
+  assert.equal(cdnCheck.remoteCommit, upstreamCommit);
+  assert.equal(cdnCheck.checkSource, 'cdn_manifest');
+  assert.equal(tracker.gitCalls.filter(args => args.includes('ls-remote')).length, 0);
+
+  // 2) CI publish lag guard: local checkout already updated past manifest.commit -> up_to_date (no false update_available)
+  await runGit(checkout, ['fetch', 'origin', 'main']);
+  await runGit(checkout, ['reset', '--hard', upstreamCommit]);
+  const lagCheck = await checkSourceUpdate({
+    repoRoot: checkout,
+    dataDirectory: dataDir,
+    force: false,
+    automatic: true,
+    intervalMs: 0,
+    env,
+    exec: tracker.exec,
+    cdnOrigin,
+    fetcher: async () => new Response(JSON.stringify({
+      schemaVersion: 1,
+      repo: 'nexu-io/opengame',
+      branch: 'main',
+      commit: initialCommit, // older ancestor still cached on CDN
+      publishedAt: '2026-12-03T00:55:00.000Z',
+    }), { status: 200 }),
+  });
+  assert.equal(lagCheck.status, 'up_to_date');
+  assert.equal(lagCheck.updateAvailable, false);
+  assert.equal(lagCheck.checkSource, 'cdn_manifest');
+
+  // 3) CDN 404 falls back to git ls-remote and retries once with HTTP/1.1 on transient network reset
+  let lsRemoteAttempts = 0;
+  let sawHttp11Retry = false;
+  const retryExec: ExecRunner = async (file, args, opts) => {
+    if (file === 'git' && args.includes('ls-remote')) {
+      lsRemoteAttempts += 1;
+      if (lsRemoteAttempts === 1) {
+        throw Object.assign(new Error('fatal: unable to access: Connection reset by peer'), { code: 'ECONNRESET' });
+      }
+      if (args.includes('http.version=HTTP/1.1')) sawHttp11Retry = true;
+    }
+    return tracker.exec(file, args, opts);
+  };
+  const fallbackCheck = await checkSourceUpdate({
+    repoRoot: checkout,
+    dataDirectory: dataDir,
+    force: true,
+    automatic: true,
+    env,
+    exec: retryExec,
+    cdnOrigin,
+    networkRetryDelayMs: 0,
+    fetcher: async () => new Response('not found', { status: 404 }),
+  });
+  assert.equal(fallbackCheck.status, 'up_to_date');
+  assert.equal(fallbackCheck.checkSource, 'git_ls_remote');
+  assert.equal(lsRemoteAttempts, 2);
+  assert.equal(sawHttp11Retry, true);
+});
+
+test('P0: applySourceUpdate retries mid-stream fetch reset over HTTP/1.1 and falls back to mirror or verified CDN git bundle', async t => {
+  // Part A: mid-stream network reset recovers on HTTP/1.1 retry
+  {
+    const { checkout, dataDir, commitUpstream } = await createGitFixtures(t);
+    const nextCommit = await commitUpstream({ 'game-projects.ts': 'export const gameVersion = 60;\n' }, 'Upstream v60');
+    const tracker = createTrackingExec();
+    let fetchAttempts = 0;
+    let sawHttp11 = false;
+    const retryExec: ExecRunner = async (file, args, opts) => {
+      if (file === 'git' && args.includes('fetch')) {
+        fetchAttempts += 1;
+        if (fetchAttempts === 1) {
+          throw new Error('fatal: early EOF; Connection reset by peer');
+        }
+        if (args.includes('http.version=HTTP/1.1')) sawHttp11 = true;
+      }
+      return tracker.exec(file, args, opts);
+    };
+    const res = await applySourceUpdate({
+      repoRoot: checkout,
+      dataDirectory: dataDir,
+      automatic: true,
+      env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+      exec: retryExec,
+      restartBackend: false,
+      cdnOrigin: null,
+      networkRetryDelayMs: 0,
+    });
+    assert.equal(res.status, 'updated');
+    assert.equal(res.currentCommit, nextCommit);
+    assert.equal(res.fetchSource, 'origin_retry');
+    assert.equal(fetchAttempts, 2);
+    assert.equal(sawHttp11, true);
+  }
+
+  // Part B: origin persistently unreachable -> recovers from SHA-256 verified CDN git bundle without touching .git/config
+  {
+    const { root, checkout, dataDir, commitUpstream, remoteBare } = await createGitFixtures(t);
+    const baseCommit = await runGit(checkout, ['rev-parse', 'HEAD']);
+    const nextCommit = await commitUpstream({ 'game-projects.ts': 'export const gameVersion = 61;\n' }, 'Upstream v61');
+    const bundlePath = path.join(root, 'recent.bundle');
+    await runGit(remoteBare, ['bundle', 'create', bundlePath, `${baseCommit}..HEAD`]);
+    const bundleBytes = await readFile(bundlePath);
+    const bundleSha = createHash('sha256').update(bundleBytes).digest('hex');
+    const cdnOrigin = 'https://cdn.test.invalid';
+    const bundleUrl = `${cdnOrigin}/${SOURCE_UPDATE_GIT_PREFIX}${bundleSha}.bundle`;
+    const originBefore = await runGit(checkout, ['remote', 'get-url', 'origin']);
+
+    const tracker = createTrackingExec();
+    const failOriginExec: ExecRunner = async (file, args, opts) => {
+      if (file === 'git' && args.includes('fetch') && args.includes('origin')) {
+        throw Object.assign(new Error('fatal: unable to access https://github.com/nexu-io/opengame.git/: Failed to connect'), { code: 'ECONNREFUSED' });
+      }
+      return tracker.exec(file, args, opts);
+    };
+    const tracked: PendingEvent[] = [];
+    const tracking = createTracker({ registry: omEvents, entrypoint: 'worker', enabled: true, flushIntervalMs: 0, send: async batch => { tracked.push(...batch); return 'accepted'; } });
+
+    const res = await applySourceUpdate({
+      repoRoot: checkout,
+      dataDirectory: dataDir,
+      automatic: true,
+      env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+      exec: failOriginExec,
+      restartBackend: false,
+      cdnOrigin,
+      networkRetryDelayMs: 0,
+      tracking,
+      fetcher: async (url) => {
+        if (String(url) === `${cdnOrigin}/${SOURCE_UPDATE_MANIFEST_KEY}`) {
+          return new Response(JSON.stringify({
+            schemaVersion: 1,
+            repo: 'nexu-io/opengame',
+            branch: 'main',
+            commit: nextCommit,
+            publishedAt: '2026-12-03T01:00:00.000Z',
+            gitBundle: {
+              commit: nextCommit,
+              baseCommit,
+              commitCount: 1,
+              url: bundleUrl,
+              sha256: bundleSha,
+              bytes: bundleBytes.length,
+            },
+          }), { status: 200 });
+        }
+        if (String(url) === bundleUrl) {
+          return new Response(bundleBytes, { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      },
+    });
+    assert.equal(res.status, 'updated');
+    assert.equal(res.currentCommit, nextCommit);
+    assert.equal(res.fetchSource, 'cdn_bundle');
+    assert.equal(await runGit(checkout, ['remote', 'get-url', 'origin']), originBefore, 'origin URL must never be mutated');
+    await tracking.flush();
+    assert.equal(tracked.at(-1)?.properties.fetch_source, 'cdn_bundle');
+  }
+});
+
+test('P1: applySourceUpdate installs verified prebuilt Studio bundle without running local build:studio, and falls back to 300s local build on tamper/miss', async t => {
+  const { root, checkout, dataDir, commitUpstream } = await createGitFixtures(t);
+  await commitUpstream({
+    'studio/src/app.ts': 'export const studioVersion = 99;\n',
+  }, 'Studio source update v99');
+
+  // Compute expected inputsSha256 on a temp copy of the updated checkout so we can build a matching prebuilt zip
+  const expectedStage = path.join(root, 'prebuilt-stage-calc');
+  await mkdir(path.join(expectedStage, 'studio/build'), { recursive: true });
+  await mkdir(path.join(expectedStage, 'mcp-ui/template-recommendations/build'), { recursive: true });
+  await mkdir(path.join(expectedStage, 'web'), { recursive: true });
+  await writeFile(path.join(expectedStage, 'studio/build/index.html'), '<html>prebuilt-v99</html>\n');
+  await writeFile(path.join(expectedStage, 'mcp-ui/template-recommendations/build/index.html'), '<div>cards-v99</div>\n');
+  await writeFile(path.join(expectedStage, 'web/inline-video.html'), '<div>inline-v99</div>\n');
+  const outputsSha = await sourceBuildOutputsFingerprint(expectedStage);
+
+  const zipBytes = zip([
+    { name: 'studio/build/index.html', data: Buffer.from('<html>prebuilt-v99</html>\n') },
+    { name: 'mcp-ui/template-recommendations/build/index.html', data: Buffer.from('<div>cards-v99</div>\n') },
+    { name: 'web/inline-video.html', data: Buffer.from('<div>inline-v99</div>\n') },
+  ], { deflate: true });
+  const zipSha = createHash('sha256').update(zipBytes).digest('hex');
+
+  // Peek target inputsSha256 by running a quick temporary clone of remoteBare
+  const probeClone = path.join(root, 'probe-clone');
+  await runGit(root, ['clone', '--branch', 'main', `file://${path.join(root, 'remote.git')}`, probeClone]);
+  const inputsSha = await sourceBuildInputsFingerprint(probeClone);
+
+  const cdnOrigin = 'https://cdn.test.invalid';
+  const metaUrl = `${cdnOrigin}/${SOURCE_UPDATE_BUNDLES_PREFIX}${inputsSha}.json`;
+  const zipUrl = `${cdnOrigin}/${SOURCE_UPDATE_BUNDLES_PREFIX}${inputsSha}.zip`;
+  const tracker = createTrackingExec();
+  const tracked: PendingEvent[] = [];
+  const tracking = createTracker({ registry: omEvents, entrypoint: 'worker', enabled: true, flushIntervalMs: 0, send: async batch => { tracked.push(...batch); return 'accepted'; } });
+
+  // 1) Happy path: verified prebuilt bundle installs cleanly and local build:studio is NEVER invoked
+  const prebuiltRes = await applySourceUpdate({
+    repoRoot: checkout,
+    dataDirectory: dataDir,
+    automatic: true,
+    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    exec: tracker.exec,
+    restartBackend: false,
+    cdnOrigin,
+    tracking,
+    fetcher: async (url) => {
+      if (String(url) === metaUrl) {
+        return new Response(JSON.stringify({
+          schemaVersion: 1,
+          inputsSha256: inputsSha,
+          outputsSha256: outputsSha,
+          url: zipUrl,
+          sha256: zipSha,
+          bytes: zipBytes.length,
+        }), { status: 200 });
+      }
+      if (String(url) === zipUrl) {
+        return new Response(zipBytes, { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    },
+  });
+  assert.equal(prebuiltRes.status, 'updated');
+  assert.equal(prebuiltRes.studioRebuilt, true);
+  assert.equal(prebuiltRes.studioBuildSource, 'prebuilt_cdn');
+  assert.equal(tracker.npmCalls.length, 0, 'Local npm run build:studio must NOT run when prebuilt bundle succeeds');
+  assert.equal(await readFile(path.join(checkout, 'studio/build/index.html'), 'utf8'), '<html>prebuilt-v99</html>\n');
+  assert.equal(await sourceBuildCurrent(checkout), true);
+  await tracking.flush();
+  assert.equal(tracked.at(-1)?.properties.studio_build_source, 'prebuilt_cdn');
+
+  // 2) Tampered zip SHA-256 -> rejects prebuilt bundle safely and falls back to local build:studio with 300s timeout
+  await commitUpstream({
+    'studio/src/app.ts': 'export const studioVersion = 100;\n',
+  }, 'Studio source update v100');
+  let recordedBuildTimeout: number | undefined;
+  const fallbackExec: ExecRunner = async (file, args, opts) => {
+    if (args.includes('build:studio')) {
+      recordedBuildTimeout = opts?.timeout;
+    }
+    return tracker.exec(file, args, opts);
+  };
+  const fallbackRes = await applySourceUpdate({
+    repoRoot: checkout,
+    dataDirectory: dataDir,
+    automatic: true,
+    env: { ...process.env, OPENMOTION_AUTO_UPDATE: '1' },
+    exec: fallbackExec,
+    restartBackend: false,
+    cdnOrigin,
+    fetcher: async (url) => {
+      if (String(url).endsWith('.json')) {
+        const requestedInputs = String(url).match(/([a-f0-9]{64})\.json$/)?.[1] ?? inputsSha;
+        return new Response(JSON.stringify({
+          schemaVersion: 1,
+          inputsSha256: requestedInputs,
+          outputsSha256: outputsSha,
+          url: `${cdnOrigin}/${SOURCE_UPDATE_BUNDLES_PREFIX}${requestedInputs}.zip`,
+          sha256: zipSha,
+          bytes: zipBytes.length,
+        }), { status: 200 });
+      }
+      // Return corrupted bytes with mismatched SHA-256
+      return new Response(Buffer.alloc(zipBytes.length, 0x41), { status: 200 });
+    },
+  });
+  assert.equal(fallbackRes.status, 'updated');
+  assert.equal(fallbackRes.studioRebuilt, true);
+  assert.equal(fallbackRes.studioBuildSource, 'local_build');
+  assert.equal(recordedBuildTimeout, DEFAULT_STUDIO_BUILD_TIMEOUT_MS);
+  assert.equal(tracker.npmCalls.some(args => args.includes('build:studio')), true);
 });

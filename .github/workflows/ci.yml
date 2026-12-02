@@ -67,6 +67,7 @@ jobs:
       - name: Check template publication and source scanning
         run: |
           node --test tests/publish-template-catalog.test.mjs
+          node --test tests/publish-source-update.test.mjs
           node --test --test-skip-pattern="^the scanner opens the nested application" tests/release-scan.test.mjs
       - name: Install locked dependencies
         if: steps.scope.outputs.full == 'true'
