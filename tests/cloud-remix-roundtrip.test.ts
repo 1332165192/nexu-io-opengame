@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -114,7 +114,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
     const identity = { resourceId, environment: 'dev', channel: 'default', publicationId: active.id };
     if (url.href === new URL('manifest.json', channel).href) return Response.json({ ...identity, mainUrl: active.main });
     if (url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: [
-      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort rings', source: active.source, isVisible: active !== withdrawn },
+      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort the kaleidoscopic rings', source: active.source, isVisible: active !== withdrawn },
     ] } } });
     if (url.href === active.source) return new Response(new Uint8Array(active.archive));
     assert.equal(url.origin, new URL(config.APP_SHELF_URL).origin, 'unexpected outbound request');
@@ -158,6 +158,8 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   const bytes = async (route: string) => Buffer.from(await (await request(route, 200)).arrayBuffer());
   const games = '/motion-api/games';
   const game = games + '/sort-stack';
+  assert.equal((await (await request('/cloud-api/games', 200, undefined, 'signed-out')).json()).games[0].title, 'Sort Stack A');
+  assert.ok(!(await readdir(root)).includes('ws'), 'browsing does not allocate a workspace');
   const listed = async () => (await (await request(games + '?limit=8&query=sort-stack', 200)).json()).games;
   const card = (await listed()).find((row: {id: string}) => row.id === 'sort-stack');
   assert.equal(card?.templatePublicationId, a.id);
@@ -217,6 +219,55 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.deepEqual((await mine()).map((row: {id: string}) => row.id), [id]);
   assert.deepEqual(shelfRequests, ['POST /v1/projects 201']);
 
+  await t.test('guests can browse and play the public gallery while workspace reads and writes stay scoped', async () => {
+    const prefix = '/cloud-api/games';
+    const guest = (route: string, status = 200, body?: object) => request(route, status, body, 'signed-out');
+    const response = await guest(prefix);
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    const catalog = await response.json();
+    assert.equal(catalog.templateSource, 'prism');
+    assert.deepEqual(catalog.games.map((row: { id: string }) => row.id), ['sort-stack']);
+    const [current] = catalog.games;
+    assert.equal(current.title, 'Sort Stack B');
+    assert.equal(current.templatePublicationId, b.id);
+    assert.equal(current.favorite, false);
+    assert.equal(current.reaction, 0);
+    assert.deepEqual(Buffer.from(await (await guest(current.cover)).arrayBuffer()), cover);
+
+    const page = await (await guest(`${prefix}?limit=1&query=kaleidoscopic&category=genre:${current.genre}`)).json();
+    assert.deepEqual(page.games.map((row: { id: string }) => row.id), ['sort-stack']);
+    assert.equal(page.total, 1);
+    assert.equal(page.nextOffset, null);
+    assert.equal(page.counts.mine, 0);
+    assert.equal(page.publicationId, b.id);
+    const first = await (await guest(`${prefix}?limit=1`)).json();
+    assert.equal(first.nextOffset, 1);
+    const second = await (await guest(`${prefix}?limit=1&offset=1`)).json();
+    assert.notEqual(first.games[0].id, second.games[0].id);
+    assert.deepEqual((await (await guest(`${prefix}?limit=1&category=mine`)).json()).games, []);
+    await guest(`${prefix}?limit=0`, 400);
+    assert.equal((await app.request(origin + prefix, { headers: { authorization: 'invalid' } })).status, 401);
+    const expired = await app.request(origin + prefix, { headers: { cookie: 'om_session=expired' } });
+    assert.deepEqual((await expired.json()).games, catalog.games);
+    const pinned = await (await guest(`${prefix}/sort-stack/card?templatePublicationId=${a.id}`)).json();
+    assert.equal(pinned.title, 'Sort Stack A');
+    assert.match(await (await guest(pinned.playUrl)).text(), /Publication A/);
+    const launch = await (await guest(`${prefix}/sort-stack/preview-url?templatePublicationId=${a.id}`)).json();
+    assert.equal(launch.revision, a.id);
+    assert.equal(new URL(launch.url).searchParams.get('templatePublicationId'), a.id);
+    await guest(`${prefix}/sort-stack/card?templatePublicationId=invalid`, 400);
+    await guest(`${prefix}/${id}/card`, 404);
+    await guest(`${prefix}/${id}/files`, 401);
+    await guest(`${prefix}/sort-stack/remix`, 401, {});
+    await guest(prefix, 401, {});
+    await guest('/cloud-api/super-agent/chats', 401);
+
+    const owned = await (await request(`${prefix}?limit=1&category=mine`, 200)).json();
+    assert.deepEqual(owned.games.map((row: { id: string }) => row.id), [id]);
+    assert.equal((await (await request(`${prefix}/${id}/card`, 200)).json()).shelfProjectId, projectId);
+  });
+
   const shelf = configuredRemixShelf(config)!;
   const assertShelfBytes = async (file: string, expected: Buffer) => {
     const read = await shelf.read({ projectId, path: file, revision });
@@ -267,6 +318,11 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.match(await (await app.request(selectedPreview.href)).text(), /Publication A/);
   active = withdrawn;
   assert.deepEqual((await syncPrismGameTemplates('dev', cache)).issues, []);
+  const guestCatalog = await (await request('/cloud-api/games', 200, undefined, 'signed-out')).json();
+  assert.deepEqual(guestCatalog.games, []);
+  await request(`${game}/card`, 404, undefined, 'signed-out');
+  await request(`${game}/card?templatePublicationId=${selected}`, 404, undefined, 'signed-out');
+  await request(`${game}/play/index.html`, 401, undefined, 'signed-out');
   assert.equal((await app.request(`${origin}${game}/play/index.html?templatePublicationId=${selected}`)).status, 404);
   assert.equal((await app.request(selectedPreview.href)).status, 404);
   assert.equal((await app.request(new URL(levelPath, selectedPreview).href)).status, 404);

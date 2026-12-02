@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { access, lstat, readFile, realpath } from 'node:fs/promises';
+import { access, lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,10 +15,11 @@ import {
   injectCocosChunkGuardHtml,
   injectCocosStartupHtml,
 } from '../../shared/cocos-preview.ts';
-import { isListedGameTemplate } from '../../shared/game-contract.ts';
+import { compareGameCatalogOrder, isListedGameTemplate, type GameCard, type GameCatalogIssue } from '../../shared/game-contract.ts';
+import { gameCardUrls, templateGalleryCard } from '../../shared/game-gallery.ts';
 import { GAME_CDN_ORIGINS } from '../../shared/game-preview-policy.ts';
 import { HostedGameTemplates } from '../../shared/hosted-game-templates.ts';
-import { getPrismGameRelease, withPinnedPrismGame } from '../../shared/prism-game-templates.ts';
+import { activePrismGameIds, getPrismGameRelease, withPinnedPrismGame } from '../../shared/prism-game-templates.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 import { singleByteRange } from '../infra/byte-range.ts';
 import {
@@ -52,6 +53,8 @@ export interface ResolvedGameTemplateRoot {
   readonly dir: string;
   readonly fromPrism: boolean;
   readonly publicationId?: string;
+  readonly gameIds?: ReadonlySet<string>;
+  readonly issues?: GameCatalogIssue[];
 }
 
 type ResolveGameTemplateRoot = (selection?: { gameId: string; publicationId: string }) => Promise<ResolvedGameTemplateRoot>;
@@ -61,7 +64,7 @@ type ResolveGameTemplateRoot = (selection?: { gameId: string; publicationId: str
  * - Uses `APP_PRISM_TEMPLATE_DIR` when explicitly pinned.
  * - Uses `getPrismGameRelease(APP_PRISM_ENV, APP_PRISM_CACHE_DIR)` when Prism delivery is enabled,
  *   rotating automatically whenever a new Prism publication lands.
- * - Falls back to `templates/games/` when Prism is disabled or unreachable.
+ * - Uses `templates/games/` when Prism is disabled.
  */
 export function createGameTemplateRootResolver(options?: {
   fallbackRoot?: string;
@@ -99,9 +102,11 @@ export function createGameTemplateRootResolver(options?: {
     }
     try {
       const release = await getPrismGameRelease(prismEnv, prismCacheDir);
-      return { dir: release.templates, fromPrism: true };
+      const gameIds = await activePrismGameIds(release, prismCacheDir);
+      const issues = release.issues.length ? [{ id: 'templates', message: 'Some published game templates are unavailable.' }] : undefined;
+      return { dir: release.templates, fromPrism: true, publicationId: release.publicationId, gameIds, issues };
     } catch {
-      return { dir: effectiveBase, fromPrism: false };
+      return { dir: prismCacheDir, fromPrism: true, gameIds: new Set(), issues: [{ id: 'templates', message: 'The published game catalog is unavailable.' }] };
     }
   };
 }
@@ -294,6 +299,7 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
   private readonly templatesRoot: string;
   private readonly resolveTemplatesRoot: ResolveGameTemplateRoot;
   private readonly hosted: HostedGameTemplates | null;
+  private publicationCards?: { id: string; cards: Map<string, Promise<GameCard | null>> };
 
   constructor(options?: {
     templatesRoot?: string;
@@ -317,31 +323,50 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
       : null;
   }
 
-  private async readTemplateMeta(gameId: string, publicationId?: string): Promise<{
-    title?: string;
-    updatedAt?: string;
-    multiplayer?: boolean;
-    playableAd?: boolean;
-    dir: string;
-    fromPrism: boolean;
-  } | null> {
-    if (!isListedGameTemplate(gameId.toLowerCase())) return null;
-    const root = await this.resolveTemplatesRoot(publicationId === undefined ? undefined : { gameId, publicationId });
+  private async readTemplateMeta(gameId: string, publicationId?: string, selectedRoot?: ResolvedGameTemplateRoot) {
+    if (!VALID_GAME_ID_RE.test(gameId) || !isListedGameTemplate(gameId.toLowerCase())) return null;
+    const root = selectedRoot ?? await this.resolveTemplatesRoot(publicationId === undefined ? undefined : { gameId, publicationId });
     if (publicationId !== undefined && root.publicationId !== publicationId) return null;
+    if (root.gameIds && !root.gameIds.has(gameId)) return null;
     const dir = path.join(root.dir, gameId);
     try {
       const metaFile = await resolveSafeDiskFile(dir, 'game.json');
       if (!metaFile) return null;
-      const meta = JSON.parse(await readFile(metaFile, 'utf8')) as {
-        title?: string;
-        updatedAt?: string;
-        multiplayer?: boolean;
-        playableAd?: boolean;
-      };
-      return { ...meta, dir, fromPrism: root.fromPrism };
+      const meta: GameCard = JSON.parse(await readFile(metaFile, 'utf8'));
+      // Legacy template bundles omit status. The selected template directory establishes their source.
+      if (meta.id !== gameId || (meta.status !== undefined && meta.status !== 'published')) return null;
+      return { ...meta, status: 'published' as const, dir, fromPrism: root.fromPrism, publicationId: root.publicationId };
     } catch {
       return null;
     }
+  }
+
+  async getCard(gameId: string, publicationId?: string, root?: ResolvedGameTemplateRoot): Promise<GameCard | null> {
+    const record = await this.readTemplateMeta(gameId, publicationId, root);
+    if (!record) return null;
+    const urls = gameCardUrls(gameId, '/motion-api', record.cover, normalizeGamePlayAssetPath, record.publicationId);
+    return templateGalleryCard(record, gameId, urls, record.publicationId);
+  }
+
+  async catalog() {
+    const root = await this.resolveTemplatesRoot();
+    const ids = root.gameIds ?? (await readdir(root.dir, { withFileTypes: true }))
+      .filter(entry => entry.isDirectory()).map(entry => entry.name);
+    if (root.publicationId && this.publicationCards?.id !== root.publicationId) {
+      this.publicationCards = { id: root.publicationId, cards: new Map() };
+    }
+    // Cache immutable cards, but select IDs from the active visibility index on every request.
+    const cache = root.publicationId ? this.publicationCards?.cards : undefined;
+    const cards = await Promise.all(Array.from(ids, id => {
+      const cached = cache?.get(id);
+      if (cached) return cached;
+      const card = this.getCard(id, root.publicationId, root);
+      cache?.set(id, card);
+      void card.then(value => { if (!value) cache?.delete(id); }, () => cache?.delete(id));
+      return card;
+    }));
+    const games = cards.filter((card): card is GameCard => card !== null).sort(compareGameCatalogOrder);
+    return { games, publicationId: root.publicationId, templateSource: root.fromPrism ? 'prism' as const : undefined, issues: root.issues };
   }
 
   async resolveEntry(gameId: string, options?: { templatePublicationId?: string }): Promise<GamePlayEntryResolution | null> {
@@ -350,7 +375,8 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
     return {
       id: gameId,
       kind: 'template',
-      revision: options?.templatePublicationId ?? sanitizeRevisionToken(meta.updatedAt ?? 'builtin-v1'),
+      revision: meta.publicationId ?? sanitizeRevisionToken(meta.updatedAt ?? 'builtin-v1'),
+      templatePublicationId: meta.publicationId,
       title: meta.title,
       multiplayer: Boolean(meta.multiplayer),
       playableAd: Boolean(meta.playableAd),
@@ -379,7 +405,7 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
     const meta = await this.readTemplateMeta(gameId, options?.templatePublicationId);
     if (!meta) return null;
 
-    const revision = options?.templatePublicationId ?? sanitizeRevisionToken(meta.updatedAt ?? 'builtin-v1');
+    const revision = meta.publicationId ?? sanitizeRevisionToken(meta.updatedAt ?? 'builtin-v1');
 
     // Prism-materialized releases unpack complete game directories on disk; serve directly without R2 manifest lookup.
     if (meta.fromPrism) {
@@ -735,23 +761,22 @@ export class GamePlayService {
     auth: AuthContext | null;
     gameId: string;
     revision?: string;
+    templatePublicationId?: string;
     kind?: GamePlayKind;
     warm?: boolean;
   }): Promise<GamePreviewUrlResult> {
     const gameId = normalizeGameId(input.gameId);
-    const { entry, source } = await this.resolveAuthorizedEntry(gameId, {
-      auth: input.auth,
-      preferredKind: input.kind,
-      revision: input.revision,
-    });
+    const { entry, source } = input.templatePublicationId
+      ? await this.resolvePublishedTemplate(gameId, input.templatePublicationId)
+      : await this.resolveAuthorizedEntry(gameId, { auth: input.auth, preferredKind: input.kind, revision: input.revision });
 
-    if (input.warm && source.prewarm) {
+    if (input.warm && !entry.templatePublicationId && source.prewarm) {
       source.prewarm(gameId);
     }
 
     // Share playback is pinned to the snapshot revision, so client-supplied revisions never sign a token.
     const requestedRevision =
-      entry.kind === 'share' ? entry.revision : (input.revision ?? entry.revision);
+      entry.templatePublicationId ?? (entry.kind === 'share' ? entry.revision : (input.revision ?? entry.revision));
     const revision = sanitizeRevisionToken(requestedRevision);
     const signed = signGamePreviewToken(
       {
@@ -773,9 +798,9 @@ export class GamePlayService {
 
     // Path-embedded token ensures relative subresources (`./game.js`, `./assets/hero.png`, etc.)
     // automatically inherit the signed token without cookies on both isolated and opaque sandboxes.
-    const url = isolated && this.previewOrigin
-      ? `${this.previewOrigin}/motion-api/games/${encodedId}/play/~t/${encodedToken}/index.html?rev=${encodedRev}`
-      : `/motion-api/games/${encodedId}/play/~t/${encodedToken}/index.html?rev=${encodedRev}`;
+    const origin = isolated ? this.previewOrigin : '';
+    const pinQuery = entry.templatePublicationId ? `&templatePublicationId=${entry.templatePublicationId}` : '';
+    const url = `${origin}/motion-api/games/${encodedId}/play/~t/${encodedToken}/index.html?rev=${encodedRev}${pinQuery}`;
 
     return {
       url,
@@ -831,7 +856,7 @@ export class GamePlayService {
         revision: input.templatePublicationId || resolved.entry.kind === 'share'
           ? resolved.entry.revision
           : (input.previewToken?.rev ?? input.query.rev ?? resolved.entry.revision),
-        templatePublicationId: input.templatePublicationId,
+        templatePublicationId: input.templatePublicationId ?? resolved.entry.templatePublicationId,
         ...(resolved.entry.kind === 'project' && resolved.entry.workspaceId && resolved.entry.ownerUserId
           ? { previewOwner: { workspaceId: resolved.entry.workspaceId, userId: resolved.entry.ownerUserId } } : {}),
         auth: input.isolatedPreview ? null : input.auth,

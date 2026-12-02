@@ -67,6 +67,9 @@ import {
 } from '../../shared/workspace-url.ts';
 import { CLOUD_P1_FEATURES } from '../../shared/cloud-features.ts';
 import type { CloudDataOwner } from '../../shared/cloud-data-dir.ts';
+import { communityGames } from '../../shared/community-games.ts';
+import { gameGalleryPage } from '../../shared/game-gallery.ts';
+import { isGamePublicationId } from '../../shared/prism-game-templates.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 import {
   AmrIdentityClient,
@@ -2356,12 +2359,13 @@ export function createApiApp(deps: CreateApiAppDeps): {
         getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config)).getShelfBinding(owner, gameId),
       })
     : null;
+  const templateGames = new BuiltinTemplateGameSource({
+    templatesRoot: effectiveGameTemplatesRoot,
+    resolveTemplatesRoot: resolveGameTemplateRoot,
+    usePrismBundleIndex: !prismEnvActive,
+  });
   const gameContentSources: readonly GamePlayContentSource[] = deps.gameContentSources ?? [
-    new BuiltinTemplateGameSource({
-      templatesRoot: effectiveGameTemplatesRoot,
-      resolveTemplatesRoot: resolveGameTemplateRoot,
-      usePrismBundleIndex: !prismEnvActive,
-    }),
+    templateGames,
     ...(shelfGames ? [shelfGames] : []),
   ];
   const gameInteractions = new GameInteractionService({
@@ -3206,7 +3210,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
 
   const cloudBridgeEnabled = isCloudBridgeEnabled(config);
 
-  const optionalGameAuth = async (c: Context<AuthEnv>, next: () => Promise<void>) => {
+  const optionalGameAuth = (authenticate: typeof authMiddleware) => async (c: Context<AuthEnv>, next: () => Promise<void>) => {
     if (previewHostRequests.has(c.req.raw)) {
       await next();
       return;
@@ -3219,6 +3223,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         await next();
         return;
       }
+      if (hasAuthHeader) return authenticate(c, next);
       // Degrade expired/revoked session cookies gracefully to guest on read-only public game routes
       // and optional-auth play pings (`POST /:id/play`), while preserving 400/403/503 responses and CSRF rejections.
       const isGuestFallbackRoute =
@@ -3228,7 +3233,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         (c.req.method === 'POST' && /^\/(?:motion-api|cloud-api)\/games\/[^/]+\/play$/.test(c.req.path));
       let authPassed = false;
       try {
-        const authRes = await authWithWelcome(c, async () => {
+        const authRes = await authenticate(c, async () => {
           authPassed = true;
         });
         if (!authPassed) {
@@ -3248,7 +3253,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       await next();
       return;
     }
-    return authWithWelcome(c, next);
+    return authenticate(c, next);
   };
 
   const GUEST_PLAY_RATE_LIMIT_PER_MIN = 60;
@@ -3263,7 +3268,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     interactions: gameInteractions,
     play: gamePlay,
     requireAuth: authWithWelcome,
-    optionalAuth: optionalGameAuth,
+    optionalAuth: optionalGameAuth(authWithWelcome),
     isIsolatedPreviewRequest: (req) => previewHostRequests.has(req),
     // Non-isolated NOT_FOUND requests fall through to Cloud Bridge so workspace games whose files are on the
     // data disk (remixes and games created before Shelf) and trailers keep working. Games with a Shelf
@@ -3304,6 +3309,31 @@ export function createApiApp(deps: CreateApiAppDeps): {
     await bridge.handleRequest(bindings.incoming, bindings.outgoing, { workspaceId: auth.workspaceId, userId: auth.userId }, session);
     return RESPONSE_ALREADY_SENT;
   };
+  const gallery = new Hono<AuthEnv>();
+  gallery.get('/', optionalGameAuth(authMiddleware), async c => {
+    if (c.get('auth')) return toCloudBridge(c);
+    c.header('Cache-Control', 'private, no-store');
+    const { games, publicationId, templateSource, issues } = await templateGames.catalog();
+    const params = new URL(c.req.url).searchParams;
+    if (!params.has('limit')) return c.json({ games, templateSource, issues });
+    try {
+      return c.json({ ...gameGalleryPage([...communityGames, ...games], params), publicationId, issues });
+    } catch (error) {
+      if (error instanceof RangeError) return c.json({ error: error.message }, 400);
+      throw error;
+    }
+  });
+  gallery.get('/:id/card', optionalGameAuth(authMiddleware), async c => {
+    if (c.get('auth')) return toCloudBridge(c);
+    c.header('Cache-Control', 'private, no-store');
+    const pin = c.req.query('templatePublicationId');
+    if (pin !== undefined && !isGamePublicationId(pin)) return c.json({ error: 'Invalid templatePublicationId' }, 400);
+    const id = c.req.param('id') ?? '';
+    const card = await templateGames.getCard(id, pin) ?? (pin === undefined ? communityGames.find(game => game.id === id) : undefined);
+    return card ? c.json(card) : c.json({ error: 'Game not found' }, 404);
+  });
+  app.route('/cloud-api/games', gallery);
+  app.route('/motion-api/games', gallery);
   for (const route of CLOUD_BRIDGE_ROUTES) app.all(route, authMiddleware, toCloudBridge);
 
   // -------------------------------------------------------------------------

@@ -128,6 +128,10 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
     const id = c.req.param('id') ?? '';
     const rev = c.req.query('rev') || undefined;
     const kind = parseOptionalKind(c.req.query('kind'));
+    const pin = c.req.query('templatePublicationId');
+    if (pin !== undefined && (!isGamePublicationId(pin) || kind && kind !== 'template')) {
+      throw new CloudError('INVALID_ARGUMENT', 'Invalid templatePublicationId', { status: 400, applied: false });
+    }
     const warm = c.req.query('warm') === '1';
 
     try {
@@ -135,6 +139,7 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
         auth,
         gameId: id,
         revision: rev,
+        templatePublicationId: pin,
         kind,
         warm,
       });
@@ -150,7 +155,7 @@ export function createGamePlayRoutes(deps: GamePlayRoutesDeps): Hono<AuthEnv> {
         200,
       );
     } catch (error) {
-      if (shouldFallthrough(error, false)) {
+      if (!pin && shouldFallthrough(error, false)) {
         await next();
         return;
       }
