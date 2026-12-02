@@ -308,18 +308,19 @@ cannot replace an existing association. A manually opened, expired, evicted or
 restarted page context reports `unknown`. No global last-used-host attribution is
 used. These tokens are metadata references, not authorization credentials.
 
-Provider-settings handoffs (`openmotion_open_preview` with `target=providers`, or
+Provider-settings handoffs emit `provider_setup_opened` on successful MCP calls
+(`entrypoint=mcp` for `openmotion_open_preview` with `target=providers`, or
 Kernel v2 `opendesign_present` with `target=workspace_surface` and
-`surface=providers`) emit the `provider_setup_opened` event on successful MCP
-calls (`entrypoint=mcp`) and Studio Super Agent worker tool invocations
-(`entrypoint=worker`, `mcp_client_name=openmotion_super_agent`), and append the
-validated `entry_from` parameter (`agent_providers` by default, or
+`surface=providers`) and on Studio Super Agent worker invocations
+(`entrypoint=worker`, `mcp_client_name=openmotion_super_agent` for
+`openmotion_open_preview` with `target=providers`), and append the validated
+`entry_from` parameter (`agent_providers` by default, or
 `agent_media_signed_out`, `agent_media_upgrade_free`, `agent_media_upgrade_go`,
-`agent_media_balance_low`, `agent_media_key_rejected`, `agent_handbook` /
-`agent_media_handbook`, `agent_game_publish_signed_out`,
-`agent_design_deploy_signed_out`) to the returned `previewUrl`. Direct
-WebMCP/non-MCP HTTP calls neither emit `provider_setup_opened` nor attach
-`entry_from` to `previewUrl`, keeping funnel denominators and numerators aligned. Studio Settings propagates only recognized
+`agent_media_balance_low`, `agent_media_key_rejected`, `agent_media_handbook`,
+`agent_game_publish_signed_out`, `agent_design_deploy_signed_out`) to the
+returned `previewUrl`. Direct WebMCP/non-MCP HTTP calls neither emit
+`provider_setup_opened` nor attach `entry_from` to `previewUrl`, keeping funnel
+denominators and numerators aligned. Studio Settings propagates only recognized
 `entry_from` values onto Settings `page_view` and Settings `ui_click` events
 (including `account` sign-in and manage-subscription clicks) while inside
 Settings, and clears `entry_from` when navigating out of Settings (including to

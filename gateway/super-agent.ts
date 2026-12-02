@@ -17,11 +17,11 @@ import { webAddress } from '../shared/browser.ts';
 import { designRoutes, isDesignScenario } from '../shared/design-project.ts';
 import { localAgents, type AgentDefinition } from '../shared/local-agents.ts';
 import { legacyToolName } from '../shared/public-names.mjs';
-import type { OmTracking } from '../shared/tracking.ts';
+import { isProviderSetupOpenTool, providerSetupOpenedFields, type OmTracking } from '../shared/tracking.ts';
 import { recordSuperAgentTurnTrace } from '../shared/super-agent-session-tracking.ts';
 import { modelId, slug, uuid } from '../tracking/core.ts';
 import { mcpRawToolNames, mcpToolNames } from '../tracking/events.ts';
-import { normalizeEngineToHostAgent, type HostContext } from '../tracking/host.ts';
+import { superAgentHostContext } from '../tracking/host.ts';
 import {
   gameToolFields,
   resolveKernelToolStudioId,
@@ -33,14 +33,7 @@ import {
   type SuperAgentFailedStage,
 } from '../tracking/tool-fields.ts';
 
-export function superAgentHostContext(engine: unknown): HostContext {
-  const normalized = normalizeEngineToHostAgent(engine);
-  return {
-    host_agent: normalized === 'unknown' ? 'other' : normalized,
-    host_agent_source: 'mcp_client_info',
-    mcp_client_name: 'openmotion_super_agent',
-  };
-}
+export { superAgentHostContext };
 
 const knownSuperAgentIntents = new Set(['chat', 'coding', 'design', 'research', 'visualization', 'image', 'video', 'audio', 'game', 'website', 'slides', 'brand']);
 const knownSuperAgentApprovalKinds = new Set(['generation', 'command', 'file', 'tool']);
@@ -5500,31 +5493,8 @@ export class SuperAgentConversations {
         syncLiveJobFromResult(result, liveMediaKey);
       }
 
-      if (tracking && (
-        ((normalizedTool === 'motion_open_preview' || normalizedTool === 'openmotion_open_preview') && normalizedTrackingArgs?.target === 'providers')
-        || (normalizedTool === 'opendesign_present' && normalizedTrackingArgs?.target === 'workspace_surface' && normalizedTrackingArgs?.surface === 'providers')
-      )) {
-        const entry_from = resolveProviderSetupEntry(typeof normalizedTrackingArgs.entry === 'string' ? normalizedTrackingArgs.entry : undefined);
-        const studio_id = entry_from === 'agent_game_publish_signed_out'
-          ? 'game'
-          : entry_from === 'agent_design_deploy_signed_out'
-            ? 'design'
-            : undefined;
-        const presentation: 'foreground' | 'background' | 'now' =
-          normalizedTrackingArgs.presentation === 'background' || normalizedTrackingArgs.presentation === 'now'
-            ? normalizedTrackingArgs.presentation
-            : 'foreground';
-        const modality = typeof normalizedTrackingArgs.modality === 'string'
-          && ['image', 'video', 'audio', 'all'].includes(normalizedTrackingArgs.modality)
-          ? normalizedTrackingArgs.modality as 'image' | 'video' | 'audio' | 'all'
-          : undefined;
-        tracking.track('provider_setup_opened', {
-          entry_from,
-          presentation,
-          embedded: normalizedTrackingArgs.embedded !== false,
-          ...(studio_id ? { studio_id } : {}),
-          ...(modality ? { modality } : {}),
-        }, undefined, 'worker', host);
+      if (tracking && isProviderSetupOpenTool(normalizedTool, normalizedTrackingArgs)) {
+        tracking.track('provider_setup_opened', providerSetupOpenedFields(normalizedTrackingArgs), undefined, 'worker', host);
       }
 
       const isAssetJobStatus = (

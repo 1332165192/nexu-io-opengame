@@ -62,6 +62,11 @@ test('redactDiagnostic masks Google/Slack/PostHog keys, China/US phones, and US 
   assert.match(redacted, /\[redacted phone\]/);
   assert.match(redacted, /\[redacted ssn\]/);
 
+  // Trailing sentence punctuation (e.g. period at end of stderr/error sentence) must still redact PII.
+  assert.equal(redactDiagnostic(`SSN ${ssn}.`), 'SSN [redacted ssn].');
+  assert.equal(redactDiagnostic('call 415-555-0199.'), 'call [redacted phone].');
+  assert.equal(redactDiagnostic(`call ${cnPhone}.`), 'call [redacted phone].');
+
   // Negative boundaries: technical IDs, timestamps, ports, commit SHAs, and version strings must survive intact.
   const safeInput = [
     'uuid=550e8400-e29b-41d4-a716-446655440000',

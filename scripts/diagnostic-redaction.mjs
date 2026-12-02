@@ -16,7 +16,7 @@ export function redactDiagnostic(value, environment = {}, paths = []) {
   for (const prefix of paths.filter(value => typeof value === 'string' && value.length > 1).sort((a, b) => b.length - a.length)) text = text.replaceAll(prefix, '[local]');
   return text.replace(/(?:[A-Z]:[\\/](?:Users|Documents and Settings)[\\/][^\r\n"'<>]+|\/(?:Users|home|private|var|tmp|opt|etc|Volumes|mnt)\/[^\r\n"'<>]+)/gi, '[local path]')
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted email]')
-    .replace(/(?<![A-Za-z0-9_.-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![A-Za-z0-9_.-])/g, '[redacted ssn]')
-    .replace(/(?<![A-Za-z0-9_.-])(?:\+?86[\s-]?)?1[3-9]\d([-\s]?)\d{4}\1\d{4}(?![A-Za-z0-9_.-])/g, '[redacted phone]')
-    .replace(/(?<![A-Za-z0-9_.-])(?:(?:\+?1[\s.-]?)?\([2-9]\d{2}\)[\s.-]?[2-9]\d{2}[-\s.]\d{4}|(?:\+?1[\s-])?[2-9]\d{2}([-\s])[2-9]\d{2}\1\d{4}|\+1[2-9]\d{2}[2-9]\d{2}\d{4})(?![A-Za-z0-9_.-])/g, '[redacted phone]');
+    .replace(/(?<![A-Za-z0-9_.-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![A-Za-z0-9_-]|\.\d)/g, '[redacted ssn]')
+    .replace(/(?<![A-Za-z0-9_.-])(?:\+?86[\s-]?)?1[3-9]\d([-\s]?)\d{4}\1\d{4}(?![A-Za-z0-9_-]|\.\d)/g, '[redacted phone]')
+    .replace(/(?<![A-Za-z0-9_.-])(?:(?:\+?1[\s.-]?)?\([2-9]\d{2}\)[\s.-]?[2-9]\d{2}[-\s.]\d{4}|(?:\+?1[\s-])?[2-9]\d{2}([-\s])[2-9]\d{2}\1\d{4}|\+1[2-9]\d{2}[2-9]\d{2}\d{4})(?![A-Za-z0-9_-]|\.\d)/g, '[redacted phone]');
 }
