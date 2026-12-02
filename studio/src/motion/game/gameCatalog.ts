@@ -278,6 +278,39 @@ export function mergeGameInteraction(
   };
 }
 
+/**
+ * Whether this runtime records a server play ping for a game.
+ *
+ * Cloud mode serves community cards as first-class `community-*` ids, so their plays are counted
+ * like any other card. The local game service only serves games it owns, so embedded
+ * third-party cards stay out of the local play counter.
+ */
+export function recordsGamePlay(
+  game: Pick<GameCard, 'source' | 'external'>,
+  isCloudMode: boolean,
+): boolean {
+  return isCloudMode || (!game.external && game.source !== 'community');
+}
+
+/**
+ * Apply authoritative cloud interaction patches to catalogue cards.
+ *
+ * Cloud catalogue responses can still carry the viewer fields of the retained workspace
+ * `.state.json` — which may belong to a previous account, or to a load that failed after sign-out.
+ * A card without a hydrated patch is therefore neutralized until the account-scoped
+ * `interactions` response arrives, so no stale like, dislike or favorite is ever shown.
+ */
+export function applyCloudInteractionPatches(
+  cards: readonly GameCard[],
+  patches: Readonly<Record<string, Partial<GameInteractionSummary>>>,
+): GameCard[] {
+  return cards.map((game): GameCard => {
+    const patch = patches[game.id];
+    if (patch) return mergeGameInteraction(game, patch);
+    return { ...game, reaction: 0, favorite: false };
+  });
+}
+
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 export const gameApi = {

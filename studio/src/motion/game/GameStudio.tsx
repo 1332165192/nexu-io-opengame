@@ -23,7 +23,7 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage } from './GameFeedStage';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
-import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, mergeGameInteraction, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG, type GameInteractionSummary } from './gameCatalog';
+import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, mergeGameInteraction, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, recordsGamePlay, applyCloudInteractionPatches, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG, type GameInteractionSummary } from './gameCatalog';
 import { buildGameContextTags, buildGameHiddenInstructions, buildGameUserPrompt, toGameArtifact, toGameCapabilityRef } from './gameSuperAgent';
 import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
@@ -335,13 +335,12 @@ export function GameStudio({
   };
 
   // Popular games from social media lead the market, followed by the built-in templates and the user's games.
+  // In cloud mode the viewer fields (reaction/favorite) only ever come from the account-scoped interaction
+  // response; catalogue cards are neutralized until that hydration completes.
   const all = useMemo(() => {
     const merged = [...communityGames, ...games];
     if (!isCloudMode) return merged;
-    return merged.map(game => {
-      const patch = cloudInteractions[game.id];
-      return patch ? mergeGameInteraction(game, patch) : game;
-    });
+    return applyCloudInteractionPatches(merged, cloudInteractions);
   }, [cloudInteractions, games, isCloudMode]);
   const opened = openId ? all.find(game => game.id === openId) ?? null : null;
   const fanned = all.filter(game => game.source !== 'mine' && game.status === 'published' && coverUrl(game)).slice(0, 5);
@@ -627,7 +626,9 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
     // playUrl changes from the built-in copy to the served game once the catalogue loads; follow it so ./assets resolve.
   }, [game.id, game.playUrl, playable, reload]);
   useEffect(() => {
-    if (playable && (!offline || isCloudMode) && !game.external) {
+    // Cloud counts plays for community cards too, because the cloud route owns their `community-*` ids; the local
+    // service only serves its own games, so embedded third-party cards stay out of the local play counter.
+    if (playable && (!offline || isCloudMode) && recordsGamePlay(game, isCloudMode)) {
       const targetId = game.id;
       void gameApi.play(targetId, game.source).then(next => {
         if (latestGameRef.current.id === targetId) {

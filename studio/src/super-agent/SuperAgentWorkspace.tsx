@@ -39,13 +39,14 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
 import { consumeSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
-import { bundledGames, communityGames, gameApi, mergeGameInteraction } from '../motion/game/gameCatalog';
+import { bundledGames, communityGames, gameApi, mergeGameInteraction, recordsGamePlay } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { openAgentRuntimesSettings, useAgentRuntimes } from '../motion/useAgentRuntimes';
 import { notifyAgentsChanged, useLocalAgents } from '../motion/useLocalAgents';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
+import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
 import { ConversationSidebar } from './ConversationSidebar';
 import { useReadTaskResults } from './useReadTaskResults';
@@ -412,6 +413,7 @@ export function SuperAgentWorkspace({
   const preflightCheckedRef = useRef(false);
   const [permissionMode, setPermissionMode] = useState<SuperAgentPermissionMode>(() => savedPermissionMode());
   const [followUpBehavior] = useFollowUpBehavior();
+  const isCloudMode = useCloudDisklessMode();
 
   const [narrow, setNarrow] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -1734,7 +1736,8 @@ export function SuperAgentWorkspace({
 
   const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
     playedGamesRef.current.set(game.id, game);
-    if (game.source !== 'community') {
+    // Cloud mode records community plays as well; the local service keeps its own games only.
+    if (recordsGamePlay(game, isCloudMode)) {
       void gameApi
         .play(game.id, game.source)
         .then(next => updateGameRecord(mergeGameInteraction(game, next)))
@@ -1779,7 +1782,7 @@ export function SuperAgentWorkspace({
     setActiveTabId(fullArtifact.id);
     setViewerOpen(true);
     if (narrow) setViewerExpanded(true);
-  }, [activeTabId, locale, narrow, previewArtifacts, updateGameRecord]);
+  }, [activeTabId, isCloudMode, locale, narrow, previewArtifacts, updateGameRecord]);
 
   const handleSurpriseMe = useCallback(async () => {
     ArtifactBrowserPane.preload?.();
