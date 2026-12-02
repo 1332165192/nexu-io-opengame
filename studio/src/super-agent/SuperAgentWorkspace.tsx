@@ -62,6 +62,7 @@ import { useAccountSummary } from '../motion/AccountSettings';
 import { useProviderDirectory } from '../motion/useProviderDirectory';
 import { openMonetizationGate } from '../motion/monetization/monetizationGateBus';
 import { newCampaignEntryId } from '../motion/campaignAttribution';
+import { openExternalUrl } from '../utils/platformHost';
 import { preloadableLazyWithChunkReload } from '../utils/chunkReload';
 import { savedPermissionMode, savePermissionMode, useFollowUpBehavior } from '../utils/superAgentPreferences';
 import {
@@ -694,6 +695,17 @@ export function SuperAgentWorkspace({
       if (!agentDir) return;
       appliedExternalSelectionIdRef.current = selectionSeed.id;
       const target = selectionSeed.targetLabel ?? 'Claude Fable 5.2';
+      // A plan that includes the model reaches it through an OpenDesign API Key connected in Claude Code.
+      const consoleUrl = fableAccount?.state === 'signed-in' ? fableAccount.consoleUrl : undefined;
+      if (consoleUrl && resolveFableAccessState({ account: fableAccount, agents: [], providers: [] }).kind === 'cloud-ready') {
+        showToast(
+          t('Your plan includes {model}. Connect an OpenDesign API Key in Claude Code to use it.', { model: target }),
+          'info',
+          'feedback',
+          { key: 'fable-api-key', label: t('Create API Key'), onClick: () => openExternalUrl(consoleUrl) },
+        );
+        return;
+      }
       showToast(t('Choose or configure {target} in the model picker below.', { target }), 'info', 'feedback');
       return;
     }
@@ -713,7 +725,7 @@ export function SuperAgentWorkspace({
       'info',
       'feedback',
     );
-  }, [selectionSeed, agentDir, agents, showToast, t]);
+  }, [selectionSeed, agentDir, agents, showToast, t, fableAccount]);
   const preflightCheckedRef = useRef(false);
   const [permissionMode, setPermissionMode] = useState<SuperAgentPermissionMode>(() => savedPermissionMode());
   const [followUpBehavior] = useFollowUpBehavior();

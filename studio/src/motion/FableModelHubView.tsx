@@ -299,7 +299,7 @@ export function FableModelHubView({
   // One line under the summary states what the person gets: the plan that includes the model, led by the
   // campaign discount while it runs. People already on an included plan see only the campaign pill.
   const showPlanOffer = access.kind !== 'loading' && access.kind !== 'cloud-ready';
-  const planOfferText = t('Use {model} right away on Pro and above', { model: hub.latestModel });
+  const planOfferText = t('Use {model} on Pro and above', { model: hub.latestModel });
   const spotlightCount = spotlightCovers.length;
   const activeSpotlightIndex = spotlightCount > 0 ? spotlightIndex % spotlightCount : 0;
   const stepSpotlight = (delta: number) => {

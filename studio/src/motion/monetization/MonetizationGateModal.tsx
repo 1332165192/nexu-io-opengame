@@ -275,7 +275,7 @@ export function MonetizationGateModal() {
     ? isPastDue
       ? t('Your OpenDesign billing needs attention before generating new 3D assets, SFX, or game builds.')
       : needsProForModel
-        ? t('{model} is included with Pro and Max. Upgrade to build games with it right away, no API key needed.', { model: gate.model! })
+        ? t('{model} is included with Pro and Max.', { model: gate.model! })
         : isPlanNotIncluded
         ? t('Upgrade to Plus to generate 3D assets, game art, SFX, music, and video. Pro and Max include them too.')
         : t('Your available credits or weekly quota are depleted. Add credits or upgrade to keep generating 3D models, game art, SFX, and builds.')
@@ -351,6 +351,11 @@ export function MonetizationGateModal() {
               </div>
 
               <p className="om-mg-copy">{description}</p>
+              {needsProForModel && (
+                <p className="om-mg-note" data-testid="monetization-gate-model-note">
+                  {t('After upgrading, create an OpenDesign API Key in the console and connect it in Claude Code to use {model}.', { model: gate.model! })}
+                </p>
+              )}
 
               {(balanceText !== null || quotaPercent !== null) && (
                 <div className="om-mg-metrics">
@@ -374,7 +379,7 @@ export function MonetizationGateModal() {
               <p className="om-mg-perks-title">{t(isResolution || needsProForModel ? 'Included with OpenDesign Pro & above' : 'Included with OpenDesign Plus & above')}</p>
               <ul className="om-mg-perks-list">
                 <li><RemixIcon name="checkbox-circle-fill" size={14} /><span>{t('3D models, game sprites, SFX, and music bundled in one plan')}</span></li>
-                <li><RemixIcon name="checkbox-circle-fill" size={14} /><span>{t('Higher weekly quota and parallel builds with zero API key setup')}</span></li>
+                <li><RemixIcon name="checkbox-circle-fill" size={14} /><span>{t(needsProForModel ? 'Higher weekly quota and parallel builds' : 'Higher weekly quota and parallel builds with zero API key setup')}</span></li>
                 <li><RemixIcon name="checkbox-circle-fill" size={14} /><span>{t('Unlisted game links and faster cloud publishing')}</span></li>
               </ul>
             </div>

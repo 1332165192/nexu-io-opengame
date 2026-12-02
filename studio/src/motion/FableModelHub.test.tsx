@@ -189,7 +189,7 @@ it('localizes all Fable 5.2 hub, model switch, and upgrade strings across all 10
     'Build with Fable 5.2',
     'Play featured game',
     'Turn one prompt into a playable 3D or web game.',
-    'Use {model} right away on Pro and above',
+    'Use {model} on Pro and above',
     'Turn one prompt into a playable 3D or web game — play live or remix in one click.',
     'New model showcase',
     'Fable 5.2 Game Showcase',
@@ -407,7 +407,7 @@ it('adapts the Hero status bar and CTA dynamically across real account, plan, lo
   expect(container.querySelector('.om-fable-access-hint')).toBeNull();
   // ...and the hero keeps a single build button; the offer line under the summary leads to sign-in.
   expect(container.querySelectorAll('.om-fable-hero-actions button').length).toBe(1);
-  expect(container.querySelector('.om-fable-offer')?.textContent).toContain('Pro 及以上套餐可直接使用 Claude Fable 5.2');
+  expect(container.querySelector('.om-fable-offer')?.textContent).toContain('Pro 及以上套餐可用 Claude Fable 5.2');
 
   // Case 3: Signed in on Free plan without exact local Fable 5.2 or BYOK -> primary CTA triggers native Plus upgrade gate + subtle links.
   mockState.providers = [];

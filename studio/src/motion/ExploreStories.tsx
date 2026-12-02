@@ -130,7 +130,7 @@ export const ClaudeStories = memo(function ClaudeStories({ onOpen, onPlayGame }:
     description={t('Turn one prompt into a playable 3D or web game.')}
     note={<p className="om-fable-spotlight-offer" data-offer={bfActive ? 'campaign' : 'plan'}>
       {bfActive && <strong>{t('Black Friday 50% Off')}</strong>}
-      <span>{t('Use {model} right away on Pro and above', { model: 'Claude Fable 5.2' })}</span>
+      <span>{t('Use {model} on Pro and above', { model: 'Claude Fable 5.2' })}</span>
     </p>}
     action={<Button type="button" variant="primary" size="lg" data-tone="brand" className="max-w-full rounded-xl" onClick={onOpen}>{t('Build with Fable 5.2')}<RemixIcon name="arrow-right-line" size={16} /></Button>}>
     {games.map((game, index) => (
