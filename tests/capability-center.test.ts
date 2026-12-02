@@ -2953,3 +2953,207 @@ test('capabilityRun, Phase1 v1, and POST /motion-api/capabilities/run strictly r
       await gateway.close();
     }
   }, false));
+
+test('signed-in account auto-refreshes stale pre-upgrade and TTL-expired media snapshots to expose live AMR metadata and new models', () =>
+  fixture(async store => {
+    const api = service(store);
+    const gateway = gatewayFor(store);
+    gateway.options.detect = async () => [];
+
+    let mediaFetchCount = 0;
+    let velaRunCount = 0;
+    let serveNewModel = false;
+    let failNextFetch = false;
+
+    const accountFetch = (async (input: string | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/billing/summary')) {
+        return Response.json({ membershipTier: 'plus', balanceUsd: '10.00' });
+      }
+      if (url.includes('/api/v1/media/models')) {
+        mediaFetchCount += 1;
+        if (failNextFetch) return new Response('upstream unavailable', { status: 503 });
+        return Response.json({
+          models: [
+            {
+              model: 'gpt-image-2.6-sunburst',
+              kind: 'image',
+              llm_description: 'High-fidelity image generation and editing supporting up to 16 reference images.',
+              recommended_capabilities: ['text_to_image', 'image_editing', 'multi_reference', 'high_quality'],
+              capabilities: { edits: true, max_input_images: 16 },
+            },
+            {
+              model: 'seedream-5.0-flash',
+              kind: 'image',
+              llm_description: 'Ultra-fast, low-cost image generation and editing (up to 10 reference images).',
+              recommended_capabilities: ['text_to_image', 'image_editing', 'fast', 'budget'],
+              capabilities: { edits: true, max_input_images: 10 },
+            },
+            ...(serveNewModel ? [{
+              model: 'seedream-6.0-new',
+              kind: 'image',
+              llm_description: 'Newly launched 4K model.',
+              recommended_capabilities: ['text_to_image', '4k'],
+              capabilities: { edits: true, max_input_images: 8 },
+            }] : []),
+          ],
+        });
+      }
+      return new Response(`unexpected ${url}`, { status: 404 });
+    }) as typeof fetch;
+
+    const account = gateway.account = new OpenDesignAccount(store.directory, {
+      fetcher: accountFetch,
+      mediaCatalogTtlMs: 25,
+      run: async () => {
+        velaRunCount += 1;
+        throw new Error('HTTP-only media catalog refresh should not spawn vela CLI');
+      },
+    });
+
+    await mkdir(account.home, { recursive: true });
+    await writeFile(path.join(account.root, 'session.json'), JSON.stringify({
+      id: 'acct-plus-upgrade',
+      catalogPlan: 'plus',
+      confirmedPlan: 'plus',
+      catalogRevision: 'rev-pre-upgrade',
+    }));
+    // Seed a legacy pre-upgrade catalog-snapshot.json with NO mediaCatalogSchemaVersion / description / recommendedCapabilities.
+    await writeFile(path.join(account.root, 'catalog-snapshot.json'), JSON.stringify({
+      id: 'acct-plus-upgrade',
+      catalogPlan: 'plus',
+      catalogRevision: 'rev-pre-upgrade',
+      models: [
+        { id: 'account:claude-opus-5-5', provider: 'account', modelId: 'claude-opus-5-5', label: 'claude-opus-5-5', kind: 'text', enabled: true, source: 'live' },
+        { id: 'account:seedream-5.0-flash', provider: 'account', modelId: 'seedream-5.0-flash', label: 'seedream-5.0-flash', kind: 'image', enabled: true, source: 'live', mode: 'text-to-image', supportsImageReference: true, maxInputImages: 10 },
+      ],
+    }));
+    await writeFile(path.join(account.home, 'config.json'), JSON.stringify({
+      profiles: {
+        prod: {
+          apiUrl: productionApi,
+          user: { id: 'acct-plus-user' },
+          controlKey: 'acct-plus-control',
+          controlKeyId: 'acct-plus-key-id',
+          runtimeKey: 'acct-plus-runtime',
+        },
+      },
+    }));
+
+    try {
+      // 1. First describe call detects schema-stale pre-upgrade snapshot, refreshes via HTTP only, and returns live metadata immediately.
+      const firstDescribe = await api.call('openmotion_capability_discover', { action: 'describe', capabilityId: 'text-to-image' });
+      assert.equal(mediaFetchCount, 1);
+      assert.equal(velaRunCount, 0);
+      const sunburst = firstDescribe.capability.compatibleModels.find((m: any) => m.modelId === 'gpt-image-2.6-sunburst');
+      assert.equal(sunburst?.description, 'High-fidelity image generation and editing supporting up to 16 reference images.');
+      assert.deepEqual(sunburst?.recommendedCapabilities, ['text_to_image', 'image_editing', 'multi_reference', 'high_quality']);
+      assert.equal(sunburst?.maxInputImages, 16);
+
+      // Text models and verified catalogPlan are preserved across media-only refresh.
+      const allAccountModels = await account.models();
+      assert.ok(allAccountModels.some(m => m.id === 'account:claude-opus-5-5' && m.kind === 'text'));
+      assert.equal(await account.catalogVerifiedForPlan('plus'), true);
+
+      // 2. After TTL expires, summary(true) refreshes and picks up a newly launched AMR model automatically.
+      serveNewModel = true;
+      await new Promise(resolve => setTimeout(resolve, 40));
+      await account.summary(true);
+      assert.equal(mediaFetchCount, 2);
+      const afterNew = await api.call('openmotion_capability_discover', { action: 'describe', capabilityId: 'text-to-image' });
+      const newModel = afterNew.capability.compatibleModels.find((m: any) => m.modelId === 'seedream-6.0-new');
+      assert.equal(newModel?.description, 'Newly launched 4K model.');
+      assert.deepEqual(newModel?.recommendedCapabilities, ['text_to_image', '4k']);
+
+      // 3. On transient failure after TTL expiry, cached models stay intact and cooldown prevents tight retry loops.
+      failNextFetch = true;
+      await new Promise(resolve => setTimeout(resolve, 40));
+      await account.summary(true);
+      const countAfterFailure = mediaFetchCount;
+      await account.summary(true);
+      assert.equal(mediaFetchCount, countAfterFailure, 'failure cooldown should prevent immediate retry');
+      const stillCached = await api.call('openmotion_capability_discover', { action: 'describe', capabilityId: 'text-to-image' });
+      assert.ok(stillCached.capability.compatibleModels.some((m: any) => m.modelId === 'seedream-6.0-new'));
+    } finally {
+      await gateway.close();
+    }
+  }));
+
+test('media-only refresh never cancels an in-flight full account models(true) sync', () =>
+  fixture(async store => {
+    const gateway = gatewayFor(store);
+    gateway.options.detect = async () => [];
+
+    let releaseFullSync!: () => void;
+    const fullSyncGate = new Promise<void>(resolve => { releaseFullSync = resolve; });
+    let mediaFetchCalls = 0;
+
+    const account = gateway.account = new OpenDesignAccount(store.directory, {
+      mediaCatalogTtlMs: 10,
+      fetcher: (async (input: string | URL) => {
+        const url = String(input);
+        if (url.includes('/api/v1/media/models')) {
+          mediaFetchCalls += 1;
+          return Response.json({
+            models: [
+              {
+                model: 'seedream-5.0-flash',
+                kind: 'image',
+                llm_description: 'Ultra-fast image model.',
+                recommended_capabilities: ['text_to_image', 'fast'],
+                capabilities: { edits: true, max_input_images: 10 },
+              },
+            ],
+          });
+        }
+        return new Response(`unexpected ${url}`, { status: 404 });
+      }) as typeof fetch,
+      run: async () => {
+        await fullSyncGate;
+        return JSON.stringify({ source: 'remote', data: [{ id: 'fresh-llm-after-full-sync', label: 'Fresh LLM' }] });
+      },
+    });
+
+    await mkdir(account.home, { recursive: true });
+    await writeFile(path.join(account.root, 'session.json'), JSON.stringify({
+      id: 'acct-concurrent-sync',
+      catalogPlan: 'plus',
+      confirmedPlan: 'plus',
+      catalogRevision: 'rev-old',
+    }));
+    await writeFile(path.join(account.root, 'catalog-snapshot.json'), JSON.stringify({
+      id: 'acct-concurrent-sync',
+      catalogPlan: 'plus',
+      catalogRevision: 'rev-old',
+      models: [
+        { id: 'account:stale-llm', provider: 'account', modelId: 'stale-llm', label: 'Stale LLM', kind: 'text', enabled: true, source: 'live' },
+      ],
+    }));
+    await writeFile(path.join(account.home, 'config.json'), JSON.stringify({
+      profiles: {
+        prod: {
+          apiUrl: productionApi,
+          user: { id: 'acct-concurrent-user' },
+          controlKey: 'acct-concurrent-control',
+          controlKeyId: 'acct-concurrent-key-id',
+          runtimeKey: 'acct-concurrent-runtime',
+        },
+      },
+    }));
+
+    try {
+      // Start a slow full sync, then read mediaModels() while it is still unresolved.
+      const fullSyncPromise = account.models(true);
+      await account.mediaModels();
+      releaseFullSync();
+      await fullSyncPromise;
+
+      const finalModels = await account.models();
+      assert.ok(finalModels.some(m => m.id === 'account:fresh-llm-after-full-sync'), 'full sync text model must commit');
+      const flash = finalModels.find(m => m.id === 'account:seedream-5.0-flash');
+      assert.equal(flash?.description, 'Ultra-fast image model.');
+      assert.equal(mediaFetchCalls, 1, 'mediaModels() should yield while full sync is already in flight');
+    } finally {
+      await gateway.close();
+    }
+  }));
