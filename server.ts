@@ -56,7 +56,7 @@ import { templateCatalogFor } from './prism-templates.ts';
 import { upgradeTemplateGuidePage, compactNativeGuideStage, authoredTemplateGuide } from './shared/template-guide.ts';
 import { isEditableTemplate } from './shared/catalog.ts';
 import { proxyStudio, renderDownloadDisposition, serveEditorFile } from './editor-server.ts';
-import { publicTools as mcpTools } from './mcp.ts';
+import { mcpRegistry, publicTools as mcpTools, releaseRegistry } from './mcp.ts';
 import { startOwnedStudio } from './shared/owned-studio.mjs';
 import { sharedEditorEnabled, ensureEditor, editorRequest } from './editor-runtime.ts';
 import { agentGuide, containerIntegration, integrationConfig, integrationHost, type IntegrationInfo } from './shared/integration.ts';
@@ -1395,9 +1395,10 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const kernelMode = resolveDefaultV2KernelMode(process.env);
       const isV2 = kernelMode === 'v2';
       const automationEnabled = isV2 && isAutomationEnabled();
+      const legacyMcpTools = releaseRegistry.profile === 'opendesign' ? mcpRegistry('phase1').tools : mcpTools;
       const activeTools = isV2
         ? [...OPENDESIGN_KERNEL_TOOLS, ...(automationEnabled ? [opendesignAutomationTool] : [])]
-        : mcpTools;
+        : legacyMcpTools;
       const info: IntegrationInfo = {
         ...containerIntegration({
           templateSource: templateCatalogFor(store.directory).source,

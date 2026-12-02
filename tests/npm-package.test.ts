@@ -23,6 +23,63 @@ async function verifyTrackingPolicy(application: string, mode: 'test' | 'stable'
   assert.equal(result.passed, true); assert.equal(result.external_requests, 0);
 }
 
+async function verifyPackagedLegacyIntegration(application: string) {
+  const directory = await mkdtemp(path.join(tmpdir(), 'motion-npm-legacy-'));
+  try {
+    const script = path.join(directory, 'legacy-integration.mjs');
+    const url = (file: string) => JSON.stringify(pathToFileURL(path.join(application, file)).href);
+    await writeFile(script, `import {createServer} from 'node:http';
+import {handler} from ${url('server.ts')};
+import {WorkspaceStore} from ${url('workspace.ts')};
+const store = new WorkspaceStore(process.env.MOTION_DATA_DIR);
+const server = createServer((req,res) => handler(req,res,store,{}));
+await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+try {
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const integration = await (await fetch(origin + '/api/integration')).json();
+  const guide = await (await fetch(origin + '/connect/guide?host=codex')).text();
+  const initRes = await fetch(origin + '/mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', clientInfo: { name: 'codex', version: '1.0' }, capabilities: {} } }),
+  });
+  const sessionId = initRes.headers.get('mcp-session-id');
+  const listRes = await fetch(origin + '/mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}) },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
+  });
+  const listed = await listRes.json();
+  console.log(JSON.stringify({
+    name: integration.name,
+    kernelMode: integration.kernelMode,
+    mcpProfile: integration.mcpProfile,
+    integrationTools: integration.tools.map(t => t.name),
+    guide,
+    mcpTools: (listed.result?.tools ?? []).map(t => t.name),
+  }));
+} finally { server.close(); }`);
+    const env = {
+      ...process.env,
+      MOTION_DATA_DIR: path.join(directory, 'data'),
+      OPENMOTION_TELEMETRY: '0',
+      OPENDESIGN_MCP_KERNEL: 'legacy',
+      MOTION_SHARED_EDITOR: '0',
+    };
+    const out = JSON.parse(await runFile(process.execPath, ['--experimental-strip-types', script], { env }));
+    const expectedLegacy = mcpRegistry('phase1').tools.map(tool => tool.name);
+    assert.equal(out.name, 'OpenMotion');
+    assert.equal(out.kernelMode, 'legacy');
+    assert.equal(out.mcpProfile, 'phase1');
+    assert.deepEqual(out.integrationTools, expectedLegacy,
+      'Packaged opendesign app running with OPENDESIGN_MCP_KERNEL=legacy must advertise phase1 legacy tools in /api/integration');
+    assert.deepEqual(out.mcpTools, expectedLegacy,
+      'Packaged opendesign app running with OPENDESIGN_MCP_KERNEL=legacy must expose the matching phase1 legacy tools on /mcp');
+    assert(out.guide.includes('openmotion_get_project'), 'Legacy rollback guide must reference openmotion_get_project');
+    assert(!out.guide.includes('opendesign_discover'), 'Legacy rollback guide must not reference v2 opendesign_discover');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+}
+
 async function verifyHostedTemplates(application: string, commit: string) {
   const built = await buildTemplatePublication(path.resolve('.'), commit);
   const directory = await mkdtemp(path.join(tmpdir(), 'motion-npm-hosted-'));
@@ -219,6 +276,7 @@ test('test npm artifacts contain their application, locked manifest and no bundl
     await assert.rejects(readFile(path.join(application, 'scripts/install-library-skill.mjs')), { code: 'ENOENT' });
     assert.equal((await json(path.join(application, 'package.json'))).version, version);
     await verifyTrackingPolicy(application, 'test');
+    await verifyPackagedLegacyIntegration(application);
     await verifyHostedTemplates(application, release.commit);
     await verifyBundledTemplates(application);
     assert.equal((await json(path.join(application, 'shared/template-config.json'))).environment, 'dev');
