@@ -35,6 +35,18 @@ export function cloudDataDir(dataDir: string, owner: CloudDataOwner): string {
   return path.join(path.resolve(dataDir), ...cloudDataKey(owner).split('/'));
 }
 
+/**
+ * Names the data directory `dir` (a workspace store directory) for keys that must be unique per directory,
+ * such as Shelf create request IDs: its path under the data disk when `dataDir` holds it (`ws/<workspace>/u/<user>`
+ * in the cloud), its folder name otherwise.
+ */
+export function dataDirKey(dir: string, dataDir: string | undefined): string {
+  const relative = dataDir ? path.relative(path.resolve(dataDir), path.resolve(dir)) : '';
+  return relative && !relative.startsWith('..') && !path.isAbsolute(relative)
+    ? relative.split(path.sep).join('/')
+    : path.basename(dir);
+}
+
 /** Every owner that has a directory on the data disk. */
 export async function listCloudDataOwners(dataDir: string): Promise<CloudDataOwner[]> {
   const root = path.join(path.resolve(dataDir), 'ws');

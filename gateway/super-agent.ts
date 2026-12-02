@@ -94,6 +94,7 @@ import { accountMediaState } from './account-media.ts';
 import { normalizeAgentModels } from './agent-discovery.ts';
 import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled } from './agent-runtimes.ts';
 import { clientDirectory } from './client-directory.ts';
+import { dataDirKey } from '../shared/cloud-data-dir.ts';
 import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
 import { CloudTurnError, listGrantedCloudModels, resolveCloudTurnModel } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
@@ -137,7 +138,7 @@ import {
   type ProviderAdapterCallbacks,
 } from './super-agent-adapters.ts';
 import { buildResourceContextManifest, collectWorkspaceResources } from './super-agent-resources.ts';
-import { RuntimeEnv } from '../shared/runtime-env.ts';
+import { RuntimeEnv, runtimeEnv } from '../shared/runtime-env.ts';
 import {
   captureWorkspaceSnapshot,
   collectTaskProjectRoots,
@@ -1868,7 +1869,7 @@ export class SuperAgentConversations {
     const client = gameShelf();
     if (!client) return undefined;
     if (this.shelfAttachments?.client !== client) {
-      const workspaceKey = path.basename(path.dirname(this.root));
+      const workspaceKey = dataDirKey(path.dirname(this.root), runtimeEnv.get('dataDir'));
       this.shelfAttachments = { client, store: shelfAttachmentStore({ client, store: this.store, root: this.root, workspaceKey }) };
     }
     return this.shelfAttachments.store;

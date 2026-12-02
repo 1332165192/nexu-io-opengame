@@ -262,3 +262,18 @@ describe('cloud bridge requests', () => {
     assert.ok(!existsSync(path.join(dataDir, 'ws', 'escape')));
   });
 });
+
+describe('cloud data directory keys', () => {
+  it('names a person\'s directory by its path under the data disk, and any other directory by its name', async () => {
+    const { cloudDataDir, dataDirKey } = await import('../shared/cloud-data-dir.ts');
+    const owner = { workspaceId: WORKSPACE_A, userId: USER_1 };
+    assert.equal(dataDirKey(cloudDataDir('/data', owner), '/data'), `ws/${WORKSPACE_A}/u/${USER_1}`);
+    assert.notEqual(
+      dataDirKey(cloudDataDir('/data', owner), '/data'),
+      dataDirKey(cloudDataDir('/data', { workspaceId: WORKSPACE_B, userId: USER_1 }), '/data'),
+      'the same person in two workspaces gets two keys',
+    );
+    assert.equal(dataDirKey('/home/me/OpenDesign', undefined), 'OpenDesign');
+    assert.equal(dataDirKey('/elsewhere/store', '/data'), 'store');
+  });
+});

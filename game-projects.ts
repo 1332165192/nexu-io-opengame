@@ -34,6 +34,7 @@ import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameHandoff, type GameRemixOptions, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { runtimeEnv } from './shared/runtime-env.ts';
+import { dataDirKey } from './shared/cloud-data-dir.ts';
 import { gameShelf, listShelfFiles, shelfProjectRequestId } from './gateway/cloud/shelf/client.ts';
 import { isClientRequestId, requestDigest, uuidForRequest } from './gateway/request-uuid.ts';
 
@@ -977,12 +978,6 @@ function hostedTemplatesFor(indexPath: string, workspace: string, usePrismBundle
   if (!hosted) { hosted = new HostedGameTemplates(indexPath, cache, { usePrismBundleIndex }); sharedHostedTemplates.set(key, hosted); }
   return hosted;
 }
-/** Names the data directory a games folder is in: its path under the data disk in the cloud, its folder name elsewhere. */
-function gameOwnerKey(gamesRoot: string): string {
-  const dir = path.dirname(gamesRoot), dataDir = runtimeEnv.get('dataDir');
-  const relative = dataDir ? path.relative(path.resolve(dataDir), dir) : '';
-  return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative.split(path.sep).join('/') : path.basename(dir);
-}
 export class GameProjects {
   root: string;
   templates: string;
@@ -1245,7 +1240,7 @@ export class GameProjects {
       }
       return;
     }
-    const ownerKey = gameOwnerKey(this.root);
+    const ownerKey = dataDirKey(path.dirname(this.root), runtimeEnv.get('dataDir'));
     try {
       const project = await shelf.createProject({
         requestId: shelfProjectRequestId(ownerKey, id),
