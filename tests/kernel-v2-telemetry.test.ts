@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { rpc } from '../mcp.ts';
+import { Phase1Service } from '../phase1.ts';
+import { pluginRoot } from '../hyperframes.ts';
 import { WorkspaceStore } from '../workspace.ts';
 import { createTracker, validProperties, type PendingEvent } from '../tracking/core.ts';
 import { mcpRawToolNames, mcpToolNames, omEvents } from '../tracking/events.ts';
@@ -105,6 +107,7 @@ test('Plan A canonical resolver maps every Kernel v2 Game, Design, Motion, and M
     ['opendesign_file_write', { studio: 'motion', action: 'write', projectId: 'm-1' }, 'motion_edit_project', 'motion'],
     ['opendesign_file_write', { studio: 'motion', action: 'import_asset', projectId: 'm-1', items: [{ itemId: '1', sourcePath: '/a.png' }] }, 'motion_import_assets', 'motion'],
     ['opendesign_studio_action', { studio: 'motion', action: 'export', projectId: 'm-1' }, 'motion_export_request', 'motion'],
+    ['opendesign_studio_action', { studio: 'motion', action: 'work_round', projectId: 'm-1', params: { subAction: 'begin' } }, 'motion_open_preview', 'motion'],
     ['opendesign_studio_action', { studio: 'motion', action: 'archive', projectId: 'm-1' }, 'motion_project_archive', 'motion'],
     ['opendesign_job_write', { studio: 'motion', action: 'cancel', jobId: 'j-1' }, 'motion_export_cancel', 'motion'],
     ['opendesign_show_video', { projectId: 'm-1', workId: randomUUID() }, 'motion_show_video', 'motion'],
@@ -452,6 +455,29 @@ test('mapKernelPhase1Tracking and providerSetupOpened helpers map Kernel v2 Moti
   assert.equal(mapKernelPhase1Tracking('opendesign_project_write', { studio: 'motion', action: 'create', projectType: 'template' }, {})?.name, 'motion_create_project');
   assert.equal(mapKernelPhase1Tracking('opendesign_file_write', { studio: 'motion', action: 'write' }, {})?.name, 'motion_edit_project');
   assert.equal(mapKernelPhase1Tracking('opendesign_studio_action', { studio: 'motion', action: 'export' }, {})?.name, 'motion_export_request');
+  const workRoundBegin = mapKernelPhase1Tracking('opendesign_studio_action', {
+    studio: 'motion', action: 'work_round', projectId: 'p1', requestId: 'r1', params: { subAction: 'begin', mode: 'create' },
+  }, {});
+  assert.equal(workRoundBegin?.name, 'motion_open_preview');
+  assert.equal(workRoundBegin?.args?.action, 'begin');
+  const workRoundComplete = mapKernelPhase1Tracking('opendesign_studio_action', {
+    studio: 'motion', action: 'work_round', projectId: 'p1', requestId: 'r2', params: { subAction: 'complete_generation', workId: 'w1' },
+  }, {});
+  assert.equal(workRoundComplete?.name, 'motion_open_preview');
+  assert.equal(workRoundComplete?.args?.action, 'complete_generation');
+  assert.equal(workRoundComplete?.args?.workId, 'w1');
+  const workRoundDisplay = mapKernelPhase1Tracking('opendesign_studio_action', {
+    studio: 'motion', action: 'work_round', projectId: 'p1', requestId: 'r3', params: { action: 'record_display', workId: 'w1' },
+  }, {});
+  assert.equal(workRoundDisplay?.name, 'motion_open_preview');
+  assert.equal(workRoundDisplay?.args?.action, 'record_display');
+  assert.equal(workRoundDisplay?.args?.workId, 'w1');
+  const workRoundReview = mapKernelPhase1Tracking('opendesign_studio_action', {
+    studio: 'motion', action: 'work_round', projectId: 'p1', requestId: 'r4', params: { subAction: 'record_review', workId: 'w1' },
+  }, {});
+  assert.equal(workRoundReview?.name, 'motion_open_preview');
+  assert.equal(workRoundReview?.args?.action, 'record_review');
+  assert.equal(workRoundReview?.args?.workId, 'w1');
   assert.equal(mapKernelPhase1Tracking('opendesign_job_write', { studio: 'motion', action: 'cancel', jobId: 'j1' }, {})?.name, 'motion_export_cancel');
   assert.equal(mapKernelPhase1Tracking('opendesign_present', { target: 'artifact', studio: 'motion', projectId: 'p1' }, {})?.name, 'motion_open_preview');
   assert.equal(mapKernelPhase1Tracking('opendesign_present', { target: 'artifact', studio: 'motion', assetId: 'asset-1' }, {}), null);
@@ -580,4 +606,129 @@ test('opendesign_job_read/write without explicit studio resolve Motion export jo
   assert.equal(started[3].properties.studio_id, undefined);
   assert.equal(finished[3].properties.studio_id, 'media');
   assert.equal(finished[3].properties.tool_name, 'motion_job_manage');
+}));
+
+test('Phase1Service.callKernel emits project_open_result and terminal run failure events for Motion work_round actions', () => withTrackedStore(async ({ store, events, flush }) => {
+  const service = new Phase1Service(store, pluginRoot, {
+    tracking: store.tracking,
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async task => task(),
+    cancel: async () => {},
+  });
+
+  const created = await service.callKernel('opendesign_project_write', {
+    studio: 'motion',
+    action: 'create',
+    requestId: randomUUID(),
+    projectType: 'natural_language',
+    title: 'Work-round telemetry test',
+    requirements: 'Verify Kernel v2 work_round tracking parity',
+  });
+
+  // 1. begin emits host_run_started, host_state_changed(active), and project_open_result(success)
+  const began = await service.callKernel('opendesign_studio_action', {
+    studio: 'motion',
+    action: 'work_round',
+    projectId: created.projectId,
+    requestId: randomUUID(),
+    params: { subAction: 'begin', mode: 'create' },
+  });
+  const workId: string = began.inlineWork.id;
+
+  // 2. record_display emits project_open_result(success)
+  await service.callKernel('opendesign_studio_action', {
+    studio: 'motion',
+    action: 'work_round',
+    projectId: created.projectId,
+    requestId: randomUUID(),
+    params: {
+      action: 'record_display',
+      workId,
+      display: {
+        revision: created.revision,
+        versionId: created.currentVersionId,
+        previewUrl: created.previewUrl,
+        visibility: 'visible',
+        contentVerified: true,
+        evidence: 'Host confirmed preview visibility',
+      },
+    },
+  });
+
+  // 3. record_review skips project_open_result on success
+  await service.callKernel('opendesign_studio_action', {
+    studio: 'motion',
+    action: 'work_round',
+    projectId: created.projectId,
+    requestId: randomUUID(),
+    params: {
+      subAction: 'record_review',
+      workId,
+      review: {
+        versionId: created.currentVersionId,
+        objectId: 'composition-1',
+        source: 'agent',
+        conclusion: 'passed',
+        evidence: 'Reviewed preview frame',
+      },
+    },
+  });
+
+  // 4. Failing complete_generation emits project_open_result(failure) + host_run_failed + host_state_changed(failed) when work is failed
+  await service.workRounds.failed(created.projectId, workId, 'synthetic failure');
+  await assert.rejects(
+    service.callKernel('opendesign_studio_action', {
+      studio: 'motion',
+      action: 'work_round',
+      projectId: created.projectId,
+      requestId: randomUUID(),
+      params: {
+        subAction: 'complete_generation',
+        workId,
+        expectedRevision: created.revision,
+        expectedVersionId: created.currentVersionId,
+      },
+    }),
+    /GENERATION_CONTENT_UNCHANGED|WORK_CLOSED/,
+  );
+
+  // 5. Failing record_review still skips project_open_result while emitting host_run_failed + host_state_changed(failed)
+  await assert.rejects(
+    service.callKernel('opendesign_studio_action', {
+      studio: 'motion',
+      action: 'work_round',
+      projectId: created.projectId,
+      requestId: randomUUID(),
+      params: {
+        subAction: 'record_review',
+        workId,
+      },
+    }),
+  );
+
+  await flush();
+
+  const openResults = events.filter(e => e.event === 'project_open_result');
+  assert.deepEqual(
+    openResults.map(e => e.properties.outcome),
+    ['success', 'success', 'failure'],
+    'begin + record_display succeed, complete_generation fails, and record_review skips project_open_result',
+  );
+
+  const runFailed = events.filter(e => e.event === 'host_run_failed');
+  assert.equal(runFailed.length, 2, 'both complete_generation and record_review failures emit host_run_failed');
+  assert.ok(runFailed.every(e => e.properties.run_id === workId && e.properties.task_type === 'create'));
+
+  const stateChanged = events.filter(e => e.event === 'host_state_changed');
+  assert.deepEqual(
+    stateChanged.map(e => e.properties.state),
+    ['active', 'failed', 'failed'],
+    'begin activates run and failed-work errors emit terminal failed state transitions',
+  );
+
+  for (const ev of events) {
+    assert.equal(validProperties(omEvents, ev.event, ev.properties), true, `Invalid event properties for ${ev.event}`);
+  }
 }));

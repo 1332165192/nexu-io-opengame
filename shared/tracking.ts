@@ -234,6 +234,14 @@ export function mapKernelPhase1Tracking(
           : 'request';
       return { name: 'motion_export_request', args: { ...params, ...input, action: subAction } };
     }
+    if (input.action === 'work_round') {
+      const subAction = typeof params.subAction === 'string' && params.subAction.trim()
+        ? params.subAction
+        : typeof params.action === 'string' && params.action.trim()
+          ? params.action
+          : undefined;
+      return { name: 'motion_open_preview', args: { ...params, ...input, action: subAction } };
+    }
   }
   if (name === 'opendesign_job_write' && input.action === 'cancel') {
     const isMotionCancel = Boolean(options?.isMotionExportCancel)
