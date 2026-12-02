@@ -40,8 +40,7 @@
 .om-game-community-byline { display: flex; align-items: center; gap: var(--motion-space-8); min-width: 0; }
 /* Reactions and Like sit at the right end of the card header, above the stretched title link. */
 .om-game-community-card-reacts { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: var(--motion-space-6); margin-inline-start: auto; flex-shrink: 0; }
-.om-game-community-card-reacts + [data-tone="accent"] { margin-inline-start: 0; }
-.om-game-community-post-reacts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--motion-space-10); }
+.om-game-community-actions > .om-game-community-card-reacts + [data-tone="accent"] { margin-inline-start: 0; }
 .om-game-community-avatar[data-shape="round"] { width: 24px; height: 24px; border-radius: var(--motion-radius-full); font-size: var(--motion-text-xs); }
 .om-game-community-author { min-width: 0; overflow: hidden; color: var(--motion-muted); font-size: var(--motion-text-sm); font-weight: var(--motion-weight-medium); white-space: nowrap; text-overflow: ellipsis; }
 .om-game-community-date { flex-shrink: 0; color: var(--motion-dim); font-size: var(--motion-text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -144,9 +143,15 @@
 .om-game-community-post-source:hover { background: var(--motion-hover); }
 .om-game-community-post-source:focus-visible { outline: 1px solid var(--motion-accent); outline-offset: 2px; }
 .om-game-community-post-source-name { flex: 1; min-width: 0; overflow: hidden; color: var(--motion-muted); font-weight: var(--motion-weight-regular, 400); white-space: nowrap; text-overflow: ellipsis; }
-.om-game-community-post-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--motion-space-10); }
-.om-game-community-post-actions > [data-tone="accent"] { margin-inline-start: auto; }
-.om-game-community-post-actions > .om-game-community-like { margin-inline-start: 0; }
+.om-game-community-post-bar-bottom {
+  position: sticky; z-index: 6; inset-block-end: var(--motion-space-24);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--motion-space-10);
+  align-self: center; width: fit-content; max-width: 100%; margin-block-start: var(--motion-space-6);
+  padding: var(--motion-space-6) var(--motion-space-10); border: 1px solid var(--motion-border); border-radius: var(--motion-radius-full);
+  background: var(--motion-panel); box-shadow: var(--motion-shadow-lg);
+}
+.om-game-community-post-bar-bottom[data-docked] { z-index: 6; margin: 0; white-space: nowrap; flex-wrap: nowrap; }
+.om-game-community-post-bar-bottom .om-game-community-reactions { flex-wrap: nowrap; }
 .om-game-community-reactions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--motion-space-4); }
 .om-game-community-reaction { display: inline-flex; align-items: center; gap: 3px; height: var(--motion-control-sm); min-width: var(--motion-control-sm); padding: 0 var(--motion-space-6); border: 0;
   border-radius: var(--motion-radius-full); background: transparent; font: inherit; font-size: var(--motion-text-body); line-height: 1; cursor: pointer;
@@ -158,8 +163,8 @@
 .om-game-community-reaction-add { gap: 1px; color: var(--motion-muted); }
 .om-game-community-reaction-summary { gap: var(--motion-space-6); padding: 0 var(--motion-space-8); }
 .om-game-community-reaction-stack { display: inline-flex; align-items: center; }
-.om-game-community-reaction-stack > span { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-inline-start: -6px; border-radius: var(--motion-radius-full);
-  background: var(--motion-panel); box-shadow: 0 0 0 2px var(--motion-panel); font-size: var(--motion-text-sm); line-height: 1; }
+.om-game-community-reaction-stack > span { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-inline-start: -2px; border-radius: var(--motion-radius-full);
+  background: var(--motion-panel); font-size: 13px; line-height: 1; }
 .om-game-community-reaction-stack > span:first-child { margin-inline-start: 0; }
 .om-game-community-reaction-summary .om-game-community-reaction-count { color: var(--motion-muted); }
 .om-game-community-reaction-add[aria-expanded="true"] { background: var(--motion-hover); }
