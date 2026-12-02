@@ -891,6 +891,15 @@ export async function dispatchKernelTool(
           });
           return phase1.runSerialized(() => dispatchGameTool('motion_game_trailer', { id: args.projectId, action: sub }, store.directory, phase1.runtimeRoot));
         }
+        if (action === 'tune') {
+          const { value: sub, rest } = resolveValidatedSubAction(params, {
+            allowedKeys: ['subAction', 'action'],
+            allowedValues: new Set(['get', 'apply_draft', 'propose_presets', 'commit', 'reset']),
+            context: 'opendesign_studio_action(studio=game, action=tune)',
+            expectedSchema: opSpec.inputSchema,
+          });
+          return phase1.runSerialized(() => dispatchGameTool('motion_game_tune', { ...rest, id: args.projectId, action: sub }, store.directory, phase1.runtimeRoot));
+        }
       }
 
       if (studio === 'design') {

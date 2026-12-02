@@ -181,6 +181,8 @@ export interface GameFeedStageProps {
   transitionDirection: FeedTransitionDirection;
   cycledNotice?: boolean;
   iframeRef: RefObject<HTMLIFrameElement | null>;
+  bridgeToken?: string;
+  onActiveFrameLoad?: () => void;
   canRemix: boolean;
   reloadKey?: number;
   useWarmFramePool?: boolean;
@@ -212,6 +214,8 @@ export function GameFeedStage({
   transitionDirection,
   cycledNotice = false,
   iframeRef,
+  bridgeToken,
+  onActiveFrameLoad,
   canRemix,
   reloadKey,
   useWarmFramePool = false,
@@ -890,6 +894,8 @@ export function GameFeedStage({
               reloadEpochById={localReloadById}
               viewportOverride={viewportOverride}
               activeIframeRef={syncedPoolIframeRef}
+              bridgeToken={bridgeToken}
+              onActiveFrameLoad={onActiveFrameLoad}
               onNext={triggerNext}
               onActiveBackgroundLoadingChange={setActiveBackgroundLoading}
               onActiveLoadedChange={setActiveLoaded}

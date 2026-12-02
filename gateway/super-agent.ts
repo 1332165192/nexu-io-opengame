@@ -15,6 +15,8 @@ import { assetMediaUrl, assetReadToolResult, assetVersion, type AssetReadResult,
 import { classifyAudioKind, isAudioKind } from '../shared/audio-kind.ts';
 import { webAddress } from '../shared/browser.ts';
 import { designRoutes, isDesignScenario } from '../shared/design-project.ts';
+import { computeTuningDiffs, formatTuningValue, isGameTuningFilePath, type GameTuningParam, type GameTuningPreset, type GameTuningScalar, type SuperAgentTuningCard } from '../shared/game-tuning.ts';
+import { gameTuningStoreFor } from './game-tuning.ts';
 import { localAgents, type AgentDefinition } from '../shared/local-agents.ts';
 import { legacyToolName } from '../shared/public-names.mjs';
 import { isProviderSetupOpenTool, providerSetupOpenedFields, type OmTracking } from '../shared/tracking.ts';
@@ -435,8 +437,18 @@ function isWebPublishTargetKind(value: unknown): value is NonNullable<SuperAgent
 }
 
 function unwrapToolPayload(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
+  let raw: unknown = value;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('{')) return null;
+    try {
+      raw = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
   if (record.structuredContent && typeof record.structuredContent === 'object' && !Array.isArray(record.structuredContent)) {
     return record.structuredContent as Record<string, unknown>;
   }
@@ -458,6 +470,85 @@ function unwrapToolPayload(value: unknown): Record<string, unknown> | null {
     }
   }
   return record;
+}
+
+function isTuningScalarMap(value: unknown): value is Record<string, GameTuningScalar> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.values(value as Record<string, unknown>).every(v => typeof v === 'number' || typeof v === 'boolean');
+}
+
+function extractTuningCardFromTool(
+  toolName: string,
+  toolArgs: Record<string, unknown>,
+  rawOutput: unknown,
+  ok: boolean,
+  callId?: string,
+): SuperAgentTuningCard | undefined {
+  if (!ok) return undefined;
+  const normalized = normalizeOpenMotionToolName(toolName).replace(/^motion_/, 'openmotion_');
+  const isDirectTune = normalized === 'openmotion_game_tune';
+  const isKernelTune = normalized === 'opendesign_studio_action' && toolArgs.studio === 'game' && toolArgs.action === 'tune';
+  if (!isDirectTune && !isKernelTune) return undefined;
+
+  const payload = unwrapToolPayload(rawOutput);
+  if (!payload) return undefined;
+  const rawAction = typeof payload.action === 'string'
+    ? payload.action
+    : isDirectTune
+      ? String(toolArgs.action ?? '')
+      : String((toolArgs.params as Record<string, unknown> | undefined)?.subAction ?? '');
+  if (!['apply_draft', 'propose_presets', 'commit', 'reset'].includes(rawAction)) return undefined;
+
+  const stateObj = payload.state && typeof payload.state === 'object' ? payload.state as Record<string, unknown> : null;
+  const gameId = typeof payload.gameId === 'string' && payload.gameId
+    ? payload.gameId
+    : typeof stateObj?.gameId === 'string' && stateObj.gameId
+      ? stateObj.gameId
+      : typeof toolArgs.id === 'string'
+        ? toolArgs.id
+        : typeof toolArgs.projectId === 'string'
+          ? toolArgs.projectId
+          : '';
+  if (!gameId) return undefined;
+
+  const applied = isTuningScalarMap(payload.applied) ? payload.applied : undefined;
+  const previousValues = isTuningScalarMap(payload.previousValues) ? payload.previousValues : undefined;
+  const stateFocus = Array.isArray(stateObj?.focusIds)
+    ? stateObj.focusIds.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+  const payloadFocus = Array.isArray(payload.focusIds)
+    ? payload.focusIds.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+  const focusIds = payloadFocus.length > 0
+    ? payloadFocus
+    : stateFocus.length > 0
+      ? stateFocus
+      : applied
+        ? Object.keys(applied)
+        : [];
+  const presets = Array.isArray(stateObj?.presets) ? stateObj.presets as GameTuningPreset[] : undefined;
+  const activePreset = typeof stateObj?.activePreset === 'string' ? stateObj.activePreset : null;
+  const revision = typeof stateObj?.revision === 'number' && Number.isFinite(stateObj.revision) ? stateObj.revision : undefined;
+  const note = typeof payload.note === 'string'
+    ? payload.note
+    : typeof stateObj?.note === 'string'
+      ? stateObj.note
+      : undefined;
+
+  return {
+    id: callId ? `tune:${gameId}:${callId}` : `tune:${gameId}:${revision ?? 0}:${rawAction}`,
+    gameId,
+    artifactId: `game:${gameId}`,
+    action: rawAction as SuperAgentTuningCard['action'],
+    focusIds: focusIds.slice(0, 8),
+    ...(previousValues ? { previousValues } : {}),
+    ...(applied ? { targetValues: applied } : {}),
+    ...(presets?.length ? { presets } : {}),
+    activePreset,
+    ...(revision !== undefined ? { revision } : {}),
+    ...(note ? { note } : {}),
+    appliedAt: Date.now(),
+  };
 }
 
 function isOpenDesignAccountMediaCall(args: Record<string, unknown>, payload: Record<string, unknown> | null, errorText: string): boolean {
@@ -1262,7 +1353,7 @@ function isReplay(chat: SuperAgentChat, requestId: string, inputHash: string) {
 function isRunnableGameFilePath(filePath: string): boolean {
   const normalized = filePath.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
   if (!normalized) return false;
-  if (normalized === 'game.json' || normalized.startsWith('design/')) return false;
+  if (normalized === 'game.json' || normalized.startsWith('design/') || isGameTuningFilePath(normalized)) return false;
   if (/\.(md|markdown|txt|csv)$/i.test(normalized)) return false;
   return true;
 }
@@ -3568,6 +3659,8 @@ export class SuperAgentConversations {
         const artifactId = artifact?.id ?? devArtifactId ?? ev.artifactId ?? existing?.toolEvent?.artifactId;
         const actionCard = await this.resolveActionCardFromTool(ev.tool, toolArgs ?? {}, rawResult ?? ev.outputPreview, ok)
           ?? existing?.toolEvent?.actionCard;
+        const tuningCard = existing?.toolEvent?.tuningCard
+          ?? extractTuningCardFromTool(ev.tool, toolArgs ?? {}, rawResult ?? ev.outputPreview, ok, ev.callId);
         const summary = ev.summary ?? summarizeToolResult(ev.tool, rawResult, ok);
         const merged: SuperAgentToolEvent = {
           ...(existing?.toolEvent ?? ev),
@@ -3575,6 +3668,7 @@ export class SuperAgentConversations {
           ...(summary ? { summary } : {}),
           ...(artifactId ? { artifactId } : {}),
           ...(actionCard ? { actionCard } : {}),
+          ...(tuningCard ? { tuningCard } : {}),
         };
         this.pushMessage(active, {
           id: msgId,
@@ -3710,6 +3804,44 @@ export class SuperAgentConversations {
       taskDirectiveParts.push(
         `Active workspace game draft for this conversation: id="${carriedDraftGame.id}" (title="${carriedDraftGame.title}", status="${carriedDraftGame.status}"). Continue working in this existing game project using id="${carriedDraftGame.id}" (openmotion_game_get / openmotion_game_write_files / openmotion_game_validate); do not call openmotion_game_create to create a duplicate draft.`,
       );
+    }
+    if (!isCoding) {
+      const activeTuningGameId = attachedGameIds[0]
+        ?? [...active.chat.artifacts].reverse().find(item => item.kind === 'game-project' && item.projectId)?.projectId;
+      if (activeTuningGameId) {
+        const tuningStore = gameTuningStoreFor(gameProjectsFor(this.store.directory));
+        const tuningState = await tuningStore.get(activeTuningGameId).catch(() => null);
+        if (tuningState?.available) {
+          const paramById = new Map<string, GameTuningParam>(tuningState.values.map(item => [item.id, item]));
+          if (tuningState.dirtyCount > 0) {
+            const diffs = computeTuningDiffs(tuningState.values, tuningState.savedValues, tuningState.liveValues);
+            if (diffs.length > 0) {
+              const summary = diffs
+                .slice(0, 10)
+                .map(entry => {
+                  const param = paramById.get(entry.id);
+                  const fromStr = param ? formatTuningValue(param, entry.from) : String(entry.from);
+                  const toStr = param ? formatTuningValue(param, entry.to) : String(entry.to);
+                  return `${entry.id}: ${fromStr} -> ${toStr}`;
+                })
+                .join(', ');
+              taskDirectiveParts.push(
+                `Live tuning preview draft active for game "${activeTuningGameId}" (unsaved user edits): ${summary}. Respect these live-tuned values as the user's preferred feel when updating gameplay, VFX, SFX, or tuning.json.`,
+              );
+            }
+          } else if (tuningState.revision > 0) {
+            const baseline = tuningState.values
+              .slice(0, 10)
+              .map(param => `${param.id}=${formatTuningValue(param, tuningState.savedValues[param.id] ?? param.value)}`)
+              .join(', ');
+            if (baseline) {
+              taskDirectiveParts.push(
+                `Current saved tuning.json baseline for game "${activeTuningGameId}": ${baseline}. Preserve this user-tuned feel unless asked to change it.`,
+              );
+            }
+          }
+        }
+      }
     }
     if (active.attachedDesignComments.length) {
       taskDirectiveParts.push([
@@ -4094,6 +4226,8 @@ export class SuperAgentConversations {
           : undefined;
         const prevEvent = existingMsg?.toolEvent;
         const actionCard = await this.resolveActionCardFromTool(ev.tool, toolArgs, ev.output, ev.ok) ?? prevEvent?.actionCard;
+        const tuningCard = prevEvent?.tuningCard
+          ?? extractTuningCardFromTool(ev.tool, toolArgs, ev.output, ev.ok, ev.callId);
         const classified = classifySuperAgentTool(ev.tool, toolArgs, { title: ev.title });
         const label = ev.title ?? prevEvent?.label ?? classified.label;
         const summary = ev.summary ?? summarizeToolResult(ev.tool, ev.output, ev.ok) ?? prevEvent?.summary ?? classified.summary;
@@ -4126,6 +4260,7 @@ export class SuperAgentConversations {
             validationPassed: validated,
             ...(artifact ? { artifactId: artifact.id } : prevEvent?.artifactId ? { artifactId: prevEvent.artifactId } : {}),
             ...(actionCard ? { actionCard } : {}),
+            ...(tuningCard ? { tuningCard } : {}),
             startedAt,
             finishedAt,
             durationMs: ev.durationMs ?? Math.max(0, finishedAt - startedAt),
@@ -4284,6 +4419,7 @@ export class SuperAgentConversations {
 
       const finishedAt = Date.now();
       const actionCard = await this.resolveActionCardFromTool(toolName, toolArgs, storedValue, success);
+      const tuningCard = extractTuningCardFromTool(toolName, toolArgs, storedValue, success, callId);
       const validated = gameValidationPassed(toolName, storedValue, toolArgs);
       const toolEvent: SuperAgentToolEvent = {
         callId,
@@ -4301,6 +4437,7 @@ export class SuperAgentConversations {
         validationPassed: validated,
         ...(artifact ? { artifactId: artifact.id } : {}),
         ...(actionCard ? { actionCard } : {}),
+        ...(tuningCard ? { tuningCard } : {}),
         startedAt,
         finishedAt,
         durationMs: Math.max(0, finishedAt - startedAt),
@@ -4834,6 +4971,8 @@ export class SuperAgentConversations {
                 : undefined;
               const artifactId = artifact?.id ?? devArtifactId;
               const actionCard = await this.resolveActionCardFromTool(toolName, toolArgs, parsed, ok) ?? prevEvent?.actionCard;
+              const tuningCard = prevEvent?.tuningCard
+                ?? extractTuningCardFromTool(toolName, toolArgs, parsed, ok, String(block.tool_use_id));
               const startedAt = prevEvent?.startedAt ?? recorded?.startedAt ?? Date.now();
               const finishedAt = Date.now();
               const validated = gameValidationPassed(toolName, parsed, toolArgs);
@@ -4853,6 +4992,7 @@ export class SuperAgentConversations {
                 validationPassed: validated,
                 ...(artifactId ? { artifactId } : {}),
                 ...(actionCard ? { actionCard } : {}),
+                ...(tuningCard ? { tuningCard } : {}),
                 startedAt,
                 finishedAt,
                 durationMs: Math.max(0, finishedAt - startedAt),
@@ -5190,6 +5330,9 @@ export class SuperAgentConversations {
         const actionCard = item.type === 'mcpToolCall'
           ? extractActionCardFromTool(toolName, toolArgs, rawOutput, ok) ?? prev?.event.actionCard
           : undefined;
+        const tuningCard = item.type === 'mcpToolCall'
+          ? (prev?.event.tuningCard ?? extractTuningCardFromTool(toolName, toolArgs, rawOutput, ok, itemId))
+          : undefined;
         const validated = gameValidationPassed(toolName, item.result, toolArgs);
         const ev: SuperAgentToolEvent = {
           callId: itemId,
@@ -5203,6 +5346,7 @@ export class SuperAgentConversations {
           ...(rawOutput ? { outputPreview: previewJson(rawOutput, 2400) } : {}),
           validationPassed: validated,
           ...(actionCard ? { actionCard } : {}),
+          ...(tuningCard ? { tuningCard } : {}),
           startedAt,
           finishedAt,
           durationMs: typeof item.durationMs === 'number' ? item.durationMs : Math.max(0, finishedAt - startedAt),
