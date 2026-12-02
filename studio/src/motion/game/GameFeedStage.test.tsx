@@ -4,6 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameCard } from '../../../../shared/game-contract';
 import { I18nProvider } from '../../i18n/I18n';
+import { setCachedCloudDisklessMode } from '../../utils/cloudRuntime';
+import { setPrivateSwrIdentity } from '../swrCache';
+import { readGameAudioPref, writeGameAudioPref } from './gameAudioPref';
 import { GameFeedStage } from './GameFeedStage';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -611,6 +614,147 @@ describe('GameFeedStage', () => {
         happySettings.enableIframePageLoading = prevIframeLoading;
       }
       vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('TC-SC-04: syncs community game likes in cloud mode and rolls back with a floating toast on API error without altering audio prefs', async () => {
+    setCachedCloudDisklessMode(true);
+    setPrivateSwrIdentity({ userId: 'user-a', workspaceId: 'ws-a' });
+    writeGameAudioPref({ muted: true, volume: 0.35 });
+
+    const requests: Array<{ url: string; method: string; body?: string }> = [];
+    let failNextReaction = false;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        requests.push({ url, method, body: typeof init?.body === 'string' ? init.body : undefined });
+        if (url.includes('/cloud-api/games/interactions')) {
+          return new Response(
+            JSON.stringify({
+              items: {
+                'feed-game-1': {
+                  id: 'feed-game-1',
+                  gameId: 'feed-game-1',
+                  source: 'community',
+                  reaction: 0,
+                  favorite: false,
+                  likes: 12,
+                  dislikes: 0,
+                  favorites: 0,
+                  plays: 120,
+                },
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (url.includes('/cloud-api/games/feed-game-1/reaction')) {
+          if (failNextReaction) {
+            return new Response(JSON.stringify({ code: 'INTERNAL_ERROR', error: 'DB unavailable' }), {
+              status: 500,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
+          return new Response(
+            JSON.stringify({
+              id: 'feed-game-1',
+              gameId: 'feed-game-1',
+              source: 'community',
+              reaction: 1,
+              favorite: false,
+              likes: 13,
+              dislikes: 0,
+              favorites: 0,
+              plays: 120,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }),
+    );
+
+    try {
+      const iframeRef = createRef<HTMLIFrameElement>();
+      const onGameUpdated = vi.fn();
+
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedStage
+              game={sampleGame()}
+              totalPoolCount={291}
+              transitionDirection={null}
+              iframeRef={iframeRef}
+              canRemix
+              onNext={() => {}}
+              onPrevious={() => {}}
+              onReplay={() => {}}
+              onGameUpdated={onGameUpdated}
+            >
+              <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+            </GameFeedStage>
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // Clicking Like on a community game in cloud mode calls POST /cloud-api/games/:id/reaction with source='community'
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('button[aria-label="Like"]')!.click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const reactReq = requests.find(r => r.url.includes('/reaction'));
+      expect(reactReq).toBeTruthy();
+      expect(reactReq?.method).toBe('POST');
+      expect(JSON.parse(reactReq!.body!)).toEqual({ value: 1, source: 'community' });
+      expect(container.querySelector<HTMLButtonElement>('button[aria-label="Liked"]')?.getAttribute('aria-pressed')).toBe('true');
+
+      // When subsequent un-like fails with 500, optimistic state rolls back to Liked and shows a floating error toast
+      failNextReaction = true;
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('button[aria-label="Liked"]')!.click();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(container.querySelector<HTMLButtonElement>('button[aria-label="Liked"]')?.getAttribute('aria-pressed')).toBe('true');
+      expect(document.body.textContent).toContain('Could not save reaction. Please try again.');
+      expect(readGameAudioPref()).toEqual({ muted: true, volume: 0.35 });
+
+      // When a reaction returns 401 (which clears activePrivateScope in motionApi), rollback must
+      // still clear the user's scoped localStorage entry and show the sign-in toast.
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          new Response(JSON.stringify({ code: 'UNAUTHORIZED', error: 'Sign in required' }), {
+            status: 401,
+            headers: { 'content-type': 'application/json' },
+          }),
+        ),
+      );
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('button[aria-label="Liked"]')!.click();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector<HTMLButtonElement>('button[aria-label="Liked"]')?.getAttribute('aria-pressed')).toBe('true');
+      expect(document.body.textContent).toContain('Sign in to save your reaction.');
+      expect(JSON.parse(localStorage.getItem('om.game-feed.reactions.v2:user-a:ws-a') ?? '{}')).toEqual({
+        'feed-game-1': 'like',
+      });
+    } finally {
+      setCachedCloudDisklessMode(null);
+      setPrivateSwrIdentity(null);
       vi.unstubAllGlobals();
     }
   });

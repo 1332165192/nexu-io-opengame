@@ -247,6 +247,37 @@ export async function gameSource(game: GameCard) {
 export const coverUrl = (game: Pick<GameCard, 'id' | 'cover'>) => game.cover && !game.cover.startsWith('/') && !/^(blob|data|https?):/.test(game.cover)
   ?`/motion-api/games/${encodeURIComponent(game.id)}/play/${game.cover}` : game.cover?.replace(/^\/api\//, '/motion-api/') ?? null;
 
+export interface GameInteractionSummary {
+  id: string;
+  gameId: string;
+  source: 'template' | 'community' | 'mine' | 'share';
+  reaction: -1 | 0 | 1;
+  favorite: boolean;
+  likes: number;
+  dislikes: number;
+  favorites: number;
+  plays: number;
+}
+
+/** Merge either a full `GameCard` (local service) or a cloud `GameInteractionSummary` into an existing card. */
+export function mergeGameInteraction(
+  game: GameCard,
+  patch: GameCard | GameInteractionSummary | Partial<GameInteractionSummary>,
+): GameCard {
+  const title = 'title' in patch && typeof patch.title === 'string' ? patch.title : undefined;
+  return {
+    ...game,
+    ...(title !== undefined ? { title } : {}),
+    ...(typeof patch.plays === 'number' ? { plays: patch.plays } : {}),
+    ...(typeof patch.likes === 'number' ? { likes: patch.likes } : {}),
+    ...(typeof patch.dislikes === 'number' ? { dislikes: patch.dislikes } : {}),
+    ...(patch.reaction === -1 || patch.reaction === 0 || patch.reaction === 1
+      ? { reaction: patch.reaction }
+      : {}),
+    ...(typeof patch.favorite === 'boolean' ? { favorite: patch.favorite } : {}),
+  };
+}
+
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 export const gameApi = {
@@ -260,9 +291,26 @@ export const gameApi = {
   },
   create: (brief: GameBrief) => motionApi<GameCreated>('/games', json(brief)),
   remix: (id: string, overrides?: GameRemixOptions) => motionApi<GameCreated>(`/games/${encodeURIComponent(id)}/remix`, json(overrides ?? {})),
-  play: (id: string) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/play`, json({})),
-  react: (id: string, value: -1 | 0 | 1) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/reaction`, json({ value })),
-  favorite: (id: string, favorite: boolean) => motionApi<GameCard>(`/games/${encodeURIComponent(id)}/favorite`, json({ favorite })),
+  interactions: (ids: readonly string[]) =>
+    motionApi<{ items: Record<string, GameInteractionSummary> }>(
+      `/games/interactions?ids=${encodeURIComponent(ids.join(','))}`,
+      { suppressAuthRecovery: true },
+    ),
+  play: (id: string, source?: GameCard['source']) =>
+    motionApi<GameCard | GameInteractionSummary>(
+      `/games/${encodeURIComponent(id)}/play`,
+      { ...json(source ? { source } : {}), suppressAuthRecovery: true },
+    ),
+  react: (id: string, value: -1 | 0 | 1, source?: GameCard['source']) =>
+    motionApi<GameCard | GameInteractionSummary>(
+      `/games/${encodeURIComponent(id)}/reaction`,
+      json(source ? { value, source } : { value }),
+    ),
+  favorite: (id: string, favorite: boolean, source?: GameCard['source']) =>
+    motionApi<GameCard | GameInteractionSummary>(
+      `/games/${encodeURIComponent(id)}/favorite`,
+      json(source ? { favorite, source } : { favorite }),
+    ),
   /** Start (or restart) the record-gameplay → compose → render trailer job; read its progress. */
   startTrailer: (id: string) => motionApi<GameTrailer>(`/games/${encodeURIComponent(id)}/trailer`, json({})),
   trailer: (id: string) => motionApi<GameTrailer>(`/games/${encodeURIComponent(id)}/trailer`),

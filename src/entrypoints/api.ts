@@ -105,6 +105,11 @@ import {
 import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
 import { createGamesRouter } from '../routes/games/index.ts';
 import {
+  GameInteractionService,
+  PgGameInteractionStore,
+  type GameInteractionStore,
+} from '../services/game-interaction-service.ts';
+import {
   BuiltinTemplateGameSource,
   createGameTemplateRootResolver,
   GamePlayService,
@@ -458,6 +463,7 @@ export interface CreateApiAppDeps {
   readonly checkDbHealth?: () => Promise<boolean>;
   readonly checkRedisHealth?: () => Promise<boolean>;
   readonly checkStorageHealth?: () => Promise<boolean>;
+  readonly gameInteractionStore?: GameInteractionStore;
   readonly gameContentSources?: readonly GamePlayContentSource[];
   readonly gameProjectReadPort?: GameProjectReadPort;
   readonly gameShareSnapshotPort?: GameShareSnapshotPort;
@@ -479,6 +485,7 @@ export interface ApiAppServices {
   readonly importAssets: CloudImportAssetsService;
   readonly mediaJobs: MediaJobPort;
   readonly mcpDispatcher: McpToolDispatcher;
+  readonly gameInteractions: GameInteractionService;
   readonly gamePlay: GamePlayService;
 }
 
@@ -2350,6 +2357,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }),
     ...(shelfGames ? [shelfGames] : []),
   ];
+  const gameInteractions = new GameInteractionService({
+    store: deps.gameInteractionStore ?? new PgGameInteractionStore(db),
+  });
   const gamePlay = new GamePlayService({
     sources: gameContentSources,
     tokenSecret: previewTokenSecret,
@@ -2376,6 +2386,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     importAssets,
     mediaJobs,
     mcpDispatcher,
+    gameInteractions,
     gamePlay,
   };
 
@@ -3222,24 +3233,27 @@ export function createApiApp(deps: CreateApiAppDeps): {
         await next();
         return;
       }
-      // Degrade expired/revoked session cookies gracefully to guest on read-only public game play routes
-      // (built-in/Prism templates, covers), while preserving 400/403/503 responses and CSRF rejections.
-      const isReadOnlyMethod =
-        c.req.method === 'GET' || c.req.method === 'HEAD' || c.req.method === 'OPTIONS';
+      // Degrade expired/revoked session cookies gracefully to guest on read-only public game routes
+      // and optional-auth play pings (`POST /:id/play`), while preserving 400/403/503 responses and CSRF rejections.
+      const isGuestFallbackRoute =
+        c.req.method === 'GET' ||
+        c.req.method === 'HEAD' ||
+        c.req.method === 'OPTIONS' ||
+        (c.req.method === 'POST' && /^\/(?:motion-api|cloud-api)\/games\/[^/]+\/play$/.test(c.req.path));
       let authPassed = false;
       try {
         const authRes = await authWithWelcome(c, async () => {
           authPassed = true;
         });
         if (!authPassed) {
-          if (authRes && (!isReadOnlyMethod || authRes.status !== 401)) {
+          if (authRes && (!isGuestFallbackRoute || authRes.status !== 401)) {
             return authRes;
           }
           await next();
           return;
         }
       } catch (err) {
-        if (!isReadOnlyMethod || !isCloudError(err) || err.status !== 401) {
+        if (!isGuestFallbackRoute || !isCloudError(err) || err.status !== 401) {
           throw err;
         }
         await next();
@@ -3251,7 +3265,47 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return authWithWelcome(c, next);
   };
 
+  const GUEST_PLAY_RATE_LIMIT_PER_MIN = 60;
+  const GUEST_PLAY_GLOBAL_LIMIT_PER_MIN = 600;
+  const guestPlayLocalBuckets = new Map<string, { count: number; resetAt: number }>();
+  const consumeGuestPlayWindow = (key: string, limit: number): boolean => {
+    const now = Date.now();
+    const entry = guestPlayLocalBuckets.get(key);
+    if (!entry || entry.resetAt <= now) {
+      if (guestPlayLocalBuckets.size >= 10_000) {
+        for (const [k, v] of guestPlayLocalBuckets) {
+          if (v.resetAt <= now) guestPlayLocalBuckets.delete(k);
+        }
+        if (guestPlayLocalBuckets.size >= 10_000) guestPlayLocalBuckets.clear();
+      }
+      guestPlayLocalBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+      return true;
+    }
+    if (entry.count >= limit) return false;
+    entry.count += 1;
+    return true;
+  };
+  const checkGuestPlayRateLimit = async (actorKey: string): Promise<boolean> => {
+    const keyHash = createHash('sha256').update(actorKey).digest('hex').slice(0, 24);
+    if (deps.rateLimiter) {
+      try {
+        const [perActor, globalBudget] = await Promise.all([
+          deps.rateLimiter.consume(`game-play:${keyHash}`, GUEST_PLAY_RATE_LIMIT_PER_MIN, 60_000),
+          deps.rateLimiter.consume('game-play:global', GUEST_PLAY_GLOBAL_LIMIT_PER_MIN, 60_000),
+        ]);
+        return perActor.allowed && globalBudget.allowed;
+      } catch {
+        // Fall through to process-local bounded counter if Redis is briefly unavailable.
+      }
+    }
+    return (
+      consumeGuestPlayWindow(keyHash, GUEST_PLAY_RATE_LIMIT_PER_MIN) &&
+      consumeGuestPlayWindow('__global__', GUEST_PLAY_GLOBAL_LIMIT_PER_MIN)
+    );
+  };
+
   const gamesRouter = createGamesRouter({
+    interactions: gameInteractions,
     play: gamePlay,
     requireAuth: authWithWelcome,
     optionalAuth: optionalGameAuth,
@@ -3260,6 +3314,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
     // data disk (remixes and games created before Shelf) and trailers keep working. Games with a Shelf
     // project are found by the project source first (OPEND-6092).
     fallbackToNextOnNotFound: cloudBridgeEnabled,
+    trustProxyHops: config.TRUST_PROXY_HOPS,
+    checkGuestPlayRateLimit,
     logger,
   });
   // Mount under both `/motion-api/games` (current Studio calls) and `/cloud-api/games`

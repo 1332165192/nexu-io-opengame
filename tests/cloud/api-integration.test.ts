@@ -22,6 +22,7 @@ import {
   verifyPreviewToken,
 } from '../../src/auth/preview-token.ts';
 import { extractGamePreviewToken } from '../../src/auth/game-preview-token.ts';
+import { InMemoryGameInteractionStore } from '../../src/services/game-interaction-service.ts';
 import { DEFAULT_PAT_SCOPES, type AuthContext } from '../../src/contracts/auth.ts';
 import { CloudError } from '../../src/contracts/errors.ts';
 import type { RenderWorkerHealth } from '../../src/contracts/events.ts';
@@ -4147,6 +4148,146 @@ describe('Cloud API Entrypoint — Cloud game play isolated preview gate', () =>
     );
     assert.equal(badWorkspace.status, 400);
     assert.equal(((await badWorkspace.json()) as { code: string }).code, 'INVALID_ARGUMENT');
+  });
+
+  it('wires SC-1 game interactions across /cloud-api/games and /motion-api/games with OIDC auth, CSRF, guest read, and preview-host isolation', async () => {
+    const fixture = createApiFixture({
+      config: {
+        AUTH_MODE: 'oidc',
+        APP_PUBLIC_ORIGIN: MAIN_ORIGIN,
+        PREVIEW_PUBLIC_ORIGIN: PREVIEW_ORIGIN,
+      },
+      deps: {
+        gameInteractionStore: new InMemoryGameInteractionStore(),
+      },
+    });
+    const { app, authStore, pgClient } = fixture;
+
+    const userId = randomUUID();
+    const workspaceId = randomUUID();
+    authStore.seedWorkspace({
+      workspaceId,
+      userId,
+      oidcSub: 'oidc-game-interactions-1',
+      email: 'interactions@example.test',
+      displayName: 'Interactions Player',
+      role: 'owner',
+      slug: 'interactions-ws',
+      name: 'Interactions Workspace',
+    });
+    pgClient.seed('workspaces', {
+      id: workspaceId,
+      slug: 'interactions-ws',
+      name: 'Interactions Workspace',
+      owner_user_id: userId,
+      active_project_id: null,
+      default_models: {},
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    const liveSession = await createBrowserSession(authStore, { userId, workspaceId });
+
+    // Anonymous writes are rejected with 401 on both prefixes.
+    for (const prefix of ['/cloud-api/games', '/motion-api/games']) {
+      const anonReact = await app.request(`${MAIN_ORIGIN}${prefix}/neon-drift/reaction`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: MAIN_ORIGIN },
+        body: JSON.stringify({ value: 1 }),
+      });
+      assert.equal(anonReact.status, 401);
+    }
+
+    // Cross-origin cookie write is blocked by CSRF Origin check (403).
+    const csrfReact = await app.request(`${MAIN_ORIGIN}/cloud-api/games/neon-drift/reaction`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=${liveSession.token}`,
+        Origin: 'https://evil.example.test',
+      },
+      body: JSON.stringify({ value: 1 }),
+    });
+    assert.equal(csrfReact.status, 403);
+
+    // Same-origin authenticated reaction + favorite succeed and persist across prefixes.
+    const reactRes = await app.request(`${MAIN_ORIGIN}/cloud-api/games/neon-drift/reaction`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=${liveSession.token}`,
+        Origin: MAIN_ORIGIN,
+      },
+      body: JSON.stringify({ value: 1, source: 'template' }),
+    });
+    assert.equal(reactRes.status, 200);
+    const reactBody = (await reactRes.json()) as { reaction: number; likes: number };
+    assert.equal(reactBody.reaction, 1);
+    assert.equal(reactBody.likes, 1);
+
+    const favRes = await app.request(`${MAIN_ORIGIN}/motion-api/games/neon-drift/favorite`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=${liveSession.token}`,
+        Origin: MAIN_ORIGIN,
+      },
+      body: JSON.stringify({ favorite: true, source: 'template' }),
+    });
+    assert.equal(favRes.status, 200);
+    assert.equal(((await favRes.json()) as { favorite: boolean }).favorite, true);
+
+    // Expired session cookie degrades cleanly to guest on GET /interactions (counts visible, personal state cleared).
+    const guestBatch = await app.request(`${MAIN_ORIGIN}/cloud-api/games/interactions?ids=neon-drift`, {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=expired-session-token` },
+    });
+    assert.equal(guestBatch.status, 200);
+    const guestItem = ((await guestBatch.json()) as { items: Record<string, { likes: number; reaction: number; favorite: boolean }> }).items['neon-drift'];
+    assert.equal(guestItem.likes, 1);
+    assert.equal(guestItem.reaction, 0);
+    assert.equal(guestItem.favorite, false);
+
+    // Authenticated GET /interactions returns the user's saved reaction and favorite.
+    const authedBatch = await app.request(`${MAIN_ORIGIN}/cloud-api/games/interactions?ids=neon-drift`, {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=${liveSession.token}` },
+    });
+    assert.equal(authedBatch.status, 200);
+    const authedItem = ((await authedBatch.json()) as { items: Record<string, { likes: number; reaction: number; favorite: boolean }> }).items['neon-drift'];
+    assert.equal(authedItem.reaction, 1);
+    assert.equal(authedItem.favorite, true);
+
+    // Expired session cookie degrades cleanly to guest on POST /:id/play (200),
+    // while cross-origin live cookie POST /:id/play is still blocked by CSRF (403).
+    const expiredCookiePlay = await app.request(`${MAIN_ORIGIN}/cloud-api/games/neon-drift/play`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=expired-session-token`,
+        Origin: MAIN_ORIGIN,
+      },
+      body: JSON.stringify({ source: 'template' }),
+    });
+    assert.equal(expiredCookiePlay.status, 200);
+    assert.equal(((await expiredCookiePlay.json()) as { plays: number }).plays, 1);
+
+    const csrfPlay = await app.request(`${MAIN_ORIGIN}/cloud-api/games/neon-drift/play`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: `${SESSION_COOKIE_NAME}=${liveSession.token}`,
+        Origin: 'https://evil.example.test',
+      },
+      body: JSON.stringify({ source: 'template' }),
+    });
+    assert.equal(csrfPlay.status, 403);
+
+    // All interaction routes are blocked on the isolated preview origin (403 PREVIEW_ORIGIN_ISOLATED).
+    const isoBatch = await app.request(`${PREVIEW_ORIGIN}/cloud-api/games/interactions?ids=neon-drift`);
+    assert.equal(isoBatch.status, 403);
+    assert.equal(((await isoBatch.json()) as { code: string }).code, 'PREVIEW_ORIGIN_ISOLATED');
+
+    const isoPlay = await app.request(`${PREVIEW_ORIGIN}/motion-api/games/neon-drift/play`, { method: 'POST' });
+    assert.equal(isoPlay.status, 403);
+    assert.equal(((await isoPlay.json()) as { code: string }).code, 'PREVIEW_ORIGIN_ISOLATED');
   });
 });
 

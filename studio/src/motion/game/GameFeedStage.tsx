@@ -16,9 +16,13 @@ import { Slider } from 'open-design-ui/slider';
 import type { GameCard } from '../../../../shared/game-contract';
 import { MenuPanel } from '../../components/ui/MenuPanel';
 import { Popover } from '../../components/ui/Popover';
+import { StudioToastViewport } from '../../components/StudioToastViewport';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { useToast } from '../../hooks/useToast';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
+import { useCloudDisklessMode } from '../../utils/cloudRuntime';
+import { isDeferredP2Error } from '../p2Deferred';
 import {
   clampVolume,
   postGameAudioState,
@@ -26,7 +30,7 @@ import {
   writeGameAudioPref,
   type GameAudioPref,
 } from './gameAudioPref';
-import { gameApi, genreLabels, isTopEarningGame, TOP_EARNING_TAG } from './gameCatalog';
+import { gameApi, genreLabels, isTopEarningGame, mergeGameInteraction, TOP_EARNING_TAG } from './gameCatalog';
 import {
   computeSeededLikeBaseline,
   formatFeedLikeCount,
@@ -36,9 +40,11 @@ import { GITHUB_REPOSITORY, readRepositoryStars } from '../githubRepository';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
 import {
+  apiValueToReaction,
+  getGameReactionUserScope,
   reactionToApiValue,
   resolveEffectiveGameReaction,
-  toggleGameReaction,
+  writeStoredGameReaction,
   type GameReactionValue,
 } from './gameReactions';
 import './gameFeedStage.css';
@@ -192,6 +198,8 @@ export function GameFeedStage({
   children,
 }: GameFeedStageProps) {
   const { t, locale } = useI18n();
+  const isCloudMode = useCloudDisklessMode();
+  const toast = useToast();
   const stageRootRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const poolIframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -261,9 +269,15 @@ export function GameFeedStage({
   );
 
   const [reaction, setReaction] = useState<GameReactionValue>(() =>
-    resolveEffectiveGameReaction(game),
+    isCloudMode && !getGameReactionUserScope()
+      ? apiValueToReaction(game.reaction)
+      : resolveEffectiveGameReaction(game),
   );
   const currentGameIdRef = useRef<string>(game.id);
+  const latestGameRef = useRef<GameCard>(game);
+  latestGameRef.current = game;
+  const onGameUpdatedRef = useRef(onGameUpdated);
+  onGameUpdatedRef.current = onGameUpdated;
 
   const clearLikeBurstTimer = useCallback(() => {
     if (likeBurstTimerRef.current !== null) {
@@ -274,8 +288,25 @@ export function GameFeedStage({
 
   useEffect(() => clearLikeBurstTimer, [clearLikeBurstTimer]);
 
+  const [accountEpoch, setAccountEpoch] = useState(0);
+  const accountEpochRef = useRef(0);
+  const reactionOpSeqByGameRef = useRef<Map<string, number>>(new Map());
+
   useEffect(() => {
-    const resolved = resolveEffectiveGameReaction(game);
+    const onAccountChanged = () => {
+      accountEpochRef.current += 1;
+      reactionOpSeqByGameRef.current.clear();
+      setAccountEpoch(accountEpochRef.current);
+    };
+    window.addEventListener('motion:account-changed', onAccountChanged);
+    return () => window.removeEventListener('motion:account-changed', onAccountChanged);
+  }, []);
+
+  useEffect(() => {
+    const resolved =
+      isCloudMode && !getGameReactionUserScope()
+        ? apiValueToReaction(game.reaction)
+        : resolveEffectiveGameReaction(game);
     setReaction(resolved);
     if (currentGameIdRef.current !== game.id) {
       currentGameIdRef.current = game.id;
@@ -284,7 +315,48 @@ export function GameFeedStage({
       setMoreOpen(false);
       setInfoOpen(false);
     }
-  }, [clearLikeBurstTimer, game.id, game.reaction]);
+  }, [accountEpoch, clearLikeBurstTimer, game.id, game.reaction, isCloudMode]);
+
+  // In cloud mode, hydrate authoritative account-scoped interaction state on load and account switches.
+  useEffect(() => {
+    if (!isCloudMode) return;
+    let cancelled = false;
+    const targetGameId = game.id;
+    const epochAtStart = accountEpochRef.current;
+    const scopeAtStart = getGameReactionUserScope();
+    const seqAtStart = reactionOpSeqByGameRef.current.get(targetGameId) ?? 0;
+    void gameApi
+      .interactions([targetGameId])
+      .then(({ items }) => {
+        // Ignore stale hydration if account switched, game switched, or user already clicked a newer reaction.
+        if (
+          cancelled ||
+          accountEpochRef.current !== epochAtStart ||
+          currentGameIdRef.current !== targetGameId ||
+          (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== seqAtStart
+        ) {
+          return;
+        }
+        const summary = items?.[targetGameId];
+        if (!summary) return;
+        const serverReaction = apiValueToReaction(summary.reaction);
+        setReaction(serverReaction);
+        // Never write cloud server reactions into unscoped guest storage before identity is bound.
+        if (scopeAtStart) {
+          writeStoredGameReaction(targetGameId, serverReaction, undefined, scopeAtStart);
+        }
+        const currentGame = latestGameRef.current;
+        if (currentGame.id === targetGameId) {
+          onGameUpdatedRef.current?.(mergeGameInteraction(currentGame, summary));
+        }
+      })
+      .catch(() => {
+        /* Hydration is best-effort; local scoped fallback stays intact. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accountEpoch, game.id, isCloudMode]);
 
   // Read cached or live GitHub stars for the system nudge carousel.
   useEffect(() => {
@@ -440,9 +512,23 @@ export function GameFeedStage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [fallbackFullscreen, infoOpen, moreOpen, toggleMute, triggerNext, triggerPrevious]);
 
+  const { showToast } = toast;
+
   const handleReact = useCallback(
     (target: 'like' | 'dislike', surface: 'rail' | 'info' = 'rail') => {
-      const next = toggleGameReaction(game.id, target, reaction);
+      const gameSnapshot = latestGameRef.current;
+      const targetGameId = gameSnapshot.id;
+      const previous = reaction;
+      const scopeAtStart = getGameReactionUserScope();
+      const epochAtStart = accountEpochRef.current;
+      const opSeq = (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) + 1;
+      reactionOpSeqByGameRef.current.set(targetGameId, opSeq);
+
+      const next: GameReactionValue = previous === target ? null : target;
+      // In cloud mode, never pollute unscoped guest localStorage before an account scope exists.
+      if (!isCloudMode || scopeAtStart) {
+        writeStoredGameReaction(targetGameId, next, undefined, scopeAtStart);
+      }
       setReaction(next);
       clearLikeBurstTimer();
       if (next === 'like') {
@@ -455,18 +541,62 @@ export function GameFeedStage({
       } else {
         setLikeBurst(null);
       }
-      if (game.source !== 'community') {
+      if (gameSnapshot.source !== 'community' || isCloudMode) {
         void gameApi
-          .react(game.id, reactionToApiValue(next))
+          .react(targetGameId, reactionToApiValue(next), gameSnapshot.source)
           .then(updated => {
-            onGameUpdated?.(updated);
+            if (
+              accountEpochRef.current !== epochAtStart ||
+              (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== opSeq
+            ) {
+              return;
+            }
+            const baseGame =
+              latestGameRef.current.id === targetGameId ? latestGameRef.current : gameSnapshot;
+            const merged = mergeGameInteraction(baseGame, updated);
+            const authoritative = apiValueToReaction(merged.reaction);
+            if (!isCloudMode || scopeAtStart) {
+              writeStoredGameReaction(targetGameId, authoritative, undefined, scopeAtStart);
+            }
+            if (currentGameIdRef.current === targetGameId) {
+              setReaction(authoritative);
+            }
+            onGameUpdatedRef.current?.(merged);
           })
-          .catch(() => {
-            /* localStorage persistence already succeeded offline */
+          .catch((error: unknown) => {
+            if (!isCloudMode || isDeferredP2Error(error)) {
+              /* Offline/local mode keeps best-effort localStorage persistence. */
+              return;
+            }
+            if (
+              accountEpochRef.current !== epochAtStart ||
+              (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== opSeq
+            ) {
+              /* A newer click or account switch already superseded this failed mutation. */
+              return;
+            }
+            if (scopeAtStart) {
+              writeStoredGameReaction(targetGameId, previous, undefined, scopeAtStart);
+            }
+            if (currentGameIdRef.current === targetGameId) {
+              setReaction(previous);
+              setLikeBurst(null);
+            }
+            const status =
+              error && typeof error === 'object' && 'status' in error
+                ? Number((error as { status?: unknown }).status)
+                : 0;
+            showToast(
+              status === 401
+                ? t('Sign in to save your reaction.')
+                : t('Could not save reaction. Please try again.'),
+              'error',
+              'feedback',
+            );
           });
       }
     },
-    [clearLikeBurstTimer, game.id, game.source, onGameUpdated, reaction],
+    [clearLikeBurstTimer, isCloudMode, reaction, showToast, t],
   );
 
   const handleToggleFullscreen = useCallback(() => {
@@ -635,6 +765,7 @@ export function GameFeedStage({
 
   return (
     <div className="om-gf-anchor">
+      <StudioToastViewport toasts={toast.toasts} dismissToast={toast.dismissToast} />
       <div
         className="om-gf-container"
         data-fallback-fullscreen={fallbackFullscreen || undefined}

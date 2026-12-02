@@ -39,7 +39,7 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
 import { consumeSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
-import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
+import { bundledGames, communityGames, gameApi, mergeGameInteraction } from '../motion/game/gameCatalog';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
 import { gatewayRequest } from '../motion/gatewayClient';
@@ -1735,7 +1735,10 @@ export function SuperAgentWorkspace({
   const handleSwitchFeedGame = useCallback(async (game: GameCard) => {
     playedGamesRef.current.set(game.id, game);
     if (game.source !== 'community') {
-      void gameApi.play(game.id).then(updateGameRecord).catch(() => {});
+      void gameApi
+        .play(game.id, game.source)
+        .then(next => updateGameRecord(mergeGameInteraction(game, next)))
+        .catch(() => {});
     }
     const displayTitle = localizedGameTitle(game, locale);
     const patch = toGameArtifact(game, displayTitle);

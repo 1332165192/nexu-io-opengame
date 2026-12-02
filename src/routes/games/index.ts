@@ -1,21 +1,34 @@
 import { Hono, type MiddlewareHandler } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { AuthEnv } from '../../auth/index.ts';
-import { isCloudError } from '../../contracts/errors.ts';
+import { CloudError, isCloudError } from '../../contracts/errors.ts';
+import type { GameInteractionService } from '../../services/game-interaction-service.ts';
 import type { GamePlayService } from '../../services/game-play-service.ts';
+import { createGameInteractionRoutes } from './interactions.ts';
 import { createGamePlayRoutes, type GamePlayRoutesLogger } from './play.ts';
 
 export interface GamesRouterDeps {
   readonly play: GamePlayService;
+  readonly interactions?: GameInteractionService;
   readonly requireAuth?: MiddlewareHandler<AuthEnv>;
   readonly optionalAuth?: MiddlewareHandler<AuthEnv>;
   readonly isIsolatedPreviewRequest?: (request: Request) => boolean;
   readonly fallbackToNextOnNotFound?: boolean;
+  readonly trustProxyHops?: number;
+  readonly checkGuestPlayRateLimit?: (clientKey: string) => Promise<boolean>;
   readonly logger?: GamePlayRoutesLogger;
 }
 
+const FAIL_CLOSED_AUTH: MiddlewareHandler<AuthEnv> = async () => {
+  throw new CloudError('UNAUTHORIZED', 'Authentication required', {
+    status: 401,
+    applied: false,
+  });
+};
+
 /**
  * Modular `/motion-api/games` & `/cloud-api/games` sub-router for self-contained cloud game routes:
+ * - Interactions (`GET /interactions`, `POST /:id/reaction`, `POST /:id/favorite`, `POST /:id/play`)
  * - Play & isolated preview (`GET /:id/preview-url`, `GET /:id/play[/*]`, `GET /:id/load-status`, `POST /:id/load-reset`)
  *
  * Unhandled catalog/project routes (`GET /motion-api/games`, etc.) intentionally fall through
@@ -34,6 +47,20 @@ export function createGamesRouter(deps: GamesRouterDeps): Hono<AuthEnv> {
     });
     return c.json({ code: 'INTERNAL_ERROR', error: 'Internal server error' }, 500);
   });
+
+  if (deps.interactions) {
+    router.route(
+      '/',
+      createGameInteractionRoutes({
+        interactions: deps.interactions,
+        requireAuth: deps.requireAuth ?? FAIL_CLOSED_AUTH,
+        optionalAuth: deps.optionalAuth,
+        trustProxyHops: deps.trustProxyHops,
+        checkGuestPlayRateLimit: deps.checkGuestPlayRateLimit,
+        logger: deps.logger,
+      }),
+    );
+  }
 
   router.route(
     '/',

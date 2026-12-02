@@ -154,7 +154,9 @@
     "Art style": "画风",
     "Playing": "试玩中",
     "Game Studio is coming in Phase 2.": "游戏工作室将在第二阶段上线。",
-    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "游戏工作室依赖本地游戏运行工具，计划在 OpenMotion Cloud 第二阶段提供。"
+    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "游戏工作室依赖本地游戏运行工具，计划在 OpenMotion Cloud 第二阶段提供。",
+    "Sign in to save your reaction.": "请先登录后再保存点赞/点踩。",
+    "Could not save reaction. Please try again.": "保存互动状态失败，请重试。"
   },
   "ja": {
     "3D": "3D",
@@ -311,7 +313,9 @@
     "Art style": "画風",
     "Playing": "プレイ中",
     "Game Studio is coming in Phase 2.": "ゲームスタジオはフェーズ 2 で提供予定です。",
-    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "ゲームスタジオはローカルのゲーム実行ツールを必要とするため、OpenMotion Cloud のフェーズ 2 で提供予定です。"
+    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "ゲームスタジオはローカルのゲーム実行ツールを必要とするため、OpenMotion Cloud のフェーズ 2 で提供予定です。",
+    "Sign in to save your reaction.": "リアクションを保存するにはサインインしてください。",
+    "Could not save reaction. Please try again.": "リアクションを保存できませんでした。もう一度お試しください。"
   },
   "ko": {
     "3D": "3D",
@@ -468,7 +472,9 @@
     "Art style": "화풍",
     "Playing": "플레이 중",
     "Game Studio is coming in Phase 2.": "게임 스튜디오는 Phase 2에서 제공될 예정입니다.",
-    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "게임 스튜디오는 로컬 게임 런타임 도구가 필요하며 OpenMotion Cloud의 Phase 2에 제공될 예정입니다."
+    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "게임 스튜디오는 로컬 게임 런타임 도구가 필요하며 OpenMotion Cloud의 Phase 2에 제공될 예정입니다.",
+    "Sign in to save your reaction.": "반응을 저장하려면 로그인하세요.",
+    "Could not save reaction. Please try again.": "반응을 저장하지 못했습니다. 다시 시도하세요."
   },
   "de": {
     "3D": "3D",
@@ -625,7 +631,9 @@
     "Art style": "Grafikstil",
     "Playing": "Läuft",
     "Game Studio is coming in Phase 2.": "Spielestudio folgt in Phase 2.",
-    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Spielestudio erfordert lokale Spiel-Laufzeitwerkzeuge und ist für Phase 2 in OpenMotion Cloud geplant."
+    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Spielestudio erfordert lokale Spiel-Laufzeitwerkzeuge und ist für Phase 2 in OpenMotion Cloud geplant.",
+    "Sign in to save your reaction.": "Melde dich an, um deine Reaktion zu speichern.",
+    "Could not save reaction. Please try again.": "Reaktion konnte nicht gespeichert werden. Bitte versuche es erneut."
   },
   "fr": {
     "3D": "3D",
@@ -782,7 +790,9 @@
     "Art style": "Style visuel",
     "Playing": "En cours",
     "Game Studio is coming in Phase 2.": "Studio de jeux arrive en phase 2.",
-    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Studio de jeux nécessite des outils d’exécution locaux et est prévu pour la phase 2 dans OpenMotion Cloud."
+    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Studio de jeux nécessite des outils d’exécution locaux et est prévu pour la phase 2 dans OpenMotion Cloud.",
+    "Sign in to save your reaction.": "Connectez-vous pour enregistrer votre réaction.",
+    "Could not save reaction. Please try again.": "Impossible d’enregistrer la réaction. Veuillez réessayer."
   },
   "ru": {
     "3D": "3D",
@@ -939,7 +949,9 @@
     "Art style": "Стиль графики",
     "Playing": "Игра запущена",
     "Game Studio is coming in Phase 2.": "Игровая студия появится во 2-й фазе.",
-    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Игровая студия требует локальных инструментов запуска игр и запланирована на 2-ю фазу в OpenMotion Cloud."
+    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Игровая студия требует локальных инструментов запуска игр и запланирована на 2-ю фазу в OpenMotion Cloud.",
+    "Sign in to save your reaction.": "Войдите, чтобы сохранить реакцию.",
+    "Could not save reaction. Please try again.": "Не удалось сохранить реакцию. Попробуйте снова."
   },
   "es": {
     "3D": "3D",
@@ -1096,7 +1108,9 @@
     "Art style": "Estilo visual",
     "Playing": "Jugando",
     "Game Studio is coming in Phase 2.": "Estudio de juegos llegará en la fase 2.",
-    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Estudio de juegos requiere herramientas locales de ejecución de juegos y está previsto para la fase 2 en OpenMotion Cloud."
+    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Estudio de juegos requiere herramientas locales de ejecución de juegos y está previsto para la fase 2 en OpenMotion Cloud.",
+    "Sign in to save your reaction.": "Inicia sesión para guardar tu reacción.",
+    "Could not save reaction. Please try again.": "No se pudo guardar la reacción. Inténtalo de nuevo."
   },
   "pt-BR": {
     "3D": "3D",
@@ -1253,7 +1267,9 @@
     "Art style": "Estilo visual",
     "Playing": "Jogando",
     "Game Studio is coming in Phase 2.": "O Estúdio de jogos chegará na Fase 2.",
-    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "O Estúdio de jogos requer ferramentas locais de execução de jogos e está previsto para a Fase 2 no OpenMotion Cloud."
+    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "O Estúdio de jogos requer ferramentas locais de execução de jogos e está previsto para a Fase 2 no OpenMotion Cloud.",
+    "Sign in to save your reaction.": "Entre para salvar sua reação.",
+    "Could not save reaction. Please try again.": "Não foi possível salvar a reação. Tente novamente."
   },
   "it": {
     "3D": "3D",
@@ -1410,7 +1426,9 @@
     "Art style": "Stile grafico",
     "Playing": "In gioco",
     "Game Studio is coming in Phase 2.": "Studio giochi arriverà nella Fase 2.",
-    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Studio giochi richiede strumenti locali di esecuzione dei giochi ed è previsto nella Fase 2 di OpenMotion Cloud."
+    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Studio giochi richiede strumenti locali di esecuzione dei giochi ed è previsto nella Fase 2 di OpenMotion Cloud.",
+    "Sign in to save your reaction.": "Accedi per salvare la tua reazione.",
+    "Could not save reaction. Please try again.": "Impossibile salvare la reazione. Riprova."
   },
   "tr": {
     "3D": "3D",
@@ -1567,6 +1585,8 @@
     "Art style": "Görsel stil",
     "Playing": "Oynanıyor",
     "Game Studio is coming in Phase 2.": "Oyun Stüdyosu Faz 2’de gelecek.",
-    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Oyun Stüdyosu yerel oyun çalıştırma araçları gerektirir ve OpenMotion Cloud’da Faz 2 için planlanmıştır."
+    "Game Studio requires local game runtime tools and is scheduled for Phase 2 in OpenMotion Cloud.": "Oyun Stüdyosu yerel oyun çalıştırma araçları gerektirir ve OpenMotion Cloud’da Faz 2 için planlanmıştır.",
+    "Sign in to save your reaction.": "Tepkini kaydetmek için giriş yap.",
+    "Could not save reaction. Please try again.": "Tepki kaydedilemedi. Lütfen tekrar dene."
   }
 }

@@ -11,6 +11,7 @@ import { WebPublishPopover } from '../../components/WebPublishPopover';
 import { useToast } from '../../hooks/useToast';
 import { useI18n } from '../../i18n/I18n';
 import { useVisibilityPolling } from '../../hooks/useVisibilityPolling';
+import { useCloudDisklessMode } from '../../utils/cloudRuntime';
 import { useDeferredIframeSource } from '../../utils/useDeferredIframeSource';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { WorkspaceBack } from '../WorkspaceBack';
@@ -22,7 +23,7 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage } from './GameFeedStage';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
-import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG } from './gameCatalog';
+import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, mergeGameInteraction, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG, type GameInteractionSummary } from './gameCatalog';
 import { buildGameContextTags, buildGameHiddenInstructions, buildGameUserPrompt, toGameArtifact, toGameCapabilityRef } from './gameSuperAgent';
 import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
@@ -62,7 +63,12 @@ export function GameStudio({
   const [prompt, setPrompt] = useState('');
   const [menu, setMenu] = useState<Menu>('genre');
   const [submitting, setSubmitting] = useState(false);
+  const isCloudMode = useCloudDisklessMode();
   const [games, setGames] = useState<GameCard[]>(bundledGames);
+  const [cloudInteractions, setCloudInteractions] = useState<Record<string, Partial<GameInteractionSummary>>>({});
+  const hydratedInteractionIds = useRef(new Set<string>());
+  const [accountEpoch, setAccountEpoch] = useState(0);
+  const accountEpochRef = useRef(0);
   const [offline, setOffline] = useState(false);
   const [deferred, setDeferred] = useState(false);
   const [query, setQuery] = useState('');
@@ -96,6 +102,48 @@ export function GameStudio({
   const expanded = toggled ?? (scrolledUp || focused);
   const notify = (message: string, tone: 'info' | 'error') => toast.showToast(message, tone);
 
+  useEffect(() => {
+    const onAccountChanged = () => {
+      accountEpochRef.current += 1;
+      hydratedInteractionIds.current.clear();
+      setCloudInteractions({});
+      setAccountEpoch(accountEpochRef.current);
+    };
+    window.addEventListener('motion:account-changed', onAccountChanged);
+    return () => window.removeEventListener('motion:account-changed', onAccountChanged);
+  }, []);
+
+  const hydrateCloudInteractions = (cards: readonly GameCard[], force = false) => {
+    if (!isCloudMode) return;
+    const missingIds: string[] = [];
+    for (const card of cards) {
+      if (force || !hydratedInteractionIds.current.has(card.id)) {
+        missingIds.push(card.id);
+      }
+    }
+    if (missingIds.length === 0) return;
+    const epochAtStart = accountEpochRef.current;
+    for (let i = 0; i < missingIds.length; i += 100) {
+      const chunk = missingIds.slice(i, i + 100);
+      for (const id of chunk) hydratedInteractionIds.current.add(id);
+      void gameApi
+        .interactions(chunk)
+        .then(({ items }) => {
+          if (accountEpochRef.current !== epochAtStart || !items) return;
+          setCloudInteractions(prev => ({ ...prev, ...items }));
+        })
+        .catch(() => {
+          if (accountEpochRef.current !== epochAtStart) return;
+          for (const id of chunk) hydratedInteractionIds.current.delete(id);
+        });
+    }
+  };
+
+  useEffect(() => {
+    if (!isCloudMode) return;
+    hydrateCloudInteractions([...communityGames, ...games], true);
+  }, [accountEpoch, isCloudMode]);
+
   const statuses = useRef(new Map<string, GameCard['status']>());
   const loaded = useRef(false), openRef = useRef(openId);
   openRef.current = openId;
@@ -120,6 +168,7 @@ export function GameStudio({
       statuses.current.set(game.id, game.status);
     }
     setGames(catalog.games); setOffline(false);
+    hydrateCloudInteractions([...communityGames, ...catalog.games]);
   }).catch((error: unknown) => {
     setGames(current => current.some(game => game.source === 'mine') ? current : bundledGames);
     if (isDeferredP2Error(error)) {
@@ -128,6 +177,7 @@ export function GameStudio({
     } else {
       setOffline(true);
     }
+    hydrateCloudInteractions([...communityGames, ...bundledGames]);
   });
   useEffect(() => { void load(); }, []);
   // Poll every 4 s while the page is visible, so drafts an Agent starts from its chat show up and open on their own.
@@ -151,7 +201,25 @@ export function GameStudio({
     if (hero.current) observer.observe(hero.current);
     return () => { scroller.removeEventListener('scroll', onScroll); observer.disconnect(); };
   }, []);
-  const update = (card: GameCard) => setGames(list => list.map(game => game.id === card.id ? card : game));
+  const update = (card: GameCard) => {
+    setGames(list => list.map(game => game.id === card.id ? card : game));
+    if (isCloudMode) {
+      hydratedInteractionIds.current.add(card.id);
+      setCloudInteractions(prev => ({
+        ...prev,
+        [card.id]: {
+          ...(prev[card.id] ?? {}),
+          id: card.id,
+          gameId: card.id,
+          reaction: card.reaction,
+          favorite: card.favorite,
+          likes: card.likes,
+          dislikes: card.dislikes,
+          plays: card.plays,
+        },
+      }));
+    }
+  };
 
   const brief = composeBrief({ prompt, genre, style, setting, multiplayer: false });
   const failure = (error: unknown) => error instanceof TypeError || offline
@@ -267,7 +335,14 @@ export function GameStudio({
   };
 
   // Popular games from social media lead the market, followed by the built-in templates and the user's games.
-  const all = useMemo(() => [...communityGames, ...games], [games]);
+  const all = useMemo(() => {
+    const merged = [...communityGames, ...games];
+    if (!isCloudMode) return merged;
+    return merged.map(game => {
+      const patch = cloudInteractions[game.id];
+      return patch ? mergeGameInteraction(game, patch) : game;
+    });
+  }, [cloudInteractions, games, isCloudMode]);
   const opened = openId ? all.find(game => game.id === openId) ?? null : null;
   const fanned = all.filter(game => game.source !== 'mine' && game.status === 'published' && coverUrl(game)).slice(0, 5);
   const visible = useMemo(() => {
@@ -515,6 +590,10 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
   game: GameCard; offline: boolean; onClose: () => void; onRemix: () => void; onChange: (game: GameCard) => void; onOpenMcp: () => void; onContinueInSuperAgent?: (instruction: string) => void; onEditInSuperAgent?: () => void; feedPreviousGame?: GameCard | null; feedCanGoPrevious?: boolean; feedTotalCount?: number; feedDirection?: FeedTransitionDirection; feedCycled?: boolean; onFeedNext?: () => void; onFeedPrevious?: () => void; notify: (message: string, tone: 'info' | 'error') => void;
 }) {
   const { t, locale } = useI18n();
+  const isCloudMode = useCloudDisklessMode();
+  const actSeqRef = useRef(0);
+  const latestGameRef = useRef(game);
+  latestGameRef.current = game;
   const [view, setView] = useState<'preview' | 'code' | 'trailer'>('preview');
   const [url, setUrl] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
@@ -547,7 +626,16 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
     return () => { cancelled = true; if (revoked) URL.revokeObjectURL(revoked); };
     // playUrl changes from the built-in copy to the served game once the catalogue loads; follow it so ./assets resolve.
   }, [game.id, game.playUrl, playable, reload]);
-  useEffect(() => { if (playable && !offline && !game.external) gameApi.play(game.id).then(onChange).catch(() => {}); }, [game.id, playable]);
+  useEffect(() => {
+    if (playable && (!offline || isCloudMode) && !game.external) {
+      const targetId = game.id;
+      void gameApi.play(targetId, game.source).then(next => {
+        if (latestGameRef.current.id === targetId) {
+          onChange(mergeGameInteraction(latestGameRef.current, next));
+        }
+      }).catch(() => {});
+    }
+  }, [game.id, isCloudMode, offline, playable]);
   // Re-read the source on every reload too, so the Code tab never stays on "Loading game…" after Reload.
   useEffect(() => {
     if (view !== 'code' || !playable || source !== null) return;
@@ -581,9 +669,27 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
   };
   useEffect(() => { reportGameDetailShown(game); }, [game.id]);
   useEffect(() => { close.current?.focus(); const key = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && document.activeElement !== frame.current && !(document.activeElement instanceof Element && document.activeElement.closest('.om-web-publish-popover'))) onClose(); }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, []);
-  const act = (action: 'favorite' | 'unfavorite' | 'like' | 'dislike' | 'clear_reaction', request: () => Promise<GameCard>) => {
-    if (offline) { reportGameAction(action, 'unavailable', game); notify(t('Start the local game service to save reactions.'), 'info'); return; }
-    void request().then(next => { reportGameAction(action, 'success', game); onChange(next); }).catch(() => { reportGameAction(action, 'failure', game); notify(t('Could not save. Try again.'), 'error'); });
+  const act = (action: 'favorite' | 'unfavorite' | 'like' | 'dislike' | 'clear_reaction', request: () => Promise<GameCard | GameInteractionSummary>) => {
+    if (offline && !isCloudMode) { reportGameAction(action, 'unavailable', game); notify(t('Start the local game service to save reactions.'), 'info'); return; }
+    const seq = ++actSeqRef.current;
+    const targetId = game.id;
+    void request().then(next => {
+      if (actSeqRef.current !== seq || latestGameRef.current.id !== targetId) return;
+      reportGameAction(action, 'success', latestGameRef.current);
+      onChange(mergeGameInteraction(latestGameRef.current, next));
+    }).catch((error: unknown) => {
+      if (actSeqRef.current !== seq || latestGameRef.current.id !== targetId) return;
+      reportGameAction(action, 'failure', latestGameRef.current);
+      const status = error && typeof error === 'object' && 'status' in error ? Number((error as { status?: unknown }).status) : 0;
+      notify(
+        isCloudMode && status === 401
+          ? t('Sign in to save your reaction.')
+          : isCloudMode
+            ? t('Could not save reaction. Please try again.')
+            : t('Could not save. Try again.'),
+        'error',
+      );
+    });
   };
   // Games are published to this computer only. The link is copied for local use and labelled as such.
   const share = async () => {
@@ -636,9 +742,9 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
       </div>}
       {playable && !game.external && !mine && <footer className="om-game-actions" role="toolbar" aria-label={t('Game actions')}>
         {!game.multiplayer && <Button variant="ghost" className="om-button h-auto" data-primary onClick={onRemix}><RemixIcon name="add-line" size={16} />{t('Remix')}</Button>}
-        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.favorite} aria-label={game.favorite ? t('Remove from favorites') : t('Add to favorites')} onClick={() => { reportGameClick('game_detail', 'favorite_game', game, { selected: !game.favorite }); act(game.favorite ? 'unfavorite' : 'favorite', () => gameApi.favorite(game.id, !game.favorite)); }} icon={<RemixIcon name={game.favorite ? 'bookmark-fill' : 'bookmark-line'} size={17} />} />
-        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === 1} aria-label={t('Like')} onClick={() => { reportGameClick('game_detail', 'like_game', game, { selected: game.reaction !== 1 }); act(game.reaction === 1 ? 'clear_reaction' : 'like', () => gameApi.react(game.id, game.reaction === 1 ? 0 : 1)); }} icon={<RemixIcon name={game.reaction === 1 ? 'thumb-up-fill' : 'thumb-up-line'} size={17} />} />
-        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === -1} aria-label={t('Dislike')} onClick={() => { reportGameClick('game_detail', 'dislike_game', game, { selected: game.reaction !== -1 }); act(game.reaction === -1 ? 'clear_reaction' : 'dislike', () => gameApi.react(game.id, game.reaction === -1 ? 0 : -1)); }} icon={<RemixIcon name={game.reaction === -1 ? 'thumb-down-fill' : 'thumb-down-line'} size={17} />} />
+        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.favorite} aria-label={game.favorite ? t('Remove from favorites') : t('Add to favorites')} onClick={() => { reportGameClick('game_detail', 'favorite_game', game, { selected: !game.favorite }); act(game.favorite ? 'unfavorite' : 'favorite', () => gameApi.favorite(game.id, !game.favorite, game.source)); }} icon={<RemixIcon name={game.favorite ? 'bookmark-fill' : 'bookmark-line'} size={17} />} />
+        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === 1} aria-label={t('Like')} onClick={() => { reportGameClick('game_detail', 'like_game', game, { selected: game.reaction !== 1 }); act(game.reaction === 1 ? 'clear_reaction' : 'like', () => gameApi.react(game.id, game.reaction === 1 ? 0 : 1, game.source)); }} icon={<RemixIcon name={game.reaction === 1 ? 'thumb-up-fill' : 'thumb-up-line'} size={17} />} />
+        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === -1} aria-label={t('Dislike')} onClick={() => { reportGameClick('game_detail', 'dislike_game', game, { selected: game.reaction !== -1 }); act(game.reaction === -1 ? 'clear_reaction' : 'dislike', () => gameApi.react(game.id, game.reaction === -1 ? 0 : -1, game.source)); }} icon={<RemixIcon name={game.reaction === -1 ? 'thumb-down-fill' : 'thumb-down-line'} size={17} />} />
         <IconButton variant="ghost" className="motion-icon-button" aria-label={t('Copy link')} onClick={() => void share()} icon={<RemixIcon name="share-forward-line" size={17} />} />
       </footer>}
       {playable && !game.external && mine && <footer className="om-game-actions" role="toolbar" aria-label={t('Game actions')}>
