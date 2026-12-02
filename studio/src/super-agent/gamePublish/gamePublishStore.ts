@@ -14,7 +14,7 @@ import { webPublishErrorKind } from '../../components/webPublishClient';
 import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
 import { sessionPublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
-import { playableNetwork, type PlayableNetworkId } from './playableNetworks';
+import { playableNetwork, type PlayableNetwork, type PlayableNetworkId } from './playableNetworks';
 import { publishAccountAttribution } from '../../motion/pageTracking';
 import { newTrackingId, send } from '../../motion/reporting';
 import { queueSuperAgentHandoff } from '../../motion/superAgentHandoff';
@@ -355,6 +355,18 @@ function wechatPortInstructions(session: GamePublishSession) {
   ].join('\n');
 }
 
+function playablePortalTarget(network?: PlayableNetwork): string | undefined {
+  if (!network) return undefined;
+  return network.id === 'google' ? 'google-ads' : network.id;
+}
+
+function playablePortalCommand(network?: PlayableNetwork): string {
+  const portal = playablePortalTarget(network);
+  if (!portal) return 'node skills/openmotion-game/scripts/publish-portal.mjs open <network>';
+  if (portal === 'mraid') return 'node skills/openmotion-game/scripts/publish-portal.mjs open mraid <console-url>';
+  return `node skills/openmotion-game/scripts/publish-portal.mjs open ${portal}`;
+}
+
 /** Builds Skill instructions referencing `section="playable"` with target ad network rules and current check gaps. */
 function buildPlayableSkillInstructions(
   session: GamePublishSession,
@@ -377,6 +389,13 @@ function buildPlayableSkillInstructions(
   const failureItems = options.failureItems ?? checks.filter(c => c.tone === 'fail').map(formatCheck);
   const warningItems = options.warningItems ?? checks.filter(c => c.tone === 'warn').map(formatCheck);
   const buildError = !session.package?.result && session.package?.error ? session.package.error : undefined;
+  const origin = typeof location === 'undefined' ? '' : location.origin;
+  const gameUrl = `${origin}/motion-api/games/${encodeURIComponent(session.gameId)}`;
+  const classicExportUrl = `${gameUrl}/export?bundle=classic`;
+  const iosUrl = session.inputs['iOS App Store link']?.trim();
+  const androidUrl = session.inputs['Google Play link']?.trim();
+  const portalCmd = playablePortalCommand(network);
+  const slug = gameSlug(session.gameTitle, session.gameId);
 
   const lines: string[] = [
     `Read the playable ad workflow via openmotion_read_workflow(workflow="game", section="playable") (skills/openmotion-game/references/game-playable-ad.md) before modifying “${session.gameTitle}” (game ID ${session.gameId}) for ${networkLabel}.`,
@@ -406,12 +425,30 @@ function buildPlayableSkillInstructions(
     lines.push('Compliance warnings / recommended playable-ad hooks to inspect:');
     lines.push(...warningItems.map((item, idx) => `${idx + 1}. ${item}`));
   }
+  if (options.interactive) {
+    if (!iosUrl && !androidUrl) {
+      lines.push(
+        'Store links: neither iOS App Store nor Google Play URL is filled in the publish panel yet.',
+        'Do not block or reject the user with raw error messages. Ask gently in ONE concise sentence for their App Store or Google Play link, and offer to build a local playable preview package first using a temporary placeholder store URL (e.g. https://apps.apple.com/app/id000000000) once they agree, then swap in the real store link before final ad upload.',
+      );
+    } else {
+      lines.push(
+        `Store links provided: ${[iosUrl ? `iOS=${iosUrl}` : '', androidUrl ? `Android=${androidUrl}` : ''].filter(Boolean).join(', ')}.`,
+      );
+    }
+    lines.push(
+      `Auto-complete all required hooks and container rules for ${networkLabel} directly in the game files (Mintegral: call window.gameReady?.(), window.gameEnd?.(), window.gameRetry?.(), and window.install() without mraid.js; TikTok / Pangle: include lowercase https://sf16-muse-va.ibytedtos.com/obj/union-fe-nc-i18n/playable/sdk/playable-sdk.js, config.json orientation, and window.openAppStore?.() without mraid.js; AppLovin / Unity / Liftoff / MRAID: wire mraid.open(url) with Liftoff mraidReady && mraidViewable dual-gate and keep mraid.js omitted on Unity; Meta / Moloco: wire FbPlayableAd.onCTAClick() without mraid.js or Moloco XMLHttpRequest; Google Ads: wire ExitApi.exit(), exitapi.js, and ad.orientation meta).`,
+      `Build and verify the compliant local deliverable via ${classicExportUrl} (do not pack raw /files — ?bundle=classic materializes AI _shared-assets/ and compiles ESM/importmap into classic IIFE scripts; produce the network's single HTML or ZIP file such as ${slug}-${network?.id ?? 'playable'}.${network?.id === 'google' || network?.id === 'tiktok' ? 'zip' : 'html'}, switching Meta 2–5 MB to ZIP automatically, with zero unresolved /motion-api/ paths and size under limit).`,
+      `Once the local playable package passes checks, proactively offer to open ${network ? network.console.label : 'the ad network console'} in a visible persistent Chrome window via \`${portalCmd}\` to inspect the upload page, fill creative fields, and upload the local package for the user.`,
+      'Human-in-the-loop guardrails for publish-portal.mjs: never ask for or fill passwords, SMS codes, or cookies; pause immediately whenever login or CAPTCHA/anti-bot verification appears so the user completes it in Chrome; and always stop before clicking final launch, publish, submit, agreement, payment, or delete confirmation so the user reviews and confirms personally.',
+    );
+  }
   lines.push(
     'Inspect and update the game files directly using openmotion_game_* tools while preserving gameplay, audio/looping BGM, and first-frame interactivity. Use /motion-api/games/:id/export?bundle=classic semantics: eliminate ES module/importmap incompatibilities, remove forbidden APIs/external hosts, and verify the game remains playable.',
     NON_DESTRUCTIVE_ASSET_RULE,
   );
   if (options.interactive) {
-    lines.push('Answer concisely and practically. Do not claim ad-console actions you cannot verify.');
+    lines.push('Answer concisely and practically in the user’s language. Do not claim ad-console actions you cannot verify.');
   }
   return lines.join('\n');
 }
@@ -597,6 +634,12 @@ export const gamePublishActions = {
       // The Agent publishes with TapTap's CLI in the conversation; the panel keeps the same steps for reference.
       enterStep(artifactId, platform, 0);
       gamePublishActions.startTaptapAgent(artifactId);
+      return;
+    }
+    if (platform.id === 'playable-ad') {
+      // Wake up the left-hand Agent immediately to guide store links, hooks, /export?bundle=classic, and portal upload.
+      enterStep(artifactId, platform, 0);
+      gamePublishActions.startPlayableAdAgent(artifactId);
       return;
     }
     if (platform.devTool) {
@@ -873,9 +916,23 @@ export const gamePublishActions = {
       ...(!session.chatId && session.artifact ? { initialArtifact: { ...session.artifact, id: session.artifactId }, title: session.gameTitle } : {}),
     });
   },
-  /** Hands off Playable Ad compliance adaptation or troubleshooting to the Agent using `section="playable"`. */
+  /** Hands off Playable Ad onboarding, hook auto-completion, `/export?bundle=classic` packaging, and portal upload to the Agent using `section="playable"`. */
   startPlayableAdAgent(artifactId: string) {
-    gamePublishActions.askAgentForHelp(artifactId);
+    const session = sessions.get(artifactId);
+    const platform = sessionPublishPlatform(session);
+    if (!session || !platform || platform.id !== 'playable-ad') return;
+    const network = playableNetwork(session.picked ?? session.network);
+    const targetName = network?.name ?? say(platform.name);
+    update(artifactId, { status: { tone: 'running', key: 'The Agent is guiding you in the conversation' } });
+    queueSuperAgentHandoff({
+      prompt: say('Publish “{title}” to {name}', { title: session.gameTitle, name: targetName }),
+      hiddenInstructions: buildPlayableSkillInstructions(session, { interactive: true }),
+      mode: 'game',
+      newChat: !session.chatId,
+      autoSend: true,
+      ...(session.chatId ? { existingChatId: session.chatId, openExistingChat: true } : {}),
+      ...(!session.chatId && session.artifact ? { initialArtifact: { ...session.artifact, id: session.artifactId }, title: session.gameTitle } : {}),
+    });
   },
   /** On-demand Agent help for a manual console step (or Playable Ad compliance adaptation) when requested. */
   askAgentForHelp(artifactId: string) {

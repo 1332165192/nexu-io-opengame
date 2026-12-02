@@ -454,7 +454,50 @@ describe('gamePublishStore', () => {
     expect(hidden).toContain('cdn.example.com');
     expect(hidden).toContain('Compliance warnings / recommended playable-ad hooks to inspect:');
     expect(hidden).toContain('localStorage');
+    expect(hidden).not.toContain('publish-portal.mjs');
     gamePublishActions.close(input.artifactId);
+  });
+
+  it('auto-wakes the conversation Agent on choosing a playable network with gentle store-link onboarding, auto hooks, classic export, and portal upload', () => {
+    const cases = [
+      { id: 'applovin' as const, portalCmd: 'publish-portal.mjs open applovin', extraCheck: 'mraid.open(url)' },
+      { id: 'google' as const, portalCmd: 'publish-portal.mjs open google-ads', extraCheck: 'ExitApi.exit()' },
+      { id: 'mintegral' as const, portalCmd: 'publish-portal.mjs open mintegral', extraCheck: 'gameReady' },
+      { id: 'tiktok' as const, portalCmd: 'publish-portal.mjs open tiktok', extraCheck: 'playable-sdk.js' },
+      { id: 'mraid' as const, portalCmd: 'publish-portal.mjs open mraid <console-url>', extraCheck: 'mraid.open(url)' },
+    ];
+    for (const tc of cases) {
+      resetGamePublishStore();
+      handoff.mockReset();
+      gamePublishActions.open({ ...input, chatId: null, artifact: { id: input.artifactId, kind: 'game-project', title: input.gameTitle, projectId: input.gameId } });
+      gamePublishActions.choose(input.artifactId, 'playable-ad', { network: tc.id, signedIn: false });
+
+      expect(handoff).toHaveBeenCalledTimes(1);
+      const payload = handoff.mock.calls[0]![0] as {
+        prompt: string;
+        hiddenInstructions: string;
+        mode: string;
+        newChat: boolean;
+        autoSend: boolean;
+        initialArtifact?: { id: string };
+      };
+      expect(payload.mode).toBe('game');
+      expect(payload.autoSend).toBe(true);
+      expect(payload.newChat).toBe(true);
+      expect(payload.initialArtifact).toMatchObject({ id: input.artifactId });
+      expect(payload.hiddenInstructions).toContain('openmotion_read_workflow(workflow="game", section="playable")');
+      expect(payload.hiddenInstructions).toContain('neither iOS App Store nor Google Play URL is filled');
+      expect(payload.hiddenInstructions).toContain('temporary placeholder store URL');
+      expect(payload.hiddenInstructions).toContain('/export?bundle=classic');
+      expect(payload.hiddenInstructions).toContain(tc.portalCmd);
+      expect(payload.hiddenInstructions).toContain(tc.extraCheck);
+      expect(payload.hiddenInstructions).toContain('never ask for or fill passwords');
+      expect(payload.hiddenInstructions).toContain('stop before clicking final launch, publish, submit');
+      expect(gamePublishSessionFor(input.artifactId)?.status).toMatchObject({
+        tone: 'running',
+        key: 'The Agent is guiding you in the conversation',
+      });
+    }
   });
 
   it('routes askAgentForHelp and startPlayableAdAgent on playable-ad directly through section="playable" skill', async () => {
@@ -468,6 +511,9 @@ describe('gamePublishStore', () => {
     gamePublishActions.open(input);
     gamePublishActions.setLinkToo(input.artifactId, false);
     gamePublishActions.choose(input.artifactId, 'playable-ad');
+    expect(handoff).toHaveBeenCalledTimes(1);
+    handoff.mockReset();
+
     gamePublishActions.pick(input.artifactId, 'Mintegral');
     gamePublishActions.setInput(input.artifactId, 'iOS App Store link', 'https://apps.apple.com/app/id1');
     gamePublishActions.completeStep(input.artifactId);
@@ -480,17 +526,23 @@ describe('gamePublishStore', () => {
     expect(helpPayload.autoSend).toBe(true);
     expect(helpPayload.hiddenInstructions).toContain('openmotion_read_workflow(workflow="game", section="playable")');
     expect(helpPayload.hiddenInstructions).toContain('Target ad network spec — Mintegral');
+    expect(helpPayload.hiddenInstructions).toContain('Store links provided: iOS=https://apps.apple.com/app/id1');
+    expect(helpPayload.hiddenInstructions).not.toContain('neither iOS App Store nor Google Play URL is filled');
     expect(helpPayload.hiddenInstructions).toContain('window.install()');
     expect(helpPayload.hiddenInstructions).toContain('missing1');
     expect(helpPayload.hiddenInstructions).toContain('gameReady');
     expect(helpPayload.hiddenInstructions).toContain('localStorage');
+    expect(helpPayload.hiddenInstructions).toContain('publish-portal.mjs open mintegral');
 
     handoff.mockReset();
     gamePublishActions.startPlayableAdAgent(input.artifactId);
     expect(handoff).toHaveBeenCalledTimes(1);
-    const agentPayload = handoff.mock.calls[0]![0] as { hiddenInstructions: string };
+    const agentPayload = handoff.mock.calls[0]![0] as { prompt: string; hiddenInstructions: string };
+    expect(agentPayload.prompt).toContain('Mintegral');
     expect(agentPayload.hiddenInstructions).toContain('openmotion_read_workflow(workflow="game", section="playable")');
     expect(agentPayload.hiddenInstructions).toContain('Target ad network spec — Mintegral');
+    expect(agentPayload.hiddenInstructions).toContain('Store links provided: iOS=https://apps.apple.com/app/id1');
+    expect(agentPayload.hiddenInstructions).toContain('publish-portal.mjs open mintegral');
   });
 
   it.each(['xiaohongshu', 'douyin', 'itch'] as const)('builds the package declared by the %s guide', async id => {
