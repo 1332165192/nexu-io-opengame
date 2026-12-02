@@ -38,8 +38,8 @@ export function reportGameRemixClick(
 }
 
 /** A remix-aware game told the Studio it is playable (`remix_ready`, with the time since its frame was asked for) or that a level was cleared. */
-export function reportGameRemixResult(action: 'remix_ready' | 'level_clear' | 'hero_ai_generate' | 'hero_ai_sign_in', game?: GameCard | null, durationMs?: number, outcome: Outcome = 'success') {
-  send('game_action_result', { ...studio, action, outcome, ...(game ? gameFields(game) : {}), ...(durationMs !== undefined ? { duration_ms: Math.max(0, Math.round(durationMs)) } : {}) });
+export function reportGameRemixResult(action: 'remix_ready' | 'level_clear' | 'hero_ai_generate' | 'hero_ai_sign_in', game?: GameCard | null, durationMs?: number, outcome: Outcome = 'success', model?: string) {
+  send('game_action_result', { ...studio, action, outcome, ...(model ? { model_id: model } : {}), ...(game ? gameFields(game) : {}), ...(durationMs !== undefined ? { duration_ms: Math.max(0, Math.round(durationMs)) } : {}) });
 }
 
 /** The remix panel became visible beside a template trial or a copy. */

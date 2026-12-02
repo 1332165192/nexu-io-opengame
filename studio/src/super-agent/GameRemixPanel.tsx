@@ -1,5 +1,5 @@
 // The remix side panel beside a game: pick a prebuilt look, drag numbers, drop in a hero picture,
-// make it mine, then hand the copy to the Agent. See motion/game/gameSkins.ts for what is still MOCK.
+// make it mine, then hand the copy to the Agent. See motion/game/gameSkins.ts for what the service does not store yet.
 import { useMemo, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { Slider } from 'open-design-ui/slider';
@@ -38,18 +38,42 @@ export const clock = (ms: number) => {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 };
 
+const STRIP_KEY = 'og.remix-flow.strip.v1';
+const readStripOpen = () => { try { return window.localStorage.getItem(STRIP_KEY) === 'open'; } catch { return false; } };
+const writeStripOpen = (open: boolean) => { try { window.localStorage.setItem(STRIP_KEY, open ? 'open' : 'closed'); } catch { /* private mode */ } };
+
 /**
- * Looks on a template tile; a click opens the game with that look already on. The thumbnails live in the
- * game's bundle, so they are asked for only once the player points at the strip.
+ * Looks on a template tile. Folded it is a small "1-click remix" entry; opened it lists the look thumbnails
+ * (asked for only then) with a button that folds it again. The player's choice is remembered for every tile.
  */
 export function GameSkinStrip({ template, onPick }: { template: GameSkinTemplate; onPick: (skinId: string) => void }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(readStripOpen);
+  const setOpen = (next: boolean) => { setOpenState(next); writeStripOpen(next); };
   if (template.skins.length < 2) return null;
+  const label = t('{count} looks', { count: template.skins.length });
+  if (!open) {
+    return (
+      <div className="om-remix-strip" data-open={undefined} role="group" aria-label={label}>
+        <Button
+          variant="plain"
+          type="button"
+          className="om-remix-strip-toggle"
+          data-testid="remix-strip-open"
+          aria-expanded={false}
+          title={label}
+          onClick={event => { event.stopPropagation(); setOpen(true); }}
+        >
+          <RemixIcon name="sparkling-fill" size={13} />
+          <strong>{t('1-click remix')}</strong>
+        </Button>
+      </div>
+    );
+  }
   return (
-    <div className="om-remix-strip" role="group" data-open={open || undefined} aria-label={t('{count} looks', { count: template.skins.length })} onPointerEnter={() => setOpen(true)} onFocus={() => setOpen(true)}>
+    <div className="om-remix-strip" data-open role="group" aria-label={label}>
       <RemixIcon name="sparkling-fill" size={13} />
-      {open && template.skins.slice(0, 4).map(skin => (
+      {template.skins.slice(0, 4).map(skin => (
         <Button
           key={skin.id}
           variant="plain"
@@ -66,7 +90,19 @@ export function GameSkinStrip({ template, onPick }: { template: GameSkinTemplate
           <img src={gamePlayFileUrl(template.id, skin.thumb)} alt="" decoding="async" />
         </Button>
       ))}
-      <span className="om-remix-strip-count"><strong>{t('1-click remix')}</strong>{t('{count} looks', { count: template.skins.length })}</span>
+      <span className="om-remix-strip-count"><strong>{t('1-click remix')}</strong>{label}</span>
+      <Button
+        variant="plain"
+        type="button"
+        className="om-remix-strip-fold"
+        data-testid="remix-strip-close"
+        aria-label={t('Fold the looks')}
+        title={t('Fold the looks')}
+        aria-expanded
+        onClick={event => { event.stopPropagation(); setOpen(false); }}
+      >
+        <RemixIcon name="arrow-left-s-line" size={16} />
+      </Button>
     </div>
   );
 }
@@ -134,7 +170,6 @@ function LightEdits({ gameId, template, selection, onChange, game, account }: {
           onChange={onChange}
           game={game}
           onOpenAccount={account?.onSignIn}
-          showMockControls={account?.showMockControls}
         />
       )}
       {template.params.length > 0 && (
@@ -196,7 +231,7 @@ export function selectionSummary(template: GameSkinTemplate | null, selection: G
 }
 
 /** Who is playing, for the steps that need an account. */
-export type GameRemixAccount = { signedIn: boolean; onSignIn?: () => void; onMockSignIn?: () => void; showMockControls?: boolean };
+export type GameRemixAccount = { signedIn: boolean; onSignIn?: () => void };
 
 export type GameRemixPanelProps = {
   account?: GameRemixAccount;
@@ -238,12 +273,6 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
     void Promise.resolve(props.onSendPrompt(prompt)).then(sent => { if (sent === false) clearAgentEdit(gameId); }, () => clearAgentEdit(gameId));
   };
 
-  const mockNote = (
-    <p className="om-remix-mock" data-testid="remix-mock-note">
-      <RemixIcon name="information-line" size={12} />
-      <span>{t('Prototype (mock): your look, numbers and hero picture are remembered in this browser only until the service stores them on the copy.')}</span>
-    </p>
-  );
   const clearedCard = cleared ? (
     <div className="om-remix-cleared" data-testid="remix-cleared" role="status">
       <strong><RemixIcon name="sparkling-fill" size={16} />{t('Level {level} cleared!', { level: cleared.level ?? 1 })}</strong>
@@ -283,12 +312,6 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
                 <RemixIcon name="login-box-line" size={15} />
                 <span>{t('Sign in')}</span>
               </Button>
-              {props.account?.showMockControls && (
-                <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-mock-sign-in" onClick={props.account.onMockSignIn}>
-                  <RemixIcon name="information-line" size={12} />
-                  <span>{t('Mock: pretend I signed in')}</span>
-                </Button>
-              )}
             </div>
           ) : (
             <>
@@ -310,7 +333,6 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
             </>
           )}
         </div>
-        {mockNote}
       </aside>
     );
   }
@@ -402,7 +424,6 @@ export function GameRemixPanel(props: GameRemixPanelProps) {
       <Button variant="ghost" className="om-button h-auto om-remix-share" data-testid="remix-share" onClick={() => { reportGameRemixClick('share_copy', game, 'panel'); props.onShare?.(); }}>
         <RemixIcon name="share-forward-line" size={15} /><span>{t('Send to a friend')}</span>
       </Button>
-      {template && mockNote}
     </aside>
   );
 }

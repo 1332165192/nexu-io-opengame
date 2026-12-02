@@ -19,7 +19,7 @@ const card = {
       { id: 'broken', label: 'Broken', min: 5, max: 1, step: 1, default: 1 },
     ],
     heroAsset: 'car',
-    heroAi: { freeTries: 2, mockResults: { sea: 'heroes/h1.png', bad: '../x.png' } },
+    heroAi: { enabled: true },
   },
 };
 
@@ -32,7 +32,7 @@ describe('game remix spec', () => {
     expect(template.params.map(param => param.id)).toEqual(['time', 'gold']);
     expect(template.heroAsset).toBe('car');
     expect(template.skins[1].heroes).toEqual([{ id: 'h1', name: 'Boat', src: 'heroes/h1.png' }]);
-    expect(template.heroAi).toEqual({ freeTries: 2, mockResults: { sea: 'heroes/h1.png' } });
+    expect(template.heroAi).toEqual({ enabled: true });
     expect(heroPreviewUrl('copy-1', 'heroes/h1.png')).toBe('/motion-api/games/copy-1/play/heroes/h1.png');
     expect(heroPreviewUrl('copy-1', 'data:image/png;base64,AA')).toBe('data:image/png;base64,AA');
     expect(readRemixSpec({ id: 'plain', orientation: 'portrait' })).toBeNull();
@@ -58,7 +58,7 @@ describe('game remix spec', () => {
     expect(template.params.map(param => param.id)).toEqual(['time', 'hook', 'swing', 'gold', 'goal', 'bombs']);
     expect(template.heroAsset).toBe('car');
     expect(template.skins.every(skin => skin.heroes?.length === 2 && skin.hero)).toBe(true);
-    expect(template.heroAi?.freeTries).toBe(0);
+    expect(template.heroAi?.enabled).toBe(true);
     expect(remixTemplateFor('block-blast')).toBeNull();
   });
 

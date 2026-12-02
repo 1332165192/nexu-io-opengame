@@ -159,13 +159,7 @@
     ],
     "heroAsset": "car",
     "heroAi": {
-      "freeTries": 0,
-      "mockResults": {
-        "original": "heroes/h5.png",
-        "sea": "heroes/h0.png",
-        "space": "heroes/h0.png",
-        "candy": "heroes/h0.png"
-      }
+      "enabled": true
     }
   }
 }

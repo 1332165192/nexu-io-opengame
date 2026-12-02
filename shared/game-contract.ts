@@ -134,13 +134,8 @@ export type GameRemixSpec = {
   params: Array<{ id: string; label: string; min: number; max: number; step: number; default: number; unit?: string }>;
   /** Name of the picture the player may replace with their own. */
   heroAsset?: string;
-  /**
-   * Drawing a hero with AI. It follows the account rules of AI media generation (signed in, on a plan
-   * that includes it). `freeTries` is how many drawings a plan without AI media may still make; 0 means
-   * none, which is today's rule (a product decision kept in the card, not in code). `mockResults` maps a
-   * look to the bundle picture the Studio shows while the drawing service is not connected.
-   */
-  heroAi?: { freeTries: number; mockResults?: Record<string, string> };
+  /** Offers drawing a hero with the account's image models; it follows the account rules of AI media generation. */
+  heroAi?: { enabled: boolean };
 };
 
 /** Optional metadata overrides applied when remixing an existing local game or template. */

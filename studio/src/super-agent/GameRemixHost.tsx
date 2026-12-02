@@ -8,7 +8,7 @@ import { useI18n } from '../i18n/I18n';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { isIsolatedGameFrame, resolveGameFrameUrl } from '../motion/game/gameCatalog';
 import {
-  allParams, changedParams, defaultSelection, isOriginalSelection, playQuery, remixTemplateFor, setMockSignedIn, setPendingMakeMine,
+  allParams, changedParams, defaultSelection, isOriginalSelection, playQuery, remixTemplateFor, setPendingMakeMine,
   setSkinSelection, updateGameCopy, useRemixState, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
 import { reportGameRemixClick, reportGameRemixResult, reportGameRemixShown } from '../motion/game/gameTracking';
@@ -170,9 +170,9 @@ export function GameRemixHost({
   const [cleared, setCleared] = useState<GameRemixEvent | null>(null);
   const [makeState, setMakeState] = useState<'idle' | 'busy' | 'error'>('idle');
   const [resumed, setResumed] = useState(false);
-  // PROTOTYPE: `?remixSignedOut=1` on a dev server shows the signed-out path without signing out for real.
+  // DEV ONLY: `?remixSignedOut=1` on a dev server shows the signed-out path without signing out for real.
   const forcedSignedOut = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('remixSignedOut');
-  const signedIn = (!forcedSignedOut && getMotionSignedIn() === true) || remix.mockSignedIn;
+  const signedIn = !forcedSignedOut && getMotionSignedIn() === true;
   const pendingHere = mode === 'trial' && template ? remix.pendingMakeMine === template.id : false;
 
   // Once the player has changed something, the remix frame stays for this game, so going back to the
@@ -309,7 +309,7 @@ export function GameRemixHost({
             }
             void runMakeMine();
           }}
-          account={{ signedIn, onSignIn, onMockSignIn: () => setMockSignedIn(true), showMockControls: import.meta.env.DEV }}
+          account={{ signedIn, onSignIn }}
           compare={compare}
           onCompare={side => { inPlayRef.current = true; setCompare(side); }}
           canCompare={Boolean(template)}

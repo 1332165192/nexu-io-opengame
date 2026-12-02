@@ -686,3 +686,52 @@
 
 .om-remix-hero-popover .om-button[data-primary]:hover:not(:disabled) { background: var(--motion-accent-hover); }
 .om-remix-hero-popover .om-button:disabled { opacity: 0.55; cursor: default; }
+
+/* Folded, the tile shows only a small "1-click remix" entry; opened, it lists the looks and a fold button. */
+.om-remix-strip:not([data-open]) { padding: 0; background: transparent; box-shadow: none; }
+
+.om-remix-strip-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--motion-space-4);
+  padding: var(--motion-space-4) var(--motion-space-10);
+  border: 0;
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-raised);
+  box-shadow: var(--motion-shadow-md);
+  color: var(--motion-accent);
+  font-size: var(--motion-text-xs);
+  cursor: pointer;
+}
+
+.om-remix-strip-toggle strong { font-weight: var(--motion-weight-semibold); }
+.om-remix-strip-toggle:hover { color: var(--motion-accent-hover); }
+
+.om-remix-strip-fold {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--motion-radius-full);
+  background: var(--motion-panel);
+  color: var(--motion-text);
+  cursor: pointer;
+}
+
+.om-remix-strip-fold:hover { color: var(--motion-accent); }
+
+@media (max-width: 480px) {
+  .om-remix-strip[data-open] { right: var(--motion-space-8); flex-wrap: wrap; }
+  .om-remix-strip-count { display: none; }
+}
+
+.om-remix-hero-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--motion-space-4);
+}
+
+.om-remix-hero-progress .om-remix-link { margin-top: 0; }

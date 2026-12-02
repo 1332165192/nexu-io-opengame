@@ -1,32 +1,31 @@
 // The hero row of the remix panel: the look's own hero, two ready-made ones, an upload, and "draw one
-// with AI". Ready-made and uploaded heroes swap in at once without an account. Drawing follows the same
-// account rules as media generation in the Super Agent and shows the same card: sign in first, then
-// upgrade when the plan does not include AI media. See drawHeroWithAi for what is still MOCK.
-import { useCallback, useRef, useState } from 'react';
+// with AI". Ready-made and uploaded heroes swap in at once without an account. Drawing uses the account's
+// image models (motion/game/heroDrawing.ts) and the same account rules as media generation: when sign-in
+// or an upgrade stands in the way it shows the Super Agent's own card, then draws once that card resumes.
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Popover } from '../components/ui/Popover';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
-import {
-  addHeroToLibrary, countHeroAiUse, drawHeroWithAi, heroDataUrl, heroPreviewUrl, useRemixState,
-  type GameSkinSelection, type GameSkinTemplate,
-} from '../motion/game/gameSkins';
+import { addHeroToLibrary, heroDataUrl, heroPreviewUrl, useRemixState, type GameSkinSelection, type GameSkinTemplate } from '../motion/game/gameSkins';
+import { drawHero, heroDrawSetup, heroPrompt, HeroDrawError } from '../motion/game/heroDrawing';
 import { reportGameRemixClick, reportGameRemixResult } from '../motion/game/gameTracking';
 import { gatewayRequest } from '../motion/gatewayClient';
+import { detectMonetizationGateFromError } from '../motion/monetization/monetizationGateBus';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import type { GameCard } from '../../../shared/game-contract';
 import type { SuperAgentActionCard } from '../../../shared/super-agent';
 import { AccountHandoffCard } from './AccountHandoffCard';
-import { planMediaEntitlement } from './accountHandoff';
 
-/** Shown to the player as the usual wait for one drawing. PROTOTYPE: to be measured once the service is connected. */
+/** Shown to the player as the usual wait for one drawing (gpt-image-2.6-flare, low quality). */
 export const HERO_AI_SECONDS = 40;
 const EXAMPLES = ['A corgi driving a tiny excavator', 'A robot miner with a glowing helmet', 'A panda in a hot-air balloon'];
 type Gate = Extract<SuperAgentActionCard['kind'], 'sign_in' | 'upgrade_free' | 'upgrade_go'>;
 const GATE_ENTRY = { sign_in: 'agent_media_signed_out', upgrade_free: 'agent_media_upgrade_free', upgrade_go: 'agent_media_upgrade_go' } as const;
+type Failure = 'failed' | 'timeout' | 'no_model';
 
-export function GameHeroPicker({ gameId, template, selection, onChange, game, onOpenAccount, showMockControls }: {
+export function GameHeroPicker({ gameId, template, selection, onChange, game, onOpenAccount }: {
   /** The game whose bundle the hero pictures are read from. */
   gameId: string;
   template: GameSkinTemplate;
@@ -35,8 +34,6 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
   game: GameCard | null;
   /** Opens account settings, for the card's "use your own key" path. */
   onOpenAccount?: () => void;
-  /** Shows the prototype-only shortcut that stands in for finishing the account step. */
-  showMockControls?: boolean;
 }) {
   const { t } = useI18n();
   const remix = useRemixState();
@@ -44,13 +41,15 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
   const [uploadFailed, setUploadFailed] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [prompt, setPrompt] = useState('');
-  const [drawing, setDrawing] = useState<'idle' | 'checking' | 'busy' | 'failed'>('idle');
+  const [drawing, setDrawing] = useState<'idle' | 'checking' | 'busy'>('idle');
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [justDrawn, setJustDrawn] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const startedAtRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
   // The account step standing between the player and the drawing; the description stays in `prompt` meanwhile.
   const [gate, setGate] = useState<Gate | null>(null);
   const [gateRound, setGateRound] = useState(0);
-  // PROTOTYPE: once the mock shortcut stood in for signing in, the forced signed-out state no longer applies.
-  const mockSignedInRef = useRef(false);
   // The latest pick, so a slow upload or drawing only changes the hero and keeps everything chosen meanwhile.
   const latest = useRef({ selection, onChange, gameId });
   latest.current = { selection, onChange, gameId };
@@ -64,45 +63,61 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
   const skin = template.skins.find(item => item.id === selection.skinId) ?? template.skins[0];
   const library = remix.heroLibrary[template.id] ?? [];
   const ai = template.heroAi;
-  // Drawings a plan without AI media may still make, as declared by the card (0 today). MOCK: counted in this browser.
-  const freeLeft = ai ? Math.max(0, ai.freeTries - remix.heroAiUsed) : 0;
 
-  const draw = useCallback((sentence: string, free: boolean) => {
-    setGate(null);
-    setDrawing('busy');
-    setJustDrawn(false);
-    const startedAt = performance.now();
-    const skinId = latest.current.selection.skinId;
-    const askedFor = gameId;
-    drawHeroWithAi(template, skinId, sentence).then(result => {
-      if (free) countHeroAiUse();
-      addHeroToLibrary(template.id, result, 'ai');
-      setHero(result, askedFor);
-      setDrawing('idle');
-      setJustDrawn(true);
-      reportGameRemixResult('hero_ai_generate', game, performance.now() - startedAt);
-    }).catch(() => {
-      setDrawing('failed');
-      reportGameRemixResult('hero_ai_generate', game, performance.now() - startedAt, 'failure');
-    });
-  }, [game, gameId, setHero, template]);
+  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    if (drawing !== 'busy') return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [drawing]);
 
-  // The same account rules as media generation in the Super Agent: signed in, on a plan that includes AI media.
-  const start = useCallback(async (sentence: string) => {
-    setDrawing('checking');
-    // PROTOTYPE: `?remixSignedOut=1` / `?remixPlan=free` on a dev server show the account steps without changing the account.
-    const forced = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
-    let summary: AccountSummary | null = null;
-    try { summary = await gatewayRequest<AccountSummary>('settings/account'); } catch { /* treated as signed out below */ }
-    const signedIn = summary?.state === 'signed-in' && !(forced?.has('remixSignedOut') && !mockSignedInRef.current);
-    const plan = forced?.get('remixPlan') ?? summary?.plan;
-    if (!signedIn) { setDrawing('idle'); setGateRound(v => v + 1); setGate('sign_in'); return; }
-    if (planMediaEntitlement(plan) !== 'not-included') { draw(sentence, false); return; }
-    if (freeLeft > 0) { draw(sentence, true); return; }
+  const showGate = useCallback((next: Gate) => {
     setDrawing('idle');
     setGateRound(v => v + 1);
-    setGate((plan ?? '').toLowerCase().includes('go') ? 'upgrade_go' : 'upgrade_free');
-  }, [draw, freeLeft]);
+    setGate(next);
+  }, []);
+
+  const start = useCallback(async (sentence: string) => {
+    setGate(null);
+    setFailure(null);
+    setJustDrawn(false);
+    setDrawing('checking');
+    // DEV ONLY: `?remixSignedOut=1` / `?remixPlan=free` preview the account steps without changing the account.
+    const forced = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+    let setup: Awaited<ReturnType<typeof heroDrawSetup>>;
+    try { setup = await heroDrawSetup(); } catch { setDrawing('idle'); setFailure('failed'); return; }
+    const account = forced?.has('remixSignedOut') ? 'sign-in' : forced?.get('remixPlan') ? 'upgrade' : setup.account;
+    if (account === 'sign-in') { showGate('sign_in'); return; }
+    if (account === 'upgrade') {
+      const plan = forced?.get('remixPlan') ?? (await gatewayRequest<AccountSummary>('settings/account').catch(() => null))?.plan;
+      showGate((plan ?? '').toLowerCase() === 'go' ? 'upgrade_go' : 'upgrade_free');
+      return;
+    }
+    if (!setup.model) { setDrawing('idle'); setFailure('no_model'); return; }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const askedFor = gameId;
+    const lookName = t(skin.name);
+    startedAtRef.current = Date.now();
+    setNow(Date.now());
+    setDrawing('busy');
+    try {
+      const result = await drawHero(setup.model, heroPrompt(sentence, lookName), { signal: controller.signal, title: sentence.slice(0, 60) });
+      addHeroToLibrary(template.id, result.hero, 'ai');
+      setHero(result.hero, askedFor);
+      setJustDrawn(true);
+      reportGameRemixResult('hero_ai_generate', game, result.durationMs, 'success', result.model);
+    } catch (error) {
+      const reason = error instanceof HeroDrawError ? error.reason : 'failed';
+      reportGameRemixResult('hero_ai_generate', game, Date.now() - startedAtRef.current, reason === 'cancelled' ? 'unavailable' : 'failure', setup.model.id);
+      // A plan or balance refusal from the service shows the same upgrade card instead of an error.
+      if (detectMonetizationGateFromError(error as { status?: number; code?: string; message?: string })) { showGate('upgrade_free'); return; }
+      if (reason !== 'cancelled') setFailure(reason === 'timeout' ? 'timeout' : 'failed');
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      setDrawing(current => (current === 'busy' ? 'idle' : current));
+    }
+  }, [game, gameId, setHero, showGate, skin.name, t, template.id]);
 
   const options: Array<{ key: string; hero?: string; label: string; kind: 'default' | 'preset' | 'upload' | 'ai' }> = [
     { key: 'default', label: t('Original hero'), kind: 'default' },
@@ -211,23 +226,24 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                     handoffKey={`game-remix-hero:${gameId}:${gate}:${gateRound}`}
                     onResume={() => {
                       reportGameRemixResult('hero_ai_sign_in', game);
-                      draw(prompt.trim(), false);
+                      void start(prompt.trim());
                     }}
                     onOpenSettings={() => onOpenAccount?.()}
                   />
                   <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game); setGate(null); setAiOpen(false); }}>
                     <span>{t('Carry on with the pictures I have')}</span>
                   </Button>
-                  {showMockControls && (
-                    <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-mock-account" onClick={() => { mockSignedInRef.current = true; draw(prompt.trim(), false); }}>
-                      <RemixIcon name="information-line" size={12} /><span>{t('Mock: pretend this step is done')}</span>
-                    </Button>
-                  )}
                 </div>
               ) : drawing === 'busy' ? (
-                <div className="om-remix-notice" data-testid="remix-hero-drawing" role="status">
-                  <RemixIcon name="loader-4-line" size={14} />
-                  <span>{t('Drawing your hero. About {seconds} seconds; keep playing meanwhile.', { seconds: HERO_AI_SECONDS })}</span>
+                <div className="om-remix-hero-progress" data-testid="remix-hero-drawing" role="status">
+                  <p className="om-remix-notice">
+                    <RemixIcon name="loader-4-line" size={14} />
+                    <span>{t('Drawing your hero. About {seconds} seconds; keep playing meanwhile.', { seconds: HERO_AI_SECONDS })}</span>
+                  </p>
+                  <p className="om-remix-hint">{t('Waited {seconds} s', { seconds: Math.max(0, Math.round((now - startedAtRef.current) / 1000)) })}</p>
+                  <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-cancel" onClick={() => abortRef.current?.abort()}>
+                    <span>{t('Stop drawing')}</span>
+                  </Button>
                 </div>
               ) : (
                 <>
@@ -252,7 +268,7 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                     className="om-button h-auto om-remix-primary"
                     data-primary
                     data-testid="remix-hero-generate"
-                    disabled={!prompt.trim() || drawing === 'checking'}
+                    disabled={!prompt.trim() || drawing !== 'idle'}
                     onClick={() => {
                       reportGameRemixClick('hero_ai_generate', game);
                       void start(prompt.trim());
@@ -261,8 +277,11 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
                     <RemixIcon name="sparkling-fill" size={15} /><span>{t('Draw my hero')}</span>
                   </Button>
                   <p className="om-remix-hint">{t('About {seconds} seconds each. Needs sign-in and a plan with AI media.', { seconds: HERO_AI_SECONDS })}</p>
-                  {drawing === 'failed' && <p className="om-remix-notice" data-tone="error" role="alert">{t('Could not draw this hero. Try again.')}</p>}
-                  <p className="om-remix-mock"><RemixIcon name="information-line" size={12} /><span>{t('Prototype (mock): the drawing service is not connected yet, so a sample hero is shown.')}</span></p>
+                  {failure && (
+                    <p className="om-remix-notice" data-tone="error" role="alert" data-testid="remix-hero-failed">
+                      {t(failure === 'timeout' ? 'This is taking too long. Try again in a moment.' : failure === 'no_model' ? 'No image model is available. Check your account or model settings.' : 'Could not draw this hero. Try again.')}
+                    </p>
+                  )}
                 </>
               )}
             </div>

@@ -6,8 +6,25 @@ import { I18nProvider } from '../i18n/I18n';
 import { getRemixState, remixTemplateFor, resetGameSkinsForTest, startAgentEdit } from '../motion/game/gameSkins';
 
 vi.mock('../motion/game/gameTracking', () => ({ reportGameRemixClick: vi.fn(), reportGameRemixShown: vi.fn(), reportGameRemixResult: vi.fn() }));
-const account = { current: { state: 'signed-out' } as { state: string; plan?: string } };
-vi.mock('../motion/gatewayClient', () => ({ gatewayRequest: vi.fn(async () => account.current) }));
+// The drawing service: what stands in the way, and what one drawing returns.
+const draw = vi.hoisted(() => ({
+  setup: { account: 'sign-in' as 'sign-in' | 'upgrade' | undefined, model: { id: 'account:gpt-image-2.6-flare', provider: 'account', modelId: 'gpt-image-2.6-flare', mode: 'text-to-image' } as unknown },
+  plan: 'free',
+  result: Promise.resolve({ hero: 'data:image/png;base64,HERO', model: 'account:gpt-image-2.6-flare', jobId: 'job-1', durationMs: 31000 }) as Promise<unknown>,
+  prompts: [] as string[],
+}));
+vi.mock('../motion/gatewayClient', () => ({ gatewayRequest: vi.fn(async () => ({ state: 'signed-in', plan: draw.plan })) }));
+vi.mock('../motion/game/heroDrawing', async importOriginal => ({
+  ...(await importOriginal<typeof import('../motion/game/heroDrawing')>()),
+  heroDrawSetup: vi.fn(async () => draw.setup),
+  drawHero: vi.fn(async (_model: unknown, prompt: string, options: { signal?: AbortSignal }) => {
+    draw.prompts.push(prompt);
+    return new Promise((resolve, reject) => {
+      options.signal?.addEventListener('abort', async () => reject(new (await import('../motion/game/heroDrawing')).HeroDrawError('cancelled')));
+      void draw.result.then(resolve, reject);
+    });
+  }),
+}));
 // The Super Agent's own card is covered by its own tests; here it only needs to show which card was asked for.
 vi.mock('./AccountHandoffCard', () => ({
   AccountHandoffCard: ({ card, onResume }: { card: { kind: string; entry: string }; onResume?: (card: unknown, account: { key: string }) => void }) => (
@@ -49,7 +66,6 @@ describe('GameRemixPanel', () => {
     expect(container.querySelector<HTMLImageElement>('.om-remix-skin[data-skin="sea"] img')!.getAttribute('src')).toBe('/motion-api/games/gold-miner/play/skins/sea/assets/mo_big_gold.png');
     click(q('remix-make-mine'));
     expect(onMakeMine).toHaveBeenCalledTimes(1);
-    expect(q('remix-mock-note')).toBeTruthy();
   });
 
   it('shows one design-system slider per declared number and puts the defaults back in one click', () => {
@@ -81,53 +97,56 @@ describe('GameRemixPanel', () => {
     await act(async () => { q('remix-hero-generate')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
   };
 
+  const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+
   it('shows the Super Agent sign-in card before drawing, keeps the description, and draws once it resumes', async () => {
-    vi.useFakeTimers();
-    account.current = { state: 'signed-out' };
+    draw.setup.account = 'sign-in';
     const onChangeSelection = vi.fn();
     show({ onChangeSelection });
     await askForHero();
     expect(q('handoff-card')!.dataset.kind).toBe('sign_in');
     expect(q('handoff-card')!.dataset.entry).toBe('agent_media_signed_out');
     expect(q('remix-hero-gate')!.textContent).toContain('A robot miner with a glowing helmet');
+    draw.setup.account = undefined;
     click(q('handoff-card'));
-    expect(q('remix-hero-drawing')).toBeTruthy();
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-    vi.useRealTimers();
-    expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'original', params: {}, hero: 'heroes/h5.png' });
+    await flush();
+    expect(draw.prompts.at(-1)).toContain('A robot miner with a glowing helmet');
+    expect(draw.prompts.at(-1)).toContain('Side view facing right');
+    expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'original', params: {}, hero: 'data:image/png;base64,HERO' });
     expect(getRemixState().heroLibrary['gold-miner'].map(item => item.kind)).toEqual(['ai']);
     expect(q('remix-hero-drawn')).toBeTruthy();
     expect(container.contains(q('remix-hero-drawn'))).toBe(true);
   });
 
   it('opens drawing as a popover; closing it keeps the description and lets the drawing finish in the panel', async () => {
-    vi.useFakeTimers();
-    account.current = { state: 'signed-in', plan: 'plus' };
+    draw.setup.account = undefined;
+    let finish!: (value: unknown) => void;
+    draw.result = new Promise(resolve => { finish = resolve; });
     const onChangeSelection = vi.fn();
     show({ onChangeSelection });
     expect(container.querySelector('[data-testid="remix-hero-ai-panel"]')).toBeNull();
     await act(async () => { q('remix-hero-ai')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
     const panel = q('remix-hero-ai-panel')!;
-    expect(panel).toBeTruthy();
     expect(container.contains(panel)).toBe(false);
     click(all('remix-hero-example')[2]);
     click(q('remix-hero-ai-close'));
-    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
     await act(async () => { q('remix-hero-ai')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
     expect((q('remix-hero-prompt') as HTMLInputElement).value).toBe('A panda in a hot-air balloon');
     await act(async () => { q('remix-hero-generate')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
     expect(q('remix-hero-drawing')).toBeTruthy();
     click(q('remix-hero-ai-close'));
-    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
     expect(q('remix-hero-drawing-inline')).toBeTruthy();
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-    vi.useRealTimers();
-    expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'original', params: {}, hero: 'heroes/h5.png' });
+    finish({ hero: 'data:image/png;base64,PANDA', model: 'account:gpt-image-2.6-flare', jobId: 'job-2', durationMs: 28000 });
+    await flush();
+    expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'original', params: {}, hero: 'data:image/png;base64,PANDA' });
+    expect(getRemixState().heroLibrary['gold-miner'].map(item => item.kind)).toEqual(['ai']);
     expect(container.contains(q('remix-hero-drawn'))).toBe(true);
   });
 
   it('shows the upgrade card for a plan without AI media, with a way to carry on without drawing', async () => {
-    account.current = { state: 'signed-in', plan: 'free' };
+    draw.setup.account = 'upgrade';
     show({});
     await askForHero();
     expect(q('handoff-card')!.dataset.kind).toBe('upgrade_free');
@@ -135,18 +154,22 @@ describe('GameRemixPanel', () => {
     expect(q('remix-hero-ai')!.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('draws straight away on a plan that includes AI media', async () => {
-    vi.useFakeTimers();
-    account.current = { state: 'signed-in', plan: 'plus' };
+  it('says when a drawing fails, and goes quiet when the player stops it', async () => {
+    draw.setup.account = undefined;
+    draw.result = Promise.reject(new Error('provider error'));
+    draw.result.catch(() => undefined);
     show({});
     await askForHero();
-    expect(q('handoff-card')).toBeNull();
+    await flush();
+    expect(q('remix-hero-failed')!.textContent).toContain('Could not draw this hero');
+    draw.result = new Promise(() => {});
+    await act(async () => { q('remix-hero-generate')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
     expect(q('remix-hero-drawing')).toBeTruthy();
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-    vi.useRealTimers();
-    expect(getRemixState().heroAiUsed).toBe(0);
+    click(q('remix-hero-cancel'));
+    await flush();
+    expect(q('remix-hero-drawing')).toBeNull();
+    expect(q('remix-hero-failed')).toBeNull();
   });
-
   it('celebrates a cleared level beside the game', () => {
     show({ cleared: { event: 'level_clear', level: 2, score: 900, goal: 650 } });
     expect(q('remix-cleared')!.textContent).toContain('Level 2 cleared!');
@@ -155,10 +178,9 @@ describe('GameRemixPanel', () => {
 
   it('holds the pick behind sign-in and shows what was kept', () => {
     const onSignIn = vi.fn();
-    show({ selection: { skinId: 'sea', params: {} }, makeMineState: 'needs-sign-in', account: { signedIn: false, onSignIn, showMockControls: true } });
+    show({ selection: { skinId: 'sea', params: {} }, makeMineState: 'needs-sign-in', account: { signedIn: false, onSignIn } });
     expect(q('remix-sign-in-gate')!.textContent).toContain('Deep-sea treasure look');
     expect(q('remix-make-mine')).toBeNull();
-    expect(q('remix-mock-sign-in')).toBeTruthy();
     click(q('remix-sign-in-gate')!.querySelector('button'));
     expect(onSignIn).toHaveBeenCalled();
   });
@@ -201,14 +223,24 @@ describe('GameRemixPanel', () => {
     expect(all('remix-suggestion')).toHaveLength(3);
   });
 
-  it('asks for look thumbnails on a tile only once the player points at the strip', () => {
+  it('folds the look strip on a tile into a small entry, opens it on click and remembers the choice', () => {
+    localStorage.removeItem('og.remix-flow.strip.v1');
     const onPick = vi.fn();
-    act(() => root.render(<I18nProvider initialLocale="en"><GameSkinStrip template={goldMiner} onPick={onPick} /></I18nProvider>));
+    const strip = () => act(() => root.render(<I18nProvider initialLocale="en"><GameSkinStrip template={goldMiner} onPick={onPick} /></I18nProvider>));
+    strip();
     expect(container.querySelectorAll('.om-remix-strip img')).toHaveLength(0);
-    act(() => { container.querySelector('.om-remix-strip')!.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })); });
+    click(q('remix-strip-open'));
     expect(container.querySelectorAll('.om-remix-strip img')).toHaveLength(4);
+    expect(localStorage.getItem('og.remix-flow.strip.v1')).toBe('open');
     click(container.querySelector('.om-remix-strip-item[data-skin="candy"]'));
     expect(onPick).toHaveBeenCalledWith('candy');
+    click(q('remix-strip-close'));
+    expect(container.querySelectorAll('.om-remix-strip img')).toHaveLength(0);
+    expect(localStorage.getItem('og.remix-flow.strip.v1')).toBe('closed');
+    localStorage.setItem('og.remix-flow.strip.v1', 'open');
+    act(() => root.unmount()); root = createRoot(container);
+    strip();
+    expect(container.querySelectorAll('.om-remix-strip img')).toHaveLength(4);
   });
 
   it('shows no strip for a single look', () => {

@@ -2274,7 +2274,6 @@ export function ConversationStream({
             }}
             onShare={() => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar .om-sa-share-trigger')?.click()}
             onReplay={() => document.querySelector<HTMLButtonElement>('.om-sa-viewer-toolbar [aria-label="' + t('Reload') + '"]')?.click()}
-            showMockControls={import.meta.env.DEV}
           />
           {signInDialogAgent && (
             <AgentLaunchDialog

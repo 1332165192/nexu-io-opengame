@@ -9,7 +9,7 @@ import { reportGameRemixClick } from '../motion/game/gameTracking';
 import { AGENT_EDIT_MINUTES, clock, remixSuggestions } from './GameRemixPanel';
 import './gameRemixPanel.css';
 
-export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onShare, onReplay, showMockControls }: {
+export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onShare, onReplay }: {
   /** Whether the conversation holds this request. A queued request that was removed never ran. */
   wasSent?: (prompt: string) => boolean;
   /** The turn ended without finishing (it failed or was stopped). */
@@ -21,7 +21,6 @@ export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onSha
   onSend: (prompt: string) => void | Promise<unknown>;
   onShare?: () => void;
   onReplay?: () => void;
-  showMockControls?: boolean;
 }) {
   const { t } = useI18n();
   const remix = useRemixState();
@@ -61,11 +60,6 @@ export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onSha
       <div className="om-remix-chat-note" data-state="running" data-testid="remix-agent-running" role="status">
         <RemixIcon name="time-line" size={14} />
         <span>{t('Waited {time} · usually about {minutes} minutes · you can keep playing', { time: clock(now - edit.startedAt), minutes: AGENT_EDIT_MINUTES })}</span>
-        {showMockControls && (
-          <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-mock-finish" onClick={() => finishAgentEdit(gameId, true)}>
-            {t('Mock: finish now')}
-          </Button>
-        )}
       </div>
     );
   }
@@ -77,9 +71,8 @@ export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onSha
         <dt>{t('What changed')}</dt>
         <dd>{edit.prompt}</dd>
         <dt>{t('Took')}</dt>
-        <dd>{clock((edit.finishedAt ?? now) - edit.startedAt)}{edit.mock ? ` · ${t('mock')}` : ''}</dd>
+        <dd>{clock((edit.finishedAt ?? now) - edit.startedAt)}</dd>
       </dl>
-      <p className="om-remix-mock"><RemixIcon name="information-line" size={12} /><span>{t('The change summary will come from the Agent. This prototype shows your request (mock).')}</span></p>
       <div className="om-remix-row">
         <Button variant="ghost" className="om-button h-auto" data-primary onClick={() => { reportGameRemixClick('play_new_version'); onReplay?.(); }}>
           <RemixIcon name="play-fill" size={14} /><span>{t('Play the new version')}</span>
