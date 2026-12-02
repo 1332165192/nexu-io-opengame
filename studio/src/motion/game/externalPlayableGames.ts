@@ -193,10 +193,11 @@ function applyCatalog(catalog: ExternalPlayableCatalog) {
   const nextGames: GameCard[] = [];
   for (const item of catalog.games) {
     const card = toExternalPlayableGameCard(item, catalog.generatedAt, genreCovers[item.genre] ?? null);
-    // Load allowlisted remote cover URLs directly in the browser (using the user's proxy/HTTP2
-    // stack for fast rendering), keeping `/motion-api/games/external-cover/:id` as a fallback.
+    // Keep card.cover on the same-origin proxy URL so non-leaderboard surfaces (posters,
+    // assets, tiles) never break when a third-party cover CDN is blocked; LeaderboardRow
+    // reads externalMeta.coverUrl directly first and falls back to this proxy and local art.
     card.cover = isAllowedExternalCoverUrl(item.coverUrl, item.provider)
-      ? item.coverUrl
+      ? externalCoverProxyUrl(item.id)
       : (genreCovers[item.genre] ?? null);
     nextMeta.set(item.id, item);
     nextGameById.set(item.id, card);

@@ -215,6 +215,12 @@ it('shows one pointing-hand cue on a random top-3 CTA once scrolled into view an
 });
 
 it('loads external H5 covers directly with no-referrer, falls back to the cover proxy, and avoids identical placeholders', () => {
+  // Non-leaderboard surfaces read card.cover and stay on the resilient same-origin proxy URL.
+  const externalCards = getExternalPlayableGamesSnapshot();
+  expect(externalCards.length).toBeGreaterThanOrEqual(5);
+  for (const card of externalCards) {
+    expect(card.cover).toMatch(/^\/motion-api\/games\/external-cover\/ext-/);
+  }
   const imgs = [...document.querySelectorAll<HTMLImageElement>('[data-board="h5_playable"] .om-game-board-thumb img')];
   expect(imgs.length).toBeGreaterThanOrEqual(5);
   for (const img of imgs) {

@@ -1,5 +1,6 @@
 import { Button } from 'open-design-ui/button';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isAllowedExternalCoverUrl } from '../../../../shared/external-playable-feed';
 import type { GameCard, GameGenre } from '../../../../shared/game-contract';
 import { Select, type SelectOption } from '../../components/ui/Select';
 import { useI18n } from '../../i18n/I18n';
@@ -471,24 +472,33 @@ function LeaderboardRow({
   const externalMeta = getExternalPlayableMetaById(entry.game.id);
   const fallbackCover = fallbackCoverForGame(entry.game);
   const resolvedCover = coverUrl(entry.game);
-  const { directDegraded, proxyDegraded } = useExternalCoverOriginHealth(resolvedCover);
-  const proxyCover = externalMeta?.coverUrl && resolvedCover && /^https:\/\//i.test(resolvedCover)
-    ? externalCoverProxyUrl(entry.game.id)
-    : null;
+  const directRemoteCover =
+    externalMeta && isAllowedExternalCoverUrl(externalMeta.coverUrl, externalMeta.provider)
+      ? externalMeta.coverUrl
+      : resolvedCover && /^https:\/\//i.test(resolvedCover)
+        ? resolvedCover
+        : null;
+  const coverKey = directRemoteCover ?? resolvedCover;
+  const { directDegraded, proxyDegraded } = useExternalCoverOriginHealth(directRemoteCover);
+  const proxyCover =
+    externalMeta && isAllowedExternalCoverUrl(externalMeta.coverUrl, externalMeta.provider)
+      ? externalCoverProxyUrl(entry.game.id)
+      : null;
   const coverCandidates = useMemo(() => {
     const list: string[] = [];
-    if (resolvedCover && !directDegraded) list.push(resolvedCover);
+    if (directRemoteCover && !directDegraded) list.push(directRemoteCover);
     if (proxyCover && !proxyDegraded) list.push(proxyCover);
+    if (!directRemoteCover && !proxyCover && resolvedCover) list.push(resolvedCover);
     if (fallbackCover && !list.includes(fallbackCover)) list.push(fallbackCover);
     return list;
-  }, [directDegraded, fallbackCover, proxyCover, proxyDegraded, resolvedCover]);
+  }, [directDegraded, directRemoteCover, fallbackCover, proxyCover, proxyDegraded, resolvedCover]);
   const [coverFailures, setCoverFailures] = useState<{ key: string | null; failed: string[] }>({
-    key: resolvedCover,
+    key: coverKey,
     failed: [],
   });
-  const failedCovers = coverFailures.key === resolvedCover ? coverFailures.failed : [];
+  const failedCovers = coverFailures.key === coverKey ? coverFailures.failed : [];
   const cover = coverCandidates.find(candidate => !failedCovers.includes(candidate)) ?? fallbackCover ?? null;
-  const isRemoteCover = Boolean(cover && /^https:\/\//i.test(cover));
+  const isRemoteCover = Boolean(cover && directRemoteCover && cover === directRemoteCover);
   const isProxyCover = Boolean(cover && proxyCover && cover === proxyCover);
   const eagerThumb = columnIndex < 3 && entry.rank <= 5;
   const highPriorityThumb = columnIndex < 2 && entry.rank <= 3;
@@ -531,16 +541,16 @@ function LeaderboardRow({
             decoding="async"
             referrerPolicy={isRemoteCover ? 'no-referrer' : undefined}
             onLoad={() => {
-              if (isRemoteCover) reportExternalCoverOriginSuccess(resolvedCover, 'direct');
-              else if (isProxyCover) reportExternalCoverOriginSuccess(resolvedCover, 'proxy');
+              if (isRemoteCover) reportExternalCoverOriginSuccess(directRemoteCover, 'direct');
+              else if (isProxyCover) reportExternalCoverOriginSuccess(directRemoteCover, 'proxy');
             }}
             onError={() => {
-              if (isRemoteCover) reportExternalCoverOriginFailure(resolvedCover, 'direct');
-              else if (isProxyCover) reportExternalCoverOriginFailure(resolvedCover, 'proxy');
+              if (isRemoteCover) reportExternalCoverOriginFailure(directRemoteCover, 'direct');
+              else if (isProxyCover) reportExternalCoverOriginFailure(directRemoteCover, 'proxy');
               if (cover) {
                 setCoverFailures(prev => {
-                  const base = prev.key === resolvedCover ? prev.failed : [];
-                  return base.includes(cover) ? prev : { key: resolvedCover, failed: [...base, cover] };
+                  const base = prev.key === coverKey ? prev.failed : [];
+                  return base.includes(cover) ? prev : { key: coverKey, failed: [...base, cover] };
                 });
               }
             }}
