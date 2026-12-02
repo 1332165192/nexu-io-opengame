@@ -1535,10 +1535,10 @@ it('lists each primary destination once in order, with the Image mega menu and t
   await mount();
   const nav = container.querySelector('.om-app-sidebar nav.om-app-sidebar-nav')!;
   const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),a')].map(node => node.querySelector('.om-app-sidebar-item-label')?.textContent?.trim() ?? node.getAttribute('aria-label') ?? node.textContent?.trim());
-  expect(destinations).toEqual(['Explore', 'Library', 'Image', 'Video', 'Audio', '3D', 'Game Studio', 'Motion Studio', 'Design Studio', 'Workflows', 'Cinema Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio', 'MCP']);
+  expect(destinations).toEqual(['Explore', 'Library', 'Image', 'Video', 'Audio', '3D', 'Game Studio', 'OpenAds', 'Motion Studio', 'Design Studio', 'Cinema Studio', 'Shorts Studio', 'Marketing Studio', 'Explainer Studio', 'MCP']);
   const badges = [...nav.querySelectorAll('.om-app-sidebar-badge')].map(badge =>
     [badge.closest('button')?.querySelector('.om-app-sidebar-item-label')?.textContent?.trim(), badge.textContent]);
-  expect(badges).toEqual([['Game Studio', 'Hot'], ['Motion Studio', 'Top'], ['Design Studio', 'New'], ['Cinema Studio', 'Hot']]);
+  expect(badges).toEqual([['Game Studio', 'Hot'], ['OpenAds', 'New'], ['Motion Studio', 'Top'], ['Design Studio', 'New'], ['Cinema Studio', 'Hot']]);
   await click('Image · Scenes');
   const menu = document.querySelector('.om-creative-menu-image')!;
   expect([...menu.querySelectorAll('.om-media-mega-columns h2')].map(node => node.textContent)).toEqual(['Features', 'Models']);
@@ -1621,13 +1621,13 @@ it('localizes every top navigation Studio label in Chinese while keeping English
   await act(async () => root.render(<I18nProvider initialLocale="zh-CN"><MotionApp /></I18nProvider>));
   const nav = container.querySelector('.om-app-sidebar nav.om-app-sidebar-nav')!;
   const destinations = [...nav.querySelectorAll('button:not([aria-expanded]),a')].map(node => node.querySelector('.om-app-sidebar-item-label')?.textContent?.trim() ?? node.getAttribute('aria-label') ?? node.textContent?.trim());
-  expect(destinations).toEqual(['探索', '库', '图片', '视频', '音频', '3D', '游戏工作室', 'Motion 工作室', '设计工作室', '工作流', '影视工作室', '短视频工作室', '营销工作室', '讲解视频工作室', 'MCP']);
+  expect(destinations).toEqual(['探索', '库', '图片', '视频', '音频', '3D', '游戏工作室', '宣发工作室', 'Motion 工作室', '设计工作室', '影视工作室', '短视频工作室', '营销工作室', '讲解视频工作室', 'MCP']);
   const badges = [...nav.querySelectorAll('.om-app-sidebar-badge')].map(badge => [
     badge.closest('button')?.querySelector('.om-app-sidebar-item-label')?.textContent?.trim(),
     badge.textContent,
     badge.getAttribute('lang'),
   ]);
-  expect(badges).toEqual([['游戏工作室', 'Hot', 'en'], ['Motion 工作室', 'Top', 'en'], ['设计工作室', 'New', 'en'], ['影视工作室', 'Hot', 'en']]);
+  expect(badges).toEqual([['游戏工作室', 'Hot', 'en'], ['宣发工作室', 'New', 'en'], ['Motion 工作室', 'Top', 'en'], ['设计工作室', 'New', 'en'], ['影视工作室', 'Hot', 'en']]);
 });
 
 it.each([

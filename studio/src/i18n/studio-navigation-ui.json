@@ -372,7 +372,9 @@
     "Game leaderboards": "游戏榜单",
     "Money-making games": "赚钱游戏",
     "For players": "喜欢玩",
-    "For creators": "喜欢做"
+    "For creators": "喜欢做",
+    "OpenAds": "宣发工作室",
+    "Ads Studio": "宣发工作室"
   },
   "ja": {
     "Open Motion Editor": "Motion エディターを開く",
@@ -747,7 +749,9 @@
     "Game leaderboards": "ゲームランキング",
     "Money-making games": "収益化ゲーム",
     "For players": "遊びたい",
-    "For creators": "作りたい"
+    "For creators": "作りたい",
+    "OpenAds": "OpenAds",
+    "Ads Studio": "OpenAds"
   },
   "ko": {
     "Open Motion Editor": "Motion 편집기 열기",
@@ -1122,7 +1126,9 @@
     "Game leaderboards": "게임 순위",
     "Money-making games": "수익화 게임",
     "For players": "플레이하기",
-    "For creators": "만들기"
+    "For creators": "만들기",
+    "OpenAds": "OpenAds",
+    "Ads Studio": "OpenAds"
   },
   "de": {
     "Open Motion Editor": "Motion-Editor öffnen",
@@ -1497,7 +1503,9 @@
     "Game leaderboards": "Spiele-Ranglisten",
     "Money-making games": "Spiele zur Monetarisierung",
     "For players": "Spielen",
-    "For creators": "Erstellen"
+    "For creators": "Erstellen",
+    "OpenAds": "OpenAds",
+    "Ads Studio": "OpenAds"
   },
   "fr": {
     "Open Motion Editor": "Ouvrir l’éditeur Motion",
@@ -1872,7 +1880,9 @@
     "Game leaderboards": "Classements de jeux",
     "Money-making games": "Jeux à monétiser",
     "For players": "Jouer",
-    "For creators": "Créer"
+    "For creators": "Créer",
+    "OpenAds": "OpenAds",
+    "Ads Studio": "OpenAds"
   },
   "ru": {
     "Open Motion Editor": "Открыть редактор Motion",
@@ -2247,7 +2257,9 @@
     "Game leaderboards": "Рейтинги игр",
     "Money-making games": "Игры для монетизации",
     "For players": "Играть",
-    "For creators": "Создавать"
+    "For creators": "Создавать",
+    "OpenAds": "OpenAds",
+    "Ads Studio": "OpenAds"
   },
   "es": {
     "Open Motion Editor": "Abrir el editor de Motion",
@@ -2622,7 +2634,9 @@
     "Game leaderboards": "Clasificación de juegos",
     "Money-making games": "Juegos para monetizar",
     "For players": "Jugar",
-    "For creators": "Crear"
+    "For creators": "Crear",
+    "OpenAds": "OpenAds",
+    "Ads Studio": "OpenAds"
   },
   "pt-BR": {
     "Open Motion Editor": "Abrir o editor do Motion",
@@ -2997,7 +3011,9 @@
     "Game leaderboards": "Rankings de jogos",
     "Money-making games": "Jogos para monetizar",
     "For players": "Jogar",
-    "For creators": "Criar"
+    "For creators": "Criar",
+    "OpenAds": "OpenAds",
+    "Ads Studio": "OpenAds"
   },
   "it": {
     "Open Motion Editor": "Apri l’editor di Motion",
@@ -3372,7 +3388,9 @@
     "Game leaderboards": "Classifiche dei giochi",
     "Money-making games": "Giochi da monetizzare",
     "For players": "Giocare",
-    "For creators": "Creare"
+    "For creators": "Creare",
+    "OpenAds": "OpenAds",
+    "Ads Studio": "OpenAds"
   },
   "tr": {
     "Open Motion Editor": "Motion düzenleyicisini aç",
@@ -3747,6 +3765,8 @@
     "Game leaderboards": "Oyun sıralamaları",
     "Money-making games": "Gelir getiren oyunlar",
     "For players": "Oynamak",
-    "For creators": "Yapmak"
+    "For creators": "Yapmak",
+    "OpenAds": "OpenAds",
+    "Ads Studio": "OpenAds"
   }
 }
