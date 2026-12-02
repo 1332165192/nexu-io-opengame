@@ -4411,11 +4411,15 @@ export class SuperAgentConversations {
           } else {
             throw err;
           }
+        } finally {
+          await Promise.allSettled([...active.inFlightTools]);
         }
+        // A finished turn should not be recorded as a timeout while the relay closes.
+        if (!active.stopped) await this.stop(active.chat.id, undefined, 'idle');
       } finally {
-        await Promise.allSettled([...active.inFlightTools]);
         if (mcpServer) await mcpServer.close().catch(() => {});
       }
+      return;
     } else if (agentDef.id === 'pi') {
       await runPiRpcAdapter({
         bin,
@@ -6492,14 +6496,18 @@ export class SuperAgentConversations {
     const initialRpc = active.rpc;
     const rpcClosePromise = closeRpcAndWait(initialRpc);
     const rawError = failure instanceof Error ? failure.message || 'Agent failed' : failure;
-    const error = rawError ? redactDiagnostic(rawError, process.env) : undefined;
     const errorAttribution = rawError || state === 'cancelled'
       ? superAgentErrorAttribution(failure, options?.userCancelled === true)
       : undefined;
+    const error = errorAttribution?.error_detail === 'model_account_unsupported'
+      ? 'The selected model is not supported by this Agent account. Choose a supported model and try again.'
+      : rawError ? redactDiagnostic(rawError, process.env) : undefined;
     const errorSignature = error ? superAgentErrorSignature(failure) : undefined;
     const isTimeout = Boolean(rawError) && superAgentError(rawError) === 'TIMEOUT';
+    const malformedDeepSeekTurn = active.chat.engine === 'deepseek-harness'
+      && errorAttribution?.error_detail === 'malformed_model_response';
     let gameReadyAfterTurn = false;
-    if (((!error && state === 'idle') || isTimeout) && !active.deleted) {
+    if (((!error && state === 'idle') || isTimeout || malformedDeepSeekTurn) && !active.deleted) {
       const games = gameProjectsFor(this.store.directory);
       // Only consider games actually mutated during this turn; read-only lookups must not populate turnArtifactIds or set game_ready_after_turn.
       const candidateGameIds = new Set<string>([
@@ -6514,10 +6522,13 @@ export class SuperAgentConversations {
         const alreadyPresentedThisTurn = Boolean(active.presentedArtifactIds?.has(artifactId));
         const wroteToDeliveredGame = wroteAnyFiles && existing
           && (existing.buildPhase !== 'building' || existing.presentedAt !== undefined);
-        // On timeout, only promote/present games that actually received runnable code or updates during this turn.
-        if (isTimeout && !wroteRunnable && !alreadyPresentedThisTurn && !wroteToDeliveredGame) continue;
+        if ((isTimeout || malformedDeepSeekTurn) && !wroteRunnable && !alreadyPresentedThisTurn && !wroteToDeliveredGame) continue;
         let game = await games.get(gameId).catch(() => null);
         if (!game) continue;
+        if (malformedDeepSeekTurn && !alreadyPresentedThisTurn) {
+          const validation = await games.validate(gameId).catch(() => null);
+          if (!validation?.passed || validation.warnings.some(warning => warning.includes('still equals the starter kit'))) continue;
+        }
         // Promote workspace games left in `draft` or `building` only when this turn wrote runnable code, explicitly presented the game, or wrote follow-up files to an existing delivered game.
         if (game.source === 'mine' && (game.status === 'building' || game.status === 'draft') && (wroteRunnable || alreadyPresentedThisTurn || wroteToDeliveredGame)) {
           game = await games.status(gameId, 'ready').catch(() => game);

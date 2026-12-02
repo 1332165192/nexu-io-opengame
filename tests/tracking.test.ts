@@ -1062,6 +1062,11 @@ test('super_agent_turn_result classifies granular failure codes and rejects arbi
   assert.equal(superAgentError('Bridge machine is offline'), 'RUNTIME_UNAVAILABLE');
   assert.equal(superAgentError('Agent network connection failed. Check your network or proxy and try again.'), 'NETWORK_ERROR');
   assert.equal(superAgentError('Agent rejected the selected model. Switch models and try again.'), 'MODEL_ERROR');
+  const unsupportedAccount = 'unexpected status 404 Not Found: Model "deepseek/deepseek-flash" is not supported by the selected account';
+  assert.deepEqual(superAgentErrorAttribution(unsupportedAccount), {
+    error_code: 'MODEL_ERROR', error_domain: 'user_env', error_detail: 'model_account_unsupported',
+  });
+  assert.equal(superAgentErrorSignature(unsupportedAccount), 'http_404');
   assert.equal(superAgentError('Invalid Agent protocol response'), 'PROTOCOL_ERROR');
   assert.equal(superAgentError('Agent process exited unexpectedly (code 1)'), 'PROCESS_EXITED');
   assert.equal(superAgentError('Claude Code exited with status 2'), 'PROCESS_EXITED');

@@ -169,6 +169,7 @@ export const superAgentErrorDetails = [
   'workspace_routing',
   'auth_rejected',
   'malformed_model_response',
+  'model_account_unsupported',
   'model_stream_closed',
   'low_memory',
   'cli_incompatible',
@@ -985,6 +986,7 @@ export function superAgentErrorSignature(error: unknown): string | undefined {
 }
 
 const superAgentModelUnavailable = /\bmodel\b[^\n]{0,60}\b(?:not found|does not exist|unavailable)\b/i;
+const superAgentModelAccountUnsupported = /\bmodel\b[^\n]{0,160}\bis not supported by the selected account\b/;
 
 function isEarlySuperAgentNetworkError(rawCode: string, status: number | undefined, text: string): boolean {
   return rawCode === 'ECONNRESET'
@@ -1025,6 +1027,7 @@ export function superAgentError(error: unknown, cancelled = false): SuperAgentEr
     || rawCode === 'INVALID_TOOL_ARGUMENTS'
     || text.includes('model not found')
     || superAgentModelUnavailable.test(text)
+    || superAgentModelAccountUnsupported.test(text)
   ) return 'MODEL_ERROR';
   if (superAgentClosedModelStream.test(text) || rawCode === 'STREAM_CLOSED' || text.includes('workspace routing discovery') || rawCode === 'NETWORK_ERROR') return 'NETWORK_ERROR';
   // Standard JSON-RPC faults (parse error, invalid request, method not found, invalid params); -32603 stays unclassified.
@@ -1087,6 +1090,9 @@ export function superAgentErrorAttribution(error: unknown, cancelled = false): S
   }
   if (error_code === 'MODEL_ERROR' && ((rawCode === 'MALFORMED_RESPONSE' || rawCode === 'INVALID_TOOL_ARGUMENTS') || superAgentMalformedResponse.test(text))) {
     return { error_code, error_domain: 'external_upstream', error_detail: 'malformed_model_response' };
+  }
+  if (error_code === 'MODEL_ERROR' && superAgentModelAccountUnsupported.test(text)) {
+    return { error_code, error_domain: 'user_env', error_detail: 'model_account_unsupported' };
   }
   if (error_code === 'NETWORK_ERROR' && (rawCode === 'STREAM_CLOSED' || superAgentClosedModelStream.test(text))) {
     return { error_code, error_domain: 'external_upstream', error_detail: 'model_stream_closed' };

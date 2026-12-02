@@ -435,6 +435,7 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
     expectedThreadModel?: string;
     expectedTurnModel?: string;
     expectedEffort?: string | null;
+    rejectSelectedModel?: boolean;
   }> = [
     {
       name: 'old CLI Default prefers a visible catalog default on a later page',
@@ -480,6 +481,12 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
       version: '0.163.0', provider: 'custom', userModel: requestedModel, userEffort: 'high',
       expectedThreadModel: requestedModel, expectedTurnModel: requestedModel, expectedEffort: 'high',
     },
+    {
+      name: 'an account that rejects the chosen model sees a model error without another request',
+      version: '0.169.1', userModel: 'deepseek/deepseek-flash',
+      expectedThreadModel: 'deepseek/deepseek-flash', expectedTurnModel: 'deepseek/deepseek-flash',
+      rejectSelectedModel: true,
+    },
   ];
 
   for (const scenario of cases) {
@@ -515,7 +522,11 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
             return { data: catalog[page], nextCursor: page + 1 < catalog.length ? String(page + 1) : null };
           }
           if (method === 'turn/start') {
-            const turn = { id: 'codex-game-turn', status: 'completed' };
+            const turn = scenario.rejectSelectedModel
+              ? { id: 'codex-game-turn', status: 'failed', error: {
+                  message: 'unexpected status 404 Not Found: Model "deepseek/deepseek-flash" is not supported by the selected account, request_id: private-fixture',
+                } }
+              : { id: 'codex-game-turn', status: 'completed' };
             queueMicrotask(() => this.notify({ method: 'turn/completed', params: { turn } }));
             return { turn };
           }
@@ -552,7 +563,12 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
           ...(scenario.userEffort ? { reasoning: scenario.userEffort } : {}),
         }, runtime);
         const done = await service.waitForChat(chat.id);
-        assert.equal(done.state, 'idle', done.error);
+        assert.equal(done.state, scenario.rejectSelectedModel ? 'failed' : 'idle', done.error);
+        if (scenario.rejectSelectedModel) {
+          assert.equal(done.errorCode, 'MODEL_ERROR');
+          assert.match(done.error ?? '', /choose a supported model/i);
+          assert.doesNotMatch(done.error ?? '', /private-fixture/);
+        }
         assert.equal(done.model, scenario.userModel);
         assert.equal(done.reasoning, scenario.userEffort);
         assert.equal(done.messages.filter(message => message.role === 'user').length, scenario.resume ? 2 : 1);
@@ -5980,6 +5996,105 @@ test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping 
     assert.equal(timeoutEvents[1].properties.game_ready_after_turn, false);
   } finally {
     await serviceRef.close();
+  }
+}));
+
+test('A successful ACP turn is persisted before the MCP relay finishes closing', () => fixture(async store => {
+  const closing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => process.execPath,
+    runAcp: async ({ callbacks }) => {
+      await callbacks.onStage?.('turn');
+      await callbacks.onMessageComplete('acp-answer', 'Finished the draft.');
+      await callbacks.onStage?.('finalize');
+    },
+  });
+  Object.assign(service, {
+    startClaudeMcpServer: async () => ({
+      url: 'http://127.0.0.1:4173/mcp',
+      token: 'relay-test-token',
+      close: async () => { closing.resolve(); await release.promise; },
+    }),
+  });
+  try {
+    const chat = await service.create({ engine: 'deepseek-harness' });
+    await service.start(chat.id, { requestId: 'acp-relay-teardown', text: 'Finish a draft' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => { throw new Error('Unexpected MCP tool call'); },
+    });
+    const result = await service.waitForChat(chat.id, AbortSignal.timeout(2000));
+    await closing.promise;
+    assert.equal(result.state, 'idle');
+    assert.ok(result.messages.some(message => message.text === 'Finished the draft.'));
+    assert.equal(result.error, undefined);
+  } finally {
+    release.resolve();
+    await service.close();
+  }
+}));
+
+test('DeepSeek malformed tool arguments preserve a validated game and leave an untouched draft unpromoted', () => fixture(async store => {
+  const origin = 'http://127.0.0.1:4173';
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => origin,
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  let variant: 'runnable' | 'invalid' | 'untouched' = 'runnable';
+  let gameId = '';
+  let promptCalls = 0;
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => process.execPath,
+    runAcp: async ({ mcpServers, callbacks }) => {
+      promptCalls++;
+      await callbacks.onStage?.('turn');
+      const env = Object.fromEntries(mcpServers[0].env!.map(({ name, value }) => [name, value]));
+      const call = async (id: number, name: string, args: Record<string, unknown>) => {
+        const response = await fetch(env.OM_MCP_URL, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${env.OM_MCP_TOKEN}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
+        });
+        const packet = await response.json();
+        const result = JSON.parse(packet.result?.content?.[0]?.text ?? '{}');
+        assert.equal(packet.result?.isError, false, JSON.stringify(result));
+        return result;
+      };
+      const created = await call(1, 'openmotion_game_create', { prompt: 'Create a small canvas game' });
+      gameId = created.game.id;
+      if (variant !== 'untouched') {
+        await call(2, 'openmotion_game_write_files', {
+          id: gameId,
+          files: [
+            { path: 'index.html', content: '<!doctype html><canvas id="game"></canvas><script type="module" src="./main.js"></script>' },
+            { path: 'main.js', content: variant === 'invalid' ? 'import "./missing-module.js";' : 'document.querySelector("canvas").getContext("2d").fillRect(0, 0, 20, 20);' },
+          ],
+        });
+      }
+      throw Object.assign(new Error('Internal error: Tool input is invalid JSON'), { rpcCode: -32603 });
+    },
+  });
+  try {
+    for (const scenario of ['runnable', 'invalid', 'untouched'] as const) {
+      variant = scenario;
+      const chat = await service.create({ engine: 'deepseek-harness', intent: 'game', permissionMode: 'auto' });
+      await service.start(chat.id, { requestId: `deepseek-malformed-${scenario}`, mode: 'game', text: 'Create a small game' }, {
+        origin, phase1: () => phase1,
+      });
+      const result = await service.waitForChat(chat.id);
+      assert.equal(result.state, 'failed', result.error);
+      assert.equal(result.errorCode, 'MODEL_ERROR', result.error);
+      const game = await gameProjectsFor(store.directory).get(gameId);
+      const artifact = result.artifacts.find(item => item.id === `game:${gameId}`);
+      assert.equal(game?.status === 'ready', scenario === 'runnable', scenario);
+      assert.equal(artifact?.buildPhase === 'ready', scenario === 'runnable', scenario);
+    }
+    assert.equal(promptCalls, 3);
+  } finally {
+    await service.close();
   }
 }));
 
