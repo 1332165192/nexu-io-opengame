@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fixture } from './fixtures.ts';
 import { gatewayFor, ModelGateway } from '../gateway/service.ts';
 import { ProviderConnections, connectionBaseUrl } from '../gateway/connections.ts';
-import { AccountRequestError, OpenDesignAccount, systemBrowserCommand, type SignInRecord } from '../gateway/account.ts';
+import { AccountRequestError, OpenDesignAccount, startIpv4ConnectProxy, systemBrowserCommand, type SignInRecord } from '../gateway/account.ts';
 import { productionApi } from '../gateway/opendesign.ts';
 import { accountDirectory, sharedAccountDirectory } from '../gateway/account-directory.ts';
 import { connectorAdvice, connectorPackage, ConnectorUnavailable, connectorVersion, findNpmCli, installConnector, manualInstallCommand, npmCliCandidates } from '../gateway/account-connector.ts';
@@ -2641,4 +2641,145 @@ test('failed post-login billing read never binds a later downgraded plan to the 
   assert.deepEqual(status.providers.find(p => p.id === 'account')?.entitledModelIds, ['account:magi-2']);
   assert.equal(status.capabilities.find(c => c.modality === 'image')?.available, false);
   assert.equal(status.capabilities.find(c => c.modality === 'video')?.available, true);
+}));
+
+test('startIpv4ConnectProxy tunnels allowlisted IPv4 CONNECT targets and rejects disallowed hosts', async t => {
+  const { createServer, connect } = await import('node:net');
+  const echo = createServer(socket => {
+    socket.on('data', chunk => socket.write(chunk));
+  });
+  await new Promise<void>(resolve => echo.listen(0, '127.0.0.1', () => resolve()));
+  t.after(() => echo.close());
+  const echoPort = (echo.address() as { port: number }).port;
+
+  const proxy = await startIpv4ConnectProxy({ allowedHosts: ['127.0.0.1'], allowedPorts: [echoPort] });
+  t.after(() => proxy.close());
+  const proxyPort = Number(new URL(proxy.url).port);
+
+  // Disallowed host must receive 403 Forbidden.
+  const denied = await new Promise<string>((resolve, reject) => {
+    const client = connect({ host: '127.0.0.1', port: proxyPort }, () => {
+      client.write('CONNECT evil.example:443 HTTP/1.1\r\nHost: evil.example:443\r\n\r\n');
+    });
+    let buf = '';
+    client.on('data', chunk => { buf += chunk.toString(); });
+    client.once('end', () => resolve(buf));
+    client.once('error', reject);
+  });
+  assert.match(denied, /^HTTP\/1\.1 403 Forbidden/);
+
+  // Allowed host/port must establish tunnel and relay bytes.
+  const relayed = await new Promise<string>((resolve, reject) => {
+    const client = connect({ host: '127.0.0.1', port: proxyPort }, () => {
+      client.write(`CONNECT 127.0.0.1:${echoPort} HTTP/1.1\r\nHost: 127.0.0.1:${echoPort}\r\n\r\n`);
+    });
+    let headerDone = false;
+    let payload = '';
+    client.on('data', chunk => {
+      const text = chunk.toString();
+      if (!headerDone) {
+        const idx = text.indexOf('\r\n\r\n');
+        if (idx >= 0) {
+          assert.match(text.slice(0, idx), /^HTTP\/1\.1 200 Connection Established/);
+          headerDone = true;
+          client.write('hello-ipv4');
+        }
+        return;
+      }
+      payload += text;
+      if (payload.includes('hello-ipv4')) {
+        client.destroy();
+        resolve(payload);
+      }
+    });
+    client.once('error', reject);
+  });
+  assert.equal(relayed, 'hello-ipv4');
+});
+
+test('account login retries via loopback IPv4 proxy after pre-link network failure and retries delayed config.json receipt reads', t => fixture(async store => {
+  const fakeCli = path.join(store.directory, 'fake-vela-retry-proxy.mjs');
+  const statePath = path.join(store.directory, 'cli-attempts.json');
+  await writeFile(fakeCli, `#!/usr/bin/env node
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+
+if (process.argv[2] !== 'login') {
+  console.log(JSON.stringify({ revocationPending: false }));
+  process.exit(0);
+}
+
+const statePath = ${JSON.stringify(statePath)};
+const state = (() => { try { return JSON.parse(readFileSync(statePath, 'utf8')); } catch { return { count: 0, proxies: [] }; } })();
+state.count += 1;
+state.proxies.push(process.env.HTTPS_PROXY || '');
+writeFileSync(statePath, JSON.stringify(state));
+const attemptId = process.env.OPEN_DESIGN_AMR_AUTH_ATTEMPT_ID;
+const stage = (s, result, error_kind) => console.log('OPEN_DESIGN_AMR_AUTH_STAGE\\t' + JSON.stringify({ auth_attempt_id: attemptId, stage: s, result, ...(error_kind ? { error_kind } : {}) }));
+
+if (state.count === 1) {
+  stage('attempt_started', 'started');
+  stage('device_auth_create_result', 'failed', 'network_error');
+  process.stderr.write('dial tcp: i/o timeout\\n');
+  process.exit(1);
+}
+
+console.log('OPEN_DESIGN_AMR_AUTH_COMPLETION\\tstdin-v1');
+stage('attempt_started', 'started');
+stage('activation_ready', 'success');
+stage('device_authorization_result', 'success');
+// Simulate Windows rename/AV lag: emit credentials_persisted slightly before config.json is readable.
+console.log('OPEN_DESIGN_AMR_AUTH_COMPLETION\\tcredentials_persisted');
+setTimeout(() => {
+  mkdirSync(process.env.AMR_HOME, { recursive: true });
+  writeFileSync(path.join(process.env.AMR_HOME, 'config.json'), JSON.stringify({
+    profiles: { prod: { apiUrl: 'https://amr-api.open-design.ai', user: { id: 'u_proxy' }, controlKey: 'ck_proxy', controlKeyId: 'ckid_proxy', runtimeKey: 'rk_proxy' } },
+  }));
+}, 35);
+
+const rl = readline.createInterface({ input: process.stdin });
+rl.once('line', line => {
+  rl.close();
+  process.exit(line.trim() === 'credentials_accepted' ? 0 : 1);
+});
+`);
+  await chmod(fakeCli, 0o755);
+
+  const prevProxy = process.env.HTTPS_PROXY;
+  const prevLowerProxy = process.env.https_proxy;
+  delete process.env.HTTPS_PROXY;
+  delete process.env.https_proxy;
+  t.after(() => {
+    if (prevProxy !== undefined) process.env.HTTPS_PROXY = prevProxy; else delete process.env.HTTPS_PROXY;
+    if (prevLowerProxy !== undefined) process.env.https_proxy = prevLowerProxy; else delete process.env.https_proxy;
+  });
+
+  const fetcher: Fetcher = async input => {
+    const url = String(input);
+    if (url.endsWith('/api/v1/workspaces')) return Response.json({ items: [] });
+    if (url.endsWith('/api/v1/billing/summary')) return Response.json({ membershipTier: 'pro', balanceUsd: '10.00' });
+    if (url.includes('/api/v1/media/models')) return Response.json({ models: [] });
+    return Response.json({});
+  };
+  const account = new OpenDesignAccount(store.directory, {
+    binary: fakeCli,
+    fetcher,
+    createRetryDelayMs: 5,
+    profileReadRetryDelaysMs: [20, 40, 80],
+  });
+  t.after(() => account.close());
+
+  await account.login();
+  for (let i = 0; i < 60; i++) {
+    const s = await account.summary();
+    if (s.state === 'signed-in' || s.errorCode) break;
+    await delay(25);
+  }
+  const summary = await account.summary();
+  assert.equal(summary.state, 'signed-in', `expected signed-in, got ${JSON.stringify(summary)}`);
+  const recorded = JSON.parse(await readFile(statePath, 'utf8')) as { count: number; proxies: string[] };
+  assert.equal(recorded.count, 2);
+  assert.equal(recorded.proxies[0], '', 'first attempt must remain direct');
+  assert.match(recorded.proxies[1], /^http:\/\/127\.0\.0\.1:\d+$/, 'retry must use loopback IPv4 proxy');
 }));

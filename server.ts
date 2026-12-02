@@ -71,7 +71,7 @@ import { Phase1Service } from './phase1.ts';
 import { phase1McpCapabilities } from './shared/phase1-tools.ts';
 import { ToolInputError, parseDryRunFlag } from './shared/tool-input-error.ts';
 import { recoverProjectTransactions } from './phase1-versions.ts';
-import { classifyRenderFailure } from './shared/render-failure.ts';
+import { classifyRenderErrno, classifyRenderFailure } from './shared/render-failure.ts';
 import { exportSystemErrorCodes } from './tracking/tool-fields.ts';
 import { verifyExport } from './scripts/verify-export.ts';
 import { createAppTracking, closeTracking, saveTrackingPreference, trackingPreference, trackingLockReason, type OmTracking } from './shared/tracking.ts';
@@ -270,6 +270,9 @@ export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tra
         const check = report.checks.find(check => check.status === 'failed') ?? report.checks.find(check => check.status === 'not_run');
         failure.checkCode = check?.name;
         failure.verificationReason = check?.reason;
+        if (check?.exitCode !== undefined) failure.verificationExitCode = check.exitCode;
+        if (check?.signal) failure.terminalSignal = check.signal;
+        if (check?.systemError) failure.systemError = check.systemError;
         if (report.status === 'blocked') failure.failureCode = 'EXPORT_VERIFICATION_BLOCKED';
         const reason = check ? `${check.name}: ${check.details}` : JSON.stringify(report.checks);
         throw new Error(`${failure.failureCode}: ${reason}`);
@@ -283,6 +286,9 @@ export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tra
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
     if (code && exportSystemErrorCodes.includes(code)) failure.systemError = code;
     if (failure.failureStage === 'render' && code === 'COMMAND_TIMEOUT') failure.failureCode = 'EXPORT_RENDER_TIMEOUT';
+    if (failure.failureStage === 'render' && !failure.renderReason) {
+      failure.renderReason = classifyRenderErrno(code) ?? classifyRenderFailure(error instanceof Error ? error.message : String(error));
+    }
     if (failure.failureStage === 'output' && code === 'ENOENT') failure.failureCode = 'EXPORT_OUTPUT_MISSING';
     await recordDiagnostic(store.directory, { kind: 'export_failed', jobId: job.id, projectId: job.projectId,
       message: error instanceof Error ? error.message : 'Render failed' });
