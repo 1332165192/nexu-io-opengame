@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import type { EntitlementHookId, ProviderSetupEntry } from '../../../tracking/events.ts';
 import { gatewayRequest } from './gatewayClient';
@@ -129,136 +129,39 @@ export function refreshEntitlementAfterCheckout(
 
 type TrackingPageName = NonNullable<Fields<'entitlement_refresh_result'>['page_name']>;
 
-type PendingCheckoutEntry = {
-  trackingPage: TrackingPageName;
-  hookId: EntitlementHookId;
-  entryId: string;
-  prevPlanPromise: Promise<string | undefined>;
-  context: AttributionContext;
-};
-
-type MarkedCheckoutContext = {
-  trackingPage: TrackingPageName;
-  hookId: EntitlementHookId;
-  context: AttributionContext;
-  expiresAt: number;
-};
-
-const CHECKOUT_CONTEXT_TTL_MS = 30 * 60_000;
-const pendingCheckoutReturns = new Map<string, PendingCheckoutEntry>();
-const recentMarkedCheckoutContexts = new Map<string, MarkedCheckoutContext>();
-let checkoutListenersAttached = false;
-
-function checkoutReturnKey(hookId: string, studioId?: string): string {
-  return studioId ? `${hookId}:${studioId}` : hookId;
-}
-
-function pruneExpiredCheckoutContexts(now = Date.now()): void {
-  for (const [key, value] of recentMarkedCheckoutContexts) {
-    if (value.expiresAt <= now) recentMarkedCheckoutContexts.delete(key);
-  }
-}
-
-function flushPendingCheckoutReturns(): void {
-  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-  pruneExpiredCheckoutContexts();
-  if (pendingCheckoutReturns.size === 0) {
-    syncCheckoutReturnListeners();
-    return;
-  }
-  const entries = [...pendingCheckoutReturns.values()];
-  pendingCheckoutReturns.clear();
-  for (const entry of entries) {
-    void refreshEntitlementAfterCheckout(
-      entry.trackingPage,
-      entry.hookId,
-      entry.entryId,
-      entry.prevPlanPromise,
-      undefined,
-      entry.context,
-    );
-  }
-  syncCheckoutReturnListeners();
-}
-
-function handleDetachedPlansOpened(event: Event): void {
-  const detail = (event as CustomEvent<UpgradePlansOpenedDetail>).detail;
-  if (!detail || detail.claimed) return;
-  pruneExpiredCheckoutContexts();
-  // Live mounted hooks claim synchronously (or in a first-turn microtask) first; defer one tick
-  // further so a hidden/unmounted marked entry only claims when no live hook handled the event.
-  const scopedKey = detail.studioId ? checkoutReturnKey(detail.hookId, detail.studioId) : undefined;
-  const fallbackKey = scopedKey && recentMarkedCheckoutContexts.has(scopedKey)
-    ? scopedKey
-    : checkoutReturnKey(detail.hookId);
-  const fallback = recentMarkedCheckoutContexts.get(fallbackKey);
-  if (!fallback) return;
-  void Promise.resolve().then(() => queueMicrotask(() => {
-    if (detail.claimed) return;
-    detail.claimed = true;
-    recentMarkedCheckoutContexts.delete(fallbackKey);
-    armCheckoutReturn(fallback.trackingPage, fallback.hookId, detail.entryId, fallback.context, false);
-  }));
-}
-
-function syncCheckoutReturnListeners(): void {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  pruneExpiredCheckoutContexts();
-  const needed = pendingCheckoutReturns.size > 0 || recentMarkedCheckoutContexts.size > 0;
-  if (needed && !checkoutListenersAttached) {
-    window.addEventListener('focus', flushPendingCheckoutReturns);
-    document.addEventListener('visibilitychange', flushPendingCheckoutReturns);
-    window.addEventListener(UPGRADE_PLANS_OPENED_EVENT, handleDetachedPlansOpened);
-    checkoutListenersAttached = true;
-  } else if (!needed && checkoutListenersAttached) {
-    window.removeEventListener('focus', flushPendingCheckoutReturns);
-    document.removeEventListener('visibilitychange', flushPendingCheckoutReturns);
-    window.removeEventListener(UPGRADE_PLANS_OPENED_EVENT, handleDetachedPlansOpened);
-    checkoutListenersAttached = false;
-  }
-}
-
-function armCheckoutReturn(
-  trackingPage: TrackingPageName,
-  hookId: EntitlementHookId,
-  entryId: string,
-  context: AttributionContext,
-  rememberForSignIn: boolean,
-): void {
-  const key = checkoutReturnKey(hookId, context.studioId);
-  pendingCheckoutReturns.set(key, {
-    trackingPage,
-    hookId,
-    entryId,
-    prevPlanPromise: captureCurrentPlan(),
-    context,
-  });
-  if (rememberForSignIn) {
-    recentMarkedCheckoutContexts.set(key, {
-      trackingPage,
-      hookId,
-      context,
-      expiresAt: Date.now() + CHECKOUT_CONTEXT_TTL_MS,
-    });
-  }
-  syncCheckoutReturnListeners();
-}
-
-/** Shared checkout-return listener for PricingEntry, BlackFridayTopBanner, and Studio gates. */
+/**
+ * Arms one checkout return for a single touchpoint entry.
+ *
+ * State stays local to the hook call, so unmounting an entry (or hiding it inside a React
+ * `<Activity mode="hidden">` boundary along with its effects) cannot leave a stale refresh behind for
+ * another entry or a later test. A parent that stays mounted across route switches owns the listener
+ * for a child that lives inside `<Activity>`; the child then defers to it with `{ enabled: false }`
+ * instead of attaching a second listener for the same hook.
+ */
 export function useCheckoutReturnRefresh(
   trackingPage: TrackingPageName,
   hookId: EntitlementHookId,
   context?: AttributionContext,
+  options?: { enabled?: boolean },
 ) {
+  const enabled = options?.enabled ?? true;
+  const pendingRef = useRef<{ entryId: string; prevPlanPromise: Promise<string | undefined> } | undefined>(undefined);
   const studioId = context?.studioId;
   const modality = context?.modality;
   const entryFrom = context?.entryFrom;
 
   useEffect(() => {
+    if (!enabled) return;
     const refreshContext: AttributionContext = {
       ...(studioId ? { studioId } : {}),
       ...(modality ? { modality } : {}),
       ...(entryFrom ? { entryFrom } : {}),
+    };
+    const onReturn = () => {
+      const pending = pendingRef.current;
+      if (!pending || document.visibilityState !== 'visible') return;
+      pendingRef.current = undefined;
+      void refreshEntitlementAfterCheckout(trackingPage, hookId, pending.entryId, pending.prevPlanPromise, undefined, refreshContext);
     };
     // A guest's upgrade click opens the plans dialog only after sign-in; returning from the sign-in page spent the
     // pending refresh, so the dialog opening arms it again. One entry claims the event when several share a hook.
@@ -268,26 +171,25 @@ export function useCheckoutReturnRefresh(
       const claim = () => {
         if (detail.claimed) return;
         detail.claimed = true;
-        recentMarkedCheckoutContexts.delete(checkoutReturnKey(hookId, studioId));
-        armCheckoutReturn(trackingPage, hookId, detail.entryId, refreshContext, false);
+        pendingRef.current = { entryId: detail.entryId, prevPlanPromise: captureCurrentPlan() };
       };
       // Entries sharing a hook (the header banner and the game feed banner) differ by studio. The entry of the
       // clicked studio takes it at once; an entry with no studio of its own only when none of them did.
       if (studioId && detail.studioId) { if (studioId === detail.studioId) claim(); }
       else queueMicrotask(claim);
     };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
     window.addEventListener(UPGRADE_PLANS_OPENED_EVENT, onPlansOpened);
     return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener(UPGRADE_PLANS_OPENED_EVENT, onPlansOpened);
     };
-  }, [trackingPage, hookId, studioId, modality, entryFrom]);
+  }, [enabled, trackingPage, hookId, studioId, modality, entryFrom]);
 
   return useCallback((entryId: string) => {
-    const refreshContext: AttributionContext = {
-      ...(studioId ? { studioId } : {}),
-      ...(modality ? { modality } : {}),
-      ...(entryFrom ? { entryFrom } : {}),
-    };
-    armCheckoutReturn(trackingPage, hookId, entryId, refreshContext, true);
-  }, [trackingPage, hookId, studioId, modality, entryFrom]);
+    if (!enabled) return;
+    pendingRef.current = { entryId, prevPlanPromise: captureCurrentPlan() };
+  }, [enabled]);
 }
