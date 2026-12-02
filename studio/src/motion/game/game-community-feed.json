@@ -440,6 +440,43 @@
     "topicId": null
   },
   {
+    "id": "gi-game-bakers-self-publishing-case",
+    "type": "howto",
+    "title": {
+      "en": "Cairn studio The Game Bakers: a 50% revenue-share deal can leave a hit just enough to fund one more game",
+      "zh-CN": "Cairn 开发商 The Game Bakers：五五分成的发行合同，成了也只够做下一款"
+    },
+    "summary": {
+      "en": "At Paris Game Biz, co-founder Audrey Leprince argued self-publishing is the only sustainable route for all but the smallest indies: you keep the player community (3.8M played Furi, 2M Haven) and the revenue, while a deal giving up 50% can lock a studio into depending on publishers.",
+      "zh-CN": "联合创始人 Audrey Leprince 在 Paris Game Biz 上说，除最小的团队外，自发行才可持续：玩家社区（Furi 380 万、Haven 200 万玩家）和收入都留在自己手里；让出五成收入的合同，即使卖得不错也容易陷入对发行商的依赖。"
+    },
+    "sourceUrl": "https://www.gamesindustry.biz/you-are-still-taking-100-of-the-risk-why-cairn-dev-the-game-bakers-backs-self-publishing-for-all-but-the-smallest-developers",
+    "sourceName": "GamesIndustry.biz · Lewis Packwood",
+    "sourceSite": "media",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-24",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://assetsio.gnwcdn.com/Audrey-Leprince-Game-Bakers-presentation-at-Paris-Games-Biz.jpg?width=2048&height=2048&fit=bounds&quality=85&format=jpg&auto=webp",
+      "https://assetsio.gnwcdn.com/01_Cairn_Demo_ClimbingGameplay.webp?width=2048&height=2048&fit=bounds&quality=85&format=jpg&auto=webp",
+      "https://assetsio.gnwcdn.com/ss_149d23880c846f5730b56d578e99efa366b9be69.1920x1080.jpg?width=2048&height=2048&fit=bounds&quality=85&format=jpg&auto=webp"
+    ],
+    "topicId": null
+  },
+  {
     "id": "reddit-devvit-hg-point-case-study",
     "type": "platform",
     "title": {
@@ -503,6 +540,42 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
+    "topicId": null
+  },
+  {
+    "id": "gi-tinybuild-three-month-announce-to-launch",
+    "type": "howto",
+    "title": {
+      "en": "Tinybuild cut the reveal-to-launch gap to under three months to dodge AI clones",
+      "zh-CN": "Tinybuild 把公布到发售的间隔压到不足三个月，以躲开 AI 克隆"
+    },
+    "summary": {
+      "en": "Tinybuild head Alex Nichiporchik tells GamesIndustry.biz that Probably Stolen was announced on August 3 and released on October 28, 2026, and he says it has sold over a million units. Publishers on a London panel said the old \"announce early, bank wishlists\" advice is changing because of AI copycats.",
+      "zh-CN": "Tinybuild 负责人 Alex Nichiporchik 对 GamesIndustry.biz 说：Probably Stolen 8 月 3 日公布、10 月 28 日发售，并称销量已过百万份（公司自述）。伦敦一场发行商座谈也提到，「早公布、慢慢攒愿望单」的老做法正因 AI 抄袭而改变。"
+    },
+    "sourceUrl": "https://www.gamesindustry.biz/one-way-to-stave-off-ai-clones-minimise-the-gap-between-announcement-and-launch",
+    "sourceName": "GamesIndustry.biz · Lewis Packwood",
+    "sourceSite": "media",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "uk",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-23",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://assetsio.gnwcdn.com/Probably-Stolen.jpg?width=2048&height=2048&fit=bounds&quality=85&format=jpg&auto=webp",
+      "https://assetsio.gnwcdn.com/probably-stolen-screenshot-inventory.jpg?width=2048&height=2048&fit=bounds&quality=85&format=jpg&auto=webp"
+    ],
     "topicId": null
   },
   {
@@ -1196,6 +1269,72 @@
     "topicId": "roblox-creator-updates"
   },
   {
+    "id": "gi-steam-review-backlog-12-business-days",
+    "type": "platform",
+    "title": {
+      "en": "Steam build review now takes up to 12 business days, and indie launches are slipping",
+      "zh-CN": "Steam 版本审核拖到最长 12 个工作日，独立游戏被迫推迟发售"
+    },
+    "summary": {
+      "en": "GamesIndustry.biz, relaying Eurogamer interviews and a Valve statement: Valve says build review normally takes three to five business days but is now running up to 12, mostly because of re-reviews. Rami Ismail says his build has sat in the queue since October 20.",
+      "zh-CN": "GamesIndustry.biz 转述 Eurogamer 的采访和 Valve 的说明：Valve 称版本审核通常 3-5 个工作日，目前最长要 12 个工作日，主要因为重复送审。开发者 Rami Ismail 说他的版本自 10 月 20 日起一直在排队。来源为二手转述。"
+    },
+    "sourceUrl": "https://www.gamesindustry.biz/steams-submission-and-approval-backlog-is-forcing-indie-devs-to-delay-game-launches",
+    "sourceName": "GamesIndustry.biz",
+    "sourceSite": "media",
+    "sourceType": "reported",
+    "lang": "en",
+    "region": "uk",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-13",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "steam-rules"
+  },
+  {
+    "id": "gi-protect-ip-against-ai-clones-us-law",
+    "type": "howto",
+    "title": {
+      "en": "A US-law checklist for shielding an unreleased game from AI clones: NDAs, watermarks, private playtests",
+      "zh-CN": "防 AI 克隆的美国法清单：保密协议、水印、封闭测试"
+    },
+    "summary": {
+      "en": "A legal guest piece on GamesIndustry.biz walks through steps under US law, starting with confidentiality: assess how clonable the game is, require NDAs that ban recording and feeding material into any LLM, watermark builds, and use password-protected, revocable access for playtests.",
+      "zh-CN": "GamesIndustry.biz 的一篇法律专栏按美国法列出步骤，第一条是保密：先评估玩法被克隆的难易，分享素材和试玩前签保密协议并禁止录屏、禁止把内容输入任何大模型，给版本加水印，测试用带密码、可撤销的访问方式。"
+    },
+    "sourceUrl": "https://www.gamesindustry.biz/how-to-protect-your-ip-against-the-army-of-ai-clones",
+    "sourceName": "GamesIndustry.biz",
+    "sourceSite": "media",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-13",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "roblox-experiments-rewarded-ad-metrics",
     "type": "howto",
     "title": {
@@ -1307,6 +1446,44 @@
     "topicId": "wechat-minigame-money"
   },
   {
+    "id": "gdr-playgama-ai-game-index-claude-code-49-percent",
+    "type": "trend",
+    "title": {
+      "en": "Playgama AI Game Index: Claude Code built 49% of 8,719 AI-made web games; Codex games get 1.4x the likes",
+      "zh-CN": "Playgama AI 游戏指数：8,719 款 AI 网页游戏里 49% 用 Claude Code 做，Codex 做的点赞率高 1.4 倍"
+    },
+    "summary": {
+      "en": "GameDev Reports summarises Playgama's index as of November 12, 2026: 8,719 AI-made web games and 2.17M launches. Claude Code made 49%, Codex 18%. Median play time is near-identical (4 min vs 4 min 8 s) but Codex games get 57 likes per 1,000 plays vs 42. Agent labels are self-declared by developers.",
+      "zh-CN": "GameDev Reports 整理 Playgama 截至 2026 年 11 月 12 日的指数：8,719 款 AI 做的网页游戏、217 万次启动。Claude Code 占 49%，Codex 占 18%；中位游玩时长几乎相同，但 Codex 作品每千次游玩 57 赞，高于 42。所用工具由开发者自报。"
+    },
+    "sourceUrl": "https://gamedevreports.substack.com/p/playgama-which-ai-agents-and-models",
+    "sourceName": "GameDev Reports (data: Playgama)",
+    "sourceSite": "blog",
+    "sourceType": "reported",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-11-12",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": 9,
+      "views": null,
+      "comments": 0,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://substackcdn.com/image/fetch/$s_!n1p1!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F048b4895-7b95-4a13-aed5-075b812670a6_2400x1066.png",
+      "https://substackcdn.com/image/fetch/$s_!FGvd!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F6a388152-29c6-4237-94a3-958e118025c9_2306x1114.png",
+      "https://substackcdn.com/image/fetch/$s_!p160!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fdbdc872b-e0b5-4d66-9391-882bf42850b1_2280x1386.png",
+      "https://substackcdn.com/image/fetch/$s_!_X1X!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Ffe807202-b7d5-4e00-b73e-9f00183b1fd0_2284x1114.png"
+    ],
+    "topicId": "ai-built-overnight"
+  },
+  {
     "id": "htmag-clone-proof-game",
     "type": "howto",
     "title": {
@@ -1416,6 +1593,43 @@
       "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/3/d/0/8/3d08e273c3a43201cd80f3d64e0bafde7acafb84_2_690x386.jpeg"
     ],
     "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "gdco-crack-solo-dev-9-months-250k-sold",
+    "type": "earnings",
+    "title": {
+      "en": "Solo-made $8 co-op game Crack sold an estimated 250k+ copies after 9 months of development",
+      "zh-CN": "一个人做 9 个月的 8 美元合作小游戏 Crack，估算已卖出 25 万份以上"
+    },
+    "summary": {
+      "en": "GameDiscoverCo estimates Crack, an $8 co-op incremental game hand-coded by one developer in 9 months, at over 250k sold and $1.5M+ gross, peaking at 8,500 concurrent players. Its argument: polished, finite $7-12 games to play with friends are where small teams can win. Figures are GDCo estimates.",
+      "zh-CN": "GameDiscoverCo 估算：一名开发者 9 个月手写的 8 美元合作放置游戏 Crack 销量超 25 万份、流水超 150 万美元，峰值在线 8,500。文章认为 7-12 美元、可与朋友玩完的短流程游戏是小团队的机会。数字为机构估算。"
+    },
+    "sourceUrl": "https://newsletter.gamediscover.co/p/is-crack-the-future-of-small-footprint",
+    "sourceName": "GameDiscoverCo · Simon Carless",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "co-op incremental",
+    "publishedAt": "2026-11-10",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": 19,
+      "views": null,
+      "comments": 0,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://substackcdn.com/image/fetch/$s_!64u_!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F46b5397a-6bf6-4871-898e-f1b5789baa73_800x450.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!z0R1!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F2fc2e110-f9a1-4c78-b891-4ec5cc4a4f0c_800x450.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!TxvO!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fe6c7f25d-ad45-4feb-9377-e0b83b7939fc_1255x854.jpeg"
+    ],
+    "topicId": null
   },
   {
     "id": "roblox-news-ceo-interview-payouts-wallet",
@@ -1549,6 +1763,78 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
+    "topicId": null
+  },
+  {
+    "id": "mobilegamer-fart-together-15-clones-google-play",
+    "type": "trend",
+    "title": {
+      "en": "An unreleased Steam co-op game already has 15 lookalike listings on Google Play",
+      "zh-CN": "一款还没发售的 Steam 合作游戏，在 Google Play 上已有 15 个仿冒上架"
+    },
+    "summary": {
+      "en": "GamesMrkt CEO Emrah Islek posted a grid of 15 Google Play lookalikes of Fart Together, whose Steam demo launched on October 8 and ranked in the top 20 most-played at Next Fest. One clone is titled \"Fart Together: Official\". Mobilegamer.biz reports it from his LinkedIn post.",
+      "zh-CN": "GamesMrkt 的 CEO Emrah İşlek 在 LinkedIn 贴出 15 个 Google Play 仿冒页面，其中一个直接叫「Fart Together: Official」。原作只在 10 月 8 日上线了 Steam 试玩，位列新品节试玩人数前 20。本条为媒体据其帖子报道。"
+    },
+    "sourceUrl": "https://mobilegamer.biz/googles-play-store-is-already-hosting-multiple-clones-of-unreleased-steam-game-fart-together/",
+    "sourceName": "Mobilegamer.biz · Vikki Blake",
+    "sourceSite": "media",
+    "sourceType": "reported",
+    "lang": "en",
+    "region": "tr",
+    "gamePlatform": "mobile",
+    "genre": "co-op party",
+    "publishedAt": "2026-11-09",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://i0.wp.com/mobilegamer.biz/wp-content/uploads/2026/11/Screenshot-2026-11-09-at-11.20.48.png?fit=1024%2C265&ssl=1"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "dof-cube-land-5m-iap-30-days-four-month-build",
+    "type": "earnings",
+    "title": {
+      "en": "Hybrid-casual puzzle Cube Land earns about $5.2M a month in IAP, four months after idea-to-validated-game",
+      "zh-CN": "混合休闲解谜 Cube Land 月内购约 520 万美元；从点子到验证只用了约 4 个月"
+    },
+    "summary": {
+      "en": "Deconstructor of Fun breaks down Cube Land by Gaziantep studio Rotatelab: about 20 earlier launches, idea in November 2025, retention test passed in March 2026, global launch July 2. Sensor Tower estimates cited: 1.3M downloads and $5.2M IAP in the last 30 days, plus about $980k ad revenue in October.",
+      "zh-CN": "Deconstructor of Fun 拆解土耳其工作室 Rotatelab 的 Cube Land：此前发过约 20 款游戏，2025 年 11 月有点子，次年 3 月留存测试通过，7 月 2 日全球上线。文中引 Sensor Tower 估算：近 30 天下载 130 万、内购 520 万美元。"
+    },
+    "sourceUrl": "https://www.deconstructoroffun.com/blog/cube-land-how-rotatelab-built-a-hit-from-gaziantep",
+    "sourceName": "Deconstructor of Fun · Aylin Yazıcı",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "tr",
+    "gamePlatform": "mobile",
+    "genre": "hybrid-casual puzzle",
+    "publishedAt": "2026-11-09",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/8ce3e3cf-da33-40a0-83a5-2c6b91a4cb35/05-cube-land-downloads-revenue.png",
+      "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/66bc3003-91b0-4b83-bebb-d03470c192a0/04-cube-land-ad-monetization.png",
+      "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/8add0288-8a92-4019-96ce-075bc202a87a/1785281830832.jpeg"
+    ],
     "topicId": null
   },
   {
@@ -1979,6 +2265,41 @@
     "topicId": null
   },
   {
+    "id": "mobilegamer-baby-in-yellow-48h-jam-400m-downloads",
+    "type": "earnings",
+    "title": {
+      "en": "The Baby in Yellow began as a 48-hour jam game; it now has about 400M downloads and earns roughly £2M a year",
+      "zh-CN": "48 小时 game jam 做出的 The Baby in Yellow：约 4 亿下载，年收入约 200 万英镑"
+    },
+    "summary": {
+      "en": "Team Terrible co-founder Greg Lee tells Mobilegamer.biz the GMTK-jam horror comedy has about 320M Android, 80M iOS and 100k Steam downloads, nearly all found through content creators. The 11-person studio makes around £2M a year (its own figure) from a free game with $4.99 cosmetics.",
+      "zh-CN": "Team Terrible 联合创始人 Greg Lee 对 Mobilegamer.biz 说：这款 GMTK jam 作品安卓约 3.2 亿、iOS 约 8,000 万、Steam 约 10 万下载，玩家几乎都来自视频创作者。11 人工作室年收入约 200 万英镑（自述），游戏免费，只卖 4.99 美元外观。"
+    },
+    "sourceUrl": "https://mobilegamer.biz/the-baby-in-yellow-how-a-48-hour-game-jam-hit-400m-downloads/",
+    "sourceName": "Mobilegamer.biz · Vikki Blake",
+    "sourceSite": "media",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "uk",
+    "gamePlatform": "mobile",
+    "genre": "horror",
+    "publishedAt": "2026-11-03",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://i0.wp.com/mobilegamer.biz/wp-content/uploads/2026/10/the-baby-in-yellow-142313481.jpg?fit=1024%2C479&ssl=1"
+    ],
+    "topicId": null
+  },
+  {
     "id": "pikin-days-nigerian-childhood-game",
     "type": "trend",
     "title": {
@@ -2295,6 +2616,43 @@
     "topicId": null
   },
   {
+    "id": "htmag-ai-cloners-who-is-actually-at-risk",
+    "type": "howto",
+    "title": {
+      "en": "Chris Zukowski on AI cloners: only viral, generic-looking gimmick games are at risk, so keep shipping demos",
+      "zh-CN": "Chris Zukowski 谈 AI 克隆：只有已爆红、画风通用的噱头型游戏有风险，试玩照发"
+    },
+    "summary": {
+      "en": "After the Needle in a Haystack clone row, Zukowski says a game gets cloned against you only if it has a non-bespoke art style, a fantasy that already went extremely viral, and an already-explored genre. His advice: market early, release a demo, never shadow-drop; keep a Steam page ready if your hook is a quick gimmick.",
+      "zh-CN": "「草堆找针」被抄之后，Zukowski 给出判断：只有同时满足画风不独特、点子已大规模传播、品类已被做过，才会被克隆反超。建议照常早做宣传、照常发试玩，不要闷声突然上线；噱头型玩法则提前备好商店页。"
+    },
+    "sourceUrl": "https://howtomarketagame.com/2026/10/28/ai-cloners-are-here-are-indie-devs-cooked/",
+    "sourceName": "How To Market A Game · Chris Zukowski",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-10-28",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://howtomarketagame.com/wp-content/uploads/2026/10/image-13.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/10/image-12.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/10/image-11.png"
+    ],
+    "topicId": null
+  },
+  {
     "id": "taptap-maker-ai-bot-playtest-qa",
     "type": "howto",
     "title": {
@@ -2330,6 +2688,44 @@
     "topicId": "ai-built-overnight"
   },
   {
+    "id": "gdco-oct-2026-next-fest-7300-demos-coop-wins",
+    "type": "trend",
+    "title": {
+      "en": "October 2026 Steam Next Fest: about 7,300 demos, and a co-op prank game topped the chart with 600k players",
+      "zh-CN": "2026 年 10 月 Steam 新品节：约 7,300 个试玩，合作整蛊游戏以 60 万玩家登顶"
+    },
+    "summary": {
+      "en": "GameDiscoverCo tracked about 7,300 demos. Asymmetric co-op game Worst Class Ever led unique players with 600k; several top titles (Probably Stolen, Find The Needle) were already trending weeks earlier. Its read: no single genre trend, and Next Fest now mostly boosts demos that already had momentum.",
+      "zh-CN": "GameDiscoverCo 跟踪约 7,300 个试玩：非对称合作游戏 Worst Class Ever 以 60 万独立玩家排第一；多款头部作品在活动前几周就已走热。结论是没有单一品类风口，新品节更像给已有热度的试玩再加一把火。"
+    },
+    "sourceUrl": "https://newsletter.gamediscover.co/p/who-won-october-2026s-steam-next",
+    "sourceName": "GameDiscoverCo · Simon Carless",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-10-27",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": 22,
+      "views": null,
+      "comments": 0,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://substackcdn.com/image/fetch/$s_!AOs0!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F92934e95-b84d-4140-b131-e94fe487a0b3_1900x1069.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!oLGu!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F709207d9-d204-4250-b295-e4d22bfc2f38_1500x1139.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!yjTa!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fb1f39cec-3c6e-4337-ab95-1c18a9cc8799_1900x1069.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!ykn2!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F2f1c333f-5ee1-46d0-a2c7-4b72bfa88919_1517x820.jpeg"
+    ],
+    "topicId": null
+  },
+  {
     "id": "wechat-channels-cps-incentive-nov-2026",
     "type": "platform",
     "title": {
@@ -2361,6 +2757,44 @@
     "addedAt": "2026-12-02",
     "images": [],
     "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "dof-discord-pitch-to-game-studios-48m-daily-discovery",
+    "type": "platform",
+    "title": {
+      "en": "Discord says 48M users a day find games via profiles; what studios should ask for before signing up",
+      "zh-CN": "Discord 称每天 4,800 万用户通过资料页发现游戏：工作室签约前该问什么"
+    },
+    "summary": {
+      "en": "Deconstructor of Fun reviews Discord's pitch to game studios after interviewing its Chief Business Officer: 90M daily and 200M monthly users and 9,000+ official game communities, all Discord's own counts. Install conversion is undisclosed; the advice is to claim your game profile and ask for the data.",
+      "zh-CN": "Deconstructor of Fun 采访 Discord 首席商务官后梳理其对游戏工作室的方案：日活 9,000 万、月活 2 亿、9,000 多个官方游戏社区，均为 Discord 自述。作者提醒资料页到安装的转化率没有公开，建议先认领游戏资料页，并向 Discord 要自己的转化数据。"
+    },
+    "sourceUrl": "https://www.deconstructoroffun.com/blog/plenshawmy4k54vpkqlqx5v8414kka",
+    "sourceName": "Deconstructor of Fun · Jen Donahoe",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "discord",
+    "genre": null,
+    "publishedAt": "2026-10-26",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/d88cf9a1-e74d-4b71-a27a-fe95ce1ea740/discord-four-ways.png",
+      "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/9561f991-744d-4525-a5c9-cce13278cafb/body-social-sdk.jpg",
+      "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/fbc8f9fe-8f51-439e-a6d9-6115d4d199cc/body-quests.jpg",
+      "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/59458394-1e74-419b-a7b4-f2bfbdaed134/body-commerce.jpg"
+    ],
+    "topicId": null
   },
   {
     "id": "wechat-minigame-incentive-policy",
@@ -2643,6 +3077,77 @@
     "topicId": "china-licence-filing"
   },
   {
+    "id": "htmag-oct-2026-next-fest-7240-games-up-65-percent",
+    "type": "trend",
+    "title": {
+      "en": "Steam Next Fest hit 7,240 games in October 2026, up 65% from June",
+      "zh-CN": "2026 年 10 月 Steam 新品节参展 7,240 款，比 6 月多 65%"
+    },
+    "summary": {
+      "en": "Zukowski counts 7,240 participants in October 2026 Next Fest, a 65.2% jump over June (4,382) and about 8x June 2023 (887). He blames AI slop only partly: historically just a third of Steam releases joined a Next Fest, and more developers are finally using the free wishlist event.",
+      "zh-CN": "Zukowski 统计 10 月新品节有 7,240 款参展，比 6 月的 4,382 款多 65.2%，约为 2023 年 6 月（887 款）的 8 倍。他认为不全是 AI 粗制游戏：过去只有约三分之一的 Steam 新作参加新品节，现在更多开发者开始用这个免费渠道。"
+    },
+    "sourceUrl": "https://howtomarketagame.com/2026/10/21/how-sloppy-is-the-october-2026-steam-next-fest/",
+    "sourceName": "How To Market A Game · Chris Zukowski",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-10-21",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://howtomarketagame.com/wp-content/uploads/2026/10/image-8.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/10/image-10.png"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "gdco-ai-decompilation-demos-cancelled-570k-wishlists",
+    "type": "trend",
+    "title": {
+      "en": "Two Steam games with 570k and 250k wishlists pulled public demos over AI-cloning fears",
+      "zh-CN": "两款愿望单 57 万和 25 万的 Steam 游戏因担心被 AI 克隆，撤掉了公开试玩"
+    },
+    "summary": {
+      "en": "Drunken Goddess Reflux (est. 570k wishlists) cancelled its public demo and ReVamp (est. 250k) moved to a closed test, both citing AI-assisted cloning. Simon Carless argues the real risk is narrow: meme-worthy, low-effort ideas with an easily copied descriptive name, like the needle-in-a-haystack games.",
+      "zh-CN": "Drunken Goddess Reflux（估算 57 万愿望单）取消公开试玩，ReVamp（约 25 万）改为封闭测试，理由都是怕被 AI 克隆。Simon Carless 认为真正危险的只是「梗强、制作门槛低、名字好抄」的点子，比如「草堆找针」。"
+    },
+    "sourceUrl": "https://newsletter.gamediscover.co/p/should-your-game-discovery-plans",
+    "sourceName": "GameDiscoverCo · Simon Carless",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-10-20",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": 26,
+      "views": null,
+      "comments": 1,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://substackcdn.com/image/fetch/$s_!5jpM!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F5be269b4-ce85-4574-a6c3-bac03003e95b_627x533.jpeg"
+    ],
+    "topicId": null
+  },
+  {
     "id": "steam-achievement-sets-archive-editor",
     "type": "platform",
     "title": {
@@ -2676,6 +3181,79 @@
       "https://clan.akamai.steamstatic.com/images/4145017/5df563f2fd6d40f3234c81d1c089236fdafa12a8.png"
     ],
     "topicId": "steam-rules"
+  },
+  {
+    "id": "gdco-august-2026-steam-hits-still-played-october",
+    "type": "trend",
+    "title": {
+      "en": "Which August 2026 Steam hits still hold players in mid-October: an $11 hoarding sim sits at 7k concurrent",
+      "zh-CN": "8 月的 Steam 新品到 10 月中还有谁留得住人：11 美元囤货生存游戏仍有 7 千人在线"
+    },
+    "summary": {
+      "en": "GameDiscoverCo revisited August 2026 releases weeks later. Survival Log ($11, published by Lilith Games) grew to 13k concurrent after launch and still peaks around 7k, with an estimated 300k units; repair sim ReStory ($20) is estimated above 600k units. Sorting, arranging and shop sims retain best.",
+      "zh-CN": "GameDiscoverCo 回看 8 月新品：Lilith 发行的 11 美元囤货生存游戏 Survival Log 发售后涨到 1.3 万在线，现峰值仍约 7 千，估算 30 万份；20 美元的维修模拟 ReStory 估算超 60 万份。整理、经营类留存最好。"
+    },
+    "sourceUrl": "https://newsletter.gamediscover.co/p/steam-games-with-ccu-staying-power",
+    "sourceName": "GameDiscoverCo · Simon Carless",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-10-13",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": 24,
+      "views": null,
+      "comments": 1,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://substackcdn.com/image/fetch/$s_!Dh94!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F72d8b5f1-5c04-4452-8e38-1ff7bccf4ab4_800x603.jpeg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "htmag-wishlist-inflation-160-games-half-conversion",
+    "type": "howto",
+    "title": {
+      "en": "Steam wishlists now convert about half as well as in 2020-22, a 160-game survey finds",
+      "zh-CN": "160 款游戏的调查：Steam 愿望单首月转化约为 2020-22 年的一半"
+    },
+    "summary": {
+      "en": "Using sales data volunteered by 160 developers (34 games from 2020-22, 126 from 2023-25), Zukowski finds a 2023-25 release sold roughly half as many first-month units per wishlist as one from 2020-22. He ties it to easier wishlisting and festival wishlists, and still argues you need them.",
+      "zh-CN": "Zukowski 用 160 位开发者自愿提交的数据（2020-22 年 34 款、2023-25 年 126 款）对比：近三年新作首月每个愿望单带来的销量约为前一阶段的一半。他归因于加愿望单更容易、节庆带来的愿望单转化差，但仍认为愿望单必须攒。"
+    },
+    "sourceUrl": "https://howtomarketagame.com/2026/10/13/wishlist-inflation-is-real-but-they-are-still-important/",
+    "sourceName": "How To Market A Game · Chris Zukowski",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-10-13",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://howtomarketagame.com/wp-content/uploads/2026/10/image-3-1024x576.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/10/image-2.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/10/image-4-1024x855.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/10/image-1-1024x681.png"
+    ],
+    "topicId": null
   },
   {
     "id": "roblox-news-build-eval-framework",
@@ -2950,6 +3528,41 @@
     "topicId": null
   },
   {
+    "id": "gdco-jan-2026-steam-only-16-of-1230-grossed-1m",
+    "type": "earnings",
+    "title": {
+      "en": "Only 16 of 1,230 paid Steam games released in January 2026 have grossed over $1M",
+      "zh-CN": "2026 年 1 月上架的 1,230 款 Steam 付费游戏里，只有 16 款流水过 100 万美元"
+    },
+    "summary": {
+      "en": "GameDiscoverCo estimates 1.3% of January 2026 paid Steam releases passed $1M gross; that is what a self-funded $500k game needs to be profitable. Even at a $100k budget only 80 of 1,230 (6.5%) would break even. Simon Carless spells out what that means for small teams.",
+      "zh-CN": "GameDiscoverCo 估算：1 月新品中仅 1.3% 流水过 100 万美元，自费 50 万美元的游戏要到这个量级才回本；预算降到 10 万美元，也只有 80 款（6.5%）能打平。数字为该机构估算。"
+    },
+    "sourceUrl": "https://newsletter.gamediscover.co/p/is-the-game-biz-sustainable-for-the",
+    "sourceName": "GameDiscoverCo · Simon Carless",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-09-15",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": 28,
+      "views": null,
+      "comments": 2,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://substackcdn.com/image/fetch/$s_!OLlJ!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F8b3deb57-ebea-4ad1-b1b9-40e824d2900f_1200x845.jpeg"
+    ],
+    "topicId": null
+  },
+  {
     "id": "js13kgames-2026-record-317-entries",
     "type": "trend",
     "title": {
@@ -2982,6 +3595,82 @@
     "images": [
       "https://cdn-images-1.medium.com/max/1024/1*zsLpTiEVlh81GMVU0LhYcw.png",
       "https://cdn-images-1.medium.com/max/1024/0*CYW8exSsttJCl7MT.png"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "gdco-steam-demo-ccu-3x-full-game-median",
+    "type": "howto",
+    "title": {
+      "en": "Steam demo CCU study: the full game peaks at a median 3x the demo, across 2,569 games",
+      "zh-CN": "Steam 试玩在线人数研究：2,569 款游戏里，正式版峰值中位数是试玩版的 3 倍"
+    },
+    "summary": {
+      "en": "GameDiscoverCo looked at 2,569 Steam games launched Jan 2024-Aug 2026 whose demo passed 50 concurrent players. Median full-game peak was 3.01x the demo peak; the top 20-30% hit 6.24x, the bottom 20-30% 1.29x. A 200-CCU demo maps to roughly 12,000 week-one sales at median.",
+      "zh-CN": "GameDiscoverCo 统计 2024 年 1 月到 2026 年 8 月上线、试玩在线过 50 人的 2,569 款游戏：正式版峰值在线中位数为试玩的 3.01 倍，头部两三成 6.24 倍，尾部 1.29 倍。试玩 200 人在线，中位情形约对应首周 1.2 万份。"
+    },
+    "sourceUrl": "https://newsletter.gamediscover.co/p/does-your-steam-demo-ccu-predict",
+    "sourceName": "GameDiscoverCo · Simon Carless",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-09-08",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": 18,
+      "views": null,
+      "comments": 0,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://substackcdn.com/image/fetch/$s_!CBE1!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F8b5d008a-ee1c-4046-b82e-b3586c915716_1900x1069.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!iba5!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fb4f648a1-1602-400a-aa9f-91e82557b5f1_1512x840.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!HBIR!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F5b3c1b75-5541-45cc-8e59-f291e045e5d8_1514x844.jpeg",
+      "https://substackcdn.com/image/fetch/$s_!RHuj!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F244857c7-6e2c-45d3-a3cf-b90b59388f89_1513x843.jpeg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "htmag-horror-games-october-third-worst-month",
+    "type": "howto",
+    "title": {
+      "en": "7,019 Steam horror games analysed: October is the third-worst launch month for those earning $100k+",
+      "zh-CN": "分析 7,019 款 Steam 恐怖游戏：对收入过 10 万美元的作品，10 月是第三差的发售月"
+    },
+    "summary": {
+      "en": "Zukowski pulled every Steam game with a top-5 horror tag released since January 2023 (7,019 titles, GameDiscoverCo estimates). Releases cluster in October, yet among games that earned at least $100k, October ranks third-worst by median revenue; June had the fewest releases and the best median.",
+      "zh-CN": "Zukowski 取 2023 年 1 月以来前五标签含恐怖的全部 Steam 游戏（7,019 款，收入用 GameDiscoverCo 估算）。发售扎堆在 10 月，但在累计收入过 10 万美元的作品中，10 月的收入中位数排倒数第三；6 月发售最少、中位数最高。"
+    },
+    "sourceUrl": "https://howtomarketagame.com/2026/09/08/horror-games-dont-need-to-launch-in-october/",
+    "sourceName": "How To Market A Game · Chris Zukowski",
+    "sourceSite": "blog",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": "horror",
+    "publishedAt": "2026-09-08",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://howtomarketagame.com/wp-content/uploads/2026/09/image-2-1024x731.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/09/image-3.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/09/image-6.png",
+      "https://howtomarketagame.com/wp-content/uploads/2026/09/image-5.png"
     ],
     "topicId": null
   },
