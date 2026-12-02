@@ -100,6 +100,7 @@ it('seeds the composer from an item without sending its text to tracking', () =>
   expect(created[0].item.id).toBe('policy');
   expect(created[0].prompt).toContain('WeChat Mini Games');
   expect(created[0].prompt).toContain('Title policy');
+  expect(created[0].prompt).toContain('https://example.com/policy');
   const packet = packets().find(row => row.properties.element === 'try_prompt')!;
   expect(packet.properties).toMatchObject({ area: 'game_community', news_item_id: 'policy', news_type: 'platform', news_source_type: 'official', position: 2 });
   expect(JSON.stringify(packet.properties)).not.toContain('Title policy');

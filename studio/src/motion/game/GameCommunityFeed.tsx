@@ -235,7 +235,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
     const prompt = item.type === 'platform' || item.type === 'howto'
       ? t('Make an original mini game that is ready to publish on {platform}. Context I just read: {title}', { platform, title })
       : t('Make an original mini game inspired by this: {title}. Use your own art, names and levels.', { title });
-    onCreate?.({ item, prompt });
+    onCreate?.({ item, prompt: `${prompt}\n${t('Original post: {url}', { url: item.sourceUrl })}` });
   };
 
 
@@ -561,7 +561,7 @@ function SourceAvatar({ item }: { item: CommunityFeedItem }) {
       </span>
     );
   }
-  return <span className="om-game-community-avatar" data-shape="round" aria-hidden="true">{[...item.sourceName.trim()][0]?.toUpperCase() ?? '?'}</span>;
+  return <CommunityAvatar platform={item.gamePlatform} label={item.sourceName} round />;
 }
 
 /** The Like count: the original post's likes plus this reader's own. Hidden while both are zero. */
@@ -576,21 +576,22 @@ export function LikeCount({ item, liked, locale, t }: { item: CommunityFeedItem;
   );
 }
 
-function CommunityAvatar({ platform, label, size }: { platform: CommunityFeedGamePlatform; label: string; size?: 'lg' }) {
+function CommunityAvatar({ platform, size, round }: { platform: CommunityFeedGamePlatform; label: string; size?: 'lg'; round?: boolean }) {
+  const shape = round ? 'round' : undefined;
   const artwork = platformArtwork[platform];
   const [failed, setFailed] = useState(false);
-  if (artwork) return <span className="om-game-community-avatar" data-size={size} data-artwork><PlatformIcon platform={artwork} /></span>;
+  if (artwork) return <span className="om-game-community-avatar" data-size={size} data-shape={shape} data-artwork><PlatformIcon platform={artwork} /></span>;
   const siteIcon = platformSiteIcons[platform];
   if (siteIcon && !failed) {
     return (
-      <span className="om-game-community-avatar" data-size={size} data-site-icon aria-hidden="true">
+      <span className="om-game-community-avatar" data-size={size} data-shape={shape} data-site-icon aria-hidden="true">
         <img src={siteIcon} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
       </span>
     );
   }
   const glyph = platformGlyphs[platform];
   if (glyph) return <span className="om-game-community-avatar" data-size={size} aria-hidden="true"><RemixIcon name={glyph} size={16} /></span>;
-  return <span className="om-game-community-avatar" data-size={size} aria-hidden="true">{[...label.trim()][0]?.toUpperCase() ?? '?'}</span>;
+  return <span className="om-game-community-avatar" data-size={size} data-shape={shape} aria-hidden="true"><RemixIcon name={platformGlyphs[platform] ?? 'gamepad-line'} size={14} /></span>;
 }
 
 function platformName(platform: CommunityFeedGamePlatform, t: Translate): string {

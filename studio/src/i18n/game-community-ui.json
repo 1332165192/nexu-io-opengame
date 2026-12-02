@@ -67,7 +67,8 @@
     "Money maker (game community)": "能赚钱",
     "From the original · {name}": "摘自原文 · {name}",
     "{label} · includes {count} from the original post": "{label} · 含原帖的 {count} 个",
-    "Includes {count} likes from the original post": "含原帖的 {count} 个赞"
+    "Includes {count} likes from the original post": "含原帖的 {count} 个赞",
+    "Original post: {url}": "原帖：{url}"
   },
   "ja": {
     "Community (game community)": "コミュニティ",
@@ -137,7 +138,8 @@
     "Money maker (game community)": "稼げる",
     "From the original · {name}": "元の投稿より · {name}",
     "{label} · includes {count} from the original post": "{label} · 元の投稿の {count} 件を含む",
-    "Includes {count} likes from the original post": "元の投稿のいいね {count} 件を含む"
+    "Includes {count} likes from the original post": "元の投稿のいいね {count} 件を含む",
+    "Original post: {url}": "元の投稿：{url}"
   },
   "ko": {
     "Community (game community)": "커뮤니티",
@@ -207,7 +209,8 @@
     "Money maker (game community)": "돈 되네요",
     "From the original · {name}": "원문에서 발췌 · {name}",
     "{label} · includes {count} from the original post": "{label} · 원문 {count}개 포함",
-    "Includes {count} likes from the original post": "원문 좋아요 {count}개 포함"
+    "Includes {count} likes from the original post": "원문 좋아요 {count}개 포함",
+    "Original post: {url}": "원문: {url}"
   },
   "de": {
     "Community (game community)": "Community",
@@ -277,7 +280,8 @@
     "Money maker (game community)": "Bringt Geld",
     "From the original · {name}": "Aus dem Original · {name}",
     "{label} · includes {count} from the original post": "{label} · enthält {count} vom Originalbeitrag",
-    "Includes {count} likes from the original post": "Enthält {count} Likes vom Originalbeitrag"
+    "Includes {count} likes from the original post": "Enthält {count} Likes vom Originalbeitrag",
+    "Original post: {url}": "Originalbeitrag: {url}"
   },
   "fr": {
     "Community (game community)": "Communauté",
@@ -347,7 +351,8 @@
     "Money maker (game community)": "Ça rapporte",
     "From the original · {name}": "Extrait de l’original · {name}",
     "{label} · includes {count} from the original post": "{label} · dont {count} de la publication d’origine",
-    "Includes {count} likes from the original post": "Dont {count} mentions J’aime de la publication d’origine"
+    "Includes {count} likes from the original post": "Dont {count} mentions J’aime de la publication d’origine",
+    "Original post: {url}": "Publication d’origine : {url}"
   },
   "ru": {
     "Community (game community)": "Сообщество",
@@ -417,7 +422,8 @@
     "Money maker (game community)": "Приносит деньги",
     "From the original · {name}": "Из оригинала · {name}",
     "{label} · includes {count} from the original post": "{label} · включая {count} из оригинала",
-    "Includes {count} likes from the original post": "Включая {count} лайков из оригинала"
+    "Includes {count} likes from the original post": "Включая {count} лайков из оригинала",
+    "Original post: {url}": "Оригинал: {url}"
   },
   "es": {
     "Community (game community)": "Comunidad",
@@ -487,7 +493,8 @@
     "Money maker (game community)": "Da dinero",
     "From the original · {name}": "Del original · {name}",
     "{label} · includes {count} from the original post": "{label} · incluye {count} de la publicación original",
-    "Includes {count} likes from the original post": "Incluye {count} me gusta de la publicación original"
+    "Includes {count} likes from the original post": "Incluye {count} me gusta de la publicación original",
+    "Original post: {url}": "Publicación original: {url}"
   },
   "pt-BR": {
     "Community (game community)": "Comunidade",
@@ -557,7 +564,8 @@
     "Money maker (game community)": "Dá dinheiro",
     "From the original · {name}": "Do original · {name}",
     "{label} · includes {count} from the original post": "{label} · inclui {count} da publicação original",
-    "Includes {count} likes from the original post": "Inclui {count} curtidas da publicação original"
+    "Includes {count} likes from the original post": "Inclui {count} curtidas da publicação original",
+    "Original post: {url}": "Publicação original: {url}"
   },
   "it": {
     "Community (game community)": "Community",
@@ -627,7 +635,8 @@
     "Money maker (game community)": "Fa guadagnare",
     "From the original · {name}": "Dall’originale · {name}",
     "{label} · includes {count} from the original post": "{label} · include {count} dal post originale",
-    "Includes {count} likes from the original post": "Include {count} Mi piace dal post originale"
+    "Includes {count} likes from the original post": "Include {count} Mi piace dal post originale",
+    "Original post: {url}": "Post originale: {url}"
   },
   "tr": {
     "Community (game community)": "Topluluk",
@@ -697,6 +706,7 @@
     "Money maker (game community)": "Para kazandırır",
     "From the original · {name}": "Özgün gönderiden · {name}",
     "{label} · includes {count} from the original post": "{label} · özgün gönderiden {count} dahil",
-    "Includes {count} likes from the original post": "Özgün gönderiden {count} beğeni dahil"
+    "Includes {count} likes from the original post": "Özgün gönderiden {count} beğeni dahil",
+    "Original post: {url}": "Özgün gönderi: {url}"
   }
 }
