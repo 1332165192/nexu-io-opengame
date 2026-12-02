@@ -3041,17 +3041,41 @@ server.listen(port, '127.0.0.1', () => {
         if (fallback) reports[i].captureRootFallback = true;
         const relative=recording?'trailer/recording-preview.png':cover?'assets/cover.png':`assets/playtests/${room}-${i+1}-${randomUUID()}.png`;
         const screenshotPath=await safeFile(dir,relative,true);await mkdir(path.dirname(screenshotPath),{recursive:true});
+        const stagedCoverPath = cover && !recording
+          ? path.join(path.dirname(screenshotPath), `.cover-capture-${randomUUID()}.png`)
+          : null;
+        const capturePath = stagedCoverPath ?? screenshotPath;
+        let promotedCover = false;
+        let finalBytes: Buffer;
+        let finalAnalysis: ReturnType<typeof analyzePngFrame>;
         try {
-          const originalStyle=await target.evaluate(element=>element.getAttribute('style'));
-          await target.evaluate((element,dims)=>{const style=(element as HTMLElement).style;Object.assign(style,{position:'fixed',left:'0',top:'0',width:`${dims.width}px`,height:`${dims.height}px`,maxWidth:'none',maxHeight:'none',margin:'0',border:'0',padding:'0',transform:'none',boxSizing:'border-box'});},{width:viewport.width,height:viewport.height});
-          await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-          await target.screenshot({path:screenshotPath as `${string}.png`,type:'png'});
-          await target.evaluate((element,style)=>{if(style===null)element.removeAttribute('style');else element.setAttribute('style',style);},originalStyle);
+          try {
+            const originalStyle=await target.evaluate(element=>element.getAttribute('style'));
+            await target.evaluate((element,dims)=>{const style=(element as HTMLElement).style;Object.assign(style,{position:'fixed',left:'0',top:'0',width:`${dims.width}px`,height:`${dims.height}px`,maxWidth:'none',maxHeight:'none',margin:'0',border:'0',padding:'0',transform:'none',boxSizing:'border-box'});},{width:viewport.width,height:viewport.height});
+            await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+            await target.screenshot({path:capturePath as `${string}.png`,type:'png'});
+            await target.evaluate((element,style)=>{if(style===null)element.removeAttribute('style');else element.setAttribute('style',style);},originalStyle);
+          } finally {
+            await target.dispose();
+          }
+          finalBytes = await readFile(capturePath);
+          finalAnalysis = analyzePngFrame(finalBytes);
+          if (cover && !recording) {
+            if (finalAnalysis?.isBlank) {
+              const errSuffix = reports[i].consoleErrors.length ? ` Console/page errors: ${reports[i].consoleErrors.slice(0, 3).join('; ').slice(0, 400)}.` : '';
+              throw new GameError(`Cover capture failed: captured cover is blank/monochrome (${(finalAnalysis.dominantRatio * 100).toFixed(2)}% uniform ${finalAnalysis.dominantColor} at ${viewport.width}x${viewport.height}).${errSuffix}`, 422, 'GAME_BLANK_SCREEN', false);
+            }
+            assertGameCoverSize(gameCoverDimensions(finalBytes, '.png'), game.orientation ?? 'landscape');
+            if (stagedCoverPath) {
+              await rename(stagedCoverPath, screenshotPath);
+              promotedCover = true;
+            }
+          }
         } finally {
-          await target.dispose();
+          if (stagedCoverPath && !promotedCover) {
+            await rm(stagedCoverPath, { force: true }).catch(() => {});
+          }
         }
-        const finalBytes = await readFile(screenshotPath);
-        const finalAnalysis = analyzePngFrame(finalBytes);
         const stateChanged = hasHookStateChanged(before[i], authoritative);
         let frameDiff = initialFrames[i] && postInputFrames[i] ? comparePngFrames(initialFrames[i]!, postInputFrames[i]!) : null;
         if (frameDiff && !frameDiff.hasVisualChange && initialFrames[i] && clientScreenshots[i].length > 0) {
@@ -3097,10 +3121,6 @@ server.listen(port, '127.0.0.1', () => {
           if (!explicitInputsRun && !visualCheck?.hasVisualChange && !stateChanged) {
             warnings.push('Screen is non-blank and remained visually static while no scripted inputs were run (expected for idle turn-based or menu-waiting games; supply scripted inputs to verify interactive response).');
           }
-        } else if (cover && !recording && finalAnalysis?.isBlank) {
-          await rm(screenshotPath, { force: true }).catch(() => {});
-          const errSuffix = reports[i].consoleErrors.length ? ` Console/page errors: ${reports[i].consoleErrors.slice(0, 3).join('; ').slice(0, 400)}.` : '';
-          throw new GameError(`Cover capture failed: captured cover is blank/monochrome (${(finalAnalysis.dominantRatio * 100).toFixed(2)}% uniform ${finalAnalysis.dominantColor} at ${viewport.width}x${viewport.height}).${errSuffix}`, 422, 'GAME_BLANK_SCREEN', false);
         }
         let assertions:ReturnType<typeof gamePlaytestAssertions>=[];
         if(!cover){

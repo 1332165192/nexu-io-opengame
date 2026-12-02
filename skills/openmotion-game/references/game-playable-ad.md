@@ -337,7 +337,7 @@ Run every item on the built playable-ad project (section 2). Record the inputs, 
 | 1 | Reference wins | `openmotion_game_simulate` `players:1`, `scripts:"reference"` | Terminal, winner present, `summarize` shows the last level cleared, level-1 clear tick and per-level `maxDanger` inside the bands of section 5 |
 | 2 | Idle loses | `openmotion_game_simulate` `players:1`, `scripts:"idle"` | Terminal loss, no winners, before `config.maxSeconds`; a budget timeout is not a pass |
 | 3 | Console 0 errors | `openmotion_game_playtest` `clients:1` with a click script | No page or console errors, no failed requests |
-| 4 | Interactive within 1 s | Playtest script: wait 600 ms, mouse click on the hand target (1280×720 coordinates), wait 400 ms; read `getState()` | Tick advanced and the first input registered (`phase: 'playing'`, a score or move change) within 1 s of load |
+| 4 | Interactive within 1 s | Playtest script: wait 600 ms, mouse click on the hand target (720×1280 portrait coordinates), wait 400 ms; read `getState()` | Tick advanced and the first input registered (`phase: 'playing'`, a score or move change) within 1 s of load |
 | 5 | Tutorial visible | `openmotion_game_capture_cover` with `delayMs:700` and no actions; inspect the image | Hand and instruction on the first-move target, no title card |
 | 6 | Win end card reachable | Playtest with the pilot's inputs as a key/mouse script (≤ 100 actions, ≤ 60 s of waits). If the full path does not fit, set `config.startLevel` to the last level for one run, test, then restore it and record both runs | End card visible with title, CTA and Play again |
 | 7 | Fail end card reachable | Playtest with no input after the first tap until the loss | Fail card with encouraging title, tip, CTA and Play again |
@@ -352,7 +352,7 @@ Run every item on the built playable-ad project (section 2). Record the inputs, 
 | 16 | Audio & looping BGM | Verify in source + playtest state (`getState().audio` or mute/replay transitions) | Silent before first touch; looping BGM (generated or WebAudio) starts on first input; `#mute` silences both SFX and BGM; Replay does not stack duplicate BGM loops |
 
 - Puzzles without a moving player: pass `movementThreshold: 0` to playtest, because its default net-displacement assertion assumes a moving avatar, and expose `players[selfId].x/z` as the cursor or last-touched cell.
-- `openmotion_game_capture_cover` crops a 16:9 frame: a portrait ad appears letterboxed. Capture mid-level (an action script that makes the first move) so the cover shows play, not the hand.
+- `openmotion_game_capture_cover` captures a native 720×1280 (9:16) frame for portrait ads. Capture mid-level (an action script that makes the first move) so the cover shows play, not the hand.
 - Then run `openmotion_game_validate`, set status `ready`, update metadata (`title`, `description`, `controls`, `zh-CN`), and publish locally only with authorization, as in the [game flow](game-flow.md).
 
 ## 11. Final message additions

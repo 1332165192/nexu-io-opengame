@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -1207,4 +1207,76 @@ test('gamePlaytestAssertions calibrates static idle turn-based puzzles vs frozen
   for (const code of ['GAME_BLANK_SCREEN', 'GAME_ASSET_LOAD_FAILED', 'GAME_NO_VISUAL_RESPONSE'] as const) {
     assert.equal(trackingError(new GameError('failed', 422, code, false)), code);
   }
+});
+
+test('captureCover preserves an existing valid assets/cover.png and metadata when a re-capture fails blank or size checks', async t => {
+  if (!await browserExecutable().catch(() => undefined)) { t.skip('Local Chrome is unavailable'); return; }
+  await withWorkspace(async (service, workspace) => {
+    try {
+      const created = (await service.create({ prompt: 'Cover preservation regression game', multiplayer: false })).game;
+      const validHtml = `<!doctype html><html><body style="margin:0"><canvas id="game" width="800" height="600" style="width:800px;height:600px"></canvas><script>
+        const g = document.getElementById('game').getContext('2d');
+        g.fillStyle = '#0f172a'; g.fillRect(0, 0, 800, 600);
+        g.fillStyle = '#38bdf8'; g.fillRect(140, 120, 520, 360);
+        g.fillStyle = '#facc15'; g.fillRect(280, 220, 240, 160);
+      </script></body></html>`;
+      await service.write(created.id, [{ path: 'index.html', content: validHtml }]);
+
+      const initial = await service.captureCover(created.id, { delayMs: 100 });
+      assert.equal(initial.cover, 'assets/cover.png');
+      const gameDir = path.join(workspace, 'games', created.id);
+      const coverFile = path.join(gameDir, 'assets', 'cover.png');
+      const metaFile = path.join(gameDir, 'game.json');
+      const expectedCoverUrl = `/api/games/${created.id}/play/assets/cover.png`;
+      const originalBytes = await readFile(coverFile);
+      assert.deepEqual(gameCoverDimensions(originalBytes, '.png'), { width: 1280, height: 720 });
+      assert.equal((await service.get(created.id)).cover, expectedCoverUrl);
+      assert.equal(JSON.parse(await readFile(metaFile, 'utf8')).cover, 'assets/cover.png');
+
+      // 1. Blank re-capture throws GAME_BLANK_SCREEN while leaving the original valid cover and game.json untouched.
+      await service.write(created.id, [{
+        path: 'index.html',
+        content: `<!doctype html><html><body style="margin:0"><canvas id="game" width="800" height="600" style="width:800px;height:600px"></canvas><script>
+          const g = document.getElementById('game').getContext('2d');
+          g.fillStyle = '#000000'; g.fillRect(0, 0, 800, 600);
+        </script></body></html>`,
+      }]);
+      await assert.rejects(
+        service.captureCover(created.id, { delayMs: 100 }),
+        (error: any) => {
+          assert.ok(error instanceof GameError);
+          assert.equal(error.code, 'GAME_BLANK_SCREEN');
+          assert.equal(error.status, 422);
+          return true;
+        },
+      );
+      assert.equal(Buffer.compare(await readFile(coverFile), originalBytes), 0);
+      assert.equal((await service.get(created.id)).cover, expectedCoverUrl);
+      assert.equal(JSON.parse(await readFile(metaFile, 'utf8')).cover, 'assets/cover.png');
+      const assetsAfterBlank = await readdir(path.dirname(coverFile));
+      assert.deepEqual(assetsAfterBlank.filter(name => name.startsWith('.cover-capture-')), []);
+
+      // 2. Non-blank re-capture with an invalid cover size/aspect override also rejects without overwriting assets/cover.png.
+      await service.write(created.id, [{ path: 'index.html', content: validHtml }]);
+      await assert.rejects(
+        service.captureCover(created.id, { delayMs: 100, viewport: { width: 400, height: 400 } }),
+        (error: any) => {
+          assert.ok(error instanceof GameError);
+          assert.match(error.message, /960x540/);
+          return true;
+        },
+      );
+      assert.equal(Buffer.compare(await readFile(coverFile), originalBytes), 0);
+      assert.equal((await service.get(created.id)).cover, expectedCoverUrl);
+      assert.equal(JSON.parse(await readFile(metaFile, 'utf8')).cover, 'assets/cover.png');
+      const assetsAfterSize = await readdir(path.dirname(coverFile));
+      assert.deepEqual(assetsAfterSize.filter(name => name.startsWith('.cover-capture-')), []);
+    } catch (error) {
+      if (/EPERM|EACCES|Operation not permitted|Failed to launch|sandbox|MachPortRendezvous|bootstrap_check_in/i.test(String(error))) {
+        t.skip('Sandbox blocks local Chrome or loopback: ' + String(error).slice(0, 300));
+        return;
+      }
+      throw error;
+    }
+  });
 });
