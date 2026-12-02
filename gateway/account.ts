@@ -1,6 +1,9 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, open, rename, rm, stat } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
+import { connect as netConnect } from 'node:net';
+import type { Duplex } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -45,6 +48,90 @@ import { withProcessLock } from '../shared/process-lock.ts';
 import { connectorAdvice, connectorRuntime, connectorVersion, ConnectorUnavailable, installConnector, manualInstallCommand, verifyConnector, type ConnectorProblem } from './account-connector.ts';
 
 const execute = promisify(execFile);
+const DEFAULT_PROFILE_READ_RETRY_DELAYS_MS = [25, 50, 100] as const;
+
+export type Ipv4ConnectProxy = {
+  url: string;
+  close: () => Promise<void>;
+};
+
+function isAllowedConnectHost(host: string, allowedHosts: readonly string[]) {
+  const normalized = host.trim().toLowerCase();
+  return allowedHosts.some(pattern => {
+    const target = pattern.trim().toLowerCase();
+    return normalized === target || normalized.endsWith('.' + target);
+  });
+}
+
+/**
+ * Ephemeral loopback-only HTTP CONNECT proxy that dials upstream over IPv4 (`family: 4`).
+ * Used as a fallback when `vela login` fails before activation on hosts with broken IPv6/DNS paths.
+ * Keeping TLS end-to-end ensures `vela` persists the canonical `https://amr-api.open-design.ai` endpoint.
+ */
+export async function startIpv4ConnectProxy(options: {
+  allowedHosts?: readonly string[];
+  allowedPorts?: readonly number[];
+} = {}): Promise<Ipv4ConnectProxy> {
+  const allowedHosts = options.allowedHosts ?? ['open-design.ai'];
+  const allowedPorts = options.allowedPorts ?? [443];
+  const sockets = new Set<Duplex>();
+  const server = createHttpServer((_req, res) => {
+    res.writeHead(405, { 'content-type': 'text/plain' });
+    res.end('Method Not Allowed');
+  });
+  server.on('connect', (req, clientSocket, head) => {
+    sockets.add(clientSocket);
+    clientSocket.once('close', () => sockets.delete(clientSocket));
+    const target = req.url ?? '';
+    const colon = target.lastIndexOf(':');
+    const host = colon > 0 ? target.slice(0, colon) : '';
+    const port = colon > 0 ? Number(target.slice(colon + 1)) : NaN;
+    if (!host || !Number.isInteger(port) || !allowedPorts.includes(port) || !isAllowedConnectHost(host, allowedHosts)) {
+      clientSocket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+      clientSocket.destroy();
+      return;
+    }
+    const upstream = netConnect({ host, port, family: 4 });
+    sockets.add(upstream);
+    upstream.once('close', () => sockets.delete(upstream));
+    upstream.once('connect', () => {
+      clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      if (head.length > 0) upstream.write(head);
+      upstream.pipe(clientSocket);
+      clientSocket.pipe(upstream);
+    });
+    const tearDown = () => {
+      if (!clientSocket.destroyed) clientSocket.destroy();
+      if (!upstream.destroyed) upstream.destroy();
+    };
+    upstream.once('error', () => {
+      if (!clientSocket.destroyed && clientSocket.writable) clientSocket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+      tearDown();
+    });
+    clientSocket.once('error', tearDown);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    server.close();
+    throw new Error('Failed to bind IPv4 connect proxy');
+  }
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    close: () => new Promise<void>(resolve => {
+      for (const socket of sockets) socket.destroy();
+      sockets.clear();
+      server.close(() => resolve());
+    }),
+  };
+}
+
 /** The launcher for the system default browser, which is also where the connector opens sign-in. */
 export function systemBrowserCommand(url: string, platform: string) {
   if (platform === 'darwin') return { command: '/usr/bin/open', args: [url] };
@@ -117,6 +204,10 @@ type AccountOptions = {
   createRetryLimit?: number;
   /** Base delay between pre-link creation retries in ms (default 1000). */
   createRetryDelayMs?: number;
+  /** Whether to fall back to a loopback IPv4 CONNECT proxy on pre-link network failures (default true). */
+  ipv4ProxyFallback?: boolean;
+  /** Retry delays (ms) when reading persisted credentials after stdin-v1 receipt (default [25, 50, 100]). */
+  profileReadRetryDelaysMs?: readonly number[];
   /** Duration threshold below which a pre-link failure counts as an instant failure (default 2000). */
   rapidFailureThresholdMs?: number;
   /** Base cooldown applied after consecutive rapid pre-link failures (default 3000, exponential cap 30000). */
@@ -614,7 +705,7 @@ export class OpenDesignAccount {
     if (this.explicitBinary()) return this.explicitBinary()!;
     // A sign-in retry must rediscover a connector replaced since startup.
     if (!install && this.runtime) return this.runtime;
-    // Source installations receive the locked connector with their dependencies; application artifacts omit it.
+    // Prefer the locked connector installed with the application's dependencies before falling back to a runtime install.
     try { return this.runtime = await verifyConnector(import.meta.url); } catch { /* Try an installed CLI. */ }
     try { const { stdout } = await execute('vela', ['--version'], { timeout: 5000, windowsHide: true }); if (stdout.trim() === connectorVersion) return this.runtime = 'vela'; } catch { /* Try the private managed installation. */ }
     const root = connectorRuntime(this.directory);
@@ -994,53 +1085,67 @@ export class OpenDesignAccount {
     this.clock!.prepared = performance.now();
     await this.revoking;
     if (generation !== this.generation) return;
-    let attempt = this.attempt!, result = await this.connect(binary, generation, attempt);
-    if (generation !== this.generation) return;
-    const finishDeclined = () => {
-      this.finish(attempt, 'cancelled', undefined, undefined, undefined, 'browser');
-      this.connecting = false; this.syncing = false; this.authorizationUrl = undefined; this.userCode = undefined;
-    };
-    if (result.cancelled) return finishDeclined();
-    // Retry transient pre-link network or gateway failures with bounded backoff. Keep the
-    // user's attempt ID and never reopen a browser or replay an interrupted authorization.
-    const maxCreateRetries = Math.max(0, this.options.createRetryLimit ?? 2);
-    for (let retry = 0; retry < maxCreateRetries; retry++) {
-      const retryableCreate = result.exitCode === 1 && !attempt.resumed && !attempt.persisted && this.clock?.link === undefined
-        && attempt.stages.every(stage => /^(attempt_started|device_auth_create_result):/.test(stage))
-        && attempt.stages.includes('device_auth_create_result:failed:network_error')
-        && (attempt.httpStatus === undefined || [408, 429, 502, 503, 504].includes(attempt.httpStatus));
-      if (!retryableCreate) break;
-      const backoffMs = Math.max(0, this.options.createRetryDelayMs ?? 1000) * (retry + 1);
-      if (backoffMs > 0) {
-        const retryAbort = new AbortController();
-        this.retryAbort = retryAbort;
-        try { await delay(backoffMs, undefined, { signal: AbortSignal.any([this.closing.signal, retryAbort.signal]) }); }
-        catch { return; }
-        finally { if (this.retryAbort === retryAbort) this.retryAbort = undefined; }
+    let attempt = this.attempt!;
+    let ipv4Proxy: Ipv4ConnectProxy | undefined;
+    try {
+      let result = await this.connect(binary, generation, attempt);
+      if (generation !== this.generation) return;
+      const finishDeclined = () => {
+        this.finish(attempt, 'cancelled', undefined, undefined, undefined, 'browser');
+        this.connecting = false; this.syncing = false; this.authorizationUrl = undefined; this.userCode = undefined;
+      };
+      if (result.cancelled) return finishDeclined();
+      // Retry transient pre-link network or gateway failures with bounded backoff. Keep the
+      // user's attempt ID and never reopen a browser or replay an interrupted authorization.
+      // When direct connection fails with a network error (no HTTP status) and no explicit
+      // HTTPS_PROXY is configured, fall back to a loopback IPv4 CONNECT tunnel on retry.
+      const maxCreateRetries = Math.max(0, this.options.createRetryLimit ?? 2);
+      const hasExplicitProxy = Boolean((process.env.HTTPS_PROXY ?? process.env.https_proxy ?? '').trim());
+      for (let retry = 0; retry < maxCreateRetries; retry++) {
+        const retryableCreate = result.exitCode === 1 && !attempt.resumed && !attempt.persisted && this.clock?.link === undefined
+          && attempt.stages.every(stage => /^(attempt_started|device_auth_create_result):/.test(stage))
+          && attempt.stages.includes('device_auth_create_result:failed:network_error')
+          && (attempt.httpStatus === undefined || [408, 429, 502, 503, 504].includes(attempt.httpStatus));
+        if (!retryableCreate) break;
+        const backoffMs = Math.max(0, this.options.createRetryDelayMs ?? 1000) * (retry + 1);
+        if (backoffMs > 0) {
+          const retryAbort = new AbortController();
+          this.retryAbort = retryAbort;
+          try { await delay(backoffMs, undefined, { signal: AbortSignal.any([this.closing.signal, retryAbort.signal]) }); }
+          catch { return; }
+          finally { if (this.retryAbort === retryAbort) this.retryAbort = undefined; }
+          if (generation !== this.generation) return;
+        }
+        if (!ipv4Proxy && attempt.httpStatus === undefined && this.options.ipv4ProxyFallback !== false && !hasExplicitProxy) {
+          ipv4Proxy = await startIpv4ConnectProxy().catch(() => undefined);
+          if (generation !== this.generation) return;
+        }
+        attempt.createRetries = retry + 1;
+        attempt.stages = [];
+        delete attempt.httpStatus;
+        delete attempt.networkReason;
+        delete attempt.interruption;
+        const proxyEnv = ipv4Proxy ? { HTTPS_PROXY: ipv4Proxy.url, https_proxy: ipv4Proxy.url } : undefined;
+        result = await this.connect(binary, generation, attempt, proxyEnv);
         if (generation !== this.generation) return;
+        if (result.cancelled) return finishDeclined();
       }
-      attempt.createRetries = retry + 1;
-      attempt.stages = [];
-      delete attempt.httpStatus;
-      delete attempt.networkReason;
-      delete attempt.interruption;
-      result = await this.connect(binary, generation, attempt);
+      const rolledBack = result.exitCode !== 0 && attempt.resumed && !(await this.profile())?.pendingLogin;
       if (generation !== this.generation) return;
-      if (result.cancelled) return finishDeclined();
+      if (rolledBack) {
+        // The service no longer accepts the interrupted attempt and the connector rolled it back: authorize again.
+        this.finish(attempt, 'replaced', failureCode(attempt, result.cancelled));
+        attempt = this.attempt = { id: randomUUID(), stages: [], persisted: false };
+        result = await this.connect(binary, generation, attempt);
+        if (generation !== this.generation) return;
+        if (result.cancelled) return finishDeclined();
+      }
+      // The connector keeps saved credentials unconfirmed only when the service could not be reached (5xx, 408, 429,
+      // network). The next sign-in confirms them, so this is reported as a connection failure, not a rejection.
+      if (result.exitCode !== 0) throw new SignInFailure((await this.profile())?.pendingLogin ? 'setup_failed' : failureCode(attempt, result.cancelled));
+    } finally {
+      await ipv4Proxy?.close().catch(() => {});
     }
-    const rolledBack = result.exitCode !== 0 && attempt.resumed && !(await this.profile())?.pendingLogin;
-    if (generation !== this.generation) return;
-    if (rolledBack) {
-      // The service no longer accepts the interrupted attempt and the connector rolled it back: authorize again.
-      this.finish(attempt, 'replaced', failureCode(attempt, result.cancelled));
-      attempt = this.attempt = { id: randomUUID(), stages: [], persisted: false };
-      result = await this.connect(binary, generation, attempt);
-      if (generation !== this.generation) return;
-      if (result.cancelled) return finishDeclined();
-    }
-    // The connector keeps saved credentials unconfirmed only when the service could not be reached (5xx, 408, 429,
-    // network). The next sign-in confirms them, so this is reported as a connection failure, not a rejection.
-    if (result.exitCode !== 0) throw new SignInFailure((await this.profile())?.pendingLogin ? 'setup_failed' : failureCode(attempt, result.cancelled));
     const profile = await this.profile();
     if (!signedInProfile(profile)) throw new SignInFailure('credentials_rejected');
     if (generation !== this.generation) return;
@@ -1055,8 +1160,29 @@ export class OpenDesignAccount {
     this.finish(attempt, 'success', undefined, profile?.user?.id);
     await this.summary(true);
   }
+  /** Reads persisted credentials with brief backoff to survive Windows rename/AV sharing races. */
+  private async readPersistedProfileWithRetry(generation: number): Promise<Profile | undefined> {
+    const delays = this.options.profileReadRetryDelaysMs ?? DEFAULT_PROFILE_READ_RETRY_DELAYS_MS;
+    let profile: Profile | undefined;
+    for (let attemptIndex = 0; attemptIndex <= delays.length; attemptIndex++) {
+      if (generation !== this.generation) return undefined;
+      try {
+        profile = await this.profile();
+        if (hasCredentials(profile)) return profile;
+      } catch {
+        // Retry transient filesystem read errors (e.g. Windows EBUSY/EPERM after atomic rename).
+      }
+      const waitMs = delays[attemptIndex];
+      if (waitMs === undefined) break;
+      if (waitMs > 0) {
+        try { await delay(waitMs, undefined, { signal: this.closing.signal }); }
+        catch { return undefined; }
+      }
+    }
+    return profile;
+  }
   /** Runs `vela login` once. Saved but unconfirmed credentials make the connector confirm them again, without an activation link. */
-  private async connect(binary: string, generation: number, attempt: AccountAttempt) {
+  private async connect(binary: string, generation: number, attempt: AccountAttempt, extraEnv?: Record<string, string>) {
     const resumed = Boolean((await this.profile())?.pendingLogin);
     // A cancel during the read above must not leave a connector running.
     if (generation !== this.generation) return { exitCode: null, cancelled: true };
@@ -1066,6 +1192,7 @@ export class OpenDesignAccount {
     const product = currentProductId();
     const env = {
       ...this.env(),
+      ...extraEnv,
       OPEN_DESIGN_AMR_AUTH_STAGE_FORMAT: 'jsonl-v1',
       OPEN_DESIGN_AMR_AUTH_ATTEMPT_ID: attempt.id,
       OPEN_DESIGN_AMR_ORIGIN: product,
@@ -1094,9 +1221,11 @@ export class OpenDesignAccount {
       else if (line === completionPrefix + 'cancelled') cancelled = true;
       else if (line === completionPrefix + 'credentials_persisted' && protocol && !attempt.persisted) {
         attempt.persisted = true;
-        void this.profile().then(async profile => {
+        void this.readPersistedProfileWithRetry(generation).then(async profile => {
           if (generation !== this.generation) return;
-          await chmod(path.join(this.home, 'config.json'), 0o600);
+          if (process.platform !== 'win32') {
+            await chmod(path.join(this.home, 'config.json'), 0o600).catch(() => {});
+          }
           attempt.receipt = hasCredentials(profile) ? 'accepted' : 'rejected';
           child.stdin?.write(`credentials_${attempt.receipt}\n`);
         }).catch(() => child.kill());
@@ -1543,7 +1672,7 @@ export class OpenDesignAccount {
           const errorObj = typeof parsedBody?.error === 'object' && parsedBody.error ? parsedBody.error : undefined;
           const invalidParam = boundedInvalidParam(firstIssue?.path) ?? boundedInvalidParam(errorObj?.param);
           const invalidReason = classifyInvalidIssueReason(invalidParam, firstIssue?.message ?? errorObj?.message);
-          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), 60_000);
+          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), 600_000);
           const resolvedMessage = response.status === 400 && normalizedCode === 'invalid_request' && invalidReason === 'model_unavailable'
             ? requestMessages.model_unavailable_request
             : response.status === 400 && normalizedCode === 'invalid_request' && invalidReason === 'model_edits_unsupported'
