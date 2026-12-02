@@ -220,7 +220,6 @@ async function collectDroppedFiles(dataTransfer: DataTransfer | null): Promise<F
   return dataTransfer.files ? Array.from(dataTransfer.files).slice(0, 30) : [];
 }
 
-
 /**
  * The request ID for a game conversation's first send. Creating the game, creating the conversation and
  * sending the first turn all carry it, so resending the same input after a lost answer finds the same game,

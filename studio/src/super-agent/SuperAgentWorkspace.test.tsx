@@ -3078,7 +3078,11 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
       multiplayer: false,
       orientation: 'portrait',
       playableAd: true,
+      requestId: expect.stringMatching(/^og-first:/),
     });
+    // One first-send ID for the game, the conversation and the turn, so a resend finds all three (OPEND-6092).
+    expect(createChatBody?.requestId).toBe(createGameBody.requestId);
+    expect(turnBody?.requestId).toBe(createGameBody.requestId);
     expect(createChatBody?.intent).toBe('game');
     expect(turnBody?.mode).toBe('game');
     expect(turnBody?.attachments?.some((att: any) => att.kind === 'game-project' && att.id === CREATED_GAME_ID)).toBe(true);
@@ -4275,7 +4279,8 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
   await flush();
 
   expect(remixEndpointCalls).toBe(1);
-  expect(remixRequestBody).toEqual({ style: 'pixel', orientation: 'portrait' });
+  expect(remixRequestBody).toEqual({ style: 'pixel', orientation: 'portrait', requestId: expect.stringMatching(/^og-first:/) });
+  expect(turnBody?.requestId).toBe(remixRequestBody.requestId);
   expect(turnBody?.text).toBe('Make a game based on Lantern Hop.');
   expect(turnBody?.hiddenInstructions).toContain('Requested remix overrides: Style: Pixel art, Layout: Portrait (9:16).');
   expect(turnBody?.hiddenInstructions).toContain('style=pixel');
