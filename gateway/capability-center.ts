@@ -1,7 +1,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { ToolInputError } from '../shared/tool-input-error.ts';
+import { ToolInputError, parseDryRunFlag } from '../shared/tool-input-error.ts';
 import type { OmTracking } from '../shared/tracking.ts';
 import type { HostContext } from '../tracking/host.ts';
 import type {
@@ -873,10 +873,13 @@ export async function capabilityRun(
   channel: 'gui' | 'mcp' = 'mcp',
   host?: HostContext,
 ) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    throw new ToolInputError('arguments must be an object', 'arguments', 'invalid_type');
+  }
+  const isDryRun = parseDryRunFlag(args.dryRun);
   const gateway = gatewayFor(store, tracking);
   const effectiveTracking = tracking ?? gateway.options.tracking;
   const entrySurface: MediaGenerationEntrySurface = channel === 'gui' ? 'studio' : 'mcp_capability_run';
-  const isDryRun = args.dryRun === true;
   let resolvedCap: CapabilityDefinition | undefined;
   let telemetryOwned = false;
   try {

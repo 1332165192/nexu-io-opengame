@@ -69,6 +69,7 @@ import { closeLocalAgentsFor, localAgentsFor } from './gateway/local-agents.ts';
 import { WorkspaceBrowser } from './browser.ts';
 import { Phase1Service } from './phase1.ts';
 import { phase1McpCapabilities } from './shared/phase1-tools.ts';
+import { ToolInputError, parseDryRunFlag } from './shared/tool-input-error.ts';
 import { recoverProjectTransactions } from './phase1-versions.ts';
 import { classifyRenderFailure } from './shared/render-failure.ts';
 import { exportSystemErrorCodes } from './tracking/tool-fields.ts';
@@ -1648,7 +1649,10 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       }
       if (url.pathname === '/api/capabilities/run' && req.method === 'POST') {
         const body = await input(req);
-        const isDryRun = body?.dryRun === true;
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          throw new ToolInputError('arguments must be an object', 'arguments', 'invalid_type');
+        }
+        const isDryRun = parseDryRunFlag(body.dryRun);
         if (!isDryRun && !context.studio?.alive()) {
           const cap = typeof body?.capabilityId === 'string' ? findCapability(body.capabilityId) : undefined;
           const resolvedModality = isMediaTelemetryModality(cap?.modality)
@@ -1913,7 +1917,15 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
             || (error as any).code === 'NATIVE_RUNTIME_NOT_READY'
             ? 409
             : 400;
-      json(res, status, { error: message, ...((error as any).code === 'NATIVE_RUNTIME_NOT_READY' ? { code: (error as any).code, applied: false, runtime: (error as any).details } : {}) });
+      json(res, status, {
+        error: message,
+        ...(error instanceof ToolInputError
+          ? { code: error.code, invalid_field: error.invalid_field, validation_rule: error.validation_rule }
+          : {}),
+        ...((error as any).code === 'NATIVE_RUNTIME_NOT_READY'
+          ? { code: (error as any).code, applied: false, runtime: (error as any).details }
+          : {}),
+      });
     }
   }
 }
