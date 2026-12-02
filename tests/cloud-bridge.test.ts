@@ -305,7 +305,7 @@ describe('cloud data directory keys', () => {
       dataDirKey(cloudDataDir('/data', { workspaceId: WORKSPACE_B, userId: USER_1 }), '/data'),
       'the same person in two workspaces gets two keys',
     );
-    assert.equal(dataDirKey('/home/me/OpenDesign', undefined), 'OpenDesign');
+    assert.equal(dataDirKey('/example/OpenDesign', undefined), 'OpenDesign');
     assert.equal(dataDirKey('/elsewhere/store', '/data'), 'store');
   });
 });
