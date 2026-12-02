@@ -17,6 +17,8 @@ import {
   isDisplayableCommunityItem,
   newCommunityItemIds,
   newestCommunityAddedAt,
+  relatedCommunityGames,
+  relatedCommunityPosts,
   type CommunityFeedItem,
 } from './gameCommunityFeedData';
 
@@ -190,5 +192,22 @@ describe('game community feed', () => {
 
   it('gives every shipped item the day it entered the feed', () => {
     for (const entry of shipped) expect(entry.addedAt, entry.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('relates posts by topic first, then by game platform', () => {
+    const items = [
+      item({ id: 'self', topicId: 'steam-rules', gamePlatform: 'steam', publishedAt: '2026-11-30' }),
+      item({ id: 'platform', topicId: null, gamePlatform: 'steam', publishedAt: '2026-11-29' }),
+      item({ id: 'topic', topicId: 'steam-rules', gamePlatform: 'web', publishedAt: '2026-11-01' }),
+      item({ id: 'other', topicId: 'ai-as-gameplay', gamePlatform: 'wechat', publishedAt: '2026-11-28' }),
+    ];
+    expect(relatedCommunityPosts(items[0], items).map(entry => entry.id)).toEqual(['topic', 'platform']);
+  });
+
+  it('suggests games of the same genre first, then ones that fit the platform', () => {
+    const game = (id: string, genre: string, orientation: 'portrait' | 'landscape', plays: number) => ({ id, genre, orientation, plays }) as never;
+    const games = [game('a', 'racing', 'landscape', 900), game('b', 'puzzle', 'landscape', 10), game('c', 'racing', 'portrait', 50)];
+    const post = item({ genre: 'puzzle', gamePlatform: 'wechat' });
+    expect(relatedCommunityGames(post, games).map(entry => entry.id)).toEqual(['b', 'c', 'a']);
   });
 });

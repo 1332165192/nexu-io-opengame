@@ -151,11 +151,11 @@ export const communityTopics: Record<string, { en: string; 'zh-CN': string }> = 
   'china-licence-filing': { en: 'Licences and filing in China', 'zh-CN': '国内版号与备案' },
 };
 
-/** One number for how much a post was discussed where it was published. Comments weigh more than likes; views barely count. */
+/** A heat index for how much a post was discussed where it was published: comments x30, likes x10, views /100. An index, not a count. */
 export function communityHeat(item: CommunityFeedItem): number {
   const e = item.engagement;
   if (!e) return 0;
-  return (e.comments ?? 0) * 3 + (e.likes ?? 0) + Math.round((e.views ?? 0) / 1000);
+  return (e.comments ?? 0) * 30 + (e.likes ?? 0) * 10 + Math.round((e.views ?? 0) / 100);
 }
 
 export type CommunityHotTopic = { id: string; heat: number; count: number; lead: CommunityFeedItem; image: string | null };

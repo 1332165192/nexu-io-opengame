@@ -88,7 +88,7 @@ test('community search filters, pages and ranks with the Community tab logic', (
   const first = all.items[0];
   assert.deepEqual(Object.keys(first).sort(), ['engagement', 'gamePlatform', 'genre', 'heat', 'id', 'lang', 'publishedAt', 'region', 'selfReported', 'sourceName', 'sourceType', 'sourceUrl', 'summary', 'tags', 'title', 'topic', 'topicId', 'type']);
   assert.equal(first.topic?.['zh-CN'], communityTopics['wechat-minigame-money']['zh-CN']);
-  assert.equal(first.heat, 35);
+  assert.equal(first.heat, 350);
 
   assert.deepEqual(searchCommunityFeed({ gamePlatform: 'wechat' }, items).items.map(post => post.id), ['a', 'c']);
   assert.deepEqual(searchCommunityFeed({ type: 'platform' }, items).items.map(post => post.id), ['b']);

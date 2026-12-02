@@ -6,6 +6,7 @@
 // TODO(backend): serve these from `GET /motion-api/games/community-feed` (same fields, newest first, with
 // `type`, `gamePlatform` and `region` query filters) so the daily collection job can add and retire items
 // without a Studio release. Until then the bundled list below is the whole data source.
+import type { GameCard } from '../../../../shared/game-contract';
 import feedData from './game-community-feed.json';
 
 import * as shared from '../../../../shared/game-community-feed';
@@ -168,4 +169,107 @@ export function formatCommunityDate(date: string, locale: string, now = new Date
   } catch {
     return date;
   }
+}
+
+/** The title a reader sees: a post written in English keeps its English title; others use the reader's language. */
+export function communityTitle(item: CommunityFeedItem, lang: 'en' | 'zh-CN'): string {
+  return item.lang === 'en' ? item.title.en : item.title[lang];
+}
+
+const LIKE_KEY = 'openmotion.game.community.liked';
+
+/**
+ * Posts this browser liked on OpenGame (separate from the counts read on the original post).
+ * TODO(backend): record likes on the account and return per-item totals (`POST/DELETE
+ * /motion-api/games/community-feed/:id/like`), so a like counts for everyone. Until then it is this browser's own mark.
+ */
+export function readLikedCommunityItems(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(LIKE_KEY) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function writeLikedCommunityItems(ids: ReadonlySet<string>): void {
+  try { globalThis.localStorage?.setItem(LIKE_KEY, JSON.stringify([...ids])); } catch { /* Private mode: likes last for this page only. */ }
+}
+
+const PENDING_TAB_KEY = 'openmotion.game.community.openTab';
+
+/** Ask the game page to open on the Community tab the next time it shows its templates (used by entries elsewhere). */
+export function requestCommunityTab(): void {
+  try { globalThis.sessionStorage?.setItem(PENDING_TAB_KEY, '1'); } catch { /* Without storage the entry opens the game page on its default tab. */ }
+}
+
+/** Whether an entry asked for the Community tab; the request is used once. */
+export function consumeCommunityTabRequest(): boolean {
+  try {
+    const pending = globalThis.sessionStorage?.getItem(PENDING_TAB_KEY) === '1';
+    if (pending) globalThis.sessionStorage?.removeItem(PENDING_TAB_KEY);
+    return pending;
+  } catch {
+    return false;
+  }
+}
+
+/** Posts to read next: the same topic first, then the same game platform, newest first within each. */
+export function relatedCommunityPosts(item: CommunityFeedItem, items: CommunityFeedItem[] = allItems, limit = 5): CommunityFeedItem[] {
+  const others = communityFeed(undefined, items).filter(other => other.id !== item.id);
+  const sameTopic = item.topicId ? others.filter(other => other.topicId === item.topicId) : [];
+  const samePlatform = others.filter(other => other.gamePlatform === item.gamePlatform && !sameTopic.includes(other));
+  return [...sameTopic, ...samePlatform].slice(0, limit);
+}
+
+// Mini-game platforms that are played in portrait; a post about them suggests portrait games first.
+const portraitPlatforms: ReadonlySet<string> = new Set(['wechat', 'douyin', 'mobile', 'telegram']);
+
+/** Playable games to offer beside a post: the same genre first, then games that fit the platform, then the most played. */
+export function relatedCommunityGames(item: CommunityFeedItem, games: GameCard[], limit = 3): GameCard[] {
+  const score = (game: GameCard) =>
+    (item.genre && game.genre === item.genre ? 4 : 0)
+    + (portraitPlatforms.has(item.gamePlatform) === (game.orientation === 'portrait') ? 1 : 0);
+  return games
+    .map((game, index) => ({ game, index, score: score(game) }))
+    .sort((a, b) => b.score - a.score || (b.game.plays ?? 0) - (a.game.plays ?? 0) || a.index - b.index)
+    .slice(0, limit)
+    .map(entry => entry.game);
+}
+
+/** Quick reactions a reader can leave on a post. Ids are what tracking and storage use; the emoji is display only. */
+export const COMMUNITY_REACTIONS = [
+  { id: 'like', emoji: '👍', label: 'Thumbs up' },
+  { id: 'fire', emoji: '🔥', label: 'Fire' },
+  { id: 'laugh', emoji: '😂', label: 'Funny' },
+  { id: 'think', emoji: '🤔', label: 'Makes me think' },
+  { id: 'party', emoji: '🎉', label: 'Congrats' },
+  { id: 'money', emoji: '💰', label: 'Money' },
+] as const;
+export type CommunityReactionId = typeof COMMUNITY_REACTIONS[number]['id'];
+
+const REACTION_KEY = 'openmotion.game.community.reactions';
+const reactionIds: ReadonlySet<string> = new Set(COMMUNITY_REACTIONS.map(reaction => reaction.id));
+
+/**
+ * This browser's reactions, by post id.
+ * TODO(backend): store reactions on the account and return per-post totals (`PUT
+ * /motion-api/games/community-feed/:id/reactions`), so they count for everyone. Until then only the reader's own show.
+ */
+export function readCommunityReactions(): Record<string, CommunityReactionId[]> {
+  try {
+    const parsed: unknown = JSON.parse(globalThis.localStorage?.getItem(REACTION_KEY) ?? '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, CommunityReactionId[]> = {};
+    for (const [id, list] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(list)) out[id] = list.filter((entry): entry is CommunityReactionId => typeof entry === 'string' && reactionIds.has(entry));
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function writeCommunityReactions(reactions: Record<string, CommunityReactionId[]>): void {
+  try { globalThis.localStorage?.setItem(REACTION_KEY, JSON.stringify(reactions)); } catch { /* Private mode: reactions last for this page only. */ }
 }

@@ -1,6 +1,7 @@
 import { Button } from 'open-design-ui/button';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PlatformIcon } from '../../../../packages/design-system/react/PlatformIcon';
+import type { GameCard } from '../../../../shared/game-contract';
 import { Select, type SelectOption } from '../../components/ui/Select';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
@@ -16,6 +17,7 @@ import {
   communityHotTopics,
   communityList,
   communityRegionLabels,
+  communityTitle,
   communityTopics,
   formatCommunityCount,
   formatCommunityDate,
@@ -24,8 +26,10 @@ import {
   newestCommunityAddedAt,
   readCommunitySeenIds,
   readFollowedCommunities,
+  readLikedCommunityItems,
   writeCommunitySeenIds,
   writeFollowedCommunities,
+  writeLikedCommunityItems,
   type CommunityFeedGamePlatform,
   type CommunityFeedItem,
   type CommunityFeedType,
@@ -34,11 +38,14 @@ import {
   reportCommunityCreateClick,
   reportCommunityFilter,
   reportCommunityFollow,
+  reportCommunityLike,
+  reportCommunityPostOpen,
   reportCommunityShowMore,
   reportCommunityShown,
   reportCommunitySourceClick,
   reportCommunityTopicClick,
 } from './gameTracking';
+import { GameCommunityDetail } from './GameCommunityDetail';
 import './gameCommunityFeed.css';
 
 const typeCopy: Record<CommunityFeedType, { label: string; icon: string }> = {
@@ -59,9 +66,22 @@ const platformArtwork: Partial<Record<CommunityFeedGamePlatform, 'wechat-minigam
   telegram: 'telegram',
 };
 
+// The platform's own site icon, loaded from its host like post pictures are; a failed load falls back to a glyph.
+const platformSiteIcons: Partial<Record<CommunityFeedGamePlatform, string>> = {
+  steam: 'https://store.steampowered.com/favicon.ico',
+  roblox: 'https://www.roblox.com/favicon.ico',
+  poki: 'https://poki.com/favicon.ico',
+  taptap: 'https://www.taptap.cn/favicon.ico',
+  youtube: 'https://www.youtube.com/favicon.ico',
+};
+const platformGlyphs: Record<CommunityFeedGamePlatform, string> = {
+  wechat: 'gamepad-line', douyin: 'gamepad-line', taptap: 'gamepad-line', telegram: 'gamepad-line', itch: 'gamepad-line', steam: 'gamepad-line',
+  web: 'global-line', roblox: 'gamepad-line', poki: 'gamepad-line', crazygames: 'gamepad-line', youtube: 'gamepad-line', discord: 'gamepad-line',
+  mobile: 'smartphone-line', multi: 'gamepad-line',
+};
+
 const PAGE_SIZE = 10;
 
-type Scope = 'all' | 'following';
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 /** What the composer is seeded with when a reader wants to make a game from an item. */
@@ -73,8 +93,12 @@ export type CommunityCreateRequest = { item: CommunityFeedItem; prompt: string }
  * a reader can follow. Each post is our own short summary linking to the original, with one action that starts a
  * new game from it.
  */
-export function GameCommunityFeed({ onCreate, items: source }: {
+export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle, onPlayGame }: {
   onCreate?: (request: CommunityCreateRequest) => void;
+  /** Playable games offered beside an opened post, with how to title and open them. */
+  games?: GameCard[];
+  getGameTitle?: (game: GameCard) => string;
+  onPlayGame?: (game: GameCard) => void;
   /** Items to show instead of the bundled list (the future API response, and tests). */
   items?: CommunityFeedItem[];
 }) {
@@ -85,19 +109,22 @@ export function GameCommunityFeed({ onCreate, items: source }: {
   // Titles, summaries and topic names are editorial content written in two languages; other locales read English.
   const lang = locale === 'zh-CN' ? 'zh-CN' : 'en';
 
-  const [scope, setScope] = useState<Scope>('all');
   const [type, setType] = useState<CommunityFeedType | 'all'>('all');
   const [community, setCommunity] = useState('all');
   const [region, setRegion] = useState('all');
   const [topicId, setTopicId] = useState('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [following, setFollowing] = useState(() => readFollowedCommunities());
+  const [liked, setLiked] = useState(() => readLikedCommunityItems());
+  const moreRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLElement>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [board, setBoard] = useState<'posts' | 'topics'>('posts');
   const [boardDays, setBoardDays] = useState<7 | 30>(30);
 
   const items = useMemo(
-    () => communityFeed({ type, gamePlatform: community, region, topicId, following: scope === 'following' ? following : null }, source),
-    [type, community, region, topicId, scope, following, source],
+    () => communityFeed({ type, gamePlatform: community, region, topicId, following: null }, source),
+    [type, community, region, topicId, source],
   );
   const typeCounts = useMemo(() => communityFeedTypeCounts(source), [source]);
   const communities = useMemo(() => communityList(source), [source]);
@@ -130,14 +157,13 @@ export function GameCommunityFeed({ onCreate, items: source }: {
   const resetPage = () => setVisibleCount(PAGE_SIZE);
   const pickCommunity = (id: string) => { setCommunity(id); resetPage(); reportCommunityFilter('platform', id); };
   const pickType = (next: CommunityFeedType | 'all') => { setType(next); resetPage(); reportCommunityFilter('type', next); };
-  const pickScope = (next: Scope) => { setScope(next); resetPage(); reportCommunityFilter('scope', next); };
   const pickTopic = (id: string, position: number) => {
     setTopicId(current => (current === id ? 'all' : id));
     resetPage();
     reportCommunityTopicClick(id, position);
   };
   const clearFilters = () => {
-    setScope('all'); setType('all'); setCommunity('all'); setRegion('all'); setTopicId('all'); resetPage();
+    setType('all'); setCommunity('all'); setRegion('all'); setTopicId('all'); resetPage();
     reportCommunityFilter('type', 'reset');
   };
   const toggleFollow = (id: string) => {
@@ -150,9 +176,40 @@ export function GameCommunityFeed({ onCreate, items: source }: {
     reportCommunityFollow(id, follow);
   };
 
+  const openPost = (item: CommunityFeedItem, position: number) => {
+    reportCommunityPostOpen(item, position);
+    setOpenId(item.id);
+    rootRef.current?.scrollIntoView?.({ block: 'start' });
+  };
+  const openItem = useMemo(() => (openId ? communityFeed(undefined, source).find(item => item.id === openId) ?? null : null), [openId, source]);
+
+  const toggleLike = (item: CommunityFeedItem, position: number) => {
+    const next = readLikedCommunityItems();
+    const like = !liked.has(item.id);
+    if (like) next.add(item.id); else next.delete(item.id);
+    setLiked(next);
+    writeLikedCommunityItems(next);
+    reportCommunityLike(item, position, like);
+  };
+
+  // The next page loads by itself a little before the reader reaches the end of the list.
+  const hasMore = items.length > visibleCount;
+  useEffect(() => {
+    const node = moreRef.current;
+    if (!node || !hasMore || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setVisibleCount(count => count + PAGE_SIZE);
+        reportCommunityShowMore();
+      }
+    }, { rootMargin: '600px 0px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, visibleCount]);
+
   const create = (item: CommunityFeedItem, position: number) => {
     reportCommunityCreateClick(item, position);
-    const title = item.title[lang];
+    const title = communityTitle(item, lang);
     const platform = platformName(item.gamePlatform, t);
     const prompt = item.type === 'platform' || item.type === 'howto'
       ? t('Make an original mini game that is ready to publish on {platform}. Context I just read: {title}', { platform, title })
@@ -160,21 +217,31 @@ export function GameCommunityFeed({ onCreate, items: source }: {
     onCreate?.({ item, prompt });
   };
 
-  const emptyFollowing = scope === 'following' && following.size === 0;
 
   return (
-    <section className="om-game-community" aria-label={t('Community')} data-game-community>
+    <section ref={rootRef} className="om-game-community" aria-label={t('Community')} data-game-community>
+      {openItem ? (
+        <GameCommunityDetail
+          key={openItem.id}
+          item={openItem}
+          items={source}
+          games={games}
+          getGameTitle={getGameTitle}
+          liked={liked.has(openItem.id)}
+          onBack={() => setOpenId(null)}
+          onOpenPost={post => openPost(post, 1)}
+          onToggleLike={() => toggleLike(openItem, 1)}
+          onCreate={onCreate ? () => create(openItem, 1) : undefined}
+          onPlayGame={onPlayGame}
+        />
+      ) : (
       <div className="om-game-community-layout">
         <div className="om-game-community-main">
           <div className="om-game-community-toolbar">
             <div className="om-game-community-chips" role="group" aria-label={t('Content type')}>
-              <Button variant="plain" type="button" className="om-game-community-chip" aria-pressed={scope === 'all' && type === 'all'}
-                onClick={() => { if (scope !== 'all') pickScope('all'); if (type !== 'all') pickType('all'); }}>
+              <Button variant="plain" type="button" className="om-game-community-chip" aria-pressed={type === 'all'}
+                onClick={() => { if (type !== 'all') pickType('all'); }}>
                 <span>{t('For you')}</span>
-              </Button>
-              <Button variant="plain" type="button" className="om-game-community-chip" aria-pressed={scope === 'following'} onClick={() => pickScope(scope === 'following' ? 'all' : 'following')}>
-                <span>{t('Following')}</span>
-                {following.size > 0 && <span className="om-game-community-chip-count">{following.size}</span>}
               </Button>
               {COMMUNITY_FEED_TYPES.filter(entry => typeCounts[entry] > 0).map(entry => (
                 <Button key={entry} variant="plain" type="button" className="om-game-community-chip" aria-pressed={type === entry} onClick={() => pickType(type === entry ? 'all' : entry)}>
@@ -213,9 +280,9 @@ export function GameCommunityFeed({ onCreate, items: source }: {
 
           {items.length === 0 ? (
             <div className="om-game-community-empty">
-              <p>{emptyFollowing ? t('Follow a community to build your own feed.') : t('Nothing matches these filters yet.')}</p>
+              <p>{t('Nothing matches these filters yet.')}</p>
               <Button variant="plain" type="button" className="om-game-community-action" onClick={clearFilters}>
-                {emptyFollowing ? t('See all posts') : t('Clear filters')}
+                {t('Clear filters')}
               </Button>
             </div>
           ) : (
@@ -223,15 +290,18 @@ export function GameCommunityFeed({ onCreate, items: source }: {
               {shown.map((item, index) => (
                 <li key={item.id} className="om-game-community-card" data-community-item={item.id} data-type={item.type}>
                   <h3 className="om-game-community-title">
-                    {/* The title link stretches over the whole card, so a click anywhere on it opens the original. */}
+                    {/* The title link stretches over the whole card, so a click anywhere on it opens the post. */}
                     <a
                       className="om-game-community-open"
                       href={item.sourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => reportCommunitySourceClick(item, index + 1)}
+                      onClick={event => {
+                        // A plain click opens the post here; a modified click keeps the browser's own behaviour.
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                        event.preventDefault();
+                        openPost(item, index + 1);
+                      }}
                     >
-                      {item.title[lang]}
+                      {communityTitle(item, lang)}
                     </a>
                     {newIds.has(item.id) && <span className="om-game-community-tag" data-tone="new">{t('New')}</span>}
                   </h3>
@@ -241,10 +311,12 @@ export function GameCommunityFeed({ onCreate, items: source }: {
                       className="om-game-community-gallery"
                       data-count={Math.min(item.images.length, 3)}
                       href={item.sourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={t('Open the original post')}
-                      onClick={() => reportCommunitySourceClick(item, index + 1)}
+                      aria-label={t('Open the post')}
+                      onClick={event => {
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                        event.preventDefault();
+                        openPost(item, index + 1);
+                      }}
                     >
                       {item.images.slice(0, 3).map((src, imageIndex) => (
                         <span key={src} className="om-game-community-shot">
@@ -268,11 +340,12 @@ export function GameCommunityFeed({ onCreate, items: source }: {
                     </span>
                     <span className="om-game-community-tag">{platformName(item.gamePlatform, t)}</span>
                     <span className="om-game-community-tag">{regionLabel(item.region, t)}</span>
-                    {item.selfReported && <span className="om-game-community-tag" data-tone="caution">{t('Self-reported')}</span>}
+                    {item.selfReported && <span className="om-game-community-tag">{t('Self-reported')}</span>}
                     <span className="om-game-community-origin">
                       {item.sourceName} · <time dateTime={item.publishedAt}>{formatCommunityDate(item.publishedAt, locale)}</time>
                     </span>
                     <span className="om-game-community-counts" title={item.engagement ? t('Read on the original on {date}', { date: item.engagement.readAt }) : undefined}>
+                      {item.engagement && (item.engagement.views || item.engagement.comments || item.engagement.likes) ? <span>{t('On the original')}</span> : null}
                       {typeof item.engagement?.views === 'number' && item.engagement.views > 0 && (
                         <span><RemixIcon name="eye-line" size={13} />{formatCommunityCount(item.engagement.views, locale)}</span>
                       )}
@@ -295,6 +368,16 @@ export function GameCommunityFeed({ onCreate, items: source }: {
                       <RemixIcon name="external-link-line" size={12} />
                       <span>{t('{kind} · {name}', { kind: t(sourceTypeLabels[item.sourceType]), name: item.sourceName })}</span>
                     </a>
+                    <Button
+                      variant="plain"
+                      type="button"
+                      className="om-game-community-action om-game-community-like"
+                      aria-pressed={liked.has(item.id)}
+                      onClick={() => toggleLike(item, index + 1)}
+                    >
+                      <RemixIcon name="thumb-up-line" weight={liked.has(item.id) ? 'fill' : undefined} size={13} />
+                      <span>{liked.has(item.id) ? t('Liked') : t('Like')}</span>
+                    </Button>
                     {onCreate && (
                       <Button variant="plain" type="button" className="om-game-community-action" data-tone="accent" onClick={() => create(item, index + 1)}>
                         <RemixIcon name="sparkling-line" size={13} />
@@ -307,18 +390,14 @@ export function GameCommunityFeed({ onCreate, items: source }: {
             </ol>
           )}
 
-          {items.length > shown.length && (
-            <div className="om-game-community-more">
-              <Button variant="plain" type="button" className="om-game-community-action" onClick={() => { setVisibleCount(count => count + PAGE_SIZE); reportCommunityShowMore(); }}>
-                {t('Show more ({count})', { count: items.length - shown.length })}
-              </Button>
+          {hasMore && (
+            <div ref={moreRef} className="om-game-community-more" data-community-more>
+              {typeof IntersectionObserver === 'undefined' && (
+                <Button variant="plain" type="button" className="om-game-community-action" onClick={() => { setVisibleCount(count => count + PAGE_SIZE); reportCommunityShowMore(); }}>
+                  {t('Show more ({count})', { count: items.length - shown.length })}
+                </Button>
+              )}
             </div>
-          )}
-
-          {items.length > 0 && (
-            <p className="om-game-community-note">
-              {t('Summaries are written by OpenGame and link to the original post. Pictures load from the original source. Amounts marked self-reported are the author’s own claim, not verified income and not a promise of earnings.')}
-            </p>
           )}
         </div>
 
@@ -358,7 +437,7 @@ export function GameCommunityFeed({ onCreate, items: source }: {
                       >
                         <span className="om-game-community-topic-rank">{index + 1}</span>
                         <span className="om-game-community-topic-body">
-                          <strong>{item.title[lang]}</strong>
+                          <strong>{communityTitle(item, lang)}</strong>
                           <span className="om-game-community-topic-meta">
                             {item.sourceName} · {formatCommunityDate(item.publishedAt, locale)}
                           </span>
@@ -384,7 +463,7 @@ export function GameCommunityFeed({ onCreate, items: source }: {
                       <span className="om-game-community-topic-rank">{index + 1}</span>
                       <span className="om-game-community-topic-body">
                         <strong># {communityTopics[topic.id][lang]}</strong>
-                        <span className="om-game-community-topic-lead">{topic.lead.title[lang]}</span>
+                        <span className="om-game-community-topic-lead">{communityTitle(topic.lead, lang)}</span>
                         <span className="om-game-community-topic-meta">
                           {newIds.has(topic.lead.id) && <em>{t('New')}</em>}
                           {t('{count} posts', { count: topic.count })} · {platformName(topic.lead.gamePlatform, t)}
@@ -432,13 +511,25 @@ export function GameCommunityFeed({ onCreate, items: source }: {
           </section>
         </aside>
       </div>
+      )}
     </section>
   );
 }
 
 function CommunityAvatar({ platform, label, size }: { platform: CommunityFeedGamePlatform; label: string; size?: 'lg' }) {
   const artwork = platformArtwork[platform];
+  const [failed, setFailed] = useState(false);
   if (artwork) return <span className="om-game-community-avatar" data-size={size} data-artwork><PlatformIcon platform={artwork} /></span>;
+  const siteIcon = platformSiteIcons[platform];
+  if (siteIcon && !failed) {
+    return (
+      <span className="om-game-community-avatar" data-size={size} data-site-icon aria-hidden="true">
+        <img src={siteIcon} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+      </span>
+    );
+  }
+  const glyph = platformGlyphs[platform];
+  if (glyph) return <span className="om-game-community-avatar" data-size={size} aria-hidden="true"><RemixIcon name={glyph} size={16} /></span>;
   return <span className="om-game-community-avatar" data-size={size} aria-hidden="true">{[...label.trim()][0]?.toUpperCase() ?? '?'}</span>;
 }
 

@@ -22,7 +22,7 @@ const actions = {type:'array',maxItems:100,items:action};
 const day = { type:'string', pattern:'^\\d{4}-\\d{2}-\\d{2}$' };
 /** Filters shared by openmotion_game_community and opendesign_catalog(kind="community"). */
 export const communityFeedFilterProperties = {
-  view: { enum:[...COMMUNITY_FEED_VIEWS], description:'posts (default): filtered posts, newest first. hot_posts / hot_topics: the Community tab boards, ranked by engagement on the original (comments x3 + likes + views/1000) over the last `days` days. tags: the tag table, topics and filter values with post counts.' },
+  view: { enum:[...COMMUNITY_FEED_VIEWS], description:'posts (default): filtered posts, newest first. hot_posts / hot_topics: the Community tab boards, ranked by a heat index of engagement on the original (comments x30 + likes x10 + views/100) over the last `days` days. tags: the tag table, topics and filter values with post counts.' },
   type: { enum:[...COMMUNITY_FEED_TYPES], description:'earnings: who earned what; platform: platform programs and rules; howto: publishing and review how-tos; trend: what is trending.' },
   gamePlatform: { enum:Object.keys(communityGamePlatformLabels), description:'The game platform a post is about.' },
   region: { type:'string', pattern:'^[a-z]{2,6}$', description:'global, or a lower-case region code such as cn or us.' },
