@@ -186,7 +186,8 @@ describe('game community feed', () => {
         expect(points.length, entry.id).toBeLessThanOrEqual(6);
         for (const point of points) expect(point.length, entry.id).toBeLessThanOrEqual(language === 'en' ? 240 : 120);
       }
-      if (entry.excerpt) expect(entry.excerpt.text.length, entry.id).toBeLessThanOrEqual(400);
+      // One short verbatim sentence at most: the key points carry the substance, the quote only shows the source's voice.
+      if (entry.excerpt) expect(entry.excerpt.text.length, entry.id).toBeLessThanOrEqual(200);
     }
   });
 

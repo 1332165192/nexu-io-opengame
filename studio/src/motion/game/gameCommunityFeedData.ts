@@ -51,7 +51,7 @@ export type CommunityFeedItem = {
    * reader gets the substance here and goes to the original for the rest.
    */
   keyPoints?: { en: string[]; 'zh-CN': string[] } | null;
-  /** A short passage quoted from the original, in its own language, shown with the source's name. Never the full text. */
+  /** One short sentence quoted from the original (200 characters at most), in its own language, shown with the source's name. */
   excerpt?: { text: string; lang: string } | null;
   /** The author's or publisher's avatar on the source site, when the collection step read one. */
   sourceAvatar?: string | null;
