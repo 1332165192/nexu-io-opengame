@@ -36,11 +36,15 @@ async function shelfConfig(t: TestContext) {
     return { APP_SHELF_URL: live, APP_SHELF_SERVICE_TOKEN: (await readFile(tokenFile, 'utf8')).trim() };
   }
   const token = randomUUID();
-  const projectId = `prj_${randomUUID().replaceAll('-', '').slice(0, 24)}`;
-  const snapshots: Map<string, Buffer>[] = [];
+  const projects = new Map<string, Map<string, Buffer>[]>();
+  const creates = new Set<string>();
   const base = await listen(t, async (req, res) => {
     if (req.headers.authorization !== `Bearer ${token}`) { res.writeHead(401).end(); return; }
     const url = new URL(req.url!, 'http://localhost');
+    const create = url.pathname === '/v1/projects';
+    const projectId = create ? `prj_${randomUUID().replaceAll('-', '').slice(0, 24)}` : url.pathname.split('/')[3];
+    const snapshots: Map<string, Buffer>[] | undefined = create ? [] : projects.get(projectId);
+    if (!snapshots) { res.writeHead(404).end(); return; }
     const route = `/v1/projects/${projectId}`;
     if (req.method === 'GET' && url.pathname === route + '/files') {
       const entries = [...(snapshots.at(-1) ?? [])].map(([path, bytes]) => ({
@@ -56,12 +60,12 @@ async function shelfConfig(t: TestContext) {
       res.writeHead(200, { ETag: `"${mediaDigest(bytes)}"`, 'X-Shelf-Revision': String(revision) }).end(bytes);
       return;
     }
-    const create = url.pathname === '/v1/projects';
     if (req.method !== 'POST' || (!create && url.pathname !== route + '/commits')) { res.writeHead(404).end(); return; }
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString());
-    if (!req.headers['idempotency-key'] || (create ? snapshots.length > 0 : body.baseRevision !== String(snapshots.length))) {
+    const key = req.headers['idempotency-key'];
+    if (typeof key !== 'string' || (create ? creates.has(key) : body.baseRevision !== String(snapshots.length))) {
       res.writeHead(409).end(); return;
     }
     const next = new Map(snapshots.at(-1));
@@ -71,6 +75,7 @@ async function shelfConfig(t: TestContext) {
       return { path: file.path, size: bytes.length, etag: `"${mediaDigest(bytes)}"` };
     });
     snapshots.push(next);
+    if (create) { creates.add(key); projects.set(projectId, snapshots); }
     const revision = String(snapshots.length);
     res.writeHead(create ? 201 : 200, { 'Content-Type': 'application/json' }).end(JSON.stringify(create ? { projectId, revision } : { revision, files }));
   });
@@ -232,7 +237,9 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.deepEqual(exported.get('index.html'), edit);
   const copied = (await (await request(`${games}/${id}/remix`, 201, {})).json()).game;
   assert.equal(copied.remixOf, id);
-  assert.equal(copied.shelfProjectId, undefined);
+  assert.match(copied.shelfProjectId, /^prj_/);
+  assert.notEqual(copied.shelfProjectId, projectId);
+  assert.deepEqual(Buffer.from((await shelf.read({ projectId: copied.shelfProjectId, revision: '1', path: 'index.html' })).body), edit);
   assert.deepEqual(await bytes(copied.playUrl), edit);
   assert.deepEqual(await bytes(new URL(imagePath, new URL(copied.playUrl, base)).href), cover);
   const beforeDenied = shelfRequests.length;
@@ -248,6 +255,6 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.equal((await app.request(new URL(levelPath, selectedPreview).href)).status, 404);
   assert.equal((await app.request(isolatedSelection.href)).status, 404);
   assert.equal(shelfRequests.length, beforeDenied);
-  assert.deepEqual(shelfRequests.filter(r => r.startsWith('POST')), ['POST /v1/projects 201', `POST /v1/projects/${projectId}/commits 200`]);
+  assert.deepEqual(shelfRequests.filter(r => r.startsWith('POST')), ['POST /v1/projects 201', `POST /v1/projects/${projectId}/commits 200`, 'POST /v1/projects 201']);
   if (process.env.OPENGAME_TEST_SHELF_URL) t.diagnostic([...appRequests, ...shelfRequests].join('\n'));
 });

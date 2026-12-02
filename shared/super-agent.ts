@@ -489,6 +489,8 @@ export type SuperAgentRemoteState = {
   session?: SuperAgentPilotSession;
   /** The turn input Pilot may still be running; cleared once the turn has a known outcome. */
   activeInput?: SuperAgentPilotInput;
+  /** The last session event shown in the conversation; the next turn reads events after it. */
+  cursor?: { sessionId: string; value: string };
 };
 
 export type SuperAgentChat = {

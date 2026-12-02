@@ -22,7 +22,7 @@ type Created = { requestId: string; modelProvider: string; modelId: string; inst
 /** Pilot's HTTP protocol, reduced to the calls a send makes. */
 function startPilot(readRecord: () => Promise<any>, isComplete = () => true,
   readProject: (session: Created) => Created['project'] = session => session.project) {
-  const requests: Array<{ path: string; method?: string; authorization?: string }> = [];
+  const requests: Array<{ path: string; method: string; authorization?: string }> = [];
   const sessions = new Map<string, Map<string, string>>();
   const created = new Map<string, Created & { sessionId: string }>();
   const received: Received[] = [];
@@ -37,7 +37,7 @@ function startPilot(readRecord: () => Promise<any>, isComplete = () => true,
   };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://pilot.test');
-    requests.push({ path: url.pathname, method: req.method, authorization: req.headers.authorization });
+    requests.push({ path: url.pathname, method: req.method ?? '', authorization: req.headers.authorization });
     if (req.method === 'GET' && url.pathname === '/v1/models') {
       return reply(res, 200, { models: [{ provider: 'vela', id: 'claude-haiku-5.5', label: 'Claude Haiku', default: true }] });
     }
@@ -58,10 +58,21 @@ function startPilot(readRecord: () => Promise<any>, isComplete = () => true,
       if (!session || !sessions.has(sessionId)) return reply(res, 404, { error: { code: 'not_found' } });
       return reply(res, 200, { sessionId, state: 'idle', createdBy: null, reason: null, queuedInput: false, project: readProject(session) });
     }
-    const match = /^\/v1\/sessions\/([^/]+)\/inputs$/.exec(url.pathname);
+    const match = /^\/v1\/sessions\/([^/]+)\/(inputs|events|history)$/.exec(url.pathname);
     const inputs = match ? sessions.get(decodeURIComponent(match[1])) : undefined;
     if (!match || !inputs) return reply(res, 404, { error: { code: 'not_found' } });
     const sessionId = decodeURIComponent(match[1]);
+    if (req.method === 'GET' && match[2] !== 'inputs') {
+      const events = [...inputs.keys()].map((requestId, index) => ({
+        v: 1, cursor: String(index + 1), type: 'assistant', entryId: index + 1,
+        text: `Pilot finished ${requestId}`, calls: [], usage: { input: 1, output: 1, total: 2, cost: 0 }, outcome: 'stop',
+      })).slice(Number(url.searchParams.get('after')));
+      if (match[2] === 'history') return reply(res, 200, { items: events, next: null });
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.flushHeaders();
+      for (const event of events) res.write(`id: ${event.cursor}\nevent: settled\ndata: ${JSON.stringify(event)}\n\n`);
+      return;
+    }
     if (req.method === 'POST') {
       const body = await readBody(req);
       if (typeof body.text !== 'string' || body.text.includes('\0')) return reply(res, 400, { error: { code: 'invalid_request' } });
@@ -71,7 +82,9 @@ function startPilot(readRecord: () => Promise<any>, isComplete = () => true,
     }
     const requestId = url.searchParams.get('requestId') ?? '';
     if (!inputs.has(requestId)) return reply(res, 404, { error: { code: 'not_found' } });
-    return reply(res, 200, { requestId, state: isComplete() ? 'completed' : 'processing', finalCursor: '1', reason: null });
+    const completed = isComplete();
+    const finalCursor = completed ? String([...inputs.keys()].indexOf(requestId) + 1) : null;
+    return reply(res, 200, { requestId, state: completed ? 'completed' : 'processing', finalCursor, reason: null });
   });
   return { server, sessions, created, received, requests };
 }
@@ -134,6 +147,9 @@ test('cloud turn: the message reaches Pilot once, with game facts, after the sen
     ]);
     assert.ok(pilot.received[1].text.startsWith('Add a boss wave\n\n<openmotion-game-context>'));
     assert.doesNotMatch(pilot.received[1].text, /openmotion-compacted-history/);
+    assert.deepEqual(second.remote?.cursor, { sessionId: 's-1', value: '2' });
+    assert.deepEqual(second.messages.filter(item => item.role === 'assistant' && item.text.startsWith('Pilot finished ')).map(item => item.text),
+      pilot.received.map(item => `Pilot finished ${item.requestId}`));
   } finally {
     process.env = saved;
     await new Promise<void>(resolve => pilot.server.close(() => resolve()));
@@ -327,12 +343,16 @@ test('cloud bridge uses a fresh AMR grant for models and each turn, then revokes
       { path: authorizationPath, method: 'POST', body: identity },
       { path: `${authorizationPath}/grant-${number}`, method: 'DELETE', body: { actor: identity.actor } },
     ]));
-    assert.deepEqual(pilot.requests.filter(call => call.authorization === `Bearer ${ticket(2)}`).map(({ method, path }) => [method, path]), [
+    const secondGrant = pilot.requests.filter(call => call.authorization === `Bearer ${ticket(2)}`).map(({ method, path }) => [method, path]);
+    // Reading the turn's events (OPEND-6092) runs beside the input-state check, so it is compared separately.
+    const isEventRead = ([, path]: string[]) => path.endsWith('/events') || path.endsWith('/history');
+    assert.deepEqual(secondGrant.filter(call => !isEventRead(call)), [
       ['GET', '/v1/models'],
       ['POST', '/v1/sessions'],
       ['POST', '/v1/sessions/s-1/inputs'],
       ['GET', '/v1/sessions/s-1/inputs'],
     ]);
+    assert.ok(secondGrant.some(([method, path]) => method === 'GET' && path === '/v1/sessions/s-1/events'), 'the turn reads its events with the same grant');
     assert.equal(pilot.requests[0].authorization, `Bearer ${ticket(1)}`);
     assert.ok(pilot.requests.every(call => call.authorization?.startsWith('Bearer amr-grant-')));
   } finally {

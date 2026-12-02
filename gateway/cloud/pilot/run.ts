@@ -1,31 +1,40 @@
 /**
- * Runs one conversation turn on Pilot, the cloud Agent service (OPEND-5966).
+ * Runs one conversation turn on Pilot, the cloud Agent service (OPEND-5966, OPEND-6092).
  *
  * Steps: (1) get the Pilot session and the conversation's game, (2) build the input, (3) record the send
  * ID in the conversation, then send, (4) read the turn's events, (5) decide when the turn is complete.
- * This module owns steps 2 and 3. Step 1 is session management (OPEND-5965, `sessions.ts`). Until event
- * reading (OPEND-5969) and completion (OPEND-5970) are implemented, steps 4 and 5 wait for the input's
- * final state.
+ * Step 1 is session management (`sessions.ts`). Steps 4 and 5 run together: the session's event stream is
+ * shown in the conversation while Pilot's input state decides completion. A completed turn has shown every
+ * event up to the input's final cursor; what the stream missed is read from the session history.
  *
  * The send ID is `og-turn:<chat ID>:<turn request ID>`. Pilot deduplicates inputs by this ID within a
  * session, so resending the same input after an uncertain result never runs it twice. The ID is written
  * to `chat.remote.activeInput` before sending so a restart can find the input (OPEND-5973) and Stop can
  * cancel it (OPEND-5972). It is cleared only once Pilot's answer is known.
  */
+import { setTimeout as delay } from 'node:timers/promises';
 import type { InputStatus, PilotClient } from '@powerformer-internal/pilot-sdk';
 import type { SuperAgentPilotInput } from '../../../shared/super-agent.ts';
+import { createPilotEventTranslator, type PilotEventSink } from './events.ts';
 import { buildPilotInput, stripNul, type PilotGame } from './input.ts';
-import type { PilotSession, PilotSessions, PilotTurn } from './sessions.ts';
+import type { PilotSession, PilotSessionGame, PilotSessions, PilotTurn } from './sessions.ts';
 
 export type { PilotSession, PilotSessions, PilotTurn };
 
 /** A send step that takes longer than this is treated as having an uncertain result. */
 export const PILOT_SEND_DEADLINE_MS = 45_000;
 
+/** After the input completes, how long the event stream gets to deliver the rest before history fills it in. */
+export const PILOT_STREAM_SETTLE_MS = 5_000;
+
+/** Page size and page limit when reading a session's history. */
+const HISTORY_PAGE = 200;
+const HISTORY_PAGES = 50;
+
 export type PilotInputState = InputStatus;
 
 /** The Pilot SDK client calls this module uses. */
-export type PilotInputClient = Pick<PilotClient, 'sendInput' | 'getInput' | 'waitForInput'>;
+export type PilotInputClient = Pick<PilotClient, 'sendInput' | 'getInput' | 'waitForInput' | 'events' | 'readHistory'>;
 
 export type PilotTurnDeps = {
   sessions: PilotSessions;
@@ -35,14 +44,18 @@ export type PilotTurnDeps = {
   persist(): Promise<unknown>;
   /** Aborted when the user stops the turn or the conversation closes. */
   signal: AbortSignal;
+  /** Receives the turn's progress as conversation run events; without it progress is not shown. */
+  onEvent?: PilotEventSink;
   sendDeadlineMs?: number;
+  streamSettleMs?: number;
   log?: (message: string, detail?: Record<string, unknown>) => void;
 };
 
 export type PilotTurnInput = { requestId: string; text: string };
 
 export type PilotTurnOutcome =
-  | { state: 'idle' }
+  /** The turn completed; `game` is the game the turn worked on, for the delivery check. */
+  | { state: 'idle'; game?: PilotSessionGame }
   | { state: 'failed'; error: string }
   /** The turn was stopped by its owner; the caller has already ended it. */
   | { state: 'stopped' };
@@ -112,6 +125,110 @@ type SendResult =
   | { kind: 'rejected'; error: unknown }
   /** Pilot already holds a different input with this ID; keep the send record. */
   | { kind: 'conflict'; error: unknown };
+
+type FinalInput = Awaited<ReturnType<PilotInputClient['waitForInput']>>;
+
+/**
+ * Where this turn's events start: nowhere for a new session, after the recorded cursor for a session that has
+ * one, and after the last settled event for an older session that never recorded one. `undefined` means the
+ * start could not be found, so the turn is followed without showing progress rather than replaying old events.
+ */
+async function startCursor(
+  client: PilotInputClient,
+  session: PilotSession,
+  recorded: { sessionId: string; value: string } | undefined,
+  signal: AbortSignal,
+): Promise<string | null | undefined> {
+  if (session.fresh) return null;
+  if (recorded?.sessionId === session.sessionId) return recorded.value;
+  try {
+    let after: string | null = null;
+    let last: string | null = null;
+    for (let page = 0; page < HISTORY_PAGES; page += 1) {
+      const result = await client.readHistory(session.sessionId, { after, limit: HISTORY_PAGE, signal });
+      if (result.items.length) last = result.items[result.items.length - 1].cursor;
+      if (!result.next) return last;
+      after = result.next;
+    }
+  } catch {
+    // Progress is optional; completion does not depend on it.
+  }
+  return undefined;
+}
+
+/**
+ * Waits for the input's final state while showing the session's events. Returns the final state and the
+ * cursor of the last event shown.
+ */
+export async function followPilotTurn(input: {
+  client: PilotInputClient;
+  sessionId: string;
+  requestId: string;
+  after: string | null | undefined;
+  onEvent?: PilotEventSink;
+  signal: AbortSignal;
+  settleMs: number;
+  log: (message: string, detail?: Record<string, unknown>) => void;
+}): Promise<{ final: FinalInput; cursor: string | null }> {
+  const { client, sessionId, requestId, signal } = input;
+  const translator = input.onEvent && input.after !== undefined
+    ? createPilotEventTranslator(input.onEvent, requestId)
+    : null;
+  let cursor = input.after ?? null;
+  let target: string | null = null;
+  const stop = new AbortController();
+  const streamSignal = AbortSignal.any([signal, stop.signal]);
+
+  const consume = translator ? (async () => {
+    try {
+      for await (const update of client.events(sessionId, { after: cursor, signal: streamSignal })) {
+        await translator.apply(update);
+        if (update.kind === 'settled') {
+          cursor = update.event.cursor;
+          if (target !== null && cursor === target) break;
+        }
+      }
+    } catch (error) {
+      if (!streamSignal.aborted) input.log('Pilot event stream ended early', { sessionId, error: (error as Error)?.message });
+    }
+  })() : Promise.resolve();
+
+  let final: FinalInput;
+  try {
+    final = await client.waitForInput(sessionId, requestId, signal);
+  } catch (error) {
+    stop.abort();
+    await consume;
+    throw error;
+  }
+
+  if (translator && final.state === 'completed') {
+    target = final.finalCursor;
+    if (cursor !== target) await Promise.race([consume, delay(input.settleMs, undefined, { signal: streamSignal }).catch(() => {})]);
+  }
+  stop.abort();
+  await consume;
+
+  // The stream may have stopped before the final event; read the rest from the session history.
+  if (translator && final.state === 'completed' && cursor !== final.finalCursor && !signal.aborted) {
+    try {
+      let after = cursor;
+      for (let page = 0; page < HISTORY_PAGES && cursor !== final.finalCursor; page += 1) {
+        const result = await client.readHistory(sessionId, { after, limit: HISTORY_PAGE, signal });
+        for (const event of result.items) {
+          await translator.apply({ kind: 'settled', event });
+          cursor = event.cursor;
+          if (cursor === final.finalCursor) break;
+        }
+        if (!result.next) break;
+        after = result.next;
+      }
+    } catch (error) {
+      if (!signal.aborted) input.log('Could not read the rest of the Pilot turn', { sessionId, error: (error as Error)?.message });
+    }
+  }
+  return { final, cursor };
+}
 
 export async function runPilotTurn(
   turn: PilotTurn,
@@ -218,6 +335,9 @@ export async function runPilotTurn(
     let text = await buildText(session);
     checkStopped();
 
+    let after = await startCursor(client, session, chat.remote?.cursor, signal);
+    checkStopped();
+
     // Step 3: record the send ID, then send.
     const record: SuperAgentPilotInput = { requestId, sessionId: session.sessionId, startedAt: Date.now() };
     chat.remote = { ...chat.remote, activeInput: record };
@@ -234,6 +354,7 @@ export async function runPilotTurn(
       }
       checkStopped();
       record.sessionId = session.sessionId;
+      after = null;
       await deps.persist();
       text = await buildText(session);
       checkStopped();
@@ -253,19 +374,30 @@ export async function runPilotTurn(
         break;
     }
 
-    // Steps 4 and 5 (placeholder until OPEND-5969 and OPEND-5970): wait for the input's final state.
-    let final: Awaited<ReturnType<PilotInputClient['waitForInput']>>;
+    // Steps 4 and 5: show the turn's events and wait for the input's final state.
+    let followed: { final: FinalInput; cursor: string | null };
     try {
-      final = await client.waitForInput(session.sessionId, requestId, signal);
+      followed = await followPilotTurn({
+        client,
+        sessionId: session.sessionId,
+        requestId,
+        after,
+        onEvent: deps.onEvent,
+        signal,
+        settleMs: deps.streamSettleMs ?? PILOT_STREAM_SETTLE_MS,
+        log,
+      });
     } catch (error) {
       checkStopped();
       log('Could not read the Pilot input state', { chatId: chat.id, requestId, code: errorCode(error) });
       return fail(PILOT_MESSAGES.sendUncertain, false);
     }
     checkStopped();
+    const { final } = followed;
+    if (followed.cursor) chat.remote = { ...chat.remote, cursor: { sessionId: session.sessionId, value: followed.cursor } };
     if (final.state === 'completed') {
       await clearActiveInput();
-      return { state: 'idle' };
+      return { state: 'idle', ...(session.game ? { game: session.game } : {}) };
     }
     return fail(
       final.state === 'cancelled' ? PILOT_MESSAGES.turnCancelled : `${PILOT_MESSAGES.turnFailed} ${final.reason}`.trim(),

@@ -3079,7 +3079,11 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
       multiplayer: false,
       orientation: 'portrait',
       playableAd: true,
+      requestId: expect.stringMatching(/^og-first:/),
     });
+    // One first-send ID for the game, the conversation and the turn, so a resend finds all three (OPEND-6092).
+    expect(createChatBody?.requestId).toBe(createGameBody.requestId);
+    expect(turnBody?.requestId).toBe(createGameBody.requestId);
     expect(createChatBody?.intent).toBe('game');
     expect(turnBody?.mode).toBe('game');
     expect(turnBody?.attachments?.some((att: any) => att.kind === 'game-project' && att.id === CREATED_GAME_ID)).toBe(true);
@@ -4139,7 +4143,8 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
     remixOf: card.id, remixOfPublicationId: card.templatePublicationId, shelfProjectId: 'my-shelf-project' };
   let catalogCard = card;
   const requests: { templatePublicationId: string; requestId: string }[] = [];
-  let turn: { attachments: { kind: string; id: string }[] } | undefined;
+  const chatRequestIds: string[] = [];
+  let turn: { requestId: string; attachments: { kind: string; id: string }[] } | undefined;
   let chat: SuperAgentChat = { ...sampleChat, id: '4ae7bcbc-ae79-40bd-97d9-563f71df4794', state: 'idle', intent: 'game', messages: [], approvals: [], artifacts: [] };
   const fallback = globalThis.fetch;
   globalThis.fetch = vi.fn(async (input, init) => {
@@ -4155,7 +4160,9 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
       return Response.json({ game: requests.length === 2 ? copy : { ...copy, id: 'second-trial-copy' }, agentInstruction: 'Edit the independent game.' });
     }
     if (url === `${SUPER_AGENT_API}/chats` && init?.method === 'POST') {
-      const { initialArtifact } = JSON.parse(String(init.body));
+      const { initialArtifact, requestId } = JSON.parse(String(init.body));
+      chatRequestIds.push(requestId);
+      if (chatRequestIds.length === 1) return Response.json({ error: 'Retry the chat' }, { status: 503 });
       chat = { ...chat, artifacts: [{ ...initialArtifact, createdAt: 1, updatedAt: 1 }] };
       return Response.json({ conversation: chat });
     }
@@ -4183,6 +4190,10 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
   await flush();
   expect(requests).toHaveLength(2);
   expect(requests[1]).toEqual(requests[0]);
+  await act(async () => toolbar.click());
+  await flush();
+  expect(requests).toHaveLength(2);
+  expect(chatRequestIds).toEqual([requests[0].requestId, requests[0].requestId]);
   expect(chat.artifacts[0]).toMatchObject({ projectId: copy.id, url: `/motion-api/games/${copy.id}/play/index.html` });
   expect(container.querySelector('.om-sa-viewer')?.textContent).toContain(copy.title);
   expect(container.querySelector('.om-sa-viewer iframe')?.getAttribute('src')).toContain(`/games/${copy.id}/play/index.html`);
@@ -4191,6 +4202,7 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
   await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-send-btn')!.click());
   await flush();
   expect(turn?.attachments).toEqual([expect.objectContaining({ kind: 'game-project', id: copy.id })]);
+  expect(turn?.requestId).not.toBe(requests[0].requestId);
   expect(requests).toHaveLength(2);
   const switcher = container.querySelector<HTMLButtonElement>('button[aria-label="Switch preview tab or enter URL"]')!;
   await act(async () => switcher.click());
@@ -4204,6 +4216,7 @@ it('copies the opened Prism trial immediately and sends later edits to that copy
   expect(requests).toHaveLength(3);
   expect(requests[2].templatePublicationId).toBe(firstGamePublication);
   expect(requests[2].requestId).not.toBe(requests[0].requestId);
+  expect(chatRequestIds[2]).toBe(requests[2].requestId);
   expect(chat.artifacts[0].projectId).toBe('second-trial-copy');
 });
 
@@ -4243,6 +4256,7 @@ it.each([undefined, firstGamePublication])('forwards composer remix options for 
   let remixEndpointCalls = 0;
   let remixRequestBody: any = null;
   let retryId: string | undefined;
+  let chatRequestId: string | undefined;
   let turnBody: any = null;
   const createdChat: SuperAgentChat = {
     id: REMIX_CHAT_ID,
@@ -4265,6 +4279,7 @@ it.each([undefined, firstGamePublication])('forwards composer remix options for 
     const url = String(input);
     const method = (init?.method || 'GET').toUpperCase();
     if (url.includes('/cloud-api/super-agent/chats') && method === 'POST' && !url.includes('/turn')) {
+      chatRequestId = JSON.parse(String(init?.body)).requestId;
       return jsonResponse({ conversation: createdChat });
     }
     if (url.includes(`/cloud-api/super-agent/chats/${REMIX_CHAT_ID}/turn`) && method === 'POST') {
@@ -4384,13 +4399,16 @@ it.each([undefined, firstGamePublication])('forwards composer remix options for 
   expect(remixEndpointCalls).toBe(1);
   if (publication) {
     expect(turnBody).toBeNull();
-    expect(retryId).toEqual(expect.any(String));
+    expect(retryId).toMatch(/^og-first:/);
     await act(async () => sendBtn.click());
     await flush();
     expect(remixEndpointCalls).toBe(2);
+    expect(remixRequestBody.requestId).toBe(retryId);
   }
-  expect(remixRequestBody).toEqual({ style: 'pixel', orientation: 'portrait', ...(publication ? { templatePublicationId: publication, requestId: retryId } : {}) });
+  expect(remixRequestBody).toEqual({ style: 'pixel', orientation: 'portrait', ...(publication ? { templatePublicationId: publication } : {}), requestId: expect.stringMatching(/^og-first:/) });
   expect(turnBody.attachments).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'game-project', id: REMIXED_GAME_ID })]));
+  expect(chatRequestId).toBe(remixRequestBody.requestId);
+  expect(turnBody?.requestId).toBe(remixRequestBody.requestId);
   expect(turnBody?.text).toBe('Make a game based on Lantern Hop.');
   expect(turnBody?.hiddenInstructions).toContain('Requested remix overrides: Style: Pixel art, Layout: Portrait (9:16).');
   expect(turnBody?.hiddenInstructions).toContain('style=pixel');
@@ -4530,7 +4548,8 @@ it('sends built-in template instant-delivery vs in-place-edit inference signals 
     await act(async () => sendBtn.click());
     await flush();
 
-    expect(remixRequestBody).toEqual({});
+    expect(remixRequestBody).toEqual({ requestId: expect.stringMatching(/^og-first:/) });
+    expect(turnBody?.requestId).toBe(remixRequestBody.requestId);
     expect(turnBody?.text).toBe('Make a game based on Sky Lantern Dash.');
     expect(turnBody?.hiddenInstructions).toContain('No template parameters were overridden.');
     expect(turnBody?.hiddenInstructions).toContain('The user did not write custom modification text in this turn.');

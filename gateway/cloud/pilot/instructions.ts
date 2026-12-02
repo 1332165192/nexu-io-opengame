@@ -10,7 +10,7 @@
  * (OpenGame's Pilot interface requirements, item 2.2).
  */
 
-export const PILOT_INSTRUCTIONS_VERSION = 1;
+export const PILOT_INSTRUCTIONS_VERSION = 2;
 
 /** Pilot accepts up to 32768 bytes; stay well below so the game facts always fit. */
 export const PILOT_INSTRUCTIONS_MAX_BYTES = 16 * 1024;
@@ -29,7 +29,7 @@ export type PilotInstructionsGame = { gameId: string };
 /** The instructions for a new session, naming the game the session is bound to when there is one. */
 export function buildPilotInstructions(game?: PilotInstructionsGame): string {
   const text = game
-    ? `${BASE}\n\nThis session works on the game with ID "${game.gameId}".`
+    ? `${BASE}\n\nThis session works on the game with ID "${game.gameId}". Its files are in the project mounted in your workspace. Keep the page that starts the game at index.html in the project root; the game is played from there.`
     : `${BASE}\n\nThis conversation has no game yet.`;
   if (Buffer.byteLength(text, 'utf8') > PILOT_INSTRUCTIONS_MAX_BYTES) {
     throw new Error('Pilot instructions exceed their size budget');

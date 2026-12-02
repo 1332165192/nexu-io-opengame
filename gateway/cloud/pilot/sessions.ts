@@ -18,7 +18,7 @@
  * `PilotSessionError` with a `code` the caller maps to a message.
  */
 import { randomUUID } from 'node:crypto';
-import type { PilotClient } from '@powerformer-internal/pilot-sdk';
+import type { PilotClient, SessionConfig } from '@powerformer-internal/pilot-sdk';
 import type { SuperAgentChat, SuperAgentPilotSession } from '../../../shared/super-agent.ts';
 import { conversationDigest } from '../../conversation-digest.ts';
 import { pilotClient } from './client.ts';
@@ -50,7 +50,7 @@ export type PilotSession = {
 };
 
 /** The Pilot SDK client calls used for a cloud turn. */
-export type PilotSessionsClient = Pick<PilotClient, 'createSession' | 'getSession' | 'sendInput' | 'getInput' | 'waitForInput'>;
+export type PilotSessionsClient = Pick<PilotClient, 'createSession' | 'getSession' | 'sendInput' | 'getInput' | 'waitForInput' | 'events' | 'readHistory'>;
 
 /** Session management as used by the turn runner (OPEND-5966). */
 export interface PilotSessions {
@@ -100,8 +100,10 @@ function isGameStoreError(error: unknown): error is Error & { status: number } {
 
 async function storeGame(workspaceDir: string, gameId: string): Promise<PilotSessionGame> {
   const { gameProjectsFor } = await import('../../../game-projects.ts');
-  const shelfProjectId = await gameProjectsFor(workspaceDir).getShelfBinding(gameId);
-  return { gameId, ...(shelfProjectId ? { shelfProjectId } : {}) };
+  const games = gameProjectsFor(workspaceDir);
+  const located = await games.locate(gameId, true);
+  const project = await games.shelfProject(located.resolvedId);
+  return { gameId: located.resolvedId, ...(project ? { shelfProjectId: project.projectId } : {}) };
 }
 
 function sameGame(record: SuperAgentPilotSession, game?: PilotSessionGame): boolean {
@@ -116,6 +118,24 @@ async function verifyProject(client: PilotSessionsClient, sessionId: string, she
     || !('shelfProjectId' in project) || project.shelfProjectId !== shelfProjectId) {
     throw new PilotSessionError('project_binding_unverified', 'The cloud Agent could not confirm the Shelf project for this game.');
   }
+}
+
+/**
+ * What a new session is created with. The game's Shelf project is passed so the Agent sandbox mounts it;
+ * Pilot SDK 0.1.1 does not declare the field yet (requested from Pilot), and the SDK sends the config as is.
+ */
+function sessionConfig(
+  model: { provider: string; id: string },
+  instructions: string,
+  game: PilotSessionGame | undefined,
+): SessionConfig {
+  const config: SessionConfig & { project?: { shelfProjectId: string } } = {
+    modelProvider: model.provider,
+    modelId: model.id,
+    instructions,
+    ...(game?.shelfProjectId ? { project: { shelfProjectId: game.shelfProjectId } } : {}),
+  };
+  return config;
 }
 
 /** The Pilot create request ID of a conversation's session number. */
@@ -208,11 +228,9 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
       await deps.persist(turn);
       try {
         deadline.throwIfAborted();
-        const config = {
-          modelProvider: model.provider, modelId: model.id, instructions,
-          ...(game?.shelfProjectId ? { project: { shelfProjectId: game.shelfProjectId } } : {}),
-        };
-        const { sessionId } = await client.createSession(config, requestId).execute(deadline);
+        const { sessionId } = await client
+          .createSession(sessionConfig(model, instructions, game), requestId)
+          .execute(deadline);
         if (game?.shelfProjectId) await verifyProject(client, sessionId, game.shelfProjectId, deadline);
         delete record.pendingRequestId;
         chat.threadId = sessionId;

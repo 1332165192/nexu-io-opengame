@@ -99,6 +99,9 @@ import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { runPilotTurn } from './cloud/pilot/run.ts';
+import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
+import { gameShelf } from './cloud/shelf/client.ts';
+import { isClientRequestId, uuidForRequest } from './request-uuid.ts';
 import { createPilotSessions, type PilotSessions } from './cloud/pilot/sessions.ts';
 import { AssetAgentRpc } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
@@ -1268,6 +1271,8 @@ export class SuperAgentConversations {
   private heartbeatTimer: NodeJS.Timeout;
   private preferencesCache?: SuperAgentPreferences;
   private pilotSessions?: PilotSessions;
+  /** Conversations being created for a request ID, so concurrent resends share one creation. */
+  private readonly creatingChats = new Map<string, Promise<SuperAgentChat>>();
   readonly options: {
     resolve?: (bin: string) => Promise<string | null>;
     resolveAgent?: (bin: string) => Promise<string | null>;
@@ -1521,7 +1526,33 @@ export class SuperAgentConversations {
     engine?: SuperAgentEngine;
     model?: string;
     permissionMode?: SuperAgentPermissionMode;
+    /** Creating again with the same request ID returns the conversation it created (OPEND-6092). */
+    requestId?: string;
   } = {}): Promise<SuperAgentChat> {
+    if (input.requestId !== undefined) {
+      if (!isClientRequestId(input.requestId)) throw new Error('Invalid requestId');
+      const id = uuidForRequest('og-chat', input.requestId);
+      const pending = this.creatingChats.get(id);
+      if (pending) return pending;
+      const created = (async () => {
+        try {
+          return await this.readChat(id, false);
+        } catch (error) {
+          if ((error as Error).message !== 'CONVERSATION_NOT_FOUND') throw error;
+          return this.createChat(input, id);
+        }
+      })();
+      this.creatingChats.set(id, created);
+      try {
+        return await created;
+      } finally {
+        this.creatingChats.delete(id);
+      }
+    }
+    return this.createChat(input, randomUUID());
+  }
+
+  private async createChat(input: NonNullable<Parameters<SuperAgentConversations['create']>[0]>, id: string): Promise<SuperAgentChat> {
     const now = Date.now();
     const runtimeId =
       typeof input.runtimeId === 'string'
@@ -1544,7 +1575,7 @@ export class SuperAgentConversations {
       ? input.workingDir.trim().slice(0, 1024)
       : undefined;
     const chat: SuperAgentChat = {
-      id: randomUUID(),
+      id,
       title: explicitTitle ?? 'New conversation',
       ...(explicitTitle ? { titleCustomized: true } : {}),
       ...(input.intent ? { intent: input.intent } : {}),
@@ -2996,7 +3027,7 @@ export class SuperAgentConversations {
     runtime: SuperAgentRuntimeContext,
   ) {
     if (active.runtimeId === PILOT_RUNTIME_ID) {
-      await this.runPilot(active, input);
+      await this.runPilot(active, input, runtime);
       return;
     }
     const scratchCwd = await this.store.safePath(`work/${active.chat.id}`, this.root);
@@ -3213,7 +3244,7 @@ export class SuperAgentConversations {
    * Runs a cloud turn on Pilot (OPEND-5966). Pilot gets the user's message and the game's facts; the
    * prompt built for local Agents (local paths, hidden instructions, local tool names) is not sent.
    */
-  private async runPilot(active: ActiveSuperAgentChat, input: SuperAgentTurnInput) {
+  private async runPilot(active: ActiveSuperAgentChat, input: SuperAgentTurnInput, runtime: SuperAgentRuntimeContext) {
     const makeSessions = (grant?: PilotGrantLease) => createPilotSessions({
       workspaceDir: this.store.directory,
       persist: turn => this.persist(turn as ActiveSuperAgentChat, true),
@@ -3227,10 +3258,44 @@ export class SuperAgentConversations {
       readGame: gameId => gameProjectsFor(this.store.directory).get(gameId),
       persist: () => this.persist(active, true),
       signal: active.abortController!.signal,
+      onEvent: this.runEventHandler(active, runtime).handle,
       log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
     });
     if (outcome.state === 'stopped' || active.stopped) return;
+    if (outcome.state === 'idle' && outcome.game) await this.deliverPilotGame(active, outcome.game.gameId);
+    if (active.stopped) return;
     await this.stop(active.chat.id, outcome.state === 'failed' ? outcome.error : undefined, outcome.state);
+  }
+
+  /**
+   * After a completed Pilot turn, compares the game's Shelf files with the last delivery (OPEND-6092). A
+   * playable change marks the game as written this turn, so ending the turn sets it ready and shows the
+   * delivery card through the same path local Agents use.
+   */
+  private async deliverPilotGame(active: ActiveSuperAgentChat, gameId: string) {
+    const result = await checkPilotDelivery({
+      gameId,
+      games: gameProjectsFor(this.store.directory),
+      shelf: gameShelf(),
+      signal: active.abortController?.signal,
+      log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
+    }).catch(error => {
+      console.warn('[super-agent] Pilot delivery check failed', { gameId, error: (error as Error)?.message });
+      return 'unreadable' as const;
+    });
+    if (result === 'delivered') {
+      (active.writtenGameCodeIds ??= new Set()).add(gameId);
+      return;
+    }
+    if (result === 'unreadable' || result === 'no-entry') {
+      this.pushMessage(active, {
+        id: randomUUID(),
+        role: 'assistant',
+        text: PILOT_DELIVERY_NOTICES[result],
+        createdAt: Date.now(),
+        status: 'completed',
+      }, true);
+    }
   }
 
   private async runOverRuntime(
@@ -3257,10 +3322,61 @@ export class SuperAgentConversations {
       permissionMode: active.chat.permissionMode,
     };
 
+    const events = this.runEventHandler(active, runtime);
+    const handleEvent = events.handle;
+
+    const handleToolCall = async (req: AgentToolCallRequest): Promise<AgentToolCallResponse> => {
+      const outcome = await this.executeAndRecordToolCall(
+        active,
+        req.tool,
+        req.arguments ?? {},
+        req.callId,
+        runtime,
+      );
+      return {
+        ok: outcome.success,
+        contentItems: outcome.contentItems,
+        structuredContent: outcome.storedValue,
+        ...(!outcome.success && typeof (outcome.storedValue as any)?.error === 'string'
+          ? { error: (outcome.storedValue as any).error }
+          : {}),
+      };
+    };
+
+    const registry = agentRuntimesFor(this.store.directory);
+    if (kind === 'local-bridge') {
+      await registry.dispatchBridgeRun(runtimeId, dispatch, {
+        onEvent: handleEvent,
+        onToolCall: handleToolCall,
+        signal: active.abortController!.signal,
+      });
+    } else {
+      const serviceCfg = await registry.getServiceConfig(runtimeId);
+      await executeRemoteServiceRun(serviceCfg, dispatch, {
+        onEvent: handleEvent,
+        onToolCall: handleToolCall,
+        signal: active.abortController!.signal,
+      });
+    }
+
+    if (!active.stopped) {
+      const failedMessage = events.failedMessage();
+      await this.stop(active.chat.id, failedMessage ?? undefined, failedMessage ? 'failed' : 'idle');
+    }
+  }
+
+  /**
+   * Applies Agent run events to the conversation: messages, reasoning, tool cards, plans, usage and artifacts.
+   * Shared by the runtimes that report events (local bridge, remote service, Pilot).
+   */
+  private runEventHandler(active: ActiveSuperAgentChat, runtime: SuperAgentRuntimeContext): {
+    handle: (ev: AgentRunEvent) => Promise<void>;
+    failedMessage: () => string | null;
+  } {
     let fallbackMsgId = randomUUID();
     let failedMessage: string | null = null;
 
-    const handleEvent = async (ev: AgentRunEvent) => {
+    const handle = async (ev: AgentRunEvent) => {
       if (active.stopped) return;
       if (ev.type === 'thread.started' && ev.threadId) {
         active.chat.threadId = String(ev.threadId).slice(0, 200);
@@ -3435,44 +3551,7 @@ export class SuperAgentConversations {
         failedMessage = ev.error || 'Remote Agent turn failed';
       }
     };
-
-    const handleToolCall = async (req: AgentToolCallRequest): Promise<AgentToolCallResponse> => {
-      const outcome = await this.executeAndRecordToolCall(
-        active,
-        req.tool,
-        req.arguments ?? {},
-        req.callId,
-        runtime,
-      );
-      return {
-        ok: outcome.success,
-        contentItems: outcome.contentItems,
-        structuredContent: outcome.storedValue,
-        ...(!outcome.success && typeof (outcome.storedValue as any)?.error === 'string'
-          ? { error: (outcome.storedValue as any).error }
-          : {}),
-      };
-    };
-
-    const registry = agentRuntimesFor(this.store.directory);
-    if (kind === 'local-bridge') {
-      await registry.dispatchBridgeRun(runtimeId, dispatch, {
-        onEvent: handleEvent,
-        onToolCall: handleToolCall,
-        signal: active.abortController!.signal,
-      });
-    } else {
-      const serviceCfg = await registry.getServiceConfig(runtimeId);
-      await executeRemoteServiceRun(serviceCfg, dispatch, {
-        onEvent: handleEvent,
-        onToolCall: handleToolCall,
-        signal: active.abortController!.signal,
-      });
-    }
-
-    if (!active.stopped) {
-      await this.stop(active.chat.id, failedMessage ?? undefined, failedMessage ? 'failed' : 'idle');
-    }
+    return { handle, failedMessage: () => failedMessage };
   }
 
   private async executeAndRecordToolCall(

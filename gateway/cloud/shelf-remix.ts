@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createShelfClient, ShelfError, type ShelfClient } from '@powerformer-internal/shelf-sdk';
-import { runtimeEnv } from '../../shared/runtime-env.ts';
+import { ShelfError, type ShelfClient } from '@powerformer-internal/shelf-sdk';
+import { createGameShelfClient } from './shelf/client.ts';
 
 type Seed = { requestId: string; title: string; files: ReadonlyMap<string, Buffer> };
 
@@ -62,10 +62,5 @@ export function shelfRemixFileList(client: Pick<ShelfClient, 'list'>) {
 }
 
 export function configuredRemixShelf(env: NodeJS.ProcessEnv) {
-  const vars = runtimeEnv.with(env);
-  const baseUrl = vars.get('shelfUrl');
-  const token = vars.get('shelfServiceToken');
-  if (!baseUrl && !token) return undefined;
-  if (!baseUrl || !token) throw new Error('Shelf Remix requires both a service URL and a service token');
-  return createShelfClient({ baseUrl, getAuthorization: () => `Bearer ${token}` });
+  return createGameShelfClient(env) ?? undefined;
 }

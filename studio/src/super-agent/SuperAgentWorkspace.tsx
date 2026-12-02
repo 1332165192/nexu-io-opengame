@@ -1077,6 +1077,8 @@ export function SuperAgentWorkspace({
     intent?: SuperAgentIntent;
     title?: string;
     initialArtifact?: Partial<SuperAgentArtifact>;
+    /** Creating again with the same ID returns the same conversation. */
+    requestId?: string;
   }): Promise<SuperAgentChat> => {
     if (activeChat) {
       if (init?.initialArtifact && !activeChat.artifacts.some(a => a.id === init.initialArtifact!.id)) {
@@ -1097,6 +1099,7 @@ export function SuperAgentWorkspace({
       ...(init?.intent ? { intent: init.intent } : {}),
       ...(init?.title ? { title: init.title } : {}),
       ...(init?.initialArtifact ? { initialArtifact: init.initialArtifact } : {}),
+      ...(init?.requestId ? { requestId: init.requestId } : {}),
     });
     applyChatSnapshot(created.conversation, true);
     if (created.conversation.artifacts.length > 0) setViewerOpen(true);
@@ -1242,10 +1245,11 @@ export function SuperAgentWorkspace({
       }
       const targetIntent = modeChatIntent(meta?.mode);
       const target = await ensureChatCreated(
-        targetIntent || meta?.initialArtifact
+        targetIntent || meta?.initialArtifact || meta?.requestId
           ? {
               ...(targetIntent ? { intent: targetIntent } : {}),
               ...(meta?.initialArtifact ? { initialArtifact: meta.initialArtifact } : {}),
+              ...(meta?.requestId ? { requestId: meta.requestId } : {}),
             }
           : undefined,
       );
@@ -1962,6 +1966,7 @@ export function SuperAgentWorkspace({
         const { conversation } = await createSuperAgentChat({
           engine: selection.engine, model: selection.model !== 'default' ? selection.model : undefined,
           runtimeId: selection.runtimeId, permissionMode, title, intent: 'game', initialArtifact: toGameArtifact(copy, title),
+          requestId: trialRemix.current.requestId,
         });
         trialRemix.current = null;
         if (!stillViewing()) return;

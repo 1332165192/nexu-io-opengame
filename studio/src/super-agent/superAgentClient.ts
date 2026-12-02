@@ -217,6 +217,8 @@ export async function createSuperAgentChat(body: {
   engine?: SuperAgentEngine;
   model?: string;
   permissionMode?: SuperAgentPermissionMode;
+  /** Creating again with the same ID returns the same conversation. */
+  requestId?: string;
 } = {}) {
   invalidateChatListCache();
   const res = await saRequest<{ conversation: SuperAgentChat }>('/chats', 'POST', body);

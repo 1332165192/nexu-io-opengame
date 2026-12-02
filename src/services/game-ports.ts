@@ -66,7 +66,7 @@ export interface GamePlayContentSource {
 }
 
 /**
- * Read-only Shelf file access port aligned with `@powerformer-internal/shelf-sdk@0.1.0-test.2`.
+ * Read-only Shelf file access port for hosted game preview.
  * Uses Service Token authorization (`getAuthorization: () => \`Bearer ${SHELF_SERVICE_TOKEN}\``)
  * while OpenGame Server remains the authority for user and workspace access checks.
  */

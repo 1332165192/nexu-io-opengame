@@ -37,6 +37,9 @@ import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, 
 import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
 import { gameRemixInput } from './shared/game-tools.ts';
 import { validateInput } from './shared/phase1-tools.ts';
+import { gameShelf, shelfProjectRequestId, type ShelfClient } from './gateway/cloud/shelf/client.ts';
+import { shelfRemixFileList, shelfRemixFileReader, shelfRemixWriter } from './gateway/cloud/shelf-remix.ts';
+import { isClientRequestId, requestDigest, uuidForRequest } from './gateway/request-uuid.ts';
 
 // Re-export the shared Cocos SystemJS wait-guard so existing callers and tests keep their import.
 export { injectCocosChunkGuardHtml };
@@ -360,9 +363,10 @@ function briefInput(raw: any): GameBrief {
   if (raw.playableAd != null && typeof raw.playableAd !== 'boolean') throw new GameError('Invalid playableAd');
   // A playable ad is a single-player portrait build; the flag is ignored for landscape or multiplayer briefs.
   const playableAd = raw.playableAd === true && raw.orientation === 'portrait' && !raw.multiplayer;
+  if (raw.requestId != null && !isClientRequestId(raw.requestId)) throw new GameError('Invalid requestId');
   const prompt = raw.prompt.trim();
   const style: GameStyle | null = raw.style ?? inferStyleFromPrompt(prompt);
-  return { playableAd, prompt, multiplayer: raw.multiplayer, genre: raw.genre ?? null, style, setting: raw.setting ?? null, orientation: raw.orientation ?? 'landscape' };
+  return { playableAd, prompt, multiplayer: raw.multiplayer, genre: raw.genre ?? null, style, setting: raw.setting ?? null, orientation: raw.orientation ?? 'landscape', ...(raw.requestId ? { requestId: raw.requestId } : {}) };
 }
 function remixOverridesInput(raw: any): GameRemixOptions {
   if (raw == null) return {};
@@ -372,7 +376,9 @@ function remixOverridesInput(raw: any): GameRemixOptions {
   }
   if (raw.orientation != null && raw.orientation !== 'landscape' && raw.orientation !== 'portrait') throw new GameError('Invalid orientation');
   if (raw.templatePublicationId !== undefined && !isGamePublicationId(raw.templatePublicationId)) throw new GameError('Invalid templatePublicationId');
-  if (raw.requestId !== undefined && (typeof raw.requestId !== 'string' || !/^[\w-]{1,100}$/.test(raw.requestId))) throw new GameError('Invalid requestId');
+  // Existing remix receipts may use the original 100-character alphabet with a leading dash or underscore.
+  if (raw.requestId !== undefined && !isClientRequestId(raw.requestId)
+    && !(typeof raw.requestId === 'string' && /^[-_][\w-]{0,99}$/.test(raw.requestId))) throw new GameError('Invalid requestId');
   return {
     ...(raw.templatePublicationId ? { templatePublicationId: raw.templatePublicationId } : {}),
     ...(raw.requestId ? { requestId: raw.requestId } : {}),
@@ -437,6 +443,8 @@ export function applyAction(state, playerId, action, ctx) { if (playerId === nul
 export function isGameOver(state, ctx) { return { over: false }; }
 export function viewFor(state, playerId, ctx) { return state; }
 `;
+/** One file of a new game, written to the game folder or to its Shelf project. */
+type StarterFile = { path: string; body: string | Buffer };
 function starter(multiplayer: boolean): { path: string; content: string }[] {
   const canvas = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Game draft</title><canvas id="game" width="800" height="600"></canvas>';
   if (!multiplayer) return [{ path: 'index.html', content: canvas + `<script>const c=document.querySelector('canvas'),g=c.getContext('2d');function draw(t){g.clearRect(0,0,c.width,c.height);g.fillRect(200+100*Math.sin(t/1000),250,30,30);requestAnimationFrame(draw)}requestAnimationFrame(draw);</script></html>` }];
@@ -884,7 +892,7 @@ export async function startGameBrowserPage(page: Pick<Page, '$' | 'evaluate' | '
 }
 
 type TemplateBrief = Pick<GameCard, 'genre' | 'style' | 'setting' | 'orientation' | 'playableAd'>;
-type StoredGame = GameCard & { rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean; templateBrief?: TemplateBrief; shelfRemixReceiptKey?: string };
+type StoredGame = GameCard & { rawPrompt?: string; kit?: 'coop-3d' | 'arcade-2d' | 'starter'; pristineTemplateCopy?: boolean; templateBrief?: TemplateBrief; shelfRemixReceiptKey?: string; shelfFiles?: string; createRequest?: string };
 export type ShelfRemixWriter = (input: { requestId: string; title: string; files: ReadonlyMap<string, Buffer> }) => Promise<{ projectId: string; revision: string }>;
 type ShelfFileReader = (projectId: string, path: string, revision?: string) => Promise<Buffer>;
 type ShelfFileList = { revision: string; files: Array<{ path: string; bytes: number }> };
@@ -897,7 +905,8 @@ function internalShelfPath(name: string) {
 function exportableGamePath(name: string) {
   return !internalShelfPath(name) && !/^(?:design|assets-raw)(?:\/|$)/i.test(name) && !name.toLowerCase().split('/').includes('node_modules');
 }
-type RemixReceipt = { fingerprint: string; gameId: string; shelfRequestId?: string; result?: GameCreated; attemptId?: string };
+type ShelfCopySource = ShelfFileList & { projectId: string; title: string };
+type GameCreationReceipt = { fingerprint: string; gameId: string; shelfRequestId?: string; copySource?: ShelfCopySource; result?: GameCreated; attemptId?: string };
 type GameLocation = { dir: string; resolvedId: string; source: 'template' | 'mine'; templatePublicationId?: string };
 
 function shelfError(error: unknown): GameError {
@@ -906,34 +915,47 @@ function shelfError(error: unknown): GameError {
   return new GameError(error instanceof Error ? error.message : 'Shelf request failed', status && status >= 400 && status <= 599 ? status : 503);
 }
 
-async function readRemixReceipt(file: string): Promise<RemixReceipt | undefined> {
+function receiptKey(requestId: string) {
+  return createHash('sha256').update(requestId).digest('hex');
+}
+
+function bindCreatedProject(game: StoredGame, key: string, project: { projectId: string; revision: string }) {
+  if (![project?.projectId, project?.revision].every(value => typeof value === 'string' && value.trim() && !/(?:^|[_:-])stub(?:$|[_:-])/i.test(value))) {
+    throw new GameError('Shelf returned an invalid project receipt', 502);
+  }
+  game.shelfProjectId = project.projectId;
+  game.shelfRevision = project.revision;
+  game.shelfRemixReceiptKey = key;
+}
+
+async function readGameReceipt(file: string): Promise<GameCreationReceipt | undefined> {
   const info = await lstat(file).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
   if (!info) return;
-  if (!info.isFile()) throw new GameError('Invalid workspace remix receipt', 409);
-  return jsonFile<RemixReceipt>(file);
+  if (!info.isFile()) throw new GameError('Invalid workspace game receipt', 409);
+  return jsonFile<GameCreationReceipt>(file);
 }
 
 /** Publish a fully written record exactly once on the shared workspace filesystem. */
-async function installRemixReceipt(file: string, record: RemixReceipt): Promise<RemixReceipt> {
+async function installGameReceipt(file: string, record: GameCreationReceipt): Promise<GameCreationReceipt> {
   const candidate = file + '.' + randomUUID();
   await writeFile(candidate, JSON.stringify(record), { mode: 0o600, flag: 'wx' });
   try {
     try { await link(candidate, file); return record; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-    const existing = await readRemixReceipt(file);
-    if (!existing || existing.fingerprint !== record.fingerprint) throw new GameError('requestId was already used for a different remix', 409);
+    const existing = await readGameReceipt(file);
+    if (!existing || existing.fingerprint !== record.fingerprint) throw new GameError('requestId was already used for a different game', 409);
     return existing;
   } finally { await rm(candidate, { force: true }); }
 }
 
-async function completedRemixReceipt(file: string, intent: RemixReceipt) {
+async function completedGameReceipt(file: string, intent: GameCreationReceipt) {
   // Older workspaces stored the completed result directly in the intent record.
-  const receipt = intent.result ? intent : await readRemixReceipt(file + '.complete');
-  if (receipt && (!receipt.result || receipt.gameId !== intent.gameId || receipt.fingerprint !== intent.fingerprint || receipt.result.game.id !== intent.gameId)) throw new GameError('Invalid workspace remix completion', 409);
+  const receipt = intent.result ? intent : await readGameReceipt(file + '.complete');
+  if (receipt && (!receipt.result || receipt.gameId !== intent.gameId || receipt.fingerprint !== intent.fingerprint || receipt.result.game.id !== intent.gameId)) throw new GameError('Invalid workspace game completion', 409);
   return receipt;
 }
 
-async function finishRecordedRemix(root: string, receipt: RemixReceipt, key: string): Promise<GameCreated> {
+async function finishRecordedGame(root: string, receipt: GameCreationReceipt, key: string): Promise<GameCreated> {
   const target = path.join(root, idPart(receipt.gameId));
   const stage = path.join(root, '.remix-stage-' + idPart(receipt.attemptId ?? key));
   // Every committed game directory is nonempty. Racing renames cannot replace it.
@@ -942,12 +964,14 @@ async function finishRecordedRemix(root: string, receipt: RemixReceipt, key: str
     if (!['ENOENT', 'EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code!)) throw error;
     try {
       const game = await jsonFile<StoredGame>(await safeFile(target, 'game.json'));
-      if (game.id !== receipt.gameId) throw new GameError('Remix destination identity mismatch', 409);
+      const expected = receipt.result!.game;
+      if (game.id !== receipt.gameId || game.shelfProjectId !== expected.shelfProjectId || game.shelfRevision !== expected.shelfRevision
+        || (expected.shelfProjectId && (game.source !== 'mine' || game.shelfRemixReceiptKey !== key))) throw new GameError('Game destination identity mismatch', 409);
     }
     catch (check) {
       if ((check as NodeJS.ErrnoException).code !== 'ENOENT') throw check;
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      throw new GameError('The remixed game was deleted', 410);
+      throw new GameError('The game was deleted', 410);
     }
   }
   return receipt.result!;
@@ -996,8 +1020,10 @@ async function setGameDocumentTitle(html: string, title: string, runtimeRoot: st
 const gzipBody = promisify(gzip);
 const publishedGameIndexes = new WeakMap<PrismGameRelease, Promise<GameCard[]>>();
 
-async function readGalleryCard(dir: string, id: string, source: 'template' | 'mine', templatePublicationId?: string): Promise<GameCard> {
-  const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, templateBrief: _templateBrief, templatePublicationId: _claimedPin, shelfProjectId, shelfRevision, shelfRemixReceiptKey: _receiptKey, ...stored } = await jsonFile<StoredGame>(await safeFile(dir, 'game.json'));
+async function readGalleryCard(dir: string, id: string, source: 'template' | 'mine', templatePublicationId?: string, verifyShelf?: (stored: StoredGame) => string | undefined | Promise<string | undefined>): Promise<GameCard> {
+  const metadata = await jsonFile<StoredGame>(await safeFile(dir, 'game.json'));
+  const shelfProjectId = await verifyShelf?.(metadata);
+  const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, templateBrief: _templateBrief, templatePublicationId: _claimedPin, shelfProjectId: _claimedProject, shelfRevision, shelfRemixReceiptKey: _receiptKey, shelfFiles: _filesDigest, createRequest: _createRequest, ...stored } = metadata;
   // Prism uses a lowercase region tag; Studio uses the canonical spelling.
   if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
   const api = runtimeEnv.deploymentMode() === 'cloud' ? '/motion-api' : '/api';
@@ -1037,6 +1063,9 @@ export class GameProjects {
    */
   runtimeRoot: string = pluginRoot;
   private pending: Promise<unknown> = Promise.resolve();
+  private configuredShelf?: ShelfClient;
+  setShelfClient(client: ShelfClient) { this.configuredShelf = client; }
+  private get shelfClient() { return this.configuredShelf ?? gameShelf(); }
   private shelfRemixWriter?: ShelfRemixWriter;
   private shelfFileReader?: ShelfFileReader;
   private shelfFileLister?: ShelfFileLister;
@@ -1179,7 +1208,8 @@ export class GameProjects {
     return this.cardWithViewer(id, await this.locateCard(id));
   }
   private async cardWithViewer(id: string, location: GameLocation): Promise<GameCard> {
-    const card = await readGalleryCard(location.dir, location.templatePublicationId ? location.resolvedId : id, location.source, location.templatePublicationId);
+    const card = await readGalleryCard(location.dir, location.templatePublicationId ? location.resolvedId : id, location.source, location.templatePublicationId,
+      location.source === 'mine' ? stored => this.verifiedShelfProjectId(location.resolvedId, stored) : undefined);
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {});
     const trailer = await this.readTrailer(id);
     return { ...withViewer(card, state), ...(trailer ? { trailer } : {}) };
@@ -1235,41 +1265,88 @@ export class GameProjects {
     if (this.prismEnvironment) catalog.templateSource = 'prism';
     return catalog;
   }
-  /** Run a project-creating step; a failure removes the partly written folder so it never becomes an orphan. */
-  private async populate<T>(dir: string, run: () => Promise<T>): Promise<T> {
-    await mkdir(dir, { recursive: true });
-    try { return await run(); }
-    catch (error) { await rm(dir, { recursive: true, force: true }).catch(() => undefined); throw error; }
-  }
   async create(raw: GameBrief): Promise<GameCreated> { return this.mutate(async () => {
-    const brief = briefInput(raw), id = randomUUID(), dir = path.join(this.root, id), now = new Date().toISOString();
+    const { requestId, ...brief } = briefInput(raw), now = new Date().toISOString();
+    const id = requestId ? uuidForRequest('og-game', requestId) : randomUUID();
+    const shelf = this.shelfClient;
+    const key = requestId || shelf ? receiptKey(requestId ?? id) : undefined;
+    const fingerprint = requestDigest(['create', brief]);
+    const replay = await this.replayGame(key, fingerprint);
+    if (replay) return replay;
+    const createRequest = requestId ? fingerprint : undefined;
     // Append canonical portrait-layout and playable-ad paragraphs; the card keeps orientation/playableAd metadata for stage & tags.
     const rawPrompt = formatGameBriefPrompt(brief.prompt, brief);
-    const game: StoredGame = { rawPrompt, orientation: brief.orientation, ...(brief.playableAd ? { playableAd: true } : {}), id, title: brief.prompt.slice(0,80), description: brief.prompt, genre: brief.genre ?? 'casual', style: brief.style, setting: brief.setting, multiplayer: brief.multiplayer, maxPlayers: brief.multiplayer ? 4 : 1, status: 'draft', cover: null, playUrl: `/api/games/${id}/play/index.html`, plays: 0, likes: 0, dislikes: 0, reaction: 0, favorite: false, source: 'mine', remixOf: null, controls: '', createdAt: now, updatedAt: now };
-    return this.populate(dir, async () => {
-    // Multiplayer briefs with no genre ("play with friends") or a shooter/3D brief get the co-op room kit; other multiplayer
-    // genres keep the room-ready starter until a matching kit exists. arcade-2d is single-player only.
-    const coop = brief.multiplayer && (brief.genre === 'shooter' || brief.genre === null || brief.style === '3d');
-    const arcade = !brief.multiplayer && await Promise.all(['index.html', 'logic.js'].map(async file => {
-      try { return (await lstat(await safeFile(path.join(this.kits, 'arcade-2d'), file))).isFile(); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
-    })).then(files => files.every(Boolean));
-    game.kit = coop ? 'coop-3d' : arcade ? 'arcade-2d' : 'starter';
-    if (game.kit !== 'starter') {
-      const folders = coop ? ['coop-3d', 'vendor', 'characters'] : ['arcade-2d', ...(brief.style === '3d' ? ['vendor'] : [])];
-      for (const folder of folders) {
-        for (const file of await inventory(path.join(this.kits, folder))) {
-          const relative = folder === game.kit ? file.path : folder + '/' + file.path;
-          const target = path.join(dir, relative);
+    const previous = requestId ? await this.preReceiptGame(id) : null;
+    if (previous) {
+      if (previous.createRequest !== createRequest) throw new GameError('This request ID was already used for a different game', 409);
+      return { game: await this.get(id), agentInstruction: instruction(previous, { ...brief, prompt: rawPrompt }) };
+    }
+    const game: StoredGame = { ...(createRequest ? { createRequest } : {}), rawPrompt, orientation: brief.orientation, ...(brief.playableAd ? { playableAd: true } : {}), id, title: brief.prompt.slice(0,80), description: brief.prompt, genre: brief.genre ?? 'casual', style: brief.style, setting: brief.setting, multiplayer: brief.multiplayer, maxPlayers: brief.multiplayer ? 4 : 1, status: 'draft', cover: null, playUrl: `/api/games/${id}/play/index.html`, plays: 0, likes: 0, dislikes: 0, reaction: 0, favorite: false, source: 'mine', remixOf: null, controls: '', createdAt: now, updatedAt: now };
+    const shelfRequestId = shelf ? shelfProjectRequestId(path.basename(path.dirname(this.root)), id) : undefined;
+    return this.commitGame(key, { fingerprint, gameId: id, shelfRequestId }, async (dir, intent) => {
+      // Multiplayer briefs with no genre ("play with friends") or a shooter/3D brief get the co-op room kit; other multiplayer
+      // genres keep the room-ready starter until a matching kit exists. arcade-2d is single-player only.
+      const coop = brief.multiplayer && (brief.genre === 'shooter' || brief.genre === null || brief.style === '3d');
+      const arcade = !brief.multiplayer && await Promise.all(['index.html', 'logic.js'].map(async file => {
+        try { return (await lstat(await safeFile(path.join(this.kits, 'arcade-2d'), file))).isFile(); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
+      })).then(files => files.every(Boolean));
+      game.kit = coop ? 'coop-3d' : arcade ? 'arcade-2d' : 'starter';
+      const files: StarterFile[] = [];
+      if (game.kit !== 'starter') {
+        const folders = coop ? ['coop-3d', 'vendor', 'characters'] : ['arcade-2d', ...(brief.style === '3d' ? ['vendor'] : [])];
+        for (const folder of folders) {
+          for (const file of await inventory(path.join(this.kits, folder))) {
+            const relative = folder === game.kit ? file.path : folder + '/' + file.path;
+            files.push({ path: relative, body: await readFile(await safeFile(path.join(this.kits, folder), file.path)) });
+          }
+        }
+        if (coop) game.controls = 'WASD/arrows or touch joystick; mouse aim/fire; auto-fire without aim; defend the crystal.';
+      } else for (const file of starter(brief.multiplayer)) files.push({ path: file.path, body: file.content });
+      if (shelf && intent.shelfRequestId) {
+        const project = await shelf.createProject({ requestId: intent.shelfRequestId, title: game.title, files })
+          .catch(error => { throw shelfError(error); });
+        bindCreatedProject(game, key!, project);
+      } else {
+        for (const file of files) {
+          const target = path.join(dir, file.path);
           await mkdir(path.dirname(target), { recursive: true });
-          await writeFile(target, await readFile(await safeFile(path.join(this.kits, folder), file.path)));
+          await writeFile(target, file.body);
         }
       }
-      if (coop) game.controls = 'WASD/arrows or touch joystick; mouse aim/fire; auto-fire without aim; defend the crystal.';
-    } else for (const file of starter(brief.multiplayer)) await writeFile(path.join(dir, file.path), file.content);
-    await this.save(id, game);
-    return { game: await this.get(id), agentInstruction: instruction(game, { ...brief, prompt: rawPrompt }) };
+      const { reaction: _reaction, favorite: _favorite, ...stored } = game;
+      await saveJson(path.join(dir, 'game.json'), stored);
+      return { game: await readGalleryCard(dir, id, 'mine', undefined, () => game.shelfProjectId), agentInstruction: instruction(game, { ...brief, prompt: rawPrompt }) };
     });
+  }); }
+  /** Recover games created before workspace creation receipts were introduced. */
+  private async preReceiptGame(id: string): Promise<StoredGame | null> {
+    const dir = path.join(this.root, id);
+    return safeFile(dir, 'game.json').then(file => jsonFile<StoredGame>(file)).catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+  }
+  /** The Shelf project of a workspace game; undefined for games whose files are in the game folder. */
+  async shelfProject(id: string): Promise<{ projectId: string; filesDigest?: string } | undefined> {
+    const { dir } = await this.locateCard(id, true);
+    const stored = await jsonFile<StoredGame>(await safeFile(dir, 'game.json'));
+    const projectId = await this.verifiedShelfProjectId(id, stored);
+    return projectId ? { projectId, ...(stored.shelfFiles ? { filesDigest: stored.shelfFiles } : {}) } : undefined;
+  }
+  /**
+   * Records what an Agent turn delivered to a cloud game: the new file-list digest, and when the game's page
+   * exists, the playable status. Returns the updated card.
+   */
+  async recordShelfDelivery(id: string, filesDigest: string, playable: boolean): Promise<GameCard> { return this.mutate(async () => {
+    const { dir } = await this.locateCard(id, true);
+    const stored = await jsonFile<StoredGame>(await safeFile(dir, 'game.json'));
+    if (!await this.verifiedShelfProjectId(id, stored)) throw new GameError('Game has no Shelf project', 409);
+    stored.shelfFiles = filesDigest;
+    if (playable && stored.status !== 'published') stored.status = 'ready';
+    stored.updatedAt = new Date().toISOString();
+    await this.save(id, stored);
+    return this.get(id);
   }); }
   private async save(id: string, game: StoredGame) {
     idPart(id);
@@ -1309,51 +1386,92 @@ export class GameProjects {
     }, true);
   }
   async remix(id: string, rawOverrides?: GameRemixOptions): Promise<GameCreated> {
-    const writer = this.shelfRemixWriter;
     idPart(id);
     const options = remixOverridesInput(rawOverrides);
-    const key = options.requestId && createHash('sha256').update(options.requestId).digest('hex');
-    if (writer && options.templatePublicationId && !key) throw new GameError('A stable requestId is required for a Shelf remix');
-    return this.mutate(() => this.commitRemix(id, options, writer, key));
+    const shelf = this.shelfClient;
+    const writer = this.shelfRemixWriter ?? (shelf && shelfRemixWriter(shelf, path.basename(path.dirname(this.root))));
+    if (writer && options.templatePublicationId && !options.requestId) throw new GameError('A stable requestId is required for a Shelf remix');
+    return this.mutate(() => this.commitRemix(id, options, writer ?? undefined));
   }
-  private async commitRemix(id: string, options: GameRemixOptions, writer?: ShelfRemixWriter, key?: string) {
-    const fingerprint = createHash('sha256').update(JSON.stringify([id, options])).digest('hex');
-    const requestPath = key && path.join(this.root, `.remix-${key}.json`);
-    let intent = requestPath ? await readRemixReceipt(requestPath) : undefined;
-    if (requestPath && intent) {
-      if (intent.fingerprint !== fingerprint) throw new GameError('requestId was already used for a different remix', 409);
-      const completed = await completedRemixReceipt(requestPath, intent);
-      if (completed) return finishRecordedRemix(this.root, completed, key!);
+  private async replayGame(key: string | undefined, fingerprint: string) {
+    if (!key) return;
+    const requestPath = path.join(this.root, `.remix-${key}.json`);
+    const intent = await readGameReceipt(requestPath);
+    if (!intent) return;
+    if (intent.fingerprint !== fingerprint) throw new GameError('requestId was already used for a different game', 409);
+    const completed = await completedGameReceipt(requestPath, intent);
+    if (completed) return finishRecordedGame(this.root, completed, key);
+  }
+  private async commitRemix(id: string, options: GameRemixOptions, writer?: ShelfRemixWriter) {
+    const { requestId, ...overrides } = options;
+    const fingerprint = receiptKey(JSON.stringify([id, options]));
+    const shelf = this.shelfClient;
+    const firstSendId = requestId ? uuidForRequest('og-game', requestId) : undefined;
+    let gameId = firstSendId ?? randomUUID();
+    if (requestId && !writer && !shelf && !requestId.startsWith('og-first:')) {
+      gameId = uuidForRequest('og-local-remix', JSON.stringify([this.root, requestId]));
+    }
+    const key = requestId || shelf ? receiptKey(requestId ?? gameId) : undefined;
+    const replay = await this.replayGame(key, fingerprint);
+    if (replay) return replay;
+    if (firstSendId) {
+      const previous = await this.preReceiptGame(firstSendId);
+      if (previous) {
+        const winner = await this.replayGame(key, fingerprint);
+        if (winner) return winner;
+        if (previous.createRequest !== requestDigest(['remix', id, overrides])) throw new GameError('This request ID was already used for a different game', 409);
+        return { game: await this.get(firstSendId), agentInstruction: (await this.handoff(firstSendId)).agentInstruction };
+      }
     }
     const location = options.templatePublicationId ? undefined : await this.locateCard(id);
     if (writer && location?.templatePublicationId) throw new GameError('Supply templatePublicationId and a stable requestId to remix a published template');
-    const shelfRequestId = writer && options.templatePublicationId ? 'og-remix-' + fingerprint : undefined;
-    if (requestPath && !intent) {
-      intent = await installRemixReceipt(requestPath, { fingerprint, gameId: randomUUID(), shelfRequestId });
+    const shelfRequestId = options.templatePublicationId && writer ? 'og-remix-' + fingerprint
+      : shelf ? shelfProjectRequestId(path.basename(path.dirname(this.root)), gameId) : undefined;
+    const candidate: GameCreationReceipt = { fingerprint, gameId, shelfRequestId };
+    if (shelf && requestId && location?.source === 'mine') {
+      const existing = await readGameReceipt(path.join(this.root, `.remix-${key}.json`));
+      if (!existing) {
+        const projectId = await this.getShelfBinding(location.resolvedId);
+        if (projectId) {
+          const snapshot = await this.listShelfFiles(projectId);
+          const game = await this.get(location.resolvedId);
+          candidate.copySource = { ...snapshot, projectId, title: `${game.title.slice(0,72)} remix` };
+        }
+      }
     }
-    if (intent?.shelfRequestId && !writer) throw new GameError('Shelf is unavailable for the pending remix', 503);
-    if (intent && shelfRequestId && !intent.shelfRequestId) throw new GameError('This requestId was reserved for a local remix', 409);
-    const newId = intent ? idPart(intent.gameId) : randomUUID();
+    return this.commitGame(key, candidate, (stage, intent) =>
+      this.prepareRemix(id, options, intent, stage, location, writer, key));
+  }
+  private async commitGame(key: string | undefined, candidate: GameCreationReceipt, prepare: (stage: string, intent: GameCreationReceipt) => Promise<GameCreated>) {
+    const requestPath = key && path.join(this.root, `.remix-${key}.json`);
+    const intent = requestPath ? await installGameReceipt(requestPath, candidate) : candidate;
+    if (requestPath) {
+      const completed = await completedGameReceipt(requestPath, intent);
+      if (completed) return finishRecordedGame(this.root, completed, key!);
+    }
+    if (intent.shelfRequestId && !candidate.shelfRequestId) throw new GameError('Shelf is unavailable for the pending game', 503);
+    if (intent.shelfRequestId !== candidate.shelfRequestId) throw new GameError('Game storage changed since the original request', 409);
+    const newId = idPart(intent.gameId);
     const attemptId = randomUUID(), stage = path.join(this.root, '.remix-stage-' + attemptId);
     await mkdir(stage, { mode: 0o700 });
     let keepStage = false;
     try {
-      const result = await this.prepareRemix(id, options, newId, stage, location, writer, intent?.shelfRequestId);
-      if (requestPath && intent) {
+      const result = await prepare(stage, intent);
+      if (requestPath) {
         // A link may succeed even if its acknowledgment is lost. Preserve this candidate until the winner is known.
         keepStage = true;
-        const winner = await installRemixReceipt(requestPath + '.complete', { ...intent, attemptId, result });
+        const winner = await installGameReceipt(requestPath + '.complete', { ...intent, attemptId, result });
         keepStage = winner.attemptId === attemptId;
-        return await finishRecordedRemix(this.root, winner, key!);
+        return await finishRecordedGame(this.root, winner, key!);
       }
       await rename(stage, path.join(this.root, newId));
       return result;
     } catch (error) {
-      if (requestPath && intent) {
-        const winner = await completedRemixReceipt(requestPath, intent);
+      if (requestPath) {
+        const winner = await completedGameReceipt(requestPath, intent);
         if (winner) {
           keepStage = winner.attemptId === attemptId;
-          return await finishRecordedRemix(this.root, winner, key!);
+          return await finishRecordedGame(this.root, winner, key!);
         }
       }
       throw error;
@@ -1361,7 +1479,8 @@ export class GameProjects {
       if (!keepStage) await rm(stage, { recursive: true, force: true });
     }
   }
-  private async prepareRemix(id: string, overrides: GameRemixOptions, newId: string, target: string, location?: GameLocation, writer?: ShelfRemixWriter, shelfRequestId?: string): Promise<GameCreated> {
+  private async prepareRemix(id: string, overrides: GameRemixOptions, intent: GameCreationReceipt, target: string, location?: GameLocation, writer?: ShelfRemixWriter, key?: string): Promise<GameCreated> {
+    const { gameId: newId, shelfRequestId, copySource } = intent;
     const pin = overrides.templatePublicationId ?? location?.templatePublicationId;
     const sourceId = location?.resolvedId ?? id;
     let original: GameCard, originalMeta: StoredGame, shelfFiles: Map<string, Buffer> | undefined;
@@ -1378,25 +1497,35 @@ export class GameProjects {
       if (shelfRequestId) shelfFiles = new Map([...files].filter(([name]) => !name.startsWith('assets/playtests/')));
     } else {
       const { dir, source } = location!;
+      if (shelfRequestId) shelfFiles = new Map();
       original = await readGalleryCard(dir, id, source);
       assertSinglePlayerAuthoring(original.multiplayer);
       const filesDir = source === 'template' ? await this.hosted.directory(id, dir) : dir;
       originalMeta = await jsonFile<StoredGame>(await safeFile(filesDir, 'game.json'));
       const projectId = source === 'mine' ? await this.getShelfBinding(sourceId) : undefined;
+      if (copySource && copySource.projectId !== projectId) throw new GameError('Remix source identity changed', 409);
       if (projectId) {
-        const snapshot = await this.listShelfFiles(projectId);
+        const snapshot = copySource ?? await this.listShelfFiles(projectId);
         for (const file of snapshot.files) {
           const bytes = await this.readShelfEntry(projectId, snapshot.revision, file);
-          const dest = path.join(target, file.path);
-          await mkdir(path.dirname(dest), { recursive: true });
-          await writeFile(dest, bytes);
+          if (shelfFiles) shelfFiles.set(file.path, bytes);
+          else {
+            const dest = path.join(target, file.path);
+            await mkdir(path.dirname(dest), { recursive: true });
+            await writeFile(dest, bytes);
+          }
         }
       } else {
         for (const file of await inventory(filesDir)) {
           if (isPublishRecord(file.path)) continue;
-          const dest = path.join(target, file.path);
-          await mkdir(path.dirname(dest), { recursive: true });
-          await copyFile(await safeFile(filesDir, file.path), dest);
+          const sourceFile = await safeFile(filesDir, file.path);
+          if (shelfFiles) {
+            if (!internalShelfPath(file.path)) shelfFiles.set(file.path, await readFile(sourceFile));
+          } else {
+            const dest = path.join(target, file.path);
+            await mkdir(path.dirname(dest), { recursive: true });
+            await copyFile(sourceFile, dest);
+          }
         }
       }
     }
@@ -1418,6 +1547,7 @@ export class GameProjects {
     delete game.remixOfPublicationId;
     delete game.shelfProjectId;
     delete game.shelfRevision;
+    if (copySource) game.title = copySource.title;
     if (pin) {
       game.remixOf = sourceId;
       game.remixOfPublicationId = pin;
@@ -1425,21 +1555,18 @@ export class GameProjects {
       game.templateBrief = { genre, style, setting, orientation, playableAd };
     }
     game.playUrl = `/api/games/${newId}/play/index.html`;
-    if (shelfFiles && writer && shelfRequestId) {
-      const receipt = await writer({ requestId: shelfRequestId, title: game.title, files: shelfFiles }).catch(error => { throw shelfError(error); });
-      if (![receipt?.projectId, receipt?.revision].every(value => typeof value === 'string' && value.trim() && !/(?:^|[_:-])stub(?:$|[_:-])/i.test(value))) {
-        throw new GameError('Shelf returned an invalid project receipt', 502);
-      }
-      game.shelfProjectId = receipt.projectId;
-      game.shelfRevision = receipt.revision;
-      game.shelfRemixReceiptKey = createHash('sha256').update(overrides.requestId!).digest('hex');
+    if (shelfFiles && shelfRequestId) {
+      const shelf = this.shelfClient;
+      const receipt = pin && writer ? await writer({ requestId: shelfRequestId, title: game.title, files: shelfFiles }).catch(error => { throw shelfError(error); })
+        : await shelf!.createProject({ requestId: shelfRequestId, title: game.title, files: [...shelfFiles].map(([path, body]) => ({ path, body })) }).catch(error => { throw shelfError(error); });
+      bindCreatedProject(game, key!, receipt);
     }
     const { reaction: _reaction, favorite: _favorite, trailer: _trailer, ...stored } = game;
     await saveJson(path.join(target, 'game.json'), stored);
     const templateContext: TemplateInstructionContext | undefined = readyBuiltInTemplate
       ? { readyBuiltInTemplate: true, templateOverrides: templateOverrideSummary(originalMeta, game) }
       : undefined;
-    return { game: await readGalleryCard(target, newId, 'mine'), agentInstruction: instruction(game, { prompt: rawPrompt ?? original.description, genre, style, setting, multiplayer: original.multiplayer, orientation, playableAd }, true, templateContext) };
+    return { game: await readGalleryCard(target, newId, 'mine', undefined, () => game.shelfProjectId), agentInstruction: instruction(game, { prompt: rawPrompt ?? original.description, genre, style, setting, multiplayer: original.multiplayer, orientation, playableAd }, true, templateContext) };
   }
   /** The complete Agent handoff for a workspace draft: game id, brief and execution steps, available at any time (not only right after creation). */
   async handoff(id: string): Promise<GameHandoff> {
@@ -1482,8 +1609,10 @@ export class GameProjects {
     return { ...await this.cardWithViewer(id, location), files };
   }
   private async listShelfFiles(projectId: string): Promise<ShelfFileList> {
-    if (!this.shelfFileLister) throw new GameError('Shelf file listing is unavailable', 503);
-    const snapshot = await this.shelfFileLister(projectId).catch(error => { throw shelfError(error); });
+    const shelf = this.shelfClient;
+    const list = this.shelfFileLister ?? (shelf && shelfRemixFileList(shelf));
+    if (!list) throw new GameError('Shelf file listing is unavailable', 503);
+    const snapshot = await list(projectId).catch(error => { throw shelfError(error); });
     if (!snapshot || typeof snapshot.revision !== 'string' || !snapshot.revision.trim() || !Array.isArray(snapshot.files)) throw new GameError('Invalid Shelf file listing', 502);
     if (snapshot.files.length > maxGameFiles) throw new GameError('Too many game files', 413);
     const files: ShelfFileList['files'] = [], names = new Set<string>();
@@ -1505,8 +1634,10 @@ export class GameProjects {
     return { revision: snapshot.revision, files: files.sort((a, b) => a.path.localeCompare(b.path)) };
   }
   private async readShelfFile(projectId: string, relative: string, revision?: string) {
-    if (!this.shelfFileReader) throw new GameError('Shelf project files are unavailable', 503);
-    const data = await this.shelfFileReader(projectId, relative, revision).catch(error => { throw shelfError(error); });
+    const shelf = this.shelfClient;
+    const read = this.shelfFileReader ?? (shelf && shelfRemixFileReader(shelf));
+    if (!read) throw new GameError('Shelf project files are unavailable', 503);
+    const data = await read(projectId, relative, revision).catch(error => { throw shelfError(error); });
     if (!Buffer.isBuffer(data)) throw new GameError('Invalid Shelf file response', 502);
     return data;
   }
@@ -2254,18 +2385,26 @@ server.listen(port, '127.0.0.1', () => {
     }
   }
 
-  /** Resolve the project's Shelf identity from the owning workspace's completed remix receipt. */
-  async getShelfBinding(id: string): Promise<string | undefined> {
+  /** Resolve Shelf identity only from the owning workspace's completed creation receipt. */
+  async getShelfProjectId(id: string): Promise<string | undefined> {
     const { dir, resolvedId } = await this.locate(id, true);
     const stored = await jsonFile<StoredGame>(await safeFile(dir, 'game.json'));
+    return this.verifiedShelfProjectId(resolvedId, stored);
+  }
+
+  getShelfBinding(id: string): Promise<string | undefined> {
+    return this.getShelfProjectId(id);
+  }
+
+  private async verifiedShelfProjectId(resolvedId: string, stored: StoredGame): Promise<string | undefined> {
     const key = stored.shelfRemixReceiptKey;
-    if (key === undefined && stored.shelfProjectId === undefined && stored.shelfRevision === undefined) return undefined;
+    if (key === undefined && stored.shelfProjectId === undefined && stored.shelfRevision === undefined && stored.shelfFiles === undefined) return undefined;
     const invalid = () => new GameError('Invalid workspace Shelf binding', 409);
-    if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) throw invalid();
+    if (stored.id !== resolvedId || stored.source !== 'mine' || typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) throw invalid();
     const receiptPath = path.join(this.root, `.remix-${key}.json`);
-    const intent = await readRemixReceipt(receiptPath);
-    if (!intent || intent.gameId !== resolvedId) throw invalid();
-    const game = (await completedRemixReceipt(receiptPath, intent))?.result?.game;
+    const intent = await readGameReceipt(receiptPath);
+    if (!intent?.shelfRequestId || intent.gameId !== resolvedId) throw invalid();
+    const game = (await completedGameReceipt(receiptPath, intent))?.result?.game;
     if (game?.id !== resolvedId || !game.shelfProjectId || !game.shelfRevision
       || game.shelfProjectId !== stored.shelfProjectId || game.shelfRevision !== stored.shelfRevision) throw invalid();
     return game.shelfProjectId;

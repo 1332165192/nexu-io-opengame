@@ -214,7 +214,7 @@ test('remix copies the selected Prism publication after rotation and honors with
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     for (const firstAdapter of ['mcp', 'http']) {
-      const options = { templatePublicationId: card.templatePublicationId, requestId: `first-${firstAdapter}`, style: 'pixel' };
+      const options = { templatePublicationId: card.templatePublicationId, requestId: `og-first:${firstAdapter}`, style: 'pixel' };
       const args = { action: 'remix', templateId: card.id, ...options };
       const call = () => mcp.call('openmotion_game_create', args);
       const first = firstAdapter === 'mcp' ? await call() : await (await httpRemix(options)).json();

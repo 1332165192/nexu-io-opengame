@@ -264,18 +264,19 @@ const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Cont
 /** Keep the selected publication and retry key together for the lifetime of one copy action. */
 export function gameRemixIntent(game: Pick<GameCard, 'id' | 'templatePublicationId'>) {
   const { id, templatePublicationId } = game;
-  let requestId = templatePublicationId ? crypto.randomUUID() : undefined;
+  let requestId: string | undefined;
   let previousOptions: string | undefined;
   let result: Promise<GameCreated> | undefined;
   return {
     game,
+    get requestId() { return requestId; },
     copy(options: GameRemixOptions = {}) {
       const signature = JSON.stringify(options);
-      if (previousOptions !== undefined && signature !== previousOptions) {
+      if (signature !== previousOptions) {
+        previousOptions = signature;
         result = undefined;
-        if (templatePublicationId) requestId = crypto.randomUUID();
+        requestId = options.requestId ?? (templatePublicationId ? crypto.randomUUID() : undefined);
       }
-      previousOptions = signature;
       if (!result) {
         const pending = gameApi.remix(id, templatePublicationId ? { ...options, templatePublicationId, requestId } : options);
         result = pending;

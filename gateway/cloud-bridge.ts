@@ -16,7 +16,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
-import { configuredRemixShelf, shelfRemixFileList, shelfRemixFileReader, shelfRemixWriter } from './cloud/shelf-remix.ts';
+import { configuredRemixShelf } from './cloud/shelf-remix.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 
@@ -33,6 +33,7 @@ export type CloudBridgeOptions = {
 };
 
 export type CloudBridge = {
+  getShelfBinding(workspaceId: string, gameId: string): Promise<string | undefined>;
   /** Runs one request through `server.ts` for the given local workspace id. */
   handleRequest(req: IncomingMessage, res: ServerResponse, workspaceId: string, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
@@ -115,7 +116,7 @@ export async function createCloudBridge(
     if (!store) {
       store = new workspace.WorkspaceStore(path.join(dataDir, 'ws', key));
       if (shelf) {
-        games.gameProjectsFor(store.directory).setShelfRemixWriter(shelfRemixWriter(shelf, key), shelfRemixFileReader(shelf), shelfRemixFileList(shelf));
+        games.gameProjectsFor(store.directory).setShelfClient(shelf);
       } else if (runtimeEnv.with(env).get('prismEnv')) {
         games.gameProjectsFor(store.directory).setShelfRemixWriter(async () => {
           throw new games.GameError('Shelf storage for template remixes is not configured', 503);
@@ -132,6 +133,11 @@ export async function createCloudBridge(
   let closing = false;
 
   return {
+    async getShelfBinding(workspaceId, gameId) {
+      if (!WORKSPACE_ID.test(workspaceId)) return undefined;
+      const store = await storeFor(workspaceId);
+      return games.gameProjectsFor(store.directory).getShelfBinding(gameId);
+    },
     async handleRequest(req, res, workspaceId, session) {
       if (closing) {
         res.writeHead(503, { 'Content-Type': 'application/json' }).end('{"code":"SHUTTING_DOWN"}');

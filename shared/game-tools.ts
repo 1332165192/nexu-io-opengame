@@ -15,7 +15,7 @@ export const gameRemixInput = object({
   action: { type: 'string', enum: ['remix'] },
   templateId: { ...id, description: 'The selected template card’s id.' },
   templatePublicationId: { type: 'string', pattern: '^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$', description: 'Copy templatePublicationId from that card.' },
-  requestId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,100}$', description: 'Choose once per remix. Reuse with identical arguments on retries.' },
+  requestId: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9:._-]{0,199}$', description: 'Choose once per remix. Reuse with identical arguments on retries.' },
 }, ['action', 'templateId', 'templatePublicationId', 'requestId']);
 const createInput = {
   ...object({ ...brief.properties, ...gameRemixInput.properties }, []),
