@@ -71,7 +71,7 @@ import { Phase1Service } from './phase1.ts';
 import { phase1McpCapabilities } from './shared/phase1-tools.ts';
 import { ToolInputError, parseDryRunFlag } from './shared/tool-input-error.ts';
 import { recoverProjectTransactions } from './phase1-versions.ts';
-import { classifyRenderFailure } from './shared/render-failure.ts';
+import { classifyRenderErrno, classifyRenderFailure } from './shared/render-failure.ts';
 import { exportSystemErrorCodes } from './tracking/tool-fields.ts';
 import { verifyExport } from './scripts/verify-export.ts';
 import { createAppTracking, closeTracking, saveTrackingPreference, trackingPreference, trackingLockReason, type OmTracking } from './shared/tracking.ts';
@@ -270,6 +270,9 @@ export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tra
         const check = report.checks.find(check => check.status === 'failed') ?? report.checks.find(check => check.status === 'not_run');
         failure.checkCode = check?.name;
         failure.verificationReason = check?.reason;
+        if (check?.exitCode !== undefined) failure.verificationExitCode = check.exitCode;
+        if (check?.signal) failure.terminalSignal = check.signal;
+        if (check?.systemError) failure.systemError = check.systemError;
         if (report.status === 'blocked') failure.failureCode = 'EXPORT_VERIFICATION_BLOCKED';
         const reason = check ? `${check.name}: ${check.details}` : JSON.stringify(report.checks);
         throw new Error(`${failure.failureCode}: ${reason}`);
@@ -283,6 +286,9 @@ export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tra
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
     if (code && exportSystemErrorCodes.includes(code)) failure.systemError = code;
     if (failure.failureStage === 'render' && code === 'COMMAND_TIMEOUT') failure.failureCode = 'EXPORT_RENDER_TIMEOUT';
+    if (failure.failureStage === 'render' && !failure.renderReason) {
+      failure.renderReason = classifyRenderErrno(code) ?? classifyRenderFailure(error instanceof Error ? error.message : String(error));
+    }
     if (failure.failureStage === 'output' && code === 'ENOENT') failure.failureCode = 'EXPORT_OUTPUT_MISSING';
     await recordDiagnostic(store.directory, { kind: 'export_failed', jobId: job.id, projectId: job.projectId,
       message: error instanceof Error ? error.message : 'Render failed' });
@@ -1366,7 +1372,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       });
       const updating = await isSourceUpdateApplying(directory).catch(() => false);
       const liveHead = root === pluginRoot ? resolveFullAppCommit({ rootDir: root }) : undefined;
-      const restartRequired = Boolean(context.startupCommit && liveHead && liveHead !== context.startupCommit);
+      const restartRequired = !updating && Boolean(context.startupCommit && liveHead && liveHead !== context.startupCommit);
       if (automatic && !poll && !updating && !restartRequired && (statusResult.status === 'update_available' || statusResult.pendingApply)) {
         void scheduleBackgroundSourceUpdate({
           repoRoot: root,
@@ -1444,6 +1450,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const message = error instanceof Error ? error.message : 'Tool failed';
         const { error_code, invalid_field, validation_rule } = toolFailureFields(error);
         const settingsHandoff = (error as { settingsHandoff?: unknown })?.settingsHandoff;
+        const codexRecovery = (error as { codexRecovery?: unknown })?.codexRecovery;
         const availableAnimations = (error as { availableAnimations?: string[] })?.availableAnimations;
         const expectedSchema = (error as { expectedSchema?: unknown })?.expectedSchema;
         const requiredLockFields = (error as { requiredLockFields?: unknown })?.requiredLockFields;
@@ -1464,7 +1471,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           ...(retrySafe !== undefined ? { retrySafe } : {}),
           ...(invalid_field ? { invalid_field, validation_rule } : {}),
           ...(settingsHandoff ? { settingsHandoff } : {}),
-          applied: (error as any)?.applied === false || /^(OPENDESIGN_SIGN_IN_REQUIRED|NATIVE_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)(?::|$)/.test(error_code !== 'TOOL_FAILED' ? error_code : message) ? false : 'unknown' });
+          ...(codexRecovery ? { codexRecovery } : {}),
+          applied: (error as any)?.applied === false || /^(OPENDESIGN_SIGN_IN_REQUIRED|CODEX_IMAGE_CIRCUIT_OPEN|ACCOUNT_NOT_ENTITLED|ACCOUNT_SIGNED_OUT|NATIVE_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)(?::|$)/.test(error_code !== 'TOOL_FAILED' ? error_code : message) ? false : 'unknown' });
       }
     }
     if (req.method === 'GET' && ['/api/integration', '/connect/guide', '/connect/config'].includes(url.pathname)) {
@@ -1917,13 +1925,16 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
             || (error as any).code === 'NATIVE_RUNTIME_NOT_READY'
             ? 409
             : 400;
+      const structuredErrorCode = (error as { code?: unknown })?.code;
       json(res, status, {
         error: message,
         ...(error instanceof ToolInputError
           ? { code: error.code, invalid_field: error.invalid_field, validation_rule: error.validation_rule }
-          : {}),
-        ...((error as any).code === 'NATIVE_RUNTIME_NOT_READY'
-          ? { code: (error as any).code, applied: false, runtime: (error as any).details }
+          : structuredErrorCode === 'ACCOUNT_NOT_ENTITLED' || structuredErrorCode === 'ACCOUNT_SIGNED_OUT'
+            ? { code: structuredErrorCode }
+            : {}),
+        ...(structuredErrorCode === 'NATIVE_RUNTIME_NOT_READY'
+          ? { code: structuredErrorCode, applied: false, runtime: (error as any).details }
           : {}),
       });
     }

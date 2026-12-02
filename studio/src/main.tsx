@@ -18,6 +18,7 @@ import "../../packages/design-system/studio/shell.css";
 import "./motion/application.css";
 import { MotionStudioHost } from "./motion/MotionStudioHost";
 import { StudioRouterProvider } from "./router/createAppRouter";
+import { preloadInitialRouteForLocation } from "./router/lazyPages";
 import { initializeDiagnostics, recordBrowserDiagnostic } from './motion/diagnostics';
 import { bindEmbeddedStudioTheme } from './utils/studioTheme';
 import { bindDesktopHost, notifyDesktopRendererReady } from './utils/platformHost';
@@ -138,6 +139,7 @@ window.addEventListener("unhandledrejection", (event) => {
 });
 
 function mountStudio() {
+  preloadInitialRouteForLocation(location.pathname, location.search, location.hash);
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <ShowThemeToggle.Provider value>

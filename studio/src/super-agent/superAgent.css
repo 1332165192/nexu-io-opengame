@@ -13678,14 +13678,15 @@
   content: '';
   position: absolute;
   inset: auto -14% calc(var(--hero-figures) - 24px);
-  height: 46%;
+  height: calc(46% + 64px);
   z-index: -1;
   pointer-events: none;
   background:
     repeating-linear-gradient(90deg, color-mix(in srgb, var(--hero-a) 24%, transparent) 0 1px, transparent 1px 64px),
     repeating-linear-gradient(0deg, color-mix(in srgb, var(--hero-b) 24%, transparent) 0 1px, transparent 1px 64px);
-  transform: rotateX(68deg);
+  transform: rotateX(68deg) translate3d(0, 0, 0);
   transform-origin: 50% 100%;
+  will-change: transform;
   -webkit-mask-image: radial-gradient(ellipse 56% 52% at 50% 54%, black 8%, transparent 70%);
   mask-image: radial-gradient(ellipse 56% 52% at 50% 54%, black 8%, transparent 70%);
   animation: om-sa-grid-run 3s linear infinite;
@@ -13698,8 +13699,8 @@
 }
 
 @keyframes om-sa-grid-run {
-  0% { background-position: 0 0, 0 0; }
-  100% { background-position: 0 0, 0 64px; }
+  0% { transform: rotateX(68deg) translate3d(0, -64px, 0); }
+  100% { transform: rotateX(68deg) translate3d(0, 0, 0); }
 }
 
 .om-sa-game-stage {
@@ -13856,12 +13857,11 @@
   width: calc(50% - 5px);
   overflow: hidden;
   border-radius: inherit;
-  background: linear-gradient(120deg, var(--motion-game-hero-coin), var(--motion-game-hero-orange), var(--motion-game-hero-coin)) 0 0 / 200% 100%;
+  background: linear-gradient(120deg, var(--motion-game-hero-coin), var(--motion-game-hero-orange));
   box-shadow:
     0 0 18px color-mix(in srgb, var(--motion-game-hero-coin-glow) 60%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--motion-game-hero-ink) 40%, transparent);
   transition: transform 360ms cubic-bezier(0.65, 0, 0.35, 1), box-shadow 360ms var(--motion-ease-out);
-  animation: om-sa-thumb-flow 4s linear infinite;
 }
 
 /* The money and AAA gradients cross-fade instead of jumping. */
@@ -13869,10 +13869,9 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(120deg, var(--motion-game-hero-red), var(--motion-game-hero-blue), var(--motion-game-hero-red)) 0 0 / 200% 100%;
+  background: linear-gradient(120deg, var(--motion-game-hero-red), var(--motion-game-hero-blue));
   opacity: 0;
   transition: opacity 360ms var(--motion-ease-out);
-  animation: om-sa-thumb-flow 4s linear infinite;
 }
 
 /* Light sweep across the active pill (compositor-only transform to avoid 60Hz repaints). */
@@ -13893,10 +13892,6 @@
 }
 
 .om-sa-game-mode-switch[data-theme='epic'] .om-sa-game-mode-thumb::before { opacity: 1; }
-
-@keyframes om-sa-thumb-flow {
-  to { background-position: 200% 0; }
-}
 
 .om-sa-game-mode-option {
   position: relative;
@@ -13936,7 +13931,7 @@
   background-clip: text;
   -webkit-text-fill-color: transparent;
   filter: drop-shadow(0 6px 28px color-mix(in srgb, var(--hero-a) 30%, transparent));
-  animation: om-sa-title-in 560ms var(--motion-ease-out) both, om-sa-title-sweep 3.6s ease-in-out 600ms infinite;
+  animation: om-sa-title-in 560ms var(--motion-ease-out) both, om-sa-title-sweep 2.2s ease-in-out 560ms 1 both;
 }
 
 .om-sa-game-stage .om-sa-mode-hero-copy h2:lang(zh) {
@@ -14178,7 +14173,7 @@
   }
   .om-sa-mode-hero:has(.om-sa-game-stage)::after {
     inset: auto -10% calc(var(--hero-figures) - 24px);
-    height: 46%;
+    height: calc(46% + 64px);
     opacity: 0.28;
   }
   .om-sa-stream[data-mode='game'] .om-sa-mode-hero:has(.om-sa-game-stage) {

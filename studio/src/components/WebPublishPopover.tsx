@@ -19,6 +19,7 @@ import { newTrackingId, send } from '../motion/reporting';
 import { Popover } from './ui/Popover';
 import { WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
 import { WebPublishStatsStrip } from './WebPublishStatsStrip';
+import { normalizeWebPublishStats } from './webPublishStats';
 import './webPublishPopover.css';
 
 export interface WebPublishPopoverProps {
@@ -468,7 +469,7 @@ export function WebPublishPopover({
     optimization && (optimization.originalFileCount > fileCount || optimization.savedBytes >= 1024),
   );
   const triggerPlays = isPublished
-    ? (pub?.stats?.plays ?? triggerPlaysCount ?? 0)
+    ? (normalizeWebPublishStats(pub?.stats)?.plays ?? triggerPlaysCount ?? 0)
     : !status && typeof triggerPlaysCount === 'number'
       ? triggerPlaysCount
       : 0;
