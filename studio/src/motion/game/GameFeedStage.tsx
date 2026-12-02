@@ -198,6 +198,7 @@ export interface GameFeedStageProps {
   onShare?: () => void;
   shareControl?: ReactNode;
   onOpenExternal?: () => void;
+  onOpenInGameStudio?: () => void;
   isSignedIn?: boolean;
   onSignIn?: () => void;
   onGameUpdated?: (game: GameCard) => void;
@@ -230,6 +231,7 @@ export function GameFeedStage({
   onShare,
   shareControl,
   onOpenExternal,
+  onOpenInGameStudio,
   isSignedIn: isSignedInProp,
   onSignIn,
   onGameUpdated,
@@ -1305,6 +1307,22 @@ export function GameFeedStage({
                   >
                     <RemixIcon name="external-link-line" size={15} />
                     <span>{t('Open external')}</span>
+                  </Button>
+                )}
+
+                {onOpenInGameStudio && (
+                  <Button
+                    variant="plain"
+                    type="button"
+                    role="menuitem"
+                    className="om-gf-menu-item"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onOpenInGameStudio();
+                    }}
+                  >
+                    <RemixIcon name="gamepad-line" size={15} />
+                    <span>{t('Open in Game Studio')}</span>
                   </Button>
                 )}
 

@@ -1151,6 +1151,7 @@ function GameProjectArtifactView({
   onFeedShare,
   feedShareControl,
   onFeedOpenExternal,
+  onFeedOpenInGameStudio,
   onFeedSignIn,
   audioMuted = false,
   audioVolume = 1,
@@ -1192,6 +1193,7 @@ function GameProjectArtifactView({
   onFeedShare?: () => void;
   feedShareControl?: ReactNode;
   onFeedOpenExternal?: () => void;
+  onFeedOpenInGameStudio?: () => void;
   onFeedSignIn?: () => void;
   audioMuted?: boolean;
   audioVolume?: number;
@@ -1614,6 +1616,7 @@ function GameProjectArtifactView({
         onShare={onFeedShare}
         shareControl={feedShareControl}
         onOpenExternal={onFeedOpenExternal}
+        onOpenInGameStudio={onFeedOpenInGameStudio}
         isSignedIn={feedSignedIn}
         onSignIn={onFeedSignIn}
         onGameUpdated={feed.onGameUpdated}
@@ -3069,6 +3072,9 @@ export function ArtifactBrowserPane({
           : undefined
     : undefined;
   const browserMenuExternalHref = hasTrialActionRail ? undefined : externalHref;
+  const openInGameStudio = activeGameProjectId && onOpenInGameStudio
+    ? () => onOpenInGameStudio(activeGameProjectId)
+    : undefined;
 
   const resolvedMediaUrl = activeArtifact && isMediaArtifact(activeArtifact.kind)
     ? (activeArtifact.url || (activeArtifact.assetId && activeArtifact.versionId ? assetMediaUrl(activeArtifact.assetId, activeArtifact.versionId) : undefined))
@@ -3627,7 +3633,7 @@ export function ArtifactBrowserPane({
           <>
             {(supportsAnnotate || browserMenuExternalHref || sourceCredit || downloadHref)
               // Games only have "Open in Game Studio" below; skip the separator when it is absent.
-              && (activeArtifact.kind !== 'game-project' || Boolean(activeArtifact.projectId && onOpenInGameStudio)) && (
+              && (activeArtifact.kind !== 'game-project' || openInGameStudio) && (
               <div role="separator" />
             )}
 
@@ -3719,7 +3725,7 @@ export function ArtifactBrowserPane({
               </Button>
             )}
 
-            {activeArtifact.kind === 'game-project' && activeArtifact.projectId && onOpenInGameStudio && (
+            {openInGameStudio && (
               <Button
                 variant="plain"
                 type="button"
@@ -3727,7 +3733,7 @@ export function ArtifactBrowserPane({
                 className="om-sa-browser-menu-item"
                 onClick={() => {
                   setBrowserMenuOpen(false);
-                  onOpenInGameStudio(activeArtifact.projectId!);
+                  openInGameStudio();
                 }}
               >
                 <RemixIcon name="gamepad-line" size={14} />
@@ -4715,6 +4721,7 @@ export function ArtifactBrowserPane({
             onFeedOpenExternal={hasTrialActionRail && externalHref
               ? () => window.open(externalHref, '_blank', 'noopener,noreferrer')
               : undefined}
+            onFeedOpenInGameStudio={openInGameStudio}
             onFeedSignIn={onOpenAccountSettings}
             audioMuted={gameAudioMuted}
             audioVolume={gameAudioVolume}
