@@ -332,20 +332,6 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                     <SourceAvatar item={item} />
                     <span className="om-game-community-author">{item.sourceName}</span>
                     <time className="om-game-community-date" dateTime={item.publishedAt}>{formatCommunityDate(item.publishedAt, locale)}</time>
-                    <span className="om-game-community-header-actions">
-                      <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} compact />
-                      <Button
-                        variant="plain"
-                        type="button"
-                        className="om-game-community-action om-game-community-like"
-                        aria-pressed={liked.has(item.id)}
-                        aria-label={liked.has(item.id) ? t('Liked') : t('Like')}
-                        onClick={() => toggleLike(item, index + 1)}
-                      >
-                        <RemixIcon name="thumb-up-line" weight={liked.has(item.id) ? 'fill' : undefined} size={14} />
-                        <LikeCount item={item} liked={liked.has(item.id)} locale={locale} t={t} />
-                      </Button>
-                    </span>
                   </div>
                   <div className="om-game-community-body" data-has-picture={item.images?.length ? true : undefined}>
                     <div className="om-game-community-text">
@@ -419,6 +405,20 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                       <RemixIcon name="external-link-line" size={12} />
                       <span>{t('{kind} · {name}', { kind: t(sourceTypeLabels[item.sourceType]), name: item.sourceName })}</span>
                     </a>
+                    <span className="om-game-community-card-reacts">
+                      <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} compact />
+                      <Button
+                        variant="plain"
+                        type="button"
+                        className="om-game-community-action om-game-community-like"
+                        aria-pressed={liked.has(item.id)}
+                        aria-label={liked.has(item.id) ? t('Liked') : t('Like')}
+                        onClick={() => toggleLike(item, index + 1)}
+                      >
+                        <RemixIcon name="thumb-up-line" weight={liked.has(item.id) ? 'fill' : undefined} size={14} />
+                        <LikeCount item={item} liked={liked.has(item.id)} locale={locale} t={t} />
+                      </Button>
+                    </span>
                     {onCreate && (
                       <Button variant="plain" type="button" className="om-game-community-action" data-tone="accent" onClick={() => create(item, index + 1)}>
                         <RemixIcon name="sparkling-line" size={13} />

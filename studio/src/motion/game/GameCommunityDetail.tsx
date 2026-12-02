@@ -85,6 +85,16 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
           </div>
         )}
 
+        {/* Like and reactions sit above the title, as on the post pages readers know. */}
+        <div className="om-game-community-post-reacts" data-post-reacts>
+          <Button variant="plain" type="button" className="om-game-community-action om-game-community-like" aria-pressed={liked}
+            aria-label={liked ? t('Liked') : t('Like')} onClick={onToggleLike}>
+            <RemixIcon name="thumb-up-line" weight={liked ? 'fill' : undefined} size={14} />
+            <LikeCount item={item} liked={liked} locale={locale} t={t} />
+          </Button>
+          <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} />
+        </div>
+
         <h3 className="om-game-community-post-title">{text.title(item)}</h3>
         {item.lang === 'en' && text.lang(item) !== 'en' && <p className="om-game-community-post-alt" lang="en">{item.title.en}</p>}
         <div className="om-game-community-foot">
@@ -125,12 +135,6 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
         </a>
 
         <div className="om-game-community-post-actions">
-          <Button variant="plain" type="button" className="om-game-community-action om-game-community-like" aria-pressed={liked} onClick={onToggleLike}>
-            <RemixIcon name="thumb-up-line" weight={liked ? 'fill' : undefined} size={13} />
-            <span>{liked ? t('Liked') : t('Like')}</span>
-            <LikeCount item={item} liked={liked} locale={locale} t={t} />
-          </Button>
-          <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} />
           {onCreate && (
             <Button variant="plain" type="button" className="om-game-community-action" data-tone="accent" onClick={onCreate}>
               <RemixIcon name="sparkling-line" size={13} />
