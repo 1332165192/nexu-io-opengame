@@ -428,7 +428,25 @@
     "images": [
       "https://preview.redd.it/8aai0sh3ks4i1.png?width=1080&crop=smart&auto=webp&s=3388fa696d2f0d844add7281b9ac6ac4cdc8d378"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Worm Capitalist went from a Steam demo, posted in the same subreddit a few months earlier, to a full release on 30 November 2026.",
+        "The loop: buy worms that eat objects pixel by pixel, digest them into resources and make the player richer.",
+        "Added since the demo: new worm types, evolutions, table expansions, a bigger skill tree, passive and active upgrades, pests, helpers, achievements, rebirths and an actual ending.",
+        "The post asks players for Steam reviews and feedback; it reports wishlists only, with no sales or revenue figures."
+      ],
+      "zh-CN": [
+        "《Worm Capitalist》几个月前先在同一个版块发过 Steam 试玩版，完整版于 2026 年 11 月 30 日上线。",
+        "玩法循环：买虫子，把物体一个像素一个像素吃掉，消化成资源，让玩家越来越有钱。",
+        "试玩版之后新增：虫子种类、进化、桌面扩展、更大的技能树、主动与被动升级、害虫、帮手、成就、转生和真正的结局。",
+        "作者在帖子里请玩家写 Steam 评价、提意见；只给了愿望单数，没有销量和收入。"
+      ]
+    },
+    "excerpt": {
+      "text": "Today the full game is finally out with 5800 wishlists",
+      "lang": "en"
+    }
   },
   {
     "id": "bsky-lunistice-100k-units-zero-budget",
@@ -497,7 +515,27 @@
       "https://preview.redd.it/5cem5iesof4i1.png?width=1771&format=png&auto=webp&s=0dae24ab8de679da43a0b348c2b399b5e42b1846",
       "https://preview.redd.it/i9wg46tsof4i1.png?width=1219&format=png&auto=webp&s=ddd0371d683f0cd2b81c5528b11f8644b09862ed"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Steam dashboard at day 20: $50,451 gross, $42,217 net, 7,236 copies, 7.2% refund rate, 9,984 wishlists, median playtime 3 hours 36 minutes.",
+        "The Steam page went live only two months before launch; there was no long wishlist-building period.",
+        "He told his existing following in Turkey; many wishlisted, but he says most of them did not buy.",
+        "His Reddit posts were modest: the good ones got around 100 upvotes.",
+        "He shipped 9 updates in 20 days, reading every review, discussion thread and bug report; some players changed their reviews after fixes."
+      ],
+      "zh-CN": [
+        "发售第 20 天的 Steam 后台：流水 50,451 美元，净收入 42,217 美元，7,236 份，退款率 7.2%，愿望单 9,984，游玩时长中位数 3 小时 36 分。",
+        "Steam 页面在发售前两个月才上线，没有长期攒愿望单的阶段。",
+        "他把游戏告诉了自己在土耳其的粉丝，很多人加了愿望单，但他说大部分人没有买。",
+        "他发的 Reddit 帖子热度一般，好的也就 100 个赞左右。",
+        "20 天发了 9 次更新：每条评价、讨论帖和 bug 反馈都看，修完后有玩家改了评价。"
+      ]
+    },
+    "excerpt": {
+      "text": "$50,451 gross, $42,217 net",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-ai-coding-agents-game-guide-20-year-dev",
@@ -530,7 +568,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Division of labour: he keeps design, taste, difficulty philosophy and playtesting; the AI does all engineering and must say plainly what it could not check.",
+        "Everything is written into files the agent reads each session. His status file once grew to 155 KB and agents choked on it; it now holds about the last ten items.",
+        "He keeps a decision log that includes rejected ideas with reasons, so the agent does not bring them back.",
+        "Each phase has an exit test a human checks, e.g. three 10-minute dogfights with mouse and three with gamepad, 60 fps with about 150 AI ships, no console errors in 30 minutes.",
+        "Hard limits: the agent commits locally but never pushes or publishes; one job per session; no changing a test just to make it pass.",
+        "A cautionary number: 56 commits of full-size screenshots produced a 4 GB push that GitHub refused, and the history had to be rewritten."
+      ],
+      "zh-CN": [
+        "分工：设计、审美、难度取向和试玩归他；工程全部交给 AI，并要求它直说哪些没法验证。",
+        "所有约定都写进代理每次会读的文件。他的状态文件曾涨到 155 KB，代理读不动了，现在只保留最近十条左右。",
+        "他维护一份决策记录，连否掉的点子和理由也写进去，免得代理反复提出来。",
+        "每个阶段有一条由人检查的验收标准，例如：鼠标和手柄各打三场 10 分钟空战，约 150 艘 AI 飞船时保持 60 帧，30 分钟内控制台无报错。",
+        "硬性限制：代理只能本地提交，不能推送或发布；一次会话只做一件事；不许为了通过而改测试。",
+        "一个教训：56 次提交都带着全尺寸截图，推送体积达到 4 GB，被 GitHub 拒绝，只能重写历史。"
+      ]
+    },
+    "excerpt": {
+      "text": "Never accept \"done\". Ask for proof.",
+      "lang": "en"
+    }
   },
   {
     "id": "show-hn-bouncemarket-prediction-game",
@@ -634,7 +694,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Sales: 4,000 copies on day one, 8,500 in week one, 10,000 cumulative after two weeks; Mac 3.7% and Linux 1.8% of sales.",
+        "Context: $12.99 base price with a 24% two-week launch discount, 13,000 wishlists at release, 25,000 demo downloads, peak 2,658 concurrent players, median playtime 62 hours.",
+        "Reviews by language: English 159 positive and 20 negative (89%), Chinese 17 positive and 22 negative (44%), while China was about 5% of sales. He doubts the localization paid off.",
+        "He contacted about 300 content creators and calls it his least productive use of time; only a handful of very small creators covered the game.",
+        "Against common advice he had released a free browser version months earlier and a free Steam demo with about 100 hours of play, with progress carrying over.",
+        "He wishes he had set up collaborative Steam bundles before launch, and says he is resisting feature creep to keep a 4-6 month Early Access plan."
+      ],
+      "zh-CN": [
+        "销量：首日 4,000 份，首周 8,500 份，两周累计 1 万份；Mac 占 3.7%，Linux 占 1.8%。",
+        "背景数据：原价 12.99 美元，首发两周 24% 折扣；上线时愿望单 1.3 万，试玩下载 2.5 万，同时在线峰值 2,658，游玩时长中位数 62 小时。",
+        "分语言评价：英文 159 好评、20 差评（89%）；中文 17 好评、22 差评（44%），而中国只占销量约 5%。他怀疑这次中文本地化不划算。",
+        "他联系了约 300 位内容创作者，认为这是最不值的时间投入：只有少数很小的创作者做了内容。",
+        "他没按常规做法来：几个月前就放出免费网页版，Steam 试玩版有约 100 小时内容，进度可以继承到正式版。",
+        "他后悔没在上线前就谈好 Steam 联合捆绑包；现在正顶住加功能的压力，想守住 4–6 个月的抢先体验计划。"
+      ]
+    },
+    "excerpt": {
+      "text": "I've contacted approximately 300 content creators.",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-lucremachine-1836-hours-905b-tokens-219-dollars",
@@ -672,7 +754,29 @@
       "https://preview.redd.it/x21mbdxlqx3i1.jpeg?width=1920&format=pjpg&auto=webp&s=7f445e1655b9cfd625500e2cc56f5f7dc4194217",
       "https://preview.redd.it/zf2wrdxlqx3i1.jpeg?width=1920&format=pjpg&auto=webp&s=c7e10d4008db4c199745bb0977a60366fccfe649"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "He has worked on Lucremachine since March: 1,836 hours solo, the last six weeks at 70+ hours a week.",
+        "AI agents wrote most of the code and AI made some of the art, audio and text; he decided what to build and how it should work.",
+        "Tooling: Claude Code, mostly Opus. One subscription was enough at first; he bought two more top-tier subscriptions to crunch before release, about $2,700 in total.",
+        "Along the way he also built his own 3D modelling tool, a sound editor and other tools, and had the game translated into 27 languages.",
+        "The game entered Early Access the week before the post with 111 wishlists and had made $219.",
+        "After feedback he is reworking the store page, trailer and capsule to explain the game more clearly; metaprogression is the next update."
+      ],
+      "zh-CN": [
+        "他从 3 月开始做《Lucremachine》：一个人投入 1,836 小时，最后六周每周 70 小时以上。",
+        "大部分代码由 AI 代理写，部分美术、音频和文本也是 AI 做的；做什么、怎么运作由他决定。",
+        "工具是 Claude Code，主要用 Opus。起初一个订阅够用，发售前赶工又加了两个最高档订阅，总共约 2,700 美元。",
+        "期间他还自己做了 3D 建模工具、音效编辑器等工具，并把游戏翻译成 27 种语言。",
+        "发帖前一周游戏以抢先体验上线，当时愿望单 111 个，到发帖时收入 219 美元。",
+        "收到反馈后，他在重做商店页、预告片和封面图，想把玩法讲清楚；下个更新是局外成长。"
+      ]
+    },
+    "excerpt": {
+      "text": "all in all it cost me about $2700 so far.",
+      "lang": "en"
+    }
   },
   {
     "id": "taptap-spotlight-2026-shortlist-2300-entries",
@@ -767,7 +871,28 @@
       "https://assetsio.gnwcdn.com/01_Cairn_Demo_ClimbingGameplay.webp?width=2048&height=2048&fit=bounds&quality=85&format=jpg&auto=webp",
       "https://assetsio.gnwcdn.com/ss_149d23880c846f5730b56d578e99efa366b9be69.1920x1080.jpg?width=2048&height=2048&fit=bounds&quality=85&format=jpg&auto=webp"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Leprince says a publisher's real edge is owning communities; a studio that hands over its game does not gain access to those players for its next one.",
+        "Marketing starts with design decisions: her line is that if you do not know what is marketable, you should not make the game.",
+        "The studio now has a full-time marketing manager and a community manager two days a week making TikTok and Instagram content, plus outside agencies.",
+        "To keep influencer costs down they target the small creators that big creators watch; she says that is how major names covered Cairn for free.",
+        "Sales have a long tail: much of the studio's revenue comes in years two to ten, so marketing continues through patches and DLC."
+      ],
+      "zh-CN": [
+        "Leprince 认为发行商真正的优势是手里有社区；把游戏交出去的工作室，下一款作品用不上这批玩家。",
+        "营销从设计决策开始：她的原话大意是，不知道什么好卖，就别做这款游戏。",
+        "工作室现在有一名全职营销经理，一名每周两天的社区经理负责 TikTok 和 Instagram 内容，另外和营销代理合作。",
+        "为压低达人费用，他们先找大主播自己会看的小创作者；她说 Cairn 就是这样让头部主播免费做了内容。",
+        "销售有很长的尾巴：不少收入来自发售后第 2 到第 10 年，所以营销跟着补丁和 DLC 一直在做。"
+      ]
+    },
+    "excerpt": {
+      "text": "You never have enough money to take all the risks you need if you keep giving 70% or 50% of your revenue to the publisher.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://assetsio.gnwcdn.com/Lewis-headshot.jpg?width=2048&height=2048&fit=bounds&quality=85&format=jpg&auto=webp"
   },
   {
     "id": "hn-synth-patch-hero-learn-by-ear",
@@ -836,7 +961,25 @@
       "https://preview.redd.it/gsfltlrjeg3i1.png?width=1920&format=png&auto=webp&s=b2e180c05ac4e01a3ca2b89be980b0b30b62ef64",
       "https://preview.redd.it/as6gjmrjeg3i1.png?width=971&format=png&auto=webp&s=fd367e3cc6ea2f143483e09830c084f5a9332290"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The game, Breeze of Adventure, is an anime-style adventure across islands that the team had wanted to make since childhood.",
+        "Over three years it went through two versions of Unreal and several restarts from scratch, while the concept stayed the same.",
+        "Result stated in the title: $100 in the first week of sales with 1,500 wishlists.",
+        "Their three reasons: fantasy adventure is out of favour; several similar projects and a Zelda remaster released around the same time; the game offers nothing radically new."
+      ],
+      "zh-CN": [
+        "游戏叫《Breeze of Adventure》，是团队从小就想做的动漫风海岛冒险。",
+        "三年里换过两个版本的 Unreal，几次推倒重来，核心设想一直没变。",
+        "标题给出的结果：1,500 个愿望单，开售第一周收入 100 美元。",
+        "他们总结的三个原因：奇幻冒险题材现在不吃香；同期有几款同类项目和一款塞尔达重制版发售；游戏本身没有足够新的东西。"
+      ]
+    },
+    "excerpt": {
+      "text": "The primary reason is that the genre is currently unpopular, and the release month was highly competitive.",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-hit-6000-dollars-23-wishlists",
@@ -871,7 +1014,27 @@
     "images": [
       "https://preview.redd.it/h0k6kr8ejj3i1.png?width=1475&format=png&auto=webp&s=f41c8f3059d1489a12fe395f467ba4f5db5fc1e9"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "HIT: Hold It Together is a shooter where players keep fighting after losing an arm, a leg or another body part.",
+        "He put together a team of friends; he says 90% of the game was made without AI.",
+        "Animations had to show each missing limb, which meant 100+ combinations; that is where most of the money went.",
+        "With the store page and demo live, he set up TikTok, Instagram and YouTube accounts and emailed streamers and publishers, with no luck.",
+        "He asked whether to make it free or drop it. After the replies the team chose to improve sound, add modern effects, deepen combat, build separate maps and redo the trailers and Steam page."
+      ],
+      "zh-CN": [
+        "《HIT: Hold It Together》是一款射击游戏：玩家丢了胳膊、腿或身体其他部位后还能继续打。",
+        "他拉了几个朋友组队，并说游戏 90% 的内容没用 AI。",
+        "动画要表现每一种缺肢状态，组合超过 100 种，钱大部分花在这里。",
+        "商店页和试玩上线后，他开了 TikTok、Instagram、YouTube 账号，还给主播和发行商发邮件，都没有结果。",
+        "他发帖问该不该改成免费或者放弃。看完回复后，团队决定改进音效、加入更现代的特效、加深战斗、做独立地图，并重做预告片和商店页。"
+      ]
+    },
+    "excerpt": {
+      "text": "the limb combinations were over 100+, and that is where most of our money went.",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-devvit-hg-point-case-study",
@@ -973,7 +1136,28 @@
       "https://assetsio.gnwcdn.com/Probably-Stolen.jpg?width=2048&height=2048&fit=bounds&quality=85&format=jpg&auto=webp",
       "https://assetsio.gnwcdn.com/probably-stolen-screenshot-inventory.jpg?width=2048&height=2048&fit=bounds&quality=85&format=jpg&auto=webp"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The reveal was first planned for May, but internal test scores were low, so Tinybuild fixed what did not work and pushed the announcement to August.",
+        "Concurrent players climbed past 80,000 at launch. An earlier title, ReStory, was announced in late 2025 and released in August 2026.",
+        "Nichiporchik blames a tool called REA (Reverse Engineer Anything) for the clone surge, saying Unity games can be turned back into source code almost in one shot.",
+        "Someone reverse-engineered Graveyard Keeper into an Android port with touch controls the week before; Tinybuild had it taken down.",
+        "The game began as Deepspace Emporium with very few but highly engaged demo players; Tinybuild brought in artists to rework the graphics and built livelier trailers."
+      ],
+      "zh-CN": [
+        "原定 5 月公布，但内部测试分数偏低，Tinybuild 先改掉问题，把公布推迟到 8 月。",
+        "发售时在线人数冲过 8 万。更早的 ReStory 是 2025 年底公布、2026 年 8 月发售。",
+        "Nichiporchik 把仿作激增归因于工具 REA（Reverse Engineer Anything），称 Unity 游戏几乎一次就能还原出源码。",
+        "就在前一周，有人把 Graveyard Keeper 逆向后编译成带触屏操作的安卓版，Tinybuild 已让它下架。",
+        "游戏原名 Deepspace Emporium，试玩玩家很少但非常活跃；Tinybuild 请美术团队重做了画面，并把预告片剪得更有动感。"
+      ]
+    },
+    "excerpt": {
+      "text": "for Probably Stolen, the interval was even shorter – it was announced on August 3 and released on October 28.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://assetsio.gnwcdn.com/Lewis-headshot.jpg?width=2048&height=2048&fit=bounds&quality=85&format=jpg&auto=webp"
   },
   {
     "id": "reddit-green-again-27k-wishlists-466-day-one",
@@ -1006,7 +1190,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Green Again launched on 13 November with about 27,500 wishlists, almost three years after its first demo went up in December 2023.",
+        "Daily sales: 466, then 247, then 153; 46 on the day before the post. Week one totalled 1,172 units, a little over 4% of launch wishlists.",
+        "Peak concurrent players were 51 on day two; 21 reviews, 19 of them positive. Wishlists kept coming: 658 on day one, 58 the day before the post.",
+        "Publisher Slug Disco funded an artist, a composer and a sound designer, handled localization and marketing, and had contacted many creators since 2023; few videos appeared at release.",
+        "Price is $15.99, or $11.99 with the launch discount, for a story of over 10 hours.",
+        "He is unsure why it underperformed and lists genre choice, market fit and many games pushed onto the same day by Steam's manual review queue. Next time he will validate ideas in smaller steps."
+      ],
+      "zh-CN": [
+        "《Green Again》11 月 13 日发售，当时约 2.75 万愿望单；第一个试玩版早在 2023 年 12 月就上线了，相隔近三年。",
+        "每日销量：466、247、153，发帖前一天 46 份。首周合计 1,172 份，略高于首发愿望单的 4%。",
+        "同时在线峰值是第二天的 51 人；21 条评价里 19 条好评。愿望单还在涨：首日 658 个，发帖前一天 58 个。",
+        "发行商 Slug Disco 出钱请了美术、作曲和音效，负责本地化和营销，2023 年起联系过很多创作者，但发售时出的视频很少。",
+        "定价 15.99 美元，首发折扣价 11.99 美元，主线流程超过 10 小时。",
+        "他说不清为什么卖得差，列了题材选择、市场匹配，以及 Steam 人工审核排队导致很多游戏挤在同一天。下一款会小步验证想法。"
+      ]
+    },
+    "excerpt": {
+      "text": "First-day sales ended up being only 466 copies, which of course didn't help with visibility.",
+      "lang": "en"
+    }
   },
   {
     "id": "show-hn-worker755-llm-subagent-game",
@@ -1111,7 +1317,29 @@
     "images": [
       "https://i.redd.it/uaillawgj53i1.jpeg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The milestone came after 5 years of development, 3 of them in Early Access; the post states 100k net revenue without naming a currency.",
+        "It is the first game he ever made, started during the COVID pandemic.",
+        "He entered Early Access with 200 wishlists and says he barely converted any players at first.",
+        "After two years of nonstop TikTok videos one went viral, which gave him a more or less steady income from the game.",
+        "This year two big space-themed YouTubers played it, which he says brought him to the milestone.",
+        "His stated motive was to leave a retail job and become a full-time developer."
+      ],
+      "zh-CN": [
+        "这个里程碑来自 5 年开发，其中 3 年在抢先体验阶段；帖子写的是「100k 净收入」，没有注明币种。",
+        "这是他做的第一款游戏，疫情期间开始动手。",
+        "进入抢先体验时只有 200 个愿望单，他说一开始几乎没有转化。",
+        "连续发了两年 TikTok 视频后，有一条爆了，游戏收入才基本稳定。",
+        "今年有两位做太空题材的大 YouTuber 玩了这款游戏，他说是这件事把收入推到了现在的水平。",
+        "他说做游戏的初衷是离开零售业的工作，成为全职开发者。"
+      ]
+    },
+    "excerpt": {
+      "text": "I launched into Early Access with just 200 wishlists.",
+      "lang": "en"
+    }
   },
   {
     "id": "dead-keys-typing-game-hackathon",
@@ -1560,7 +1788,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "wechat-minigame-money"
+    "topicId": "wechat-minigame-money",
+    "keyPoints": {
+      "en": [
+        "The idea came from Warcraft custom maps: an idle horde battler brought to phones. The 2.6D view ended up needing 3D models for every character and monster.",
+        "He upscaled UI art to 4K and then compressed it; even so the assets unpack to about 700 MB. He later realised comparable games are standalone apps ported to mini games, not built for them.",
+        "His conclusion is that a mini game should need little effort or thought, which is why match-style variants keep winning.",
+        "The four-direction dash plus a perfect-parry mode did not land: dashing tires players and parrying is hard.",
+        "Friends tried the game on launch night and were gone the next day. The main screen had too much UI and no tutorial, so people could not even find how to start a fight. He then added a tutorial and reworked the UI.",
+        "He promoted almost only on Xiaohongshu. Testing with others is awkward too: scan-to-preview needs admin rights, and a web build can be copied wholesale."
+      ],
+      "zh-CN": [
+        "灵感来自魔兽地图里的割草玩法，想搬到手机上。想做 2.6D 视角，结果所有角色和怪物都要 3D 模型，和做 3D 没区别。",
+        "界面图先升到 4K 再压缩，即便如此资源解压后仍约 700M。他后来才想明白，同类游戏本来是独立 App，移植到小游戏只是多一个渠道。",
+        "他的结论：小游戏应该不费操作、不费脑，所以消消乐的各种变种一直很火。",
+        "四个方向闪现加完美格挡的设计没成：闪现点得累，格挡又偏难，玩家有心理负担。",
+        "上架当晚朋友捧场，第二天就没人了。主界面按钮太多、没有新手教程，别人连怎么进战斗都不知道；之后他补了教程、改了界面。",
+        "推广基本只在小红书发。测试也难：扫码预览要管理员权限，做成网页分享又怕被整个扒走。"
+      ]
+    },
+    "excerpt": {
+      "text": "现在的游戏资源解压下来,应该是占用 700M 左右",
+      "lang": "zh"
+    }
   },
   {
     "id": "google-play-games-large-screen-requirements-2027",
@@ -1631,7 +1881,27 @@
     "images": [
       "https://external-preview.redd.it/N2M2bjVsOGZ3YzJpMSN2o2vhUdKl2PBpnCBFwaNIMhjxc095Y4nhVd0F9Yh7.png?format=pjpg&auto=webp&s=5604146d167ba543b3254d0d45733615e700e7b4"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The game is The Last One: From Ashby, a fantasy RPG with turn-based combat inspired by Zelda, Diablo and Baldur's Gate.",
+        "The author is 49, lives in Sweden and had never developed a game before; he puts the work at around 1,000 hours.",
+        "It is free and runs in the browser with no download or account: players choose to play as a guest.",
+        "He discloses that AI was used for art, code and sound, and says the rest is his own.",
+        "The post reports no player or revenue numbers; he asks for feedback."
+      ],
+      "zh-CN": [
+        "游戏叫《The Last One: From Ashby》，回合制奇幻 RPG，灵感来自塞尔达、暗黑破坏神和博德之门。",
+        "作者 49 岁，住在瑞典，以前从没做过游戏；他估计自己投入了约 1,000 小时。",
+        "游戏免费，在浏览器里直接运行，不用下载也不用注册，选择游客身份就能玩。",
+        "他说明美术、代码和音效用了 AI，其余是自己做的。",
+        "帖子没有给出玩家数或收入，只是请大家提意见。"
+      ]
+    },
+    "excerpt": {
+      "text": "I used AI for Art, Code and sound.",
+      "lang": "en"
+    }
   },
   {
     "id": "unity-cli-1-0-agents-600m-commands",
@@ -1844,7 +2114,26 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "wechat-minigame-money"
+    "topicId": "wechat-minigame-money",
+    "keyPoints": {
+      "en": [
+        "Timeline from the title: seed programme switched on Thursday, 693 users arrived on Saturday, ad monetisation enabled on Sunday.",
+        "Ad revenue on the first day was ¥2.5, and the post includes a screenshot of that day's ad data.",
+        "The game is a number-merge puzzle made with AI: tapping a cell adds 1, and three or more equal numbers in a row or column merge into a larger one, sometimes in chains.",
+        "The author says he will keep sharing the game's operating data and development progress, and asks readers for suggestions."
+      ],
+      "zh-CN": [
+        "标题给出的时间线：周四开通种子计划，周六一天来了 693 个用户，周日开通流量主。",
+        "流量主第一天收入 2.5 元，帖子里贴了当天的广告数据截图。",
+        "游戏是用 AI 做的数字合并玩法：点一下格子数字加一，三个以上相同数字横向或纵向相连就合并成更大的数，还可能连续合并。",
+        "作者表示会继续分享运营数据和开发进展，并请大家提建议。"
+      ]
+    },
+    "excerpt": {
+      "text": "刚开通流量主，第一天赚了 2.5 元，算是迈出了变现的第一步",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://cdn.v2ex.com/avatar/bfec/4118/151627_large.png?m=1794375065"
   },
   {
     "id": "hn-last-complication-fable-built-puzzle",
@@ -1978,7 +2267,25 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "steam-rules"
+    "topicId": "steam-rules",
+    "keyPoints": {
+      "en": [
+        "Rami Ismail's build failed on November 5 over a minor controller-input issue, was fixed the same day, and then went back into the queue without a meaningful reply.",
+        "He says 10 to 14 days before launch used to be enough to fail review twice and still ship on time.",
+        "Other developers reported as delayed: TwoMenGames, Monoii Studio and Studio Daimon.",
+        "Valve acknowledged a significant rise in store-page and build submissions and said it had spent several weeks scaling its process; it did not mention generative AI."
+      ],
+      "zh-CN": [
+        "Rami Ismail 的版本 11 月 5 日因一个手柄输入小问题被打回，当天改好后重新排队，此后没有收到实质答复。",
+        "他说以前发售前留 10 到 14 天，就够被打回两次还能按时上线。",
+        "报道提到同样被耽误的开发者还有 TwoMenGames、Monoii Studio 和 Studio Daimon。",
+        "Valve 承认商店页和版本送审量明显增加，称过去几周一直在扩充审核流程；说明里没有提生成式 AI。"
+      ]
+    },
+    "excerpt": {
+      "text": "Several indie developers have had to postpone their game launches due to delays in Steam's game submission and approval process.",
+      "lang": "en"
+    }
   },
   {
     "id": "gi-protect-ip-against-ai-clones-us-law",
@@ -2011,7 +2318,27 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The piece lists six steps: confidentiality, knowing how contractors use AI, copyright registration, trademark registration, brand and social handles, and enforcement.",
+        "Register copyrights with the US Copyright Office before any publicity: script, character designs, key and concept art, music, trailer footage.",
+        "File the game's name with the USPTO on an intent-to-use basis several months before the planned public release.",
+        "Feedback from playtesters, staff and contractors should be contractually work-for-hire or assigned to the developer.",
+        "Secure the main domain names and social handles early to head off cybersquatting, and set up ongoing monitoring of stores and platforms."
+      ],
+      "zh-CN": [
+        "文章列了六步：保密、弄清外包和合作方怎么用 AI、登记版权、注册商标、建立品牌并占好社交账号、维权。",
+        "任何宣传之前就向美国版权局登记：剧本、角色设计、主视觉和概念图、音乐、预告片素材。",
+        "游戏名在计划公开发售前几个月，以「意向使用」方式向美国专利商标局申请商标。",
+        "测试玩家、员工和外包提出的建议与贡献，要在合同里写明属于雇佣作品或转让给开发者。",
+        "尽早注册主要域名和社交账号，防止被抢注；并对商店和各平台做持续监测。"
+      ]
+    },
+    "excerpt": {
+      "text": "The practical objective is to have chain-of-title documentation, registrations, and enforcement procedures ready before the first public reveal",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-banned-cheaters-negative-steam-reviews",
@@ -2044,7 +2371,27 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The game is an idle MMORPG released on 28 September, his first online game; players interact mainly through leaderboards and trading.",
+        "He found botting, macros and scripts, and started with one-day warning bans before permanent bans.",
+        "Banned players leave a negative Steam review the next day; he can trace each one to a ban. He says 4 of the 7 recent reviews came from banned cheaters, out of 48 reviews in total.",
+        "He reported those reviews to Steam and none was removed.",
+        "Leaving cheaters alone is not an option for him: legitimate players get angry seeing them on the leaderboard."
+      ],
+      "zh-CN": [
+        "这是一款放置 MMORPG，9 月 28 日发售，也是他第一款联网游戏；玩家之间主要靠排行榜和交易互动。",
+        "他发现有人挂机器人、用宏和脚本，先给 1 天警告封禁，再永久封号。",
+        "被封的人第二天就去 Steam 打差评，他能逐个对上封号记录。总共 48 条评价，最近 7 条里有 4 条来自被封的作弊者。",
+        "他向 Steam 举报过这些评价，一条也没被移除。",
+        "放着不管也不行：正常玩家在排行榜上看到作弊者会很恼火。"
+      ]
+    },
+    "excerpt": {
+      "text": "The game only has 48 reviews and every negative review is a punch in the face",
+      "lang": "en"
+    }
   },
   {
     "id": "roblox-experiments-rewarded-ad-metrics",
@@ -2155,7 +2502,28 @@
       "https://ychdata.oss-cn-wuhan-lr.aliyuncs.com/%E7%AC%94%E8%AE%B0%E9%99%84%E4%BB%B6/1794446808356_8fa69704_Snipaste_2026-11-12_09-24-41.png",
       "https://ychdata.oss-cn-wuhan-lr.aliyuncs.com/%E7%AC%94%E8%AE%B0%E9%99%84%E4%BB%B6/1794446808625_84417d02_Snipaste_2026-11-12_09-24-53.png"
     ],
-    "topicId": "wechat-minigame-money"
+    "topicId": "wechat-minigame-money",
+    "keyPoints": {
+      "en": [
+        "The author had recently switched on the seed programme for his mini game; the next day showed 300+ active users, all arriving through search. He was not sure the programme was the cause.",
+        "With rewarded ads enabled, that day brought in ¥3.7.",
+        "The game's source code is public on GitHub (ychisbest/milky-frog), and the post includes screenshots of the WeChat data console.",
+        "In replies he puts his spend at a little over ¥100 of Claude subscription and says the seed programme is just a switch in the WeChat admin console.",
+        "A 24 Nov update: a run was cut from 15 to 8 minutes after feedback, the previous day's DAU was 19 and average session time was 712 seconds."
+      ],
+      "zh-CN": [
+        "作者前几天打开了小游戏的种子计划，第二天出现 300 多个活跃用户，全部来自搜索；他不确定是不是种子计划起的作用。",
+        "开了激励广告后，当天广告收入 3 块 7 毛。",
+        "游戏源码公开在 GitHub（ychisbest/milky-frog），帖子里贴了微信后台的数据截图。",
+        "他在回复里说成本是 100 多元的 Claude 订阅费，种子计划就是公众平台后台的一个开关。",
+        "11 月 24 日补充：根据反馈把单局从 15 分钟缩到 8 分钟，前一天日活 19，人均停留 712 秒。"
+      ]
+    },
+    "excerpt": {
+      "text": "开启了激励广告，昨天挣了 3 块 7 毛钱",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://cdn.v2ex.com/avatar/01e7/0c45/198638_large.png?m=1793257791"
   },
   {
     "id": "gdr-playgama-ai-game-index-claude-code-49-percent",
@@ -2193,7 +2561,28 @@
       "https://substackcdn.com/image/fetch/$s_!p160!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fdbdc872b-e0b5-4d66-9391-882bf42850b1_2280x1386.png",
       "https://substackcdn.com/image/fetch/$s_!_X1X!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Ffe807202-b7d5-4e00-b73e-9f00183b1fd0_2284x1114.png"
     ],
-    "topicId": "ai-built-overnight"
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "A game enters the ranking after 20 launches by real players; an agent or model needs 15 such games to be listed.",
+        "The Claude app for web and desktop is third at 12%, so Anthropic's tools account for 61% of all games in the index.",
+        "By model, Claude Opus is behind 59% of games, followed by Claude Sonnet (9.3%) and OpenAI Sol (8.8%).",
+        "Gemini CLI games are played longest (median 4 min 29 s) and OpenCode leads on likes (64 per 1,000 plays), but they make up just 0.5% and 1.2% of games.",
+        "Median play time by model ranges only from 3 min 20 s to 4 min 19 s; DeepSeek leads on likes with 71 per 1,000 plays."
+      ],
+      "zh-CN": [
+        "一款游戏被真人启动满 20 次才进榜；一个工具或模型要有 15 款这样的游戏才会被列出。",
+        "Claude 网页和桌面应用以 12% 排第三，Anthropic 的工具合计占指数内全部游戏的 61%。",
+        "按模型看，59% 的游戏用 Claude Opus 做，其后是 Claude Sonnet（9.3%）和 OpenAI Sol（8.8%）。",
+        "Gemini CLI 做的游戏玩得最久（中位 4 分 29 秒），OpenCode 点赞率最高（每千次 64 赞），但两者只占全部游戏的 0.5% 和 1.2%。",
+        "各模型的中位游玩时长只在 3 分 20 秒到 4 分 19 秒之间；点赞率最高的是 DeepSeek，每千次游玩 71 赞。"
+      ]
+    },
+    "excerpt": {
+      "text": "Claude Code and Codex have almost identical play time: 4 minutes and 4 minutes 8 seconds.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://substack-post-media.s3.amazonaws.com/public/images/fd38c050-be48-40ec-a1db-26b834fc4680_1772x1772.jpeg"
   },
   {
     "id": "reddit-7-years-3741-hours-one-copy",
@@ -2226,7 +2615,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "His time log runs from 3 March 2019 to 11 November 2026: 1,185 recorded days and 3,741 hours. Week-one result: one copy, about €10.",
+        "By his own account too much time went into tools and systems (character, inventory, weapon, skill and enemy systems, rewritten many times) and too little into the game itself.",
+        "To finish at all he cut the story and its content; he now thinks cancelling much earlier would have been the better decision.",
+        "He made many assets himself, then switched to cheap Unity Asset Store packs and Mixamo animations for much of the sound, music and characters.",
+        "Marketing: an Instagram account whose views fell as the game improved, festival applications, and more than 100 streamers contacted at demo release, Next Fest and launch, without success.",
+        "He entered October 2026 Next Fest with a little over 200 wishlists and gained 37 there."
+      ],
+      "zh-CN": [
+        "他的工时记录从 2019 年 3 月 3 日到 2026 年 11 月 11 日：共 1,185 天、3,741 小时。上线一周的结果是卖出 1 份，约 10 欧元。",
+        "他自己总结：时间大多花在工具和系统上（角色、背包、武器、技能、敌人系统反复重写），花在游戏本身的太少。",
+        "为了做完，他砍掉了剧情和相关内容；现在回头看，他觉得更早取消项目才是对的。",
+        "很多素材是自己做的，后来改用便宜的 Unity 资源商店素材包和 Mixamo 动画，换掉了大部分音效、音乐和部分角色。",
+        "宣传方面：Instagram 账号的播放量随着游戏变好反而下降；报名了各种活动；在试玩发布、新品节和正式发售三个节点联系了 100 多位主播，都没有结果。",
+        "他带着 200 出头的愿望单参加 2026 年 10 月新品节，期间新增 37 个。"
+      ]
+    },
+    "excerpt": {
+      "text": "Exactly 1185 days were recorded with 3741 hours spent.",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-ai-assisted-idle-game-1500-copies-refunds",
@@ -2259,7 +2670,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Grim Reach Idle reached 50 Steam reviews at 85% positive and 1,500 copies sold.",
+        "The refund rate started around 27% and is now 15%. Most early refunds came from one issue he missed; three negative reviews naming it arrived overnight before he could fix it.",
+        "His response: answer every discussion thread, fix reported bugs and tell the reporter, and post a public announcement that the issues were being worked on. Some reviews flipped to positive.",
+        "In hindsight he would run a playtest before release to avoid those early refunds.",
+        "Pre-release balancing: 10 player profiles (for example an Achiever and a Fighter), each played by a Claude agent on a headless build, then an evaluation sheet with a fun score from 1 to 10.",
+        "His rule was not to release until all 10 agents scored 9.0 or higher, re-running the test after every larger change."
+      ],
+      "zh-CN": [
+        "《Grim Reach Idle》在 Steam 上有 50 条评价、85% 好评，卖出 1,500 份。",
+        "退款率起初约 27%，现在 15%。早期退款大多来自一个他漏掉的问题：一夜之间出现 3 条提到同一问题的差评，他没来得及修。",
+        "他的应对：每个讨论帖都回复，修完 bug 回去告诉反馈者，并发公告说明正在处理。有些差评因此改成了好评。",
+        "回头看，他会在发售前先做一轮公开试玩，避免这批早期退款。",
+        "发售前的平衡测试：设 10 种玩家画像（比如「成就党」和「战斗党」），各由一个 Claude 代理在无界面版本里游玩，结束后填评估表，给趣味度打 1–10 分。",
+        "他的规矩是 10 个代理都打到 9.0 分以上才发售，每次大改后重跑一遍。"
+      ]
+    },
+    "excerpt": {
+      "text": "My refund rate at the beginning was pretty high, around 27%. Now it sits at 15%.",
+      "lang": "en"
+    }
   },
   {
     "id": "htmag-clone-proof-game",
@@ -2332,7 +2765,27 @@
     "images": [
       "https://external-preview.redd.it/NTRoc2wxOG5sejBpMdbUWqe2GM0CgZpDp_3iZkatdyLYI_lEFC6-wwcXPnQE.png?format=pjpg&auto=webp&s=5c637b06949a8679cf486f34e04bbca4962bde41"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "His stated reason: indie games are being copied with AI after sharing gameplay footage, so he kept the game hidden until release.",
+        "What he skipped: a demo, early access, public gameplay reveals, Steam Next Fest, pre-launch promotion, wishlist campaigns and Steam visibility pushes.",
+        "The Steam page was published with what he calls pretty average screenshots; he waited out Steam's mandatory two-week period before release.",
+        "The game launched on the day of the post with 1 or 2 wishlists; paid advertising starts immediately afterwards.",
+        "He admits it may be a marketing disaster and says he will share the numbers once there is data. The post contains no results yet."
+      ],
+      "zh-CN": [
+        "他给的理由：独立游戏一公开玩法视频就可能被人用 AI 仿做，所以发售前一直藏着。",
+        "他放弃了这些：试玩版、抢先体验、公开玩法展示、Steam 新品节、发售前宣传、愿望单活动和 Steam 的曝光资源。",
+        "Steam 页面只放了他自己都说很一般的截图；等 Steam 强制的两周期满后才发售。",
+        "游戏在发帖当天上线，愿望单只有 1 到 2 个；之后马上开始投付费广告。",
+        "他承认这可能是一次营销灾难，说有数据后会公布。帖子里还没有任何结果。"
+      ]
+    },
+    "excerpt": {
+      "text": "We're going live with literally 1-2 wishlists.",
+      "lang": "en"
+    }
   },
   {
     "id": "fable-5-2-nephews-dream-game",
@@ -2442,7 +2895,28 @@
       "https://substackcdn.com/image/fetch/$s_!z0R1!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F2fc2e110-f9a1-4c78-b891-4ec5cc4a4f0c_800x450.jpeg",
       "https://substackcdn.com/image/fetch/$s_!TxvO!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fe6c7f25d-ad45-4feb-9377-e0b83b7939fc_1255x854.jpeg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The game ends once the egg is cracked: a deliberately finite $8 playthrough built on a work-harder-to-upgrade-tools loop.",
+        "It drew over 1.2 million hours watched on Twitch in 30 days and was a top-15 new Steam seller in October.",
+        "Developer Rafoli hand-coded it with no AI and no asset packs; only the music and marketing (via Playmakers.co) were outside help.",
+        "GameDiscoverCo guesses it may eventually gross $4-5M, and notes the risk: countless solo developers can spend nine months on a game like this.",
+        "The hook grew from co-op lab experiments players do not understand, a slightly sinister office tone, and the mystery of what is inside the egg."
+      ],
+      "zh-CN": [
+        "蛋敲开游戏就结束：这是一个刻意做成有终点的 8 美元流程，核心循环是多干活、升级工具。",
+        "30 天内 Twitch 观看时长超过 120 万小时，是 10 月 Steam 新品销量前 15。",
+        "开发者 Rafoli 全部手写，没用 AI 也没用素材包；只有音乐和营销（Playmakers.co）请了外援。",
+        "GameDiscoverCo 猜测它最终流水可能到 400-500 万美元，也指出风险：能花 9 个月做这类游戏的个人开发者数不清。",
+        "卖点来自三处：玩家看不懂的合作实验、略带诡异的职场氛围，以及「蛋里到底是什么」的悬念。"
+      ]
+    },
+    "excerpt": {
+      "text": "GDCo estimates the game at >250k sold and >$1.5m in gross $ LTD.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://substack-post-media.s3.amazonaws.com/public/images/244e7504-ba40-4456-a60a-462c99128070_546x546.jpeg"
   },
   {
     "id": "roblox-news-ceo-interview-payouts-wallet",
@@ -2616,7 +3090,25 @@
     "images": [
       "https://i0.wp.com/mobilegamer.biz/wp-content/uploads/2026/11/Screenshot-2026-11-09-at-11.20.48.png?fit=1024%2C265&ssl=1"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The Steam demo peaked just under 4,000 concurrent players and holds a Very Positive rating from more than 1,200 reviews; the full game is listed for PC only.",
+        "Islek asks how the copies passed Google's review when his own Android and iOS releases go through multiple rounds of revisions.",
+        "Precedent: Lethal Company clones appeared on both app stores in 2024, some passing 100,000 downloads.",
+        "Small and mid-sized developers told the outlet last month that app review has slowed from the expected 24-48 hours to several weeks in some cases."
+      ],
+      "zh-CN": [
+        "Steam 试玩峰值在线接近 4,000 人，1,200 多条评测为「特别好评」；正式版目前只列了 PC。",
+        "İşlek 质疑这些仿作怎么过的 Google 审核：他们自己上安卓和 iOS 时要来回改好几轮。",
+        "此前已有先例：2024 年 Lethal Company 的仿作出现在两大应用商店，有的下载量超过 10 万。",
+        "多家中小开发者上月对该媒体说，应用审核从原本的 24-48 小时拖到了有时要几周。"
+      ]
+    },
+    "excerpt": {
+      "text": "A Steam party game that hasn’t even launched yet has already been cloned more than a dozen times on Google Play.",
+      "lang": "en"
+    }
   },
   {
     "id": "dof-cube-land-5m-iap-30-days-four-month-build",
@@ -2653,7 +3145,27 @@
       "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/66bc3003-91b0-4b83-bebb-d03470c192a0/04-cube-land-ad-monetization.png",
       "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/8add0288-8a92-4019-96ce-075bc202a87a/1785281830832.jpeg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Average daily users over the 30 days were 308K, playing 46.7 minutes a day; that works out to about $0.56 in purchases per daily user.",
+        "The author estimates ads are close to half of total revenue (an interstitial follows nearly every early level), putting the game near $350K a day.",
+        "Rotatelab ran about 200-250 ad creatives in 30 days while scaling, which the author calls low for this level of spend.",
+        "Before this the team spent about 2.5 years making hyper-casual games with publisher Rollic (17M installs) and a year and a half learning self-publishing with Sort Land.",
+        "The level fails only when the bench is full and no shooter can reach a visible cube; before that the game auto-rotates the object to look for a valid shot."
+      ],
+      "zh-CN": [
+        "近 30 天平均日活 30.8 万，人均每天玩 46.7 分钟；折算下来每个日活约贡献 0.56 美元内购。",
+        "作者估计广告接近总收入的一半（前期几乎每关后都有插屏），游戏日收入约 35 万美元。",
+        "放量期间 Rotatelab 30 天只跑了约 200-250 条广告素材，作者认为以这个投放规模算少的。",
+        "此前团队和发行商 Rollic 做了约两年半超休闲游戏（累计 1,700 万安装），又用一年半靠 Sort Land 学会自发行。",
+        "只有备用位满了、且没有射手能打到可见方块时才算失败；在那之前游戏会自动转动模型找可打的位置。"
+      ]
+    },
+    "excerpt": {
+      "text": "Over the last 30 days, Cube Land is at 1.3M downloads and $5.2M in IAP revenue worldwide.",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-publisher-offer-55-percent-no-marketing-minimum",
@@ -2688,7 +3200,29 @@
     "images": [
       "https://i.redd.it/4nfysr2n9l0i1.png"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The game is PINBOMB, a pinball roguelike by five student developers in Finland with around 1,500 wishlists; they had planned to self-publish.",
+        "A small indie publisher approached them on Discord with a 'standard deal' of 45% for the developers and 55% for the publisher, with no territories specified.",
+        "The offer listed things the publisher could do (marketing, localization, PR, influencers, community management) and, when asked, guaranteed no specific activities or spend.",
+        "When a guaranteed marketing budget was raised, the publisher said it would need a corresponding minimum sales commitment from the developer.",
+        "After back and forth the offer became 50/50 on sales in China, Japan and Korea only, with the publisher paying its own marketing costs; no upfront funding, still no minimum budget.",
+        "The author, a lawyer, never intended to sign; his advice is to read the contract and run it past a lawyer."
+      ],
+      "zh-CN": [
+        "游戏是《PINBOMB》，芬兰 5 名学生做的弹珠肉鸽，约 1,500 个愿望单，原本打算自己发行。",
+        "一家小型独立发行商在 Discord 上找来，开出「标准合同」：开发者 45%、发行商 55%，没有写明适用地区。",
+        "对方列了一串「可以做」的事（营销、本地化、公关、达人、社区运营），但被问到时，不承诺任何具体动作或金额。",
+        "谈到保底营销预算时，发行商表示那就需要开发者相应承诺最低销量。",
+        "来回沟通后，条件变成：只对中国、日本、韩国的销售额五五分成，发行商自付营销费用；没有预付款，仍然没有最低预算。",
+        "作者本职是律师，从没打算签；他的建议是把合同读完，再找律师看一遍。"
+      ]
+    },
+    "excerpt": {
+      "text": "We generally don't include a minimum marketing spend in the agreements.",
+      "lang": "en"
+    }
   },
   {
     "id": "devto-llm-text-game-cost",
@@ -3045,7 +3579,24 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The figures are estimated ad revenue for the game on TapTap; the author pulled them with TapTap's AI assistant.",
+        "The first five days (20-24 Oct) each brought between ¥5.80 and ¥17.79.",
+        "Revenue jumped on 25 Oct to ¥69.78, the peak, followed by ¥51.10 on 26 Oct and ¥36.53 on 27 Oct.",
+        "From 28 Oct to 4 Nov it ranged from ¥16.21 to ¥45.92 a day; the last day listed, 4 Nov, was ¥35.45.",
+        "The 16-day total is ¥438.23, which the author says is enough to cover his AI coding costs."
+      ],
+      "zh-CN": [
+        "数据是这款游戏在 TapTap 的广告预估收益，作者用 TapTap 的 AI 查出来的。",
+        "前 5 天（10 月 20～24 日）每天在 5.80 元到 17.79 元之间。",
+        "10 月 25 日跳到 69.78 元，是单日最高；26 日 51.10 元，27 日 36.53 元。",
+        "10 月 28 日到 11 月 4 日每天在 16.21 元到 45.92 元之间，最后一天 11 月 4 日是 35.45 元。",
+        "16 天合计 438.23 元，作者说可以覆盖他的 AI 编程费用。"
+      ]
+    },
+    "sourceAvatar": "https://cdn.v2ex.com/avatar/6320/f38a/673005_large.png?m=1794370571"
   },
   {
     "id": "steam-sale-events-store-page",
@@ -3295,7 +3846,27 @@
     "images": [
       "https://i0.wp.com/mobilegamer.biz/wp-content/uploads/2026/10/the-baby-in-yellow-142313481.jpg?fit=1024%2C479&ssl=1"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Revenue jumps 50%-100% in years when a major update ships.",
+        "The game launched on PC only; the studio ported it to Android and iOS after other studios had already copied the concept onto mobile.",
+        "Steam is now the smallest platform but still matters as the main way content creators engage with the game.",
+        "Mobile players skew to younger teenagers, PC to older teens. App stores have at times rated the game higher than the studio thinks it deserves despite no blood or realistic violence.",
+        "Version 1.0, finishing the main story, is planned for next year and will stay free-to-play."
+      ],
+      "zh-CN": [
+        "有大更新的年份，收入会比平时多 50%-100%。",
+        "游戏最初只上 PC；别的工作室先把这个点子搬到手机上之后，团队才自己移植了安卓和 iOS 版。",
+        "Steam 现在是最小的平台，但仍然重要，因为视频创作者主要通过 PC 版接触这款游戏。",
+        "手机玩家偏低龄青少年，PC 偏大一些。虽然游戏没有血腥和写实暴力，应用商店给的年龄分级有时仍比团队预期的高。",
+        "收尾主线的 1.0 版计划明年推出，继续免费。"
+      ]
+    },
+    "excerpt": {
+      "text": "roughly £2m a year revenue spikes by 50%-100% in years when major updates are released.",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-small-steam-game-50k-tax-breakdown",
@@ -3330,7 +3901,29 @@
     "images": [
       "https://i.redd.it/dvcgrzmf0gzh1.jpeg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Over roughly six months the game generated about $50,000 before any taxes, on a budget of about $700 plus a lot of time.",
+        "First deductions: $4,353 in taxes taken through Steam, leaving about $45,000; then Steam's cut of $13,488, leaving about $31,000.",
+        "Lower-bracket case: 12% US income tax ($3,777) and 4% state tax ($1,108) leave about $27,000.",
+        "Higher-bracket case: 22% US income tax ($6,924) and 6% state tax ($1,473) leave about $23,000.",
+        "Total taken is $22,726 to $26,238, or 46% to 53% of the gross.",
+        "He notes that most games have a much higher budget than his."
+      ],
+      "zh-CN": [
+        "大约六个月里，游戏税前流水约 5 万美元；预算约 700 美元，外加大量时间。",
+        "先扣两笔：Steam 代扣的税 4,353 美元，剩约 4.5 万；再扣 Steam 分成 13,488 美元，剩约 3.1 万。",
+        "低档税率的算法：12% 联邦所得税（3,777 美元）加 4% 州税（1,108 美元），剩约 2.7 万美元。",
+        "高档税率的算法：22% 联邦所得税（6,924 美元）加 6% 州税（1,473 美元），剩约 2.3 万美元。",
+        "被拿走的合计 22,726 至 26,238 美元，占流水的 46% 到 53%。",
+        "他提醒，大多数游戏的预算比他这款高得多。"
+      ]
+    },
+    "excerpt": {
+      "text": "Total % Taxed: 46% - 53%",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-wheelchair-racing-game-one-of-25",
@@ -3365,7 +3958,29 @@
     "images": [
       "https://external-preview.redd.it/dWtzbG53NXk3Y3poMc0iiBE_GJetlFw_-NXMSjeKGx2cZpaAYNlSrJIUxaHD.png?format=pjpg&auto=webp&s=3e3c5c80683e45480f8ed173d9504d476878030e"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The idea came from about three weeks in hospital in August, his first time using a wheelchair: each hand moves one wheel, and pulling one back spins it on the spot.",
+        "WHEELCHAIR D maps the left thumb to the left wheel and the right thumb to the right wheel.",
+        "Content: 31 courses from circuits to point-to-point street runs, time trial with world records, a battle mode against three rivals, rain and dirt conditions.",
+        "Shortcuts: Mixamo already had wheelchair animations, and the wheelchair model is a free asset.",
+        "Circuits began from real tracks and mountain passes from simplified real terrain data, but tuning for wheelchair handling made them unrecognisable.",
+        "It is out on the App Store, Google Play and as a browser build on itch.io."
+      ],
+      "zh-CN": [
+        "点子来自 8 月住院的三周左右，那是他第一次坐轮椅：一只手推一个轮子，往回拉一边就能原地转。",
+        "《WHEELCHAIR D》用左拇指控制左轮、右拇指控制右轮。",
+        "内容：31 条赛道，有环形赛道也有点到点的街道赛；带世界纪录的计时赛；对三名对手的对战模式；雨天和泥地路况。",
+        "省事的地方：Mixamo 正好有轮椅动画，轮椅模型用的是免费素材。",
+        "环形赛道以真实赛道为底，山路用简化后的真实地形数据，但按轮椅手感调完后已经认不出原型。",
+        "游戏已上架 App Store 和 Google Play，itch.io 上还有网页版。"
+      ]
+    },
+    "excerpt": {
+      "text": "this is one of 25 small games I've released so far",
+      "lang": "en"
+    }
   },
   {
     "id": "pikin-days-nigerian-childhood-game",
@@ -3587,7 +4202,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "First four days in Early Access: 9,585 copies sold, 1,902 refunded, $127,841 gross, wishlists up from 150,000 at launch to 169,241.",
+        "Base price is $15 with a 10% launch discount. He notes the gross figure includes taxes and is not what he receives.",
+        "About 25% of the wishlists came from paid advertising, mainly Reddit ads he managed himself, aimed at the US and Europe.",
+        "He ties the 19.8% refund rate to players expecting a more automated simulation, UI problems with a steep learning curve, bugs, and Early Access expectations not matching the build.",
+        "He built the game over roughly two years alongside a full-time job, and says post-launch support now arrives all at once.",
+        "The first major update, with a fully automated Box Mode, is planned for Q1 2027."
+      ],
+      "zh-CN": [
+        "抢先体验前四天：卖出 9,585 份，退款 1,902 份，流水 127,841 美元；愿望单从上线时的 15 万涨到 169,241。",
+        "原价 15 美元，首发 9 折。他特别说明流水含税，不等于他实际到手的钱。",
+        "约 25% 的愿望单来自付费广告，主要是他自己投放的 Reddit 广告，面向美国和欧洲。",
+        "他认为 19.8% 的退款率来自：玩家期待更自动化的模拟玩法、界面问题和上手门槛高、bug，以及抢先体验的预期与实际版本不符。",
+        "游戏是他在全职工作之外花了大约两年做的；他说发售后各种支持工作一下子全压过来了。",
+        "第一个大更新计划在 2027 年第一季度，会加入全自动的 Box Mode。"
+      ]
+    },
+    "excerpt": {
+      "text": "Nearly 10,000 copies sold in four days is something I genuinely didn't expect when I started this project.",
+      "lang": "en"
+    }
   },
   {
     "id": "douyin-minigame-settlement-guide-2026-11",
@@ -3915,7 +4552,27 @@
       "https://howtomarketagame.com/wp-content/uploads/2026/10/image-12.png",
       "https://howtomarketagame.com/wp-content/uploads/2026/10/image-11.png"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Timeline from SteamDB follower data: the original and two clones opened Steam pages on the same day; the original's playtest drew 23,000 sign-ups.",
+        "Clone Find The Needle shipped the first public demo; 13 days later YouTuber coverage kicked in and it passed the original in followers on October 5.",
+        "The original still adds 60-70 followers a day, roughly 600+ wishlists, with no demo live, and sits about 20,000 wishlists behind the lead clone by Zukowski's estimate.",
+        "The clone's demo and creator coverage also sped up the original's growth, and being cloned gives a developer a story to pitch to press.",
+        "The first clone to launch as a full release started with a very low follower count and did not slow the two front-runners."
+      ],
+      "zh-CN": [
+        "按 SteamDB 关注数还原时间线：原作和两款仿作同一天开了商店页；原作的测试招募有 2.3 万人报名。",
+        "仿作 Find The Needle 最先放出公开试玩；13 天后视频创作者开始带量，10 月 5 日关注数超过原作。",
+        "原作在没有试玩的情况下每天仍涨 60-70 个关注，约合 600 多个愿望单；按 Zukowski 估算比领先的仿作少约 2 万愿望单。",
+        "仿作的试玩和创作者报道也带快了原作的增长；「被抄」本身还是一个可以讲给媒体的故事。",
+        "最先正式发售的那款仿作起步关注数很低，没有拖慢前两名的势头。"
+      ]
+    },
+    "excerpt": {
+      "text": "The original Needle In A Haystack Simulator is still growing at a healthy 60-70 followers / day.",
+      "lang": "en"
+    }
   },
   {
     "id": "taptap-maker-ai-bot-playtest-qa",
@@ -4011,7 +4668,26 @@
       "https://substackcdn.com/image/fetch/$s_!yjTa!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fb1f39cec-3c6e-4337-ab95-1c18a9cc8799_1900x1069.jpeg",
       "https://substackcdn.com/image/fetch/$s_!ykn2!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F2f1c333f-5ee1-46d0-a2c7-4b72bfa88919_1517x820.jpeg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The demo count passed 7,300, up 66.6% on June 2026's roughly 4,400; the author had predicted just over 5,000.",
+        "A game in the top 10% of the festival gained 63 Steam followers, down 48% from June (121) and 64% from October 2025 (173).",
+        "Games ranked #11-30 by new wishlists added 30k-50k each, against 40k-78k for the same ranks in June.",
+        "Making the top 20 by peak concurrent players took about 1,500. Frostrail already had an estimated 650k+ wishlists before the event."
+      ],
+      "zh-CN": [
+        "试玩数超过 7,300 个，比 2026 年 6 月的约 4,400 个多 66.6%；作者原本预测只有 5,000 出头。",
+        "排在前 10% 的游戏在活动期间只涨了 63 个 Steam 关注，比 6 月（121）少 48%，比 2025 年 10 月（173）少 64%。",
+        "新增愿望单排第 11-30 名的游戏各涨 3 万到 5 万，6 月同名次是 4 万到 7.8 万。",
+        "峰值在线约 1,500 人才能进前 20。Frostrail 在活动前估算就已有 65 万以上愿望单。"
+      ]
+    },
+    "excerpt": {
+      "text": "a game in the top 10% of all Oct. Steam Next Fest titles added +63 followers (so +1,500 wishlists, maybe?), down 48% compared to June (+121 followers)",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://substack-post-media.s3.amazonaws.com/public/images/244e7504-ba40-4456-a60a-462c99128070_546x546.jpeg"
   },
   {
     "id": "wechat-channels-cps-incentive-nov-2026",
@@ -4104,7 +4780,27 @@
       "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/fbc8f9fe-8f51-439e-a6d9-6115d4d199cc/body-quests.jpg",
       "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/59458394-1e74-419b-a7b4-f2bfbdaed134/body-commerce.jpg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Discord's Social SDK has no licence fee; Discord says linked players show 31% higher day-28 retention and play 1.5 more game days a month.",
+        "About half of the campaigns existing games buy on Discord target lapsed players. The author advises asking whether competitors can target players who quit your game.",
+        "Video Quest (priced on outcomes such as cost per install) and a self-serve ad manager are brand new, so performance data will take a few quarters.",
+        "Social commerce launched with Marvel Rivals in December; 41% of purchases were gifts, but Discord has not shared volumes.",
+        "An empty or unmoderated server is worse than none; on casual mobile, check whether your players use Discord before staffing one."
+      ],
+      "zh-CN": [
+        "Discord 的 Social SDK 不收授权费；Discord 称绑定账号的玩家 28 日留存高 31%，每月多玩 1.5 天。",
+        "老游戏在 Discord 买的投放约一半用于召回流失玩家。作者建议签约前问清：竞品能不能定向你的流失玩家。",
+        "按安装等效果计费的 Video Quest 和自助投放后台都刚上线，效果数据还要等几个季度。",
+        "社交电商 12 月随 Marvel Rivals 上线，41% 的购买是送礼，但 Discord 没有公布成交量。",
+        "空着或没人管的服务器比不开更糟；休闲手游要先确认玩家是否在用 Discord，再决定要不要配人运营。"
+      ]
+    },
+    "excerpt": {
+      "text": "linked players show a 31% increase in D28 retention and play 1.5 more game days a month than unlinked players.",
+      "lang": "en"
+    }
   },
   {
     "id": "wechat-minigame-incentive-policy",
@@ -4487,7 +5183,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Jono is a pixel platformer with one character and 1,000,000 levels; one person plays, everyone else watches and queues. It is free on Steam.",
+        "After 17 days: 100+ players had the game open more than 10 hours, 45+ more than 30 hours, 6 more than 100 hours; one player cleared 7,500+ levels.",
+        "Chat carried 85,000+ messages from 540+ people, up to 7,000 on a busy day. He thinks the chat is why people stay.",
+        "At about 5,000 levels a day the community would reach level 1,000,000 around April.",
+        "Players build levels in an in-game editor but must beat their own level to submit it; one maker died 1,200+ times proving a level. The hard-level mode has 240+ player-made levels.",
+        "Technically it is made with Godot with deterministic physics, and spectators replay the player's inputs instead of receiving video."
+      ],
+      "zh-CN": [
+        "《Jono》是像素平台跳跃游戏，只有一个角色、100 万个关卡；一个人玩，其他人排队围观。Steam 上免费。",
+        "上线 17 天：100 多人挂着游戏超过 10 小时，45 人以上超过 30 小时，6 人超过 100 小时；有一名玩家自己通了 7,500 多关。",
+        "聊天区有 540 多人发了 8.5 万多条消息，热闹的一天有 7,000 条。他认为留住人的是聊天。",
+        "按每天约 5,000 关的速度，社区大约在 4 月打到第 100 万关。",
+        "玩家可以用游戏内编辑器做关卡，但必须自己先通关才能提交；有人为了证明一关能过，在编辑器里死了 1,200 多次。高难模式里已有 240 多个玩家自制关卡。",
+        "技术上用 Godot 开发，物理是确定性的；观众端重放玩家的输入，而不是接收视频流。"
+      ]
+    },
+    "excerpt": {
+      "text": "spectators replay the player's inputs instead of video",
+      "lang": "en"
+    }
   },
   {
     "id": "v2ex-toy-to-wechat-minigame-2-days-dev-1-month-review",
@@ -4520,7 +5238,28 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "china-licence-filing"
+    "topicId": "china-licence-filing",
+    "keyPoints": {
+      "en": [
+        "The source was a physical block puzzle the author saw on Douyin and bought for his son: place the black blocks as the card shows, then fill the rest of the grid with the coloured ones.",
+        "His son could not clear a single level, so the author ended up playing it himself and wanted a version he could play anywhere.",
+        "He gave Codex photos of the blocks and the level cards together with the rules, and the game was built quickly; later work went into controls and guidance.",
+        "Friends who tested it said the first level was already too hard and quit, so he added tutorial levels.",
+        "The long part was review: WeChat filing and then the telecom regulator's filing, stretched further by the National Day holiday. He thinks the regulator's queue is overloaded."
+      ],
+      "zh-CN": [
+        "原型是作者在抖音刷到、买给儿子的实体积木玩具：按题目摆好黑色积木，再用其他颜色的积木把格子填满。",
+        "孩子一关都过不了，最后变成他自己玩，于是想做一个能随时随地玩的版本。",
+        "他把积木和关卡图连同规则一起交给 Codex，很快就做好了；后面主要在优化操作和加引导。",
+        "朋友试玩反馈第一关就太难、直接劝退，他因此加了引导关卡。",
+        "耗时的是审核：先微信备案，再管局备案，又碰上国庆假期被拉长。他觉得管局的审核量已经爆了。"
+      ]
+    },
+    "excerpt": {
+      "text": "最后就是审核，微信小游戏的审核周期实在是太长了。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://cdn.v2ex.com/avatar/fc60/c289/594434_large.png?m=1736843871"
   },
   {
     "id": "htmag-oct-2026-next-fest-7240-games-up-65-percent",
@@ -4556,7 +5295,27 @@
       "https://howtomarketagame.com/wp-content/uploads/2026/10/image-8.png",
       "https://howtomarketagame.com/wp-content/uploads/2026/10/image-10.png"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Scraped AI disclosures: 8% of the top 25 demos (2 games), 12% of ranks 26-50, 26% of ranks 51-100, and 35% of the other 6,942 (2,427 games).",
+        "The two top-25 games disclosing AI are Bore (AI coding assistant under human review) and Path of the Yaoguai (some images AI-generated then edited).",
+        "RPG and strategy demos disclose AI most often and platformers least; Zukowski links this to Chinese studios, which made the top three AI-disclosed strategy RPGs.",
+        "Valve does not require disclosure of AI-assisted coding, so the 8% of games mentioning code generation volunteered it.",
+        "Valve usually switches from baseline visibility for all demos to favouring top performers on the festival's first Wednesday."
+      ],
+      "zh-CN": [
+        "抓取 AI 披露的结果：前 25 名试玩里 8%（2 款）披露用了 AI，26-50 名 12%，51-100 名 26%，其余 6,942 款里 35%（2,427 款）。",
+        "前 25 名里披露用 AI 的两款是 Bore（AI 辅助写代码、人工审核）和 Path of the Yaoguai（部分图片由 AI 生成后修改）。",
+        "RPG 和策略类披露用 AI 的比例最高，平台跳跃类最低；Zukowski 认为与中国团队有关，披露用 AI 的策略 RPG 前三都来自中国工作室。",
+        "Valve 不要求披露 AI 辅助写代码，所以提到代码生成的那 8% 是开发者主动写的。",
+        "Valve 通常在新品节第一个周三把曝光规则从「所有试玩保底」切到「优先表现好的」。"
+      ]
+    },
+    "excerpt": {
+      "text": "Only 2 games in the top 25 disclosed AI use.",
+      "lang": "en"
+    }
   },
   {
     "id": "gdco-ai-decompilation-demos-cancelled-570k-wishlists",
@@ -4591,7 +5350,26 @@
     "images": [
       "https://substackcdn.com/image/fetch/$s_!5jpM!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F5be269b4-ce85-4574-a6c3-bac03003e95b_627x533.jpeg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The needle-in-a-haystack idea is traced to Nas Nakarus of Studio BitDot, who posted videos in late August; clones appeared before any public build existed, so they copied the idea, not the code.",
+        "The original still ranks #2 among unreleased games in that micro-genre with about 200k wishlists; nearly every other entry has almost none.",
+        "Clones arrive within weeks when an idea is great, trivial to reproduce and has a searchable keyword. Complex, already-popular games with distinctive names should not delay demos.",
+        "If someone clearly decompiled your code and the copy is getting popular, decompile theirs, document it and file a copyright complaint with Steam; unpopular copies can be ignored."
+      ],
+      "zh-CN": [
+        "「草堆找针」的点子被追溯到 Studio BitDot 的 Nas Nakarus，他 8 月下旬发了视频；仿作出现时还没有任何公开版本，所以抄的是点子而不是代码。",
+        "原作在这个小品类的未发售游戏里仍排第 2，约 20 万愿望单；其余仿作的愿望单几乎可以忽略。",
+        "点子够好、容易复制、名字又能直接搜到，几周内就会有仿作。玩法复杂、已有热度、名字独特的游戏不该因此推迟试玩。",
+        "如果确认有人反编译了你的代码而且仿作正在走红，就反编译对方、留好证据，向 Steam 提版权投诉；没人玩的仿作可以不理。"
+      ]
+    },
+    "excerpt": {
+      "text": "if you have a short, meme-worthy idea that’s a) great b) trivial to reproduce & has c) a searchable keyword, you will get clones, and within weeks.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://substack-post-media.s3.amazonaws.com/public/images/244e7504-ba40-4456-a60a-462c99128070_546x546.jpeg"
   },
   {
     "id": "devto-flutter-kart-15-prompts-zero-assets",
@@ -4770,7 +5548,26 @@
     "images": [
       "https://substackcdn.com/image/fetch/$s_!Dh94!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F72d8b5f1-5c04-4452-8e38-1ff7bccf4ab4_800x603.jpeg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The two biggest August launches, How To Fish and Big Walk, still lead by daily concurrent players; Big Walk holds about 30% of its peak.",
+        "About 80% of Survival Log's players are Chinese, per GDCo Pro data; the game uses AI heavily for its 2D item pictures.",
+        "ReStory is estimated at over $10M gross on Steam alone, although its concurrent players are only about 15% of peak.",
+        "Sandustry ($15) reached about 300k sold and sits #7 by concurrents; roguelike city-builder Combolands ($10) holds over 50% of its 2,000+ peak."
+      ],
+      "zh-CN": [
+        "8 月最大的两款新作 How To Fish 和 Big Walk 按当日在线仍排前二，Big Walk 还保有峰值的约 30%。",
+        "按 GDCo Pro 数据，Survival Log 约 80% 玩家来自中国；游戏内的 2D 物品图大量用 AI 生成。",
+        "ReStory 仅 Steam 流水估算就超 1,000 万美元，不过当前在线只有峰值的约 15%。",
+        "15 美元的 Sandustry 卖出约 30 万份、在线排第 7；10 美元的肉鸽城建 Combolands 仍保有 2,000 多人峰值的一半以上。"
+      ]
+    },
+    "excerpt": {
+      "text": "This helped the game hit ~300k sold and is keeping its CCU at #7, even as some games that sold more copies dip in concurrent users.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://substack-post-media.s3.amazonaws.com/public/images/244e7504-ba40-4456-a60a-462c99128070_546x546.jpeg"
   },
   {
     "id": "htmag-wishlist-inflation-160-games-half-conversion",
@@ -4808,7 +5605,25 @@
       "https://howtomarketagame.com/wp-content/uploads/2026/10/image-4-1024x855.png",
       "https://howtomarketagame.com/wp-content/uploads/2026/10/image-1-1024x681.png"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Wishlists at launch still predict first-month units: log-log R² of 0.77 for 2020-22 and 0.72 for 2023-25, Spearman correlation 0.89 and 0.87.",
+        "Velocity (wishlists added in the last 30 days before launch) predicts no better: R² 0.77 and 0.70 for the two eras.",
+        "Across all games, combining total wishlists with last-30-day adds lifts R² only to 0.75, from 0.73 for totals alone; last-7-day adds score 0.68.",
+        "Suggested causes of inflation: Valve made wishlisting a one-hover bookmark, many more games get festival featuring, and more developers now join Next Fest."
+      ],
+      "zh-CN": [
+        "发售时的愿望单总数仍能预测首月销量：双对数 R² 在 2020-22 年为 0.77、2023-25 年为 0.72，Spearman 相关 0.89 和 0.87。",
+        "「增速」（发售前 30 天新增愿望单）并不更准：两个阶段的 R² 分别是 0.77 和 0.70。",
+        "把所有游戏放一起，总数加近 30 天新增只把 R² 从 0.73 提到 0.75；只看最后 7 天新增是 0.68。",
+        "作者给出的通胀原因：Valve 让加愿望单变成鼠标悬停就能点的「收藏」，被节庆推荐的游戏多了很多，参加新品节的开发者也更多。"
+      ]
+    },
+    "excerpt": {
+      "text": "wishlist counts have inflated (each wishlist sells fewer units), but wishlists predict sales just as well as they did 3 years ago",
+      "lang": "en"
+    }
   },
   {
     "id": "hn-wonderhop-daily-game-llm-judge",
@@ -5052,7 +5867,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The $560,000 gross came from two games, Northend Tower Defense and Deepstone Rift, over five years.",
+        "Refunds took $134,000: over 60% of sales come from China and the refund rate is 22%. Steam's 30% then took $127,000, leaving $297,000.",
+        "US withholding tax cost $9,700. He opened the Steam account while living in Iraq (no treaty, 30%) and later moved to Thailand, where a treaty cuts it to 5%.",
+        "A publisher covering China, Korea and Japan took roughly $115,000 from those regions; Thailand's 15% digital product income tax took $26,000.",
+        "Company profit of about $146,000 was split 50/50 with his co-founder: $73,000, or about $15,000 a year.",
+        "For the next game he plans to go solo and self-publish, and to test the design harder to bring the refund rate down."
+      ],
+      "zh-CN": [
+        "56 万美元流水来自两款游戏《Northend Tower Defense》和《Deepstone Rift》，时间跨度 5 年。",
+        "退款 13.4 万美元：六成以上销量来自中国，退款率 22%。之后 Steam 抽 30%，即 12.7 万，剩 29.7 万。",
+        "美国预扣税 9,700 美元。他开 Steam 账户时住在伊拉克（无税收协定，税率 30%），后来搬到泰国，按协定降到 5%。",
+        "负责中国、韩国、日本的发行商从这些地区的收入里拿走约 11.5 万美元；泰国 15% 的数字产品所得税又扣 2.6 万。",
+        "公司利润约 14.6 万美元，与联合创始人对半分，他拿到 7.3 万，折合每年约 1.5 万美元。",
+        "下一款游戏他打算单干并自己发行，同时加强设计测试，把退款率压下来。"
+      ]
+    },
+    "excerpt": {
+      "text": "Our refund rate is 22% (way above the standard 10-15%).",
+      "lang": "en"
+    }
   },
   {
     "id": "tiktok-mini-games-launch-markets-oct-2026",
@@ -5354,7 +6191,26 @@
     "images": [
       "https://substackcdn.com/image/fetch/$s_!OLlJ!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F8b3deb57-ebea-4ad1-b1b9-40e824d2900f_1200x845.jpeg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The $1M bar comes from the maths: a self-funded $500k game needs over $1M gross to net $550k+ after refunds, chargebacks and Valve's 30%.",
+        "With a publisher funding the same $500k, GameDiscoverCo thinks only about 7 of the January releases (0.6%) would have fully recouped by now at normal rates.",
+        "January may be a slow month: some 2026 months had 20-30 new games grossing over $1M, and console ports can add revenue, but the author says the basic maths does not change.",
+        "His conclusion: the business works for publishers with a strong back catalogue or for compact teams with a low cost base; a full-time career is much harder without an owned game that keeps earning."
+      ],
+      "zh-CN": [
+        "100 万美元这条线是算出来的：自费 50 万美元的游戏，扣掉退款、拒付和 Valve 的 30% 之后要净回 55 万以上，流水得过 100 万。",
+        "如果这 50 万是发行商出的，GameDiscoverCo 估计按常见条款，1 月新品里只有约 7 款（0.6%）到现在已完全回本。",
+        "1 月可能偏淡：2026 年有的月份有 20-30 款新作流水过 100 万美元，主机移植也能补一点收入，但作者认为基本算术不变。",
+        "结论是：生意对两类人成立，一是产品库厚的发行商，二是成本低的小团队；手里没有一款持续带来收入的自有游戏，全职做下去会难得多。"
+      ]
+    },
+    "excerpt": {
+      "text": "Even at $100k budget, only 80 of the 1,230 (6.5%) would be breakeven net, if self-published.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://substack-post-media.s3.amazonaws.com/public/images/244e7504-ba40-4456-a60a-462c99128070_546x546.jpeg"
   },
   {
     "id": "js13kgames-2026-record-317-entries",
@@ -5463,7 +6319,28 @@
       "https://substackcdn.com/image/fetch/$s_!HBIR!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F5b3c1b75-5541-45cc-8e59-f291e045e5d8_1514x844.jpeg",
       "https://substackcdn.com/image/fetch/$s_!RHuj!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F244857c7-6e2c-45d3-a3cf-b90b59388f89_1513x843.jpeg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "58 of the 100 top-grossing Steam games of 2026 so far had a pre-release demo, including only 6 of the top 20 but 15 of those ranked #81-100.",
+        "Only 4.7% of the roughly 55,000 games launched in the period had a demo that passed 50 concurrent players.",
+        "A 100-CCU demo that needs 100k first-year sales requires about a 16x multiplier, which only the top 10% of demo-to-game conversions reach.",
+        "The median multiplier by demo size: 2.40x above 10 CCU, 3.01x above 50, 2.91x above 100, 2.59x above 250, 2.41x above 500, 2.38x above 1,000.",
+        "For planning, GameDiscoverCo suggests starting from 2x-4x; games whose demo beat the full release tended to have a strong casual hook but thin execution."
+      ],
+      "zh-CN": [
+        "2026 年至今 Steam 流水前 100 的游戏里有 58 款发售前出过试玩：前 20 名只有 6 款，第 81-100 名有 15 款。",
+        "同期上线的约 5.5 万款游戏中，试玩在线过 50 人的只占 4.7%。",
+        "试玩 100 人在线、首年想卖 10 万份，大约需要 16 倍的转化倍数，只有前 10% 的游戏做得到。",
+        "按试玩规模看中位倍数：10 人以上 2.40 倍，50 人以上 3.01 倍，100 人以上 2.91 倍，250 人以上 2.59 倍，500 人以上 2.41 倍，1,000 人以上 2.38 倍。",
+        "GameDiscoverCo 建议做预估时先按 2-4 倍算；试玩比正式版更热的游戏，多是噱头吸引人但成品内容偏薄。"
+      ]
+    },
+    "excerpt": {
+      "text": "The top 20-30% of demos convert to peak game CCU at 6.24x, and the bottom 20-30% at 1.29x.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://substack-post-media.s3.amazonaws.com/public/images/244e7504-ba40-4456-a60a-462c99128070_546x546.jpeg"
   },
   {
     "id": "htmag-horror-games-october-third-worst-month",
@@ -5501,7 +6378,27 @@
       "https://howtomarketagame.com/wp-content/uploads/2026/09/image-6.png",
       "https://howtomarketagame.com/wp-content/uploads/2026/09/image-5.png"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Over 60% of the horror games sit at GameDiscoverCo's $1,000 minimum revenue estimate, so the median for all games is flat across months.",
+        "October has by far the most horror releases, and developers earning $100k+ cluster there even more strongly than hobbyists.",
+        "Resident Evil's concurrent players usually peak in March or July; October bumps line up with Capcom discount sales rather than Halloween.",
+        "A streamer's Halloween horror marathon featured games from 2018 to 2024, none released in an October; his stream of Signal Simulator had no visible effect on its player count.",
+        "Zukowski's explanation: games take too long to play for people to switch to match the season."
+      ],
+      "zh-CN": [
+        "超过六成恐怖游戏落在 GameDiscoverCo 的 1,000 美元估算下限上，所以全体游戏的收入中位数各月都一样平。",
+        "10 月的恐怖游戏发售量遥遥领先，而且收入过 10 万美元的开发者比业余作者更扎堆在这个月。",
+        "Resident Evil 的在线高点通常在 3 月或 7 月；10 月的小高峰对应的是 Capcom 打折，而不是万圣节。",
+        "一位主播的万圣节恐怖游戏连播，选的是 2018 到 2024 年的旧作，没有一款是 10 月发售的；他播 Signal Simulator 对该游戏在线人数没有可见影响。",
+        "Zukowski 的解释是：游戏耗时太长，玩家不会为了应景去换游戏。"
+      ]
+    },
+    "excerpt": {
+      "text": "October is the 3rd worst month by revenue for \"serious\" horror game developers.",
+      "lang": "en"
+    }
   },
   {
     "id": "hn-jigsaw-haiku-claude-coded-puzzle",
@@ -5909,7 +6806,28 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "ai-built-overnight"
+    "topicId": "ai-built-overnight",
+    "keyPoints": {
+      "en": [
+        "The idea came from the game 'Yes, Your Grace': the player is an adviser giving suggestions to a boss.",
+        "He set Codex a goal before going to bed and found a playable build in the morning; his own work was working out the numbers and adjusting the UI.",
+        "He listed it on TapTap only to test the water, and it unexpectedly took off; the game was made the week before the post.",
+        "After working late one night to add gameplay, the game was holding a rank in the 30s on TapTap's new-release chart.",
+        "His own verdict: what Codex builds alone plays rather dry, but it already counts as playable."
+      ],
+      "zh-CN": [
+        "灵感来自以前玩过的《是的，陛下》，玩法是当军师给老板提建议。",
+        "睡前给 Codex 挂了个目标，早上起来已经能玩；作者自己做的是算数值和调整界面。",
+        "原本只是想上架 TapTap 试水，没想到火了一把；游戏是发帖前一周做的。",
+        "作者加班连夜更新了一波玩法，之后在 TapTap 新品榜的排名稳在 30 多名。",
+        "他自己的评价：Codex 独立做出来的东西玩起来比较干，但已经属于能玩的范畴。"
+      ]
+    },
+    "excerpt": {
+      "text": "昨天加班连夜更新了一波玩法，目前排名还能稳在 30 多名",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://cdn.v2ex.com/avatar/b0a4/932a/754751_large.png?m=1791896181"
   },
   {
     "id": "reddit-phaser-hackathon-700-games-40k",
@@ -6191,7 +7109,30 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "china-licence-filing"
+    "topicId": "china-licence-filing",
+    "keyPoints": {
+      "en": [
+        "The game is a free casual puzzle, which the author calls the easiest category to get listed, and he still found the process a hassle.",
+        "WeChat mini games have a 4 MB package limit. Images and background music push most games over it, which means subpackages served from a CDN. To spend nothing he refactored until the game fit.",
+        "Because he wanted to earn from ads and feared limits on individuals, he registered as a sole proprietor, then found it made little difference to listing.",
+        "Two filings are needed. The mini game filing clears Tencent in a day or two, then waits about a month at the regulator; a rejection starts the wait again.",
+        "ICP filing follows. A sole proprietor must hand-sign an internet information service pledge and stamp it with a physical company seal, which cost him ¥400.",
+        "Level design took more than half of the development time; the code was written with a mix of AI models."
+      ],
+      "zh-CN": [
+        "游戏是不收费的休闲益智类，作者说这已经是最好申请上架的一类，实际走下来还是很折腾。",
+        "微信小游戏主包限 4M，带图片和背景音乐几乎必超，超了就要分包走 CDN。他不想花钱，硬是重构代码压到 4M 以内。",
+        "他想走广告变现，担心个人主体受限，特意注册了个体工商户，结果发现和个人上架差别不大。",
+        "备案有两种。小游戏备案腾讯一两天审完，之后在主管部门要等 1 个月左右，被打回还得重新排。",
+        "之后是 ICP 备案：个体工商户要手签互联网信息服务承诺书并盖实体公章，他为此花 400 元刻了章。",
+        "关卡设计占了一半以上的开发时间，代码是用各种 AI 模型写的。"
+      ]
+    },
+    "excerpt": {
+      "text": "然后就是漫长的主管部门等待,差不多 1 个月的左右,如果有什么问题,打回重审还得重新开始",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://cdn.v2ex.com/avatar/e7b0/aacd/465213_large.png?m=1783435225"
   },
   {
     "id": "reddit-developer-funds-h2-2026-terms",
@@ -6257,7 +7198,27 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "wechat-minigame-money"
+    "topicId": "wechat-minigame-money",
+    "keyPoints": {
+      "en": [
+        "A few days earlier the author had posted that his game had only 200 users; with help from V2EX readers it passed 500 over the weekend, which he gives as the threshold for enabling ads.",
+        "He added one 15-second rewarded video, the usual 'watch an ad to revive' placement.",
+        "Game review and ad review are separate. After the game is approved and live, a second ad review starts, and until it passes the ad button fails for players.",
+        "First full day after ad approval: 5 impressions and ¥0.75, which he states as ¥150 per thousand or ¥0.15 each.",
+        "Next he plans to test a 30-second rewarded ad and compare eCPM and total income."
+      ],
+      "zh-CN": [
+        "几天前作者发帖说游戏只有 200 个用户，在 V 友帮忙下周末突破 500，他说这就达到了开通流量主的门槛。",
+        "他接了一个 15 秒激励视频，就是常见的「看广告复活一次」。",
+        "游戏审核和广告审核是分开的：游戏过审上线后还要再走一次广告审核，通过之前玩家点广告按钮一直提示失败。",
+        "广告过审后的第一个整天：5 次曝光，收益 0.75 元。他换算成千次 150 元、一次 0.15 元。",
+        "接下来他打算测 30 秒激励广告，对比 eCPM 和最终收入。"
+      ]
+    },
+    "excerpt": {
+      "text": "昨天一整天只有 5 次广告曝光，收益 0.75 元",
+      "lang": "zh"
+    }
   },
   {
     "id": "v2ex-vibe-wechat-game-200-users",
@@ -6609,7 +7570,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Development cost about $31,000; by his own table about $9,850 of it was wasted, including a composer ($1,300), an unused third developer ($1,300) and most of the $2,800 translation spend.",
+        "He blames sprint-style iteration for a narrative game: the script kept changing and each revision was billed. He estimates fixed-price contracts after a near-final script would have saved about $4,500.",
+        "Marketing cost about $7,000 for 6,800 launch wishlists: Reddit ads $3,700 for 2,500, a hired marketer $2,300 for 700, VK ads $530 for 800.",
+        "Free channels: Steam Next Fest brought 1,600 wishlists and a detective-themed Steam festival 800. He estimates Next Fest adds 40-80% of the wishlists a game already has.",
+        "He contacted 500 streamers by hand and got 72 streams and about 300 wishlists; he values it most as playtesting.",
+        "Steam's review took 5 weeks and cleared 48 hours before launch. Five days in: 563 copies, about $3,279 after Steam's cut, 1,400 new wishlists; projected first year about $10,000."
+      ],
+      "zh-CN": [
+        "开发花了约 3.1 万美元；按他自己的表，其中约 9,850 美元白花了，包括作曲 1,300、没用上的第三位程序 1,300，以及 2,800 翻译费的大部分。",
+        "他认为叙事游戏不该按冲刺迭代来做：剧本一直改，每次返工都要付钱。他估计等剧本基本定稿再签固定总价合同，能省约 4,500 美元。",
+        "营销花了约 7,000 美元，换来 6,800 个首发愿望单：Reddit 广告 3,700 美元带来 2,500 个，雇的营销 2,300 美元带来 700 个，VK 广告 530 美元带来 800 个。",
+        "免费渠道：Steam 新品节带来 1,600 个愿望单，侦探主题的 Steam 活动带来 800 个。他估计新品节能新增的量是已有愿望单的 40%–80%。",
+        "他手动联系了 500 位主播，换来 72 场直播和约 300 个愿望单；他最看重的是由此得到的真实试玩反馈。",
+        "Steam 审核花了 5 周，发售前 48 小时才通过。上线 5 天：563 份，扣除分成后约 3,279 美元，新增 1,400 个愿望单；他预计首年约 1 万美元。"
+      ]
+    },
+    "excerpt": {
+      "text": "Reddit ads — $3,700 → 2,500 wishlists",
+      "lang": "en"
+    }
   },
   {
     "id": "v2ex-vibe-wechat-match3-filing-waited-over-a-month",
@@ -6642,7 +7625,28 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "china-licence-filing"
+    "topicId": "china-licence-filing",
+    "keyPoints": {
+      "en": [
+        "The game, 'Dianshu Jiayi' (点数加一), was made in a few days over the Spring Festival without a game engine, using plain JavaScript and the WeChat mini game API.",
+        "AI wrote more than 95% of the code; the author only tested and adjusted details. He worked in Antigravity, mainly with Gemini 3.1 Pro and Claude Opus 4.6.",
+        "Nearly all image assets were generated with Nano Banana.",
+        "Rules: tapping a card adds 1 to its number, and three or more adjacent equal numbers merge into a bigger one. The player starts with 5 stamina; a tap costs one and each merge gives one back.",
+        "After finishing the main features he paid the verification fee and submitted the filing. Approval came more than a month later, the day before he posted."
+      ],
+      "zh-CN": [
+        "游戏叫「点数加一」，春节在家花几天做的，没用游戏引擎，直接用原生 JS 和微信小游戏 API。",
+        "AI 贡献了 95% 以上的代码，作者只负责测试和调细节。编辑器是 Antigravity，主要用 Gemini 3.1 Pro 和 Claude Opus 4.6。",
+        "图片素材基本都用 Nano Banana 生成。",
+        "玩法：点一张卡片数字加一，3 张以上相同数字连在一起就合并成更大的数。开局 5 点体力，点一次耗一点，每次合并回一点。",
+        "主要功能做完后交认证费、提交备案，等了一个多月，发帖前一天才通过。"
+      ]
+    },
+    "excerpt": {
+      "text": "完成主要功能后我就交了认证费，提交了备案，等了一个多月，一直到昨天才通过备案审核",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://cdn.v2ex.com/avatar/14ba/d4ac/311084_large.png?m=1754551169"
   },
   {
     "id": "wechat-minigame-filing-guide",
@@ -6713,7 +7717,28 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The game is 'Football Ambition' (足球立志传), a football life-sim RPG modelled on Taikou Risshiden; the author says he spent half a year on it.",
+        "One week after the Steam page went up it had five wishlists, and he describes the Steam dashboard as empty.",
+        "He says he does not know how to promote a game or use overseas communities, and came back to V2EX, where he registered years ago, to ask where to post.",
+        "Features he lists: 800+ characters with their own biographies, 10 career paths including player, coach and agent, 400+ clubs, 30+ buildings, 1,000+ strategy cards and 20+ mini-games.",
+        "The post has no screenshots; the author writes that he could not work out how to upload images."
+      ],
+      "zh-CN": [
+        "游戏叫《足球立志传》（Football Ambition），是一款致敬《太阁立志传》的足球人生模拟 RPG，作者说做了半年。",
+        "Steam 商店页上线一周只有 5 个心愿单，他形容后台「空空如也」。",
+        "他说自己不会推广，也不知道国外社区怎么用，于是回到多年前注册的 V2EX 发帖，问哪里适合宣传。",
+        "他列的内容量：800 多个有独立传记的人物、球员教练经纪人等 10 种职业、400 多家俱乐部、30 多种建筑、1000 多张策略卡、20 多个小游戏。",
+        "帖子里没有截图，作者写的是不会传图，只留了文字介绍。"
+      ]
+    },
+    "excerpt": {
+      "text": "结果一周了才五个心愿单。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://cdn.v2ex.com/avatar/5cf2/1ce3/1696_large.png?m=1767248112"
   },
   {
     "id": "reddit-lessons-from-playtesting-22-indie-games",
@@ -6746,7 +7771,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "A static main menu signals 'unfinished'; even a looping particle effect or a floating element helps. The menu should also show the game's name or logo.",
+        "If a game supports controller and keyboard, the tutorial must show both sets of bindings and update when the player switches mid-game.",
+        "Hold back levels known to be unstable, even in a demo, and fix known major bugs before pushing a build.",
+        "Too little content leaves players with nothing to do; too much overwhelms them. Punishing mechanics must feel fair, unlike an instant-kill block that ignored the health system.",
+        "Every mechanic needs a brief introduction, but tutorials of 3-4 sentences per mechanic lose readers after the first; teach gradually through play.",
+        "The author sells playtesting at $20 for a recorded session with a timestamped bug report within 48 hours."
+      ],
+      "zh-CN": [
+        "静态主菜单会让人觉得「没做完」，加一个循环的粒子效果或漂浮元素就有改善；主菜单上还应该有游戏名或标志。",
+        "同时支持手柄和键盘的游戏，教程要把两套按键都显示出来，玩家中途切换设备时也要跟着变。",
+        "明知不稳定的关卡，哪怕是试玩版也先别放；已知的严重 bug 修完再发版本。",
+        "内容太少，玩家没事可做；太多又会被压垮。惩罚性机制要让人觉得公平，他举的反例是一种无视血量、碰到即死的方块。",
+        "每个机制都要有简短引导，但每个机制写三四句话的教程，玩家读完第一句就不看了；最好在游玩中逐步教。",
+        "作者本人提供付费试玩服务：20 美元一次，含录屏，48 小时内给出带时间戳的 bug 报告。"
+      ]
+    },
+    "excerpt": {
+      "text": "A shorter polished demo beats a longer broken one every time.",
+      "lang": "en"
+    }
   },
   {
     "id": "toss-games-half-of-miniapps-doldoldi-210m-won",
@@ -6814,7 +7861,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Marble's Marbles was made in under two months and grossed over $30K in its first month of sales.",
+        "It sold 4.3K units with a 6.5% return rate, though most players finish in about two hours; he says most refunds are not about length.",
+        "Wishlists were a bit under 3K until a week before launch and 5.8K at launch. A trailer accepted on a game-trailers channel on the fourth attempt drew 30K views, and a Japanese article added more.",
+        "After launch the Steam discovery queue gave about 2.5 million impressions and wishlists grew to about 22K.",
+        "He skipped a demo because of the short schedule and felt the trailer showed enough.",
+        "He says the art was a big selling point and that being a clear Marble Madness-style game helped, because buyers knew what to expect."
+      ],
+      "zh-CN": [
+        "《Marble's Marbles》不到两个月做完，开售第一个月流水超过 3 万美元。",
+        "卖出 4,300 份，退款率 6.5%，而多数玩家两小时左右就能通关；他说大部分退款与时长无关。",
+        "发售前一周愿望单还不到 3,000，上线时 5,800。预告片第四次投稿才登上一个游戏预告片频道，播放 3 万次；一篇日本报道又带来一批愿望单。",
+        "上线后进入 Steam 探索队列，获得约 250 万次曝光，愿望单涨到约 2.2 万。",
+        "因为开发周期短，他没做试玩版，觉得预告片已经足够说明玩法。",
+        "他说美术是一大卖点；明摆着是《Marble Madness》那类玩法反而有利，买家清楚自己会玩到什么。"
+      ]
+    },
+    "excerpt": {
+      "text": "It sold 4.3K units with a 6.5% return rate.",
+      "lang": "en"
+    }
   },
   {
     "id": "douyin-lite-coin-rewards-dau-5000-threshold",
@@ -7112,6 +8181,29 @@
       "https://hhacker.com/wp-content/uploads/2025/01/%E5%A4%A7%E5%85%AC%E5%8F%B8.png",
       "https://hhacker.com/wp-content/uploads/2025/01/%E5%B1%8F%E5%B9%95%E6%88%AA%E5%9B%BE-2025-01-01-231818.png"
     ],
-    "topicId": "steam-rules"
+    "topicId": "steam-rules",
+    "keyPoints": {
+      "en": [
+        "The Git repository was created in May 2019. The first demo used Vue + Electron; the author later wrote his own script engine instead of adopting Unity or Cocos.",
+        "Early spending: about ¥800 on music from AudioJungle and ¥200 per image for commissioned art. After ¥8,700 in total he shelved the project.",
+        "He resumed once AI tools appeared: Stable Diffusion for portraits and scenes, ChatGPT and later Claude to write the image prompts, and a $10 Suno membership for background music.",
+        "Steamworks registration cost $100, which Steam returns once sales reach $1,000. The tax form bounced once because he had not uploaded a photo of himself holding his ID; it normally clears in 2-3 working days.",
+        "Store-page review was rejected once over small details. He then waited to press publish, which delayed launch because release must come at least two weeks after the store page goes live.",
+        "His advice is to start Steamworks and the store page two to three months before launch. He priced the game at ¥9.9 in China and $1.99 in the US, not expecting to break even."
+      ],
+      "zh-CN": [
+        "2019 年 5 月建 Git 仓库，第一版 Demo 用 Vue + Electron；后来没有换 Unity、Cocos，而是自己写了一套脚本引擎。",
+        "早期开销：背景音乐在 AudioJungle 买，约 800 元；美术找淘宝画手，200 元一张。累计花到 8700 元后把项目封存。",
+        "AI 工具出现后重启：Stable Diffusion 画立绘和场景，先用 ChatGPT、后换 Claude 写出图提示词，花 10 美元买 Suno 会员生成背景音乐。",
+        "注册 Steamworks 付 100 美元，销售额到 1000 美元时退还。税务表因为没传手持身份证照片被打回一次，顺利的话 2～3 个工作日审完。",
+        "商店页第一次提审因小细节被打回。过审后他没有马上点发布，结果发售被推迟：正式发行必须在商店页发布两周之后。",
+        "他的建议是提前 2～3 个月注册 Steamworks 并发布商店页。定价国区 9.9 元、美区 1.99 美元，没指望回本。"
+      ]
+    },
+    "excerpt": {
+      "text": "因为商店和游戏审核至少要用掉 2 周,而商店发布后又需要等 2 周才能点发行",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://cdn.v2ex.com/gravatar/0f691ff71dab8d7bdd215b23619767fb?s=73&d=retro"
   }
 ]
