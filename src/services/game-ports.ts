@@ -26,6 +26,7 @@ export interface GamePlayEntryResolution {
   readonly id: string;
   readonly kind: GamePlayKind;
   readonly revision: string;
+  readonly templatePublicationId?: string;
   readonly workspaceId?: string;
   readonly ownerUserId?: string;
   readonly title?: string;

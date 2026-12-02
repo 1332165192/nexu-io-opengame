@@ -23,6 +23,23 @@ export function interleavePortrait(list: GameCard[]): GameCard[] {
 }
 
 export type GameHeroCover = Pick<GameCard, 'id' | 'cover' | 'tags'>;
+
+/** Relative assets and the entry point share the selected publication's directory. */
+export function gameCardUrls(id: string, api: string, cover: string | null, cleanPath: (file: string) => string, publicationId?: string) {
+  const base = `${api}/games/${id}/play/` + (publicationId ? `.publication/${publicationId}/` : '');
+  return { playUrl: base + 'index.html', cover: cover && !/^(?:[a-z]+:|\/)/i.test(cover) ? base + cleanPath(cover) : cover ?? null };
+}
+
+/** Expose gallery fields without authoring metadata or account-specific state. */
+export function templateGalleryCard(stored: GameCard, id: string, urls: Pick<GameCard, 'cover' | 'playUrl'>, publicationId?: string): GameCard {
+  const { title, description, genre, style, setting, multiplayer, maxPlayers, orientation, playableAd,
+    status, controls, i18n, tags, external, createdAt, updatedAt } = stored;
+  if (i18n?.['pt-br']) i18n['pt-BR'] ??= i18n['pt-br'];
+  return { id, title, description, genre, style, setting, multiplayer, maxPlayers, orientation, playableAd,
+    status, controls, i18n, tags, external, createdAt, updatedAt, ...urls,
+    source: 'template', templatePublicationId: publicationId, remixOf: stored.remixOf ?? null,
+    plays: stored.plays ?? 0, likes: stored.likes ?? 0, dislikes: stored.dislikes ?? 0, reaction: 0, favorite: false };
+}
 export const gameHeroCoverIds = ['catch-fish', 'snow-dash-runner', 'daily-drift-3d'] as const;
 
 export type GameGalleryPage = {

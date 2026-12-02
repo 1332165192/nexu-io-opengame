@@ -2,7 +2,7 @@
 import { gzip, inflateSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import { communityGames, lookupCommunityShowcaseDetail } from './shared/community-games.ts';
-import { gameGalleryPage } from './shared/game-gallery.ts';
+import { gameCardUrls, gameGalleryPage } from './shared/game-gallery.ts';
 import { getPrismGameRelease, isGamePublicationId, withPinnedPrismGame, type PrismGameRelease } from './shared/prism-game-templates.ts';
 import { foldProjectName, portableNameProblem } from './shared/project-name.ts';
 import { randomUUID, createHash } from 'node:crypto';
@@ -1956,16 +1956,14 @@ const publishedGameIndexes = new WeakMap<PrismGameRelease, Promise<GameCard[]>>(
 
 async function readGalleryCard(dir: string, id: string, source: 'template' | 'mine', templatePublicationId?: string, verifyShelf?: (stored: StoredGame) => string | undefined | Promise<string | undefined>): Promise<GameCard> {
   const metadata = await jsonFile<StoredGame>(await safeFile(dir, 'game.json'));
+  const api = runtimeEnv.deploymentMode() === 'cloud' ? '/motion-api' : '/api';
+  const urls = gameCardUrls(id, api, metadata.cover, cleanGamePath, templatePublicationId);
   const shelfProjectId = await verifyShelf?.(metadata);
   const { rawPrompt: _rawPrompt, kit: _kit, trailer: _storedTrailer, pristineTemplateCopy: _pristineTemplateCopy, metadataEdited: _metadataEdited, shareStats: _storedShareStats, templateBrief: _templateBrief, templatePublicationId: _claimedPin, shelfProjectId: _claimedProject, shelfRevision, shelfRemixReceiptKey: _receiptKey, shelfFiles: _filesDigest, createRequest: _createRequest, ...stored } = metadata;
-  // Prism uses a lowercase region tag; Studio uses the canonical spelling.
   if (stored.i18n?.['pt-br']) stored.i18n['pt-BR'] ??= stored.i18n['pt-br'];
-  const api = runtimeEnv.deploymentMode() === 'cloud' ? '/motion-api' : '/api';
-  const base = `${api}/games/${id}/play/` + (templatePublicationId ? `.publication/${templatePublicationId}/` : '');
   return { ...stored, id, source, ...(templatePublicationId ? { templatePublicationId } : {}),
     ...(source === 'mine' && shelfProjectId && shelfRevision ? { shelfProjectId, shelfRevision } : {}), remixOf: stored.remixOf ?? null,
-    cover: stored.cover && !/^(?:[a-z]+:|\/)/i.test(stored.cover) ? base + cleanGamePath(stored.cover) : stored.cover ?? null,
-    playUrl: base + 'index.html', reaction: 0, favorite: false };
+    ...urls, reaction: 0, favorite: false };
 }
 
 function withViewer(card: GameCard, state: Record<string, Viewer>): GameCard {
