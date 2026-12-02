@@ -140,11 +140,11 @@ export async function callTool(name: string, args: Record<string, unknown> = {},
   if (name === 'motion_generate_asset') {
     await openPreview(store);
     const job = await gateway.submit({ ...args, projectId: args.projectId ?? store.projectId } as GenerateInput);
-    return { job, ...busyQueueGuidanceForJob(job) };
+    return { job, ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)) };
   }
   if (name === 'motion_get_generation') {
     const job = await gateway.getJob(args.jobId);
-    return { job, ...busyQueueGuidanceForJob(job) };
+    return { job, ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)) };
   }
   if (name === 'motion_list_generations') {
     if (args.projectId !== undefined && typeof args.projectId !== 'string') throw new Error('Invalid projectId');

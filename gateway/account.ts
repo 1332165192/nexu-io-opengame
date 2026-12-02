@@ -1543,7 +1543,7 @@ export class OpenDesignAccount {
           const errorObj = typeof parsedBody?.error === 'object' && parsedBody.error ? parsedBody.error : undefined;
           const invalidParam = boundedInvalidParam(firstIssue?.path) ?? boundedInvalidParam(errorObj?.param);
           const invalidReason = classifyInvalidIssueReason(invalidParam, firstIssue?.message ?? errorObj?.message);
-          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), 60_000);
+          const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), 600_000);
           const resolvedMessage = response.status === 400 && normalizedCode === 'invalid_request' && invalidReason === 'model_unavailable'
             ? requestMessages.model_unavailable_request
             : response.status === 400 && normalizedCode === 'invalid_request' && invalidReason === 'model_edits_unsupported'

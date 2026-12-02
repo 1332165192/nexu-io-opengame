@@ -1338,7 +1338,7 @@ test('bounded busy requeue applies ±25% jitter, honors Retry-After floor, and s
       const mid = await gw.getJob(job.id);
       assert.equal(mid.state, 'queued');
       assert.equal(mid.phase, 'queued_busy');
-      const delta = mid.nextAttemptAt! - t0;
+      const delta = mid.nextAttemptAt! - mid.updatedAt;
       assert.ok(delta >= expectedMin && delta <= expectedMax, `unit=${unit}: expected delay in [${expectedMin}, ${expectedMax}], got ${delta}ms`);
       await gw.cancel(job.id);
     } finally {
@@ -1355,14 +1355,13 @@ test('bounded busy requeue applies ±25% jitter, honors Retry-After floor, and s
     });
     try {
       await seedSignedInGatewayAccount(gwRetry, jitterFetcher);
-      const t0 = Date.now();
       const job = await gwRetry.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: 'retry-after-jitter', library: {} });
       await gwRetry.tick();
       await Promise.all([...gwRetry.active.values()].map(t => t.done));
       const mid = await gwRetry.getJob(job.id);
       assert.equal(mid.state, 'queued');
       assert.equal(mid.phase, 'queued_busy');
-      const delta = mid.nextAttemptAt! - t0;
+      const delta = mid.nextAttemptAt! - mid.updatedAt;
       assert.ok(delta >= retryMin && delta <= retryMax, `Retry-After unit=${unit}: expected delay in [${retryMin}, ${retryMax}], got ${delta}ms`);
       await gwRetry.cancel(job.id);
     } finally {
@@ -1613,5 +1612,311 @@ test('queued_busy exposes MCP queue guidance fields and attributes cancellation 
     assert.equal(cancelEv.properties.cancel_source, 'studio');
   } finally {
     await gateway.close();
+  }
+}));
+
+test('bounded busy-queue invariants: batch tail jobs keep retry budget under lane throttling, single-job 180s deadline is strict, Retry-After 60s keeps jitter and >60s stops requeue, lane cooldown updates MCP guidance, and 8-requeue default + attempt attribution hold', () => fixture(async store => {
+  // 1. Retry-After=60s retains full 0..+25% jitter band [60s, 75s] instead of collapsing to 60s.
+  let fakeNow = 1_700_000_000_000;
+  const gwLow = new ModelGateway(store, { jitterRandom: () => 0, now: () => fakeNow });
+  const gwHigh = new ModelGateway(store, { jitterRandom: () => 1, now: () => fakeNow });
+  try {
+    const fakeJob = { model: { provider: 'account', id: 'account:seedream-5.0-flash' }, modality: 'image' } as any;
+    const lowDelay = (gwLow as any).recordLaneBackpressure(fakeJob, 1, 60_000, fakeNow) - fakeNow;
+    const highDelay = (gwHigh as any).recordLaneBackpressure(fakeJob, 1, 60_000, fakeNow) - fakeNow;
+    assert.equal(lowDelay, 60_000);
+    assert.equal(highDelay, 75_000);
+
+    // Lane idle TTL survives for 60s AFTER cooldown ends (not just after trigger).
+    assert.ok((gwLow as any).getActiveLaneThrottle('account:image', fakeNow + 60_000 + 59_000));
+    assert.equal((gwLow as any).getActiveLaneThrottle('account:image', fakeNow + 60_000 + 61_000), undefined);
+  } finally {
+    await gwLow.close();
+    await gwHigh.close();
+  }
+
+  // 2. Strict single-job 180s budget: 3 consecutive Retry-After: 60s requeues consume 180s; 4th stops immediately (never projects to 240s).
+  let ra60Attempts = 0;
+  const ra60Fetcher: Fetcher = (async (input, init = {}) => {
+    const url = String(input);
+    if (url.includes('/api/v1/media/models')) return accountCatalogResponse();
+    if ((init.method ?? 'GET').toUpperCase() === 'POST' && url.endsWith('/images/generations')) {
+      ra60Attempts++;
+      return new Response(JSON.stringify({ error: 'server_busy' }), {
+        status: 429,
+        headers: { 'content-type': 'application/json', 'retry-after': '60' },
+      });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  }) as Fetcher;
+  let clockRa60 = 1_700_100_000_000;
+  const gwRa60 = new ModelGateway(store, {
+    detect: async () => [],
+    pollMs: 1,
+    jitterRandom: () => 0,
+    now: () => clockRa60,
+    fetcher: ra60Fetcher,
+  });
+  try {
+    await seedSignedInGatewayAccount(gwRa60, ra60Fetcher);
+    const job = await gwRa60.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: 'ra-60-bound', library: {} });
+    for (let step = 0; step < 5; step++) {
+      await gwRa60.tick();
+      await Promise.all([...gwRa60.active.values()].map(t => t.done));
+      const cur = await gwRa60.getJob(job.id);
+      if (cur.state === 'failed') break;
+      clockRa60 = (cur.nextAttemptAt ?? clockRa60) + 1;
+    }
+    const done = await gwRa60.getJob(job.id);
+    assert.equal(done.state, 'failed');
+    assert.equal(done.busyRequeueCount, 3, 'three 60s requeues hit the exact 180s cap; 4th (240s) must not schedule');
+    assert.equal(ra60Attempts, 4);
+    assert.equal(done.busyRequeueBudgetMs, 180_000);
+  } finally {
+    await gwRa60.close();
+  }
+
+  // 3. Explicit Retry-After: 120 (> 60s policy cap) stops automatic requeue instead of retrying early at 60s.
+  let ra120Attempts = 0;
+  const ra120Fetcher: Fetcher = (async (input, init = {}) => {
+    const url = String(input);
+    if (url.includes('/api/v1/media/models')) return accountCatalogResponse();
+    if ((init.method ?? 'GET').toUpperCase() === 'POST' && url.endsWith('/images/generations')) {
+      ra120Attempts++;
+      return new Response(JSON.stringify({ error: 'server_busy' }), {
+        status: 429,
+        headers: { 'content-type': 'application/json', 'retry-after': '120' },
+      });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  }) as Fetcher;
+  const gwRa120 = new ModelGateway(store, { detect: async () => [], pollMs: 1, fetcher: ra120Fetcher });
+  try {
+    await seedSignedInGatewayAccount(gwRa120, ra120Fetcher);
+    const job = await gwRa120.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: 'ra-120-stop', library: {} });
+    await gwRa120.tick();
+    await Promise.all([...gwRa120.active.values()].map(t => t.done));
+    const failed = await gwRa120.getJob(job.id);
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.busyRequeueCount, undefined, 'Retry-After: 120 must not be silently truncated and retried at 60s');
+    assert.equal(ra120Attempts, 1);
+  } finally {
+    await gwRa120.close();
+  }
+
+  // 4. Default budget verifies full 8 requeues (9 submissions total) when always busy within 180s.
+  let alwaysBusyCount = 0;
+  const max8Fetcher: Fetcher = (async (input, init = {}) => {
+    const url = String(input);
+    if (url.includes('/api/v1/media/models')) return accountCatalogResponse();
+    if ((init.method ?? 'GET').toUpperCase() === 'POST' && url.endsWith('/images/generations')) {
+      alwaysBusyCount++;
+      return Response.json({ error: 'server_busy' }, { status: 503 });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  }) as Fetcher;
+  let clockMax8 = 1_700_200_000_000;
+  const gwMax8 = new ModelGateway(store, {
+    detect: async () => [],
+    pollMs: 1,
+    jitterRandom: () => 0.5,
+    now: () => clockMax8,
+    fetcher: max8Fetcher,
+  });
+  try {
+    await seedSignedInGatewayAccount(gwMax8, max8Fetcher);
+    const job = await gwMax8.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: 'max-8-requeues', library: {} });
+    for (let step = 0; step < 12; step++) {
+      await gwMax8.tick();
+      await Promise.all([...gwMax8.active.values()].map(t => t.done));
+      const cur = await gwMax8.getJob(job.id);
+      if (cur.state === 'failed') break;
+      clockMax8 = (cur.nextAttemptAt ?? clockMax8) + 1;
+    }
+    const failed = await gwMax8.getJob(job.id);
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.busyRequeueCount, 8);
+    assert.equal(alwaysBusyCount, 9);
+  } finally {
+    await gwMax8.close();
+  }
+
+  // 5. Batch tail job waiting behind a throttled lane (1-concurrent) retains its own retry budget instead of starving.
+  const attemptsByPrompt = new Map<string, number>();
+  let batchSeq = 0;
+  const batchFetcher: Fetcher = (async (input, init = {}) => {
+    const url = String(input);
+    const method = (init.method ?? 'GET').toUpperCase();
+    if (url.includes('/api/v1/media/models')) return accountCatalogResponse();
+    if (method === 'POST' && url.endsWith('/images/generations')) {
+      const body = JSON.parse(String(init.body ?? '{}')) as { prompt: string };
+      const n = (attemptsByPrompt.get(body.prompt) ?? 0) + 1;
+      attemptsByPrompt.set(body.prompt, n);
+      if (n === 1) return Response.json({ error: 'server_busy' }, { status: 429 });
+      if (body.prompt === 'batch-3' && n === 2) return Response.json({ error: 'server_busy' }, { status: 429 });
+      await delay(100);
+      return Response.json({ task_id: `batch_task_${++batchSeq}`, status: 'queued' }, { status: 202 });
+    }
+    if (url.includes('/images/tasks/')) {
+      return Response.json({
+        task_id: url.split('/').pop(),
+        model: 'seedream-5.0-flash',
+        status: 'succeeded',
+        assets: [{ asset_id: 'a_batch', status: 'ready', mime_type: 'image/png', size_bytes: png1x1.length, url: 'https://cdn.example/batch.png' }],
+      });
+    }
+    if (url.endsWith('/batch.png')) {
+      return new Response(png1x1, { status: 200, headers: { 'content-type': 'image/png', 'content-length': String(png1x1.length) } });
+    }
+    throw new Error(`unexpected fetch: ${method} ${url}`);
+  }) as Fetcher;
+  const gwBatch = new ModelGateway(store, {
+    detect: async () => [],
+    pollMs: 1,
+    maxConcurrentJobs: 4,
+    rateLimitBackoffMs: 15,
+    maxBusyRequeues: 8,
+    maxBusyRequeueWindowMs: 180,
+    jitterRandom: () => 0.5,
+    fetcher: batchFetcher,
+  });
+  try {
+    await seedSignedInGatewayAccount(gwBatch, batchFetcher);
+    const jobs = [];
+    for (let i = 0; i < 4; i++) {
+      jobs.push(await gwBatch.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: `batch-${i}`, library: {} }));
+    }
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      await gwBatch.tick();
+      const cur = await Promise.all(jobs.map(j => gwBatch.getJob(j.id)));
+      if (cur.every(j => j.state === 'completed' || j.state === 'failed')) break;
+      await delay(15);
+    }
+    const finalJobs = await Promise.all(jobs.map(j => gwBatch.getJob(j.id)));
+    for (const j of finalJobs) {
+      assert.equal(j.state, 'completed', `batch job ${j.prompt} should complete instead of starving in local queue`);
+    }
+    assert.equal(attemptsByPrompt.get('batch-3'), 3);
+    assert.equal(finalJobs[3].busyRequeueCount, 2);
+  } finally {
+    await gwBatch.close();
+  }
+
+  // 6. effectiveNextAttemptAt reflects a later lane-wide cooldown extension in busyQueueGuidanceForJob.
+  const laneClock = 1_700_300_000_000;
+  const gwGuide = new ModelGateway(store, { jitterRandom: () => 0, now: () => laneClock });
+  try {
+    const sampleJob = {
+      state: 'queued' as const,
+      phase: 'queued_busy',
+      nextAttemptAt: laneClock - 1_000, // job's own timestamp passed
+      model: { provider: 'account' as const, id: 'account:seedream-5.0-flash' },
+      modality: 'image' as const,
+    };
+    // Another job in the same lane extends lane cooldown by 20s.
+    (gwGuide as any).recordLaneBackpressure(sampleJob, 1, 20_000, laneClock);
+    const effective = gwGuide.effectiveNextAttemptAt(sampleJob, laneClock);
+    assert.equal(effective, laneClock + 20_000);
+    const guidance = busyQueueGuidanceForJob(sampleJob, laneClock, effective);
+    assert.equal(guidance.retryAfterSeconds, 20);
+    assert.match(guidance.hint ?? '', /20s/);
+  } finally {
+    await gwGuide.close();
+  }
+
+  // 7. Telemetry invariants: dead-worker reap preserves initial busyRequeueCount, retry_save cancel does NOT inherit initial busyRequeueCount,
+  //    and multi-requeue queue_wait_ms excludes prior remote execution duration.
+  const { tracking: telTracking, events: telEvents } = fakeTracker();
+  let telClock = 1_700_400_000_000;
+  let telAttempts = 0;
+  const telFetcher: Fetcher = (async (input, init = {}) => {
+    const url = String(input);
+    const method = (init.method ?? 'GET').toUpperCase();
+    if (url.includes('/api/v1/media/models')) return accountCatalogResponse();
+    if (method === 'POST' && url.endsWith('/images/generations')) {
+      telAttempts++;
+      if (telAttempts === 1) {
+        // First remote attempt spends 25s on server before returning 429 server_busy with 5s Retry-After
+        telClock += 25_000;
+        return new Response(JSON.stringify({ error: 'server_busy' }), {
+          status: 429,
+          headers: { 'content-type': 'application/json', 'retry-after': '5' },
+        });
+      }
+      return Response.json({ task_id: 'tel_task_2', status: 'queued' }, { status: 202 });
+    }
+    if (url.endsWith('/images/tasks/tel_task_2')) {
+      return Response.json({
+        task_id: 'tel_task_2',
+        model: 'seedream-5.0-flash',
+        status: 'succeeded',
+        assets: [{ asset_id: 'a_tel', status: 'ready', mime_type: 'image/png', size_bytes: png1x1.length, url: 'https://cdn.example/tel.png' }],
+      });
+    }
+    if (url.endsWith('/tel.png')) {
+      return new Response(png1x1, { status: 200, headers: { 'content-type': 'image/png', 'content-length': String(png1x1.length) } });
+    }
+    throw new Error(`unexpected fetch: ${method} ${url}`);
+  }) as Fetcher;
+  const gwTel = new ModelGateway(store, {
+    tracking: telTracking,
+    detect: async () => [],
+    pollMs: 1,
+    jitterRandom: () => 0,
+    now: () => telClock,
+    fetcher: telFetcher,
+  });
+  try {
+    await seedSignedInGatewayAccount(gwTel, telFetcher);
+    const job = await gwTel.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: 'tel-queue-wait', library: {} });
+    // 1st claim after 1s initial queue wait -> hits 429 after 25s remote execution, requeued for +5s.
+    telClock += 1_000;
+    await gwTel.tick();
+    await Promise.all([...gwTel.active.values()].map(t => t.done));
+    const mid = await gwTel.getJob(job.id);
+    assert.equal(mid.phase, 'queued_busy');
+    assert.equal(mid.busyRequeueCount, 1);
+    // 2nd claim right after 5s cooldown -> completes. Pure queue_wait_ms should be 1s + 5s = 6s (NOT 31s with the 25s remote attempt).
+    telClock = (mid.nextAttemptAt ?? telClock);
+    await gwTel.tick();
+    await Promise.all([...gwTel.active.values()].map(t => t.done));
+    while (telTracking.pending() > 0) await telTracking.flush();
+    const completeEv = telEvents.find(e => e.event === 'media_generation_result' && e.properties.job_id === job.id);
+    assert.equal(completeEv?.properties.job_state, 'completed');
+    assert.equal(completeEv?.properties.reconnected_count, 1);
+    assert.equal(completeEv?.properties.queue_wait_ms, 6_000, 'queue_wait_ms must sum pure queued intervals and exclude prior remote execution time');
+
+    // Dead-worker reap preserves initial busyRequeueCount.
+    const reapJob = await gwTel.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: 'reap-busy', library: {} });
+    const reapDisk = await gwTel.getJob(reapJob.id);
+    reapDisk.state = 'running';
+    reapDisk.phase = 'submitting';
+    reapDisk.workerPid = 999_999_991;
+    reapDisk.busyRequeueCount = 3;
+    await writeFile(path.join(gwTel.root, 'jobs', `${reapJob.id}.json`), JSON.stringify(reapDisk));
+    await gwTel.tick();
+    while (telTracking.pending() > 0) await telTracking.flush();
+    const reapEv = telEvents.find(e => e.event === 'media_generation_result' && e.properties.job_id === reapJob.id);
+    assert.equal(reapEv?.properties.failure_phase, 'interrupted');
+    assert.equal(reapEv?.properties.reconnected_count, 3, 'dead-worker reap must preserve initial busyRequeueCount');
+
+    // Cancelling a subsequent retry_save attempt must NOT report the initial attempt's busyRequeueCount.
+    const retryCancelJob = await gwTel.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: 'retry-save-cancel', library: {} });
+    const rcDisk = await gwTel.getJob(retryCancelJob.id);
+    rcDisk.state = 'queued';
+    rcDisk.phase = 'saving';
+    rcDisk.savePending = true;
+    rcDisk.attemptKind = 'retry_save';
+    rcDisk.attemptCount = 2;
+    rcDisk.busyRequeueCount = 4;
+    await writeFile(path.join(gwTel.root, 'jobs', `${retryCancelJob.id}.json`), JSON.stringify(rcDisk));
+    await gwTel.cancel(retryCancelJob.id, { source: 'studio' });
+    while (telTracking.pending() > 0) await telTracking.flush();
+    const rcEv = telEvents.find(e => e.event === 'media_generation_result' && e.properties.job_id === retryCancelJob.id);
+    assert.equal(rcEv?.properties.attempt_kind, 'retry_save');
+    assert.equal(rcEv?.properties.reconnected_count, undefined, 'retry_save cancel must not inherit initial attempt busyRequeueCount');
+  } finally {
+    await gwTel.close();
   }
 }));

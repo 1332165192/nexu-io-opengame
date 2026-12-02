@@ -52,11 +52,15 @@ export type BusyQueueGuidance = {
 export function busyQueueGuidanceForJob(
   job: Pick<GenerationJob, 'state' | 'phase' | 'nextAttemptAt'>,
   now = Date.now(),
+  effectiveNextAttemptAt?: number,
 ): Partial<BusyQueueGuidance> {
   if (job.state !== 'queued' || job.phase !== 'queued_busy') return {};
-  const remainingMs = typeof job.nextAttemptAt === 'number' && Number.isFinite(job.nextAttemptAt)
-    ? Math.max(0, job.nextAttemptAt - now)
-    : undefined;
+  const wakeAt = typeof effectiveNextAttemptAt === 'number' && Number.isFinite(effectiveNextAttemptAt)
+    ? effectiveNextAttemptAt
+    : typeof job.nextAttemptAt === 'number' && Number.isFinite(job.nextAttemptAt)
+      ? job.nextAttemptAt
+      : undefined;
+  const remainingMs = wakeAt !== undefined ? Math.max(0, wakeAt - now) : undefined;
   const retryAfterSeconds = remainingMs !== undefined ? Math.ceil(remainingMs / 1000) : undefined;
   const waitGuidance = retryAfterSeconds !== undefined && retryAfterSeconds > 0
     ? `Next automatic retry is scheduled in about ${retryAfterSeconds}s.`
@@ -324,7 +328,7 @@ export async function mediaUse(
     }
     const job = await gateway.submit({ projectId: args.projectId, model: `${args.provider}:${args.model}`, modality: args.modality,
       prompt: args.prompt, parameters: args.parameters, mode: args.mode, referenceAsset: args.referenceAsset, idempotencyKey: args.requestId } as GenerateInput, host, { entrySurface: 'mcp_media_use' });
-    return { projectId: job.projectId, job, ...busyQueueGuidanceForJob(job), next: { action: 'status', projectId: job.projectId, jobId: job.id } };
+    return { projectId: job.projectId, job, ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)), next: { action: 'status', projectId: job.projectId, jobId: job.id } };
   }
   if (args.action === 'status' || args.action === 'cancel' || args.action === 'retry_save' || args.action === 'resume') {
     const job = await gateway.getJob(args.jobId);
@@ -346,7 +350,7 @@ export async function mediaUse(
       host,
       emitUpgradeLinkResult: options?.emitUpgradeLinkResult,
     });
-    return { projectId: job.projectId, job, ...busyQueueGuidanceForJob(job), ...topupFields };
+    return { projectId: job.projectId, job, ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)), ...topupFields };
   }
   throw new ToolInputError('unsupported media action', 'action', 'invalid_enum');
 }

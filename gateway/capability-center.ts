@@ -1511,7 +1511,7 @@ export async function capabilityRun(
           costTier: cap.costTier,
           quote: replayQuote,
           job,
-          ...busyQueueGuidanceForJob(job),
+          ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)),
           next: { tool: 'openmotion_job_manage', action: 'status', jobId: job.id },
         };
       }
@@ -1556,7 +1556,7 @@ export async function capabilityRun(
         costTier: cap.costTier,
         quote,
         job,
-        ...busyQueueGuidanceForJob(job),
+        ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)),
         next: { tool: 'openmotion_job_manage', action: 'status', jobId: job.id },
       };
     }
@@ -1662,7 +1662,7 @@ export async function capabilityRun(
       executorKind: 'model' as const,
       selectedModel: job.model.id,
       job,
-      ...busyQueueGuidanceForJob(job),
+      ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)),
       next: { tool: 'openmotion_job_manage', action: 'status', jobId: job.id },
     };
   } catch (error) {
@@ -1735,7 +1735,7 @@ export async function jobManage(
       host,
       emitUpgradeLinkResult,
     });
-    return { job, ...busyQueueGuidanceForJob(job), ...topupFields };
+    return { job, ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)), ...topupFields };
   }
   throw new ToolInputError('unsupported job manage action', 'action', 'invalid_enum');
 }
