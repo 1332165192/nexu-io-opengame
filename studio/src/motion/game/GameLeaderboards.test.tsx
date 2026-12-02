@@ -11,6 +11,7 @@ import { trackMotion } from '../tracking';
 import {
   getExternalPlayableGamesSnapshot,
   parseExternalPlayableCatalog,
+  resetExternalCoverOriginHealthForTest,
   seedExternalPlayableCatalogForTest,
 } from './externalPlayableGames';
 import { bundledGames, communityGames, isMarketGame } from './gameCatalog';
@@ -35,6 +36,7 @@ const remixedGames: GameCard[] = [];
 const createdOpportunities: OpportunitySelection[] = [];
 
 beforeEach(async () => {
+  resetExternalCoverOriginHealthForTest();
   seedExternalPlayableCatalogForTest(parsedExternalFeed);
   observed.clear();
   hidden = false;
@@ -62,6 +64,7 @@ beforeEach(async () => {
       onOpen={game => openedGames.push(game)}
       onRemix={game => remixedGames.push(game)}
       onCreateFromTrend={opp => createdOpportunities.push(opp)}
+      defaultRegion="global"
     />,
   ));
 });
@@ -75,11 +78,27 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it('reports the tab view once and shows live/curated boards in order without platform bookmark bars or mock columns', () => {
+it('reports the tab view once and shows live/curated boards in region-aware order without platform bookmark bars or mock columns', async () => {
   expect(packets().filter(row => row.properties.element === 'library')).toHaveLength(1);
   expect(document.querySelector('.om-game-portals')).toBeNull();
   expect([...document.querySelectorAll('[data-leaderboard-id]')].map(node => node.getAttribute('data-leaderboard-id')))
-    .toEqual(['h5_playable', 'market_trends', 'opportunities', 'monetize', 'social', 'new']);
+    .toEqual(['h5_playable', 'market_trends', 'opportunities', 'social', 'new', 'monetize']);
+
+  const games = [...communityGames, ...bundledGames].filter(isMarketGame);
+  const externalGames = getExternalPlayableGamesSnapshot();
+  await act(async () => root.render(
+    <GameLeaderboards
+      games={games}
+      externalGames={externalGames}
+      getTitle={game => game.title}
+      onOpen={game => openedGames.push(game)}
+      onRemix={game => remixedGames.push(game)}
+      onCreateFromTrend={opp => createdOpportunities.push(opp)}
+      defaultRegion="cn"
+    />,
+  ));
+  expect([...document.querySelectorAll('[data-leaderboard-id]')].map(node => node.getAttribute('data-leaderboard-id')))
+    .toEqual(['h5_playable', 'market_trends', 'monetize', 'opportunities', 'social', 'new']);
 });
 
 it('counts a board only after its header stays at least half visible for one second', () => {
@@ -129,7 +148,7 @@ it('opens verified single external H5 games directly in frame and never exposes 
 
 it('reports chip presses, game opens, inline Remix, and original opportunity creation within the tracking contract', async () => {
   const chips = [...document.querySelectorAll<HTMLButtonElement>('.om-game-boards-chip')];
-  await act(async () => chips[4].click());
+  await act(async () => chips[3].click());
 
   const secondPlay = document.querySelectorAll<HTMLButtonElement>('[data-board="social"] .om-game-board-main')[1];
   await act(async () => secondPlay.click());
@@ -169,7 +188,7 @@ it('prevents duplicate Remix triggers on rapid double clicks and avoids dead opp
   const externalGames = getExternalPlayableGamesSnapshot();
   vi.mocked(trackMotion).mockClear();
   await act(async () => root.render(
-    <GameLeaderboards games={games} externalGames={externalGames} getTitle={game => game.title} onOpen={game => openedGames.push(game)} />,
+    <GameLeaderboards games={games} externalGames={externalGames} getTitle={game => game.title} onOpen={game => openedGames.push(game)} defaultRegion="global" />,
   ));
   expect(document.querySelector('[data-opportunity="stone-gacha"]')).toBeNull();
   const oppAction = document.querySelector<HTMLButtonElement>('[data-board="opportunities"] .om-game-board-action')!;
@@ -193,4 +212,48 @@ it('shows one pointing-hand cue on a random top-3 CTA once scrolled into view an
   expect(guidedRow.getAttribute('data-top')).toBe('true');
   advance(5000);
   expect(document.querySelector('.om-game-board-guide-hand')).toBeNull();
+});
+
+it('loads external H5 covers directly with no-referrer, falls back to the cover proxy, and avoids identical placeholders', () => {
+  // Non-leaderboard surfaces read card.cover and stay on the resilient same-origin proxy URL.
+  const externalCards = getExternalPlayableGamesSnapshot();
+  expect(externalCards.length).toBeGreaterThanOrEqual(5);
+  for (const card of externalCards) {
+    expect(card.cover).toMatch(/^\/motion-api\/games\/external-cover\/ext-/);
+  }
+  const imgs = [...document.querySelectorAll<HTMLImageElement>('[data-board="h5_playable"] .om-game-board-thumb img')];
+  expect(imgs.length).toBeGreaterThanOrEqual(5);
+  for (const img of imgs) {
+    expect(img.getAttribute('src')).toMatch(/^https:\/\/static\.playgama\.com\//);
+    expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(img.getAttribute('width')).toBe('56');
+    expect(img.getAttribute('height')).toBe('56');
+  }
+  // Only top 5 rows in the first 3 visible columns load eagerly; offscreen columns stay lazy.
+  expect(imgs[0].getAttribute('loading')).toBe('eager');
+  expect(imgs[5]?.getAttribute('loading')).toBe('lazy');
+  const offscreenColumnImgs = [...document.querySelectorAll<HTMLImageElement>('[data-board="new"] .om-game-board-thumb img')];
+  expect(offscreenColumnImgs.length).toBeGreaterThan(0);
+  expect(offscreenColumnImgs.every(img => img.getAttribute('loading') === 'lazy')).toBe(true);
+
+  // Three distinct direct failures trip the direct circuit breaker so all rows on that CDN move to the cover proxy immediately.
+  act(() => {
+    imgs[0].dispatchEvent(new Event('error'));
+    imgs[1].dispatchEvent(new Event('error'));
+    imgs[2].dispatchEvent(new Event('error'));
+  });
+  for (const img of imgs) {
+    expect(img.getAttribute('src')).toMatch(/^\/motion-api\/games\/external-cover\/ext-/);
+  }
+
+  // Three distinct proxy failures trip the proxy circuit breaker so all remaining rows jump to varied local fallbacks immediately.
+  act(() => {
+    imgs[0].dispatchEvent(new Event('error'));
+    imgs[1].dispatchEvent(new Event('error'));
+    imgs[2].dispatchEvent(new Event('error'));
+  });
+  const fallbackSrcs = imgs.map(img => img.getAttribute('src')).filter((src): src is string => Boolean(src));
+  expect(fallbackSrcs).toHaveLength(imgs.length);
+  expect(new Set(fallbackSrcs).size).toBeGreaterThan(3);
+  expect(fallbackSrcs.every(src => !src.startsWith('https://') && !src.startsWith('/motion-api/games/external-cover/'))).toBe(true);
 });
