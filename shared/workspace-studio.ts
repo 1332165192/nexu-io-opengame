@@ -23,6 +23,33 @@ import { createFontCatalog, prepareFont, preparedFontResponse } from './studio-f
 import { hasImportedProjectFonts, resolveProjectFont } from './export-font-repair.ts';
 import { createPreviewFontCache, createPreviewFontPreparation } from './preview-fonts.ts';
 
+/** Collects the entry HTML and all nested `data-composition-src` HTML files reachable from it inside the project root. */
+async function collectReferencedCompositions(projectDirectory: string, entry: string): Promise<Set<string>> {
+  const root = path.resolve(projectDirectory);
+  const visited = new Set<string>([entry]);
+  const queue = [entry];
+  while (queue.length > 0 && visited.size < 64) {
+    const current = queue.shift()!;
+    const html = await readFile(current, 'utf8').catch(() => '');
+    if (!html) continue;
+    for (const match of html.matchAll(/data-composition-src\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)) {
+      const raw = (match[1] ?? match[2] ?? '').trim();
+      if (!raw || /^(?:https?:|data:|blob:)/i.test(raw)) continue;
+      const clean = raw.split(/[?#]/, 1)[0];
+      if (!clean) continue;
+      const target = clean.startsWith('/')
+        ? path.resolve(root, clean.replace(/^\/+/, ''))
+        : path.resolve(path.dirname(current), clean);
+      if (target !== root && !target.startsWith(root + path.sep)) continue;
+      if (!visited.has(target)) {
+        visited.add(target);
+        queue.push(target);
+      }
+    }
+  }
+  return visited;
+}
+
 export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: string, initialDirectory: string, port: number) {
   const require = createRequire(path.join(runtimeRoot, 'package.json'));
   const cli = path.dirname(require.resolve('hyperframes/package.json'));
@@ -159,9 +186,10 @@ export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: s
               if (!font) return c.json({ code: 'EXPORT_LINT_FAILED', applied: false, error: missing.message, findings: checked.result.findings }, 422);
               result.fontHtml = font.html;
             }
+            const referencedCompositions = await collectReferencedCompositions(scoped.projectDirectory, entry);
             const missingAsset = checked.result.findings.find(finding => finding.severity === 'error'
               && finding.code === 'missing_local_asset'
-              && (!finding.file || !finding.file.toLowerCase().endsWith('.html') || path.resolve(scoped.projectDirectory, finding.file) === entry));
+              && (!finding.file || !finding.file.toLowerCase().endsWith('.html') || referencedCompositions.has(path.resolve(scoped.projectDirectory, finding.file))));
             if (missingAsset) {
               return c.json({ code: 'EXPORT_LINT_FAILED', applied: false, error: missingAsset.message, findings: checked.result.findings }, 422);
             }

@@ -118,6 +118,7 @@ it('renders the trigger button directly for sidebar sizing and portals waiting-s
     await act(async () => { copyBtn.click(); });
     expect(copyBtn.textContent).toBe('复制登录链接');
     expect(openAccount).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('复制失败');
   } finally {
     if (prevClipboard) Object.defineProperty(navigator, 'clipboard', prevClipboard);
     document.execCommand = prevExecCommand;

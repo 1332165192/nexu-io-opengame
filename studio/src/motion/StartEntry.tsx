@@ -4,6 +4,7 @@ import { Button } from 'open-design-ui/button';
 import { RemixIcon } from '../icons/RemixIcons';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import { useI18n } from '../i18n/I18n';
+import { StudioToastViewport } from '../components/StudioToastViewport';
 import { useToast } from '../hooks/useToast';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { gatewayRequest } from './gatewayClient';
@@ -127,51 +128,54 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
   }
 
   return (
-    <Popover.Root modal={false} open={showWaitingHint}>
-      <Popover.Trigger
-        render={
-          <Button variant="plain" type="button" className={styles.start} disabled={busy || syncing} onClick={event => void start(event)}>
-            <RemixIcon className={styles.icon} name="sparkling-fill" size={14} />
-            <span>{t(syncing ? 'Finishing sign-in' : activationUrl ? 'Continue in browser' : authorizing ? 'Signing in…' : 'Get started')}</span>
-          </Button>
-        }
-      />
-      <Popover.Portal>
-        <Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={12} className={styles.positioner}>
-          <Popover.Popup className={styles.popover} role="status" data-testid="start-entry-waiting-hint">
-            <p className={styles.popoverTitle}>
-              {t(account.browserOpened === false ? "Your browser didn't open — use Continue in browser." : 'Complete sign-in in your browser')}
-            </p>
-            {account.userCode && (
-              <p className={styles.popoverCode}>
-                {t('Verification code: {code}', { code: account.userCode })}
+    <>
+      <Popover.Root modal={false} open={showWaitingHint}>
+        <Popover.Trigger
+          render={
+            <Button variant="plain" type="button" className={styles.start} disabled={busy || syncing} onClick={event => void start(event)}>
+              <RemixIcon className={styles.icon} name="sparkling-fill" size={14} />
+              <span>{t(syncing ? 'Finishing sign-in' : activationUrl ? 'Continue in browser' : authorizing ? 'Signing in…' : 'Get started')}</span>
+            </Button>
+          }
+        />
+        <Popover.Portal>
+          <Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={12} className={styles.positioner}>
+            <Popover.Popup initialFocus={false} className={styles.popover} role="status" data-testid="start-entry-waiting-hint">
+              <p className={styles.popoverTitle}>
+                {t(account.browserOpened === false ? "Your browser didn't open — use Continue in browser." : 'Complete sign-in in your browser')}
               </p>
-            )}
-            <div className={styles.popoverActions}>
-              {activationUrl && (
-                <a
-                  className={styles.popoverPrimary}
-                  href={activationUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={event => trackBrowserReopen(event.detail === 0 ? 'keyboard' : 'pointer')}
-                >
-                  <span>{t('Continue in browser')}</span>
-                  <RemixIcon name="external-link-line" size={13} />
-                </a>
+              {account.userCode && (
+                <p className={styles.popoverCode}>
+                  {t('Verification code: {code}', { code: account.userCode })}
+                </p>
               )}
-              {activationUrl && (
-                <Button variant="plain" type="button" className={styles.popoverSecondary} onClick={() => void copyLink()}>
-                  {t(copied ? 'Sign-in link copied' : 'Copy sign-in link')}
+              <div className={styles.popoverActions}>
+                {activationUrl && (
+                  <a
+                    className={styles.popoverPrimary}
+                    href={activationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={event => trackBrowserReopen(event.detail === 0 ? 'keyboard' : 'pointer')}
+                  >
+                    <span>{t('Continue in browser')}</span>
+                    <RemixIcon name="external-link-line" size={13} />
+                  </a>
+                )}
+                {activationUrl && (
+                  <Button variant="plain" type="button" className={styles.popoverSecondary} onClick={() => void copyLink()}>
+                    {t(copied ? 'Sign-in link copied' : 'Copy sign-in link')}
+                  </Button>
+                )}
+                <Button variant="plain" type="button" className={styles.popoverSecondary} disabled={cancelling} onClick={() => void cancelSignIn()}>
+                  {t('Cancel')}
                 </Button>
-              )}
-              <Button variant="plain" type="button" className={styles.popoverSecondary} disabled={cancelling} onClick={() => void cancelSignIn()}>
-                {t('Cancel')}
-              </Button>
-            </div>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+              </div>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+      <StudioToastViewport toasts={toast.toasts} dismissToast={toast.dismissToast} />
+    </>
   );
 }
