@@ -7,6 +7,7 @@ import { ToolInputError } from '../shared/tool-input-error.ts';
 import { modelId as modelIdPattern, slug, uuid as uuidPattern } from '../tracking/core.ts';
 import { validHostContext, type HostContext } from '../tracking/host.ts';
 import {
+  extractCodexExitCode,
   extractErrorSource,
   extractHttpStatus,
   extractRequestedMediaParams,
@@ -426,6 +427,16 @@ export function classifyRejectionError(error: unknown): {
   const lower = message.toLowerCase();
 
   if (
+    code === 'WORKSPACE_LOCK_TIMEOUT'
+    || (
+      code !== 'PROCESS_LOCK_TIMEOUT'
+      && lower.includes('timed out waiting for openmotion lock')
+      && lower.includes('workspace.lock')
+    )
+  ) {
+    return { reason: 'WORKSPACE_LOCK_TIMEOUT', category: 'runtime_unavailable' };
+  }
+  if (
     code === 'NATIVE_RUNTIME_NOT_READY'
     || code === 'ASSET_MEDIA_RUNTIME_NOT_READY'
     || message.startsWith('NATIVE_RUNTIME_NOT_READY:')
@@ -437,10 +448,17 @@ export function classifyRejectionError(error: unknown): {
   if (code === 'OPTIONS_INVALID') {
     return { reason: 'OPTIONS_INVALID', category: 'client_validation' };
   }
+  if (code === 'ACCOUNT_NOT_ENTITLED') {
+    return { reason: 'ACCOUNT_NOT_ENTITLED', category: 'commercial_gate' };
+  }
+  if (code === 'ACCOUNT_SIGNED_OUT') {
+    return { reason: 'ACCOUNT_SIGNED_OUT', category: 'commercial_gate' };
+  }
   if (message.startsWith('CAPABILITY_NOT_FOUND:')) return { reason: 'CAPABILITY_NOT_FOUND', category: 'client_validation' };
   if (message.startsWith('CAPABILITY_COMING_SOON:')) return { reason: 'CAPABILITY_COMING_SOON', category: 'provider_unavailable' };
   if (message.startsWith('CAPABILITY_DEPRECATED:')) return { reason: 'CAPABILITY_DEPRECATED', category: 'client_validation' };
   if (message.startsWith('CAPABILITY_CHANNEL_DISABLED:')) return { reason: 'CAPABILITY_CHANNEL_DISABLED', category: 'client_validation' };
+  if (message.startsWith('CODEX_IMAGE_CIRCUIT_OPEN:')) return { reason: 'CODEX_CIRCUIT_OPEN', category: 'provider_unavailable' };
   if (message.startsWith('CAPABILITY_UNAVAILABLE:')) return { reason: 'CAPABILITY_UNAVAILABLE', category: 'provider_unavailable' };
   if (message.startsWith('CAPABILITY_MODEL_INCOMPATIBLE:')) return { reason: 'CAPABILITY_MODEL_INCOMPATIBLE', category: 'client_validation' };
   if (message.startsWith('CAPABILITY_EXECUTOR_UNSUPPORTED:')) return { reason: 'CAPABILITY_MODEL_INCOMPATIBLE', category: 'client_validation' };
@@ -774,16 +792,20 @@ export function resolveResultErrorFields(input: {
   errorCode?: MediaGenerationErrorCode;
   errorCategory?: MediaGenerationErrorCategory;
   httpStatus?: number;
+  codexExitCode?: number;
   upstreamErrorCode?: ReturnType<typeof extractUpstreamErrorCode>;
 } {
   if (input.jobState === 'completed') return {};
   const errorCode = mediaGenerationError(input.cause, input.failurePhase ?? input.fallbackPhase);
   const httpStatus = extractHttpStatus(input.cause);
+  const codexExitCode = input.providerKind === 'agent' || input.routeChannel === 'byok_agent'
+    ? extractCodexExitCode(input.cause)
+    : undefined;
   const errorCategory = mediaGenerationErrorCategory(errorCode, input.failurePhase, input.routeChannel);
   const upstreamErrorCode = input.providerKind === 'custom'
     ? undefined
     : extractUpstreamErrorCode(input.cause);
-  return { errorCode, errorCategory, httpStatus, upstreamErrorCode };
+  return { errorCode, errorCategory, httpStatus, codexExitCode, upstreamErrorCode };
 }
 
 export function recordMediaGenerationResult(
@@ -791,7 +813,7 @@ export function recordMediaGenerationResult(
   input: RecordMediaGenerationResultInput,
   host?: HostContext,
 ) {
-  const { errorCode, errorCategory, httpStatus, upstreamErrorCode } = resolveResultErrorFields({
+  const { errorCode, errorCategory, httpStatus, codexExitCode, upstreamErrorCode } = resolveResultErrorFields({
     jobState: input.jobState,
     cause: input.cause,
     failurePhase: input.failurePhase,
@@ -837,11 +859,12 @@ export function recordMediaGenerationResult(
     ...(input.lastActivePhase ? { last_active_phase: input.lastActivePhase } : {}),
     ...(input.cancelSource ? { cancel_source: input.cancelSource } : {}),
     ...(httpStatus !== undefined ? { http_status: httpStatus } : {}),
+    ...(codexExitCode !== undefined ? { codex_exit_code: codexExitCode } : {}),
     ...(upstreamErrorCode ? { upstream_error_code: upstreamErrorCode } : {}),
     ...(errorCode ? { error_code: errorCode } : {}),
     ...(errorCategory ? { error_category: errorCategory } : {}),
     ...(input.previousErrorCode ? { previous_error_code: input.previousErrorCode } : {}),
     ...(input.previousFailurePhase ? { previous_failure_phase: input.previousFailurePhase } : {}),
   }, undefined, 'worker', normalizeTrackingHost(host));
-  return { errorCode, errorCategory, httpStatus, upstreamErrorCode };
+  return { errorCode, errorCategory, httpStatus, codexExitCode, upstreamErrorCode };
 }

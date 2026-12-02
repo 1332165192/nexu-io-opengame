@@ -2185,3 +2185,146 @@ describe('ExecutionTimeline creator-first progressive disclosure', () => {
     expect(container.querySelector('.om-sa-work-pill[data-tone="danger"]')).toBeNull();
   });
 });
+
+describe('failed turn recovery cards', () => {
+  function failedChat(errorCode: SuperAgentChat['errorCode'], error: string, turnLimitReached?: boolean): SuperAgentChat {
+    const now = Date.now();
+    return {
+      id: 'chat-failed-turn',
+      title: 'Space shooter',
+      engine: 'codex',
+      model: 'default',
+      reasoning: 'default',
+      permissionMode: 'on-request',
+      state: 'failed',
+      createdAt: now,
+      updatedAt: now,
+      messages: [{ id: 'u1', role: 'user', text: 'Make a space shooter', createdAt: now }],
+      artifacts: [],
+      approvals: [],
+      turnChangedFiles: { u1: [
+        { action: 'create', path: 'games/g1/index.html' },
+        { action: 'create', path: 'games/g1/main.js' },
+      ] },
+      error,
+      errorCode,
+      ...(turnLimitReached ? { turnLimitReached } : {}),
+    };
+  }
+
+  async function render(node: React.ReactNode) {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(<I18nProvider initialLocale="en">{node}</I18nProvider>);
+    });
+  }
+
+  it('names the signed-out Agent, shows its sign-in command, and offers retry or a ready alternative', async () => {
+    const onSignInAgent = vi.fn();
+    const onSwitchAgent = vi.fn();
+    const onRetryTurn = vi.fn();
+    const onCopyText = vi.fn();
+    const onContinue = vi.fn();
+    await render(
+      <ExecutionTimeline
+        chat={failedChat('AUTH_ERROR', 'Agent authentication required. Sign in to the local Agent CLI and try again.')}
+        busy={false}
+        sending={false}
+        engineLabel="Codex"
+        agentRecovery={{ agentLabel: 'Codex', loginCommand: 'codex login', alternatives: [{ id: 'claude', label: 'Claude Code' }] }}
+        onOpenArtifactId={vi.fn()}
+        onPreviewAttachment={vi.fn()}
+        onCopyText={onCopyText}
+        onApprove={vi.fn()}
+        onContinue={onContinue}
+        onSignInAgent={onSignInAgent}
+        onSwitchAgent={onSwitchAgent}
+        onRetryTurn={onRetryTurn}
+      />,
+    );
+    const card = container!.querySelector('[data-recovery="auth"]')!;
+    expect(card).toBeTruthy();
+    expect(card.textContent).toContain('Codex is not signed in');
+    expect(card.querySelector('code')?.textContent).toBe('codex login');
+    expect(container!.textContent).not.toContain('Conversation paused');
+
+    await act(async () => (card.querySelector('.om-sa-recovery-copy') as HTMLButtonElement).click());
+    expect(onCopyText).toHaveBeenCalledWith('codex login');
+    const buttons = [...card.querySelectorAll('button')] as HTMLButtonElement[];
+    await act(async () => buttons.find(b => b.textContent === 'Sign in to Codex')!.click());
+    expect(onSignInAgent).toHaveBeenCalledTimes(1);
+    await act(async () => buttons.find(b => b.textContent === 'Retry')!.click());
+    expect(onRetryTurn).toHaveBeenCalledTimes(1);
+    await act(async () => (card.querySelector('[data-switch-engine="claude"]') as HTMLButtonElement).click());
+    expect(onSwitchAgent).toHaveBeenCalledWith('claude');
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
+  it('keeps saved work after a turn timeout and continues in the same conversation', async () => {
+    const onContinue = vi.fn();
+    await render(
+      <ExecutionTimeline
+        chat={failedChat('TIMEOUT', 'Agent session timed out. Existing projects and assets remain saved.', true)}
+        busy={false}
+        sending={false}
+        engineLabel="Codex"
+        onOpenArtifactId={vi.fn()}
+        onPreviewAttachment={vi.fn()}
+        onCopyText={vi.fn()}
+        onApprove={vi.fn()}
+        onContinue={onContinue}
+      />,
+    );
+    const card = container!.querySelector('[data-recovery="timeout"]')!;
+    expect(card).toBeTruthy();
+    expect(card.textContent).toContain('This turn reached the 30-minute limit');
+    expect(card.textContent).toContain('2 files changed');
+    await act(async () => (card.querySelector('.om-sa-continue-btn') as HTMLButtonElement).click());
+    expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps idle or request timeouts on the generic paused card', async () => {
+    await render(
+      <ExecutionTimeline
+        chat={failedChat('TIMEOUT', 'OpenCode ACP "session/prompt" timed out (no activity)')}
+        busy={false}
+        sending={false}
+        onOpenArtifactId={vi.fn()}
+        onPreviewAttachment={vi.fn()}
+        onCopyText={vi.fn()}
+        onApprove={vi.fn()}
+        onContinue={vi.fn()}
+      />,
+    );
+    expect(container!.textContent).toContain('Conversation paused');
+    expect(container!.querySelector('[data-recovery="timeout"]')).toBeNull();
+  });
+
+  it('uses singular wording for one changed file', async () => {
+    const chat = failedChat('TIMEOUT', 'Agent session timed out. Existing projects and assets remain saved.', true);
+    chat.turnChangedFiles = { u1: [{ action: 'create', path: 'games/g1/index.html' }] };
+    await render(
+      <ExecutionTimeline chat={chat} busy={false} sending={false} onOpenArtifactId={vi.fn()} onPreviewAttachment={vi.fn()} onCopyText={vi.fn()} onApprove={vi.fn()} onContinue={vi.fn()} />,
+    );
+    expect(container!.textContent).toContain('1 file changed');
+  });
+
+  it('keeps the generic paused card for other failures', async () => {
+    await render(
+      <ExecutionTimeline
+        chat={failedChat('TURN_FAILED', 'Unexpected internal glitch')}
+        busy={false}
+        sending={false}
+        onOpenArtifactId={vi.fn()}
+        onPreviewAttachment={vi.fn()}
+        onCopyText={vi.fn()}
+        onApprove={vi.fn()}
+        onContinue={vi.fn()}
+      />,
+    );
+    expect(container!.textContent).toContain('Conversation paused');
+    expect(container!.querySelector('[data-recovery]')).toBeNull();
+  });
+});

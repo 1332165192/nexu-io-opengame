@@ -3,6 +3,7 @@ import type { BrowserPickedElement, BrowserRect } from './browser.ts';
 import { findDesignScenario, type DesignScenarioId } from './design-project.ts';
 import { isGameCatalogListId } from './game-tools.ts';
 import type { ProviderSetupEntry } from './workspace-url.ts';
+import type { SuperAgentErrorCode } from '../tracking/tool-fields.ts';
 
 export const SUPER_AGENT_API = '/motion-api/super-agent';
 
@@ -21,6 +22,25 @@ export type SuperAgentDesignModuleId = DesignScenarioId | 'image';
 
 export function isSuperAgentDesignModule(value: unknown): value is SuperAgentDesignModuleId {
   return typeof value === 'string' && (SUPER_AGENT_DESIGN_MODULES as readonly string[]).includes(value);
+}
+
+/**
+ * Strip host-specific MCP prefixes from an OpenMotion tool name so every engine
+ * reports the canonical `openmotion_*` name.
+ *
+ * - Claude/Codex style: `mcp__openmotion__openmotion_x`, `mcp_openmotion_openmotion_x`
+ *   (the `opendesign` and `opengame` server names are accepted too).
+ * - ACP `<server>_<tool>` style (OpenCode joins the relay server name `openmotion`
+ *   and the tool name with `_`): `openmotion_openmotion_x`, plus `.`, `:`, `/` or `-`
+ *   separators used by other hosts.
+ *
+ * A canonical name such as `openmotion_open_preview` is returned unchanged; the
+ * server-prefix form is only stripped when what remains is itself `openmotion_*`.
+ */
+export function normalizeOpenMotionToolName(toolName: string): string {
+  return toolName
+    .replace(/^mcp_+(?:openmotion|opendesign|opengame)_+/, '')
+    .replace(/^(?:mcp[_.:/-]+)?(?:openmotion|opendesign|opengame)(?:_+|[.:/-]+)(?=openmotion_)/, '');
 }
 
 export type SuperAgentEngine = string;
@@ -403,6 +423,10 @@ export type SuperAgentMessage = {
   attachments?: SuperAgentResourceAttachment[];
   segments?: SuperAgentPromptSegment[];
   contextTags?: SuperAgentContextTag[];
+  /** User turns only: the composer's hidden task instructions (selected model and generation parameters). */
+  hiddenInstructions?: string;
+  /** User turns only: the creation mode the turn was sent with (e.g. coding), so a retry runs the same path. */
+  mode?: SuperAgentModeId;
   toolEvent?: SuperAgentToolEvent;
   artifactIds?: string[];
 };
@@ -434,6 +458,10 @@ export type SuperAgentModeId =
   | 'image'
   | 'media'
   | 'audio';
+
+export const SUPER_AGENT_MODE_IDS: readonly SuperAgentModeId[] = [
+  'coding', 'design', 'research', 'visualization', 'website', 'motion', 'deck', 'document', 'game', 'image', 'media', 'audio',
+];
 
 export type SuperAgentApproval = {
   id: string;
@@ -521,6 +549,9 @@ export type SuperAgentFeedbackEntry = {
   createdAt: number;
 };
 
+/** Hard per-turn limit for a Super Agent run; the gateway stops the turn (keeping saved files) when it elapses. */
+export const SUPER_AGENT_TURN_TIMEOUT_MS = 30 * 60_000;
+
 export type SuperAgentChat = {
   id: string;
   title: string;
@@ -546,6 +577,8 @@ export type SuperAgentChat = {
   threadTools?: string;
   compactedSummary?: string;
   compactedAt?: number;
+  /** Conversation digest to hand to a newly selected Agent engine until one of its turns finishes cleanly. */
+  engineSwitchHistory?: string;
   feedback?: SuperAgentFeedbackEntry[];
   createdAt: number;
   updatedAt: number;
@@ -559,6 +592,10 @@ export type SuperAgentChat = {
   lastTurnDurationMs?: number;
   lastTurnUsage?: SuperAgentUsage;
   error?: string;
+  /** Closed failure category of the last failed turn (same values as `super_agent_turn_result.error_code`). */
+  errorCode?: SuperAgentErrorCode;
+  /** True when the last turn was stopped by the hard per-turn limit (`SUPER_AGENT_TURN_TIMEOUT_MS`). */
+  turnLimitReached?: boolean;
   requestReceipts?: { requestId: string; inputHash: string }[];
 };
 
@@ -731,7 +768,7 @@ function validationDecision(output: unknown): boolean | undefined {
 }
 
 export function stripSuperAgentMcpPrefix(tool: string): string {
-  return tool.replace(/^mcp_+(?:openmotion|opendesign|opengame)_+/, '');
+  return normalizeOpenMotionToolName(tool);
 }
 
 export type StructuredToolSemantics = {
@@ -1856,7 +1893,7 @@ export function inferSuperAgentIntent(
   let sawCodingTool = false;
   for (const msg of chat.messages ?? []) {
     if (msg.role !== 'tool' || !msg.toolEvent) continue;
-    const rawTool = msg.toolEvent.tool.replace(/^mcp_+openmotion_+/, '');
+    const rawTool = normalizeOpenMotionToolName(msg.toolEvent.tool);
     if (rawTool.startsWith('openmotion_game_')) return 'game';
     if (rawTool.startsWith('openmotion_design_')) return 'website';
     if (rawTool === 'openmotion_create_project' || rawTool === 'openmotion_edit_project' || rawTool === 'openmotion_export_request') {

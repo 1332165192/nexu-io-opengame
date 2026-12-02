@@ -4,6 +4,7 @@ import type { EntitlementHookId, ProviderSetupEntry } from '../../../tracking/ev
 import { gatewayRequest } from './gatewayClient';
 import { newTrackingId, reportEntitlementRefresh, settingsEntryFrom, type AttributionModality } from './pageTracking';
 import type { Fields } from './reporting';
+import { UPGRADE_PLANS_OPENED_EVENT, type UpgradePlansOpenedDetail } from './trackingContext';
 import { notifyProvidersChanged } from './useProviderDirectory';
 
 type AttributionKind = 'sign_in' | 'subscription';
@@ -149,11 +150,28 @@ export function useCheckoutReturnRefresh(
       pendingRef.current = undefined;
       void refreshEntitlementAfterCheckout(trackingPage, hookId, pending.entryId, pending.prevPlanPromise, undefined, refreshContext);
     };
+    // A guest's upgrade click opens the plans dialog only after sign-in; returning from the sign-in page spent the
+    // pending refresh, so the dialog opening arms it again. One entry claims the event when several share a hook.
+    const onPlansOpened = (event: Event) => {
+      const detail = (event as CustomEvent<UpgradePlansOpenedDetail>).detail;
+      if (!detail || detail.claimed || detail.hookId !== hookId) return;
+      const claim = () => {
+        if (detail.claimed) return;
+        detail.claimed = true;
+        pendingRef.current = { entryId: detail.entryId, prevPlanPromise: captureCurrentPlan() };
+      };
+      // Entries sharing a hook (the header banner and the game feed banner) differ by studio. The entry of the
+      // clicked studio takes it at once; an entry with no studio of its own only when none of them did.
+      if (studioId && detail.studioId) { if (studioId === detail.studioId) claim(); }
+      else queueMicrotask(claim);
+    };
     window.addEventListener('focus', onReturn);
     document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener(UPGRADE_PLANS_OPENED_EVENT, onPlansOpened);
     return () => {
       window.removeEventListener('focus', onReturn);
       document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener(UPGRADE_PLANS_OPENED_EVENT, onPlansOpened);
     };
   }, [trackingPage, hookId, studioId, modality, entryFrom]);
 

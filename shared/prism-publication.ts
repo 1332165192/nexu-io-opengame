@@ -1,6 +1,9 @@
+export function prismPublicOrigin(environment: string) {
+  return environment === 'dev' ? 'https://r.powerformer.net' : 'https://r.open-design.ai';
+}
+
 export function prismCatalogUrl(environment: string, resourceId: string) {
-  const origin = environment === 'dev' ? 'https://r.powerformer.net' : 'https://r.open-design.ai';
-  return `${origin}/resources/${encodeURIComponent(resourceId)}/channels/default/main.json`;
+  return `${prismPublicOrigin(environment)}/resources/${encodeURIComponent(resourceId)}/channels/default/main.json`;
 }
 
 type Identity = { resourceId: string; environment: string; channel: string; publicationId: string };
@@ -9,10 +12,16 @@ export function matchesPrismPublication(publication: Identity, environment: stri
     && publication.channel === 'default' && Boolean(publication.publicationId);
 }
 
-export function prismInternalOrigin() {
+export function optionalPrismInternalOrigin() {
   const configured = process.env.OPENGAME_PRISM_INTERNAL_ORIGIN;
-  if (!configured) throw new Error('Set OPENGAME_PRISM_INTERNAL_ORIGIN to the internal Prism HTTPS origin');
+  if (!configured) return undefined;
   const url = new URL(configured);
   if (url.protocol !== 'https:' || url.href !== url.origin + '/') throw new Error('Invalid OPENGAME_PRISM_INTERNAL_ORIGIN');
   return url.origin;
+}
+
+export function prismInternalOrigin() {
+  const origin = optionalPrismInternalOrigin();
+  if (!origin) throw new Error('Set OPENGAME_PRISM_INTERNAL_ORIGIN to the internal Prism HTTPS origin');
+  return origin;
 }

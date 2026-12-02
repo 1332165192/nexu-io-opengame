@@ -13,6 +13,12 @@ import {
   type ResponseEnvelopeKind,
 } from './registries/types.ts';
 import { STUDIO_SPECS, findStudioOperation, getStudioSpec } from './registries/studio-registry.ts';
+import {
+  OPENDESIGN_AUTOMATION_TOOL_NAME,
+  OPENDESIGN_SHOW_VIDEO_TOOL_NAME,
+  OPENDESIGN_TEMPLATE_APP_NAME,
+} from './opendesign-kernel-tool-names.ts';
+export { OPENDESIGN_TEMPLATE_APP_NAME } from './opendesign-kernel-tool-names.ts';
 
 export type KernelToolAnnotations = {
   readOnlyHint: boolean;
@@ -357,7 +363,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_capability_run',
     title: 'OpenDesign · Capability Run',
     description:
-      'Execute a registered multimodal capability (remove-background, relight, character, camera-control, multi-shot, native-audio, text-to-image, image-edit, text-to-video, image-to-video, music, sound-effects, speech, asr-transcribe, 3d-asset, 3d-world) or configured provider model directly. BILLING & IDEMPOTENCY REDLINE: requires a stable requestId—use a fresh unique requestId for every distinct prompt, edit, or variant, and reuse a requestId only on an identical retry. NEVER resubmit a paid task with a new requestId on timeout or uncertain outcome. Poll status with opendesign_job_read(status) and recover with opendesign_job_write(resume|retry_save); for script capabilities (3d-asset, 3d-world) re-invoke with the exact same requestId and inputs to resume without re-billing. Pass dryRun=true to inspect executor/model and quote without submitting a paid job. Errors carry retrySafe:false when resubmission risks double-billing.',
+      'Execute a registered multimodal capability (remove-background, relight, character, camera-control, multi-shot, native-audio, text-to-image, image-edit, text-to-video, image-to-video, music, sound-effects, speech, asr-transcribe, 3d-asset, 3d-world) or configured provider model directly. BILLING & IDEMPOTENCY REDLINE: paid runs require a stable requestId—use a fresh unique requestId for every distinct prompt, edit, or variant, and reuse a requestId only on an identical retry. NEVER resubmit a paid task with a new requestId on timeout or uncertain outcome. Poll status with opendesign_job_read(status) and recover with opendesign_job_write(resume|retry_save); for script capabilities (3d-asset, 3d-world) re-invoke with the exact same requestId and inputs to resume without re-billing. Pass dryRun=true (requestId optional) to inspect executor/model and quote without submitting a paid job. Errors carry retrySafe:false when resubmission risks double-billing.',
     inputSchema: obj(
       {
         requestId: reqId,
@@ -378,7 +384,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
         language: { type: 'string', minLength: 2, maxLength: 32 },
         dryRun: { type: 'boolean' },
       },
-      ['requestId'],
+      [],
     ),
     annotations: writeOpen,
   },
@@ -409,7 +415,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
     name: 'opendesign_publish',
     title: 'OpenDesign · Publish',
     description:
-      'Publish or manage external/market releases. PUBLISH & WECHAT SECURITY REDLINE: requires explicit user authorization and passing validation before release; never auto-publish during drafting. target=local_market publishes a workspace game locally. target=cloud_web deploys, checks deploy_status, or unpublishes a live HTTPS OpenDesign Cloud link (returns settingsHandoff when signed out). target=wechat_minigame manages WeChat Mini Game steps (check action=status first and follow status.guidance; upload private keys are selected only via Studio\'s right-hand Publish → WeChat Mini Game panel—NEVER ask users for key text or local key paths; use set_appid for AppID and confirm only for account/testers/category/review/filing/release; ip_check/preview/upload contact WeChat; on uncertain upload ask user to check console then call confirm_upload(present), and retrying an uncertain version is blocked unless confirmMissing=true).',
+      'Publish or manage external/market releases. PUBLISH & WECHAT SECURITY REDLINE: requires explicit user authorization and passing validation before release; never auto-publish during drafting. target=local_market publishes a workspace game locally. target=cloud_web publishes/deploys, checks status/deploy_status, unpublishes, or lists live HTTPS OpenDesign Cloud links for game/design/motion (via studio+projectId) or standalone HTML (params.targetKind="html", params.sourcePath) (returns settingsHandoff when signed out). target=wechat_minigame manages WeChat Mini Game steps (check action=status first and follow status.guidance; upload private keys are selected only via Studio\'s right-hand Publish → WeChat Mini Game panel—NEVER ask users for key text or local key paths; use set_appid for AppID and confirm only for account/testers/category/review/filing/release; ip_check/preview/upload contact WeChat; on uncertain upload ask user to check console then call confirm_upload(present), and retrying an uncertain version is blocked unless confirmMissing=true).',
     inputSchema: obj(
       {
         target: { enum: ['cloud_web', 'local_market', 'wechat_minigame'] },
@@ -483,7 +489,7 @@ export const OPENDESIGN_KERNEL_TOOLS: readonly KernelToolDefinition[] = [
 
 /** Optional low-frequency automation extension (outside 15 base slots; opt-in via OPENDESIGN_ENABLE_AUTOMATION=1). */
 export const opendesignAutomationTool: KernelToolDefinition = {
-  name: 'opendesign_automation',
+  name: OPENDESIGN_AUTOMATION_TOOL_NAME,
   title: 'OpenDesign · Automation',
   description:
     'Optional automation shell for batch runs, webhook/schedule triggers, and multi-step scenarios. Call opendesign_discover(target=automation) for full command schemas.',
@@ -501,7 +507,7 @@ export const opendesignAutomationTool: KernelToolDefinition = {
 
 /** Optional MCP App extension (outside 15 base slots; exposed only when host negotiates io.modelcontextprotocol/ui). */
 export const opendesignShowVideoTool: KernelToolDefinition = {
-  name: 'opendesign_show_video',
+  name: OPENDESIGN_SHOW_VIDEO_TOOL_NAME,
   title: 'OpenDesign · Final Video',
   description:
     'Optional MCP App fallback player for a verified completed MP4 export when host-native video preview is unavailable. Read-only; call once after export completes, never during authoring.',
@@ -509,8 +515,6 @@ export const opendesignShowVideoTool: KernelToolDefinition = {
   annotations: readLocal,
   _meta: { ui: { resourceUri: inlineVideoUri }, 'openai/ui': { preferredModelDisplayMode: 'inline' } },
 };
-
-export const OPENDESIGN_TEMPLATE_APP_NAME = 'opendesign_show_templates';
 
 export const OPENDESIGN_OPTIONAL_APP_NAMES = new Set([
   opendesignShowVideoTool.name,
@@ -527,15 +531,12 @@ const kernelToolMap = new Map<string, KernelToolDefinition>([
   [opendesignAutomationTool.name, opendesignAutomationTool],
 ]);
 
-export function isKernelV2Enabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.OPENDESIGN_MCP_KERNEL?.trim().toLowerCase();
-  return raw === 'v2' || raw === '2' || raw === 'opendesign';
-}
-
-export function isAutomationEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.OPENDESIGN_ENABLE_AUTOMATION?.trim().toLowerCase();
-  return raw === '1' || raw === 'true' || raw === 'yes';
-}
+export {
+  isAutomationEnabled,
+  isKernelLegacyExplicit,
+  isKernelV2Enabled,
+  resolveDefaultV2KernelMode,
+} from './kernel-mode.ts';
 
 export function isKernelToolName(name: unknown): name is string {
   return typeof name === 'string' && (kernelToolMap.has(name) || OPENDESIGN_OPTIONAL_APP_NAMES.has(name));
