@@ -446,4 +446,147 @@ describe('GameStudio cloud interaction authority', () => {
     expect(railLike()?.getAttribute('aria-pressed')).toBe('false');
     expect(railCount()).toBe(initialCount);
   });
+
+  it('orders cross-surface reaction responses across the detail footer and embedded feed rail', async () => {
+    const CROSS_SURFACE_GAME_ID = 'cross-surface-order-fixture';
+    const playableCard: GameCard = {
+      ...hydrationRaceGame(),
+      id: CROSS_SURFACE_GAME_ID,
+      title: 'Cross Surface Order Fixture',
+      source: 'template',
+      playUrl: `/api/games/${CROSS_SURFACE_GAME_ID}/play/index.html`,
+      likes: 10,
+      dislikes: 0,
+      reaction: 0,
+      favorite: false,
+    };
+    const pendingByValue: Record<string, Array<() => void>> = { '1': [], '-1': [] };
+    let holdLike = true;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const json = (body: unknown, status = 200) =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { 'content-type': 'application/json' },
+          });
+        const snap = (overrides: Record<string, unknown> = {}) => ({
+          id: CROSS_SURFACE_GAME_ID,
+          gameId: CROSS_SURFACE_GAME_ID,
+          source: 'template',
+          reaction: 0,
+          favorite: false,
+          likes: 10,
+          dislikes: 0,
+          favorites: 0,
+          plays: 3,
+          ...overrides,
+        });
+        if (url.includes('/games/interactions')) {
+          return json({ items: { [CROSS_SURFACE_GAME_ID]: snap() } });
+        }
+        if (/\/games\/[^/]+\/reaction$/.test(url)) {
+          const parsed = JSON.parse(String(init?.body ?? '{}')) as { value?: -1 | 0 | 1 };
+          const value = parsed.value ?? 0;
+          if (value === 1 && holdLike) {
+            return new Promise<Response>(resolve => {
+              pendingByValue['1']!.push(() => resolve(json(snap({ reaction: 1, likes: 11, dislikes: 0 }))));
+            });
+          }
+          if (value === -1) {
+            return json(snap({ reaction: -1, likes: 10, dislikes: 1 }));
+          }
+          return json(snap({ reaction: value }));
+        }
+        if (/\/games\/[^/]+\/play$/.test(url)) return json(snap());
+        if (/\/games\/[^/]+\/preview-origin/.test(url)) return json({ origin: null });
+        if (/\/games$/.test(url)) return json({ games: [playableCard] });
+        return json({});
+      }),
+    );
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameStudio onExplore={vi.fn()} onOpenMcp={vi.fn()} initialGameId={CROSS_SURFACE_GAME_ID} />
+        </I18nProvider>,
+      );
+      await flush();
+    });
+
+    const footerLike = () =>
+      document.querySelector<HTMLButtonElement>('.om-game-actions [aria-label="Like"]');
+    const footerDislike = () =>
+      document.querySelector<HTMLButtonElement>('.om-game-actions [aria-label="Dislike"]');
+    const railLike = () =>
+      document.querySelector<HTMLButtonElement>('.om-gf-rail button[data-variant="like"]');
+    const clickFeedDislike = async () => {
+      const moreBtn = document.querySelector<HTMLButtonElement>('.om-gf-rail [data-action="more"] button');
+      expect(moreBtn).not.toBeNull();
+      await act(async () => {
+        moreBtn!.click();
+        await flush();
+      });
+      const dislikeItem = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(el =>
+        /Dislike/i.test(el.textContent ?? ''),
+      );
+      expect(dislikeItem).not.toBeNull();
+      await act(async () => {
+        dislikeItem!.click();
+        await flush();
+      });
+    };
+
+    // Direction 1: footer Like is slow while a later feed Dislike settles first.
+    await act(async () => {
+      footerLike()!.click();
+      await flush();
+    });
+    expect(pendingByValue['1']).toHaveLength(1);
+
+    await clickFeedDislike();
+    expect(footerDislike()?.getAttribute('aria-pressed')).toBe('true');
+    expect(footerLike()?.getAttribute('aria-pressed')).toBe('false');
+
+    // Now the older footer Like arrives late — it must be dropped so Dislike stays settled.
+    await act(async () => {
+      pendingByValue['1']!.shift()?.();
+      await flush();
+    });
+    expect(footerDislike()?.getAttribute('aria-pressed')).toBe('true');
+    expect(footerLike()?.getAttribute('aria-pressed')).toBe('false');
+    expect(railLike()?.getAttribute('aria-pressed')).toBe('false');
+
+    // Reset back to neutral before testing the reverse direction.
+    await act(async () => {
+      footerDislike()!.click();
+      await flush();
+    });
+    expect(footerDislike()?.getAttribute('aria-pressed')).toBe('false');
+
+    // Direction 2: rail Like is slow while a later footer Dislike settles first.
+    holdLike = true;
+    await act(async () => {
+      railLike()!.click();
+      await flush();
+    });
+    expect(pendingByValue['1']).toHaveLength(1);
+
+    await act(async () => {
+      footerDislike()!.click();
+      await flush();
+    });
+    expect(footerDislike()?.getAttribute('aria-pressed')).toBe('true');
+
+    // Now the older rail Like arrives late — it must not flip the rail or studio back to Like.
+    await act(async () => {
+      pendingByValue['1']!.shift()?.();
+      await flush();
+    });
+    expect(footerDislike()?.getAttribute('aria-pressed')).toBe('true');
+    expect(footerLike()?.getAttribute('aria-pressed')).toBe('false');
+    expect(railLike()?.getAttribute('aria-pressed')).toBe('false');
+  });
 });

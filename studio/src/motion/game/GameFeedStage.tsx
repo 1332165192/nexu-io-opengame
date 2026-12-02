@@ -165,6 +165,13 @@ function isEditableElement(target: EventTarget | null): boolean {
   );
 }
 
+export interface GameReactionOrder {
+  /** Allocate a new monotonic token when either surface starts a reaction mutation for `gameId`. */
+  begin: (gameId: string) => number;
+  /** Read the latest started reaction token for `gameId` (0 before any write in the current epoch). */
+  current: (gameId: string) => number;
+}
+
 export interface GameFeedStageProps {
   game: GameCard;
   nextGame?: GameCard | null;
@@ -195,11 +202,17 @@ export interface GameFeedStageProps {
    */
   trustCardViewerState?: boolean;
   /**
+   * Optional cross-surface reaction request coordinator shared with a sibling control (such as
+   * `GameStudio`'s detail footer), so a slower reaction response from one surface can never overwrite
+   * a newer reaction request started on the other surface.
+   */
+  reactionOrder?: GameReactionOrder;
+  /**
    * Only called with authoritative interaction answers — the account-scoped hydration response and the user's
    * own successful reaction write — after the account-epoch and reaction-sequence guards below have passed.
    * Never called for card edits such as a trailer job, which must not speak for the viewer state.
    */
-  onGameUpdated?: (game: GameCard) => void;
+  onGameUpdated?: (game: GameCard, reactionToken?: number) => void;
   children?: ReactNode;
 }
 
@@ -227,6 +240,7 @@ export function GameFeedStage({
   onRemix,
   onShare,
   trustCardViewerState = false,
+  reactionOrder,
   onGameUpdated,
   children,
 }: GameFeedStageProps) {
@@ -309,6 +323,8 @@ export function GameFeedStage({
   latestGameRef.current = game;
   const onGameUpdatedRef = useRef(onGameUpdated);
   onGameUpdatedRef.current = onGameUpdated;
+  const reactionOrderRef = useRef(reactionOrder);
+  reactionOrderRef.current = reactionOrder;
 
   const clearLikeBurstTimer = useCallback(() => {
     if (likeBurstTimerRef.current !== null) {
@@ -393,17 +409,20 @@ export function GameFeedStage({
     const scopeAtStart = getGameReactionUserScope();
     const seqAtStart = reactionOpSeqByGameRef.current.get(targetGameId) ?? 0;
     const cardSyncSeqAtStart = cardSyncSeqByGameRef.current.get(targetGameId) ?? 0;
+    const reactionTokenAtStart = reactionOrderRef.current?.current(targetGameId);
     void gameApi
       .interactions([targetGameId])
       .then(({ items }) => {
         // Ignore stale hydration if account switched, game switched, user clicked a newer reaction,
-        // or an authoritative parent card re-seed already landed for this game.
+        // a sibling surface started a reaction request, or an authoritative parent card re-seed landed.
         if (
           cancelled ||
           accountEpochRef.current !== epochAtStart ||
           currentGameIdRef.current !== targetGameId ||
           (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== seqAtStart ||
-          (cardSyncSeqByGameRef.current.get(targetGameId) ?? 0) !== cardSyncSeqAtStart
+          (cardSyncSeqByGameRef.current.get(targetGameId) ?? 0) !== cardSyncSeqAtStart ||
+          (reactionTokenAtStart !== undefined &&
+            reactionOrderRef.current?.current(targetGameId) !== reactionTokenAtStart)
         ) {
           return;
         }
@@ -417,7 +436,12 @@ export function GameFeedStage({
         }
         const currentGame = latestGameRef.current;
         if (currentGame.id === targetGameId) {
-          onGameUpdatedRef.current?.(mergeGameInteraction(currentGame, summary));
+          const merged = mergeGameInteraction(currentGame, summary);
+          if (reactionTokenAtStart !== undefined) {
+            onGameUpdatedRef.current?.(merged, reactionTokenAtStart);
+          } else {
+            onGameUpdatedRef.current?.(merged);
+          }
         }
       })
       .catch(() => {
@@ -593,6 +617,7 @@ export function GameFeedStage({
       const epochAtStart = accountEpochRef.current;
       const opSeq = (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) + 1;
       reactionOpSeqByGameRef.current.set(targetGameId, opSeq);
+      const reactionToken = reactionOrderRef.current?.begin(targetGameId);
 
       const next: GameReactionValue = previous === target ? null : target;
       // In cloud mode, never pollute unscoped guest localStorage before an account scope exists.
@@ -617,7 +642,9 @@ export function GameFeedStage({
           .then(updated => {
             if (
               accountEpochRef.current !== epochAtStart ||
-              (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== opSeq
+              (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== opSeq ||
+              (reactionToken !== undefined &&
+                reactionOrderRef.current?.current(targetGameId) !== reactionToken)
             ) {
               return;
             }
@@ -631,7 +658,11 @@ export function GameFeedStage({
             if (currentGameIdRef.current === targetGameId) {
               setReaction(authoritative);
             }
-            onGameUpdatedRef.current?.(merged);
+            if (reactionToken !== undefined) {
+              onGameUpdatedRef.current?.(merged, reactionToken);
+            } else {
+              onGameUpdatedRef.current?.(merged);
+            }
           })
           .catch((error: unknown) => {
             if (!isCloudMode || isDeferredP2Error(error)) {
@@ -640,9 +671,11 @@ export function GameFeedStage({
             }
             if (
               accountEpochRef.current !== epochAtStart ||
-              (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== opSeq
+              (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== opSeq ||
+              (reactionToken !== undefined &&
+                reactionOrderRef.current?.current(targetGameId) !== reactionToken)
             ) {
-              /* A newer click or account switch already superseded this failed mutation. */
+              /* A newer click (on either surface) or account switch already superseded this failed mutation. */
               return;
             }
             const rollback =
