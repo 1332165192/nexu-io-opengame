@@ -26,6 +26,11 @@ describe('editor language resources', () => {
     expect(translate('zh-CN', 'Upgrade to Plus', undefined, 'subscription offer')).toBe('立即升级');
   });
 
+  it('keeps the Explore play cue separate from the leaderboard label', () => {
+    expect(translate('zh-CN', 'Play now', undefined, 'Explore game')).toBe('立刻试玩');
+    expect(translate('zh-CN', 'Play now')).toBe('试玩');
+  });
+
   it('keeps Studio navigation and handbook messages complete in each supported locale', () => {
     const keys = Object.keys(studioNavigationUi['zh-CN']).sort();
     for (const { locale } of languages) {
