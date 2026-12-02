@@ -55,6 +55,62 @@
     }
   },
   {
+    "id": "douyin-minigame-icp-approval-guide-dec-2026",
+    "type": "platform",
+    "title": {
+      "en": "Douyin's ICP approval guide for mini games: games without a licence must clear the mini game filing first, and stale records get the game delisted after 14 days",
+      "zh-CN": "抖音小游戏 ICP 核准指引：无版号小游戏要先过小游戏备案才开放入口，信息过期 14 天不处理会被自动下架"
+    },
+    "summary": {
+      "en": "Douyin's ICP approval guide for mini games, updated Dec 2. A game needs an ICP approval number before listing. Licensed games get the entry automatically; others only after their mini game filing passes. Submissions cannot be withdrawn. Beijing and Guangdong reject electronic business licences.",
+      "zh-CN": "抖音开放平台“ICP 核准指引”，更新于 12 月 2 日。小游戏必须拿到 ICP 核准号才能上架。有版号的小游戏自动开启核准入口，无版号的要等小游戏备案审核通过后才开放。申请提交后无法撤回。北京、广东不支持用电子版营业执照做核准。"
+    },
+    "sourceUrl": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/guide/minigame/icp/icp-filings",
+    "sourceName": "抖音开放平台小游戏文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "douyin",
+    "genre": null,
+    "publishedAt": "2026-12-02",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The page asks developers to say 核准 (approval) instead of 备案 (filing) in notes and watermarks.",
+        "If an approved game is changed or cancelled on another platform, or the ID card is about to expire, and no change is filed within 14 days, Douyin delists the game and cancels its approval access.",
+        "Documents must be valid for at least 3 more months, photographed or colour-scanned from originals, not screenshots or photocopies.",
+        "Companies cannot file across provinces: the registered address and mailing address must be in the same province; individuals may differ.",
+        "In 21 listed provinces the entity's responsible person must be the legal representative; 7 others accept an authorisation letter; Beijing, Hainan and Liaoning need neither.",
+        "For individual developers the responsible person must be the developer, and the emergency phone must differ from the main mobile number."
+      ],
+      "zh-CN": [
+        "页面要求把“备案”相关表述改用“核准”，包括备注和水印。",
+        "已核准的游戏若在其他平台做了变更或注销，或身份证即将过期，14 天内未发起核准变更，平台会自动下架并注销核准接入。",
+        "证件有效期须不少于 3 个月，要拍照或彩色扫描原件，不能用截图或复印件。",
+        "企业主体不可跨省核准，证件注册地址与通讯地址须同省；个人主体两者可以不一致。",
+        "文档列出 21 个省份要求主体负责人必须是法定代表人，7 个省份可凭授权书，北京、海南、辽宁不需要授权书。",
+        "个人主体的主办单位负责人须为本人，应急电话不能与手机号相同。"
+      ]
+    },
+    "excerpt": {
+      "text": "无版号小游戏 ICP 核准入口将在小游戏备案申请审核通过后开放。",
+      "lang": "zh"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "china-licence-filing"
+  },
+  {
     "id": "roblox-web-play-public-beta",
     "type": "platform",
     "title": {
@@ -718,6 +774,405 @@
     }
   },
   {
+    "id": "v2ex-laid-off-dev-ring-toss-wechat-game-94-replies",
+    "type": "trend",
+    "title": {
+      "en": "Laid-off dev's GPT-built ring-toss WeChat mini game draws 94 replies on V2EX, most of them blunt critique",
+      "zh-CN": "失业后用 GPT 和 three.js 做了个套圈微信小游戏，V2EX 上 94 条回复多半在挑毛病"
+    },
+    "summary": {
+      "en": "A laid-off developer posted a 3D ring-toss WeChat mini game built mostly by GPT on three.js, with dialect voices and hidden story bits. The thread drew 94 replies and about 8,900 views. Testers called it a demo: weak hit feedback, stretched UI, blurry graphics. He says individuals can publish, but review is slow.",
+      "zh-CN": "一位失业开发者在 V2EX 发了自己做的 3D 套圈微信小游戏，主要由 GPT 写、基于 three.js，带方言切换和隐藏剧情。帖子 94 条回复、约 8900 次浏览。试玩者直说只能算 demo：打击反馈弱、界面拉伸、画面糊。作者称个人主体即可上线，但审核漫长。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1260803",
+    "sourceName": "V2EX · renyiqiu",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-30",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": 8872,
+      "comments": 94,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The game is a 3D ring-toss mini game on WeChat; the author built it after finding existing ring-toss mini games rough.",
+        "Stack and tooling per the author's replies: three.js for rendering, GPT as the main coder, the whole thing made from scratch.",
+        "The leaderboard is switched off until the game's filing is approved; the author says an individual account is enough, but the review process is slow and tedious.",
+        "Detailed feedback from testers: weak hit feedback, UI stretched on a Xiaomi 15, prizes not interactive after a win, imprecise hit detection, an obviously AI-styled UI.",
+        "Others found the throw strength hard to judge, the controls complicated and the onboarding too thin.",
+        "On money the author only hopes to cover the electricity bill and has no promotion plan yet."
+      ],
+      "zh-CN": [
+        "作品是一款 3D 套圈微信小游戏，作者觉得微信里现有的套圈游戏比较粗糙，于是自己做了一个。",
+        "作者在回复里说渲染用 three.js，代码以 GPT 为主力，从头到尾自己做。",
+        "排行榜要等备案通过才能开；作者称个人主体就能上线，只是审核过程麻烦、漫长。",
+        "试玩者给的具体意见：打击反馈弱、小米 15 上界面被拉伸、套中后奖品不能互动、判定不准、界面 AI 味重。",
+        "还有人说力度难判断、操作复杂、新手引导太少。",
+        "谈到收入，作者只说能挣点电费就很好，暂时没有推广计划。"
+      ]
+    },
+    "excerpt": null,
+    "sourceAvatar": "https://cdn.v2ex.com/avatar/f1cb/0719/199239_large.png?m=1794531324",
+    "images": [],
+    "topicId": "ai-made-games-reality"
+  },
+  {
+    "id": "wechat-minigame-social-red-packet-referral-component",
+    "type": "platform",
+    "title": {
+      "en": "WeChat mini games' red-packet referral component: four reward tiers, a first prize from 0.1 yuan, and invitees get cash only 8% of the time",
+      "zh-CN": "微信小游戏社交红包拉新组件：4 个奖励节点，首奖红包最低 0.1 元，被邀请者只有 8% 概率拆到现金"
+    },
+    "summary": {
+      "en": "WeChat's doc for its red-packet referral component, last edited Nov 30. It is configured in the backend with no code. Progress starts at 40% and unlocks at 60%, 80% and 100%; inviting any new user unlocks the first prize. Recharges and ad views can add progress. Live campaigns get badges in search.",
+      "zh-CN": "微信小游戏“社交红包拉新能力”介绍页，最后编辑于 11 月 30 日。组件在后台配置即可上线，无需开发。用户进度从 40% 起算，60%、80%、100% 各解锁一档奖励，邀请任意新用户即解锁首奖；充值、看广告也可计入进度。有活动的游戏在搜索、游戏中心、发现小程序有外显标识和专题合集。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/commercialization/special-abilities/redbag.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-30",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Mechanism: the developer sets the 'value' each tier needs and the value each user action yields (invite, recharge, watch an ad); progress advances as value accumulates.",
+        "Tier layout: first prize at 40% is a red packet (minimum 0.1 yuan) plus a fixed item; 60% and 80% are a red packet or an item; the 100% prize must be a red packet.",
+        "An invited friend who opens the card and enters the game draws the first-tier prize: 8% chance of a red packet, 92% an item.",
+        "Risk controls listed: platform-level abnormal-user detection, frequency caps on value, a 90-day single-appid rule and active-time limits.",
+        "Once published the campaign is visible to all users; to test internally first, ask customer service for whitelisting.",
+        "Prerequisite: enable the cash-payout ability under 现金红包配置 in the MP backend so the game can send cash."
+      ],
+      "zh-CN": [
+        "核心机制：开发者配置每个节点需要的“价值”和用户行为（邀请、充值、看广告）产生的价值，价值累积推动进度。",
+        "节点结构：40% 首奖是红包（最低 0.1 元）加固定道具，60% 和 80% 可选红包或道具，100% 最终奖励固定为红包。",
+        "被邀请的好友点开卡片进入游戏后可拆首奖：8% 概率是红包，92% 概率是道具。",
+        "文档列出的风控：平台级异常用户识别、价值下发频次限制、90 天单 appid、活跃时长限制。",
+        "活动发布后全部用户可见；想先内部测试，需要联系小客服加白。",
+        "前置条件：先在 MP 后台“现金红包配置”开通发现金能力。"
+      ]
+    },
+    "excerpt": {
+      "text": "红包奖励为「初始阶段-首奖」配置的奖励（8%概率为红包，92%概率为道具）",
+      "lang": "zh"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/9e4f02f7-0a13-47f3-a541-e375ed610d30.png",
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/50b84e6a-eafb-4a4a-9b4f-260d1531fc03.png",
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/0b04c400-a9bd-468f-ba73-52eca9a2e006.png"
+    ],
+    "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "wechat-minigame-red-packet-updates-individual-devs",
+    "type": "platform",
+    "title": {
+      "en": "WeChat red-packet referrals now open to individual developers; real cash cost runs about 85% of the face value, and the auto entry reaches only ~10% of players",
+      "zh-CN": "微信小游戏红包拉新已支持个人开发者接入：实际现金成本约为红包面额的 85%，平台自动入口只覆盖约 10% 用户"
+    },
+    "summary": {
+      "en": "WeChat's updates-and-FAQ page for the red-packet component, last edited Nov 30. Individual developers and HarmonyOS are supported since Nov 2. A live campaign that has spent over 100 yuan gets entries in search and Discover. It advises a first prize of at least 1 yuan and a custom in-game entry.",
+      "zh-CN": "微信小游戏红包组件的“近期更新与常见问题”页，最后编辑于 11 月 30 日。11 月 2 日起支持个人开发者接入和鸿蒙。有进行中活动且消耗超过 100 元的游戏，会在搜索、发现小程序等位置获得入口。文档建议首奖不低于 1 元，并在游戏内自己做入口或弹窗。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/dev/guide/open-ability/redbag/redbag_QA.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-30",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Changelog on the page: individual developers, HarmonyOS and automatic subscription reminders went live on Nov 2; per-user unlock progress and more error codes on Nov 10.",
+        "Since Oct 22 the first tier unlocks by inviting one registered user, replacing the earlier value threshold of more than 0.05.",
+        "Exposure rule in the trial period: with a live campaign and spend above 100 yuan, the game can appear under the search term 领红包小游戏 and in Discover topic slots.",
+        "Dashboard amounts are claimable rewards, not payouts; the page puts the real cash cost at about 85% of the red-packet amount.",
+        "Relying only on the platform's automatic entry reaches about 10% of users, so a custom entry or pop-up is recommended; data shows sharing picks up when the first prize is at least 1 yuan.",
+        "Limits: one campaign at a time, it cannot be stopped while running, and when any reward's stock hits zero no new users can join."
+      ],
+      "zh-CN": [
+        "页面里的更新记录：11 月 2 日上线个人开发者接入、鸿蒙支持和订阅消息自动提醒；11 月 10 日支持查单个用户解锁进度、返回更多错误码。",
+        "10 月 22 日起，首节点改为邀请一个注册用户即解锁，此前的条件是价值大于 0.05。",
+        "试运行期的曝光规则：有进行中的活动且消耗超过 100 元，游戏可出现在“领红包小游戏”搜索和发现小程序专题里。",
+        "看板的红包金额是可领取金额而非实际支出，文档称实际现金成本约为红包金额的 85%。",
+        "只靠平台自动入口，覆盖面约 10%，建议做自定义入口或弹窗；数据显示首奖不低于 1 元时分享动力较大。",
+        "限制：同时只能进行 1 个活动，进行中无法停用；任一奖励库存为 0 时，新用户无法再参与。"
+      ]
+    },
+    "excerpt": {
+      "text": "实际现金成本以账号余额为准，约为红包金额的85%",
+      "lang": "zh"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/0902dcdc-7dcb-49fa-bf75-c2ee0cba60d1.png",
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/a0519abc-44a2-4f08-a400-3080a9f97059.jpg",
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/03897f6b-1bf1-474b-8951-0eefca840cf2.png"
+    ],
+    "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "wechat-minigame-wechat-store-gifts-physical-rewards",
+    "type": "platform",
+    "title": {
+      "en": "WeChat mini games can buy WeChat Store gifts in the backend and hand them to players; 10+ gift orders a day earns a badge in search",
+      "zh-CN": "微信小游戏可在后台采购“微信小店”礼物发给玩家：礼物订单日均超过 10 单可获外显标识"
+    },
+    "summary": {
+      "en": "WeChat's doc for giving WeChat Store gifts in mini games, updated Nov 30 with enterprise payment and editable greetings. Developers buy goods in the backend and issue them in game. Players have 24 hours to accept before the order expires; one store campaign lasts at most 30 days.",
+      "zh-CN": "微信小游戏“微信礼物”接入文档，11 月 30 日更新，新增企业支付和修改祝福语能力。开发者在 MP 后台线上采购小店商品，在游戏内发给用户，用于运营或社交裂变。用户 24 小时内未收下则订单过期、库存释放；一个小店活动最长 30 天。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/dev/guide/open-ability/WeChatGift.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-30",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Goods now fall into three types: physical gifts, local-life services and virtual gifts; merchants handle shipping and after-sales.",
+        "Three ways to source goods: buy recommended gifts in the MP backend, find a brand through the brand library, or invite a partner merchant to open a WeChat Store.",
+        "Payment is by personal bank card or enterprise account; enabling enterprise payment needs an operating merchant account plus an application that takes about 3 to 5 working days.",
+        "Discovery badge: after applying in the MP backend and passing review, it takes effect when campaign gift orders average more than 10 a day and stock remains.",
+        "Stock locks when the game places the order; if the player has not accepted within 24 hours the order expires and the stock is released.",
+        "A store campaign runs 30 days at most and cannot be edited once live; invoicing and contracts are settled between the game and the merchant."
+      ],
+      "zh-CN": [
+        "商品类型细化为三类：实体礼物、本地生活、虚拟礼物；发货和售后由商家负责。",
+        "选品有三条路：在 MP 后台直接买推荐礼物、通过品牌库找品牌合作、邀请已合作的商家入驻小店。",
+        "可用个人银行卡或企业账户支付；开通企业支付要先开运营商户再提交申请，约需 3 到 5 个工作日。",
+        "外显权益：在 MP 后台申请并审核通过后，活动关联的礼物订单日均超过 10 单且仍有库存，外显即生效。",
+        "游戏后台下单后库存即锁定；用户 24 小时内没收下，订单过期，库存重新释放。",
+        "一个小店活动最长 30 天，上线后内容不可修改；开票和合同由游戏与商家自行沟通。"
+      ]
+    },
+    "excerpt": {
+      "text": "审核通过后，活动关联的礼物订单，日均> 10单 且 礼物仍有库存，外显即可生效。",
+      "lang": "zh"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/e04f63e3-3e2b-45c4-82be-2840b17d2b4b.png",
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/256d1df8-804a-4b85-b3c7-ed24e1b7f948.png"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "wechat-minigame-no-code-personalized-event-template",
+    "type": "platform",
+    "title": {
+      "en": "WeChat adds a no-code event page builder for mini games: claim rewards or run a task lottery with 3, 6 or 9 prizes",
+      "zh-CN": "微信小游戏个性化活动模板：不写代码配出领奖或任务抽奖活动，奖池可设 3、6、9 种奖励"
+    },
+    "summary": {
+      "en": "WeChat's guide to personalised event templates, last edited Nov 30. Operators upload images and video, place button hot zones, bind gift packs and publish from the backend with no code. Formats: reward claim, task lottery and content display. Published events get an entry in the Game Circle tab.",
+      "zh-CN": "微信小游戏“个性化活动模板配置说明”，最后编辑于 11 月 30 日。运营用自定义图片、视频和按钮热区搭活动页，绑定礼包后在后台预览发布，不需要开发接入。支持领奖活动、任务抽奖、活动内容展示三种形式，发布后可在游戏圈 Tab 展示入口。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/dev/guide/open-ability/commercialization/Personalized_Event.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-30",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Intended uses listed: daily benefits, user acquisition, re-engagement and win-back.",
+        "Lottery limits: a pool of 3, 6 or 9 prizes, at most 5 tasks, probabilities must total 100%, and only one prize can be the guaranteed fallback.",
+        "Asset specs: module backgrounds 828px wide and up to 1500px tall under 2MB; prize images 200 x 200 PNG under 40KB; optional video under 100MB.",
+        "Copy limits: event rules up to 1,000 characters, each task description up to 14 characters.",
+        "Claim methods: claim directly, claim after posting, or claim after sharing; eligibility is one draw for all tasks or one per task.",
+        "An event can be public or internal-only; internal ones are visible only to event operators, reviewers and administrators."
+      ],
+      "zh-CN": [
+        "文档列的用途：日常福利、用户拉新、促活、回流。",
+        "抽奖限制：奖池可选 3、6、9 种奖励，任务最多 5 项，概率合计 100%，只能有一个保底奖励。",
+        "素材规格：模块背景图宽 828px、高不超过 1500px、不超过 2MB；奖品图 200×200 PNG、40KB 以内；视频可选，不超过 100MB。",
+        "文案限制：活动规则不超过 1000 个字符，任务描述不超过 14 字。",
+        "领奖方式可选直接领取、发帖后领取、分享后领取；资格可设完成全部任务得 1 次或每项任务各得 1 次。",
+        "活动可设公开或仅内部可见，后者只有活动运营、审核员和管理员能看到。"
+      ]
+    },
+    "excerpt": {
+      "text": "接入方式：准备素材与礼包，在后台完成配置、预览和发布。无需开发者代码接入。",
+      "lang": "zh"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": null
+  },
+  {
+    "id": "taptap-maker-qa-weekly-15-multiplayer-capacity",
+    "type": "howto",
+    "title": {
+      "en": "TapTap Maker Q&A weekly: a multiplayer session caps at 100 players, staff advise under 20, and ICP approval takes about a month",
+      "zh-CN": "TapTap 制造问答周报 Vol.15：联机一局上限 100 人，官方建议控制在 20 人以下，ICP 核准要一个月"
+    },
+    "summary": {
+      "en": "TapTap's weekly digest of answered questions from its AI game-maker community, posted Nov 30. Staff say one session holds up to 100 players and new ones open automatically without limit. It also has a pricing formula for merge games and confirms a single-player build cannot call an external AI API.",
+      "zh-CN": "TapTap 制造社区每周精选问答，11 月 30 日发布。官方回答称一个“游戏局”上限 100 人、人满自动开新局、局数没有上限，优化能力不强建议控制在 20 人以下。本期还有一套合成类游戏定价公式，并确认单机模式不能调用外部 AI 接口。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/876577901351275505",
+    "sourceName": "TapTap 制造论坛 · 超级陈丽",
+    "sourceSite": "forum",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-11-30",
+    "signal": "official",
+    "engagement": {
+      "likes": 3,
+      "views": 102,
+      "comments": 5,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Session capacity: 100 players per session by default and adjustable; reaching 50 to 100 in one session needs a lot of optimisation.",
+        "The persistent server is not always on: it shuts down when nobody is playing, ships with the game and needs no separate activation or fee.",
+        "Anyone planning multiplayer should finish ICP approval first; the digest says the review takes a month.",
+        "Merge-game pricing from a community answer: raw materials priced 2 to 15, a merged item worth the total of its materials times 1.1 to 1.3, each tier at most 2.2x, priciest item capped at 500.",
+        "The same answer keeps merge and dress-up currencies separate and holds a casual player's daily income at 200 to 400 coins.",
+        "Selected questions earn 1,000 general points and selected answers 2,000."
+      ],
+      "zh-CN": [
+        "联机容量：一个游戏局默认上限 100 人，可调整；要做到单局 50 到 100 人需要很多细节优化。",
+        "常驻服并非真的常驻：没有玩家时会关闭，随游戏发布自带，不需要额外开通或付费。",
+        "想做联机要先完成 ICP 核准，周报称审核要一个月。",
+        "社区回答给的合成游戏定价：原材料 2 到 15，合成品价格为材料总价乘 1.1 到 1.3，每升一档倍率不超过 2.2，单件最贵先卡在 500。",
+        "同一回答还建议合成和换装用两套货币，休闲玩家一天总收益控制在 200 到 400 金币。",
+        "提问入选奖励 1000 通用积分，回答入选奖励 2000。"
+      ]
+    },
+    "excerpt": {
+      "text": "优化能力不强的话建议控制在 20 人以下",
+      "lang": "zh"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/tc_1796045175233_eb10a1e1b1591ce4.png"
+    ],
+    "topicId": "taptap-ai-maker-jams"
+  },
+  {
+    "id": "v2ex-weekend-webgpu-browser-fps-cordon-open-source",
+    "type": "howto",
+    "title": {
+      "en": "A browser FPS built in two days with Claude and Gemini: raw WebGPU, no Three.js, no external models or audio, MIT-licensed",
+      "zh-CN": "两天用 Claude 加 Gemini 做出浏览器 FPS：纯 WebGPU、不用 Three.js、零外部模型和音频，MIT 开源"
+    },
+    "summary": {
+      "en": "A V2EX user shared Cordon, a browser shooter written by AI in WebGPU and WGSL over a weekend. Three harbour levels and five weapons are modelled in code; 60+ sound effects and the music are synthesised with Web Audio. Source is on GitHub under MIT. 14 replies, about 2,100 views.",
+      "zh-CN": "一位 V2EX 用户分享浏览器射击游戏 Cordon：周末两天全由 AI 用 WebGPU 和 WGSL 写成，不引 Three.js。3 张港口关卡和 5 把武器全部代码建模，60 多个音效和配乐用 Web Audio 合成，源码以 MIT 协议开源。帖子 14 条回复、约 2100 次浏览。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1260766",
+    "sourceName": "V2EX · chaxus",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-11-29",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": 2075,
+      "comments": 14,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "No engine runtime: the renderer is hand-rolled WebGPU with WGSL shaders, without Three.js or Babylon.",
+        "No external assets at all: three linked harbour mission levels and five weapons are procedurally modelled in code.",
+        "Audio is synthesised live with Web Audio: 60+ sound effects, dynamic music and a tactical radio.",
+        "The author says Claude and Gemini reached this in two days by plain prompting, with no skills, harness or plugins.",
+        "Asked about cost, he said he used a Claude Max subscription plus Cursor/Grok and Gemini Pro subscriptions, not the API.",
+        "Playable at cordon.chaxus.com, source at github.com/chaxus/cordon under MIT; one tester reported loud fans on a Mac."
+      ],
+      "zh-CN": [
+        "没有引擎运行时：渲染是手写的 WebGPU 加 WGSL 着色器，不引 Three.js 或 Babylon。",
+        "完全不用外部素材：3 张串联的港口任务关卡和 5 把武器都由代码程序化建模。",
+        "声音用 Web Audio 实时合成：60 多个音效、动态配乐和战术电台。",
+        "作者说 Claude 加 Gemini 两天就做到这个效果，纯靠提需求，不用任何 skill、harness 或插件。",
+        "被问到花费，他说用的是 Claude Max 订阅，另有 Cursor/Grok 和 Gemini Pro 订阅，没有走 API。",
+        "在线试玩 cordon.chaxus.com，源码在 github.com/chaxus/cordon，MIT 协议；有人反馈 Mac 风扇狂转。"
+      ]
+    },
+    "excerpt": null,
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "ai-built-overnight"
+  },
+  {
     "id": "bsky-lunistice-100k-units-zero-budget",
     "type": "earnings",
     "title": {
@@ -1108,6 +1563,180 @@
       "text": "all in all it cost me about $2700 so far.",
       "lang": "en"
     }
+  },
+  {
+    "id": "taptap-maker-weekly-picks-1-token-rewards",
+    "type": "trend",
+    "title": {
+      "en": "TapTap Maker starts a weekly picks list: 11 AI-made games in issue one, each awarded 20,000 tokens",
+      "zh-CN": "TapTap 制造开出精选周刊：第 1 期点名 11 款 AI 做的游戏，每款奖励 2 万 Token"
+    },
+    "summary": {
+      "en": "The official TapTap Maker account published issue one of a weekly picks list on Nov 26: six 'boundary-breaking' games and five 'highlights', each with a short, candid editor's note. Every listed game gets 20,000 tokens, stackable across both lists, plus continued credit support and extra exposure.",
+      "zh-CN": "TapTap 制造官方账号 11 月 26 日发布精选周刊第 1 期。“边界突破”收了 6 款、“亮点游戏”收了 5 款，每款配一段编辑点评，讲优点也讲毛病。入选游戏每款奖励 2 万 Token，两个栏目同时入选可叠加，并延续积分计划支持，入选专题还有额外曝光。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/875092404514851449",
+    "sourceName": "TapTap 制造论坛 · TapTap制造",
+    "sourceSite": "forum",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-11-26",
+    "signal": "official",
+    "engagement": {
+      "likes": 16,
+      "views": 440,
+      "comments": 5,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Boundary-breaking picks include a demolition sim with up to forty explosives, a one-hit-kill action game with destructible voxel scenes, and a build-your-own battle vehicle game.",
+        "One pick mixes precision platforming with incremental play: the player's jump route is replayed by AI runners to accumulate coins.",
+        "Highlight picks are smaller: a first-person taxi sim, a slime idle game, a snow-shovelling reskin, a phone screen-protector sim and a story-driven match game.",
+        "The notes are candid: one game's camera fights its fast combat, another's UI and portraits look heavily AI-made, two are openly called reskins.",
+        "Editors flag two casual titles as worth considering for overseas casual markets.",
+        "Reward: 20,000 tokens per game, stackable when a game is in both lists, plus continued credit-programme support."
+      ],
+      "zh-CN": [
+        "“边界突破”里有：最多四十种炸药的爆破模拟、打碎体素场景的一击必杀动作游戏、手动拼装的战车 DIY。",
+        "还有一款把平台跳跃和增量玩法接在一起：玩家跳出的路线由 AI 小人回放来累积金币。",
+        "“亮点游戏”体量更小：第一人称出租车模拟、史莱姆放置、铲雪换皮、手机贴膜模拟、剧情向抓大鹅换皮。",
+        "点评不避短：有的转镜头和高速战斗互斥，有的 UI 和立绘 AI 感重，有两款直接写明是换皮。",
+        "编辑给两款休闲游戏标注了可以考虑海外休闲方向。",
+        "奖励：每款 2 万 Token，同时入选两个栏目可叠加，并延续积分计划支持。"
+      ]
+    },
+    "excerpt": {
+      "text": "以上每款游戏将获得 2万 Token 奖励（同时满足「边界突破」和「亮点游戏」的作品叠加奖励），并对上述游戏开发者延续积分计划支持。",
+      "lang": "zh"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/tc_1795690932163_2734fc553a92530d.webp",
+      "https://img2-tc.tapimg.com/moment/etag/tc_1795686163636_343a65496c0ccf61.jpg"
+    ],
+    "topicId": "taptap-ai-maker-jams"
+  },
+  {
+    "id": "douyin-feed-direct-play-design-rules-three-strikes",
+    "type": "platform",
+    "title": {
+      "en": "Douyin's rules for mini games played straight from the feed: no pop-ups in the first 5 seconds, and a third violation removes the game for good",
+      "zh-CN": "抖音小游戏“推荐流直玩”设计规范：进游戏 5 秒内禁止弹窗，第 3 次违规永久下线直玩获客"
+    },
+    "summary": {
+      "en": "Douyin's design standard for feed direct-play mini games, updated Nov 25. The feed must show real core gameplay that matches its caption, not loading, menu or login screens. No pop-ups in the first 5 seconds. Violations add up per game: the second costs 30 days of acquisition, the third is permanent.",
+      "zh-CN": "抖音开放平台“游戏设计规范”（推荐流直玩游戏能力），更新于 11 月 25 日。推荐流里展示的必须是实机核心玩法，且与文案一致，不能是加载、菜单、登录页。进入游戏 5 秒内禁止弹窗。违规次数按游戏累计：第 2 次直玩获客下线 30 天，第 3 次永久下线。"
+    },
+    "sourceUrl": "https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/open-ability/feed/game-design-standard",
+    "sourceName": "抖音开放平台小游戏文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "douyin",
+    "genre": null,
+    "publishedAt": "2026-11-25",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Layout: the game renders as background under the platform's overlay; landscape games are cropped to the central 4:3 area, so key content must sit there.",
+        "Pop-up timing: none within 5 seconds of entry; the privacy prompt is advised at 5 to 8 seconds, before personal data is collected.",
+        "The acquisition version allows no functional, tutorial or reward pop-ups; the return-visit version allows hint and reward pop-ups if they match the caption.",
+        "Penalty ladder: first violation takes the offending creative down; second, the game's direct-play acquisition is off for 30 days; third, off permanently.",
+        "Loading: the page advises keeping direct-play scene loading within 40 seconds on both Android and iOS; first-frame or scene-load failures get creatives rejected.",
+        "Also rejected: marketing-heavy visuals (red packets, coins, currency symbols), bait-and-switch gameplay, download prompts, and themes such as AI 山海经 content."
+      ],
+      "zh-CN": [
+        "画面：游戏作为背景，平台交互框在顶层；横版会被裁成 4:3 取中间区域，核心内容要放在这个区域内。",
+        "弹窗时机：进入游戏 5 秒内禁止弹窗，隐私弹窗建议在 5 到 8 秒、采集个人信息前弹出。",
+        "获客版不允许功能、提示、奖励类弹窗；复访版允许提示和奖励弹窗，但要与文案引导一致。",
+        "处罚阶梯：首次违规方案下线；第 2 次，该游戏直玩获客下线 30 天；第 3 次永久下线。",
+        "加载：建议 Android 和 iOS 的直玩场景加载时间都控制在 40 秒内；首帧渲染或场景加载失败会被拒审。",
+        "同样会被拒的还有：营销感重的画面（红包、金币、货币符号）、货不对板、诱导下载，以及 AI 山海经等题材。"
+      ]
+    },
+    "excerpt": {
+      "text": "进入游戏5秒内禁止弹窗弹出，隐私弹窗建议在进游戏5-8秒采集个人信息前弹出",
+      "lang": "zh"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "mini-game-platform-rules"
+  },
+  {
+    "id": "cocos-one-click-publish-to-apkpure",
+    "type": "platform",
+    "title": {
+      "en": "Cocos adds one-click publishing to APKPure from Cocos Creator and PinK, pitched as a route for Chinese mini games to reach overseas Android users",
+      "zh-CN": "Cocos 上线一键发布到 APKPure：用 Creator 或 PinK 把小游戏发到海外安卓分发平台"
+    },
+    "summary": {
+      "en": "The Cocos official team announced on Nov 25 that games can be published to APKPure, a third-party Android app store, in one click from PinK or Cocos Creator through SUD's OpenPaaS. The post says OpenPaaS accepts games on any engine. SUD states it serves over 3,000 platforms, 70% of them outside mainland China.",
+      "zh-CN": "Cocos 官方团队 11 月 25 日宣布，开发者可用 PinK 或 Cocos Creator 经 SUD 的 OpenPaaS 把游戏一键发布到安卓第三方分发平台 APKPure。帖子称 OpenPaaS 不限制引擎类型。SUD 自称服务 3000 多家平台，其中非中国大陆平台占 70%。"
+    },
+    "sourceUrl": "https://forum.cocos.org/t/topic/178254",
+    "sourceName": "Cocos 中文社区 · COCOS官方团队",
+    "sourceSite": "forum",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "mobile",
+    "genre": null,
+    "publishedAt": "2026-11-25",
+    "signal": "official",
+    "engagement": {
+      "likes": 7,
+      "views": 513,
+      "comments": 1,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "APKPure is described as a global third-party Android store for discovering, downloading and updating apps and games, with one-tap APK/XAPK install.",
+        "The pitch: small-game developers are concentrated in China where competition is fierce, while overseas traffic demand is largely unmet.",
+        "The service chain named in the post: the Cocos engine, PinK or Cocos Creator as tools, OpenPaaS for distribution, and xOS as the runtime inside host apps.",
+        "The promise is develop once, package once, publish once, and the game enters multiple overseas apps.",
+        "OpenPaaS is open to all kinds of games regardless of engine; xOS is said to support most engines.",
+        "The platform counts (3,000+ platforms, 70% outside mainland China) are SUD's own figures and the post gives no revenue terms."
+      ],
+      "zh-CN": [
+        "帖子介绍 APKPure 是全球性的安卓第三方应用分发平台，用于发现、下载、更新应用和游戏，支持 APK/XAPK 一键安装。",
+        "官方的说法：小游戏开发者几乎都在国内、竞争激烈，海外流量需求旺盛但供给很少。",
+        "帖子列出的服务链路：引擎用 COCOS，工具用 PinK 或 Cocos Creator，分发走 OpenPaaS，运行环境是 xOS。",
+        "承诺是一次开发、一次打包、一次发布，游戏即可进入更多海外应用。",
+        "OpenPaaS 面向各类游戏开放、不限引擎；xOS 称支持绝大部分游戏引擎。",
+        "“3000 多家平台、非大陆占 70%”是 SUD 自己给的数字，帖子没有写分成条款。"
+      ]
+    },
+    "excerpt": {
+      "text": "OpenPaaS面向各类游戏开放，不限制引擎类型；xOS支持绝大部分游戏引擎。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://forum.cocos.org/user_avatar/forum.cocos.org/wanlai_sud/120/185453_2.png",
+    "images": [
+      "https://forum.cocos.org/uploads/default/optimized/3X/a/d/ad746bee584fe1cdccf7bd603a2baaddeb526f9e_2_690x437.png",
+      "https://forum.cocos.org/uploads/default/optimized/3X/d/8/d87f2814cb1ce3973f28b013a11edddc643ad639_2_690x436.jpeg"
+    ],
+    "topicId": null
   },
   {
     "id": "taptap-spotlight-2026-shortlist-2300-entries",
@@ -1610,6 +2239,180 @@
     }
   },
   {
+    "id": "wechat-minigame-ai-auto-posts-game-circle",
+    "type": "platform",
+    "title": {
+      "en": "WeChat can now auto-write and publish Game Circle posts for mini games, with a 7-day comment giveaway attached",
+      "zh-CN": "微信小游戏上线“智能内容运营”：平台自动生成并发布游戏圈帖子，还能挂 7 天评论抽奖"
+    },
+    "summary": {
+      "en": "WeChat's doc for its content operations assistant, last edited Nov 23. Once on, the platform drafts Game Circle posts around version updates, chart entries or holidays and decides how often they go out. Drafts can be edited or dropped. A bound gift pack rewards three commenters after 7 days.",
+      "zh-CN": "微信小游戏“智能内容运营”文档，最后编辑于 11 月 23 日。开发者开启一次后，平台会在版本更新、进入榜单、节日等节点自动生成游戏圈帖子，并控制发帖频率。草稿可预览、编辑或放弃发布。帖子可绑定“游戏圈评论抽奖”礼包，发布 7 天后给 3 位评论用户发奖。"
+    },
+    "sourceUrl": "https://developers.weixin.qq.com/minigame/introduction/commercialization/special-abilities/intelligent-operations.html",
+    "sourceName": "微信小游戏官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Entry point: MP backend, 游戏能力地图, 运营素材管理, 智能内容运营; the Game Circle must be opened and configured first.",
+        "Three writing styles to pick from: lively (the default), concise announcement, and friendly conversation.",
+        "The platform decides posting frequency, so not every version update produces a post; generated posts wait as drafts that can be published in one click, edited or abandoned.",
+        "With a comment-giveaway gift pack bound, a fixed interaction line is appended; 7 natural days after posting, either the three most-liked comments or three random commenters receive the pack.",
+        "Commenters who do not win a pack may get platform coupons that the platform funds and issues automatically.",
+        "Trigger examples: version update notes, entering the popularity chart, finishing IP authorisation, DAU milestones, a holiday draft generated 7 days ahead, and a live red-packet campaign."
+      ],
+      "zh-CN": [
+        "入口在 MP 后台的“游戏能力地图 - 运营素材管理 - 智能内容运营”，需要先开通并配置好游戏圈。",
+        "可选三种生成风格：活泼热情（默认）、简洁公告、亲切对话。",
+        "发帖频率由平台控制，并非每次更新都会发帖；生成的帖子先进草稿，可一键发布、编辑或放弃。",
+        "绑定评论抽奖礼包后，正文末尾会拼接固定互动文案；发布满 7 个自然日后，给点赞前三的评论或随机三位评论用户发礼包。",
+        "没拿到礼包的评论用户有机会获得平台券，由平台出资源并自动发放。",
+        "触发节点举例：版本更新说明、进入人气榜、完成 IP 授权、DAU 达到里程碑、节日前 7 天生成草稿、红包活动生效。"
+      ]
+    },
+    "excerpt": {
+      "text": "开发者只需开启一次，平台帮你持续运营游戏圈",
+      "lang": "zh"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/f91b6f28-bb7c-4396-8e57-09d1b3ab90d5.png",
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/1ee5a0d3-c688-495f-a24e-2cdfc862f4e0.png",
+      "https://res8.wxqcloud.qq.com.cn/wxdoc/f8735e05-14db-4a80-a3a6-4debe930f856.png"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "taptap-maker-qa-weekly-14-sandbox-whitelist-403",
+    "type": "howto",
+    "title": {
+      "en": "TapTap Maker Q&A weekly: why a gift-code call returns 403 on a real device - the sandbox blocks outside domains, and only staff can whitelist them",
+      "zh-CN": "TapTap 制造问答周报 Vol.14：礼包接口真机 403 是沙盒域名白名单在拦，只有官方能加白"
+    },
+    "summary": {
+      "en": "TapTap's weekly Q&A digest for its AI game maker, posted Nov 23. Published Maker games run in a sandbox that blocks outside requests, so gift codes must go through the official TDS plugin. It also explains why a project cannot be ticked when applying for credits, and a local workflow using MCP.",
+      "zh-CN": "TapTap 制造社区每周精选问答，11 月 23 日发布。头条回答解释：正式发布的制造游戏跑在沙盒里，外部请求会被拦成 403，礼包功能必须走官方 TDS 插件。本期还讲了申请积分时项目勾不上的原因，以及用 MCP 一句话远程构建的本地开发流程。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/873934245628743404",
+    "sourceName": "TapTap 制造论坛 · 超级陈丽",
+    "sourceSite": "forum",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-11-23",
+    "signal": "official",
+    "engagement": {
+      "likes": 6,
+      "views": 140,
+      "comments": 1,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Local preview allows outside domains, but a packaged or published build is intercepted by the sandbox; raw http.request calls from Lua will always be blocked.",
+        "Checklist for gift codes: use the official TDS plugin, a production ClientID (test and production are separate apps), the serverless gift type, and correct signature and timestamp.",
+        "Developers have no setting for the whitelist; they must file a ticket, or route requests through their own filed relay backend as a stopgap.",
+        "A project is selectable for credits only if it was created in Maker, is bound to the vendor's TapTap game and has a usable build; rebuilding on desktop usually fixes it.",
+        "The Ultra membership is limited to vendors rated B or above, while credit applications have no vendor-level restriction.",
+        "Workflow tips: generate a concept image and have the AI split it into UI parts; install the MCP in a coding agent and say 'remote build' to preview in Maker; commit to git before each fix."
+      ],
+      "zh-CN": [
+        "本地预览放开了域名，真机打包或正式发布后会被沙盒拦截；在 Lua 里直接发 http.request 一定被拦。",
+        "礼包排查清单：用制造官方 TDS 插件、ClientID 用正式环境应用（测试和正式是两套）、礼包活动选无服务器礼包、检查签名和时间戳。",
+        "白名单开发者自己没有配置入口，只能提工单申请；应急可以自建一个已备案的中转后端。",
+        "申请积分时项目能勾选的前提：已在 Maker 创建、已绑定厂商的 TapTap 游戏、有可用包体；在电脑端重新构建通常能解决。",
+        "制造 Ultra 会员仅 B 级及以上厂商可申请，积分申请不受厂商等级限制。",
+        "流程建议：先生成概念图再让 AI 拆 UI；给编程 Agent 装上 MCP 后说一句“远程构建”即可在制造页面预览；每次修之前先用 git 保存。"
+      ]
+    },
+    "excerpt": {
+      "text": "只有官方能加，自己在后台没有配置入口",
+      "lang": "zh"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/tc_1795405848400_d1f8f17331e98818.png"
+    ],
+    "topicId": "taptap-ai-maker-jams"
+  },
+  {
+    "id": "cocos-profiler-plugin-wechat-douyin-minigame",
+    "type": "howto",
+    "title": {
+      "en": "Cocos team member releases a Creator 3.x profiler plugin that records and diagnoses WeChat and Douyin mini game builds",
+      "zh-CN": "Cocos 官方成员发布 Creator 3.x 性能诊断插件：微信、抖音小游戏也能录制和排查"
+    },
+    "summary": {
+      "en": "A Cocos official-team member released a performance diagnostics plugin for Creator 3.x on the Cocos Store. It records a session and shows hot functions, memory and texture references, and per-draw-call state. It covers web preview plus WeChat and Douyin mini game builds. 13 replies, about 1,060 views.",
+      "zh-CN": "Cocos 官方团队成员发布 Creator 3.x 性能诊断插件，已上架 Cocos Store。它能录制一段操作，查看 CPU 热点函数、内存和纹理的引用关系，逐条检查 Draw Call 和 Shader。支持 Web 预览，以及微信、抖音小游戏的诊断构建。帖子 13 条回复、约 1060 次浏览。"
+    },
+    "sourceUrl": "https://forum.cocos.org/t/topic/178237",
+    "sourceName": "Cocos 中文社区 · llsansun（COCOS官方团队）",
+    "sourceSite": "forum",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-23",
+    "signal": "official",
+    "engagement": {
+      "likes": 12,
+      "views": 1057,
+      "comments": 13,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "CPU view: select a slow stretch on the timeline to see hot functions, call counts and call chains.",
+        "Memory view: tracks JS heap, textures and buffers, and lists the engine reference count and observable holders of a resource that should have been released.",
+        "Render view: capture the next frame, pick a draw call and inspect geometry, indices, render state and shader.",
+        "Trace keeps captured frames, input and scene state, and can compare the scene before and after a chosen API call.",
+        "Platforms: editor and browser preview, WebGPU diagnostics on supported browsers, WeChat and Douyin diagnostic builds; Alipay and Taobao are adapted, with some features depending on host and device.",
+        "The package covers Creator 3.0 to 3.8; in the store search for cocos性能全面剖析, then open 扩展, 性能诊断."
+      ],
+      "zh-CN": [
+        "CPU 页：在时间轴上选中耗时高的区间，查看热点函数、调用次数和调用链。",
+        "内存页：看 JS 堆、纹理和缓冲的变化，并列出该释放却还在的资源的引擎引用计数和持有者。",
+        "渲染页：抓取下一帧，选中一条 Draw Call 查看几何、索引、渲染状态和关联 Shader。",
+        "Trace 会保存采集到的画面、交互和场景状态，可对比某次 API 调用前后的场景。",
+        "平台：编辑器内和浏览器预览、受支持浏览器上的 WebGPU 诊断、微信和抖音小游戏诊断构建；支付宝、淘宝已适配，部分能力取决于宿主和设备。",
+        "安装包覆盖 Creator 3.0 到 3.8；在 Cocos Store 搜“cocos性能全面剖析”，装好后从“扩展 - 性能诊断”打开。"
+      ]
+    },
+    "excerpt": {
+      "text": "小游戏 支持 微信小游戏、抖音小游戏的诊断构建，也已适配支付宝、淘宝等小游戏平台。",
+      "lang": "zh"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "engine-and-tool-updates"
+  },
+  {
     "id": "show-hn-worker755-llm-subagent-game",
     "type": "trend",
     "title": {
@@ -1838,6 +2641,59 @@
       "lang": "en"
     },
     "sourceAvatar": "https://media2.dev.to/dynamic/image/width=90,height=90,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Fuser%2Fprofile_image%2F3683045%2F745698c0-b6f4-42ea-96e9-44a671fa69e0.png"
+  },
+  {
+    "id": "v2ex-pure-js-air-combat-wechat-game-passes-review",
+    "type": "howto",
+    "title": {
+      "en": "Solo dev ships a pure-JS canvas air-combat game on WeChat; says the 30-yuan single-player route goes live a day or two after version review",
+      "zh-CN": "纯 JS 写的空战微信小游戏过审上线，作者说单机走 30 元那档、版本过审一两天就能发"
+    },
+    "summary": {
+      "en": "A V2EX user's air-combat WeChat mini game passed review and went live, with a web build alongside: 26 replies, about 2,500 views. He says it is plain JavaScript on canvas, and that a single-player game only needs the 30-yuan option plus version approval. Another dev reports waiting over 10 days.",
+      "zh-CN": "一位 V2EX 用户宣布自己的空战微信小游戏《苍穹方块》过审上线，同时有网页版。帖子 26 条回复、约 2500 次浏览。作者在回复里说游戏是纯 JS 加 canvas，单机游戏只需要 30 块钱那一档、版本审核过了就能发，一两天。另一位开发者说自己的审核已超过 10 天。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1258692",
+    "sourceName": "V2EX · jimmylongbow",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-21",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": 2536,
+      "comments": 26,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The game, 苍穹方块, is a landscape jet air-combat mini game with per-aircraft skills and a talent tree; a web version runs on the author's own domain.",
+        "The author answers tech questions briefly: rendering is canvas, code is plain JavaScript with no engine.",
+        "His account of the release path: a single-player game only needs the 30-yuan option, and once the version review passes it can go out, in about a day or two (he hedges with 'I think').",
+        "Another developer in the thread says their mini game review has taken more than 10 days.",
+        "One day after listing, the author had seen no traffic pushed by WeChat.",
+        "On filing text he advises writing a detailed description that at least meets the minimum submission requirements."
+      ],
+      "zh-CN": [
+        "游戏叫《苍穹方块》，横屏战机空战，有战机专属技能和天赋树；作者自己的域名上还有网页版。",
+        "作者对技术问题回答得很短：渲染用 canvas，代码是纯 JS，没有用引擎。",
+        "他描述的上线路径：单机游戏只需要 30 块钱那一档，版本审核过了就能发，大约一两天（原话带“好像”）。",
+        "同帖另一位开发者说，自己的小游戏审核已经超过 10 天。",
+        "上架一天后，作者说还没有看到微信官方推流。",
+        "谈到备案材料，他建议写得详细一些，至少满足最低提交要求。"
+      ]
+    },
+    "excerpt": null,
+    "sourceAvatar": "https://cdn.v2ex.com/avatar/592b/9e4f/400008_large.png?m=1795222004",
+    "images": [],
+    "topicId": "china-licence-filing"
   },
   {
     "id": "slotbound-1-33m-gross-first-week-steam",
@@ -2299,6 +3155,59 @@
       "https://blog.gamedistribution.com/wp-content/uploads/2026/11/image-3.png"
     ],
     "topicId": null
+  },
+  {
+    "id": "v2ex-slot-tower-defense-remake-in-a-day-on-taptap",
+    "type": "howto",
+    "title": {
+      "en": "A slot-machine tower defense remade with a new GPT model in about a day and listed on TapTap; commenters spot the Tiny Swords asset pack",
+      "zh-CN": "用新版 GPT 一天复刻“老虎机 + 塔防”并上了 TapTap，评论区认出素材来自 Tiny Swords 免费包"
+    },
+    "summary": {
+      "en": "A V2EX user rebuilt a slot-machine tower defense he saw trending on X with the new gpt6.2-sol in about a day and listed it on TapTap the next, saying he wrote no code. 17 replies, about 2,000 views. Commenters recognised the free Tiny Swords pack; he then said only base assets came from the web.",
+      "zh-CN": "一位 V2EX 用户在 X 上看到“老虎机 + 塔防”的游戏很火，用刚发布的 gpt6.2-sol 一天做得差不多，第二天上线 TapTap，称没写一行代码。帖子 17 条回复、约 2000 次浏览。评论区认出小兵是免费素材包 Tiny Swords，作者改口说只有基础素材来自网上。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1258260",
+    "sourceName": "V2EX · xiaofu0",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-11-19",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": 2012,
+      "comments": 17,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Timeline in the post: most of the game done in one day, live on TapTap the following day.",
+        "The post claims all art and code were AI-generated; after pushback the author said basic assets were from the web while enemies and advanced heroes were generated.",
+        "A commenter identified the soldier sprites as Tiny Swords, a free itch.io pack popular with indie developers.",
+        "Two commenters said continuous frame animation is still where AI asset generation gets stuck; the author finds walk cycles less odd in the new model.",
+        "Asked whether slot-machine mechanics are restricted in China, the author said he did not know the rule but the game passed review and is live.",
+        "The original being remade is a Korean slot game that, per a commenter, was also AI-written but polished for about a year before its Steam release."
+      ],
+      "zh-CN": [
+        "帖子里的时间线：一天把游戏做得差不多，第二天上线 TapTap。",
+        "正文说素材和代码全是 AI 生成；被指出后作者说基础素材是网上找的，敌人和高级英雄是生成的。",
+        "有评论认出小兵是 Tiny Swords，itch.io 上独立开发者常用的免费素材包。",
+        "两位评论者说连续帧动画仍是 AI 出素材最容易卡住的地方；作者觉得新模型的走路动画没以前那么抽象。",
+        "被问到老虎机元素在国内是否受限，作者说不清楚规则，但游戏过审并已上线。",
+        "被复刻的是一款韩国老虎机游戏，评论者称它同样由 AI 编写，但打磨了大约一年才上 Steam。"
+      ]
+    },
+    "excerpt": null,
+    "sourceAvatar": "https://cdn.v2ex.com/avatar/6320/f38a/673005_large.png?m=1794370571",
+    "images": [],
+    "topicId": "ai-built-overnight"
   },
   {
     "id": "roblox-pass-free-trials",
