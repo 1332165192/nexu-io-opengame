@@ -4,6 +4,8 @@
 // upgrade when the plan does not include AI media. See drawHeroWithAi for what is still MOCK.
 import { useCallback, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
+import { IconButton } from 'open-design-ui/icon-button';
+import { Popover } from '../components/ui/Popover';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import {
@@ -166,103 +168,120 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, on
           <small>{t('Upload')}</small>
         </Button>
         {ai && (
-          <Button
-            variant="plain"
-            type="button"
-            className="om-remix-hero"
-            data-action="ai"
-            data-active={aiOpen || undefined}
-            data-testid="remix-hero-ai"
-            aria-expanded={aiOpen}
-            aria-label={t('Draw with AI')}
-            title={t('Draw with AI')}
-            onClick={() => {
-              if (!aiOpen) reportGameRemixClick('hero_ai_open', game);
-              setAiOpen(open => !open);
-              setJustDrawn(false);
+          <Popover
+            open={aiOpen}
+            onOpenChange={next => {
+              if (next && !aiOpen) reportGameRemixClick('hero_ai_open', game);
+              setAiOpen(next);
             }}
+            side="left"
+            align="start"
+            aria-label={t('Draw with AI')}
+            className="om-remix-hero-popover"
+            trigger={(
+            <Button
+              variant="plain"
+              type="button"
+              className="om-remix-hero"
+              data-action="ai"
+              data-active={aiOpen || undefined}
+              data-testid="remix-hero-ai"
+              aria-expanded={aiOpen}
+              aria-label={t('Draw with AI')}
+              title={t('Draw with AI')}
+            >
+              <RemixIcon name="sparkling-fill" size={18} />
+              <small>{t('Draw with AI')}</small>
+            </Button>
+            )}
           >
-            <RemixIcon name="sparkling-fill" size={18} />
-            <small>{t('Draw with AI')}</small>
-          </Button>
+            <div className="om-remix-hero-ai" data-testid="remix-hero-ai-panel">
+              <div className="om-remix-hero-ai-head">
+                <strong>{t('Draw with AI')}</strong>
+                <IconButton variant="plain" className="om-nav-item" aria-label={t('Close')} data-testid="remix-hero-ai-close" onClick={() => setAiOpen(false)} icon={<RemixIcon name="close-line" size={16} />} />
+              </div>
+              {gate ? (
+                <div className="om-remix-hero-gate" data-testid="remix-hero-gate" data-gate={gate}>
+                  <p className="om-remix-hint">{t('Your look, numbers and this description are kept. The drawing starts as soon as this is done.')}</p>
+                  <blockquote>{prompt.trim()}</blockquote>
+                  {/* The Super Agent's own sign-in / upgrade card: same copy, same sign-in and plans flow, same tracking. */}
+                  <AccountHandoffCard
+                    key={`${gate}:${gateRound}`}
+                    card={{ id: `game-remix-hero-${gate}`, kind: gate, entry: GATE_ENTRY[gate] }}
+                    handoffKey={`game-remix-hero:${gameId}:${gate}:${gateRound}`}
+                    onResume={() => {
+                      reportGameRemixResult('hero_ai_sign_in', game);
+                      draw(prompt.trim(), false);
+                    }}
+                    onOpenSettings={() => onOpenAccount?.()}
+                  />
+                  <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game); setGate(null); setAiOpen(false); }}>
+                    <span>{t('Carry on with the pictures I have')}</span>
+                  </Button>
+                  {showMockControls && (
+                    <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-mock-account" onClick={() => { mockSignedInRef.current = true; draw(prompt.trim(), false); }}>
+                      <RemixIcon name="information-line" size={12} /><span>{t('Mock: pretend this step is done')}</span>
+                    </Button>
+                  )}
+                </div>
+              ) : drawing === 'busy' ? (
+                <div className="om-remix-notice" data-testid="remix-hero-drawing" role="status">
+                  <RemixIcon name="loader-4-line" size={14} />
+                  <span>{t('Drawing your hero. About {seconds} seconds; keep playing meanwhile.', { seconds: HERO_AI_SECONDS })}</span>
+                </div>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    value={prompt}
+                    maxLength={120}
+                    placeholder={t('Describe your hero')}
+                    aria-label={t('Describe your hero')}
+                    data-testid="remix-hero-prompt"
+                    onChange={event => setPrompt(event.target.value)}
+                  />
+                  <div className="om-remix-chips">
+                    {EXAMPLES.map(example => (
+                      <Button key={example} variant="plain" type="button" className="om-remix-chip" data-testid="remix-hero-example" onClick={() => setPrompt(t(example))}>
+                        {t(example)}
+                      </Button>
+                    ))}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    className="om-button h-auto om-remix-primary"
+                    data-primary
+                    data-testid="remix-hero-generate"
+                    disabled={!prompt.trim() || drawing === 'checking'}
+                    onClick={() => {
+                      reportGameRemixClick('hero_ai_generate', game);
+                      void start(prompt.trim());
+                    }}
+                  >
+                    <RemixIcon name="sparkling-fill" size={15} /><span>{t('Draw my hero')}</span>
+                  </Button>
+                  <p className="om-remix-hint">{t('About {seconds} seconds each. Needs sign-in and a plan with AI media.', { seconds: HERO_AI_SECONDS })}</p>
+                  {drawing === 'failed' && <p className="om-remix-notice" data-tone="error" role="alert">{t('Could not draw this hero. Try again.')}</p>}
+                  <p className="om-remix-mock"><RemixIcon name="information-line" size={12} /><span>{t('Prototype (mock): the drawing service is not connected yet, so a sample hero is shown.')}</span></p>
+                </>
+              )}
+            </div>
+          </Popover>
         )}
       </div>
       {uploadFailed && <p className="om-remix-notice" data-tone="error" role="alert">{t('Could not read this picture. Try a PNG or JPG.')}</p>}
 
-      {ai && aiOpen && (
-        <div className="om-remix-hero-ai" data-testid="remix-hero-ai-panel">
-          {gate ? (
-            <div className="om-remix-hero-gate" data-testid="remix-hero-gate" data-gate={gate}>
-              <p className="om-remix-hint">{t('Your look, numbers and this description are kept. The drawing starts as soon as this is done.')}</p>
-              <blockquote>{prompt.trim()}</blockquote>
-              {/* The Super Agent's own sign-in / upgrade card: same copy, same sign-in and plans flow, same tracking. */}
-              <AccountHandoffCard
-                key={`${gate}:${gateRound}`}
-                card={{ id: `game-remix-hero-${gate}`, kind: gate, entry: GATE_ENTRY[gate] }}
-                handoffKey={`game-remix-hero:${gameId}:${gate}:${gateRound}`}
-                onResume={() => {
-                  reportGameRemixResult('hero_ai_sign_in', game);
-                  draw(prompt.trim(), false);
-                }}
-                onOpenSettings={() => onOpenAccount?.()}
-              />
-              <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game); setGate(null); setAiOpen(false); }}>
-                <span>{t('Carry on with the pictures I have')}</span>
-              </Button>
-              {showMockControls && (
-                <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-mock-account" onClick={() => { mockSignedInRef.current = true; draw(prompt.trim(), false); }}>
-                  <RemixIcon name="information-line" size={12} /><span>{t('Mock: pretend this step is done')}</span>
-                </Button>
-              )}
-            </div>
-          ) : drawing === 'busy' ? (
-            <div className="om-remix-notice" data-testid="remix-hero-drawing" role="status">
-              <RemixIcon name="loader-4-line" size={14} />
-              <span>{t('Drawing your hero. About {seconds} seconds; keep playing meanwhile.', { seconds: HERO_AI_SECONDS })}</span>
-            </div>
-          ) : (
-            <>
-              {justDrawn && (
-                <p className="om-remix-notice" data-tone="success" data-testid="remix-hero-drawn">
-                  <RemixIcon name="check-line" size={14} />
-                  <span>{t('Your new hero is in the game and stays among your heroes.')}</span>
-                </p>
-              )}
-              <input
-                type="text"
-                value={prompt}
-                maxLength={120}
-                placeholder={t('Describe your hero')}
-                aria-label={t('Describe your hero')}
-                data-testid="remix-hero-prompt"
-                onChange={event => setPrompt(event.target.value)}
-              />
-              <div className="om-remix-chips">
-                {EXAMPLES.map(example => (
-                  <Button key={example} variant="plain" type="button" className="om-remix-chip" data-testid="remix-hero-example" onClick={() => setPrompt(t(example))}>
-                    {t(example)}
-                  </Button>
-                ))}
-              </div>
-              <Button
-                variant="ghost"
-                className="om-button h-auto om-remix-primary"
-                data-primary
-                data-testid="remix-hero-generate"
-                disabled={!prompt.trim() || drawing === 'checking'}
-                onClick={() => {
-                  reportGameRemixClick('hero_ai_generate', game);
-                  void start(prompt.trim());
-                }}
-              >
-                <RemixIcon name="sparkling-fill" size={15} /><span>{t('Draw my hero')}</span>
-              </Button>
-              <p className="om-remix-hint">{t('About {seconds} seconds each. Needs sign-in and a plan with AI media.', { seconds: HERO_AI_SECONDS })}</p>
-              {drawing === 'failed' && <p className="om-remix-notice" data-tone="error" role="alert">{t('Could not draw this hero. Try again.')}</p>}
-              <p className="om-remix-mock"><RemixIcon name="information-line" size={12} /><span>{t('Prototype (mock): the drawing service is not connected yet, so a sample hero is shown.')}</span></p>
-            </>
-          )}
-        </div>
+      {drawing === 'busy' && !aiOpen && (
+        <p className="om-remix-notice" data-testid="remix-hero-drawing-inline" role="status">
+          <RemixIcon name="loader-4-line" size={14} />
+          <span>{t('Drawing your hero. About {seconds} seconds; keep playing meanwhile.', { seconds: HERO_AI_SECONDS })}</span>
+        </p>
+      )}
+      {justDrawn && (
+        <p className="om-remix-notice" data-tone="success" data-testid="remix-hero-drawn">
+          <RemixIcon name="check-line" size={14} />
+          <span>{t('Your new hero is in the game and stays among your heroes.')}</span>
+        </p>
       )}
     </section>
   );

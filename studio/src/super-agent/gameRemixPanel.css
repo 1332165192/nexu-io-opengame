@@ -656,3 +656,33 @@
 
 .om-remix-hero-gate .om-sa-action-card { width: 100%; }
 .om-remix-hero-gate .om-remix-link { margin-top: 0; }
+
+/* "Draw with AI" opens as a popover beside the hero row; the panel keeps only its tile. */
+.om-remix-hero-popover { width: 320px; max-width: calc(100vw - 32px); }
+.om-remix-hero-popover .om-remix-hero-ai { margin-top: 0; }
+
+.om-remix-hero-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--motion-space-8);
+  font-size: var(--motion-text-sm);
+}
+
+.om-remix-hero-popover .om-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--motion-space-6);
+}
+
+.om-remix-hero-popover .om-button.om-remix-primary { width: 100%; min-height: 40px; font-weight: var(--motion-weight-semibold); }
+
+.om-remix-hero-popover .om-button[data-primary] {
+  border-color: var(--motion-accent);
+  background: var(--motion-accent);
+  color: var(--motion-on-action);
+}
+
+.om-remix-hero-popover .om-button[data-primary]:hover:not(:disabled) { background: var(--motion-accent-hover); }
+.om-remix-hero-popover .om-button:disabled { opacity: 0.55; cursor: default; }

@@ -28,8 +28,9 @@ const base: Props = {
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 const show = (props: Partial<Props>) => act(() => root.render(<I18nProvider initialLocale="en"><GameRemixPanel {...base} {...props} /></I18nProvider>));
-const q = (testId: string) => container.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-const all = (testId: string) => [...container.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)];
+// The AI hero popover renders in a portal, so look in the whole document.
+const q = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const all = (testId: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)];
 const click = (el: Element | null) => act(() => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
 describe('GameRemixPanel', () => {
@@ -75,7 +76,7 @@ describe('GameRemixPanel', () => {
   });
 
   const askForHero = async () => {
-    click(q('remix-hero-ai'));
+    await act(async () => { q('remix-hero-ai')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
     click(all('remix-hero-example')[1]);
     await act(async () => { q('remix-hero-generate')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
   };
@@ -96,6 +97,33 @@ describe('GameRemixPanel', () => {
     expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'original', params: {}, hero: 'heroes/h5.png' });
     expect(getRemixState().heroLibrary['gold-miner'].map(item => item.kind)).toEqual(['ai']);
     expect(q('remix-hero-drawn')).toBeTruthy();
+    expect(container.contains(q('remix-hero-drawn'))).toBe(true);
+  });
+
+  it('opens drawing as a popover; closing it keeps the description and lets the drawing finish in the panel', async () => {
+    vi.useFakeTimers();
+    account.current = { state: 'signed-in', plan: 'plus' };
+    const onChangeSelection = vi.fn();
+    show({ onChangeSelection });
+    expect(container.querySelector('[data-testid="remix-hero-ai-panel"]')).toBeNull();
+    await act(async () => { q('remix-hero-ai')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
+    const panel = q('remix-hero-ai-panel')!;
+    expect(panel).toBeTruthy();
+    expect(container.contains(panel)).toBe(false);
+    click(all('remix-hero-example')[2]);
+    click(q('remix-hero-ai-close'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    await act(async () => { q('remix-hero-ai')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); });
+    expect((q('remix-hero-prompt') as HTMLInputElement).value).toBe('A panda in a hot-air balloon');
+    await act(async () => { q('remix-hero-generate')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+    expect(q('remix-hero-drawing')).toBeTruthy();
+    click(q('remix-hero-ai-close'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(q('remix-hero-drawing-inline')).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    vi.useRealTimers();
+    expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'original', params: {}, hero: 'heroes/h5.png' });
+    expect(container.contains(q('remix-hero-drawn'))).toBe(true);
   });
 
   it('shows the upgrade card for a plan without AI media, with a way to carry on without drawing', async () => {
@@ -104,7 +132,7 @@ describe('GameRemixPanel', () => {
     await askForHero();
     expect(q('handoff-card')!.dataset.kind).toBe('upgrade_free');
     click(q('remix-hero-keep-current'));
-    expect(q('remix-hero-ai-panel')).toBeNull();
+    expect(q('remix-hero-ai')!.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('draws straight away on a plan that includes AI media', async () => {
