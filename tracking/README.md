@@ -539,7 +539,9 @@ backend/data directory. Deterministic coverage lives in
   `scene_id` and `landing`) and a model overview (`model_overview`). Filter and tab
   changes inside Explore are clicks, not further views. Clicks use areas `creative_nav` (reported with the page
   the navigation is shown on), `explore_tabs`, `explore_spotlight`, `explore_featured`, `explore_feed`,
-  `explore_collection`, `capability_index`, `studio_bar` and `model_overview`. A generation submitted from a
+  `explore_collection`, `capability_index`, `studio_bar` and `model_overview`. Each `creative_nav` click and every
+  creative `page_view` also carries `nav_layout` (`top` for the top tab bar, `sidebar` for the app sidebar), the
+  primary navigation the build renders, so the two layouts can be compared. A generation submitted from a
   Studio form reports `asset_generation_submit_result` with `page_name=creative_studio` and the Studio, scene
   and model (`model_provider` + `model_id` split from the catalogue key; custom providers send neither). Other destinations are catalogue ids accepted only as `slug`s;
   prompts, example copy and model labels are never fields. The Design Studio template landing reports

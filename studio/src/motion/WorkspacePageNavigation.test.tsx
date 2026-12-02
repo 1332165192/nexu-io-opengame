@@ -818,7 +818,7 @@ it('reports Explore once per arrival and its spotlight, index links and sidebar 
   await mount(); await click('Explore');
   expect(clicks().at(-1)).toMatchObject({ page_name: 'studio', area: 'creative_nav', element: 'nav_explore', nav_target: 'explore', nav_layout: 'sidebar' });
   expect(exploreViews()).toHaveLength(1);
-  expect(exploreViews()[0].properties).toMatchObject({ medium: 'all', has_project: true });
+  expect(exploreViews()[0].properties).toMatchObject({ medium: 'all', has_project: true, nav_layout: 'sidebar' });
   await act(async () => inside('.om-explore-shelf[aria-label="Templates"]', 'Editable templates').click());
   expect(clicks().at(-1)).toMatchObject({ page_name: 'explore', area: 'explore_feed', element: 'category_select', collection_id: 'builtin' });
   await act(async () => inside('.om-explore-shelf[aria-label="Skills"]', 'Motion techniques').click());
