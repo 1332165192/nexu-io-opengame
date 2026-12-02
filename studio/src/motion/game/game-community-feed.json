@@ -4663,6 +4663,64 @@
     "topicId": "steam-rules"
   },
   {
+    "id": "bili-original-trace-indie-plagiarism-tracker",
+    "type": "trend",
+    "title": {
+      "en": "One person built a site that documents plagiarised indie games; the launch video passed 220,000 views",
+      "zh-CN": "一个人做了个记录独立游戏被抄袭的网站「原作追踪」，介绍视频 22 万播放"
+    },
+    "summary": {
+      "en": "The solo maintainer of Original Trace, a non-profit site, introduces it in a video: it records cases of indie games being copied or maliciously recreated by comparing evidence, and separates fact, accusation and speculation. He says the site is not against AI, only against putting your name on other people's work.",
+      "zh-CN": "「原作追踪」（Original Trace）是一个人维护的非营利网站，用证据对比的方式记录独立游戏被抄袭、被恶意复刻的案例，并区分事实、指控和推测。作者说不反对 AI，只反对把别人的心血换成自己的署名。介绍视频约 22.2 万播放。"
+    },
+    "sourceUrl": "https://www.bilibili.com/video/BV1ShW56DEPR/",
+    "sourceName": "哔哩哔哩 · 原作追踪",
+    "sourceSite": "bilibili",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-11",
+    "signal": "hot",
+    "engagement": {
+      "likes": 10876,
+      "views": 221957,
+      "comments": 1040,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "网站名：原作追踪（Original Trace），地址 gameoriginaltrace.com，由作者一人维护，非营利。",
+        "做法：用证据对比记录独立游戏被抄袭、被恶意复刻的案例。",
+        "每个案例区分事实、指控和推测三类说法。",
+        "立场：不反对 AI，只反对把别人的心血换成自己的署名。",
+        "片中素材都标了来源，作者欢迎指正和提供线索。",
+        "视频 2026 年 11 月 11 日发布，约 22.2 万播放、1 万多点赞、1040 条评论。"
+      ],
+      "en": [
+        "The site is Original Trace at gameoriginaltrace.com, non-profit and maintained by one person.",
+        "It documents cases of indie games being plagiarised or maliciously recreated, using side-by-side evidence.",
+        "Each case separates established fact from accusation and speculation.",
+        "Its stance: not against AI, only against replacing the original creator's name with your own.",
+        "All material in the video is credited, and the author invites corrections and tips.",
+        "Published November 11, 2026; about 222,000 views, over 10,000 likes and 1,040 comments when read."
+      ]
+    },
+    "excerpt": {
+      "text": "网站会区分事实、指控和推测，不反对 AI，只反对把别人的心血换成自己的署名。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://i1.hdslb.com/bfs/face/164bd17d030aa8900fd1849bec7adab9ba54c389.jpg",
+    "images": [
+      "https://i2.hdslb.com/bfs/archive/bd9ddd674252031fe644acd92a14042e5efe9de8.jpg"
+    ],
+    "topicId": "ai-clone-wave"
+  },
+  {
     "id": "fable-5-2-nephews-dream-game",
     "type": "trend",
     "title": {
@@ -6317,6 +6375,65 @@
     }
   },
   {
+    "id": "taptap-workshop-upgrade-filing-incentive-plan",
+    "type": "platform",
+    "title": {
+      "en": "TapTap turns workshop levels into standalone games: ad-supported ones need a mini-game filing, online ones an ICP approval too",
+      "zh-CN": "TapTap 把创意工坊作品升级成独立游戏：带广告的要做小游戏备案，联网的还要 ICP 核准"
+    },
+    "summary": {
+      "en": "TapTap says games published as workshop \"levels\" become standalone listings under the developer's own name. Offline ad-free games upgrade automatically; ad-supported ones must complete a mini-game filing, and online ones also need ICP approval. Ad income moves to a new incentive plan with its own withdrawal thresholds.",
+      "zh-CN": "TapTap 开发者服务公告：以「关卡」形式发布的创意工坊作品升级为独立游戏，供应商改成开发者自己的名字。单机无广告自动升级；有广告要做小游戏备案，联网有广告还要 ICP 核准。广告收益改由「激励计划」结算。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/866740403422888849",
+    "sourceName": "TapTap 开发者服务（TapTap 制造论坛）",
+    "sourceSite": "taptap",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-11-03",
+    "signal": "official",
+    "engagement": {
+      "likes": 25,
+      "views": 1664,
+      "comments": 95,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "单机无广告的游戏不用申请，平台自动升级为独立游戏。",
+        "单机有广告：需完成小游戏备案，官方称一般提交后 1 个工作日内完成，升级高峰期可能延迟。",
+        "联网有广告：小游戏备案之外还要 ICP 核准，一般提交后 21 个工作日内完成。",
+        "平台定于 2026 年 11 月 4 日自动完成升级；备案失败会导致流量受限、拿不到新增广告收益。",
+        "升级后新收益进「激励计划」，提现门槛个人 100 元、企业 5000 元；旧「广告结算」后台门槛降到 10 元。",
+        "升级完成后不能再转回创意工坊；所有游戏都要设置隐私协议。"
+      ],
+      "en": [
+        "Offline games without ads need no application; the platform upgrades them automatically.",
+        "Offline games with ads must complete a mini-game filing, which TapTap says usually takes one working day after submission, longer during the current rush.",
+        "Online games with ads also need ICP approval, usually within 21 working days of submission.",
+        "TapTap scheduled the automatic upgrade for November 4, 2026; a failed filing means limited traffic and no new ad income.",
+        "New income is paid through the incentive plan: withdrawal from 100 yuan for individuals and 5,000 yuan for companies; the old ad-settlement threshold drops to 10 yuan.",
+        "The upgrade cannot be reversed, and every game must set a privacy policy."
+      ]
+    },
+    "excerpt": {
+      "text": "单机有广告：需要完成「小游戏备案」，「小游戏备案」一般会在提交后的1个工作日内完成。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://img3-tc.tapimg.com/avatars/da99e67451df30f04f94d27fa86e7b05.jpeg/_tap_avatar.jpg",
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/FgkgstcoNiFrY39Y4FfvcM14w0EV_20261104111539.png",
+      "https://img2-tc.tapimg.com/moment/etag/adbb478a8b808e06ca8e0e6ad60669a6.png"
+    ],
+    "topicId": "china-licence-filing"
+  },
+  {
     "id": "pikin-days-nigerian-childhood-game",
     "type": "trend",
     "title": {
@@ -7338,6 +7455,64 @@
       "text": "linked players show a 31% increase in D28 retention and play 1.5 more game days a month than unlinked players.",
       "lang": "en"
     }
+  },
+  {
+    "id": "taptap-spotlight-2026-playtest-festival-2000-games",
+    "type": "trend",
+    "title": {
+      "en": "TapTap Spotlight 2026: over 6,000 teams turned in 2,000-plus games in 21 days, and players now pick the popularity winner",
+      "zh-CN": "TapTap 聚光灯 2026：六千多支团队 21 天交出 2000 多款游戏，人气奖交给玩家投"
+    },
+    "summary": {
+      "en": "After the 21-day build window, TapTap says more than ten thousand participants in over six thousand teams submitted 2,000-plus games. All are playable on the event page. A player who plays a game for at least 10 minutes can back it, and the backing decides the popularity award and feeds into Best Game.",
+      "zh-CN": "聚光灯 GameJam 21 天创作期结束，官方称上万名选手、六千多支团队交了 2000 多款作品，全部放在活动页可直接玩。玩家玩满 10 分钟可以「助力」，助力数决定最佳人气奖，也影响最佳游戏评选。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/863185971334611307",
+    "sourceName": "TapTap · 聚光灯游戏创作挑战",
+    "sourceSite": "taptap",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-10-25",
+    "signal": "official",
+    "engagement": {
+      "likes": 59,
+      "views": 2015,
+      "comments": 61,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "官方口径：上万名参赛选手、六千多支团队、2000 多款作品。",
+        "活动页可按手游、PC 游戏、双端可玩、TapTap 制造、学生团队筛选，也可以随机试玩一款。",
+        "至少玩 10 分钟才能给作品「助力」。",
+        "作品列表每小时随机换一次顺序，官方说明排在前面不代表更好。",
+        "助力数决定「最佳人气奖」，也会影响「最佳游戏」的评选。"
+      ],
+      "en": [
+        "Official figures: more than ten thousand participants, over six thousand teams, more than 2,000 games.",
+        "The event page filters by mobile, PC, cross-platform, TapTap Maker and student teams, and has a random-pick button.",
+        "A player must play for at least 10 minutes before backing a game.",
+        "The list order is reshuffled every hour; TapTap notes that a higher position does not mean a better game.",
+        "Backing decides the popularity award and also influences the Best Game award."
+      ]
+    },
+    "excerpt": {
+      "text": "21 天后，上万名参赛选手，六千多支团队交上了 2000 多款作品。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://img-tc.tapimg.com/market/images/38b5794fd7293bd43c82b4f5f2e754aa.png/_tap_avatar.jpg",
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/FhCuNRZ6_7RivQx4w4mk6oi7eLJc_20261024215932.jpg",
+      "https://img2-tc.tapimg.com/moment/etag/Fgs2xou9JKN3xueQ-qGJZQsjQBr5_20261024221152.jpg",
+      "https://img2-tc.tapimg.com/moment/etag/Fgs2xou9JKN3xueQ-qGJZQsjQBr5_20261024221202.jpg"
+    ],
+    "topicId": "taptap-ai-maker-jams"
   },
   {
     "id": "wechat-minigame-incentive-policy",
@@ -8920,6 +9095,62 @@
     }
   },
   {
+    "id": "bili-leaf-first-game-20-days-godot-codex",
+    "type": "howto",
+    "title": {
+      "en": "First-time developer finishes a game in about 20 days with Godot, Codex and Blender for a 3D contest",
+      "zh-CN": "第一次做独立游戏：约 20 天，用 Godot + Codex + Blender 做完《LEAF》参赛"
+    },
+    "summary": {
+      "en": "A first-time developer made a short game about a leaf travelling through four seasons in roughly 20 days, using Godot, Codex and Blender, and entered it in Tripo3D's Tripothon contest. He says he learned every step on the fly, from grey-boxing to the final build, with heavy AI assistance.",
+      "zh-CN": "作者第一次做独立游戏，用大约 20 天、借助 Godot + Codex + Blender 完成《LEAF》，参加 Tripo3D Tripothon 比赛。游戏讲一片叶子的四季旅程。他说从白盒、场景、交互、任务、UI、天气到打包基本都是边做边学，大量用了 AI 辅助。"
+    },
+    "sourceUrl": "https://www.bilibili.com/video/BV1xuHb6LEiR/",
+    "sourceName": "哔哩哔哩 · Jeffrey_art",
+    "sourceSite": "bilibili",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-10-06",
+    "signal": "hot",
+    "engagement": {
+      "likes": 581,
+      "views": 29488,
+      "comments": 102,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "工具组合：Godot + Codex + Blender，用时约 20 天。",
+        "这是作者第一次尝试独立游戏开发，作品用于参加 Tripo3D Tripothon 比赛。",
+        "内容：一片叶子从春天森林、夏季河流、秋日麦田到冬夜雪原的旅程，有花、青蛙、小羊、小鸟等轻量互动。",
+        "从白盒到最终打包基本边做边学，大量尝试 AI 辅助开发。",
+        "视频是完整流程演示，2.9 万播放、102 条评论。"
+      ],
+      "en": [
+        "Toolset: Godot, Codex and Blender, over about 20 days.",
+        "It is his first attempt at making a game, built for Tripo3D's Tripothon contest.",
+        "The game follows a leaf from a spring forest through a summer river and autumn wheat field to a snowy winter night, with light interactions along the way.",
+        "He learned each step as he went, from grey-boxing to the final build, leaning heavily on AI assistance.",
+        "The video is a complete walkthrough; about 29,000 views and 102 comments when read."
+      ]
+    },
+    "excerpt": {
+      "text": "第一次尝试独立游戏开发，我用了大约 20 天，借助 Godot + Codex + Blender 完成了《LEAF》",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://i0.hdslb.com/bfs/face/017e542af5b02458238f791e2af5305d3b0ae15f.jpg",
+    "images": [
+      "https://i2.hdslb.com/bfs/archive/880c151d52bb64f6105bf5204a2f4efcf1f637aa.jpg"
+    ],
+    "topicId": "game-jams"
+  },
+  {
     "id": "tiktok-mini-games-launch-markets-oct-2026",
     "type": "platform",
     "title": {
@@ -9088,6 +9319,62 @@
     "sourceAvatar": "https://forum.cocos.org/user_avatar/forum.cocos.org/wanlai_sud/120/185453_2.png"
   },
   {
+    "id": "taptap-spotlight-2026-theme-emergence-21-days",
+    "type": "platform",
+    "title": {
+      "en": "TapTap Spotlight 2026 opens with the theme \"Emergence\": 21 days to build, entries due October 21 at noon",
+      "zh-CN": "TapTap 聚光灯 2026 主题是「涌现」：10 月 1 日到 21 日中午，21 天做完一款游戏"
+    },
+    "summary": {
+      "en": "TapTap's Spotlight game jam announced its 2026 theme, \"Emergence\", and opened a 21-day build window from October 1 to October 21, both at 12:00. PC, Android, H5 and TapTap Maker games can enter. Entries must be uploaded and pass review before the deadline, so the organiser suggests uploading by October 18.",
+      "zh-CN": "TapTap 聚光灯 GameJam 公布 2026 年主题「涌现」，创作时间为 10 月 1 日 12:00 到 10 月 21 日 12:00。PC、Android、H5 和 TapTap 制造游戏都能参赛。作品要在截止前上传并通过审核，官方建议 10 月 18 日前上传。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/854692229854265392",
+    "sourceName": "TapTap · 聚光灯游戏创作挑战",
+    "sourceSite": "taptap",
+    "sourceType": "official",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-10-01",
+    "signal": "official",
+    "engagement": {
+      "likes": 101,
+      "views": 5056,
+      "comments": 104,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "主题：涌现；官方写明奖金池为「百万奖金池」。",
+        "创作时间：10 月 1 日 12:00 至 10 月 21 日 12:00。",
+        "支持 PC、Android、H5 游戏和 TapTap 制造游戏参赛。",
+        "作品须在截止前上传并通过审核，建议 10 月 18 日前上传，留出审核和修改时间。",
+        "帖内附三份上传教程：旧版后台、新版后台、TapTap 制造（含绑定送 10 万积分的教程）。"
+      ],
+      "en": [
+        "Theme: Emergence; the post describes the prize pool as worth a million yuan.",
+        "Build window: October 1, 12:00 to October 21, 12:00.",
+        "PC, Android, H5 and TapTap Maker games are all eligible.",
+        "Entries must be uploaded and approved before the deadline; the organiser advises uploading by October 18 to leave time for review and fixes.",
+        "The post links three upload guides: old console, new console, and TapTap Maker (including how to get 100,000 credits by binding an account)."
+      ]
+    },
+    "excerpt": {
+      "text": "作品需在截止前上传并通过审核，建议 10 月 18 日前上传，预留审核和修改时间",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://img-tc.tapimg.com/market/images/38b5794fd7293bd43c82b4f5f2e754aa.png/_tap_avatar.jpg",
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/FokGu-SRslQ1Ct2KrdCHCJnEoMds_20260930192756.png"
+    ],
+    "topicId": "taptap-ai-maker-jams"
+  },
+  {
     "id": "steam-discounts-events-personalized-2027",
     "type": "platform",
     "title": {
@@ -9202,6 +9489,62 @@
       "text": "Drive Mad also generated over $1 million in global revenue over 12 months.",
       "lang": "en"
     }
+  },
+  {
+    "id": "bili-potato-game-ai-clone-1-3m-views",
+    "type": "trend",
+    "title": {
+      "en": "1.34 million views for the story of a potato-peeling indie game that ran into its own AI-made copy",
+      "zh-CN": "134 万播放：一款「削土豆」独立游戏撞上了自己的 AI 复刻版"
+    },
+    "summary": {
+      "en": "A commentary video recounts how a potato-peeling indie game met an AI-built lookalike: one side said its idea was cloned, the other showed its development process and denied using AI, and both games ended up on Steam. Its point is that AI keeps shrinking the time from idea to finished game.",
+      "zh-CN": "UP 主「小狗弗里茨」讲述一款「削土豆」独立游戏撞上 AI 复刻版的经过：一边说创意被克隆，另一边晒开发过程、否认使用 AI，最后两款游戏都上了 Steam。视频的看法是，更让开发者头疼的是 AI 把「从点子到游戏」的时间越压越短。"
+    },
+    "sourceUrl": "https://www.bilibili.com/video/BV1mzaw6KEFf/",
+    "sourceName": "哔哩哔哩 · 小狗弗里茨",
+    "sourceSite": "bilibili",
+    "sourceType": "reported",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-09-24",
+    "signal": "hot",
+    "engagement": {
+      "likes": 40503,
+      "views": 1342420,
+      "comments": 1058,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "事件主角是一款「削土豆」的独立游戏和它的仿作。",
+        "原作方称创意被克隆；另一方晒出开发过程，否认用了 AI。",
+        "结果是两款游戏一起上了 Steam。",
+        "视频的问题：以后做独立游戏，拼的是创意还是速度。",
+        "这是第三方讲述，不是当事开发者本人发布；2026 年 9 月 24 日发布，134 万播放。"
+      ],
+      "en": [
+        "The case involves a potato-peeling indie game and a lookalike.",
+        "The original's side says its idea was cloned; the other side published its development process and denied using AI.",
+        "Both games ended up launching on Steam.",
+        "The video asks whether indie development will now be a contest of ideas or of speed.",
+        "This is a third-party account, not a post by either developer; published September 24, 2026, with 1.34 million views when read."
+      ]
+    },
+    "excerpt": {
+      "text": "一个“削土豆”的独立游戏，突然撞上了自己的AI复刻版。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://i1.hdslb.com/bfs/face/1b46b368e396e89b80155f1abe40b36e4be483c6.jpg",
+    "images": [
+      "https://i1.hdslb.com/bfs/archive/7744142d3dd80a6bb2c695ba23d957c282c3f756.jpg"
+    ],
+    "topicId": "ai-clone-wave"
   },
   {
     "id": "toss-miniapp-exposure-three-tiers-oct-22",
@@ -10402,6 +10745,64 @@
     }
   },
   {
+    "id": "bili-potionc-quit-job-indie-20k-copies",
+    "type": "earnings",
+    "title": {
+      "en": "Quit his job to make indie games: all his titles together have sold a little over 20,000 copies",
+      "zh-CN": "辞职做独立游戏的 UP 主交底：所有游戏加起来卖了 2 万多份"
+    },
+    "summary": {
+      "en": "In a video asking whether indie development can support a family, the developer sums up in the description: his games have sold just over 20,000 copies in total, the classic casual ones earn little but steadily, one project is on indefinite hold, and a new game is in development with a demo planned.",
+      "zh-CN": "UP 主 potionc 在「辞职做独立游戏能不能养家糊口」的视频简介里交底：自己的游戏总共卖了 2 万多份；经典休闲游戏收入不高但持续稳定；《百分百清洁公司》无限期暂停；新游戏 MeowRig 在开发，之后会有试玩。"
+    },
+    "sourceUrl": "https://www.bilibili.com/video/BV16xuC62Eds/",
+    "sourceName": "哔哩哔哩 · potionc",
+    "sourceSite": "bilibili",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-08-12",
+    "signal": "hot",
+    "engagement": {
+      "likes": 5982,
+      "views": 178426,
+      "comments": 780,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "作者所有游戏合计销量：2 万多份（自报）。",
+        "经典休闲类游戏收入不高，但持续稳定。",
+        "《百分百清洁公司》不再继续做，无限期暂停。",
+        "作者自嘲：视频里没有猫的游戏都失败了，以后每个游戏都要有猫。",
+        "新游戏 MeowRig 正在开发，预计不久后有 Demo。",
+        "视频 17.8 万播放、780 条评论。"
+      ],
+      "en": [
+        "Combined sales across all his games: a little over 20,000 copies, by his own account.",
+        "His classic casual games bring in modest but steady income.",
+        "One project, a cleaning-company game, is paused indefinitely.",
+        "His tongue-in-cheek lesson: every game of his without a cat failed, so every future game gets a cat.",
+        "A new game, MeowRig, is in development with a demo expected soon.",
+        "About 178,000 views and 780 comments when read."
+      ]
+    },
+    "excerpt": {
+      "text": "1 Up的游戏总共卖了2w多份",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://i1.hdslb.com/bfs/face/62efecd837673fd5f9a895e42fc13da8b9cd0532.jpg",
+    "images": [
+      "https://i0.hdslb.com/bfs/archive/c454edd7ac488db763e05e038dbe55f2dd8db5a9.jpg"
+    ],
+    "topicId": null
+  },
+  {
     "id": "v2ex-codex-game-taptap-new-chart-top-40",
     "type": "trend",
     "title": {
@@ -10629,6 +11030,60 @@
     }
   },
   {
+    "id": "bili-nenly-vibe-coded-game-on-steam",
+    "type": "trend",
+    "title": {
+      "en": "Three months after knowing nothing about game development, a creator put a vibe-coded game on Steam",
+      "zh-CN": "三个月前一行代码不会写，现在靠 Vibe Coding 做的游戏上架了 Steam"
+    },
+    "summary": {
+      "en": "A Bilibili creator says that three months earlier he had never written a line of code or opened a game engine, and that his vibe-coded game is now on Steam, free during Early Access. The video, part of Bilibili's AI creation contest, has about 106,000 views.",
+      "zh-CN": "UP 主 Nenly 同学说，三个月前他对游戏开发一无所知、没写过代码也没碰过引擎，现在靠 Vibe Coding 做的《群侠传：幸存者》已经上架 Steam，抢先体验期间完全免费。视频参加 B 站 AI 创造公开赛，约 10.6 万播放。"
+    },
+    "sourceUrl": "https://www.bilibili.com/video/BV1MPMd64EiD/",
+    "sourceName": "哔哩哔哩 · Nenly同学",
+    "sourceSite": "bilibili",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-08-03",
+    "signal": "hot",
+    "engagement": {
+      "likes": 4323,
+      "views": 105815,
+      "comments": 555,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "作者自述三个月前不会写代码、没摸过游戏引擎。",
+        "游戏名《群侠传：幸存者》，已在 Steam 上架。",
+        "抢先体验期间完全免费。",
+        "视频带「B 站 AI 创造公开赛」标签，2026 年 8 月 3 日发布，约 10.6 万播放、555 条评论。"
+      ],
+      "en": [
+        "He says that three months earlier he could not code and had never used a game engine.",
+        "The game is a survivors-style title now listed on Steam.",
+        "It is completely free during Early Access.",
+        "Tagged as an entry in Bilibili's AI creation contest; published August 3, 2026, about 106,000 views and 555 comments when read."
+      ]
+    },
+    "excerpt": {
+      "text": "三个月前，我对游戏开发一无所知，一行代码都不会写，也没摸过游戏引擎。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://i2.hdslb.com/bfs/face/cfd9056f6577e9e368a2263c2428249f90194d3e.jpg",
+    "images": [
+      "https://i1.hdslb.com/bfs/archive/e5919f813258fdbf2e998da39840815c369fdf60.jpg"
+    ],
+    "topicId": null
+  },
+  {
     "id": "steam-bombanana-two-devs-6m-demo-players",
     "type": "trend",
     "title": {
@@ -10684,6 +11139,64 @@
       "text": "A few weeks ago we were just 2 people making a game we thought was fun, now we’re the second most played Demo on Steam?!",
       "lang": "en"
     }
+  },
+  {
+    "id": "bili-steam-listing-walkthrough-100-usd-w8ben",
+    "type": "howto",
+    "title": {
+      "en": "Listing an indie game on Steam, step by step: the US$100 fee, four forms, three reviews, and a tax box that cuts withholding from 30% to 10%",
+      "zh-CN": "独立游戏上架 Steam 全流程：100 美元、四张表、三道审核，税表勾对了预扣从 30% 降到 10%"
+    },
+    "summary": {
+      "en": "A walkthrough video covers Steam developer registration in eight steps and the store page in ten. The outline flags the W-8BEN tax form (30% withheld without the treaty box, 10% with it), new asset sizes since August 2024, the AI disclosure questionnaire, and the need to publish as \"Coming Soon\" after approval.",
+      "zh-CN": "Gaby 学姐说的教程视频：注册 Steam 开发者 8 步、搭商店页 10 步。简介列出要点：税表 W-8BEN 不勾协定扣 30%、勾了降到 10%；2024 年 8 月起旧素材尺寸作废；内容问卷与 AI 披露新口径；过审不等于上线，要点「发布为即将推出」。"
+    },
+    "sourceUrl": "https://www.bilibili.com/video/BV198GG6WENp/",
+    "sourceName": "哔哩哔哩 · Gaby学姐说",
+    "sourceSite": "bilibili",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-08-01",
+    "signal": "hot",
+    "engagement": {
+      "likes": 2220,
+      "views": 47240,
+      "comments": 212,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "标题给出的门槛：100 美元、四张表、三道审核。",
+        "注册开发者分 8 步，从材料清单走到拿到 AppID。",
+        "税务 W-8BEN：不勾税收协定预扣 30%，勾了降到 10%。",
+        "商店页 10 步，含素材尺寸表；2024 年 8 月起旧尺寸作废。",
+        "过审不等于上线，要记得点「发布为即将推出」。",
+        "简介给的「好」的基准：头两周破 150，另有四档基准（简介没写单位，细节在视频里）。"
+      ],
+      "en": [
+        "The title sums up the hurdles: US$100, four forms and three reviews.",
+        "Developer registration takes eight steps, from the document checklist to getting an AppID.",
+        "On the W-8BEN tax form, leaving the treaty box unticked means 30% withholding; ticking it brings that to 10%.",
+        "The store page takes ten steps and includes an asset size chart; the old sizes stopped being valid in August 2024.",
+        "Passing review is not the same as going live: the page still has to be published as \"Coming Soon\".",
+        "One benchmark it offers for a good start is passing 150 in the first two weeks, with four tiers explained in the video."
+      ]
+    },
+    "excerpt": {
+      "text": "2、税务 W-8BEN：不勾协定扣 30%，勾了降到 10%",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://i2.hdslb.com/bfs/face/cddfe4a3d297d9e13c4c63e7cbc727c14fc7890a.jpg",
+    "images": [
+      "https://i1.hdslb.com/bfs/archive/f6b751f2744e4270e62d02dc47beb57495a27188.jpg"
+    ],
+    "topicId": "steam-rules"
   },
   {
     "id": "china-minigame-h1-2026-revenue-316b-reported",
@@ -11241,6 +11754,66 @@
     "sourceAvatar": "https://static.zenn.studio/user-upload/avatar/b99a5e0c94.jpeg"
   },
   {
+    "id": "gcores-vibe-coding-booom-jam-31k-lines",
+    "type": "howto",
+    "title": {
+      "en": "A 21-day jam game built entirely by vibe coding: 31,000 lines of code, about 1,000 commits, roughly 100 hours",
+      "zh-CN": "21 天 Game Jam 全程 vibe coding：代码 3.1 万行、约 1000 次提交、投入约 100 小时"
+    },
+    "summary": {
+      "en": "A developer who has done three BOOOM Jams wrote up how he built the top-down shooter with Cursor and Codex writing all the code, ElevenLabs for audio and a human artist for art and levels. Code grew from 4,000 lines last year to 31,000. He details agent workflows for handoffs, Git, Unity MCP and debugging.",
+      "zh-CN": "参加过三次 BOOOM Jam 的开发者复盘：俯视角射击游戏《茫室》的代码全部由他指挥 Cursor 和 Codex 生成，音乐音效用 ElevenLabs，美术和关卡由搭档手工做。代码量从去年 4 千行涨到 3.1 万行，文中逐项讲了 Agent 在交接、Git、Unity MCP 和调试里的用法。"
+    },
+    "sourceUrl": "https://www.gcores.com/articles/215114",
+    "sourceName": "机核 · BlasinRee",
+    "sourceSite": "gcores",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "itch",
+    "genre": null,
+    "publishedAt": "2026-06-09",
+    "signal": "hot",
+    "engagement": {
+      "likes": 356,
+      "views": null,
+      "comments": 38,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "只统计 Assets/Scripts：去年 4 千行，今年 3.1 万行；提交数从约 400 次涨到约 1000 次。",
+        "番茄钟记录的实际投入约 100 小时，是去年的两倍，作者说 AI 反而让他更忙。",
+        "美术交来的 UI 资产直接丢给 Codex：导入、重命名、替换、修错、打包到手机，不到半小时。",
+        "对白写在 Notion 里，Agent 直接读取转成游戏配置；翻译校对也走 Notion 对照表再倒回配置。",
+        "用 Unity MCP 做闭环：改完代码自动刷新编译、读控制台报错、进 Play Mode 冒烟测试，直到没有错误。",
+        "Agent 接管 Git：写提交信息、解释 Unity 场景冲突、跑 git bisect 定位渲染 bug、在 worktree 里单独构建 WebGL。"
+      ],
+      "en": [
+        "Counting only Assets/Scripts: 4,000 lines last year, 31,000 this year; commits rose from about 400 to about 1,000.",
+        "Pomodoro logs show roughly 100 hours of work, twice last year's; he says AI made him busier, not idler.",
+        "UI assets from the artist went straight to Codex, which imported, renamed, swapped, fixed errors and pushed a build to his phone in under half an hour.",
+        "Dialogue lived in Notion; the agent read it into game config, and translation review went through a Notion table and back.",
+        "Unity MCP closes the loop: after each change the agent refreshes assets, reads console errors and runs a smoke test in Play Mode until clean.",
+        "The agent also handles Git: commit messages, explaining Unity scene conflicts, running git bisect on a rendering bug, and building WebGL in a separate worktree."
+      ]
+    },
+    "excerpt": {
+      "text": "去年项目是 4 千行，今年 3.1 万行，相比 2022 年的 CATO 项目是十倍提升",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://image.gcores.com/9cf68530-ae41-496a-9525-cdde5183116d.PNG",
+    "images": [
+      "https://image.gcores.com/346bb189fc634e497056695ad40c4347-3072-1728.png",
+      "https://image.gcores.com/c60fca83c44ad56daa85203ffeeb360a-1428-966.png",
+      "https://image.gcores.com/d13c8bcc2d253d55fbf5b9e6ece4da0c-1664-1498.png"
+    ],
+    "topicId": "game-jams"
+  },
+  {
     "id": "poki-build-web-games-2026-every-megabyte",
     "type": "howto",
     "title": {
@@ -11473,6 +12046,66 @@
       "https://hub.poki-cdn.com/devices_horizontal_vertical_1_82370cab8b.jpg",
       "https://hub.poki-cdn.com/monkey_mart_design_1_edccc26fc3.jpg",
       "https://hub.poki-cdn.com/blumgi_design_1_ef9a71799f.jpg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "taptap-maker-ui-art-four-fixes",
+    "type": "howto",
+    "title": {
+      "en": "A TapTap Maker developer's four fixes for amateur-looking game UI: font, flat icons, outlined text, layout",
+      "zh-CN": "TapTap 制造开发者的 UI 四步改法：换字体、图标扁平化、文字加描边、重排版"
+    },
+    "summary": {
+      "en": "A developer on the TapTap Maker forum shows before-and-after cases for improving game UI without an artist: pick a font that fits the genre, simplify icons, add backgrounds and outlines so text stays readable, and rearrange layouts. His own game uses fully procedural art with zero art assets. The post drew 44 replies.",
+      "zh-CN": "TapTap 制造论坛的开发者用前后对比讲怎么在没有美术的情况下改好 UI：按题材选字体、把图标简化成扁平风、给文字加底色和描边、调整排版。他自己的游戏《点点宇宙》是纯程序化美术、0 美术资产。帖子有 44 条回复。"
+    },
+    "sourceUrl": "https://www.taptap.cn/moment/802867861772044263",
+    "sourceName": "TapTap 制造论坛 · N3",
+    "sourceSite": "taptap",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": null,
+    "publishedAt": "2026-05-11",
+    "signal": "hot",
+    "engagement": {
+      "likes": 131,
+      "views": 2605,
+      "comments": 44,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "字体按题材选：宋体、楷体配古风武侠修仙，圆体配卡通 Q 版，科技体配科幻；黑体通用。",
+        "换字体的做法：字体文件名后加 .png 上传素材库，再让 AI 助手去掉后缀并设为项目字体。",
+        "图标细节越多越难认，改成低细节扁平图标更容易一眼读懂；作者列了 iconfont 和 game-icons.net 两个素材站。",
+        "文字看不清时：给信息加纯色底、给文字加描边、用交错布局分开两队信息。",
+        "卡牌 UI 要突出费用、攻击力、生命值等关键数值，卡面细节要配合显示尺寸。",
+        "作者的上线游戏《点点宇宙》为纯程序化美术，0 美术资产。"
+      ],
+      "en": [
+        "Match the font to the genre: Song or Kai typefaces for historical and martial-arts themes, rounded fonts for cartoon styles, tech fonts for sci-fi; a plain sans works anywhere.",
+        "To swap fonts in TapTap Maker, add .png to the font file name, upload it to the asset library, then ask the AI assistant to strip the suffix and use it as the project font.",
+        "Detailed icons are harder to read; low-detail flat icons are recognised at a glance. He lists iconfont and game-icons.net as sources.",
+        "For unreadable text: add a solid background strip, outline the text, and stagger the layout for the two sides.",
+        "Card UIs should make cost, attack and health stand out, with card detail matched to display size.",
+        "His released game uses fully procedural art with zero art assets."
+      ]
+    },
+    "excerpt": {
+      "text": "首先大家需要明白一个道理，UI实用性大于一切。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://img3-tc.tapimg.com/avatars/etag/Fv9n1X7Po4S3nmW_FEf-QDhpdTDY.png/_tap_avatar.jpg",
+    "images": [
+      "https://img2-tc.tapimg.com/moment/etag/FrV2aI2ILnrgqMdXujI-nEi9n-Hg_20260511112248.png",
+      "https://img2-tc.tapimg.com/moment/etag/Fo4Sb7_yzrJFxEe-R2gj_6neYZKt_20260511112303.png",
+      "https://img2-tc.tapimg.com/moment/etag/FvlG5ZBJwALRqB5A9EW24tfQDoU2_20260511112314.png"
     ],
     "topicId": null
   },
@@ -11750,6 +12383,62 @@
     }
   },
   {
+    "id": "bili-ai-demo-one-week-tsinghua-prize-5000",
+    "type": "howto",
+    "title": {
+      "en": "A beginner built a game demo with AI in a week, won a prize at Tsinghua and took home 5,000 yuan",
+      "zh-CN": "新手用 AI 一周搓出游戏 Demo，在清华拿奖赚了 5000 元，并列出全套工具"
+    },
+    "summary": {
+      "en": "A self-described beginner from a non-elite university says she built a game demo in one week with AI tools and won a 5,000 yuan prize at an event at Tsinghua. The description lists her stack: Cursor and Yuanbao for code, SoraImage for art, TripoAI for 3D models and SUNO for music and sound.",
+      "zh-CN": "自称「双非萌新」的 UP 主说，用 AI 一周做出游戏 Demo，在清华拿奖得了 5000 元。简介列出工具：写代码用 Cursor 和元宝（DeepSeek 免费用），画图用 SoraImage，3D 模型用 TripoAI，音乐音效用 SUNO。"
+    },
+    "sourceUrl": "https://www.bilibili.com/video/BV1PUQ8BXEaM/",
+    "sourceName": "哔哩哔哩 · 我是B0B00",
+    "sourceSite": "bilibili",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-04-14",
+    "signal": "hot",
+    "engagement": {
+      "likes": 1606,
+      "views": 52557,
+      "comments": 226,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "作者自述：一周做出 Demo，在清华的活动上拿奖，奖金 5000 元。",
+        "写代码：Cursor、元宝（可免费用 DeepSeek）。",
+        "画图：SoraImage。",
+        "3D 模型：TripoAI；音乐音效：SUNO。",
+        "视频 2026 年 4 月 14 日发布，5.3 万播放、226 条评论。"
+      ],
+      "en": [
+        "By her account, the demo took one week and won a 5,000 yuan prize at an event at Tsinghua.",
+        "Code: Cursor, plus Yuanbao for free access to DeepSeek.",
+        "Art: SoraImage.",
+        "3D models: TripoAI; music and sound effects: SUNO.",
+        "Published April 14, 2026; about 53,000 views and 226 comments when read."
+      ]
+    },
+    "excerpt": {
+      "text": "写代码：Cursor，元宝（DeepSeek免费用）",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://i1.hdslb.com/bfs/face/054593bec6560966e935a5527715c7294fd7e16b.jpg",
+    "images": [
+      "https://i1.hdslb.com/bfs/archive/1b4a881f05c6f666cd40905d2ead0c4ca234655e.jpg"
+    ],
+    "topicId": "game-jams"
+  },
+  {
     "id": "v2ex-vibe-wechat-match3-filing-waited-over-a-month",
     "type": "howto",
     "title": {
@@ -11969,6 +12658,64 @@
       "text": "A shorter polished demo beats a longer broken one every time.",
       "lang": "en"
     }
+  },
+  {
+    "id": "bili-tyk-28k-yuan-doc-driven-ai-coding",
+    "type": "howto",
+    "title": {
+      "en": "Quit Yelp to make an indie game, spent 28,000 yuan on AI coding tools, and wrote up the workflow that stuck",
+      "zh-CN": "裸辞回国做独立游戏，在 AI 编程工具上花了 2 万 8，总结出一套以文档为中心的工作流"
+    },
+    "summary": {
+      "en": "A former Yelp engineer now working full-time on a sailing management game explains the AI coding workflow he settled on after spending close to US$4,000 on tools since March 2025. His companion article says half or more of his time goes into writing the PRD, then Claude Code plans and Codex reviews.",
+      "zh-CN": "在 Yelp 做过六年程序员的 tyk 裸辞回国全职做航海题材模拟经营游戏。视频讲他花 2 万 8 摸索出的 AI 编程工作流；他同步发的文章写到：2025 年 3 月至今在 AI 工具上投入近 4000 美元，一半以上时间花在写 PRD，再让 Claude Code 做计划、Codex 审查。"
+    },
+    "sourceUrl": "https://www.bilibili.com/video/BV1DVwLz2EGv/",
+    "sourceName": "哔哩哔哩 · tyk233",
+    "sourceSite": "bilibili",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-03-16",
+    "signal": "hot",
+    "engagement": {
+      "likes": 3544,
+      "views": 81172,
+      "comments": 461,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "zh-CN": [
+        "作者文章：2025 年 3 月至今在 AI 编程工具上累计投入接近 4000 美金（约 2.8 万元）。",
+        "两种流程：大而方向明确的功能走「文档主导」，方向不明或体量小的走「原型主导」。",
+        "文档主导六步：发散需求 → 写 PRD → Plan + Review → 实现 → 测试迭代 → 人工 Review。",
+        "写 PRD 最费人工，作者说一般 50% 甚至更多的开发时间花在这里。",
+        "PRD 必含三样：术语表、交互方式、验收标准。",
+        "计划阶段用 Claude Code 的 plan 模式出方案，再调 Codex 审查，一般审两轮左右。"
+      ],
+      "en": [
+        "His article puts total spend on AI coding tools since March 2025 at close to US$4,000, about 28,000 yuan.",
+        "Two tracks: document-led for large, well-defined features; prototype-led for vague or small ones.",
+        "The document-led track has six stages: explore requirements, write the PRD, plan and review, implement, test and iterate, human review.",
+        "Writing the PRD takes the most human effort; he says 50% or more of development time goes there.",
+        "Every PRD has three parts: a glossary, the interaction model and acceptance criteria.",
+        "For planning he uses Claude Code's plan mode, has Codex review it, and usually runs about two review rounds."
+      ]
+    },
+    "excerpt": {
+      "text": "裸辞回国做独立游戏，花了2万8摸索出的AI编程工作流",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://i0.hdslb.com/bfs/face/c2f454e1cbaf456bd27c9fe9da946ecd30559222.jpg",
+    "images": [
+      "https://i0.hdslb.com/bfs/archive/93617fee6f9bde811b1517d243385c535d09635e.jpg"
+    ],
+    "topicId": null
   },
   {
     "id": "toss-games-half-of-miniapps-doldoldi-210m-won",
