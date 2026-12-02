@@ -4,9 +4,6 @@ import { Button } from 'open-design-ui/button';
 import { RemixIcon } from '../icons/RemixIcons';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import { useI18n } from '../i18n/I18n';
-import { StudioToastViewport } from '../components/StudioToastViewport';
-import { useToast } from '../hooks/useToast';
-import { copyTextToClipboard } from '../utils/clipboard';
 import { gatewayRequest } from './gatewayClient';
 import { notifyProvidersChanged } from './useProviderDirectory';
 import type { CreativePage } from './exploreTracking';
@@ -18,28 +15,40 @@ import styles from './StartEntry.module.css';
  * Top-right / sidebar call to action for visitors who are not signed in: it takes the avatar's place. One click starts
  * the OpenDesign browser sign-in (the same handoff as Settings > Account) and the visitor stays on the current page;
  * the control follows the sign-in and turns into the avatar once it completes. Only when sign-in cannot start does it
- * open Settings > Account, where the reason is shown. While waiting, a portaled collision-aware popover surfaces the
- * activation link, verification code, and cancel control without breaking sidebar sizing or clipping in overflow containers.
+ * open Settings > Account, where the reason is shown. While waiting, a portaled collision-aware popover says to approve
+ * on the opened page and offers to reopen it or cancel, without breaking sidebar sizing or clipping in overflow containers.
+ * The header and the collapsed sidebar can both hold this entry; only the one on screen shows the popover.
  */
+
+// The sign-in whose waiting popover was already counted, so a rebuilt header does not count it again.
+let countedEntryId: string | undefined;
+
 export function StartEntry({ account, trackingPage, openAccount }: { account: AccountSummary; trackingPage: CreativePage; openAccount: () => void }) {
   const { t } = useI18n();
-  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<number | undefined>(undefined);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [onScreen, setOnScreen] = useState(true);
   const authorizing = account.state === 'authorizing';
   const syncing = authorizing && account.syncing;
   const activationUrl = authorizing && !syncing ? account.authorizationUrl : undefined;
-  const showWaitingHint = authorizing && !syncing && Boolean(activationUrl || account.browserOpened === false);
+  const showWaitingHint = onScreen && authorizing && !syncing && Boolean(activationUrl || account.browserOpened === false);
 
+  // A collapsed sidebar keeps its entry mounted but clipped to nothing; its popover would float on its own.
   useEffect(() => {
-    if (!activationUrl) setCopied(false);
-  }, [activationUrl]);
-
-  useEffect(() => () => {
-    if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
+    const trigger = triggerRef.current;
+    if (!trigger || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => setOnScreen(Boolean(entry && entry.intersectionRatio >= 0.5)), { threshold: [0, 0.5, 1] });
+    observer.observe(trigger);
+    return () => observer.disconnect();
   }, []);
+
+  const entryId = account.signInEntryId;
+  useEffect(() => {
+    if (!showWaitingHint || !entryId || entryId === countedEntryId) return;
+    countedEntryId = entryId;
+    void trackMotion('surface_view', { page_name: trackingPage, area: 'account', element: 'guide', offer_kind: 'sign_in', hook_id: 'header_signin', entry_id: entryId });
+  }, [showWaitingHint, entryId, trackingPage]);
 
   function trackBrowserReopen(interactionMethod: 'keyboard' | 'pointer') {
     void trackMotion('ui_click', {
@@ -50,23 +59,6 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
       ...(account.signInEntryId ? { entry_id: account.signInEntryId } : {}),
       interaction_method: interactionMethod,
     });
-  }
-
-  async function copyLink() {
-    if (!activationUrl) return;
-    const ok = await copyTextToClipboard(activationUrl);
-    if (ok) {
-      setCopied(true);
-      if (copyTimerRef.current !== undefined) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopied(false);
-        copyTimerRef.current = undefined;
-      }, 2500);
-      toast.showToast(t('Sign-in link copied'), 'info');
-      return;
-    }
-    setCopied(false);
-    toast.showToast(t('Could not copy. Select and copy the text manually.'), 'error');
   }
 
   async function cancelSignIn() {
@@ -132,7 +124,7 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
       <Popover.Root modal={false} open={showWaitingHint}>
         <Popover.Trigger
           render={
-            <Button variant="plain" type="button" className={styles.start} disabled={busy || syncing} onClick={event => void start(event)}>
+            <Button ref={triggerRef} variant="plain" type="button" className={styles.start} disabled={busy || syncing} onClick={event => void start(event)}>
               <RemixIcon className={styles.icon} name="sparkling-fill" size={14} />
               <span>{t(syncing ? 'Finishing sign-in' : activationUrl ? 'Continue in browser' : authorizing ? 'Signing in…' : 'Get started')}</span>
             </Button>
@@ -141,14 +133,10 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
         <Popover.Portal>
           <Popover.Positioner side="bottom" align="end" sideOffset={8} collisionPadding={12} className={styles.positioner}>
             <Popover.Popup initialFocus={false} className={styles.popover} role="status" data-testid="start-entry-waiting-hint">
-              <p className={styles.popoverTitle}>
-                {t(account.browserOpened === false ? "Your browser didn't open — use Continue in browser." : 'Complete sign-in in your browser')}
+              <p className={styles.popoverTitle}>{t('Approve sign-in in your browser')}</p>
+              <p className={styles.popoverText} data-warning={account.browserOpened === false || undefined}>
+                {t(account.browserOpened === false ? "Your browser didn't open — use Continue in browser." : 'Click Approve on the page that opened, then come back here.')}
               </p>
-              {account.userCode && (
-                <p className={styles.popoverCode}>
-                  {t('Verification code: {code}', { code: account.userCode })}
-                </p>
-              )}
               <div className={styles.popoverActions}>
                 {activationUrl && (
                   <a
@@ -162,11 +150,6 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
                     <RemixIcon name="external-link-line" size={13} />
                   </a>
                 )}
-                {activationUrl && (
-                  <Button variant="plain" type="button" className={styles.popoverSecondary} onClick={() => void copyLink()}>
-                    {t(copied ? 'Sign-in link copied' : 'Copy sign-in link')}
-                  </Button>
-                )}
                 <Button variant="plain" type="button" className={styles.popoverSecondary} disabled={cancelling} onClick={() => void cancelSignIn()}>
                   {t('Cancel')}
                 </Button>
@@ -175,7 +158,6 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
-      <StudioToastViewport toasts={toast.toasts} dismissToast={toast.dismissToast} />
     </>
   );
 }

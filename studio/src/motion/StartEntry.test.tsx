@@ -87,9 +87,9 @@ it('keeps the activation link closed once the account is finishing sign-in', asy
   } finally { open.mockRestore(); }
 });
 
-it('renders the trigger button directly for sidebar sizing and portals waiting-state guidance with accurate copy feedback', async () => {
+it('renders the trigger button directly for sidebar sizing and portals a short waiting guide', async () => {
   vi.mocked(gatewayRequest).mockResolvedValue({ state: 'signed-out' });
-  const openAccount = render({
+  render({
     state: 'authorizing',
     signInEntryId: 'd899471b-7d36-42ea-8512-788e2e32bd40',
     authorizationUrl: 'https://open-design.ai/cloud/cli/activate?code=ABCD-1234',
@@ -103,28 +103,46 @@ it('renders the trigger button directly for sidebar sizing and portals waiting-s
   expect(container.querySelector('[data-testid="start-entry-waiting-hint"]')).toBeNull();
   const hint = document.body.querySelector('[data-testid="start-entry-waiting-hint"]')!;
   expect(hint).not.toBeNull();
+  expect(hint.textContent).toContain('去浏览器确认登录');
   expect(hint.textContent).toContain('浏览器未打开');
-  expect(hint.textContent).toContain('ABCD-1234');
+  // Only the instruction, reopen and cancel: the code and link copy stay in Settings > Account.
+  expect(hint.textContent).not.toContain('ABCD-1234');
+  expect(Array.from(hint.querySelectorAll('button')).map(btn => btn.textContent)).toEqual(['取消']);
   const reopenLink = hint.querySelector('a')!;
   expect(reopenLink.getAttribute('href')).toBe('https://open-design.ai/cloud/cli/activate?code=ABCD-1234');
-
-  // When clipboard and execCommand are unavailable, copy does not falsely report success and does not navigate to Settings.
-  const prevClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-  const prevExecCommand = document.execCommand;
-  Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
-  document.execCommand = () => false;
-  try {
-    const copyBtn = Array.from(hint.querySelectorAll('button')).find(btn => btn.textContent === '复制登录链接')!;
-    await act(async () => { copyBtn.click(); });
-    expect(copyBtn.textContent).toBe('复制登录链接');
-    expect(openAccount).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain('复制失败');
-  } finally {
-    if (prevClipboard) Object.defineProperty(navigator, 'clipboard', prevClipboard);
-    document.execCommand = prevExecCommand;
-  }
 
   const cancelBtn = Array.from(hint.querySelectorAll('button')).find(btn => btn.textContent === '取消')!;
   await act(async () => { cancelBtn.click(); });
   expect(gatewayRequest).toHaveBeenCalledWith('settings/account/cancel', 'POST');
+});
+
+it('tells the visitor to approve on the opened page and counts the guide once per sign-in', async () => {
+  const waiting: AccountSummary = { state: 'authorizing', signInEntryId: '5d7b0c43-1f0e-4f0a-9d55-5f3f1e3b9c11', authorizationUrl: 'https://open-design.ai/activate', browserOpened: true, consoleUrl: '' };
+  render(waiting);
+  render(waiting);
+  const hint = document.body.querySelector('[data-testid="start-entry-waiting-hint"]')!;
+  expect(hint.textContent).toContain('在打开的网页上点击「确认」，然后回到这里。');
+  const views = vi.mocked(trackMotion).mock.calls.filter(([event]) => event === 'surface_view').map(([, fields]) => fields as Record<string, unknown>);
+  expect(views).toHaveLength(1);
+  expect(views[0]).toMatchObject({ area: 'account', element: 'guide', offer_kind: 'sign_in', hook_id: 'header_signin', entry_id: '5d7b0c43-1f0e-4f0a-9d55-5f3f1e3b9c11' });
+  expect(validProperties(studioEvents, 'surface_view', views[0]!)).toBe(true);
+});
+
+it('keeps the guide closed for an entry clipped off screen, such as the collapsed sidebar', async () => {
+  let report: ((entries: Array<{ intersectionRatio: number }>) => void) | undefined;
+  const previous = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = class {
+    constructor(callback: (entries: Array<{ intersectionRatio: number }>) => void) { report = callback; }
+    observe() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+  try {
+    render({ state: 'authorizing', signInEntryId: '0b4f2b1e-6f53-4d55-9a8e-3c1c3f6f8a20', authorizationUrl: 'https://open-design.ai/activate', consoleUrl: '' });
+    await act(async () => { report!([{ intersectionRatio: 0 }]); });
+    expect(document.body.querySelector('[data-testid="start-entry-waiting-hint"]')).toBeNull();
+    await act(async () => { report!([{ intersectionRatio: 1 }]); });
+    expect(document.body.querySelector('[data-testid="start-entry-waiting-hint"]')).not.toBeNull();
+  } finally {
+    globalThis.IntersectionObserver = previous;
+  }
 });

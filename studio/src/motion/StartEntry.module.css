@@ -48,18 +48,16 @@
 .popoverTitle {
   margin: 0;
   font-size: var(--motion-text-sm);
+  font-weight: var(--motion-weight-medium);
   line-height: 1.45;
 }
-.popoverCode {
+.popoverText {
   margin: 0;
-  padding: var(--motion-space-4) var(--motion-space-8);
-  border-radius: var(--motion-radius-step-9);
-  background: color-mix(in srgb, var(--motion-text) 8%, transparent);
-  font-family: var(--motion-font-mono);
+  color: var(--motion-muted);
   font-size: var(--motion-text-sm);
-  font-weight: var(--motion-weight-medium);
-  letter-spacing: 0.04em;
+  line-height: 1.45;
 }
+.popoverText[data-warning] { color: var(--motion-text); }
 .popoverActions {
   display: flex;
   flex-wrap: wrap;

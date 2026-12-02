@@ -783,7 +783,9 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
   `element=banner` (`bf_banner`, `explore_bf_hero`), `area=campaign_banner` / `element=modal` (`bf_banner` for the
   OpenMotion MAGI-2 modal; `bf_modal_image` for the OpenGame modal since the 2026-12-01/02 A/B test ended, with
   `bf_modal_discount` kept only for test-period data and preview URLs), `area=hub_header` / `element=banner` (`model_hub_bf_pill`), and
-  `area=provider_detail` / `element=gate_card` (Settings balance-low recharge banner). Game publish sign-in gates emit
+  `area=provider_detail` / `element=gate_card` (Settings balance-low recharge banner). The header sign-in waiting popover reports
+  `area=account` / `element=guide` (`header_signin`, `offer_kind=sign_in`, sharing the sign-in `entry_id`) once per
+  sign-in when it first shows on screen; a rebuilt header or the clipped collapsed-sidebar entry does not count it again. Game publish sign-in gates emit
   distinct impressions and clicks for the publish panel (`game_publish_panel_signin`), failed publish card
   (`game_publish_failed_signin`), post-publish share hook (`game_publish_post_signin`), and Telegram link step
   (`game_publish_telegram_signin`), each with `studio_id=game` and `publish_target=game`.
