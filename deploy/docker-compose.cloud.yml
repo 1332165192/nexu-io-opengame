@@ -6,6 +6,7 @@ services:
     image: ${OPENMOTION_IMAGE:-openmotion:local}
     build:
       context: ..
+      secrets: [npm_registry]
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
     environment:
@@ -32,3 +33,7 @@ services:
 
 volumes:
   openmotion_cloud_data:
+
+secrets:
+  npm_registry:
+    environment: OPENGAME_NPM_REGISTRY

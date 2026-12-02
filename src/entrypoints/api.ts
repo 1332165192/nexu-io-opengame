@@ -66,6 +66,7 @@ import {
   templateLibraryPreview,
 } from '../../shared/workspace-url.ts';
 import { CLOUD_P1_FEATURES } from '../../shared/cloud-features.ts';
+import type { CloudDataOwner } from '../../shared/cloud-data-dir.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 import {
   AmrIdentityClient,
@@ -380,7 +381,8 @@ export type ApiEventBusPort = StudioEventBusPort &
 
 /** Shape of `gateway/cloud-bridge.ts`; declared here so the strict cloud type check never loads it. */
 interface CloudBridge {
-  handleRequest(req: IncomingMessage, res: ServerResponse, owner: { workspaceId: string; userId: string }, session?: AmrPilotSession): Promise<void>;
+  getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
+  handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -2340,7 +2342,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // Cloud workspace games keep their files in Shelf when it is configured (OPEND-6092).
   const shelfForGames = isCloudBridgeEnabled(config) ? createGameShelfClient() : null;
   const shelfGames = shelfForGames && config.APP_DATA_DIR
-    ? new ShelfGameSource({ dataDir: config.APP_DATA_DIR, shelf: shelfForGames })
+    ? new ShelfGameSource({
+        dataDir: config.APP_DATA_DIR,
+        shelf: shelfForGames,
+        getShelfBinding: async (owner, gameId) => (await loadCloudBridge(config)).getShelfBinding(owner, gameId),
+      })
     : null;
   const gameContentSources: readonly GamePlayContentSource[] = deps.gameContentSources ?? [
     new BuiltinTemplateGameSource({
@@ -2357,6 +2363,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     appOrigin: config.APP_PUBLIC_ORIGIN,
     previewOrigin: config.PREVIEW_PUBLIC_ORIGIN,
     projects: deps.gameProjectReadPort ?? shelfGames ?? undefined,
+    draftPolicy: shelfGames && gameContentSources.includes(shelfGames) ? 'owner-only' : undefined,
     shares: deps.gameShareSnapshotPort,
   });
 

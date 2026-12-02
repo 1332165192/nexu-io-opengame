@@ -18,7 +18,7 @@ import {
 import { isListedGameTemplate } from '../../shared/game-contract.ts';
 import { GAME_CDN_ORIGINS } from '../../shared/game-preview-policy.ts';
 import { HostedGameTemplates } from '../../shared/hosted-game-templates.ts';
-import { getPrismGameRelease } from '../../shared/prism-game-templates.ts';
+import { getPrismGameRelease, withPinnedPrismGame } from '../../shared/prism-game-templates.ts';
 import { runtimeEnv } from '../../shared/runtime-env.ts';
 import { singleByteRange } from '../infra/byte-range.ts';
 import {
@@ -51,7 +51,10 @@ const VALID_GAME_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/;
 export interface ResolvedGameTemplateRoot {
   readonly dir: string;
   readonly fromPrism: boolean;
+  readonly publicationId?: string;
 }
+
+type ResolveGameTemplateRoot = (selection?: { gameId: string; publicationId: string }) => Promise<ResolvedGameTemplateRoot>;
 
 /**
  * Resolve the active built-in/Prism template directory matching `game-projects.ts`:
@@ -65,7 +68,7 @@ export function createGameTemplateRootResolver(options?: {
   prismTemplateDir?: string | null;
   prismEnv?: string | null;
   prismCacheDir?: string | null;
-}): () => Promise<ResolvedGameTemplateRoot> {
+}): ResolveGameTemplateRoot {
   const fallbackRoot = options?.fallbackRoot ?? DEFAULT_TEMPLATES_ROOT;
   const overrideDir =
     options?.prismTemplateDir !== undefined
@@ -83,7 +86,14 @@ export function createGameTemplateRootResolver(options?: {
     options?.prismCacheDir?.trim() || runtimeEnv.get('prismCacheDir') || DEFAULT_PRISM_CACHE_DIR,
   );
 
-  return async () => {
+  return async selection => {
+    if (selection) {
+      const dir = prismEnv && await withPinnedPrismGame(
+        prismEnv, prismCacheDir, selection.gameId, selection.publicationId, async gameDir => path.dirname(gameDir),
+      );
+      if (!dir) throw new CloudError('NOT_FOUND', 'Template publication is unavailable', { status: 404, applied: false });
+      return { dir, fromPrism: true, publicationId: selection.publicationId };
+    }
     if (!prismEnv) {
       return { dir: effectiveBase, fromPrism: false };
     }
@@ -282,12 +292,12 @@ function matchesIfNoneMatch(header: string | null | undefined, etag: string): bo
 export class BuiltinTemplateGameSource implements GamePlayContentSource {
   readonly kind = 'template' as const;
   private readonly templatesRoot: string;
-  private readonly resolveTemplatesRoot: () => Promise<ResolvedGameTemplateRoot>;
+  private readonly resolveTemplatesRoot: ResolveGameTemplateRoot;
   private readonly hosted: HostedGameTemplates | null;
 
   constructor(options?: {
     templatesRoot?: string;
-    resolveTemplatesRoot?: () => Promise<ResolvedGameTemplateRoot>;
+    resolveTemplatesRoot?: ResolveGameTemplateRoot;
     cacheDir?: string | null;
     manifestPath?: string;
     usePrismBundleIndex?: boolean;
@@ -307,7 +317,7 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
       : null;
   }
 
-  private async readTemplateMeta(gameId: string): Promise<{
+  private async readTemplateMeta(gameId: string, publicationId?: string): Promise<{
     title?: string;
     updatedAt?: string;
     multiplayer?: boolean;
@@ -316,7 +326,8 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
     fromPrism: boolean;
   } | null> {
     if (!isListedGameTemplate(gameId.toLowerCase())) return null;
-    const root = await this.resolveTemplatesRoot();
+    const root = await this.resolveTemplatesRoot(publicationId === undefined ? undefined : { gameId, publicationId });
+    if (publicationId !== undefined && root.publicationId !== publicationId) return null;
     const dir = path.join(root.dir, gameId);
     try {
       const metaFile = await resolveSafeDiskFile(dir, 'game.json');
@@ -333,13 +344,13 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
     }
   }
 
-  async resolveEntry(gameId: string): Promise<GamePlayEntryResolution | null> {
-    const meta = await this.readTemplateMeta(gameId);
+  async resolveEntry(gameId: string, options?: { templatePublicationId?: string }): Promise<GamePlayEntryResolution | null> {
+    const meta = await this.readTemplateMeta(gameId, options?.templatePublicationId);
     if (!meta) return null;
     return {
       id: gameId,
       kind: 'template',
-      revision: sanitizeRevisionToken(meta.updatedAt ?? 'builtin-v1'),
+      revision: options?.templatePublicationId ?? sanitizeRevisionToken(meta.updatedAt ?? 'builtin-v1'),
       title: meta.title,
       multiplayer: Boolean(meta.multiplayer),
       playableAd: Boolean(meta.playableAd),
@@ -364,11 +375,11 @@ export class BuiltinTemplateGameSource implements GamePlayContentSource {
     };
   }
 
-  async readFile(gameId: string, relativePath: string): Promise<GamePlayResolvedFile | null> {
-    const meta = await this.readTemplateMeta(gameId);
+  async readFile(gameId: string, relativePath: string, options?: { templatePublicationId?: string }): Promise<GamePlayResolvedFile | null> {
+    const meta = await this.readTemplateMeta(gameId, options?.templatePublicationId);
     if (!meta) return null;
 
-    const revision = sanitizeRevisionToken(meta.updatedAt ?? 'builtin-v1');
+    const revision = options?.templatePublicationId ?? sanitizeRevisionToken(meta.updatedAt ?? 'builtin-v1');
 
     // Prism-materialized releases unpack complete game directories on disk; serve directly without R2 manifest lookup.
     if (meta.fromPrism) {
@@ -495,6 +506,7 @@ export interface GamePreviewUrlResult {
 
 export interface ServeGamePlayFileInput {
   readonly gameId: string;
+  readonly templatePublicationId?: string;
   readonly relativePath: string;
   readonly isolatedPreview: boolean;
   readonly auth: AuthContext | null;
@@ -592,13 +604,14 @@ export class GamePlayService {
       if (!source) continue;
 
       if (kind === 'project') {
+        const token = options.previewToken;
         const entry = await source.resolveEntry(gameId, {
           revision: options.revision ?? options.previewToken?.rev,
           auth: options.auth,
+          ...(token?.kind === 'project' && token.wid && token.uid ? { previewOwner: { workspaceId: token.wid, userId: token.uid } } : {}),
         });
         if (!entry) continue;
 
-        const token = options.previewToken;
         if (token && token.kind === 'project' && token.gid === gameId) {
           // Fail closed: require entry workspace ownership and verify signed token tenant binding.
           const workspaceMatch = Boolean(entry.workspaceId && token.wid === entry.workspaceId);
@@ -709,6 +722,15 @@ export class GamePlayService {
     });
   }
 
+  async resolvePublishedTemplate(gameId: string, templatePublicationId: string) {
+    const source = this.sources.get('template');
+    const entry = await source?.resolveEntry(gameId, { templatePublicationId });
+    if (!source || entry?.revision !== templatePublicationId) {
+      throw new CloudError('NOT_FOUND', 'Template publication is unavailable', { status: 404, applied: false });
+    }
+    return { source, entry };
+  }
+
   async resolvePreviewUrl(input: {
     auth: AuthContext | null;
     gameId: string;
@@ -787,12 +809,14 @@ export class GamePlayService {
 
     let resolved: { entry: GamePlayEntryResolution; source: GamePlayContentSource };
     try {
-      resolved = await this.resolveAuthorizedEntry(gameId, {
-        auth: input.isolatedPreview ? null : input.auth,
-        preferredKind: input.previewToken?.kind,
-        revision: input.previewToken?.rev ?? input.query.rev,
-        previewToken: input.previewToken,
-      });
+      resolved = input.templatePublicationId
+        ? await this.resolvePublishedTemplate(gameId, input.templatePublicationId)
+        : await this.resolveAuthorizedEntry(gameId, {
+          auth: input.isolatedPreview ? null : input.auth,
+          preferredKind: input.previewToken?.kind,
+          revision: input.previewToken?.rev ?? input.query.rev,
+          previewToken: input.previewToken,
+        });
     } catch (error) {
       if (studioEntry && error instanceof CloudError && error.status >= 500) {
         return buildStartupFailureResponse(this.appOrigin);
@@ -803,10 +827,13 @@ export class GamePlayService {
     let file: GamePlayResolvedFile | null;
     try {
       file = await resolved.source.readFile(gameId, normalizedPath, {
-        // Share playback ignores client-supplied `rev` and always reads the pinned snapshot revision.
-        revision: resolved.entry.kind === 'share'
+        // Pinned templates and shares always read their resolved snapshot revision.
+        revision: input.templatePublicationId || resolved.entry.kind === 'share'
           ? resolved.entry.revision
           : (input.previewToken?.rev ?? input.query.rev ?? resolved.entry.revision),
+        templatePublicationId: input.templatePublicationId,
+        ...(resolved.entry.kind === 'project' && resolved.entry.workspaceId && resolved.entry.ownerUserId
+          ? { previewOwner: { workspaceId: resolved.entry.workspaceId, userId: resolved.entry.ownerUserId } } : {}),
         auth: input.isolatedPreview ? null : input.auth,
       });
     } catch (error) {
@@ -878,7 +905,7 @@ export class GamePlayService {
 
     const baseHeaders: Record<string, string> = {
       'Content-Type': file.mime,
-      'Cache-Control': isEntry ? 'no-store' : 'private, max-age=300',
+      'Cache-Control': isEntry || resolved.entry.kind === 'project' ? 'no-store' : 'private, max-age=300',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Origin-Agent-Cluster': '?1',

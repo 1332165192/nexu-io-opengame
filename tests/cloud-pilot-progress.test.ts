@@ -54,6 +54,8 @@ type FakeOptions = {
 function fakeClient(options: FakeOptions) {
   const calls: string[] = [];
   const client = {
+    sendInput() { throw new Error('The input has already been sent'); },
+    getInput() { throw new Error('waitForInput supplies the final input state'); },
     async *events(_sessionId: string, { after, signal }: { after?: string | null; signal?: AbortSignal } = {}) {
       calls.push(`events after=${after ?? 'start'}`);
       let index = 0;
@@ -74,7 +76,7 @@ function fakeClient(options: FakeOptions) {
       calls.push('wait');
       return { requestId, state: 'completed' as const, finalCursor: options.finalCursor, reason: null };
     },
-  } as unknown as PilotInputClient;
+  } satisfies PilotInputClient;
   return { client, calls };
 }
 
@@ -159,4 +161,9 @@ test('pilot delivery: a missing game page, an unreadable list and a game outside
 
   assert.equal(await checkPilotDelivery({ gameId: 'g', games: fakeGames().games, shelf: shelfWith(['index.html']) }), 'not-in-shelf');
   assert.equal(await checkPilotDelivery({ gameId: 'g', games: fakeGames({ projectId: 'p-1' }).games, shelf: null }), 'unreadable');
+
+  const unverified = fakeGames();
+  unverified.games.shelfProject = async () => { throw Object.assign(new Error('Invalid workspace Shelf binding'), { status: 409 }); };
+  assert.equal(await checkPilotDelivery({ gameId: 'g', games: unverified.games, shelf: shelfWith(['index.html']) }), 'unreadable');
+  assert.deepEqual(unverified.recorded, []);
 });

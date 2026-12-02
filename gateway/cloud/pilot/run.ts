@@ -312,6 +312,7 @@ export async function followPilotTurn(input: {
   const consume = translator ? (async () => {
     try {
       for await (const update of client.events(sessionId, { after: cursor, signal: streamSignal })) {
+        if (streamSignal.aborted) break;
         await translator.apply(update);
         if (update.kind === 'settled') {
           shown(update.event.cursor);
@@ -346,6 +347,7 @@ export async function followPilotTurn(input: {
       for (let page = 0; page < HISTORY_PAGES && cursor !== final.finalCursor; page += 1) {
         const result = await client.readHistory(sessionId, { after, limit: HISTORY_PAGE, signal });
         for (const event of result.items) {
+          signal.throwIfAborted();
           await translator.apply({ kind: 'settled', event });
           shown(event.cursor);
           if (cursor === final.finalCursor) break;
@@ -394,6 +396,7 @@ async function followToEnd(input: {
   const { checkStopped, clearActiveInput } = turnGuards(chat, deps);
   const log: Log = deps.log ?? (() => {});
   let final: FinalInput;
+  let cursorAdvanced = false;
   try {
     ({ final } = await followPilotTurn({
       client,
@@ -403,21 +406,27 @@ async function followToEnd(input: {
       onEvent: deps.onEvent,
       resume: input.resume,
       onProgress: (cursor, replies) => {
-        chat.remote = { ...chat.remote, cursor: { sessionId: record.sessionId, value: cursor } };
+        if (chat.remote?.activeInput !== record) return;
+        chat.remote.cursor = { sessionId: record.sessionId, value: cursor };
         record.settledReplies = replies;
+        cursorAdvanced = true;
       },
       signal: deps.signal,
       settleMs: deps.streamSettleMs ?? PILOT_STREAM_SETTLE_MS,
       log,
     }));
+    checkStopped();
   } catch (error) {
+    if (!deps.signal.aborted && errorCode(error) === 'not_found') {
+      await clearActiveInput(record.requestId);
+      return { state: 'failed', error: PILOT_MESSAGES.turnLost };
+    }
+    // The stream has drained. Keep its last applied cursor and reply count with the recoverable input.
+    if (cursorAdvanced && chat.remote?.activeInput === record) await deps.persist();
     checkStopped();
     log('Could not read the Pilot input state', { chatId: chat.id, requestId: record.requestId, code: errorCode(error) });
-    if (errorCode(error) !== 'not_found') return { state: 'unreachable' };
-    await clearActiveInput(record.requestId);
-    return { state: 'failed', error: PILOT_MESSAGES.turnLost };
+    return { state: 'unreachable' };
   }
-  checkStopped();
   await clearActiveInput(record.requestId);
   if (final.state === 'completed') return { state: 'idle', ...(input.game ? { game: input.game } : {}) };
   if (final.state === 'cancelled' && record.stopRequested) return { state: 'cancelled' };

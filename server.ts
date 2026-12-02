@@ -1266,7 +1266,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const localPreviewUrl = host && /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(host)
         ? context.localGamePreview
         : undefined;
-      if (await gameHttp(req, res, url, (store.workspaceStore ?? store).directory, input, context.runtimeRoot, { localPreviewUrl })) return;
+      const gameUrl = originalUrl.pathname.startsWith('/motion-api/games') ? originalUrl : url;
+      if (await gameHttp(req, res, gameUrl, (store.workspaceStore ?? store).directory, input, context.runtimeRoot, { localPreviewUrl })) return;
     }
     if (motionRequest && url.pathname.startsWith('/api/design/') && await designHttp(req, res, url, (store.workspaceStore ?? store).directory, new URL(editorUrl).origin, input, ref => new AssetLibrary(store.workspaceStore ?? store).resolve(ref))) return;
     if (motionRequest && ['/api/diagnostics', '/api/diagnostics/events'].includes(url.pathname)) {

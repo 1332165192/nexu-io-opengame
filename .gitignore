@@ -8,6 +8,7 @@ __pycache__/
 *.py[cod]
 .venv/
 node_modules/
+.npmrc
 .env
 .env.*
 !.env.example

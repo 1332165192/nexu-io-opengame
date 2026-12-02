@@ -2,7 +2,8 @@
  * Play for workspace games whose files are in Shelf (OPEND-6092).
  *
  * In the cloud a game's metadata stays on the server data disk, in its creator's own directory
- * (`shared/cloud-data-dir.ts`, then `games/<id>/game.json`), and its files are in the Shelf project named there.
+ * (`shared/cloud-data-dir.ts`, then `games/<id>/game.json`). Its Shelf project is verified against the
+ * completed creation receipt in that same directory before any files are read.
  * This module gives the play engine the two things it asks of a project game: who the game belongs to
  * (`GameProjectReadPort`) and its files (`GamePlayContentSource`). A game is only found in the signed-in
  * person's own directory, so a teammate in the same workspace gets nothing.
@@ -40,7 +41,8 @@ type StoredGameMeta = {
   shelfProjectId?: string;
 };
 
-type LocatedGame = { owner: CloudDataOwner; meta: StoredGameMeta & { shelfProjectId: string } };
+type LocatedGame = { owner: CloudDataOwner; meta: StoredGameMeta; shelfProjectId: string };
+type PlayOwnerOptions = { auth?: AuthContext | null; previewOwner?: CloudDataOwner };
 
 const GAME_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$/;
 
@@ -57,12 +59,14 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
   readonly kind = 'project' as const;
   private readonly dataDir: string;
   private readonly shelf: Pick<ShelfClient, 'read'>;
+  private readonly getShelfBinding: (owner: CloudDataOwner, gameId: string) => Promise<string | undefined>;
   /** Who created a game, with the IDs as the signed-in user's session spells them. */
   private readonly owners = new Map<string, CloudDataOwner>();
 
-  constructor(options: { dataDir: string; shelf: Pick<ShelfClient, 'read'> }) {
+  constructor(options: { dataDir: string; shelf: Pick<ShelfClient, 'read'>; getShelfBinding: ShelfGameSource['getShelfBinding'] }) {
     this.dataDir = path.resolve(options.dataDir);
     this.shelf = options.shelf;
+    this.getShelfBinding = options.getShelfBinding;
   }
 
   private async readMeta(owner: CloudDataOwner, gameId: string): Promise<StoredGameMeta | null> {
@@ -75,16 +79,20 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
   }
 
   /** A Shelf-backed game in the given person's own directory, or null. */
-  private async ownedBy(owner: { workspaceId: string; userId: string }, gameId: string): Promise<LocatedGame | null> {
+  private async ownedBy(owner: CloudDataOwner, gameId: string): Promise<LocatedGame | null> {
     if (!GAME_ID.test(gameId) || !isCloudDataOwner(owner)) return null;
     const meta = await this.readMeta(owner, gameId);
     if (!meta?.shelfProjectId || (meta.source && meta.source !== 'mine')) return null;
-    this.owners.set(gameId, { workspaceId: owner.workspaceId, userId: owner.userId });
-    return { owner: { workspaceId: owner.workspaceId, userId: owner.userId }, meta: meta as LocatedGame['meta'] };
+    const identity = { workspaceId: owner.workspaceId, userId: owner.userId };
+    const shelfProjectId = await this.getShelfBinding(identity, gameId);
+    if (shelfProjectId !== meta.shelfProjectId) return null;
+    this.owners.set(gameId, identity);
+    return { owner: identity, meta, shelfProjectId };
   }
 
-  /** Finds a game's creator without a signed-in user (play requests on the isolated preview origin). */
-  private async locate(gameId: string): Promise<LocatedGame | null> {
+  private async locate(gameId: string, options?: PlayOwnerOptions): Promise<LocatedGame | null> {
+    const owner = options?.previewOwner ?? options?.auth;
+    if (owner) return this.ownedBy(owner, gameId);
     if (!GAME_ID.test(gameId)) return null;
     const known = this.owners.get(gameId);
     if (known) return this.ownedBy(known, gameId);
@@ -110,7 +118,7 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
       cover: null,
       revision: revisionOf(meta),
       updatedAt: meta.updatedAt ?? '',
-      shelfProjectId: meta.shelfProjectId,
+      shelfProjectId: located.shelfProjectId,
     };
   }
 
@@ -124,8 +132,8 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
     return [];
   }
 
-  async resolveEntry(gameId: string, options?: { auth?: AuthContext | null }): Promise<GamePlayEntryResolution | null> {
-    const located = options?.auth ? await this.ownedBy(options.auth, gameId) : await this.locate(gameId);
+  async resolveEntry(gameId: string, options?: PlayOwnerOptions): Promise<GamePlayEntryResolution | null> {
+    const located = await this.locate(gameId, options);
     if (!located) return null;
     return {
       id: gameId,
@@ -139,11 +147,11 @@ export class ShelfGameSource implements GamePlayContentSource, GameProjectReadPo
     };
   }
 
-  async readFile(gameId: string, relativePath: string, options?: { auth?: AuthContext | null }): Promise<GamePlayResolvedFile | null> {
-    const located = options?.auth ? await this.ownedBy(options.auth, gameId) : await this.locate(gameId);
+  async readFile(gameId: string, relativePath: string, options?: PlayOwnerOptions): Promise<GamePlayResolvedFile | null> {
+    const located = await this.locate(gameId, options);
     if (!located) return null;
     try {
-      const result = await this.shelf.read({ projectId: located.meta.shelfProjectId, path: relativePath });
+      const result = await this.shelf.read({ projectId: located.shelfProjectId, path: relativePath });
       if (result.status !== 'ok') return null;
       return {
         path: relativePath,

@@ -736,8 +736,11 @@ function validateTurnInput(
   if (!input || typeof input.text !== 'string' || !input.text.trim() || input.text.length > 20_000) {
     throw new Error(requireRequestId ? 'A message and stable requestId are required' : 'A non-empty message is required');
   }
-  if (requireRequestId && (typeof input.requestId !== 'string' || !/^[\w-]{1,100}$/.test(input.requestId))) {
-    throw new Error('A message and stable requestId are required');
+  if (requireRequestId && !isClientRequestId(input.requestId)) {
+    // Older turn clients could start a key with a dash or underscore. Keep their retries valid.
+    if (typeof input.requestId !== 'string' || !/^[-_][\w-]{0,99}$/.test(input.requestId)) {
+      throw new Error('A message and stable requestId are required');
+    }
   }
   if (input.hiddenInstructions !== undefined && (typeof input.hiddenInstructions !== 'string' || input.hiddenInstructions.length > 20_000)) {
     throw new Error('Invalid hidden instructions');

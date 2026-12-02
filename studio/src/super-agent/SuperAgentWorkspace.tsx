@@ -39,7 +39,8 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { RouteSurfaceFallback } from '../motion/RouteSurfaceFallback';
 import { consumeSuperAgentHandoff, queueSuperAgentHandoff, subscribeSuperAgentHandoff } from '../motion/superAgentHandoff';
 import { readSuperAgentPromptLink, withoutSuperAgentPromptLink } from './superAgentPromptLink';
-import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
+import { bundledGames, communityGames, gameApi, gameRemixIntent, rememberInstruction } from '../motion/game/gameCatalog';
+import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
 import { gatewayRequest } from '../motion/gatewayClient';
@@ -398,6 +399,8 @@ export function SuperAgentWorkspace({
   } | null>(null);
   const [gameTemplateSeed, setGameTemplateSeed] = useState<{ id: number; game: GameCard } | null>(null);
   const playedGamesRef = useRef<Map<string, GameCard>>(new Map());
+  const trialRemix = useRef<ReturnType<typeof gameRemixIntent> | null>(null);
+  const remixingTrial = useRef(false);
   const handoffSeqRef = useRef(0);
   const [pendingAutoSends, setPendingAutoSends] = useState<{ id: number; payload: SuperAgentHandoffPayload }[]>([]);
   const pendingAutoSend = pendingAutoSends[0];
@@ -1928,14 +1931,15 @@ export function SuperAgentWorkspace({
     }
   }, [onOpenAccountSettings, onOpenModelSettings, onOpenProviderSettings]);
 
-  const handleUseGameInAgent = useCallback(async (artifact: SuperAgentArtifact) => {
-    if (isMultiplayerGameArtifact(artifact)) return;
+  const handleUseGameInAgent = useCallback(async (artifact: SuperAgentArtifact, publicationId?: string) => {
+    if (isMultiplayerGameArtifact(artifact) || remixingTrial.current) return;
     const gameId = artifact.projectId || (artifact.id.startsWith('game:') ? artifact.id.slice('game:'.length) : '');
     let game: GameCard | null =
       (gameId ? playedGamesRef.current.get(gameId) ?? null : null)
-      ?? (gameId ? [...communityGames, ...bundledGames].find(item => item.id === gameId) ?? null : null);
+      ?? communityGames.find(item => item.id === gameId)
+      ?? (!publicationId && !getCachedCloudDisklessMode() ? bundledGames.find(item => item.id === gameId) : null) ?? null;
 
-    if (!game && gameId) {
+    if (!publicationId && !game && gameId) {
       try {
         game = (await gameApi.lookup(gameId)) ?? null;
         if (game) playedGamesRef.current.set(game.id, game);
@@ -1944,7 +1948,43 @@ export function SuperAgentWorkspace({
       }
     }
 
-    if (game?.multiplayer) return;
+    if (!publicationId && game?.multiplayer) return;
+    const pin = publicationId ?? game?.templatePublicationId;
+    if (pin && gameId) {
+      if (remixingTrial.current) return;
+      remixingTrial.current = true;
+      const sourceChatId = routedChatIdRef.current;
+      const stillViewing = () => activeTabIdRef.current === artifact.id && routedChatIdRef.current === sourceChatId;
+      try {
+        if (trialRemix.current?.game.id !== gameId || trialRemix.current.game.templatePublicationId !== pin) {
+          trialRemix.current = gameRemixIntent({ id: gameId, templatePublicationId: pin });
+        }
+        const created = await trialRemix.current.copy();
+        const copy = created.game;
+        const title = localizedGameTitle(copy, locale);
+        rememberInstruction(copy.id, created.agentInstruction);
+        if (!stillViewing()) return;
+        const { conversation } = await createSuperAgentChat({
+          engine: selection.engine, model: selection.model !== 'default' ? selection.model : undefined,
+          runtimeId: selection.runtimeId, permissionMode, title, intent: 'game', initialArtifact: toGameArtifact(copy, title),
+          requestId: trialRemix.current.requestId,
+        });
+        trialRemix.current = null;
+        if (!stillViewing()) return;
+        playedGamesRef.current.set(copy.id, copy);
+        applyChatSnapshot(conversation, true);
+        setActiveTabId(`game:${copy.id}`);
+        setViewerOpen(true);
+        setAttachments([toGameResourceAttachment(copy, title)]);
+        setDraftSeed({ id: ++handoffSeqRef.current, text: '', mode: 'game' });
+        onChatIdChange(conversation.id, true);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : t('Could not remix template'), 'error', 'feedback');
+      } finally {
+        remixingTrial.current = false;
+      }
+      return;
+    }
     if (game && game.source !== 'mine') {
       const displayTitle = localizedGameTitle(game, locale);
       setGameTemplateSeed({ id: ++handoffSeqRef.current, game });
@@ -1952,46 +1992,47 @@ export function SuperAgentWorkspace({
       return;
     }
 
-    const att = game
-      ? toGameResourceAttachment(game, localizedGameTitle(game, locale))
-      : artifactToResourceAttachment(artifact);
-    if (!att) return;
+    if (!game) {
+      showToast(t('Could not remix template'), 'error', 'feedback');
+      return;
+    }
+    const att = toGameResourceAttachment(game, localizedGameTitle(game, locale));
     setAttachments(prev =>
       prev.some(existing => resourceKey(existing) === resourceKey(att))
         ? prev
         : [...prev, att].slice(0, 30),
     );
     showToast(t('Attached "{title}" to prompt', { title: att.title }), 'info', 'feedback');
-  }, [locale, showToast, t]);
+  }, [applyChatSnapshot, locale, onChatIdChange, permissionMode, selection.engine, selection.model, selection.runtimeId, showToast, t]);
 
+  const playRequestedGame = useRef(handlePlayGame);
+  playRequestedGame.current = handlePlayGame;
   useEffect(() => {
     if (!active || !requestedGameId) {
       if (!requestedGameId) handledRequestedGameRef.current = null;
       return;
     }
     if (handledRequestedGameRef.current === requestedGameId) return;
-    handledRequestedGameRef.current = requestedGameId;
-
     let cancelled = false;
-    const staticMatch = [...communityGames, ...bundledGames].find(item => item.id === requestedGameId);
+    const open = (game: GameCard | undefined) => {
+      if (cancelled || !game) return;
+      handledRequestedGameRef.current = requestedGameId;
+      void playRequestedGame.current(game);
+    };
+    const staticMatch = communityGames.find(item => item.id === requestedGameId);
     if (staticMatch) {
-      void handlePlayGame(staticMatch);
+      open(staticMatch);
       return;
     }
 
     void gameApi.lookup(requestedGameId)
-      .then(found => {
-        if (cancelled) return;
-        if (found) {
-          void handlePlayGame(found);
-        }
-      })
-      .catch(() => { /* ignore if game service is offline */ });
+      .catch(() => undefined)
+      .then(found => open(found ?? (!getCachedCloudDisklessMode() ? bundledGames.find(item => item.id === requestedGameId) : undefined)));
 
     return () => {
       cancelled = true;
     };
-  }, [active, requestedGameId, handlePlayGame]);
+  }, [active, requestedGameId]);
 
   const handleCloseTab = (tabId: string) => {
     const target = viewerArtifacts.find(item => item.id === tabId);
@@ -2711,7 +2752,7 @@ export function SuperAgentWorkspace({
                 setViewerOpen(false);
               }}
               onAttachArtifact={handleAttachArtifact}
-              onUseGameInAgent={artifact => void handleUseGameInAgent(artifact)}
+              onUseGameInAgent={handleUseGameInAgent}
               onChooseDouyin={(artifactId, options) => void handleChooseDouyin(artifactId, options)}
               pendingDeployArtifactId={pendingDeployArtifactId}
               onConsumeDeployRequest={() => setPendingDeployArtifactId(null)}
@@ -2726,7 +2767,8 @@ export function SuperAgentWorkspace({
               onOpenInAssets={onOpenAsset}
               onOpenInBrandKit={onOpenBrandKit}
               gameFeed={viewerStudioMode === 'game' ? {
-                currentGame: gameFeed.currentGame,
+                currentGame: (playingGameId && playedGamesRef.current.get(playingGameId)?.templatePublicationId
+                  ? playedGamesRef.current.get(playingGameId) : null) ?? gameFeed.currentGame,
                 nextGame: gameFeed.nextGame,
                 nextGames: gameFeed.nextGames,
                 previousGame: gameFeed.previousGame,

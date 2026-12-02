@@ -25,6 +25,8 @@ A Skills CLI failure or timeout does not block Studio or MCP setup: report it br
 
 ## Install and build
 
+### Public main checkout
+
 ```sh
 git -c filter.lfs.process= -c filter.lfs.smudge= -c filter.lfs.required=false clone --depth 1 --single-branch --branch main https://github.com/nexu-io/opengame.git
 cd opengame
@@ -34,6 +36,20 @@ npm run build:studio
 ```
 
 The shallow clone includes catalog metadata, covers, Tidebreaker, and the featured showcase templates. The full catalog of additional templates is pinned by SHA-256 in `templates/game-downloads.json` and downloaded on demand from immutable R2 bundles into your workspace cache the first time you play or remix a title. Any remaining in-repo template with Git LFS assets also fetches on demand (or manually via `git lfs pull --include="templates/games/<game-id>/**" --exclude=""`). Do not bulk-download unselected templates during setup; fetch a game's assets only when the user plays or remixes it. Optional videos have separate [storage instructions](repository-storage.md).
+
+### Cloud checkout with private SDKs
+
+From the root of your cloud checkout, export the credential-free HTTPS registry URL supplied by the cloud maintainer as `OPENGAME_NPM_REGISTRY`. Run these commands in a shell with registry access (Git Bash on Windows). The helper configures the `@powerformer-internal` scope for this install. Docker and Compose use the same variable. See the [cloud build prerequisites](../deploy/services.md#prerequisites).
+
+```sh
+sh scripts/cloud-npm-ci.sh --include=optional && npm run build:studio
+```
+
+If you also run npm directly in this checkout, you can save the scope in your npm user configuration. Pass `--no-audit` on those installs.
+
+```sh
+npm config set --location=user '@powerformer-internal:registry' "${OPENGAME_NPM_REGISTRY:?Set the cloud SDK registry URL}"
+```
 
 ## Start a separate workspace
 

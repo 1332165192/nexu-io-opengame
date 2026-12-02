@@ -60,6 +60,10 @@ export const ENV = {
   prismBundleIndex: 'APP_PRISM_BUNDLE_INDEX',
   prismInternalOrigin: 'APP_PRISM_INTERNAL_ORIGIN',
 
+  // Optional service-to-service storage for cloud Remix projects.
+  shelfUrl: 'APP_SHELF_URL',
+  shelfServiceToken: 'APP_SHELF_SERVICE_TOKEN',
+
   // Hand-off between the product's own processes
   mcpUrl: 'APP_MCP_URL',
   mcpToken: 'APP_MCP_TOKEN',
