@@ -19,7 +19,13 @@ import { mapWebPublishError, resolveWebPublishTarget } from './gateway/web-publi
 import { webPublishTargetKinds, type WebPublishMode, type WebPublishTargetKind } from './shared/web-publish.ts';
 import { createAutomationHost } from './gateway/automation-host.ts';
 import { MCP_HTTP_PATH } from './shared/mcp-http.ts';
-import { isKernelToolName } from './shared/opendesign-kernel-tools.ts';
+import {
+  OPENDESIGN_KERNEL_TOOLS,
+  isAutomationEnabled,
+  isKernelToolName,
+  opendesignAutomationTool,
+  resolveDefaultV2KernelMode,
+} from './shared/opendesign-kernel-tools.ts';
 import { superAgentConversations } from './gateway/super-agent.ts';
 import { searchModels } from './gateway/model-catalog.ts';
 import { collectWorkspaceResources } from './gateway/super-agent-resources.ts';
@@ -50,7 +56,7 @@ import { templateCatalogFor } from './prism-templates.ts';
 import { upgradeTemplateGuidePage, compactNativeGuideStage, authoredTemplateGuide } from './shared/template-guide.ts';
 import { isEditableTemplate } from './shared/catalog.ts';
 import { proxyStudio, renderDownloadDisposition, serveEditorFile } from './editor-server.ts';
-import { publicTools as mcpTools } from './mcp.ts';
+import { mcpRegistry, publicTools as mcpTools, releaseRegistry } from './mcp.ts';
 import { startOwnedStudio } from './shared/owned-studio.mjs';
 import { sharedEditorEnabled, ensureEditor, editorRequest } from './editor-runtime.ts';
 import { agentGuide, containerIntegration, integrationConfig, integrationHost, type IntegrationInfo } from './shared/integration.ts';
@@ -530,9 +536,11 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const mcpProtoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
       const mcpProto = mcpProtoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && (process.env.MOTION_PUBLIC_ORIGIN || process.env.MOTION_DEPLOYMENT_MODE) ? 'https' : 'http';
       const mcpOrigin = new URL(`${mcpProto}://${host || 'localhost'}`).origin;
+      const kernelMode = resolveDefaultV2KernelMode(process.env);
       await mcpHttpFor(store).handle(req, res, {
         editorToken: context.editorToken,
         previewOrigin: resolvePublicOrigin(mcpOrigin),
+        env: { ...process.env, OPENDESIGN_MCP_KERNEL: kernelMode },
         invokePhase1: payload => invokePhase1WithTracking(store, context, mcpOrigin, payload),
       });
       return;
@@ -1384,14 +1392,23 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     if (req.method === 'GET' && ['/api/integration', '/connect/guide', '/connect/config'].includes(url.pathname)) {
       const address = new URL(editorUrl);
       const mcpGateway = mcpHttpFor(store);
+      const kernelMode = resolveDefaultV2KernelMode(process.env);
+      const isV2 = kernelMode === 'v2';
+      const automationEnabled = isV2 && isAutomationEnabled();
+      const legacyMcpTools = releaseRegistry.profile === 'opendesign' ? mcpRegistry('phase1').tools : mcpTools;
+      const activeTools = isV2
+        ? [...OPENDESIGN_KERNEL_TOOLS, ...(automationEnabled ? [opendesignAutomationTool] : [])]
+        : legacyMcpTools;
       const info: IntegrationInfo = {
         ...containerIntegration({
           templateSource: templateCatalogFor(store.directory).source,
           templateEnvironment: templateCatalogFor(store.directory).environment as 'dev' | 'prod',
-          name: 'OpenMotion', version: VERSION, previewUrl: address.origin, dataDirectory: store.directory,
+          kernelMode,
+          mcpProfile: isV2 ? 'opendesign' : 'phase1',
+          name: isV2 ? 'OpenDesign' : 'OpenMotion', version: VERSION, previewUrl: address.origin, dataDirectory: store.directory,
           transport: { type: 'stdio', command: process.execPath, args: ['--experimental-strip-types', path.join(pluginRoot, 'mcp.ts')], cwd: pluginRoot,
-            env: { MOTION_DATA_DIR: store.directory, PORT: address.port || '80', MOTION_TEMPLATE_SOURCE: templateCatalogFor(store.directory).source, ...Object.fromEntries(['MOTION_TEMPLATE_ENV', 'MOTION_TEMPLATE_RESOURCE_ID', 'MOTION_TEMPLATE_LOCALE', 'MOTION_BROWSER_PATH', 'HYPERFRAMES_BROWSER_PATH', 'HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH'].filter(key => process.env[key]).map(key => [key, process.env[key]!])) } },
-          tools: mcpTools.map(({ name, description }) => ({ name, description })),
+            env: { MOTION_DATA_DIR: store.directory, PORT: address.port || '80', OPENDESIGN_MCP_KERNEL: kernelMode, ...(automationEnabled && process.env.OPENDESIGN_ENABLE_AUTOMATION ? { OPENDESIGN_ENABLE_AUTOMATION: process.env.OPENDESIGN_ENABLE_AUTOMATION } : {}), MOTION_TEMPLATE_SOURCE: templateCatalogFor(store.directory).source, ...Object.fromEntries(['MOTION_TEMPLATE_ENV', 'MOTION_TEMPLATE_RESOURCE_ID', 'MOTION_TEMPLATE_LOCALE', 'MOTION_BROWSER_PATH', 'HYPERFRAMES_BROWSER_PATH', 'HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH'].filter(key => process.env[key]).map(key => [key, process.env[key]!])) } },
+          tools: activeTools.map(({ name, description }) => ({ name, description })),
         }, process.env.MOTION_CONTAINER_NAME),
         httpTransport: {
           type: 'streamable-http',

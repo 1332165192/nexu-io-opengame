@@ -35,6 +35,7 @@ import {
   OPENDESIGN_TEMPLATE_APP_NAME,
   getKernelTool,
   isAutomationEnabled,
+  isKernelLegacyExplicit,
   isKernelToolName,
   isKernelV2Enabled,
   kernelInstructions,
@@ -48,7 +49,14 @@ import { hasMcpEnvelope, loadModernMcpSdk, type ModernMcpSdk } from './shared/mc
 import { resolvePublicOrigin } from './gateway/agent-runtimes.ts';
 import { compactRuntimeUpdateNotice, maybeAutoUpdateBeforeCreation, shouldAutoUpdateForToolCall, type RuntimeUpdateNotice, type SourceUpdateApplyResult, type SourceUpdateCheckResult } from './shared/source-update.ts';
 
-export function mcpRegistry(profile = releaseProfile) { return createToolRegistry(profile === 'phase1' ? phase1Tools : tools, profile); }
+export function mcpRegistry(profile = releaseProfile) {
+  if (profile === 'opendesign') {
+    const extensions = isAutomationEnabled() ? [opendesignAutomationTool] : [];
+    const registry = createToolRegistry(OPENDESIGN_KERNEL_TOOLS, 'opendesign', extensions);
+    return { ...registry, instructions: kernelInstructions() };
+  }
+  return createToolRegistry(profile === 'phase1' ? phase1Tools : tools, profile);
+}
 export const releaseRegistry = mcpRegistry();
 export const publicTools = releaseRegistry.tools;
 const selections = new WeakMap<WorkspaceStore, { sessionId: string; projectId: string }>();
@@ -93,9 +101,22 @@ function resolveCallerSurface(message: any, options?: McpRpcOptions): McpCallerS
     ?? 'external_mcp';
 }
 
+function isManagedProfile(profile: string): boolean {
+  return profile === 'phase1' || profile === 'opendesign';
+}
+
 function resolvedKernelMode(options?: McpRpcOptions): 'legacy' | 'v2' {
   if (options?.kernelMode) return options.kernelMode;
   return isKernelV2Enabled() ? 'v2' : 'legacy';
+}
+
+function isV2ForProfile(profile: string, options?: McpRpcOptions): boolean {
+  if (profile === 'opendesign') {
+    if (options?.kernelMode) return options.kernelMode === 'v2';
+    return !isKernelLegacyExplicit();
+  }
+  if (profile === 'phase1') return resolvedKernelMode(options) === 'v2';
+  return false;
 }
 
 export async function rpc(message: any, store = new WorkspaceStore(), registry = releaseRegistry, connection?: { selection: Selection }, clientState?: McpClientState, options?: McpRpcOptions) {
@@ -124,7 +145,7 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
     && (message.method === 'tools/call' || message.method === 'resources/read')
     ? extractHostSessionMeta(message.params, host, process.env) : null;
   if (message?.jsonrpc !== '2.0' || message.id === undefined || message.method !== 'tools/call'
-    || registry.profile !== 'phase1' || !(mcpToolNames as readonly unknown[]).includes(name)) {
+    || !isManagedProfile(registry.profile) || !(mcpToolNames as readonly unknown[]).includes(name)) {
     const response = await invokeRpc(message, store, registry, connection, host, trackingContext, clientState, options);
     if ((codexMeta || hostSessionMeta) && !(response as any)?.error) {
       const resultValue = (response as any)?.result;
@@ -257,15 +278,19 @@ function configureClient(client: object, profile: string, capabilities: any, sta
   negotiateTemplatePresentation(state, profile, capabilities);
   videoAppClients.delete(client);
   const mimeTypes = capabilities?.extensions?.[appCapability]?.mimeTypes;
-  if (profile === 'phase1' && Array.isArray(mimeTypes) && mimeTypes.includes(appMimeType)) videoAppClients.add(client);
+  if (isManagedProfile(profile) && Array.isArray(mimeTypes) && mimeTypes.includes(appMimeType)) videoAppClients.add(client);
 }
 
 export function modernMcpServer(sdk: ModernMcpSdk, store: WorkspaceStore, options: McpRpcOptions = {}) {
-  const mode = resolvedKernelMode(options);
+  const mode: 'legacy' | 'v2' = isV2ForProfile(releaseRegistry.profile, options) ? 'v2' : 'legacy';
+  const managed = isManagedProfile(releaseRegistry.profile);
+  const legacyInstructions = releaseRegistry.profile === 'opendesign'
+    ? mcpRegistry('phase1').instructions
+    : releaseRegistry.instructions;
   const discovery = {
     serverInfo: { ...serverInfoForMode(mode), icons: serverIcons },
-    capabilities: { tools: {}, ...(releaseRegistry.profile === 'phase1' ? { resources: {} } : {}) },
-    ...(mode === 'v2' ? { instructions: kernelInstructions() } : releaseRegistry.instructions ? { instructions: releaseRegistry.instructions } : {}),
+    capabilities: { tools: {}, ...(managed ? { resources: {} } : {}) },
+    ...(mode === 'v2' ? { instructions: kernelInstructions() } : legacyInstructions ? { instructions: legacyInstructions } : {}),
   };
   return sdk.createModernMcpServer(discovery, (message, capabilities) => {
     const clientState = createMcpClientState();
@@ -287,23 +312,29 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
   if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return { jsonrpc: '2.0', id: message?.id ?? null, error: { code: -32600, message: 'Invalid request' } };
   if (message.id === undefined) return null;
   const result = (value: unknown) => ({ jsonrpc: '2.0', id: message.id, result: value });
-  const kernelMode = resolvedKernelMode(options);
-  const isV2 = registry.profile === 'phase1' && kernelMode === 'v2';
+  const managed = isManagedProfile(registry.profile);
+  const isV2 = isV2ForProfile(registry.profile, options);
   if (message.method === 'initialize') {
     configureClient(clientState ?? connection ?? store, registry.profile, message.params?.capabilities, clientState);
     const protocolVersion = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'].includes(message.params?.protocolVersion) ? message.params.protocolVersion : '2025-11-25';
+    const legacyInstructions = registry.profile === 'opendesign'
+      ? mcpRegistry('phase1').instructions
+      : registry.instructions;
     return result({
       protocolVersion,
-      capabilities: { tools: {}, ...(registry.profile === 'phase1' ? { resources: {} } : {}) },
+      capabilities: { tools: {}, ...(managed ? { resources: {} } : {}) },
       serverInfo: { ...serverInfoForMode(isV2 ? 'v2' : 'legacy'), ...(protocolVersion === '2025-11-25' ? { icons: serverIcons } : {}) },
       instructions: isV2
         ? kernelInstructions()
-        : registry.instructions ?? workflowEntryGuide + ' Load only references needed by the current task and reuse already loaded documentId/contentHash. Reuse saved decisions for small edits. OpenMotion wraps Hyperframes Studio and its renderer. Only for tasks that require working in the editor or authoring a project, call openmotion_open_preview, read its pinned authoringGuide and open previewUrl with the host built-in browser before reporting it opened. Author native HTML compositions with seekable GSAP timelines, never custom shot JSON or canvas recording. Read openmotion_get_project before source edits and pass its revision as expectedRevision; inspect lint/timeline afterwards. Only when the user scope includes export/final delivery, query any applicable existing export to avoid duplicate jobs and export the inspected revision in the background, wait for completed, then call openmotion_verify_export with that job ID/revision and the brief audio policy. Separately inspect final visuals, sound and actual player playback before claiming full verification. MCP previewUrl defaults to embed=1; preserve its query and hash. Use sessionUrl or embedded=false only for the full OpenMotion workspace. Do not restart the host Agent or ask users to start a terminal server.',
+        : legacyInstructions ?? workflowEntryGuide + ' Load only references needed by the current task and reuse already loaded documentId/contentHash. Reuse saved decisions for small edits. OpenMotion wraps Hyperframes Studio and its renderer. Only for tasks that require working in the editor or authoring a project, call openmotion_open_preview, read its pinned authoringGuide and open previewUrl with the host built-in browser before reporting it opened. Author native HTML compositions with seekable GSAP timelines, never custom shot JSON or canvas recording. Read openmotion_get_project before source edits and pass its revision as expectedRevision; inspect lint/timeline afterwards. Only when the user scope includes export/final delivery, query any applicable existing export to avoid duplicate jobs and export the inspected revision in the background, wait for completed, then call openmotion_verify_export with that job ID/revision and the brief audio policy. Separately inspect final visuals, sound and actual player playback before claiming full verification. MCP previewUrl defaults to embed=1; preserve its query and hash. Use sessionUrl or embedded=false only for the full OpenMotion workspace. Do not restart the host Agent or ask users to start a terminal server.',
     });
   }
   const hasVideoApp = videoAppClients.has(clientState ?? connection ?? store);
-  const effectiveRegistry = registry.profile === 'phase1'
-    ? createToolRegistry(registry.tools, registry.profile, [
+  const managedBaseTools: readonly { name: string; title?: string; description: string; inputSchema: any; annotations?: { readOnlyHint?: boolean; openWorldHint?: boolean } }[] = registry.profile === 'phase1'
+    ? registry.tools
+    : phase1Tools;
+  const effectiveRegistry = managed
+    ? createToolRegistry(managedBaseTools, 'phase1', [
       ...(clientState?.presentation ? [clientState.presentation.tool] : []),
       ...(hasVideoApp ? [finalVideoTool] : []),
     ]) : registry;
@@ -316,7 +347,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
     ]
     : null;
   if (message.method === 'ping') return result({});
-  if (registry.profile === 'phase1' && message.method === 'resources/list') {
+  if (managed && message.method === 'resources/list') {
     return result({
       resources: [
         ...workflowResources(isV2 ? 'opendesign' : 'openmotion'),
@@ -325,7 +356,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
       ],
     });
   }
-  if (registry.profile === 'phase1' && message.method === 'resources/read') {
+  if (managed && message.method === 'resources/read') {
     if (message.params?.uri === inlineVideoUri || message.params?.uri === legacyInlineVideoUri) {
       try { return result({ contents: [{ uri: message.params.uri, mimeType: 'text/html;profile=mcp-app',
         text: await readFile(new URL('./web/inline-video.html', import.meta.url), 'utf8'),
@@ -346,7 +377,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
   if (message.method === 'tools/list') return result({ tools: v2Tools ?? effectiveRegistry.tools });
   if (message.method === 'tools/call') {
     try {
-      if (registry.profile !== 'phase1') {
+      if (!managed) {
         const current = statSync(runtimeRoot, { throwIfNoEntry: false });
         if (!current || current.dev !== runtimeDirectory.dev || current.ino !== runtimeDirectory.ino) throw Object.assign(
           new Error('The OpenMotion plugin directory was replaced or removed. Reload this internal legacy MCP connection before retrying; no project operation was applied.'),
@@ -493,7 +524,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           // from an older mounted recommendation retained by the host.
           _meta: { ui: { resourceUri: clientState.presentation.uri }, 'openai/widgetSessionId': value.recommendationId } });
       }
-      if (registry.profile === 'phase1') {
+      if (managed) {
         const internalName = legacyToolName(name);
         const finalVideo = name === finalVideoTool.name;
         const definition = finalVideo ? finalVideoTool : phase1Tools.find(tool => tool.name === publicToolName(name))!;

@@ -531,15 +531,12 @@ const kernelToolMap = new Map<string, KernelToolDefinition>([
   [opendesignAutomationTool.name, opendesignAutomationTool],
 ]);
 
-export function isKernelV2Enabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.OPENDESIGN_MCP_KERNEL?.trim().toLowerCase();
-  return raw === 'v2' || raw === '2' || raw === 'opendesign';
-}
-
-export function isAutomationEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.OPENDESIGN_ENABLE_AUTOMATION?.trim().toLowerCase();
-  return raw === '1' || raw === 'true' || raw === 'yes';
-}
+export {
+  isAutomationEnabled,
+  isKernelLegacyExplicit,
+  isKernelV2Enabled,
+  resolveDefaultV2KernelMode,
+} from './kernel-mode.ts';
 
 export function isKernelToolName(name: unknown): name is string {
   return typeof name === 'string' && (kernelToolMap.has(name) || OPENDESIGN_OPTIONAL_APP_NAMES.has(name));
