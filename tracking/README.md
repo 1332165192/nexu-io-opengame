@@ -757,7 +757,7 @@ Opening a source link reports `ui_click` (`area=game_news`, `element=open_news_s
 `news_source_type` (`primary`, `reported`, `estimate` or `sample`); Remix from that block reports `ui_click`
 (`area=game_news`, `element=remix_game`). Names, amounts, headlines and source URLs are never sent.
 
-The Community tab (after Leaderboards in Discover templates, game mode) reports `surface_view` (`area=game_community`,
+The Community tab (right after All games in Discover templates, game mode) reports `surface_view` (`area=game_community`,
 `element=library`) each time the tab is shown, with `news_item_count` and `news_new_count` (items added since this
 browser last opened the tab; 0 on a first visit). Changing a filter reports `ui_click`
 (`element=filter_option`) with `filter_value` as `<kind>-<value>` from fixed lists (`type-earnings`, `platform-wechat`,

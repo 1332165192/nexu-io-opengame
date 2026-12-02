@@ -17,8 +17,6 @@
     "Read on the original on {date}": "{date} 在原帖读到的数字",
     "Show more ({count})": "再看 {count} 条",
     "Several platforms": "多个平台",
-    "App stores": "应用商店",
-    "Web": "网页",
     "Japan": "日本",
     "South Korea": "韩国",
     "Southeast Asia": "东南亚",
@@ -38,7 +36,6 @@
     "Following (game community)": "已关注",
     "Follow (game community)": "关注",
     "Hot topics": "话题榜",
-    "Follow the platforms you publish on": "关注你要发布的平台",
     "Follow a community to build your own feed.": "先关注一个社区，这里会只显示你关注的内容。",
     "See all posts": "看全部内容",
     "Open the original post": "打开原帖",
@@ -50,7 +47,12 @@
     "Last 7 days (game community)": "近 7 天",
     "Last 30 days (game community)": "近 30 天",
     "Nothing on this board yet.": "这段时间还没有上榜内容。",
-    "Ranked by engagement on the original posts.": "按原帖互动数排序（评论权重高于点赞）。"
+    "Ranked by engagement on the original posts.": "按原帖互动数排序（评论权重高于点赞）。",
+    "WeChat Mini Games": "微信小游戏",
+    "Douyin Mini Games": "抖音小游戏",
+    "Web (game community)": "网页游戏",
+    "App stores (game community)": "手机应用商店",
+    "Posts grouped by game platform. Follow the ones you publish on.": "按游戏平台归类的内容，关注你要发布的平台。"
   },
   "ja": {
     "Community (game community)": "コミュニティ",
@@ -70,8 +72,6 @@
     "Read on the original on {date}": "{date} に元の投稿で確認",
     "Show more ({count})": "さらに表示（{count}）",
     "Several platforms": "複数プラットフォーム",
-    "App stores": "アプリストア",
-    "Web": "ウェブ",
     "Japan": "日本",
     "South Korea": "韓国",
     "Southeast Asia": "東南アジア",
@@ -91,7 +91,6 @@
     "Following (game community)": "フォロー中",
     "Follow (game community)": "フォロー",
     "Hot topics": "注目トピック",
-    "Follow the platforms you publish on": "公開先のプラットフォームをフォロー",
     "Follow a community to build your own feed.": "コミュニティをフォローすると、自分だけのフィードができます。",
     "See all posts": "すべての投稿を見る",
     "Open the original post": "元の投稿を開く",
@@ -103,7 +102,12 @@
     "Last 7 days (game community)": "直近7日",
     "Last 30 days (game community)": "直近30日",
     "Nothing on this board yet.": "この期間のランキングはまだありません。",
-    "Ranked by engagement on the original posts.": "元の投稿の反応数順（コメントを重視）。"
+    "Ranked by engagement on the original posts.": "元の投稿の反応数順（コメントを重視）。",
+    "WeChat Mini Games": "WeChat ミニゲーム",
+    "Douyin Mini Games": "Douyin ミニゲーム",
+    "Web (game community)": "ウェブゲーム",
+    "App stores (game community)": "アプリストア",
+    "Posts grouped by game platform. Follow the ones you publish on.": "ゲームプラットフォーム別の投稿。公開先をフォローしましょう。"
   },
   "ko": {
     "Community (game community)": "커뮤니티",
@@ -123,8 +127,6 @@
     "Read on the original on {date}": "{date}에 원문에서 확인",
     "Show more ({count})": "더 보기 ({count})",
     "Several platforms": "여러 플랫폼",
-    "App stores": "앱 스토어",
-    "Web": "웹",
     "Japan": "일본",
     "South Korea": "한국",
     "Southeast Asia": "동남아시아",
@@ -144,7 +146,6 @@
     "Following (game community)": "팔로잉",
     "Follow (game community)": "팔로우",
     "Hot topics": "인기 토픽",
-    "Follow the platforms you publish on": "출시할 플랫폼을 팔로우하세요",
     "Follow a community to build your own feed.": "커뮤니티를 팔로우하면 나만의 피드가 만들어집니다.",
     "See all posts": "모든 게시물 보기",
     "Open the original post": "원문 열기",
@@ -156,7 +157,12 @@
     "Last 7 days (game community)": "최근 7일",
     "Last 30 days (game community)": "최근 30일",
     "Nothing on this board yet.": "이 기간에는 아직 순위가 없습니다.",
-    "Ranked by engagement on the original posts.": "원문 반응 수 기준(댓글에 더 큰 가중치)."
+    "Ranked by engagement on the original posts.": "원문 반응 수 기준(댓글에 더 큰 가중치).",
+    "WeChat Mini Games": "위챗 미니게임",
+    "Douyin Mini Games": "더우인 미니게임",
+    "Web (game community)": "웹 게임",
+    "App stores (game community)": "앱 스토어",
+    "Posts grouped by game platform. Follow the ones you publish on.": "게임 플랫폼별 게시물입니다. 출시할 플랫폼을 팔로우하세요."
   },
   "de": {
     "Community (game community)": "Community",
@@ -176,8 +182,6 @@
     "Read on the original on {date}": "Am {date} im Original abgelesen",
     "Show more ({count})": "Mehr anzeigen ({count})",
     "Several platforms": "Mehrere Plattformen",
-    "App stores": "App-Stores",
-    "Web": "Web",
     "Japan": "Japan",
     "South Korea": "Südkorea",
     "Southeast Asia": "Südostasien",
@@ -197,7 +201,6 @@
     "Following (game community)": "Gefolgt",
     "Follow (game community)": "Folgen",
     "Hot topics": "Heiße Themen",
-    "Follow the platforms you publish on": "Folge den Plattformen, auf denen du veröffentlichst",
     "Follow a community to build your own feed.": "Folge einer Community, um deinen eigenen Feed aufzubauen.",
     "See all posts": "Alle Beiträge ansehen",
     "Open the original post": "Originalbeitrag öffnen",
@@ -209,7 +212,12 @@
     "Last 7 days (game community)": "Letzte 7 Tage",
     "Last 30 days (game community)": "Letzte 30 Tage",
     "Nothing on this board yet.": "Für diesen Zeitraum gibt es noch keine Einträge.",
-    "Ranked by engagement on the original posts.": "Nach Interaktionen der Originalbeiträge (Kommentare zählen stärker)."
+    "Ranked by engagement on the original posts.": "Nach Interaktionen der Originalbeiträge (Kommentare zählen stärker).",
+    "WeChat Mini Games": "WeChat Mini Games",
+    "Douyin Mini Games": "Douyin Mini Games",
+    "Web (game community)": "Browserspiele",
+    "App stores (game community)": "App-Stores",
+    "Posts grouped by game platform. Follow the ones you publish on.": "Beiträge nach Spieleplattform. Folge denen, auf denen du veröffentlichst."
   },
   "fr": {
     "Community (game community)": "Communauté",
@@ -229,8 +237,6 @@
     "Read on the original on {date}": "Relevé sur l’original le {date}",
     "Show more ({count})": "Afficher plus ({count})",
     "Several platforms": "Plusieurs plateformes",
-    "App stores": "Boutiques d’applications",
-    "Web": "Web",
     "Japan": "Japon",
     "South Korea": "Corée du Sud",
     "Southeast Asia": "Asie du Sud-Est",
@@ -250,7 +256,6 @@
     "Following (game community)": "Abonné",
     "Follow (game community)": "Suivre",
     "Hot topics": "Sujets du moment",
-    "Follow the platforms you publish on": "Suivez les plateformes où vous publiez",
     "Follow a community to build your own feed.": "Suivez une communauté pour créer votre propre fil.",
     "See all posts": "Voir toutes les publications",
     "Open the original post": "Ouvrir la publication d’origine",
@@ -262,7 +267,12 @@
     "Last 7 days (game community)": "7 derniers jours",
     "Last 30 days (game community)": "30 derniers jours",
     "Nothing on this board yet.": "Rien dans ce classement pour cette période.",
-    "Ranked by engagement on the original posts.": "Classé selon l’engagement des publications d’origine (les commentaires comptent davantage)."
+    "Ranked by engagement on the original posts.": "Classé selon l’engagement des publications d’origine (les commentaires comptent davantage).",
+    "WeChat Mini Games": "WeChat Mini Games",
+    "Douyin Mini Games": "Douyin Mini Games",
+    "Web (game community)": "Jeux web",
+    "App stores (game community)": "Boutiques d’applications",
+    "Posts grouped by game platform. Follow the ones you publish on.": "Publications classées par plateforme de jeu. Suivez celles où vous publiez."
   },
   "ru": {
     "Community (game community)": "Сообщество",
@@ -282,8 +292,6 @@
     "Read on the original on {date}": "По данным оригинала на {date}",
     "Show more ({count})": "Показать ещё ({count})",
     "Several platforms": "Несколько платформ",
-    "App stores": "Магазины приложений",
-    "Web": "Веб",
     "Japan": "Япония",
     "South Korea": "Южная Корея",
     "Southeast Asia": "Юго-Восточная Азия",
@@ -303,7 +311,6 @@
     "Following (game community)": "Вы подписаны",
     "Follow (game community)": "Подписаться",
     "Hot topics": "Горячие темы",
-    "Follow the platforms you publish on": "Подпишитесь на платформы, где публикуетесь",
     "Follow a community to build your own feed.": "Подпишитесь на сообщество, чтобы собрать свою ленту.",
     "See all posts": "Показать все посты",
     "Open the original post": "Открыть оригинальный пост",
@@ -315,7 +322,12 @@
     "Last 7 days (game community)": "За 7 дней",
     "Last 30 days (game community)": "За 30 дней",
     "Nothing on this board yet.": "За этот период в рейтинге пока пусто.",
-    "Ranked by engagement on the original posts.": "По активности в оригинальных постах (комментарии весят больше)."
+    "Ranked by engagement on the original posts.": "По активности в оригинальных постах (комментарии весят больше).",
+    "WeChat Mini Games": "Мини-игры WeChat",
+    "Douyin Mini Games": "Мини-игры Douyin",
+    "Web (game community)": "Веб-игры",
+    "App stores (game community)": "Магазины приложений",
+    "Posts grouped by game platform. Follow the ones you publish on.": "Посты по игровым платформам. Подпишитесь на те, где публикуетесь."
   },
   "es": {
     "Community (game community)": "Comunidad",
@@ -335,8 +347,6 @@
     "Read on the original on {date}": "Leído en el original el {date}",
     "Show more ({count})": "Mostrar más ({count})",
     "Several platforms": "Varias plataformas",
-    "App stores": "Tiendas de aplicaciones",
-    "Web": "Web",
     "Japan": "Japón",
     "South Korea": "Corea del Sur",
     "Southeast Asia": "Sudeste Asiático",
@@ -356,7 +366,6 @@
     "Following (game community)": "Siguiendo",
     "Follow (game community)": "Seguir",
     "Hot topics": "Temas del momento",
-    "Follow the platforms you publish on": "Sigue las plataformas donde publicas",
     "Follow a community to build your own feed.": "Sigue una comunidad para crear tu propio feed.",
     "See all posts": "Ver todas las publicaciones",
     "Open the original post": "Abrir la publicación original",
@@ -368,7 +377,12 @@
     "Last 7 days (game community)": "Últimos 7 días",
     "Last 30 days (game community)": "Últimos 30 días",
     "Nothing on this board yet.": "Aún no hay nada en esta clasificación.",
-    "Ranked by engagement on the original posts.": "Ordenado por la interacción de las publicaciones originales (los comentarios pesan más)."
+    "Ranked by engagement on the original posts.": "Ordenado por la interacción de las publicaciones originales (los comentarios pesan más).",
+    "WeChat Mini Games": "WeChat Mini Games",
+    "Douyin Mini Games": "Douyin Mini Games",
+    "Web (game community)": "Juegos web",
+    "App stores (game community)": "Tiendas de aplicaciones",
+    "Posts grouped by game platform. Follow the ones you publish on.": "Publicaciones agrupadas por plataforma de juegos. Sigue aquellas donde publicas."
   },
   "pt-BR": {
     "Community (game community)": "Comunidade",
@@ -388,8 +402,6 @@
     "Read on the original on {date}": "Lido no original em {date}",
     "Show more ({count})": "Mostrar mais ({count})",
     "Several platforms": "Várias plataformas",
-    "App stores": "Lojas de aplicativos",
-    "Web": "Web",
     "Japan": "Japão",
     "South Korea": "Coreia do Sul",
     "Southeast Asia": "Sudeste Asiático",
@@ -409,7 +421,6 @@
     "Following (game community)": "Seguindo",
     "Follow (game community)": "Seguir",
     "Hot topics": "Tópicos em alta",
-    "Follow the platforms you publish on": "Siga as plataformas onde você publica",
     "Follow a community to build your own feed.": "Siga uma comunidade para montar seu próprio feed.",
     "See all posts": "Ver todas as publicações",
     "Open the original post": "Abrir a publicação original",
@@ -421,7 +432,12 @@
     "Last 7 days (game community)": "Últimos 7 dias",
     "Last 30 days (game community)": "Últimos 30 dias",
     "Nothing on this board yet.": "Ainda não há nada neste ranking.",
-    "Ranked by engagement on the original posts.": "Ordenado pelo engajamento nas publicações originais (comentários pesam mais)."
+    "Ranked by engagement on the original posts.": "Ordenado pelo engajamento nas publicações originais (comentários pesam mais).",
+    "WeChat Mini Games": "WeChat Mini Games",
+    "Douyin Mini Games": "Douyin Mini Games",
+    "Web (game community)": "Jogos web",
+    "App stores (game community)": "Lojas de aplicativos",
+    "Posts grouped by game platform. Follow the ones you publish on.": "Publicações agrupadas por plataforma de jogos. Siga aquelas onde você publica."
   },
   "it": {
     "Community (game community)": "Community",
@@ -441,8 +457,6 @@
     "Read on the original on {date}": "Letto sull’originale il {date}",
     "Show more ({count})": "Mostra altri ({count})",
     "Several platforms": "Più piattaforme",
-    "App stores": "App store",
-    "Web": "Web",
     "Japan": "Giappone",
     "South Korea": "Corea del Sud",
     "Southeast Asia": "Sud-est asiatico",
@@ -462,7 +476,6 @@
     "Following (game community)": "Segui già",
     "Follow (game community)": "Segui",
     "Hot topics": "Argomenti caldi",
-    "Follow the platforms you publish on": "Segui le piattaforme su cui pubblichi",
     "Follow a community to build your own feed.": "Segui una community per creare il tuo feed.",
     "See all posts": "Vedi tutti i post",
     "Open the original post": "Apri il post originale",
@@ -474,7 +487,12 @@
     "Last 7 days (game community)": "Ultimi 7 giorni",
     "Last 30 days (game community)": "Ultimi 30 giorni",
     "Nothing on this board yet.": "Ancora niente in questa classifica.",
-    "Ranked by engagement on the original posts.": "Ordinato per interazioni dei post originali (i commenti pesano di più)."
+    "Ranked by engagement on the original posts.": "Ordinato per interazioni dei post originali (i commenti pesano di più).",
+    "WeChat Mini Games": "WeChat Mini Games",
+    "Douyin Mini Games": "Douyin Mini Games",
+    "Web (game community)": "Giochi web",
+    "App stores (game community)": "App store",
+    "Posts grouped by game platform. Follow the ones you publish on.": "Post raggruppati per piattaforma di gioco. Segui quelle su cui pubblichi."
   },
   "tr": {
     "Community (game community)": "Topluluk",
@@ -494,8 +512,6 @@
     "Read on the original on {date}": "{date} tarihinde özgün gönderiden okundu",
     "Show more ({count})": "Daha fazla göster ({count})",
     "Several platforms": "Birden çok platform",
-    "App stores": "Uygulama mağazaları",
-    "Web": "Web",
     "Japan": "Japonya",
     "South Korea": "Güney Kore",
     "Southeast Asia": "Güneydoğu Asya",
@@ -515,7 +531,6 @@
     "Following (game community)": "Takip ediliyor",
     "Follow (game community)": "Takip et",
     "Hot topics": "Popüler konular",
-    "Follow the platforms you publish on": "Yayın yaptığın platformları takip et",
     "Follow a community to build your own feed.": "Kendi akışını oluşturmak için bir topluluğu takip et.",
     "See all posts": "Tüm gönderileri gör",
     "Open the original post": "Özgün gönderiyi aç",
@@ -527,6 +542,11 @@
     "Last 7 days (game community)": "Son 7 gün",
     "Last 30 days (game community)": "Son 30 gün",
     "Nothing on this board yet.": "Bu dönem için henüz sıralama yok.",
-    "Ranked by engagement on the original posts.": "Özgün gönderilerdeki etkileşime göre sıralanır (yorumlar daha ağırlıklıdır)."
+    "Ranked by engagement on the original posts.": "Özgün gönderilerdeki etkileşime göre sıralanır (yorumlar daha ağırlıklıdır).",
+    "WeChat Mini Games": "WeChat Mini Oyunlar",
+    "Douyin Mini Games": "Douyin Mini Oyunlar",
+    "Web (game community)": "Web oyunları",
+    "App stores (game community)": "Uygulama mağazaları",
+    "Posts grouped by game platform. Follow the ones you publish on.": "Oyun platformuna göre gruplanan gönderiler. Yayın yaptıklarını takip et."
   }
 }

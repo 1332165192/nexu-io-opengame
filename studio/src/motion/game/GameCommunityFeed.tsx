@@ -164,26 +164,6 @@ export function GameCommunityFeed({ onCreate, items: source }: {
 
   return (
     <section className="om-game-community" aria-label={t('Community')} data-game-community>
-      <div className="om-game-community-strip" role="group" aria-label={t('Communities')}>
-        <Button variant="plain" type="button" className="om-game-community-strip-item" aria-pressed={community === 'all'} onClick={() => pickCommunity('all')}>
-          <span className="om-game-community-avatar" data-size="lg" aria-hidden="true"><RemixIcon name="group-line" size={20} /></span>
-          <span className="om-game-community-strip-name">{t('All')}</span>
-        </Button>
-        {communities.map(entry => (
-          <Button
-            key={entry.id}
-            variant="plain"
-            type="button"
-            className="om-game-community-strip-item"
-            aria-pressed={community === entry.id}
-            onClick={() => pickCommunity(entry.id)}
-          >
-            <CommunityAvatar platform={entry.id} label={platformName(entry.id, t)} size="lg" />
-            <span className="om-game-community-strip-name">{platformName(entry.id, t)}</span>
-          </Button>
-        ))}
-      </div>
-
       <div className="om-game-community-layout">
         <div className="om-game-community-main">
           <div className="om-game-community-toolbar">
@@ -212,11 +192,17 @@ export function GameCommunityFeed({ onCreate, items: source }: {
             />
           </div>
 
-          {(topicId !== 'all' || newIds.size > 0 || newestAddedAt) && (
+          {(topicId !== 'all' || community !== 'all' || newIds.size > 0 || newestAddedAt) && (
             <p className="om-game-community-fresh">
               {topicId !== 'all' && communityTopics[topicId] && (
                 <Button variant="plain" type="button" className="om-game-community-topic-chip" onClick={() => { setTopicId('all'); resetPage(); reportCommunityFilter('topic', 'all'); }}>
                   <span># {communityTopics[topicId][lang]}</span>
+                  <RemixIcon name="close-line" size={12} />
+                </Button>
+              )}
+              {community !== 'all' && (
+                <Button variant="plain" type="button" className="om-game-community-topic-chip" data-community-chip onClick={() => pickCommunity('all')}>
+                  <span>{platformName(community as CommunityFeedGamePlatform, t)}</span>
                   <RemixIcon name="close-line" size={12} />
                 </Button>
               )}
@@ -421,14 +407,15 @@ export function GameCommunityFeed({ onCreate, items: source }: {
           <section className="om-game-community-panel" aria-label={t('Communities')}>
             <header className="om-game-community-panel-head">
               <h3>{t('Communities')}</h3>
-              <span>{t('Follow the platforms you publish on')}</span>
+              <span>{t('Posts grouped by game platform. Follow the ones you publish on.')}</span>
             </header>
             <ul className="om-game-community-follow-list">
               {communities.map(entry => {
                 const followed = following.has(entry.id);
                 return (
                   <li key={entry.id} className="om-game-community-follow-row">
-                    <Button variant="plain" type="button" className="om-game-community-follow-main" onClick={() => pickCommunity(entry.id)}>
+                    <Button variant="plain" type="button" className="om-game-community-follow-main" aria-pressed={community === entry.id}
+                      onClick={() => pickCommunity(community === entry.id ? 'all' : entry.id)}>
                       <CommunityAvatar platform={entry.id} label={platformName(entry.id, t)} />
                       <span className="om-game-community-follow-name">
                         <strong>{platformName(entry.id, t)}</strong>
@@ -458,7 +445,7 @@ function CommunityAvatar({ platform, label, size }: { platform: CommunityFeedGam
 function platformName(platform: CommunityFeedGamePlatform, t: Translate): string {
   const label = communityGamePlatformLabels[platform];
   if (!label) return platform;
-  return platform === 'multi' || platform === 'mobile' || platform === 'web' ? t(label) : label;
+  return t(label);
 }
 
 function regionLabel(region: string, t: Translate): string {

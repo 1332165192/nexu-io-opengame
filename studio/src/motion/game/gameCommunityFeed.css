@@ -1,16 +1,7 @@
-/* Community tab: a strip of communities, then a single-column feed of posts with their pictures beside a rail that
-   holds the hot topics and the communities a reader can follow. Surfaces are borderless tonal fills; each control
+/* Community tab: a single-column feed of posts with their pictures beside a rail that holds the boards and the
+   communities (game platforms) a reader can open and follow. Surfaces are borderless tonal fills; each control
    owns its own hover. Below 960px of pane width the rail moves above the feed. */
 .om-game-community { display: grid; gap: var(--motion-space-14); min-width: 0; margin-block-start: var(--motion-space-4); container-type: inline-size; }
-
-.om-game-community-strip { display: flex; gap: var(--motion-space-4); min-width: 0; overflow-x: auto; scrollbar-width: none; padding: var(--motion-space-12); border-radius: var(--motion-radius-xl); background: var(--motion-panel); }
-.om-game-community-strip-item { display: grid; justify-items: center; gap: var(--motion-space-6); flex: 0 0 auto; width: 84px; padding: var(--motion-space-6) var(--motion-space-4);
-  border: 0; border-radius: var(--motion-radius-lg); background: transparent; color: var(--motion-muted); font: inherit; cursor: pointer;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out); }
-.om-game-community-strip-item:hover { background: var(--motion-hover); }
-.om-game-community-strip-item[aria-pressed="true"] { background: var(--motion-inset); color: var(--motion-text); }
-.om-game-community-strip-item:focus-visible { outline: 1px solid var(--motion-accent); outline-offset: 2px; }
-.om-game-community-strip-name { max-width: 100%; overflow: hidden; font-size: var(--motion-text-xs); font-weight: var(--motion-weight-medium); white-space: nowrap; text-overflow: ellipsis; }
 
 .om-game-community-avatar { display: inline-grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; overflow: hidden; border-radius: var(--motion-radius-md);
   background: var(--motion-inset); color: var(--motion-muted); font-size: var(--motion-text-sm); font-weight: var(--motion-weight-bold); line-height: 1; }
@@ -158,6 +149,7 @@ a.om-game-community-topic strong { display: -webkit-box; overflow: hidden; -webk
 .om-game-community-follow-main { display: flex; align-items: center; gap: var(--motion-space-8); flex: 1; min-width: 0; padding: var(--motion-space-4); border: 0; border-radius: var(--motion-radius-md);
   background: transparent; color: var(--motion-text); font: inherit; text-align: start; cursor: pointer; }
 .om-game-community-follow-main:hover, .om-game-community-follow-main:active { background: transparent; }
+.om-game-community-follow-main[aria-pressed="true"] strong { color: var(--motion-accent); }
 .om-game-community-follow-main:focus-visible { outline: 1px solid var(--motion-accent); outline-offset: 2px; }
 .om-game-community-follow-name { display: grid; gap: 2px; min-width: 0; }
 .om-game-community-follow-name strong { overflow: hidden; font-size: var(--motion-text-sm); font-weight: var(--motion-weight-semibold); white-space: nowrap; text-overflow: ellipsis; }
@@ -171,5 +163,5 @@ a.om-game-community-topic strong { display: -webkit-box; overflow: hidden; -webk
 .om-game-community-follow:focus-visible { outline: 1px solid var(--motion-accent); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .om-game-community-chip, .om-game-community-action, .om-game-community-strip-item, .om-game-community-topic, .om-game-community-follow, .om-game-community-follow-row { transition: none; }
+  .om-game-community-chip, .om-game-community-action, .om-game-community-topic, .om-game-community-follow, .om-game-community-follow-row { transition: none; }
 }
