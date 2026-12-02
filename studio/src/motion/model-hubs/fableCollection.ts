@@ -43,7 +43,6 @@ export const FABLE_5_2_GAME_IDS = [
   'community-code-planet',
   'community-sky-islands',
   'community-tachyon-sprint',
-  'community-lumina-zombies',
   'community-firefly-jar',
   'community-feed-the-backrooms',
   'community-xiyou-x',
