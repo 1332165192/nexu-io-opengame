@@ -66,6 +66,7 @@ import {
   templateLibraryPreview,
 } from '../../shared/workspace-url.ts';
 import { CLOUD_P1_FEATURES } from '../../shared/cloud-features.ts';
+import { runtimeEnv } from '../../shared/runtime-env.ts';
 import {
   AmrIdentityClient,
   InMemoryAuthCache,
@@ -101,6 +102,18 @@ import {
   signPreviewToken,
   verifyPreviewToken,
 } from '../auth/preview-token.ts';
+import { extractGamePreviewToken } from '../auth/game-preview-token.ts';
+import { createGamesRouter } from '../routes/games/index.ts';
+import {
+  BuiltinTemplateGameSource,
+  createGameTemplateRootResolver,
+  GamePlayService,
+} from '../services/game-play-service.ts';
+import type {
+  GamePlayContentSource,
+  GameProjectReadPort,
+  GameShareSnapshotPort,
+} from '../services/game-ports.ts';
 import { PREVIEW_BRIDGE_ASSET_RE, PREVIEW_BRIDGE_PATH } from '../studio/engine/preview-bridge.ts';
 import { BROWSER_EXPORT_VENDOR_PATH } from '../studio/routes/preview.ts';
 import { isAssetLease, renewAssetLease, resolveAssetWorkspace } from '../auth/preview-asset-lease.ts';
@@ -174,6 +187,7 @@ const DEFAULT_RUNTIME_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const MAX_ACTIVE_MEDIA_GENERATIONS = 20;
 const WELCOME_CACHE_LIMIT = 10_000;
 const PREVIEW_PROJECT_PATH_RE = /^\/api\/projects\/([^/]+)\/preview(?:\/.*)?$/;
+const PREVIEW_GAME_PLAY_PATH_RE = /^\/(?:motion-api|cloud-api)\/games\/([^/]+)\/play(?:\/.*)?$/;
 const PREVIEW_FONT_VIEWER_ID = '00000000-0000-4000-8000-000000000000';
 
 export function resolveApiCorsAllowedOrigins(
@@ -281,7 +295,17 @@ function applyIsolatedPreviewHeaders(
   requestOrigin: string | null,
 ): Response {
   const apply = (headers: Headers): void => {
-    headers.set('Content-Security-Policy', `frame-ancestors 'self' ${appOrigin};`);
+    const existingCsp = headers.get('Content-Security-Policy');
+    if (existingCsp && existingCsp.trim()) {
+      if (!/\bframe-ancestors\b/i.test(existingCsp)) {
+        headers.set(
+          'Content-Security-Policy',
+          `${existingCsp.replace(/;\s*$/, '')}; frame-ancestors 'self' ${appOrigin}`,
+        );
+      }
+    } else {
+      headers.set('Content-Security-Policy', `frame-ancestors 'self' ${appOrigin};`);
+    }
     headers.set('Referrer-Policy', 'no-referrer');
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Origin-Agent-Cluster', '?1');
@@ -370,6 +394,8 @@ const CLOUD_BRIDGE_ROUTES = [
   '/cloud-api/agent-runtimes/*',
   '/cloud-api/settings/agents',
   '/cloud-api/settings/agents/*',
+  '/cloud-api/games',
+  '/cloud-api/games/*',
   '/motion-api/super-agent',
   '/motion-api/super-agent/*',
   '/motion-api/games',
@@ -430,6 +456,9 @@ export interface CreateApiAppDeps {
   readonly checkDbHealth?: () => Promise<boolean>;
   readonly checkRedisHealth?: () => Promise<boolean>;
   readonly checkStorageHealth?: () => Promise<boolean>;
+  readonly gameContentSources?: readonly GamePlayContentSource[];
+  readonly gameProjectReadPort?: GameProjectReadPort;
+  readonly gameShareSnapshotPort?: GameShareSnapshotPort;
 }
 
 export interface ApiAppServices {
@@ -448,6 +477,7 @@ export interface ApiAppServices {
   readonly importAssets: CloudImportAssetsService;
   readonly mediaJobs: MediaJobPort;
   readonly mcpDispatcher: McpToolDispatcher;
+  readonly gamePlay: GamePlayService;
 }
 
 export interface ApiServerHandle {
@@ -2295,6 +2325,34 @@ export function createApiApp(deps: CreateApiAppDeps): {
     { cloudTracking },
   );
 
+  const previewTokenSecret = resolvePreviewTokenSecret(config);
+  const defaultGameTemplatesRoot = path.join(runtimeRoot, 'templates', 'games');
+  const prismTemplateDirOverride = runtimeEnv.get('prismTemplateDir')?.trim() || '';
+  const effectiveGameTemplatesRoot = prismTemplateDirOverride || defaultGameTemplatesRoot;
+  const prismEnvActive = Boolean(
+    !prismTemplateDirOverride && runtimeEnv.raw('prismEnv')?.trim(),
+  );
+  const resolveGameTemplateRoot = createGameTemplateRootResolver({
+    fallbackRoot: defaultGameTemplatesRoot,
+  });
+  const gameContentSources: readonly GamePlayContentSource[] = deps.gameContentSources ?? [
+    new BuiltinTemplateGameSource({
+      templatesRoot: effectiveGameTemplatesRoot,
+      resolveTemplatesRoot: resolveGameTemplateRoot,
+      usePrismBundleIndex: !prismEnvActive,
+    }),
+  ];
+  const hasProjectGameSource = gameContentSources.some((source) => source.kind === 'project');
+  const gamePlay = new GamePlayService({
+    sources: gameContentSources,
+    tokenSecret: previewTokenSecret,
+    tokenTtlSec: config.PREVIEW_TOKEN_TTL_SEC,
+    appOrigin: config.APP_PUBLIC_ORIGIN,
+    previewOrigin: config.PREVIEW_PUBLIC_ORIGIN,
+    projects: deps.gameProjectReadPort,
+    shares: deps.gameShareSnapshotPort,
+  });
+
   const services: ApiAppServices = {
     authStore,
     gateway,
@@ -2311,6 +2369,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     importAssets,
     mediaJobs,
     mcpDispatcher,
+    gamePlay,
   };
 
   const amrIdentity =
@@ -2366,7 +2425,6 @@ export function createApiApp(deps: CreateApiAppDeps): {
   );
   const corsAllowedOrigins = resolveApiCorsAllowedOrigins(config);
   const corsAllowedOriginSet = new Set(corsAllowedOrigins);
-  const previewTokenSecret = resolvePreviewTokenSecret(config);
   const previewHostRequests = new WeakSet<Request>();
 
   const authWithWelcome = async (c: Context<AuthEnv>, next: () => Promise<void>) => {
@@ -2488,8 +2546,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
       pathname.startsWith('/api/vendor/gsap/');
     const isReadOnlyFontAsset = pathname === '/api/fonts' || pathname.startsWith('/api/fonts/');
     const projectPreviewMatch = PREVIEW_PROJECT_PATH_RE.exec(pathname);
+    const gamePlayPreviewMatch = PREVIEW_GAME_PLAY_PATH_RE.exec(pathname);
 
-    if (!isPublicPreviewAsset && !isReadOnlyFontAsset && !projectPreviewMatch) {
+    if (!isPublicPreviewAsset && !isReadOnlyFontAsset && !projectPreviewMatch && !gamePlayPreviewMatch) {
       return rejectIsolated(`Route ${pathname} is blocked on the isolated preview origin.`);
     }
 
@@ -2499,7 +2558,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
           status: 204,
           headers: {
             'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-            'Access-Control-Allow-Headers': 'X-OpenMotion-Preview-Token, Range, If-None-Match',
+            'Access-Control-Allow-Headers': 'X-OpenMotion-Preview-Token, X-OpenGame-Preview-Token, Range, If-None-Match',
             'Access-Control-Max-Age': '600',
           },
         }),
@@ -2509,7 +2568,37 @@ export function createApiApp(deps: CreateApiAppDeps): {
       );
     }
 
-    if (projectPreviewMatch) {
+    if (gamePlayPreviewMatch) {
+      let gameId: string;
+      try {
+        gameId = decodeURIComponent(gamePlayPreviewMatch[1]);
+      } catch {
+        return applyIsolatedPreviewHeaders(
+          c.json({ code: 'INVALID_PATH', error: 'Malformed gameId in preview path.', applied: false }, 400),
+          appOriginUrl.origin,
+          corsAllowedOriginSet,
+          requestOrigin,
+        );
+      }
+      const gameToken = extractGamePreviewToken(c.req.raw);
+      const verifiedGameToken = gamePlay.verifyPreviewToken(gameToken, gameId);
+      if (!verifiedGameToken) {
+        return applyIsolatedPreviewHeaders(
+          c.json(
+            {
+              code: 'UNAUTHORIZED',
+              error: 'Valid game preview token is required on the isolated preview origin.',
+              applied: false,
+            },
+            401,
+          ),
+          appOriginUrl.origin,
+          corsAllowedOriginSet,
+          requestOrigin,
+        );
+      }
+      previewHostRequests.add(c.req.raw);
+    } else if (projectPreviewMatch) {
       let projectId: string;
       try {
         projectId = decodeURIComponent(projectPreviewMatch[1]);
@@ -3111,13 +3200,72 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }),
   );
 
+  const cloudBridgeEnabled = isCloudBridgeEnabled(config);
+
+  const optionalGameAuth = async (c: Context<AuthEnv>, next: () => Promise<void>) => {
+    if (previewHostRequests.has(c.req.raw)) {
+      await next();
+      return;
+    }
+    if (config.AUTH_MODE === 'oidc') {
+      const hasAuthHeader = c.req.header('authorization') !== undefined;
+      const cookieHeader = c.req.header('cookie') ?? '';
+      const hasSessionCookie = /(?:^|;\s*)om_session=/.test(cookieHeader);
+      if (!hasAuthHeader && !hasSessionCookie) {
+        await next();
+        return;
+      }
+      // Degrade expired/revoked session cookies gracefully to guest on read-only public game play routes
+      // (built-in/Prism templates, covers), while preserving 400/403/503 responses and CSRF rejections.
+      const isReadOnlyMethod =
+        c.req.method === 'GET' || c.req.method === 'HEAD' || c.req.method === 'OPTIONS';
+      let authPassed = false;
+      try {
+        const authRes = await authWithWelcome(c, async () => {
+          authPassed = true;
+        });
+        if (!authPassed) {
+          if (authRes && (!isReadOnlyMethod || authRes.status !== 401)) {
+            return authRes;
+          }
+          await next();
+          return;
+        }
+      } catch (err) {
+        if (!isReadOnlyMethod || !isCloudError(err) || err.status !== 401) {
+          throw err;
+        }
+        await next();
+        return;
+      }
+      await next();
+      return;
+    }
+    return authWithWelcome(c, next);
+  };
+
+  const gamesRouter = createGamesRouter({
+    play: gamePlay,
+    requireAuth: authWithWelcome,
+    optionalAuth: optionalGameAuth,
+    isIsolatedPreviewRequest: (req) => previewHostRequests.has(req),
+    // While no cloud project content source (e.g. Shelf) is wired, fall through non-isolated
+    // NOT_FOUND requests to Cloud Bridge so workspace/remixed games and trailers keep working.
+    fallbackToNextOnNotFound: cloudBridgeEnabled && !hasProjectGameSource,
+    logger,
+  });
+  // Mount under both `/motion-api/games` (current Studio calls) and `/cloud-api/games`
+  // (platform-neutral prefix, OPEND-5964) before `CLOUD_BRIDGE_ROUTES` so play routes
+  // stay stateless and cookie-isolated while unowned catalog/project routes fall through.
+  app.route('/motion-api/games', gamesRouter);
+  app.route('/cloud-api/games', gamesRouter);
+
   // -------------------------------------------------------------------------
   // 7b. Conversations, games and Agent runtime directories (OPEND-5989)
   //     Authenticated requests go to `server.ts` through `gateway/cloud-bridge.ts`,
   //     with one data directory per workspace. Without a data disk they return 503.
   // -------------------------------------------------------------------------
 
-  const cloudBridgeEnabled = isCloudBridgeEnabled(config);
   const toCloudBridge = async (c: Context<AuthEnv>) => {
     const bindings = c.env as Partial<HttpBindings> | undefined;
     if (!cloudBridgeEnabled || !bindings?.incoming || !bindings.outgoing) {

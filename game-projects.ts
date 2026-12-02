@@ -25,6 +25,8 @@ import { ensureRuntime, execute, pluginRoot, HYPERFRAMES_VERSION } from './hyper
 import { verificationBinaries } from './scripts/verify-export.ts';
 import type { Duplex } from 'node:stream';
 import { injectAudioGuardHtml, injectGameAudioBridgeHtml, injectPreviewBridgeHtml, injectViewportGuardHtml, isValidPreviewBridgeToken } from './shared/preview-bridge.ts';
+import { injectCocosChunkGuardHtml, injectCocosStartupHtml } from './shared/cocos-preview.ts';
+import { GAME_CDN_HOSTS, GAME_CDN_ORIGINS } from './shared/game-preview-policy.ts';
 import { attachmentDisposition } from './shared/http-header.ts';
 import { HostedGameTemplates, type HostedTemplateLoadStatus } from './shared/hosted-game-templates.ts';
 import { lfsPointer } from './shared/repository-template-catalog.ts';
@@ -33,11 +35,12 @@ import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameHandoff, type GameRemixOptions, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { runtimeEnv } from './shared/runtime-env.ts';
 
+// Re-export the shared Cocos SystemJS wait-guard so existing callers and tests keep their import.
+export { injectCocosChunkGuardHtml };
+
 const templatesRoot = fileURLToPath(new URL('./templates/games/', import.meta.url));
 const kitsRoot = fileURLToPath(new URL('./templates/game-kits/', import.meta.url));
 const LIMIT = 8 * 1024 * 1024;
-const gameCdnHosts = ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com'];
-const gameCdnOrigins = gameCdnHosts.map(host => `https://${host}`).join(' ');
 const adStoreHosts = ['apps.apple.com', 'itunes.apple.com', 'play.google.com'];
 const xmlNamespaces = new Set(['http://www.w3.org/1999/xhtml','http://www.w3.org/2000/svg','http://www.w3.org/1999/xlink','http://www.w3.org/1998/Math/MathML','http://www.w3.org/XML/1998/namespace','http://www.w3.org/2000/xmlns/']);
 const textExtensions = /\.(html|htm|css|js|mjs|cjs|json|map|txt|md|svg|csv|yaml|yml|glsl|vert|frag)$/i;
@@ -113,7 +116,7 @@ async function gameEntryDependencies(html: string, dir: string, game: GameCard, 
       continue;
     }
     if (url.origin !== entry.origin) {
-      if (game.playableAd || !script || url.protocol !== 'https:' || !gameCdnHosts.includes(url.hostname)) {
+      if (game.playableAd || !script || url.protocol !== 'https:' || !GAME_CDN_HOSTS.includes(url.hostname)) {
         errors.add(`External ${kind} is not allowed in ${game.playableAd ? 'a playable ad' : 'the game preview'}: ${reference}`);
       }
       continue;
@@ -170,7 +173,7 @@ function extractStaticModuleSpecifiers(source: string): { specifiers: string[]; 
   return { specifiers };
 }
 
-function findDisallowedHostDiagnostics(relative: string, source: string, allowedHosts: string[]): { path: string; message: string }[] {
+function findDisallowedHostDiagnostics(relative: string, source: string, allowedHosts: readonly string[]): { path: string; message: string }[] {
   const diagnostics: { path: string; message: string }[] = [];
   for (const match of source.matchAll(/(?:[a-z][a-z0-9+.-]*:\/\/|(?<=["'`(=])\/\/)[^\s"'<>`\\)]+/gi)) {
     // XML namespace URIs are identifiers, never requested: allow them only where markup declares one or code passes one
@@ -187,7 +190,7 @@ async function inspectLocalModuleGraph(
   dir: string,
   entryScripts: string[],
   inlineScripts: string[],
-  allowedHosts: string[],
+  allowedHosts: readonly string[],
 ): Promise<{ diagnostics: { path: string; message: string }[]; importsLogic: boolean; visitedModules: string[]; moduleSources: Map<string, string>; importsThree: boolean }> {
   const diagnostics: { path: string; message: string }[] = [];
   const visited = new Set<string>();
@@ -913,68 +916,6 @@ async function setGameDocumentTitle(html: string, title: string, runtimeRoot: st
   return html.slice(0, offset) + `<title>${escaped}</title>` + restoreGameTitleOnLoad + html.slice(offset);
 }
 
-const cocosChunkGuardScript = `<script data-om-cocos-chunk-guard="1">(() => {
-  const sys = typeof System !== 'undefined' ? System : null;
-  if (!sys || sys.__omChunkGuard) return;
-  sys.__omChunkGuard = true;
-  const proto = Object.getPrototypeOf(sys);
-  if (!proto || typeof proto.register !== 'function' || typeof proto.instantiate !== 'function') return;
-  const origRegister = proto.register;
-  const origInstantiate = proto.instantiate;
-  const waiters = new Map();
-  proto.register = function (name) {
-    const res = origRegister.apply(this, arguments);
-    if (typeof name === 'string' && name.indexOf('chunks://') === 0) {
-      const pending = waiters.get(name);
-      if (pending && pending.length) {
-        waiters.delete(name);
-        const reg = this.registerRegistry && this.registerRegistry[name];
-        if (this.registerRegistry && reg) this.registerRegistry[name] = null;
-        for (let i = 0; i < pending.length; i++) pending[i](reg);
-      }
-    }
-    return res;
-  };
-  proto.instantiate = function (url, parent) {
-    if (typeof url === 'string' && url.indexOf('chunks://') === 0 && (!this.registerRegistry || !this.registerRegistry[url])) {
-      const self = this;
-      return new Promise((resolve, reject) => {
-        let settled = false;
-        const done = reg => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          if (reg) resolve(reg);
-          else Promise.resolve().then(() => origInstantiate.call(self, url, parent)).then(resolve, reject);
-        };
-        const timer = setTimeout(() => {
-          const list = waiters.get(url);
-          if (list) {
-            const idx = list.indexOf(done);
-            if (idx >= 0) list.splice(idx, 1);
-            if (!list.length) waiters.delete(url);
-          }
-          done(null);
-        }, 8000);
-        const list = waiters.get(url) || [];
-        list.push(done);
-        waiters.set(url, list);
-      });
-    }
-    return origInstantiate.call(this, url, parent);
-  };
-})();</script>`;
-
-/** Inject a lightweight SystemJS wait-guard so cross-bundle Cocos chunks:/// modules resolve reliably out of order. */
-export function injectCocosChunkGuardHtml(payload: Buffer): Buffer {
-  const html = payload.toString('utf8');
-  if (html.includes('data-om-cocos-chunk-guard')) return payload;
-  const match = /<script\b[^>]*\bsrc=["'][^"']*system\.bundle\.js["'][^>]*>\s*<\/script>/i.exec(html);
-  if (!match) return payload;
-  const insertAt = match.index + match[0].length;
-  return Buffer.from(html.slice(0, insertAt) + cocosChunkGuardScript + html.slice(insertAt), 'utf8');
-}
-
 const gzipBody = promisify(gzip);
 const publishedGameIndexes = new WeakMap<PrismGameRelease, Promise<GameCard[]>>();
 
@@ -1555,7 +1496,7 @@ server.listen(port, '127.0.0.1', () => {
     const game = await this.get(id), diagnostics: { path: string; message: string }[] = [], warnings: string[] = [];
     const { dir } = await this.locate(id);
     // Playable ads may name app-store destinations for a user-initiated CTA.
-    const allowedHosts = game.playableAd ? adStoreHosts : gameCdnHosts;
+    const allowedHosts = game.playableAd ? adStoreHosts : GAME_CDN_HOSTS;
     for(const file of ['design/plan.md','design/assets.csv','design/verification.md'])try{await this.read(id,file);}catch(error){warnings.push(`Missing or unreadable ${file}: ${(error as Error).message}`);}
     if(!game.cover) warnings.push('No cover image is set; use openmotion_game_capture_cover.');
     let entryScripts: string[] = [];
@@ -2214,7 +2155,7 @@ function canUseIsolatedPreview(game: GameCard) {
 }
 
 export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: URL, workspace: string, input: (req: IncomingMessage, maxBytes?: number) => Promise<any>, runtimeRoot?: string, options: GameHttpOptions = {}) {
-  const prefix = /^\/(?:api|motion-api)\/games(?=\/|$)/.exec(url.pathname)?.[0];
+  const prefix = /^\/(?:api|motion-api|cloud-api)\/games(?=\/|$)/.exec(url.pathname)?.[0];
   if (!prefix) return false;
   const json = (status: number, data: unknown) => { res.writeHead(status, { 'Content-Type':'application/json', 'Cache-Control':'no-store' }); res.end(JSON.stringify(data)); return true; };
   try {
@@ -2286,36 +2227,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
         return true;
       }
       if (studioEntry && file.data.includes('id="GameCanvas"') && file.data.includes('cocos-js')) {
-        const startup = `<script>(() => {
-          const report = state => parent.postMessage({type:'opengame:startup',state}, '*');
-          let errorTimer = null;
-          const startupError = () => {
-            if (errorTimer !== null) return;
-            errorTimer = setTimeout(() => report('failed'), 1500);
-          };
-          addEventListener('error', startupError);
-          addEventListener('unhandledrejection', startupError);
-          report('loading');
-          const waitForGameScene = setInterval(() => {
-            if (!window.cc?.director?.getScene?.()) return;
-            clearInterval(waitForGameScene);
-            if (errorTimer !== null) {
-              clearTimeout(errorTimer);
-              errorTimer = null;
-            }
-            removeEventListener('error', startupError);
-            removeEventListener('unhandledrejection', startupError);
-            requestAnimationFrame(() => requestAnimationFrame(() => report('ready')));
-          }, 100);
-          addEventListener('pagehide', () => {
-            clearInterval(waitForGameScene);
-            if (errorTimer !== null) {
-              clearTimeout(errorTimer);
-              errorTimer = null;
-            }
-          }, {once:true});
-        })()</script>`;
-        file.data = Buffer.from(file.data.toString('utf8').replace(/<head\b[^>]*>/i, head => head + startup));
+        file.data = injectCocosStartupHtml(file.data);
       }
       const bridgeToken = url.searchParams.get('omBridge');
       const hasBridge = isValidPreviewBridgeToken(bridgeToken);
@@ -2336,12 +2248,12 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
       const origin = new URL(url); if (req.headers?.host) origin.host = req.headers.host;
       const encodedId = encodeURIComponent(id);
       const assetOrigins = options.isolatedPreview ? '' : `${origin.origin}/api/assets/ ${origin.origin}/motion-api/assets/`;
-      const playOrigins = `${origin.origin}/api/games/${encodedId}/play/ ${origin.origin}/motion-api/games/${encodedId}/play/`;
-      const sockets = options.isolatedPreview ? '' : ['/api/games', '/motion-api/games'].map(prefix => `${origin.protocol === 'https:' ? 'wss:' : 'ws:'}//${origin.host}${prefix}/${id}/rooms/`).join(' ');
+      const playOrigins = `${origin.origin}/api/games/${encodedId}/play/ ${origin.origin}/motion-api/games/${encodedId}/play/ ${origin.origin}/cloud-api/games/${encodedId}/play/`;
+      const sockets = options.isolatedPreview ? '' : ['/api/games', '/motion-api/games', '/cloud-api/games'].map(prefix => `${origin.protocol === 'https:' ? 'wss:' : 'ws:'}//${origin.host}${prefix}/${id}/rooms/`).join(' ');
       const executable = /^(?:text\/html|image\/svg\+xml)/.test(file.mime);
       const sandbox = options.isolatedPreview ? ' allow-same-origin' : '';
       const isolation = options.isolatedPreview ? "; object-src 'none'; base-uri 'none'" : '';
-      const csp = `sandbox allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${sandbox}; default-src 'self' data: blob: ${playOrigins} ${assetOrigins}; connect-src 'self' blob: data: ${playOrigins} ${assetOrigins} ${sockets} ${gameCdnOrigins}; script-src 'self' 'unsafe-inline' 'unsafe-eval' ${playOrigins} ${gameCdnOrigins}; style-src 'self' 'unsafe-inline' ${playOrigins}; form-action 'none'; worker-src 'none'${isolation}`;
+      const csp = `sandbox allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${sandbox}; default-src 'self' data: blob: ${playOrigins} ${assetOrigins}; connect-src 'self' blob: data: ${playOrigins} ${assetOrigins} ${sockets} ${GAME_CDN_ORIGINS}; script-src 'self' 'unsafe-inline' 'unsafe-eval' ${playOrigins} ${GAME_CDN_ORIGINS}; style-src 'self' 'unsafe-inline' ${playOrigins}; form-action 'none'; worker-src 'none'${isolation}`;
       const originHeaders = options.isolatedPreview ? { 'Origin-Agent-Cluster': '?1', 'Referrer-Policy': 'no-referrer' } : { 'Access-Control-Allow-Origin': '*' };
       res.writeHead(200, { ...originHeaders, 'Content-Type':file.mime, 'Content-Length':payload.length, 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', ...(executable ? { 'Content-Security-Policy': csp } : {}) }); res.end(payload); return true;
     }

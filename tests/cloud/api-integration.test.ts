@@ -21,6 +21,7 @@ import {
   signPreviewToken,
   verifyPreviewToken,
 } from '../../src/auth/preview-token.ts';
+import { extractGamePreviewToken } from '../../src/auth/game-preview-token.ts';
 import { DEFAULT_PAT_SCOPES, type AuthContext } from '../../src/contracts/auth.ts';
 import { CloudError } from '../../src/contracts/errors.ts';
 import type { RenderWorkerHealth } from '../../src/contracts/events.ts';
@@ -46,6 +47,7 @@ import { InMemoryMcpSessionStore } from '../../src/mcp/index.ts';
 import { MockModelGateway } from '../../src/services/mock-model-adapter.ts';
 import { ProjectArchiveService } from '../../src/services/project-archive-service.ts';
 import type { WelcomeBootstrapService } from '../../src/services/welcome-bootstrap.ts';
+import type { GamePlayContentSource } from '../../src/services/game-ports.ts';
 import { processMediaGenerateJob } from '../../src/workers/media-generate.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -2151,13 +2153,30 @@ describe('Cloud API Entrypoint — Models, Account, Catalog, Integration & P2 Ro
 
     // Conversations, games and Agent runtime directories need a data disk and the
     // native Node request, which app.request() does not provide (OPEND-5989).
+    // `/cloud-api/games` reaches Cloud Bridge exactly like `/motion-api/games` (OPEND-5964).
     const withDataDisk = createApiFixture({ config: { APP_DATA_DIR: '/tmp/workspace-data' } });
     for (const fixtureApp of [app, withDataDisk.app]) {
-      for (const url of ['/motion-api/games', '/motion-api/super-agent/chats', '/motion-api/agent-runtimes']) {
+      for (const url of [
+        '/motion-api/games',
+        '/cloud-api/games',
+        '/motion-api/super-agent/chats',
+        '/motion-api/agent-runtimes',
+      ]) {
         const res = await fixtureApp.request(url);
         assert.equal(res.status, 503, `expected 503 for ${url}`);
         assert.equal(((await res.json()) as { code: string }).code, 'CLOUD_BRIDGE_UNAVAILABLE');
       }
+    }
+
+    // Play routes only fall through to Cloud Bridge when a data disk enables it; both prefixes stay in lockstep.
+    for (const url of [
+      '/motion-api/games/workspace-game-1/play/index.html',
+      '/cloud-api/games/workspace-game-1/play/index.html',
+    ]) {
+      assert.equal((await app.request(url)).status, 404, `expected 404 without a data disk for ${url}`);
+      const bridged = await withDataDisk.app.request(url);
+      assert.equal(bridged.status, 503, `expected 503 with a data disk for ${url}`);
+      assert.equal(((await bridged.json()) as { code: string }).code, 'CLOUD_BRIDGE_UNAVAILABLE');
     }
 
     // Static read-only Brand Kit catalog JSON remains available (200)
@@ -3960,6 +3979,174 @@ describe('Cloud API Entrypoint — Unified Config & Cookie-less Preview Subdomai
     ).projectId;
     const localPreview = await localDev.app.request(`/api/projects/${localProjId}/preview`);
     assert.equal(localPreview.status, 200);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 7b. Cloud game play on the isolated preview origin (SC-2)
+// ---------------------------------------------------------------------------
+
+const CLOUD_PREVIEW_GAME_ID = 'cloud-preview-template';
+
+/** Self-contained template source so the play gate is exercised without touching the repository templates. */
+function cloudPreviewTemplateSource(): GamePlayContentSource {
+  const revision = 'tpl-rev-7';
+  return {
+    kind: 'template',
+    async resolveEntry(gameId) {
+      if (gameId !== CLOUD_PREVIEW_GAME_ID) return null;
+      return { id: gameId, kind: 'template', revision, title: 'Cloud Preview Template' };
+    },
+    async readFile(gameId, relativePath, options) {
+      if (gameId !== CLOUD_PREVIEW_GAME_ID) return null;
+      const resolvedRevision = options?.revision ?? revision;
+      if (relativePath === 'index.html') {
+        return {
+          path: relativePath,
+          data: Buffer.from(
+            '<!doctype html><html><head><title>Cloud Preview Template</title></head><body><canvas id="GameCanvas"></canvas></body></html>',
+          ),
+          mime: 'text/html; charset=utf-8',
+          revision: resolvedRevision,
+        };
+      }
+      if (relativePath === 'game.js') {
+        return {
+          path: relativePath,
+          data: Buffer.from('window.__cloudPreviewTemplate = true;'),
+          mime: 'text/javascript; charset=utf-8',
+          revision: resolvedRevision,
+        };
+      }
+      return null;
+    },
+  };
+}
+
+describe('Cloud API Entrypoint — Cloud game play isolated preview gate', () => {
+  const MAIN_ORIGIN = 'https://motion.example.test';
+  const PREVIEW_ORIGIN = 'https://preview.example.test';
+
+  it('requires a scoped token for play, blocks other game routes, and never sets cookies on the preview origin', async () => {
+    const { app } = createApiFixture({
+      config: {
+        AUTH_MODE: 'dev',
+        APP_PUBLIC_ORIGIN: MAIN_ORIGIN,
+        PREVIEW_PUBLIC_ORIGIN: PREVIEW_ORIGIN,
+      },
+      deps: { gameContentSources: [cloudPreviewTemplateSource()] },
+    });
+
+    // 1. Without a token the isolated preview origin rejects play (401) and every other game route (403).
+    const anonymousPlay = await app.request(
+      `${PREVIEW_ORIGIN}/motion-api/games/${CLOUD_PREVIEW_GAME_ID}/play/index.html`,
+    );
+    assert.equal(anonymousPlay.status, 401);
+    assert.equal(((await anonymousPlay.json()) as { code: string }).code, 'UNAUTHORIZED');
+    assert.equal(anonymousPlay.headers.get('set-cookie'), null);
+
+    const blockedGameRoutes: ReadonlyArray<readonly [string, string]> = [
+      ['GET', `/motion-api/games/${CLOUD_PREVIEW_GAME_ID}/preview-url`],
+      ['GET', `/motion-api/games/${CLOUD_PREVIEW_GAME_ID}/load-status`],
+      ['POST', `/motion-api/games/${CLOUD_PREVIEW_GAME_ID}/load-reset`],
+      ['GET', `/cloud-api/games/${CLOUD_PREVIEW_GAME_ID}/preview-url`],
+      ['GET', `/cloud-api/games/${CLOUD_PREVIEW_GAME_ID}/load-status`],
+      ['POST', `/cloud-api/games/${CLOUD_PREVIEW_GAME_ID}/load-reset`],
+    ];
+    for (const [method, path] of blockedGameRoutes) {
+      const res = await app.request(`${PREVIEW_ORIGIN}${path}`, { method });
+      assert.equal(res.status, 403, `expected 403 on the preview origin for ${method} ${path}`);
+      assert.equal(((await res.json()) as { code: string }).code, 'PREVIEW_ORIGIN_ISOLATED');
+      assert.equal(res.headers.get('set-cookie'), null);
+    }
+
+    // 2. Mint the scoped token on the main origin, then serve token-scoped play on both prefixes.
+    const mintedRes = await app.request(`${MAIN_ORIGIN}/motion-api/games/${CLOUD_PREVIEW_GAME_ID}/preview-url`);
+    assert.equal(mintedRes.status, 200);
+    const minted = (await mintedRes.json()) as { url: string; isolated: boolean; revision: string };
+    assert.equal(minted.isolated, true);
+    assert.equal(minted.revision, 'tpl-rev-7');
+    assert.ok(minted.url.startsWith(`${PREVIEW_ORIGIN}/motion-api/games/${CLOUD_PREVIEW_GAME_ID}/play/~t/`));
+    const token = extractGamePreviewToken(new Request(minted.url));
+    assert.ok(token);
+
+    for (const prefix of ['/motion-api/games', '/cloud-api/games']) {
+      const playRes = await app.request(
+        `${PREVIEW_ORIGIN}${prefix}/${CLOUD_PREVIEW_GAME_ID}/play/~t/${encodeURIComponent(token)}/index.html`,
+      );
+      assert.equal(playRes.status, 200, `expected 200 for ${prefix} on the preview origin`);
+      assert.equal(playRes.headers.get('set-cookie'), null);
+      assert.equal(playRes.headers.get('referrer-policy'), 'no-referrer');
+      const csp = playRes.headers.get('content-security-policy') ?? '';
+      assert.match(csp, /sandbox [^;]*allow-same-origin/);
+      assert.match(csp, /frame-ancestors 'self' https:\/\/motion\.example\.test/);
+      assert.match(await playRes.text(), /Cloud Preview Template/);
+
+      // Relative subresources inherit the path-embedded token and stay cookie-less.
+      const assetRes = await app.request(
+        `${PREVIEW_ORIGIN}${prefix}/${CLOUD_PREVIEW_GAME_ID}/play/~t/${encodeURIComponent(token)}/game.js`,
+      );
+      assert.equal(assetRes.status, 200);
+      assert.equal(assetRes.headers.get('set-cookie'), null);
+      assert.equal(await assetRes.text(), 'window.__cloudPreviewTemplate = true;');
+    }
+  });
+
+  it('degrades an expired session cookie to guest on public play in OIDC mode without swallowing a bad workspace header', async () => {
+    const fixture = createApiFixture({
+      config: {
+        AUTH_MODE: 'oidc',
+        APP_PUBLIC_ORIGIN: MAIN_ORIGIN,
+        PREVIEW_PUBLIC_ORIGIN: PREVIEW_ORIGIN,
+      },
+      deps: { gameContentSources: [cloudPreviewTemplateSource()] },
+    });
+    const { app, authStore, pgClient } = fixture;
+
+    const userId = randomUUID();
+    const workspaceId = randomUUID();
+    authStore.seedWorkspace({
+      workspaceId,
+      userId,
+      oidcSub: 'oidc-cloud-game-play-1',
+      email: 'game-play@example.test',
+      displayName: 'Game Player',
+      role: 'owner',
+      slug: 'game-play-ws',
+      name: 'Game Play Workspace',
+    });
+    pgClient.seed('workspaces', {
+      id: workspaceId,
+      slug: 'game-play-ws',
+      name: 'Game Play Workspace',
+      owner_user_id: userId,
+      active_project_id: null,
+      default_models: {},
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    const liveSession = await createBrowserSession(authStore, { userId, workspaceId });
+
+    // Expired/unknown session cookie degrades to guest instead of blocking public template play.
+    const guestPlay = await app.request(
+      `${MAIN_ORIGIN}/motion-api/games/${CLOUD_PREVIEW_GAME_ID}/play/index.html`,
+      { headers: { Cookie: `${SESSION_COOKIE_NAME}=expired-session-token` } },
+    );
+    assert.equal(guestPlay.status, 200);
+    assert.match(await guestPlay.text(), /Cloud Preview Template/);
+
+    // A malformed workspace header is a 400 and must NOT be swallowed by that degradation.
+    const badWorkspace = await app.request(
+      `${MAIN_ORIGIN}/motion-api/games/${CLOUD_PREVIEW_GAME_ID}/play/index.html`,
+      {
+        headers: {
+          Cookie: `${SESSION_COOKIE_NAME}=${liveSession.token}`,
+          'X-OpenMotion-Workspace-Id': 'not-a-uuid',
+        },
+      },
+    );
+    assert.equal(badWorkspace.status, 400);
+    assert.equal(((await badWorkspace.json()) as { code: string }).code, 'INVALID_ARGUMENT');
   });
 });
 
