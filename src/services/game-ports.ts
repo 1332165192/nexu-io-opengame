@@ -53,12 +53,12 @@ export interface GamePlayContentSource {
   readonly kind: GamePlayKind;
   resolveEntry(
     gameId: string,
-    options?: { revision?: string; auth?: AuthContext | null },
+    options?: { revision?: string; auth?: AuthContext | null; templatePublicationId?: string },
   ): Promise<GamePlayEntryResolution | null>;
   readFile(
     gameId: string,
     relativePath: string,
-    options?: { revision?: string; auth?: AuthContext | null },
+    options?: { revision?: string; auth?: AuthContext | null; templatePublicationId?: string },
   ): Promise<GamePlayResolvedFile | null>;
   loadStatus?(gameId: string): Promise<GameLoadStatusSnapshot | null>;
   resetLoad?(gameId: string): Promise<boolean>;

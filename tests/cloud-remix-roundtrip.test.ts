@@ -6,7 +6,11 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { createCloudBridge } from '../gateway/cloud-bridge.ts';
+import { getRequestListener } from '@hono/node-server';
+import { createBrowserSession } from '../src/auth/session.ts';
+import { InMemoryAuthStore } from '../src/auth/store.ts';
+import { createApiApp, loadCloudBridge, type CreateApiAppDeps } from '../src/entrypoints/api.ts';
+import { parseConfig } from '../src/infra/config.ts';
 import { configuredRemixShelf } from '../gateway/cloud/shelf-remix.ts';
 import { readProjectZip } from '../shared/project-zip.ts';
 import { zip } from '../scripts/zip.mjs';
@@ -73,7 +77,7 @@ async function shelfConfig(t: TestContext) {
   return { APP_SHELF_URL: base, APP_SHELF_SERVICE_TOKEN: token };
 }
 
-test('the cloud bridge copies the selected publication to Shelf once and plays workspace-owned edits', async t => {
+test('cloud routes play the selected publication, copy it to Shelf once and play workspace-owned edits', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'cloud-remix-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const cache = path.join(root, 'prism');
@@ -88,15 +92,15 @@ test('the cloud bridge copies the selected publication to Shelf once and plays w
   const resourceId = 'b298833a-6acd-4353-8244-1b9353648f67';
   const channel = new URL('.', prismCatalogUrl('dev', resourceId));
   const levelPath = 'assets/levels/rules.txt', imagePath = 'assets/art/cover.webp';
-  const releases = ['A', 'B'].map((label, i) => {
+  const releases = ['A', 'B', 'withdrawn'].map((label, i) => {
     const id = `00000000-0000-4000-8000-00000000000${i + 1}`;
-    const entry = Buffer.concat([html, Buffer.from(`\n<!-- Publication ${label} -->`)]);
+    const entry = Buffer.concat([html, Buffer.from(`\n<a href="${levelPath}">Publication ${label}</a>`)]);
     const rules = Buffer.from(`Publication ${label}\n${JSON.parse(manifest.toString()).controls}`);
     const archive = zip([{ name: 'game.json', data: manifest }, { name: 'index.html', data: entry },
       { name: 'cover.webp', data: cover }, { name: levelPath, data: rules }, { name: imagePath, data: cover }]);
     return { id, label, entry, rules, archive, main: new URL(`versions/${id}/main.json`, channel).href, source: `${internal}/files/${mediaDigest(archive)}` };
   });
-  const [a, b] = releases;
+  const [a, b, withdrawn] = releases;
   let active = a;
   const network = globalThis.fetch;
   const shelfRequests: string[] = [];
@@ -105,7 +109,7 @@ test('the cloud bridge copies the selected publication to Shelf once and plays w
     const identity = { resourceId, environment: 'dev', channel: 'default', publicationId: active.id };
     if (url.href === new URL('manifest.json', channel).href) return Response.json({ ...identity, mainUrl: active.main });
     if (url.href === active.main) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: [
-      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort rings', source: active.source, isVisible: true },
+      { id: 'sort-stack', name: `Sort Stack ${active.label}`, controls: 'Tap', summary: 'Sort rings', source: active.source, isVisible: active !== withdrawn },
     ] } } });
     if (url.href === active.source) return new Response(new Uint8Array(active.archive));
     assert.equal(url.origin, new URL(config.APP_SHELF_URL).origin, 'unexpected outbound request');
@@ -115,18 +119,32 @@ test('the cloud bridge copies the selected publication to Shelf once and plays w
   });
 
   const origin = 'https://app.example.test';
-  const bridge = await createCloudBridge({ dataDir: root, publicOrigin: origin });
-  t.after(() => bridge.close());
-  const sessions = new Map([['owner', randomUUID()], ['other', randomUUID()]]);
-  const base = await listen(t, (req, res) => {
-    const workspace = sessions.get(String(req.headers.cookie));
-    if (!workspace) { res.writeHead(401).end(); return; }
-    bridge.handleRequest(req, res, workspace).catch(() => res.writeHead(500).end());
+  const previewOrigin = 'https://preview.example.test';
+  const apiConfig = parseConfig({
+    NODE_ENV: 'test', APP_PUBLIC_ORIGIN: origin, PREVIEW_PUBLIC_ORIGIN: previewOrigin, APP_DATA_DIR: root,
+    AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://idp.example.test', OIDC_CLIENT_ID: 'test', OIDC_CLIENT_SECRET: 'test',
+    SESSION_SECRET: randomUUID(), MODEL_GATEWAY_MODE: 'mock', LOG_LEVEL: 'error',
+    DATABASE_URL: 'postgres://localhost/test', REDIS_URL: 'redis://localhost',
   });
+  const authStore = new InMemoryAuthStore();
+  const sessions = new Map<string, string>();
+  for (const name of ['owner', 'other']) {
+    const tenant = { workspaceId: randomUUID(), userId: randomUUID() };
+    await authStore.ensureDevTenant(tenant);
+    const session = await createBrowserSession(authStore, tenant);
+    sessions.set(name, `om_session=${session.token}`);
+  }
+  const { app } = createApiApp({
+    config: apiConfig, authStore, disableWelcomeBootstrap: true,
+    db: {} as CreateApiAppDeps['db'], storage: {} as CreateApiAppDeps['storage'],
+    queues: {} as CreateApiAppDeps['queues'], eventBus: {} as CreateApiAppDeps['eventBus'],
+  });
+  t.after(async () => (await loadCloudBridge(apiConfig)).close());
+  const base = await listen(t, getRequestListener(app.fetch));
   const appRequests: string[] = [];
   async function request(route: string, status: number, body?: object, session = 'owner') {
     const method = body ? 'POST' : 'GET';
-    const response = await network(new URL(route, base), { method, redirect: 'manual', headers: { cookie: session, origin, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+    const response = await network(new URL(route, base), { method, redirect: 'manual', headers: { cookie: sessions.get(session) ?? '', origin, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
     appRequests.push(`${session} ${method} ${route} ${response.status}`);
     assert.equal(response.status, status, `${session} ${method} ${route}`);
     return response;
@@ -147,17 +165,35 @@ test('the cloud bridge copies the selected publication to Shelf once and plays w
   await listed();
   await syncPrismGameTemplates('dev', cache);
   assert.equal((await listed()).find((row: {id: string}) => row.id === 'sort-stack')?.templatePublicationId, b.id);
-  async function preview(pin: string) {
-    const redirect = await request(`${game}/play/index.html?templatePublicationId=${pin}`, 302);
-    const target = new URL(redirect.headers.get('location')!, base);
-    assert.equal(target.origin, base);
-    assert.equal(target.pathname, `/motion-api/games/sort-stack/play/.publication/${pin}/index.html`);
+  async function preview(pin: string, entryUrl = `${origin}${game}/play/index.html`) {
+    const launch = new URL(entryUrl);
+    launch.searchParams.set('templatePublicationId', pin);
+    const response = await app.request(launch.href);
+    const target = new URL(response.headers.get('location') ?? launch.href, launch);
+    const entry = response.status === 302 ? await app.request(target.href) : response;
+    assert.equal(entry.status, 200);
+    const body = await entry.text();
+    const publication = /<a href="([^"]+)">Publication ([AB])<\/a>/.exec(body);
+    const expected = pin === a.id ? a : b;
+    assert.equal(publication?.[2], expected.label, 'selected publication in entry HTML');
+    assert.equal(target.origin, launch.origin);
+    assert.equal(entry.headers.get('set-cookie'), null);
+    const rules = await app.request(new URL(publication![1], target).href, { headers: { origin: launch.origin === origin ? 'null' : previewOrigin } });
+    assert.equal(rules.status, 200);
+    assert.equal(rules.headers.get('set-cookie'), null);
+    if (launch.origin === origin) assert.equal(rules.headers.get('access-control-allow-origin'), '*');
+    assert.deepEqual(Buffer.from(await rules.arrayBuffer()), expected.rules);
     return target;
   }
   const selectedPreview = await preview(selected);
-  assert.deepEqual(await bytes(selectedPreview.href), a.entry);
-  assert.deepEqual(await bytes(new URL(levelPath, selectedPreview).href), a.rules);
-  assert.deepEqual(await bytes((await preview(b.id)).href), b.entry);
+  await preview(b.id);
+  const capability = await app.request(`${origin}${game}/preview-url`);
+  assert.equal(capability.status, 200);
+  const { url: previewUrl } = await capability.json();
+  assert.equal(new URL(previewUrl).origin, previewOrigin);
+  const isolatedSelection = await preview(selected, previewUrl);
+  assert.match(await (await app.request(`${origin}${game}/play/index.html`)).text(), /Publication B/);
+  assert.equal((await app.request(`${previewOrigin}${game}/play/index.html`)).status, 401);
   const mine = async () => (await (await request(games + '?limit=8&category=mine', 200)).json()).games;
   assert.deepEqual(await mine(), []);
   assert.deepEqual(shelfRequests, []);
@@ -204,8 +240,13 @@ test('the cloud bridge copies the selected publication to Shelf once and plays w
   await request(playUrl, 404, undefined, 'other');
   await request(`${games}/${id}/card`, 404, undefined, 'other');
   await request(playUrl, 401, undefined, 'signed-out');
-  assert.deepEqual(await bytes(selectedPreview.href), a.entry);
-  assert.deepEqual(await bytes(new URL(imagePath, selectedPreview).href), cover);
+  assert.match(await (await app.request(selectedPreview.href)).text(), /Publication A/);
+  active = withdrawn;
+  assert.deepEqual((await syncPrismGameTemplates('dev', cache)).issues, []);
+  assert.equal((await app.request(`${origin}${game}/play/index.html?templatePublicationId=${selected}`)).status, 404);
+  assert.equal((await app.request(selectedPreview.href)).status, 404);
+  assert.equal((await app.request(new URL(levelPath, selectedPreview).href)).status, 404);
+  assert.equal((await app.request(isolatedSelection.href)).status, 404);
   assert.equal(shelfRequests.length, beforeDenied);
   assert.deepEqual(shelfRequests.filter(r => r.startsWith('POST')), ['POST /v1/projects 201', `POST /v1/projects/${projectId}/commits 200`]);
   if (process.env.OPENGAME_TEST_SHELF_URL) t.diagnostic([...appRequests, ...shelfRequests].join('\n'));
