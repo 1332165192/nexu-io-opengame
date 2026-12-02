@@ -37,6 +37,11 @@ export function reportGameRemixClick(
   send('ui_click', { ...studio, area: 'game_remix', element, ...(game ? gameFields(game) : {}), ...(value ? optionId(value) : {}), ...(position ? { position } : {}) });
 }
 
+/** A remix-aware game told the Studio it is playable (`remix_ready`, with the time since its frame was asked for) or that a level was cleared. */
+export function reportGameRemixResult(action: 'remix_ready' | 'level_clear', game?: GameCard | null, durationMs?: number) {
+  send('game_action_result', { ...studio, action, outcome: 'success', ...(game ? gameFields(game) : {}), ...(durationMs !== undefined ? { duration_ms: Math.max(0, Math.round(durationMs)) } : {}) });
+}
+
 /** The remix panel became visible beside a template trial or a copy. */
 export function reportGameRemixShown(game: GameCard) {
   send('surface_view', { ...studio, area: 'game_remix', element: 'detail', ...gameFields(game) });

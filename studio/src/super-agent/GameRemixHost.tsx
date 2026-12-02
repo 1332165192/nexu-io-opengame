@@ -1,27 +1,135 @@
-// Decides whether a game in the viewer gets the remix panel, and which build plays beside it (prototype).
-// A template trial without prebuilt looks, and any game that is not a remix copy, render unchanged.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+// Decides whether a game in the viewer gets the remix panel, and plays remix-aware games with the
+// player's look, numbers and hero picture applied. A template that declares no looks, and any game
+// that is not a remix copy, render unchanged.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Button } from 'open-design-ui/button';
+import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import { getMotionSignedIn } from '../motion/trackingContext';
+import { isIsolatedGameFrame, resolveGameFrameUrl } from '../motion/game/gameCatalog';
 import {
-  changedParams, defaultSelection, findSkinTemplate, isOriginalSelection, setMockSignedIn, setPendingMakeMine,
-  setSkinSelection, updateGameCopy, useRemixState, useSkinCatalog, type GameSkinSelection,
+  allParams, changedParams, defaultSelection, isOriginalSelection, playQuery, remixTemplateFor, setMockSignedIn, setPendingMakeMine,
+  setSkinSelection, updateGameCopy, useRemixState, type GameRemixEvent, type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
-import { reportGameRemixClick, reportGameRemixShown } from '../motion/game/gameTracking';
+import { reportGameRemixClick, reportGameRemixResult, reportGameRemixShown } from '../motion/game/gameTracking';
 import type { GameCard, GameRemixOptions } from '../../../shared/game-contract';
 import type { SuperAgentArtifact } from '../../../shared/super-agent';
-import { GameRemixPanel, GameSkinFrame } from './GameRemixPanel';
+import { GameRemixPanel } from './GameRemixPanel';
 
 export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params'>;
 
+/**
+ * Plays a remix-aware game. The look and the numbers at load time travel in the URL; later number and
+ * hero changes are posted to the running game, so it never restarts for them.
+ */
+export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, onEvent }: {
+  /** The game whose own files are played: the template during a trial, the copy afterwards. */
+  gameId: string;
+  title: string;
+  template: GameSkinTemplate;
+  selection: GameSkinSelection;
+  revision: string;
+  reloadKey: number;
+  onEvent?: (event: GameRemixEvent, sinceLoadMs: number) => void;
+}) {
+  const { t } = useI18n();
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [retry, setRetry] = useState(0);
+  // Dropping the hero picture needs the original file back, which only a reload restores.
+  const [heroResets, setHeroResets] = useState(0);
+  const hadHeroRef = useRef(Boolean(selection.hero));
+  useEffect(() => {
+    if (hadHeroRef.current && !selection.hero) setHeroResets(v => v + 1);
+    hadHeroRef.current = Boolean(selection.hero);
+  }, [selection.hero]);
+
+  const loadKey = `${gameId}|${selection.skinId}|${revision}|${reloadKey}|${retry}|${heroResets}`;
+  const path = useMemo(() => {
+    const query = playQuery(template, selection);
+    return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}rev=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}.${heroResets}&omViewportGuard=1&audioBridge=1`;
+    // Numbers changed after load are posted to the running game instead of reloading it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadKey]);
+  const [frame, setFrame] = useState<{ key: string; url: string | null; failed?: boolean }>({ key: '', url: null });
+  const loadedAtRef = useRef(0);
+
+  useEffect(() => {
+    let live = true;
+    loadedAtRef.current = performance.now();
+    // Asked for once up front so a bundle that cannot be fetched shows a retry instead of a blank frame.
+    fetch(path)
+      .then(res => (res.ok ? resolveGameFrameUrl(gameId, path) : Promise.reject(new Error(String(res.status)))))
+      .then(url => { if (live) setFrame({ key: loadKey, url }); })
+      .catch(() => { if (live) setFrame({ key: loadKey, url: null, failed: true }); });
+    return () => { live = false; };
+  }, [gameId, loadKey, path]);
+
+  const post = useCallback((message: Record<string, unknown>) => {
+    try { iframeRef.current?.contentWindow?.postMessage(message, '*'); } catch { /* frame is gone */ }
+  }, []);
+  const params = allParams(template, selection);
+  const paramsKey = JSON.stringify(params);
+  const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, onEvent });
+  liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, onEvent };
+
+  useEffect(() => { post({ type: 'og-tune', params: liveRef.current.params }); }, [paramsKey, post]);
+  useEffect(() => {
+    if (selection.hero && template.heroAsset) post({ type: 'og-asset', name: template.heroAsset, src: selection.hero });
+  }, [post, selection.hero, template.heroAsset]);
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+      const data = event.data as (GameRemixEvent & { type?: unknown }) | null;
+      if (!data || data.type !== 'og-state' || typeof data.event !== 'string') return;
+      if (data.event === 'ready') {
+        // The game just started: hand it everything the player has set so far.
+        const current = liveRef.current;
+        post({ type: 'og-tune', params: current.params });
+        if (current.hero && current.heroAsset) post({ type: 'og-asset', name: current.heroAsset, src: current.hero });
+      }
+      liveRef.current.onEvent?.(data, Math.round(performance.now() - loadedAtRef.current));
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [post]);
+
+  if (frame.key === loadKey && frame.failed) {
+    return (
+      <div className="om-remix-frame-state" role="alert">
+        <RemixIcon name="error-warning-line" size={22} />
+        <p>{t('Could not load this look.')}</p>
+        <Button variant="ghost" className="om-button h-auto" onClick={() => setRetry(v => v + 1)}>{t('Retry')}</Button>
+      </div>
+    );
+  }
+  if (frame.key !== loadKey || !frame.url) {
+    return <div className="om-remix-frame-state" aria-busy="true"><RemixIcon name="loader-4-line" size={22} /></div>;
+  }
+  return (
+    <iframe
+      key={loadKey}
+      ref={iframeRef}
+      className="om-remix-frame"
+      title={title}
+      data-testid="game-skin-frame"
+      data-skin={selection.skinId}
+      src={frame.url}
+      sandbox={`allow-scripts allow-forms allow-pointer-lock allow-popups allow-modals${isIsolatedGameFrame(frame.url) ? ' allow-same-origin' : ''}`}
+      allow="fullscreen; gamepad; autoplay; clipboard-write"
+    />
+  );
+}
+
 export function GameRemixHost({
-  artifact, isTrial, previewing, templateGame, orientation, canRemix, reloadKey,
+  artifact, isTrial, previewing, annotating, templateGame, orientation, canRemix, reloadKey,
   onMakeMine, onSendPrompt, onShare, onSignIn, children,
 }: {
   artifact: SuperAgentArtifact;
   isTrial: boolean;
   /** False while the code or trailer view is on screen. */
   previewing: boolean;
+  /** The annotation overlay belongs to the ordinary game view, so that view takes over while it is on. */
+  annotating?: boolean;
   /** The template card when the game on screen is a built-in template trial. */
   templateGame?: GameCard;
   orientation?: GameCard['orientation'];
@@ -34,20 +142,19 @@ export function GameRemixHost({
   children: ReactNode;
 }) {
   const { t } = useI18n();
-  const catalog = useSkinCatalog();
   const remix = useRemixState();
   const gameId = artifact.projectId || (artifact.id.startsWith('game:') ? artifact.id.slice('game:'.length) : '');
   const copy = !isTrial && gameId ? remix.copies[gameId] : undefined;
-  const template = findSkinTemplate(catalog.templates, isTrial ? gameId : copy?.templateId);
+  const template = remixTemplateFor(isTrial ? gameId : copy?.templateId);
   const mode: 'trial' | 'copy' | null = !previewing || !gameId ? null
     : isTrial ? (template && canRemix ? 'trial' : null)
       : copy ? 'copy' : null;
 
   const selection: GameSkinSelection | null = !template ? null
-    : mode === 'copy' ? { skinId: copy!.skinId, params: copy!.params }
+    : mode === 'copy' ? { skinId: copy!.skinId, params: copy!.params, ...(copy!.hero ? { hero: copy!.hero } : {}) }
       : remix.selections[template.id] ?? defaultSelection(template);
   const [compare, setCompare] = useState<'mine' | 'original'>('mine');
-  const [missingParams, setMissingParams] = useState<string[]>([]);
+  const [cleared, setCleared] = useState<GameRemixEvent | null>(null);
   const [makeState, setMakeState] = useState<'idle' | 'busy' | 'error'>('idle');
   const [resumed, setResumed] = useState(false);
   // PROTOTYPE: `?remixSignedOut=1` on a dev server shows the signed-out path without signing out for real.
@@ -55,7 +162,8 @@ export function GameRemixHost({
   const signedIn = (!forcedSignedOut && getMotionSignedIn() === true) || remix.mockSignedIn;
   const pendingHere = mode === 'trial' && template ? remix.pendingMakeMine === template.id : false;
 
-  useEffect(() => { setCompare('mine'); setMakeState('idle'); setResumed(false); setMissingParams([]); }, [gameId]);
+  useEffect(() => { setCompare('mine'); setMakeState('idle'); setResumed(false); setCleared(null); }, [gameId]);
+  useEffect(() => { setCleared(null); }, [selection?.skinId, compare]);
 
   const shownRef = useRef<string | null>(null);
   useEffect(() => {
@@ -96,73 +204,87 @@ export function GameRemixHost({
     return () => window.clearInterval(timer);
   }, [forcedSignedOut, makeState, pendingHere, runMakeMine, signedIn]);
 
+  const readyReportedRef = useRef<string | null>(null);
+  const handleEvent = useCallback((event: GameRemixEvent, sinceLoadMs: number) => {
+    if (event.event === 'ready') {
+      const key = `${gameId}:${selection?.skinId}`;
+      if (readyReportedRef.current !== key) {
+        readyReportedRef.current = key;
+        reportGameRemixResult('remix_ready', templateGame ?? null, sinceLoadMs);
+      }
+    } else if (event.event === 'level_clear') {
+      reportGameRemixResult('level_clear', templateGame ?? null);
+      setCleared(event);
+    } else if (event.event === 'level_start') {
+      setCleared(null);
+    }
+  }, [gameId, selection?.skinId, templateGame]);
+
   if (!mode) return <>{children}</>;
 
   // Once the copy is handed to the Agent, the conversation carries every prompt and the panel steps aside.
-  const agentEdit = mode === 'copy' ? remix.agentEdits[gameId] ?? null : null;
-  const handedToAgent = Boolean(agentEdit);
-  // MOCK: once a real Agent turn has edited the copy, its own files are the truth, so the stand-in look steps aside.
-  const agentChangedCopy = Boolean(agentEdit?.finishedAt && !agentEdit.mock);
-  const showOriginal = mode === 'copy' && compare === 'original' && template;
-  const skinned = template && selection && (
-    showOriginal
-    || (mode === 'trial' && !isOriginalSelection(template, selection))
-    || (mode === 'copy' && !agentChangedCopy && !isOriginalSelection(template, selection))
-  );
-  const stageSelection = showOriginal ? defaultSelection(template!) : selection;
+  const handedToAgent = mode === 'copy' && Boolean(remix.agentEdits[gameId]);
+  const showOriginal = mode === 'copy' && compare === 'original' && Boolean(template);
+  // Until the player changes something, the ordinary game view stays (with its feed controls and tools);
+  // the first change swaps in the remix frame, which then follows every later change without a reload.
+  const remixFrame = Boolean(template && selection && !annotating && (showOriginal || !isOriginalSelection(template, selection)));
+  const revision = artifact.playableRevision || artifact.revision || '';
 
   return (
     <div className="om-remix-layout" data-testid="game-remix-layout" data-mode={mode}>
-      <div className="om-remix-stage" data-skinned={skinned || undefined} data-orientation={template?.orientation ?? orientation ?? 'landscape'}>
-        {skinned && template && stageSelection ? (
-          <GameSkinFrame
-            template={template}
-            selection={stageSelection}
+      <div className="om-remix-stage" data-skinned={remixFrame || undefined} data-orientation={template?.orientation ?? orientation ?? 'landscape'}>
+        {remixFrame && template && selection ? (
+          <GameRemixFrame
+            // The original side of the comparison plays the template's own untouched files.
+            gameId={showOriginal ? template.id : gameId}
             title={artifact.title}
+            template={template}
+            selection={showOriginal ? defaultSelection(template) : selection}
+            revision={showOriginal ? '' : revision}
             reloadKey={reloadKey}
-            onMissingParams={showOriginal ? undefined : setMissingParams}
+            onEvent={showOriginal ? undefined : handleEvent}
           />
         ) : children}
-        {mode === 'copy' && template && !handedToAgent && (
+        {mode === 'copy' && template && !handedToAgent && !annotating && (
           <span className="om-remix-stage-tag" data-testid="remix-stage-tag">{t(compare === 'original' ? 'Original version' : 'My version')}</span>
         )}
       </div>
-      {!handedToAgent && <GameRemixPanel
-        mode={mode}
-        game={templateGame ?? null}
-        title={artifact.title}
-        template={template}
-        selection={selection}
-        missingParams={missingParams}
-        onChangeSelection={next => {
-          if (!template) return;
-          setCompare('mine');
-          if (mode === 'copy') updateGameCopy(gameId, next);
-          else setSkinSelection(template.id, next);
-        }}
-        signedIn={signedIn}
-        resumedAfterSignIn={resumed && makeState !== 'error'}
-        makeMineState={pendingHere && !signedIn ? 'needs-sign-in' : makeState}
-        onMakeMine={() => {
-          if (!template) return;
-          reportGameRemixClick('make_mine', templateGame ?? null, selection?.skinId);
-          if (!signedIn) {
-            setPendingMakeMine(template.id);
-            return;
-          }
-          void runMakeMine();
-        }}
-        onSignIn={onSignIn}
-        onMockSignIn={() => setMockSignedIn(true)}
-        copyId={gameId}
-        compare={compare}
-        onCompare={setCompare}
-        canCompare={Boolean(template)}
-        agentEdit={agentEdit}
-        onSendPrompt={onSendPrompt}
-        onShare={onShare}
-        showMockControls={import.meta.env.DEV}
-      />}
+      {!handedToAgent && (
+        <GameRemixPanel
+          mode={mode}
+          game={templateGame ?? null}
+          gameId={gameId}
+          title={artifact.title}
+          template={template}
+          selection={selection}
+          cleared={cleared}
+          onChangeSelection={next => {
+            if (!template) return;
+            setCompare('mine');
+            if (mode === 'copy') updateGameCopy(gameId, next);
+            else setSkinSelection(template.id, next);
+          }}
+          resumedAfterSignIn={resumed && makeState !== 'error'}
+          makeMineState={pendingHere && !signedIn ? 'needs-sign-in' : makeState}
+          onMakeMine={() => {
+            if (!template) return;
+            reportGameRemixClick('make_mine', templateGame ?? null, selection?.skinId);
+            if (!signedIn) {
+              setPendingMakeMine(template.id);
+              return;
+            }
+            void runMakeMine();
+          }}
+          onSignIn={onSignIn}
+          onMockSignIn={() => setMockSignedIn(true)}
+          compare={compare}
+          onCompare={setCompare}
+          canCompare={Boolean(template)}
+          onSendPrompt={onSendPrompt}
+          onShare={onShare}
+          showMockControls={import.meta.env.DEV}
+        />
+      )}
     </div>
   );
 }

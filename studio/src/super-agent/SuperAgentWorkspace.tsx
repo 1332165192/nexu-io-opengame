@@ -49,7 +49,7 @@ import {
   isExternalEmbedRemixBlocked,
 } from '../motion/game/externalPlayableGames';
 import { bundledGames, communityGames, gameApi } from '../motion/game/gameCatalog';
-import { ORIGINAL_SKIN_ID, recordGameCopy } from '../motion/game/gameSkins';
+import { ORIGINAL_SKIN_ID, getRemixState, recordGameCopy } from '../motion/game/gameSkins';
 import type { GameRemixOverrides } from './GameRemixHost';
 import { useGameFeedController } from '../motion/game/gameFeedEngine';
 import { gameEditProgress, isMultiplayerGameArtifact, localizedGameTitle, toGameArtifact, toGameResourceAttachment } from '../motion/game/gameSuperAgent';
@@ -2304,10 +2304,11 @@ export function SuperAgentWorkspace({
     if (game.multiplayer || isExternalEmbedRemixBlocked(game.id) || remixInFlightRef.current) return null;
     remixInFlightRef.current = true;
     try {
-      // skinId / params: the chosen prebuilt look and numbers. PROTOTYPE: the service ignores them today,
-      // so the Studio remembers them per copy (recordGameCopy) until the copy itself stores them.
+      // skinId / params: the look and numbers the player picked. The copy already holds every look's files;
+      // MOCK: the service does not store the pick yet, so the Studio remembers it per copy (recordGameCopy).
       const created = await gameApi.remix(game.id, { ready: true, ...overrides });
-      recordGameCopy(created.game.id, { templateId: game.id, skinId: overrides?.skinId ?? ORIGINAL_SKIN_ID, params: overrides?.params ?? {} });
+      const hero = overrides ? getRemixState().selections[game.id]?.hero : undefined;
+      recordGameCopy(created.game.id, { templateId: game.id, skinId: overrides?.skinId ?? ORIGINAL_SKIN_ID, params: overrides?.params ?? {}, ...(hero ? { hero } : {}) });
       reportGameCreate('remix', { game: created.game, handoff: 'super_agent' }, { source: game });
       const previousCopyId = remixedCopyIdRef.current;
       remixedCopyIdRef.current = created.game.id;

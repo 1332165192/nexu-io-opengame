@@ -25,7 +25,7 @@ import { FableCollectionSpotlight } from '../motion/FableShowcasePrimitives';
 import { FABLE_5_2_HUB_ID } from '../motion/model-hubs/fableCollection';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
-import { findSkinTemplate, getRemixState, setSkinSelection, useSkinCatalog } from '../motion/game/gameSkins';
+import { getRemixState, remixTemplateFor, setSkinSelection } from '../motion/game/gameSkins';
 import { GameSkinStrip } from './GameRemixPanel';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
 import {
@@ -1071,7 +1071,6 @@ export function ModeResourceShowcase({
   const [loadingKind, setLoadingKind] = useState<string | null>(null);
   // Template tile whose "Remix" click is still creating the copy.
   const [remixingGameId, setRemixingGameId] = useState<string | null>(null);
-  const skinCatalog = useSkinCatalog();
   const remixingRef = useRef(false);
 
   useEffect(() => {
@@ -1928,12 +1927,12 @@ export function ModeResourceShowcase({
           </div>
         )}
 
-        {!isMine && onPlayGame && findSkinTemplate(skinCatalog.templates, game.id) && (
+        {!isMine && onPlayGame && remixTemplateFor(game.id) && (
           <GameSkinStrip
-            template={findSkinTemplate(skinCatalog.templates, game.id)!}
+            template={remixTemplateFor(game.id)!}
             onPick={skinId => {
               // Opens the trial with this look already on; numbers the player set earlier are kept.
-              setSkinSelection(game.id, { skinId, params: getRemixState().selections[game.id]?.params ?? {} });
+              setSkinSelection(game.id, { ...getRemixState().selections[game.id], skinId, params: getRemixState().selections[game.id]?.params ?? {} });
               reportGameRemixClick('skin_option', game, skinId);
               playShowcaseGame(game);
             }}

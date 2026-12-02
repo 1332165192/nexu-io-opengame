@@ -76,7 +76,7 @@ import { GameBuildWaitStage } from './GameBuildWait';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { getMotionSignedIn } from '../motion/trackingContext';
 import { GameRemixHost, type GameRemixOverrides } from './GameRemixHost';
-import { findSkinTemplate, useSkinCatalog } from '../motion/game/gameSkins';
+import { remixTemplateFor } from '../motion/game/gameSkins';
 import type { FeedTransitionDirection } from '../motion/game/gameFeedEngine';
 import { GAME_EDIT_STEPS, type GameEditProgress, isMultiplayerGameArtifact, isPlayableGameCopy } from '../motion/game/gameSuperAgent';
 import { diagnosticsActive, recordBrowserDiagnostic } from '../motion/diagnostics';
@@ -2506,7 +2506,6 @@ export function ArtifactBrowserPane({
   const returnCatalog = (activeArtifact?.kind === 'asset-3d' || (activeArtifact?.kind === 'workspace-file' && ['glb', 'model', 'image'].includes(detectGameAssetPreview(activeArtifact.filePath ?? '', '') ?? '')))
     ? openTabs.find(tab => tab.kind === 'model-catalog') : undefined;
   const bundledMatch = activeGameProjectId ? bundledGames.find(game => game.id === activeGameProjectId) : undefined;
-  const skinCatalog = useSkinCatalog();
   const gameMeta = gameMetaEntry && gameMetaEntry.artifactId === activeArtifact?.id ? gameMetaEntry : null;
   const gameBuildUpdate = gameBuildUpdateEntry && gameBuildUpdateEntry.artifactId === activeArtifact?.id
     ? gameBuildUpdateEntry
@@ -3295,7 +3294,7 @@ export function ArtifactBrowserPane({
   ) : null;
 
   // A template with prebuilt looks keeps one remix button: the panel's, which carries the chosen look and numbers.
-  const remixPanelOwnsRemix = isGameTrial && Boolean(findSkinTemplate(skinCatalog.templates, activeGameProjectId));
+  const remixPanelOwnsRemix = isGameTrial && Boolean(remixTemplateFor(activeGameProjectId));
   const remixButtonNode = toolbarGameAction && activeArtifact && !remixPanelOwnsRemix ? (
     <Tooltip label={t('Remix')}>
       <Button
@@ -4671,6 +4670,7 @@ export function ArtifactBrowserPane({
             artifact={activeArtifact}
             isTrial={isGameTrial}
             previewing={isGameTrial || viewMode === 'preview'}
+            annotating={supportsAnnotate && annotateActive}
             templateGame={isGameTrial ? bundledMatch : undefined}
             orientation={gameMeta?.orientation ?? bundledMatch?.orientation}
             canRemix={Boolean(toolbarGameAction)}
