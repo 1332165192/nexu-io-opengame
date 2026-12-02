@@ -333,7 +333,6 @@ describe('ScenarioWorkspace', () => {
             active
             onCategory={onCategory}
             onOpenScenario={onOpenScenario}
-            onExplore={vi.fn()}
           />
         </I18nProvider>,
       );
@@ -1336,7 +1335,6 @@ describe('ScenarioWorkspace', () => {
             active
             onCategory={vi.fn()}
             onOpenScenario={vi.fn()}
-            onExplore={vi.fn()}
           />
         </I18nProvider>,
       );
@@ -1345,10 +1343,23 @@ describe('ScenarioWorkspace', () => {
     });
 
     expect(container.querySelector('.om-scenario-hub-title')?.textContent).toBe('Workflows');
-    expect(container.querySelector('[role="tablist"][aria-label="Workflow categories"]')).toBeTruthy();
-    const firstCard = container.querySelector<HTMLElement>('[data-scenario-card]')!;
-    expect(firstCard.textContent).toContain('Start workflow');
-    expect(firstCard.textContent).toMatch(/\d+ steps · \d+ skills/);
+    expect(container.querySelector('.om-scenario-hub-inner')?.firstElementChild?.tagName).toBe('HEADER');
+    expect(container.querySelector('.om-scenario-hub-hero p')).toBeNull();
+    const categories = container.querySelector('[role="tablist"][aria-label="Workflow categories"]')!;
+    expect(categories.querySelectorAll('[role="tab"]')).toHaveLength(4);
+    expect(categories.querySelectorAll('[role="tab"] svg')).toHaveLength(0);
+    const cards = [...container.querySelectorAll<HTMLElement>('[data-scenario-card]')];
+    const firstCard = cards[0]!;
+    expect(firstCard.querySelector('.om-scenario-card-cover > .om-cover-action')?.textContent).toBe('Start workflow');
+    expect(firstCard.querySelector('.om-scenario-card-body .om-scenario-card-cta')).toBeNull();
+    expect(firstCard.querySelector('.om-scenario-card-subtitle')?.textContent).toBe('Create a complete package from one brief.');
+    const outputLabels = (card: HTMLElement) => [...card.querySelectorAll('.om-scenario-card-outputs .om-scenario-step-chip')]
+      .map(chip => chip.textContent);
+    expect(outputLabels(firstCard)).toEqual(['Storyboard', 'Motion film', 'Soundtrack']);
+    for (const card of cards) {
+      expect([...card.querySelector('.om-scenario-card-body')!.children].map(child => child.tagName)).toEqual(['H3', 'P', 'DIV']);
+      expect(outputLabels(card)).toHaveLength(3);
+    }
     const topBadge = container.querySelector<HTMLElement>('[data-nav-badge="Top"]')!;
     expect(topBadge.textContent).toBe('Featured');
   });
@@ -1366,7 +1377,6 @@ describe('ScenarioWorkspace', () => {
             active
             onCategory={vi.fn()}
             onOpenScenario={vi.fn()}
-            onExplore={vi.fn()}
           />
         </I18nProvider>,
       );

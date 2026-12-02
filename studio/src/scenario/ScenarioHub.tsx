@@ -19,7 +19,6 @@ import { StudioToastViewport } from '../components/StudioToastViewport';
 import { useToast } from '../hooks/useToast';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
-import { BackToExploreButton } from '../motion/BackToExploreButton';
 import { ScenarioCard } from './ScenarioCard';
 import { peekCachedScenarioList, scenarioClient } from './scenarioClient';
 import { scenarioCover } from './scenarioCovers';
@@ -34,7 +33,6 @@ export type ScenarioHubProps = {
   active: boolean;
   onCategory(category: ScenarioCategory | null): void;
   onOpenScenario(id: ScenarioId, runId?: string): void;
-  onExplore(): void;
 };
 
 function RunCoverThumb({ scenarioId }: { scenarioId: ScenarioId }) {
@@ -68,7 +66,6 @@ export function ScenarioHub({
   active,
   onCategory,
   onOpenScenario,
-  onExplore,
 }: ScenarioHubProps) {
   const { t, formatDate } = useI18n();
   const toast = useToast();
@@ -269,33 +266,23 @@ export function ScenarioHub({
       aria-label={t('Workflows')}
     >
       <div className="om-scenario-hub-inner">
-        <div className="om-scenario-hub-topbar">
-          <BackToExploreButton onClick={onExplore} />
-        </div>
-
         <header className="om-scenario-hub-hero">
-          <div className="om-scenario-hub-hero-copy">
-            <h1 className="om-title om-scenario-hub-title">{t('Workflows')}</h1>
-            <p className="om-muted">
-              {t('Pick a workflow to build step by step with shared Assets, or copy its Skills to your Agent.')}
-            </p>
-          </div>
+          <h1 className="om-title om-scenario-hub-title">{t('Workflows')}</h1>
 
           <nav aria-label={t('Workflow categories')}>
             <Tabs
               value={category ?? 'all'}
               onValueChange={value => onCategory(value === 'all' ? null : (value as ScenarioCategory))}
             >
-              <TabsList aria-label={t('Workflow categories')} className="om-scenario-hub-tabs">
-                <Tab value="all">
+              <TabsList aria-label={t('Workflow categories')} className="om-scenario-hub-tabs bg-transparent p-0">
+                <Tab value="all" className="om-button om-filter-pill h-ctl font-medium">
                   <span>{t('All')}</span>
                   <span className="om-scenario-tab-count">{scenarioDefinitions.length}</span>
                 </Tab>
                 {scenarioCategories.map(cat => {
                   const count = scenarioDefinitions.filter(s => s.category === cat.id).length;
                   return (
-                    <Tab key={cat.id} value={cat.id}>
-                      <RemixIcon name={cat.icon} size={14} />
+                    <Tab key={cat.id} value={cat.id} className="om-button om-filter-pill h-ctl font-medium">
                       <span>{t(cat.label)}</span>
                       <span className="om-scenario-tab-count">{count}</span>
                     </Tab>

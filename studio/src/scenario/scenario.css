@@ -102,11 +102,11 @@
   transform: translateY(0);
 }
 
-.om-scenario-card img {
+.om-scenario-card:where(:not(.om-explore *)) img {
   transition: transform var(--motion-duration-slow) var(--motion-ease-out);
 }
 
-.om-scenario-card:hover img {
+.om-scenario-card:where(:not(.om-explore *)):hover img {
   transform: scale(1.03);
 }
 
@@ -189,52 +189,22 @@
   padding: var(--motion-space-12);
 }
 
-.om-scenario-card-eyebrow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--motion-space-8);
-  font-size: var(--motion-text-xs);
-  color: var(--motion-muted);
-}
-
-.om-scenario-card-category {
-  --om-tone: var(--motion-accent);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--motion-space-4);
-  padding: var(--motion-space-2) var(--motion-space-8);
-  border-radius: var(--motion-radius-pill);
-  background: color-mix(in srgb, var(--om-tone) 13%, var(--motion-panel));
-  border: 0;
-  color: var(--om-tone);
-  font-weight: var(--motion-weight-semibold);
-}
-
-.om-scenario-card-category[data-category="topic"],
 .om-scenario-header-category[data-category="topic"],
 .om-scenario-workflow-badge[data-category="topic"],
 .om-scenario-header-crumb[data-category="topic"] {
   --om-tone: var(--motion-creative-video);
 }
 
-.om-scenario-card-category[data-category="campaign"],
 .om-scenario-header-category[data-category="campaign"],
 .om-scenario-workflow-badge[data-category="campaign"],
 .om-scenario-header-crumb[data-category="campaign"] {
   --om-tone: var(--motion-creative-audio);
 }
 
-.om-scenario-card-category[data-category="role"],
 .om-scenario-header-category[data-category="role"],
 .om-scenario-workflow-badge[data-category="role"],
 .om-scenario-header-crumb[data-category="role"] {
   --om-tone: var(--motion-creative-agent);
-}
-
-.om-scenario-card-step-count {
-  font-variant-numeric: tabular-nums;
-  color: var(--motion-dim);
 }
 
 .om-scenario-card-title {
@@ -264,7 +234,7 @@
   overflow: hidden;
 }
 
-.om-scenario-card-steps {
+.om-scenario-card-outputs {
   display: flex;
   flex-wrap: wrap;
   gap: var(--motion-space-4);
@@ -385,7 +355,7 @@
   --om-tone: var(--motion-accent);
 }
 
-.om-scenario-card-cta {
+.om-scenario-card-body > .om-scenario-card-cta {
   display: inline-flex;
   align-items: center;
   gap: var(--motion-space-4);
@@ -394,6 +364,27 @@
   font-size: var(--motion-text-sm);
   font-weight: var(--motion-weight-semibold);
   color: var(--motion-accent);
+}
+
+.om-scenario-card-cover > .om-scenario-card-cta {
+  position: absolute;
+  inset-inline-end: var(--motion-space-12);
+  inset-block-end: var(--motion-space-12);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .om-scenario-card-cover > .om-scenario-card-cta { opacity: 0; }
+  .om-scenario-card-trigger:is(:hover, :focus-visible) .om-scenario-card-cover > .om-scenario-card-cta { opacity: 1; }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .om-scenario-card-cover > .om-scenario-card-cta {
+    transform: translateY(var(--motion-space-4));
+    transition: opacity var(--motion-duration-normal) var(--motion-ease-out),
+      transform var(--motion-duration-normal) var(--motion-ease-out);
+  }
+  .om-scenario-card-trigger:is(:hover, :focus-visible) .om-scenario-card-cover > .om-scenario-card-cta { transform: none; }
+  .om-scenario-card-trigger:focus-visible .om-scenario-card-cover > .om-scenario-card-cta { transition: none; }
 }
 
 .om-scenario-card > .om-scenario-card-meta {
@@ -424,23 +415,10 @@
   gap: var(--motion-space-24);
 }
 
-.om-scenario-hub-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .om-scenario-hub-hero {
   display: flex;
   flex-direction: column;
   gap: var(--motion-space-16);
-}
-
-.om-scenario-hub-hero-copy {
-  display: flex;
-  flex-direction: column;
-  gap: var(--motion-space-6);
-  max-width: 68ch;
 }
 
 .om-scenario-hub-title {
@@ -460,7 +438,7 @@
 
 .om-scenario-hub-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: var(--motion-space-16);
 }
 

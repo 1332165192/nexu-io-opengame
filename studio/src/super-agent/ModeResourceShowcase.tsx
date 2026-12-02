@@ -1002,6 +1002,7 @@ function filterByShowcaseQuery(items: SuperAgentResourceAttachment[], query: str
 
 export function ModeResourceShowcase({
   active = true,
+  browseGameTemplates = false,
   mode,
   attachments,
   modeOptions,
@@ -1024,6 +1025,7 @@ export function ModeResourceShowcase({
   onClose,
 }: {
   active?: boolean;
+  browseGameTemplates?: boolean;
   mode: SuperAgentModeSpec;
   attachments: SuperAgentResourceAttachment[];
   modeOptions?: ModeComposerOptions;
@@ -1106,24 +1108,40 @@ export function ModeResourceShowcase({
   const tabsRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const scrollToShowcase = (destination: 'templates' | 'game-title') => {
+  const scrollToShowcase = useCallback((destination: 'templates' | 'game-title', fromNavigation = false) => {
     const target = destination === 'templates' ? showcaseSectionRef.current : gameTitleRef.current;
     if (!target) return;
     const reducedMotion = typeof window !== 'undefined'
       && typeof window.matchMedia === 'function'
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth';
+    const behavior: ScrollBehavior = fromNavigation ? 'instant' : reducedMotion ? 'auto' : 'smooth';
     const scroller = target.closest<HTMLElement>('.om-sa-messages');
     if (scroller && typeof scroller.scrollTo === 'function') {
-      const offset = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
-      if (destination === 'templates' && offset <= 32) return;
+      const viewportTop = scroller.getBoundingClientRect().top;
+      const compactHeader = fromNavigation
+        ? scroller.closest('.om-sa-stream')?.querySelector('.om-sa-stream-head[data-compact-landing]')
+        : null;
+      const topInset = compactHeader
+        ? Math.max(16, compactHeader.getBoundingClientRect().bottom - viewportTop + 8)
+        : 16;
+      const offset = target.getBoundingClientRect().top - viewportTop - topInset;
+      if (!fromNavigation && destination === 'templates' && offset <= 32) return;
       if (Math.abs(offset) > 1) {
         scroller.scrollTo({ top: Math.max(0, scroller.scrollTop + offset), behavior });
       }
       return;
     }
     target.scrollIntoView?.({ behavior, block: 'start' });
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!active || mode.id !== 'game' || !browseGameTemplates) return;
+    setActiveFilter('all');
+    commitGameQuery('');
+    setGameSort('relevance');
+    const frame = requestAnimationFrame(() => scrollToShowcase('templates', true));
+    return () => cancelAnimationFrame(frame);
+  }, [active, mode.id, browseGameTemplates, commitGameQuery, scrollToShowcase]);
 
   const publishedGameTemplates = useMemo(
     () => gameCatalog.filter(isMarketGame),

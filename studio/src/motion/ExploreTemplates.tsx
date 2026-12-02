@@ -9,7 +9,6 @@ import type { GalleryTemplate, TemplatePage } from '../../../shared/catalog';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { TemplateGalleryCard } from './TemplateGalleryCard';
-import { useTemplatePlaybackActive, type TemplatePlaybackStore } from './useTemplatePlayback';
 import { motionApi } from './useWorkspace';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 
@@ -123,34 +122,17 @@ export const TemplatePromptAction = memo(function TemplatePromptAction({
   </Button>;
 });
 
-const EMPTY_PLAYBACK_STORE: TemplatePlaybackStore = {
-  subscribe: () => () => {},
-  isPlaying: () => false,
-  getSnapshot: () => new Set<string>(),
-  setPriority: () => {},
-};
-
 export const ExploreTemplateCard = memo(function ExploreTemplateCard({
   item,
-  playback,
-  active,
-  onPriority,
   onTry,
   onOpen,
 }: {
   item: GalleryTemplate;
-  playback?: TemplatePlaybackStore;
-  active?: boolean;
-  onPriority?: (id: string | null) => void;
-  onTry: (prompt: string, item?: GalleryTemplate) => void;
+  onTry?: (prompt: string, item?: GalleryTemplate) => void;
   onOpen?: (item: GalleryTemplate) => void;
 }) {
   const { t } = useI18n();
   const { openLibrary } = useWorkspaceChrome();
-  const playbackId = 'community/' + item.id;
-  const subscribedActive = useTemplatePlaybackActive(playback ?? EMPTY_PLAYBACK_STORE, playback ? playbackId : undefined);
-  const isActive = playback ? subscribedActive : Boolean(active);
-  const priorityHandler = playback ? playback.setPriority : (onPriority ?? EMPTY_PLAYBACK_STORE.setPriority);
 
   const handleSelect = useCallback((template: GalleryTemplate, trigger: HTMLButtonElement) => {
     onOpen?.(template);
@@ -165,11 +147,11 @@ export const ExploreTemplateCard = memo(function ExploreTemplateCard({
         {item.duration != null && <small className="om-feed-duration">{durationLabel}{item.description ? ' · ' : ''}</small>}
         {item.description}
       </p>
-      <TemplatePromptAction item={item} onTry={onTry} />
+      {onTry && <TemplatePromptAction item={item} onTry={onTry} />}
     </div>
   ), [durationLabel, item, onTry]);
 
-  return <TemplateGalleryCard brandedFallback showCoverDuration={false} template={item} playbackId={playbackId} active={isActive} onPriority={priorityHandler}
+  return <TemplateGalleryCard brandedFallback showCoverDuration={false} template={item}
     onSelect={handleSelect}
     footer={footer} />;
 });

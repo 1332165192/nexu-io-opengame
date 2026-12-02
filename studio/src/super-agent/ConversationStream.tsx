@@ -276,6 +276,7 @@ export function ConversationStream({
   activeArtifacts = [],
   requestedMode = null,
   requestedDesignModule = null,
+  browseGameTemplates = false,
   playingGameId = null,
   loading,
   loadFailed,
@@ -351,6 +352,7 @@ export function ConversationStream({
   requestedMode?: SuperAgentCreationModeId | null;
   homeVisit?: number;
   requestedDesignModule?: SuperAgentDesignModuleId | null;
+  browseGameTemplates?: boolean;
   playingGameId?: string | null;
   loading: boolean;
   loadFailed: boolean;
@@ -2088,6 +2090,7 @@ export function ConversationStream({
               activeMode ? (
             <ModeResourceShowcase
               active={active}
+              browseGameTemplates={browseGameTemplates}
               mode={activeMode}
               attachments={attachments}
               modeOptions={modeOptions}
