@@ -36,24 +36,22 @@ export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onSha
   }, [running]);
 
   // The Agent turn that the panel or this note started has ended: switch to the result.
-  // `sawBusy` is only known while this game stays on screen, so a request the conversation holds also
-  // counts as finished once it is no longer brand new (the player may have looked at another game meanwhile).
+  // `sawBusy` is only known while this game stays on screen. A request that was already under way when
+  // the player came (back) to this game is settled from the conversation instead: it holds the request
+  // and no turn is running any more.
   const sawBusyRef = useRef(false);
-  const [settleTick, setSettleTick] = useState(0);
+  const shownAtRef = useRef({ gameId, at: Date.now() });
+  if (shownAtRef.current.gameId !== gameId) shownAtRef.current = { gameId, at: Date.now() };
   useEffect(() => {
     if (!gameId || !running || !edit) { sawBusyRef.current = false; return; }
     if (busy) { sawBusyRef.current = true; return; }
-    const sent = wasSent ? wasSent(edit.prompt) : sawBusyRef.current;
-    const settled = Date.now() - edit.startedAt > 2500;
+    const sent = wasSent ? wasSent(edit.prompt) : true;
+    const startedBeforeShown = edit.startedAt < shownAtRef.current.at - 3000;
     // A turn that failed, was stopped, or never ran changed nothing: give the panel back instead of a result card.
-    if (sawBusyRef.current && (failed || !sent)) clearAgentEdit(gameId);
-    else if (sent && (sawBusyRef.current || settled)) finishAgentEdit(gameId);
-    else if (!settled) {
-      const timer = window.setTimeout(() => setSettleTick(v => v + 1), 2600);
-      return () => window.clearTimeout(timer);
-    }
+    if (sawBusyRef.current) { if (failed || !sent) clearAgentEdit(gameId); else finishAgentEdit(gameId); }
+    else if (startedBeforeShown && sent) finishAgentEdit(gameId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busy, failed, gameId, running, settleTick]);
+  }, [busy, failed, gameId, running]);
 
   if (!gameId || !edit) return null;
   const templateId = remix.copies[gameId]?.templateId;
