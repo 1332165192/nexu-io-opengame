@@ -44,4 +44,11 @@ describe('community text by language', () => {
     expect(communityLanguageAvailable('en')).toBe(true);
     expect(communityLanguageAvailable('zh-CN')).toBe(true);
   });
+
+  it('never shows one language\'s text under another locale', () => {
+    // The hook passes only a pack whose locale matches; a mismatched pack is treated as missing.
+    const french = communityText('fr', null);
+    expect(french.title(item)).toBe('English title');
+    expect(french.lang(item)).toBe('en');
+  });
 });

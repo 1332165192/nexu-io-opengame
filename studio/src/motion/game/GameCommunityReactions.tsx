@@ -76,8 +76,8 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
     );
   }
 
-  // Cards: the reactions people already left, most first, then one button for the rest.
-  const shown = COMMUNITY_REACTIONS.filter(reaction => count(reaction.id) > 0).sort((a, b) => count(b.id) - count(a.id));
+  // Cards: the three reactions with the most, then one button that opens all six.
+  const shown = COMMUNITY_REACTIONS.filter(reaction => count(reaction.id) > 0).sort((a, b) => count(b.id) - count(a.id)).slice(0, 3);
   return (
     <div ref={rootRef} className="om-game-community-reactions" data-compact role="group" aria-label={t('React')}>
       {shown.map(reaction => reactionButton(reaction))}
