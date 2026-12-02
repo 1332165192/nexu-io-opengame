@@ -14,7 +14,7 @@ import {
   type CommunityFeedItem,
 } from './gameCommunityFeedData';
 import { communityReaderFromStorage } from './gameCommunityReader';
-import { rankRelatedCommunityPosts } from './gameCommunityRanking';
+import { rankRelatedCommunityPosts, type CommunityReader } from './gameCommunityRanking';
 import { useCommunityImpressions } from './useCommunityImpressions';
 import { LikeCount } from './GameCommunityFeed';
 import { GameCommunityReactions } from './GameCommunityReactions';
@@ -39,10 +39,14 @@ const sourceTypeLabels: Record<CommunityFeedItem['sourceType'], string> = {
  * One post opened inside the Community tab: its pictures, our summary and the way to the original on the left;
  * games to play right away and related posts on the right. Likes and emoji reactions are OpenGame's own.
  */
-export function GameCommunityDetail({ item, items, games, getGameTitle, liked, onBack, onOpenPost, onToggleLike, onCreate, onPlayGame, signedIn, onRequireSignIn }: {
+export function GameCommunityDetail({ item, items, reader, relatedImpressions, games, getGameTitle, liked, onBack, onOpenPost, onToggleLike, onCreate, onPlayGame, signedIn, onRequireSignIn }: {
   signedIn?: boolean;
   onRequireSignIn?: () => void;
   item: CommunityFeedItem;
+  /** The reader the Community tab ranks for; read from this browser when absent. */
+  reader?: CommunityReader;
+  /** Related-post impressions already counted in this Community visit. */
+  relatedImpressions?: Set<string>;
   /** The whole feed, for related posts. */
   items?: CommunityFeedItem[];
   /** Playable games to suggest beside the post. */
@@ -59,8 +63,8 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
   const t = useMemo<Translate>(() => (key, vars) => translate(key, vars, 'game community'), [translate]);
   const text = useCommunityText(locale);
   // Read next: the same topic ranked by quality, then a how-to on the same platform, never what the reader has seen.
-  const relatedPosts = useMemo(() => rankRelatedCommunityPosts(item, communityFeed(undefined, items), communityReaderFromStorage()), [item, items]);
-  const relatedRef = useCommunityImpressions<HTMLUListElement>('related', relatedPosts);
+  const relatedPosts = useMemo(() => rankRelatedCommunityPosts(item, communityFeed(undefined, items), reader ?? communityReaderFromStorage()), [item, items, reader]);
+  const relatedRef = useCommunityImpressions<HTMLUListElement>('related', relatedPosts, { shared: relatedImpressions });
   const relatedGames = useMemo(() => relatedCommunityGames(item, games ?? []), [item, games]);
 
   const platform = communityGamePlatformLabels[item.gamePlatform];

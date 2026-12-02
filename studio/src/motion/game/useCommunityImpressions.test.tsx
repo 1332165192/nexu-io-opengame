@@ -54,3 +54,23 @@ it('counts a card once it is half visible, once per list, including a list that 
   expect(reported).toEqual([{ id: 'a', position: 1, list: 'feed' }, { id: 'b', position: 2, list: 'feed' }]);
   act(() => root.unmount());
 });
+
+function Shared({ ids, shared, scope }: { ids: string[]; shared?: Set<string>; scope?: string }) {
+  const list = ids.map(id => ({ id }) as CommunityFeedItem);
+  const ref = useCommunityImpressions<HTMLUListElement>('related', list, { shared, scope });
+  return <ul ref={ref}>{list.map((item, index) => <li key={item.id} data-impression-id={item.id} data-impression-position={index + 1} />)}</ul>;
+}
+
+it('counts an item once across mounts that share a record, and again under another sort', () => {
+  const shared = new Set<string>();
+  const root = createRoot(document.createElement('div'));
+  act(() => root.render(<Shared key="post-a" ids={['c']} shared={shared} />));
+  show('c', 1);
+  act(() => root.render(<Shared key="post-b" ids={['c']} shared={shared} />));
+  show('c', 1);
+  expect(reported.map(row => row.id)).toEqual(['c']);
+  act(() => root.render(<Shared key="post-b" ids={['c']} shared={shared} scope="latest" />));
+  show('c', 1);
+  expect(reported.map(row => row.id)).toEqual(['c', 'c']);
+  act(() => root.unmount());
+});

@@ -140,7 +140,8 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   useEffect(() => { setCommunitySort(sort); }, [sort]);
   // What was new is fixed when the tab opens, so the marks stay put while the reader scrolls and filters.
   const [seenIds] = useState(() => readCommunitySeenIds());
-  // The reader the ranking scores for: region from the time zone, follows, and what was seen before this visit.
+  // The reader the ranking scores for: region from the time zone, follows, and what was already in the feed on the
+  // previous visit (marked when the tab opens; it works as a boost for posts that are new since then).
   const reader = useMemo(
     () => communityReaderFromStorage({ followedPlatforms: following, followedTopics, seen: seenIds }),
     [following, followedTopics, seenIds],
@@ -158,7 +159,9 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   const hotTopics = useMemo(() => rankCommunityHotTopics(displayable, reader, boardDays, 6), [displayable, reader, boardDays]);
   const hotPosts = useMemo(() => rankCommunityHotPosts(displayable, reader, boardDays, 8), [displayable, reader, boardDays]);
   const shown = items.slice(0, visibleCount);
-  const feedRef = useCommunityImpressions<HTMLOListElement>('feed', shown);
+  const feedRef = useCommunityImpressions<HTMLOListElement>('feed', shown, { scope: sort });
+  // Related posts are counted once per Community visit, across every post opened in it.
+  const [relatedImpressions] = useState(() => new Set<string>());
   const hotPostsRef = useCommunityImpressions<HTMLOListElement>('hot_posts', hotPosts);
   const newIds = useMemo(() => newCommunityItemIds(seenIds, source), [seenIds, source]);
 
@@ -261,6 +264,8 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
           key={openItem.id}
           item={openItem}
           items={source}
+          reader={reader}
+          relatedImpressions={relatedImpressions}
           games={games}
           getGameTitle={getGameTitle}
           liked={liked.has(openItem.id)}
