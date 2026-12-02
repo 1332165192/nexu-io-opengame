@@ -308,12 +308,17 @@ cannot replace an existing association. A manually opened, expired, evicted or
 restarted page context reports `unknown`. No global last-used-host attribution is
 used. These tokens are metadata references, not authorization credentials.
 
-Provider-settings handoffs (`openmotion_open_preview` with `target=providers`)
-emit the MCP-only `provider_setup_opened` event on successful stdio MCP calls
-and append the validated `entry_from` parameter (`agent_providers` by default, or
+Provider-settings handoffs emit `provider_setup_opened` on successful MCP calls
+(`entrypoint=mcp` for `openmotion_open_preview` with `target=providers`, or
+Kernel v2 `opendesign_present` with `target=workspace_surface` and
+`surface=providers`) and on Studio Super Agent worker invocations
+(`entrypoint=worker`, `mcp_client_name=openmotion_super_agent` for
+`openmotion_open_preview` with `target=providers`), and append the validated
+`entry_from` parameter (`agent_providers` by default, or
 `agent_media_signed_out`, `agent_media_upgrade_free`, `agent_media_upgrade_go`,
-`agent_media_balance_low`, `agent_media_key_rejected`, `agent_media_handbook`) to
-the returned `previewUrl`. WebMCP/non-MCP HTTP calls neither emit
+`agent_media_balance_low`, `agent_media_key_rejected`, `agent_media_handbook`,
+`agent_game_publish_signed_out`, `agent_design_deploy_signed_out`) to the
+returned `previewUrl`. Direct WebMCP/non-MCP HTTP calls neither emit
 `provider_setup_opened` nor attach `entry_from` to `previewUrl`, keeping funnel
 denominators and numerators aligned. Studio Settings propagates only recognized
 `entry_from` values onto Settings `page_view` and Settings `ui_click` events

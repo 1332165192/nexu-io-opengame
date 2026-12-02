@@ -6,6 +6,7 @@ import { mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pluginRoot } from '../hyperframes.ts';
+import { redactDiagnostic } from '../scripts/diagnostic-redaction.mjs';
 import { zip } from '../scripts/zip.mjs';
 import { designProjectsFor } from '../design-projects.ts';
 import { GameError, gameProjectsFor } from '../game-projects.ts';
@@ -16,11 +17,11 @@ import { webAddress } from '../shared/browser.ts';
 import { designRoutes, isDesignScenario } from '../shared/design-project.ts';
 import { localAgents, type AgentDefinition } from '../shared/local-agents.ts';
 import { legacyToolName } from '../shared/public-names.mjs';
-import type { OmTracking } from '../shared/tracking.ts';
+import { isProviderSetupOpenTool, providerSetupOpenedFields, type OmTracking } from '../shared/tracking.ts';
 import { recordSuperAgentTurnTrace } from '../shared/super-agent-session-tracking.ts';
 import { modelId, slug, uuid } from '../tracking/core.ts';
 import { mcpRawToolNames, mcpToolNames } from '../tracking/events.ts';
-import { normalizeEngineToHostAgent, type HostContext } from '../tracking/host.ts';
+import { superAgentHostContext } from '../tracking/host.ts';
 import {
   gameToolFields,
   resolveKernelToolStudioId,
@@ -32,14 +33,7 @@ import {
   type SuperAgentFailedStage,
 } from '../tracking/tool-fields.ts';
 
-export function superAgentHostContext(engine: unknown): HostContext {
-  const normalized = normalizeEngineToHostAgent(engine);
-  return {
-    host_agent: normalized === 'unknown' ? 'other' : normalized,
-    host_agent_source: 'mcp_client_info',
-    mcp_client_name: 'openmotion_super_agent',
-  };
-}
+export { superAgentHostContext };
 
 const knownSuperAgentIntents = new Set(['chat', 'coding', 'design', 'research', 'visualization', 'image', 'video', 'audio', 'game', 'website', 'slides', 'brand']);
 const knownSuperAgentApprovalKinds = new Set(['generation', 'command', 'file', 'tool']);
@@ -215,6 +209,7 @@ interface ActiveSuperAgentChat {
   bin?: string;
   devServerUrls?: Set<string>;
   touchedGameIds?: Set<string>;
+  mutatedGameIds?: Set<string>;
   touchedDesignIds?: Set<string>;
   touchedMotionIds?: Set<string>;
   writtenGameCodeIds?: Set<string>;
@@ -1654,7 +1649,8 @@ const defaultClaudeRunner: ClaudeTurnRunner = async ({
         if (settled) return;
         settled = true;
         if (code && code !== 0) {
-          reject(agentExitError(stderr.trim() || `Claude Code exited with status ${code}`, code, exitSignal));
+          const detail = stderr.trim();
+          reject(agentExitError(detail ? redactDiagnostic(detail, process.env) : `Claude Code exited with status ${code}`, code, exitSignal));
         } else {
           resolve();
         }
@@ -3229,7 +3225,7 @@ export class SuperAgentConversations {
         decision: accepted ? 'approved' : 'rejected',
         always_allow: Boolean(accepted && alwaysAllow),
         wait_ms: Math.min(86_400_000, Math.max(0, Math.round(Date.now() - meta.requestedAt))),
-      }, undefined, 'worker');
+      }, undefined, 'worker', superAgentHostContext(active.chat.engine));
     }
 
     active.chat.state = active.chat.approvals.length ? 'waiting' : 'running';
@@ -5262,6 +5258,7 @@ export class SuperAgentConversations {
         const current = await games.get(projectId).catch(() => null);
         if (current && current.source === 'mine' && current.status === 'building') {
           await games.status(projectId, 'ready').catch(() => {});
+          (active.mutatedGameIds ??= new Set()).add(projectId);
         }
       }
       const artifact = await this.resolvePresentedArtifact(rawArgs);
@@ -5494,6 +5491,10 @@ export class SuperAgentConversations {
 
       if (liveMediaKey) {
         syncLiveJobFromResult(result, liveMediaKey);
+      }
+
+      if (tracking && isProviderSetupOpenTool(normalizedTool, normalizedTrackingArgs)) {
+        tracking.track('provider_setup_opened', providerSetupOpenedFields(normalizedTrackingArgs), undefined, 'worker', host);
       }
 
       const isAssetJobStatus = (
@@ -6145,6 +6146,14 @@ export class SuperAgentConversations {
         'openmotion_game_wechat',
         'openmotion_game_trailer',
       ]);
+      const GAME_READY_MUTATING_TOOLS = new Set([
+        'openmotion_game_create',
+        'openmotion_game_write_files',
+        'openmotion_game_update_meta',
+        'openmotion_game_capture_cover',
+        'openmotion_game_set_status',
+        'openmotion_game_publish',
+      ]);
       let gameCard = value.game && typeof value.game === 'object'
         ? value.game
         : typeof value.playUrl === 'string' && typeof value.id === 'string'
@@ -6170,6 +6179,10 @@ export class SuperAgentConversations {
         }
         active.touchedGameIds ??= new Set();
         active.touchedGameIds.add(gameId);
+        if (GAME_READY_MUTATING_TOOLS.has(name)) {
+          active.mutatedGameIds ??= new Set();
+          active.mutatedGameIds.add(gameId);
+        }
         active.chat.intent = 'game';
 
         let wroteRunnableCode = false;
@@ -6349,18 +6362,20 @@ export class SuperAgentConversations {
     active.abortController?.abort();
     const initialRpc = active.rpc;
     const rpcClosePromise = closeRpcAndWait(initialRpc);
-    const error = failure instanceof Error ? failure.message || 'Agent failed' : failure;
-    const errorAttribution = error || state === 'cancelled'
+    const rawError = failure instanceof Error ? failure.message || 'Agent failed' : failure;
+    const error = rawError ? redactDiagnostic(rawError, process.env) : undefined;
+    const errorAttribution = rawError || state === 'cancelled'
       ? superAgentErrorAttribution(failure, options?.userCancelled === true)
       : undefined;
     const errorSignature = error ? superAgentErrorSignature(failure) : undefined;
-    const isTimeout = Boolean(error) && superAgentError(error) === 'TIMEOUT';
+    const isTimeout = Boolean(rawError) && superAgentError(rawError) === 'TIMEOUT';
     let gameReadyAfterTurn = false;
     if (((!error && state === 'idle') || isTimeout) && !active.deleted) {
       const games = gameProjectsFor(this.store.directory);
+      // Only consider games actually mutated during this turn; read-only lookups must not populate turnArtifactIds or set game_ready_after_turn.
       const candidateGameIds = new Set<string>([
         ...(active.writtenGameCodeIds ?? []),
-        ...(active.touchedGameIds ?? []),
+        ...(active.mutatedGameIds ?? []),
       ]);
       for (const gameId of candidateGameIds) {
         const artifactId = `game:${gameId}`;
@@ -6397,9 +6412,12 @@ export class SuperAgentConversations {
         }
       }
     }
-    if (!gameReadyAfterTurn && active.turnArtifactIds?.size) {
+    if (!gameReadyAfterTurn && active.turnArtifactIds?.size && active.mutatedGameIds?.size) {
       gameReadyAfterTurn = active.chat.artifacts.some(
-        item => active.turnArtifactIds!.has(item.id) && item.kind === 'game-project' && item.buildPhase === 'ready',
+        item => active.turnArtifactIds!.has(item.id)
+          && item.kind === 'game-project'
+          && item.buildPhase === 'ready'
+          && Boolean(item.projectId && active.mutatedGameIds!.has(item.projectId)),
       );
     }
     const finishedAt = Date.now();
@@ -6492,12 +6510,14 @@ export class SuperAgentConversations {
     const runtimeKind = superAgentRuntimeKind(active.runtimeId ?? active.chat.runtimeId);
     const failedStage: SuperAgentFailedStage | undefined = turnOutcome === 'failed'
       ? (errorAttribution?.error_code === 'RUNTIME_UNAVAILABLE'
-        ? 'resolve'
+        ? (active.stage === 'resolve' || active.stage === 'spawn' ? 'resolve' : active.stage)
         : errorAttribution?.error_code === 'SPAWN_FAILED'
-          ? 'spawn'
+          ? (active.stage === 'resolve' || active.stage === 'spawn' || active.stage === 'initialize' ? 'spawn' : active.stage)
           : active.stage)
       : undefined;
     const turnArtifactCount = active.turnArtifactIds?.size ?? 0;
+    const turnIndex = Math.max(1, active.turnIndex);
+    const turnHost = superAgentHostContext(active.chat.engine);
     this.options.tracking?.track('super_agent_turn_result', {
       runtime_kind: runtimeKind,
       engine: safeEngine,
@@ -6511,7 +6531,7 @@ export class SuperAgentConversations {
       artifact_count: active.chat.artifacts.length,
       turn_artifact_count: turnArtifactCount,
       game_ready_after_turn: gameReadyAfterTurn,
-      turn_index: Math.max(1, active.turnIndex),
+      turn_index: turnIndex,
       is_resume: active.isResume,
       resumed_from_stale: Boolean(active.resumedFromStale),
       changed_file_count: turnChangedFileCount,
@@ -6521,7 +6541,7 @@ export class SuperAgentConversations {
       ...(errorAttribution ?? {}),
       ...(errorSignature ? { error_signature: errorSignature } : {}),
       ...(failedStage ? { failed_stage: failedStage } : {}),
-    }, undefined, 'worker');
+    }, undefined, 'worker', turnHost);
     if (!active.deleted && active.turnUserMessageId) {
       const touchedProjectIds = [
         ...(active.touchedMotionIds ?? []),
@@ -6530,6 +6550,7 @@ export class SuperAgentConversations {
       void recordSuperAgentTurnTrace(this.store.directory, {
         chat: active.chat,
         turnUserMessageId: active.turnUserMessageId,
+        turnIndex,
         turnMessages: capturedTurnMessages,
         runtimeKind,
         safeEngine,
@@ -6837,7 +6858,7 @@ export class SuperAgentConversations {
           ...(note ? { note_length: Math.min(86_400_000, note.length) } : {}),
           has_artifact: hasArtifact,
           ...(safeArtifactKind ? { artifact_kind: safeArtifactKind } : {}),
-        }, undefined, 'worker');
+        }, undefined, 'worker', superAgentHostContext(chat?.engine));
       }
 
       let filePath = '';

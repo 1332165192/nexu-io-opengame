@@ -19,9 +19,8 @@ import {
   isDevServerEligibleTool,
   resolveGameArtifactPreviewUrl,
   superAgentConversations,
-  superAgentHostContext,
 } from '../gateway/super-agent.ts';
-import { validHostContext } from '../tracking/host.ts';
+import { superAgentHostContext, validHostContext } from '../tracking/host.ts';
 import { normalizeTrackingHost } from '../gateway/media-telemetry.ts';
 import {
   captureWorkspaceSnapshot,
