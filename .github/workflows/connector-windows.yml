@@ -20,8 +20,12 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '26.11.1'
+          package-manager-cache: false
       - if: github.base_ref != 'cloud/main'
-        run: npm ci --include=optional --no-audit --no-fund
+        shell: bash
+        env:
+          OPENGAME_NPM_REGISTRY: ${{ vars.OPENGAME_NPM_REGISTRY }}
+        run: sh scripts/cloud-npm-ci.sh --include=optional
       - name: Install the locked public connector on the hosted Windows runner
         if: github.base_ref == 'cloud/main'
         shell: pwsh

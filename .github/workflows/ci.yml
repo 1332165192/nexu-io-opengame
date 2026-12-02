@@ -32,8 +32,6 @@ jobs:
           node-version: '26.11.1'
           # Keep internal npm tarballs on the ephemeral runner.
           package-manager-cache: false
-          cache: ${{ github.base_ref != 'cloud/main' && 'npm' || '' }}
-          cache-dependency-path: package-lock.json
       - name: Select checks for the changed boundary
         id: scope
         env:
@@ -64,7 +62,10 @@ jobs:
           node --test --test-skip-pattern="^the scanner opens the nested application" tests/release-scan.test.mjs
       - name: Install locked dependencies
         if: steps.scope.outputs.full == 'true'
-        run: npm ci --no-audit --no-fund
+        shell: bash
+        env:
+          OPENGAME_NPM_REGISTRY: ${{ vars.OPENGAME_NPM_REGISTRY }}
+        run: sh scripts/cloud-npm-ci.sh
       - name: Check source and Studio types
         if: steps.scope.outputs.full == 'true'
         run: |
@@ -129,7 +130,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '26.11.1'
-          cache: npm
+          package-manager-cache: false
       - name: Select checks for the changed boundary
         id: scope
         env:
@@ -137,7 +138,10 @@ jobs:
         run: node .github/scripts/ci-scope.mjs
       - name: Install locked dependencies
         if: steps.scope.outputs.full == 'true'
-        run: npm ci --no-audit --no-fund
+        shell: bash
+        env:
+          OPENGAME_NPM_REGISTRY: ${{ vars.OPENGAME_NPM_REGISTRY }}
+        run: sh scripts/cloud-npm-ci.sh
       - name: Check ownership recovery, read verification and immutable snapshots
         if: steps.scope.outputs.full == 'true'
         run: node --experimental-strip-types --test tests/process-lock.test.ts tests/version-reads.test.ts tests/capture-retry.test.ts tests/hyperframes-startup.test.ts tests/command-lifecycle.test.ts tests/windows-install-recovery.test.ts
@@ -164,8 +168,6 @@ jobs:
           node-version: '26.11.1'
           # Keep internal npm tarballs on the ephemeral runner.
           package-manager-cache: false
-          cache: ${{ github.base_ref != 'cloud/main' && 'npm' || '' }}
-          cache-dependency-path: package-lock.json
       - name: Select checks for the changed boundary
         id: scope
         env:
@@ -173,7 +175,10 @@ jobs:
         run: node .github/scripts/ci-scope.mjs
       - name: Install locked dependencies
         if: steps.scope.outputs.full == 'true'
-        run: npm ci --no-audit --no-fund
+        shell: bash
+        env:
+          OPENGAME_NPM_REGISTRY: ${{ vars.OPENGAME_NPM_REGISTRY }}
+        run: sh scripts/cloud-npm-ci.sh
       - name: Studio regression
         if: steps.scope.outputs.full == 'true'
         run: npm run test:studio -- --maxWorkers=2 --shard=${{ matrix.shard }}/2
@@ -205,8 +210,6 @@ jobs:
           node-version: '26.11.1'
           # Keep internal npm tarballs on the ephemeral runner.
           package-manager-cache: false
-          cache: ${{ github.base_ref != 'cloud/main' && 'npm' || '' }}
-          cache-dependency-path: package-lock.json
       - name: Select checks for the changed boundary
         id: scope
         env:
@@ -266,7 +269,10 @@ jobs:
           fi
       - name: Install locked dependencies
         if: steps.scope.outputs.full == 'true'
-        run: npm ci --no-audit --no-fund
+        shell: bash
+        env:
+          OPENGAME_NPM_REGISTRY: ${{ vars.OPENGAME_NPM_REGISTRY }}
+        run: sh scripts/cloud-npm-ci.sh
       - name: Build regression inputs
         if: steps.scope.outputs.full == 'true'
         run: |

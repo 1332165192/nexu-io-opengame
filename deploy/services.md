@@ -20,6 +20,7 @@ Both `api` and `worker-render` bake the exact same `/app/fonts/` catalog (bundle
 ### Prerequisites
 
 - Docker Engine + Docker Compose v2+.
+- A builder with network access to the internal SDK registry. Export `OPENGAME_NPM_REGISTRY` with the credential-free HTTPS URL supplied by the cloud maintainer. Compose passes it to BuildKit for dependency installation. For GitHub Actions, set the repository variable of the same name under **Settings → Secrets and variables → Actions → Variables**.
 - **Memory recommendation (Colima / Docker Desktop):** Allocate at least **8 GiB RAM** to your Linux VM for smooth 1080p Chromium + FFmpeg exports (e.g., `colima start --cpu 4 --memory 8`). On smaller 3.8 GiB Colima dev VMs, the default Compose limits (`RENDER_SHM_SIZE=512m`, `RENDER_MEM_LIMIT=2g`) remain bootable; raise them to `RENDER_SHM_SIZE=1g` and `RENDER_MEM_LIMIT=4g` on `>= 8 GiB` hosts.
 
 ### Start the Local Stack
@@ -118,8 +119,8 @@ SHA="$(git rev-parse --short HEAD)"
 IMAGE_TAG="openmotion-${SHA}"
 SENTRY_RELEASE="openmotion@${SHA}"
 
-docker buildx build -f deploy/Dockerfile.services --target api --build-arg STUDIO_SOURCEMAP=hidden -t "openmotion-api:${IMAGE_TAG}" .
-docker buildx build -f deploy/Dockerfile.services --target studio-sourcemaps --build-arg STUDIO_SOURCEMAP=hidden --output type=local,dest=./dist/studio-sourcemaps .
+docker buildx build -f deploy/Dockerfile.services --target api --secret id=npm_registry,env=OPENGAME_NPM_REGISTRY --build-arg STUDIO_SOURCEMAP=hidden -t "openmotion-api:${IMAGE_TAG}" .
+docker buildx build -f deploy/Dockerfile.services --target studio-sourcemaps --secret id=npm_registry,env=OPENGAME_NPM_REGISTRY --build-arg STUDIO_SOURCEMAP=hidden --output type=local,dest=./dist/studio-sourcemaps .
 
 sentry-cli sourcemaps upload --org "$SENTRY_ORG" --project "$SENTRY_PROJECT" --release "$SENTRY_RELEASE" --url-prefix "~/editor-assets" ./dist/studio-sourcemaps
 rm -rf ./dist/studio-sourcemaps

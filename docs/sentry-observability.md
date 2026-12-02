@@ -88,6 +88,8 @@ When built with `STUDIO_SOURCEMAP=hidden` (or `SENTRY_DEBUG_IDS=true`), [`packag
 
 ### Option A: Docker Multi-Target Release Build (Recommended for Cloud CI)
 
+Export `OPENGAME_NPM_REGISTRY` as described in the [cloud build prerequisites](../deploy/services.md#prerequisites).
+
 Build the production `api` image with hidden sourcemaps + Debug IDs (`.map` files are automatically stripped from the final `api` image), then export the matching `studio-sourcemaps` artifacts from the shared BuildKit cache and upload with `sentry-cli`:
 
 ```bash
@@ -99,6 +101,7 @@ SENTRY_RELEASE="openmotion@${SHA}"
 docker buildx build \
   -f deploy/Dockerfile.services \
   --target api \
+  --secret id=npm_registry,env=OPENGAME_NPM_REGISTRY \
   --build-arg STUDIO_SOURCEMAP=hidden \
   -t "ghcr.io/nexu-io/openmotion-api:${IMAGE_TAG}" \
   .
@@ -107,6 +110,7 @@ docker buildx build \
 docker buildx build \
   -f deploy/Dockerfile.services \
   --target studio-sourcemaps \
+  --secret id=npm_registry,env=OPENGAME_NPM_REGISTRY \
   --build-arg STUDIO_SOURCEMAP=hidden \
   --output type=local,dest=./dist/studio-sourcemaps \
   .

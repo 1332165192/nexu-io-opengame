@@ -25,6 +25,14 @@ A Skills CLI failure or timeout does not block Studio or MCP setup: report it br
 
 ## Install and build
 
+For a cloud checkout that depends on `@powerformer-internal`, obtain the credential-free HTTPS registry URL from the cloud maintainer and export it as `OPENGAME_NPM_REGISTRY` in your shell. Run `sh scripts/cloud-npm-ci.sh --include=optional` for the dependency installation below (use Git Bash on Windows). This command configures npm for the internal scope for one install and stops before contacting npm if the setting is missing. Docker and Compose use the same variable. See the [cloud build prerequisites](../deploy/services.md#prerequisites).
+
+For ongoing manual npm installs from the cloud checkout, configure the scope once in your npm user configuration, outside the repository. Use `--no-audit` on those installs to keep the dependency list out of public audit requests.
+
+```sh
+npm config set --location=user '@powerformer-internal:registry' "${OPENGAME_NPM_REGISTRY:?Set the cloud SDK registry URL}"
+```
+
 ```sh
 git -c filter.lfs.process= -c filter.lfs.smudge= -c filter.lfs.required=false clone --depth 1 --single-branch --branch main https://github.com/nexu-io/opengame.git
 cd opengame
