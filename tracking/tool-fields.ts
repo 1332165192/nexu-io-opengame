@@ -680,19 +680,48 @@ export function superAgentErrorSignature(error: unknown): string | undefined {
   return undefined;
 }
 
+const superAgentModelUnavailable = /\bmodel\b[^\n]{0,60}\b(?:not found|does not exist|unavailable)\b/i;
+
+function isEarlySuperAgentNetworkError(rawCode: string, status: number | undefined, text: string): boolean {
+  return rawCode === 'ECONNRESET'
+    || rawCode === 'ECONNREFUSED'
+    || rawCode === 'ECONNABORTED'
+    || rawCode === 'ENOTFOUND'
+    || rawCode === 'EAI_AGAIN'
+    || rawCode === 'NETWORK_ERROR'
+    || rawCode === 'STREAM_CLOSED'
+    || status === 502 || status === 503 || status === 504
+    || /http(?: status)?[ :]+50[234]\b|\b50[234]\s+(?:bad gateway|service unavailable|gateway time-?out)\b/i.test(text)
+    || text.includes('econnreset')
+    || text.includes('econnrefused')
+    || text.includes('econnaborted')
+    || text.includes('enotfound')
+    || text.includes('socket hang up')
+    || text.includes('fetch failed')
+    || superAgentClosedModelStream.test(text);
+}
+
 export function superAgentError(error: unknown, cancelled = false): SuperAgentErrorCode {
   if (cancelled) return 'ABORTED';
   const { rawCode, status, text, exitCode, exitSignal, rpcCode } = superAgentErrorFields(error);
   // JSON-RPC -32000 is a generic implementation-defined server error (agents use it for auth, missing sessions and
   // more), so it is reported only through error_signature and never decides the category on its own.
+  // Classify explicit transport/gateway network failures before generic "abort" wording so
+  // errors like "ECONNRESET: request aborted" or "HTTP 502: aborted" are not miscounted as user aborts.
+  if (isEarlySuperAgentNetworkError(rawCode, status, text)) return 'NETWORK_ERROR';
   if (text.includes('abort') || text.includes('cancel') || text.includes('conversation stopped')) return 'ABORTED';
   if (text.includes('restart') || text.includes('interrupted')) return 'INTERRUPTED';
   if (text.includes('timeout') || text.includes('timed out') || rawCode === 'ETIMEDOUT') return 'TIMEOUT';
   if (/\b401\b/.test(text) || /\b403\b/.test(text) || text.includes('auth') || text.includes('login') || text.includes('sign in to') || text.includes('please sign in') || text.includes('credential') || text.includes('api key') || text.includes('unauthorized') || text.includes('expired token')) return 'AUTH_ERROR';
   if (/\b429\b/.test(text) || text.includes('rate limit') || text.includes('too many requests') || text.includes('quota') || text.includes('high demand')) return 'RATE_LIMITED';
-  if (status === 502 || status === 503 || status === 504 || /http(?: status)?[ :]+50[234]\b/.test(text)) return 'NETWORK_ERROR';
   if (/^(?:EINVAL|EACCES|EPERM|ENOEXEC|ENAMETOOLONG)$/.test(rawCode) || superAgentSpawnError.test(text) || superAgentIncompatibleCli.test(text)) return 'SPAWN_FAILED';
-  if (superAgentMalformedResponse.test(text) || (rawCode === 'MALFORMED_RESPONSE' || rawCode === 'INVALID_TOOL_ARGUMENTS') || text.includes('model not found')) return 'MODEL_ERROR';
+  if (
+    superAgentMalformedResponse.test(text)
+    || rawCode === 'MALFORMED_RESPONSE'
+    || rawCode === 'INVALID_TOOL_ARGUMENTS'
+    || text.includes('model not found')
+    || superAgentModelUnavailable.test(text)
+  ) return 'MODEL_ERROR';
   if (superAgentClosedModelStream.test(text) || rawCode === 'STREAM_CLOSED' || text.includes('workspace routing discovery') || rawCode === 'NETWORK_ERROR') return 'NETWORK_ERROR';
   // Standard JSON-RPC faults (parse error, invalid request, method not found, invalid params); -32603 stays unclassified.
   if (rpcCode !== undefined && rpcCode >= -32_700 && rpcCode <= -32_600 && rpcCode !== -32_603) return 'PROTOCOL_ERROR';
@@ -704,9 +733,7 @@ export function superAgentError(error: unknown, cancelled = false): SuperAgentEr
     || text.startsWith('install ')
   ) return 'RUNTIME_UNAVAILABLE';
   if (
-    rawCode === 'ECONNRESET' || rawCode === 'ECONNREFUSED' || rawCode === 'ENOTFOUND' || rawCode === 'EAI_AGAIN'
-    || text.includes('econnreset') || text.includes('econnrefused') || text.includes('enotfound')
-    || text.includes('fetch failed') || text.includes('socket hang up') || text.includes('network')
+    text.includes('network')
     || text.includes('proxy') || text.includes('tls') || text.includes('ssl')
     || /\b50[234]\b/.test(text)
   ) return 'NETWORK_ERROR';
