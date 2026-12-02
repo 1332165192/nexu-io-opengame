@@ -536,9 +536,11 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const mcpProtoHeader = Array.isArray(req.headers['x-forwarded-proto']) ? req.headers['x-forwarded-proto'][0] : req.headers['x-forwarded-proto'];
       const mcpProto = mcpProtoHeader?.split(',')[0]?.trim().toLowerCase() === 'https' && (process.env.MOTION_PUBLIC_ORIGIN || process.env.MOTION_DEPLOYMENT_MODE) ? 'https' : 'http';
       const mcpOrigin = new URL(`${mcpProto}://${host || 'localhost'}`).origin;
+      const kernelMode = resolveDefaultV2KernelMode(process.env);
       await mcpHttpFor(store).handle(req, res, {
         editorToken: context.editorToken,
         previewOrigin: resolvePublicOrigin(mcpOrigin),
+        env: { ...process.env, OPENDESIGN_MCP_KERNEL: kernelMode },
         invokePhase1: payload => invokePhase1WithTracking(store, context, mcpOrigin, payload),
       });
       return;
@@ -1392,8 +1394,9 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const mcpGateway = mcpHttpFor(store);
       const kernelMode = resolveDefaultV2KernelMode(process.env);
       const isV2 = kernelMode === 'v2';
+      const automationEnabled = isV2 && isAutomationEnabled();
       const activeTools = isV2
-        ? [...OPENDESIGN_KERNEL_TOOLS, ...(isAutomationEnabled() ? [opendesignAutomationTool] : [])]
+        ? [...OPENDESIGN_KERNEL_TOOLS, ...(automationEnabled ? [opendesignAutomationTool] : [])]
         : mcpTools;
       const info: IntegrationInfo = {
         ...containerIntegration({
@@ -1403,7 +1406,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           mcpProfile: isV2 ? 'opendesign' : 'phase1',
           name: isV2 ? 'OpenDesign' : 'OpenMotion', version: VERSION, previewUrl: address.origin, dataDirectory: store.directory,
           transport: { type: 'stdio', command: process.execPath, args: ['--experimental-strip-types', path.join(pluginRoot, 'mcp.ts')], cwd: pluginRoot,
-            env: { MOTION_DATA_DIR: store.directory, PORT: address.port || '80', OPENDESIGN_MCP_KERNEL: kernelMode, MOTION_TEMPLATE_SOURCE: templateCatalogFor(store.directory).source, ...Object.fromEntries(['MOTION_TEMPLATE_ENV', 'MOTION_TEMPLATE_RESOURCE_ID', 'MOTION_TEMPLATE_LOCALE', 'MOTION_BROWSER_PATH', 'HYPERFRAMES_BROWSER_PATH', 'HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH'].filter(key => process.env[key]).map(key => [key, process.env[key]!])) } },
+            env: { MOTION_DATA_DIR: store.directory, PORT: address.port || '80', OPENDESIGN_MCP_KERNEL: kernelMode, ...(automationEnabled && process.env.OPENDESIGN_ENABLE_AUTOMATION ? { OPENDESIGN_ENABLE_AUTOMATION: process.env.OPENDESIGN_ENABLE_AUTOMATION } : {}), MOTION_TEMPLATE_SOURCE: templateCatalogFor(store.directory).source, ...Object.fromEntries(['MOTION_TEMPLATE_ENV', 'MOTION_TEMPLATE_RESOURCE_ID', 'MOTION_TEMPLATE_LOCALE', 'MOTION_BROWSER_PATH', 'HYPERFRAMES_BROWSER_PATH', 'HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH', 'FFMPEG_PATH', 'FFPROBE_PATH'].filter(key => process.env[key]).map(key => [key, process.env[key]!])) } },
           tools: activeTools.map(({ name, description }) => ({ name, description })),
         }, process.env.MOTION_CONTAINER_NAME),
         httpTransport: {

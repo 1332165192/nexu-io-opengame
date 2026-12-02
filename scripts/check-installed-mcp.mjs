@@ -40,7 +40,7 @@ export function resolveTransportEnv(transport, baseEnv = process.env) {
         .map(key => [key, baseEnv[key]]),
     )
     : {};
-  return { ...baseEnv, ...(transport?.env || {}), ...inherited };
+  return { ...baseEnv, ...inherited, ...(transport?.env || {}) };
 }
 
 export function checkTransport(config, expectedVersion, { expectedTools, dataDirectory, kernelMode, env } = {}) {

@@ -10,11 +10,7 @@ import { onboardingPresentationInstructions } from './inline-onboarding.mjs';
 import { prepareCodexHostHandoff } from './codex-host-handoff.mjs';
 import { onboardingTemplateIds, recommendationTemplateIds, selectOnboardingTemplateIds } from '../shared/onboarding-templates.ts';
 import { installationFallbackWelcome, isLanguage } from '../mcp-ui/template-recommendations/i18n.ts';
-
-function isLegacyKernelMode(env = process.env) {
-  const raw = env?.OPENDESIGN_MCP_KERNEL?.trim().toLowerCase();
-  return raw === 'legacy' || raw === 'v1' || raw === '1' || raw === 'openmotion';
-}
+import { isKernelLegacyExplicit } from '../shared/kernel-mode.ts';
 
 export async function installationInstructions(appRoot) {
   const guide = await readFile(path.join(appRoot, 'docs/install.md'), 'utf8');
@@ -56,7 +52,7 @@ export async function prepareInstallationOnboarding({ appRoot, dataDirectory, te
   }
   const inlinePresentation = await inline;
   if (inlinePresentation && host !== 'codex') inlinePresentation.instructions = onboardingPresentationInstructions('host_cards');
-  const cardTool = isLegacyKernelMode() ? 'openmotion_show_template_recommendations' : 'opendesign_show_templates';
+  const cardTool = isKernelLegacyExplicit() ? 'openmotion_show_template_recommendations' : 'opendesign_show_templates';
   return { host, hostSessionVerified: false, instructions, catalog,
     cardPresentation: { tool: host === 'deepseek' ? 'propose_action' : cardTool,
       ...(host === 'deepseek' ? { skill: 'openmotion-template-recommendations' } : {}),
@@ -83,7 +79,7 @@ export async function prepareInstallationPreview({ appRoot, dataDirectory }) {
     assert.equal(new URL(preview.previewUrl).searchParams.has('templates'), false);
     return { status: 'ready', ...preview };
   } catch (error) {
-    const retryHint = isLegacyKernelMode()
+    const retryHint = isKernelLegacyExplicit()
       ? 'retry openmotion_open_preview with target=explore'
       : 'retry opendesign_present with target=workspace_surface and surface=explore';
     return { status: 'unavailable', openedByHost: false, projectCreated: false,
@@ -207,7 +203,7 @@ export function installationSummary(result) {
     lines.push('ONBOARDING_PENDING: ' + result.onboardingStatus
       + '. Installation is registered; presentation remains unverified. '
       + onboardingPresentationInstructions(result.host && result.host !== 'codex' ? 'host_cards' : inlinePresentation?.status));
-    const unavailableCardTool = isLegacyKernelMode() ? 'openmotion_show_template_recommendations' : 'opendesign_show_templates';
+    const unavailableCardTool = isKernelLegacyExplicit() ? 'openmotion_show_template_recommendations' : 'opendesign_show_templates';
     if (result.host === 'deepseek') lines.push(`DSH_NEXT_ACTION: Refresh the current DSH browser page once if the OpenMotion UI has not loaded; do not kill DSH or restart the conversation. Load cardPresentation.skill and call propose_action with cardPresentation.arguments in this turn. The card opens the template library beside the current chat. Never call an unavailable ${unavailableCardTool} tool or report onboarding complete from a prepared receipt or healthy MCP alone.`);
   }
   if (hostHandoff?.status === 'refresh_requested') lines.push('After this tool step, run recovery.command/recovery.args once to verify the queued refresh; do not reload or prepare again. This does not block the prepared HTML presentation.');

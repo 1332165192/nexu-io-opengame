@@ -7,6 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { buildTemplatePublication } from '../.github/scripts/publish-template-catalog.mjs';
 import { pathToFileURL } from 'node:url';
 import { checkReleaseLocks, packageNpm } from '../scripts/package-npm.mjs';
+import { exportAdapters } from '../scripts/export-adapters.ts';
+import { resolvePublicSkillRef } from '../scripts/install-public-skill.ts';
 import { extractArchive, runFile, sha256 } from '../scripts/runtime-assets.mjs';
 import { protocolClient } from '../scripts/smoke-test-package.mjs';
 import { opendesignKernelSkills, packagedSkills } from '../shared/workflow.ts';
@@ -131,6 +133,7 @@ test('release packaging rejects floating npm versions, lock drift, unpinned nati
 test('test npm artifacts contain their application, locked manifest and no bundled native runtime', { timeout: 180_000 }, async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'motion-npm-pack-'));
   const before = await readFile('package.json', 'utf8');
+  const beforeMcpRelease = await readFile('shared/mcp-release.json', 'utf8');
   // Sentinels must be names that cannot exist in a contributor checkout: the suite writes
   // them and deletes them again, so reusing a real local-only file name would destroy it.
   const unapproved = ['docs/private-sentinel.md', 'scripts/private-sentinel.mjs', 'private-sentinel.ts',
@@ -153,8 +156,18 @@ test('test npm artifacts contain their application, locked manifest and no bundl
     assert.deepEqual(release.skills, expectedSkills);
     assert.equal(release.installer.sha256, await sha256(built.installer)); assert.equal(release.application.sha256, await sha256(built.application));
     assert.match(release.commit, /^[a-f0-9]{40}$/);
+    const expectedSkillRef = await resolvePublicSkillRef(path.resolve('.'));
+    assert.equal(release.publicSkillRef, expectedSkillRef);
     const application = path.join(directory, 'app'), installer = path.join(directory, 'installer');
     await extractArchive(built.application, application); await extractArchive(built.installer, installer);
+    assert.equal((await json(path.join(application, 'shared/mcp-release.json'))).profile, 'opendesign',
+      'Packaged npm application must ship shared/mcp-release.json aligned with release.mcp.profile');
+    assert.equal(await readFile('shared/mcp-release.json', 'utf8'), beforeMcpRelease,
+      'Packaging must not mutate the source checkout shared/mcp-release.json');
+    const exportedAdapters = path.join(directory, 'exported-adapters');
+    await exportAdapters(application, path.join(directory, 'adapter-data'), exportedAdapters);
+    assert.equal((await json(path.join(exportedAdapters, 'codex/openmotion/scope.json'))).mcpProfile, 'opendesign');
+    assert.equal((await json(path.join(exportedAdapters, 'launch-spec.json'))).env.OPENDESIGN_MCP_KERNEL, 'v2');
     const gameIndex = await json(path.join(application, 'templates/game-downloads.json'));
     assert.deepEqual(gameIndex, release.gameTemplates, 'Public readback must check the objects pinned inside this application');
     for (const [id, bundle] of Object.entries(gameIndex.games) as [string, { sha256: string }][]) {
@@ -233,6 +246,7 @@ test('test npm artifacts contain their application, locked manifest and no bundl
     const embedded = await json(path.join(bundled, 'release-npm.json'));
     assert.equal(embedded.installer, undefined, 'The containing archive cannot include its own hash');
     assert.equal(embedded.version, version);
+    assert.equal(embedded.publicSkillRef, release.publicSkillRef);
     assert.equal(await sha256(path.join(bundled, embedded.application.url)), release.application.sha256);
     const metadata = await json(path.join(installer, 'package/package.json'));
     assert.equal(metadata.name, (await json('packages/npm/package.json')).name);

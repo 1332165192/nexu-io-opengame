@@ -12,6 +12,7 @@ import { checkVisionLock } from './vision-runtime.mjs';
 import { checkReleaseVersion, releaseTemplateEnvironment } from './release-version.mjs';
 import { onboardingSourceFiles } from '../shared/onboarding-templates.ts';
 import { buildGameTemplateBundles, offlineGame } from './game-template-publication.ts';
+import { resolvePublicSkillRef } from './install-public-skill.ts';
 import { resolveNodeProductId } from '../shared/product-identity.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -99,6 +100,7 @@ export async function packageNpm(output = path.join(root, 'dist/npm-local'), ver
     const application = path.join(temporary, 'application'), installer = path.join(temporary, 'installer');
     await mkdir(application); await mkdir(path.join(installer, 'scripts'), { recursive: true });
     const commit = (await runFile('git', ['rev-parse', 'HEAD'], { cwd: root })).trim();
+    const publicSkillRef = await resolvePublicSkillRef(root);
     const gameCards = new Set();
     const gamesRoot = path.join(root, 'templates/games');
     const games = await buildGameTemplateBundles(gamesRoot);
@@ -129,6 +131,7 @@ export async function packageNpm(output = path.join(root, 'dist/npm-local'), ver
       }
     }
     await writeJSON(path.join(application, 'shared/template-config.json'), templateConfig);
+    await writeJSON(path.join(application, 'shared/mcp-release.json'), { profile: npmProfile });
     const gameTemplates = { schemaVersion: 1, games };
     await writeJSON(path.join(application, 'templates/game-downloads.json'), gameTemplates);
     await writeJSON(path.join(application, 'shared/build-info.json'), { commit, product: resolveNodeProductId() });
@@ -170,7 +173,7 @@ export async function packageNpm(output = path.join(root, 'dist/npm-local'), ver
     const archive = path.join(output, `openmotion-application-${pkg.version}${templateConfig.environment === 'dev' ? '-dev' : ''}.tar.${bundleRuntime ? 'xz' : 'gz'}`);
     await runFile(process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32/tar.exe') : 'tar', [bundleRuntime ? '-cJf' : '-czf', archive, '-C', application, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
     const manifest = { schemaVersion: 1, version: pkg.version, format: 'npm', templateEnvironment: templateConfig.environment,
-      commit, gameTemplates, run: process.env.GITHUB_RUN_ID || null, attempt: process.env.GITHUB_RUN_ATTEMPT || '1',
+      commit, publicSkillRef, gameTemplates, run: process.env.GITHUB_RUN_ID || null, attempt: process.env.GITHUB_RUN_ATTEMPT || '1',
       application: { url: './' + path.basename(archive), sha256: await sha256(archive) },
       ...(bundledDependencies ? { bundledDependencies } : {}),
       locks: { npm: await sha256(path.join(application, 'package-lock.json')), native: await sha256(path.join(root, 'scripts/runtime-lock.json')) },
