@@ -12,6 +12,7 @@ import {
 } from './externalPlayableGames';
 import { coverUrl, formatPlays, genreCovers, genreLabels, settingCovers } from './gameCatalog';
 import {
+  boardOrderForRegion,
   buildGameLeaderboards,
   buildOpportunityBoard,
   leaderboardAuthor,
@@ -23,7 +24,7 @@ import {
 } from './gameLeaderboardData';
 import {
   bundledMarketTrendsSnapshot,
-  defaultTrendRegionForLocale,
+  detectDefaultTrendRegion,
   MARKET_TREND_REGIONS,
   MECHANIC_DESCRIPTORS,
   opportunityPromptForLocale,
@@ -81,9 +82,6 @@ const boardCopy: Record<LeaderboardId, { title: string; formula: string; icon: s
   remix: { title: 'Most remixed', formula: 'Published remixes in the last 7 days', icon: 'file-copy-line' },
 };
 
-/** Boards shown on the Leaderboards tab, in display order; every board uses live or curated data. */
-const firstReleaseBoards: LeaderboardId[] = ['h5_playable', 'market_trends', 'opportunities', 'monetize', 'social', 'new'];
-
 /**
  * The Leaderboards tab of Discover templates:
  * 1. Board jump chips paired with a regional trend selector.
@@ -99,6 +97,7 @@ export function GameLeaderboards({
   remixingGameId = null,
   onCreateFromTrend,
   trendsSnapshot = bundledMarketTrendsSnapshot,
+  defaultRegion,
 }: {
   games: GameCard[];
   externalGames?: GameCard[];
@@ -108,10 +107,15 @@ export function GameLeaderboards({
   remixingGameId?: string | null;
   onCreateFromTrend?: (opportunity: OpportunitySelection) => void;
   trendsSnapshot?: MarketTrendsSnapshot;
+  defaultRegion?: MarketTrendRegion;
 }) {
   const { t, locale } = useI18n();
   const [manualRegion, setManualRegion] = useState<MarketTrendRegion | null>(null);
-  const region = manualRegion ?? defaultTrendRegionForLocale(locale);
+  const detectedRegion = useMemo(
+    () => defaultRegion ?? detectDefaultTrendRegion(locale),
+    [defaultRegion, locale],
+  );
+  const region = manualRegion ?? detectedRegion;
   const remixPendingRef = useRef(false);
   const remixCooldownTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -152,10 +156,10 @@ export function GameLeaderboards({
       if (board.entries.length > 0) byId.set(board.id, board);
     }
     if (opportunityBoard.entries.length > 0) byId.set('opportunities', opportunityBoard);
-    return firstReleaseBoards
+    return boardOrderForRegion(region)
       .map(id => byId.get(id))
       .filter((board): board is GameLeaderboard | OpportunityLeaderboard => Boolean(board));
-  }, [gameBoards, opportunityBoard]);
+  }, [gameBoards, opportunityBoard, region]);
 
   const regionOptions = useMemo<SelectOption[]>(() => MARKET_TREND_REGIONS.map(id => {
     const count = trendsSnapshot.regionSamples?.[id] ?? 0;

@@ -62,6 +62,7 @@ beforeEach(async () => {
       onOpen={game => openedGames.push(game)}
       onRemix={game => remixedGames.push(game)}
       onCreateFromTrend={opp => createdOpportunities.push(opp)}
+      defaultRegion="global"
     />,
   ));
 });
@@ -75,11 +76,27 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it('reports the tab view once and shows live/curated boards in order without platform bookmark bars or mock columns', () => {
+it('reports the tab view once and shows live/curated boards in region-aware order without platform bookmark bars or mock columns', async () => {
   expect(packets().filter(row => row.properties.element === 'library')).toHaveLength(1);
   expect(document.querySelector('.om-game-portals')).toBeNull();
   expect([...document.querySelectorAll('[data-leaderboard-id]')].map(node => node.getAttribute('data-leaderboard-id')))
-    .toEqual(['h5_playable', 'market_trends', 'opportunities', 'monetize', 'social', 'new']);
+    .toEqual(['h5_playable', 'market_trends', 'opportunities', 'social', 'new', 'monetize']);
+
+  const games = [...communityGames, ...bundledGames].filter(isMarketGame);
+  const externalGames = getExternalPlayableGamesSnapshot();
+  await act(async () => root.render(
+    <GameLeaderboards
+      games={games}
+      externalGames={externalGames}
+      getTitle={game => game.title}
+      onOpen={game => openedGames.push(game)}
+      onRemix={game => remixedGames.push(game)}
+      onCreateFromTrend={opp => createdOpportunities.push(opp)}
+      defaultRegion="cn"
+    />,
+  ));
+  expect([...document.querySelectorAll('[data-leaderboard-id]')].map(node => node.getAttribute('data-leaderboard-id')))
+    .toEqual(['h5_playable', 'market_trends', 'monetize', 'opportunities', 'social', 'new']);
 });
 
 it('counts a board only after its header stays at least half visible for one second', () => {
@@ -129,7 +146,7 @@ it('opens verified single external H5 games directly in frame and never exposes 
 
 it('reports chip presses, game opens, inline Remix, and original opportunity creation within the tracking contract', async () => {
   const chips = [...document.querySelectorAll<HTMLButtonElement>('.om-game-boards-chip')];
-  await act(async () => chips[4].click());
+  await act(async () => chips[3].click());
 
   const secondPlay = document.querySelectorAll<HTMLButtonElement>('[data-board="social"] .om-game-board-main')[1];
   await act(async () => secondPlay.click());
@@ -169,7 +186,7 @@ it('prevents duplicate Remix triggers on rapid double clicks and avoids dead opp
   const externalGames = getExternalPlayableGamesSnapshot();
   vi.mocked(trackMotion).mockClear();
   await act(async () => root.render(
-    <GameLeaderboards games={games} externalGames={externalGames} getTitle={game => game.title} onOpen={game => openedGames.push(game)} />,
+    <GameLeaderboards games={games} externalGames={externalGames} getTitle={game => game.title} onOpen={game => openedGames.push(game)} defaultRegion="global" />,
   ));
   expect(document.querySelector('[data-opportunity="stone-gacha"]')).toBeNull();
   const oppAction = document.querySelector<HTMLButtonElement>('[data-board="opportunities"] .om-game-board-action')!;

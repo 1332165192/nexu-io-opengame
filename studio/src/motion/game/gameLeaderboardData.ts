@@ -188,8 +188,20 @@ export function buildRegionalTrendEntries(
 }
 
 /**
+ * Display order of the live/curated leaderboard columns for the active region.
+ * China-located users see WeChat Mini Game earners alongside China trends; other regions
+ * surface Global H5, regional trends, blue-ocean opportunities, social hits, and new games first.
+ */
+export function boardOrderForRegion(region: MarketTrendRegion): readonly LeaderboardId[] {
+  return region === 'cn'
+    ? ['h5_playable', 'market_trends', 'monetize', 'opportunities', 'social', 'new']
+    : ['h5_playable', 'market_trends', 'opportunities', 'social', 'new', 'monetize'];
+}
+
+/**
  * Build the Blue-Ocean Opportunity board from desensitized supply-gap metrics so creators can spot
  * underserved high-demand mechanics and start a 100% original game in one click.
+ * For non-global regions, mechanics with observed demand in that region rank ahead of global fallbacks.
  */
 export function buildOpportunityBoard(
   region: MarketTrendRegion = 'global',
@@ -198,21 +210,46 @@ export function buildOpportunityBoard(
   const regionMap = new Map(
     (snapshot.regions[region] ?? []).map(item => [item.mechanicId, item]),
   );
-  const entries: OpportunityEntry[] = snapshot.opportunities.slice(0, LEADERBOARD_SIZE).map((opp, index) => {
+  const candidates = snapshot.opportunities.map((opp, index) => {
     const regional = regionMap.get(opp.mechanicId);
+    const hasRegionalDemand = region !== 'global' && Boolean(regional && regional.marketHits > 0);
     return {
-      rank: index + 1,
-      mechanicId: opp.mechanicId,
-      gameGenre: opp.gameGenre,
-      orientation: opp.orientation,
-      opportunityScore: opp.opportunityScore,
-      marketHits: regional && regional.marketHits > 0 ? regional.marketHits : opp.marketHits,
-      templateCount: opp.templateCount,
-      crowdingLevel: opp.crowdingLevel,
-      seoKeywords: regional?.seoKeywords?.length ? regional.seoKeywords : opp.seoKeywords,
-      recommendedTemplateIds: opp.recommendedTemplateIds,
+      index,
+      hasRegionalDemand,
+      regionalHeat: regional?.heat ?? 0,
+      entry: {
+        rank: index + 1,
+        mechanicId: opp.mechanicId,
+        gameGenre: opp.gameGenre,
+        orientation: opp.orientation,
+        opportunityScore: hasRegionalDemand && regional ? regional.opportunityScore : opp.opportunityScore,
+        marketHits: regional && regional.marketHits > 0 ? regional.marketHits : opp.marketHits,
+        templateCount: opp.templateCount,
+        crowdingLevel: opp.crowdingLevel,
+        seoKeywords: regional?.seoKeywords?.length ? regional.seoKeywords : opp.seoKeywords,
+        recommendedTemplateIds: opp.recommendedTemplateIds,
+      },
     };
   });
+
+  if (region !== 'global') {
+    candidates.sort((a, b) => {
+      if (a.hasRegionalDemand !== b.hasRegionalDemand) return a.hasRegionalDemand ? -1 : 1;
+      if (a.hasRegionalDemand && b.hasRegionalDemand) {
+        return (
+          b.entry.opportunityScore - a.entry.opportunityScore
+          || b.regionalHeat - a.regionalHeat
+          || b.entry.marketHits - a.entry.marketHits
+          || a.index - b.index
+        );
+      }
+      return a.index - b.index;
+    });
+  }
+
+  const entries: OpportunityEntry[] = candidates
+    .slice(0, LEADERBOARD_SIZE)
+    .map((item, idx) => ({ ...item.entry, rank: idx + 1 }));
   return { id: 'opportunities', data: 'live', entries };
 }
 
