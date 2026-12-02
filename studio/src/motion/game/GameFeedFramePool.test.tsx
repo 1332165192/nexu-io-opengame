@@ -746,13 +746,30 @@ describe('GameFeedFramePool', () => {
     expect(slot().querySelector('.om-gf-slow-bar')?.getAttribute('data-stalled')).toBe('true');
     expect(onBgLoading).toHaveBeenLastCalledWith(true);
 
-    // User clicks into the revealed external iframe: focus moves to iframe and host window blurs.
+    // Programmatic focus + top-level window blur (tab/app switch, DevTools, OS dialog)
+    // leaves document.hasFocus() === false and must NOT dismiss the loading indicators.
     const iframe = slot().querySelector<HTMLIFrameElement>('iframe')!;
+    iframe.focus();
+    const hasFocusSpy = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+      vi.advanceTimersByTime(10);
+      await Promise.resolve();
+    });
+    expect(slot().querySelector('.om-gf-slow-bar')).not.toBeNull();
+    expect(slot().querySelector('.om-gf-poster-progress')).not.toBeNull();
+    expect(onBgLoading).toHaveBeenLastCalledWith(true);
+
+    // Real interaction inside the revealed external iframe keeps document.hasFocus() === true
+    // while document.activeElement points at the iframe, dismissing both indicators.
+    hasFocusSpy.mockReturnValue(true);
     iframe.focus();
     await act(async () => {
       window.dispatchEvent(new Event('blur'));
+      vi.advanceTimersByTime(10);
       await Promise.resolve();
     });
+    hasFocusSpy.mockRestore();
 
     expect(slot().querySelector('.om-gf-slow-bar')).toBeNull();
     expect(slot().querySelector('.om-gf-poster-progress')).toBeNull();

@@ -355,14 +355,38 @@ function GameFeedWarmSlot({
 
   useEffect(() => {
     if (!isActive || !game.external || !posterDismissed || frameLoaded || isFailed) return;
-    const handleWindowBlur = () => {
-      if (iframeRef.current && document.activeElement === iframeRef.current) {
-        setInteractedExternalAttempt(attemptIdentity);
+    let timer: number | undefined;
+    const clearPending = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
       }
     };
+    const handleWindowBlur = () => {
+      clearPending();
+      // Defer 0ms so tab/app switches, DevTools, or OS dialogs update visibilityState/hasFocus()
+      // before we check whether focus stayed inside this window's child iframe.
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (
+          document.visibilityState === 'visible'
+          && document.hasFocus()
+          && iframeRef.current
+          && document.activeElement === iframeRef.current
+        ) {
+          setInteractedExternalAttempt(attemptIdentity);
+        }
+      }, 0);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') clearPending();
+    };
     window.addEventListener('blur', handleWindowBlur);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
+      clearPending();
       window.removeEventListener('blur', handleWindowBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [attemptIdentity, frameLoaded, game.external, isActive, isFailed, posterDismissed]);
 
