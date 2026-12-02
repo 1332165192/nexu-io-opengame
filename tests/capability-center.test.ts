@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { handler as serverHandler } from '../server.ts';
 import { assetHash } from '../gateway/asset-library.ts';
 import { superAgentConversations } from '../gateway/super-agent.ts';
 import { fixture } from './fixtures.ts';
@@ -2817,3 +2819,149 @@ test('gateway default model ranking (Plan A) prioritizes speed/stability/cost ov
     await gateway.close();
   }
 }, false));
+
+test('capabilityRun, Phase1 v1, and POST /motion-api/capabilities/run strictly reject non-boolean dryRun values without billing', () =>
+  fixture(async store => {
+    const api = service(store);
+    const gateway = gatewayFor(store);
+    let codexInvocations = 0;
+    gateway.options.detect = async () => [
+      { id: 'codex', label: 'Codex', installed: true, authenticated: true, imageGeneration: true, available: true, reason: 'fixture' },
+    ];
+    gateway.options.codex = async () => {
+      codexInvocations += 1;
+      return readFile(await makePng(store.directory, 'should-not-bill.png', 'red'));
+    };
+
+    const invalidDryRuns: unknown[] = ['true', 'false', 1, 0, null, '', {}, []];
+    let studioAlive = true;
+    const server = createServer((req, res) => {
+      void serverHandler(req, res, store, {
+        studio: { alive: () => studioAlive } as any,
+      });
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    try {
+      // 1. Direct capabilityRun and Phase1 v1 call reject every non-boolean dryRun (including explicit null) with 0 jobs submitted
+      for (const [index, badDryRun] of invalidDryRuns.entries()) {
+        const basePayload = {
+          model: 'codex:image-generation',
+          modality: 'image',
+          prompt: 'Strict dryRun check',
+          requestId: `req-strict-dry-${index}`,
+          dryRun: badDryRun,
+        };
+        await assert.rejects(
+          capabilityRun(store, { action: 'run', ...basePayload }),
+          (err: any) => err?.code === 'INVALID_ARGUMENT' && err?.invalid_field === 'dryRun' && err?.validation_rule === 'invalid_type',
+          `capabilityRun must reject dryRun=${JSON.stringify(badDryRun)}`,
+        );
+        await assert.rejects(
+          api.call('openmotion_capability_run', basePayload),
+          (err: any) => err?.code === 'INVALID_ARGUMENT' && err?.invalid_field === 'dryRun' && err?.validation_rule === 'invalid_type',
+          `openmotion_capability_run must reject dryRun=${JSON.stringify(badDryRun)}`,
+        );
+      }
+
+      // 2. Studio HTTP POST /motion-api/capabilities/run rejects non-boolean dryRun with HTTP 400 (even with valid requestId)
+      for (const [index, badDryRun] of invalidDryRuns.entries()) {
+        const res = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+          body: JSON.stringify({
+            model: 'codex:image-generation',
+            modality: 'image',
+            prompt: 'HTTP strict dryRun check',
+            requestId: `req-http-dry-${index}`,
+            dryRun: badDryRun,
+          }),
+        });
+        const body = await res.json();
+        assert.equal(res.status, 400, `HTTP route must return 400 for dryRun=${JSON.stringify(badDryRun)}`);
+        assert.equal(body.code, 'INVALID_ARGUMENT');
+        assert.equal(body.invalid_field, 'dryRun');
+        assert.equal(body.validation_rule, 'invalid_type');
+      }
+
+      // 3. Valid dryRun=true succeeds with HTTP 200 without requestId; dryRun=false without requestId fails on requestId
+      const validDryRes = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+        body: JSON.stringify({
+          model: 'codex:image-generation',
+          modality: 'image',
+          prompt: 'Valid dry run',
+          dryRun: true,
+        }),
+      });
+      assert.equal(validDryRes.status, 200);
+      assert.equal((await validDryRes.json()).dryRun, true);
+
+      const explicitFalseNoReq = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+        body: JSON.stringify({
+          model: 'codex:image-generation',
+          modality: 'image',
+          prompt: 'Missing requestId',
+          dryRun: false,
+        }),
+      });
+      assert.equal(explicitFalseNoReq.status, 400);
+      assert.equal((await explicitFalseNoReq.json()).invalid_field, 'requestId');
+
+      // 4. When Studio is closed, non-boolean dryRun still returns HTTP 400 (not 503), while dryRun=true returns 200 and omitted dryRun returns 503
+      studioAlive = false;
+      for (const badDryRun of ['true', 1, null]) {
+        const closedBad = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+          body: JSON.stringify({
+            model: 'codex:image-generation',
+            modality: 'image',
+            prompt: 'Closed studio invalid dryRun',
+            requestId: 'req-closed-bad',
+            dryRun: badDryRun,
+          }),
+        });
+        const body = await closedBad.json();
+        assert.equal(closedBad.status, 400, `Closed studio must return 400 for dryRun=${JSON.stringify(badDryRun)}`);
+        assert.equal(body.code, 'INVALID_ARGUMENT');
+        assert.equal(body.invalid_field, 'dryRun');
+      }
+
+      const closedDry = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+        body: JSON.stringify({
+          model: 'codex:image-generation',
+          modality: 'image',
+          prompt: 'Closed studio valid dryRun',
+          dryRun: true,
+        }),
+      });
+      assert.equal(closedDry.status, 200);
+      assert.equal((await closedDry.json()).dryRun, true);
+
+      const closedLive = await fetch(`${baseUrl}/motion-api/capabilities/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+        body: JSON.stringify({
+          model: 'codex:image-generation',
+          modality: 'image',
+          prompt: 'Closed studio live run',
+          requestId: 'req-closed-live',
+        }),
+      });
+      assert.equal(closedLive.status, 503);
+
+      assert.equal(codexInvocations, 0, 'Non-boolean dryRun and dryRun=true must never invoke paid provider');
+      assert.equal((await gateway.listJobs()).length, 0, 'Zero jobs must be created');
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+      await gateway.close();
+    }
+  }, false));

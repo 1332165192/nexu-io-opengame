@@ -169,6 +169,7 @@ export const superAgentErrorDetails = [
   'workspace_routing',
   'auth_rejected',
   'malformed_model_response',
+  'model_account_unsupported',
   'model_stream_closed',
   'low_memory',
   'cli_incompatible',
@@ -216,7 +217,11 @@ export function normalizeAccountPlan(plan: unknown): MediaGenerationAccountPlan 
 
 export function normalizeCancelPhase(phase: unknown): MediaGenerationCancelPhase {
   if (typeof phase !== 'string') return 'unknown';
-  const normalized = phase === 'provider-queue' ? 'provider_queue' : phase;
+  const normalized = phase === 'provider-queue'
+    ? 'provider_queue'
+    : phase === 'queued_busy'
+      ? 'queued'
+      : phase;
   return (mediaGenerationCancelPhases as readonly string[]).includes(normalized)
     ? normalized as MediaGenerationCancelPhase
     : 'unknown';
@@ -985,6 +990,7 @@ export function superAgentErrorSignature(error: unknown): string | undefined {
 }
 
 const superAgentModelUnavailable = /\bmodel\b[^\n]{0,60}\b(?:not found|does not exist|unavailable)\b/i;
+const superAgentModelAccountUnsupported = /\bmodel\b[^\n]{0,160}\bis not supported by the selected account\b/;
 
 function isEarlySuperAgentNetworkError(rawCode: string, status: number | undefined, text: string): boolean {
   return rawCode === 'ECONNRESET'
@@ -1025,6 +1031,7 @@ export function superAgentError(error: unknown, cancelled = false): SuperAgentEr
     || rawCode === 'INVALID_TOOL_ARGUMENTS'
     || text.includes('model not found')
     || superAgentModelUnavailable.test(text)
+    || superAgentModelAccountUnsupported.test(text)
   ) return 'MODEL_ERROR';
   if (superAgentClosedModelStream.test(text) || rawCode === 'STREAM_CLOSED' || text.includes('workspace routing discovery') || rawCode === 'NETWORK_ERROR') return 'NETWORK_ERROR';
   // Standard JSON-RPC faults (parse error, invalid request, method not found, invalid params); -32603 stays unclassified.
@@ -1087,6 +1094,9 @@ export function superAgentErrorAttribution(error: unknown, cancelled = false): S
   }
   if (error_code === 'MODEL_ERROR' && ((rawCode === 'MALFORMED_RESPONSE' || rawCode === 'INVALID_TOOL_ARGUMENTS') || superAgentMalformedResponse.test(text))) {
     return { error_code, error_domain: 'external_upstream', error_detail: 'malformed_model_response' };
+  }
+  if (error_code === 'MODEL_ERROR' && superAgentModelAccountUnsupported.test(text)) {
+    return { error_code, error_domain: 'user_env', error_detail: 'model_account_unsupported' };
   }
   if (error_code === 'NETWORK_ERROR' && (rawCode === 'STREAM_CLOSED' || superAgentClosedModelStream.test(text))) {
     return { error_code, error_domain: 'external_upstream', error_detail: 'model_stream_closed' };
@@ -1263,7 +1273,7 @@ const invalidFields = [
 ] as const;
 export const toolErrorCodes = [
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
-  'CAPABILITY_UNAVAILABLE', 'CAPABILITY_MODEL_INCOMPATIBLE',
+  'CAPABILITY_UNAVAILABLE', 'CAPABILITY_MODEL_INCOMPATIBLE', 'ACCOUNT_NOT_ENTITLED', 'ACCOUNT_SIGNED_OUT',
   'GAME_NOT_FOUND', 'GAME_BROWSER_UNAVAILABLE', 'GAME_BROWSER_LAUNCH_FAILED', 'GAME_BROWSER_BUSY',
   'GAME_ROOT_NOT_FOUND', 'GAME_START_TIMEOUT', 'GAME_BLANK_SCREEN', 'GAME_ASSET_LOAD_FAILED',
   'GAME_NO_VISUAL_RESPONSE', 'GAME_NO_LOGIC_MODULE', 'GAME_LOGIC_RUNTIME_ERROR',
@@ -1320,15 +1330,17 @@ export function assetImportError(error: unknown) {
 
 export const connectorCauseCodes: readonly string[] = ['ENOENT', 'MODULE_NOT_FOUND', 'EACCES', 'EPERM', 'ENOEXEC', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENOSPC', 'EINTEGRITY', 'VERSION_MISMATCH', 'UNSUPPORTED_PLATFORM', 'NONZERO_EXIT', 'PROCESS_KILLED'];
 export const exportSystemErrorCodes: readonly string[] = ['ENOENT', 'EACCES', 'EPERM', 'ENOEXEC', 'ETIMEDOUT', 'ENOSPC', 'ENOMEM', 'EBUSY', 'EMFILE', 'EIO'];
-export const renderFailureReasons = ['browser_start', 'local_port_denied', 'encoder', 'screenshot_timeout', 'socket_buffer_exhausted', 'memory_exhausted', 'browser_protocol_timeout', 'transient_browser_error', 'page_error', 'zero_duration', 'disk_full', 'file_limit', 'process_signalled', 'unclassified'] as const;
+export const renderFailureReasons = ['browser_start', 'local_port_denied', 'encoder', 'screenshot_timeout', 'socket_buffer_exhausted', 'memory_exhausted', 'browser_protocol_timeout', 'transient_browser_error', 'page_error', 'zero_duration', 'composition_error', 'asset_missing', 'permission_denied', 'command_timeout', 'disk_full', 'file_limit', 'process_signalled', 'unclassified'] as const;
 export const verifyFailureReasons = ['timeout', 'tool_unavailable', 'process_error', 'decoder_error', 'no_frames', 'expectation_mismatch', 'missing_audio', 'unexpected_audio', 'audio_codec', 'io_error'] as const;
 export type VerifyFailureReason = typeof verifyFailureReasons[number];
+export const exportInterruptionReasons = ['queued_blocked_by_active_export', 'queued_never_claimed', 'worker_process_vanished', 'running_deadline_exceeded'] as const;
+export type ExportInterruptionReason = typeof exportInterruptionReasons[number];
 export const exportFailureStages = ['queued', 'lint', 'render', 'output', 'verification', 'finalize', 'unknown'] as const;
 export const exportFailureCodes = ['EXPORT_LINT_FAILED', 'EXPORT_RENDER_FAILED', 'EXPORT_RENDER_TIMEOUT',
   'EXPORT_OUTPUT_MISSING', 'EXPORT_OUTPUT_INVALID', 'EXPORT_VERIFICATION_FAILED', 'EXPORT_VERIFICATION_BLOCKED',
   'EXPORT_FINALIZE_FAILED', 'EXPORT_DEADLINE_EXCEEDED', 'EXPORT_WORKER_INTERRUPTED', 'EXPORT_FAILED'] as const;
 
-export type ExportFailure = { systemError?: string; terminalSignal?: 'SIGKILL' | 'SIGTERM' | 'SIGINT' | 'SIGABRT' | 'SIGSEGV' | 'other'; verificationReason?: VerifyFailureReason; checkCode?: string; ruleCount?: number; renderReason?: typeof renderFailureReasons[number]; rendererExitCode?: number; failureStage: typeof exportFailureStages[number]; failureCode: typeof exportFailureCodes[number] };
+export type ExportFailure = { systemError?: string; terminalSignal?: 'SIGKILL' | 'SIGTERM' | 'SIGINT' | 'SIGABRT' | 'SIGSEGV' | 'other'; verificationReason?: VerifyFailureReason; verificationExitCode?: number; interruptionReason?: ExportInterruptionReason; checkCode?: string; ruleCount?: number; renderReason?: typeof renderFailureReasons[number]; rendererExitCode?: number; failureStage: typeof exportFailureStages[number]; failureCode: typeof exportFailureCodes[number] };
 
 const gameIdPattern = /^[A-Za-z0-9_.-]{1,128}$/;
 const gameStatuses = ['draft', 'building', 'ready', 'published', 'failed'] as const;

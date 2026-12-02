@@ -76,6 +76,14 @@ export type GenerationJob = { id: string; projectId?: string; library?: LibraryG
   nextAttemptAt?: number;
   /** Number of automatic bounded requeues after confirmed server-busy / rate-limit rejections. */
   busyRequeueCount?: number;
+  /** Timestamp (ms) when the current bounded busy-requeue window started. */
+  busyRequeueStartedAt?: number;
+  /** Cumulative busy-attempt execution + backoff delay (ms) consumed by this job's own server-busy retries (excludes local queue wait behind other jobs). */
+  busyRequeueBudgetMs?: number;
+  /** Timestamp (ms) when the current queued interval started (for accurate multi-requeue queue_wait_ms telemetry). */
+  queuedSinceAt?: number;
+  /** Accumulated pure queued wait duration (ms) across claims in the current attempt. */
+  queueWaitAccumMs?: number;
   /** Rotated submission idempotency key used after a confirmed retryable terminal remote task so AMR creates a fresh task while X-OpenMotion-Job-Id stays job.id. */
   submitIdempotencyKey?: string;
   /** Original account image transfer; signed URLs and credentials are never persisted. */

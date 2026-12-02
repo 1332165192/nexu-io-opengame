@@ -37,6 +37,7 @@ import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { Popover } from '../components/ui/Popover';
 import { MenuPanel } from '../components/ui/MenuPanel';
 import { WebPublishPopover } from '../components/WebPublishPopover';
+import { gameSharePlayCounts, normalizeWebPublishStats } from '../components/webPublishStats';
 import { GameShareGuide, shouldOfferShareGuide } from './GameShareGuide';
 import type { WebPublishStatusResponse } from '../../../shared/web-publish';
 import { Select } from '../components/ui/Select';
@@ -3305,10 +3306,10 @@ export function ArtifactBrowserPane({
   const liveSharePlays = activeArtifact?.kind === 'game-project'
     ? shareStatusEntry?.artifactId === activeArtifact.id && shareStatusEntry.status
       ? shareStatusEntry.status.active?.status === 'published'
-        ? (shareStatusEntry.status.active.stats?.plays ?? 0)
+        ? (normalizeWebPublishStats(shareStatusEntry.status.active.stats)?.plays ?? 0)
         : undefined
       : gameMeta?.source === 'mine' && gameMeta.shareStats?.status === 'published'
-        ? gameMeta.shareStats.plays
+        ? gameSharePlayCounts(gameMeta.shareStats).plays
         : undefined
     : undefined;
 
