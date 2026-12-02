@@ -1724,7 +1724,7 @@ test('dual-write isolates custom collector overrides and keeps PostHog non-block
   }
 });
 
-test('session trace delivery dual-writes $ai_generation to PostHog and Tracert and compacts oversized Tracert envelopes', () => fixture(async store => {
+test('session trace delivery dual-writes $ai_generation to PostHog and Tracert and compacts oversized Tracert envelopes', () => withTelemetryEnvUnlocked(() => fixture(async store => {
   const testRunId = crypto.randomUUID();
   const env: NodeJS.ProcessEnv = {
     OPENMOTION_TRACKING_ENV: 'test',
@@ -1820,4 +1820,4 @@ test('session trace delivery dual-writes $ai_generation to PostHog and Tracert a
   assert.equal(Object.hasOwn(trEvent.properties, '$process_person_profile'), false);
   assert.equal(Object.hasOwn(trEvent.properties, 'distinct_id'), false);
   assert(Buffer.byteLength(JSON.stringify(trEvent)) <= TRACERT_EVENT_BYTES);
-}, false));
+}, false)));
