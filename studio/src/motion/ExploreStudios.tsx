@@ -45,6 +45,7 @@ import { scenarioDefinitions, type ScenarioId } from '../../../shared/scenarios'
 import { ScenarioHighlights } from './ScenarioHighlights';
 import { communityGames, coverUrl, genreLabels } from './game/gameCatalog';
 import { localizedGameTitle } from './game/gameSuperAgent';
+import '../../../packages/design-system/studio/discovery.css';
 import './sceneDiscovery.css';
 
 type ExploreArea = Parameters<typeof reportCreativeClick>[1];

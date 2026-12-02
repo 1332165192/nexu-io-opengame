@@ -56,6 +56,7 @@ import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
 import { newTrackingId } from '../reporting';
 import '../monetization/monetizationGate.css';
+import '../sceneDiscovery.css';
 import './gameStudio.css';
 
 type Menu = 'genre' | 'style' | 'setting';

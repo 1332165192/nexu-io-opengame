@@ -127,6 +127,7 @@ describe("Studio entry shell dependency boundary", () => {
     const forbiddenExternals = [
       "@hyperframes/parsers",
       "@babel/parser",
+      "@phosphor-icons/react",
       "recast",
       "esprima",
       "acorn",
@@ -142,6 +143,16 @@ describe("Studio entry shell dependency boundary", () => {
       "utils/studioHelpers.ts",
       "i18n/sourceCatalog.ts",
       "i18n/skill-library/index.ts",
+      "motion/skills.css",
+      "motion/assets.css",
+      "motion/sceneDiscovery.css",
+      "../../packages/design-system/studio.css",
+      "../../packages/design-system/studio/editor-workspace.css",
+      "../../packages/design-system/studio/mcp.css",
+      "../../packages/design-system/studio/discovery.css",
+      "../../packages/design-system/studio/media-detail.css",
+      "../../packages/design-system/studio/audio-assets.css",
+      "../../packages/design-system/icons.svg",
       ...LAZY_PAGE_MODULE_PATHS,
     ];
     for (const rel of forbiddenEditorModules) {
@@ -149,6 +160,10 @@ describe("Studio entry shell dependency boundary", () => {
       expect(existsSync(fullPath), `guarded module must exist: ${rel}`).toBe(true);
       expect(graph.files.has(fullPath), `main.tsx must not statically import ${rel}`).toBe(false);
     }
+
+    // Keep Tailwind v4 scanning production sources only, never *.test.{ts,tsx} fixtures.
+    const studioCss = readFileSync(path.resolve(studioSrcDir, "styles/studio.css"), "utf8");
+    expect(studioCss).toContain('@source not "../**/*.test.{ts,tsx}";');
 
     // Ensure no raw Studio i18n locale JSON files or per-locale virtual bundles are statically pulled into main.tsx.
     const i18nDir = path.resolve(studioSrcDir, "i18n") + path.sep;
