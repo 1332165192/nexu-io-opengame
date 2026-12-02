@@ -165,6 +165,65 @@
     "topicId": "engine-and-tool-updates"
   },
   {
+    "id": "huawei6868-minigame-day-9-ecpm",
+    "type": "earnings",
+    "title": {
+      "en": "Mini game day 9: 28 daily actives, RMB 7 a day, rewarded-ad eCPM back from 12 to 33",
+      "zh-CN": "做小游戏第 9 天：日活 28、单日收入 7 元，激励广告 eCPM 从 12 回到 33"
+    },
+    "summary": {
+      "en": "A solo developer of the WeChat mini game 猫咪抓画 posts day 9 of a public diary: 21 new users, 28 active, about RMB 7 earned, RMB 244 total. Income doubled because rewarded-ad eCPM rose from 12 to 33. Backend screenshots included.",
+      "zh-CN": "《猫咪抓画》独立开发者的第 9 天公开日记：新增 21、活跃 28、收入约 7 元、累计 244 元。收入翻倍是因为激励广告单价从 12 回到 33。附流量主与统计后台截图。"
+    },
+    "sourceUrl": "https://x.com/huawei6868/status/2128020739672731944",
+    "sourceName": "灭桂芬 @huawei6868",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "casual",
+    "publishedAt": "2026-12-02",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": 4,
+      "views": 802,
+      "comments": 8,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Day 9 (Dec 1 data): 21 new users, 28 active users, RMB 7.37 revenue, RMB 244.70 lifetime; average stay 2,520 seconds (42 min).",
+        "Ad backend: rewarded video 212 requests, 197 impressions, eCPM RMB 33.45, RMB 6.59; native template ads eCPM RMB 2.39, RMB 0.78.",
+        "Next-day retention: 17.5% for active users, 3.57% for newly registered users.",
+        "New build drops first-time players straight into level 1 instead of the home screen.",
+        "Earlier diary days: day 1 RMB 12 with 39 new users; day 2 over RMB 100; day 4 RMB 38; day 5 about RMB 3; day 7 RMB 5.4 with 25 active users; day 8 active-user retention 16%, registered 0%."
+      ],
+      "zh-CN": [
+        "第 9 天（12-1 数据）：新增 21、活跃 28、收入 7.37 元、累计 244.70 元；人均停留 2520 秒（42 分钟）。",
+        "广告后台：激励视频拉取 212、曝光 197、eCPM 33.45 元、收入 6.59 元；原生模板 eCPM 2.39 元、0.78 元。",
+        "次留：活跃用户 17.5%，注册用户 3.57%。",
+        "新版本让新人打开直接进第 1 关，不再先落首页。",
+        "此前日记：第 1 天 12 元、新增 39；第 2 天破百；第 4 天 38 元；第 5 天约 3 元；第 7 天 5.4 元、活跃 25；第 8 天活跃次留 16%、注册次留 0%。"
+      ]
+    },
+    "excerpt": {
+      "text": "主要是激励广告单价从12回升到33。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/2124197563037593600/8XPVserW_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/media/HYg-_7KbgAAkR35.jpg?name=orig",
+      "https://pbs.twimg.com/media/HYg_Bf_bUAAT43Y.jpg?name=orig",
+      "https://pbs.twimg.com/media/HYg_F1ha4AAiCIQ.jpg?name=orig",
+      "https://pbs.twimg.com/media/HYg_THvacAAVJx8.jpg?name=orig"
+    ],
+    "topicId": "wechat-minigame-money"
+  },
+  {
     "id": "roblox-web-play-public-beta",
     "type": "platform",
     "title": {
@@ -3377,6 +3436,118 @@
     "topicId": "browser-toys-on-hn"
   },
   {
+    "id": "benshandebiao-ants-ad-day-26",
+    "type": "earnings",
+    "title": {
+      "en": "Day 26 of ads: RMB 1,873 a day; solo WeChat mini game made RMB 16,090 in 7 days, RMB 16,910 in total",
+      "zh-CN": "小游戏上广告第 26 天：单日 1873 元，近 7 日 16090 元，累计 16910 元"
+    },
+    "summary": {
+      "en": "Day 26 of ads in the solo-built WeChat mini game 蚂蚁搬画: the developer reports RMB 1,873 of ad revenue for the previous day, with a WeChat ad-backend screenshot. Part of a daily public revenue diary on X.",
+      "zh-CN": "一人开发的微信小游戏《蚂蚁搬画》上广告第 26 天，作者晒出前一天广告收入 1873 元及流量主后台截图，是他在 X 上每日公开收入日记的一篇。"
+    },
+    "sourceUrl": "https://x.com/benshandebiao/status/2123691936041341177",
+    "sourceName": "本山德彪 @benshandebiao",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "puzzle",
+    "publishedAt": "2026-11-20",
+    "signal": "hot",
+    "engagement": {
+      "likes": 107,
+      "views": 31912,
+      "comments": 38,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Solo developer (ex-Tencent engineer) built the WeChat mini game 'Ants Moving Pictures' (蚂蚁搬画) as a one-person project; code written with Claude Code.",
+        "Daily earnings come from WeChat's 流量主 ad-revenue share; he posts the backend screenshot every morning as a build-in-public diary.",
+        "Screenshot: yesterday RMB 1,873.87, last 7 days RMB 16,090.34, lifetime RMB 16,909.79; chart for Nov 13-19.",
+        "His juejin summary for the same week: RMB 16,090.34 in 7 days and RMB 16,909.79 since ads were switched on; costs were only the RMB 30 verification fee and a Claude Code subscription."
+      ],
+      "zh-CN": [
+        "前腾讯工程师一人开发微信小游戏《蚂蚁搬画》，代码由 Claude Code 写。",
+        "收入来自微信流量主广告分成，每天早上晒后台截图，做公开日记。",
+        "截图：昨日 1873.87 元，近 7 日 16090.34 元，累计 16909.79 元；曲线为 11-13 至 11-19。",
+        "他在掘金同周总结：近 7 日 16090.34 元，开广告以来累计 16909.79 元；成本只有 30 元认证费和 Claude Code 订阅。"
+      ]
+    },
+    "excerpt": {
+      "text": "小游戏上广告第 26 天，昨天又赚了 1873 块",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/1770437906165112832/RCgKTGqV_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/media/HXjcFVvaAAA-scU.jpg?name=orig"
+    ],
+    "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "finiyang-ai-3d-wechat-minigame-review-guide",
+    "type": "howto",
+    "title": {
+      "en": "One person, AI, a 3D WeChat mini game approved on first review: 4-step guide with 11 approved screenshots",
+      "zh-CN": "一个人用 AI 做 3D 微信小游戏一次过审：4 步施工单 + 11 张过审截图范本"
+    },
+    "summary": {
+      "en": "X article walking through how the author shipped the 3D physics puzzle 一箱见底 as an individual on WeChat: rules (no licence needed for ad-only games, 5 accounts per ID, RMB 30/yr verification), an open-source agent plugin, 4 MB package limit, and review pitfalls.",
+      "zh-CN": "X 长文：作者以个人主体把 3D 物理三消《一箱见底》上架微信。讲规则（纯广告免版号、一证 5 号、认证 30 元/年）、开源 Agent 插件、4 MB 主包限制和审核雷区。"
+    },
+    "sourceUrl": "https://x.com/FiniYang/status/2123725927414972793",
+    "sourceName": "Fini.Yang @FiniYang",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "puzzle",
+    "publishedAt": "2026-11-20",
+    "signal": "hot",
+    "engagement": {
+      "likes": 2463,
+      "views": 421331,
+      "comments": 159,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Shipped 3D physics match-3 一箱见底 under an individual account; a hotfix (1.0.7) was approved within hours the same day.",
+        "Rule of thumb from the article: a Chinese-named game with no cash top-ups or in-app purchases (ads only) can be submitted without a publishing licence.",
+        "One ID card allows up to 5 accounts, one game per AppID; only accounts that will run ads need the RMB 30/yr WeChat verification.",
+        "Keep the main package under 4 MB and test the WeChat capsule button overlap; black screens and silent audio are common when a browser build goes to phones.",
+        "Hold the new-game seed traffic (one chance within 90 days of release) until level 1 and retention are polished.",
+        "Disclosure: the workflow promotes the author team's own free open-source plugin (dsh-game-studio)."
+      ],
+      "zh-CN": [
+        "个人主体上架 3D 物理三消《一箱见底》，当天推的 1.0.7 热修几小时内过审。",
+        "文中规则：中文名、不接现金充值和内购、只走广告的游戏，个人可不等版号直接提审。",
+        "一张身份证最多 5 个号、一号一款游戏；只有要开流量主的号才需交 30 元/年认证费。",
+        "主包控制在 4 MB 内并测胶囊遮挡；网页版丢进手机微信常见黑屏、静音。",
+        "新游种子计划发布 90 天内只有一次，等第 1 关和留存打磨好再开。",
+        "注意：流程推广的是作者团队自己的免费开源插件 dsh-game-studio。"
+      ]
+    },
+    "excerpt": {
+      "text": "不用等版号！一个人靠 AI 搓出 3D 小游戏直接过审上线，从建游到接广告赚钱的全套开源工具全公开",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/2052051895683084288/ZehEoMjv_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/media/HXj80iObIAAIlRv.jpg"
+    ],
+    "topicId": "wechat-minigame-money"
+  },
+  {
     "id": "htmag-steam-queue-tracker",
     "type": "howto",
     "title": {
@@ -4397,6 +4568,60 @@
     "topicId": "ai-made-games-reality"
   },
   {
+    "id": "benshandebiao-ants-ad-day-23",
+    "type": "earnings",
+    "title": {
+      "en": "Day 23 of ads: solo WeChat mini game peaks at RMB 3,016 a day, RMB 10,958 total",
+      "zh-CN": "小游戏上广告第 23 天：单日 3016 元，累计收入 1.09 万元"
+    },
+    "summary": {
+      "en": "Day 23 of ads in the solo-built WeChat mini game 蚂蚁搬画: the developer reports RMB 3,016 of ad revenue for the previous day, with a WeChat ad-backend screenshot. Part of a daily public revenue diary on X.",
+      "zh-CN": "一人开发的微信小游戏《蚂蚁搬画》上广告第 23 天，作者晒出前一天广告收入 3016 元及流量主后台截图，是他在 X 上每日公开收入日记的一篇。"
+    },
+    "sourceUrl": "https://x.com/benshandebiao/status/2122516368163758156",
+    "sourceName": "本山德彪 @benshandebiao",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "puzzle",
+    "publishedAt": "2026-11-17",
+    "signal": "hot",
+    "engagement": {
+      "likes": 166,
+      "views": 36260,
+      "comments": 78,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Solo developer (ex-Tencent engineer) built the WeChat mini game 'Ants Moving Pictures' (蚂蚁搬画) as a one-person project; code written with Claude Code.",
+        "Daily earnings come from WeChat's 流量主 ad-revenue share; he posts the backend screenshot every morning as a build-in-public diary.",
+        "Screenshot: yesterday RMB 3,016.05, last 7 days RMB 10,863.70, lifetime RMB 10,958.31.",
+        "This was the peak day; his follow-up says about 9,000 players were active that day and rewarded ads made RMB 2,818.59 vs RMB 21.84 from interstitials."
+      ],
+      "zh-CN": [
+        "前腾讯工程师一人开发微信小游戏《蚂蚁搬画》，代码由 Claude Code 写。",
+        "收入来自微信流量主广告分成，每天早上晒后台截图，做公开日记。",
+        "截图：昨日 3016.05 元，近 7 日 10863.70 元，累计 10958.31 元。",
+        "这是峰值日；他续篇称当天活跃约 9000 人，激励广告 2818.59 元，插屏仅 21.84 元。"
+      ]
+    },
+    "excerpt": {
+      "text": "小游戏上广告第 23 天，昨天又赚了 3016 块",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/1770437906165112832/RCgKTGqV_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/media/HXSxRl-acAA-j0W.jpg?name=orig"
+    ],
+    "topicId": "wechat-minigame-money"
+  },
+  {
     "id": "roblox-news-incubator-jumpstart-applications",
     "type": "platform",
     "title": {
@@ -4616,6 +4841,64 @@
     "sourceAvatar": "https://cdn.v2ex.com/avatar/bfec/4118/151627_large.png?m=1794375065"
   },
   {
+    "id": "nenly-qunxia-survivors-taptap-week-one",
+    "type": "trend",
+    "title": {
+      "en": "AI-built indie hits TapTap: 113k+ new players, 48,235 peak DAU and 32.6% day-1 retention in week one",
+      "zh-CN": "AI 做的独立游戏上 TapTap 一周：新增 11.3 万+、峰值日活 48235、次留 32.6%"
+    },
+    "summary": {
+      "en": "After 200k+ players on Steam, solo developer Nenly ported the free wuxia survivor-like 群侠传：幸存者 to Android. One week on TapTap: #1 on hot and new charts, 9.3 rating, 113k+ new users, 48,235 peak DAU, 450k+ runs.",
+      "zh-CN": "《群侠传：幸存者》在 Steam 破 20 万玩家后，作者首次移植安卓。TapTap 上线一周：热门与新品双榜第 1、评分 9.3、新增 11.3 万+、峰值日活 48235、累计开局 45 万+。"
+    },
+    "sourceUrl": "https://x.com/Nenlyonis/status/2122294732323987861",
+    "sourceName": "Nenly @Nenlyonis",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": "roguelike",
+    "publishedAt": "2026-11-16",
+    "signal": "hot",
+    "engagement": {
+      "likes": 219,
+      "views": 35397,
+      "comments": 40,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "First mobile port of a free single-player PC game that passed 200k players on Steam.",
+        "Week one on TapTap: #1 on both the hot and new-release charts, rating 9.3.",
+        "113k+ new users, single-day peak DAU 48,235, 450k+ runs started.",
+        "Day-1 retention 32.6% with no meta progression yet.",
+        "Most of the week went to launch-day freezes, overheating, frame drops and device compatibility."
+      ],
+      "zh-CN": [
+        "Steam 破 20 万玩家的免费单机，首次移植手机。",
+        "TapTap 首周：热门榜与新品榜双第 1，评分 9.3。",
+        "新增 11.3 万+，单日峰值日活 48235，累计开局 45 万+ 次。",
+        "次日留存 32.6%，且尚无任何局外成长。",
+        "这一周主要在处理首日卡死、发热掉帧和机型适配。"
+      ]
+    },
+    "excerpt": {
+      "text": "次日留存 32.6%（在暂时没有做任何局外成长的情况下）",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/1856158021489176577/1wOVmmw2_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/media/HXPZOYgaIAAOcpH.jpg?name=orig",
+      "https://pbs.twimg.com/media/HXPcJhQbQAAogh0.jpg?name=orig",
+      "https://pbs.twimg.com/media/HXPnoHkasAA3Msc.jpg?name=orig"
+    ],
+    "topicId": null
+  },
+  {
     "id": "hn-last-complication-fable-built-puzzle",
     "type": "trend",
     "title": {
@@ -4722,6 +5005,60 @@
       "text": "nothing attacks you and nothing breaks at random, and the factory keeps earning while you're away.",
       "lang": "en"
     }
+  },
+  {
+    "id": "benshandebiao-seven-steps-wechat-minigame-juejin",
+    "type": "earnings",
+    "title": {
+      "en": "Solo dev with Claude Code: WeChat mini game made RMB 2,002 in one day; 7 steps from sign-up to ads",
+      "zh-CN": "一个人用 Claude Code 做微信小游戏：单日广告 2002 元，从注册到开广告七步讲清"
+    },
+    "summary": {
+      "en": "The 蚂蚁搬画 developer's full playbook: no company, licence or software copyright needed for ads-only games, RMB 30 verification, ads unlock at 100 UV, rewarded video made 90.6% of a RMB 2,002 day, and 57% of weekly revenue came from search.",
+      "zh-CN": "《蚂蚁搬画》作者的完整打法：纯广告不需公司、版号、软著，认证 30 元，UV 满 100 即可开流量主；单日 2002 元里激励视频占 90.6%，一周 57% 收入来自搜索。"
+    },
+    "sourceUrl": "https://juejin.cn/post/7707644445541351433",
+    "sourceName": "本山德彪（掘金）",
+    "sourceSite": "juejin",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "puzzle",
+    "publishedAt": "2026-11-14",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": 721,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Backend screenshot: RMB 2,002.04 on Nov 13 and RMB 2,730.44 over 7 days; the first ad day three weeks earlier made RMB 3.65.",
+        "Individual account, no company, no paid traffic; code by Claude Code; an existing web game was moved into WeChat in about a week.",
+        "Ad eligibility: 100 unique visitors (down from 500), or an active 游戏圈 plus 5 official posts; verification costs RMB 30 a year.",
+        "Rewarded video was 90.6% of revenue and interstitials 1.9%; players watched about 7 rewarded ads a day. He gives only 1 of each power-up so players watch for more.",
+        "Traffic: the one-time new-game seed boost grew users about 10x; 57% of the latest week's revenue came from WeChat search."
+      ],
+      "zh-CN": [
+        "后台截图：11-13 单日 2002.04 元，近 7 日 2730.44 元；三周前开广告第一天 3.65 元。",
+        "个人主体、没开公司、没买量；代码由 Claude Code 写，网页版约一周搬进微信。",
+        "流量主门槛：独立访客 100（原 500），或游戏圈活跃加 5 篇官方帖；认证每年 30 元。",
+        "激励视频占 90.6%、插屏 1.9%，人均每天看约 7 次；道具开局只给 1 个，用完不补。",
+        "流量：新游种子开启后用户涨约 10 倍；最近一周 57% 收入来自搜索。"
+      ]
+    },
+    "excerpt": {
+      "text": "做这个游戏的只有我一个人：个人身份注册，没开公司，没花钱买量，代码都是让 AI（Claude Code）写的。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://p9-passport.byteacctimg.com/img/user-avatar/d395fa223a03548f60c400fdfd54b399~200x200.image",
+    "images": [],
+    "topicId": "wechat-minigame-money"
   },
   {
     "id": "roblox-news-ai-creation-next-era",
@@ -4934,6 +5271,60 @@
       "text": "The game only has 48 reviews and every negative review is a punch in the face",
       "lang": "en"
     }
+  },
+  {
+    "id": "benshandebiao-ants-ad-day-19",
+    "type": "earnings",
+    "title": {
+      "en": "Solo WeChat mini game, day 19 of ads: RMB 721.67 in one day after weeks of single digits",
+      "zh-CN": "小游戏上广告第 19 天：单日广告收入 721.67 元，此前几乎为零"
+    },
+    "summary": {
+      "en": "Day 19 of ads in the solo-built WeChat mini game 蚂蚁搬画: the developer reports RMB 721.67 of ad revenue for the previous day, with a WeChat ad-backend screenshot. Part of a daily public revenue diary on X.",
+      "zh-CN": "一人开发的微信小游戏《蚂蚁搬画》上广告第 19 天，作者晒出前一天广告收入 721.67 元及流量主后台截图，是他在 X 上每日公开收入日记的一篇。"
+    },
+    "sourceUrl": "https://x.com/benshandebiao/status/2121052081331359971",
+    "sourceName": "本山德彪 @benshandebiao",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "puzzle",
+    "publishedAt": "2026-11-13",
+    "signal": "hot",
+    "engagement": {
+      "likes": 70,
+      "views": 36186,
+      "comments": 39,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Solo developer (ex-Tencent engineer) built the WeChat mini game 'Ants Moving Pictures' (蚂蚁搬画) as a one-person project; code written with Claude Code.",
+        "Daily earnings come from WeChat's 流量主 ad-revenue share; he posts the backend screenshot every morning as a build-in-public diary.",
+        "The 流量主 assistant screenshot shows yesterday RMB 721.67, month-to-date RMB 755.06, and a flat 7-day chart (Nov 6-11) before the jump on Nov 12.",
+        "His later write-up says the first ad day earned RMB 3.65."
+      ],
+      "zh-CN": [
+        "前腾讯工程师一人开发微信小游戏《蚂蚁搬画》，代码由 Claude Code 写。",
+        "收入来自微信流量主广告分成，每天早上晒后台截图，做公开日记。",
+        "流量主服务助手截图：昨日收入 721.67 元，本月累计 755.06 元；11-6 到 11-11 曲线几乎为零，11-12 陡升。",
+        "他后来的长文提到，开广告第一天只赚 3.65 元。"
+      ]
+    },
+    "excerpt": {
+      "text": "小游戏刚上广告第 19 天，赚了 721 块 6 毛 7",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/1770437906165112832/RCgKTGqV_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/media/HW99FFhaUAAEg8R.jpg?name=orig"
+    ],
+    "topicId": "wechat-minigame-money"
   },
   {
     "id": "roblox-experiments-rewarded-ad-metrics",
@@ -6254,6 +6645,62 @@
       "lang": "ja"
     },
     "sourceAvatar": "https://s3-ap-northeast-1.amazonaws.com/qiita-image-store/0/13948/6fa9b7eb9fcc2f6993f78f4c25f8662a108c86e2/large.png?1730713203"
+  },
+  {
+    "id": "haosen-wechat-minigame-register-to-ads",
+    "type": "howto",
+    "title": {
+      "en": "Solo WeChat mini game from registration to ads: 13-37 working days of review, UV>500 or 5 game-circle posts to unlock ads",
+      "zh-CN": "个人做微信小游戏从注册到开广告：审核 13–37 个工作日，UV 过 500 或 5 篇游戏圈帖可开流量主"
+    },
+    "summary": {
+      "en": "An X article mapping the solo-developer path for an ad-funded WeChat mini game: AppID, Cocos build, review, IAA licensing and filing, then ad eligibility and placing rewarded/interstitial units, with prompts to hand the integration to Codex.",
+      "zh-CN": "一篇 X 长文，把个人做纯广告变现微信小游戏的路线画成流程：AppID、Cocos 构建、提审、IAA 资质与备案、流量主资格、激励视频与插屏接入，并附交给 Codex 的提示词。"
+    },
+    "sourceUrl": "https://x.com/Haosen9527/status/2118941222018716021",
+    "sourceName": "Haosen @Haosen9527",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-11-07",
+    "signal": "hot",
+    "engagement": {
+      "likes": 265,
+      "views": 27915,
+      "comments": 30,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Targets individual developers who skip in-app purchases and earn only from ads (WeChat's IAA route).",
+        "Version review and mini-program filing can run in parallel; WeChat's guide estimates 13 to 37 working days for this route.",
+        "As of Nov 5, 2026 the article lists two ad-eligibility paths: over 500 unique visitors with no violations, or an in-game 游戏圈 with real activity plus 5 official posts.",
+        "Put rewarded video where players choose it (e.g. revive once) and interstitials at natural pauses with a cooldown.",
+        "Before shipping the ad build, test on a real phone: returning after an ad, no double rewards, and a normal finish when no ad fills."
+      ],
+      "zh-CN": [
+        "面向不做内购、只靠广告变现（IAA 路线）的个人开发者。",
+        "版本审核与小程序备案可并行；微信指南给这条路线的预计审核时间是 13 至 37 个工作日。",
+        "文中列截至 2026-11-05 的两条开通路径：UV 超 500 且无违规，或开通游戏圈有效活跃并发 5 篇官方帖。",
+        "激励视频放在玩家主动点的地方（如复活一次），插屏放结算等自然停顿并设冷却。",
+        "提交广告版前真机验三件事：广告关后回对页面、奖励不重复发、无广告时能正常结束。"
+      ]
+    },
+    "excerpt": {
+      "text": "微信接入指南给这条路线的预计审核时间是 13 至 37 个工作日。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/2109189994904743936/o7tsCwcd_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/media/HWVsaW3bsAAOZ6_.jpg"
+    ],
+    "topicId": "wechat-minigame-money"
   },
   {
     "id": "douyin-minigame-off-platform-item-sales-penalty",
@@ -8017,6 +8464,62 @@
       "text": "The original Needle In A Haystack Simulator is still growing at a healthy 60-70 followers / day.",
       "lang": "en"
     }
+  },
+  {
+    "id": "nenly-ai-built-wuxia-survivor-postmortem",
+    "type": "howto",
+    "title": {
+      "en": "Zero-code developer's AI-built game: 209k Steam activations, 97% positive, about 6 billion tokens to a playable demo",
+      "zh-CN": "零代码用 AI 做独立游戏：Steam 激活 20.9 万、97% 好评，做到可玩 Demo 约花 60 亿 Token"
+    },
+    "summary": {
+      "en": "Long X write-up (part 1 of 4) on building the free wuxia survivor-like 群侠传：幸存者 with AI agents and no prior coding: timeline, Godot 4 stack, models for code, art, animation, music and voice, and what launch numbers looked like.",
+      "zh-CN": "X 长文（四篇之一）：完全不会写代码的作者用 AI Agent 做出武侠割草游戏《群侠传：幸存者》，讲开发时间线、Godot 4 技术栈、代码/美术/动画/音乐/配音用的模型，以及上线数据。"
+    },
+    "sourceUrl": "https://x.com/Nenlyonis/status/2115414690092253209",
+    "sourceName": "Nenly @Nenlyonis",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "steam",
+    "genre": "roguelike",
+    "publishedAt": "2026-10-28",
+    "signal": "hot",
+    "engagement": {
+      "likes": 299,
+      "views": 25577,
+      "comments": 41,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Free early-access launch on Aug 11; under 1,000 wishlists just before release.",
+        "At writing: 2,115 Steam reviews, 97% positive, 209k activations, about 128k actually played; mean playtime about 5h40m, median about 2.5h; peak about 1,500 concurrent.",
+        "Main development took about 3 months (late April to early August) with no prior game-dev or coding experience.",
+        "Codex logs show about 5.8 billion tokens; he estimates about 6 billion tokens to reach a playable demo.",
+        "Stack: Godot 4; AI for code, concept art, Seedance-based sprite animation, Suno music and AI voice; content now 153 skills, 247 items, 55 enemy types."
+      ],
+      "zh-CN": [
+        "8 月 11 日以抢先体验免费上线；上线前愿望单才刚过 1000。",
+        "写作时：Steam 评测 2115 条、97% 好评，激活 20.9 万，实际玩过约 12.8 万；平均时长约 5 小时 40 分，中位约 2.5 小时；同时在线峰值约 1500。",
+        "主体开发约 3 个月（4 月底到 8 月初），此前没有游戏开发和写代码经验。",
+        "Codex 记录约 58 亿 Token，他估算做到可玩 Demo 约 60 亿 Token。",
+        "技术栈 Godot 4；代码、概念图、Seedance 序列帧动画、Suno 配乐、AI 配音都用 AI；现有 153 门武学、247 件道具、55 种敌人。"
+      ]
+    },
+    "excerpt": {
+      "text": "所以比较公允地说，这个游戏从一个受精卵变成一个能玩的 Demo，大约花了我 60 亿 Token。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/1856158021489176577/1wOVmmw2_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/media/HVtU6v0aQAAyEsP.jpg"
+    ],
+    "topicId": "ai-made-games-reality"
   },
   {
     "id": "taptap-maker-ai-bot-playtest-qa",
