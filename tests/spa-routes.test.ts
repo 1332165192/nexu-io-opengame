@@ -156,7 +156,6 @@ test('unknown and incomplete routes are classified as 404 rather than editor rou
     ['/projects/client-route', '', ''],
     ['/create', '', ''],
     ['/create/missing', '', ''],
-    ['/model-hub', '', ''],
     ['/models', '', ''],
     ['/studios', '', ''],
     ['/studios/unknown', '', ''],
@@ -165,13 +164,13 @@ test('unknown and incomplete routes are classified as 404 rather than editor rou
     ['/', '?page=unknown', ''],
     ['/', '?page=create&scene=missing', ''],
     ['/', '?page=model', ''],
-    ['/', '?page=model-hub', ''],
   ] as const) {
     assert.equal(isEditorSpaPath(pathname, search, hash), false, `must not classify as editor: ${pathname}${search}${hash}`);
     assert.equal(isNotFoundSpaPath(pathname, search, hash), true, `expected 404 route: ${pathname}${search}${hash}`);
   }
 
-  for (const route of ['/explore', '/brand-kit', '/design/deck', '/scenarios', '/studios/game', '/settings/local', '/templates', '/']) {
+  assert.equal(isNotFoundSpaPath('/', '?page=model-hub'), false);
+  for (const route of ['/model-hub', '/explore', '/brand-kit', '/design/deck', '/scenarios', '/studios/game', '/settings/local', '/templates', '/']) {
     assert.equal(isNotFoundSpaPath(route), false, `valid route must not be 404: ${route}`);
   }
 });
