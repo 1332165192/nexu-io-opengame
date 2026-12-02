@@ -36,14 +36,24 @@ export function GameRemixChatNote({ gameId, busy, failed, wasSent, onSend, onSha
   }, [running]);
 
   // The Agent turn that the panel or this note started has ended: switch to the result.
+  // `sawBusy` is only known while this game stays on screen, so a request the conversation holds also
+  // counts as finished once it is no longer brand new (the player may have looked at another game meanwhile).
   const sawBusyRef = useRef(false);
+  const [settleTick, setSettleTick] = useState(0);
   useEffect(() => {
-    if (!gameId || !running) { sawBusyRef.current = false; return; }
-    if (busy) sawBusyRef.current = true;
-    // A turn that failed or was stopped changed nothing for sure: give the panel back instead of a result card.
-    else if (sawBusyRef.current) { if (failed || (wasSent && edit && !wasSent(edit.prompt))) clearAgentEdit(gameId); else finishAgentEdit(gameId); }
+    if (!gameId || !running || !edit) { sawBusyRef.current = false; return; }
+    if (busy) { sawBusyRef.current = true; return; }
+    const sent = wasSent ? wasSent(edit.prompt) : sawBusyRef.current;
+    const settled = Date.now() - edit.startedAt > 2500;
+    // A turn that failed, was stopped, or never ran changed nothing: give the panel back instead of a result card.
+    if (sawBusyRef.current && (failed || !sent)) clearAgentEdit(gameId);
+    else if (sent && (sawBusyRef.current || settled)) finishAgentEdit(gameId);
+    else if (!settled) {
+      const timer = window.setTimeout(() => setSettleTick(v => v + 1), 2600);
+      return () => window.clearTimeout(timer);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busy, failed, gameId, running]);
+  }, [busy, failed, gameId, running, settleTick]);
 
   if (!gameId || !edit) return null;
   const templateId = remix.copies[gameId]?.templateId;

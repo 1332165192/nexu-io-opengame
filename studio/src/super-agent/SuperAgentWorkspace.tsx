@@ -2338,7 +2338,7 @@ export function SuperAgentWorkspace({
     const id = artifact.projectId || artifact.id.replace(/^game:/, '');
     const game = playedGamesRef.current.get(id) ?? null;
     const att = game ? toGameResourceAttachment(game, localizedGameTitle(game, locale)) : artifactToResourceAttachment(artifact);
-    return handleSend(prompt, { ...(att ? { overrideAttachments: [att] } : {}), followUpBehavior: 'queue' });
+    return handleSend(prompt, { ...(att ? { overrideAttachments: [att], keepDraftAttachments: true } : {}), followUpBehavior: 'queue' });
   };
 
   const handleDeployGame = useCallback(async (game: GameCard) => {

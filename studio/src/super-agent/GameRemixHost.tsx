@@ -37,18 +37,10 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   const { t } = useI18n();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [retry, setRetry] = useState(0);
-  // Dropping the hero picture needs the original file back, which only a reload restores.
-  const [heroResets, setHeroResets] = useState(0);
-  const hadHeroRef = useRef(Boolean(selection.hero));
-  useEffect(() => {
-    if (hadHeroRef.current && !selection.hero) setHeroResets(v => v + 1);
-    hadHeroRef.current = Boolean(selection.hero);
-  }, [selection.hero]);
-
-  const loadKey = `${gameId}|${selection.skinId}|${revision}|${reloadKey}|${retry}|${heroResets}`;
+  const loadKey = `${gameId}|${selection.skinId}|${revision}|${reloadKey}|${retry}`;
   const path = useMemo(() => {
     const query = playQuery(template, selection);
-    return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}rev=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}.${heroResets}&omViewportGuard=1&audioBridge=1`;
+    return `/motion-api/games/${encodeURIComponent(gameId)}/play/index.html?${query ? `${query}&` : ''}rev=${encodeURIComponent(revision || String(reloadKey))}&r=${reloadKey}.${retry}&omViewportGuard=1&audioBridge=1`;
     // Numbers changed after load are posted to the running game instead of reloading it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadKey]);
@@ -80,9 +72,16 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   useEffect(() => { postAudio(); }, [audio?.muted, audio?.volume, postAudio]);
 
   useEffect(() => { post({ type: 'og-tune', params: liveRef.current.params }); }, [paramsKey, post]);
+  // Going back to the look's own hero posts that file again (freshly, in case the Agent redrew it), so
+  // the game keeps running either way.
+  const ownHero = (template.skins.find(skin => skin.id === selection.skinId) ?? template.skins[0])?.hero;
+  const hadHeroRef = useRef(Boolean(selection.hero));
   useEffect(() => {
-    if (selection.hero && template.heroAsset) post({ type: 'og-asset', name: template.heroAsset, src: selection.hero });
-  }, [post, selection.hero, template.heroAsset]);
+    if (!template.heroAsset) return;
+    if (selection.hero) post({ type: 'og-asset', name: template.heroAsset, src: selection.hero });
+    else if (hadHeroRef.current && ownHero) post({ type: 'og-asset', name: template.heroAsset, src: `${ownHero}?t=${Date.now()}` });
+    hadHeroRef.current = Boolean(selection.hero);
+  }, [ownHero, post, selection.hero, template.heroAsset]);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
