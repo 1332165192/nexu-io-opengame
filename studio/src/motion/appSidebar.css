@@ -830,7 +830,7 @@
 .om-app-sidebar .om-sa-chat-icon[data-tone='agent'] { color: var(--motion-creative-agent); opacity: 0.92; }
 
 .om-app-sidebar .om-sa-chat-title {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -861,8 +861,7 @@
 
 :root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-chat-row .om-badge.om-sa-chat-status-badge {
   flex: 0 0 auto;
-  min-inline-size: 0;
-  max-inline-size: none;
+  flex-shrink: 0;
   border: 0;
   border-radius: var(--motion-radius-full);
   padding: 1px var(--motion-space-6);
@@ -874,12 +873,12 @@
   color: var(--motion-muted);
 }
 
-.om-app-sidebar .om-sa-chat-row .om-badge.om-sa-chat-status-badge[data-state='waiting'] {
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-chat-row .om-badge.om-sa-chat-status-badge[data-state='waiting'] {
   background: var(--motion-warning-soft);
   color: var(--motion-warning);
 }
 
-.om-app-sidebar .om-sa-chat-row .om-badge.om-sa-chat-status-badge[data-state='failed'] {
+:root[data-motion-ui][data-motion-studio] .om-app-sidebar .om-sa-chat-row .om-badge.om-sa-chat-status-badge[data-state='failed'] {
   background: var(--motion-danger-soft);
   color: var(--motion-danger);
 }
