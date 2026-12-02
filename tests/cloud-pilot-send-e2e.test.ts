@@ -223,12 +223,16 @@ test('cloud bridge uses a fresh AMR grant for models and each turn, then revokes
       { path: authorizationPath, method: 'POST', body: identity },
       { path: `${authorizationPath}/grant-${number}`, method: 'DELETE', body: { actor: identity.actor } },
     ]));
-    assert.deepEqual(pilot.requests.filter(call => call.authorization === `Bearer ${ticket(2)}`).map(({ method, path }) => [method, path]), [
+    const secondGrant = pilot.requests.filter(call => call.authorization === `Bearer ${ticket(2)}`).map(({ method, path }) => [method, path]);
+    // Reading the turn's events (OPEND-6092) runs beside the input-state check, so it is compared separately.
+    const isEventRead = ([, path]: string[]) => path.endsWith('/events') || path.endsWith('/history');
+    assert.deepEqual(secondGrant.filter(call => !isEventRead(call)), [
       ['GET', '/v1/models'],
       ['POST', '/v1/sessions'],
       ['POST', '/v1/sessions/s-1/inputs'],
       ['GET', '/v1/sessions/s-1/inputs'],
     ]);
+    assert.ok(secondGrant.some(([method, path]) => method === 'GET' && path === '/v1/sessions/s-1/events'), 'the turn reads its events with the same grant');
     assert.equal(pilot.requests[0].authorization, `Bearer ${ticket(1)}`);
     assert.ok(pilot.requests.every(call => call.authorization?.startsWith('Bearer amr-grant-')));
   } finally {

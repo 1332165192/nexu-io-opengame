@@ -180,7 +180,7 @@ test('pilot input: the game context block stays within its byte budget', () => {
 test('pilot turn: records the send ID before sending, then sends user text with game facts', async () => {
   const { record, pilot, writes, turn, deps } = setup();
   const outcome = await runPilotTurn(turn, turnInput, deps);
-  assert.deepEqual(outcome, { state: 'idle' });
+  assert.equal(outcome.state, 'idle');
   assert.equal(sendId, 'og-turn:chat-1:req-1');
   assert.equal(pilot.sends.length, 1);
   const [send] = pilot.sends;
@@ -206,7 +206,7 @@ test('pilot turn: an uncertain send is resent with the same ID and Pilot holds t
   const { record, pilot, turn, deps } = setup();
   pilot.steps = ['uncertain'];
   const outcome = await runPilotTurn(turn, turnInput, deps);
-  assert.deepEqual(outcome, { state: 'idle' });
+  assert.equal(outcome.state, 'idle');
   assert.equal(pilot.sends.length, 2);
   assert.deepEqual(pilot.sends.map(send => send.requestId), [sendId, sendId]);
   assert.equal(pilot.sends[0].text, pilot.sends[1].text);
@@ -217,7 +217,7 @@ test('pilot turn: an uncertain send is resent with the same ID and Pilot holds t
 test('pilot turn: after two uncertain sends, Pilot is asked whether it holds the input', async () => {
   const { pilot, turn, deps } = setup();
   pilot.steps = ['uncertain', 'uncertain'];
-  assert.deepEqual(await runPilotTurn(turn, turnInput, deps), { state: 'idle' });
+  assert.equal((await runPilotTurn(turn, turnInput, deps)).state, 'idle');
   assert.equal(pilot.sends.length, 2);
   assert.equal(pilot.lookups, 1);
 });
@@ -225,7 +225,7 @@ test('pilot turn: after two uncertain sends, Pilot is asked whether it holds the
 test('pilot turn: when Pilot does not hold the input after uncertain sends, it is sent once more', async () => {
   const { pilot, turn, deps } = setup();
   pilot.steps = ['hang', 'hang', 'ok'];
-  assert.deepEqual(await runPilotTurn(turn, turnInput, deps), { state: 'idle' });
+  assert.equal((await runPilotTurn(turn, turnInput, deps)).state, 'idle');
   assert.equal(pilot.sends.length, 3);
   assert.equal(pilot.lookups, 1);
   assert.equal(pilot.held.get('s-1')?.size, 1);
@@ -251,7 +251,7 @@ test('pilot turn: a missing session is rebuilt and the same ID is sent to it wit
   const { record, pilot, writes, calls, turn, deps } = setup();
   pilot.sessions.delete('s-1');
   const outcome = await runPilotTurn(turn, turnInput, deps);
-  assert.deepEqual(outcome, { state: 'idle' });
+  assert.equal(outcome.state, 'idle');
   assert.deepEqual(calls, ['ensure', 'rebuild', 'summary']);
   assert.deepEqual(pilot.sends.map(send => [send.sessionId, send.requestId]), [['s-1', sendId], ['s-2', sendId]]);
   assert.equal((pilot.sends[1].persisted as any).activeInput.sessionId, 's-2');

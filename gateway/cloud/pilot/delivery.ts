@@ -1,0 +1,66 @@
+/**
+ * Decides whether a completed Pilot turn delivered a playable game (OPEND-6092).
+ *
+ * There are no file versions in this phase, so the server compares the game's Shelf file list with the one it
+ * recorded at the last delivery. When the list changed and the game page exists, the game becomes playable
+ * and the conversation shows the delivery card; otherwise the game's state stays as it was.
+ */
+import { createHash } from 'node:crypto';
+import { listShelfFiles, SHELF_GAME_ENTRY, type ShelfClient, type ShelfFileEntry } from '../shelf/client.ts';
+
+export type PilotDeliveryGames = {
+  /** The game's Shelf project and the file-list digest recorded at its last delivery. */
+  shelfProject(gameId: string): Promise<{ projectId: string; filesDigest?: string } | undefined>;
+  /** Records the new digest and, when playable, sets the game ready. */
+  recordShelfDelivery(gameId: string, filesDigest: string, playable: boolean): Promise<unknown>;
+};
+
+export type PilotDelivery =
+  /** The files changed and the game page exists: the game is playable and gets a delivery card. */
+  | 'delivered'
+  /** The files did not change this turn. */
+  | 'unchanged'
+  /** The files changed but the game page is missing. */
+  | 'no-entry'
+  /** The file list could not be read; the next completed turn compares again. */
+  | 'unreadable'
+  /** The game keeps its files in the game folder (no Shelf project); the local checks apply. */
+  | 'not-in-shelf';
+
+export const PILOT_DELIVERY_NOTICES = {
+  unreadable: "The game files could not be read just now, so this turn's changes are not in the game yet. They will be checked again after your next message.",
+  'no-entry': `This turn did not produce a playable game: ${SHELF_GAME_ENTRY} is missing from the game files.`,
+} as const;
+
+/** A digest of a file list that changes when any file is added, removed or rewritten. */
+export function shelfFilesDigest(files: readonly ShelfFileEntry[]): string {
+  const hash = createHash('sha256');
+  for (const file of files) hash.update(`${file.path}\t${file.size}\t${file.etag}\n`);
+  return hash.digest('hex');
+}
+
+export async function checkPilotDelivery(input: {
+  gameId: string;
+  games: PilotDeliveryGames;
+  shelf: Pick<ShelfClient, 'list'> | null;
+  signal?: AbortSignal;
+  log?: (message: string, detail?: Record<string, unknown>) => void;
+}): Promise<PilotDelivery> {
+  const { gameId, games, shelf } = input;
+  const log = input.log ?? (() => {});
+  const project = await games.shelfProject(gameId).catch(() => undefined);
+  if (!project) return 'not-in-shelf';
+  if (!shelf) return 'unreadable';
+  let files: ShelfFileEntry[];
+  try {
+    files = await listShelfFiles(shelf, project.projectId, input.signal);
+  } catch (error) {
+    log('Could not list the game files in Shelf', { gameId, projectId: project.projectId, error: (error as Error)?.message });
+    return 'unreadable';
+  }
+  const digest = shelfFilesDigest(files);
+  if (digest === project.filesDigest) return 'unchanged';
+  const playable = files.some(file => file.path === SHELF_GAME_ENTRY);
+  await games.recordShelfDelivery(gameId, digest, playable);
+  return playable ? 'delivered' : 'no-entry';
+}

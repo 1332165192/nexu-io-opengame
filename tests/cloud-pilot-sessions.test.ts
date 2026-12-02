@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { SessionConfig } from '@powerformer-internal/pilot-sdk';
-import { buildPilotInstructions, PILOT_INSTRUCTIONS_MAX_BYTES } from '../gateway/cloud/pilot/instructions.ts';
+import { buildPilotInstructions, PILOT_INSTRUCTIONS_MAX_BYTES, PILOT_INSTRUCTIONS_VERSION } from '../gateway/cloud/pilot/instructions.ts';
 import {
   createPilotSessions,
   PILOT_SESSION_RESTARTED_NOTICE,
@@ -132,7 +132,7 @@ describe('Pilot session management', () => {
     assert.deepEqual(first, { sessionId: 'session-1', fresh: true, game: { gameId: 'game-a' } });
     assert.equal(chat.threadId, 'session-1');
     assert.deepEqual(chat.remote?.session, {
-      seq: 1, gameId: 'game-a', modelProvider: 'vela', modelId: 'claude-haiku-5.5', instructionsVersion: 1,
+      seq: 1, gameId: 'game-a', modelProvider: 'vela', modelId: 'claude-haiku-5.5', instructionsVersion: PILOT_INSTRUCTIONS_VERSION,
     });
     assert.equal(pilot.calls[0].requestId, 'og-chat:chat-1:1');
     assert.equal(pilot.calls[0].config.modelProvider, 'vela');

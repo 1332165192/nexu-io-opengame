@@ -99,6 +99,8 @@ import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { runPilotTurn } from './cloud/pilot/run.ts';
+import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
+import { gameShelf } from './cloud/shelf/client.ts';
 import { isClientRequestId, uuidForRequest } from './request-uuid.ts';
 import { createPilotSessions, type PilotSessions } from './cloud/pilot/sessions.ts';
 import { AssetAgentRpc } from './asset-chat.ts';
@@ -3025,7 +3027,7 @@ export class SuperAgentConversations {
     runtime: SuperAgentRuntimeContext,
   ) {
     if (active.runtimeId === PILOT_RUNTIME_ID) {
-      await this.runPilot(active, input);
+      await this.runPilot(active, input, runtime);
       return;
     }
     const scratchCwd = await this.store.safePath(`work/${active.chat.id}`, this.root);
@@ -3242,7 +3244,7 @@ export class SuperAgentConversations {
    * Runs a cloud turn on Pilot (OPEND-5966). Pilot gets the user's message and the game's facts; the
    * prompt built for local Agents (local paths, hidden instructions, local tool names) is not sent.
    */
-  private async runPilot(active: ActiveSuperAgentChat, input: SuperAgentTurnInput) {
+  private async runPilot(active: ActiveSuperAgentChat, input: SuperAgentTurnInput, runtime: SuperAgentRuntimeContext) {
     const makeSessions = (grant?: PilotGrantLease) => createPilotSessions({
       workspaceDir: this.store.directory,
       persist: turn => this.persist(turn as ActiveSuperAgentChat, true),
@@ -3256,10 +3258,44 @@ export class SuperAgentConversations {
       readGame: gameId => gameProjectsFor(this.store.directory).get(gameId),
       persist: () => this.persist(active, true),
       signal: active.abortController!.signal,
+      onEvent: this.runEventHandler(active, runtime).handle,
       log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
     });
     if (outcome.state === 'stopped' || active.stopped) return;
+    if (outcome.state === 'idle' && outcome.game) await this.deliverPilotGame(active, outcome.game.gameId);
+    if (active.stopped) return;
     await this.stop(active.chat.id, outcome.state === 'failed' ? outcome.error : undefined, outcome.state);
+  }
+
+  /**
+   * After a completed Pilot turn, compares the game's Shelf files with the last delivery (OPEND-6092). A
+   * playable change marks the game as written this turn, so ending the turn sets it ready and shows the
+   * delivery card through the same path local Agents use.
+   */
+  private async deliverPilotGame(active: ActiveSuperAgentChat, gameId: string) {
+    const result = await checkPilotDelivery({
+      gameId,
+      games: gameProjectsFor(this.store.directory),
+      shelf: gameShelf(),
+      signal: active.abortController?.signal,
+      log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
+    }).catch(error => {
+      console.warn('[super-agent] Pilot delivery check failed', { gameId, error: (error as Error)?.message });
+      return 'unreadable' as const;
+    });
+    if (result === 'delivered') {
+      (active.writtenGameCodeIds ??= new Set()).add(gameId);
+      return;
+    }
+    if (result === 'unreadable' || result === 'no-entry') {
+      this.pushMessage(active, {
+        id: randomUUID(),
+        role: 'assistant',
+        text: PILOT_DELIVERY_NOTICES[result],
+        createdAt: Date.now(),
+        status: 'completed',
+      }, true);
+    }
   }
 
   private async runOverRuntime(
