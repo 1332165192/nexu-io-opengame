@@ -1441,11 +1441,22 @@ export class GameProjects {
       assertSinglePlayerAuthoring(original.multiplayer);
       const filesDir = source === 'template' ? await this.hosted.directory(id, dir) : dir;
       originalMeta = await jsonFile<StoredGame>(await safeFile(filesDir, 'game.json'));
-      for (const file of await inventory(filesDir)) {
-        if (isPublishRecord(file.path)) continue;
-        const dest = path.join(target, file.path);
-        await mkdir(path.dirname(dest), { recursive: true });
-        await copyFile(await safeFile(filesDir, file.path), dest);
+      const projectId = source === 'mine' ? await this.getShelfBinding(sourceId) : undefined;
+      if (projectId) {
+        const snapshot = await this.listShelfFiles(projectId);
+        for (const file of snapshot.files) {
+          const bytes = await this.readShelfEntry(projectId, snapshot.revision, file);
+          const dest = path.join(target, file.path);
+          await mkdir(path.dirname(dest), { recursive: true });
+          await writeFile(dest, bytes);
+        }
+      } else {
+        for (const file of await inventory(filesDir)) {
+          if (isPublishRecord(file.path)) continue;
+          const dest = path.join(target, file.path);
+          await mkdir(path.dirname(dest), { recursive: true });
+          await copyFile(await safeFile(filesDir, file.path), dest);
+        }
       }
     }
     const readyBuiltInTemplate = isReadyBuiltInTemplate({ ...originalMeta, source: original.source, external: original.external });
@@ -1564,11 +1575,15 @@ export class GameProjects {
     if (files.reduce((sum, item) => sum + item.bytes, 0) > maxGameExportBytes) throw new GameError('Game export exceeds 64 MiB limit', 413);
     const entries = [];
     for (const item of files) {
-      const data = await this.readShelfFile(projectId, item.path, snapshot.revision);
-      if (data.length !== item.bytes) throw new GameError('Shelf file size differs from the listed revision', 502);
+      const data = await this.readShelfEntry(projectId, snapshot.revision, item);
       entries.push({ name: item.path, data });
     }
     return entries;
+  }
+  private async readShelfEntry(projectId: string, revision: string, item: ShelfFileList['files'][number]) {
+    const data = await this.readShelfFile(projectId, item.path, revision);
+    if (data.length !== item.bytes) throw new GameError('Shelf file size differs from the listed revision', 502);
+    return data;
   }
   async exportZip(id: string): Promise<{ filename: string; data: Buffer }> {
     const offlineServeScript = `import http from 'node:http';

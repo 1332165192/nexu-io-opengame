@@ -194,7 +194,13 @@ test('the cloud bridge copies the selected publication to Shelf once and plays w
   assert.ok(files.files.some((f: {path: string; bytes: number}) => f.path === 'index.html' && f.bytes === edit.length));
   const exported = readProjectZip(await bytes(`${games}/${id}/export`));
   assert.deepEqual(exported.get('index.html'), edit);
+  const copied = (await (await request(`${games}/${id}/remix`, 201, {})).json()).game;
+  assert.equal(copied.remixOf, id);
+  assert.equal(copied.shelfProjectId, undefined);
+  assert.deepEqual(await bytes(copied.playUrl), edit);
+  assert.deepEqual(await bytes(new URL(imagePath, new URL(copied.playUrl, base)).href), cover);
   const beforeDenied = shelfRequests.length;
+  await request(`${games}/${id}/remix`, 404, {}, 'other');
   await request(playUrl, 404, undefined, 'other');
   await request(`${games}/${id}/card`, 404, undefined, 'other');
   await request(playUrl, 401, undefined, 'signed-out');

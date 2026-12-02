@@ -312,6 +312,34 @@ test('remix copies the selected Prism publication after rotation and honors with
     await writeFile(path.join(forged, 'game.json'), await readFile(path.join(peer.root, result.game.id, 'game.json')));
     await assert.rejects(peer.staticFile('forged', 'index.html'), { status: 409 });
     assert.deepEqual(reads, ['index.html', 'assets/new.png', 'assets/pixel.png']);
+    await t.test('remixing an owned game copies one committed Shelf revision into an independent workspace game', async t => {
+      t.after(() => peer.setShelfRemixWriter(writer));
+      peer.setShelfRemixWriter(writer);
+      await assert.rejects(peer.remix(result.game.id), { status: 503 });
+      const committed = new Map([
+        ['index.html', Buffer.from('<title>Edited game</title>')],
+        ['assets/new.png', Buffer.from([0, 255, 0])],
+        ['design/brief.md', Buffer.from('Updated game design')],
+      ]);
+      let head = 'rev-2', listings = 0;
+      peer.setShelfRemixWriter(writer, async (projectId, file, revision) => {
+        assert.equal(projectId, result.game.shelfProjectId);
+        assert.equal(revision, 'rev-2');
+        head = 'rev-3';
+        return committed.get(file)!;
+      }, async projectId => {
+        assert.equal(projectId, result.game.shelfProjectId);
+        listings++;
+        return { revision: head, files: [...committed].map(([path, bytes]) => ({ path, bytes: bytes.length })) };
+      });
+      const { game } = await peer.remix(result.game.id);
+      assert.equal(game.remixOf, result.game.id);
+      assert.equal(await peer.getShelfBinding(game.id), undefined);
+      for (const [name, bytes] of committed) assert.deepEqual((await peer.staticFile(game.id, name)).data, bytes);
+      assert.deepEqual((await peer.detail(game.id)).files.map(file => file.path).sort(), [...committed.keys()].sort());
+      await assert.rejects(peer.remix('forged'), { status: 409 });
+      assert.equal(listings, 1);
+    });
     await t.test('file detail, source reads and downloads use the owned Shelf project after edits', async () => {
       const id = result.game.id;
       await assert.rejects(peer.detail(id), { status: 503 });
@@ -374,7 +402,6 @@ test('remix copies the selected Prism publication after rotation and honors with
       assert.equal((await readFile(path.join(peer.root, id, 'index.html'), 'utf8')), '<title>1</title>');
     });
     assert.equal((await peer.get('demo')).shelfProjectId, undefined);
-    assert.equal((await peer.remix(result.game.id)).game.shelfProjectId, undefined);
     assert.equal(calls.length, 3);
 
     const other = new GameProjects(path.join(root, 'second-writer-workspace'));
