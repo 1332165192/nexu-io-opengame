@@ -22,6 +22,7 @@ import type { PilotClient, SessionConfig } from '@powerformer-internal/pilot-sdk
 import type { SuperAgentChat, SuperAgentPilotSession } from '../../../shared/super-agent.ts';
 import { conversationDigest } from '../../conversation-digest.ts';
 import { pilotClient } from './client.ts';
+import { attachedGameId } from './attachments.ts';
 import { buildPilotInstructions, PILOT_INSTRUCTIONS_VERSION } from './instructions.ts';
 import { splitModelValue } from './models.ts';
 
@@ -175,14 +176,15 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
   }
 
   /**
-   * The game this turn works on: the game attached to the turn's message, else the game the session is bound
-   * to, else the latest game the conversation produced. Attached and bound games must exist in this workspace.
+   * The game this turn works on: the game attached to the turn's message (directly, or as the game of a preview
+   * annotation or its errors), else the game the session is bound to, else the latest game the conversation
+   * produced. Attached and bound games must exist in this workspace.
    */
   async function turnGame(turn: PilotTurn): Promise<PilotSessionGame | undefined> {
     const { chat } = turn;
     const message = turn.turnUserMessageId ? chat.messages.find(item => item.id === turn.turnUserMessageId) : undefined;
-    const attached = message?.attachments?.findLast(item => item.kind === 'game-project' && item.id);
-    if (attached) return findGame(attached.id, true);
+    const attached = attachedGameId(message?.attachments);
+    if (attached) return findGame(attached, true);
     const bound = chat.remote?.session?.gameId;
     if (bound) return findGame(bound, true);
     const produced = chat.artifacts.findLast(item => item.kind === 'game-project' && item.projectId);

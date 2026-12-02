@@ -931,6 +931,13 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         if (!fileName || fileName.length > 260) {
           return json(res, 400, { error: 'A valid X-File-Name header is required' });
         }
+        // The file's path inside a picked or dropped folder, so same-named files in different folders stay apart.
+        let filePath: string | undefined;
+        try {
+          filePath = decodeURIComponent(String(req.headers['x-file-path'] ?? '').trim()) || undefined;
+        } catch {
+          return json(res, 400, { error: 'A valid X-File-Path header is required' });
+        }
         const maxUploadBytes = 50 * 1024 * 1024;
         if (Number(req.headers['content-length']) > maxUploadBytes) {
           res.writeHead(413, { 'Content-Type': 'application/json' });
@@ -943,10 +950,12 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
             fileName,
             buf,
             typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined,
+            filePath,
           );
           return json(res, 200, { attachment });
         } catch (err) {
-          const status = (err as { status?: number })?.status === 413 ? 413 : 400;
+          const errStatus = (err as { status?: number })?.status;
+          const status = errStatus === 413 || errStatus === 503 ? errStatus : 400;
           return json(res, status, { error: err instanceof Error ? err.message : 'Upload failed' });
         }
       }
@@ -1101,7 +1110,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           return json(res, 200, {
             id: saved.id,
             screenshotUrl: `${SUPER_AGENT_API}/chats/${encodeURIComponent(chatId)}/annotations/${saved.filename}`,
-            screenshotPath: saved.path,
+            // Only where the Agent runs on this machine and can open the file by its path.
+            ...(saved.path ? { screenshotPath: saved.path } : {}),
           });
         }
         if (filename && req.method === 'GET') {
@@ -1124,7 +1134,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           return json(res, 200, {
             id: saved.id,
             screenshotUrl: `${SUPER_AGENT_API}/preview-annotations/${encodeURIComponent(sessionId)}/${saved.filename}`,
-            screenshotPath: saved.path,
+            // Only where the Agent runs on this machine and can open the file by its path.
+            ...(saved.path ? { screenshotPath: saved.path } : {}),
           });
         }
         if (filename && req.method === 'GET') {
@@ -1140,6 +1151,10 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const [, chatId] = saPreviewSnapshot;
         await superAgent.get(chatId);
         if (req.method !== 'POST') return json(res, 405, { error: 'Unsupported Super Agent snapshot request' });
+        // The cloud service has no browser to take the screenshot; the annotation is sent without one (OPEND-6095).
+        if (deploymentMode() === 'cloud') {
+          return json(res, 501, { error: 'This game cannot be captured in the cloud. Your selection and note are sent without a screenshot.' });
+        }
         if (!context.runtimeRoot) throw new Error('浏览器服务尚未就绪');
         const data = await input(req);
         const rawPath = typeof data.path === 'string' ? data.path.trim() : '';

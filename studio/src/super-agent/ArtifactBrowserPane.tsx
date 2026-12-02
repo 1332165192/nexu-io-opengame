@@ -2504,6 +2504,10 @@ export function ArtifactBrowserPane({
         // Proceed with DOM/element/comment metadata even if screenshot upload fails.
       }
     }
+    if (!screenshotUrl) {
+      // Some games cannot be captured (the cloud has no browser to take the picture): say what is sent instead.
+      onNotify?.(t('The screenshot could not be taken, so only your selection and note are sent.'), 'info');
+    }
     const labelPart = payload.comment
       ? payload.comment.slice(0, 48)
       : payload.element
@@ -2536,7 +2540,7 @@ export function ArtifactBrowserPane({
     };
     onAttachBrowserAnnotation(attachment, sendImmediately);
     setAnnotateActive(false);
-  }, [onAttachBrowserAnnotation, chatId, effectivePreviewBrowserSessionId, t]);
+  }, [onAttachBrowserAnnotation, onNotify, chatId, effectivePreviewBrowserSessionId, t]);
 
   const handleCaptureScreenshot = async () => {
     if (!activeArtifact || capturingScreenshot || !onAttachBrowserAnnotation) return;

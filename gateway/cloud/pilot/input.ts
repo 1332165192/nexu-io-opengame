@@ -1,8 +1,8 @@
 /**
  * Builds the text of one Pilot turn input (OPEND-5966).
  *
- * The input is the user's message followed by facts about the conversation's game and, for a new Pilot
- * session, the summary of the earlier conversation. Instructions written for the local Agent (hidden
+ * The input is the user's message followed by the turn's attachment list, facts about the conversation's game
+ * and, for a new Pilot session, the summary of the earlier conversation. Instructions written for the local Agent (hidden
  * instructions, the resource manifest, browser annotations) are not forwarded: they name local tools and
  * paths that do not exist in the Pilot sandbox.
  */
@@ -83,6 +83,8 @@ function stripJsonNul(value: Record<string, unknown>): Record<string, unknown> {
 export type PilotInputParts = {
   /** The user's message exactly as sent. */
   text: string;
+  /** The turn's attachment list (OPEND-6095); omitted when the turn has none. */
+  attachments?: string;
   /** The conversation's game; omitted when the conversation has none. */
   game?: PilotGame | null;
   /** Summary of the earlier conversation; only for a new Pilot session. */
@@ -90,8 +92,9 @@ export type PilotInputParts = {
 };
 
 /** The text sent as one Pilot input. */
-export function buildPilotInput({ text, game, summary }: PilotInputParts): string {
+export function buildPilotInput({ text, attachments, game, summary }: PilotInputParts): string {
   const blocks = [stripNul(text)];
+  if (attachments) blocks.push(stripNul(attachments));
   if (game) blocks.push(formatGameContext(game));
   const history = stripNul(summary ?? '').trim();
   if (history) {
