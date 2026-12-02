@@ -298,6 +298,42 @@
     "topicId": "wechat-minigame-money"
   },
   {
+    "id": "gdevelop-big-game-jam-10-record-400-games",
+    "type": "trend",
+    "title": {
+      "en": "GDevelop's BIG Game Jam #10 drew 400 games in ten days, the most ever for a GDevelop jam",
+      "zh-CN": "GDevelop 第 10 届 BIG Game Jam：10 天收到 400 款游戏，为该引擎历届最多"
+    },
+    "summary": {
+      "en": "GDevelop announced the winners of BIG Game Jam #10, run November 6 to 15 with the theme Keep It Alive and sponsored in part by CrazyGames. It received 400 games, a record for a GDevelop jam. The top 10 community-voted teams get 1,000 in-engine credits; 5 judges' picks are featured on gd.games for 7 days.",
+      "zh-CN": "GDevelop 公布第 10 届 BIG Game Jam 结果：11 月 6 日至 15 日举办，主题“Keep It Alive”，CrazyGames 等赞助，收到 400 款游戏，为历届最多。社区票选前 10 的团队各得 1000 引擎点数，评委选的 5 款在 gd.games 推荐 7 天。"
+    },
+    "sourceUrl": "https://gdevelop.io/blog/here-are-winners-big-jam-10",
+    "sourceName": "GDevelop 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-11-30",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://cdn.sanity.io/images/a389kcxn/gdevelop/9745c5981fecda302f04b62f1f53b96bf8505fbc-1920x1080.png?h=600&w=800&fit=crop",
+      "https://cdn.sanity.io/images/a389kcxn/gdevelop/eb6175e3f6ea54b738b15d9371bef6d2d4bf03b9-1000x600.jpg?w=800&h=450&fit=crop&auto=format"
+    ],
+    "topicId": null
+  },
+  {
     "id": "show-hn-bouncemarket-prediction-game",
     "type": "trend",
     "title": {
@@ -579,6 +615,41 @@
     "topicId": null
   },
   {
+    "id": "roblox-studio-mcp-video-capture-save-place",
+    "type": "howto",
+    "title": {
+      "en": "Roblox Studio's MCP server now lets AI agents record playtest video, save the place and file their own bug reports",
+      "zh-CN": "Roblox Studio MCP 服务器更新：AI 代理可以录试玩视频、保存工程、自己提交工具问题反馈"
+    },
+    "summary": {
+      "en": "Three new Studio MCP tools let a coding agent finish more of a task alone: screen_capture can record video during a playtest to check motion and timing, save_place saves work with a version-history note without publishing, and submit_feedback reports tool problems to Roblox. Connected agents pick them up automatically.",
+      "zh-CN": "Studio MCP 服务器新增三个工具：screen_capture 可在试玩时录视频，让代理自己检查动画和时序；save_place 把工作存进版本历史并附说明，但不发布；submit_feedback 让代理直接向 Roblox 反馈工具问题。已通过 MCP 接入的代理会自动用上。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/studio-mcp-server-updates-video-capture-saveplace-and-submitfeedback/4998177",
+    "sourceName": "Roblox DevForum · 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-20",
+    "signal": "official",
+    "engagement": {
+      "likes": 94,
+      "views": 3719,
+      "comments": 20,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/original/5X/1/8/6/1/1861cb5318945aaa5d22ebcc5defa679510a0993.png"
+    ],
+    "topicId": "roblox-creator-updates"
+  },
+  {
     "id": "htmag-steam-queue-tracker",
     "type": "howto",
     "title": {
@@ -646,6 +717,114 @@
     "addedAt": "2026-12-02",
     "images": [
       "https://res8.wxqcloud.qq.com.cn/wxdoc/aa6d8172-f400-43a2-929f-364e15c05d94.png"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "steam-artwork-override-rules-reminder",
+    "type": "platform",
+    "title": {
+      "en": "Valve: no discount badges, 'Wishlist Now' or demo ads in Steam Artwork Overrides, or they get pulled",
+      "zh-CN": "Valve 提醒：Steam 临时封面图不能写折扣、“加入愿望单”或宣传 Demo，违规会被撤下"
+    },
+    "summary": {
+      "en": "After a rise in misuse, Valve restated the Artwork Override rules: only promote playable in-game content such as a DLC or major update, keep the game's name as the largest text, localize the message, and never advertise a demo, sequel, discount or 'Now Available'. Violating art may be removed or ended early.",
+      "zh-CN": "Valve 称近几周违规的临时封面图（Artwork Override）增多，重申规则：只能宣传可玩的游戏内容（新 DLC、大更新等），游戏名必须是最大最清晰的文字，文案要本地化；不能宣传 Demo 或续作，不能写折扣、“立即加入愿望单”“现已推出”。不合规的会被移除或提前结束。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/group/4145017/view/696529069521503099",
+    "sourceName": "Steamworks Development 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-19",
+    "signal": "official",
+    "engagement": {
+      "likes": 52,
+      "views": null,
+      "comments": 8,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://clan.akamai.steamstatic.com/images/4145017/acbe1401ce697c1a4415dd8d2540b708259bb771.jpg",
+      "https://clan.akamai.steamstatic.com/images/4145017/0e2479571d84b0f216648efc296c625406a92558.jpg",
+      "https://clan.akamai.steamstatic.com/images/4145017/b7c27693278b2af8a20d730a6ad0c042c2d99f59.jpg"
+    ],
+    "topicId": "steam-rules"
+  },
+  {
+    "id": "android-developer-verification-global-2027",
+    "type": "platform",
+    "title": {
+      "en": "Android developer verification goes global from January 2027 across Google Play and six other app stores",
+      "zh-CN": "安卓开发者身份验证 2027 年 1 月起全球铺开，Google Play 等 7 家应用分发渠道同步执行"
+    },
+    "summary": {
+      "en": "Google says developer verification went live on September 30 in Brazil, Indonesia, Singapore and Thailand, and the global rollout starts in January 2027 with seven distributors: Google Play, Galaxy Store, Honor, Oppo, Xiaomi, Transsion and Vivo. Registering an app is said to take under ten minutes.",
+      "zh-CN": "Google 称开发者验证已于 9 月 30 日在巴西、印尼、新加坡、泰国生效，2027 年 1 月起向全球推开，首批与 7 家分发渠道合作：Google Play、Galaxy Store、荣耀、OPPO、小米、传音、vivo，之后数月覆盖所有安装来源。官方称注册一个应用不到 10 分钟。"
+    },
+    "sourceUrl": "https://developer.android.com/blog/posts/android-developer-verification-2027",
+    "sourceName": "Android Developers Blog",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "mobile",
+    "genre": null,
+    "publishedAt": "2026-11-19",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://developer.android.com/static/blog/assets/ABL_139_Android_developer_verification_Going_global_together_Strapi_01_png_12aa1e5aae_ZkNaef.webp",
+      "https://developer.android.com/static/blog/assets/android_Verification2_b4044e9b89_ZkItcl.webp"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "godot-showreel-2026-record-422-submissions",
+    "type": "trend",
+    "title": {
+      "en": "Godot's 2026 showreel drew a record 422 submissions; next year entries get pre-screened before voting",
+      "zh-CN": "Godot 2026 年度作品集收到 422 份投稿创纪录，明年将先初筛再投票"
+    },
+    "summary": {
+      "en": "The Godot Foundation published its 2026 showreel after a record 422 submissions. The featured list includes Slay the Spire 2 alongside many small indie titles. Because of the volume, next year the team will first remove entries that break the submission rules, then open voting to fund members and contributors.",
+      "zh-CN": "Godot 基金会发布 2026 年度展示视频，今年共收到 422 份投稿，创下纪录。入选名单里既有《杀戮尖塔 2》，也有大量小型独立游戏。因为投稿太多，明年会先筛掉不符合要求的作品，再向开发基金成员和贡献者开放投票。"
+    },
+    "sourceUrl": "https://godotengine.org/article/godot-showreel-2026/",
+    "sourceName": "Godot Engine 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-19",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://godotengine.org/assets/showcase/showreels/2026.jpg"
     ],
     "topicId": null
   },
@@ -756,6 +935,110 @@
     "topicId": "web-game-homes"
   },
   {
+    "id": "v2ex-wechat-minigame-7-days-50-yuan",
+    "type": "earnings",
+    "title": {
+      "en": "Solo dev: a 3D auto-battler on WeChat Mini Games earned about ¥50 in its first 7 days",
+      "zh-CN": "微信小游戏上架 7 天挣了 50 元：开发者自己复盘为什么没人玩"
+    },
+    "summary": {
+      "en": "The author shipped a Warcraft-style 2.6D idle battler with about 700 MB of unpacked assets and made roughly ¥50 in a week. His own diagnosis: too heavy and too complex for a casual platform, no tutorial, and Xiaohongshu was the only promotion channel.",
+      "zh-CN": "作者做了一款 2.6D 视角的割草挂机游戏，资源解包约 700MB，上架一周收入约 50 元。他自己总结的原因：包体太重、玩法偏复杂、没有新手引导，推广只靠小红书。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1257937",
+    "sourceName": "V2EX · DearFox",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "idle auto-battler",
+    "publishedAt": "2026-11-18",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": 2466,
+      "comments": 12,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "google-play-games-large-screen-requirements-2027",
+    "type": "platform",
+    "title": {
+      "en": "Google Play will require games to pass baseline foldable and tablet checks by Aug 2027, with 3 foldable screenshots from Apr 2027",
+      "zh-CN": "Google Play 新规：2027 年 8 月起游戏须达到折叠屏/大屏基础标准，4 月起须上传至少 3 张折叠屏截图"
+    },
+    "summary": {
+      "en": "Google Play announced large-screen quality requirements for games. From August 2027 a game must meet Tier 3 (Ready): full-screen rendering with clear HUD safe areas, clean letterboxing, and state kept across fold, unfold, rotation and resizing. From April 2027 listings need at least 3 foldable screenshots.",
+      "zh-CN": "Google Play 公布游戏的大屏质量要求：2027 年 8 月起必须达到第三档“Ready”，即全屏渲染且 HUD 不被遮挡、不支持的方向规整加黑边、折叠/展开/旋转/多窗口缩放时保留进度和触控对齐；2027 年 4 月起商店页须提供至少 3 张折叠屏截图。"
+    },
+    "sourceUrl": "https://developer.android.com/blog/posts/elevating-game-quality-foldables-large-screens-google-play",
+    "sourceName": "Android Developers Blog",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "mobile",
+    "genre": null,
+    "publishedAt": "2026-11-18",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://developer.android.com/static/blog/assets/ABL_162_2000x1000_1_ce7dba8d2a_72W03.webp",
+      "https://developer.android.com/static/blog/assets/Blog_Foldables_Standard_Phones_Trivial_Kart_Alignedtext_7b374dc0e5_hN6kv.webp"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "unity-cli-1-0-agents-600m-commands",
+    "type": "howto",
+    "title": {
+      "en": "Unity CLI hits 1.0: 350,000 users have run 600M commands, and about 98% come from coding agents",
+      "zh-CN": "Unity CLI 1.0 发布：35 万用户跑了 6 亿条命令，约 98% 来自编码代理和自动化"
+    },
+    "summary": {
+      "en": "Unity moved its command-line tool and the Pipeline package out of beta at Unite Tokyo. The CLI installs editors and lets a script or agent drive a running Editor. Unity says that since July 20 more than 350,000 logged-in users ran over 600 million commands, about 98% from coding agents and automation.",
+      "zh-CN": "Unity 在 Unite Tokyo 宣布命令行工具和 Pipeline 包结束测试。CLI 可安装编辑器，并让脚本或 AI 代理驱动正在运行的编辑器。官方数据：7 月 20 日以来超过 35 万登录用户执行了 6 亿多条命令，约 98% 来自编码代理和其他自动化。"
+    },
+    "sourceUrl": "https://unity.com/the-unity-cli-1.0-is-here",
+    "sourceName": "Unity 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-17",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://cdn.sanity.io/images/fuvbjjlp/production/3308f9f8397d3f9eadf3a91ccd3de3754fd82400-1609x978.png"
+    ],
+    "topicId": null
+  },
+  {
     "id": "roblox-news-incubator-jumpstart-applications",
     "type": "platform",
     "title": {
@@ -850,6 +1133,39 @@
     "addedAt": "2026-12-02",
     "images": [],
     "topicId": null
+  },
+  {
+    "id": "v2ex-diandian-heshu-seed-plan-693-users-first-day-2-5-yuan",
+    "type": "earnings",
+    "title": {
+      "en": "WeChat mini game 'Diandian Heshu': 693 users arrived two days after joining the seed programme; first ad day paid ¥2.5",
+      "zh-CN": "微信小游戏《点点合数》：开种子计划两天后一天来了 693 个用户，流量主第一天收入 2.5 元"
+    },
+    "summary": {
+      "en": "An AI-built number-merge game. The author turned on WeChat's new-game seed programme on Thursday, saw 693 users arrive on Saturday, enabled ads on Sunday and earned ¥2.5 on day one. He promises to keep posting operating data. 23 replies.",
+      "zh-CN": "用 AI 做的数字合并小游戏。作者周四开通新游种子计划，周六一天来了 693 个用户，周日开通流量主，第一天广告收入 2.5 元，并表示会持续公开运营数据。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1257310",
+    "sourceName": "V2EX · psm",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "merge puzzle",
+    "publishedAt": "2026-11-16",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": 23,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "wechat-minigame-money"
   },
   {
     "id": "roblox-news-ai-creation-next-era",
@@ -955,6 +1271,42 @@
     "topicId": "ai-built-overnight"
   },
   {
+    "id": "v2ex-milky-frog-seed-plan-300-dau-first-ad-day-3-7-yuan",
+    "type": "earnings",
+    "title": {
+      "en": "Open-source WeChat mini game 'Milky Frog': 300+ active users from search in one day, ¥3.7 on the first day of rewarded ads",
+      "zh-CN": "开源微信小游戏《奶蛙割草》：一天 300 多活跃用户全来自搜索，激励广告第一天收入 3.7 元"
+    },
+    "summary": {
+      "en": "A Vampire-Survivors-like built with Claude Code and open-sourced on GitHub. After the seed programme was switched on, 300+ active users arrived in a day, all via search; rewarded ads brought ¥3.7. In replies the author puts his cost at about ¥100 of Claude subscription; by 24 Nov DAU was 19.",
+      "zh-CN": "用 Claude Code 做的类吸血鬼幸存者小游戏，代码开源。开通种子计划后一天出现 300 多个活跃用户，都来自搜索；激励广告当天收入 3.7 元。作者在回复里说成本约 100 多元订阅费，11 月 24 日补充日活为 19。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1256382",
+    "sourceName": "V2EX · ychbest",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "survivors-like",
+    "publishedAt": "2026-11-12",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": 4439,
+      "comments": 45,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://ychdata.oss-cn-wuhan-lr.aliyuncs.com/%E7%AC%94%E8%AE%B0%E9%99%84%E4%BB%B6/1794446808356_8fa69704_Snipaste_2026-11-12_09-24-41.png",
+      "https://ychdata.oss-cn-wuhan-lr.aliyuncs.com/%E7%AC%94%E8%AE%B0%E9%99%84%E4%BB%B6/1794446808625_84417d02_Snipaste_2026-11-12_09-24-53.png"
+    ],
+    "topicId": "wechat-minigame-money"
+  },
+  {
     "id": "htmag-clone-proof-game",
     "type": "howto",
     "title": {
@@ -1031,6 +1383,41 @@
     "topicId": "ai-built-overnight"
   },
   {
+    "id": "roblox-iarc-age-ratings-australia-2027",
+    "type": "platform",
+    "title": {
+      "en": "Roblox Kids & Select games need a completed IARC questionnaire by Jan 26, 2027 to stay playable in Australia",
+      "zh-CN": "Roblox：Kids & Select 游戏须在 2027-01-26 前完成 IARC 分级问卷，否则无法在澳大利亚继续游玩"
+    },
+    "summary": {
+      "en": "Roblox is adopting IARC age ratings, starting with Australia on January 26, 2027. Games in Kids & Select get a questionnaire pre-filled by Roblox reviewers; creators only review, edit and accept. Other games need no action. The Australian rating shows only in Australia from that date.",
+      "zh-CN": "Roblox 开始采用 IARC 国际年龄分级，首站是澳大利亚，2027 年 1 月 26 日生效。Kids & Select 里的游戏由 Roblox 审核员预填问卷，创作者只需核对、修改并确认；其他游戏无需操作。澳大利亚分级只在当地显示。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/introducing-iarc-age-ratings-in-australia/4985897",
+    "sourceName": "Roblox DevForum · 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-10",
+    "signal": "official",
+    "engagement": {
+      "likes": 302,
+      "views": 5993,
+      "comments": 70,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/3/d/0/8/3d08e273c3a43201cd80f3d64e0bafde7acafb84_2_690x386.jpeg"
+    ],
+    "topicId": "roblox-creator-updates"
+  },
+  {
     "id": "roblox-news-ceo-interview-payouts-wallet",
     "type": "earnings",
     "title": {
@@ -1057,6 +1444,112 @@
     "addedAt": "2026-12-02",
     "images": [],
     "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "roblox-ban-lists-cross-game-2027",
+    "type": "platform",
+    "title": {
+      "en": "Roblox Ban Lists launch Jan 29, 2027: ban a bad actor across all your games at once, and share the list",
+      "zh-CN": "Roblox 将于 2027-01-29 上线“封禁名单”：一次封禁在你所有游戏生效，还能共享给其他创作者"
+    },
+    "summary": {
+      "en": "Roblox will add Ban Lists in Creator Dashboard on January 29, 2027. A list links to several games so one ban blocks a player in all of them; owners can share lists with chosen creators or publicly. The existing BanAsync API gains a BanListIds parameter, and appeals are handled in the dashboard.",
+      "zh-CN": "Roblox 计划在 2027 年 1 月 29 日于创作者后台上线“封禁名单”：一个名单可关联多款游戏，封一次即在全部游戏生效；名单可共享给指定创作者或公开。现有 BanAsync 接口新增 BanListIds 参数，申诉也在后台处理。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/cross-game-player-moderation-improvements/4984348",
+    "sourceName": "Roblox DevForum · 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-09",
+    "signal": "official",
+    "engagement": {
+      "likes": 446,
+      "views": 6237,
+      "comments": 72,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/a/d/a/c/adac5266864253cfccd3cd7c7762752ae7ca0bfd_2_455x375.png",
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/9/a/a/a/9aaae2e60cf5dea2f63708608faaf78c991b3279_2_690x426.png"
+    ],
+    "topicId": "roblox-creator-updates"
+  },
+  {
+    "id": "mojo-ski-300m-views-snapchat-web-lens",
+    "type": "trend",
+    "title": {
+      "en": "A 1.3 MB PlayCanvas snowboarding game reached 300 million views as a Snapchat Web Lens",
+      "zh-CN": "一款 1.3 MB 的 PlayCanvas 滑雪小游戏在 Snapchat Web Lens 上拿到 3 亿次观看"
+    },
+    "summary": {
+      "en": "A PlayCanvas engineer describes building Mojo Ski, an endless snowboarding game starring the player's Bitmoji and one of the first Snapchat Web Lenses. It is 1.3 MB zipped and has been viewed 300 million times. He credits no install, free cold-start exposure in the Lens carousel and friend leaderboards.",
+      "zh-CN": "PlayCanvas 工程师复盘 Mojo Ski：一款用玩家自己 Bitmoji 形象的无尽滑雪游戏，是首批 Snapchat Web Lens 之一，压缩后 1.3 MB，已被观看 3 亿次。他归因于免安装、滤镜轮播带来的免费冷启动曝光和好友排行榜。观看数为作者文中数字。"
+    },
+    "sourceUrl": "https://blog.playcanvas.com/building-mojo-ski-300m-views-in-seven-hours/",
+    "sourceName": "PlayCanvas 官方博客 · Iakov Sumygin",
+    "sourceSite": "official",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "endless runner",
+    "publishedAt": "2026-11-09",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://blog.playcanvas.com/img/mojo-ski-hero.jpg",
+      "https://blog.playcanvas.com/img/mojo-ski-start-screen.jpg",
+      "https://blog.playcanvas.com/img/bitmoji-ski-evolution.jpg"
+    ],
+    "topicId": "web-game-homes"
+  },
+  {
+    "id": "telegram-bot-api-10-4-html-widgets",
+    "type": "platform",
+    "title": {
+      "en": "Telegram Bot API 10.4 adds widgets: bots can send a 32 KB interactive HTML block that runs inside a message",
+      "zh-CN": "Telegram Bot API 10.4 新增 Widget：机器人可以在消息里发一段最大 32 KB、可交互的 HTML"
+    },
+    "summary": {
+      "en": "Bot API 10.4 adds sendWidget and related methods. Per Telegram's widget guide, a widget is one self-contained HTML document (max 32 KB, 4 KB compressed) that runs sandboxed with no network access; the bot holds its state. A two-player board game is a listed use. In production it works only in private bot chats.",
+      "zh-CN": "Bot API 10.4 新增 sendWidget 等方法。按官方 Widget 指南，Widget 是一份自包含的 HTML（最大 32 KB，压缩后 4 KB），在沙盒里运行、不能联网，状态由机器人写入；官方举的例子里就有双人棋盘游戏。目前正式环境只支持与机器人的私聊。"
+    },
+    "sourceUrl": "https://core.telegram.org/bots/api-changelog#november-9-2026",
+    "sourceName": "Telegram Bot API 更新日志",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "telegram",
+    "genre": null,
+    "publishedAt": "2026-11-09",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
   },
   {
     "id": "devto-llm-text-game-cost",
@@ -1166,6 +1659,42 @@
     "topicId": null
   },
   {
+    "id": "roblox-performance-simulator-low-end-devices",
+    "type": "howto",
+    "title": {
+      "en": "Roblox Studio adds a Performance Simulator to preview your game at a low-end device's graphics level and memory",
+      "zh-CN": "Roblox Studio 新增性能模拟器：不离开 Studio 就能看游戏在低端设备画质和内存下的表现"
+    },
+    "summary": {
+      "en": "The Device Simulator in Roblox Studio now has a Performance button that applies a device's typical graphics quality level (1 to 21) and memory budget, so creators can see what low-end hardware renders and keeps loaded. It simulates graphics quality and memory only, not CPU or GPU speed.",
+      "zh-CN": "Roblox Studio 的设备模拟器新增“性能”按钮，可套用某台设备通常的画质等级（1 到 21 级）和内存容量，直接看到低端机会渲染多少、保留多少内容。它只模拟画质和内存，不模拟 CPU/GPU 速度。11 月 18 日又按反馈做了更新。"
+    },
+    "sourceUrl": "https://devforum.roblox.com/t/test-graphics-and-memory-on-lower-end-devices-with-the-performance-simulator/4979313",
+    "sourceName": "Roblox DevForum · 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-11-06",
+    "signal": "official",
+    "engagement": {
+      "likes": 482,
+      "views": 7171,
+      "comments": 82,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/7/6/d/e/76de7e41b0b2de97fb827deb708541bf475fe73c_2_690x382.jpeg",
+      "https://devforum-uploads.s3.dualstack.us-east-2.amazonaws.com/uploads/optimized/5X/e/7/3/6/e7361b0b8bfb72a81c3004d2fe5cbe25c82d0b4c_2_534x298.jpeg"
+    ],
+    "topicId": "roblox-creator-updates"
+  },
+  {
     "id": "wechat-iap-incentive-2026-first-50m-no-cut",
     "type": "platform",
     "title": {
@@ -1200,6 +1729,39 @@
       "https://res8.wxqcloud.qq.com.cn/wxdoc/66f41c73-61a1-41f4-b208-71150508be17.png"
     ],
     "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "v2ex-taptap-ai-game-ad-revenue-438-yuan-16-days",
+    "type": "earnings",
+    "title": {
+      "en": "A father-and-child AI-made game on TapTap: ¥438.23 estimated ad revenue in its first 16 days, no promotion",
+      "zh-CN": "和孩子用 AI 做的游戏上架 TapTap：16 天广告预估收益 438.23 元，没做任何推广"
+    },
+    "summary": {
+      "en": "The author lists daily estimated ad revenue for his TapTap game from 20 Oct to 4 Nov 2026: ¥438.23 in total, peaking at ¥69.78 on 25 Oct. He says traffic is organic and the income covers his AI coding bill. The game was designed by his fourth-grader and coded with Codex.",
+      "zh-CN": "作者按天列出 TapTap 游戏《开局避难所：生存 100 天》10 月 20 日至 11 月 4 日的广告预估收益：合计 438.23 元，单日最高 69.78 元。他说流量全是自然量，收入能覆盖 AI 编程费用。游戏由四年级孩子设计、Codex 写代码。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1254755",
+    "sourceName": "V2EX · xiaofu0",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": "survival",
+    "publishedAt": "2026-11-05",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": 2363,
+      "comments": 13,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
   },
   {
     "id": "steam-sale-events-store-page",
@@ -1380,6 +1942,43 @@
     "topicId": "ai-as-gameplay"
   },
   {
+    "id": "defold-good-practices-web-games-poki",
+    "type": "howto",
+    "title": {
+      "en": "Defold's checklist for Poki games: players decide in the first 10 to 20 seconds, so open on something playable",
+      "zh-CN": "Defold 官方总结 Poki 网页游戏做法：玩家前 10 到 20 秒就决定去留，开场直接给能玩的东西"
+    },
+    "summary": {
+      "en": "The Defold Foundation's guide to web games on Poki: free browser players judge by thumbnail and the first 10 to 20 seconds, so show a visible goal at once, hint the needed action next to the obstacle, let players retry without a failure screen, and leave level select and shops for later.",
+      "zh-CN": "Defold 基金会写给 Poki 网页游戏的做法：免费网页玩家看缩略图和前 10 到 20 秒就决定去留，所以一进游戏就给出看得见的目标，在障碍旁提示要做的操作，失败后立刻重试而不是弹失败页，选关和商店都往后放。"
+    },
+    "sourceUrl": "https://defold.com/2026/11/03/Good-practices-for-web-games-on-Poki/",
+    "sourceName": "Defold 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "poki",
+    "genre": null,
+    "publishedAt": "2026-11-03",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://defold.com/images/posts/web-games-poki/poki-good-practices.webp",
+      "https://defold.com/images/posts/web-games-poki/monkey-mart.webp",
+      "https://defold.com/images/posts/web-games-poki/sample-poki-controls.webp"
+    ],
+    "topicId": null
+  },
+  {
     "id": "pikin-days-nigerian-childhood-game",
     "type": "trend",
     "title": {
@@ -1485,6 +2084,41 @@
     "addedAt": "2026-12-02",
     "images": [
       "https://img2-tc.tapimg.com/moment/etag/FuMigmBbD4N7g1P-EB3NQ0J8JRx5_20261102103101.png/_tap_ugc.jpg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "github-game-off-2026-theme-shift",
+    "type": "trend",
+    "title": {
+      "en": "GitHub Game Off 2026: the 14th month-long jam ran on the theme SHIFT; entries closed Dec 1 and peer voting follows",
+      "zh-CN": "GitHub Game Off 2026：第 14 届为期一个月的 Game Jam，主题 SHIFT，12 月 1 日截稿后进入互评"
+    },
+    "summary": {
+      "en": "GitHub's annual month-long jam returned for its 14th year on November 1 with the theme SHIFT, open to any interpretation. Games had to be submitted on itch.io by December 1, 13:37 PST; pushing code to GitHub does not count as an entry. After the deadline, participants play and rate each other's games.",
+      "zh-CN": "GitHub 一年一度、为期一个月的 Game Jam 第 14 次举办，11 月 1 日公布主题 SHIFT，怎么理解都行。作品须在 12 月 1 日 13:37（太平洋时间）前提交到 itch.io，只把代码推到 GitHub 不算参赛。截稿后由参赛者互相试玩打分决定名次。"
+    },
+    "sourceUrl": "https://github.blog/open-source/gaming/game-off-2026-the-theme-is-shift/",
+    "sourceName": "GitHub 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "itch",
+    "genre": null,
+    "publishedAt": "2026-11-01",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://github.blog/wp-content/uploads/2026/10/og-image.png"
     ],
     "topicId": null
   },
@@ -1872,6 +2506,77 @@
     "topicId": null
   },
   {
+    "id": "steam-personal-calendar-full-release",
+    "type": "platform",
+    "title": {
+      "en": "Steam's Personal Calendar leaves Labs; players click 2,000+ different games in it every day",
+      "zh-CN": "Steam“个人日历”转正：玩家平均每天在其中点开 2000 多款不同的游戏"
+    },
+    "summary": {
+      "en": "The Personal Calendar is now a full Steam Store feature on the homepage. Valve built it to surface new and upcoming games, popular or niche, that match a player's taste, and says players click over 2,000 different games in it in an average 24 hours. New docs explain how games get surfaced.",
+      "zh-CN": "个人日历从 Steam Labs 毕业，成为商店首页的正式功能，专门按玩家口味推荐新发售和即将发售的游戏，热门和小众都有机会。Valve 称平均 24 小时内玩家会在日历里点开 2000 多款不同游戏，并发布了说明曝光规则的文档和视频。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/group/4145017/view/677385962174549810",
+    "sourceName": "Steamworks Development 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-10-23",
+    "signal": "official",
+    "engagement": {
+      "likes": 246,
+      "views": null,
+      "comments": 23,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://clan.akamai.steamstatic.com/images/4145017/ed6ba37a08e86ac9f421212d134ba1ad2d3de2b1.png"
+    ],
+    "topicId": "steam-rules"
+  },
+  {
+    "id": "snapchat-web-lenses-playcanvas-games",
+    "type": "platform",
+    "title": {
+      "en": "Snapchat now runs web games as Web Lenses: upload a zip of up to 8 MB, no app store and no install",
+      "zh-CN": "Snapchat 开放 Web Lenses：把网页游戏打成不超过 8 MB 的 zip 上传，就能当滤镜发布，不用过应用商店"
+    },
+    "summary": {
+      "en": "PlayCanvas explains Snap's Web Lenses beta: a web game zipped (max 8 MB, index.html up to 1 MB) and uploaded via My Lenses runs full-screen portrait in Snapchat on iOS and Android. It is sandboxed with no network access, gets leaderboards, Bitmoji and storage APIs, and can earn through Lens+ Payouts.",
+      "zh-CN": "PlayCanvas 介绍 Snap 的 Web Lenses 测试版：网页游戏打成 zip（最大 8 MB，index.html 不超过 1 MB）经 My Lenses 上传，在 Snapchat 里竖屏全屏运行。沙盒内不能联网，可用排行榜、Bitmoji 和存储接口，可通过 Lens+ 分成赚钱。"
+    },
+    "sourceUrl": "https://blog.playcanvas.com/snapchat-now-supports-playcanvas-games/",
+    "sourceName": "PlayCanvas 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-10-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://blog.playcanvas.com/img/snapchat-web-lenses-leaderboard.jpg",
+      "https://blog.playcanvas.com/img/snapchat-web-lenses-bitmoji.jpg"
+    ],
+    "topicId": "web-game-homes"
+  },
+  {
     "id": "taptap-infringement-three-strikes",
     "type": "platform",
     "title": {
@@ -1903,6 +2608,74 @@
     "addedAt": "2026-12-02",
     "images": [],
     "topicId": null
+  },
+  {
+    "id": "v2ex-toy-to-wechat-minigame-2-days-dev-1-month-review",
+    "type": "howto",
+    "title": {
+      "en": "Built in 2 days with Codex, then almost a month of review and filing before the WeChat mini game went live",
+      "zh-CN": "开发 2 天、审核近一个月：把孩子的积木玩具做成微信小游戏的上线过程"
+    },
+    "summary": {
+      "en": "The author handed photos of a block puzzle toy and its level cards to Codex and had a playable game quickly; friends found level one too hard, so he added tutorial levels. The wait was WeChat filing plus the telecom regulator's filing, stretched by the National Day holiday. 47 replies.",
+      "zh-CN": "作者把积木玩具和关卡图交给 Codex，很快做出可玩版本；朋友试玩反馈第一关太难，于是加了引导关卡。真正耗时的是微信备案和管局备案，又赶上国庆假期，前后近一个月才上线。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1250529",
+    "sourceName": "V2EX · barantt01",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "puzzle",
+    "publishedAt": "2026-10-21",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": 47,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "china-licence-filing"
+  },
+  {
+    "id": "steam-achievement-sets-archive-editor",
+    "type": "platform",
+    "title": {
+      "en": "Steam rebuilds achievements: sets for DLC and seasons, CSV bulk import, and archiving for retired ones",
+      "zh-CN": "Steam 成就系统大改：可按 DLC/赛季分组，支持 CSV 批量导入，下线内容的成就可归档"
+    },
+    "summary": {
+      "en": "Steamworks has a rebuilt achievement editor with bulk CSV import/export, bulk move and auto-generated locked icons. Achievements can be grouped into sets (per DLC, character, mode or season), tested in developer-only sets, and archived when no longer obtainable without removing them from players who earned them.",
+      "zh-CN": "Steamworks 重做了成就编辑器：支持 CSV 批量导入导出、批量移动、自动生成未解锁灰色图标。成就可以分组成“成就集”（按 DLC、角色、模式或赛季），可在仅开发者可见的成就集里测试；无法再获得的成就可以归档，已解锁的玩家仍保留。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/group/4145017/view/677385962174549063",
+    "sourceName": "Steamworks Development 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-10-15",
+    "signal": "official",
+    "engagement": {
+      "likes": 753,
+      "views": null,
+      "comments": 84,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://clan.akamai.steamstatic.com/images/4145017/5df563f2fd6d40f3234c81d1c089236fdafa12a8.png"
+    ],
+    "topicId": "steam-rules"
   },
   {
     "id": "roblox-news-build-eval-framework",
@@ -2002,6 +2775,78 @@
     "topicId": null
   },
   {
+    "id": "steam-discounts-events-personalized-2027",
+    "type": "platform",
+    "title": {
+      "en": "Steam pauses curated Daily, Midweek and Weekend Deals; personalized discount slots take over in early 2027",
+      "zh-CN": "Steam 暂停排期每日/周中/周末特惠，2027 年初改为个性化折扣推荐"
+    },
+    "summary": {
+      "en": "Valve says the Discounts & Events section will stop using a hand-curated calendar in early 2027. In tests, personalized picks showed 10x more games per day and lifted store visits, wishlists and cart adds. New curated deal slots are already paused; booked ones are honored.",
+      "zh-CN": "Valve 宣布首页“折扣与活动”区将在 2027 年初停用人工排期。测试中个性化推荐让该区每天展示的游戏数量达到原来的 10 倍，商店页访问、愿望单和加购都有提升。新的每日/周中/周末特惠已暂停排期，已排上的照常执行。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/group/4145017/view/676258795703240951",
+    "sourceName": "Steamworks Development 官方公告",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-09-29",
+    "signal": "official",
+    "engagement": {
+      "likes": 154,
+      "views": null,
+      "comments": 66,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://clan.akamai.steamstatic.com/images/4145017/9b7fff40c2c06a9043e7eee22f1d50c5de2300f3.png",
+      "https://clan.akamai.steamstatic.com/images/4145017/0f6cbd2b499a3ef32a3b617fb72e9080cd436dde.png"
+    ],
+    "topicId": "steam-rules"
+  },
+  {
+    "id": "poki-car-games-drive-mad-1m-revenue",
+    "type": "earnings",
+    "title": {
+      "en": "Poki: Drive Mad made over $1M in 12 months and takes 23.2% of all US car-game plays",
+      "zh-CN": "Poki 官方报告：Drive Mad 12 个月全球收入超 100 万美元，占美国赛车类游玩量的 23.2%"
+    },
+    "summary": {
+      "en": "Poki's first Game Intelligence report covers 154 car games over 12 months of US play data. Car games are 10% of US plays; Drive Mad alone has 23.2% of the category, nearly 4x the next title, and over $1M global revenue in 12 months. Poki exclusives are 4 of the top 5.",
+      "zh-CN": "Poki 首份“Game Intelligence”报告统计了 154 款赛车类游戏 12 个月的美国数据：赛车类占美国总游玩量的 10%；Drive Mad 一款占品类 23.2%，接近第二名的 4 倍，12 个月全球收入超 100 万美元；前五名里 4 款是 Poki 独占。"
+    },
+    "sourceUrl": "https://poki.com/blog/game-intelligence-car-games",
+    "sourceName": "Poki 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "poki",
+    "genre": "racing",
+    "publishedAt": "2026-09-29",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://hub.poki-cdn.com/game_intelligence_2026_car_games_report_2907f4678c.png",
+      "https://hub.poki-cdn.com/games_intelligence_car_games_poki_score_8877739eca.png"
+    ],
+    "topicId": null
+  },
+  {
     "id": "toss-miniapp-exposure-three-tiers-oct-22",
     "type": "platform",
     "title": {
@@ -2021,6 +2866,39 @@
     "gamePlatform": "web",
     "genre": null,
     "publishedAt": "2026-09-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
+    "id": "discord-age-assurance-activities-purchases",
+    "type": "platform",
+    "title": {
+      "en": "Discord age assurance: age-restricted Activities may ask a player's age group, and parent-set limits can block purchases",
+      "zh-CN": "Discord 年龄验证上线：有年龄限制的 Activity 可能要求确认年龄段，家长设的消费上限可能拦下购买"
+    },
+    "summary": {
+      "en": "Discord says its age assurance rollout needs no code changes, but apps may see four behaviors at runtime: custom statuses hidden by private profiles, age-restricted Activities asking users to confirm their age group, purchases blocked by parent-set spending limits, and more DMs routed to Message Requests.",
+      "zh-CN": "Discord 告知开发者：年龄验证上线后不需要改代码，但运行时可能遇到四种情况：私密资料隐藏自定义状态；有年龄限制的 Activity 可能要求用户确认年龄段；家长设置的消费上限可能让部分购买失败；Social SDK 的私信更多进入“消息请求”。"
+    },
+    "sourceUrl": "https://discord.com/developers/docs/change-log#age-assurance-what-it-means-for-discord-developers",
+    "sourceName": "Discord Developer Change Log",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "discord",
+    "genre": null,
+    "publishedAt": "2026-09-22",
     "signal": "official",
     "engagement": {
       "likes": null,
@@ -2068,6 +2946,42 @@
       "https://clan.akamai.steamstatic.com/images/45081570/8a32ccf5d36476ab142f94a2fbeac71b11b5493a.jpg",
       "https://clan.akamai.steamstatic.com/images/45081570/0b5f88dd091be56b5e0633f0bd10f9a5d41c2586.jpg",
       "https://clan.akamai.steamstatic.com/images/45081570/568b0469d266fdb51562b1c9eaefb4ca7260311d.jpg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "js13kgames-2026-record-317-entries",
+    "type": "trend",
+    "title": {
+      "en": "js13kGames 2026 closed with a record 317 entries, up from 197 last year and the first time past 300",
+      "zh-CN": "js13kGames 2026 收到 317 款参赛作品创纪录，去年是 197 款，首次突破 300"
+    },
+    "summary": {
+      "en": "The 15th js13kGames competition ended with 317 submitted games, beating last year's 197 and the previous record of 274 from 2018. Entrants judge each other on theme, innovation, gameplay, graphics, audio and controls; voting ran September 14 to October 4, with WebXR, Online and Wavedash as extra categories.",
+      "zh-CN": "第 15 届 js13kGames 比赛共收到 317 款游戏，超过去年的 197 款和 2018 年 274 款的旧纪录。参赛者互评主题、创新、玩法、画面、音频、操作六项，投票期为 9 月 14 日至 10 月 4 日，另设 WebXR、Online、Wavedash 三个专家评审类别。"
+    },
+    "sourceUrl": "https://medium.com/js13kgames/js13kgames-2026-voting-is-open-91f166890cbc",
+    "sourceName": "js13kGames 官方博客（Medium）",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-09-14",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://cdn-images-1.medium.com/max/1024/1*zsLpTiEVlh81GMVU0LhYcw.png",
+      "https://cdn-images-1.medium.com/max/1024/0*CYW8exSsttJCl7MT.png"
     ],
     "topicId": null
   },
@@ -2203,6 +3117,43 @@
     "topicId": null
   },
   {
+    "id": "poki-game-events-analytics-tool",
+    "type": "howto",
+    "title": {
+      "en": "Poki launches Game Events analytics; one dev's opener test showed 33.7% vs 23.8% still playing after 3 minutes",
+      "zh-CN": "Poki 上线 Game Events 行为分析工具：一位开发者测开场道具，3 分钟留存从 23.8% 到 33.7% 不等"
+    },
+    "summary": {
+      "en": "Game Events is a new analytics tool in Poki for Developers, with events sent through the Poki SDK. The Smash Room developer randomized three opening objects and measured who was still playing after three minutes: glass 33.7%, cake 27.4%, phone 23.8%. His own guess, the phone, came last.",
+      "zh-CN": "Game Events 是 Poki for Developers 里的新分析工具，事件通过 Poki SDK 上报。Smash Room 的开发者把三种开场道具随机分给玩家，看 3 分钟后还在玩的比例：玻璃杯 33.7%、蛋糕 27.4%、手机 23.8%，他原本最看好的手机反而垫底。"
+    },
+    "sourceUrl": "https://poki.com/blog/game-events-new-tool-for-understanding-your-players",
+    "sourceName": "Poki 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "poki",
+    "genre": null,
+    "publishedAt": "2026-08-25",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://hub.poki-cdn.com/game_events_P4_D_Poki_blog_94f6d48e06.png",
+      "https://hub.poki-cdn.com/retention_events_smash_room_9529d5d92a.png",
+      "https://hub.poki-cdn.com/funnel_events_P4_D_b133acfecd.png"
+    ],
+    "topicId": null
+  },
+  {
     "id": "douyin-minigame-data-cli-for-ai-agents",
     "type": "howto",
     "title": {
@@ -2236,6 +3187,75 @@
       "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/7db8219b610d4b5ebdbc4f2fde6d2e58~tplv-9nona0m7ha-image.image"
     ],
     "topicId": null
+  },
+  {
+    "id": "v2ex-codex-game-taptap-new-chart-top-40",
+    "type": "trend",
+    "title": {
+      "en": "A game built with Codex in about a week reached the 30s on TapTap's new-release chart",
+      "zh-CN": "用 Codex 一周搓出的小游戏上了 TapTap 新品榜，排名稳在 30 多名"
+    },
+    "summary": {
+      "en": "The author set Codex a goal before bed and had a playable 'adviser to the boss' game by morning, then tuned numbers and UI himself and listed it to test the water. After one overnight gameplay update it held a rank in the 30s on TapTap's new-release chart. 64 replies.",
+      "zh-CN": "作者睡前给 Codex 定了目标，早上已经能玩，自己再调数值和界面就上架试水。这是一款给老板当军师提建议的游戏，连夜更新一次玩法后，在 TapTap 新品榜稳在 30 多名。帖子有 64 条回复。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1233149",
+    "sourceName": "V2EX · yametee",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "taptap",
+    "genre": "simulation",
+    "publishedAt": "2026-08-10",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": 64,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "ai-built-overnight"
+  },
+  {
+    "id": "reddit-phaser-hackathon-700-games-40k",
+    "type": "trend",
+    "title": {
+      "en": "Reddit and Phaser's $40,000 hackathon drew 700+ games from 3,071 sign-ups, a record for a Reddit hackathon",
+      "zh-CN": "Reddit 与 Phaser 合办的 4 万美元黑客松：3071 人报名、提交 700 多款游戏，创 Reddit 黑客松纪录"
+    },
+    "summary": {
+      "en": "Phaser recaps the Games with a Hook hackathon run with Reddit: build a daily-return game for Reddit communities on Devvit and compete for a share of $40,000. Reddit counted 3,071 registrants and over 700 games. Five of the 14 winners used Phaser; Cattack! took the $5,000 Best Use of Phaser award.",
+      "zh-CN": "Phaser 复盘与 Reddit 合办的“Games with a Hook”黑客松：用 Devvit 做让人每天回来的游戏，瓜分 4 万美元。Reddit 统计 3071 人报名、700 多款游戏。14 个获奖作品中 5 个用 Phaser，Cattack! 获 5000 美元最佳 Phaser 奖。"
+    },
+    "sourceUrl": "https://phaser.io/news/2026/08/games-with-a-hook-hackathon-phaser-winners",
+    "sourceName": "Phaser 官方新闻",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-08-05",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://cdn.phaser.io/news/2026/08/reddit-hackathon-header.png",
+      "https://cdn.phaser.io/news/2026/08/cattack-1.png"
+    ],
+    "topicId": "web-game-homes"
   },
   {
     "id": "mumpitz-orc-problem-1m-gross-one-week",
@@ -2411,6 +3431,39 @@
     "topicId": null
   },
   {
+    "id": "v2ex-wechat-minigame-filing-1-month-4mb-seal-400-yuan",
+    "type": "howto",
+    "title": {
+      "en": "Listing a free puzzle game on WeChat: about a month of regulator filing, a 4 MB package cap, and ¥400 for a company seal",
+      "zh-CN": "个体户上架微信小游戏的实际开销：主管部门备案约 1 个月、主包限 4M、刻公章 400 元"
+    },
+    "summary": {
+      "en": "The author converted an AI-generated puzzle into a WeChat mini game. Tencent's check took a day or two, the regulator's about a month, and a rejection restarts the clock. He refactored the code to stay under 4 MB and avoid CDN costs. As a sole proprietor he also needed an ICP pledge stamped with a ¥400 seal.",
+      "zh-CN": "作者把 AI 生成的益智游戏改成微信小游戏。小游戏备案腾讯一两天审完，主管部门要等约 1 个月，打回就重来。为了不花 CDN 钱，他重构代码把包压到 4M 以内。以个体工商户上架还要签 ICP 承诺书并盖实体公章，刻章花了 400 元。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1224402",
+    "sourceName": "V2EX · oser",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "puzzle",
+    "publishedAt": "2026-07-02",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": 22,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "china-licence-filing"
+  },
+  {
     "id": "reddit-developer-funds-h2-2026-terms",
     "type": "platform",
     "title": {
@@ -2442,6 +3495,39 @@
     "addedAt": "2026-12-02",
     "images": [],
     "topicId": "web-game-homes"
+  },
+  {
+    "id": "v2ex-wechat-minigame-rewarded-ad-0-15-yuan-per-view",
+    "type": "earnings",
+    "title": {
+      "en": "First ad data from a small WeChat mini game: 5 rewarded-video impressions paid ¥0.75, about ¥0.15 each",
+      "zh-CN": "微信小游戏接广告的第一份数据：5 次激励视频曝光收入 0.75 元，约 0.15 元一次"
+    },
+    "summary": {
+      "en": "After passing 500 users the author could enable ads and added a 15-second rewarded video for revives. Pitfall: ads are reviewed separately from the game, and until that passes the 'watch ad' button just fails. Day one: 5 impressions, ¥0.75. He later notes the rate floats. 41 replies.",
+      "zh-CN": "作者的小游戏突破 500 用户后开通流量主，接了 15 秒激励视频（看完可复活）。踩到的坑：游戏审核和广告审核分开，广告过审前「看广告」按钮一直提示失败。第一天 5 次曝光收入 0.75 元；作者后来补充单价是浮动的。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1223844",
+    "sourceName": "V2EX · vencent00",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": null,
+    "publishedAt": "2026-06-30",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": 7811,
+      "comments": 41,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "wechat-minigame-money"
   },
   {
     "id": "v2ex-vibe-wechat-game-200-users",
@@ -2719,6 +3805,39 @@
     "topicId": null
   },
   {
+    "id": "v2ex-vibe-wechat-match3-filing-waited-over-a-month",
+    "type": "howto",
+    "title": {
+      "en": "A match-3 WeChat mini game with 95% AI-written code waited more than a month for filing approval",
+      "zh-CN": "AI 写了 95% 代码的三消微信小游戏：交完认证费提交备案，等了一个多月才通过"
+    },
+    "summary": {
+      "en": "Built over a few days of the Spring Festival with plain JS and the WeChat mini game API, no engine; Gemini and Claude wrote over 95% of the code and the art came from an image model. After paying the verification fee and submitting the filing, approval took more than a month. 29 replies.",
+      "zh-CN": "作者春节花几天做了一款「消消乐 + 2048」玩法的小游戏，没用引擎，原生 JS 加微信小游戏 API，AI 写了 95% 以上的代码，图片素材也是 AI 生成。交完认证费、提交备案后等了一个多月才通过审核。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1203129",
+    "sourceName": "V2EX · CyanHaze",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "wechat",
+    "genre": "match-3",
+    "publishedAt": "2026-04-02",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": 29,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "china-licence-filing"
+  },
+  {
     "id": "wechat-minigame-filing-guide",
     "type": "howto",
     "title": {
@@ -2755,6 +3874,39 @@
       "https://mmgame.qpic.cn/image/02f354e7c7c771ac11180f819453fe62efecd26db7899d9639a823ad1932a67c/0"
     ],
     "topicId": "china-licence-filing"
+  },
+  {
+    "id": "v2ex-steam-football-rpg-5-wishlists-in-a-week",
+    "type": "trend",
+    "title": {
+      "en": "One week after its Steam page went up, a solo dev's football RPG had 5 wishlists; his plea for help drew 143 replies",
+      "zh-CN": "Steam 商店页上线一周只有 5 个心愿单：一位独立开发者的求助帖引来 143 条回复"
+    },
+    "summary": {
+      "en": "A 43-year-old developer spent half a year on a Taikou-Risshiden-style football RPG, 'Football Ambition'. A week after the store page launched it had five wishlists, and he says he does not know how to use overseas communities. The thread drew 143 replies.",
+      "zh-CN": "43 岁的开发者用半年做了一款致敬《太阁立志传》的足球 RPG《足球立志传》，Steam 商店页上线一周只有 5 个心愿单。他说自己不会推广、也不会用海外社区，发帖求助。帖子有 143 条回复。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1202694",
+    "sourceName": "V2EX · tomkyr",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "steam",
+    "genre": "sports RPG",
+    "publishedAt": "2026-04-01",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": 143,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
   },
   {
     "id": "toss-games-half-of-miniapps-doldoldi-210m-won",
@@ -2860,6 +4012,39 @@
     "topicId": "web-game-homes"
   },
   {
+    "id": "apple-mini-apps-partner-program-15-percent",
+    "type": "platform",
+    "title": {
+      "en": "Apple's Mini Apps Partner Program cuts commission to 15% on qualifying purchases inside mini apps and games",
+      "zh-CN": "苹果小程序合作伙伴计划：小程序、小游戏内符合条件的内购抽成降到 15%"
+    },
+    "summary": {
+      "en": "Apple's Mini Apps Partner Program lets apps that host HTML5/JavaScript mini apps and games pay a reduced 15% commission on qualifying in-app purchases, so hosts earn 85%. Host apps must adopt the Declared Age Range API and the Advanced Commerce API and follow App Review guideline 4.7.",
+      "zh-CN": "苹果 2025 年 11 月推出的小程序合作伙伴计划仍然有效：承载 HTML5/JavaScript 小程序和小游戏的宿主 App，符合条件的内购抽成降为 15%（宿主拿 85%）。条件是接入申报年龄段接口和高级商务接口，并遵守审核指南 4.7 条。"
+    },
+    "sourceUrl": "https://developer.apple.com/news/?id=xcz1s7cz",
+    "sourceName": "Apple Developer News",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2025-11-13",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "slots-and-daggers-100k-copies-10-days",
     "type": "earnings",
     "title": {
@@ -2893,6 +4078,41 @@
       "https://pbs.twimg.com/media/G42Ct7yWUAEhLQG.jpg?name=orig"
     ],
     "topicId": null
+  },
+  {
+    "id": "reddit-honk-300k-subscribers-devvit",
+    "type": "trend",
+    "title": {
+      "en": "Honk, a Reddit game hacked together over a weekend after a hackathon win, passed 300,000 subscribers",
+      "zh-CN": "Reddit 小游戏 Honk：作者拿下黑客松冠军后一个周末做出来，订阅数超过 30 万"
+    },
+    "summary": {
+      "en": "Reddit's developer blog profiles u/thejohnnyr, who quit his job to make web games, won first prize in a Reddit hackathon with Chook, then built Honk over a weekend on Devvit. Honk's community has more than 300,000 subscribers, with players designing and beating each other's levels.",
+      "zh-CN": "Reddit 开发者博客采访 u/thejohnnyr：他辞职全职做网页游戏，先凭 Chook 拿下 Reddit 黑客松一等奖，几天后用一个周末在 Devvit 上做出 Honk。Honk 社区订阅数已超过 30 万，玩家自己设计关卡、互相挑战。"
+    },
+    "sourceUrl": "https://developers.reddit.com/docs/blog/honk",
+    "sourceName": "Reddit for Developers 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "web",
+    "genre": "level builder",
+    "publishedAt": "2025-10-10",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://developers.reddit.com/docs/assets/images/honk_1-1971cacd52b7b27d53cf27df7e9d64d7.gif"
+    ],
+    "topicId": "web-game-homes"
   },
   {
     "id": "rustys-retirement-dev-750k-units-two-games",
@@ -2961,5 +4181,42 @@
       "https://pbs.twimg.com/ext_tw_video_thumb/1899589883892543488/pu/img/YNi1pmAvO9GK6owK.jpg"
     ],
     "topicId": "web-game-homes"
+  },
+  {
+    "id": "v2ex-chinese-overtime-steam-release-cost-breakdown",
+    "type": "howto",
+    "title": {
+      "en": "From a 2019 idea to Steam on 1 Jan 2025: a hobby dev's costs — ¥8,700 of commissioned art, a $100 Steam fee, priced at ¥9.9",
+      "zh-CN": "从 2019 年立项到 2025 年元旦上架 Steam：《中国式加班》作者公开的开销——定制美术 8700 元、上架费 100 美元、国区定价 9.9 元"
+    },
+    "summary": {
+      "en": "A long write-up. The author started in May 2019, shelved the project after ¥8,700 of commissioned art, and resumed in 2022 with Stable Diffusion for art, Suno for music and Claude for translation. Steam notes: $100 fee, at least two weeks of store and build review, then a mandatory two-week wait before release.",
+      "zh-CN": "一篇长文复盘。作者 2019 年 5 月建仓库，花 8700 元定制美术后搁置，2022 年起靠 Stable Diffusion 出图、Suno 配乐、Claude 翻译重启。Steam 部分：上架费 100 美元，商店页和游戏审核至少两周，商店页发布后还要等两周才能发行。帖子 263 条回复。"
+    },
+    "sourceUrl": "https://www.v2ex.com/t/1102126",
+    "sourceName": "V2EX · hhacker",
+    "sourceSite": "v2ex",
+    "sourceType": "primary",
+    "lang": "zh",
+    "region": "cn",
+    "gamePlatform": "steam",
+    "genre": "simulation",
+    "publishedAt": "2025-01-02",
+    "signal": "hot",
+    "engagement": {
+      "likes": null,
+      "views": 38041,
+      "comments": 263,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://hhacker.com/wp-content/uploads/2025/01/%E5%B1%8F%E5%B9%95%E6%88%AA%E5%9B%BE-2025-01-01-221738.png",
+      "https://hhacker.com/wp-content/uploads/2025/01/%E5%A4%A7%E5%85%AC%E5%8F%B8.png",
+      "https://hhacker.com/wp-content/uploads/2025/01/%E5%B1%8F%E5%B9%95%E6%88%AA%E5%9B%BE-2025-01-01-231818.png"
+    ],
+    "topicId": "steam-rules"
   }
 ]
