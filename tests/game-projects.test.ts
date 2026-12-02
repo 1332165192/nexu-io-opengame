@@ -2411,12 +2411,20 @@ test('headless playtest runs legacy state()-only hooks and updated portrait temp
   const { game } = await service.create({ ...brief, orientation: 'portrait' });
   await service.write(game.id, [{
     path: 'index.html',
-    content: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style></head><body><canvas width="360" height="640"></canvas><script>
+    content: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style></head><body><canvas id="c" width="360" height="640"></canvas><script>
+      const ctx = document.getElementById('c').getContext('2d');
       let phase = 'ready', score = 0;
+      function draw() {
+        ctx.fillStyle = '#142038';
+        ctx.fillRect(0, 0, 360, 640);
+        ctx.fillStyle = phase === 'playing' ? '#38bdf8' : '#f59e0b';
+        ctx.fillRect(120, 260, 120, 120);
+      }
+      draw();
       window.__omGame = {
         state: () => ({ phase, score, selfId: 'player-1', players: { 'player-1': { connected: true, x: 10, z: 20 } } }),
-        start: () => { phase = 'playing'; score = 1; },
-        restart: () => { phase = 'ready'; score = 0; },
+        start: () => { phase = 'playing'; score = 1; draw(); },
+        restart: () => { phase = 'ready'; score = 0; draw(); },
       };
     </script></body></html>`,
   }]);
