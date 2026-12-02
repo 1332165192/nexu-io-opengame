@@ -333,32 +333,33 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                     <span className="om-game-community-author">{item.sourceName}</span>
                     <time className="om-game-community-date" dateTime={item.publishedAt}>{formatCommunityDate(item.publishedAt, locale)}</time>
                   </div>
-                  <h3 className="om-game-community-title">
-                    {/* The title link stretches over the whole card, so a click anywhere on it opens the post. */}
+                  <div className="om-game-community-body">
+                    <div className="om-game-community-text">
+                      <h3 className="om-game-community-title">
+                        {/* The title link stretches over the whole card, so a click anywhere on it opens the post. */}
+                        <a
+                          className="om-game-community-open"
+                          href={item.sourceUrl}
+                          onClick={event => {
+                            // A plain click opens the post here; a modified click keeps the browser's own behaviour.
+                            if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                            event.preventDefault();
+                            openPost(item, index + 1);
+                          }}
+                        >
+                          {text.title(item)}
+                        </a>
+                      </h3>
+                      <p className="om-game-community-summary">{text.summary(item)}</p>
+                      {item.topicId && communityTopics[item.topicId] && (
+                        <Button variant="plain" type="button" className="om-game-community-hashtag" data-hashtag={item.topicId}
+                          onClick={() => { setTopicId(item.topicId!); resetPage(); reportCommunityTopicClick(item.topicId!, index + 1); }}>
+                          #{text.topic(item.topicId)}
+                        </Button>
+                      )}
+                    </div>
                     <a
-                      className="om-game-community-open"
-                      href={item.sourceUrl}
-                      onClick={event => {
-                        // A plain click opens the post here; a modified click keeps the browser's own behaviour.
-                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-                        event.preventDefault();
-                        openPost(item, index + 1);
-                      }}
-                    >
-                      {text.title(item)}
-                    </a>
-                  </h3>
-                  <p className="om-game-community-summary">{text.summary(item)}</p>
-                  {item.topicId && communityTopics[item.topicId] && (
-                    <Button variant="plain" type="button" className="om-game-community-hashtag" data-hashtag={item.topicId}
-                      onClick={() => { setTopicId(item.topicId!); resetPage(); reportCommunityTopicClick(item.topicId!, index + 1); }}>
-                      #{text.topic(item.topicId)}
-                    </Button>
-                  )}
-                  {item.images && item.images.length > 0 && (
-                    <a
-                      className="om-game-community-gallery"
-                      data-count={Math.min(item.images.length, 3)}
+                      className="om-game-community-thumb"
                       href={item.sourceUrl}
                       aria-label={t('Open the post')}
                       onClick={event => {
@@ -367,21 +368,9 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                         openPost(item, index + 1);
                       }}
                     >
-                      {item.images.slice(0, 3).map((src, imageIndex) => (
-                        <span key={src} className="om-game-community-shot">
-                          <img
-                            src={src}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            onError={event => { event.currentTarget.parentElement?.setAttribute('data-broken', ''); }}
-                          />
-                          {imageIndex === 2 && item.images!.length > 3 && <span className="om-game-community-shot-more">+{item.images!.length - 3}</span>}
-                        </span>
-                      ))}
+                      <CardCover item={item} />
                     </a>
-                  )}
+                  </div>
                   <div className="om-game-community-foot">
                     <span className="om-game-community-tag" data-tone="type">
                       <RemixIcon name={typeCopy[item.type].icon} size={12} />
@@ -420,10 +409,10 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                       type="button"
                       className="om-game-community-action om-game-community-like"
                       aria-pressed={liked.has(item.id)}
+                      aria-label={liked.has(item.id) ? t('Liked') : t('Like')}
                       onClick={() => toggleLike(item, index + 1)}
                     >
-                      <RemixIcon name="thumb-up-line" weight={liked.has(item.id) ? 'fill' : undefined} size={13} />
-                      <span>{liked.has(item.id) ? t('Liked') : t('Like')}</span>
+                      <RemixIcon name="thumb-up-line" weight={liked.has(item.id) ? 'fill' : undefined} size={14} />
                       <LikeCount item={item} liked={liked.has(item.id)} locale={locale} t={t} />
                     </Button>
                     {onCreate && (
@@ -563,6 +552,28 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
       </div>
       )}
     </section>
+  );
+}
+
+/**
+ * The picture on a card: the first picture of the original post (with a count of the rest), or — for posts that
+ * carry none — a tile with the platform's mark, so every card keeps the same shape.
+ */
+function CardCover({ item }: { item: CommunityFeedItem }) {
+  const [broken, setBroken] = useState(false);
+  const first = item.images?.[0];
+  if (first && !broken) {
+    return (
+      <span className="om-game-community-cover">
+        <img src={first} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+        {item.images!.length > 1 && <span className="om-game-community-shot-more">+{item.images!.length - 1}</span>}
+      </span>
+    );
+  }
+  return (
+    <span className="om-game-community-cover" data-placeholder data-platform={item.gamePlatform}>
+      <CommunityAvatar platform={item.gamePlatform} label={item.sourceName} size="lg" />
+    </span>
   );
 }
 

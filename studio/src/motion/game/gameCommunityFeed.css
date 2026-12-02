@@ -54,6 +54,18 @@
   font: inherit; font-size: var(--motion-text-sm); font-weight: var(--motion-weight-medium); cursor: pointer; }
 .om-game-community-hashtag:hover, .om-game-community-hashtag:active { background: transparent; color: var(--motion-text); text-decoration: underline; }
 .om-game-community-hashtag:focus-visible { outline: 1px solid var(--motion-accent); outline-offset: 2px; }
+.om-game-community-body { display: grid; grid-template-columns: minmax(0, 1fr) 200px; align-items: start; gap: var(--motion-space-16); min-width: 0; }
+.om-game-community-text { display: flex; flex-direction: column; gap: var(--motion-space-8); min-width: 0; }
+.om-game-community-thumb { position: relative; z-index: 1; display: block; border-radius: var(--motion-radius-lg); text-decoration: none; }
+.om-game-community-thumb:focus-visible { outline: 1px solid var(--motion-accent); outline-offset: 2px; }
+.om-game-community-cover { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 10; border-radius: var(--motion-radius-lg); background: var(--motion-inset); }
+.om-game-community-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.om-game-community-cover[data-placeholder] { background: color-mix(in srgb, var(--motion-text) 5%, var(--motion-inset)); }
+.om-game-community-cover[data-placeholder] .om-game-community-avatar { width: 56px; height: 56px; border-radius: var(--motion-radius-lg); }
+.om-game-community-summary { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+@container (max-width: 640px) {
+  .om-game-community-body { grid-template-columns: minmax(0, 1fr) 120px; gap: var(--motion-space-10); }
+}
 .om-game-community-summary { margin: 0; color: var(--motion-muted); font-size: var(--motion-text-body); line-height: 1.6; overflow-wrap: anywhere; }
 
 /* One picture runs wide; two or three share a row of equal tiles. Slots keep their ratio while pictures load. */

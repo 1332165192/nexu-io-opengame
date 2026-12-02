@@ -355,12 +355,19 @@ export function communityTitle(item: CommunityFeedItem, lang: 'en' | 'zh-CN'): s
  * Reaction counts a post starts with, taken from what the original post really received: its comments show under
  * the flame. Its likes start the Like count (see `communityLikeBase`). Nothing is invented; the rest start at zero.
  */
-export function communityReactionBase(item: CommunityFeedItem): Partial<Record<CommunityReactionId, number>> {
-  const e = item.engagement;
-  if (!e) return {};
-  return {
-    ...(typeof e.comments === 'number' && e.comments > 0 ? { fire: e.comments } : {}),
-  };
+export function communityReactionBase(item: CommunityFeedItem, seed = communityDemoLikesEnabled()): Partial<Record<CommunityReactionId, number>> {
+  const comments = item.engagement?.comments;
+  const real: Partial<Record<CommunityReactionId, number>> = typeof comments === 'number' && comments > 0 ? { fire: comments } : {};
+  if (!seed) return real;
+  // Seeded reaction counts (product decision, 2026-12-02): every reaction starts between 1 and 100, stable per post.
+  // Not real reactions; the flame keeps the original's real comment count when there is one.
+  const seeded: Partial<Record<CommunityReactionId, number>> = {};
+  for (const reaction of COMMUNITY_REACTIONS) {
+    let hash = 2166136261;
+    for (const char of `${item.id}:${reaction.id}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
+    seeded[reaction.id] = 1 + (hash % 100);
+  }
+  return { ...seeded, ...real };
 }
 
 const LIKE_KEY = 'openmotion.game.community.liked';

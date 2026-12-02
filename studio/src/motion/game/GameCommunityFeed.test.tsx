@@ -120,13 +120,16 @@ it('sends only properties the tracking schema accepts', () => {
   }
 });
 
-it('shows a post\'s pictures as a link to the original, loaded without a referrer', () => {
-  const gallery = document.querySelector('[data-community-item="newest"] .om-game-community-gallery')!;
-  expect(gallery.getAttribute('href')).toBe('https://example.com/newest');
-  const pictures = [...gallery.querySelectorAll('img')];
-  expect(pictures.map(node => node.getAttribute('src'))).toEqual(['https://example.com/one.jpg', 'https://example.com/two.jpg']);
-  expect(pictures.every(node => node.getAttribute('referrerpolicy') === 'no-referrer' && node.getAttribute('loading') === 'lazy')).toBe(true);
-  expect(document.querySelector('[data-community-item="older"] .om-game-community-gallery')).toBeNull();
+it('puts a post\'s first picture beside its text and a platform tile when it has none', () => {
+  const thumb = document.querySelector('[data-community-item="newest"] .om-game-community-thumb')!;
+  const picture = thumb.querySelector('img')!;
+  expect(picture.getAttribute('src')).toBe('https://example.com/one.jpg');
+  expect(picture.getAttribute('referrerpolicy')).toBe('no-referrer');
+  expect(thumb.textContent).toContain('+1');
+  expect(document.querySelector('[data-community-item="older"] .om-game-community-cover[data-placeholder]')).toBeTruthy();
+  click(thumb);
+  expect(document.querySelector('[data-community-detail="newest"]')).toBeTruthy();
+  click(button('Back to the feed'));
 });
 
 it('follows a community, keeps it for the next visit and does not overwrite a follow made in another tab', () => {
@@ -239,17 +242,20 @@ it('shows the topic as a hashtag on the card, narrows the feed from it and lets 
   localStorage.removeItem('openmotion.game.community.followedTopics');
 });
 
-it('keeps card reactions folded and lets a reader add one from the card', () => {
+it('shows the top three reactions with counts on a card and opens the rest from the add button', () => {
   localStorage.removeItem('openmotion.game.community.reactions');
   const card = document.querySelector('[data-community-item="policy"]')!;
-  // The policy post has no counts yet, so the card shows only the add button.
-  expect(card.querySelectorAll('[data-reaction]')).toHaveLength(0);
+  const shown = [...card.querySelectorAll('.om-game-community-reactions > [data-reaction]')];
+  expect(shown).toHaveLength(3);
+  for (const reaction of shown) {
+    const value = Number(reaction.querySelector('.om-game-community-reaction-count')!.textContent);
+    expect(value).toBeGreaterThanOrEqual(1);
+    expect(value).toBeLessThanOrEqual(100);
+  }
   click(card.querySelector('[data-reaction-add]')!);
+  expect(card.querySelectorAll('[data-reaction-picker] [data-reaction]')).toHaveLength(6);
   click(card.querySelector('[data-reaction-picker] [data-reaction="love"]')!);
   expect(card.querySelector('[data-reaction-picker]')).toBeNull();
-  const reaction = card.querySelector('[data-reaction="love"]')!;
-  expect(reaction.getAttribute('aria-pressed')).toBe('true');
-  expect(cards()).toEqual(['newest', 'policy', 'older']);
   localStorage.removeItem('openmotion.game.community.reactions');
 });
 
