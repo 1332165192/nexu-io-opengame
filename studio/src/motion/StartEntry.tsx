@@ -140,13 +140,13 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
             </a>
           )}
           {activationUrl && (
-            <button type="button" className={styles.popoverSecondary} onClick={() => void copyLink()}>
+            <Button variant="plain" type="button" className={styles.popoverSecondary} onClick={() => void copyLink()}>
               {t(copied ? 'Sign-in link copied' : 'Copy sign-in link')}
-            </button>
+            </Button>
           )}
-          <button type="button" className={styles.popoverSecondary} disabled={cancelling} onClick={() => void cancelSignIn()}>
+          <Button variant="plain" type="button" className={styles.popoverSecondary} disabled={cancelling} onClick={() => void cancelSignIn()}>
             {t('Cancel')}
-          </button>
+          </Button>
         </div>
       </div>
     )}
