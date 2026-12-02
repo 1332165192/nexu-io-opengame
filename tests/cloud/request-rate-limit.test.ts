@@ -104,6 +104,45 @@ describe('WindowedRateLimiter', () => {
     );
   });
 
+  it('never spends the shared global budget for a key the distributed limiter already throttled', async () => {
+    const consumed: string[] = [];
+    let perKeyAllowed = false;
+    let globalAllowed = true;
+    const limiter = new WindowedRateLimiter({
+      rateLimiter: {
+        async consume(key) {
+          consumed.push(key);
+          return { allowed: key.endsWith(':global') ? globalAllowed : perKeyAllowed };
+        },
+      },
+    });
+    const policy = { perKeyLimit: 60, globalLimit: 600 };
+
+    // A throttled key returns before the global bucket is consumed at all.
+    assert.equal(await limiter.allow('game-play', 'guest:198.51.100.24', policy), false);
+    assert.equal(consumed.length, 1);
+    assert.match(consumed[0]!, /^game-play:[0-9a-f]{24}$/);
+    assert.deepEqual(
+      consumed.filter((key) => key.endsWith(':global')),
+      [],
+    );
+
+    // An allowed key still spends the shared budget, in per-key-then-global order.
+    perKeyAllowed = true;
+    consumed.length = 0;
+    assert.equal(await limiter.allow('game-play', 'guest:198.51.100.25', policy), true);
+    assert.equal(consumed.length, 2);
+    assert.match(consumed[0]!, /^game-play:[0-9a-f]{24}$/);
+    assert.equal(consumed[1], 'game-play:global');
+
+    // And the shared budget keeps enforcing its own limit for an otherwise allowed key.
+    globalAllowed = false;
+    assert.equal(await limiter.allow('game-play', 'guest:198.51.100.26', policy), false);
+    assert.equal(consumed.filter((key) => key === 'game-play:global').length, 2);
+    // A global rejection is a policy answer, not a shared-limiter failure: nothing falls back to memory.
+    assert.equal(await limiter.allow('game-play', 'guest:198.51.100.26', policy), false);
+  });
+
   it('hashes the raw key so no address reaches the shared limiter or the local map verbatim', async () => {
     const consumed: string[] = [];
     const limiter = new WindowedRateLimiter({

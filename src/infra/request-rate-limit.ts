@@ -114,13 +114,14 @@ export class WindowedRateLimiter {
 
     if (this.rateLimiter) {
       try {
-        const [perKey, globalBudget] = await Promise.all([
-          this.rateLimiter.consume(`${namespace}:${keyHash}`, policy.perKeyLimit, windowMs),
-          policy.globalLimit === undefined
-            ? Promise.resolve<RateLimitDecision>({ allowed: true })
-            : this.rateLimiter.consume(`${namespace}:global`, policy.globalLimit, windowMs),
-        ]);
-        return perKey.allowed && globalBudget.allowed;
+        // Resolve the per-key decision before the shared budget is touched. Consuming both at once let a
+        // client that is already throttled on its own key keep spending `${namespace}:global`, so one
+        // abusive client could exhaust the global allowance that every other client depends on.
+        const perKey = await this.rateLimiter.consume(`${namespace}:${keyHash}`, policy.perKeyLimit, windowMs);
+        if (!perKey.allowed) return false;
+        if (policy.globalLimit === undefined) return true;
+        const globalBudget = await this.rateLimiter.consume(`${namespace}:global`, policy.globalLimit, windowMs);
+        return globalBudget.allowed;
       } catch {
         // Fall through to the process-local window if the shared limiter is briefly unavailable.
       }
