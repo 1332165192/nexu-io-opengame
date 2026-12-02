@@ -113,14 +113,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('curates 33 clean embeddable Fable 5.2 works and resolves Fable 5.2 model pinning accurately', () => {
+it('curates 32 clean embeddable Fable 5.2 works and resolves Fable 5.2 model pinning accurately', () => {
   const hub = findModelHub(FABLE_5_2_HUB_ID);
   expect(hub).not.toBeNull();
   expect(hub?.kind).toBe('game');
 
   const games = getFableCollectionGames();
-  expect(games.length).toBe(33);
-  expect(new Set(games.map(g => g.id)).size).toBe(33);
+  expect(games.length).toBe(32);
+  expect(new Set(games.map(g => g.id)).size).toBe(32);
 
   for (const game of games) {
     expect(game.external?.embeddable).toBe(true);
@@ -250,7 +250,7 @@ it('renders native GameMasonry tiles with preview ids, routes Play to native gam
   // 1. Page view & GameMasonry tiles with data-game-preview-id for hover video playback
   expect(sent.some(r => r.event === 'page_view' && r.properties.hub_id === FABLE_5_2_HUB_ID)).toBe(true);
   const tiles = container.querySelectorAll<HTMLElement>('.om-fable-game-tile');
-  expect(tiles.length).toBe(33);
+  expect(tiles.length).toBe(32);
   expect(tiles[0].dataset.gamePreviewId).toBeTruthy();
 
   // 1b. Hero spotlight deck switches via arrow / back-card click without leaving page, and plays when front card is clicked
@@ -451,7 +451,7 @@ it('renders the concise Fable 5.2 campaign banners (banner & explore) without te
   expect(banner).not.toBeNull();
   expect(banner!.querySelectorAll('.om-fable-cover-card').length).toBe(3);
   expect(banner!.textContent).toContain('Fable 5.2 游戏专题');
-  expect(banner!.textContent).not.toContain('33');
+  expect(banner!.textContent).not.toContain('32');
 
   await act(async () => banner!.querySelector<HTMLButtonElement>('.om-fable-spotlight-cta')!.click());
   expect(onOpen).toHaveBeenCalledOnce();
@@ -468,7 +468,7 @@ it('renders the concise Fable 5.2 campaign banners (banner & explore) without te
   expect(exploreBanner).not.toBeNull();
   expect(exploreBanner!.classList.contains('om-claude-stories')).toBe(true);
   expect(exploreBanner!.querySelectorAll('.om-story-item').length).toBe(2);
-  expect(exploreBanner!.textContent).not.toContain('33');
+  expect(exploreBanner!.textContent).not.toContain('32');
   await act(async () => exploreBanner!.querySelector<HTMLButtonElement>('.om-story-card')!.click());
   expect(onOpen).toHaveBeenCalledTimes(2);
 });

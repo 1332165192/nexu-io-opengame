@@ -2,7 +2,8 @@ import type { ExploreCampaign } from '../motion/campaignAttribution';
 import { Suspense, useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { GameCard } from '../../../shared/game-contract';
 import { creativeStudios, type CreativeStudio, type TechniqueStudio } from '../../../shared/studio-catalog';
-import { findScenario, type ScenarioId } from '../../../shared/scenarios';
+import type { ScenarioId } from '../../../shared/scenarios';
+import { scenarioStudio } from '../scenario/scenarioStudios';
 import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { useI18n } from '../i18n/I18n';
 import type { AssetDraft } from '../motion/AssetComposer';
@@ -149,7 +150,8 @@ export function RouteViewport({
   returnToSuperAgent,
   selectAssetRoute,
 }: RouteViewportProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const isZh = locale.toLowerCase().startsWith('zh');
   const [externalGameRemixSeed, setExternalGameRemixSeed] = useState<{ id: number; game: GameCard } | null>(null);
   const [externalSelectionSeed, setExternalSelectionSeed] = useState<{
     id: number;
@@ -157,13 +159,13 @@ export function RouteViewport({
     targetLabel?: string;
   } | null>(null);
   const remixSeedSeqRef = useRef(0);
-  const openGameStudioDetail = (gameId?: string) => {
+  const openGameStudioDetail = (gameId?: string, view?: 'templates') => {
     const gameStudio = creativeStudios.find(
       (s): s is TechniqueStudio => s.surface === 'techniques' && s.id === 'game',
     );
     if (gameStudio) {
       navigatePage(
-        { specialty: gameStudio, gameId: gameId ?? null, skill: null, templates: false, ...lastExplore },
+        { specialty: gameStudio, gameId: gameId ?? null, gameTemplates: view === 'templates', skill: null, templates: false, ...lastExplore },
         false,
         'from-page',
       );
@@ -197,6 +199,7 @@ export function RouteViewport({
   ]);
   const superAgentActive = page.superAgent && !templatesPage && !settings;
   const gameStudioActive = page.specialty?.id === 'game' && !skillsOpen && !settings && !templatesPage;
+  const adsStudioActive = page.specialty?.id === 'ads' && !skillsOpen && !settings && !templatesPage;
   const unifiedSuperAgentActive = superAgentActive || gameStudioActive;
   const mcpPage = settings === 'mcp' && (
     <LazyMcpConnectionPage
@@ -209,7 +212,7 @@ export function RouteViewport({
       route={page}
       onRouteChange={navigatePage}
       inSettings={page.mcpInSettings}
-      breadcrumb={source && <WorkspaceBreadcrumb source={source} destination="MCP" />}
+      breadcrumb={page.mcpInSettings && source && <WorkspaceBreadcrumb source={source} destination="MCP" />}
     />
   );
 
@@ -242,7 +245,7 @@ export function RouteViewport({
               navigatePage({ templates: true, creators: true, creator: null, template: null });
             }}
             onBrandKit={() => openSettings('brand-kit')}
-            onMcp={(client, example) => openMcp(client, example, true)}
+            onMcp={client => openMcp(client, undefined, true)}
             onSelectDesignScene={designScene =>
               navigatePage({ designScene, designProject: null, templates: false, ...lastExplore })
             }
@@ -251,18 +254,7 @@ export function RouteViewport({
             }
             onStartScenario={id => openScenario(id, undefined, true)}
             onOpenScenarioHub={() => openScenarioHub(true)}
-            onOpenGameStudio={gameId => {
-              const gameStudio = creativeStudios.find(
-                (s): s is TechniqueStudio => s.surface === 'techniques' && s.id === 'game',
-              );
-              if (gameStudio) {
-                navigatePage(
-                  { specialty: gameStudio, gameId: gameId ?? null, skill: null, templates: false, ...lastExplore },
-                  false,
-                  'from-page',
-                );
-              }
-            }}
+            onOpenGameStudio={openGameStudioDetail}
             onBuildGameInSuperAgent={() => {
               navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', templates: false });
             }}
@@ -275,7 +267,7 @@ export function RouteViewport({
         </RouteSurface>
       </KeepAliveSlot>
 
-      {page.scenarioHub && !templatesPage && !settings && (
+      {(page.scenarioHub || adsStudioActive) && !templatesPage && !settings && (
         <div className="om-explore-host om-route-surface">
           <RouteSurface>
             <LazyScenarioHub
@@ -283,7 +275,12 @@ export function RouteViewport({
               active={!connectionsOpen}
               onCategory={scenarioCategory => navigatePage({ scenarioCategory }, true)}
               onOpenScenario={(id, runId) => openScenario(id, runId, true)}
-              onExplore={returnToExplore}
+              isMarketingRoute={adsStudioActive}
+              skillId={adsStudioActive ? page.skill : null}
+              onSkillChange={skill => navigatePage({ skill })}
+              onCreate={openStudioFromPage}
+              skillBriefs={skillBriefs.current}
+              hasProject={Boolean(projectId)}
             />
           </RouteSurface>
         </div>
@@ -313,7 +310,14 @@ export function RouteViewport({
               onOpenHub={() => openScenarioHub()}
               breadcrumb={
                 source && !fromExplore ? (
-                  <WorkspaceBreadcrumb source={source} destination={t(findScenario(page.scenario)?.title ?? 'Workflows')} />
+                  <WorkspaceBreadcrumb
+                    source={source}
+                    destination={
+                      page.scenario
+                        ? (isZh ? scenarioStudio(page.scenario).zhTitle : scenarioStudio(page.scenario).title)
+                        : 'OpenAds'
+                    }
+                  />
                 ) : undefined
               }
               onOpenDesignProject={id =>
@@ -560,6 +564,7 @@ export function RouteViewport({
             requestedMode={gameStudioActive ? 'game' : (page.superAgentMode ?? null)}
             requestedDesignModule={gameStudioActive ? null : (page.superAgentDesignModule ?? null)}
             requestedGameId={gameStudioActive ? (page.gameId ?? null) : null}
+            browseGameTemplates={gameStudioActive && page.gameTemplates}
             onBack={gameStudioActive ? returnFromGameStudio : undefined}
             onChangeRequestedMode={mode => {
               navigatePage(
@@ -615,6 +620,7 @@ export function RouteViewport({
 
       {(skillsOpen || page.specialty) &&
         !(page.specialty?.id === 'game' && !skillsOpen) &&
+        !(page.specialty?.id === 'ads' && !skillsOpen) &&
         !settings &&
         !templatesPage && (
           <div className="om-skills-host om-route-surface">

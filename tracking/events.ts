@@ -226,6 +226,37 @@ const brandState = ['queued', 'scanning', 'extracting', 'packaging', 'rendering'
 /** Stage names and error kinds of the OpenDesign account connector's `jsonl-v1` sign-in progress lines. */
 export const accountStages = ['attempt_started', 'device_auth_create_result', 'activation_ready', 'browser_open_result', 'device_authorization_result', 'token_exchange_result', 'credential_persist_result'] as const;
 export const accountErrorKinds = ['network_error', 'browser_open_error', 'oauth_timeout', 'oauth_denied', 'invalid_state', 'credential_persist_error', 'internal_error', 'unknown'] as const;
+export const sourceUpdateTriggers = [
+  'mcp_auto', 'mcp_background', 'mcp_init', 'studio_notice', 'server_startup', 'server_idle', 'super_agent',
+  'cli_check', 'cli_apply', 'cli_auto', 'manual',
+] as const;
+export type SourceUpdateTrigger = (typeof sourceUpdateTriggers)[number];
+export const sourceUpdateCheckStatuses = [
+  'disabled', 'unsupported', 'non_target_branch', 'skipped_ttl', 'up_to_date', 'update_available', 'check_failed',
+] as const;
+export const sourceUpdateApplyStatuses = [
+  'disabled', 'unsupported', 'non_target_branch', 'dirty_worktree', 'non_fast_forward',
+  'deferred_busy', 'up_to_date', 'updated', 'failed_rolled_back', 'failed',
+] as const;
+export const sourceUpdateCheckReasons = [
+  'none', 'disabled_by_env', 'cloud_deployment', 'test_or_ci_runtime', 'npm_managed_installation',
+  'not_git_checkout', 'non_target_branch', 'detached_head', 'timeout', 'network', 'remote_missing',
+  'git_error', 'unknown',
+] as const;
+export type SourceUpdateCheckReason = (typeof sourceUpdateCheckReasons)[number];
+export const sourceUpdateFailureStages = [
+  'none', 'eligibility', 'dirty_worktree', 'non_fast_forward', 'busy', 'fetch', 'ancestry',
+  'reset', 'deps', 'build', 'rollback', 'lock', 'unknown',
+] as const;
+export type SourceUpdateFailureStage = (typeof sourceUpdateFailureStages)[number];
+export const sourceUpdateErrorKinds = [
+  'none', 'timeout', 'network', 'file_locked', 'oom', 'build_error', 'npm_error', 'git_error',
+  'lock_timeout', 'unknown',
+] as const;
+export type SourceUpdateErrorKind = (typeof sourceUpdateErrorKinds)[number];
+export const sourceUpdateRegistryKinds = ['custom', 'npmjs', 'npmmirror', 'unknown'] as const;
+export type SourceUpdateRegistryKind = (typeof sourceUpdateRegistryKinds)[number];
+
 const task = { task_id: 'uuid', task_type: ['asset_import', 'edit', 'export'], project_id: 'code', run_id: 'uuid', operation_id: 'uuid' } as const;
 const check = { check_id: 'uuid', check_type: ['technical_export', 'preview_observed', 'content_review', 'local_modification_preservation', 'preview_export_consistency', 'required_content'],
   project_id: 'code', version_id: 'code', subject_id: 'code', checklist_version: 'code', checker_type: ['automated', 'agent', 'user', 'host'] } as const;
@@ -421,7 +452,7 @@ export const omEvents = {
       'hub_header', 'hub_hero', 'hub_videos', 'hub_video_detail', 'hub_availability', 'campaign_banner',
       'game_composer', 'game_market', 'game_leaderboard', 'game_detail', 'game_news', 'game_handoff', 'game_sidebar', 'game_build_wait', 'web_publish', 'game_publish',
       'command_palette', 'template_zero_result_skills', 'entitlement_modal', 'entitlement_gate',
-      'game_share_guide'],
+      'game_share_guide', 'ads_hero', 'ads_kits', 'ads_templates', 'ads_recreate', 'ads_workbench'],
     element: ['new_creation', 'recent_session', 'open_project', 'select_template', 'copy_template',
       'select_work', 'select_chapter', 'browse_timeline', 'expand_learning', 'compare_brands',
       'open_detail', 'start_use', 'expand_instruction', 'open_collection', 'category_select', 'filter_open', 'filter_clear',
@@ -469,7 +500,7 @@ export const omEvents = {
     interaction_method: ['pointer', 'keyboard'], ...project, ...template, ...templateSeries,
     chapter_index: 'integer', browse_method: ['arrow', 'drag'], direction: ['previous', 'next'],
     placement, position: 'integer', template_action: ['recreate', 'recreate_submit', 'open_edit'], target_agent: hosts,
-    copy_attempt_id: 'uuid', download_attempt_id: 'uuid', source_template_id: 'slug', operation_id: 'uuid',
+    copy_attempt_id: 'uuid', prompt_edited: 'boolean', download_attempt_id: 'uuid', source_template_id: 'slug', operation_id: 'uuid',
     filter_group: ['brand', 'uses', 'styles', 'industries', 'creationModels', 'colors', 'ratio', 'duration', 'editable'], filter_value: 'slug',
     selected: 'boolean', expanded: 'boolean', previous_sort: sortOrder, changed: 'boolean', ...templateDetail, ...templateList,
     ...skill, ...brand, brand_collection: brandCollection, ...mcp, entry_from: entryFrom, ...referenceEntry, ...referenceSource,
@@ -504,8 +535,8 @@ export const omEvents = {
     required: ['outcome', 'entry_point', 'requested_count', 'added_count', 'failed_count'] },
   // A surface that became visible: the library, a template card, one template's detail, or the instruction to copy.
   // A card counts once it is at least half visible for a second, once per result set.
-  surface_view: { producers: ['studio'], fields: { page_name: pages, area: ['template_library', 'template_card', 'template_detail', 'template_instruction', 'template_discovery', 'template_related', 'template_guide', 'skill_detail', 'brand_detail', 'template_series_card', 'template_series_detail', 'template_series_work', 'campaign_banner', 'command_palette', 'template_zero_result_skills', 'asset_create', 'account', 'entitlement_modal', 'entitlement_gate', 'explore_collection', 'game_market', 'game_detail', 'game_news', 'game_handoff', 'game_leaderboard', 'hub_header', 'provider_detail'],
-    element: ['library', 'card', 'detail', 'instruction', 'search_recovery', 'reference', 'related', 'guide', 'banner', 'palette', 'skill_fallback', 'modal', 'gate_card', 'handoff', 'news', 'leaderboard'], ...generationOffer, settings_section: settingsSection, scene_id: creative.scene_id, collection_id: creative.collection_id, ...campaign, placement, position: 'integer', source_template_id: 'slug', ...templateList, ...templateDetail, ...template, ...templateSeries,
+  surface_view: { producers: ['studio'], fields: { page_name: pages, area: ['template_library', 'template_card', 'template_detail', 'template_instruction', 'template_discovery', 'template_related', 'template_guide', 'skill_detail', 'brand_detail', 'template_series_card', 'template_series_detail', 'template_series_work', 'campaign_banner', 'command_palette', 'template_zero_result_skills', 'asset_create', 'account', 'entitlement_modal', 'entitlement_gate', 'explore_collection', 'game_market', 'game_detail', 'game_news', 'game_handoff', 'game_leaderboard', 'hub_header', 'provider_detail', 'ads_recreate', 'ads_workbench'],
+    element: ['library', 'card', 'detail', 'instruction', 'search_recovery', 'reference', 'related', 'guide', 'banner', 'palette', 'skill_fallback', 'modal', 'gate_card', 'handoff', 'news', 'leaderboard'], ...generationOffer, settings_section: settingsSection, scene_id: creative.scene_id, collection_id: creative.collection_id, ...campaign, filter_value: 'slug', placement, position: 'integer', source_template_id: 'slug', ...templateList, ...templateDetail, ...template, ...templateSeries,
     ...skill, ...brand, ...referenceEntry, brand_state: brandState, recovery_reason: ['no_results', 'unsuitable', 'catalog_empty'],
     studio_id: creative.studio_id, modality: attributionModality, ...game, ...gameLeaderboard, ...gameNews, publish_target: webPublishTargets, hub_id: modelHub.hub_id, signed_in: modelHub.signed_in },
     required: ['page_name', 'area', 'element'] },
@@ -601,6 +632,42 @@ export const omEvents = {
     position: 'integer' }, required: ['catalog_id', 'outcome', 'already_in_library'] },
   brand_kit_instruction_copy_result: { producers: ['studio'], fields: { page_name: ['brand_kit'], ...brand, copy_status: ['clipboard_written', 'failed'], copy_method: copyMethod,
     copy_attempt_id: 'uuid', detail_view_id: 'uuid' }, required: ['brand_source', 'copy_status', 'copy_attempt_id'] },
+  // Source checkout auto-update check and apply outcomes. Closed enums and 7-char SHAs only; no file paths, branch names, URLs, or raw stderr.
+  source_update_check_result: { producers: ['mcp', 'worker'], fields: {
+    trigger: sourceUpdateTriggers,
+    status: sourceUpdateCheckStatuses,
+    automatic: 'boolean',
+    update_available: 'boolean',
+    pending_apply: 'boolean',
+    reason: sourceUpdateCheckReasons,
+    duration_ms: 'integer',
+    from_commit: 'code',
+    remote_commit: 'code',
+  }, required: ['trigger', 'status', 'automatic', 'update_available', 'duration_ms'] },
+  source_update_apply_result: { producers: ['mcp', 'worker'], fields: {
+    trigger: sourceUpdateTriggers,
+    status: sourceUpdateApplyStatuses,
+    automatic: 'boolean',
+    updated: 'boolean',
+    rolled_back: 'boolean',
+    duration_ms: 'integer',
+    fetch_ms: 'integer',
+    deps_ms: 'integer',
+    build_ms: 'integer',
+    from_commit: 'code',
+    to_commit: 'code',
+    changed_file_count: 'integer',
+    dirty_file_count: 'integer',
+    skill_changed: 'boolean',
+    mcp_schema_changed: 'boolean',
+    deps_installed: 'boolean',
+    studio_rebuilt: 'boolean',
+    restarted: 'boolean',
+    restart_deferred: 'boolean',
+    failure_stage: sourceUpdateFailureStages,
+    error_kind: sourceUpdateErrorKinds,
+    npm_registry_kind: sourceUpdateRegistryKinds,
+  }, required: ['trigger', 'status', 'automatic', 'updated', 'duration_ms'] },
   brand_kit_action_result: { producers: ['studio'], fields: { page_name: ['brand_kit'], ...brand,
     action: ['edit', 'context', 'rescan', 'retry', 'cancel', 'delete'], outcome: ['success', 'failure'], detail_view_id: 'uuid' },
     required: ['brand_source', 'action', 'outcome'] },
