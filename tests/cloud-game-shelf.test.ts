@@ -104,3 +104,46 @@ test('a resent first-send conversation create returns the same conversation', ()
   assert.notEqual(other.id, a.id);
   await assert.rejects(service.create({ requestId: '../bad' }));
 }));
+
+test('play reads a Shelf game for its own workspace and finds it without sign-in on the preview origin', () => fixture(async store => {
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const { ShelfGameSource } = await import('../src/services/shelf-game-source.ts');
+  const dataDir = path.join(store.directory, 'data');
+  const writeGame = async (workspace: string, id: string, meta: Record<string, unknown>) => {
+    const dir = path.join(dataDir, 'ws', workspace, 'games', id);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, 'game.json'), JSON.stringify({ id, source: 'mine', title: 'Racer', status: 'ready', updatedAt: '2026-12-02T03:00:00.000Z', ...meta }));
+  };
+  await writeGame('ws-a', 'g-shelf', { shelfProjectId: 'p-1' });
+  await writeGame('ws-a', 'g-disk', {});
+  const reads: { projectId: string; path: string }[] = [];
+  const shelf = {
+    async read(input: { projectId: string; path: string }) {
+      reads.push(input);
+      if (input.path === 'missing.png') throw Object.assign(new Error('missing'), { code: 'not_found' });
+      return { status: 'ok' as const, body: new TextEncoder().encode('<canvas></canvas>'), revision: '7', etag: '"e1"', contentType: 'application/octet-stream' };
+    },
+  };
+  const source = new ShelfGameSource({ dataDir, shelf });
+  const auth = { workspaceId: 'ws-a', userId: 'u-1' } as never;
+  const other = { workspaceId: 'ws-b', userId: 'u-2' } as never;
+
+  const project = await source.getProject(auth, 'g-shelf');
+  assert.equal(project?.workspaceId, 'ws-a');
+  assert.equal(project?.shelfProjectId, 'p-1');
+  assert.equal(await source.getProject(other, 'g-shelf'), null, 'another workspace does not see it');
+  assert.equal(await source.getProject(auth, 'g-disk'), null, 'games without a Shelf project use the data-disk path');
+  assert.equal(await source.getProject(auth, '../g-shelf'), null);
+
+  const entry = await source.resolveEntry('g-shelf');
+  assert.equal(entry?.kind, 'project');
+  assert.equal(entry?.workspaceId, 'ws-a');
+  assert.equal(entry?.revision, '2026-12-02T03:00:00.000Z');
+
+  const file = await source.readFile('g-shelf', 'index.html');
+  assert.equal(file?.mime, 'text/html; charset=utf-8');
+  assert.equal(file?.data.toString('utf8'), '<canvas></canvas>');
+  assert.deepEqual(reads[0], { projectId: 'p-1', path: 'index.html' });
+  assert.equal(await source.readFile('g-shelf', 'missing.png'), null);
+  assert.equal(await source.readFile('g-disk', 'index.html'), null);
+}));

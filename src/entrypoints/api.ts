@@ -114,6 +114,8 @@ import type {
   GameProjectReadPort,
   GameShareSnapshotPort,
 } from '../services/game-ports.ts';
+import { ShelfGameSource } from '../services/shelf-game-source.ts';
+import { createGameShelfClient } from '../../gateway/cloud/shelf/client.ts';
 import { PREVIEW_BRIDGE_ASSET_RE, PREVIEW_BRIDGE_PATH } from '../studio/engine/preview-bridge.ts';
 import { BROWSER_EXPORT_VENDOR_PATH } from '../studio/routes/preview.ts';
 import { isAssetLease, renewAssetLease, resolveAssetWorkspace } from '../auth/preview-asset-lease.ts';
@@ -2335,21 +2337,26 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const resolveGameTemplateRoot = createGameTemplateRootResolver({
     fallbackRoot: defaultGameTemplatesRoot,
   });
+  // Cloud workspace games keep their files in Shelf when it is configured (OPEND-6092).
+  const shelfForGames = isCloudBridgeEnabled(config) ? createGameShelfClient() : null;
+  const shelfGames = shelfForGames && config.APP_DATA_DIR
+    ? new ShelfGameSource({ dataDir: config.APP_DATA_DIR, shelf: shelfForGames })
+    : null;
   const gameContentSources: readonly GamePlayContentSource[] = deps.gameContentSources ?? [
     new BuiltinTemplateGameSource({
       templatesRoot: effectiveGameTemplatesRoot,
       resolveTemplatesRoot: resolveGameTemplateRoot,
       usePrismBundleIndex: !prismEnvActive,
     }),
+    ...(shelfGames ? [shelfGames] : []),
   ];
-  const hasProjectGameSource = gameContentSources.some((source) => source.kind === 'project');
   const gamePlay = new GamePlayService({
     sources: gameContentSources,
     tokenSecret: previewTokenSecret,
     tokenTtlSec: config.PREVIEW_TOKEN_TTL_SEC,
     appOrigin: config.APP_PUBLIC_ORIGIN,
     previewOrigin: config.PREVIEW_PUBLIC_ORIGIN,
-    projects: deps.gameProjectReadPort,
+    projects: deps.gameProjectReadPort ?? shelfGames ?? undefined,
     shares: deps.gameShareSnapshotPort,
   });
 
@@ -3249,9 +3256,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
     requireAuth: authWithWelcome,
     optionalAuth: optionalGameAuth,
     isIsolatedPreviewRequest: (req) => previewHostRequests.has(req),
-    // While no cloud project content source (e.g. Shelf) is wired, fall through non-isolated
-    // NOT_FOUND requests to Cloud Bridge so workspace/remixed games and trailers keep working.
-    fallbackToNextOnNotFound: cloudBridgeEnabled && !hasProjectGameSource,
+    // Non-isolated NOT_FOUND requests fall through to Cloud Bridge so workspace games whose files are on the
+    // data disk (remixes and games created before Shelf) and trailers keep working. Games with a Shelf
+    // project are found by the project source first (OPEND-6092).
+    fallbackToNextOnNotFound: cloudBridgeEnabled,
     logger,
   });
   // Mount under both `/motion-api/games` (current Studio calls) and `/cloud-api/games`
