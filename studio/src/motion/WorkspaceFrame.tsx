@@ -4,7 +4,6 @@ import { DesktopUpdatePrompt } from './DesktopUpdatePrompt';
 import { AuthRecoveryNotice } from './authRecovery';
 import { clearAuthPendingDraft, currentReturnToPath, readAuthPendingDraft, saveAuthPendingDraft, type AuthPendingDraft } from './authRecoveryStore';
 import { buildLoginUrl, useAccountSummary } from './AccountSettings';
-import { gameApi } from './game/gameCatalog';
 import { isCloudFeatureEnabled, useCloudFeatureEnabled, useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
 import { parseProjectIdFromHash } from '../utils/projectRouting';
 import type { WorkspaceRoute } from './workspaceRouting';
@@ -534,6 +533,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
       if (draft.action === 'game_reaction' && draft.reactionValue === undefined) return true;
       if (draft.action === 'game_favorite' && draft.favoriteValue === undefined) return true;
       try {
+        const { gameApi } = await import('./game/gameCatalog');
         if (draft.action === 'game_reaction') {
           await gameApi.react(draft.gameId, draft.reactionValue!, draft.gameSource, { suppressAuthRecovery: true });
         } else {
