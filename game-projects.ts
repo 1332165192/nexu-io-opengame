@@ -50,6 +50,8 @@ const EXTERNAL_FEED_LOCAL_TTL_MS = 30 * 1000;
 const EXTERNAL_FEED_REMOTE_FAILURE_TTL_MS = 60 * 1000;
 const EXTERNAL_FEED_MAX_BYTES = 1024 * 1024;
 const EXTERNAL_COVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const EXTERNAL_COVER_FAILURE_TTL_MS = 60 * 1000;
+const EXTERNAL_COVER_FETCH_TIMEOUT_MS = 3500;
 const EXTERNAL_COVER_MAX_ENTRIES = 64;
 const EXTERNAL_COVER_MAX_BYTES = 512 * 1024;
 const EXTERNAL_COVER_ALLOWED_MIMES = new Set(['image/webp', 'image/avif', 'image/png', 'image/jpeg', 'image/gif']);
@@ -58,8 +60,8 @@ let cachedRemoteFeedFailure: { url: string; expiresAt: number } | null = null;
 let cachedLocalExternalFeed: { expiresAt: number; catalog: ExternalPlayableCatalog } | null = null;
 let inflightExternalFeedLoad: { key: string; promise: Promise<ExternalPlayableCatalog> } | null = null;
 const externalCoverCache = new Map<string, { data: Buffer; contentType: string; expiresAt: number }>();
+const externalCoverFailures = new Map<string, number>();
 const externalCoverInflight = new Map<string, Promise<{ data: Buffer; contentType: string } | null>>();
-let externalCoverWarmStartedFor = '';
 
 async function readBoundedResponseBody(response: Response, maxBytes: number): Promise<Buffer | null> {
   const declared = Number(response.headers.get('content-length'));
@@ -99,6 +101,8 @@ async function fetchExternalCoverByUrl(
   const now = Date.now();
   const cached = externalCoverCache.get(cacheKey);
   if (cached && cached.expiresAt > now) return { data: cached.data, contentType: cached.contentType };
+  const failedUntil = externalCoverFailures.get(cacheKey);
+  if (failedUntil && failedUntil > now) return null;
   const inflight = externalCoverInflight.get(cacheKey);
   if (inflight) return inflight;
 
@@ -107,7 +111,7 @@ async function fetchExternalCoverByUrl(
       const response = await fetch(coverUrl, {
         headers: { Accept: 'image/webp,image/avif,image/png,image/jpeg,image/gif' },
         redirect: 'error',
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(EXTERNAL_COVER_FETCH_TIMEOUT_MS),
       });
       if (!response.ok) return null;
       const contentType = (response.headers.get('content-type')?.split(';')[0]?.trim() || '').toLowerCase();
@@ -117,6 +121,7 @@ async function fetchExternalCoverByUrl(
       }
       const data = await readBoundedResponseBody(response, EXTERNAL_COVER_MAX_BYTES);
       if (!data) return null;
+      externalCoverFailures.delete(cacheKey);
       externalCoverCache.delete(cacheKey);
       if (externalCoverCache.size >= EXTERNAL_COVER_MAX_ENTRIES) {
         const oldestKey = externalCoverCache.keys().next().value;
@@ -125,6 +130,11 @@ async function fetchExternalCoverByUrl(
       externalCoverCache.set(cacheKey, { data, contentType, expiresAt: Date.now() + EXTERNAL_COVER_CACHE_TTL_MS });
       return { data, contentType };
     } catch {
+      if (externalCoverFailures.size >= EXTERNAL_COVER_MAX_ENTRIES) {
+        const oldestKey = externalCoverFailures.keys().next().value;
+        if (oldestKey) externalCoverFailures.delete(oldestKey);
+      }
+      externalCoverFailures.set(cacheKey, Date.now() + EXTERNAL_COVER_FAILURE_TTL_MS);
       return null;
     } finally {
       externalCoverInflight.delete(cacheKey);
@@ -133,27 +143,6 @@ async function fetchExternalCoverByUrl(
 
   externalCoverInflight.set(cacheKey, task);
   return task;
-}
-
-/**
- * Lazily pre-warm the top verified external game covers with low concurrency (3 at a time)
- * so slow overseas image CDNs never throttle the browser into rendering empty black thumbnails.
- */
-function prewarmExternalCovers(catalog: ExternalPlayableCatalog): void {
-  if (!catalog.games.length || externalCoverWarmStartedFor === catalog.generatedAt) return;
-  if (process.argv.some(arg => arg.endsWith('.test.ts') || arg === '--test')) return;
-  externalCoverWarmStartedFor = catalog.generatedAt;
-  const targets = catalog.games
-    .slice(0, 12)
-    .filter(item => isAllowedExternalCoverUrl(item.coverUrl, item.provider));
-  let idx = 0;
-  const worker = async () => {
-    while (idx < targets.length) {
-      const item = targets[idx++];
-      if (item.coverUrl) await fetchExternalCoverByUrl(item.id, item.provider, item.coverUrl);
-    }
-  };
-  void Promise.all(Array.from({ length: 3 }, () => worker())).catch(() => {});
 }
 
 /**
@@ -3464,7 +3453,6 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     if (!parts.length) { if (req.method === 'GET') return json(200, await service.catalog()); if (req.method === 'POST') return json(201,await createSinglePlayerGame(service, await input(req, LIMIT))); }
     if (parts.length === 1 && parts[0] === 'external-feed' && req.method === 'GET') {
       const feed = await loadExternalPlayableFeed();
-      prewarmExternalCovers(feed);
       return json(200, feed);
     }
     if (parts.length === 2 && parts[0] === 'external-cover' && req.method === 'GET') {

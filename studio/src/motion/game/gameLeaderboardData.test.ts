@@ -312,7 +312,9 @@ it('uses neutral global geographic labels instead of domestic/overseas phrasing 
   expect(publishUiMessages.ko.Global).toBe('글로벌');
   expect(leaderboardUiMessages['zh-CN']['Global H5']).toBe('全球 H5');
   expect(leaderboardUiMessages['zh-CN']['Global H5 playable']).toBe('全球 H5 精选试玩');
+  expect(leaderboardUiMessages['zh-CN']['Regional gameplay trends']).toBe('区域玩法热度榜');
   expect(leaderboardUiMessages['zh-CN']['Curated playable H5 games — click to play instantly']).not.toContain('海外');
   expect(leaderboardUiMessages.ja['Global H5']).toBe('グローバル H5');
   expect(leaderboardUiMessages.ja['Global H5 playable']).toBe('グローバル H5 即プレイ');
+  expect(getExternalPlayableGamesSnapshot().every(game => !game.cover || /^https:\/\//.test(game.cover))).toBe(true);
 });

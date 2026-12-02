@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { useCardImpressions } from '../useTemplateImpressions';
 import {
+  externalCoverProxyUrl,
   getExternalPlayableMetaById,
   isExternalEmbedRemixBlocked,
   warmExternalGameOrigins,
@@ -424,6 +425,21 @@ function LeaderboardColumn({
   </section>;
 }
 
+const distinctFallbackCoverPool: string[] = Array.from(
+  new Set(
+    [...Object.values(genreCovers), ...Object.values(settingCovers)].filter((url): url is string => Boolean(url)),
+  ),
+);
+
+function fallbackCoverForGame(game: GameCard): string | null {
+  if (!game.external?.embeddable || distinctFallbackCoverPool.length === 0) {
+    return genreCovers[game.genre] ?? null;
+  }
+  let hash = 2166136261;
+  for (const ch of game.id) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+  return distinctFallbackCoverPool[(hash >>> 0) % distinctFallbackCoverPool.length];
+}
+
 function LeaderboardRow({
   entry,
   title,
@@ -442,15 +458,25 @@ function LeaderboardRow({
   onRemix?: () => void;
 }) {
   const { t, locale } = useI18n();
-  const fallbackCover = genreCovers[entry.game.genre];
-  const resolvedCover = coverUrl(entry.game) ?? fallbackCover;
-  const [coverFailed, setCoverFailed] = useState(false);
-  useEffect(() => {
-    setCoverFailed(false);
-  }, [resolvedCover]);
-  const cover = coverFailed ? fallbackCover : resolvedCover;
-  const metric = formatMetric(entry.metric, locale, t, entry.trendMeta);
   const externalMeta = getExternalPlayableMetaById(entry.game.id);
+  const fallbackCover = fallbackCoverForGame(entry.game);
+  const resolvedCover = coverUrl(entry.game);
+  const coverCandidates = useMemo(() => {
+    const list: string[] = [];
+    if (resolvedCover) list.push(resolvedCover);
+    if (externalMeta?.coverUrl && resolvedCover && /^https:\/\//i.test(resolvedCover)) {
+      list.push(externalCoverProxyUrl(entry.game.id));
+    }
+    if (fallbackCover && !list.includes(fallbackCover)) list.push(fallbackCover);
+    return list;
+  }, [entry.game.id, externalMeta?.coverUrl, fallbackCover, resolvedCover]);
+  const [coverIndex, setCoverIndex] = useState(0);
+  useEffect(() => {
+    setCoverIndex(0);
+  }, [coverCandidates]);
+  const cover = coverCandidates[coverIndex] ?? null;
+  const isRemoteCover = Boolean(cover && /^https:\/\//i.test(cover));
+  const metric = formatMetric(entry.metric, locale, t, entry.trendMeta);
   const remixBlocked = isExternalEmbedRemixBlocked(entry.game.id);
   const subtitle = entry.trendMeta
     ? `${t(MECHANIC_DESCRIPTORS[entry.trendMeta.mechanicId]?.title ?? entry.trendMeta.mechanicId)} · ${t('{value} chart hits', { value: entry.trendMeta.marketHits })}`
@@ -484,8 +510,9 @@ function LeaderboardRow({
             alt=""
             loading={entry.rank <= 6 ? 'eager' : 'lazy'}
             decoding="async"
+            referrerPolicy={isRemoteCover ? 'no-referrer' : undefined}
             onError={() => {
-              if (!coverFailed && fallbackCover && cover !== fallbackCover) setCoverFailed(true);
+              setCoverIndex(idx => (idx + 1 < coverCandidates.length ? idx + 1 : idx));
             }}
           />
         )}

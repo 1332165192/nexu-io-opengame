@@ -211,3 +211,28 @@ it('shows one pointing-hand cue on a random top-3 CTA once scrolled into view an
   advance(5000);
   expect(document.querySelector('.om-game-board-guide-hand')).toBeNull();
 });
+
+it('loads external H5 covers directly with no-referrer, falls back to the cover proxy, and avoids identical placeholders', () => {
+  const imgs = [...document.querySelectorAll<HTMLImageElement>('[data-board="h5_playable"] .om-game-board-thumb img')];
+  expect(imgs.length).toBeGreaterThanOrEqual(5);
+  for (const img of imgs) {
+    expect(img.getAttribute('src')).toMatch(/^https:\/\/static\.playgama\.com\//);
+    expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
+  }
+
+  // First failure falls back to the local cover proxy endpoint.
+  act(() => {
+    for (const img of imgs) img.dispatchEvent(new Event('error'));
+  });
+  for (const img of imgs) {
+    expect(img.getAttribute('src')).toMatch(/^\/motion-api\/games\/external-cover\/ext-/);
+  }
+
+  // Second failure falls back to varied placeholder artwork instead of one identical casual cover.
+  act(() => {
+    for (const img of imgs) img.dispatchEvent(new Event('error'));
+  });
+  const fallbackSrcs = imgs.map(img => img.getAttribute('src')).filter((src): src is string => Boolean(src));
+  expect(fallbackSrcs).toHaveLength(imgs.length);
+  expect(new Set(fallbackSrcs).size).toBeGreaterThan(3);
+});

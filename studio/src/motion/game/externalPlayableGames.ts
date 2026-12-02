@@ -31,6 +31,10 @@ export {
 
 export const EXTERNAL_PLAYABLE_FEED_ENDPOINT = '/motion-api/games/external-feed';
 
+export function externalCoverProxyUrl(gameId: string): string {
+  return `/motion-api/games/external-cover/${encodeURIComponent(gameId)}`;
+}
+
 let activeCatalog: ExternalPlayableCatalog = emptyExternalPlayableCatalog();
 let activeGames: GameCard[] = [];
 let activeMetaById = new Map<string, ExternalPlayableEntry>();
@@ -50,9 +54,11 @@ function applyCatalog(catalog: ExternalPlayableCatalog) {
   const nextGames: GameCard[] = [];
   for (const item of catalog.games) {
     const card = toExternalPlayableGameCard(item, catalog.generatedAt, genreCovers[item.genre] ?? null);
-    if (isAllowedExternalCoverUrl(item.coverUrl, item.provider)) {
-      card.cover = `/motion-api/games/external-cover/${encodeURIComponent(item.id)}`;
-    }
+    // Load allowlisted remote cover URLs directly in the browser (using the user's proxy/HTTP2
+    // stack for fast rendering), keeping `/motion-api/games/external-cover/:id` as a fallback.
+    card.cover = isAllowedExternalCoverUrl(item.coverUrl, item.provider)
+      ? item.coverUrl
+      : (genreCovers[item.genre] ?? null);
     nextMeta.set(item.id, item);
     nextGameById.set(item.id, card);
     nextGames.push(card);
