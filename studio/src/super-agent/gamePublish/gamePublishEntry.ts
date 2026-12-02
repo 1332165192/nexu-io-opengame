@@ -38,7 +38,7 @@ export function resolvePublishableGameId(
 export function resolvePublishCoverUrl(
   game: Pick<GameCard, 'id' | 'cover'> | null | undefined,
 ): string | undefined {
-  return game ? coverUrl(game as GameCard) ?? undefined : undefined;
+  return game ? coverUrl(game) ?? undefined : undefined;
 }
 
 /** Shared OpenDesign Cloud target derivation for `game-project` artifacts (Share popover + Publish wizard). */
