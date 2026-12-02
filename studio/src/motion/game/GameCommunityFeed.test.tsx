@@ -6,6 +6,8 @@ import { validProperties } from '../../../../tracking/core';
 import { studioEvents } from '../../../../tracking/events';
 import { trackMotion } from '../tracking';
 import { GameCommunityFeed, type CommunityCreateRequest } from './GameCommunityFeed';
+import feedData from './game-community-feed.json';
+import { requestCommunityPost } from './gameCommunityFeedData';
 import type { CommunityFeedItem } from './gameCommunityFeedData';
 
 vi.mock('../tracking', () => ({ trackMotion: vi.fn(async () => 'queued') }));
@@ -265,4 +267,15 @@ it('sends a signed-out reader to sign-in instead of recording a like or reaction
   expect(like.getAttribute('aria-pressed')).toBe('false');
   expect(localStorage.getItem('openmotion.game.community.liked')).toBeNull();
   expect(localStorage.getItem('openmotion.game.community.reactions')).toBeNull();
+});
+
+it('opens straight on the post an entry asked for, and going back spends that request', async () => {
+  const bundled = (feedData as CommunityFeedItem[]).find(entry => entry.verified && /^https:/.test(entry.sourceUrl))!;
+  requestCommunityPost(bundled.id);
+  await act(async () => { root.unmount(); root = createRoot(container); root.render(<GameCommunityFeed />); });
+  expect(document.querySelector(`[data-community-detail="${bundled.id}"]`)).toBeTruthy();
+  click(button('Back to the feed'));
+  expect(document.querySelector('[data-community-detail]')).toBeNull();
+  await act(async () => { root.unmount(); root = createRoot(container); root.render(<GameCommunityFeed />); });
+  expect(document.querySelector('[data-community-detail]')).toBeNull();
 });

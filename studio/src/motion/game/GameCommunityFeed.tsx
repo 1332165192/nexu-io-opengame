@@ -7,6 +7,8 @@ import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import {
   COMMUNITY_FEED_TYPES,
+  clearCommunityEntryTarget,
+  consumeCommunityEntryTarget,
   COMMUNITY_FOLLOW_KEY,
   communityFeed,
   communityFeedFacet,
@@ -117,14 +119,16 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   const [type, setType] = useState<CommunityFeedType | 'all'>('all');
   const [community, setCommunity] = useState('all');
   const [region, setRegion] = useState('all');
-  const [topicId, setTopicId] = useState('all');
+  // An entry elsewhere (the Explore section) may ask to open on one post or one topic.
+  const [entryTarget] = useState(() => consumeCommunityEntryTarget());
+  const [topicId, setTopicId] = useState(() => (entryTarget && 'topicId' in entryTarget ? entryTarget.topicId : 'all'));
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [following, setFollowing] = useState(() => readFollowedCommunities());
   const [liked, setLiked] = useState(() => readLikedCommunityItems());
   const [followedTopics, setFollowedTopics] = useState(() => readFollowedTopics());
   const moreRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLElement>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(() => (entryTarget && 'postId' in entryTarget ? entryTarget.postId : null));
   const [board, setBoard] = useState<'posts' | 'topics'>('posts');
   const [boardDays, setBoardDays] = useState<7 | 30>(30);
 
@@ -244,7 +248,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
           games={games}
           getGameTitle={getGameTitle}
           liked={liked.has(openItem.id)}
-          onBack={() => setOpenId(null)}
+          onBack={() => { clearCommunityEntryTarget(); setOpenId(null); }}
           onOpenPost={post => openPost(post, 1)}
           onToggleLike={() => toggleLike(openItem, 1)}
           onCreate={onCreate ? () => create(openItem, 1) : undefined}
@@ -280,7 +284,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
           {(topicId !== 'all' || community !== 'all') && (
             <p className="om-game-community-fresh">
               {topicId !== 'all' && communityTopics[topicId] && (
-                <Button variant="plain" type="button" className="om-game-community-topic-chip" onClick={() => { setTopicId('all'); resetPage(); reportCommunityFilter('topic', 'all'); }}>
+                <Button variant="plain" type="button" className="om-game-community-topic-chip" onClick={() => { clearCommunityEntryTarget(); setTopicId('all'); resetPage(); reportCommunityFilter('topic', 'all'); }}>
                   <span># {communityTopics[topicId][lang]}</span>
                   <RemixIcon name="close-line" size={12} />
                 </Button>
