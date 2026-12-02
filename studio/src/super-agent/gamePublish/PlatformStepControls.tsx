@@ -136,7 +136,7 @@ export function PlatformStepFlow({ session, accountState, onNotify }: {
       ) : null}
 
       {agentOffer === 'declined' && (
-        <Button variant="plain" type="button" className="om-gp-text-button om-gp-btn-full" onClick={() => gamePublishActions.offerAgentHandoff(session.artifactId)}>
+        <Button variant="plain" type="button" className="om-gp-help-btn" onClick={() => gamePublishActions.offerAgentHandoff(session.artifactId)}>
           <RemixIcon name="sparkling-line" size={13} />
           <span>{t('Let the Agent publish it for me')}</span>
         </Button>
