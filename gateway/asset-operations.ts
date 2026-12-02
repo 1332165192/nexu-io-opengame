@@ -18,6 +18,7 @@ import { gatewayFor } from './service.ts';
 import { requireNativeRuntime } from '../scripts/npm-runtime.mjs';
 import { pluginRoot } from '../hyperframes.ts';
 import { readLibraryAsset } from './asset-read.ts';
+import { isStaticImageOrGlbFilename } from './asset-probe.ts';
 
 export async function assetOperation(
   store: WorkspaceStore,
@@ -39,7 +40,7 @@ export async function assetOperation(
   }
   if (args.action === 'update') return { asset: await library.update(args.assetId, args.changes) };
   if (args.action === 'import') {
-    if (!/\.glb$/i.test(String(args.sourcePath ?? ''))) {
+    if (!isStaticImageOrGlbFilename(String(args.sourcePath ?? ''))) {
       await requireNativeRuntime(pluginRoot, 'media');
     }
     return { asset: await library.importFile(args.sourcePath, { requestId: args.requestId, name: args.name || path.basename(args.sourcePath), assetId: args.assetId, parentVersionId: args.parentVersionId }) };

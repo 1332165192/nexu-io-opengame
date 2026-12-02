@@ -1423,9 +1423,14 @@ export async function capabilityRun(
 
         scriptJobId = reservation.jobId;
         try {
-          await requireLibraryMediaRuntime({
-            waitForPreparationMs: gateway.options.mediaRuntimeWaitMs ?? DEFAULT_MEDIA_RUNTIME_WAIT_MS,
-          });
+          // Pure GLB 3D asset scripts (`opendesign-3d`) inspect/store GLB in pure JS and do not require FFmpeg/FFprobe.
+          const scriptNeedsMediaRuntime = cap.executor.scriptId !== 'opendesign-3d' && cap.id !== '3d-asset';
+          if (scriptNeedsMediaRuntime) {
+            await requireLibraryMediaRuntime({
+              waitForPreparationMs: gateway.options.mediaRuntimeWaitMs ?? DEFAULT_MEDIA_RUNTIME_WAIT_MS,
+              retryScope: 'new_request',
+            });
+          }
           const resolvedRefs = await Promise.all(
             references.map(async ref => {
               const item = await library.resolve(ref);

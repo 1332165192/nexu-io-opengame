@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { chmod, link, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, open, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { crc32, deflateSync } from 'node:zlib';
 import { fixture } from './fixtures.ts';
@@ -18,7 +18,7 @@ import { productionApi, uploadInputs } from '../gateway/opendesign.ts';
 import { BUILTIN_SUBMIT_TIMEOUT_MS, providerAdapters } from '../gateway/providers.ts';
 import { execute, pluginRoot } from '../hyperframes.ts';
 import { verificationBinaries } from '../scripts/verify-export.ts';
-import { probeLibraryMedia, probeStaticImageBuffer, requireLibraryMediaRuntime, resetMediaRuntimeCacheForTest } from '../gateway/asset-probe.ts';
+import { probeFallbackImageBuffer, probeLibraryMedia, probeStaticImageBuffer, requireLibraryMediaRuntime, resetMediaRuntimeCacheForTest } from '../gateway/asset-probe.ts';
 
 function fakeTracker() {
   const events: any[] = [];
@@ -255,13 +255,18 @@ test('mediaGenerationError accurately classifies shutdown aborts, terminated net
 
   assert.equal(
     mediaGenerationError(new Error('ASSET_MEDIA_RUNTIME_NOT_READY: ffmpeg is unavailable. Prepare this installation'), 'precheck'),
-    'SAVE_UNAVAILABLE',
+    'NATIVE_RUNTIME_MISSING',
   );
   assert.equal(
     mediaGenerationError(new Error('NATIVE_RUNTIME_NOT_READY: media runtime is not installed'), 'precheck'),
+    'NATIVE_RUNTIME_MISSING',
+  );
+  assert.equal(mediaGenerationErrorCategory('NATIVE_RUNTIME_MISSING', 'precheck'), 'runtime_unavailable');
+  assert.equal(
+    mediaGenerationError(new Error('SAVE_NOT_AVAILABLE: retained outputs are missing'), 'saving'),
     'SAVE_UNAVAILABLE',
   );
-  assert.equal(mediaGenerationErrorCategory('SAVE_UNAVAILABLE', 'precheck'), 'local_storage');
+  assert.equal(mediaGenerationErrorCategory('SAVE_UNAVAILABLE', 'saving'), 'local_storage');
 
   assert.equal(
     mediaGenerationError(new Error('OpenDesign account sign-in was rejected or signed out; sign in again'), 'precheck'),
@@ -663,6 +668,61 @@ test('probeLibraryMedia fast-paths only canonical static non-interlaced PNG and 
   assert.deepEqual(await probeLibraryMedia(webpFile), { modality: 'image', mimeType: 'image/webp', extension: 'webp', bytes: webp1x1.length, width: 1, height: 1 });
   assert.deepEqual(await probeLibraryMedia(gifFile), { modality: 'image', mimeType: 'image/gif', extension: 'gif', bytes: gif1x1.length, width: 1, height: 1 });
   await assert.rejects(probeLibraryMedia(truncatedPng), /not readable|could not be decoded|Unsupported media type/);
+
+  // When ffprobe/ffmpeg are unavailable, JPEG (with EXIF orientation swap), static WebP, and GIF fall back
+  // to strict structural validation while truncated images and animated WebP are rejected.
+  process.env.HYPERFRAMES_FFPROBE_PATH = path.join(store.directory, 'missing-ffprobe');
+  process.env.HYPERFRAMES_FFMPEG_PATH = path.join(store.directory, 'missing-ffmpeg');
+  try {
+    const fallbackJpg = await probeLibraryMedia(jpgFile);
+    assert.deepEqual(fallbackJpg, {
+      modality: 'image', mimeType: 'image/jpeg', extension: 'jpg', bytes: validJpgBytes.length, width: 16, height: 12, verification: 'structural',
+    });
+    const fallbackWebp = await probeLibraryMedia(webpFile);
+    assert.deepEqual(fallbackWebp, {
+      modality: 'image', mimeType: 'image/webp', extension: 'webp', bytes: webp1x1.length, width: 1, height: 1, verification: 'structural',
+    });
+    const fallbackGif = await probeLibraryMedia(gifFile);
+    assert.deepEqual(fallbackGif, {
+      modality: 'image', mimeType: 'image/gif', extension: 'gif', bytes: gif1x1.length, width: 1, height: 1, verification: 'structural',
+    });
+
+    // EXIF Orientation=6 (90° CW) swaps reported dimensions to match ffprobe.
+    const exifPayload = Buffer.from([
+      0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // "Exif\0\0"
+      0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, // Little-endian TIFF header, IFD0 @ 8
+      0x01, 0x00, // 1 entry
+      0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, // Orientation = 6
+      0x00, 0x00, 0x00, 0x00,
+    ]);
+    const app1Len = Buffer.alloc(2);
+    app1Len.writeUInt16BE(exifPayload.length + 2, 0);
+    const orientedJpg = Buffer.concat([validJpgBytes.subarray(0, 2), Buffer.from([0xff, 0xe1]), app1Len, exifPayload, validJpgBytes.subarray(2)]);
+    const parsedOriented = await probeFallbackImageBuffer(orientedJpg, orientedJpg.length);
+    assert.equal(parsedOriented?.width, 12);
+    assert.equal(parsedOriented?.height, 16);
+
+    // Truncated JPEG and animated WebP must be rejected by structural fallback.
+    assert.equal(await probeFallbackImageBuffer(validJpgBytes.subarray(0, validJpgBytes.length - 4), validJpgBytes.length - 4), undefined);
+    const animWebp = Buffer.from([
+      0x52, 0x49, 0x46, 0x46, 0x1e, 0x00, 0x00, 0x00, // RIFF + size 30
+      0x57, 0x45, 0x50, 0x42, // WEBP (intentional? fix below)
+    ]);
+    animWebp.write('WEBP', 8, 'ascii');
+    const animChunk = Buffer.concat([
+      Buffer.from('VP8X', 'ascii'), Buffer.from([0x0a, 0x00, 0x00, 0x00]),
+      Buffer.from([0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), // animation bit 0x02 set
+    ]);
+    const animHeader = Buffer.alloc(12);
+    animHeader.write('RIFF', 0, 'ascii');
+    animHeader.writeUInt32LE(4 + animChunk.length, 4);
+    animHeader.write('WEBP', 8, 'ascii');
+    const fullAnimWebp = Buffer.concat([animHeader, animChunk]);
+    assert.equal(await probeFallbackImageBuffer(fullAnimWebp, fullAnimWebp.length), undefined);
+  } finally {
+    if (origProbe === undefined) delete process.env.HYPERFRAMES_FFPROBE_PATH; else process.env.HYPERFRAMES_FFPROBE_PATH = origProbe;
+    if (origFfmpeg === undefined) delete process.env.HYPERFRAMES_FFMPEG_PATH; else process.env.HYPERFRAMES_FFMPEG_PATH = origFfmpeg;
+  }
 }));
 
 test('installProjectOutputFile handles EXDEV atomic staging, EPERM no-link FS, EEXIST verification, and symlink refusal', () => fixture(async store => {
@@ -694,11 +754,50 @@ test('installProjectOutputFile handles EXDEV atomic staging, EPERM no-link FS, E
     /refusing to overwrite/,
   );
 
-  // 3. Symlink at target is refused.
+  // 3. Symlink at target is refused on both POSIX (with O_NOFOLLOW) and Windows (where O_NOFOLLOW is unavailable / 0).
   const linkTarget = path.join(dstDir, 'sym.png');
   await symlink(snapshot, linkTarget);
   await assert.rejects(
     installProjectOutputFile(snapshot, linkTarget, { bytes: png1x1.length, sha256 }, exdevLink),
+    (err: any) => err?.code === 'ELOOP' || /symbolic link/i.test(String(err?.message)),
+  );
+  await assert.rejects(
+    installProjectOutputFile(snapshot, linkTarget, { bytes: png1x1.length, sha256 }, exdevLink, { noFollowFlag: 0 }),
+    (err: any) => err?.code === 'ELOOP' || /symbolic link/i.test(String(err?.message)),
+  );
+
+  // 3b. Idempotent regular file succeeds even without O_NOFOLLOW, while TOCTOU swaps between lstat and open are refused.
+  const winRegularTarget = path.join(dstDir, 'win-regular.png');
+  await writeFile(winRegularTarget, png1x1);
+  await installProjectOutputFile(snapshot, winRegularTarget, { bytes: png1x1.length, sha256 }, exdevLink, { noFollowFlag: 0 });
+
+  const toctouSymlinkTarget = path.join(dstDir, 'toctou-sym.png');
+  await writeFile(toctouSymlinkTarget, png1x1);
+  await assert.rejects(
+    installProjectOutputFile(snapshot, toctouSymlinkTarget, { bytes: png1x1.length, sha256 }, exdevLink, {
+      noFollowFlag: 0,
+      open: (async (filePath: any, flags: any, mode: any) => {
+        await rm(toctouSymlinkTarget, { force: true });
+        await symlink(snapshot, toctouSymlinkTarget);
+        return open(filePath, flags, mode);
+      }) as typeof open,
+    }),
+    (err: any) => err?.code === 'ELOOP' || /changed during verification|symbolic link/i.test(String(err?.message)),
+  );
+
+  const toctouSwapTarget = path.join(dstDir, 'toctou-swap.png');
+  const toctouReplacement = path.join(dstDir, 'toctou-replacement.png');
+  await writeFile(toctouSwapTarget, png1x1);
+  await writeFile(toctouReplacement, png1x1);
+  await assert.rejects(
+    installProjectOutputFile(snapshot, toctouSwapTarget, { bytes: png1x1.length, sha256 }, exdevLink, {
+      noFollowFlag: 0,
+      open: (async (filePath: any, flags: any, mode: any) => {
+        await rename(toctouReplacement, toctouSwapTarget);
+        return open(filePath, flags, mode);
+      }) as typeof open,
+    }),
+    /changed during verification/,
   );
 
   // 4. EPERM & ENOTSUP (filesystems without hardlink support, e.g. macOS exFAT) fall back to O_CREAT|O_EXCL|O_NOFOLLOW write.

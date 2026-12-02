@@ -533,6 +533,8 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
             ...(raw?.requiredLockFields ? { requiredLockFields: raw.requiredLockFields } : {}),
             ...(raw?.availableActions ? { availableActions: raw.availableActions } : {}),
             ...(raw?.retrySafe !== undefined ? { retrySafe: raw.retrySafe } : {}),
+            ...(typeof raw?.retryable === 'boolean' ? { retryable: raw.retryable } : {}),
+            ...(typeof raw?.retryAfterMs === 'number' ? { retryAfterMs: raw.retryAfterMs } : {}),
             ...(raw?.applied === false ? { applied: false } : {}),
           });
         }
@@ -639,6 +641,12 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           ...(value.settingsHandoff ? { settingsHandoff: value.settingsHandoff } : {}),
           ...(value.codexRecovery ? { codexRecovery: value.codexRecovery } : {}),
           ...(Array.isArray(value.availableAnimations) ? { availableAnimations: value.availableAnimations } : {}),
+          ...(value.expectedSchema ? { expectedSchema: value.expectedSchema } : {}),
+          ...(value.requiredLockFields ? { requiredLockFields: value.requiredLockFields } : {}),
+          ...(value.availableActions ? { availableActions: value.availableActions } : {}),
+          ...(value.retrySafe !== undefined ? { retrySafe: value.retrySafe } : {}),
+          ...(typeof value.retryable === 'boolean' ? { retryable: value.retryable } : {}),
+          ...(typeof value.retryAfterMs === 'number' ? { retryAfterMs: value.retryAfterMs } : {}),
           ...(value.applied === false ? { applied: false } : {}),
         });
         if (finalVideo && (!value.inlineWork?.playable || value.inlineWork.state !== 'completed' || !normalized?._meta?.inlineVideo?.video))
@@ -679,7 +687,7 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
       const errorMessage = error instanceof Error ? error.message : 'Tool failed';
       const code = (error as any).code || /^([A-Z][A-Z_]+):?/.exec(errorMessage)?.[1] || 'TOOL_FAILED';
       const { invalid_field, validation_rule } = toolFailureFields(error);
-      const runtimeFailure = ['MCP_RUNTIME_RELOAD_REQUIRED', 'EDITOR_RUNTIME_INCOMPATIBLE', 'NATIVE_RUNTIME_NOT_READY'].includes(code);
+      const runtimeFailure = ['MCP_RUNTIME_RELOAD_REQUIRED', 'EDITOR_RUNTIME_INCOMPATIBLE', 'NATIVE_RUNTIME_NOT_READY', 'ASSET_MEDIA_RUNTIME_NOT_READY'].includes(code);
       const settingsHandoff = (error as { settingsHandoff?: unknown })?.settingsHandoff;
       const codexRecovery = (error as { codexRecovery?: unknown })?.codexRecovery;
       const availableAnimations = (error as { availableAnimations?: string[] })?.availableAnimations;
@@ -687,6 +695,8 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
       const requiredLockFields = (error as { requiredLockFields?: unknown })?.requiredLockFields;
       const availableActions = (error as { availableActions?: unknown })?.availableActions;
       const retrySafe = (error as { retrySafe?: boolean })?.retrySafe;
+      const retryable = (error as { retryable?: boolean })?.retryable;
+      const retryAfterMs = (error as { retryAfterMs?: number })?.retryAfterMs;
       return result({ isError: true, content: [{ type: 'text', text: errorMessage }], structuredContent: {
         ...(settingsHandoff ? { settingsHandoff } : {}),
         ...(codexRecovery ? { codexRecovery } : {}),
@@ -696,11 +706,13 @@ async function invokeRpc(message: any, store: WorkspaceStore, registry: ReturnTy
           ...(requiredLockFields ? { requiredLockFields } : {}),
           ...(availableActions ? { availableActions } : {}),
           ...(retrySafe !== undefined ? { retrySafe } : {}),
+          ...(retryable !== undefined ? { retryable } : {}),
+          ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
           ...(invalid_field ? { invalid_field, validation_rule } : {}),
           ...(settingsHandoff ? { settingsHandoff } : {}),
           ...(codexRecovery ? { codexRecovery } : {}),
           ...(runtimeFailure && (error as any).details ? { details: (error as any).details } : {}),
-          applied: (error as any).applied === false || runtimeFailure || /^(OPENDESIGN_SIGN_IN_REQUIRED|CODEX_IMAGE_CIRCUIT_OPEN|ACCOUNT_NOT_ENTITLED|ACCOUNT_SIGNED_OUT|NATIVE_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)/.test(code) ? false : 'unknown' } } });
+          applied: (error as any).applied === false || runtimeFailure || /^(OPENDESIGN_SIGN_IN_REQUIRED|CODEX_IMAGE_CIRCUIT_OPEN|ACCOUNT_NOT_ENTITLED|ACCOUNT_SIGNED_OUT|NATIVE_RUNTIME_NOT_READY|ASSET_MEDIA_RUNTIME_NOT_READY|OPTIONS_INVALID|INVALID_|GAME_|VERSION_CONFLICT|VERSION_NOT_RESTORABLE|VERSION_NOT_FOUND|PROJECT_NOT_|PROJECT_SESSION_|PROJECT_TRASHED|PROJECT_VALIDATION_FAILED|REQUEST_ID_CONFLICT|REQUEST_IN_PROGRESS|SESSION_NOT_FOUND|MCP_TOOL_NOT_EXPOSED|EXPORT_NOT_|TEMPLATE_NOT_|WORK_CLOSED|WORK_VERSION_MISMATCH|WORK_GENERATION_UNTRACKED|WORK_ID_CONFLICT|WORK_NOT_FOUND|GENERATION_CONTENT_UNCHANGED|GENERATION_ARTIFACT_INVALID|DUPLICATE_ITEM_ID|ITEM_ID_CONFLICT|DUPLICATE_FILE_PATH|CONFLICTING_FILE_PATHS|SOURCE_BATCH_TOO_LARGE|REVIEW_VERSION_MISMATCH|REVIEW_OBJECT_MISMATCH|PREVIEW_TARGET_MISMATCH|DESTRUCTIVE_DELETE_NOT_ALLOWED|UNKNOWN_STUDIO_ACTION|VERSIONING_NOT_SUPPORTED)/.test(code) ? false : 'unknown' } } });
     }
   }
   return { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } };

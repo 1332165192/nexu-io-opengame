@@ -503,12 +503,16 @@ export async function downloadMedia(raw: string, signal: AbortSignal, redirects 
 }
 export function mediaType(bytes: Buffer, modality: Modality) {
   const head = bytes.subarray(0, 16), ascii = head.toString('ascii');
+  const ftypBrand = ascii.slice(4, 8) === 'ftyp' ? ascii.slice(8, 12) : '';
+  const isAvif = ftypBrand === 'avif' || ftypBrand === 'avis'
+    || (ftypBrand === 'mif1' && bytes.subarray(16, Math.min(bytes.length, 64)).includes('avif'));
   const candidates = [
     [head.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')), 'image/png', 'png'],
     [head[0] === 255 && head[1] === 216 && head[2] === 255, 'image/jpeg', 'jpg'],
     [ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WEBP', 'image/webp', 'webp'],
     [/^GIF8[79]a/.test(ascii), 'image/gif', 'gif'],
-    [ascii.slice(4, 8) === 'ftyp', modality === 'audio' ? 'audio/mp4' : 'video/mp4', modality === 'audio' ? 'm4a' : 'mp4'],
+    [isAvif, 'image/avif', 'avif'],
+    [ascii.slice(4, 8) === 'ftyp' && !isAvif, modality === 'audio' ? 'audio/mp4' : 'video/mp4', modality === 'audio' ? 'm4a' : 'mp4'],
     [head.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex')), modality === 'audio' ? 'audio/webm' : 'video/webm', 'webm'],
     [ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WAVE', 'audio/wav', 'wav'],
     // ADTS AAC shares the MPEG audio sync bits; its layer bits are always 00, which no MP3 frame uses.
