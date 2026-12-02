@@ -499,6 +499,9 @@ test('managed runtime falls back to verified system ffmpeg/ffprobe and supports 
   const status = await nativeRuntimeStatus(root, ['ffmpeg', 'ffprobe']);
   assert.equal(status.capabilities.media, true);
   assert.equal(status.mediaSource, 'system');
+  // Auto-managed renderer env vars must point to the verified system binaries while managed media is unready.
+  assert.equal(process.env.HYPERFRAMES_FFMPEG_PATH, path.join(binDir, 'ffmpeg'));
+  assert.equal(process.env.HYPERFRAMES_FFPROBE_PATH, path.join(binDir, 'ffprobe'));
   await requireNativeRuntime(root, 'media', { waitMs: 0 });
 
   // Remove system tools and verify POST /motion-api/runtime { recheck: true } hot-clears probe cache.
@@ -513,6 +516,8 @@ test('managed runtime falls back to verified system ffmpeg/ffprobe and supports 
   assert.equal(res.status, 200);
   const updated = await res.json();
   assert.equal(updated.capabilities.media, false);
+  assert.equal(process.env.HYPERFRAMES_FFMPEG_PATH, native.paths.HYPERFRAMES_FFMPEG_PATH);
+  assert.equal(process.env.HYPERFRAMES_FFPROBE_PATH, native.paths.HYPERFRAMES_FFPROBE_PATH);
   clearNativeRuntimeProbeCache();
 });
 

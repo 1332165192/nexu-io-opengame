@@ -533,14 +533,30 @@ export async function nativeRuntimeStatus(root, onlyComponents = null, options =
   const available = ids => ids.filter(id => native.components.includes(id)).every(id => components.find(component => component.id === id)?.stage === 'ready');
   const managedMediaReady = available(['media', 'ffmpeg', 'ffprobe']);
   const mediaHasOverride = ['HYPERFRAMES_FFMPEG_PATH', 'HYPERFRAMES_FFPROBE_PATH'].some(key => overridden(native, key));
+  const syncAutoManagedMediaEnv = (ffmpegPath, ffprobePath) => {
+    if (ffmpegPath && !overridden(native, 'HYPERFRAMES_FFMPEG_PATH')) {
+      process.env.HYPERFRAMES_FFMPEG_PATH = ffmpegPath;
+      autoManagedEnvPaths.set('HYPERFRAMES_FFMPEG_PATH', ffmpegPath);
+    }
+    if (ffprobePath && !overridden(native, 'HYPERFRAMES_FFPROBE_PATH')) {
+      process.env.HYPERFRAMES_FFPROBE_PATH = ffprobePath;
+      autoManagedEnvPaths.set('HYPERFRAMES_FFPROBE_PATH', ffprobePath);
+    }
+  };
   let mediaAvailable = managedMediaReady;
   let mediaSource = managedMediaReady ? (mediaHasOverride ? 'override' : 'managed') : 'none';
   let systemMedia;
-  if (!managedMediaReady && (!Array.isArray(onlyComponents) || onlyComponents.some(id => ['media', 'ffmpeg', 'ffprobe'].includes(id)))) {
+  if (managedMediaReady) {
+    syncAutoManagedMediaEnv(native.paths.HYPERFRAMES_FFMPEG_PATH, native.paths.HYPERFRAMES_FFPROBE_PATH);
+  } else if (!Array.isArray(onlyComponents) || onlyComponents.some(id => ['media', 'ffmpeg', 'ffprobe'].includes(id))) {
     systemMedia = await probeSystemMediaBinaries(options);
     if (systemMedia.available) {
       mediaAvailable = true;
       mediaSource = 'system';
+      // Propagate verified system FFmpeg/FFprobe into auto-managed env vars so export renderers receive runnable binaries.
+      syncAutoManagedMediaEnv(systemMedia.ffmpeg, systemMedia.ffprobe);
+    } else {
+      syncAutoManagedMediaEnv(native.paths.HYPERFRAMES_FFMPEG_PATH, native.paths.HYPERFRAMES_FFPROBE_PATH);
     }
   }
   const browserReady = available(['browser']);
@@ -771,9 +787,11 @@ function nativeRuntimeNotReadyError(details, capability, retryScope = 'same_requ
     ? 'Download or retry media components in Studio (or run openmotion prepare), or install FFmpeg on your machine'
     : 'Install FFmpeg on your machine or configure HYPERFRAMES_FFMPEG_PATH and HYPERFRAMES_FFPROBE_PATH';
   const retryHint = capability === 'media'
-    ? (retryScope === 'new_request'
-      ? 'wait for preparation to finish, then submit a new requestId. No model request was made.'
-      : 'then retry with the same requestId. No model request was made.')
+    ? (retryScope === 'retry_save'
+      ? 'then use Retry saving (or retry_save) on this task; the generated output has been retained.'
+      : retryScope === 'new_request'
+        ? 'wait for preparation to finish, then submit a new requestId. No model request was made.'
+        : 'then retry with the same requestId. No model request was made.')
     : 'then retry this operation.';
   return Object.assign(
     new Error(`NATIVE_RUNTIME_NOT_READY: Local media components are not ready. ${actionHint}, ${retryHint}`),
@@ -784,7 +802,9 @@ function nativeRuntimeNotReadyError(details, capability, retryScope = 'same_requ
 export async function requireNativeRuntime(root, capability, options = {}) {
   assert(['capture', 'media', 'export'].includes(capability), 'Unknown native capability');
   const signal = options?.signal;
-  const retryScope = options?.retryScope === 'new_request' ? 'new_request' : 'same_request';
+  const retryScope = options?.retryScope === 'new_request' || options?.retryScope === 'retry_save'
+    ? options.retryScope
+    : 'same_request';
   const waitMs = Math.max(0, Number(options?.waitMs) || 0);
   const pollMs = Math.max(50, Math.min(2000, Number(options?.pollMs) || 500));
   const deadline = waitMs > 0 ? Date.now() + waitMs : null;

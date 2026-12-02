@@ -1329,7 +1329,7 @@ export class ModelGateway {
     let snapshot: Awaited<ReturnType<AssetLibrary['prepare']>> | undefined;
     const source = path.join(dir, path.basename(file.path));
     try {
-      snapshot = await library.prepare(await this.store.safePath(path.basename(file.path), dir));
+      snapshot = await library.prepare(await this.store.safePath(path.basename(file.path), dir), { retryScope: 'retry_save' });
       if (snapshot.sha256 !== file.sha256 || snapshot.bytes !== file.bytes || snapshot.media.mimeType !== file.mimeType) throw new Error(saveUnavailable);
       return snapshot;
     } catch (error) {

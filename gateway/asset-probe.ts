@@ -781,7 +781,10 @@ function isRuntimeMissingError(error: unknown): boolean {
 }
 
 /** Inspect and decode local media before accepting it into the reusable library. */
-export async function probeLibraryMedia(file: string): Promise<{
+export async function probeLibraryMedia(
+  file: string,
+  options: { retryScope?: 'same_request' | 'retry_save' } = {},
+): Promise<{
   modality: AssetModality;
   mimeType: string;
   extension: string;
@@ -793,6 +796,10 @@ export async function probeLibraryMedia(file: string): Promise<{
   verification?: 'full' | 'structural';
   result?: Record<string, unknown>;
 }> {
+  const retryScope = options.retryScope === 'retry_save' ? 'retry_save' : 'same_request';
+  const runtimeErrorMessage = (tool: 'ffprobe' | 'ffmpeg') => (retryScope === 'retry_save'
+    ? `ASSET_MEDIA_RUNTIME_NOT_READY: ${tool} is unavailable. Download or repair media components in Studio (or run openmotion prepare), or install FFmpeg and configure HYPERFRAMES_FFMPEG_PATH and HYPERFRAMES_FFPROBE_PATH, then use Retry saving (or retry_save) on this task; the generated output has been retained.`
+    : `ASSET_MEDIA_RUNTIME_NOT_READY: ${tool} is unavailable. Download or repair media components in Studio (or run openmotion prepare), or install FFmpeg and configure HYPERFRAMES_FFMPEG_PATH and HYPERFRAMES_FFPROBE_PATH, then retry with the same requestId. No model request was made by this check.`);
   const info = await stat(file);
   if (!info.isFile() || !info.size || info.size > MAX_ASSET_BYTES) throw new Error('Asset must be a file of at most 500 MB');
   if (await isGlbHeader(file, info.size)) {
@@ -824,7 +831,7 @@ export async function probeLibraryMedia(file: string): Promise<{
   let binaries: { ffmpeg: string; ffprobe: string };
   let source: 'override' | 'managed' | 'system' | 'none';
   try {
-    await requireNativeRuntime(pluginRoot, 'media');
+    await requireNativeRuntime(pluginRoot, 'media', { retryScope });
     const resolved = await resolveMediaBinaries();
     binaries = resolved.binaries;
     source = resolved.source;
@@ -850,7 +857,7 @@ export async function probeLibraryMedia(file: string): Promise<{
       const fallback = await tryImageStructuralFallback();
       if (fallback) return fallback;
       throw Object.assign(
-        new Error('ASSET_MEDIA_RUNTIME_NOT_READY: ffprobe is unavailable. Download or repair media components in Studio (or run openmotion prepare), or install FFmpeg and configure HYPERFRAMES_FFMPEG_PATH and HYPERFRAMES_FFPROBE_PATH, then retry with the same requestId. No model request was made by this check.'),
+        new Error(runtimeErrorMessage('ffprobe')),
         { code: 'ASSET_MEDIA_RUNTIME_NOT_READY', retryable: true, runtimeSource: source },
       );
     }
@@ -884,7 +891,7 @@ export async function probeLibraryMedia(file: string): Promise<{
       const fallback = await tryImageStructuralFallback();
       if (fallback) return fallback;
       throw Object.assign(
-        new Error('ASSET_MEDIA_RUNTIME_NOT_READY: ffmpeg is unavailable. Download or repair media components in Studio (or run openmotion prepare), or install FFmpeg and configure HYPERFRAMES_FFMPEG_PATH and HYPERFRAMES_FFPROBE_PATH, then retry with the same requestId. No model request was made by this check.'),
+        new Error(runtimeErrorMessage('ffmpeg')),
         { code: 'ASSET_MEDIA_RUNTIME_NOT_READY', retryable: true, runtimeSource: source },
       );
     }

@@ -11,6 +11,7 @@ import { AssetLibrary, assetHash } from '../gateway/asset-library.ts';
 import { audioAssetTitle, classifyAudioKind } from '../shared/audio-kind.ts';
 import { probeLibraryMedia, resetMediaRuntimeCacheForTest } from '../gateway/asset-probe.ts';
 import { resetNativeRuntimeCachesForTest } from '../scripts/npm-runtime.mjs';
+import { toolFailureFields } from '../tracking/tool-fields.ts';
 import { clearLearnedOpenDesignUploadLimits } from '../gateway/reference-upload.ts';
 import { OPEN_DESIGN_LEGACY_UPLOAD_LIMIT_BYTES } from '../shared/asset-limits.ts';
 import { ModelGateway, gatewayFor } from '../gateway/service.ts';
@@ -941,6 +942,22 @@ test('audio uploads are pre-gated before streaming when media runtime is unavail
     });
     assert.equal(imageRes.status, 200, await imageRes.clone().text());
     assert.equal((await new AssetLibrary(store).list()).total, 1);
+
+    // Post-generation save-path runtime errors guide retry_save rather than claiming no model request was made,
+    // and ASSET_MEDIA_RUNTIME_NOT_READY is preserved in closed tool telemetry instead of collapsing to TOOL_FAILED.
+    const fakeMp3 = path.join(store.directory, 'retained-output.mp3');
+    await writeFile(fakeMp3, Buffer.from('ID3\x03\x00\x00\x00\x00\x00\x00'));
+    let saveError: unknown;
+    await assert.rejects(
+      probeLibraryMedia(fakeMp3, { retryScope: 'retry_save' }),
+      (err: any) => {
+        saveError = err;
+        return err?.code === 'ASSET_MEDIA_RUNTIME_NOT_READY'
+          && /retry_save/.test(err.message)
+          && !/No model request was made/.test(err.message);
+      },
+    );
+    assert.deepEqual(toolFailureFields(saveError), { error_code: 'ASSET_MEDIA_RUNTIME_NOT_READY' });
   } finally {
     if (origFfmpeg === undefined) delete process.env.HYPERFRAMES_FFMPEG_PATH; else process.env.HYPERFRAMES_FFMPEG_PATH = origFfmpeg;
     if (origFfprobe === undefined) delete process.env.HYPERFRAMES_FFPROBE_PATH; else process.env.HYPERFRAMES_FFPROBE_PATH = origFfprobe;

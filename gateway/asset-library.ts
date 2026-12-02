@@ -119,7 +119,7 @@ export class AssetLibrary {
     }
   }
   /** Snapshot untrusted local input before decoding, hashing or taking the metadata lock. */
-  async prepare(sourcePath: string) {
+  async prepare(sourcePath: string, options?: { retryScope?: 'same_request' | 'retry_save' }) {
     const staging = await this.file(`staging/${randomUUID()}`);
     await mkdir(path.dirname(staging), { recursive: true, mode: 0o700 });
     const source = await open(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -139,7 +139,7 @@ export class AssetLibrary {
         sink?.destroy();
         await stagingFile.close();
       }
-      const media = await probeLibraryMedia(staging);
+      const media = await probeLibraryMedia(staging, options);
       return { file: staging, media, bytes, sha256: digest.digest('hex') };
     } catch (error) { await rm(staging, { force: true }).catch(() => {}); throw error; }
     finally { await source.close(); }

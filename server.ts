@@ -220,8 +220,15 @@ export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tra
     // The service owns this job; a short-lived Agent client must not cancel it.
     failure = { failureStage: 'render', failureCode: 'EXPORT_RENDER_FAILED' };
     await stage('rendering');
-    // Let the engine read the snapshot's exact data-fps (including rational rates).
-    const result = await runHyperframes(runtimeRoot, directory, ['render', '.', ...(job.compositionPath ? ['--composition', job.compositionPath] : []), '--output', output, '--format', 'mp4', '--json'], 25 * 60_000, { HYPERFRAMES_RENDER_DETACHED: '1' }, control.signal);
+    // Let the engine read the snapshot's exact data-fps (including rational rates) and resolve effective FFmpeg/FFprobe binaries.
+    const effectiveMedia = await resolveEffectiveMediaBinaries(pluginRoot).catch(() => null);
+    const renderEnv: NodeJS.ProcessEnv = {
+      HYPERFRAMES_RENDER_DETACHED: '1',
+      ...(effectiveMedia && effectiveMedia.source !== 'none'
+        ? { HYPERFRAMES_FFMPEG_PATH: effectiveMedia.ffmpeg, HYPERFRAMES_FFPROBE_PATH: effectiveMedia.ffprobe }
+        : {}),
+    };
+    const result = await runHyperframes(runtimeRoot, directory, ['render', '.', ...(job.compositionPath ? ['--composition', job.compositionPath] : []), '--output', output, '--format', 'mp4', '--json'], 25 * 60_000, renderEnv, control.signal);
     await writeFile(path.join(store.directory, 'jobs', job.id, 'render.log'), result.stdout + '\n' + result.stderr, { mode: 0o600 });
     if (result.code) {
       if (result.signal) failure.terminalSignal = (['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGABRT', 'SIGSEGV'] as const).find(signal => signal === result.signal) ?? 'other';
