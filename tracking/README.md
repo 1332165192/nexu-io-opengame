@@ -779,16 +779,16 @@ All plugin login and upgrade touchpoints share the closed `entitlementHookIds` e
 - Exposure: `surface_view` across `area=entitlement_gate` / `element=gate_card` (`hook_id`), `area=entitlement_modal` /
   `element=modal` (`balance_gate_topup`, `concurrency_gate_upgrade`, `failure_card_topup`), `area=campaign_banner` /
   `element=banner` (`bf_banner`, `explore_bf_hero`), `area=campaign_banner` / `element=modal` (`bf_banner` for the
-  OpenMotion MAGI-2 modal; OpenGame A/B arms `bf_modal_image` and `bf_modal_discount`, assigned once per browser
-  profile), `area=hub_header` / `element=banner` (`model_hub_bf_pill`), and
+  OpenMotion MAGI-2 modal; `bf_modal_image` for the OpenGame modal since the 2026-12-01/02 A/B test ended, with
+  `bf_modal_discount` kept only for test-period data and preview URLs), `area=hub_header` / `element=banner` (`model_hub_bf_pill`), and
   `area=provider_detail` / `element=gate_card` (Settings balance-low recharge banner). Game publish sign-in gates emit
   distinct impressions and clicks for the publish panel (`game_publish_panel_signin`), failed publish card
   (`game_publish_failed_signin`), post-publish share hook (`game_publish_post_signin`), and Telegram link step
   (`game_publish_telegram_signin`), each with `studio_id=game` and `publish_target=game`.
 - Click: attributed `ui_click` events carry `hook_id` + `entry_id` across header Pricing (`header_pricing`), header
   sign-in (`header_signin`), Black Friday banner & Explore hero (`bf_banner`, `explore_bf_hero`), OpenGame Black
-  Friday modal arms (`bf_modal_image`, `bf_modal_discount`; checkout keeps the registered `od_entry_source=bf_banner`
-  and joins payments to an arm through the claim click's `entry_id`), Model Hub header pill
+  Friday modal (`bf_modal_image`; `bf_modal_discount` only in 2026-12-01/02 test data; checkout keeps the registered
+  `od_entry_source=bf_banner`), Model Hub header pill
   and cards (`model_hub_bf_pill`, `model_hub_signin`, `model_hub_upgrade`), Settings sign-in/subscription actions
   (`settings_signin`, `settings_subscription`, plus `open_browser_signin` when a sign-in attribution is active), Media
   & Sound composer gates (`studio_generate`, `studio_free_gate`), and Cloud Share / Game Publish
