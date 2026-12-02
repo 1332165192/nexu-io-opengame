@@ -9,6 +9,9 @@ import {
   externalCoverProxyUrl,
   getExternalPlayableMetaById,
   isExternalEmbedRemixBlocked,
+  reportExternalCoverOriginFailure,
+  reportExternalCoverOriginSuccess,
+  useExternalCoverOriginHealth,
   warmExternalGameOrigins,
 } from './externalPlayableGames';
 import { coverUrl, formatPlays, genreCovers, genreLabels, settingCovers } from './gameCatalog';
@@ -327,11 +330,12 @@ export function GameLeaderboards({
     </div>
 
     <div ref={scroller} className="om-game-boards-scroll">
-      {visibleBoards.map(board => (
+      {visibleBoards.map((board, columnIndex) => (
         board.id === 'opportunities'
           ? <OpportunityColumn
               key={board.id}
               board={board as OpportunityLeaderboard}
+              columnIndex={columnIndex}
               createsOriginal={Boolean(onCreateFromTrend)}
               guidedItemKey={guidedTarget?.boardId === board.id ? guidedTarget.itemKey : null}
               onCreate={entry => {
@@ -342,6 +346,7 @@ export function GameLeaderboards({
           : <LeaderboardColumn
               key={board.id}
               board={board as GameLeaderboard}
+              columnIndex={columnIndex}
               getTitle={getTitle}
               remixingGameId={remixingGameId}
               guidedItemKey={guidedTarget?.boardId === board.id ? guidedTarget.itemKey : null}
@@ -385,6 +390,7 @@ function PointingHandCue() {
 
 function LeaderboardColumn({
   board,
+  columnIndex,
   getTitle,
   remixingGameId,
   guidedItemKey,
@@ -392,6 +398,7 @@ function LeaderboardColumn({
   onRemix,
 }: {
   board: GameLeaderboard;
+  columnIndex: number;
   getTitle: (game: GameCard) => string;
   remixingGameId: string | null;
   guidedItemKey: string | null;
@@ -412,6 +419,7 @@ function LeaderboardColumn({
       {board.entries.map(entry => <li key={entry.game.id}>
         <LeaderboardRow
           entry={entry}
+          columnIndex={columnIndex}
           title={getTitle(entry.game)}
           remixing={remixingGameId === entry.game.id}
           remixBusy={Boolean(remixingGameId)}
@@ -442,6 +450,7 @@ function fallbackCoverForGame(game: GameCard): string | null {
 
 function LeaderboardRow({
   entry,
+  columnIndex,
   title,
   remixing,
   remixBusy,
@@ -450,6 +459,7 @@ function LeaderboardRow({
   onRemix,
 }: {
   entry: LeaderboardEntry;
+  columnIndex: number;
   title: string;
   remixing: boolean;
   remixBusy: boolean;
@@ -461,21 +471,27 @@ function LeaderboardRow({
   const externalMeta = getExternalPlayableMetaById(entry.game.id);
   const fallbackCover = fallbackCoverForGame(entry.game);
   const resolvedCover = coverUrl(entry.game);
+  const { directDegraded, proxyDegraded } = useExternalCoverOriginHealth(resolvedCover);
+  const proxyCover = externalMeta?.coverUrl && resolvedCover && /^https:\/\//i.test(resolvedCover)
+    ? externalCoverProxyUrl(entry.game.id)
+    : null;
   const coverCandidates = useMemo(() => {
     const list: string[] = [];
-    if (resolvedCover) list.push(resolvedCover);
-    if (externalMeta?.coverUrl && resolvedCover && /^https:\/\//i.test(resolvedCover)) {
-      list.push(externalCoverProxyUrl(entry.game.id));
-    }
+    if (resolvedCover && !directDegraded) list.push(resolvedCover);
+    if (proxyCover && !proxyDegraded) list.push(proxyCover);
     if (fallbackCover && !list.includes(fallbackCover)) list.push(fallbackCover);
     return list;
-  }, [entry.game.id, externalMeta?.coverUrl, fallbackCover, resolvedCover]);
-  const [coverIndex, setCoverIndex] = useState(0);
-  useEffect(() => {
-    setCoverIndex(0);
-  }, [coverCandidates]);
-  const cover = coverCandidates[coverIndex] ?? null;
+  }, [directDegraded, fallbackCover, proxyCover, proxyDegraded, resolvedCover]);
+  const [coverFailures, setCoverFailures] = useState<{ key: string | null; failed: string[] }>({
+    key: resolvedCover,
+    failed: [],
+  });
+  const failedCovers = coverFailures.key === resolvedCover ? coverFailures.failed : [];
+  const cover = coverCandidates.find(candidate => !failedCovers.includes(candidate)) ?? fallbackCover ?? null;
   const isRemoteCover = Boolean(cover && /^https:\/\//i.test(cover));
+  const isProxyCover = Boolean(cover && proxyCover && cover === proxyCover);
+  const eagerThumb = columnIndex < 3 && entry.rank <= 5;
+  const highPriorityThumb = columnIndex < 2 && entry.rank <= 3;
   const metric = formatMetric(entry.metric, locale, t, entry.trendMeta);
   const remixBlocked = isExternalEmbedRemixBlocked(entry.game.id);
   const subtitle = entry.trendMeta
@@ -508,11 +524,25 @@ function LeaderboardRow({
           <img
             src={cover}
             alt=""
-            loading={entry.rank <= 6 ? 'eager' : 'lazy'}
+            width={56}
+            height={56}
+            loading={eagerThumb ? 'eager' : 'lazy'}
+            fetchPriority={highPriorityThumb ? 'high' : undefined}
             decoding="async"
             referrerPolicy={isRemoteCover ? 'no-referrer' : undefined}
+            onLoad={() => {
+              if (isRemoteCover) reportExternalCoverOriginSuccess(resolvedCover, 'direct');
+              else if (isProxyCover) reportExternalCoverOriginSuccess(resolvedCover, 'proxy');
+            }}
             onError={() => {
-              setCoverIndex(idx => (idx + 1 < coverCandidates.length ? idx + 1 : idx));
+              if (isRemoteCover) reportExternalCoverOriginFailure(resolvedCover, 'direct');
+              else if (isProxyCover) reportExternalCoverOriginFailure(resolvedCover, 'proxy');
+              if (cover) {
+                setCoverFailures(prev => {
+                  const base = prev.key === resolvedCover ? prev.failed : [];
+                  return base.includes(cover) ? prev : { key: resolvedCover, failed: [...base, cover] };
+                });
+              }
             }}
           />
         )}
@@ -569,11 +599,13 @@ function LeaderboardRow({
 
 function OpportunityColumn({
   board,
+  columnIndex,
   createsOriginal,
   guidedItemKey,
   onCreate,
 }: {
   board: OpportunityLeaderboard;
+  columnIndex: number;
   createsOriginal: boolean;
   guidedItemKey: string | null;
   onCreate: (entry: OpportunityEntry) => void;
@@ -601,6 +633,7 @@ function OpportunityColumn({
         });
         const keywords = entry.seoKeywords.slice(0, 2).join(' · ');
         const ctaLabel = createsOriginal ? t('Create original') : t('Play now');
+        const eagerThumb = columnIndex < 3 && entry.rank <= 5;
         return <li key={entry.mechanicId}>
           <div className="om-game-board-row" data-top={entry.rank <= 3 || undefined} data-guided-row={guidedItemKey === entry.mechanicId || undefined} data-opportunity={entry.mechanicId}>
             <Button
@@ -612,7 +645,7 @@ function OpportunityColumn({
             >
               <span className="om-game-board-rank" aria-hidden="true">{entry.rank}</span>
               <span className="om-game-board-thumb" aria-hidden="true">
-                {cover && <img src={cover} alt="" loading="lazy" decoding="async" />}
+                {cover && <img src={cover} alt="" width={56} height={56} loading={eagerThumb ? 'eager' : 'lazy'} decoding="async" />}
                 <span className="om-game-board-thumb-badge" data-kind="mechanic">
                   <RemixIcon name="puzzle-fill" size={11} />
                 </span>

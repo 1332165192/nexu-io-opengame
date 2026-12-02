@@ -11,6 +11,7 @@ import { trackMotion } from '../tracking';
 import {
   getExternalPlayableGamesSnapshot,
   parseExternalPlayableCatalog,
+  resetExternalCoverOriginHealthForTest,
   seedExternalPlayableCatalogForTest,
 } from './externalPlayableGames';
 import { bundledGames, communityGames, isMarketGame } from './gameCatalog';
@@ -35,6 +36,7 @@ const remixedGames: GameCard[] = [];
 const createdOpportunities: OpportunitySelection[] = [];
 
 beforeEach(async () => {
+  resetExternalCoverOriginHealthForTest();
   seedExternalPlayableCatalogForTest(parsedExternalFeed);
   observed.clear();
   hidden = false;
@@ -218,21 +220,34 @@ it('loads external H5 covers directly with no-referrer, falls back to the cover 
   for (const img of imgs) {
     expect(img.getAttribute('src')).toMatch(/^https:\/\/static\.playgama\.com\//);
     expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(img.getAttribute('width')).toBe('56');
+    expect(img.getAttribute('height')).toBe('56');
   }
+  // Only top 5 rows in the first 3 visible columns load eagerly; offscreen columns stay lazy.
+  expect(imgs[0].getAttribute('loading')).toBe('eager');
+  expect(imgs[5]?.getAttribute('loading')).toBe('lazy');
+  const offscreenColumnImgs = [...document.querySelectorAll<HTMLImageElement>('[data-board="new"] .om-game-board-thumb img')];
+  expect(offscreenColumnImgs.length).toBeGreaterThan(0);
+  expect(offscreenColumnImgs.every(img => img.getAttribute('loading') === 'lazy')).toBe(true);
 
-  // First failure falls back to the local cover proxy endpoint.
+  // Three distinct direct failures trip the direct circuit breaker so all rows on that CDN move to the cover proxy immediately.
   act(() => {
-    for (const img of imgs) img.dispatchEvent(new Event('error'));
+    imgs[0].dispatchEvent(new Event('error'));
+    imgs[1].dispatchEvent(new Event('error'));
+    imgs[2].dispatchEvent(new Event('error'));
   });
   for (const img of imgs) {
     expect(img.getAttribute('src')).toMatch(/^\/motion-api\/games\/external-cover\/ext-/);
   }
 
-  // Second failure falls back to varied placeholder artwork instead of one identical casual cover.
+  // Three distinct proxy failures trip the proxy circuit breaker so all remaining rows jump to varied local fallbacks immediately.
   act(() => {
-    for (const img of imgs) img.dispatchEvent(new Event('error'));
+    imgs[0].dispatchEvent(new Event('error'));
+    imgs[1].dispatchEvent(new Event('error'));
+    imgs[2].dispatchEvent(new Event('error'));
   });
   const fallbackSrcs = imgs.map(img => img.getAttribute('src')).filter((src): src is string => Boolean(src));
   expect(fallbackSrcs).toHaveLength(imgs.length);
   expect(new Set(fallbackSrcs).size).toBeGreaterThan(3);
+  expect(fallbackSrcs.every(src => !src.startsWith('https://') && !src.startsWith('/motion-api/games/external-cover/'))).toBe(true);
 });

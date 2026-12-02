@@ -2,11 +2,16 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import rawExternalFeed from '../../../../shared/external-playable-games.json';
 import leaderboardUiMessages from '../../i18n/game-leaderboard-ui.json';
 import publishUiMessages from '../../i18n/game-publish-ui.json';
+import { isAllowedExternalCoverUrl } from '../../../../shared/external-playable-feed';
 import {
   fetchExternalPlayableCatalog,
   getExternalPlayableGamesSnapshot,
+  isExternalCoverOriginDegraded,
   isExternalEmbedRemixBlocked,
   parseExternalPlayableCatalog,
+  reportExternalCoverOriginFailure,
+  reportExternalCoverOriginSuccess,
+  resetExternalCoverOriginHealthForTest,
   seedExternalPlayableCatalogForTest,
 } from './externalPlayableGames';
 import { bundledGames, communityGames, communityPostViews } from './gameCatalog';
@@ -317,4 +322,68 @@ it('uses neutral global geographic labels instead of domestic/overseas phrasing 
   expect(leaderboardUiMessages.ja['Global H5']).toBe('グローバル H5');
   expect(leaderboardUiMessages.ja['Global H5 playable']).toBe('グローバル H5 即プレイ');
   expect(getExternalPlayableGamesSnapshot().every(game => !game.cover || /^https:\/\//.test(game.cover))).toBe(true);
+});
+
+it('admits scoped releases.open-design.ai feed covers and circuit-breaks dead cover origins without punishing healthy CDNs', () => {
+  expect(isAllowedExternalCoverUrl('https://releases.open-design.ai/open-game/feeds/covers/demo.webp', 'playgama')).toBe(true);
+  expect(isAllowedExternalCoverUrl('https://releases.open-design.ai/open-motion/unrelated.webp', 'playgama')).toBe(false);
+  expect(isAllowedExternalCoverUrl('https://releases.open-design.ai/open-game/feeds/covers/', 'playgama')).toBe(false);
+  expect(isAllowedExternalCoverUrl('https://evil.example/demo.webp', 'playgama')).toBe(false);
+  const parsedWithR2Cover = parseExternalPlayableCatalog({
+    schemaVersion: 1,
+    generatedAt: '2026-12-02T00:00:00.000Z',
+    sourceMode: 'external-embed',
+    games: [
+      {
+        id: 'ext-playgama-r2-cover',
+        title: 'R2 Mirrored Cover Game',
+        provider: 'playgama',
+        embedUrl: 'https://playgama.com/export/game/r2-cover',
+        sourceUrl: 'https://playgama.com/game/r2-cover',
+        coverUrl: 'https://releases.open-design.ai/open-game/feeds/covers/ext-playgama-r2-cover.webp',
+        ipClean: true,
+        probe: {
+          passed: true,
+          frameLoaded: true,
+          nonBlackCanvas: true,
+          noLoginWall: true,
+          staysInFrame: true,
+          reason: 'ok',
+          probedAt: '2026-12-02T00:00:00.000Z',
+        },
+      },
+    ],
+  });
+  expect(parsedWithR2Cover?.games[0]?.coverUrl).toBe(
+    'https://releases.open-design.ai/open-game/feeds/covers/ext-playgama-r2-cover.webp',
+  );
+
+  resetExternalCoverOriginHealthForTest();
+  const u1 = 'https://static.playgama.com/p-img/demo-1.webp';
+  const u2 = 'https://static.playgama.com/p-img/demo-2.webp';
+  const u3 = 'https://static.playgama.com/p-img/demo-3.webp';
+  expect(isExternalCoverOriginDegraded(u1, 'direct')).toBe(false);
+  // Repeated failures on the same URL do not double-count; 3 distinct failing URLs trip direct.
+  reportExternalCoverOriginFailure(u1, 'direct');
+  reportExternalCoverOriginFailure(u1, 'direct');
+  reportExternalCoverOriginFailure(u2, 'direct');
+  expect(isExternalCoverOriginDegraded(u1, 'direct')).toBe(false);
+  reportExternalCoverOriginFailure(u3, 'direct');
+  expect(isExternalCoverOriginDegraded(u1, 'direct')).toBe(true);
+  expect(isExternalCoverOriginDegraded(u1, 'proxy')).toBe(false);
+
+  reportExternalCoverOriginFailure(u1, 'proxy');
+  reportExternalCoverOriginFailure(u2, 'proxy');
+  reportExternalCoverOriginFailure(u3, 'proxy');
+  expect(isExternalCoverOriginDegraded(u1, 'proxy')).toBe(true);
+
+  // Once a transport succeeds on an origin, isolated 404 thumbnails never trip the origin-wide breaker.
+  reportExternalCoverOriginSuccess(u1, 'direct');
+  expect(isExternalCoverOriginDegraded(u1, 'direct')).toBe(false);
+  expect(isExternalCoverOriginDegraded(u1, 'proxy')).toBe(true);
+  reportExternalCoverOriginFailure('https://static.playgama.com/p-img/404-a.webp', 'direct');
+  reportExternalCoverOriginFailure('https://static.playgama.com/p-img/404-b.webp', 'direct');
+  reportExternalCoverOriginFailure('https://static.playgama.com/p-img/404-c.webp', 'direct');
+  expect(isExternalCoverOriginDegraded(u1, 'direct')).toBe(false);
+  resetExternalCoverOriginHealthForTest();
 });
