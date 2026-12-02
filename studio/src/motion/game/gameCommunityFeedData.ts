@@ -352,14 +352,13 @@ export function communityTitle(item: CommunityFeedItem, lang: 'en' | 'zh-CN'): s
 }
 
 /**
- * Reaction counts a post starts with, taken from what the original post really received: its likes show under the
- * heart and its comments under the flame. Nothing is invented; reactions with no counterpart start at zero.
+ * Reaction counts a post starts with, taken from what the original post really received: its comments show under
+ * the flame. Its likes start the Like count (see `communityLikeBase`). Nothing is invented; the rest start at zero.
  */
 export function communityReactionBase(item: CommunityFeedItem): Partial<Record<CommunityReactionId, number>> {
   const e = item.engagement;
   if (!e) return {};
   return {
-    ...(typeof e.likes === 'number' && e.likes > 0 ? { love: e.likes } : {}),
     ...(typeof e.comments === 'number' && e.comments > 0 ? { fire: e.comments } : {}),
   };
 }
@@ -542,4 +541,10 @@ export function consumeCommunityEntryTarget(now = Date.now(), items: CommunityFe
 export function clearCommunityEntryTarget(): void {
   communityEntryTarget = null;
   try { globalThis.sessionStorage?.removeItem(PENDING_ENTRY_KEY); } catch { /* Nothing stored without storage. */ }
+}
+
+/** The Like count a post starts with: the likes its original post really received, or zero when it showed none. */
+export function communityLikeBase(item: CommunityFeedItem): number {
+  const likes = item.engagement?.likes;
+  return typeof likes === 'number' && likes > 0 ? likes : 0;
 }

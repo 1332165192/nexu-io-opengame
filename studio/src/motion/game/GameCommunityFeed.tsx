@@ -17,6 +17,7 @@ import {
   communityHeat,
   communityHotPosts,
   communityHotTopics,
+  communityLikeBase,
   communityList,
   communityRegionLabels,
   communitySourceIcon,
@@ -410,6 +411,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                     >
                       <RemixIcon name="thumb-up-line" weight={liked.has(item.id) ? 'fill' : undefined} size={13} />
                       <span>{liked.has(item.id) ? t('Liked') : t('Like')}</span>
+                      <LikeCount item={item} liked={liked.has(item.id)} locale={locale} t={t} />
                     </Button>
                     {onCreate && (
                       <Button variant="plain" type="button" className="om-game-community-action" data-tone="accent" onClick={() => create(item, index + 1)}>
@@ -560,6 +562,18 @@ function SourceAvatar({ item }: { item: CommunityFeedItem }) {
     );
   }
   return <span className="om-game-community-avatar" data-shape="round" aria-hidden="true">{[...item.sourceName.trim()][0]?.toUpperCase() ?? '?'}</span>;
+}
+
+/** The Like count: the original post's likes plus this reader's own. Hidden while both are zero. */
+export function LikeCount({ item, liked, locale, t }: { item: CommunityFeedItem; liked: boolean; locale: string; t: Translate }) {
+  const base = communityLikeBase(item);
+  const total = base + (liked ? 1 : 0);
+  if (total === 0) return null;
+  return (
+    <span className="om-game-community-like-count" title={base > 0 ? t('Includes {count} likes from the original post', { count: base }) : undefined}>
+      {formatCommunityCount(total, locale)}
+    </span>
+  );
 }
 
 function CommunityAvatar({ platform, label, size }: { platform: CommunityFeedGamePlatform; label: string; size?: 'lg' }) {

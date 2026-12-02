@@ -65,7 +65,8 @@
     "On fire (game community)": "太火了",
     "Money maker (game community)": "能赚钱",
     "From the original · {name}": "摘自原文 · {name}",
-    "{label} · includes {count} from the original post": "{label} · 含原帖的 {count} 个"
+    "{label} · includes {count} from the original post": "{label} · 含原帖的 {count} 个",
+    "Includes {count} likes from the original post": "含原帖的 {count} 个赞"
   },
   "ja": {
     "Community (game community)": "コミュニティ",
@@ -133,7 +134,8 @@
     "On fire (game community)": "熱い",
     "Money maker (game community)": "稼げる",
     "From the original · {name}": "元の投稿より · {name}",
-    "{label} · includes {count} from the original post": "{label} · 元の投稿の {count} 件を含む"
+    "{label} · includes {count} from the original post": "{label} · 元の投稿の {count} 件を含む",
+    "Includes {count} likes from the original post": "元の投稿のいいね {count} 件を含む"
   },
   "ko": {
     "Community (game community)": "커뮤니티",
@@ -201,7 +203,8 @@
     "On fire (game community)": "핫해요",
     "Money maker (game community)": "돈 되네요",
     "From the original · {name}": "원문에서 발췌 · {name}",
-    "{label} · includes {count} from the original post": "{label} · 원문 {count}개 포함"
+    "{label} · includes {count} from the original post": "{label} · 원문 {count}개 포함",
+    "Includes {count} likes from the original post": "원문 좋아요 {count}개 포함"
   },
   "de": {
     "Community (game community)": "Community",
@@ -269,7 +272,8 @@
     "On fire (game community)": "Heiß",
     "Money maker (game community)": "Bringt Geld",
     "From the original · {name}": "Aus dem Original · {name}",
-    "{label} · includes {count} from the original post": "{label} · enthält {count} vom Originalbeitrag"
+    "{label} · includes {count} from the original post": "{label} · enthält {count} vom Originalbeitrag",
+    "Includes {count} likes from the original post": "Enthält {count} Likes vom Originalbeitrag"
   },
   "fr": {
     "Community (game community)": "Communauté",
@@ -337,7 +341,8 @@
     "On fire (game community)": "Ça chauffe",
     "Money maker (game community)": "Ça rapporte",
     "From the original · {name}": "Extrait de l’original · {name}",
-    "{label} · includes {count} from the original post": "{label} · dont {count} de la publication d’origine"
+    "{label} · includes {count} from the original post": "{label} · dont {count} de la publication d’origine",
+    "Includes {count} likes from the original post": "Dont {count} mentions J’aime de la publication d’origine"
   },
   "ru": {
     "Community (game community)": "Сообщество",
@@ -405,7 +410,8 @@
     "On fire (game community)": "Огонь",
     "Money maker (game community)": "Приносит деньги",
     "From the original · {name}": "Из оригинала · {name}",
-    "{label} · includes {count} from the original post": "{label} · включая {count} из оригинала"
+    "{label} · includes {count} from the original post": "{label} · включая {count} из оригинала",
+    "Includes {count} likes from the original post": "Включая {count} лайков из оригинала"
   },
   "es": {
     "Community (game community)": "Comunidad",
@@ -473,7 +479,8 @@
     "On fire (game community)": "Fuego",
     "Money maker (game community)": "Da dinero",
     "From the original · {name}": "Del original · {name}",
-    "{label} · includes {count} from the original post": "{label} · incluye {count} de la publicación original"
+    "{label} · includes {count} from the original post": "{label} · incluye {count} de la publicación original",
+    "Includes {count} likes from the original post": "Incluye {count} me gusta de la publicación original"
   },
   "pt-BR": {
     "Community (game community)": "Comunidade",
@@ -541,7 +548,8 @@
     "On fire (game community)": "Demais",
     "Money maker (game community)": "Dá dinheiro",
     "From the original · {name}": "Do original · {name}",
-    "{label} · includes {count} from the original post": "{label} · inclui {count} da publicação original"
+    "{label} · includes {count} from the original post": "{label} · inclui {count} da publicação original",
+    "Includes {count} likes from the original post": "Inclui {count} curtidas da publicação original"
   },
   "it": {
     "Community (game community)": "Community",
@@ -609,7 +617,8 @@
     "On fire (game community)": "Fuoco",
     "Money maker (game community)": "Fa guadagnare",
     "From the original · {name}": "Dall’originale · {name}",
-    "{label} · includes {count} from the original post": "{label} · include {count} dal post originale"
+    "{label} · includes {count} from the original post": "{label} · include {count} dal post originale",
+    "Includes {count} likes from the original post": "Include {count} Mi piace dal post originale"
   },
   "tr": {
     "Community (game community)": "Topluluk",
@@ -677,6 +686,7 @@
     "On fire (game community)": "Ateş",
     "Money maker (game community)": "Para kazandırır",
     "From the original · {name}": "Özgün gönderiden · {name}",
-    "{label} · includes {count} from the original post": "{label} · özgün gönderiden {count} dahil"
+    "{label} · includes {count} from the original post": "{label} · özgün gönderiden {count} dahil",
+    "Includes {count} likes from the original post": "Özgün gönderiden {count} beğeni dahil"
   }
 }

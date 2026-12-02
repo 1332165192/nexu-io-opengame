@@ -14,6 +14,7 @@ import {
   relatedCommunityPosts,
   type CommunityFeedItem,
 } from './gameCommunityFeedData';
+import { LikeCount } from './GameCommunityFeed';
 import { GameCommunityReactions } from './GameCommunityReactions';
 import { reportCommunityRelatedGame, reportCommunitySourceClick } from './gameTracking';
 
@@ -127,6 +128,7 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
           <Button variant="plain" type="button" className="om-game-community-action om-game-community-like" aria-pressed={liked} onClick={onToggleLike}>
             <RemixIcon name="thumb-up-line" weight={liked ? 'fill' : undefined} size={13} />
             <span>{liked ? t('Liked') : t('Like')}</span>
+            <LikeCount item={item} liked={liked} locale={locale} t={t} />
           </Button>
           <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} />
           {onCreate && (

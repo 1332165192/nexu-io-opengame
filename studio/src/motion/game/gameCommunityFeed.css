@@ -97,6 +97,8 @@
 
 .om-game-community-actions > .om-game-community-reactions { position: relative; z-index: 1; margin-inline-start: auto; }
 .om-game-community-actions > .om-game-community-like { margin-inline-start: 0; }
+.om-game-community-like-count { color: var(--motion-muted); font-variant-numeric: tabular-nums; font-weight: var(--motion-weight-medium); }
+.om-game-community-like[aria-pressed="true"] .om-game-community-like-count { color: inherit; }
 .om-game-community-like[aria-pressed="true"] { background: var(--motion-accent-soft); color: var(--motion-accent); }
 .om-game-community-avatar[data-site-icon] { background: var(--motion-brand-surface); }
 .om-game-community-avatar[data-site-icon] img { display: block; width: 62%; height: 62%; object-fit: contain; }

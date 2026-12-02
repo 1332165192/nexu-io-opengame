@@ -244,15 +244,16 @@ it('lets a reader react to a post straight from its card', () => {
   localStorage.removeItem('openmotion.game.community.reactions');
 });
 
-it('starts the heart from the likes the original post received and adds the reader\'s own', () => {
-  localStorage.removeItem('openmotion.game.community.reactions');
-  const love = document.querySelector('[data-community-item="newest"] [data-reaction="love"]')!;
-  expect(love.textContent).toContain('1.2K');
-  expect(love.getAttribute('title')).toContain('1200');
-  expect(document.querySelector('[data-community-item="policy"] [data-reaction="love"] .om-game-community-reaction-count')).toBeNull();
-  click(love);
-  expect(love.getAttribute('aria-pressed')).toBe('true');
-  localStorage.removeItem('openmotion.game.community.reactions');
+it('starts the Like count from the original post\'s likes and adds one when the reader likes it', () => {
+  localStorage.removeItem('openmotion.game.community.liked');
+  const like = document.querySelector('[data-community-item="newest"] .om-game-community-like')!;
+  expect(like.querySelector('.om-game-community-like-count')!.textContent).toBe('1.2K');
+  expect(document.querySelector('[data-community-item="policy"] .om-game-community-like-count')).toBeNull();
+  const policyLike = document.querySelector('[data-community-item="policy"] .om-game-community-like')!;
+  click(policyLike);
+  expect(policyLike.querySelector('.om-game-community-like-count')!.textContent).toBe('1');
+  expect(document.querySelector('[data-community-item="newest"] [data-reaction="love"] .om-game-community-reaction-count')).toBeNull();
+  localStorage.removeItem('openmotion.game.community.liked');
 });
 
 it('sends a signed-out reader to sign-in instead of recording a like or reaction', async () => {
