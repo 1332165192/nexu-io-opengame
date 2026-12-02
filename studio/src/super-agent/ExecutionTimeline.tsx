@@ -375,7 +375,6 @@ const gameGuideSections: Readonly<Record<string, string>> = {
   style: 'Game visual style',
   review: 'Game review rubric',
   playable: 'Playable ad',
-  minigame: 'Standalone mini-game mode',
   audio: 'Audio',
   controls: 'Controls & camera guide',
   brief: 'Game brief & level plan',
