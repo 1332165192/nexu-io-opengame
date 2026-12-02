@@ -1,35 +1,39 @@
 // The hero row of the remix panel: the look's own hero, two ready-made ones, an upload, and "draw one
-// with AI". Ready-made and uploaded heroes swap in at once without an account; drawing asks for sign-in,
-// then offers plans once the free tries are used. See drawHeroWithAi for what is still MOCK.
-import { useCallback, useEffect, useRef, useState } from 'react';
+// with AI". Ready-made and uploaded heroes swap in at once without an account. Drawing follows the same
+// account rules as media generation in the Super Agent and shows the same card: sign in first, then
+// upgrade when the plan does not include AI media. See drawHeroWithAi for what is still MOCK.
+import { useCallback, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import {
-  addHeroToLibrary, countHeroAiUse, drawHeroWithAi, heroDataUrl, heroPreviewUrl, setPendingHeroAi, useRemixState,
+  addHeroToLibrary, countHeroAiUse, drawHeroWithAi, heroDataUrl, heroPreviewUrl, useRemixState,
   type GameSkinSelection, type GameSkinTemplate,
 } from '../motion/game/gameSkins';
 import { reportGameRemixClick, reportGameRemixResult } from '../motion/game/gameTracking';
-import { openBalanceGate } from '../motion/monetization/monetizationGateBus';
-import { reportEntitlementGateClick, reportEntitlementGateView } from '../motion/pageTracking';
-import { newTrackingId } from '../motion/reporting';
+import { gatewayRequest } from '../motion/gatewayClient';
+import type { AccountSummary } from '../../../shared/provider-directory';
 import type { GameCard } from '../../../shared/game-contract';
+import type { SuperAgentActionCard } from '../../../shared/super-agent';
+import { AccountHandoffCard } from './AccountHandoffCard';
+import { planMediaEntitlement } from './accountHandoff';
 
-const HOOK = 'game_remix_hero_ai' as const;
 /** Shown to the player as the usual wait for one drawing. PROTOTYPE: to be measured once the service is connected. */
 export const HERO_AI_SECONDS = 40;
 const EXAMPLES = ['A corgi driving a tiny excavator', 'A robot miner with a glowing helmet', 'A panda in a hot-air balloon'];
+type Gate = Extract<SuperAgentActionCard['kind'], 'sign_in' | 'upgrade_free' | 'upgrade_go'>;
+const GATE_ENTRY = { sign_in: 'agent_media_signed_out', upgrade_free: 'agent_media_upgrade_free', upgrade_go: 'agent_media_upgrade_go' } as const;
 
-export function GameHeroPicker({ gameId, template, selection, onChange, game, signedIn, onSignIn, onMockSignIn, showMockControls }: {
+export function GameHeroPicker({ gameId, template, selection, onChange, game, onOpenAccount, showMockControls }: {
   /** The game whose bundle the hero pictures are read from. */
   gameId: string;
   template: GameSkinTemplate;
   selection: GameSkinSelection;
   onChange: (next: GameSkinSelection) => void;
   game: GameCard | null;
-  signedIn: boolean;
-  onSignIn?: () => void;
-  onMockSignIn?: () => void;
+  /** Opens account settings, for the card's "use your own key" path. */
+  onOpenAccount?: () => void;
+  /** Shows the prototype-only shortcut that stands in for finishing the account step. */
   showMockControls?: boolean;
 }) {
   const { t } = useI18n();
@@ -38,10 +42,13 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, si
   const [uploadFailed, setUploadFailed] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [prompt, setPrompt] = useState('');
-  const [drawing, setDrawing] = useState<'idle' | 'busy' | 'failed'>('idle');
+  const [drawing, setDrawing] = useState<'idle' | 'checking' | 'busy' | 'failed'>('idle');
   const [justDrawn, setJustDrawn] = useState(false);
-  const entryIdRef = useRef<string>('');
-  if (!entryIdRef.current) entryIdRef.current = newTrackingId();
+  // The account step standing between the player and the drawing; the description stays in `prompt` meanwhile.
+  const [gate, setGate] = useState<Gate | null>(null);
+  const [gateRound, setGateRound] = useState(0);
+  // PROTOTYPE: once the mock shortcut stood in for signing in, the forced signed-out state no longer applies.
+  const mockSignedInRef = useRef(false);
   // The latest pick, so a slow upload or drawing only changes the hero and keeps everything chosen meanwhile.
   const latest = useRef({ selection, onChange, gameId });
   latest.current = { selection, onChange, gameId };
@@ -55,21 +62,18 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, si
   const skin = template.skins.find(item => item.id === selection.skinId) ?? template.skins[0];
   const library = remix.heroLibrary[template.id] ?? [];
   const ai = template.heroAi;
-  // PROTOTYPE: `?remixHeroQuota=0` on a dev server shows the used-up state without drawing first.
-  const forcedQuota = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search).get('remixHeroQuota') : null;
-  const triesLeft = ai ? Math.max(0, (forcedQuota !== null && /^\d+$/.test(forcedQuota) ? Number(forcedQuota) : ai.freeTries) - remix.heroAiUsed) : 0;
-  const pendingHere = remix.pendingHeroAi?.gameId === gameId;
-  const needsSignIn = pendingHere && !signedIn;
-  const outOfTries = Boolean(ai) && signedIn && triesLeft === 0 && drawing !== 'busy';
+  // Drawings a plan without AI media may still make, as declared by the card (0 today). MOCK: counted in this browser.
+  const freeLeft = ai ? Math.max(0, ai.freeTries - remix.heroAiUsed) : 0;
 
-  const draw = useCallback((sentence: string) => {
+  const draw = useCallback((sentence: string, free: boolean) => {
+    setGate(null);
     setDrawing('busy');
     setJustDrawn(false);
     const startedAt = performance.now();
     const skinId = latest.current.selection.skinId;
     const askedFor = gameId;
     drawHeroWithAi(template, skinId, sentence).then(result => {
-      countHeroAiUse();
+      if (free) countHeroAiUse();
       addHeroToLibrary(template.id, result, 'ai');
       setHero(result, askedFor);
       setDrawing('idle');
@@ -81,25 +85,22 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, si
     });
   }, [game, gameId, setHero, template]);
 
-  // Sign-in finished while a drawing was waiting: start it with the sentence that was kept.
-  useEffect(() => {
-    if (!pendingHere || !signedIn || drawing === 'busy') return;
-    const kept = remix.pendingHeroAi!.prompt;
-    setPendingHeroAi(null);
-    setPrompt(kept);
-    setAiOpen(true);
-    reportGameRemixResult('hero_ai_sign_in', game);
-    if (triesLeft > 0) draw(kept);
-  }, [draw, drawing, game, pendingHere, remix.pendingHeroAi, signedIn, triesLeft]);
-
-  // The sign-in card and the plans card each count as one gate view.
-  const gateShownRef = useRef<string | null>(null);
-  const gate = needsSignIn ? 'sign-in' : aiOpen && outOfTries ? 'plans' : null;
-  useEffect(() => {
-    if (!gate || gateShownRef.current === gate) return;
-    gateShownRef.current = gate;
-    reportEntitlementGateView('creative_studio', HOOK, { studio_id: 'game', modality: 'image', entry_id: entryIdRef.current });
-  }, [gate]);
+  // The same account rules as media generation in the Super Agent: signed in, on a plan that includes AI media.
+  const start = useCallback(async (sentence: string) => {
+    setDrawing('checking');
+    // PROTOTYPE: `?remixSignedOut=1` / `?remixPlan=free` on a dev server show the account steps without changing the account.
+    const forced = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+    let summary: AccountSummary | null = null;
+    try { summary = await gatewayRequest<AccountSummary>('settings/account'); } catch { /* treated as signed out below */ }
+    const signedIn = summary?.state === 'signed-in' && !(forced?.has('remixSignedOut') && !mockSignedInRef.current);
+    const plan = forced?.get('remixPlan') ?? summary?.plan;
+    if (!signedIn) { setDrawing('idle'); setGateRound(v => v + 1); setGate('sign_in'); return; }
+    if (planMediaEntitlement(plan) !== 'not-included') { draw(sentence, false); return; }
+    if (freeLeft > 0) { draw(sentence, true); return; }
+    setDrawing('idle');
+    setGateRound(v => v + 1);
+    setGate((plan ?? '').toLowerCase().includes('go') ? 'upgrade_go' : 'upgrade_free');
+  }, [draw, freeLeft]);
 
   const options: Array<{ key: string; hero?: string; label: string; kind: 'default' | 'preset' | 'upload' | 'ai' }> = [
     { key: 'default', label: t('Original hero'), kind: 'default' },
@@ -190,25 +191,27 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, si
 
       {ai && aiOpen && (
         <div className="om-remix-hero-ai" data-testid="remix-hero-ai-panel">
-          {needsSignIn ? (
-            <div className="om-remix-gate" data-testid="remix-hero-sign-in" role="group" aria-label={t('Sign in to draw your hero')}>
-              <strong>{t('Sign in to draw your hero')}</strong>
-              <p>{t('Your look, numbers and this description are kept. The drawing starts as soon as you are signed in.')}</p>
-              <blockquote>{remix.pendingHeroAi?.prompt}</blockquote>
-              <Button
-                variant="ghost"
-                className="om-button h-auto om-remix-primary"
-                data-primary
-                onClick={() => {
-                  reportEntitlementGateClick('creative_studio', 'start_sign_in', HOOK, { studio_id: 'game', modality: 'image', entry_id: entryIdRef.current });
-                  onSignIn?.();
+          {gate ? (
+            <div className="om-remix-hero-gate" data-testid="remix-hero-gate" data-gate={gate}>
+              <p className="om-remix-hint">{t('Your look, numbers and this description are kept. The drawing starts as soon as this is done.')}</p>
+              <blockquote>{prompt.trim()}</blockquote>
+              {/* The Super Agent's own sign-in / upgrade card: same copy, same sign-in and plans flow, same tracking. */}
+              <AccountHandoffCard
+                key={`${gate}:${gateRound}`}
+                card={{ id: `game-remix-hero-${gate}`, kind: gate, entry: GATE_ENTRY[gate] }}
+                handoffKey={`game-remix-hero:${gameId}:${gate}:${gateRound}`}
+                onResume={() => {
+                  reportGameRemixResult('hero_ai_sign_in', game);
+                  draw(prompt.trim(), false);
                 }}
-              >
-                <RemixIcon name="login-box-line" size={15} /><span>{t('Sign in')}</span>
+                onOpenSettings={() => onOpenAccount?.()}
+              />
+              <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game); setGate(null); setAiOpen(false); }}>
+                <span>{t('Carry on with the pictures I have')}</span>
               </Button>
               {showMockControls && (
-                <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-mock-sign-in" onClick={onMockSignIn}>
-                  <RemixIcon name="information-line" size={12} /><span>{t('Mock: pretend I signed in')}</span>
+                <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-mock-account" onClick={() => { mockSignedInRef.current = true; draw(prompt.trim(), false); }}>
+                  <RemixIcon name="information-line" size={12} /><span>{t('Mock: pretend this step is done')}</span>
                 </Button>
               )}
             </div>
@@ -216,27 +219,6 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, si
             <div className="om-remix-notice" data-testid="remix-hero-drawing" role="status">
               <RemixIcon name="loader-4-line" size={14} />
               <span>{t('Drawing your hero. About {seconds} seconds; keep playing meanwhile.', { seconds: HERO_AI_SECONDS })}</span>
-            </div>
-          ) : outOfTries && !justDrawn ? (
-            <div className="om-remix-gate" data-testid="remix-hero-plans" role="group" aria-label={t('You have used your free drawings')}>
-              <strong>{t('You have used your free drawings')}</strong>
-              <p>{t('A plan lets you keep drawing heroes. You can also carry on with the pictures you already have.')}</p>
-              <Button
-                variant="ghost"
-                className="om-button h-auto om-remix-primary"
-                data-primary
-                data-testid="remix-hero-see-plans"
-                onClick={() => {
-                  reportEntitlementGateClick('creative_studio', 'open_pricing', HOOK, { studio_id: 'game', modality: 'image', entry_id: entryIdRef.current });
-                  // The existing plans dialog, with this touchpoint's attribution.
-                  openBalanceGate({ modality: 'image', reason: 'quota_exceeded', hookId: HOOK, entryId: entryIdRef.current });
-                }}
-              >
-                <RemixIcon name="sparkling-fill" size={15} /><span>{t('See plans')}</span>
-              </Button>
-              <Button variant="plain" type="button" className="om-remix-link" data-testid="remix-hero-keep-current" onClick={() => { reportGameRemixClick('hero_ai_keep_current', game); setAiOpen(false); }}>
-                <span>{t('Carry on with the pictures I have')}</span>
-              </Button>
             </div>
           ) : (
             <>
@@ -246,49 +228,38 @@ export function GameHeroPicker({ gameId, template, selection, onChange, game, si
                   <span>{t('Your new hero is in the game and stays among your heroes.')}</span>
                 </p>
               )}
-              {!(justDrawn && triesLeft === 0) && (
-                <>
-                  <input
-                    type="text"
-                    value={prompt}
-                    maxLength={120}
-                    placeholder={t('Describe your hero')}
-                    aria-label={t('Describe your hero')}
-                    data-testid="remix-hero-prompt"
-                    onChange={event => setPrompt(event.target.value)}
-                  />
-                  <div className="om-remix-chips">
-                    {EXAMPLES.map(example => (
-                      <Button key={example} variant="plain" type="button" className="om-remix-chip" data-testid="remix-hero-example" onClick={() => setPrompt(t(example))}>
-                        {t(example)}
-                      </Button>
-                    ))}
-                  </div>
-                  <Button
-                    variant="ghost"
-                    className="om-button h-auto om-remix-primary"
-                    data-primary
-                    data-testid="remix-hero-generate"
-                    disabled={!prompt.trim()}
-                    onClick={() => {
-                      const sentence = prompt.trim();
-                      reportGameRemixClick('hero_ai_generate', game);
-                      if (!signedIn) {
-                        setPendingHeroAi({ gameId, prompt: sentence });
-                        return;
-                      }
-                      draw(sentence);
-                    }}
-                  >
-                    <RemixIcon name="sparkling-fill" size={15} /><span>{t('Draw my hero')}</span>
+              <input
+                type="text"
+                value={prompt}
+                maxLength={120}
+                placeholder={t('Describe your hero')}
+                aria-label={t('Describe your hero')}
+                data-testid="remix-hero-prompt"
+                onChange={event => setPrompt(event.target.value)}
+              />
+              <div className="om-remix-chips">
+                {EXAMPLES.map(example => (
+                  <Button key={example} variant="plain" type="button" className="om-remix-chip" data-testid="remix-hero-example" onClick={() => setPrompt(t(example))}>
+                    {t(example)}
                   </Button>
-                  <p className="om-remix-hint">{signedIn
-                    ? t('{count} free drawings left · about {seconds} seconds each', { count: triesLeft, seconds: HERO_AI_SECONDS })
-                    : t('Needs sign-in · about {seconds} seconds each', { seconds: HERO_AI_SECONDS })}</p>
-                </>
-              )}
+                ))}
+              </div>
+              <Button
+                variant="ghost"
+                className="om-button h-auto om-remix-primary"
+                data-primary
+                data-testid="remix-hero-generate"
+                disabled={!prompt.trim() || drawing === 'checking'}
+                onClick={() => {
+                  reportGameRemixClick('hero_ai_generate', game);
+                  void start(prompt.trim());
+                }}
+              >
+                <RemixIcon name="sparkling-fill" size={15} /><span>{t('Draw my hero')}</span>
+              </Button>
+              <p className="om-remix-hint">{t('About {seconds} seconds each. Needs sign-in and a plan with AI media.', { seconds: HERO_AI_SECONDS })}</p>
               {drawing === 'failed' && <p className="om-remix-notice" data-tone="error" role="alert">{t('Could not draw this hero. Try again.')}</p>}
-              <p className="om-remix-mock"><RemixIcon name="information-line" size={12} /><span>{t('Prototype (mock): the drawing service is not connected yet. A sample hero is shown, and free drawings are counted in this browser.')}</span></p>
+              <p className="om-remix-mock"><RemixIcon name="information-line" size={12} /><span>{t('Prototype (mock): the drawing service is not connected yet, so a sample hero is shown.')}</span></p>
             </>
           )}
         </div>

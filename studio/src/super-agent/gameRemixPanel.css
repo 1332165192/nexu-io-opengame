@@ -638,3 +638,21 @@
 .om-remix-notice[role='status'] svg { animation: om-remix-spin 0.9s linear infinite; }
 
 .om-remix-strip-count strong { margin-inline-end: var(--motion-space-6); color: var(--motion-accent); font-weight: var(--motion-weight-semibold); }
+
+/* The Super Agent's sign-in / upgrade card, shown inside the hero row. */
+.om-remix-hero-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--motion-space-6);
+}
+
+.om-remix-hero-gate blockquote {
+  margin: 0;
+  padding-inline-start: var(--motion-space-8);
+  border-inline-start: 2px solid var(--motion-accent);
+  font-size: var(--motion-text-xs);
+}
+
+.om-remix-hero-gate .om-sa-action-card { width: 100%; }
+.om-remix-hero-gate .om-remix-link { margin-top: 0; }

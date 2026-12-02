@@ -191,8 +191,6 @@ export const entitlementHookIds = [
   'game_publish_failed_signin', 'game_publish_post_signin', 'game_publish_telegram_signin',
   // OpenGame Black Friday modal A/B arms (studio/src/motion/magi2LaunchModalConfig.ts).
   'bf_modal_image', 'bf_modal_discount',
-  // Drawing a game hero with AI from the remix panel (sign-in, then plans once the free tries are used).
-  'game_remix_hero_ai',
 ] as const;
 export type EntitlementHookId = (typeof entitlementHookIds)[number];
 // `destination`: whether an upgrade click opened the console plans dialog or the website Pricing page.

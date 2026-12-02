@@ -145,11 +145,9 @@ type RemixState = {
   agentEdits: Record<string, GameAgentEdit>;
   /** Template whose "make it mine" click is waiting for sign-in. */
   pendingMakeMine: string | null;
-  /** A hero drawing that is waiting for sign-in: the sentence is kept so it starts right after. */
-  pendingHeroAi: { gameId: string; prompt: string } | null;
   /** Heroes the player uploaded or had drawn, per template, so they stay among the options. */
   heroLibrary: Record<string, Array<{ id: string; src: string; kind: 'upload' | 'ai' }>>;
-  /** MOCK: drawings used so far in this browser; the account's real allowance belongs to the service. */
+  /** MOCK: free drawings used so far in this browser; a real allowance belongs to the service. */
   heroAiUsed: number;
   mockSignedIn: boolean;
 };
@@ -170,7 +168,7 @@ const read = <T,>(storage: 'sessionStorage' | 'localStorage', key: string, fallb
 const write = (storage: 'sessionStorage' | 'localStorage', key: string, value: unknown) => {
   try { window[storage].setItem(key, JSON.stringify(value)); } catch { /* private mode or full storage: state stays in memory */ }
 };
-const emptySession = (): Omit<RemixState, 'copies'> => ({ selections: {}, agentEdits: {}, pendingMakeMine: null, pendingHeroAi: null, heroLibrary: {}, heroAiUsed: 0, mockSignedIn: false });
+const emptySession = (): Omit<RemixState, 'copies'> => ({ selections: {}, agentEdits: {}, pendingMakeMine: null, heroLibrary: {}, heroAiUsed: 0, mockSignedIn: false });
 const initialState = (): RemixState => {
   const session = typeof window === 'undefined'
     ? emptySession()
@@ -197,9 +195,6 @@ export function setSkinSelection(templateId: string, selection: GameSkinSelectio
 }
 export function setPendingMakeMine(templateId: string | null) {
   if (state.pendingMakeMine !== templateId) setState({ ...state, pendingMakeMine: templateId });
-}
-export function setPendingHeroAi(pending: RemixState['pendingHeroAi']) {
-  setState({ ...state, pendingHeroAi: pending });
 }
 export function addHeroToLibrary(templateId: string, src: string, kind: 'upload' | 'ai') {
   const existing = state.heroLibrary[templateId] ?? [];

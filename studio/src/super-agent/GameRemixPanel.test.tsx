@@ -3,12 +3,17 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18n';
-import { countHeroAiUse, getRemixState, remixTemplateFor, resetGameSkinsForTest, startAgentEdit } from '../motion/game/gameSkins';
+import { getRemixState, remixTemplateFor, resetGameSkinsForTest, startAgentEdit } from '../motion/game/gameSkins';
 
 vi.mock('../motion/game/gameTracking', () => ({ reportGameRemixClick: vi.fn(), reportGameRemixShown: vi.fn(), reportGameRemixResult: vi.fn() }));
-vi.mock('../motion/pageTracking', () => ({ reportEntitlementGateClick: vi.fn(), reportEntitlementGateView: vi.fn() }));
-const openBalanceGate = vi.fn();
-vi.mock('../motion/monetization/monetizationGateBus', () => ({ openBalanceGate: (...args: unknown[]) => openBalanceGate(...args) }));
+const account = { current: { state: 'signed-out' } as { state: string; plan?: string } };
+vi.mock('../motion/gatewayClient', () => ({ gatewayRequest: vi.fn(async () => account.current) }));
+// The Super Agent's own card is covered by its own tests; here it only needs to show which card was asked for.
+vi.mock('./AccountHandoffCard', () => ({
+  AccountHandoffCard: ({ card, onResume }: { card: { kind: string; entry: string }; onResume?: (card: unknown, account: { key: string }) => void }) => (
+    <button data-testid="handoff-card" data-kind={card.kind} data-entry={card.entry} onClick={() => onResume?.(card, { key: 'k' })}>handoff</button>
+  ),
+}));
 const { GameRemixPanel, GameSkinStrip } = await import('./GameRemixPanel');
 const { GameRemixChatNote } = await import('./GameRemixChatNote');
 type Props = import('./GameRemixPanel').GameRemixPanelProps;
@@ -69,47 +74,49 @@ describe('GameRemixPanel', () => {
     expect(onChangeSelection).toHaveBeenLastCalledWith({ skinId: 'sea', params: { time: 90 } });
   });
 
-  it('asks for sign-in before drawing a hero and keeps the description', () => {
-    show({ account: { signedIn: false, showMockControls: true } });
-    click(q('remix-hero-ai'));
-    click(all('remix-hero-example')[0]);
-    click(q('remix-hero-generate'));
-    expect(getRemixState().pendingHeroAi).toEqual({ gameId: 'gold-miner', prompt: 'A corgi driving a tiny excavator' });
-    show({ account: { signedIn: false, showMockControls: true } });
-    expect(q('remix-hero-sign-in')!.textContent).toContain('A corgi driving a tiny excavator');
-    expect(q('remix-hero-mock-sign-in')).toBeTruthy();
-  });
-
-  it('draws once signed in, keeps the result among the heroes, then offers plans when the free tries are used', async () => {
-    vi.useFakeTimers();
-    const onChangeSelection = vi.fn();
-    const account = { signedIn: true };
-    show({ account, onChangeSelection });
+  const askForHero = async () => {
     click(q('remix-hero-ai'));
     click(all('remix-hero-example')[1]);
-    click(q('remix-hero-generate'));
+    await act(async () => { q('remix-hero-generate')!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve(); await Promise.resolve(); });
+  };
+
+  it('shows the Super Agent sign-in card before drawing, keeps the description, and draws once it resumes', async () => {
+    vi.useFakeTimers();
+    account.current = { state: 'signed-out' };
+    const onChangeSelection = vi.fn();
+    show({ onChangeSelection });
+    await askForHero();
+    expect(q('handoff-card')!.dataset.kind).toBe('sign_in');
+    expect(q('handoff-card')!.dataset.entry).toBe('agent_media_signed_out');
+    expect(q('remix-hero-gate')!.textContent).toContain('A robot miner with a glowing helmet');
+    click(q('handoff-card'));
     expect(q('remix-hero-drawing')).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     vi.useRealTimers();
     expect(onChangeSelection).toHaveBeenCalledWith({ skinId: 'original', params: {}, hero: 'heroes/h5.png' });
     expect(getRemixState().heroLibrary['gold-miner'].map(item => item.kind)).toEqual(['ai']);
-    expect(getRemixState().heroAiUsed).toBe(1);
     expect(q('remix-hero-drawn')).toBeTruthy();
-    click(q('remix-hero-ai'));
-    click(q('remix-hero-ai'));
-    expect(q('remix-hero-plans')).toBeTruthy();
-    click(q('remix-hero-see-plans'));
-    expect(openBalanceGate).toHaveBeenCalledWith(expect.objectContaining({ hookId: 'game_remix_hero_ai', modality: 'image', reason: 'quota_exceeded' }));
+  });
+
+  it('shows the upgrade card for a plan without AI media, with a way to carry on without drawing', async () => {
+    account.current = { state: 'signed-in', plan: 'free' };
+    show({});
+    await askForHero();
+    expect(q('handoff-card')!.dataset.kind).toBe('upgrade_free');
     click(q('remix-hero-keep-current'));
     expect(q('remix-hero-ai-panel')).toBeNull();
   });
 
-  it('shows the plans card straight away when no free drawing is left', () => {
-    countHeroAiUse();
-    show({ account: { signedIn: true } });
-    click(q('remix-hero-ai'));
-    expect(q('remix-hero-plans')).toBeTruthy();
-    expect(q('remix-hero-generate')).toBeNull();
+  it('draws straight away on a plan that includes AI media', async () => {
+    vi.useFakeTimers();
+    account.current = { state: 'signed-in', plan: 'plus' };
+    show({});
+    await askForHero();
+    expect(q('handoff-card')).toBeNull();
+    expect(q('remix-hero-drawing')).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    vi.useRealTimers();
+    expect(getRemixState().heroAiUsed).toBe(0);
   });
 
   it('celebrates a cleared level beside the game', () => {

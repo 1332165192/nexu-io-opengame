@@ -135,8 +135,9 @@ export type GameRemixSpec = {
   /** Name of the picture the player may replace with their own. */
   heroAsset?: string;
   /**
-   * Drawing a hero with AI. `freeTries` is how many drawings a signed-in player gets before plans are
-   * offered (a product decision, kept in the card so it is not fixed in code). `mockResults` maps a
+   * Drawing a hero with AI. It follows the account rules of AI media generation (signed in, on a plan
+   * that includes it). `freeTries` is how many drawings a plan without AI media may still make; 0 means
+   * none, which is today's rule (a product decision kept in the card, not in code). `mockResults` maps a
    * look to the bundle picture the Studio shows while the drawing service is not connected.
    */
   heroAi?: { freeTries: number; mockResults?: Record<string, string> };

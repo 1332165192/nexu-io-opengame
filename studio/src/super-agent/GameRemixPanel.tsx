@@ -133,9 +133,7 @@ function LightEdits({ gameId, template, selection, onChange, game, account }: {
           selection={selection}
           onChange={onChange}
           game={game}
-          signedIn={Boolean(account?.signedIn)}
-          onSignIn={account?.onSignIn}
-          onMockSignIn={account?.onMockSignIn}
+          onOpenAccount={account?.onSignIn}
           showMockControls={account?.showMockControls}
         />
       )}

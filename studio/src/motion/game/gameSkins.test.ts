@@ -58,7 +58,7 @@ describe('game remix spec', () => {
     expect(template.params.map(param => param.id)).toEqual(['time', 'hook', 'swing', 'gold', 'goal', 'bombs']);
     expect(template.heroAsset).toBe('car');
     expect(template.skins.every(skin => skin.heroes?.length === 2 && skin.hero)).toBe(true);
-    expect(template.heroAi?.freeTries).toBe(1);
+    expect(template.heroAi?.freeTries).toBe(0);
     expect(remixTemplateFor('block-blast')).toBeNull();
   });
 
