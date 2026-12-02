@@ -35,7 +35,10 @@
     "Upgrade to unlock {resolution} output": "升级解锁 {resolution} 超清生成",
     "{resolution} high-resolution image and video generation requires OpenDesign Pro or above. Your current resolution stays selected until you upgrade.": "{resolution} 超清图片与视频生成需要 OpenDesign Pro 及以上套餐。升级前将保持当前可用分辨率不变。",
     "High Resolution": "超清分辨率",
-    "Included with OpenDesign Pro & above": "OpenDesign Pro 及以上套餐包含"
+    "Included with OpenDesign Pro & above": "OpenDesign Pro 及以上套餐包含",
+    "Upgrade to Pro to use {model}": "升级 Pro，使用 {model}",
+    "{model} is included with Pro and Max. Upgrade to build games with it right away, no API key needed.": "{model} 包含在 Pro 和 Max 套餐中。升级后即可直接用它做游戏，无需 API Key。",
+    "Pro and above": "Pro 及以上"
   },
   "ja": {
     "Billing needs attention": "お支払い状況の確認が必要です",
@@ -73,7 +76,10 @@
     "Upgrade to unlock {resolution} output": "アップグレードして {resolution} 出力を解放",
     "{resolution} high-resolution image and video generation requires OpenDesign Pro or above. Your current resolution stays selected until you upgrade.": "{resolution} の高解像度画像・動画生成には OpenDesign Pro 以上が必要です。アップグレードまで現在の解像度が維持されます。",
     "High Resolution": "高解像度",
-    "Included with OpenDesign Pro & above": "OpenDesign Pro 以上のプランに含まれる機能"
+    "Included with OpenDesign Pro & above": "OpenDesign Pro 以上のプランに含まれる機能",
+    "Upgrade to Pro to use {model}": "Pro にアップグレードして {model} を使う",
+    "{model} is included with Pro and Max. Upgrade to build games with it right away, no API key needed.": "{model} は Pro と Max プランに含まれます。アップグレードすればすぐにゲーム制作に使えます。API キーは不要です。",
+    "Pro and above": "Pro 以上"
   },
   "ko": {
     "Billing needs attention": "결제 확인이 필요합니다",
@@ -111,7 +117,10 @@
     "Upgrade to unlock {resolution} output": "업그레이드하여 {resolution} 출력 잠금 해제",
     "{resolution} high-resolution image and video generation requires OpenDesign Pro or above. Your current resolution stays selected until you upgrade.": "{resolution} 고해상도 이미지 및 영상 생성에는 OpenDesign Pro 이상이 필요합니다. 업그레이드 전까지 현재 해상도가 유지됩니다.",
     "High Resolution": "고해상도",
-    "Included with OpenDesign Pro & above": "OpenDesign Pro 이상 플랜 포함 혜택"
+    "Included with OpenDesign Pro & above": "OpenDesign Pro 이상 플랜 포함 혜택",
+    "Upgrade to Pro to use {model}": "Pro로 업그레이드하고 {model} 사용",
+    "{model} is included with Pro and Max. Upgrade to build games with it right away, no API key needed.": "{model}은(는) Pro와 Max 플랜에 포함됩니다. 업그레이드하면 API 키 없이 바로 게임을 만들 수 있습니다.",
+    "Pro and above": "Pro 이상"
   },
   "de": {
     "Billing needs attention": "Abrechnung prüfen",
@@ -149,7 +158,10 @@
     "Upgrade to unlock {resolution} output": "Upgrade für {resolution}-Ausgabe",
     "{resolution} high-resolution image and video generation requires OpenDesign Pro or above. Your current resolution stays selected until you upgrade.": "Hochauflösende {resolution}-Bilder und -Videos erfordern OpenDesign Pro oder höher. Deine aktuelle Auflösung bleibt unverändert.",
     "High Resolution": "Hohe Auflösung",
-    "Included with OpenDesign Pro & above": "In OpenDesign Pro und höher enthalten"
+    "Included with OpenDesign Pro & above": "In OpenDesign Pro und höher enthalten",
+    "Upgrade to Pro to use {model}": "Auf Pro upgraden und {model} nutzen",
+    "{model} is included with Pro and Max. Upgrade to build games with it right away, no API key needed.": "{model} ist in Pro und Max enthalten. Nach dem Upgrade baust du sofort Spiele damit – ohne API-Schlüssel.",
+    "Pro and above": "Ab Pro"
   },
   "fr": {
     "Billing needs attention": "Facturation à vérifier",
@@ -187,7 +199,10 @@
     "Upgrade to unlock {resolution} output": "Passez à Pro pour la sortie {resolution}",
     "{resolution} high-resolution image and video generation requires OpenDesign Pro or above. Your current resolution stays selected until you upgrade.": "La génération d'images et de vidéos en {resolution} nécessite OpenDesign Pro ou supérieur. Votre résolution actuelle reste sélectionnée.",
     "High Resolution": "Haute résolution",
-    "Included with OpenDesign Pro & above": "Inclus dès OpenDesign Pro"
+    "Included with OpenDesign Pro & above": "Inclus dès OpenDesign Pro",
+    "Upgrade to Pro to use {model}": "Passez à Pro pour utiliser {model}",
+    "{model} is included with Pro and Max. Upgrade to build games with it right away, no API key needed.": "{model} est inclus dans Pro et Max. Passez à l’offre supérieure pour créer des jeux tout de suite, sans clé API.",
+    "Pro and above": "Dès Pro"
   },
   "ru": {
     "Billing needs attention": "Требуется проверка оплаты",
@@ -225,7 +240,10 @@
     "Upgrade to unlock {resolution} output": "Обновите тариф для вывода в {resolution}",
     "{resolution} high-resolution image and video generation requires OpenDesign Pro or above. Your current resolution stays selected until you upgrade.": "Генерация изображений и видео в {resolution} требует OpenDesign Pro и выше. Текущее разрешение сохранится.",
     "High Resolution": "Высокое разрешение",
-    "Included with OpenDesign Pro & above": "Включено в OpenDesign Pro и выше"
+    "Included with OpenDesign Pro & above": "Включено в OpenDesign Pro и выше",
+    "Upgrade to Pro to use {model}": "Перейдите на Pro, чтобы использовать {model}",
+    "{model} is included with Pro and Max. Upgrade to build games with it right away, no API key needed.": "{model} входит в тарифы Pro и Max. После перехода можно сразу создавать игры, без API-ключа.",
+    "Pro and above": "Pro и выше"
   },
   "es": {
     "Billing needs attention": "La facturación requiere atención",
@@ -263,7 +281,10 @@
     "Upgrade to unlock {resolution} output": "Mejora tu plan para salida en {resolution}",
     "{resolution} high-resolution image and video generation requires OpenDesign Pro or above. Your current resolution stays selected until you upgrade.": "La generación en {resolution} requiere OpenDesign Pro o superior. Se mantendrá tu resolución actual hasta que actualices.",
     "High Resolution": "Alta resolución",
-    "Included with OpenDesign Pro & above": "Incluido en OpenDesign Pro y superiores"
+    "Included with OpenDesign Pro & above": "Incluido en OpenDesign Pro y superiores",
+    "Upgrade to Pro to use {model}": "Mejora a Pro para usar {model}",
+    "{model} is included with Pro and Max. Upgrade to build games with it right away, no API key needed.": "{model} está incluido en Pro y Max. Mejora tu plan para crear juegos con él al instante, sin clave de API.",
+    "Pro and above": "Pro o superior"
   },
   "pt-BR": {
     "Billing needs attention": "Cobrança precisa de atenção",
@@ -301,7 +322,10 @@
     "Upgrade to unlock {resolution} output": "Faça upgrade para desbloquear saída em {resolution}",
     "{resolution} high-resolution image and video generation requires OpenDesign Pro or above. Your current resolution stays selected until you upgrade.": "A geração em {resolution} requer OpenDesign Pro ou superior. Sua resolução atual permanece selecionada.",
     "High Resolution": "Alta resolução",
-    "Included with OpenDesign Pro & above": "Incluído no OpenDesign Pro e superiores"
+    "Included with OpenDesign Pro & above": "Incluído no OpenDesign Pro e superiores",
+    "Upgrade to Pro to use {model}": "Faça upgrade para o Pro e use {model}",
+    "{model} is included with Pro and Max. Upgrade to build games with it right away, no API key needed.": "{model} está incluído no Pro e no Max. Faça upgrade para criar jogos com ele na hora, sem chave de API.",
+    "Pro and above": "Pro ou superior"
   },
   "it": {
     "Billing needs attention": "Fatturazione da verificare",
@@ -339,7 +363,10 @@
     "Upgrade to unlock {resolution} output": "Fai upgrade per sbloccare l'output {resolution}",
     "{resolution} high-resolution image and video generation requires OpenDesign Pro or above. Your current resolution stays selected until you upgrade.": "La generazione ad alta risoluzione {resolution} richiede OpenDesign Pro o superiore. La risoluzione attuale rimane selezionata.",
     "High Resolution": "Alta risoluzione",
-    "Included with OpenDesign Pro & above": "Incluso in OpenDesign Pro e superiori"
+    "Included with OpenDesign Pro & above": "Incluso in OpenDesign Pro e superiori",
+    "Upgrade to Pro to use {model}": "Passa a Pro per usare {model}",
+    "{model} is included with Pro and Max. Upgrade to build games with it right away, no API key needed.": "{model} è incluso in Pro e Max. Esegui l’upgrade per creare subito giochi, senza chiave API.",
+    "Pro and above": "Pro e superiori"
   },
   "tr": {
     "Billing needs attention": "Faturalandırma kontrol edilmeli",
@@ -377,6 +404,9 @@
     "Upgrade to unlock {resolution} output": "{resolution} çıktısını açmak için yükseltin",
     "{resolution} high-resolution image and video generation requires OpenDesign Pro or above. Your current resolution stays selected until you upgrade.": "{resolution} yüksek çözünürlüklü görsel ve video üretimi için OpenDesign Pro veya üzeri gerekir. Mevcut çözünürlüğünüz korunur.",
     "High Resolution": "Yüksek Çözünürlük",
-    "Included with OpenDesign Pro & above": "OpenDesign Pro ve üzeri planlara dahil"
+    "Included with OpenDesign Pro & above": "OpenDesign Pro ve üzeri planlara dahil",
+    "Upgrade to Pro to use {model}": "{model} kullanmak için Pro’ya geçin",
+    "{model} is included with Pro and Max. Upgrade to build games with it right away, no API key needed.": "{model}, Pro ve Max planlarına dahildir. Yükselttikten sonra API anahtarı olmadan hemen oyun yapabilirsiniz.",
+    "Pro and above": "Pro ve üzeri"
   }
 }

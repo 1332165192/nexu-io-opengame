@@ -189,7 +189,7 @@ it('localizes all Fable 5.2 hub, model switch, and upgrade strings across all 10
     'Build with Fable 5.2',
     'Play featured game',
     'Turn one prompt into a playable 3D or web game.',
-    'Use {model} right away on Plus and above',
+    'Use {model} right away on Pro and above',
     'Turn one prompt into a playable 3D or web game — play live or remix in one click.',
     'New model showcase',
     'Fable 5.2 Game Showcase',
@@ -348,6 +348,12 @@ it('adapts the Hero status bar and CTA dynamically across real account, plan, lo
     agents: [],
     providers: [],
   })).toMatchObject({ kind: 'cloud-ready', canBuildDirectly: true });
+  // Fable 5.2 is included from Pro; Plus upgrades like Free and Go.
+  expect(resolveFableAccessState({
+    account: { state: 'signed-in', plan: 'plus', consoleUrl: 'https://open-design.ai/cloud' },
+    agents: [],
+    providers: [],
+  })).toMatchObject({ kind: 'plan-upgrade-required', requiresUpgradeGate: true });
   expect(resolveFableAccessState({
     account: { state: 'reauth-required', consoleUrl: 'https://open-design.ai/cloud' },
     agents: [],
@@ -401,7 +407,7 @@ it('adapts the Hero status bar and CTA dynamically across real account, plan, lo
   expect(container.querySelector('.om-fable-access-hint')).toBeNull();
   // ...and the hero keeps a single build button; the offer line under the summary leads to sign-in.
   expect(container.querySelectorAll('.om-fable-hero-actions button').length).toBe(1);
-  expect(container.querySelector('.om-fable-offer')?.textContent).toContain('Plus 及以上套餐可直接使用 Claude Fable 5.2');
+  expect(container.querySelector('.om-fable-offer')?.textContent).toContain('Pro 及以上套餐可直接使用 Claude Fable 5.2');
 
   // Case 3: Signed in on Free plan without exact local Fable 5.2 or BYOK -> primary CTA triggers native Plus upgrade gate + subtle links.
   mockState.providers = [];
@@ -435,6 +441,8 @@ it('adapts the Hero status bar and CTA dynamically across real account, plan, lo
     pageName: 'model_hub',
     studioId: 'game',
     hookId: 'model_hub_upgrade',
+    requiredPlan: 'pro',
+    model: 'Claude Fable 5.2',
   });
   expect(onBuildGame).not.toHaveBeenCalled();
 });

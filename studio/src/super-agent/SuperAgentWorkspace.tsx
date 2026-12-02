@@ -674,6 +674,8 @@ export function SuperAgentWorkspace({
       openMonetizationGate({
         kind: 'balance',
         reason: 'plan_not_included',
+        requiredPlan: 'pro',
+        model: 'Claude Fable 5.2',
         pageName: 'creative_studio',
         studioId: 'game',
         modality: 'all',

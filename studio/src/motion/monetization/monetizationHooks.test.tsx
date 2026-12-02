@@ -399,4 +399,28 @@ describe('OpenGame monetization attribution & gate hooks', () => {
     expect(cta.textContent).toContain('Upgrade plan');
     expect(new URL(cta.href).searchParams.get('od_entry_source')).toBe('studio_free_gate');
   });
+
+  it('names Pro when the blocked model needs a plan above Plus', async () => {
+    await act(async () => {
+      root.render(<I18nProvider initialLocale="zh-CN"><MonetizationGateModal /></I18nProvider>);
+    });
+    await act(async () => {
+      openMonetizationGate({
+        kind: 'balance',
+        reason: 'plan_not_included',
+        requiredPlan: 'pro',
+        model: 'Claude Fable 5.2',
+        hookId: 'model_hub_upgrade',
+        pageName: 'model_hub',
+        studioId: 'game',
+        modality: 'all',
+      });
+    });
+
+    const dialog = document.querySelector('[data-testid="balance-gate-dialog"]')!;
+    expect(dialog.textContent).toContain('升级 Pro，使用 Claude Fable 5.2');
+    expect(dialog.textContent).toContain('Claude Fable 5.2 包含在 Pro 和 Max 套餐中');
+    expect(dialog.textContent).toContain('OpenDesign Pro 及以上套餐包含');
+    expect(dialog.textContent).not.toContain('升级至 Plus');
+  });
 });
