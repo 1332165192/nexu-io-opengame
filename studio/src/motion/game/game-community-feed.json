@@ -125,7 +125,12 @@
     "genre": null,
     "publishedAt": "2026-12-01",
     "signal": "official",
-    "engagement": null,
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
     "selfReported": false,
     "verified": true,
     "addedAt": "2026-12-02",
@@ -163,7 +168,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "December 2026: the red-packet acquisition component gains subscription messages and supporting resources across red-packet scenarios.",
+        "Scenario red packets are announced as a preview only: once configured, red-packet entries appear in several places inside WeChat and users collect cash by launching the game.",
+        "The invite-reward component is configured with gift packs in the MP console and runs a daily prize-draw campaign.",
+        "November 2026 entries: the red-packet component got custom in-game entries, custom share cards and ROI data in the console.",
+        "Also in November, smart content operations began auto-generating holiday and red-packet posts and added a lucky draw paying game gift packs and platform-funded vouchers.",
+        "Earlier in 2026: icon changes rose from 5 a year to as many as 3 a month for S-rated games (A: 2 a month, B: 5 a year)."
+      ],
+      "zh-CN": [
+        "2026 年 12 月：红包拉新组件新增订阅消息，并上线红包全场景配套资源。",
+        "“场景红包”目前只是预告：配置后微信内多个场景出现红包入口，用户点击启动游戏就能领现金红包。",
+        "邀请有礼组件在 MP 后台配置礼包奖励即可上线“游戏好礼天天抽”。",
+        "2026 年 11 月的更新：红包组件支持游戏内自定义入口、自定义分享卡片，后台可看 ROI 数据。",
+        "同月智能内容运营支持自动生成节日贴、红包活动贴，新增“抽奖”，奖品是游戏礼包和平台补贴的代金券。",
+        "2026 年 1 月起 icon 修改上限从 5 次/年提高：评级 S 为 3 次/月，A 为 2 次/月，B 仍是 5 次/年。"
+      ]
+    },
+    "excerpt": {
+      "text": "配置后，微信内各个场景会出现红包入口，用户点击启动游戏即可直接领取现金红包",
+      "lang": "zh"
+    }
   },
   {
     "id": "hn-advent-of-puzzles-25-daily-mechanics",
@@ -680,7 +707,30 @@
     "images": [
       "https://img2-tc.tapimg.com/moment/etag/tc_1795441457900_a092943ebed4f0cd.jpg/_tap_ugc.jpg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Judging uses the build approved before 12:00 on Oct 21; shortlisted games cannot be updated for now, while the rest may resume updates.",
+        "Thirty professional judges are scoring the 30 finalists for best game, creativity, theme, art and student work; the final result is due Dec 22.",
+        "Most Popular, Best Community Operation and the full-participation award are open to all valid entries, not just the top 30.",
+        "The full-participation award requires store video and screenshots uploaded by Oct 21, at least 5 dev logs posted during development, and a heat score of 50 or more by the end of play-testing.",
+        "In a pinned reply the organiser said many 21-day teams shipped PC-only builds with no store-page polish, which is why some finalists show low downloads.",
+        "The organiser also said every game was played independently more than twice by the review panel."
+      ],
+      "zh-CN": [
+        "评审以 10 月 21 日 12:00 前审核通过的版本为准；入围游戏暂时不能更新，未入围的可以开始更新。",
+        "30 位专业评委正给 30 款入围作品打分，评最佳游戏、创意、主题、美术、学生作品，12 月 22 日公布最终结果。",
+        "最佳人气奖、最佳社区运营奖和全程参与奖不限于 30 强，所有合规参赛作品都参评。",
+        "全程参与奖要求：10 月 21 日前传好宣传片和截图，开发期内发 5 篇以上开发者日志，试玩评审期结束前热度不低于 50。",
+        "官方在置顶回复里解释部分入围作下载量低：不少团队只交了 PC 端包体，也没精力做商店页包装。",
+        "官方称每款游戏都被评审团独立试玩超过两次。"
+      ]
+    },
+    "excerpt": {
+      "text": "每款入围作品获得入围作品提名奖，奖金 ¥10,000（税前）。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://img-tc.tapimg.com/market/images/38b5794fd7293bd43c82b4f5f2e754aa.png/_tap_avatar_m.jpg"
   },
   {
     "id": "gi-game-bakers-self-publishing-case",
@@ -1241,7 +1291,29 @@
     "images": [
       "https://res8.wxqcloud.qq.com.cn/wxdoc/aa6d8172-f400-43a2-929f-364e15c05d94.png"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Campaigns run 7 to 365 calendar days; the per-user invite cap is configurable from 10 to 20, so one player gets at most cap + 1 draws.",
+        "The first draw always gives M-1 packs (M is the opening pack count, at least 2). Later draws give 0.5x, x or 3x packs with 40% / 50% / 10% odds.",
+        "Up to 5 special-reward milestones can be set on cumulative invites; these are granted automatically and that draw adds no base packs.",
+        "Players can claim all accumulated packs early in one go, so a gift pack's daily, weekly and total limits must not be lower than the most a player can earn.",
+        "Entry is via the Game Benefits activity tab or a custom in-game icon that opens the campaign's openlink, which is generated after publishing.",
+        "A live campaign can change its end time, base pack count, invite cap and milestones, but not its start time, opening pack count or bound base pack."
+      ],
+      "zh-CN": [
+        "活动有效期 7–365 个自然日；邀请人数上限可配 10–20 人，单个用户最多抽奖次数等于上限加 1。",
+        "首次抽奖固定得 M−1 份礼包（M 为开局礼包份数，至少为 2）；之后每次按 40%／50%／10% 的概率得 0.5x／x／3x 份。",
+        "最多设 5 个特殊奖励节点，累计邀请人数达标即自动发放，该次抽奖不再叠加基础礼包。",
+        "用户可以一次“提前领取”全部累计礼包，所以礼包的单日、单周和总量限制不能小于用户可得份数上限。",
+        "入口有两种：游戏福利的活动 Tab 常驻入口，或游戏内自定义图标打开活动 openlink（活动发布后生成）。",
+        "已生效活动只能改结束时间、基础礼包份数、邀请人数上限和特殊奖励节点，开始时间、开局份数和基础奖励礼包不能改。"
+      ]
+    },
+    "excerpt": {
+      "text": "40% 概率获得 0.5x 份礼包／50% 概率获得 x 份礼包／10% 概率获得 3x 份礼包",
+      "lang": "zh"
+    }
   },
   {
     "id": "steam-artwork-override-rules-reminder",
@@ -1617,7 +1689,12 @@
     "genre": null,
     "publishedAt": "2026-11-16",
     "signal": "official",
-    "engagement": null,
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
     "selfReported": false,
     "verified": true,
     "addedAt": "2026-12-02",
@@ -1657,7 +1734,29 @@
     "images": [
       "https://res8.wxqcloud.qq.com.cn/wxdoc/da334304-b041-425f-a500-6f0ea779f1dd.png"
     ],
-    "topicId": "china-licence-filing"
+    "topicId": "china-licence-filing",
+    "keyPoints": {
+      "en": [
+        "The game filing is one step in the pre-approval for ad-funded (IAA) games. Offline and online games follow the same filing process.",
+        "Submit under Account Settings > Mini Program Filing; describe scenes, gameplay and functions truthfully and upload screenshots of one size and version.",
+        "Game name and account entity must stay identical throughout; neither can be changed while the filing is in review or approved, until the mini program filing is done.",
+        "A rejection or edit restarts the clock: platform pre-review 1-2 working days, regulator 10-20 working days.",
+        "Offline mode means no handling of any personal data, so the privacy guide cannot be set; switching to online requires a new review submission.",
+        "Leaving filing info out of sync with the game for a long time can limit search and new-user registration."
+      ],
+      "zh-CN": [
+        "小游戏备案是 IAA 游戏备案前置审批的一个环节；选单机还是联机，备案流程相同，不影响审核结果。",
+        "提交路径：账号设置—小程序备案—去完善；要如实写清场景、玩法、功能，截图尺寸和版本保持一致。",
+        "游戏名称和账号主体全程要一致；备案审核中或通过后都不能改名、改主体，要等小程序备案完成后才能改。",
+        "中间有修改或被驳回，时效从下次提交重新起算：平台初审 1–2 个工作日，主管部门 10–20 个工作日。",
+        "单机模式承诺不处理任何用户个人信息，因此设不了隐私保护指引；要用就得改成联网并重新提交审核。",
+        "长期不完成备案，或改名改主体后信息与备案不一致，可能被限制搜索、限制新增用户注册。"
+      ]
+    },
+    "excerpt": {
+      "text": "单机游戏完成【小游戏备案】即可发布上线，后续继续完善【小程序备案】。",
+      "lang": "zh"
+    }
   },
   {
     "id": "wechat-cash-red-packet-no-licence-needed",
@@ -1690,7 +1789,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Five steps: apply for an operations merchant account, grant the fund-operation permission, top up, configure red packets, bind them to a platform component's reward pool.",
+        "Each red packet must be under RMB 100 and issued in batches of at least 10; a red packet's own claim limits take top priority over the campaign's stock.",
+        "Red packets cannot be sent to a chosen user; they are only paid out by official components under campaign rules.",
+        "A company must use its corporate bank account; a sole proprietor may use a corporate account or the owner's personal one. The merchant entity need not match the game's.",
+        "The platform charges no top-up fee and issues no invoices, only statements. Unfinished top-up orders expire after 7 days.",
+        "Developers handle withholding of players' personal income tax themselves, typically as incidental income per the doc."
+      ],
+      "zh-CN": [
+        "流程五步：申请运营商户号、开通“资金操作”权限、充值、配置现金红包、绑定到平台组件的奖励库。",
+        "单个红包金额要小于 100 元，发放数量不少于 10 个；红包自身的领取限制优先级最高，高于活动库存。",
+        "不能指定某个用户发红包，只能通过官方组件按活动规则发放。",
+        "企业主体只能用对公账户，个体工商户可用对公账户或经营者个人账户；商户号主体不硬性要求与游戏主体一致。",
+        "充值不收手续费，平台不开发票、只提供账单；未完成的充值订单 7 天后自动过期。",
+        "玩家个税由开发者代扣代缴，文档称一般可按“偶然所得”或“劳务报酬所得”处理。"
+      ]
+    },
+    "excerpt": {
+      "text": "通过申请运营二级商户号，游戏无需提供版号即可获得现金红包发放能力。",
+      "lang": "zh"
+    }
   },
   {
     "id": "v2ex-diandian-heshu-seed-plan-693-users-first-day-2-5-yuan",
@@ -1814,7 +1935,12 @@
     "genre": null,
     "publishedAt": "2026-11-13",
     "signal": "official",
-    "engagement": null,
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
     "selfReported": false,
     "verified": true,
     "addedAt": "2026-12-02",
@@ -2339,7 +2465,12 @@
     "genre": null,
     "publishedAt": "2026-11-09",
     "signal": "official",
-    "engagement": null,
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
     "selfReported": false,
     "verified": true,
     "addedAt": "2026-12-02",
@@ -2654,7 +2785,7 @@
     "engagement": {
       "likes": 84,
       "views": null,
-      "comments": null,
+      "comments": 0,
       "readAt": "2026-12-02"
     },
     "selfReported": false,
@@ -2697,7 +2828,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The rule covers developers and their affiliates selling in-game items anywhere outside Douyin: redemption codes, activation codes, gift codes, CDKEYs and top-up services.",
+        "Also banned: steering players off the cashier through customer-service messages, groups, livestreams, short videos, H5 pages, or in-game pop-ups, QR codes and link buttons.",
+        "Violations are counted per game; several games under one developer are judged and punished separately.",
+        "Detection comes from reports (with listing links, screenshots or transaction proof) and from regular sample inspections of third-party channels by a review team.",
+        "Penalties are published and executed in two-week cycles. During a second-strike suspension the game is paid under the standard in-app-purchase split for 3 calendar months.",
+        "Appeals must be filed within 7 calendar days of the notice; the penalty is not paused during review."
+      ],
+      "zh-CN": [
+        "管理对象包括开发者及其关联方在任何第三方渠道卖的兑换码、激活码、礼包码、CDKEY 和代充值服务。",
+        "通过客服消息、社群、直播间、短视频、H5 页面，或游戏内弹窗、二维码、外链按钮引导用户站外购买，同样算违规。",
+        "违规按游戏计次；同一主体旗下多款游戏违规的，分别独立判定和处罚。",
+        "发现途径有两条：举报（需附商品链接、截图、交易凭证等材料）和平台委托审核团队的定期抽样巡检。",
+        "处罚以双周为单位统一公示和处理；二次违规的 3 个自然月内，内购按一般版分成政策执行。",
+        "对判定有异议，可在收到站内信之日起 7 个自然日内申诉，复核期间处罚不暂停。"
+      ]
+    },
+    "excerpt": {
+      "text": "第三次及以上被确认违规的，将被 永久取消 减免版内购收益激励资格，后续内购流水均按照一般版分成政策执行。",
+      "lang": "zh"
+    }
   },
   {
     "id": "roblox-performance-simulator-low-end-devices",
@@ -2837,7 +2990,29 @@
       "https://res8.wxqcloud.qq.com.cn/wxdoc/c647ee77-44ed-4a81-a9fc-c784f157a4b5.png",
       "https://res8.wxqcloud.qq.com.cn/wxdoc/66f41c73-61a1-41f4-b208-71150508be17.png"
     ],
-    "topicId": "wechat-minigame-money"
+    "topicId": "wechat-minigame-money",
+    "keyPoints": {
+      "en": [
+        "Stage one of the debut bonus runs within 12 months of a game passing RMB 100K cumulative revenue; stage two lasts 6 months from the month revenue first exceeds RMB 10M.",
+        "Non-debut new games get a smaller version: 40% ad credit on the first RMB 1M of revenue, capped at RMB 400K per game.",
+        "Debut games also earn 5% cash for every RMB 2M of 30-day revenue, plus a one-off RMB 50K Channels boost credit once monthly net revenue reaches RMB 500K.",
+        "Since 22 September 2026, debut new-game credit can only go to that game's own advertiser account; base credit can still be shared across the entity's games.",
+        "Base credit unlocks through ad spend: after the spend target is met, the game receives credit equal to 50% of the spend.",
+        "iOS: for purchases under Apple's Mini Apps Partner Program, WeChat waives its fee until 31 December 2026, leaving developers an expected 88% of revenue."
+      ],
+      "zh-CN": [
+        "首发新游阶段一在累计流水超过 10 万后的 12 个月新游期内有效；阶段二从月流水首次过 1000 万起算 6 个月。",
+        "非首发新游也有一档：首 100 万流水按月返 40% 激励金，单款上限 40 万。",
+        "首发期游戏另有两项：近 30 天流水每满 200 万返 5% 现金；内购月净流水达到 50 万时一次性发 5 万加热金。",
+        "2026 年 9 月 22 日起，首发新游激励金只能转给本游戏的广告主账户；基础激励金仍可转给同主体的所有小游戏。",
+        "基础激励金靠投放解锁：消耗达标后，获得投放额 50% 的激励金。",
+        "iOS 限时激励：符合苹果 MAPP 计划的内购流水，平台技术服务费减免到 2026 年 12 月 31 日，开发者预计拿到 88%。"
+      ]
+    },
+    "excerpt": {
+      "text": "任一首发游戏于新游期可享“首1千万流水不分成”，按月获得月净流水40%的激励金（单款激励上限400万）",
+      "lang": "zh"
+    }
   },
   {
     "id": "v2ex-taptap-ai-game-ad-revenue-438-yuan-16-days",
@@ -3264,7 +3439,29 @@
       "https://res8.wxqcloud.qq.com.cn/wxdoc/2bedd4d7-4f4b-4db1-a069-72cf38e52a44.png",
       "https://res8.wxqcloud.qq.com.cn/wxdoc/068e3c09-a095-42ae-9147-8b0574c2b203.png"
     ],
-    "topicId": "wechat-minigame-money"
+    "topicId": "wechat-minigame-money",
+    "keyPoints": {
+      "en": [
+        "The pass is offered automatically by the platform to long-retained players at suitable moments; current prices are test-period prices and may change.",
+        "Unused skips expire the next day, and the pass's validity is counted in natural days.",
+        "If the game where the pass was bought has no skips on a given day, it keeps 100% of that day's share; otherwise the day's amount is split by skip counts.",
+        "Settlement is half-monthly, the same cycle as ad revenue; figures appear in the publisher console under the 'mini game ad-free card' ad type.",
+        "Games that want to run it themselves can call wx.createAdSkipCard(), supported from base library 3.17.2 on Android WeChat 8.0.68 and later.",
+        "An interface for redeeming several passes at once, for example to unlock a level that needs 3 ad views, was under maintenance with release expected in mid-to-late November."
+      ],
+      "zh-CN": [
+        "平台托管下会在合适时机向长线留存用户弹出购买询问；目前是测试期定价，之后可能调整。",
+        "当天没用完的跳过次数次日过期，权益生效天数按自然日计算。",
+        "买卡的游戏当天没有使用记录时，当日流水全额归它；有记录则按各游戏的跳过次数比例分。",
+        "半月结算一次，和广告流水周期一致；数据在流量主后台按“小游戏免广告卡”广告位类型查看。",
+        "想自己运营的游戏可用 wx.createAdSkipCard() 接组件，要求基础库 3.17.2 起、安卓微信 8.0.68 及以上。",
+        "一次核销多张权益的接口（例如把连看 3 次广告解锁关卡变成一次确认）在升级维护，预计 11 月中下旬发布。"
+      ]
+    },
+    "excerpt": {
+      "text": "每天可跳过全平台游戏的激励广告共计50次",
+      "lang": "zh"
+    }
   },
   {
     "id": "taptap-maker-star-jam-4-voxel",
@@ -3299,7 +3496,30 @@
     "images": [
       "https://img2-tc.tapimg.com/moment/etag/FuMigmBbD4N7g1P-EB3NQ0J8JRx5_20261102103101.png/_tap_ugc.jpg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Entries must be new TapTap Maker projects created after 12:00 on Nov 9, 2026, built around the theme 'voxel'; older or off-theme projects are excluded from rewards.",
+        "Each account can bind exactly one project to the jam, and the binding cannot be changed or cancelled.",
+        "Binding grants 50,000 AI compute credits on the day; further credits go out on Nov 16 and Nov 23 to projects still progressing, with no extra paperwork.",
+        "Games with online features (leaderboards and cloud saves do not count) were told to file for ICP approval by Nov 15 so they could launch on time.",
+        "The game had to be published on TapTap by 23:59 on Nov 29, in open test or full release, and be properly playable.",
+        "Ad incentive credits can only be spent in TapTap's REP promotion system on that game; they cannot be withdrawn or transferred."
+      ],
+      "zh-CN": [
+        "参赛项目须在 2026 年 11 月 9 日 12:00 之后用 TapTap 制造新建，并围绕主题「体素」；此前已有或与主题无关的作品不进奖励范围。",
+        "每个账号只能绑定 1 个项目，绑定后不能换绑、不能取消。",
+        "绑定当天领 5 万 AI 算力积分；11 月 16 日、23 日对仍在推进的项目再发补给，不用另交材料。",
+        "游戏有联网功能的（排行榜、云存档不算），官方建议 11 月 15 日前提交 ICP 核准，免得上线被卡。",
+        "作品须在 11 月 29 日 23:59 前发布到 TapTap，开放测试或正式发布均可，且玩家能正常游玩。",
+        "广告激励金只能在 TapTap REP 系统里给这款游戏买曝光，不可提现、不可转让。"
+      ]
+    },
+    "excerpt": {
+      "text": "每个账号只能绑定 1 个项目，绑定后不可换绑、不可取消。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://img-tc.tapimg.com/market/images/38b5794fd7293bd43c82b4f5f2e754aa.png/_tap_avatar_m.jpg"
   },
   {
     "id": "github-game-off-2026-theme-shift",
@@ -3400,7 +3620,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Compared with the previous policy, qualifying games now get a task fund worth 10% of the purchase base on creator-distribution and fixed-price traffic.",
+        "On paid-traffic revenue there is an extra 5% in ad credits, on both ad income and (for qualifying games) the purchase base.",
+        "The purchase base is total in-game spend minus the payment channel fee; coupons redeemed by users carry no channel fee.",
+        "Apple may withhold further amounts for exchange rates or taxes on top of its 12% fee.",
+        "PC revenue from ads and purchases follows the same cash, ad-credit and task-fund rules.",
+        "Purchases made before Nov 1 keep the old split; what counts is when the player paid, not when the money settles."
+      ],
+      "zh-CN": [
+        "和旧政策相比，满足减免版条件的游戏在发行人、星图一口价场景多了内购结算基数 10% 的任务金。",
+        "投广场景另有 5% 投放金：广告收入的 5%，以及（满足减免版条件时）内购结算基数的 5%。",
+        "内购结算基数 = 游戏内购消费总额减去支付渠道费；用户核销的平台优惠券不产生渠道费。",
+        "苹果除 12% 渠道费外，还可能因汇率、税费代扣其他费用，以苹果实际结算为准。",
+        "PC 端的广告和内购收入同样适用这套现金、投放金、任务金规则。",
+        "11 月 1 日前产生的内购消费按原比例结算，按支付发生时间算，不按到账时间。"
+      ]
+    },
+    "excerpt": {
+      "text": "开发者可获得内购结算基数60％的现金收益",
+      "lang": "zh"
+    }
   },
   {
     "id": "douyin-minigame-task-fund-nov-dec-2026",
@@ -3436,7 +3678,27 @@
       "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/14d45b6149af42e6b6f717769732c327~tplv-9nona0m7ha-image.image",
       "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/a13e84bd9572471dbdc6e44c8cdad87c~tplv-9nona0m7ha-image.image"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Half-month cycles run from the 1st to the 15th and from the 16th to month end; eligibility for one cycle depends on the cycle before it.",
+        "Example from the page: creator-distribution and fixed-price revenue of RMB 9,999 in Nov 16-30 means no paid-traffic task fund for Dec 1-15.",
+        "Creator-driven revenue excludes money earned by running ads on videos or livestreams.",
+        "Pre-split ad revenue by source is in the console under Monetisation, Traffic owner, Ad data, filtered by attribution channel.",
+        "Purchase-side task funds, for both creator-driven and paid-traffic revenue, require the game to meet the reduced-fee conditions."
+      ],
+      "zh-CN": [
+        "半月结算周期为每月 1 至 15 日、16 日至月底；本周期能否拿投广任务金，看上一个周期的发行人与一口价收入。",
+        "官方举例：11 月 16 至 30 日发行人与一口价总收入 9999 元，则 12 月 1 至 15 日投广收入拿不到任务金。",
+        "发行人及一口价场景不含给视频或直播内容投广告带来的收入，也不含星广联投、直播投流。",
+        "分成前广告收入在控制台「商业化-流量主-广告数据」里按归因渠道筛选查看。",
+        "内购部分的任务金（发行人场景 10%、投广场景 5%）都要求游戏满足减免版条件。"
+      ]
+    },
+    "excerpt": {
+      "text": "开发者可获得相当于小游戏通过巨量星图平台发行人计划或一口价商单所产生的广告收入20%的任务金",
+      "lang": "zh"
+    }
   },
   {
     "id": "douyin-minigame-iap-reduction-conditions",
@@ -3471,7 +3733,29 @@
     "images": [
       "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/6ca463215ce44021822b58b967da16b3~tplv-9nona0m7ha-image.image"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Sidebar penetration is the average of daily rates across the half-month, counted on the main Douyin app only, not Douyin Lite.",
+        "The keyword check is hourly-strict: 8 approved keywords must be live from 00:00 to 24:00 every day; one short day fails the cycle.",
+        "When swapping keywords, add the new ones before deleting; a relisted game is checked again.",
+        "Waiver 1: a game that spent RMB 1.5m or more on Ocean Engine keeps the reduced terms by holding that level; RMB 300k to 1.5m must grow spend 30%.",
+        "Waiver 2: with RMB 150k of ad spend or RMB 50k of creator-distribution spend, the sidebar bar drops to 1%; the other conditions stay.",
+        "Waivers apply to cash only, not task funds or ad credits, and are granted automatically with a console notice."
+      ],
+      "zh-CN": [
+        "侧边栏渗透率取半月内每日渗透率的平均值，只算抖音主端，不含极速版。",
+        "关键词按全天校验：每天 0 至 24 时都要有 8 个审核通过的词在线，某一天某个时段不够，整个周期不达标。",
+        "更换关键词建议先增后删；游戏下架后重新上架要重新判断。",
+        "豁免方式 1：上周期巨量引擎投放不低于 150 万元的，本周期保持 150 万元以上；30 万至 150 万元的，投放要环比增加 30%。",
+        "豁免方式 2：上周期投放不低于 15 万元或发行人消耗不低于 5 万元时，侧边栏渗透率门槛降到 1%，其余条件不变。",
+        "豁免只适用于现金收益，不含任务金和投放金；达标后自动收到通知，不用人工申请。"
+      ]
+    },
+    "excerpt": {
+      "text": "条件1：上个结算周期的「首页侧边栏复访能力」平均DAU渗透率≥15%",
+      "lang": "zh"
+    }
   },
   {
     "id": "hn-catcopter-multiplayer-one-week",
@@ -3539,7 +3823,29 @@
     "images": [
       "https://img2-tc.tapimg.com/moment/etag/7727e47bf75ec5f8509b061fec798ab8.png/_tap_ugc.jpg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "TapTap gives two reasons for dropping pay-as-you-go: developers had to guess usage in advance, and light and heavy users paid the same unit price.",
+        "Plus and Pro release the whole cycle's credits at once; Max and Ultra release general credits in 25% slices that reset every 7 days.",
+        "Basic credits run DeepSeek-Flash, GLM-5.3-Flash, Qwen-3.8-Flash and the default image model; TapTap says it subsidises them.",
+        "Plans can be stacked, for example Max plus Ultra, and the system spends the credits that expire soonest first.",
+        "Old top-up balances became general credits and stay usable; negative balances were reset to zero.",
+        "Users on the old credit plan 2 were moved to Max and plan 3 to Ultra automatically."
+      ],
+      "zh-CN": [
+        "官方给出放弃按量充值的两个原因：开发者要提前预估用量；轻度和重度使用者单价一样。",
+        "Plus、Pro 档一次发放整期积分；Max、Ultra 档的通用积分每次给周期上限的 25%，每 7 天重置。",
+        "基础积分可用 DeepSeek-Flash、GLM-5.3-Flash、Qwen-3.8-Flash 和默认生图模型，官方称对这部分做了成本补贴。",
+        "不同档位可以同时买（如 Max 加 Ultra），系统优先消耗剩余有效期更短的积分。",
+        "以前充值的积分转为通用积分继续可用；此前扣成负数的余额置为 0。",
+        "原积分计划二的用户自动转为制造 Max，计划三转为制造 Ultra。"
+      ]
+    },
+    "excerpt": {
+      "text": "周期积分在周期结束后重置，不结转、不折现。",
+      "lang": "zh"
+    }
   },
   {
     "id": "roblox-q3-2026-devex-fees-403m",
@@ -3644,7 +3950,30 @@
     "images": [
       "https://img2-tc.tapimg.com/moment/etag/FtvamgI6_6Y9qtbx1qpeQjJLfkVP_20261027161816.jpg/_tap_ugc.jpg"
     ],
-    "topicId": "ai-built-overnight"
+    "topicId": "ai-built-overnight",
+    "keyPoints": {
+      "en": [
+        "Every idea starts as a minimal HTML demo from AI; if it is not fun or too buggy to fix, the project is dropped.",
+        "The core framework took about a week; the idea came from the devour-and-evolve mechanic of a Warcraft custom map.",
+        "He regenerates the AI's procedural generator many times and builds only on a version he likes, calling it drawing a lottery several times.",
+        "Three standing test requests: full playthroughs on set characters and difficulty, before/after comparison on the same random seeds, and a regression check after code changes.",
+        "The bots only follow the main path and play more steadily than people, so their numbers are used only to compare versions.",
+        "Once the AI reported the game was very hard while testers said it had no difficulty at all, so balance is settled by a tester group, not by AI."
+      ],
+      "zh-CN": [
+        "每次立项先让 AI 出一个最简 HTML 小样；不好玩或 bug 多到修不动，项目直接终止。",
+        "核心框架只用了约一周，创意来自魔兽地图「达尔文进化岛」的吞噬进化机制。",
+        "他让 AI 反复生成程序化内容生成器，挑到满意的框架再往下改，自称是「多抽了几次奖」。",
+        "三条常用测试指令：指定角色和难度跑全流程、同一批随机种子做改前改后对比、改完代码跑一遍全部检查。",
+        "机器人只走主线、不进岔路，操作比真人稳，所以数字只用来对比版本，不当成真实玩家数据。",
+        "有一次 AI 报告难度非常高，内测群玩家却说完全没难度；数值平衡最后靠内测群反馈来定。"
+      ]
+    },
+    "excerpt": {
+      "text": "模拟测试能验证框架、跑出大致数值，但平衡性 AI 说了不算",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://img3-tc.tapimg.com/avatars/da99e67451df30f04f94d27fa86e7b05.jpeg/_tap_avatar_m.jpg"
   },
   {
     "id": "gdco-oct-2026-next-fest-7300-demos-coop-wins",
@@ -3715,7 +4044,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "wechat-minigame-money"
+    "topicId": "wechat-minigame-money",
+    "keyPoints": {
+      "en": [
+        "Covered channels are Channels boosts, short-video CPS and live CPS; Channels ads are excluded.",
+        "A user counts once total in-game active time passes 3 minutes, down from the previous 5-minute requirement; the long-term plan was extended from 90 to 180 days.",
+        "The plan is chosen under Publisher > Finance > Ad credit management. With no choice made, option one (40% for 30 days) applies.",
+        "A switch takes effect the next day; that month is settled pro rata, old rate up to the switch date and new rate after it.",
+        "Boost credit is paid monthly, usually at the start of the month, and must be spent within 365 days on boosting Channels content that carries the game component.",
+        "Once moved into the developer's Channels account, boost credit cannot be transferred or refunded."
+      ],
+      "zh-CN": [
+        "适用渠道是视频号加热、短视频 CPS 和直播 CPS，不含视频号广告。",
+        "用户游戏内活跃总时长超过 3 分钟即计入，原来要求 5 分钟；长线方案从 90 天延长到 180 天。",
+        "在“流量主—财务管理—广告金管理”里选方案；不选的话，结算按选项一（30 天 40%）执行。",
+        "切换次日生效；当月按切换日分段结算，切换日及之前按旧比例，之后按新比例。",
+        "加热金按月发放，一般在月初；须在 365 天内用于给挂载小游戏组件的视频号内容加热。",
+        "加热金转入开发者视频号账户后不能划账，也不能退款。"
+      ]
+    },
+    "excerpt": {
+      "text": "两套方案并存，开发者任选其一。",
+      "lang": "zh"
+    }
   },
   {
     "id": "dof-discord-pitch-to-game-studios-48m-daily-discovery",
@@ -3824,7 +4175,29 @@
     "images": [
       "https://res8.wxqcloud.qq.com.cn/wxdoc/19599088-00d2-4c50-ba21-c00703feb06b.png"
     ],
-    "topicId": "wechat-minigame-money"
+    "topicId": "wechat-minigame-money",
+    "keyPoints": {
+      "en": [
+        "A game counts as mainly ad-funded when purchases are under 30% of purchase-plus-ad revenue, judged daily on the past 7 days; at 30% or more it is treated as hybrid.",
+        "For ad-funded games the paid-acquisition scope is Tencent Ads plus external apps, excluding CPS; for hybrid games it is Tencent Ads only.",
+        "Hybrid games get only the 40%-for-30-days option, and their users must be active for more than 5 minutes.",
+        "Users returning after more than 45 days of inactivity through paid acquisition earn the same rebate as new registrations.",
+        "If a user is re-tagged as returning mid-period, the incentive window restarts from day 1.",
+        "Ad credit can go to any mini game advertiser account under the same publisher entity, for everything except contract ads."
+      ],
+      "zh-CN": [
+        "主要收入为 IAA 的定义：内购流水占“内购加广告流水”不到 30%，每天按过去 7 天数据判断；达到 30% 算混合变现。",
+        "IAA 游戏的买量场景指腾讯广告加外部应用，不含 CPS；混合变现游戏只算腾讯广告。",
+        "混合变现游戏只有“1–30 天返 40%”一种方案，且要求用户活跃时长超过 5 分钟。",
+        "通过买量回流、流失超过 45 天的用户，享受与注册激励相同的权益。",
+        "用户被重新染色为回流用户后，激励周期从第 1 天重新开始计算。",
+        "广告金可转给流量主注册主体下所有小游戏的广告主账户，除合约广告外都能用。"
+      ]
+    },
+    "excerpt": {
+      "text": "激励的用户时长要求由“当天在游戏内活跃时长>5min”修改为“历史累计在游戏内活跃时长>3min”。",
+      "lang": "zh"
+    }
   },
   {
     "id": "taptap-six-reasons-games-get-throttled",
@@ -3859,7 +4232,30 @@
     "images": [
       "https://img2-tc.tapimg.com/moment/etag/Fk3e-tKPgv1WQaZqJEmIpqS2JUCL_20261023165825.png/_tap_ugc.jpg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "TapTap says exposure has no fixed quota: a clean game with low traffic is simply losing to rivals on gameplay, quality or store assets.",
+        "Throttling follows a clear problem signal found by patrols, player reports or data checks; games with more exposure are re-checked more often.",
+        "AI may only assist with store art: final assets must contain real game footage and be checked and polished by a person.",
+        "Text sims, cultivation, dark idle and 'Legend'-style games are named as crowded genres held to a higher quality bar.",
+        "Cloning or reskinning with others' code, art or numbers is punished far harder than throttling, up to delisting and bans; keep proof of original work.",
+        "Exposure and credit rating are rolling assessments: updated assets and fixed issues feed into later evaluation."
+      ],
+      "zh-CN": [
+        "TapTap 说曝光没有固定配额：没违规但流量低，多半是玩法、品质或素材在同类里不够强。",
+        "限流来自明确的问题信号，由日常巡查、玩家举报或数据核查发现；曝光越高的游戏被复核的概率越高。",
+        "AI 只能辅助做素材：最终素材要包含真实游戏内容，并经人工校对和审美优化。",
+        "文字模拟、修仙、暗黑放置、传奇被点名为供给密集的品类，平台会用更高的品质门槛。",
+        "反编译、套框架换皮或用未授权 IP，处理远重于限流，可直接下架直至封禁；建议保留原创过程证据。",
+        "曝光和信用评级都是滚动评估：素材更新、问题修复后，新的信号会进入后续评估。"
+      ]
+    },
+    "excerpt": {
+      "text": "需要注意的是，限流不一定会通知。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://img3-tc.tapimg.com/avatars/da99e67451df30f04f94d27fa86e7b05.jpeg/_tap_avatar_m.jpg"
   },
   {
     "id": "qiita-playload-3kb-url-game-engine",
@@ -3885,7 +4281,7 @@
     "engagement": {
       "likes": 133,
       "views": null,
-      "comments": null,
+      "comments": 2,
       "readAt": "2026-12-02"
     },
     "selfReported": false,
@@ -4000,7 +4396,30 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Infringement covers using others' works, assets, names or likenesses without permission, and decompiling or re-creating third-party games.",
+        "First confirmed case: the game's play entry and store page are closed and it is delisted.",
+        "Second case: same takedown, the publisher rating drops one level (for example A to B) and submissions are blocked for 7 days.",
+        "Third case: rating is set to D, which limits traffic, and submissions are banned permanently.",
+        "A submission ban means the account cannot create new games or update existing ones, including builds, assets and copy.",
+        "For TapTap Maker games: the first case wipes all platform-gifted credits and closes credit applications; the second removes Maker access."
+      ],
+      "zh-CN": [
+        "侵权包括未经授权使用他人作品、素材、名称或形象，以及未经授权反编译、复刻第三方作品。",
+        "第 1 次核实：关闭游戏的游玩方式和资料页，并下架。",
+        "第 2 次：同样下架，厂商评级下调 1 级（如 A 降到 B），禁止提审 7 天。",
+        "第 3 次：厂商评级调为 D 级（流量受限），永久禁止提审。",
+        "禁止提审指厂商账号不能新建游戏，已有游戏也不能更新包体、素材和文案。",
+        "TapTap 制造的游戏：第 1 次撤销全部平台赠予积分并关闭积分申请通道，第 2 次收回制造资格。"
+      ]
+    },
+    "excerpt": {
+      "text": "上述措施将于10月22日起正式执行。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://img3-tc.tapimg.com/avatars/da99e67451df30f04f94d27fa86e7b05.jpeg/_tap_avatar_m.jpg"
   },
   {
     "id": "hn-project-hedra-100k-lines-highschool",
@@ -4555,7 +4974,12 @@
     "genre": null,
     "publishedAt": "2026-10-08",
     "signal": "official",
-    "engagement": null,
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
     "selfReported": false,
     "verified": true,
     "addedAt": "2026-12-02",
@@ -4697,7 +5121,30 @@
       "https://forum.cocos.org/uploads/default/optimized/3X/0/3/0325ce928d9f74e591b5b25f12f25dafcf917783_2_690x431.jpeg",
       "https://forum.cocos.org/uploads/default/optimized/3X/0/a/0a2f2c8af9b4851cfdc0262b2f2b0a9bda838a30_2_690x431.jpeg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Installed copies of Cocos Dashboard update themselves to 2.2.2 when online; new users download it from the Cocos site.",
+        "Dashboard 2.2.2 adds three things: one-click engine upgrade for a chosen Creator version, an OpenPaaS entry to manage published games, and login that auto-registers and links a SUD account.",
+        "The upgrade keeps the Creator version number and existing workflows; the only change is a new publish platform.",
+        "Existing projects must upgrade Creator and integrate the OpenPaaS interfaces, then test the core game flow before publishing.",
+        "Build All uploads the package to the OpenPaaS back end automatically; the developer fills in basic game info and submits for review.",
+        "After approval, version management and listing are handled through the OpenPaaS entry in Dashboard."
+      ],
+      "zh-CN": [
+        "已装 Cocos Dashboard 的用户联网后自动更新到 2.2.2，新用户到 Cocos 官网下载安装。",
+        "2.2.2 新增三项：按需一键升级指定版本的 Creator、集中管理已发布游戏的 OpenPaaS 入口、登录即自动注册并关联 SUD 账号。",
+        "升级不改 Creator 版本号，也不影响既有研发流程，只多出一个发布平台。",
+        "老项目要先升级 Creator，再按 OpenPaaS 接口文档接入相关功能，并测试核心游戏流程。",
+        "用 Build All 发布后，游戏包自动上传到 OpenPaaS 后台，开发者填完基础资料即可提交审核。",
+        "审核通过后上线运营，版本管理和发布上架都在 Dashboard 的 OpenPaaS 入口里操作。"
+      ]
+    },
+    "excerpt": {
+      "text": "本次更新不会更改当前Creator版本号，亦不影响任何既有研发流程，只新增了全新的发布平台。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://forum.cocos.org/user_avatar/forum.cocos.org/wanlai_sud/120/185453_2.png"
   },
   {
     "id": "steam-discounts-events-personalized-2027",
@@ -4859,9 +5306,9 @@
     "publishedAt": "2026-09-15",
     "signal": "evergreen",
     "engagement": {
-      "likes": null,
+      "likes": 9114,
       "views": null,
-      "comments": null,
+      "comments": 553,
       "readAt": "2026-12-02"
     },
     "selfReported": true,
@@ -5110,7 +5557,12 @@
     "genre": null,
     "publishedAt": "2026-09-03",
     "signal": "official",
-    "engagement": null,
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
     "selfReported": false,
     "verified": true,
     "addedAt": "2026-12-02",
@@ -5150,7 +5602,30 @@
     "images": [
       "https://img2-tc.tapimg.com/moment/etag/FiGNv2tcxoxmWUyFGs8VXENSrDRK_20260831150446.png/_tap_ugc.jpg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Best TapTap Maker game: RMB 80,000, one winner, for a game made entirely with TapTap Maker.",
+        "Best cross-platform game: RMB 80,000, one winner; the upload must tick both Android and PC.",
+        "The RMB 200,000 full-participation pool is split by team. The demo must show a core loop with four elements: goal, rules, challenge and feedback.",
+        "Dev logs count only if there are 5 or more, not all posted in one day, each with at least one screenshot or clip, tagged with the jam's dev-log hashtag.",
+        "The game also needs at least 50 de-duplicated players before play-testing ends.",
+        "Other prizes: 5 community-operation awards of RMB 10,000, 30 nomination awards of RMB 10,000, one popularity award of RMB 50,000, and editor's picks of RMB 10,000 with no fixed number."
+      ],
+      "zh-CN": [
+        "最佳 TapTap 制造奖 8 万元，1 个，奖给全程用 TapTap 制造做出的游戏。",
+        "最佳双端游戏奖 8 万元，1 个；上传时要同时勾选安卓和 PC 端。",
+        "全程参与奖按团队瓜分 20 万元。demo 要能展示核心玩法循环，包含目标、规则、挑战、反馈四个要素。",
+        "开发者日志至少 5 篇，不能一天内连发，每篇至少 1 张截图或一段短视频，并带指定话题标签。",
+        "游戏还要在试玩评审期结束前有不少于 50 名去重试玩玩家。",
+        "其他奖项：最佳社区运营 1 万元共 5 个，入围提名奖 1 万元共 30 个，人气奖 5 万元 1 个，编辑特别推荐奖 1 万元、数量不限。"
+      ]
+    },
+    "excerpt": {
+      "text": "用于奖励全程使用「TapTap 制造」做出的优质游戏，共 1 个。",
+      "lang": "zh"
+    },
+    "sourceAvatar": "https://img-tc.tapimg.com/market/images/38b5794fd7293bd43c82b4f5f2e754aa.png/_tap_avatar_m.jpg"
   },
   {
     "id": "blog-babylonian-twins-amiga-to-godot-llm",
@@ -5287,7 +5762,27 @@
     "images": [
       "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/b2c4da29a2114cdab2ef3cfc418500cb~tplv-9nona0m7ha-image.image"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The entry is in the developer console under Developer Tools.",
+        "The theme-opportunity library clusters themes from Douyin content consumption and explains each one: overview, user traits, market opportunity, game references and related games.",
+        "Trending content can be filtered by suitable game type and theme tag and saved; each item shows heat trend, audience profile, top comments and the related videos.",
+        "The creative-element library breaks trending content into three asset types: popular elements, popular interactions and hot topics, each with linked videos and audience profile.",
+        "Game charts are tracked daily and can be filtered by game type, monetisation type and 'my games'; hit breakdowns cover high-conversion, high-retention titles with a scan-to-play code."
+      ],
+      "zh-CN": [
+        "入口在开发者控制台的“开发工具”里。",
+        "题材机会库基于抖音内容消费聚类出可游戏化的题材，每个题材给出概述、用户特征、市场机会、游戏化参考和相关游戏。",
+        "热门内容可按适配游戏类型和题材标签筛选并收藏，能看热度趋势、用户画像、热门评论，还能直接点开相关视频。",
+        "创意元素库把热点内容拆成热门元素、热门互动、高热话题三类，每类附关联视频和人群画像。",
+        "游戏排行榜每日追踪，可按游戏类型、变现类型和“我的游戏”筛选；爆款启示录解读高转化、高留存的案例，支持扫码体验。"
+      ]
+    },
+    "excerpt": {
+      "text": "每日实时更新热点内容，提供热点画像和游戏化建议",
+      "lang": "zh"
+    }
   },
   {
     "id": "poki-game-events-analytics-tool",
@@ -5359,7 +5854,29 @@
     "images": [
       "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/7db8219b610d4b5ebdbc4f2fde6d2e58~tplv-9nona0m7ha-image.image"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Setup takes four steps: find the entry, paste the install instruction into the agent, follow the authorisation link to the platform, then chat or wire it into a workflow.",
+        "Retention queries return day-1, day-3, day-14 and day-30 rates, filterable by date, host app, operating system and user type.",
+        "Growth data covers newly activated users per channel with monetising users, eCPM, revenue and cost, in both offline and real-time views.",
+        "The doc names Open Claw, Trae and Feishu Miaoda as examples; any agent platform that can run a command line works.",
+        "After login the agent acts with the developer's account within the authorised scope; row-level details are written to a raw-data folder instead of printed to the terminal by default.",
+        "Authorisation is revoked in the console under Call Management and takes effect immediately."
+      ],
+      "zh-CN": [
+        "接入四步：找到入口、把安装指令复制给 Agent、按授权链接到平台授权、然后对话或接进自己的工作流。",
+        "留存可查次日、3 日、14 日、30 日留存率，能按日期、App、操作系统和用户类型筛选。",
+        "增长数据是分渠道的新增激活用户，带变现人数、ECPM、收入和成本，分离线和实时两种口径。",
+        "文档举的例子是 Open Claw、Trae、飞书妙搭，只要能执行命令行的 Agent 平台都可以。",
+        "授权后 Agent 以开发者账号身份在授权范围内操作；业务明细默认不打印到终端，而是落到原始数据目录。",
+        "撤销授权在控制台“调用管理”里操作，撤销后该应用立即无法再调用。"
+      ]
+    },
+    "excerpt": {
+      "text": "抖音小游戏数据 CLI 是官方为 AI Agent 开放的插件化数据服务",
+      "lang": "zh"
+    }
   },
   {
     "id": "v2ex-codex-game-taptap-new-chart-top-40",
@@ -5498,7 +6015,29 @@
     "images": [
       "https://res8.wxqcloud.qq.com.cn/wxdoc/b7ed8fa5-f117-48b7-87d1-7062418702cf.png"
     ],
-    "topicId": "wechat-minigame-money"
+    "topicId": "wechat-minigame-money",
+    "keyPoints": {
+      "en": [
+        "Credit is released monthly: July's quota arrives in early August, and so on.",
+        "Example from the doc: if July PC cash ad spend divided by July's PC credit quota exceeds 20%, that batch is valid for 12 months; at 20% or below it stays 3 months.",
+        "The first half of 2026 ran the same 10% rule on January-June PC revenue with a 3-month validity.",
+        "Under the rule set in the first campaign, a game must spend X yuan of cash or credit line (not ad credit) on Tencent Ads' desktop placement to receive X yuan of credit.",
+        "PC credit can be transferred to advertiser accounts of all mini games under the same or affiliated entities.",
+        "The programme began on 31 March 2025 as a one-off grant based on PC net purchase revenue from 1-15 March 2025, and required a compliance rating of A or above."
+      ],
+      "zh-CN": [
+        "额度按月发放：8 月初发 7 月的激励额度，以此类推。",
+        "官方示例：7 月 PC 现金直投消耗除以 7 月 PC 广告金额度大于 20%，这一期有效期为 12 个月；不超过 20% 仍是 3 个月。",
+        "2026 年上半年执行同样的 10% 规则，对应 1–6 月 PC 流水，激励金有效期 3 个月。",
+        "按首期活动定下的规则，领取 X 元激励金，游戏要在“腾讯广告电脑端”用现金或信用金（不含广告金）投放满 X 元。",
+        "PC 激励金可转给同主体和关联主体下所有小游戏的广告主账户使用。",
+        "该政策始于 2025 年 3 月 31 日，首期按 3 月 1–15 日 PC 内购净流水一次性发放，要求合规评级不低于 A。"
+      ]
+    },
+    "excerpt": {
+      "text": "按每个IAP游戏在26年7月1日-12月31日的PC内购净流水的10%配置PC激励金额度上限。",
+      "lang": "zh"
+    }
   },
   {
     "id": "steam-bombanana-two-devs-6m-demo-players",
@@ -5522,9 +6061,9 @@
     "publishedAt": "2026-08-01",
     "signal": "evergreen",
     "engagement": {
-      "likes": null,
+      "likes": 200,
       "views": null,
-      "comments": null,
+      "comments": 9,
       "readAt": "2026-12-02"
     },
     "selfReported": true,
@@ -5566,7 +6105,25 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Per the article, China's game market took RMB 188.45B in H1 2026, up 12.17%, with 684M users, up 0.82%.",
+        "Mobile games made RMB 135.21B (71.75% of the market, up 7.9%); client games RMB 45.288B, up 27.92%.",
+        "Mini-program in-app purchases grew 38.12% and ad monetisation 31.94%.",
+        "Casual games earned RMB 18.205B, up 10.74%; the article notes this category overlaps with mini-program games in the statistics.",
+        "Overseas revenue of self-developed games was USD 12.372B, up 30.22%; among the top 100 overseas mobile titles, strategy took 46.91% and merge games 16.22%.",
+        "Board games were counted for the first time: RMB 3.868B, up 4.03%."
+      ],
+      "zh-CN": [
+        "文章转述：2026 上半年国内游戏市场实际销售收入 1884.5 亿元，同比增 12.17%；用户 6.84 亿，增 0.82%。",
+        "移动游戏 1352.1 亿元，占 71.75%，增 7.9%；客户端游戏 452.88 亿元，增 27.92%。",
+        "小程序游戏里内购收入增长 38.12%，广告变现增长 31.94%。",
+        "休闲游戏收入 182.05 亿元，增 10.74%；文章说明该口径与小程序游戏有交叉统计。",
+        "自研游戏出海收入 123.72 亿美元，增 30.22%；海外收入前 100 的自研手游里策略类占 46.91%，合成类占 16.22%。",
+        "桌游首次纳入统计：上半年收入 38.68 亿元，同比增 4.03%。"
+      ]
+    }
   },
   {
     "id": "dinoblade-36000-copies-24-hours",
@@ -5794,7 +6351,7 @@
     "engagement": {
       "likes": 84,
       "views": null,
-      "comments": null,
+      "comments": 0,
       "readAt": "2026-12-02"
     },
     "selfReported": true,
@@ -5874,7 +6431,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "china-licence-filing"
+    "topicId": "china-licence-filing",
+    "keyPoints": {
+      "en": [
+        "Special symbols or suffixes in the software-copyright name may be dropped from the game name; names may use Chinese, digits and some common symbols only.",
+        "Content bans listed include superstition plots, dangerous driving on public roads, one-to-many romance modes, gore and horror designs, and real national military equipment.",
+        "Games showing real maps must state whether a national standard map or a fictional map is used.",
+        "The description must cover background, player role, NPCs, scenes, main plot, gameplay, systems, key features and how to play.",
+        "Screenshots must include the login screen with the game name, main screen, core gameplay, battle and character screens, complete, clear and without duplicates.",
+        "The health advisory and age-rating label may be absent from screenshots, but if shown they must use the exact standard text and standard label."
+      ],
+      "zh-CN": [
+        "软著名称里的特殊符号或后缀可以在游戏名中省略；名称只能用中文、数字和部分常用符号。",
+        "内容禁区包括封建迷信情节、公共道路飙车逆行、一对多恋爱模式、血腥恐怖形象，以及国家真实军事武器装备。",
+        "游戏内涉及真实地图的，要说明用的是国家标准地图，还是虚拟地图。",
+        "游戏介绍要写到背景、扮演角色、NPC、场景、主要情节、玩法、系统、主要特点和使用方法。",
+        "截图要有带游戏名的登录界面、主界面、主要玩法、战斗和角色画面，完整清晰，不能重复。",
+        "《健康游戏忠告》和适龄提示可以不出现在截图里；出现的话，必须用标准文案和标准标识。"
+      ]
+    },
+    "excerpt": {
+      "text": "小游戏名称需与软著保持完全一致，如软著名称包含特殊符号或后缀名称，可在名称中省略；",
+      "lang": "zh"
+    }
   },
   {
     "id": "douyin-minigame-t1-cashout-rules",
@@ -5907,7 +6486,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Ad example from the page: RMB 200,000 of ad income with RMB 20,000 of acquisition cost deducted lets the developer withdraw RMB 90,000 the next day.",
+        "Purchase example: RMB 200,000 of player spend with RMB 20,000 of costs and refunds gives (20 x 60% - 2) x 75% = RMB 75,000 next day.",
+        "For purchases, the daily-settled base is 60% of total spend whether or not the game is on reduced-fee terms, on Android and iOS alike.",
+        "Task funds and ad credits tied to ad income settle 100% next day; for purchases they stay on the half-month cycle.",
+        "Average daily refunds must also stay at or below RMB 50,000 over 30 days.",
+        "Any violation, or breaking the refund limits, drops the game back to T+15 the next day until it qualifies again."
+      ],
+      "zh-CN": [
+        "官方广告举例：某日原始收入 20 万元、买量实扣 2 万元，按 50% 比例次日可提现 9 万元。",
+        "官方内购举例：某日消费总额 20 万元、推广成本和退款共 2 万元，次日可结（20×60%－2）×75%＝7.5 万元。",
+        "内购的可日结原始收入统一按消费总额的 60% 算，不分是否减免版，安卓和 iOS 相同。",
+        "广告收入对应的任务金、投放金 100% 次日结算；内购对应的仍为半月结算。",
+        "门槛还包括近 30 天日均退款金额不超过 5 万元。",
+        "出现任何违规或退款超标，次日降回 T+15 结算，重新达标后才能再申请。"
+      ]
+    },
+    "excerpt": {
+      "text": "现金T+1结算金额=(原始收入-买量实扣)*50%-(欠款实扣+坏账实扣+调整金额)",
+      "lang": "zh"
+    }
   },
   {
     "id": "toss-solo-developers-71-percent-earned-revenue",
@@ -6248,7 +6849,29 @@
     "images": [
       "https://p9-douyin-open.byteimg.com/tos-cn-i-9nona0m7ha/2199ba10e422452e8eaebdca8f15d3a3~tplv-9nona0m7ha-image.image"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "To join, the game must list Douyin Lite as a launch host, then submit a usage plan to gameplay operations; an 'incentive capability' module then appears in the console.",
+        "Budgets need no prepayment: the platform advances the coin cost and deducts it from revenue once a month in the settlement statement.",
+        "Alerts go out by in-app message and SMS when daily budget use hits 70%, 80%, 90% and 95%.",
+        "The doc suggests at least 300 coins per player, an estimated RMB 0.025 per user.",
+        "The task-page return entry gives exposure to the top 32 games each day, ranked by the previous 7 days' revenue from that entry.",
+        "Rules: coins must come from gameplay, not top-ups; no transfers between players, no buying coins with game currency, no chance-based draws that require spending."
+      ],
+      "zh-CN": [
+        "接入前提：提交版本时上线端要加上“抖音极速版”，再向玩法运营提交使用方案，开通后后台出现“激励能力”模块。",
+        "金币预算不用预充值，成本由平台垫付，每月结算时在结算单里从流水中统一扣除。",
+        "单日预算消耗到 70%、80%、90%、95% 时，平台分别发抖音站内信和短信提醒。",
+        "官方建议人均最低发 300 个金币，预估单用户成本 0.025 元。",
+        "极速版任务页的复访入口每天给前 32 名游戏曝光位，按前 7 日该场景来量流水排。",
+        "使用规范：金币只能来自游戏行为，不能和充值金额挂钩；不能在用户间转移，不能用游戏货币买金币，不能诱导投入后概率抽取。"
+      ]
+    },
+    "excerpt": {
+      "text": "由于用户提现有税费等额外成本，因此结算成本是用户提现成本的1.25倍",
+      "lang": "zh"
+    }
   },
   {
     "id": "reddit-developer-funds-november-payouts",
