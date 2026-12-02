@@ -2764,6 +2764,23 @@ test('Free and Go entitlement gate blocks all five submission routes, refreshes 
     (err: any) => err?.code === 'ACCOUNT_NOT_ENTITLED',
   );
 
+  // Free preflight rejection path via openmotion_assets_use with capabilityId: single refresh, ACCOUNT_NOT_ENTITLED, 0 jobs/POSTs.
+  const callsBeforePreflightReject = billingCalls;
+  await assert.rejects(
+    phase1.call('openmotion_assets_use', {
+      action: 'generate',
+      capabilityId: 'text-to-image',
+      model: 'account:fixture-image',
+      modality: 'image',
+      prompt: 'Free assets_use preflight blocked',
+      requestId: 'entitle-assets-use-preflight-1',
+    }),
+    (err: any) => err?.code === 'ACCOUNT_NOT_ENTITLED' && /^CAPABILITY_UNAVAILABLE:/.test(err?.message ?? ''),
+  );
+  assert.equal(billingCalls, callsBeforePreflightReject + 1, 'preflight rejection must refresh account billing at most once');
+  assert.equal((await gateway.listJobs()).length, 0);
+  assert.equal(mediaPosts.length, 0);
+
   await assert.rejects(
     phase1.call('openmotion_media_use', {
       action: 'generate',

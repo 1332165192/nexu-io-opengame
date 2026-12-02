@@ -866,12 +866,25 @@ export class ModelGateway {
     const jobs = await this.listJobs();
     return jobs.find(j => j.idempotencyKey === input.idempotencyKey && this.inIdempotencyScope(j, input, projectId) && j.requestHash === requestHash);
   }
+  /**
+   * Refresh account billing and models once on demand, returning `{ status, models }` atomically.
+   * On unexpected errors, returns `undefined` so callers keep the last confirmed Free/Go restriction.
+   */
+  async refreshAccountState(): Promise<{ status: GatewayStatus; models: Model[] } | undefined> {
+    try {
+      const status = await this.status(false, { refreshAccount: true });
+      const models = await this.models();
+      return { status, models };
+    } catch {
+      return undefined;
+    }
+  }
   private async resolveSubmitPlan(
     input: GenerateInput,
     cloudCtx: { identity?: string; baseUrl?: string },
-    refreshAccount = false,
+    prefetched?: { status: GatewayStatus; models?: Model[] },
   ) {
-    const status = await this.status(false, refreshAccount ? { refreshAccount: true } : undefined);
+    const status = prefetched?.status ?? await this.status(false);
     const accountProvider = status.providers.find(p => p.id === 'account');
     const resolvedAccountPlan = normalizeAccountPlan(accountProvider?.plan);
     const capability = status.capabilities.find(c => c.modality === input.modality);
@@ -896,7 +909,7 @@ export class ModelGateway {
       && model.mode !== input.mode
       && capability?.modelIds.length
     ) {
-      const allModels = await this.models();
+      const allModels = prefetched?.models ?? await this.models();
       const byId = new Map(allModels.map(item => [item.id, item]));
       const matchingSameProvider = capability.modelIds
         .map(id => byId.get(id))
@@ -973,7 +986,7 @@ export class ModelGateway {
       }
       let resolved: Awaited<ReturnType<ModelGateway['resolveSubmitPlan']>>;
       try {
-        resolved = await this.resolveSubmitPlan(input, cloudCtx, false);
+        resolved = await this.resolveSubmitPlan(input, cloudCtx);
       } catch (error) {
         rejection = { reason: 'MODEL_UNAVAILABLE', category: 'client_validation' };
         throw error;
@@ -991,10 +1004,13 @@ export class ModelGateway {
       // Refresh account billing at most once outside store.lock before rejecting so newly upgraded users succeed
       // immediately, while preserving last confirmed Free/Go restrictions if the refresh fails transiently.
       if (blockedByCachedAccountEntitlement && !(hasIdempotencyKey && await this.findExactReplay(input))) {
-        try {
-          resolved = await this.resolveSubmitPlan(input, cloudCtx, true);
-        } catch {
-          // Keep the last confirmed cached entitlement state on unexpected refresh errors.
+        const refreshed = await this.refreshAccountState();
+        if (refreshed) {
+          try {
+            resolved = await this.resolveSubmitPlan(input, cloudCtx, refreshed);
+          } catch {
+            // Keep the last confirmed cached entitlement state on unexpected re-resolution errors.
+          }
         }
       }
       const { status, accountProvider } = resolved;

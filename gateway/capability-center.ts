@@ -962,18 +962,15 @@ export async function preflightAssetCapabilityGenerate(
   let refreshedFromSignedInAccount = false;
   if (!chosen && shouldRefreshAccountEntitlement(status.providers, args.model)) {
     refreshedFromSignedInAccount = true;
-    try {
-      const nextStatus = await gateway.status(false, { refreshAccount: true });
-      const nextModels = await gateway.models();
-      status = nextStatus;
-      models = nextModels;
+    const refreshed = await gateway.refreshAccountState();
+    if (refreshed) {
+      status = refreshed.status;
+      models = refreshed.models;
       compatible = selectCompatibleModels(cap, models, status.providers, references.length);
       chosen = compatible.find(m => m.id === args.model)
         ?? (typeof args.model === 'string' && !args.model.includes(':')
           ? compatible.find(m => m.modelId === args.model)
           : undefined);
-    } catch {
-      // Preserve the last confirmed cached entitlement state on unexpected refresh failure.
     }
   }
   if (!chosen) {
@@ -1739,14 +1736,11 @@ export async function capabilityRun(
       let refreshedFromSignedInAccount = false;
       if (!chosen && shouldRefreshAccountEntitlement(status.providers, args.model)) {
         refreshedFromSignedInAccount = true;
-        try {
-          const nextStatus = await gateway.status(false, { refreshAccount: true });
-          const nextModels = await gateway.models();
-          status = nextStatus;
-          models = nextModels;
+        const refreshed = await gateway.refreshAccountState();
+        if (refreshed) {
+          status = refreshed.status;
+          models = refreshed.models;
           chosen = selectNamedModel();
-        } catch {
-          // Preserve the last confirmed cached entitlement state on unexpected refresh failure.
         }
       }
       if (!chosen && args.model) {
@@ -1855,15 +1849,15 @@ export async function capabilityRun(
       let refreshedFromSignedInAccount = false;
       if ((!chosen || !isModelRunnableOnProvider(chosen, status.providers)) && shouldRefreshAccountEntitlement(status.providers, args.model, false)) {
         refreshedFromSignedInAccount = true;
-        try {
-          const nextStatus = await gateway.status(false, { refreshAccount: true });
-          const nextModels = await gateway.models();
-          const nextChosen = await gateway.resolveSubmitModel(typeof args.model === 'string' ? args.model : undefined, rawModality, args.mode);
-          status = nextStatus;
-          models = nextModels;
-          chosen = nextChosen;
-        } catch {
-          // Preserve the last confirmed cached entitlement state on unexpected refresh failure.
+        const refreshed = await gateway.refreshAccountState();
+        if (refreshed) {
+          status = refreshed.status;
+          models = refreshed.models;
+          try {
+            chosen = await gateway.resolveSubmitModel(typeof args.model === 'string' ? args.model : undefined, rawModality, args.mode);
+          } catch {
+            chosen = undefined;
+          }
         }
       }
       if (!chosen || !isModelRunnableOnProvider(chosen, status.providers)) {
