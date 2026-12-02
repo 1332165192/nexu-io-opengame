@@ -1302,20 +1302,24 @@ function GameProjectArtifactView({
   );
   // A remix copy already holds the source game's files, so it stays playable while it is a draft or being edited.
   const playableCopy = isPlayableGameCopy(gameMeta);
+  const unfinishedBuild = Boolean(
+    projectId
+    && gameMeta?.source === 'mine'
+    && gameMeta.status === 'building'
+    && !hasPlayablePreview
+    && !playableCopy,
+  );
+  const isBuilding = unfinishedBuild && (chatId ? chatRunning === true : true);
+  // The turn ended while the gateway's waiting artifact still says building and nothing playable exists:
+  // show the stopped card, not the starter kit's unfinished /play/index.html. Artifacts without a build
+  // phase (older games left in `building`) keep falling back to their iframe once the chat is idle.
+  const stalledBuild = unfinishedBuild && !isBuilding && artifact.buildPhase === 'building';
   const isDraftOrFailed = Boolean(
     projectId
     && gameMeta?.source === 'mine'
     && (gameMeta.status === 'draft' || gameMeta.status === 'failed')
     && !playableCopy,
-  );
-  const isBuilding = Boolean(
-    projectId
-    && gameMeta?.source === 'mine'
-    && gameMeta.status === 'building'
-    && !hasPlayablePreview
-    && !playableCopy
-    && (chatId ? chatRunning === true : true),
-  );
+  ) || stalledBuild;
   const showEditProgress = Boolean(
     projectId
     && chatRunning
@@ -1632,7 +1636,7 @@ function GameProjectArtifactView({
   }
 
   if (isDraftOrFailed && mode === 'preview') {
-    const stopped = gameMeta?.status === 'failed';
+    const stopped = gameMeta?.status === 'failed' || stalledBuild;
     const copyInstruction = async () => {
       if (!handoffText) return;
       try {
