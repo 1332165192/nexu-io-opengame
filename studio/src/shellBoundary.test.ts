@@ -375,6 +375,8 @@ describe("workspace route registry", () => {
     expect(resolveInitialRoutePreloadKey("/", "?templates=1")).toBeNull();
     expect(resolveInitialRoutePreloadKey("/", "?hostChrome=1")).toBeNull();
     expect(resolveInitialRoutePreloadKey("/assets", "")).toBe("assets");
+    expect(resolveInitialRoutePreloadKey("/studios/ads", "")).toBe("scenarioHub");
+    expect(resolveInitialRoutePreloadKey("/", "?page=ads")).toBe("scenarioHub");
     expect(resolveInitialRoutePreloadKey("/settings/general", "")).toBe("settings");
     expect(resolveInitialRoutePreloadKey("/mcp-setup", "")).toBe("mcp");
   });

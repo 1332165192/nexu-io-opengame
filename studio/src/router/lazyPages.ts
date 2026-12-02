@@ -99,7 +99,9 @@ export function resolveInitialRoutePreloadKey(pathname: string, search: string, 
       // RouteViewport mounts LazySuperAgentWorkspace for both agent and game routes.
       return 'agent';
     case 'assets': return 'assets';
-    case 'skills': return 'skills';
+    case 'skills':
+      // RouteViewport renders LazyScenarioHub for the ads specialty and LazySkillsPage otherwise.
+      return page.specialty?.id === 'ads' && !page.skills ? 'scenarioHub' : 'skills';
     case 'design': return page.designProject ? 'designEditor' : 'design';
     case 'brand-kit': return 'brandKit';
     case 'settings': return 'settings';

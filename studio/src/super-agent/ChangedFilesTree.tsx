@@ -6,8 +6,7 @@ import { detectGameAssetPreview } from '../../../shared/game-asset-preview';
 import { Tooltip } from '../components/ui/Tooltip';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
-import { compactDirLabel, isInternalManagedStorageDir } from './changedFilePaths';
-export { compactDirLabel, isInternalManagedStorageDir };
+import { isInternalManagedStorageDir } from './changedFilePaths';
 
 export type ChangedTreeNode =
   | {
