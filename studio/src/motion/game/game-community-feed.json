@@ -336,6 +336,64 @@
     }
   },
   {
+    "id": "playgama-creators-1m-2026-weekly-50k",
+    "type": "earnings",
+    "title": {
+      "en": "Playgama: creators earned over $1M in 2026, with weekly payouts up from $11K to $50K",
+      "zh-CN": "Playgama 官方：2026 年开发者累计收入超 100 万美元，周收入从 1.1 万涨到 5 万美元"
+    },
+    "summary": {
+      "en": "Playgama says creators earned over $1M in January–September 2026 and weekly earnings rose from about $11,000 to over $50,000. About 300 new games arrive daily, most built with AI; creators keep 50–90% of ad and in-game purchase revenue. The top 100 earners have shipped around 14 games each.",
+      "zh-CN": "Playgama 公布 2026 年数据：1–9 月开发者累计收入超 100 万美元，周收入从约 1.1 万涨到 5 万美元以上。平台每天新增约 300 款游戏，多数用 AI 做；广告和内购收入开发者拿 50%–90%。收入前 100 名平均各发了约 14 款。"
+    },
+    "sourceUrl": "https://playgama.com/blog/main/game-developers-have-earned-over-1-million-on-playgama-this-year-as-weekly-earnings-grow-nearly-5x/",
+    "sourceName": "Playgama Blog",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-12-01",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Weekly creator earnings grew nearly fivefold between January and early October 2026, from about $11,000 to over $50,000; the founder puts the current pace at $2.5M a year.",
+        "More than 13,000 new games were published in 2026; weekly releases went from under 70 in January to over 2,000 by November.",
+        "Revenue comes from ads and in-game purchases. Creators keep 50–90%, and one upload is distributed to 15+ platforms including YouTube Playables, MSN and Samsung.",
+        "Every new game is first shown to real players in Playgama Sandbox; only games with strong player metrics get traffic and wider distribution.",
+        "The top 100 earning creators have published around 14 games each rather than betting on one hit.",
+        "Methodology: earnings are amounts credited after revenue share, including unpaid balances; large content partners and staff accounts are excluded."
+      ],
+      "zh-CN": [
+        "2026 年 1 月到 10 月初，开发者周收入涨了近 5 倍，从约 1.1 万美元到 5 万美元以上；创始人称目前折合年化 250 万美元。",
+        "2026 年新发布游戏超过 1.3 万款；每周新游戏数从 1 月的不到 70 款涨到 11 月的 2,000 多款。",
+        "收入来自广告和游戏内购买，开发者分得 50%–90%；上传一次即分发到 YouTube Playables、MSN、三星等 15 个以上平台。",
+        "新游戏先进 Playgama Sandbox 给真实玩家试玩，玩家数据好的才会拿到流量并进入更大范围分发。",
+        "收入前 100 名的开发者平均每人发布约 14 款游戏，而不是押注单款爆款。",
+        "口径：收入指分成后计入开发者账户的金额，含未提现余额；不含大型内容合作方和员工账号。"
+      ]
+    },
+    "excerpt": {
+      "text": "Weekly creator earnings have grown nearly fivefold since January, from about $11,000 to over $50,000.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://playgama.com/blog/wp-content/uploads/2026/12/1795775450486-1024x534.jpeg"
+    ],
+    "topicId": "ai-made-games-reality"
+  },
+  {
     "id": "steam-next-fest-feb-2027-cancelled",
     "type": "platform",
     "title": {
@@ -2184,6 +2242,65 @@
     "sourceAvatar": "https://godotengine.org/assets/images/authors/emi.webp"
   },
   {
+    "id": "gamedistribution-three-qa-issues-submissions",
+    "type": "howto",
+    "title": {
+      "en": "GameDistribution names the 3 issues that most often hold up HTML5 game submissions",
+      "zh-CN": "GameDistribution 官方：最常卡住 HTML5 游戏提审的 3 个问题"
+    },
+    "summary": {
+      "en": "GameDistribution's content team says three problems recur in organic submissions: ad implementation, similarity to existing games, and iframe scaling. Ads are flagged most often, including late first mid-rolls and gameplay or audio running during ads. It also advises against AI-generated thumbnails.",
+      "zh-CN": "GameDistribution 内容团队说，自主提交的游戏里反复出现三类问题：广告接入、与已有游戏雷同、iframe 缩放。被指出最多的是广告，比如第一个插播来得太晚、广告播放时游戏或声音没暂停。官方还建议不要用 AI 生成的缩略图。"
+    },
+    "sourceUrl": "https://blog.gamedistribution.com/html5-game-development-qa-submission-issues/",
+    "sourceName": "GameDistribution Blog",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-11-19",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Place the first mid-roll early: a developer reaches ad triggers far faster than a first-time player, so test a short session at beginner pace.",
+        "Add as many ad triggers as possible at natural breaks; GameDistribution's in-game timer limits how often ads actually show.",
+        "Gameplay and sound must pause during ads and resume cleanly; overlapping audio is a frequent QA finding.",
+        "A rewarded-ad reward should be granted once, only after the SDK confirms completion, and unavailable, cancelled or failed ads must still let the player continue.",
+        "Most look-alike submissions are low-quality copies; the suggested test is whether a one-sentence description of the game could apply to many existing titles.",
+        "Responsive scaling has to cover the whole UI; test the uploaded build through its review link, resize mid-round and check every supported orientation."
+      ],
+      "zh-CN": [
+        "第一个插播广告要放得早：开发者触发广告点的速度远快于新玩家，要按新手节奏试玩一小段来验证。",
+        "在回合结束、重开等自然停顿处尽量多放广告触发点；实际展示频率由 GameDistribution 的游戏内计时器控制。",
+        "广告期间游戏和声音必须暂停，结束后正常恢复；声音重叠是 QA 报告里的常见问题。",
+        "激励广告的奖励只发一次，且要等 SDK 确认看完；广告无填充、被取消或失败时，玩家也要能继续玩。",
+        "多数雷同的提交是低质量仿品；建议的自测是：用一句话描述游戏，如果这句话套在很多现有游戏上也成立，就需要再打磨。",
+        "自适应缩放要覆盖整个界面；用审核链接测试上传后的包体，在一局中途改变窗口大小，并检查所有支持的屏幕方向。"
+      ]
+    },
+    "excerpt": {
+      "text": "At GameDistribution, three issues show up regularly in organic submissions: ad implementation, similarity to existing games, and iframe scaling.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://blog.gamedistribution.com/wp-content/uploads/2026/11/blog-visual-1.png",
+      "https://blog.gamedistribution.com/wp-content/uploads/2026/11/image-3.png"
+    ],
+    "topicId": null
+  },
+  {
     "id": "roblox-pass-free-trials",
     "type": "platform",
     "title": {
@@ -3581,6 +3698,62 @@
     }
   },
   {
+    "id": "steamworks-package-discount-sales-reporting",
+    "type": "platform",
+    "title": {
+      "en": "Steam's sales reports now split full-price and discounted revenue and chart units per day",
+      "zh-CN": "Steam 销售报表新增：正价与折扣收入拆分，以及按天的销量图表"
+    },
+    "summary": {
+      "en": "Valve expanded the Sales & Activations Reports site on 11 Nov 2026. The Package Details page gains daily Revenue and Units charts, a summary of overall discount performance, and a period comparison of full-priced versus discounted revenue and units and of days on discount. The data was already in the financials API.",
+      "zh-CN": "Valve 在 2026 年 11 月 11 日扩充了销售与激活报表网站。Package Details 页新增按天的收入和销量图表、折扣整体表现汇总，以及正价与折扣的收入、销量和打折天数的同期对比。这些数据此前已能通过 IPartnerFinancialsService API 拿到。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/group/4145017/view/689774035226066949",
+    "sourceName": "Steamworks 官方公告",
+    "sourceSite": "steam",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-11",
+    "signal": "official",
+    "engagement": {
+      "likes": 49,
+      "views": null,
+      "comments": 4,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The new charts and the discount-performance section are interactive and clickable.",
+        "The period comparison at the top of the page now compares Days on Discount between the current and prior periods.",
+        "Valve frames it as a way to get a quick answer on the website without using the API or a studio's own analytics.",
+        "An earlier update on 2 September 2026 added a units/revenue toggle, region and country views, an in-game sales chart and a Steam key activations chart to the financial reporting site.",
+        "The post has 49 upvotes and 4 comments on Steam."
+      ],
+      "zh-CN": [
+        "新增的图表和折扣表现板块都可以点击交互。",
+        "页面顶部的同期对比，现在会比较本期与上期的打折天数。",
+        "Valve 的说法是：不用 API、也不用自建分析系统，在网站上就能快速得到答案。",
+        "更早的 2026 年 9 月 2 日更新，已给财务报表网站加了销量/收入切换、按地区和国家查看、游戏内销售图表和 Steam key 激活图表。",
+        "这条公告在 Steam 上有 49 个赞、4 条评论。"
+      ]
+    },
+    "excerpt": {
+      "text": "The Package Details page now includes new charts for both Revenue and Units per day, as well as a new section summarizing overall discount performance",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://clan.akamai.steamstatic.com/images/4145017/cc7e95cb80afa4c208988cf351ebaed395880dfe.png"
+    ],
+    "topicId": "steam-rules"
+  },
+  {
     "id": "fable-5-2-nephews-dream-game",
     "type": "trend",
     "title": {
@@ -4658,6 +4831,66 @@
     "sourceAvatar": "https://cdn.v2ex.com/avatar/6320/f38a/673005_large.png?m=1794370571"
   },
   {
+    "id": "astrocade-100k-creator-competition",
+    "type": "platform",
+    "title": {
+      "en": "Astrocade puts up $100,000 for 25 creators making playable content; first place gets $50,000",
+      "zh-CN": "Astrocade 拿出 10 万美元，选 25 名创作者比拼可玩内容，第一名得 5 万美元"
+    },
+    "summary": {
+      "en": "AI game platform Astrocade is selecting 25 creators to publish games and post at least three videos a week from 30 November to 20 December. Score is one point per video view plus one per validated play. The top five share $100,000: $50,000, $20,000, $15,000 and $7,500 each for fourth and fifth.",
+      "zh-CN": "AI 游戏平台 Astrocade 选 25 名创作者，11 月 30 日到 12 月 20 日在平台发游戏，并每周至少发三条视频。视频每次播放和游戏每次有效游玩各计 1 分。前五名分 10 万美元：5 万、2 万、1.5 万，第四、五名各 7,500 美元。"
+    },
+    "sourceUrl": "https://www.astrocade.com/blog/100k-creator-competition",
+    "sourceName": "Astrocade Blog",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-11-05",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Applications ran 5–20 November (closing 11:59 PM PT), the 25 selected creators were announced on 25 November, and the competition runs for three weeks.",
+        "Videos must go on TikTok, Instagram, YouTube or X; only games published on Astrocade during the competition count toward plays.",
+        "A 21 November update set the rules now in force: the prize is split among the top five, video views count as points, and the weekly minimum is three videos.",
+        "Entry is free and needs no coding; applicants must be 18 or older, have an Astrocade account and commit to the full three weeks.",
+        "Applications are judged on creativity, how the applicant communicates, the content they already make and whether they can commit.",
+        "The brief is 'playable content' built from jokes, trends, hot takes and quizzes; entries do not need to look like traditional video games."
+      ],
+      "zh-CN": [
+        "报名期为 11 月 5–20 日（太平洋时间 23:59 截止），11 月 25 日公布 25 名入选者，比赛持续三周。",
+        "视频需发在 TikTok、Instagram、YouTube 或 X；只有比赛期间在 Astrocade 发布的游戏才计入游玩数。",
+        "11 月 21 日更新了现行规则：奖金由前五名分，视频播放量计入得分，每周最少发三条视频。",
+        "参赛免费，不需要会写代码；申请人须年满 18 岁，有 Astrocade 账号，并能全程参加三周。",
+        "评审看创意、表达方式、已有的内容，以及能否投入完整三周。",
+        "题目是把段子、热点、观点、小测试做成“可玩的内容”，作品不必长得像传统电子游戏。"
+      ]
+    },
+    "excerpt": {
+      "text": "The five highest scores share $100,000: $50,000 for first place, $20,000 for second, $15,000 for third, and $7,500 each for fourth and fifth.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://dstpt0i8yrnxz.cloudfront.net/astrocade-internal/astrocade-creator-competition-how-it-works.webp",
+      "https://dstpt0i8yrnxz.cloudfront.net/astrocade-internal/astrocade-creator-competition-100k-in-prizes.webp",
+      "https://dstpt0i8yrnxz.cloudfront.net/astrocade-internal/astrocade-creator-competition-make-playable-content.webp"
+    ],
+    "topicId": "game-jams"
+  },
+  {
     "id": "steam-sale-events-store-page",
     "type": "platform",
     "title": {
@@ -5352,6 +5585,64 @@
     "sourceAvatar": "https://img-tc.tapimg.com/market/images/38b5794fd7293bd43c82b4f5f2e754aa.png/_tap_avatar_m.jpg"
   },
   {
+    "id": "astrocade-ios-launch-220m-plays-a-month",
+    "type": "trend",
+    "title": {
+      "en": "AI game platform Astrocade arrives on iPhone, citing 220M plays a month and thousands of new games a day",
+      "zh-CN": "AI 游戏平台 Astrocade 上架 iPhone：称每月游玩 2.2 亿次、每天新增数千款游戏"
+    },
+    "summary": {
+      "en": "Astrocade brought its whole platform to iPhone on 2 November 2026: a personalised feed of creator-made games plus prompt-based creation. It says creators publish thousands of new games every day, games get over 220 million plays a month, and around 10 million players and creators use it monthly. It is free with no ads.",
+      "zh-CN": "Astrocade 于 2026 年 11 月 2 日把整个平台搬上 iPhone：个性化的游戏信息流，加上用一句话做游戏。官方称创作者每天发布数千款新游戏，每月游玩超过 2.2 亿次，月活玩家和创作者约 1,000 万。免费、无广告。"
+    },
+    "sourceUrl": "https://www.astrocade.com/blog/astrocade-now-on-ios",
+    "sourceName": "Astrocade Blog",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "mobile",
+    "genre": null,
+    "publishedAt": "2026-11-02",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Creation works by typing an idea such as 'make a cozy fishing game' and then asking for changes in plain words; no coding is required.",
+        "On iPhone and Android, games can use tilt, the microphone, haptics, shake and the camera.",
+        "Published games are discovered in the Astrocade feed, which learns from what each player plays; players can follow creators.",
+        "Creators get comments, followers and an analytics dashboard for each published game.",
+        "Every game is free to play with no ads and no separate game downloads."
+      ],
+      "zh-CN": [
+        "做游戏的方式是输入一个想法，比如“做一个治愈的钓鱼游戏”，再用大白话提修改；不需要写代码。",
+        "在 iPhone 和 Android 上，游戏可以调用倾斜、麦克风、触感反馈、摇一摇和摄像头。",
+        "发布后的游戏在 Astrocade 信息流里被发现，信息流会根据每个人玩过的内容调整；玩家可以关注创作者。",
+        "创作者能看到每款已发布游戏的评论、粉丝，以及一个数据面板。",
+        "所有游戏免费、无广告，也不需要单独下载游戏。"
+      ]
+    },
+    "excerpt": {
+      "text": "With over 220 million game plays a month, Astrocade gives your ideas a chance to find an audience and go viral.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://dstpt0i8yrnxz.cloudfront.net/astrocade-internal/astrocade-now-on-ios.webp",
+      "https://dstpt0i8yrnxz.cloudfront.net/astrocade-internal/play-new-games-every-day-astrocade-ios.webp",
+      "https://dstpt0i8yrnxz.cloudfront.net/astrocade-internal/make-a-game-on-your-phone-astrocade-ios.webp"
+    ],
+    "topicId": "web-game-homes"
+  },
+  {
     "id": "github-game-off-2026-theme-shift",
     "type": "trend",
     "title": {
@@ -5796,6 +6087,63 @@
       "text": "Developer exchange fees decreased $25 million, or 6%, for the three months ended September 30, 2026 compared to the three months ended September 30, 2025.",
       "lang": "en"
     }
+  },
+  {
+    "id": "steam-probably-stolen-350k-copies-24-hours",
+    "type": "earnings",
+    "title": {
+      "en": "Shopkeeper sim Probably Stolen says it sold 350,000 copies in its first 24 hours on Steam",
+      "zh-CN": "店铺经营模拟《Probably Stolen》称 Steam 首发 24 小时卖出 35 万份"
+    },
+    "summary": {
+      "en": "The team behind cyberpunk shopkeeper sim Probably Stolen posted its day-one numbers on Steam: over 350,000 copies sold in 24 hours, more than 320,000 unique players, a peak of over 112,000 concurrent players and a place among the 12 most-played games on Steam. Two months earlier it had 100,000 wishlists.",
+      "zh-CN": "赛博朋克店铺经营模拟《Probably Stolen》的团队在 Steam 公告里晒出首日数据：24 小时卖出超过 35 万份，独立玩家超 32 万，同时在线峰值超 11.2 万，进入 Steam 在线人数前 12。两个月前它的愿望单是 10 万。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/app/4348910/view/676261964507252486",
+    "sourceName": "Steam · Probably Stolen 开发团队公告",
+    "sourceSite": "steam",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "simulation",
+    "publishedAt": "2026-10-29",
+    "signal": "hot",
+    "engagement": {
+      "likes": 2244,
+      "views": null,
+      "comments": 79,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "A post from the previous day, a few hours after launch, already reported 200,000 copies sold.",
+        "On 28 August 2026 the team announced 100,000 wishlists and said 100,000 players had tried its Steam playtest.",
+        "The day-one post says players had already published many mods on the Steam Workshop.",
+        "The 24-hour post has 2,244 upvotes and 79 comments on Steam; the earlier 200,000 post has 2,305 upvotes and 102 comments.",
+        "All figures are the team's own; the post gives no revenue, price or refund numbers."
+      ],
+      "zh-CN": [
+        "前一天、发售几小时后的公告里已经写到卖出 20 万份。",
+        "2026 年 8 月 28 日，团队宣布愿望单达到 10 万，并称有 10 万名玩家参加过 Steam 试玩测试。",
+        "首日公告提到，Steam 创意工坊里已经有不少玩家做的模组。",
+        "这条 24 小时公告在 Steam 上有 2,244 个赞、79 条评论；更早的 20 万份公告有 2,305 个赞、102 条评论。",
+        "所有数字均为团队自己公布；公告没有给出收入、售价或退款数据。"
+      ]
+    },
+    "excerpt": {
+      "text": "350,000+ copies sold in the first 24 hours!",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://clan.akamai.steamstatic.com/images/46226174/f153bce91ae092df3387ad8c0e48c8a87087d3e3.jpg",
+      "https://clan.akamai.steamstatic.com/images/46226174/93df3bdcd066f10356cf27c8fe2020dec131a2a4.png"
+    ],
+    "topicId": "steam-launch-week-numbers"
   },
   {
     "id": "htmag-ai-cloners-who-is-actually-at-risk",
@@ -6596,6 +6944,64 @@
     }
   },
   {
+    "id": "playgama-player-two-found-two-player-challenge",
+    "type": "platform",
+    "title": {
+      "en": "Playgama's two-player game challenge: 100+ sessions and 5-minute playtime to qualify, most likes wins",
+      "zh-CN": "Playgama 双人游戏挑战赛：超 100 次游玩、平均时长满 5 分钟才入围，点赞最多者胜出"
+    },
+    "summary": {
+      "en": "Playgama's 'Player Two Found' challenge asked developers to build a two-player game, publish it on Playgama.ai through MCP and post it on social media by 4 November. Qualifying needs more than 100 gameplay sessions and at least 5 minutes of average playtime; of those, most likes wins a Playgama.com release.",
+      "zh-CN": "Playgama 的“Player Two Found”挑战赛：做一款双人游戏，通过 MCP 发到 Playgama.ai，并在社交媒体发帖，11 月 4 日截止。入围要求游玩超过 100 次、平均时长不少于 5 分钟；入围作品里点赞最多的获胜，并上架 Playgama.com 主站。"
+    },
+    "sourceUrl": "https://playgama.com/blog/main/player-two-found-build-a-game-worth-sharing-an-evening-with/",
+    "sourceName": "Playgama Blog",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-10-22",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Entry takes three steps: build a two-player game on the theme, publish it on Playgama.ai through MCP, then send in the game link and a social post link before 4 November.",
+        "A game qualifies only with more than 100 gameplay sessions and an average playtime of at least 5 minutes; the winner is the qualifying game with the most likes.",
+        "The winning game is published on Playgama.com and distributed further through Playgama's publishing network.",
+        "Posting a gameplay video on YouTube, LinkedIn or Reddit and tagging Playgama earns extra traffic for the featured game.",
+        "Political content, hate speech or harassment, and sexually explicit content make an entry ineligible.",
+        "A follow-up challenge on 20 November, 'Bring the Whole Squad', asks for games for three or more players after Bridge SDK added multiplayer support."
+      ],
+      "zh-CN": [
+        "参赛三步：按主题做一款双人游戏，通过 MCP 发布到 Playgama.ai，11 月 4 日前提交游戏链接和社交媒体帖子链接。",
+        "游玩超过 100 次且平均时长至少 5 分钟才算入围；在入围作品里，点赞最多的获胜。",
+        "获胜游戏会上架 Playgama.com，并通过 Playgama 的发行网络继续分发。",
+        "在 YouTube、LinkedIn 或 Reddit 发实机视频并 @Playgama，视频里的游戏会拿到额外流量。",
+        "含政治内容、仇恨或骚扰言论、色情内容的作品没有参赛资格。",
+        "11 月 20 日的后续挑战“Bring the Whole Squad”改为三人及以上的游戏，因为 Bridge SDK 新增了多人支持。"
+      ]
+    },
+    "excerpt": {
+      "text": "Among games that meet both requirements, the one with the most likes wins.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://playgama.com/blog/wp-content/uploads/2026/10/OG-Two-Challenge-1024x512.jpg"
+    ],
+    "topicId": "game-jams"
+  },
+  {
     "id": "v2ex-toy-to-wechat-minigame-2-days-dev-1-month-review",
     "type": "howto",
     "title": {
@@ -7211,6 +7617,66 @@
     }
   },
   {
+    "id": "astrocade-mcp-build-publish-from-ai-agents",
+    "type": "platform",
+    "title": {
+      "en": "Astrocade launches a hosted MCP so Claude Code, Codex or Cursor can build and publish games to its feed",
+      "zh-CN": "Astrocade 上线托管 MCP：用 Claude Code、Codex、Cursor 做游戏并直接发布到它的信息流"
+    },
+    "summary": {
+      "en": "Astrocade's hosted MCP server connects its platform to Claude Code, Codex, Cursor, ChatGPT, Claude and Gemini CLI. Creators add one link, sign in, build or reopen games from their agent and publish with one command; after review the game enters the feed with the same comments, followers and analytics as other games.",
+      "zh-CN": "Astrocade 推出托管的 MCP 服务，接入 Claude Code、Codex、Cursor、ChatGPT、Claude 和 Gemini CLI。加一个链接并登录后，就能在 agent 里新建或继续改自己的游戏，一条命令发布；过审后进入信息流，评论、粉丝和数据面板与其他游戏相同。"
+    },
+    "sourceUrl": "https://www.astrocade.com/blog/introducing-astrocade-mcp",
+    "sourceName": "Astrocade Blog",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-10-12",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Nothing is installed: everything runs through one link, https://mcp.astrocade.com/mcp, plus an Astrocade sign-in; the post says most creators finish setup in about two minutes.",
+        "The stated reason for building it: a game made on a laptop has no players, and hosting, distribution and feedback are still left to the creator.",
+        "Games already in an Astrocade account can be opened, changed and saved back, so a prompt-made game can be taken further in Claude Code and vice versa.",
+        "Publishing is one command through MCP; the game appears in the feed only after it passes review.",
+        "Every game follows Astrocade's game guidelines, so it is built for the phones and internet connections its players use.",
+        "Astrocade says prompting in its own app is still the fastest route to a playable game; the MCP is aimed at power users and traditional developers."
+      ],
+      "zh-CN": [
+        "不用安装任何东西：只需一个链接 https://mcp.astrocade.com/mcp 加上 Astrocade 登录；文中说多数创作者约两分钟配好。",
+        "官方给出的理由：在自己电脑上做出的游戏没有玩家，托管、分发、收集反馈仍然要创作者自己解决。",
+        "账号里已有的游戏可以打开、修改再存回去，所以用提示词做的游戏可以拿到 Claude Code 里继续做，反过来也行。",
+        "发布是通过 MCP 的一条命令；游戏通过审核后才会出现在信息流里。",
+        "所有游戏都遵循 Astrocade 的游戏规范，按其玩家实际使用的手机和网络条件来构建。",
+        "Astrocade 说在自家 App 里用提示词仍是最快做出可玩游戏的方式；MCP 面向重度用户和传统开发者。"
+      ]
+    },
+    "excerpt": {
+      "text": "It's live now, and there's nothing to install.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://dstpt0i8yrnxz.cloudfront.net/astrocade-internal/make-a-game-with-ai-agents-astrocade-mcp.webp",
+      "https://dstpt0i8yrnxz.cloudfront.net/astrocade-internal/change-your-game-with-a-prompt-astrocade-mcp.webp",
+      "https://dstpt0i8yrnxz.cloudfront.net/astrocade-internal/connect-astrocade-mcp-to-claude-code-codex-cursor-chatgpt.webp"
+    ],
+    "topicId": "web-game-homes"
+  },
+  {
     "id": "blog-your-game-is-a-harness-kukshtel",
     "type": "howto",
     "title": {
@@ -7379,6 +7845,60 @@
     }
   },
   {
+    "id": "steamworks-pricing-conversion-data-refresh-oct-2026",
+    "type": "platform",
+    "title": {
+      "en": "Steam refreshes the data behind all three regional price conversion methods",
+      "zh-CN": "Steam 更新了三种区域定价换算方式背后的数据"
+    },
+    "summary": {
+      "en": "Valve updated the values behind Steam's pricing conversion tools on 8 October 2026, covering Exchange Rate, Purchasing Power and Multi-variable Conversion. Developers do not need to change anything: existing prices stay as set, and the new values apply the next time they choose to update prices.",
+      "zh-CN": "Valve 在 2026 年 10 月 8 日更新了 Steam 定价换算工具所用的数值，涵盖汇率换算、购买力换算和多变量换算三种方式。开发者不需要做任何操作：已有价格保持不变，下次自己调价时才会用到新数值。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/group/4145017/view/677385327761951395",
+    "sourceName": "Steamworks 官方公告",
+    "sourceSite": "steam",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-10-08",
+    "signal": "official",
+    "engagement": {
+      "likes": 44,
+      "views": null,
+      "comments": 12,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The conversion tools themselves were introduced in an update in March 2026; this post only refreshes their underlying data.",
+        "Valve says it reviews the data periodically to keep up with market conditions and will keep refreshing it.",
+        "How a developer enters prices remains entirely their choice; nothing is repriced automatically.",
+        "The date of the latest data refresh is shown in the 'Last Updated' section of Steam's About Regional Pricing page.",
+        "The post has 44 upvotes and 12 comments on Steam."
+      ],
+      "zh-CN": [
+        "这套换算工具是 2026 年 3 月的一次更新推出的；这次公告只是刷新背后的数据。",
+        "Valve 表示会定期复核这些数据以跟上市场变化，之后还会继续更新。",
+        "怎么填价格仍完全由开发者决定，系统不会自动改价。",
+        "最近一次数据更新的日期，可以在 Steam“关于区域定价”页面的“Last Updated”一栏查到。",
+        "这条公告在 Steam 上有 44 个赞、12 条评论。"
+      ]
+    },
+    "excerpt": {
+      "text": "As of today, we've updated our values for these pricing conversions.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "steam-rules"
+  },
+  {
     "id": "official-google-playground-prompt-to-game",
     "type": "platform",
     "title": {
@@ -7542,6 +8062,62 @@
       "text": "Already launched in markets including the U.S., Japan, Indonesia, Turkey, Saudi Arabia, Thailand, Brazil, Malaysia, Philippines, and Vietnam, with new markets coming soon",
       "lang": "en"
     }
+  },
+  {
+    "id": "steamworks-user-reviews-api-moves-oct-22",
+    "type": "platform",
+    "title": {
+      "en": "Steam shuts the store endpoint for bulk user reviews on October 22; developers must switch to the WebAPI",
+      "zh-CN": "Steam 10 月 22 日关闭商店域名下的批量评测接口，开发者需改用 WebAPI"
+    },
+    "summary": {
+      "en": "Valve is retiring store.steampowered.com/appreviews/<appid>?json=1 for bulk review retrieval. From 22 October 2026 developers must call IUserReviewsService/GetAppReviews with the WebAPI key for their game. The data is basically the same; the move avoids slowdowns when the store is busy and allows a higher call limit.",
+      "zh-CN": "Valve 停用商店域名下的 appreviews 批量评测接口。2026 年 10 月 22 日起，开发者要用游戏对应的 WebAPI key 调用 IUserReviewsService/GetAppReviews。返回数据基本一致；迁移是为了避开商店高负载时的卡顿，并提高调用频率上限。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/group/4145017/view/676258795703241580",
+    "sourceName": "Steamworks 官方公告",
+    "sourceSite": "steam",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-10-02",
+    "signal": "official",
+    "engagement": {
+      "likes": 69,
+      "views": null,
+      "comments": 9,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Tools or bookmarks that use the old store endpoint had to be updated by 22 October to avoid disruption.",
+        "The new method needs the request to pass the WebAPI key associated with the game.",
+        "Valve published a short migration guide on the IUserReviewsService documentation page describing differences in output and format.",
+        "The User Reviews API launched in 2017 so developers could pull a set of reviews and analyse trends in player feedback.",
+        "Valve points to sibling endpoints for financial and wishlist data under IPartnerFinancialsService.",
+        "The post has 69 upvotes and 9 comments on Steam."
+      ],
+      "zh-CN": [
+        "使用旧商店接口的工具或书签，需要在 10 月 22 日前改掉，否则会中断。",
+        "新方法要求请求里带上该游戏对应的 WebAPI key。",
+        "Valve 在 IUserReviewsService 文档页放了一份简短的迁移指南，说明输出内容和格式的差异。",
+        "用户评测 API 于 2017 年推出，方便开发者批量取评测、分析玩家反馈的趋势。",
+        "Valve 顺带提到同类的财务和愿望单数据接口 IPartnerFinancialsService。",
+        "这条公告在 Steam 上有 69 个赞、9 条评论。"
+      ]
+    },
+    "excerpt": {
+      "text": "On October 22 this existing method will be disabled and no longer available for use.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "steam-rules"
   },
   {
     "id": "cocos-creator-build-all-publish-to-sud-3000",
@@ -7774,6 +8350,66 @@
     }
   },
   {
+    "id": "playgama-bmg-ragdoll-10m-plays-youtube-playables",
+    "type": "earnings",
+    "title": {
+      "en": "A solo dev's racer earned 'a coffee a day', then hit 10M plays in two months on YouTube Playables",
+      "zh-CN": "独立开发者的赛车小游戏原本日入“一杯咖啡钱”，上 YouTube Playables 两个月突破 1,000 万次游玩"
+    },
+    "summary": {
+      "en": "Playgama's case study of BMG: Ragdoll Car Race by one-person studio Crimson Games. Rejected by Poki and earning roughly a cup of coffee a day on Yandex Games, the game went through Playgama to YouTube Playables: 6M gameplays in July, 10M within two months, and revenue up twentyfold month over month.",
+      "zh-CN": "Playgama 的案例：一人工作室的《BMG: Ragdoll Car Race》被 Poki 拒收，在 Yandex Games 每天只赚一杯咖啡钱。经 Playgama 上 YouTube Playables 后，7 月游玩 600 万次，两个月超 1,000 万次，总收入环比涨 20 倍。"
+    },
+    "sourceUrl": "https://playgama.com/blog/main/10m-gameplays-in-two-months-how-bmg-ragdoll-car-race-scaled-on-youtube-playables-with-playgama/",
+    "sourceName": "Playgama Blog · Kate Ilicheva",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "youtube",
+    "genre": "racing",
+    "publishedAt": "2026-09-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The game took five months of solo development in Unity; the developer wrote his own car controller on top of Wheel Collider because ready-made assets were too heavy for web.",
+        "Poki Playtesting showed 2.5-minute average sessions; after simplifying the physics for first-time players, average playtime rose to 4 minutes.",
+        "Poki rejected the game after a week of review. On Yandex Games it drew only 500–1,000 players a day despite roughly 8 minutes of average playtime.",
+        "Three months on web portals through Playgama brought about 200,000 players in total, around 65,000 a month.",
+        "After the YouTube Playables launch it reached 6 million gameplays in July and passed 10 million by the end of the second month; total revenue grew twentyfold month over month.",
+        "Next steps named in the post: more portals such as MSN, Lagged and Y8, plus a standalone version on its own domain."
+      ],
+      "zh-CN": [
+        "游戏由一个人用 Unity 做了五个月；现成的车辆资源对网页来说太重，作者在 Wheel Collider 上自己写了车辆控制器。",
+        "Poki Playtesting 测得平均每局 2.5 分钟；把物理手感改得对新手更友好后，平均时长升到 4 分钟。",
+        "Poki 审核一周后拒收。上 Yandex Games 后平均时长约 8 分钟，但每天只有 500–1,000 名玩家。",
+        "通过 Playgama 上各网页门户的前三个月，累计约 20 万玩家，月均约 6.5 万。",
+        "上线 YouTube Playables 后，7 月达到 600 万次游玩，第二个月结束时超过 1,000 万次；全平台总收入环比涨 20 倍。",
+        "文中提到的下一步：继续上 MSN、Lagged、Y8 等门户，并做一个独立域名的版本。"
+      ]
+    },
+    "excerpt": {
+      "text": "In July, after the Playables launch, it reached 6 million gameplays, and total revenue across all platforms grew twentyfold month over month.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://playgama.com/blog/wp-content/uploads/2026/09/A-%C2%B7-Card@2x-1-1024x576.jpg",
+      "https://playgama.com/blog/wp-content/uploads/2026/09/SHitNitro-1024x576.jpeg",
+      "https://playgama.com/blog/wp-content/uploads/2026/09/img2-1024x576.jpeg"
+    ],
+    "topicId": "web-game-homes"
+  },
+  {
     "id": "discord-age-assurance-activities-purchases",
     "type": "platform",
     "title": {
@@ -7827,6 +8463,66 @@
       "text": "Commerce: Parent-set spending limits may prevent some purchases.",
       "lang": "en"
     }
+  },
+  {
+    "id": "poki-green-game-jam-2026-winners-170pct",
+    "type": "trend",
+    "title": {
+      "en": "Poki's Green Game Jam 2026: 34 web games joined, and the winner's plays rose 170%",
+      "zh-CN": "Poki 的 2026 Green Game Jam：34 款网页游戏参加，冠军游戏游玩量涨了 170%"
+    },
+    "summary": {
+      "en": "Poki's recap of the 2026 Green Game Jam: 34 of the 83 participating games came from Poki, each adding a coral-reef or rainforest activation between 5 and 30 June. Snake vs Human won Poki's award with a 170% rise in gameplays; Blaze Drifter was the team's choice. The jam raised nearly $300,000.",
+      "zh-CN": "Poki 回顾 2026 年 Green Game Jam：83 款参赛游戏里 34 款来自 Poki，6 月 5 日至 30 日各自加入珊瑚礁或雨林主题内容。《Snake vs Human》游玩量涨 170%，拿下 Poki 奖；《Blaze Drifter》获团队选择奖。整个活动筹得近 30 万美元。"
+    },
+    "sourceUrl": "https://poki.com/blog/ggj26-poki-winners",
+    "sourceName": "Poki 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "poki",
+    "genre": null,
+    "publishedAt": "2026-09-22",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The awards ceremony was hosted by Playing for the Planet at BFI Southbank on 17 September 2026; this was the jam's seventh edition.",
+        "More than 70 teams took part and raised nearly $300,000 for the Rainforest Alliance and Oceana by adding themed levels and skins to live games.",
+        "Poki entered 34 HTML5 games, which the organiser calls the largest number from a single organisation in one year; all sat on a dedicated event page.",
+        "Largest Gameplay Increase went to Snake vs Human by Clap Clap Games: gameplays rose 170% during the campaign.",
+        "Team's Choice, picked by Poki staff rather than by numbers, went to the 3D racer Blaze Drifter by Deer Cat Games.",
+        "Since 2020 the jam has helped plant more than 4 million trees and raised more than $2 million for conservation."
+      ],
+      "zh-CN": [
+        "颁奖礼由 Playing for the Planet 于 2026 年 9 月 17 日在伦敦 BFI Southbank 举办，这是该活动的第七届。",
+        "70 多支团队参加，通过给在运营的游戏加主题关卡和皮肤，为 Rainforest Alliance 和 Oceana 筹得近 30 万美元。",
+        "Poki 有 34 款 HTML5 游戏参加，主办方称这是单个机构一年内参赛数量最多的一次；这些游戏集中放在活动专页。",
+        "“游玩量增幅最大”奖给了 Clap Clap Games 的《Snake vs Human》：活动期间游玩量上涨 170%。",
+        "“团队选择奖”不看数据，由 Poki 团队评选，给了 Deer Cat Games 的 3D 赛车游戏《Blaze Drifter》。",
+        "自 2020 年以来，这项活动累计促成种树 400 多万棵，为环保筹款超过 200 万美元。"
+      ]
+    },
+    "excerpt": {
+      "text": "Gameplays for the title rose 170% during the campaign, the largest increase of any participating game.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://hub.poki-cdn.com/Poki_Green_Jam_Category_Image_0f5a4aa048.png",
+      "https://hub.poki-cdn.com/1787942519_Snake_Vs_Human_thumbnail_d5626e2132.png",
+      "https://hub.poki-cdn.com/1780565509_Blaze_Drifter_thumbnail_76e0f612e1.png"
+    ],
+    "topicId": "game-jams"
   },
   {
     "id": "steam-tcg-card-shop-simulator-solo-dev-1-0",
@@ -8055,6 +8751,65 @@
       "text": "my bigger issue today was that I was not expecting so many people to try the app and have unoptimized bandwidth costs.",
       "lang": "en"
     }
+  },
+  {
+    "id": "playgama-mcp-publish-from-claude-code-codex",
+    "type": "platform",
+    "title": {
+      "en": "Playgama MCP lets Claude Code or Codex publish an HTML5 game and read player analytics",
+      "zh-CN": "Playgama MCP：让 Claude Code、Codex 直接发布 HTML5 游戏，并读取玩家数据来改游戏"
+    },
+    "summary": {
+      "en": "Playgama's MCP lets an agent such as Claude Code or Codex integrate the Bridge SDK, upload the build, wait for automatic review and publish to Playgama Sandbox, returning a playable link in minutes. Sandbox games get ad revenue from day one; the agent can then read event-level analytics to see where players quit.",
+      "zh-CN": "Playgama 推出 MCP：Claude Code、Codex 等 agent 可以自动接好 Bridge SDK、填资料、传包、等自动审核并发布到 Playgama Sandbox，几分钟拿到可玩链接。Sandbox 里的游戏从第一天就有广告收入，agent 还能读事件级数据，看玩家在哪里流失。"
+    },
+    "sourceUrl": "https://playgama.com/blog/main/built-a-game-with-ai-get-your-first-players-and-ad-revenue-with-playgama-mcp/",
+    "sourceName": "Playgama Blog · Kate Ilicheva",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-09-11",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The usual route means signing in to the dashboard, integrating the SDK, uploading the build, writing a description, adding visuals by hand and passing moderation; the MCP has the agent do all of it.",
+        "The agent checks whether the Playgama Bridge SDK is integrated and adds it if not, then uploads images and the build and waits for the automatic review.",
+        "Playgama Sandbox is a discovery channel for AI-built games with built-in analytics, ad revenue from day one and paid user acquisition.",
+        "Games that do well in the Sandbox and pass moderation can move to the main catalog, with a stated potential audience of 450M+ monthly players across 15+ platforms including YouTube Playables.",
+        "The Bridge SDK update adds event-level analytics and custom events, so the agent can see what players do at specific points and push updated builds itself.",
+        "The post was first published on 11 September 2026 and updated on 19 October with a fuller description of the tools."
+      ],
+      "zh-CN": [
+        "常规发布要登录后台、接 SDK、传包、写介绍、手动加图并过审；用 MCP 后这些都由 agent 完成。",
+        "agent 会检查是否已接入 Playgama Bridge SDK，没接就自动接上，然后上传图片和包体，等待自动审核。",
+        "Playgama Sandbox 是给 AI 做的游戏准备的曝光渠道，自带数据分析，第一天起就有广告收入，还能在里面买量。",
+        "在 Sandbox 里表现好并通过审核的游戏可以进主站目录，官方称可触达 15 个以上平台、每月 4.5 亿以上潜在玩家，包括 YouTube Playables。",
+        "Bridge SDK 新增事件级分析和自定义事件，agent 能看到玩家在具体节点的行为，并自己推送新版本。",
+        "文章首发于 2026 年 9 月 11 日，10 月 19 日更新，补充了对这套工具的完整说明。"
+      ]
+    },
+    "excerpt": {
+      "text": "Playgama MCP lets you publish an HTML5 build to Playgama Sandbox from Codex or Claude Code and get a link people can play.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://playgama.com/blog/wp-content/uploads/2026/09/Cover-1024x576.jpg",
+      "https://playgama.com/blog/wp-content/uploads/2026/09/Circle-1024x576.jpg"
+    ],
+    "topicId": "web-game-homes"
   },
   {
     "id": "gdco-steam-demo-ccu-3x-full-game-median",
@@ -8451,6 +9206,65 @@
       "text": "Took about 4 hours and 50+ conversations with Gemini.",
       "lang": "en"
     }
+  },
+  {
+    "id": "rosebud-reactor-video-world-models-games",
+    "type": "howto",
+    "title": {
+      "en": "Rosebud AI demo: a game whose rooms are generated live by a video world model at up to 16 fps",
+      "zh-CN": "Rosebud AI 演示：房间由视频世界模型实时生成的游戏，最高每秒 16 帧"
+    },
+    "summary": {
+      "en": "A guest post on Rosebud's blog shows Reactor's real-time video world models running inside Rosebud. The demo game Subject 731 gives each room a reference image; LingBot World 2 turns it and a prompt into a navigable environment at up to 16 frames per second, while Rosebud runs puzzles and progression on top.",
+      "zh-CN": "Rosebud 博客的一篇客座文章演示了把 Reactor 的实时视频世界模型接进 Rosebud。示例游戏《Subject 731》给每个房间一张参考图，LingBot World 2 据此和提示词生成可走动的环境，最高每秒 16 帧；解谜和进度等玩法仍由 Rosebud 在上层运行。"
+    },
+    "sourceUrl": "https://lab.rosebud.ai/blog/rosebud-reactor-video-world-models",
+    "sourceName": "Rosebud AI Blog · Interact studio",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-08-31",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The post describes LingBot World 2 as responding to movement and camera controls with sub-second latency.",
+        "Subject 731 is a small choose-your-own-adventure set in a research facility, with a hacking mini-game layered over the generated environment.",
+        "Because each room starts from a reference image, swapping that image changes the generated world.",
+        "The authors hosted a world-model hackathon, Inception II, on 22 August; Drift Duel and Pinpoint Geo are named as games made there.",
+        "Reactor's models are listed by use: LingBot and Happy Oyster for interactive worlds, Helios and LongLive 2 for continuous and multi-shot video.",
+        "The authors say video world models are still early."
+      ],
+      "zh-CN": [
+        "文中称 LingBot World 2 能响应移动和镜头控制，延迟在一秒以内。",
+        "《Subject 731》是一款设定在研究设施里的小型分支选择冒险游戏，在生成的环境之上叠了一个黑客小游戏。",
+        "每个房间都从一张参考图开始，所以换掉这张图，生成的世界也跟着变。",
+        "作者在 8 月 22 日办过一场世界模型黑客松 Inception II，文中点名了那里做出的《Drift Duel》和《Pinpoint Geo》。",
+        "文中按用途列出 Reactor 的模型：LingBot 和 Happy Oyster 用于可交互世界，Helios 和 LongLive 2 用于连续和多镜头视频。",
+        "作者表示视频世界模型仍处在早期。"
+      ]
+    },
+    "excerpt": {
+      "text": "There is no pre-rendered video for the player to watch.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://cdn.prod.website-files.com/65d4fd4fde0a4c6508db25aa/6a959b100e7f4b000a9d1e71_6a959a972b9b0c5cd4b9586a_rosebud-reactor-subject-731-choose-a-door.png",
+      "https://cdn.prod.website-files.com/65d4fd4fde0a4c6508db25aa/6a959b0f0e7f4b000a9d1e23_6a959a974e9062256948262e_rosebud-reactor-realtime-world-generation.png"
+    ],
+    "topicId": "ai-as-gameplay"
   },
   {
     "id": "toss-in-app-ads-without-business-registration",
@@ -9234,6 +10048,66 @@
     }
   },
   {
+    "id": "poki-state-of-web-gaming-2026-report",
+    "type": "trend",
+    "title": {
+      "en": "Poki's 2026 web gaming study: 62% of players bought a game they first found on the web",
+      "zh-CN": "Poki 2026 网页游戏调研：62% 的玩家会下载或购买先在网页上玩到的游戏"
+    },
+    "summary": {
+      "en": "Poki commissioned a survey of 2,000 web gamers and 400 developers in the US and UK. 37% of players play web games several times a day and 62% have downloaded or bought a game after finding it on the web. 53% of studios plan to port mobile games to browser within 12 months, while 36% say revenue is too low.",
+      "zh-CN": "Poki 委托第三方调研了美英 2,000 名网页游戏玩家和 400 名开发者：37% 的玩家每天玩多次，62% 在网页上发现游戏后去下载或购买过。53% 的工作室计划 12 个月内把手游移植到浏览器，也有 36% 认为网页游戏收入不够。"
+    },
+    "sourceUrl": "https://poki.com/blog/state-of-web-gaming-report-2026",
+    "sourceName": "Poki 官方博客 · Will Freeman",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-06-25",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The surveys were run by MRS-certified Atomik Research between 11 and 19 May 2026; 70% of the developers surveyed build primarily for mobile.",
+        "27% of web gamers spend more than $50 a month on gaming purchases, and 90% do something else at the same time, such as listening to music or using social media.",
+        "The most common web gamer plays multiple times a day, 11 to 20 minutes per session, across two to three titles.",
+        "Developers: 46% see discoverability as a leading benefit of web, 56% agree it is a growing channel and 74% say publishing to browsers is easy.",
+        "Barriers: 36% cite insufficient revenue and 36% insufficient audience size; 31% fear web versions cannibalise revenue.",
+        "Poki reports more than 100 million monthly active players in 2026, up from 10 million in 2020."
+      ],
+      "zh-CN": [
+        "调研由 MRS 认证的 Atomik Research 在 2026 年 5 月 11–19 日执行；受访开发者里 70% 主要做手游。",
+        "27% 的网页游戏玩家每月在游戏上花费超过 50 美元；90% 玩的时候同时在做别的事，比如听音乐、刷社交媒体。",
+        "最常见的网页游戏玩家每天玩多次，每次 11–20 分钟，一次会玩两到三款游戏。",
+        "开发者一侧：46% 把“容易被发现”视为网页的主要好处，56% 认同这是在增长的渠道，74% 认为发到浏览器很容易。",
+        "顾虑：36% 认为收入不够，36% 认为受众规模不够；31% 担心网页版会分走原有收入。",
+        "Poki 称 2026 年月活玩家超过 1 亿，2020 年为 1,000 万。"
+      ]
+    },
+    "excerpt": {
+      "text": "Poki itself sees more than 100 million monthly active players in 2026, up from 10 million in 2020.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://hub.poki-cdn.com/similar_web_growth_projection_4ed46565e0.jpg",
+      "https://hub.poki-cdn.com/why_do_you_play_web_games_49b47eacf9.jpg",
+      "https://hub.poki-cdn.com/percentage_of_web_gamers_that_own_other_gaming_platforms_285e66c3ac.jpg"
+    ],
+    "topicId": "web-game-homes"
+  },
+  {
     "id": "v2ex-vibe-wechat-game-200-users",
     "type": "earnings",
     "title": {
@@ -9283,6 +10157,60 @@
         "回帖里的真实数字：有人日 UV 约 2000，广告收入不到 5 元；另一位几年前的小程序日活约 1000，广告收入约 50 元。"
       ]
     }
+  },
+  {
+    "id": "uefn-creator-payouts-pass-1-billion-reported",
+    "type": "earnings",
+    "title": {
+      "en": "Reported: Epic says Fortnite island creators have earned $1 billion since UEFN launched in 2023",
+      "zh-CN": "媒体报道：Epic 称 UEFN 2023 年上线以来，Fortnite 岛屿创作者累计收入达 10 亿美元"
+    },
+    "summary": {
+      "en": "Tubefilter reports that at Unreal Fest in Chicago, Epic's Hannah Lowry said UEFN creators have earned $1 billion since 2023. For about 3,000 islands, in-game transactions now bring in more than the older engagement payout model. Epic's own pages returned 403 from here, so this is a second-hand report.",
+      "zh-CN": "Tubefilter 报道：在芝加哥的 Unreal Fest 上，Epic 的 Hannah Lowry 称 UEFN 创作者自 2023 年以来累计收入 10 亿美元；约 3,000 个岛屿的游戏内交易收入已超过原有的参与度分成。Epic 官方页面在本机返回 403，此条为二手报道，未读到原文。"
+    },
+    "sourceUrl": "https://www.tubefilter.com/2026/06/17/epic-games-unreal-editor-for-fortnite-creator-payouts/",
+    "sourceName": "Tubefilter · Sam Gutelle",
+    "sourceSite": "media",
+    "sourceType": "reported",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-06-17",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The article says Epic hands 40% of island revenue to developers, and that UEFN payouts reached $320 million within a year of launch.",
+        "Lowry is quoted saying more than 75 million monthly active users experience Fortnite.",
+        "She is also quoted saying more ways to monetise were introduced 'as of January', helping developers with smaller, engaged communities.",
+        "For comparison, the article notes Roblox creator payouts topped $1 billion in 2025 alone.",
+        "Tubefilter cautions against a 1:1 comparison: Fortnite's own battle royale still takes a big share of playtime, while most Roblox playtime is in creator experiences."
+      ],
+      "zh-CN": [
+        "文章称 Epic 把岛屿收入的 40% 分给开发者，UEFN 上线一年内分成就达到 3.2 亿美元。",
+        "文中引述 Lowry 的话：每月有超过 7,500 万活跃用户在玩 Fortnite。",
+        "她还说“自 1 月起”推出了更多变现方式，帮助社区规模较小但活跃的开发者。",
+        "作为对比，文章提到 Roblox 仅 2025 年一年的创作者分成就超过 10 亿美元。",
+        "Tubefilter 提醒两者不能直接对比：Fortnite 自家的大逃杀仍占去大量游玩时间，而 Roblox 的游玩时间绝大部分在创作者体验里。"
+      ]
+    },
+    "excerpt": {
+      "text": "At the Unreal Fest in Chicago, Epic Games Director of Fortnite Developer Relations Hannah Lowry revealed that UEFN creators have earned $1 billion since 2023.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": null
   },
   {
     "id": "meccha-chameleon-2-million-copies",
@@ -9404,6 +10332,123 @@
     "sourceAvatar": "https://static.zenn.studio/user-upload/avatar/b99a5e0c94.jpeg"
   },
   {
+    "id": "poki-build-web-games-2026-every-megabyte",
+    "type": "howto",
+    "title": {
+      "en": "Poki engineer on web games in 2026: every extra megabyte costs a couple percent of players",
+      "zh-CN": "Poki 工程师谈 2026 年做网页游戏：包体每多 1MB，就会流失百分之几的玩家"
+    },
+    "summary": {
+      "en": "Poki principal engineer Erik Dubbelboer on building for the browser: WebGPU reaches about 68% of Poki players as of June 2026, Unity is the most used engine but ships one large WebAssembly blob, and web-native engines load faster. Onboarding must work without text, and every game must run in portrait.",
+      "zh-CN": "Poki 首席工程师 Erik Dubbelboer 谈做浏览器游戏：截至 2026 年 6 月，约 68% 的 Poki 玩家设备支持 WebGPU；Unity 用得最多，但要整包下载一个很大的 WebAssembly 文件，网页原生引擎加载更快。新手引导不能靠文字，每款游戏都要支持竖屏。"
+    },
+    "sourceUrl": "https://poki.com/blog/building-web-browser-games-2026",
+    "sourceName": "Poki 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "poki",
+    "genre": null,
+    "publishedAt": "2026-06-05",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Treat WebGPU as an enhancement: about 68% of Poki players had supporting devices in June 2026, with older phones and graphics drivers the main gap.",
+        "Unity and Godot compile to one large WebAssembly blob that must download fully before play; most Unity games also load every asset at launch, which lowers conversion to play.",
+        "PlayCanvas, Construct, Phaser and PixiJS are named as web-native options that make it easy to load only what the first seconds need.",
+        "Text tutorials and pop-up instructions fail on the web. In one playtest, players did not know what a 'space' key icon meant until it was shown on a keyboard picture.",
+        "Every game submitted to Poki must work in portrait, and Poki's QA tests for it; asking players to rotate the phone hurts conversion.",
+        "Poki Play Testing returns 10 to 20 video recordings of real players within minutes of uploading a build, and developers can upload several builds a day."
+      ],
+      "zh-CN": [
+        "WebGPU 只能当加分项：2026 年 6 月约 68% 的 Poki 玩家设备支持，主要缺口在老手机和旧显卡驱动。",
+        "Unity 和 Godot 会编译成一个很大的 WebAssembly 文件，必须下完才能玩；多数 Unity 游戏还在启动时加载全部资源，拉低了点击到开玩的转化。",
+        "文中点名 PlayCanvas、Construct、Phaser、PixiJS 是网页原生方案，更容易做到只加载开头几秒需要的内容。",
+        "文字教程和弹窗说明在网页上行不通。一次测试里，玩家看不懂写着“space”的按键图标，换成键盘图片高亮空格键才解决。",
+        "提交到 Poki 的每款游戏都必须支持竖屏，Poki 的 QA 会专门测；让玩家转手机会明显拉低转化。",
+        "Poki Play Testing 在上传包体后几分钟内返回 10–20 段真实玩家的录屏，一天可以上传多个版本。"
+      ]
+    },
+    "excerpt": {
+      "text": "For every extra megabyte a person has to download to play your game, you’re going to lose a couple percent of players.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://hub.poki-cdn.com/building_web_browser_games_2026_22feeb29d9.png"
+    ],
+    "topicId": "engine-and-tool-updates"
+  },
+  {
+    "id": "astrocade-analytics-drop-off-reading-guide",
+    "type": "howto",
+    "title": {
+      "en": "Astrocade's guide to drop-off: what losing players at 10, 30 and 60 seconds says about your game",
+      "zh-CN": "Astrocade 教你读流失数据：玩家在 10 秒、30 秒、60 秒离开，各说明什么问题"
+    },
+    "summary": {
+      "en": "Astrocade explains how its creator dashboard reads play-session lengths. A spike of exits in the first 10 seconds points to loading; 10–30 seconds to a bad first impression such as a text tutorial; 30–60 seconds to weak core mechanics or performance. New games that fail to engage in a day or two risk delisting.",
+      "zh-CN": "Astrocade 讲创作者数据面板怎么读游玩时长：前 10 秒大量流失多半是加载问题；10–30 秒是第一印象差，比如大段文字教程；30–60 秒是核心玩法或性能不行。新游戏会先推给一小部分随机玩家，头一两天留不住人就可能被下架。"
+    },
+    "sourceUrl": "https://www.astrocade.com/blog/analytics-transforming-creation",
+    "sourceName": "Astrocade Blog",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-05-30",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The dashboard shows total plays, 'significant plays' lasting at least 30 seconds, and session-length buckets from 0–10 seconds up to 10+ minutes.",
+        "Median playtime, among many other factors, decides where a game appears in the gallery and how often it shows up in the feed.",
+        "Exits in the first 10 seconds usually mean a download barrier: much of the audience has poor connections, and the best-performing games load fast regardless.",
+        "Exits at 10–30 seconds suggest a wall-of-text tutorial, an unskippable lore intro or confusing controls.",
+        "Exits at 30–60 seconds mean players tried the core mechanic and found it too easy, too hard, unsatisfying or badly performing on older phones.",
+        "Few players reaching 2–5 minutes or 10+ minutes means the hook worked but the game lacks progression, content or novelty."
+      ],
+      "zh-CN": [
+        "面板显示总游玩数、持续至少 30 秒的“有效游玩”，以及从 0–10 秒到 10 分钟以上的时长分段。",
+        "游玩时长中位数等多项因素，决定游戏在游戏库里的位置和在信息流里出现的频率。",
+        "前 10 秒流失通常是下载门槛：很多玩家网络不好，而表现最好的游戏在任何网速下都加载得快。",
+        "10–30 秒流失，多半是大段文字教程、不能跳过的背景介绍，或让人看不懂的操作。",
+        "30–60 秒流失，说明玩家试了核心玩法，觉得太简单、太难、不过瘾，或在旧手机上运行不流畅。",
+        "很少有人玩到 2–5 分钟或 10 分钟以上，说明开头吸引住了人，但缺少成长、内容或新鲜感。"
+      ]
+    },
+    "excerpt": {
+      "text": "games that fail to engage players in their first day or two risk being delisted",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://dstpt0i8yrnxz.cloudfront.net/astrocade-internal/creator-analytics-dashboard_o63uiu.webp",
+      "https://dstpt0i8yrnxz.cloudfront.net/astrocade-internal/game-stats_quvxog.webp"
+    ],
+    "topicId": "ai-made-games-reality"
+  },
+  {
     "id": "gambonanza-200k-sales-three-weeks",
     "type": "earnings",
     "title": {
@@ -9460,6 +10505,67 @@
       "lang": "en"
     },
     "sourceAvatar": "https://pbs.twimg.com/profile_images/1684462655258365953/TW4VyXma_200x200.jpg"
+  },
+  {
+    "id": "poki-high-quality-browser-game-stickman-hook-6mb",
+    "type": "howto",
+    "title": {
+      "en": "Poki: cutting Stickman Hook from 40MB to 6MB lifted conversion to play from 50% to 72%",
+      "zh-CN": "Poki 官方：《Stickman Hook》包体从 40MB 降到 6MB，点击到开玩的转化从 50% 升到 72%"
+    },
+    "summary": {
+      "en": "Poki's guide to what makes a high-quality browser game: web-first design, polished presentation, originality and inclusive content. Its load-time example: Stickman Hook's 40MB WebGL port had a 29.5-second median load and 50% conversion to play; a 6MB HTML5 build loaded in 3.7 seconds and reached 72%.",
+      "zh-CN": "Poki 讲什么是高质量浏览器游戏：为网页而设计、表现精致、有原创性、内容包容。加载速度的例子：《Stickman Hook》的 40MB WebGL 版中位加载 29.5 秒，只有 50% 的点击者开玩；换成 6MB 的 HTML5 版后加载 3.7 秒，转化升到 72%。"
+    },
+    "sourceUrl": "https://poki.com/blog/what-makes-high-quality-browser-game",
+    "sourceName": "Poki 官方博客",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "poki",
+    "genre": null,
+    "publishedAt": "2026-05-16",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "The first check is resolution: the game should play well on 16:9 desktop browsers, tablets and phones in portrait.",
+        "Stickman Hook's smaller build meant 22% more plays, purely from faster loading: median load time fell from 29.5 seconds to 3.7 seconds.",
+        "Drive Mad is the cited model: it starts immediately, keeps the action centred for any aspect ratio, and teaches the loop through its first levels.",
+        "Core loops should suit short sessions. Poki mostly uses rewarded videos; ads forced on the player tend to make them drop the game.",
+        "Bright, colourful 2D or 3D art tends to get more plays and longer success on Poki; muted palettes, pixel art and dark colours have a harder time standing out.",
+        "Poki recommends satisfying visual feedback on every click, as in Jump Only's light trail and debris, over elaborate animation."
+      ],
+      "zh-CN": [
+        "第一项检查是分辨率：游戏要在 16:9 的桌面浏览器、平板和竖屏手机上都好玩。",
+        "《Stickman Hook》换小包后游玩量多了 22%，完全来自加载变快：中位加载时间从 29.5 秒降到 3.7 秒。",
+        "文中以《Drive Mad》为范例：一进就能玩，画面重心居中适配各种比例，用开头几关教会玩法循环。",
+        "核心循环要适合短时游玩。Poki 主要用激励视频；强制插入的广告容易让玩家直接离开。",
+        "明亮多彩的 2D 或 3D 美术在 Poki 上通常游玩更多、寿命更长；低饱和配色、像素风和暗色调更难被注意到。",
+        "Poki 建议把精力放在每次点击的视觉反馈上，比如《Jump Only》跳跃时的光迹和碎屑，而不是复杂动画。"
+      ]
+    },
+    "excerpt": {
+      "text": "When Stickman Hook was first added to Poki, it had a WebGL port that was 40MB and had a median loading time of 29.5 seconds.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://hub.poki-cdn.com/What_Makes_a_High_Quality_Browser_Game_b57813bf46.jpeg",
+      "https://hub.poki-cdn.com/devices_horizontal_vertical_1_82370cab8b.jpg",
+      "https://hub.poki-cdn.com/monkey_mart_design_1_edccc26fc3.jpg",
+      "https://hub.poki-cdn.com/blumgi_design_1_ef9a71799f.jpg"
+    ],
+    "topicId": null
   },
   {
     "id": "douyin-minigame-filing-review-rules",
