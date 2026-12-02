@@ -41,6 +41,8 @@ export type GameBrief = {
   orientation?: 'landscape' | 'portrait';
   /** Portrait only: build a playable ad (instant play, hand tutorial, short levels, end card with a call to action) instead of a regular game. */
   playableAd?: boolean;
+  /** The first-send request ID: creating again with the same ID and brief returns the same game. */
+  requestId?: string;
 };
 
 export type GameCard = {
@@ -116,6 +118,8 @@ export type GameRemixOptions = {
   style?: GameStyle | null;
   setting?: GameSetting | null;
   orientation?: 'landscape' | 'portrait' | null;
+  /** The first-send request ID: remixing again with the same ID and options returns the same copy. */
+  requestId?: string;
 };
 
 /** True when a game is a complete, playable built-in local template eligible for zero-rebuild remix delivery. */

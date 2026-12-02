@@ -99,6 +99,7 @@ import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
 import { runPilotTurn } from './cloud/pilot/run.ts';
+import { isClientRequestId, uuidForRequest } from './request-uuid.ts';
 import { createPilotSessions, type PilotSessions } from './cloud/pilot/sessions.ts';
 import { AssetAgentRpc } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
@@ -1268,6 +1269,8 @@ export class SuperAgentConversations {
   private heartbeatTimer: NodeJS.Timeout;
   private preferencesCache?: SuperAgentPreferences;
   private pilotSessions?: PilotSessions;
+  /** Conversations being created for a request ID, so concurrent resends share one creation. */
+  private readonly creatingChats = new Map<string, Promise<SuperAgentChat>>();
   readonly options: {
     resolve?: (bin: string) => Promise<string | null>;
     resolveAgent?: (bin: string) => Promise<string | null>;
@@ -1521,7 +1524,33 @@ export class SuperAgentConversations {
     engine?: SuperAgentEngine;
     model?: string;
     permissionMode?: SuperAgentPermissionMode;
+    /** Creating again with the same request ID returns the conversation it created (OPEND-6092). */
+    requestId?: string;
   } = {}): Promise<SuperAgentChat> {
+    if (input.requestId !== undefined) {
+      if (!isClientRequestId(input.requestId)) throw new Error('Invalid requestId');
+      const id = uuidForRequest('og-chat', input.requestId);
+      const pending = this.creatingChats.get(id);
+      if (pending) return pending;
+      const created = (async () => {
+        try {
+          return await this.readChat(id, false);
+        } catch (error) {
+          if ((error as Error).message !== 'CONVERSATION_NOT_FOUND') throw error;
+          return this.createChat(input, id);
+        }
+      })();
+      this.creatingChats.set(id, created);
+      try {
+        return await created;
+      } finally {
+        this.creatingChats.delete(id);
+      }
+    }
+    return this.createChat(input, randomUUID());
+  }
+
+  private async createChat(input: NonNullable<Parameters<SuperAgentConversations['create']>[0]>, id: string): Promise<SuperAgentChat> {
     const now = Date.now();
     const runtimeId =
       typeof input.runtimeId === 'string'
@@ -1544,7 +1573,7 @@ export class SuperAgentConversations {
       ? input.workingDir.trim().slice(0, 1024)
       : undefined;
     const chat: SuperAgentChat = {
-      id: randomUUID(),
+      id,
       title: explicitTitle ?? 'New conversation',
       ...(explicitTitle ? { titleCustomized: true } : {}),
       ...(input.intent ? { intent: input.intent } : {}),

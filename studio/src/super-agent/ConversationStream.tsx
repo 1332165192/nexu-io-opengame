@@ -108,6 +108,7 @@ import {
   type ModeComposerOptions,
 } from './ModeComposerControls';
 import { CreationHome } from './CreationHome';
+import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { GamePublishThread, GamePublishTurnEntries, partitionPublishEntries } from './gamePublish/GamePublishThread';
 import { gamePublishActions, useGamePublishThread, usePublishForChat } from './gamePublish/gamePublishStore';
 
@@ -217,6 +218,21 @@ async function collectDroppedFiles(dataTransfer: DataTransfer | null): Promise<F
   }
 
   return dataTransfer.files ? Array.from(dataTransfer.files).slice(0, 30) : [];
+}
+
+
+/**
+ * The request ID for a game conversation's first send. Creating the game, creating the conversation and
+ * sending the first turn all carry it, so resending the same input after a lost answer finds the same game,
+ * conversation and turn instead of creating new ones. Changed input gets a new ID.
+ */
+function firstSendRequestId(ref: { current: { id: string; key: string } | null }, key: string): string {
+  if (ref.current?.key === key) return ref.current.id;
+  const id = `og-first:${typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`}`;
+  ref.current = { id, key };
+  return id;
 }
 
 export function ConversationStream({
@@ -348,6 +364,8 @@ export function ConversationStream({
       overrideAttachments?: SuperAgentResourceAttachment[];
       initialArtifact?: Partial<SuperAgentArtifact>;
       followUpBehavior?: SuperAgentFollowUpMode;
+      /** One ID for creating the game, the conversation and the first turn, so a resend finds all three again. */
+      requestId?: string;
     },
   ) => Promise<boolean>;
   onUpdateQueued?: (
@@ -469,6 +487,8 @@ export function ConversationStream({
   const sampleAttachSeqRef = useRef(0);
   const pendingSampleUploadRef = useRef<Promise<void> | null>(null);
   const submittingRef = useRef(false);
+  /** The ID of the game conversation's first send; an identical resend reuses it (OPEND-6092). */
+  const firstSendRef = useRef<{ id: string; key: string } | null>(null);
   const activeMode = findSuperAgentMode(activeModeId);
   const headerPresentation = chat ? superAgentChatPresentation(chat) : {
     intent: activeMode?.id === 'design' && modeOptions.designFormat === 'image'
@@ -1149,6 +1169,7 @@ export function ConversationStream({
 
       if (!editingQueuedId && activeMode?.id === 'game' && !chat?.messages.length && !cappedAttachments.some(att => att.kind === 'game-project')) {
         const selectedTemplate = activeModeOptions.gameTemplate?.multiplayer ? null : activeModeOptions.gameTemplate;
+        const firstSendId = firstSendRequestId(firstSendRef, JSON.stringify([snapText.trim(), activeModeOptions, selectedTemplate?.id ?? null]));
         setScaffoldingGame(true);
         let gameScaffoldSent = false;
         try {
@@ -1161,7 +1182,7 @@ export function ConversationStream({
               }
             : undefined;
           const created = selectedTemplate && !selectedTemplate.external
-            ? await gameApi.remix(selectedTemplate.id, localRemixOverrides)
+            ? await gameApi.remix(selectedTemplate.id, { ...localRemixOverrides, requestId: firstSendId })
             : await gameApi.create(
                 selectedTemplate?.external
                   ? {
@@ -1175,6 +1196,7 @@ export function ConversationStream({
                       orientation: activeModeOptions.gameOrientation
                         ?? (isPlayableAd(activeModeOptions) ? 'portrait' : selectedTemplate.orientation ?? 'landscape'),
                       playableAd: isPlayableAd(activeModeOptions),
+                      requestId: firstSendId,
                     }
                   : {
                       prompt: snapText.trim() || gameBrief,
@@ -1184,6 +1206,7 @@ export function ConversationStream({
                       multiplayer: false,
                       ...(effectiveGameOrientation(activeModeOptions) ? { orientation: effectiveGameOrientation(activeModeOptions)! } : {}),
                       playableAd: isPlayableAd(activeModeOptions),
+                      requestId: firstSendId,
                     },
               );
           rememberInstruction(created.game.id, created.agentInstruction);
@@ -1266,14 +1289,19 @@ export function ConversationStream({
             mode: 'game',
             overrideAttachments: nextAttachments,
             ...(ready ? { initialArtifact: toGameArtifact(effectiveGameForInstructions, displayTitle) } : {}),
+            requestId: firstSendId,
           });
-          if (!ok) {
-            restoreComposerDraft(draftSnapshot);
-          }
+          if (ok) firstSendRef.current = null;
+          else restoreComposerDraft(draftSnapshot);
           return;
-        } catch {
+        } catch (error) {
           if (gameScaffoldSent) {
             restoreComposerDraft(draftSnapshot);
+            return;
+          }
+          // The cloud has no prompt-only fallback: the game must exist before the Agent can work on it.
+          if (getCachedCloudDisklessMode()) {
+            onError(t('The game could not be created: {reason}', { reason: error instanceof Error && error.message ? error.message : String(error) }));
             return;
           }
           // Fall back to prompt prefix when offline or local game service is unavailable.
