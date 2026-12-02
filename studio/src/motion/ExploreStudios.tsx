@@ -113,6 +113,8 @@ type ExploreProps = {
   onOpenScenarioHub?: () => void;
   onOpenGameStudio?: (gameId?: string, view?: 'templates') => void;
   onBuildGameInSuperAgent?: () => void;
+  /** Owner-provided checkout-return marker so the hero stays covered while Explore is inside `<Activity>`. */
+  onMarkHeroCheckoutReturn?: (entryId: string) => void;
   active: boolean;
   filters: ExploreFilters;
 };
@@ -649,7 +651,8 @@ export function ExploreStudios(props: ExploreProps) {
   const community = exploreCommunities.find(item => item.id === props.filters.community);
   const isExploreHome = !community && !props.filters.medium;
   return <main className="om-explore">
-    {showBlackFridayHero && <ExploreBlackFridayHero active={props.active} onExpire={expireHeroCampaign} />}
+    {showBlackFridayHero && <ExploreBlackFridayHero active={props.active} onExpire={expireHeroCampaign}
+      onMarkCheckoutReturn={props.onMarkHeroCheckoutReturn} />}
     <div className="om-discovery-page">
       <header className={showBlackFridayHero ? 'om-discovery-heading om-discovery-heading-compact' : 'om-discovery-heading'}>
         {!showBlackFridayHero && <h1 className="om-explore-title">{t(!community && props.filters.medium ? mediaLabels[props.filters.medium] : 'Explore')}</h1>}

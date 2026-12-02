@@ -106,6 +106,7 @@ export function Select({
     >
       <BaseSelect.Trigger
         render={appearance === "boxed" ? <FieldTrigger /> : undefined}
+        data-slot="select-trigger"
         aria-label={label}
         onFocus={handleTriggerFocus}
         className={cn(
@@ -127,6 +128,7 @@ export function Select({
           <BaseSelect.Positioner sideOffset={4} alignItemWithTrigger={false} className={POPUP_LAYER}>
             <BaseSelect.Popup
               render={appearance === "boxed" ? <MenuPanel /> : undefined}
+              data-slot="select-popup"
               className={popupClassName
                 ? cn(appearance === "boxed" ? SELECT_POPUP_BOXED : SELECT_POPUP_STANDARD, popupClassName)
                 : (appearance === "boxed" ? SELECT_POPUP_BOXED : SELECT_POPUP_STANDARD)}
@@ -137,6 +139,7 @@ export function Select({
                     key={option.value}
                     value={option.value}
                     disabled={option.disabled}
+                    data-slot="select-item"
                     className={SELECT_OPTION_CLASS}
                   >
                     {option.icon && <span className="om-select-icon" aria-hidden="true">{option.icon}</span>}
