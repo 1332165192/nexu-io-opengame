@@ -33,6 +33,8 @@ export const PILOT_STOP_CONFIRM_MS = 10_000;
 
 /** After the input completes, how long the event stream gets to deliver the rest before history fills it in. */
 export const PILOT_STREAM_SETTLE_MS = 5_000;
+/** After the SDK gives up reconnecting, the turn's events are subscribed to again after this pause. */
+export const PILOT_STREAM_RESUBSCRIBE_MS = 2_000;
 
 /** Page size and page limit when reading a session's history. */
 const HISTORY_PAGE = 200;
@@ -57,6 +59,7 @@ export type PilotTurnDeps = {
   attachments?: string;
   sendDeadlineMs?: number;
   streamSettleMs?: number;
+  streamResubscribeMs?: number;
   stopConfirmMs?: number;
   log?: (message: string, detail?: Record<string, unknown>) => void;
 };
@@ -311,6 +314,8 @@ export async function followPilotTurn(input: {
   onProgress?: (cursor: string, replies: number) => void;
   signal: AbortSignal;
   settleMs: number;
+  /** Pause before subscribing again when the stream ends early; defaults to PILOT_STREAM_RESUBSCRIBE_MS. */
+  resubscribeMs?: number;
   log: (message: string, detail?: Record<string, unknown>) => void;
 }): Promise<{ final: FinalInput; cursor: string | null }> {
   const { client, sessionId, requestId, signal } = input;
@@ -326,18 +331,25 @@ export async function followPilotTurn(input: {
   const stop = new AbortController();
   const streamSignal = AbortSignal.any([signal, stop.signal]);
 
+  // The SDK reconnects by itself and gives up after several attempts without progress. Until the turn ends,
+  // subscribe again after the last shown event, so the conversation keeps showing progress.
+  const resubscribeMs = input.resubscribeMs ?? PILOT_STREAM_RESUBSCRIBE_MS;
   const consume = translator ? (async () => {
-    try {
-      for await (const update of client.events(sessionId, { after: cursor, signal: streamSignal })) {
-        if (streamSignal.aborted) break;
-        await translator.apply(update);
-        if (update.kind === 'settled') {
-          shown(update.event.cursor);
-          if (target !== null && cursor === target) break;
+    while (!streamSignal.aborted) {
+      try {
+        for await (const update of client.events(sessionId, { after: cursor, signal: streamSignal })) {
+          if (streamSignal.aborted) return;
+          await translator.apply(update);
+          if (update.kind === 'settled') {
+            shown(update.event.cursor);
+            if (target !== null && cursor === target) return;
+          }
         }
+      } catch (error) {
+        if (streamSignal.aborted) return;
+        input.log('Pilot event stream ended early; subscribing again', { sessionId, after: cursor, error: (error as Error)?.message });
       }
-    } catch (error) {
-      if (!streamSignal.aborted) input.log('Pilot event stream ended early', { sessionId, error: (error as Error)?.message });
+      await delay(resubscribeMs, undefined, { signal: streamSignal }).catch(() => {});
     }
   })() : Promise.resolve();
 
@@ -430,6 +442,7 @@ async function followToEnd(input: {
       },
       signal: deps.signal,
       settleMs: deps.streamSettleMs ?? PILOT_STREAM_SETTLE_MS,
+      resubscribeMs: deps.streamResubscribeMs ?? PILOT_STREAM_RESUBSCRIBE_MS,
       log,
     }));
     checkStopped();

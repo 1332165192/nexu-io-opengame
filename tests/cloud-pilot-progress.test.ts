@@ -45,10 +45,12 @@ test('pilot progress: drafts stream into one message, tools get cards, settled e
 
 type FakeOptions = {
   stream: StreamUpdate[];
-  /** Throw after streaming this many updates. */
+  /** The first subscription throws after streaming this many updates, as the SDK does when it gives up. */
   breakAfter?: number;
   history: SettledEvent[];
   finalCursor: string;
+  /** How long the input takes to reach its final state. */
+  finishMs?: number;
 };
 
 function fakeClient(options: FakeOptions) {
@@ -58,9 +60,15 @@ function fakeClient(options: FakeOptions) {
     getInput() { throw new Error('waitForInput supplies the final input state'); },
     async *events(_sessionId: string, { after, signal }: { after?: string | null; signal?: AbortSignal } = {}) {
       calls.push(`events after=${after ?? 'start'}`);
+      const first = calls.filter(call => call.startsWith('events')).length === 1;
+      // Pilot continues after the cursor; a new subscription starts with an empty reset draft.
+      const updates = after
+        ? [{ kind: 'draft', text: '', tools: [], reset: true } as StreamUpdate,
+          ...options.stream.filter(update => update.kind === 'draft' || Number(update.event.cursor) > Number(after))]
+        : options.stream;
       let index = 0;
-      for (const update of options.stream) {
-        if (options.breakAfter !== undefined && index === options.breakAfter) throw Object.assign(new Error('disconnected'), { code: 'stream_disconnected' });
+      for (const update of updates) {
+        if (first && options.breakAfter !== undefined && index === options.breakAfter) throw Object.assign(new Error('disconnected'), { code: 'stream_disconnected' });
         index += 1;
         yield update;
       }
@@ -74,6 +82,7 @@ function fakeClient(options: FakeOptions) {
     },
     async waitForInput(_sessionId: string, requestId: string) {
       calls.push('wait');
+      if (options.finishMs) await new Promise(resolve => setTimeout(resolve, options.finishMs));
       return { requestId, state: 'completed' as const, finalCursor: options.finalCursor, reason: null };
     },
   } satisfies PilotInputClient;
@@ -107,6 +116,50 @@ test('pilot progress: when the stream breaks, the rest is read from history with
   const completes = shown.filter(event => event.type === 'message.complete') as Extract<AgentRunEvent, { type: 'message.complete' }>[];
   assert.deepEqual(completes.map(event => event.text), ['Building the game.', 'Done.']);
   assert.equal(shown.filter(event => event.type === 'tool.finished').length, 1);
+});
+
+test('pilot progress: when the SDK gives up reconnecting, the turn subscribes again and keeps showing progress', async () => {
+  const shown: AgentRunEvent[] = [];
+  const logs: string[] = [];
+  const { client, calls } = fakeClient({
+    stream: history.map(event => ({ kind: 'settled', event })), breakAfter: 1, history, finalCursor: '3', finishMs: 150,
+  });
+  const result = await followPilotTurn({
+    client, sessionId: 's-1', requestId: 'og-turn:c:r', after: null, onEvent: event => { shown.push(event); },
+    signal: new AbortController().signal, settleMs: 1000, resubscribeMs: 10, log: message => { logs.push(message); },
+  });
+  assert.equal(result.cursor, '3');
+  assert.ok(calls.includes('events after=1'), calls.join(', '));
+  assert.deepEqual(calls.filter(call => call.startsWith('history')), [], 'the new subscription shows the rest before the turn ends');
+  const completes = shown.filter(event => event.type === 'message.complete') as Extract<AgentRunEvent, { type: 'message.complete' }>[];
+  assert.deepEqual(completes.map(event => event.text), ['Building the game.', 'Done.']);
+  assert.equal(shown.filter(event => event.type === 'tool.finished').length, 1);
+  assert.equal(logs.length, 1);
+});
+
+test('pilot progress: a reset in the middle of a reply replaces the shown text instead of repeating it', async () => {
+  const events: AgentRunEvent[] = [];
+  const translator = createPilotEventTranslator(event => { events.push(event); }, 'turn-1');
+  // After reconnecting, Pilot sends an empty reset draft and then the reply's full text again.
+  for (const update of [
+    { kind: 'draft', text: 'Building', tools: [], reset: false },
+    { kind: 'draft', text: '', tools: [], reset: true },
+    { kind: 'draft', text: 'Building the game', tools: [], reset: false },
+    { kind: 'draft', text: 'Building the game now', tools: [], reset: false },
+  ] as StreamUpdate[]) await translator.apply(update);
+  let shown = '';
+  for (const event of events) {
+    if (event.type === 'message.delta') shown += event.delta;
+    if (event.type === 'message.complete') shown = event.text;
+  }
+  assert.equal(shown, 'Building the game now');
+  assert.deepEqual(events.map(event => event.type), ['message.delta', 'message.complete', 'message.delta']);
+
+  // A reset that already carries text replaces the reply as well, also when a resumed turn continues it.
+  const resumed: AgentRunEvent[] = [];
+  const picked = createPilotEventTranslator(event => { resumed.push(event); }, 'turn-2', { replies: 0, draft: 'Build' });
+  await picked.apply({ kind: 'draft', text: 'Building', tools: [], reset: true });
+  assert.deepEqual(resumed, [{ type: 'message.complete', messageId: 'pilot:turn-2:0', text: 'Building' }]);
 });
 
 test('pilot progress: without a known start the turn completes without reading events', async () => {
