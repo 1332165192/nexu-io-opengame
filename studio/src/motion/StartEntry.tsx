@@ -28,7 +28,8 @@ export function StartEntry({ account, trackingPage, openAccount }: { account: Ac
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const [onScreen, setOnScreen] = useState(true);
+  // Unknown until the observer reports, so a clipped entry never flashes or counts its popover on mount.
+  const [onScreen, setOnScreen] = useState(() => typeof IntersectionObserver === 'undefined');
   const authorizing = account.state === 'authorizing';
   const syncing = authorizing && account.syncing;
   const activationUrl = authorizing && !syncing ? account.authorizationUrl : undefined;

@@ -15,6 +15,14 @@ vi.mock('./gatewayClient', () => ({ gatewayRequest: vi.fn() }));
 vi.mock('./useProviderDirectory', () => ({ notifyProvidersChanged: vi.fn() }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+// happy-dom never reports intersections; entries count as on screen unless a test says otherwise.
+class VisibleObserver {
+  constructor(private readonly callback: (entries: Array<{ intersectionRatio: number }>) => void) {}
+  observe() { this.callback([{ intersectionRatio: 1 }]); }
+  disconnect() {}
+}
+globalThis.IntersectionObserver = VisibleObserver as unknown as typeof IntersectionObserver;
+
 let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
