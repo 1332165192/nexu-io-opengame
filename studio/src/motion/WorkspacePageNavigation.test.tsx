@@ -1465,26 +1465,14 @@ it('recovers community templates and opens the library from the bottom of the Co
     .toEqual(['om-explore-features', 'explore-game-templates', 'explore-workflows', 'explore-claude', 'explore-seedance', 'image', 'explore-gpt-image', 'explore-featured-studios', 'om-feed-heading']);
   const modelHeaders = container.querySelectorAll('.om-model-feature-copy');
   expect(Array.from(modelHeaders, header => Array.from(header.children, item => item.tagName)))
-    .toEqual([['H2', 'BUTTON'], ['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON']]);
-  expect(modelHeaders[0].querySelector('button')?.getAttribute('data-tone')).toBe('brand');
-  expect(modelHeaders[0].querySelector('button')?.firstChild?.nodeName.toLowerCase()).toBe('svg');
+    .toEqual([['H2', 'P', 'BUTTON'], ['H2', 'P', 'BUTTON']]);
   const modelCards = container.querySelectorAll('.om-model-feature-examples .om-story-card');
-  expect(modelCards).toHaveLength(12);
+  expect(modelCards).toHaveLength(8);
   for (const card of modelCards) {
-    expect(card.querySelector('.om-scene-tile-art .om-story-cover-caption strong')?.textContent).toBeTruthy();
+    expect(card.parentElement?.querySelector('.om-story-cover-caption > strong')?.textContent).toBeTruthy();
     expect(card.querySelector(':scope > strong')).toBeNull();
   }
-  expect(sections[3].querySelector('.om-feed-card-description')).toBeNull();
-  expect([...sections[3].querySelectorAll('.om-story-cover-action')].map(action => action.textContent))
-    .toEqual(['Use Skill', 'Use prompt', 'Start workflow', 'Use Skill']);
-  expect([...sections[3].querySelectorAll('.om-story-card')].map(card =>
-    [...card.querySelectorAll('.om-story-cover-labels .om-feed-card-label')].map(tag => tag.textContent),
-  )).toEqual([
-    ['Claude Code', 'Motion Studio'],
-    ['Claude Code', 'Cinema Studio'],
-    ['Claude Code', 'Workflows'],
-    ['Claude Code', 'Marketing Studio'],
-  ]);
+  expect(sections[3].querySelector('h2')?.textContent).toBe('Fable 5.2 Game Showcase');
   for (const id of ['explore-seedance', 'explore-gpt-image']) {
     const heading = container.querySelector(`#${id}`)!;
     expect(heading.previousElementSibling).toBeNull();
@@ -1494,9 +1482,12 @@ it('recovers community templates and opens the library from the bottom of the Co
     expect([...feature.querySelectorAll('.om-story-cover-action')].map(action => action.textContent))
       .toEqual(['Use prompt', 'Use prompt', 'Use prompt', 'Use prompt']);
   }
-  const lunarCredit = container.querySelector<HTMLAnchorElement>('[aria-labelledby="explore-seedance"] .om-story-cover-credit a[href^="https://images.nasa.gov/"]')!;
+  const lunarCredit = container.querySelector<HTMLAnchorElement>('[aria-labelledby="explore-seedance"] .om-explore-credit a[href^="https://images.nasa.gov/"]')!;
   expect(lunarCredit.textContent).toBe('NASA · AS11-40-5903');
   expect(lunarCredit.closest('button')).toBeNull();
+  const lunarTitle = lunarCredit.parentElement?.nextElementSibling;
+  expect(lunarTitle?.textContent).toBe('Three-shot lunar story');
+  expect(lunarCredit.closest('.om-story-item')?.querySelector('button')?.getAttribute('aria-labelledby')).toBe(lunarTitle?.id);
   expect(container.querySelector('.om-studio-collection[data-studio="image"] .om-feed-card-label')).toBeNull();
   expect([...feed.querySelectorAll('[data-template-id]')].map(node => node.getAttribute('data-template-id'))).toEqual(['first', 'second']);
   expect(feed.querySelector('header button')).toBeNull();
@@ -2060,7 +2051,7 @@ it.each([
   expect(page().modelOverview).toBe(id);
 });
 
-it('opens the matching skills, workflow and prompt drafts from Explore model examples', async () => {
+it('opens prompt drafts from Explore image and video model examples', async () => {
   await mount(); await click('Explore');
   const fallback = container.querySelector<HTMLButtonElement>('[aria-labelledby="explore-seedance"] .om-story-card')!;
   expect(fallback.querySelector('.om-feed-card-label')).toBeNull();
@@ -2078,26 +2069,33 @@ it('opens the matching skills, workflow and prompt drafts from Explore model exa
     expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain(prompt);
     await traverse(-1);
   }
-  for (const [title, destination] of [
-    ['From an idea to an editable film', { skills: true, skill: 'openmotion-premium-halo' }],
-    ['Direct camera movement in video', { studio: { scene: { id: 'video-camera-control' } } }],
-    ['Run the Black Friday campaign workflow', { scenario: 'black-friday' }],
-    ['Growth reverse-engineering', { specialty: { id: 'marketing' }, skill: 'openmotion-growth-teardown' }],
-  ] as const) {
-    const card = [...container.querySelectorAll<HTMLButtonElement>('[aria-labelledby="explore-claude"] .om-story-card')]
-      .find(item => item.querySelector('strong')?.textContent === title)!;
-    await act(async () => card.click());
-    expect(page()).toMatchObject({ settings: null, ...destination });
-    if (page().studio) {
-      expect(container.querySelector<HTMLInputElement>('[aria-label="Asset draft"]')?.value).toContain('vintage camera');
-    }
-    await traverse(-1);
-  }
-  await click('Connect OpenDesign MCP');
-  expect(page()).toMatchObject({ settings: 'mcp', client: 'claude' });
-  expect(page().mcpExample).toBeFalsy();
 });
 
+it('opens the Fable games and collection from Explore without a Game Studio banner', async () => {
+  await mount();
+  await click('Explore');
+  const showcase = container.querySelector('[aria-labelledby="explore-claude"]')!;
+  const cards = [...showcase.querySelectorAll<HTMLButtonElement>('.om-explore-grid-preview > .om-feed-group .om-story-card')];
+  expect(cards).toHaveLength(3);
+  const teaserCards = showcase.querySelectorAll('.om-explore-grid-teaser[inert] .om-story-card');
+  expect(teaserCards).toHaveLength(3);
+  expect(teaserCards[0]?.querySelector('strong')?.textContent).toBe('ER-6 Terrain Explorer');
+  expect(cards.map(card => card.querySelector('strong')?.textContent)).toEqual(expect.arrayContaining([
+    expect.stringMatching(/Castle Valley/i),
+    expect.stringMatching(/CROSSTOWN/i),
+  ]));
+  expect(showcase.textContent).not.toContain('SR-71');
+
+  await act(async () => cards[0]!.click());
+  expect(page()).toMatchObject({ specialty: { id: 'game' }, gameId: 'community-omw-castle-valley' });
+  expect(container.querySelector('.om-sa-showcase-panel .om-fable-spotlight')).toBeNull();
+  await traverse(-1);
+  await click('View all · Fable 5.2 Game Showcase');
+  expect(page().modelHub).toBe('fable-5-2');
+  expect(location.pathname).toBe('/model-hub/fable-5-2');
+  await traverse(-1);
+  expect(page().explore).toBe(true);
+});
 it('opens the same libraries from the Explore header, shelf actions and Skills footer', async () => {
   await mount(); await click('Explore');
   const [templates, skills] = container.querySelectorAll<HTMLButtonElement>('.om-explore-nav button');

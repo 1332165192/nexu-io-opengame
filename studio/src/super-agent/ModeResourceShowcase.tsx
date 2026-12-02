@@ -20,8 +20,6 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { groupBrandSeries, rankDiscoverySeries } from '../motion/brandStoryData';
 import { cinemaTemplates } from '../motion/cinemaTemplates';
 import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
-import { FableCollectionSpotlight } from '../motion/FableShowcasePrimitives';
-import { FABLE_5_2_HUB_ID } from '../motion/model-hubs/fableCollection';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
 import { GameMasonry, interleavePortrait } from '../motion/game/GameMasonry';
@@ -48,9 +46,8 @@ import {
   searchGamesWithFallback,
 } from '../motion/game/gameSearch';
 import { GameSearchRecovery } from '../motion/game/GameSearchRecovery';
-import { reportGameClick, reportGameCollectionBannerView, reportGameSearch } from '../motion/game/gameTracking';
+import { reportGameClick, reportGameSearch } from '../motion/game/gameTracking';
 
-const reportGameFableBannerView = () => reportGameCollectionBannerView(FABLE_5_2_HUB_ID);
 import { newTrackingId, optionId as optionFilter } from '../motion/reporting';
 import { gamePreviewUrl } from '../motion/game/gamePreviewUrl';
 import moneyBallMatchArt from '../../../templates/games/ball-match/cover.webp';
@@ -1020,7 +1017,6 @@ export function ModeResourceShowcase({
   onPickPrompt,
   onOpenAllResources,
   onOpenGameStudio,
-  onOpenModelHub,
   onClose,
 }: {
   active?: boolean;
@@ -1045,7 +1041,6 @@ export function ModeResourceShowcase({
   onPickPrompt: (prompt: string, meta?: PickPromptMeta) => void;
   onOpenAllResources: (category: ResourceCategoryTab) => void;
   onOpenGameStudio?: () => void;
-  onOpenModelHub?: (id: string) => void;
   onClose: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -2225,20 +2220,6 @@ export function ModeResourceShowcase({
       {mode.id !== 'coding' && (
       <section ref={showcaseSectionRef} className="om-sa-showcase-panel" aria-labelledby={templateHeadingId}>
         <h3 id={templateHeadingId} className="om-sa-showcase-heading">{t('Discover templates')}</h3>
-        {mode.id === 'game' && onOpenModelHub && (
-          <FableCollectionSpotlight
-            variant="banner"
-            active={active}
-            onImpression={reportGameFableBannerView}
-            onOpen={() => {
-              reportGameClick('game_market', 'open_collection', null, {
-                collection_id: FABLE_5_2_HUB_ID,
-                hub_id: FABLE_5_2_HUB_ID,
-              });
-              onOpenModelHub(FABLE_5_2_HUB_ID);
-            }}
-          />
-        )}
         {mode.id === 'game' && (
           <div ref={showcaseBarSentinelRef} className="om-sa-showcase-bar-sentinel" aria-hidden="true" />
         )}
