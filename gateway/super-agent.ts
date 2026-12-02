@@ -196,6 +196,9 @@ interface ActiveSuperAgentChat {
   beforeSnapshot?: WorkspaceSnapshot;
 }
 
+/** A turn that runs longer than this is stopped. */
+const SUPER_AGENT_TURN_TIMEOUT_MS = 30 * 60_000;
+
 const requiresNewerCodex = (model: unknown) => model === 'gpt-6.2-astra' || model === 'gpt-6.2-sol';
 
 export function resolveGameArtifactPreviewUrl(gameId: string, cover: unknown): string | undefined {
@@ -2182,6 +2185,43 @@ export class SuperAgentConversations {
     void this.persist(active, immediate);
   }
 
+  /** The in-memory record of a running turn. The turn is stopped when `timeoutMs` runs out. */
+  private newActiveTurn(chat: SuperAgentChat, init: {
+    pilotGrant?: PilotGrantLease;
+    startedAt: number;
+    attachedDesignComments: ActiveSuperAgentChat['attachedDesignComments'];
+    runtime: SuperAgentRuntimeContext;
+    runtimeId?: string;
+    bin?: string;
+    timeoutMs: number;
+  }): ActiveSuperAgentChat {
+    let finish = () => {};
+    const done = new Promise<void>(resolve => { finish = resolve; });
+    return {
+      pilotGrant: init.pilotGrant,
+      chat,
+      stopped: false,
+      writes: Promise.resolve(),
+      inFlightTools: new Set(),
+      approvals: new Map(),
+      done,
+      finish,
+      turnStartedAt: init.startedAt,
+      reasoningStartedAt: new Map(),
+      codexToolMeta: new Map(),
+      codexToolOutputs: new Map(),
+      attachedDesignComments: init.attachedDesignComments,
+      runtime: init.runtime,
+      runtimeId: init.runtimeId,
+      bin: init.bin,
+      abortController: new AbortController(),
+      timer: setTimeout(
+        () => void this.stop(chat.id, 'Agent session timed out. Existing projects and assets remain saved.'),
+        init.timeoutMs,
+      ),
+    };
+  }
+
   async start(
     id: string,
     input: SuperAgentTurnInput,
@@ -2383,21 +2423,9 @@ export class SuperAgentConversations {
 
       const activeAgentDef = localAgents.find(a => a.id === chat.engine) ?? localAgents[0];
       const startedAt = Date.now();
-      let finish = () => {};
-      const done = new Promise<void>(resolve => { finish = resolve; });
-      const active: ActiveSuperAgentChat = {
+      const active = this.newActiveTurn(chat, {
         pilotGrant,
-        chat,
-        stopped: false,
-        writes: Promise.resolve(),
-        inFlightTools: new Set(),
-        approvals: new Map(),
-        done,
-        finish,
-        turnStartedAt: startedAt,
-        reasoningStartedAt: new Map(),
-        codexToolMeta: new Map(),
-        codexToolOutputs: new Map(),
+        startedAt,
         attachedDesignComments: (input.attachments ?? []).flatMap(attachment => {
           if (attachment?.kind !== 'browser-annotation' || attachment.annotation?.mode !== 'design-comment') return [];
           const { projectId, commentId } = attachment.annotation;
@@ -2406,9 +2434,8 @@ export class SuperAgentConversations {
         runtime,
         runtimeId: resolvedRuntimeId,
         bin: resolvedBin,
-        abortController: new AbortController(),
-        timer: setTimeout(() => void this.stop(id, 'Agent session timed out. Existing projects and assets remain saved.'), 30 * 60_000),
-      };
+        timeoutMs: SUPER_AGENT_TURN_TIMEOUT_MS,
+      });
       this.active.set(id, active);
       await this.writeLease(id, startedAt).catch(() => {});
       if (active.stopped) {
