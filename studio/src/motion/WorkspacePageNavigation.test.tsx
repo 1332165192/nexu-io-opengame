@@ -857,6 +857,11 @@ it('shows community templates and media examples in Explore and opens Skills fro
   expect(sections[2].querySelector('#explore-workflows')?.textContent).toBe('Workflows');
   expect(sections[2].querySelector('header button')).toBeNull();
   expect(sections[2].querySelector('.om-explore-grid-action')?.textContent).toBe('View all');
+  expect([...explore.querySelectorAll('.om-explore-grid-action')].map(button => button.getAttribute('aria-label')))
+    .toEqual(expect.arrayContaining([
+      'View all · Game templates', 'View all · Workflows', 'View all · Image creation', 'View all · Game Studio',
+      'View all · Communities', 'View all · Templates', 'View all · Skills',
+    ]));
   expect(sections[3].getAttribute('aria-labelledby')).toBe('explore-claude');
   expect(explore.querySelector('#fable-spotlight-heading-explore')).toBeNull();
   expect(explore.querySelector('[aria-labelledby="explore-seedance"] header p')?.textContent).toBe('Create cinematic video.');

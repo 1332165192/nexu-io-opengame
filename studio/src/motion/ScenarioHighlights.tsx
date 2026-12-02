@@ -24,7 +24,7 @@ export const ScenarioHighlights = memo(function ScenarioHighlights({
           </p>
         </div>
       </header>
-      <ExploreGridPreview className="om-explore-workflow-preview" onViewAll={() => {
+      <ExploreGridPreview sectionLabel="Workflows" className="om-explore-workflow-preview" onViewAll={() => {
         reportCreativeClick('explore', 'explore_featured', 'open_studio', { navTarget: 'workflows' });
         onOpenHub();
       }} cards={scenarioDefinitions.map(scenario => (

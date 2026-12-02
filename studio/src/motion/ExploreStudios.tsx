@@ -264,7 +264,7 @@ const StudioCollection = memo(function StudioCollection({ active, studio, medium
     <header className="om-discovery-heading"><div><h2>{t(title)}</h2><p className="om-muted">{t(description)}</p></div>
       {!homePreview && <Button variant="ghost" className="om-button h-auto" onClick={openCollection}>{t(imageEditor ? mediaLabels.image : studio.title)}<RemixIcon name="arrow-right-line" size={16} /></Button>}
     </header>
-    {homePreview ? <ExploreGridPreview cards={cards} onViewAll={openCollection} />
+    {homePreview ? <ExploreGridPreview cards={cards} sectionLabel={title} onViewAll={openCollection} />
       : <HorizontalRail label={title} viewportClassName={imageEditor ? 'om-image-creation-cards' : 'om-studio-collection-cards'}>{cards}</HorizontalRail>}
   </section>;
   if (!imageEditor || !onSelectDesignScene || !onOpenDesignProject) return collection;
@@ -311,7 +311,7 @@ function FeaturedStudios({ onOpenGame, onSkill, onNavigate, onChooseStudio }: {
         </TabsList>
       </HorizontalRail>
       {featuredStudios.map(([id, studio]) => <TabPanel key={id} value={id} className="om-route-surface">
-        <ExploreGridPreview cards={cards[id]} className="om-explore-cover-preview om-explore-studio-preview" onViewAll={() => {
+        <ExploreGridPreview cards={cards[id]} sectionLabel={studio.title} className="om-explore-cover-preview om-explore-studio-preview" onViewAll={() => {
           track('explore_collection', 'open_studio', { studio: studio.id, collection: 'featured_studios' });
           onChooseStudio(studio);
         }} />
@@ -590,7 +590,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
           <Button type="button" variant="secondary" className="om-button" onClick={event => { track('explore_feed', 'creators', { community: communityId }); props.onCreators(event.currentTarget); }}>{t('Creators')}<RemixIcon name="arrow-right-line" size={16} /></Button>
         </div>}
       </header>
-      {home ? <ExploreGridPreview cards={firstGroup} fullRows={2} onViewAll={viewCommunityTemplates} />
+      {home ? <ExploreGridPreview cards={firstGroup} sectionLabel="Communities" fullRows={2} onViewAll={viewCommunityTemplates} />
         : <div className="om-feed-group">{firstGroup}</div>}
       {showTemplates && (feedLoading || feedError || feedEmpty) && <div className="om-feed-status">
         {feedLoading && <div className="om-feed-loading" aria-label={t('Loading templates…')} role="status">{[0, 1, 2].map(n => <CoverPlaceholder key={n} />)}</div>}
@@ -616,7 +616,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
         {shelf.error && <div className="om-discovery-empty" role="alert"><span>{t('Templates could not be loaded.')}</span><Button type="button" variant="secondary" className="om-button" onClick={shelf.retry}>{t('Retry')}</Button></div>}
         {!shelf.error && !shelf.loading && !shelfItems.length && <p className="om-muted">{t('No templates available. Open the library or try again later.')}</p>}
         <div aria-busy={shelf.loading} aria-label={shelf.loading ? t('Loading templates…') : undefined}>
-          <ExploreGridPreview fullRows={home ? 2 : 1} onViewAll={trigger => {
+          <ExploreGridPreview sectionLabel="Templates" fullRows={home ? 2 : 1} onViewAll={trigger => {
             send('ui_click', { page_name: 'explore', area: 'explore_feed', element: 'view_all_templates', ...templateShelfTarget(shelf.collection) });
             openLibrary(trigger, undefined, shelf.collection ?? undefined);
           }} cards={shelf.loading ? Array.from({ length: shelfPreviewLimit }, (_, n) => <CoverPlaceholder key={n} className="om-feed-template-placeholder" />)
@@ -630,7 +630,7 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
           setSkillFilter(next);
         }}
         extraAction={<SkillSubmissionLink explore />}>
-        <ExploreGridPreview onViewAll={trigger => {
+        <ExploreGridPreview sectionLabel="Skills" onViewAll={trigger => {
           send('ui_click', { page_name: 'explore', area: 'explore_feed', element: 'open_skills', ...(skillFilter === 'all' ? {} : { skill_category: skillCategoryId(skillFilter) }) });
           openSkills(skillFilter === 'all' ? null : skillFilter, trigger);
         }} cards={shelfSkills.map(skill => <SkillFeedCard key={skill.id} skill={skill} section="skills" onSkill={onSkill} />)} />

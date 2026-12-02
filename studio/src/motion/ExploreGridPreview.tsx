@@ -3,13 +3,15 @@ import { Button } from 'open-design-ui/button';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 
-export function ExploreGridPreview({ cards, className, fullRows = 1, onViewAll }: {
+export function ExploreGridPreview({ cards, sectionLabel, className, fullRows = 1, onViewAll }: {
   cards: ReactNode[];
+  sectionLabel: string;
   className?: string;
   fullRows?: 1 | 2;
   onViewAll: (trigger: HTMLButtonElement) => void;
 }) {
   const { t } = useI18n();
+  const viewAll = t('View all');
   const grid = useRef<HTMLDivElement>(null);
   const [columns, setColumns] = useState(3);
   useLayoutEffect(() => {
@@ -31,8 +33,8 @@ export function ExploreGridPreview({ cards, className, fullRows = 1, onViewAll }
     <div className="om-explore-grid-tail">
       {teaser.length > 0 && <div className="om-feed-group om-explore-grid-teaser" inert>{teaser}</div>}
       <Button type="button" variant="plain" className="om-nav-item om-explore-grid-action"
-        onClick={event => onViewAll(event.currentTarget)}>
-        {t('View all')}<RemixIcon name="arrow-right-s-line" size={20} />
+        aria-label={viewAll + ' · ' + t(sectionLabel)} onClick={event => onViewAll(event.currentTarget)}>
+        {viewAll}<RemixIcon name="arrow-right-s-line" size={20} />
       </Button>
     </div>
   </div>;
