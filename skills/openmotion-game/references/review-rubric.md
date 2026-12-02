@@ -24,7 +24,7 @@ Automated checks raise the floor; headless captures do not replace human play, r
    - *Action Feedback:* Crisp trails, radial sparks (`fog: false`), hit-stop/recoil, and reciprocal hit reactions.
    - *Camera Stability:* Smooth follow/lookAt damping, bounded yaw deltas, unobstructed sightlines in close quarters.
 8. **Audio & accessibility:** User-gesture AudioContext unlock, responsive SFX **and** a looping BGM bed (generated or WebAudio fallback unless silence was requested), mute toggle for both, playable muted, graceful asset-load fallbacks, `prefers-reduced-motion` respect (no > 3 Hz full-screen flashes), and touch controls (≥ 48–56 px targets).
-9. **Metadata, cover & licenses:** Game-only 1280×720 cover via `openmotion_game_capture_cover`, concise English + `zh-CN` metadata via `openmotion_game_update_meta`, and preserved `vendor/` / `characters/` licenses.
+9. **Metadata, cover & licenses:** Game-only 1280×720 (landscape) or 720×1280 (portrait) cover via `openmotion_game_capture_cover`, concise English + `zh-CN` metadata via `openmotion_game_update_meta`, and preserved `vendor/` / `characters/` licenses.
 
 ## 2. Playable-Ad Addendum
 
