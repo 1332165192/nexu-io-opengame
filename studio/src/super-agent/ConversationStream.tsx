@@ -2659,7 +2659,12 @@ export function ConversationStream({
             query={mentionQuery}
             category={mentionCategory}
             currentChatId={chat?.id}
-            workingDir={activeMode?.id === 'coding' ? modeOptions.codingWorkdir.trim() || chat?.workingDir : chat?.workingDir}
+            workingDir={
+              activeMode?.id === 'coding' && modeOptions.codingWorkdir.trim()
+                && (!chat?.id || modeOptions.codingWorkdir.trim() !== (chat.workingDir ?? '').trim())
+                ? modeOptions.codingWorkdir.trim()
+                : undefined
+            }
             activeArtifacts={activeArtifacts}
             conversations={conversations}
             selected={attachments}

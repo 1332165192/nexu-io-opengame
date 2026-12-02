@@ -2053,7 +2053,7 @@ function WorkspaceFileArtifactView({
 
     readSuperAgentFileContent({
       chatId,
-      workingDir,
+      workingDir: chatId ? undefined : workingDir,
       rootKey: artifact.rootKey,
       path: relPath,
       uploadId,
@@ -2087,6 +2087,8 @@ function WorkspaceFileArtifactView({
     ? data.previewUrl : undefined;
   const documentRootKey = previewUrl?.startsWith(`${SUPER_AGENT_API}/file-content?`)
     ? new URL(previewUrl, location.origin).searchParams.get('rootKey') ?? artifact.rootKey : undefined;
+  const documentRootId = previewUrl?.startsWith(`${SUPER_AGENT_API}/file-content?`)
+    ? new URL(previewUrl, location.origin).searchParams.get('rootId') ?? undefined : undefined;
   const resolveFileUrl = useCallback((path: string) => {
     if (!previewUrl || !previewUrl.startsWith(`${SUPER_AGENT_API}/file-content?`)) return null;
     if (!path || /[:?#%\\\x00-\x1f]/.test(path) || path.split('/').some(part => !part || part === '..' || part === '.')) return null;
@@ -2218,7 +2220,7 @@ function WorkspaceFileArtifactView({
           </div>
         ) : isMarkdown && !data?.binary && data?.content !== undefined && mdViewMode === 'preview' ? (
           <div className="om-sa-markdown-doc">
-            <PreviewLinkContext.Provider value={{ chatId, workingDir, rootKey: documentRootKey,
+            <PreviewLinkContext.Provider value={{ chatId, rootId: documentRootId, rootKey: documentRootKey,
               resolvePath: path => resolveRelativeDocPath(data.path, path), onNotify }}>
             <SimpleMarkdown
               content={data.content}
