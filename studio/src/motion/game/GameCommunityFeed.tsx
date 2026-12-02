@@ -148,8 +148,10 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   const displayable = useMemo(() => communityFeed(undefined, source), [source]);
 
   const items = useMemo(() => {
-    const latest = communityFeed({ type, gamePlatform: community, region, topicId, following: null }, source);
-    return sort === 'latest' ? latest : rankCommunityFeed(latest, reader, { typeFilter: type === 'all' ? null : type });
+    if (sort === 'latest') return communityFeed({ type, gamePlatform: community, region, topicId, following: null }, source);
+    // Every type goes to the ranking so the site-wide pin is chosen before the type tab narrows the list.
+    const allTypes = communityFeed({ type: 'all', gamePlatform: community, region, topicId, following: null }, source);
+    return rankCommunityFeed(allTypes, reader, { typeFilter: type === 'all' ? null : type });
   }, [type, community, region, topicId, source, sort, reader]);
   const typeCounts = useMemo(() => communityFeedTypeCounts(source), [source]);
   const communities = useMemo(() => communityList(source), [source]);
