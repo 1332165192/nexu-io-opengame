@@ -185,6 +185,11 @@ export interface GameFeedStageProps {
   onReplay: () => void;
   onRemix?: () => void;
   onShare?: () => void;
+  /**
+   * Only called with authoritative interaction answers — the account-scoped hydration response and the user's
+   * own successful reaction write — after the account-epoch and reaction-sequence guards below have passed.
+   * Never called for card edits such as a trailer job, which must not speak for the viewer state.
+   */
   onGameUpdated?: (game: GameCard) => void;
   children?: ReactNode;
 }

@@ -23,7 +23,7 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage } from './GameFeedStage';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
-import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, mergeGameInteraction, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, recordsGamePlay, applyCloudInteractionPatches, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG, type GameInteractionSummary } from './gameCatalog';
+import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameSource, isIsolatedGameFrame, isTopEarningGame, mergeGameInteraction, applyInteractionPatch, mergeCardFields, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, recordsGamePlay, applyCloudInteractionPatches, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG, type GameInteractionSummary } from './gameCatalog';
 import { buildGameContextTags, buildGameHiddenInstructions, buildGameUserPrompt, toGameArtifact, toGameCapabilityRef } from './gameSuperAgent';
 import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
@@ -201,24 +201,32 @@ export function GameStudio({
     if (hero.current) observer.observe(hero.current);
     return () => { scroller.removeEventListener('scroll', onScroll); observer.disconnect(); };
   }, []);
-  const update = (card: GameCard) => {
+  /**
+   * Apply an authoritative interaction result — a play ping, a reaction or favorite write, an
+   * account-scoped hydration response or the feed's own reaction update — to the card list and, in cloud
+   * mode, to the viewer overlay. Nothing else may reach `cloudInteractions`: card edits such as a trailer
+   * job carry the viewer fields of the caller's closure, which after `motion:account-changed` still
+   * describes the previous account.
+   *
+   * `epochAtStart` is the account epoch the requesting code started in, so a response that outlived an
+   * account switch drops out instead of describing the new account with the previous one's like, dislike
+   * or favorite. Returns whether the update was applied.
+   */
+  const applyInteraction = (card: GameCard, epochAtStart = accountEpochRef.current): boolean => {
+    if (epochAtStart !== accountEpochRef.current) return false;
     setGames(list => list.map(game => game.id === card.id ? card : game));
-    if (isCloudMode) {
-      hydratedInteractionIds.current.add(card.id);
-      setCloudInteractions(prev => ({
-        ...prev,
-        [card.id]: {
-          ...(prev[card.id] ?? {}),
-          id: card.id,
-          gameId: card.id,
-          reaction: card.reaction,
-          favorite: card.favorite,
-          likes: card.likes,
-          dislikes: card.dislikes,
-          plays: card.plays,
-        },
-      }));
-    }
+    if (!isCloudMode) return true;
+    hydratedInteractionIds.current.add(card.id);
+    setCloudInteractions(prev => applyInteractionPatch(prev, card));
+    return true;
+  };
+
+  /**
+   * Patch the fields a non-interaction update owns (trailer progress) onto the latest card state, so the
+   * overlay and the hydration set stay untouched and a stale closure cannot roll other fields back.
+   */
+  const patchCardFields = <K extends keyof GameCard>(id: string, fields: Pick<GameCard, K>) => {
+    setGames(list => list.map(game => game.id === id ? mergeCardFields(game, fields) : game));
   };
 
   const brief = composeBrief({ prompt, genre, style, setting, multiplayer: false });
@@ -495,10 +503,12 @@ export function GameStudio({
       <GameProject
         key={opened.id}
         game={opened}
+        interactionEpoch={accountEpoch}
         offline={offline || deferred}
         onClose={() => setOpenId(null)}
         onRemix={() => { reportGameClick('game_detail', 'remix_game', opened); void remix(opened); }}
-        onChange={card => { update(card); gameFeed.updateGameRecord(card); }}
+        onChange={(card, epochAtStart) => { if (applyInteraction(card, epochAtStart)) gameFeed.updateGameRecord(card); }}
+        onTrailerChange={next => patchCardFields(opened.id, { trailer: next })}
         onOpenMcp={onOpenMcp}
         onContinueInSuperAgent={chrome?.openInSuperAgent ? (instruction => { reportGameClick('game_handoff', 'continue_in_agent', opened); continueInSuperAgent(opened, instruction); }) : undefined}
         onEditInSuperAgent={chrome?.openInSuperAgent ? (() => { reportGameClick('game_detail', 'edit_in_agent', opened); editInSuperAgent(opened); }) : undefined}
@@ -585,14 +595,18 @@ function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
  * Project view: details, Agent hand-off and actions on the left; the playable game on the right.
  * Drafts show the Agent's progress and load the game as soon as it is ready.
  */
-function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onContinueInSuperAgent, onEditInSuperAgent, feedPreviousGame, feedCanGoPrevious, feedTotalCount, feedDirection, feedCycled, onFeedNext, onFeedPrevious, notify }: {
-  game: GameCard; offline: boolean; onClose: () => void; onRemix: () => void; onChange: (game: GameCard) => void; onOpenMcp: () => void; onContinueInSuperAgent?: (instruction: string) => void; onEditInSuperAgent?: () => void; feedPreviousGame?: GameCard | null; feedCanGoPrevious?: boolean; feedTotalCount?: number; feedDirection?: FeedTransitionDirection; feedCycled?: boolean; onFeedNext?: () => void; onFeedPrevious?: () => void; notify: (message: string, tone: 'info' | 'error') => void;
+function GameProject({ game, offline, onClose, onRemix, onChange, onTrailerChange, interactionEpoch, onOpenMcp, onContinueInSuperAgent, onEditInSuperAgent, feedPreviousGame, feedCanGoPrevious, feedTotalCount, feedDirection, feedCycled, onFeedNext, onFeedPrevious, notify }: {
+  game: GameCard; offline: boolean; onClose: () => void; onRemix: () => void; onChange: (game: GameCard, epochAtStart: number) => void; onTrailerChange: (trailer: GameCard['trailer']) => void; interactionEpoch: number; onOpenMcp: () => void; onContinueInSuperAgent?: (instruction: string) => void; onEditInSuperAgent?: () => void; feedPreviousGame?: GameCard | null; feedCanGoPrevious?: boolean; feedTotalCount?: number; feedDirection?: FeedTransitionDirection; feedCycled?: boolean; onFeedNext?: () => void; onFeedPrevious?: () => void; notify: (message: string, tone: 'info' | 'error') => void;
 }) {
   const { t, locale } = useI18n();
   const isCloudMode = useCloudDisklessMode();
   const actSeqRef = useRef(0);
   const latestGameRef = useRef(game);
   latestGameRef.current = game;
+  // Interaction answers can outlive an account switch, so every write reports the epoch it started in and the
+  // studio drops a response that describes the previous account.
+  const interactionEpochRef = useRef(interactionEpoch);
+  interactionEpochRef.current = interactionEpoch;
   const [view, setView] = useState<'preview' | 'code' | 'trailer'>('preview');
   const [url, setUrl] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
@@ -630,9 +644,10 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
     // service only serves its own games, so embedded third-party cards stay out of the local play counter.
     if (playable && (!offline || isCloudMode) && recordsGamePlay(game, isCloudMode)) {
       const targetId = game.id;
+      const epochAtStart = interactionEpochRef.current;
       void gameApi.play(targetId, game.source).then(next => {
         if (latestGameRef.current.id === targetId) {
-          onChange(mergeGameInteraction(latestGameRef.current, next));
+          onChange(mergeGameInteraction(latestGameRef.current, next), epochAtStart);
         }
       }).catch(() => {});
     }
@@ -646,7 +661,9 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
   }, [view, playable, source, reload]);
   useEffect(() => {
     if (!trailerBusy) return;
-    const timer = setInterval(() => { void gameApi.trailer(game.id).then(next => onChange({ ...game, trailer: next })).catch(() => {}); }, 3000);
+    // A trailer job is a non-interaction update: it replaces only the `trailer` field of the latest card and
+    // never touches the cloud viewer overlay, which this closure cannot speak for.
+    const timer = setInterval(() => { void gameApi.trailer(game.id).then(next => onTrailerChange(next)).catch(() => {}); }, 3000);
     return () => clearInterval(timer);
   }, [game.id, trailerBusy]);
   const startTrailer = async (regenerate = false) => {
@@ -654,7 +671,7 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
     try {
       const next = await gameApi.startTrailer(game.id);
       reportGameAction(regenerate ? 'regenerate_trailer' : 'start_trailer', 'success', game);
-      onChange({ ...game, trailer: next });
+      onTrailerChange(next);
       notify(t('Making the trailer. It takes a few minutes; you can keep playing.'), 'info');
     }
     catch (error) {
@@ -674,10 +691,11 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
     if (offline && !isCloudMode) { reportGameAction(action, 'unavailable', game); notify(t('Start the local game service to save reactions.'), 'info'); return; }
     const seq = ++actSeqRef.current;
     const targetId = game.id;
+    const epochAtStart = interactionEpochRef.current;
     void request().then(next => {
       if (actSeqRef.current !== seq || latestGameRef.current.id !== targetId) return;
       reportGameAction(action, 'success', latestGameRef.current);
-      onChange(mergeGameInteraction(latestGameRef.current, next));
+      onChange(mergeGameInteraction(latestGameRef.current, next), epochAtStart);
     }).catch((error: unknown) => {
       if (actSeqRef.current !== seq || latestGameRef.current.id !== targetId) return;
       reportGameAction(action, 'failure', latestGameRef.current);
@@ -702,6 +720,9 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
     catch { reportGameAction('copy_link', 'failure', game); notify(t('Could not copy the link.'), 'error'); }
   };
   const popout = () => { if (url) reportGameClick('game_detail', 'open_external', game); if (url) window.open(url.startsWith('blob:') ? url : new URL(url, location.href).href, '_blank', 'noopener'); };
+  // The feed only reports authoritative interaction answers and already drops answers from a previous account
+  // epoch; the current epoch is forwarded so the studio applies the same rule to the viewer overlay.
+  const onFeedGameUpdated = (card: GameCard) => onChange(card, interactionEpochRef.current);
   const gameFrameKey = `${game.id}:${reload}:${url ?? ''}`;
   const gameFrameActive = Boolean(playable && view === 'preview' && url && !(game.external && !game.external.embeddable));
   const gameSourceReady = useDeferredIframeSource(frame, gameFrameKey, gameFrameActive);
@@ -806,7 +827,7 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onOpenMcp, onC
                 onReplay={() => { setSource(null); setReload(value => value + 1); }}
                 onRemix={!game.multiplayer ? onRemix : undefined}
                 onShare={() => void share()}
-                onGameUpdated={onChange}
+                onGameUpdated={onFeedGameUpdated}
               >
                 <div className="om-game-feed-frame-wrap" data-orientation={game.orientation === 'portrait' ? 'portrait' : undefined}>
                   <iframe key={gameFrameKey} ref={frame} {...(gameSourceReady && iframeUrl ? { src: iframeUrl } : {})} title={game.title} onLoad={() => { if (!gameSourceReady) return; if (!playReported.current) { playReported.current = true; reportGameAction('play', 'success', game); } }} sandbox={game.external ? 'allow-scripts allow-same-origin allow-pointer-lock allow-popups' : `allow-scripts allow-forms allow-pointer-lock${isIsolatedGameFrame(url) ? ' allow-same-origin' : ''}`} allow="fullscreen; gamepad; autoplay; clipboard-write" />

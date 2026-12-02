@@ -311,6 +311,47 @@ export function applyCloudInteractionPatches(
   });
 }
 
+/**
+ * Merge one authoritative interaction result into the cloud overlay.
+ *
+ * Only explicit interaction answers may call this: a play ping, a reaction or favorite write, an
+ * account-scoped `interactions` hydration response, or the feed's own reaction update. Card edits
+ * such as a trailer job notification keep the viewer fields of whatever card the caller captured,
+ * which after `motion:account-changed` still describes the previous account.
+ */
+export function applyInteractionPatch(
+  patches: Readonly<Record<string, Partial<GameInteractionSummary>>>,
+  card: GameCard,
+): Record<string, Partial<GameInteractionSummary>> {
+  return {
+    ...patches,
+    [card.id]: {
+      ...(patches[card.id] ?? {}),
+      id: card.id,
+      gameId: card.id,
+      reaction: card.reaction,
+      favorite: card.favorite,
+      likes: card.likes,
+      dislikes: card.dislikes,
+      plays: card.plays,
+    },
+  };
+}
+
+/**
+ * Merge the fields one caller owns onto the latest card state for that id.
+ *
+ * Non-interaction updates (a trailer job, a regenerated cover) must go through this instead of
+ * replacing the whole card: their caller closure can predate an account switch and still carry the
+ * previous account's viewer state, so only the fields they own may be copied.
+ */
+export function mergeCardFields<K extends keyof GameCard>(
+  latest: GameCard,
+  fields: Pick<GameCard, K>,
+): GameCard {
+  return { ...latest, ...fields };
+}
+
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 export const gameApi = {
