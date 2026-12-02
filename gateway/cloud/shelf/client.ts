@@ -12,10 +12,19 @@
  *   server checks workspace ownership itself before every Shelf call.
  */
 import { readFile } from 'node:fs/promises';
-import { createShelfClient, type ShelfClient } from '@powerformer-internal/shelf-sdk';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import type { ShelfClient } from '@powerformer-internal/shelf-sdk';
 import { runtimeEnv } from '../../../shared/runtime-env.ts';
 
 export type { ShelfClient };
+
+// Source-only template checks also import this module before npm dependencies are installed.
+// Resolve the SDK's ESM import entry only when a caller actually needs Shelf.
+const require = createRequire(import.meta.url);
+export function loadShelfSdk(): typeof import('@powerformer-internal/shelf-sdk') {
+  return require(fileURLToPath(import.meta.resolve('@powerformer-internal/shelf-sdk')));
+}
 
 /** The game page every Shelf project must contain at its root; play starts here. */
 export const SHELF_GAME_ENTRY = 'index.html';
@@ -36,13 +45,13 @@ function authorization(env: NodeJS.ProcessEnv): () => Promise<string> {
 /** Creates a client from the environment, or returns null when no Shelf address is configured. */
 export function createGameShelfClient(env: NodeJS.ProcessEnv = process.env): ShelfClient | null {
   const canonical = env.SHELF_URL?.trim();
-  if (canonical) return createShelfClient({ baseUrl: canonical, getAuthorization: authorization(env) });
+  if (canonical) return loadShelfSdk().createShelfClient({ baseUrl: canonical, getAuthorization: authorization(env) });
   const config = runtimeEnv.with(env);
   const baseUrl = config.get('shelfUrl');
   const token = config.get('shelfServiceToken');
   if (!baseUrl && !token) return null;
   if (!baseUrl || !token) throw new Error('Shelf requires both a service URL and a service token');
-  return createShelfClient({ baseUrl, getAuthorization: () => `Bearer ${token}` });
+  return loadShelfSdk().createShelfClient({ baseUrl, getAuthorization: () => `Bearer ${token}` });
 }
 
 let shared: ShelfClient | null | undefined;

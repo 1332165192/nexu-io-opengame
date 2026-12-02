@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ShelfError, type ShelfClient } from '@powerformer-internal/shelf-sdk';
-import { createGameShelfClient } from './shelf/client.ts';
+import { createGameShelfClient, loadShelfSdk, type ShelfClient } from './shelf/client.ts';
 
 type Seed = { requestId: string; title: string; files: ReadonlyMap<string, Buffer> };
 
@@ -18,7 +17,7 @@ export function shelfRemixWriter(client: Pick<ShelfClient, 'createProject'>, wor
       }
       return created;
     } catch (error) {
-      if (error instanceof ShelfError) {
+      if (error instanceof loadShelfSdk().ShelfError) {
         const status = error.code === 'too_large' ? 413 : error.code === 'conflict' ? 409 : 503;
         throw Object.assign(new Error(`Shelf project creation failed (${error.code})`), { status });
       }
@@ -33,7 +32,7 @@ export function shelfRemixFileReader(client: Pick<ShelfClient, 'read'>) {
       const result = await client.read({ projectId, path, revision });
       if (result.status === 'ok' && (!revision || revision === result.revision)) return Buffer.from(result.body);
     } catch (error) {
-      if (error instanceof ShelfError && error.code === 'not_found') {
+      if (error instanceof loadShelfSdk().ShelfError && error.code === 'not_found') {
         throw Object.assign(new Error('Game file not found'), { code: 'ENOENT', status: 404 });
       }
     }
