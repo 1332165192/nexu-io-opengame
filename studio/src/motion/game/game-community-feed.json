@@ -313,7 +313,27 @@
     "images": [
       "https://adventofpuzzles.io/images/og-preview.jpg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The calendar runs 1 to 25 December with one puzzle unlocking per day; on 2 December, Connect Dots and Leapfrog were open and Day 3 showed a countdown.",
+        "The site has a leaderboard plus sign-in and account creation, and lists a sponsor link and a contact email.",
+        "On difficulty, the maker answered that puzzles should be a bit hard because there is only one per day.",
+        "A player thought the site was using the microphone; the maker explained it only plays short Web Audio effects and another app had mistaken the audio session for a call.",
+        "When a player expected sliding moves, the maker said pieces only hop and promised to fix the description."
+      ],
+      "zh-CN": [
+        "日历从 12 月 1 日到 25 日，每天解锁一题；12 月 2 日时 Connect Dots 和 Leapfrog 已开放，第 3 天显示倒计时。",
+        "网站有排行榜、登录和注册，还挂了赞助链接和联系邮箱。",
+        "关于难度，作者回应：谜题就该有点难，因为一天只有一道。",
+        "有玩家以为网站在用麦克风；作者解释它只通过 Web Audio 播放短音效，是玩家电脑上的另一个应用把音频会话误判成了通话。",
+        "有玩家以为棋子可以滑动，作者说明只能跳，并答应改说明文字。"
+      ]
+    },
+    "excerpt": {
+      "text": "The idea is that puzzles should be a bit difficult, there is just one per day.",
+      "lang": "en"
+    }
   },
   {
     "id": "steam-next-fest-feb-2027-cancelled",
@@ -670,7 +690,28 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The claim in full: almost 100k units sold across Steam and Switch, a 95% positive rating, within a year, on a budget of 0 dollars, with no generative AI.",
+        "The attached image shows the reply she was answering, which argued that making a game without AI takes 10x more time and money and hurts quality.",
+        "The post, dated 28 November 2026, had 9,061 likes, 1,680 reposts and 187 replies when read on 2 December.",
+        "No sales dashboard or split between Steam and Switch is given; the numbers are her own statement.",
+        "In a follow-up she said the reply she answered had apparently been meant for a different post."
+      ],
+      "zh-CN": [
+        "完整说法：Steam 和 Switch 合计卖出近 10 万份，好评率 95%，一年之内，预算 0 美元，没用生成式 AI。",
+        "配图是她回应的那条回复，对方称不用 AI 做游戏要多花 10 倍时间和钱，还会拉低质量。",
+        "帖子发于 2026 年 11 月 28 日，12 月 2 日读取时有 9,061 赞、1,680 次转发、187 条回复。",
+        "没有给销售后台截图，也没有拆分 Steam 和 Switch 各卖多少，数字是她自己的说法。",
+        "她后来补充说，对方那条回复似乎本来是想回给另一个帖子的。"
+      ]
+    },
+    "excerpt": {
+      "text": "I made a game that sold almost 100k units on Steam and Switch, with a 95% positive rating, in a year, with a budget of 0 dollars.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://cdn.bsky.app/img/avatar/plain/did:plc:dckb7t6vjwrbeqcpfnq2ihl5/bafkreiaw5fxounz7wcvrhtenqres3wpr5oikuzq7d5lwiqkbmqograrlwq"
   },
   {
     "id": "reddit-evidence-vault-50k-in-20-days",
@@ -1157,7 +1198,27 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Framing: rent is due and artists phone in oddly specific sound requests; each gig teaches one new piece of synthesis and all gigs are open from the start.",
+        "A 90% match gets you paid, 2-3x if matched by ear rather than with the scope; earnings buy gear for your own studio.",
+        "Each exercise shows what the equivalent hardware would cost; the author cites $710 for a simple pad.",
+        "MIDI keyboard input worked in Chrome but not in Safari when the author tried it.",
+        "Device-specific lessons exist so far only for the Digitone II groovebox; an in-exercise Help can unblock you and explains as it goes."
+      ],
+      "zh-CN": [
+        "设定：房租到期，艺人不断打电话来提各种古怪的音色需求；每个活儿教一个新的合成知识点，所有关卡一开始就全部开放。",
+        "相似度到 90% 才有报酬，不看示波器、只靠耳朵能拿 2～3 倍；赚的钱用来给自己的工作室买设备。",
+        "每个练习会标出对应硬件的价格，作者举例一个简单的 pad 音色要 710 美元。",
+        "作者测试时，MIDI 键盘输入在 Chrome 可用，Safari 不行。",
+        "针对具体设备的课程目前只有 Digitone II；练习里的 Help 能在卡住时给提示并顺带讲解。"
+      ]
+    },
+    "excerpt": {
+      "text": "Hit a 90% match to get paid (2–3× by ear), and spend it on gear for your own studio.",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-three-years-1500-wishlists-100-dollars",
@@ -1580,7 +1641,27 @@
     "images": [
       "https://stulle.app/og.jpg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The whole loop: tap a pot so the knife picks up spread, stroke it across the bread, then drag toppings up from a strip and rotate them by a handle or the mouse wheel.",
+        "There is light physics: a topping that wobbles slides off when you let go, and dragging a topping off the bread deletes it.",
+        "A red button takes a photo; choosing 'Keep' gives the sandwich a number and its own link, and an 'All Stullen' gallery lists them.",
+        "The interface is bilingual German and English, with separate touch and mouse instructions.",
+        "The submitter also shared sheet music for the game's theme tune in the thread."
+      ],
+      "zh-CN": [
+        "完整玩法：点罐子让刀沾上抹酱，在面包上划开，再从底栏把配料拖上来，用把手或鼠标滚轮旋转。",
+        "带一点物理：配料放不稳会在松手时滑下来；把配料拖出面包就直接删除。",
+        "红色按钮拍照，选“保留”后这片三明治会得到一个编号和独立链接，还有“全部 Stullen”画廊可以看。",
+        "界面是德语、英语双语，触屏和鼠标各有一套操作说明。",
+        "发帖人还在评论区放出了游戏主题曲的乐谱。"
+      ]
+    },
+    "excerpt": {
+      "text": "Red button: photo. “Keep” gives it a number and a link.",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-200-wishlists-to-100k-net-revenue",
@@ -2749,7 +2830,27 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The page describes it as a puzzle game about building clock movements, gear by gear, credited to Hunting Tooth Productions.",
+        "The bench interface tracks parts, brass used, size in millimetres and how many years a movement holds, with a 'bench book' for reference.",
+        "A second board game is included: thirty houses in three rows of ten, with ten throws per 'week' taken in order.",
+        "The bench is laid out for a tall screen and asks phone players to hold the device upright.",
+        "The poster's only statement about how it was made is the three-word comment crediting Fable 5.2."
+      ],
+      "zh-CN": [
+        "页面介绍它是一款一个齿轮一个齿轮装出钟表机芯的解谜游戏，署名 Hunting Tooth Productions。",
+        "工作台界面会统计零件数、黄铜用量、毫米尺寸和机芯能走多少年，并附一本“工作台手册”供查阅。",
+        "里面还带一个棋盘小游戏：30 格分三排、每排 10 格，每“周”按顺序用 10 次掷数。",
+        "工作台按竖屏设计，手机玩家会被要求把手机竖起来。",
+        "关于怎么做出来的，发帖人只留了一句话，把它归给 Fable 5.2。"
+      ]
+    },
+    "excerpt": {
+      "text": "A puzzle game about building clock movements, gear by gear.",
+      "lang": "en"
+    }
   },
   {
     "id": "hn-terminactory-terminal-idle-factory",
@@ -2784,7 +2885,27 @@
     "images": [
       "https://gitlab.com/snipedbywifi/terminactory/-/raw/main/docs/screenshots/map.webp"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Install is from source: Rust 1.88+ and a UTF-8 terminal on macOS or Linux (WSL on Windows), then cargo install; the recommended terminal size is 120x40 or larger.",
+        "Nothing attacks you and nothing breaks at random, and the factory keeps earning while you are away.",
+        "Agent replies arrive as in-game 'telegrams' through a built-in Claude Code hook; an optional 'tfac msg' command lets any other agent do the same. A hook was chosen to keep token use low.",
+        "Extras beyond the factory: blueprints that copy, mirror and rotate sections, area delete, a research graph, and an in-game browser with a wiki, fake forums and lore.",
+        "After criticism in the thread, the author rewrote the README by hand, added a 'calm' UI preset, and promised to rewrite the lore personally."
+      ],
+      "zh-CN": [
+        "需要从源码安装：Rust 1.88 以上，macOS 或 Linux 的 UTF-8 终端（Windows 用 WSL），然后 cargo install；建议终端尺寸 120x40 以上。",
+        "没有敌人进攻，也没有随机故障，离开时工厂照样赚钱。",
+        "agent 的回复通过内置的 Claude Code 钩子以“电报”形式送进游戏；另有可选的 tfac msg 命令给其他 agent 用。用钩子是为了少花 token。",
+        "工厂之外的功能：可复制、镜像、旋转的蓝图，区域删除，科研图谱，以及带百科、假论坛和背景故事的游戏内浏览器。",
+        "被评论区批评后，作者亲手重写了 README，加了“calm”界面预设，并承诺自己重写背景故事。"
+      ]
+    },
+    "excerpt": {
+      "text": "nothing attacks you and nothing breaks at random, and the factory keeps earning while you're away.",
+      "lang": "en"
+    }
   },
   {
     "id": "roblox-news-ai-creation-next-era",
@@ -4123,7 +4244,27 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The site says it holds 35 Ghanaian games set in one street scene called The Compound, with a 'Rules & stories' section for each.",
+        "Floor football uses Coke, Pepsi and water-bottle caps with folded-paper goals; counters per player can be set from 1 to 11.",
+        "Street football options include 1 to 7 outfield players per side, three formations, three venues (sand, concrete, grass) and goal markers such as concrete blocks, sticks or footwear.",
+        "Play against the computer or pass one device between friends; scores are saved online under a public nickname with no email, restored by a downloadable private key.",
+        "Matches can be recorded on the device as clips of up to five minutes; analytics cookies are off by default."
+      ],
+      "zh-CN": [
+        "网站称收录 35 个加纳游戏，都放在一条叫 The Compound 的街景里，每个游戏配有“规则与故事”。",
+        "地板足球用可乐、百事和矿泉水瓶盖当球员，折纸当球门；每人的瓶盖数可设 1 到 11 个。",
+        "街头足球可选每队 1 到 7 名场上球员、三种阵型、三种场地（沙地、水泥地、草地），球门可用水泥块、木棍或鞋子标出。",
+        "可以对电脑，也可以几个人传一台设备玩；成绩用公开昵称存在线上，不用邮箱，靠可下载的私钥恢复。",
+        "对局可在本机录成最长 5 分钟的片段；统计 cookie 默认关闭。"
+      ]
+    },
+    "excerpt": {
+      "text": "Coke, Pepsi and water-bottle caps on the floor. Folded-paper goals at both ends.",
+      "lang": "en"
+    }
   },
   {
     "id": "qiita-pyxel-3-retro-3d-engine",
@@ -4331,7 +4472,29 @@
     "images": [
       "https://worldstrike.fun/og.jpg"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "About 7,500 buildings had been destroyed since the post went up, mostly houses, shops, restaurants and offices; a public stats page is planned.",
+        "Under load the server dropped inputs and yanked tanks back. The cause was collision checks scanning far too many buildings; it was also kicking laggy connections, now fixed with auto-reconnect.",
+        "A reset players hit after about 30 seconds was a connection bug, and a timer driven by server ticks ran slow under load; both were fixed during the thread.",
+        "All opponents are real players. Bots were written that day only for load testing.",
+        "By default you spawn near where others are fighting; press M to pick a new area with untouched buildings, C to switch cameras.",
+        "After a comment, the OpenStreetMap credit was moved from behind a small info icon to always visible in-game and on the home screen."
+      ],
+      "zh-CN": [
+        "发帖以来约有 7,500 栋建筑被摧毁，多数是住宅、商店、餐馆和办公楼；作者打算加一个公开的统计页。",
+        "高负载下服务器会丢输入、把坦克拉回原位。原因是碰撞检测扫了太多建筑；服务器还会踢掉延迟高的连接，现已修复并支持自动重连。",
+        "玩家遇到的约 30 秒重置是连接 bug；另有一个按服务器 tick 计时的计时器在高负载下变慢。两者都在讨论期间修复。",
+        "对手全是真人。机器人是当天为了压测才写的。",
+        "默认会出生在别人正在交战的地方；按 M 可换到没人推过的新区域，按 C 切换镜头。",
+        "有人提醒后，OpenStreetMap 署名从一个小 ⓘ 图标后面挪到了游戏内和首页常驻显示。"
+      ]
+    },
+    "excerpt": {
+      "text": "about 7500 buildings have been destroyed since this was posted.",
+      "lang": "en"
+    }
   },
   {
     "id": "hn-size-it-up-daily-size-guessing",
@@ -4364,7 +4527,27 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Each daily game has five comparisons; each round is worth up to 100 points, for a maximum of 500.",
+        "Regular puzzles mix animals, monuments, buildings, astronomical objects, vehicles and everyday objects; Pop Culture and Geography variants and an archive of past games also exist.",
+        "The site says there is no official app yet, one is in the works, and apps using the Magnitudle or Size It Up names in the stores are not affiliated.",
+        "It keeps a provenance record for every shape, covering original artwork and public-domain or licensed sources.",
+        "Asked for more familiar objects, the submitter replied that the game is built from wiki entries and asked how one would filter them."
+      ],
+      "zh-CN": [
+        "每天一局 5 组对比，每轮最高 100 分，满分 500。",
+        "常规题目混合动物、纪念碑、建筑、天体、交通工具和日常物品；另有流行文化版、地理版和往期存档。",
+        "网站说明目前没有官方 App，正在开发；应用商店里用 Magnitudle 或 Size It Up 名字的应用与他们无关。",
+        "每个剪影都有来源记录，包括原创图和公有领域或已授权素材。",
+        "有人希望多出些常见物体，发帖人回答说题目取自维基条目，并反问该怎么筛。"
+      ]
+    },
+    "excerpt": {
+      "text": "Each round is worth up to 100 points, for a maximum total score of 500.",
+      "lang": "en"
+    }
   },
   {
     "id": "wechat-iap-incentive-2026-first-50m-no-cut",
@@ -5480,7 +5663,27 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "ai-built-overnight"
+    "topicId": "ai-built-overnight",
+    "keyPoints": {
+      "en": [
+        "Tool split: Opus 5.5 for objects, rigging and motion; Tripo3D for elements he struggled with; Fable for CPU and networking optimisation.",
+        "All assets were generated; he says the cat faces were the hardest to get right.",
+        "Materials, shaders, colours and light setups were reused from his earlier 3D project flat.social, which is why this iteration took about a week.",
+        "His prompting tip: drop large prompts that may even be slightly too vague. The first pterodactyl came from asking for one 'guarding an atomic bomb', then he calibrated it.",
+        "Stack: Node.js, WebSockets and Rapier physics on the server, mostly three.js on the client. He calls Firefox his nemesis."
+      ],
+      "zh-CN": [
+        "工具分工：Opus 5.5 负责模型、绑定和动作；自己搞不定的素材用 Tripo3D；CPU 和网络优化交给 Fable。",
+        "素材全部是生成的，他说猫脸最难调对。",
+        "材质、着色器、配色和灯光方案都沿用他之前的 3D 项目 flat.social，所以这一轮只用了大约一周。",
+        "他的提示词心得：直接丢大段、甚至略显含糊的提示。第一版翼龙就来自一句“放一只守着原子弹的翼龙”，之后再微调。",
+        "技术栈：服务端 Node.js、WebSocket 和 Rapier 物理，前端主要是 three.js。他说 Firefox 是自己的“宿敌”。"
+      ]
+    },
+    "excerpt": {
+      "text": "All together, it felt much more like an art direction task than a technical one (and I've been programming since I was 12).",
+      "lang": "en"
+    }
   },
   {
     "id": "taptap-maker-subscription-28-day-tiers",
@@ -6315,7 +6518,27 @@
     "images": [
       "https://cdn.akamai.steamstatic.com/steam/apps/1009960/ss_4d11007f15cd0b1b5fd10e5c3464281b020d58ad.jpg?t=1675777899"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The README lists game features such as 4 classes with 2 specializations each, 100+ items with rarities, skill trees, procedurally placed structures, fishing, crafting, trading, companions and pets.",
+        "The engine was written on raw OpenGL: skinned mesh rendering, screen-space reflections and ambient occlusion, bloom, FXAA and MSAA, a UI system, and marching-cubes terrain in chunks for infinite worlds.",
+        "It also has modding and Python scripting support, Steam integration, and CI that deploys automatically to a Steam beta branch.",
+        "The author began at around 15 to learn OpenGL and says scope creep turned it into a full game and engine over a few years.",
+        "He posted it to contrast with vibe-coded games that current models can one-shot, calling 100k hand-written lines hard to imagine today."
+      ],
+      "zh-CN": [
+        "README 列出的游戏内容：4 个职业、每个 2 个专精，100 多件带稀有度的物品，技能树、程序放置的建筑、钓鱼、制作、交易、同伴和宠物。",
+        "引擎直接基于 OpenGL 手写：蒙皮网格渲染、屏幕空间反射和环境光遮蔽、Bloom、FXAA 和 MSAA、UI 系统，以及分块的 Marching Cubes 无限地形。",
+        "还支持 Mod 和 Python 脚本、Steam 集成，并有自动部署到 Steam 测试分支的 CI。",
+        "作者大约 15 岁时为了学 OpenGL 开工，他说范围不断膨胀，几年后变成了完整的游戏加引擎。",
+        "他发帖是想和现在模型一次就能生成的 vibe coding 游戏做对比，说今天很难想象手写 10 万行。"
+      ]
+    },
+    "excerpt": {
+      "text": "With AI coding now, it feels like a relic of another era.",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-jono-one-player-at-a-time-4800-hours",
@@ -6571,7 +6794,30 @@
       "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fexhu2d2a3kuhkzuusrp5.png",
       "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Fmjdmetgladq93thmiowf.jpg"
     ],
-    "topicId": "ai-built-overnight"
+    "topicId": "ai-built-overnight",
+    "keyPoints": {
+      "en": [
+        "Scoreboard: 15 prompts, 3h 26m active build time (4h 35m wall-clock with playtesting), 0 external 3D or image files, 96.7% of code shared between macOS and WebAssembly.",
+        "Prompts 1-4 built the game (track, 4 mascots, 3-tier drift boosts, ramps, coins, 7 items); 5-9 were visual debugging; 10-12 fixed audio and speed; 13-15 shipped to WebAssembly.",
+        "Audio: the first code-only synth sounded cheap, so the model wrote a Swift script that renders music from the MIDI soundbank built into macOS and exports WAV files.",
+        "A click every 14 seconds in the music loop was fixed by rendering the 8-bar loop three times and keeping the middle take.",
+        "The web port took under 7 minutes: of 12,082 lines of Dart only the audio player needed a 3-line conditional import.",
+        "GitHub Pages hung on loading because a nested .gitignore copied into build/web hid the shader bundles; deleting it fixed the deploy. The first build was also about 22% too fast for humans."
+      ],
+      "zh-CN": [
+        "成绩单：15 条提示词，实际构建 3 小时 26 分（含试玩共 4 小时 35 分），外部 3D 或图片文件 0 个，macOS 与 WebAssembly 共用 96.7% 的代码。",
+        "第 1～4 条做出游戏（赛道、4 个吉祥物、三段漂移加速、跳台、金币、7 种道具）；5～9 条是视觉调试；10～12 条修音频和速度；13～15 条发布到 WebAssembly。",
+        "音频：最初纯代码写的合成器听着廉价，模型于是写了个 Swift 脚本，用 macOS 自带的 MIDI 音色库渲染音乐并导出 WAV。",
+        "音乐循环每 14 秒有一下断点，解决办法是把 8 小节连续渲染三遍，只取中间那一遍。",
+        "移植到网页不到 7 分钟：12,082 行 Dart 里只有音频播放器需要 3 行条件导入。",
+        "GitHub Pages 卡在加载，是因为被拷进 build/web 的嵌套 .gitignore 把着色器文件忽略了，删掉即可。另外第一版速度对人来说快了约 22%。"
+      ]
+    },
+    "excerpt": {
+      "text": "Going from an empty folder to a live WebAssembly game on GitHub Pages took 15 prompts and about 3.5 hours of active build time",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://media2.dev.to/dynamic/image/width=90,height=90,fit=cover,gravity=auto,format=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Fuser%2Fprofile_image%2F952098%2F87e9abb1-4dc5-4cf7-988f-a47aeaea919b.png"
   },
   {
     "id": "hn-tiny-brutalism-itch-to-steam",
@@ -6608,7 +6854,27 @@
       "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5426130/85f886b9c640f18b6702a2aba0ae59e23995685a/ss_85f886b9c640f18b6702a2aba0ae59e23995685a.1920x1080.jpg?t=1795436905",
       "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5426130/2943559404c90753f3d615f0a6b961faaa0af177/ss_2943559404c90753f3d615f0a6b961faaa0af177.1920x1080.jpg?t=1795436905"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "First thread, 1 October 2026: a reader posted the itch.io page, which reached 235 points and 35 comments.",
+        "The developer joined that thread saying he was new to Hacker News and asking what the site was.",
+        "His concept: take Tiny Glade or any cozy sandbox builder and flip the familiar look into brutalist-inspired architecture.",
+        "Second thread, 18 October 2026: he posted the Steam store page himself with the title 'Thanks to HN it's on Steam' (88 points).",
+        "The Steam page lists developer Jimjum Studios and release date 'Coming soon'; it describes building dioramas and exploring them in first person, with no goal."
+      ],
+      "zh-CN": [
+        "第一个帖子，2026 年 10 月 1 日：读者贴了 itch.io 页面，拿到 235 分、35 条评论。",
+        "开发者进帖说自己第一次来 Hacker News，还问这是个什么地方。",
+        "他的创意：把 Tiny Glade 这类温馨沙盒建造游戏的熟悉观感，反过来做成粗野主义建筑。",
+        "第二个帖子，2026 年 10 月 18 日：他自己贴出 Steam 商店页，标题是“多亏 HN，它上 Steam 了”（88 分）。",
+        "Steam 页面显示开发商 Jimjum Studios，发售日期“即将推出”；玩法是搭建微缩景观并以第一人称走进去，没有目标。"
+      ]
+    },
+    "excerpt": {
+      "text": "take Tiny Glade (or any cozy sandbox builder) and turn it into brutalist inspired architecture",
+      "lang": "en"
+    }
   },
   {
     "id": "hn-weball-roll-up-any-website",
@@ -6643,7 +6909,25 @@
     "images": [
       "https://funwithcomputervision.com/assets/weball.png"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The page offers built-in levels or a field to 'roll up any website'; its tagline is 'roll, grow, win the internet'.",
+        "A counter tracks items collected and the percentage of the page rolled up, and reaching the goal unlocks two more levels plus any website you like.",
+        "Target pages are loaded without their JavaScript, so sites that render everything client-side come out sparse.",
+        "This thread was posted by a reader; the maker did not comment, so there are no build details."
+      ],
+      "zh-CN": [
+        "页面提供内置关卡，也有输入框可以“卷起任意网站”，标语是“滚、长大、赢下互联网”。",
+        "计数器显示已收集的物件数和页面被卷走的百分比，达成目标后解锁另外两关和任意网站。",
+        "目标页面加载时不带 JavaScript，所以完全靠前端渲染的网站会显得很空。",
+        "这个帖子由读者提交，作者没有在评论区出现，所以没有制作细节。"
+      ]
+    },
+    "excerpt": {
+      "text": "Pages load without their JavaScript, so sites that build everything client-side come out sparse.",
+      "lang": "en"
+    }
   },
   {
     "id": "steam-achievement-sets-archive-editor",
@@ -6845,7 +7129,29 @@
     "images": [
       "https://wonderhop.io/og/en.png?v=2"
     ],
-    "topicId": "ai-as-gameplay"
+    "topicId": "ai-as-gameplay",
+    "keyPoints": {
+      "en": [
+        "Four modes: Sky (most common answer), Abyss (rarest), Past (oldest) and Future (most recent); everyone gets the same 4 rounds each day in their own language, which is what makes the daily leaderboard.",
+        "Most answers are checked against a fixed list first to limit LLM calls; deeper online lookups were ruled out on cost and latency.",
+        "The team estimates about 1 to 1.5% of answers end up judged a bit unfairly.",
+        "Answer percentages start from an estimate and shift with real players; a missing good answer is added once a few different players give it.",
+        "They credit the format to the TV shows Pointless and Family Feud; Past and Future are their own additions. Pixel art is human-made, while most code was written with AI tools.",
+        "Bugs fixed during the thread: the question hiding behind the keyboard on Firefox Android and iOS Safari."
+      ],
+      "zh-CN": [
+        "四种模式：Sky（最多人答）、Abyss（最少人答）、Past（最古老）、Future（最近）；所有人每天拿到同样的 4 局（各用自己的语言），日榜因此成立。",
+        "多数答案先查固定列表，以减少调用大模型；更深入的联网检索因成本和延迟被放弃。",
+        "团队估计约有 1% 到 1.5% 的答案被判得不太公平。",
+        "答案占比先用估算值，再随真实玩家变化；列表漏掉的好答案，只要有几位不同玩家答出就会被加进去。",
+        "他们说玩法来自电视节目 Pointless 和 Family Feud，Past 和 Future 是自己加的。像素画是人画的，代码大部分由 AI 工具写。",
+        "讨论期间修掉的 bug：Firefox 安卓版和 iOS Safari 上题目被键盘挡住。"
+      ]
+    },
+    "excerpt": {
+      "text": "So about 1 to 1.5% of answers end up judged a bit unfairly, but we're actively working on improving the model.",
+      "lang": "en"
+    }
   },
   {
     "id": "hn-brickbrag-multiplayer-brick-world-8-days",
@@ -6882,7 +7188,27 @@
       "https://brickbrag.com/assets/build/castle-960.jpg",
       "https://brickbrag.com/assets/stills/volcano-dusk-640.jpg"
     ],
-    "topicId": "ai-built-overnight"
+    "topicId": "ai-built-overnight",
+    "keyPoints": {
+      "en": [
+        "Building rules: you can build anywhere except the city centre and streets, and anyone can add to or destroy it; buying a lot with in-game coins makes it yours alone.",
+        "Brick physics were tuned to match the holding force of studs on real bricks.",
+        "The developer says most of his time went into the last 20% of small details, where AI still needs a lot of human guidance and iteration.",
+        "Technical lessons he lists: stud snapping, chunking, client-side prediction, baked geometry and three.js lighting gotchas.",
+        "It was developed entirely on a Mac in Chrome, with multiple graphics settings for low-end devices; fixes made during the thread are logged in a public changelog."
+      ],
+      "zh-CN": [
+        "建造规则：除了市中心和街道，哪里都能盖，任何人都能接着搭或拆掉；用游戏币买下一块地后，只有你能在上面放和拆。",
+        "积木物理按真实积木凸点的咬合力来调。",
+        "作者说大部分时间花在最后 20% 的细节上，这部分 AI 仍然需要大量人工引导和反复迭代。",
+        "他列出的技术经验：凸点吸附、分块、客户端预测、烘焙几何体，以及 three.js 灯光上的坑。",
+        "整个游戏在 Mac 的 Chrome 上开发，提供多档画质照顾低端设备；讨论期间的修复都记在公开的更新日志里。"
+      ]
+    },
+    "excerpt": {
+      "text": "Most of my time actually went into the small details: the last 20% where AI still needs a lot of human guidance and iteration.",
+      "lang": "en"
+    }
   },
   {
     "id": "blog-your-game-is-a-harness-kukshtel",
@@ -6918,7 +7244,29 @@
       "https://media.kylekukshtel.com/2023/harness.jpg?w=1280&v=936905ea7d1f9f56ce652799bed00f57808a5442a9129f029ba846a885865db9",
       "https://media.kylekukshtel.com/2023/Screenshot%202026-10-01%20at%2012.22.01%20PM.png?w=1280&v=4beca97e3df8f97030c57fd83a833a3305dc013235964f99e7f20f0c2e17cf76"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Use one seeded source of randomness from the first line of code, so any game state can be reproduced exactly on every agent iteration.",
+        "Give the agent screenshots, with toggles to hide UI or gameplay layers, and compare before and after with an image-diff tool such as the free odiff, which returns a similarity score the model can track.",
+        "Design saving and loading at the very start; he argues for a single 'Thing' object type with an enum instead of many classes, which makes serialization one path in and out.",
+        "Keep the simulation separable from the engine so tests run as plain C# projects with no engine running.",
+        "For performance, use a profiler that dumps captures as text, such as the free tool samply, because agents read text far better than profiler GUIs.",
+        "He says most of these practices help game development in general, and that with this setup an agent can run the whole check loop in seconds."
+      ],
+      "zh-CN": [
+        "从第一行代码起就只用一个带种子的随机源，这样 agent 每次迭代都能精确复现同一个游戏状态。",
+        "让 agent 能截图，并可开关 UI 层或玩法层；修改前后用图像对比工具（如免费的 odiff）比较，它会给出模型能跟踪的相似度数值。",
+        "存档和读档要在项目一开始就设计；他主张用单一的“Thing”类型加枚举，而不是一堆类，序列化就只有一条进出路径。",
+        "把模拟逻辑和引擎分开，测试可以当成普通 C# 工程跑，不需要启动引擎。",
+        "性能方面，用能把采样结果输出成文本的分析器（如免费的 samply），因为 agent 读文本远比读图形界面强。",
+        "他说这些做法大多对一般游戏开发也有好处；按这套搭好后，agent 几秒钟就能跑完整个验证循环。"
+      ]
+    },
+    "excerpt": {
+      "text": "We need to crack open the black box of your game and make more of it addressable directly by an LLM.",
+      "lang": "en"
+    }
   },
   {
     "id": "hn-discretionary-review-housing-sim",
@@ -6953,7 +7301,27 @@
     "images": [
       "https://housing.over.pizza/share-card.png"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "The game's own description: a city-building game about trying to get housing built in San Francisco, Los Angeles and New York, by Oliver Sin.",
+        "The San Francisco scenario starts in January 2015 and has map layers for height limits, supervisor districts, homeowner politics, coalition politics and home values.",
+        "End-of-run score cards pasted by players list homes built, a letter grade with a joke title, investor reviews survived, and counts of hearings, appeals and lawsuits.",
+        "Those cards say the city needed 82,069 homes; one player reported 11,191 built and rank #1 of 116 on the global leaderboard.",
+        "This thread was posted by a reader, not the developer; the developer did not comment in it."
+      ],
+      "zh-CN": [
+        "游戏自己的介绍：一款讲“想办法把房子盖出来”的城建游戏，覆盖旧金山、洛杉矶和纽约，作者 Oliver Sin。",
+        "旧金山关卡从 2015 年 1 月开始，地图可切换限高、区议员选区、业主政治、联盟政治和房价等图层。",
+        "玩家贴出的结算卡包含：建成套数、字母评级加一个玩笑头衔、撑过几次投资人评审，以及听证、上诉、诉讼次数。",
+        "结算卡写明全市需要 82,069 套；有玩家报告建了 11,191 套，在全球排行榜 116 人中排第 1。",
+        "这个帖子由读者提交，不是开发者本人发的，开发者也没有在评论区出现。"
+      ]
+    },
+    "excerpt": {
+      "text": "A city-building game about trying to get housing built in San Francisco, Los Angeles and New York.",
+      "lang": "en"
+    }
   },
   {
     "id": "roblox-news-build-eval-framework",
@@ -7043,7 +7411,29 @@
     "images": [
       "https://storage.googleapis.com/gweb-uniblog-publish-prod/images/THUMBNAIL_BLOG.width-1300.png"
     ],
-    "topicId": "web-game-homes"
+    "topicId": "web-game-homes",
+    "keyPoints": {
+      "en": [
+        "Playground was announced on 7 October 2026 as an experiment at playground.google; creation is by text prompt with no coding.",
+        "You can start from a blank canvas, remix starter prompts or use guided support, test immediately, and ask for changes to physics, rules, characters or environment.",
+        "Three sharing levels: keep a game private, share a link, or publish to the Explore gallery. Games are browser-based and play on phone or laptop.",
+        "A Play Games profile gives a custom handle and lets players like games, compete on leaderboards and follow creators.",
+        "The gallery spotlights games using player ratings and play activity; every published game goes through safety screening against the Community Guidelines, plus user reporting.",
+        "An integration with Unity Spark, for 3D and the Unity runtime, is in testing with a closed beta 'coming soon'."
+      ],
+      "zh-CN": [
+        "Playground 于 2026 年 10 月 7 日公布，是一项实验，地址 playground.google；靠文字提示词创作，不需要写代码。",
+        "可以从空白开始、改编入门提示词或用引导模式，做完立刻试玩，并要求修改物理、规则、角色或场景。",
+        "分享有三档：保持私有、发链接、发布到 Explore 游戏库。游戏基于浏览器，手机和电脑都能玩。",
+        "有 Play Games 资料的玩家可以取自定义账号名、给游戏点赞、冲排行榜、关注创作者。",
+        "游戏库按玩家评分和游玩活跃度推荐；每款发布的游戏都要按社区准则过安全筛查，另有用户举报。",
+        "与 Unity Spark 的集成（面向 3D 和 Unity 运行时）正在测试，封闭测试“即将开始”。"
+      ]
+    },
+    "excerpt": {
+      "text": "Our gallery uses player ratings and play activity to spotlight games that are fresh, creative, and fun.",
+      "lang": "en"
+    }
   },
   {
     "id": "reddit-560k-steam-gross-73k-take-home",
@@ -7642,7 +8032,29 @@
     "images": [
       "https://assets.appyhq.com/remaining-27775c3f60e0/og-4f95d39e03db.png"
     ],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "Flights are procedurally generated; you can leave your seat, pick another one, and walk to the bathroom on long routes.",
+        "To cut load, the developer shrank the terrain mesh, streams terrain, and lowers map-tile resolution toward the horizon; a lower-triangle or 2K-texture mode is under consideration.",
+        "He tested on one phone only and says whole flights run fine on his 2022 Mac Pro.",
+        "During the HN spike he fixed a shadow map that was being drawn twice and deployed it the same day.",
+        "He had real-time flight tracking working from free community ADS-B aggregators, but dropped it: data was incomplete and long-haul routes have no coverage over oceans.",
+        "His stated reason for building it: he stares out the window for the entire flight and wanted to recreate that."
+      ],
+      "zh-CN": [
+        "航班是程序生成的；玩家可以离开座位、换座，长途航线还能走去洗手间。",
+        "为了减负，作者缩小了地形网格、改成流式加载，并让靠近地平线的地图瓦片降分辨率；还在考虑加低面数或 2K 贴图模式。",
+        "他只在一台手机上测过，自己的 2022 款 Mac Pro 能完整跑完航班。",
+        "HN 流量涌入当天，他修掉了阴影贴图被绘制两次的问题并上线。",
+        "他曾用免费的社区 ADS-B 聚合数据做出实时航班视角，但放弃了：数据不全，越洋长途没有覆盖。",
+        "做这个的原因：他坐飞机会全程盯着窗外，想把这种体验复刻出来。"
+      ]
+    },
+    "excerpt": {
+      "text": "my bigger issue today was that I was not expecting so many people to try the app and have unoptimized bandwidth costs.",
+      "lang": "en"
+    }
   },
   {
     "id": "gdco-steam-demo-ccu-3x-full-game-median",
@@ -7792,7 +8204,27 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": null
+    "topicId": null,
+    "keyPoints": {
+      "en": [
+        "It was designed for his puzzle site The Daily Baffle but did not fit its look, so it was released on its own; the aim was something beautiful and relaxing, not hard.",
+        "Claude Code produced the 'window through the fog' effect from his written design spec; the app is static React hosted on Render with no backend.",
+        "Haikus are handwritten, helped by a large generated list of nature concepts and metaphor angles; art comes from Gemini and ChatGPT because hand-painting would be too costly.",
+        "One letter per square in a monospaced font was his first idea but failed: too wide for mobile, odd-looking, and too many pieces.",
+        "He could not get smooth performance on mobile Firefox; mobile Chrome and desktop browsers work well."
+      ],
+      "zh-CN": [
+        "它原本是为他的谜题站 The Daily Baffle 设计的，但风格不搭，于是单独上线；目标是好看、放松，而不是难。",
+        "“透过雾气的窗”效果是 Claude Code 按他写的设计文档做出来的；应用是托管在 Render 的静态 React，没有后端。",
+        "俳句是手写的，借助了一大份生成的自然意象和比喻角度清单；画由 Gemini 和 ChatGPT 生成，因为手绘成本太高。",
+        "他最初想用等宽字体、一格一个字母，但行不通：手机上太宽、看着怪、拼块太多。",
+        "手机版 Firefox 上一直跑不流畅；手机 Chrome 和桌面浏览器都正常。"
+      ]
+    },
+    "excerpt": {
+      "text": "I had hand-coded everything on the Daily Baffle, but those days are past now.",
+      "lang": "en"
+    }
   },
   {
     "id": "roblox-news-creator-earnings-2025-impact",
@@ -7941,7 +8373,29 @@
       "https://babyloniantwins.com/img/blog/doorway-1993-2026.jpg",
       "https://babyloniantwins.com/img/blog/five-worlds.png"
     ],
-    "topicId": "ai-built-overnight"
+    "topicId": "ai-built-overnight",
+    "keyPoints": {
+      "en": [
+        "The plan had three steps over the July 4th weekend: port his 34,000-line C++ engine from 2010 to Godot 4, rebuild the original 72,758 lines of 68000 assembly in Godot at 50 Hz, then ship the 1993 game inside the modern one.",
+        "Step one timestamps: project scaffold at 22:23, both twins playable at 22:44, all 38 entity types at 23:19, exports for macOS, iOS and Android at 02:15.",
+        "Getting the feel right took about three more days of jump arcs, trampoline timing and hit detection, playtested with his 13-year-old son.",
+        "Claude Code added command-line flags (--level, --pose, --drive, --probe, --screenshot) so it could play and measure the game without him.",
+        "The port skipped Godot's CharacterBody2D: the 150-line collision routine came across line for line, and the two builds keep separate 60 Hz and 50 Hz ticks because drag is applied per frame.",
+        "Not automated: no image comparison and no check on game feel. He also says he never verified the model's explanation of a 108-byte mismatch."
+      ],
+      "zh-CN": [
+        "计划分三步，在美国独立日周末完成：把 2010 年的 3.4 万行 C++ 引擎移到 Godot 4；把原版 72,758 行 68000 汇编按 50 Hz 在 Godot 里重建；再把 1993 原版塞进新版里。",
+        "第一步的时间戳：22:23 搭好工程，22:44 两个角色可玩，23:19 全部 38 种实体就位，02:15 导出 macOS、iOS 和 Android。",
+        "调手感又花了约三天，主要是跳跃弧线、蹦床时机和命中判定，他和 13 岁的儿子一起测。",
+        "Claude Code 给游戏加了命令行参数（--level、--pose、--drive、--probe、--screenshot），让它不用人就能自己跑游戏、读数据。",
+        "移植没有用 Godot 的 CharacterBody2D：150 行碰撞代码逐行搬过来；因为阻力是按帧计算的，两个版本分别保留 60 Hz 和 50 Hz。",
+        "没自动化的部分：没有图像对比，也没法检查手感。他还说自己从未核实模型对 108 字节差异的解释。"
+      ]
+    },
+    "excerpt": {
+      "text": "Twenty-one minutes from empty project to a playable character.",
+      "lang": "en"
+    }
   },
   {
     "id": "hn-fly-by-biplane-gemini-four-hours",
@@ -7974,7 +8428,29 @@
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
-    "topicId": "ai-built-overnight"
+    "topicId": "ai-built-overnight",
+    "keyPoints": {
+      "en": [
+        "The post gives about 4 hours and 50+ conversations with Gemini Flash; in a later comment the author puts it at 6 hours of dozens of interactions.",
+        "Flight model: speed builds in level flight or a dive up to a cap (lower for level flight) and bleeds off in a climb, so high balloons need a run-up.",
+        "The plane burns fuel slowly; landing and pausing on the runway refuels it, though he admits ground handling is poor.",
+        "It is best on desktop; mobile works but needs polish.",
+        "The goal was the look and feel of an old console game from his childhood, not realistic physics.",
+        "He says he has hand-written code for 30 years in 8 languages and now cares about the product, not code details."
+      ],
+      "zh-CN": [
+        "帖子写的是约 4 小时、50 多轮 Gemini Flash 对话；作者后来在评论里说是 6 小时、几十次交互。",
+        "飞行模型：平飞或俯冲时加速到上限（平飞上限更低），爬升会掉速，所以打高处的气球要先助跑攒速度。",
+        "飞机会慢慢耗油，降落并停在跑道上可以加油，不过他承认地面操控很差。",
+        "桌面端体验最好；手机能玩，但还需要打磨。",
+        "目标是还原他小时候玩的一款主机老游戏的观感和手感，而不是真实物理。",
+        "他说自己用 8 种语言手写了 30 年代码，现在只在乎产品，不在乎代码细节。"
+      ]
+    },
+    "excerpt": {
+      "text": "Took about 4 hours and 50+ conversations with Gemini.",
+      "lang": "en"
+    }
   },
   {
     "id": "toss-in-app-ads-without-business-registration",
