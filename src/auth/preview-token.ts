@@ -1,8 +1,12 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { AuthContext, AuthMode } from '../contracts/auth.ts';
 import type { AppConfig } from '../infra/config.ts';
 import { isAssetLease } from './preview-asset-lease.ts';
 import { isUuid } from '../../shared/project-validation.ts';
+import {
+  signSignedTokenEnvelope,
+  verifySignedTokenEnvelope,
+  type SignedTokenEnvelopeFormat,
+} from './signed-token-envelope.ts';
 
 export const PREVIEW_TOKEN_TYPE = 'om_preview' as const;
 export const PREVIEW_TOKEN_PREFIX = 'om_pt_' as const;
@@ -10,10 +14,12 @@ export const PREVIEW_TOKEN_QUERY_PARAM = 'pt' as const;
 export const PREVIEW_TOKEN_HEADER = 'x-openmotion-preview-token' as const;
 export const DEFAULT_PREVIEW_TOKEN_TTL_SEC = 900;
 
-const PREVIEW_KEY_DOMAIN = 'openmotion:preview-token:hmac-sha256:v1';
-const MAX_PREVIEW_TOKEN_LENGTH = 2048;
+const PREVIEW_ENVELOPE: SignedTokenEnvelopeFormat = {
+  prefix: PREVIEW_TOKEN_PREFIX,
+  keyDomain: 'openmotion:preview-token:hmac-sha256:v1',
+  maxLength: 2048,
+};
 const PREVIEW_VIEWER_USER_ID = '00000000-0000-4000-8000-000000000000';
-const BASE64URL_SEGMENT_RE = /^[A-Za-z0-9_-]+$/;
 
 export interface PreviewTokenPayload {
   readonly typ: typeof PREVIEW_TOKEN_TYPE;
@@ -61,28 +67,6 @@ export function resolvePreviewTokenSecret(
   throw new Error('SESSION_SECRET is required to sign or verify preview tokens');
 }
 
-function derivePreviewHmacKey(secret: string): Buffer {
-  const trimmed = secret.trim();
-  if (!trimmed) {
-    throw new Error('Preview token signing secret must not be empty');
-  }
-  return createHash('sha256').update(`${PREVIEW_KEY_DOMAIN}:${trimmed}`, 'utf8').digest();
-}
-
-function encodeBase64UrlJson(value: unknown): string {
-  return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
-}
-
-function decodeBase64UrlJson(segment: string): unknown | null {
-  if (!segment || !BASE64URL_SEGMENT_RE.test(segment)) return null;
-  try {
-    const raw = Buffer.from(segment, 'base64url').toString('utf8');
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Sign a short-lived HMAC-SHA256 preview token strictly scoped to a single `(workspaceId, projectId)` pair.
  * Format: `om_pt_<base64url(payload)>.<base64url(hmacSha256)>`.
@@ -113,13 +97,8 @@ export function signPreviewToken(input: SignPreviewTokenInput, secret: string): 
     iat: nowSec,
     exp,
   };
-  const payloadB64 = encodeBase64UrlJson(payload);
-  const signingInput = `${PREVIEW_TOKEN_PREFIX}${payloadB64}`;
-  const key = derivePreviewHmacKey(secret);
-  const signatureB64 = createHmac('sha256', key).update(signingInput, 'utf8').digest('base64url');
-
   return {
-    token: `${signingInput}.${signatureB64}`,
+    token: signSignedTokenEnvelope(payload, secret, PREVIEW_ENVELOPE),
     expiresAt: new Date(exp * 1000).toISOString(),
     exp,
   };
@@ -135,43 +114,8 @@ export function verifyPreviewToken(
   options: VerifyPreviewTokenOptions = {},
 ): PreviewTokenPayload | null {
   if (typeof token !== 'string') return null;
-  const trimmed = token.trim();
-  if (!trimmed || trimmed.length > MAX_PREVIEW_TOKEN_LENGTH) return null;
-  if (!trimmed.startsWith(PREVIEW_TOKEN_PREFIX)) return null;
-
-  const segments = trimmed.split('.');
-  if (segments.length !== 2) return null;
-  const [prefixedPayload, sigB64] = segments;
-  const payloadB64 = prefixedPayload.slice(PREVIEW_TOKEN_PREFIX.length);
-  if (
-    !payloadB64 ||
-    !sigB64 ||
-    !BASE64URL_SEGMENT_RE.test(payloadB64) ||
-    !BASE64URL_SEGMENT_RE.test(sigB64)
-  ) {
-    return null;
-  }
-
-  let key: Buffer;
-  try {
-    key = derivePreviewHmacKey(secret);
-  } catch {
-    return null;
-  }
-
-  const expectedSig = createHmac('sha256', key).update(prefixedPayload, 'utf8').digest();
-  let actualSig: Buffer;
-  try {
-    actualSig = Buffer.from(sigB64, 'base64url');
-  } catch {
-    return null;
-  }
-  if (actualSig.length !== expectedSig.length || !timingSafeEqual(actualSig, expectedSig)) {
-    return null;
-  }
-
-  const rawPayload = decodeBase64UrlJson(payloadB64);
-  if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) return null;
+  const rawPayload = verifySignedTokenEnvelope(token, secret, PREVIEW_ENVELOPE);
+  if (!rawPayload) return null;
   const payload = rawPayload as Partial<PreviewTokenPayload>;
 
   if (payload.typ !== PREVIEW_TOKEN_TYPE) return null;

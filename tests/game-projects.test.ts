@@ -438,7 +438,7 @@ test('single-player pixel platformer copies every arcade file and keeps kit meta
   await service.write(game.id,[{path:'client.js',content:'const ui="<button>Join room</button>";'}]);
   const result=await service.validate(game.id);assert(result.passed,JSON.stringify(result));assert(!result.warnings.some(w=>/room query/.test(w)));
   assert.equal((await service.publish(game.id)).roomInviteUrlPattern,undefined);
-  for(const prefix of ['/api','/motion-api']) {
+  for(const prefix of ['/api','/motion-api','/cloud-api']) {
     let status=0;let headers:Record<string,string>={};
     await gameHttp({method:'GET'} as any,{writeHead(code:number,values:Record<string,string>){status=code;headers=values;},end(){}} as any,new URL(`${prefix}/games/${game.id}/play/index.html`,'http://localhost'),workspace,async()=>({}));
     assert.equal(status,200);assert.equal(headers.Location,undefined);
