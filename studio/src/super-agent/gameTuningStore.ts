@@ -48,11 +48,24 @@ const flashTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const mutationSeq = new Map<string, number>();
 const syncedAgentCards = new Set<string>();
 const inflightLoads = new Map<string, Promise<GameTuningState | null>>();
+/** Last started load/commit per game, so a superseded response never clears a newer operation's flags. */
+const loadTokens = new Map<string, number>();
+const saveTokens = new Map<string, number>();
 
 function nextSeq(gameId: string): number {
   const next = (mutationSeq.get(gameId) ?? 0) + 1;
   mutationSeq.set(gameId, next);
   return next;
+}
+
+function claimToken(tokens: Map<string, number>, gameId: string): number {
+  const next = (tokens.get(gameId) ?? 0) + 1;
+  tokens.set(gameId, next);
+  return next;
+}
+
+function ownsToken(tokens: Map<string, number>, gameId: string, token: number): boolean {
+  return tokens.get(gameId) === token;
 }
 
 function cancelAnimation(gameId: string) {
@@ -153,8 +166,6 @@ function applyServerState(
 
   updateSession(gameId, prev => ({
     ...prev,
-    loading: false,
-    saving: false,
     state: keepMidGlide && prev.state?.available
       ? {
           ...nextState,
@@ -184,6 +195,7 @@ export const gameTuningActions = {
     if (inflight && !options?.force) return inflight;
 
     const loadSeq = mutationSeq.get(gameId) ?? 0;
+    const loadToken = claimToken(loadTokens, gameId);
     updateSession(gameId, prev => ({ ...prev, loading: true, error: undefined }));
     const task = fetchJson<GameTuningState>(`/motion-api/games/${encodeURIComponent(gameId)}/tuning`)
       .then(state => {
@@ -191,14 +203,18 @@ export const gameTuningActions = {
         return sessions.get(gameId)?.state ?? state;
       })
       .catch(error => {
-        updateSession(gameId, prev => ({
-          ...prev,
-          loading: false,
-          error: error instanceof Error ? error.message : String(error),
-        }));
+        if (ownsToken(loadTokens, gameId, loadToken)) {
+          updateSession(gameId, prev => ({
+            ...prev,
+            error: error instanceof Error ? error.message : String(error),
+          }));
+        }
         return null;
       })
       .finally(() => {
+        if (ownsToken(loadTokens, gameId, loadToken)) {
+          updateSession(gameId, prev => (prev.loading ? { ...prev, loading: false } : prev));
+        }
         if (inflightLoads.get(gameId) === task) inflightLoads.delete(gameId);
       });
     inflightLoads.set(gameId, task);
@@ -504,6 +520,7 @@ export const gameTuningActions = {
       : undefined;
     cancelAnimation(gameId);
     const seq = nextSeq(gameId);
+    const saveToken = claimToken(saveTokens, gameId);
     updateSession(gameId, prev => ({ ...prev, saving: true, error: undefined }));
     try {
       const nextState = await fetchJson<GameTuningState>(
@@ -514,12 +531,19 @@ export const gameTuningActions = {
           body: JSON.stringify(effectivePatch ? { patch: effectivePatch } : {}),
         },
       );
-      applyServerState(gameId, nextState, true, { expectedSeq: seq });
-      return { ok: true, state: nextState };
+      // A value or preset changed while this commit was in flight: keep the newer local draft and
+      // clear `saving` in `finally` instead of applying a snapshot that would discard it.
+      const applied = applyServerState(gameId, nextState, true, { expectedSeq: seq });
+      return { ok: true, state: applied ? nextState : (sessions.get(gameId)?.state ?? nextState) };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      updateSession(gameId, prev => ({ ...prev, saving: false, error: message }));
+      updateSession(gameId, prev => ({ ...prev, error: message }));
       return { ok: false, error: message };
+    } finally {
+      // Only the newest commit owns `saving`; an older overlapping commit must not re-enable Save early.
+      if (ownsToken(saveTokens, gameId, saveToken)) {
+        updateSession(gameId, prev => (prev.saving ? { ...prev, saving: false } : prev));
+      }
     }
   },
 
@@ -567,16 +591,22 @@ export const gameTuningActions = {
     mutationSeq.clear();
     syncedAgentCards.clear();
     inflightLoads.clear();
+    loadTokens.clear();
+    saveTokens.clear();
     sessions.clear();
     bridges.clear();
     emit();
   },
 };
 
+export function gameTuningSession(gameId: string | null | undefined): GameTuningSession | null {
+  return gameId ? (sessions.get(gameId) ?? null) : null;
+}
+
 export function useGameTuningSession(gameId: string | null | undefined): GameTuningSession | null {
   return useSyncExternalStore(
     subscribe,
-    () => (gameId ? (sessions.get(gameId) ?? null) : null),
+    () => gameTuningSession(gameId),
     () => null,
   );
 }
