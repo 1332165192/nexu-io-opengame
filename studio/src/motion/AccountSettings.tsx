@@ -1,6 +1,6 @@
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { markAuthenticatedSession } from './authRecoveryStore';
-import { setPrivateSwrIdentity } from './swrCache';
+import { clearPrivateSwrCache, setPrivateSwrIdentity } from './swrCache';
 import { isBrowserTrackingSuppressed } from './tracking';
 import { getBrowserTrackingDeviceId } from './trackingDeviceId';
 import { Button } from 'open-design-ui/button';
@@ -151,11 +151,18 @@ function normalizeAccountSummary(raw: CloudSummaryApiResponse): CloudAccountSumm
   };
 }
 
-export function buildLoginUrl(returnTo?: string, attribution?: { hookId?: string; entryId?: string; deviceId?: string }): string {
+export function buildLoginUrl(
+  returnTo?: string,
+  attribution?: { hookId?: string; entryId?: string; deviceId?: string; popup?: boolean; popupAttemptId?: string },
+): string {
   const target = returnTo ?? (typeof window !== 'undefined'
     ? `${window.location.pathname}${window.location.search}${window.location.hash}`
     : '/');
   const params = new URLSearchParams({ returnTo: target || '/' });
+  if (attribution?.popup) {
+    params.set('popup', '1');
+    if (attribution.popupAttemptId) params.set('popup_id', attribution.popupAttemptId);
+  }
   if (attribution?.hookId) params.set('hook_id', attribution.hookId);
   if (attribution?.entryId) params.set('entry_id', attribution.entryId);
   const deviceId = attribution?.deviceId
@@ -333,6 +340,48 @@ export function fetchAccountSummary(options?: { billing?: boolean; coalesce?: bo
     pendingAccountSummary = request;
   }
   return pendingAccountSummary;
+}
+
+export function getHostedAccountState(): CloudAccountSummary['state'] | null {
+  return hostedAccountSummary?.state ?? null;
+}
+
+export function markHostedAccountSignedOut(): void {
+  setMotionSignedIn(false);
+  setPrivateSwrIdentity(null);
+  publishHostedAccount({ state: 'signed-out', consoleUrl: DEFAULT_CONSOLE_URL, authMode: 'oidc' });
+}
+
+/**
+ * Refresh the hosted cloud account state in place after a popup sign-in completes.
+ * Updates identity scope, hosted summary store, and provider directory without
+ * clearing SWR caches prematurely if the summary request fails transiently.
+ */
+export async function syncHostedAccountAfterSignIn(): Promise<CloudAccountSummary | null> {
+  try {
+    const raw = await gatewayRequest<CloudSummaryApiResponse>(
+      'account/summary?refresh=true',
+      'GET',
+      undefined,
+      { suppressAuthRecovery: true },
+    );
+    const value = normalizeAccountSummary(raw);
+    if (value.state !== 'signed-in') {
+      return null;
+    }
+    clearPrivateSwrCache();
+    setMotionSignedIn(true);
+    markAuthenticatedSession(true);
+    setPrivateSwrIdentity({
+      userId: value.userId ?? value.user?.email ?? 'signed-in',
+      workspaceId: value.activeWorkspace?.id ?? 'default',
+    });
+    publishHostedAccount(value);
+    notifyProvidersChanged();
+    return value;
+  } catch {
+    return null;
+  }
 }
 
 export function useAccountSummary(options?: { eager?: boolean }) {

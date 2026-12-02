@@ -1,6 +1,6 @@
 import { readWorkspacePage } from './workspacePageRouting';
 import { resolveNavTrackingPage } from '../router/routeRegistry';
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { cancelAuthPendingIntent } from './authRecoveryStore';
 import {
   consumeExternalCheckoutPending,
@@ -9,6 +9,7 @@ import {
   type EntitlementModalRequest,
 } from './entitlementModalBus';
 import { gatewayRequest } from './gatewayClient';
+import { cancelActiveAuthPopup } from './popupAuth';
 import { notifyProvidersChanged } from './useProviderDirectory';
 
 const LazyEntitlementPromoModal = lazy(() =>
@@ -22,10 +23,23 @@ const LazyEntitlementPromoModal = lazy(() =>
  *    after clicking an external Pricing / Upgrade / Black Friday link.
  */
 export function EntitlementModalHost() {
-  const [request, setRequest] = useState<EntitlementModalRequest | null>(null);
+  const [active, setActive] = useState<{ id: number; request: EntitlementModalRequest } | null>(null);
+  const nextIdRef = useRef(0);
+  const activeRef = useRef<{ id: number; request: EntitlementModalRequest } | null>(null);
+  activeRef.current = active;
 
   useEffect(() => {
-    return subscribeEntitlementModal(next => setRequest(next));
+    return subscribeEntitlementModal(next => {
+      const prev = activeRef.current;
+      if (prev) {
+        cancelActiveAuthPopup();
+        if (prev.request.mode === 'guest') {
+          prev.request.onAuthCancel?.();
+        }
+      }
+      const id = ++nextIdRef.current;
+      setActive({ id, request: next });
+    });
   }, []);
 
   useEffect(() => {
@@ -81,21 +95,32 @@ export function EntitlementModalHost() {
     };
   }, []);
 
-  if (!request) return null;
+  if (!active) return null;
+
+  const { id, request } = active;
+  const clearIfCurrent = () => setActive(current => (current?.id === id ? null : current));
 
   return (
     <Suspense fallback={null}>
       <LazyEntitlementPromoModal
+        key={id}
         open
         mode={request.mode}
         hookId={request.hookId}
         entryId={request.entryId}
         attribution={request.attribution}
         returnTo={request.returnTo}
+        preferPopup={request.preferPopup}
+        pendingRedirectDraft={request.pendingRedirectDraft}
+        onAuthSuccess={request.onAuthSuccess}
+        onCompleted={clearIfCurrent}
         onClose={() => {
           // Dismissing the guest sign-in prompt cancels the login intent saved by the click.
-          if (request.mode === 'guest') cancelAuthPendingIntent();
-          setRequest(null);
+          if (request.mode === 'guest') {
+            cancelAuthPendingIntent();
+            request.onAuthCancel?.();
+          }
+          clearIfCurrent();
         }}
       />
     </Suspense>

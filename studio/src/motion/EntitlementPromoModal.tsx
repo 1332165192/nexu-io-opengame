@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
+import { StudioToastViewport } from '../components/StudioToastViewport';
+import { useToast } from '../hooks/useToast';
 import { useI18n } from '../i18n/I18n';
-import { buildLoginUrl } from './AccountSettings';
+import { isDesktopApp } from '../utils/platformHost';
+import { buildLoginUrl, syncHostedAccountAfterSignIn } from './AccountSettings';
+import { clearAuthPendingDraft, saveAuthPendingDraft, type AuthPendingDraft } from './authRecoveryStore';
 import { campaignPricingUrl, newCampaignEntryId, productCampaignSource, useBlackFridayActive } from './campaignAttribution';
 import {
   entitlementAttributionFields,
@@ -11,6 +15,7 @@ import {
   type EntitlementModalMode,
 } from './entitlementModalBus';
 import { PromoClip, usePromoPlayback } from './EntitlementPromoMedia';
+import { cancelActiveAuthPopup, createAuthPopupAttemptId, openAuthPopup } from './popupAuth';
 import { trackMotion } from './tracking';
 import './EntitlementPromoModal.css';
 
@@ -56,6 +61,10 @@ export interface EntitlementPromoModalProps {
   entryId?: string;
   attribution?: EntitlementAttributionContext;
   returnTo?: string;
+  preferPopup?: boolean;
+  pendingRedirectDraft?: Omit<AuthPendingDraft, 'returnTo' | 'idempotencyKey' | 'savedAt' | 'homeDraftSnapshot'>;
+  onAuthSuccess?: () => void | Promise<void>;
+  onCompleted?: () => void;
   onClose: () => void;
 }
 
@@ -66,15 +75,32 @@ export function EntitlementPromoModal({
   entryId: initialEntryId,
   attribution,
   returnTo,
+  preferPopup = false,
+  pendingRedirectDraft,
+  onAuthSuccess,
+  onCompleted,
   onClose,
 }: EntitlementPromoModalProps) {
   const { t, locale } = useI18n();
+  const toast = useToast();
   const blackFridayActive = useBlackFridayActive();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const mountedRef = useRef(true);
+  const signInCommittedRef = useRef(false);
+  const activeAttemptIdRef = useRef<string | null>(null);
   const [entryId, setEntryId] = useState(() => initialEntryId ?? newCampaignEntryId());
   const [busy, setBusy] = useState(false);
   const playable = usePromoPlayback(dialogRef, open);
   const attrFields = entitlementAttributionFields(attribution);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      activeAttemptIdRef.current = null;
+      cancelActiveAuthPopup();
+    };
+  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -113,6 +139,14 @@ export function EntitlementPromoModal({
       entry_id: entryId,
       ...attrFields,
     });
+    // If popup sign-in has already succeeded and is finishing its async replay, close
+    // visually without firing onAuthCancel / cancelling the committed login.
+    if (signInCommittedRef.current) {
+      (onCompleted ?? onClose)();
+      return;
+    }
+    activeAttemptIdRef.current = null;
+    cancelActiveAuthPopup();
     onClose();
   };
 
@@ -128,7 +162,101 @@ export function EntitlementPromoModal({
       ...attrFields,
     });
     if (isGuest) {
-      window.location.assign(buildLoginUrl(returnTo, { hookId, entryId }));
+      const fullPageUrl = buildLoginUrl(returnTo, { hookId, entryId });
+      if (preferPopup && !isDesktopApp()) {
+        const attemptId = createAuthPopupAttemptId();
+        activeAttemptIdRef.current = attemptId;
+        let sessionAnnounced = false;
+        const popupUrl = buildLoginUrl(returnTo, { hookId, entryId, popup: true, popupAttemptId: attemptId });
+        void openAuthPopup(popupUrl, {
+          attemptId,
+          verifySessionOnClose: async () => {
+            const ok = Boolean(await syncHostedAccountAfterSignIn());
+            // If the modal closed or a retry superseded this attempt while `/account/summary`
+            // was in flight, still broadcast the live session so the shell never stalls in a
+            // half-signed-in split-brain state.
+            if (ok && (!mountedRef.current || activeAttemptIdRef.current !== attemptId)) {
+              sessionAnnounced = true;
+              clearAuthPendingDraft();
+              window.dispatchEvent(new Event('motion:account-changed'));
+            }
+            return ok;
+          },
+          onPopupDisconnected: () => {
+            if (mountedRef.current && activeAttemptIdRef.current === attemptId && !signInCommittedRef.current) {
+              setBusy(false);
+            }
+          },
+        }).then(async (outcome) => {
+          if (outcome.kind === 'blocked') {
+            if (!mountedRef.current || activeAttemptIdRef.current !== attemptId) return;
+            activeAttemptIdRef.current = null;
+            // Popup blocked by browser or mobile WebView: persist fallback draft ONLY now
+            // right before full-page redirect so WorkspaceFrame never races with a live popup.
+            if (pendingRedirectDraft) {
+              saveAuthPendingDraft({
+                ...pendingRedirectDraft,
+                returnTo,
+                autoResume: true,
+              });
+            }
+            window.location.assign(fullPageUrl);
+            return;
+          }
+          if (outcome.kind === 'success') {
+            signInCommittedRef.current = true;
+            const account = outcome.verifiedViaSession
+              ? true
+              : Boolean(await syncHostedAccountAfterSignIn());
+            if (!account) {
+              signInCommittedRef.current = false;
+              if (mountedRef.current && activeAttemptIdRef.current === attemptId) {
+                activeAttemptIdRef.current = null;
+                setBusy(false);
+                toast.showToast(t('Sign-in failed. Please try again or choose another sign-in method.'), 'error');
+              }
+              return;
+            }
+            if (!sessionAnnounced) {
+              sessionAnnounced = true;
+              clearAuthPendingDraft();
+              // Always dispatch `motion:account-changed` once a session is live — even if the
+              // user closed the modal while `/account/summary` was in-flight — so the shell
+              // never stalls in a half-signed-in state. Firing it BEFORE `onAuthSuccess` lets
+              // GameFeedStage / GameStudio advance their accountEpoch first so the replayed
+              // mutation commits cleanly into the new epoch without being wiped or double-counted.
+              window.dispatchEvent(new Event('motion:account-changed'));
+            }
+            if (activeAttemptIdRef.current === attemptId || signInCommittedRef.current) {
+              try {
+                await onAuthSuccess?.();
+              } catch {
+                // Resume callbacks surface their own user feedback; still finish closing the modal.
+              }
+            }
+            if (!mountedRef.current || activeAttemptIdRef.current !== attemptId) return;
+            activeAttemptIdRef.current = null;
+            setBusy(false);
+            (onCompleted ?? onClose)();
+            return;
+          }
+          if (!mountedRef.current || activeAttemptIdRef.current !== attemptId) return;
+          activeAttemptIdRef.current = null;
+          setBusy(false);
+          if (outcome.kind === 'error' || outcome.kind === 'timeout') {
+            toast.showToast(t('Sign-in failed. Please try again or choose another sign-in method.'), 'error');
+          }
+        });
+        return;
+      }
+      if (pendingRedirectDraft) {
+        saveAuthPendingDraft({
+          ...pendingRedirectDraft,
+          returnTo,
+          autoResume: true,
+        });
+      }
+      window.location.assign(fullPageUrl);
       return;
     }
     markExternalCheckoutPending(hookId, entryId, attribution);
@@ -157,6 +285,8 @@ export function EntitlementPromoModal({
   );
 
   return (
+    <>
+    <StudioToastViewport toasts={toast.toasts} dismissToast={toast.dismissToast} />
     <dialog
       ref={dialogRef}
       className="om-epm-dialog"
@@ -282,5 +412,6 @@ export function EntitlementPromoModal({
         </div>
       </div>
     </dialog>
+    </>
   );
 }

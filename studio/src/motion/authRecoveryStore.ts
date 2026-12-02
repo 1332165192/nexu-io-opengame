@@ -17,13 +17,27 @@ function notifyAuthPendingDraftChanged(): void {
 
 export type AuthRecoveryKind = 'auth_required' | 'auth_unavailable';
 
+export type PendingGameInteractionSource = 'template' | 'mine' | 'community';
+
 export interface AuthPendingDraft {
   readonly returnTo: string;
-  readonly action: 'create_project' | 'start_session' | 'use_template' | 'open_editor' | 'save_edit' | 'generic';
+  readonly action:
+    | 'create_project'
+    | 'start_session'
+    | 'use_template'
+    | 'open_editor'
+    | 'save_edit'
+    | 'game_reaction'
+    | 'game_favorite'
+    | 'generic';
   readonly idempotencyKey: string;
   readonly templateId?: string;
   readonly instruction?: string;
   readonly projectId?: string;
+  readonly gameId?: string;
+  readonly gameSource?: PendingGameInteractionSource;
+  readonly reactionValue?: -1 | 0 | 1;
+  readonly favoriteValue?: boolean;
   readonly homeDraftSnapshot?: string | null;
   readonly autoResume?: boolean;
   readonly savedAt: number;
@@ -224,7 +238,11 @@ export function saveAuthPendingDraft(
     existing.action === input.action &&
     existing.templateId === input.templateId &&
     existing.instruction === input.instruction &&
-    existing.projectId === input.projectId;
+    existing.projectId === input.projectId &&
+    existing.gameId === input.gameId &&
+    existing.gameSource === input.gameSource &&
+    existing.reactionValue === input.reactionValue &&
+    existing.favoriteValue === input.favoriteValue;
 
   const draft: AuthPendingDraft = {
     returnTo: input.returnTo ?? currentReturnToPath(),
@@ -233,6 +251,10 @@ export function saveAuthPendingDraft(
     ...(input.templateId ? { templateId: input.templateId } : {}),
     ...(input.instruction ? { instruction: input.instruction } : {}),
     ...(input.projectId ? { projectId: input.projectId } : {}),
+    ...(input.gameId ? { gameId: input.gameId } : {}),
+    ...(input.gameSource ? { gameSource: input.gameSource } : {}),
+    ...(input.reactionValue !== undefined ? { reactionValue: input.reactionValue } : {}),
+    ...(input.favoriteValue !== undefined ? { favoriteValue: input.favoriteValue } : {}),
     ...(homeDraftSnapshot !== undefined ? { homeDraftSnapshot } : {}),
     ...(input.autoResume ? { autoResume: true } : {}),
     savedAt: Date.now(),
@@ -259,6 +281,14 @@ export function readAuthPendingDraft(nowMs = Date.now()): AuthPendingDraft | nul
       window.sessionStorage.removeItem(AUTH_PENDING_DRAFT_KEY);
       return null;
     }
+    const validGameSource =
+      parsed.gameSource === 'template' || parsed.gameSource === 'mine' || parsed.gameSource === 'community'
+        ? parsed.gameSource
+        : undefined;
+    const validReactionValue =
+      parsed.reactionValue === -1 || parsed.reactionValue === 0 || parsed.reactionValue === 1
+        ? parsed.reactionValue
+        : undefined;
     return {
       returnTo: typeof parsed.returnTo === 'string' && parsed.returnTo.startsWith('/') ? parsed.returnTo : '/',
       action: parsed.action ?? 'generic',
@@ -266,6 +296,10 @@ export function readAuthPendingDraft(nowMs = Date.now()): AuthPendingDraft | nul
       ...(typeof parsed.templateId === 'string' ? { templateId: parsed.templateId } : {}),
       ...(typeof parsed.instruction === 'string' ? { instruction: parsed.instruction } : {}),
       ...(typeof parsed.projectId === 'string' ? { projectId: parsed.projectId } : {}),
+      ...(typeof parsed.gameId === 'string' && parsed.gameId.trim() ? { gameId: parsed.gameId.trim() } : {}),
+      ...(validGameSource ? { gameSource: validGameSource } : {}),
+      ...(validReactionValue !== undefined ? { reactionValue: validReactionValue } : {}),
+      ...(typeof parsed.favoriteValue === 'boolean' ? { favoriteValue: parsed.favoriteValue } : {}),
       ...(parsed.homeDraftSnapshot !== undefined ? { homeDraftSnapshot: parsed.homeDraftSnapshot } : {}),
       ...(parsed.autoResume === true ? { autoResume: true } : {}),
       savedAt: parsed.savedAt,

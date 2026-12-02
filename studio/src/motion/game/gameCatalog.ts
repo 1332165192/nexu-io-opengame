@@ -514,15 +514,31 @@ export const gameApi = {
       `/games/${encodeURIComponent(id)}/play`,
       { ...json(source ? { source } : {}), suppressAuthRecovery: true },
     ),
-  react: (id: string, value: -1 | 0 | 1, source?: GameCard['source']) =>
+  react: (
+    id: string,
+    value: -1 | 0 | 1,
+    source?: GameCard['source'],
+    options?: { suppressAuthRecovery?: boolean },
+  ) =>
     motionApi<GameCard | GameInteractionSummary>(
       `/games/${encodeURIComponent(id)}/reaction`,
-      json(source ? { value, source } : { value }),
+      {
+        ...json(source ? { value, source } : { value }),
+        ...(options?.suppressAuthRecovery ? { suppressAuthRecovery: true } : {}),
+      },
     ),
-  favorite: (id: string, favorite: boolean, source?: GameCard['source']) =>
+  favorite: (
+    id: string,
+    favorite: boolean,
+    source?: GameCard['source'],
+    options?: { suppressAuthRecovery?: boolean },
+  ) =>
     motionApi<GameCard | GameInteractionSummary>(
       `/games/${encodeURIComponent(id)}/favorite`,
-      json(source ? { favorite, source } : { favorite }),
+      {
+        ...json(source ? { favorite, source } : { favorite }),
+        ...(options?.suppressAuthRecovery ? { suppressAuthRecovery: true } : {}),
+      },
     ),
   /** Start (or restart) the record-gameplay → compose → render trailer job; read its progress. */
   startTrailer: (id: string) => motionApi<GameTrailer>(`/games/${encodeURIComponent(id)}/trailer`, json({})),

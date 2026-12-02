@@ -23,6 +23,7 @@ import { useToast } from '../../hooks/useToast';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { useCloudDisklessMode } from '../../utils/cloudRuntime';
+import { markHostedAccountSignedOut } from '../AccountSettings';
 import { isDeferredP2Error } from '../p2Deferred';
 import {
   clampVolume,
@@ -54,6 +55,11 @@ import { send as sendMotionReport } from '../reporting';
 import { GameFeedFramePool } from './GameFeedFramePool';
 import { GameFeedNudgeCarousel, type FeedNudgeItem } from './GameFeedNudgeCarousel';
 import { GameEarningsNews } from './GameEarningsNews';
+import {
+  canPromptGameInteractionSignIn,
+  isConfirmedCloudGuest,
+  openGameInteractionSignIn,
+} from './gameAuthPrompt';
 import {
   apiValueToReaction,
   getGameReactionUserScope,
@@ -407,7 +413,14 @@ export function GameFeedStage({
     }
   }, []);
 
-  useEffect(() => clearLikeBurstTimer, [clearLikeBurstTimer]);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearLikeBurstTimer();
+    };
+  }, [clearLikeBurstTimer]);
 
   const [accountEpoch, setAccountEpoch] = useState(0);
   const accountEpochRef = useRef(0);
@@ -415,12 +428,18 @@ export function GameFeedStage({
   // Separate sequence for authoritative parent card re-seeds so the feed's own hydration effect can
   // drop stale snapshots without cancelling an in-flight `handleReact` write started before re-seed.
   const cardSyncSeqByGameRef = useRef<Map<string, number>>(new Map());
+  // Tracks games whose reaction is already being replayed in-place right after popup sign-in so
+  // the post-login `accountEpoch` hydration effect does not fire a redundant read that could race
+  // with or overwrite the authoritative POST /reaction result.
+  const postAuthReplayEpochByGameRef = useRef<Map<string, number>>(new Map());
+  const prevHydrationEpochRef = useRef(accountEpoch);
 
   useEffect(() => {
     const onAccountChanged = () => {
       accountEpochRef.current += 1;
       reactionOpSeqByGameRef.current.clear();
       cardSyncSeqByGameRef.current.clear();
+      postAuthReplayEpochByGameRef.current.clear();
       setAccountEpoch(accountEpochRef.current);
     };
     window.addEventListener('motion:account-changed', onAccountChanged);
@@ -466,6 +485,7 @@ export function GameFeedStage({
       reaction: cardReactionSignal,
     };
     if (currentGameIdRef.current !== game.id) {
+      postAuthReplayEpochByGameRef.current.delete(currentGameIdRef.current);
       currentGameIdRef.current = game.id;
       if (game.id !== initialGameIdRef.current) {
         setHighIntentReached(true);
@@ -479,6 +499,8 @@ export function GameFeedStage({
 
   // In cloud mode, hydrate authoritative account-scoped interaction state on load and account switches.
   useEffect(() => {
+    const isAccountSwitchHydration = prevHydrationEpochRef.current !== accountEpoch;
+    prevHydrationEpochRef.current = accountEpoch;
     if (!isCloudMode) return;
     let cancelled = false;
     const targetGameId = game.id;
@@ -487,6 +509,17 @@ export function GameFeedStage({
     const seqAtStart = reactionOpSeqByGameRef.current.get(targetGameId) ?? 0;
     const cardSyncSeqAtStart = cardSyncSeqByGameRef.current.get(targetGameId) ?? 0;
     const reactionTokenAtStart = reactionOrderRef.current?.current(targetGameId);
+    // Skip redundant post-login hydration when either this feed or a sibling surface (such as
+    // GameProject's detail footer) has already begun/committed a reaction write in this new epoch.
+    if (
+      postAuthReplayEpochByGameRef.current.get(targetGameId) === epochAtStart ||
+      (isAccountSwitchHydration &&
+        trustCardViewerState &&
+        reactionTokenAtStart !== undefined &&
+        reactionTokenAtStart > 0)
+    ) {
+      return;
+    }
     void gameApi
       .interactions([targetGameId])
       .then(({ items }) => {
@@ -707,11 +740,109 @@ export function GameFeedStage({
       const previous = reaction;
       const scopeAtStart = getGameReactionUserScope();
       const epochAtStart = accountEpochRef.current;
+
+      const next: GameReactionValue = previous === target ? null : target;
+      const desiredApiValue = reactionToApiValue(next);
+      const canUseSignInModal = isCloudMode && canPromptGameInteractionSignIn();
+      const promptSignInAndReplay = () =>
+        openGameInteractionSignIn({
+          action: 'game_reaction',
+          gameId: targetGameId,
+          gameSource: gameSnapshot.source,
+          reactionValue: desiredApiValue,
+          onAuthSuccess: async () => {
+            if (!mountedRef.current) return;
+            // Runs after `motion:account-changed` has already advanced `accountEpochRef`
+            // and bound the new signed-in identity scope. Capture epoch/scope/opSeq/token BEFORE
+            // awaiting the write so a concurrent switch, sibling click, or slower hydration cannot collide.
+            const resumeEpoch = accountEpochRef.current;
+            const resumeScope = getGameReactionUserScope();
+            const resumeSeq = (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) + 1;
+            reactionOpSeqByGameRef.current.set(targetGameId, resumeSeq);
+            postAuthReplayEpochByGameRef.current.set(targetGameId, resumeEpoch);
+            const resumeReactionToken = reactionOrderRef.current?.begin(targetGameId);
+            try {
+              const updated = await gameApi.react(targetGameId, desiredApiValue, gameSnapshot.source, {
+                suppressAuthRecovery: true,
+              });
+              if (!mountedRef.current || accountEpochRef.current !== resumeEpoch) {
+                return;
+              }
+              const superseded =
+                resumeReactionToken !== undefined &&
+                reactionOrderRef.current?.current(targetGameId) !== resumeReactionToken;
+              if (
+                (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== resumeSeq ||
+                superseded
+              ) {
+                if (superseded && resumeReactionToken !== undefined) {
+                  reactionOrderRef.current?.onSupersededResult?.(targetGameId, resumeReactionToken);
+                }
+                return;
+              }
+              // Bump card-sync sequence so an in-flight post-login GET /interactions snapshot
+              // that started before this POST committed cannot overwrite the authoritative result.
+              cardSyncSeqByGameRef.current.set(
+                targetGameId,
+                (cardSyncSeqByGameRef.current.get(targetGameId) ?? 0) + 1,
+              );
+              const baseGame =
+                latestGameRef.current.id === targetGameId ? latestGameRef.current : gameSnapshot;
+              const merged = mergeGameInteraction(baseGame, updated);
+              const authoritative = apiValueToReaction(merged.reaction);
+              if (resumeScope) {
+                writeStoredGameReaction(targetGameId, authoritative, undefined, resumeScope);
+              }
+              if (currentGameIdRef.current === targetGameId) {
+                setReaction(authoritative);
+                if (authoritative === 'like') {
+                  clearLikeBurstTimer();
+                  likeBurstSeqRef.current += 1;
+                  setLikeBurst({ id: likeBurstSeqRef.current, surface });
+                  likeBurstTimerRef.current = window.setTimeout(() => {
+                    likeBurstTimerRef.current = null;
+                    setLikeBurst(null);
+                  }, LIKE_BURST_DURATION_MS);
+                }
+              }
+              if (resumeReactionToken !== undefined) {
+                onGameUpdatedRef.current?.(merged, resumeReactionToken);
+              } else {
+                onGameUpdatedRef.current?.(merged);
+              }
+            } catch {
+              if (postAuthReplayEpochByGameRef.current.get(targetGameId) === resumeEpoch) {
+                postAuthReplayEpochByGameRef.current.delete(targetGameId);
+              }
+              if (
+                !mountedRef.current ||
+                accountEpochRef.current !== resumeEpoch ||
+                (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== resumeSeq ||
+                (resumeReactionToken !== undefined &&
+                  reactionOrderRef.current?.current(targetGameId) !== resumeReactionToken)
+              ) {
+                return;
+              }
+              if (resumeReactionToken !== undefined) {
+                reactionOrderRef.current?.onFailure?.(targetGameId, resumeReactionToken);
+              }
+              showToast(t('Could not save reaction. Please try again.'), 'error', 'feedback');
+            }
+          },
+        });
+
+      // Confirmed cloud guests open the popup sign-in modal immediately without flashing an
+      // error, firing a doomed 401, or incrementing `reactionOpSeqByGameRef` (which would
+      // discard an in-flight public like-count hydration).
+      if (canUseSignInModal && isConfirmedCloudGuest()) {
+        promptSignInAndReplay();
+        return;
+      }
+
       const opSeq = (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) + 1;
       reactionOpSeqByGameRef.current.set(targetGameId, opSeq);
       const reactionToken = reactionOrderRef.current?.begin(targetGameId);
 
-      const next: GameReactionValue = previous === target ? null : target;
       // In cloud mode, never pollute unscoped guest localStorage before an account scope exists.
       if (!isCloudMode || scopeAtStart) {
         writeStoredGameReaction(targetGameId, next, undefined, scopeAtStart);
@@ -730,7 +861,9 @@ export function GameFeedStage({
       }
       if (gameSnapshot.source !== 'community' || isCloudMode) {
         void gameApi
-          .react(targetGameId, reactionToApiValue(next), gameSnapshot.source)
+          .react(targetGameId, desiredApiValue, gameSnapshot.source, {
+            suppressAuthRecovery: canUseSignInModal,
+          })
           .then(updated => {
             if (accountEpochRef.current !== epochAtStart) {
               return;
@@ -749,6 +882,10 @@ export function GameFeedStage({
             }
             const baseGame =
               latestGameRef.current.id === targetGameId ? latestGameRef.current : gameSnapshot;
+            cardSyncSeqByGameRef.current.set(
+              targetGameId,
+              (cardSyncSeqByGameRef.current.get(targetGameId) ?? 0) + 1,
+            );
             const merged = mergeGameInteraction(baseGame, updated);
             const authoritative = apiValueToReaction(merged.reaction);
             if (!isCloudMode || scopeAtStart) {
@@ -784,17 +921,28 @@ export function GameFeedStage({
             if (scopeAtStart) {
               writeStoredGameReaction(targetGameId, rollback, undefined, scopeAtStart);
             }
+            if (reactionToken !== undefined) {
+              reactionOrderRef.current?.onFailure?.(targetGameId, reactionToken);
+            }
+            if (!mountedRef.current) {
+              return;
+            }
             if (currentGameIdRef.current === targetGameId) {
               setReaction(rollback);
               setLikeBurst(null);
-            }
-            if (reactionToken !== undefined) {
-              reactionOrderRef.current?.onFailure?.(targetGameId, reactionToken);
             }
             const status =
               error && typeof error === 'object' && 'status' in error
                 ? Number((error as { status?: unknown }).status)
                 : 0;
+            if (status === 401) {
+              if (canUseSignInModal) {
+                markHostedAccountSignedOut();
+              }
+              if (promptSignInAndReplay()) {
+                return;
+              }
+            }
             showToast(
               status === 401
                 ? t('Sign in to save your reaction.')
