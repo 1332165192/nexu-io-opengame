@@ -1,0 +1,81 @@
+/* The Community entry on Explore: a lead post with its picture beside a ranked list, inside the page's own tabbed shelf. */
+.om-explore-community-board {
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: stretch; gap: var(--motion-space-24); min-width: 0;
+}
+[data-motion-studio] .om-explore-community-lead { height: auto; align-content: start; justify-content: stretch; white-space: normal; font-weight: inherit; }
+.om-explore-community-lead > .om-scene-tile-art { aspect-ratio: 2 / 1; margin-bottom: 0; }
+.om-explore-community-lead-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--motion-space-6); padding-top: var(--motion-space-12); min-width: 0; }
+.om-explore-community-lead-copy > strong,
+.om-explore-community-row-copy > strong {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  color: var(--motion-strong); font-weight: var(--motion-weight-semibold); line-height: var(--motion-leading-body);
+}
+.om-explore-community-lead-copy > strong { font-size: var(--motion-text-title); }
+.om-explore-community-row-copy > strong { font-size: var(--motion-text-body); }
+.om-explore-community-summary {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  color: var(--motion-muted); font-size: var(--motion-text-body); line-height: var(--motion-leading-body);
+}
+.om-explore-community-meta {
+  display: flex; align-items: center; gap: var(--motion-space-6); min-width: 0;
+  color: var(--motion-muted); font-size: var(--motion-text-sm); line-height: var(--motion-leading-body); white-space: nowrap;
+}
+.om-explore-community-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.om-explore-community-heat { display: inline-flex; flex: none; align-items: center; gap: var(--motion-space-2); margin-inline-start: var(--motion-space-4); color: var(--motion-warning); font-variant-numeric: tabular-nums; }
+
+/* Cover slots keep their ratio while the picture loads; a missing picture leaves the neutral tone and its mark. */
+.om-explore-community-lead > .om-scene-tile-art,
+.om-explore-community-thumb { display: grid; place-items: center; }
+.om-explore-community-cover-mark { grid-area: 1 / 1; color: var(--motion-dim); }
+.om-explore-community-lead > .om-scene-tile-art > img,
+.om-explore-community-thumb > img { grid-area: 1 / 1; position: relative; width: 100%; height: 100%; object-fit: cover; }
+
+.om-explore-community-list { display: grid; align-content: space-between; gap: var(--motion-space-4); margin: 0; padding: 0; list-style: none; min-width: 0; }
+[data-motion-studio] .om-explore-community-row {
+  display: grid; grid-template-columns: var(--motion-space-24) minmax(0, 1fr) auto; align-items: center; gap: var(--motion-space-12);
+  width: 100%; height: auto; margin-inline: calc(-1 * var(--motion-space-8)); padding: var(--motion-space-8); box-sizing: content-box;
+  border: 0; border-radius: var(--motion-radius-lg); background: transparent; color: var(--motion-text);
+  text-align: start; white-space: normal; font-weight: inherit; cursor: pointer;
+}
+[data-motion-studio] .om-explore-community-row:hover { background: color-mix(in srgb, var(--motion-text) 6%, transparent); }
+.om-explore-community-rank {
+  color: var(--motion-dim); font-size: var(--motion-text-heading); font-weight: var(--motion-weight-bold);
+  font-variant-numeric: tabular-nums; text-align: center;
+}
+.om-explore-community-rank[data-top] { color: var(--motion-warning); }
+.om-explore-community-row-copy { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--motion-space-4); min-width: 0; }
+.om-explore-community-thumb {
+  overflow: hidden; flex: none; inline-size: calc(var(--motion-space-48) * 2); aspect-ratio: 16 / 10;
+  border-radius: var(--motion-radius-md); background: var(--motion-inset);
+}
+
+/* Hot topics: one quiet line of hashtags under the board. */
+.om-explore-community-topics { display: flex; align-items: center; flex-wrap: wrap; gap: var(--motion-space-8); min-width: 0; max-block-size: var(--motion-control); overflow: hidden; }
+.om-explore-community-topics-label { flex: none; margin-inline-end: var(--motion-space-4); color: var(--motion-muted); font-size: var(--motion-text-sm); line-height: var(--motion-control); }
+[data-motion-studio] .om-explore-community-topic {
+  display: inline-flex; align-items: center; gap: var(--motion-space-4); height: var(--motion-control); padding: 0 var(--motion-space-12);
+  border: 0; border-radius: var(--motion-radius-pill); background: var(--motion-inset); color: var(--motion-text);
+  font-size: var(--motion-text-sm); font-weight: var(--motion-weight-medium); white-space: nowrap; cursor: pointer;
+}
+[data-motion-studio] .om-explore-community-topic:hover { background: color-mix(in srgb, var(--motion-text) 10%, var(--motion-inset)); color: var(--motion-strong); }
+.om-explore-community-topic > span { color: var(--motion-dim); }
+
+/* A narrow page keeps the entry short: equal columns without thumbnails first, then the lead over three posts. */
+@container discovery (max-width: 850px) {
+  .om-explore-community-board { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--motion-space-16); }
+  .om-explore-community-lead > .om-scene-tile-art { aspect-ratio: 16 / 9; }
+  .om-explore-community-lead-copy > strong { font-size: var(--motion-text-heading); }
+  .om-explore-community-lead .om-explore-community-summary,
+  .om-explore-community-thumb,
+  .om-explore-community-list > li:nth-child(n + 5) { display: none; }
+  [data-motion-studio] .om-explore-community-row { grid-template-columns: var(--motion-space-24) minmax(0, 1fr); }
+}
+@container discovery (max-width: 560px) {
+  .om-explore-community-board { grid-template-columns: minmax(0, 1fr); }
+  .om-explore-community-lead > .om-scene-tile-art { aspect-ratio: 5 / 2; }
+  .om-explore-community-list > li:nth-child(n + 4),
+  .om-explore-community-topics { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.om-explore-community-row, .om-explore-community-topic) { transition: background-color var(--motion-duration-fast) var(--motion-ease-out); }
+}
