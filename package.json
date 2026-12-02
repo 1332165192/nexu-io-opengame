@@ -87,7 +87,7 @@
     "@hyperframes/shader-transitions": "0.9.7",
     "@hyperframes/studio-server": "0.9.7",
     "@modelcontextprotocol/server": "2.4.0",
-    "@powerformer-internal/pilot-sdk": "0.1.1",
+    "@powerformer-internal/pilot-sdk": "0.2.0",
     "@powerformer-internal/shelf-sdk": "0.1.0-test.3",
     "@powerformer/tracert": "0.6.0",
     "@zumer/snapdom": "3.8.1",

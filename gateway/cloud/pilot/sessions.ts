@@ -108,22 +108,18 @@ async function storeGame(workspaceDir: string, gameId: string): Promise<PilotSes
   return { gameId: located.resolvedId, ...(project ? { shelfProjectId: project.projectId } : {}) };
 }
 
-/**
- * What a new session is created with. The game's Shelf project is passed so the Agent sandbox mounts it;
- * Pilot SDK 0.1.1 does not declare the field yet (requested from Pilot), and the SDK sends the config as is.
- */
+/** What a new session is created with. The game's Shelf project is passed so the Agent sandbox mounts it. */
 function sessionConfig(
   model: { provider: string; id: string },
   instructions: string,
   game: PilotSessionGame | undefined,
 ): SessionConfig {
-  const config: SessionConfig & { project?: { shelfProjectId: string } } = {
+  return {
     modelProvider: model.provider,
     modelId: model.id,
     instructions,
     ...(game?.shelfProjectId ? { project: { shelfProjectId: game.shelfProjectId } } : {}),
   };
-  return config;
 }
 
 /** The Pilot create request ID of a conversation's session number. */
