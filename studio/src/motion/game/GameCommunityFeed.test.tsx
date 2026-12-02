@@ -78,8 +78,9 @@ it('marks self-reported amounts and links every card to its original', () => {
   const card = document.querySelector('[data-community-item="newest"]')!;
   expect(card.textContent).toContain('Self-reported');
   expect(card.textContent).toContain('1.2K');
-  const link = card.querySelector('a')!;
+  const link = card.querySelector('a.om-game-community-open')!;
   expect(link.getAttribute('href')).toBe('https://example.com/newest');
+  expect(link.getAttribute('target')).toBe('_blank');
   expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   expect(document.querySelector('[data-community-item="policy"]')!.textContent).not.toContain('Self-reported');
 });
@@ -147,6 +148,7 @@ it('follows a community, keeps it for the next visit and narrows the feed to fol
 });
 
 it('picks a hot topic to narrow the feed and clears it from the chip', () => {
+  click(button('Hot topics'));
   const topic = document.querySelector('.om-game-community-topic')!;
   expect(topic.textContent).toContain('Steam review queue and new rules');
   click(topic);
@@ -156,4 +158,16 @@ it('picks a hot topic to narrow the feed and clears it from the chip', () => {
   expect(validProperties(studioEvents, packet.event, packet.properties)).toBe(true);
   click(document.querySelector('.om-game-community-topic-chip')!);
   expect(cards()).toEqual(['newest', 'policy', 'older']);
+});
+
+it('ranks hot posts beside the feed, links them to the original and switches to topics', () => {
+  const rows = [...document.querySelectorAll('[data-board-post]')];
+  expect(rows.map(node => node.getAttribute('data-board-post'))).toEqual(['newest', 'older']);
+  expect(rows[0].getAttribute('href')).toBe('https://example.com/newest');
+  expect(document.querySelector('.om-game-community-topic[aria-pressed]')).toBeNull();
+  click(button('Hot topics'));
+  expect(document.querySelectorAll('[data-board-post]')).toHaveLength(0);
+  expect(document.querySelector('.om-game-community-topic')!.textContent).toContain('Steam review queue and new rules');
+  const packet = packets().find(row => row.properties.element === 'filter_option' && row.properties.filter_value === 'board-topics')!;
+  expect(validProperties(studioEvents, packet.event, packet.properties)).toBe(true);
 });

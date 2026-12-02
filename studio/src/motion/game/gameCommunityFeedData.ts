@@ -242,9 +242,7 @@ export type CommunityHotTopic = { id: string; heat: number; count: number; lead:
 export function communityHotTopics(items: CommunityFeedItem[] = allItems, until?: Date, days = 30, limit = 6): CommunityHotTopic[] {
   const shown = items.filter(isDisplayableCommunityItem);
   // The window ends at the newest post, so a feed that has not been refreshed for a while still shows its topics.
-  const newest = shown.reduce((latest, item) => (item.publishedAt > latest ? item.publishedAt : latest), '');
-  const end = until ?? (newest ? new Date(`${newest}T00:00:00Z`) : new Date());
-  const since = new Date(end.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+  const since = communityWindowStart(shown, days, until);
   const topics = new Map<string, CommunityFeedItem[]>();
   for (const item of shown) {
     if (!item.topicId || !communityTopics[item.topicId] || item.publishedAt < since) continue;
@@ -262,6 +260,23 @@ export function communityHotTopics(items: CommunityFeedItem[] = allItems, until?
       };
     })
     .sort((a, b) => b.heat - a.heat || b.count - a.count || a.id.localeCompare(b.id))
+    .slice(0, limit);
+}
+
+/** The start of the board window: `days` days before the newest post (or before `until`). */
+function communityWindowStart(shown: CommunityFeedItem[], days: number, until?: Date): string {
+  const newest = shown.reduce((latest, item) => (item.publishedAt > latest ? item.publishedAt : latest), '');
+  const end = until ?? (newest ? new Date(`${newest}T00:00:00Z`) : new Date());
+  return new Date(end.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Posts ranked by how much they were discussed where they were published, within the same window as the topics. */
+export function communityHotPosts(items: CommunityFeedItem[] = allItems, until?: Date, days = 30, limit = 8): CommunityFeedItem[] {
+  const shown = items.filter(isDisplayableCommunityItem);
+  const since = communityWindowStart(shown, days, until);
+  return shown
+    .filter(item => item.publishedAt >= since && communityHeat(item) > 0)
+    .sort((a, b) => communityHeat(b) - communityHeat(a) || b.publishedAt.localeCompare(a.publishedAt) || a.id.localeCompare(b.id))
     .slice(0, limit);
 }
 

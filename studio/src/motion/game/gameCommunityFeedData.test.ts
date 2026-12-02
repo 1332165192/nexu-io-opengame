@@ -7,6 +7,7 @@ import {
   communityFeedFacet,
   communityFeedTypeCounts,
   communityGamePlatformLabels,
+  communityHotPosts,
   communityHotTopics,
   communityList,
   communityTopics,
@@ -125,6 +126,16 @@ describe('game community feed', () => {
       ['ai-built-overnight', 1, 'c', null],
       ['steam-rules', 2, 'b', 'https://example.com/a.jpg'],
     ]);
+  });
+
+  it('ranks hot posts by engagement inside the window and skips posts with none', () => {
+    const items = [
+      item({ id: 'quiet', publishedAt: '2026-11-30', engagement: null }),
+      item({ id: 'warm', publishedAt: '2026-11-29', engagement: { likes: 10, views: null, comments: 2, readAt: '2026-12-02' } }),
+      item({ id: 'hot', publishedAt: '2026-11-20', engagement: { likes: 5, views: null, comments: 40, readAt: '2026-12-02' } }),
+    ];
+    expect(communityHotPosts(items, undefined, 30).map(entry => entry.id)).toEqual(['hot', 'warm']);
+    expect(communityHotPosts(items, undefined, 7).map(entry => entry.id)).toEqual(['warm']);
   });
 
   it('lists communities by how many items they hold and leaves out the catch-all', () => {

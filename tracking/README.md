@@ -765,7 +765,8 @@ browser last opened the tab; 0 on a first visit). Changing a filter reports `ui_
 reports `ui_click` (`element=try_prompt`); paging reports `ui_click` (`element=load_more`). Picking a hot topic reports `ui_click` (`element=open_news_topic`) with the topic slug in
 `filter_value` and its rank in `position`; following or unfollowing a community reports `ui_click`
 (`element=follow_community`) with the platform id in `filter_value` and `selected` (true when followed). The filter kinds
-also include `scope-following`, `scope-all` and `topic-all`. Item events carry `news_item_id`,
+also include `scope-following`, `scope-all`, `topic-all`, the board tabs `board-posts` / `board-topics` and their window
+`range-7` / `range-30`. A post opened from the hot posts board reports `open_news_source` with its rank as `position`. Item events carry `news_item_id`,
 `news_type` (`earnings`, `platform`, `howto`, `trend`), `news_source_type` (`primary`, `official`, `reported`) and the item's
 1-based `position` in the filtered feed. Titles, summaries, prompts and source URLs are never sent. Return visits are
 counted from repeated `surface_view` events per person; creation that follows a `try_prompt` click is joined through the

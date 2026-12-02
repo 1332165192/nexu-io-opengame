@@ -11,6 +11,8 @@ import {
   communityFeedFacet,
   communityFeedTypeCounts,
   communityGamePlatformLabels,
+  communityHeat,
+  communityHotPosts,
   communityHotTopics,
   communityList,
   communityRegionLabels,
@@ -90,6 +92,8 @@ export function GameCommunityFeed({ onCreate, items: source }: {
   const [topicId, setTopicId] = useState('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [following, setFollowing] = useState(() => readFollowedCommunities());
+  const [board, setBoard] = useState<'posts' | 'topics'>('posts');
+  const [boardDays, setBoardDays] = useState<7 | 30>(30);
 
   const items = useMemo(
     () => communityFeed({ type, gamePlatform: community, region, topicId, following: scope === 'following' ? following : null }, source),
@@ -97,7 +101,8 @@ export function GameCommunityFeed({ onCreate, items: source }: {
   );
   const typeCounts = useMemo(() => communityFeedTypeCounts(source), [source]);
   const communities = useMemo(() => communityList(source), [source]);
-  const hotTopics = useMemo(() => communityHotTopics(source), [source]);
+  const hotTopics = useMemo(() => communityHotTopics(source, undefined, boardDays), [source, boardDays]);
+  const hotPosts = useMemo(() => communityHotPosts(source, undefined, boardDays), [source, boardDays]);
   const shown = items.slice(0, visibleCount);
 
   // What was new is fixed when the tab opens, so the marks stay put while the reader scrolls and filters.
@@ -231,13 +236,19 @@ export function GameCommunityFeed({ onCreate, items: source }: {
             <ol className="om-game-community-list">
               {shown.map((item, index) => (
                 <li key={item.id} className="om-game-community-card" data-community-item={item.id} data-type={item.type}>
-                  <div className="om-game-community-byline">
-                    <CommunityAvatar platform={item.gamePlatform} label={item.sourceName} />
-                    <span className="om-game-community-author">{item.sourceName}</span>
-                    <time className="om-game-community-date" dateTime={item.publishedAt}>{formatCommunityDate(item.publishedAt, locale)}</time>
+                  <h3 className="om-game-community-title">
+                    {/* The title link stretches over the whole card, so a click anywhere on it opens the original. */}
+                    <a
+                      className="om-game-community-open"
+                      href={item.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => reportCommunitySourceClick(item, index + 1)}
+                    >
+                      {item.title[lang]}
+                    </a>
                     {newIds.has(item.id) && <span className="om-game-community-tag" data-tone="new">{t('New')}</span>}
-                  </div>
-                  <h3 className="om-game-community-title">{item.title[lang]}</h3>
+                  </h3>
                   <p className="om-game-community-summary">{item.summary[lang]}</p>
                   {item.images && item.images.length > 0 && (
                     <a
@@ -272,6 +283,9 @@ export function GameCommunityFeed({ onCreate, items: source }: {
                     <span className="om-game-community-tag">{platformName(item.gamePlatform, t)}</span>
                     <span className="om-game-community-tag">{regionLabel(item.region, t)}</span>
                     {item.selfReported && <span className="om-game-community-tag" data-tone="caution">{t('Self-reported')}</span>}
+                    <span className="om-game-community-origin">
+                      {item.sourceName} · <time dateTime={item.publishedAt}>{formatCommunityDate(item.publishedAt, locale)}</time>
+                    </span>
                     <span className="om-game-community-counts" title={item.engagement ? t('Read on the original on {date}', { date: item.engagement.readAt }) : undefined}>
                       {typeof item.engagement?.views === 'number' && item.engagement.views > 0 && (
                         <span><RemixIcon name="eye-line" size={13} />{formatCommunityCount(item.engagement.views, locale)}</span>
@@ -323,12 +337,53 @@ export function GameCommunityFeed({ onCreate, items: source }: {
         </div>
 
         <aside className="om-game-community-rail">
-          {hotTopics.length > 0 && (
-            <section className="om-game-community-panel" aria-label={t('Hot topics')}>
-              <header className="om-game-community-panel-head">
-                <h3>{t('Hot topics')}</h3>
-                <span>{t('By engagement on the original posts, last 30 days')}</span>
-              </header>
+          <section className="om-game-community-panel" aria-label={t('Leaderboards')}>
+            <header className="om-game-community-board-head">
+              <div className="om-game-community-board-tabs" role="tablist">
+                {(['posts', 'topics'] as const).map(id => (
+                  <Button key={id} variant="plain" type="button" role="tab" className="om-game-community-board-tab" aria-selected={board === id}
+                    onClick={() => { setBoard(id); reportCommunityFilter('board', id); }}>
+                    {t(id === 'posts' ? 'Hot posts' : 'Hot topics')}
+                  </Button>
+                ))}
+              </div>
+              <div className="om-game-community-board-ranges" role="group" aria-label={t('Time range')}>
+                {([7, 30] as const).map(days => (
+                  <Button key={days} variant="plain" type="button" className="om-game-community-board-range" aria-pressed={boardDays === days}
+                    onClick={() => { setBoardDays(days); reportCommunityFilter('range', String(days)); }}>
+                    {t(days === 7 ? 'Last 7 days' : 'Last 30 days')}
+                  </Button>
+                ))}
+              </div>
+            </header>
+            {board === 'posts' ? (
+              hotPosts.length === 0 ? <p className="om-game-community-board-empty">{t('Nothing on this board yet.')}</p> : (
+                <ol className="om-game-community-topics">
+                  {hotPosts.map((item, index) => (
+                    <li key={item.id}>
+                      <a
+                        className="om-game-community-topic"
+                        data-top={index < 3 || undefined}
+                        data-board-post={item.id}
+                        href={item.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => reportCommunitySourceClick(item, index + 1)}
+                      >
+                        <span className="om-game-community-topic-rank">{index + 1}</span>
+                        <span className="om-game-community-topic-body">
+                          <strong>{item.title[lang]}</strong>
+                          <span className="om-game-community-topic-meta">
+                            {item.sourceName} · {formatCommunityDate(item.publishedAt, locale)}
+                          </span>
+                        </span>
+                        <span className="om-game-community-topic-heat"><RemixIcon name="fire-line" size={12} />{formatCommunityCount(communityHeat(item), locale)}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              )
+            ) : hotTopics.length === 0 ? <p className="om-game-community-board-empty">{t('Nothing on this board yet.')}</p> : (
               <ol className="om-game-community-topics">
                 {hotTopics.map((topic, index) => (
                   <li key={topic.id}>
@@ -359,8 +414,9 @@ export function GameCommunityFeed({ onCreate, items: source }: {
                   </li>
                 ))}
               </ol>
-            </section>
-          )}
+            )}
+            <p className="om-game-community-board-note">{t('Ranked by engagement on the original posts.')}</p>
+          </section>
 
           <section className="om-game-community-panel" aria-label={t('Communities')}>
             <header className="om-game-community-panel-head">
