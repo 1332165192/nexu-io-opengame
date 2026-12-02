@@ -766,7 +766,7 @@ reports `ui_click` (`element=try_prompt`); paging reports `ui_click` (`element=l
 `filter_value` and its rank in `position`; following or unfollowing a community reports `ui_click`
 (`element=follow_community`) with the platform id in `filter_value` and `selected` (true when followed). Following a topic uses the same event with `filter_value` as `topic-<slug>`. The filter kinds
 also include `topic-all`, the board tabs `board-posts` / `board-topics` and their window
-`range-7` / `range-30`. A post opened from the hot posts board reports `open_news_source` with its rank as `position`. Liking a post on OpenGame reports `ui_click` (`element=like_post`) with the item fields and `selected`.
+`range-7` / `range-30`. A post opened from the hot posts board opens its detail in the tab and reports `open_post` with its rank as `position`. Liking a post on OpenGame reports `ui_click` (`element=like_post`) with the item fields and `selected`.
 Opening a post inside the tab reports `ui_click` (`element=open_post`); an emoji reaction on it reports
 `ui_click` (`element=react_post`) with the reaction id in `filter_value` and `selected`; a game played from the post's
 suggestions reports `ui_click` (`element=open_game`) with the game fields, the post's `news_item_id` and `position`.

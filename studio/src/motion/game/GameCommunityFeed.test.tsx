@@ -186,6 +186,9 @@ it('ranks hot posts beside the feed, links them to the original and switches to 
   const rows = [...document.querySelectorAll('[data-board-post]')];
   expect(rows.map(node => node.getAttribute('data-board-post'))).toEqual(['newest', 'older']);
   expect(rows[0].getAttribute('href')).toBe('https://example.com/newest');
+  click(rows[0]);
+  expect(document.querySelector('[data-community-detail="newest"]')).toBeTruthy();
+  click(button('Back to the feed'));
   expect(document.querySelector('.om-game-community-topic[aria-pressed]')).toBeNull();
   click(button('Hot topics'));
   expect(document.querySelectorAll('[data-board-post]')).toHaveLength(0);

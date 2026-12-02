@@ -466,9 +466,12 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                         data-top={index < 3 || undefined}
                         data-board-post={item.id}
                         href={item.sourceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => reportCommunitySourceClick(item, index + 1)}
+                        onClick={event => {
+                          // The same post as in the feed: a plain click opens its detail here.
+                          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                          event.preventDefault();
+                          openPost(item, index + 1);
+                        }}
                       >
                         <span className="om-game-community-topic-rank">{index + 1}</span>
                         <span className="om-game-community-topic-body">
