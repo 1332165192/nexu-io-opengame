@@ -82,6 +82,7 @@ export const gameTags: GameTag[] = [
   tag('genre', 'simulation', 'Simulation', '模拟经营'),
   tag('genre', 'arcade', 'Arcade', '街机'),
   tag('genre', 'rpg', 'RPG', '角色扮演'),
+  tag('genre', 'roguelike', 'Roguelike', '肉鸽'),
 
   // Core mechanic: the twelve gameplay trend ids, plus mechanics the feed topics name.
   tag('mechanic', 'match-merge', 'Match & Merge Puzzle', '消除合成闯关'),
