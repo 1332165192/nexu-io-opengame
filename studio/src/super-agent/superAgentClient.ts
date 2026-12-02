@@ -20,6 +20,7 @@ import {
   type SuperAgentTurnFeedbackAction,
   type SuperAgentTurnInput,
 } from '../../../shared/super-agent';
+import { applyChatPatch, type SuperAgentChatPatch } from '../../../shared/super-agent-stream';
 import { uploadLibraryAsset } from '../motion/assetClient';
 import { AssetUploadError } from '../motion/assetUploadError';
 import { isClientCacheEnabled } from '../utils/clientCacheMode';
@@ -450,20 +451,55 @@ export function subscribeSuperAgentChat(
   onError?: () => void,
 ): () => void {
   if (typeof EventSource === 'undefined') return () => {};
-  const source = new EventSource(`${SUPER_AGENT_API}/chats/${encodeURIComponent(id)}/events`);
-  source.addEventListener('chat', event => {
-    try {
-      const next = JSON.parse((event as MessageEvent).data) as SuperAgentChat;
-      seedCachedSuperAgentChat(next);
-      onChat(next);
-    } catch {
-      /* ignore malformed frame */
-    }
-  });
-  source.onerror = () => {
-    onError?.();
+  let source: EventSource;
+  let current: SuperAgentChat | null = null;
+  /** The SSE ID of the event `current` came from; a patch applies only to that state. */
+  let currentEventId = '';
+  let closed = false;
+  const show = (next: SuperAgentChat) => {
+    current = next;
+    seedCachedSuperAgentChat(next);
+    onChat(next);
   };
-  return () => source.close();
+  const open = () => {
+    current = null;
+    currentEventId = '';
+    source = new EventSource(`${SUPER_AGENT_API}/chats/${encodeURIComponent(id)}/events`);
+    source.addEventListener('chat', event => {
+      try {
+        show(JSON.parse((event as MessageEvent).data) as SuperAgentChat);
+        currentEventId = (event as MessageEvent).lastEventId;
+      } catch {
+        /* ignore malformed frame */
+      }
+    });
+    // While a turn runs the server sends only what changed since its previous event.
+    source.addEventListener('chat-patch', event => {
+      let next: SuperAgentChat | null = null;
+      try {
+        const patch = JSON.parse((event as MessageEvent).data) as SuperAgentChatPatch;
+        if (current && patch.base === currentEventId) next = applyChatPatch(current, patch);
+      } catch {
+        /* resubscribe below */
+      }
+      if (next) {
+        show(next);
+        currentEventId = (event as MessageEvent).lastEventId;
+        return;
+      }
+      // This view missed an event: subscribe again for the whole conversation.
+      source.close();
+      if (!closed) open();
+    });
+    source.onerror = () => {
+      onError?.();
+    };
+  };
+  open();
+  return () => {
+    closed = true;
+    source.close();
+  };
 }
 
 export function superAgentBrowserEndpoint(

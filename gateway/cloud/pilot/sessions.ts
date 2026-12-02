@@ -63,7 +63,7 @@ export interface PilotSessions {
   createPilotClient(turn: PilotTurn): PilotSessionsClient;
 }
 
-export type PilotSessionErrorCode = 'game_not_found' | 'model_unavailable' | 'pilot_unavailable' | 'not_configured' | 'project_binding_unverified';
+export type PilotSessionErrorCode = 'game_not_found' | 'model_unavailable' | 'no_workspace_access' | 'pilot_unavailable' | 'not_configured' | 'project_binding_unverified';
 
 export class PilotSessionError extends Error {
   readonly code: PilotSessionErrorCode;
@@ -256,6 +256,9 @@ export function createPilotSessions(deps: PilotSessionsDeps): PilotSessions {
         if (error instanceof PilotSessionError) throw error;
         if (code === 'unknown_model') {
           throw new PilotSessionError('model_unavailable', 'The selected cloud model is unavailable.', { cause: error });
+        }
+        if (code === 'workspace_forbidden') {
+          throw new PilotSessionError('no_workspace_access', 'This account cannot use the cloud Agent in this workspace.', { cause: error });
         }
         if (code === 'invalid_address' || code === 'invalid_options') {
           throw new PilotSessionError('not_configured', 'The cloud Agent is not configured.', { cause: error });

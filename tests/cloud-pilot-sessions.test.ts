@@ -232,6 +232,12 @@ describe('Pilot session management', () => {
     assert.equal(chat.threadId, undefined);
   });
 
+  it('reports an account without access to the workspace', async () => {
+    const { pilot, chat, sessions } = setup();
+    pilot.failures.push('workspace_forbidden');
+    await rejectsWith(sessions.ensureSession(userTurn(chat, 'm1', 'Hi')), 'no_workspace_access');
+  });
+
   it('refuses a conversation without a valid cloud model', async () => {
     const { pilot, chat, sessions } = setup();
     chat.model = 'default';

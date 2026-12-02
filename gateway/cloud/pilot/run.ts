@@ -33,6 +33,8 @@ export const PILOT_STOP_CONFIRM_MS = 10_000;
 
 /** After the input completes, how long the event stream gets to deliver the rest before history fills it in. */
 export const PILOT_STREAM_SETTLE_MS = 5_000;
+/** After the SDK gives up reconnecting, the turn's events are subscribed to again after this pause. */
+export const PILOT_STREAM_RESUBSCRIBE_MS = 2_000;
 
 /** Page size and page limit when reading a session's history. */
 const HISTORY_PAGE = 200;
@@ -57,6 +59,7 @@ export type PilotTurnDeps = {
   attachments?: string;
   sendDeadlineMs?: number;
   streamSettleMs?: number;
+  streamResubscribeMs?: number;
   stopConfirmMs?: number;
   log?: (message: string, detail?: Record<string, unknown>) => void;
 };
@@ -104,6 +107,9 @@ export const PILOT_MESSAGES = {
   notConfigured: 'The cloud Agent is not configured.',
   unavailable: 'The cloud Agent is unavailable. Try again later.',
   modelUnavailable: 'The selected cloud model is unavailable. Choose another model.',
+  quotaExceeded: 'Your cloud model balance or plan quota is used up. Top up or upgrade your plan, then try again.',
+  authFailed: 'The cloud model could not verify your account. Sign in again, then try again.',
+  noWorkspaceAccess: 'Your account cannot use the cloud Agent in this workspace.',
 } as const;
 
 /** The Pilot input request ID of a turn. */
@@ -125,6 +131,7 @@ function sessionErrorMessage(error: unknown): string {
   switch (errorCode(error)) {
     case 'game_not_found': return PILOT_MESSAGES.gameNotFound;
     case 'model_unavailable': return PILOT_MESSAGES.modelUnavailable;
+    case 'no_workspace_access': return PILOT_MESSAGES.noWorkspaceAccess;
     case 'pilot_unavailable': return PILOT_MESSAGES.unavailable;
     case 'not_configured': return PILOT_MESSAGES.notConfigured;
     default: return error instanceof Error && error.message ? error.message : PILOT_MESSAGES.unavailable;
@@ -139,7 +146,14 @@ function rejectionMessage(error: unknown): string {
     case 'unavailable':
     case 'stream_limit':
     case 'rate_limited':
+    case 'authorization_unavailable':
       return PILOT_MESSAGES.unavailable;
+    case 'unknown_model':
+      return PILOT_MESSAGES.modelUnavailable;
+    case 'quota_exceeded':
+      return PILOT_MESSAGES.quotaExceeded;
+    case 'workspace_forbidden':
+      return PILOT_MESSAGES.noWorkspaceAccess;
     default:
       return PILOT_MESSAGES.rejected;
   }
@@ -147,9 +161,11 @@ function rejectionMessage(error: unknown): string {
 
 /**
  * The message for an input Pilot reports as failed, by Pilot's reason (protocol v1, "input and session failure").
- * Reasons outside the table count as retryable, as the protocol says.
+ * Pilot's own `error.message` is a fixed Chinese sentence, so the conversation shows these translated sentences
+ * instead. For a reason outside the table, Pilot's `error.retryable` decides whether to suggest trying again;
+ * without it the reason counts as retryable, as the protocol says.
  */
-export function pilotFailureMessage(reason: string | null | undefined): string {
+export function pilotFailureMessage(reason: string | null | undefined, retryable?: boolean): string {
   switch (reason) {
     case 'rate_limited':
       return PILOT_MESSAGES.rateLimited;
@@ -161,17 +177,21 @@ export function pilotFailureMessage(reason: string | null | undefined): string {
       return PILOT_MESSAGES.temporarilyUnavailable;
     case 'model_not_found':
     case 'no_model':
-    case 'auth_failed':
       return PILOT_MESSAGES.modelUnavailable;
+    case 'auth_failed':
+      return PILOT_MESSAGES.authFailed;
+    case 'quota_exceeded':
+      return PILOT_MESSAGES.quotaExceeded;
     case 'turn_limit':
       return PILOT_MESSAGES.stepLimit;
     case 'bad_request':
     case 'task_too_old':
     case 'migration_failed':
     case 'nothing_to_answer':
+    case 'restart_limit':
       return PILOT_MESSAGES.turnFailed;
     default:
-      return PILOT_MESSAGES.turnFailedRetry;
+      return retryable === false ? PILOT_MESSAGES.turnFailed : PILOT_MESSAGES.turnFailedRetry;
   }
 }
 
@@ -294,6 +314,8 @@ export async function followPilotTurn(input: {
   onProgress?: (cursor: string, replies: number) => void;
   signal: AbortSignal;
   settleMs: number;
+  /** Pause before subscribing again when the stream ends early; defaults to PILOT_STREAM_RESUBSCRIBE_MS. */
+  resubscribeMs?: number;
   log: (message: string, detail?: Record<string, unknown>) => void;
 }): Promise<{ final: FinalInput; cursor: string | null }> {
   const { client, sessionId, requestId, signal } = input;
@@ -309,18 +331,25 @@ export async function followPilotTurn(input: {
   const stop = new AbortController();
   const streamSignal = AbortSignal.any([signal, stop.signal]);
 
+  // The SDK reconnects by itself and gives up after several attempts without progress. Until the turn ends,
+  // subscribe again after the last shown event, so the conversation keeps showing progress.
+  const resubscribeMs = input.resubscribeMs ?? PILOT_STREAM_RESUBSCRIBE_MS;
   const consume = translator ? (async () => {
-    try {
-      for await (const update of client.events(sessionId, { after: cursor, signal: streamSignal })) {
-        if (streamSignal.aborted) break;
-        await translator.apply(update);
-        if (update.kind === 'settled') {
-          shown(update.event.cursor);
-          if (target !== null && cursor === target) break;
+    while (!streamSignal.aborted) {
+      try {
+        for await (const update of client.events(sessionId, { after: cursor, signal: streamSignal })) {
+          if (streamSignal.aborted) return;
+          await translator.apply(update);
+          if (update.kind === 'settled') {
+            shown(update.event.cursor);
+            if (target !== null && cursor === target) return;
+          }
         }
+      } catch (error) {
+        if (streamSignal.aborted) return;
+        input.log('Pilot event stream ended early; subscribing again', { sessionId, after: cursor, error: (error as Error)?.message });
       }
-    } catch (error) {
-      if (!streamSignal.aborted) input.log('Pilot event stream ended early', { sessionId, error: (error as Error)?.message });
+      await delay(resubscribeMs, undefined, { signal: streamSignal }).catch(() => {});
     }
   })() : Promise.resolve();
 
@@ -413,6 +442,7 @@ async function followToEnd(input: {
       },
       signal: deps.signal,
       settleMs: deps.streamSettleMs ?? PILOT_STREAM_SETTLE_MS,
+      resubscribeMs: deps.streamResubscribeMs ?? PILOT_STREAM_RESUBSCRIBE_MS,
       log,
     }));
     checkStopped();
@@ -433,7 +463,7 @@ async function followToEnd(input: {
   log('Pilot did not complete the input', { chatId: chat.id, requestId: record.requestId, state: final.state, reason: final.reason });
   return {
     state: 'failed',
-    error: final.state === 'cancelled' ? PILOT_MESSAGES.turnCancelled : pilotFailureMessage(final.reason),
+    error: final.state === 'cancelled' ? PILOT_MESSAGES.turnCancelled : pilotFailureMessage(final.reason, final.error?.retryable),
   };
 }
 

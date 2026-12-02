@@ -48,6 +48,11 @@ export function createPilotEventTranslator(
   let messageIndex = resume?.replies ?? 0;
   let messageId = pilotMessageId(turnKey, messageIndex);
   let draftText = resume?.draft ?? '';
+  /**
+   * Pilot sends a reset draft after reconnecting or discarding an attempt; the next draft is the reply's full
+   * text again and replaces what is shown instead of extending it.
+   */
+  let replaceNext = false;
   const startedTools = new Set<string>();
   const finishedTools = new Set<string>();
   const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
@@ -56,6 +61,7 @@ export function createPilotEventTranslator(
     messageIndex += 1;
     messageId = pilotMessageId(turnKey, messageIndex);
     draftText = '';
+    replaceNext = false;
   };
 
   const startTool = async (callId: string, name: string, title?: string, args?: Record<string, unknown>) => {
@@ -71,15 +77,17 @@ export function createPilotEventTranslator(
   };
 
   const applyDraft = async (text: string, tools: ToolProgress[], reset: boolean) => {
-    if (reset && !text) draftText = '';
-    if (text && text !== draftText) {
+    // Nothing shown yet: the reset changes nothing and the reply streams as usual.
+    if (reset && draftText) replaceNext = true;
+    if (text && (replaceNext || text !== draftText)) {
       // Drafts replace the previous text. Usually the new text extends it, which streams as a delta.
-      if (text.startsWith(draftText)) {
+      if (!replaceNext && text.startsWith(draftText)) {
         await sink({ type: 'message.delta', messageId, delta: text.slice(draftText.length) });
       } else {
         await sink({ type: 'message.complete', messageId, text });
       }
       draftText = text;
+      replaceNext = false;
     }
     for (const tool of tools) {
       await startTool(tool.callId, tool.name, tool.text ? clip(tool.text) : undefined);
