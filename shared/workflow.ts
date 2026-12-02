@@ -153,7 +153,7 @@ export const packagedSkills = [...phase1Skills, ...supportingSkills];
 export const opendesignKernelSkills = ['opendesign'] as const;
 export type WorkflowUriScheme = 'openmotion' | 'opendesign' | 'opengame';
 
-const opendesignStartSkillByDomain: Readonly<Record<string, string>> = {
+export const opendesignStartSkillByDomain: Readonly<Record<string, string>> = {
   game: 'skills/opendesign/references/game/start.md',
   design: 'skills/opendesign/references/design/start.md',
   motion: 'skills/opendesign/references/motion/start.md',

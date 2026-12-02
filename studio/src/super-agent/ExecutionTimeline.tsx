@@ -4,6 +4,7 @@ import { IconButton } from 'open-design-ui/icon-button';
 import {
   describeSuperAgentApproval,
   gameValidationPassed,
+  normalizeOpenMotionToolName,
   type SuperAgentActionCard,
   type SuperAgentApproval,
   type SuperAgentArtifact,
@@ -107,7 +108,7 @@ function isFailedGameValidation(event?: SuperAgentToolEvent): boolean {
 function toolHealKey(event?: SuperAgentToolEvent): string {
   if (!event) return '';
   if (event.healKey) return event.healKey;
-  return (event.tool ?? '').replace(/^mcp_+(?:openmotion|opendesign|opengame)_+/, '');
+  return normalizeOpenMotionToolName(event.tool ?? '');
 }
 
 function resolveLiveTurnStatusText(
@@ -441,7 +442,7 @@ function stripRedundantDeliverableInlineLinks(text: string, deliverables: SuperA
   );
 }
 
-function formatConsumerChatError(rawError: string, t: Translate): { summary: string; detail?: string } {
+export function formatConsumerChatError(rawError: string, t: Translate): { summary: string; detail?: string } {
   const trimmed = rawError.trim();
   if (/thread\s+[0-9a-f-]+\s+already has an active writer/i.test(trimmed)) {
     return {
@@ -453,6 +454,21 @@ function formatConsumerChatError(rawError: string, t: Translate): { summary: str
     return {
       summary: t('Connection to the local Agent service was interrupted. Check your Agent status and click Continue.'),
       detail: trimmed,
+    };
+  }
+  if (/^Agent session was interrupted\.?\s*Send a message to continue\.?$/i.test(trimmed)) {
+    return {
+      summary: t('Agent session was interrupted. Send a message to continue.'),
+    };
+  }
+  if (/^Agent interrupted the turn before finishing\.?\s*Click Continue to resume\.?$/i.test(trimmed)) {
+    return {
+      summary: t('Agent interrupted the turn before finishing. Click Continue to resume.'),
+    };
+  }
+  if (/^Server restarted while the Agent was running\.?\s*Click Continue to resume from where it left off\.?$/i.test(trimmed)) {
+    return {
+      summary: t('Server restarted while the Agent was running. Click Continue to resume from where it left off.'),
     };
   }
   return { summary: trimmed };
@@ -533,7 +549,7 @@ function isAgentMemoryShellCommand(event?: SuperAgentToolEvent): boolean {
 }
 
 function workflowGuideDetail(event: SuperAgentToolEvent, t: Translate): string | undefined {
-  const tool = (event.tool ?? '').replace(/^mcp_+openmotion_+/, '');
+  const tool = normalizeOpenMotionToolName(event.tool ?? '');
   if (tool !== 'openmotion_read_workflow' || !event.inputPreview || event.status === 'failed') {
     return sanitizeUserHomePath(event.summary);
   }
@@ -594,7 +610,7 @@ function isReadOnlyPrepTool(
     return true;
   }
 
-  const tool = (event.tool ?? '').replace(/^mcp_+(?:openmotion|opendesign|opengame)_+/, '');
+  const tool = normalizeOpenMotionToolName(event.tool ?? '');
   if (
     tool === 'openmotion_read_workflow'
     || tool === 'openmotion_capability_discover'
@@ -645,7 +661,7 @@ function presentProgressiveToolStatus(
   if (event && isReadOnlyPrepTool(event, { includeRunning: true, includeFailed: true })) {
     return t('Preparing workflow guides & environment…');
   }
-  const normalized = toolName.replace(/^mcp_+openmotion_+/, '');
+  const normalized = normalizeOpenMotionToolName(toolName);
   const args = parseToolInputArgs(event?.inputPreview);
   const action = typeof args?.action === 'string' ? args.action : '';
   if (
@@ -747,7 +763,7 @@ function resolveConsumerLiveActivity(
     .map(item => (item.role === 'tool' ? item.toolEvent : undefined))
     .filter((ev): ev is SuperAgentToolEvent => Boolean(ev && ev.status === 'running'));
   const isMediaGenerationTool = (ev: SuperAgentToolEvent): boolean => {
-    const tool = (ev.tool ?? '').replace(/^mcp_+openmotion_+/, '');
+    const tool = normalizeOpenMotionToolName(ev.tool ?? '');
     return tool === 'openmotion_capability_run'
       || tool === 'openmotion_media_use'
       || tool === 'openmotion_assets'

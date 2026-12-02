@@ -79,7 +79,10 @@ function sanitizeSuperAgentToolEvent(
   const exportCompleted = isOpenMotion
     && event.status === 'completed'
     && (normalizedName === 'openmotion_show_video'
-      || (normalizedName === 'openmotion_export_request'
+      || normalizedName === 'opendesign_show_video'
+      || ((normalizedName === 'openmotion_export_request'
+          || (normalizedName === 'opendesign_studio_action' && parsedIn?.studio === 'motion' && parsedIn?.action === 'export')
+          || (normalizedName === 'opendesign_job_read' && parsedIn?.action === 'status' && parsedOut?.kind === 'motion_export'))
         && ((parsedOut?.job as Record<string, unknown> | undefined)?.state === 'completed'
           || (parsedOut?.verification as Record<string, unknown> | undefined)?.status === 'passed')));
 
