@@ -130,6 +130,24 @@ test('Studio renders the corrected entry and releases it for every terminal outc
   assert.equal(states().length, 3);
 }));
 
+test('Studio refuses MP4 export preflight when a local image asset is missing and succeeds once restored', () => fixture(async ({project, states, post, request}) => {
+  const entry = path.join(project, 'index.html');
+  const html = '<!doctype html><html><body><div data-composition-id="main" data-width="640" data-height="360" data-start="0" data-duration="2" data-no-timeline><img src="assets/missing-test-artwork.png" alt="artwork" /></div></body></html>';
+  await writeFile(entry, html);
+  const refused = await request();
+  assert.equal(refused.status, 422);
+  const body = await refused.json();
+  assert.equal(body.code, 'EXPORT_LINT_FAILED');
+  assert.ok(Array.isArray(body.findings) && body.findings.some((finding: { code?: string }) => finding.code === 'missing_local_asset'));
+  assert.equal(states().length, 0);
+
+  const asset = path.join(project, 'assets/missing-test-artwork.png');
+  await mkdir(path.dirname(asset), { recursive: true });
+  await writeFile(asset, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  await post();
+  assert.equal(states().length, 1);
+}));
+
 test('shutdown releases a still-rendering input and startup recovers orphaned inputs', async t => {
   const project = await mkdtemp(path.join(tmpdir(), 'motion-render-inputs-'));
   const source = path.join(project, 'index.html');

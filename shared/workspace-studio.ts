@@ -159,6 +159,12 @@ export async function startWorkspaceStudio(runtimeRoot: string, dataDirectory: s
               if (!font) return c.json({ code: 'EXPORT_LINT_FAILED', applied: false, error: missing.message, findings: checked.result.findings }, 422);
               result.fontHtml = font.html;
             }
+            const missingAsset = checked.result.findings.find(finding => finding.severity === 'error'
+              && finding.code === 'missing_local_asset'
+              && (!finding.file || !finding.file.toLowerCase().endsWith('.html') || path.resolve(scoped.projectDirectory, finding.file) === entry));
+            if (missingAsset) {
+              return c.json({ code: 'EXPORT_LINT_FAILED', applied: false, error: missingAsset.message, findings: checked.result.findings }, 422);
+            }
             if (typeof body?.requestId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(body.requestId)) result.requestId = body.requestId;
             // Bind to the authored work at request time. Completion retains this
             // identity even when another work round starts while rendering.
