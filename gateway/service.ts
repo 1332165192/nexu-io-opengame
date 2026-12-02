@@ -10,6 +10,7 @@ import { detectAgents, generateCodexImage } from './agents.ts';
 import { downloadMedia, mediaType, publicProviderFetch, ProviderError, retryRead, withErrorMeta, type Fetcher } from './network.ts';
 import { providerAdapters, waveSpeedModels } from './providers.ts';
 import { cloudModels, productionApi } from './opendesign.ts';
+import { sortModelsWithinProviders } from '../shared/opendesign-models.ts';
 import { ProviderConnections, type GatewayConfig } from './connections.ts';
 import { isGatewayProvider, isMediaProvider, registeredProvider } from '../shared/provider-registry.ts';
 import { compatibleProvider } from './compatible.ts';
@@ -649,7 +650,7 @@ export class ModelGateway {
           tags: [model.modality, model.mode, model.provider],
           aliases: [model.id],
         })).map(result => result.item)
-      : scoped;
+      : sortModelsWithinProviders(scoped);
     const offset = input.offset ?? 0, limit = input.limit ?? 100;
     if (!Number.isInteger(offset) || Number(offset) < 0 || !Number.isInteger(limit) || Number(limit) < 1 || Number(limit) > 100) throw new Error('Invalid model pagination');
     return { models: all.slice(Number(offset), Number(offset) + Number(limit)), total: all.length,
@@ -717,7 +718,9 @@ export class ModelGateway {
       ...(entitledAccountModelIds.length ? { entitledModelIds: entitledAccountModelIds } : {}),
     });
     const capabilities = modalities.map(kind => {
-      const available = models.filter(model => model.modality === kind && isModelRunnableOnProvider(model, providers));
+      const available = sortModelsWithinProviders(
+        models.filter(model => model.modality === kind && isModelRunnableOnProvider(model, providers)),
+      );
       const routed = config.routes[kind];
       const staleOpenDesignProvider = routed?.startsWith('account:')
         ? 'account'
@@ -938,6 +941,27 @@ export class ModelGateway {
       } catch (error) {
         rejection = { reason: 'MODEL_UNAVAILABLE', category: 'client_validation' };
         throw error;
+      }
+      // When no model was explicitly passed and the default model serves a different operation
+      // (e.g. speech default when submitting music, or music BYOK when submitting text-to-speech),
+      // pick the first runnable model matching input.mode (preferring the same provider first).
+      if (
+        input.model === undefined
+        && input.mode
+        && model
+        && model.mode !== input.mode
+        && capability?.modelIds.length
+      ) {
+        const allModels = await this.models();
+        const byId = new Map(allModels.map(item => [item.id, item]));
+        const matchingSameProvider = capability.modelIds
+          .map(id => byId.get(id))
+          .find(candidate => candidate && candidate.provider === model!.provider && candidate.mode === input.mode);
+        const matchingAny = matchingSameProvider
+          ?? capability.modelIds
+            .map(id => byId.get(id))
+            .find(candidate => candidate && candidate.mode === input.mode);
+        if (matchingAny) model = matchingAny;
       }
       resolvedModel = model;
       if (input.mode !== undefined && !['text-to-image', 'text-to-video', 'text-to-audio', 'text-to-speech'].includes(input.mode)) failSubmit('INVALID_MODE', 'client_validation', 'Unsupported generation mode');
