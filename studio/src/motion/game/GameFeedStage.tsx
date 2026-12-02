@@ -322,11 +322,15 @@ export function GameFeedStage({
   const [accountEpoch, setAccountEpoch] = useState(0);
   const accountEpochRef = useRef(0);
   const reactionOpSeqByGameRef = useRef<Map<string, number>>(new Map());
+  // Separate sequence for authoritative parent card re-seeds so the feed's own hydration effect can
+  // drop stale snapshots without cancelling an in-flight `handleReact` write started before re-seed.
+  const cardSyncSeqByGameRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     const onAccountChanged = () => {
       accountEpochRef.current += 1;
       reactionOpSeqByGameRef.current.clear();
+      cardSyncSeqByGameRef.current.clear();
       setAccountEpoch(accountEpochRef.current);
     };
     window.addEventListener('motion:account-changed', onAccountChanged);
@@ -355,10 +359,11 @@ export function GameFeedStage({
       prev.reaction !== cardReactionSignal
     ) {
       // An authoritative cloud card reaction update landed for this open game (e.g. from the detail
-      // footer); bump the sequence so an older in-flight feed hydration cannot overwrite it.
-      reactionOpSeqByGameRef.current.set(
+      // footer or Studio hydration); bump the card-sync counter rather than `reactionOpSeqByGameRef`
+      // so an older in-flight feed hydration drops out without cancelling an in-flight `handleReact`.
+      cardSyncSeqByGameRef.current.set(
         game.id,
-        (reactionOpSeqByGameRef.current.get(game.id) ?? 0) + 1,
+        (cardSyncSeqByGameRef.current.get(game.id) ?? 0) + 1,
       );
       const scope = getGameReactionUserScope();
       if (scope) {
@@ -387,15 +392,18 @@ export function GameFeedStage({
     const epochAtStart = accountEpochRef.current;
     const scopeAtStart = getGameReactionUserScope();
     const seqAtStart = reactionOpSeqByGameRef.current.get(targetGameId) ?? 0;
+    const cardSyncSeqAtStart = cardSyncSeqByGameRef.current.get(targetGameId) ?? 0;
     void gameApi
       .interactions([targetGameId])
       .then(({ items }) => {
-        // Ignore stale hydration if account switched, game switched, or user already clicked a newer reaction.
+        // Ignore stale hydration if account switched, game switched, user clicked a newer reaction,
+        // or an authoritative parent card re-seed already landed for this game.
         if (
           cancelled ||
           accountEpochRef.current !== epochAtStart ||
           currentGameIdRef.current !== targetGameId ||
-          (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== seqAtStart
+          (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== seqAtStart ||
+          (cardSyncSeqByGameRef.current.get(targetGameId) ?? 0) !== cardSyncSeqAtStart
         ) {
           return;
         }
@@ -637,11 +645,15 @@ export function GameFeedStage({
               /* A newer click or account switch already superseded this failed mutation. */
               return;
             }
+            const rollback =
+              trustCardViewerState && latestGameRef.current.id === targetGameId
+                ? apiValueToReaction(latestGameRef.current.reaction)
+                : previous;
             if (scopeAtStart) {
-              writeStoredGameReaction(targetGameId, previous, undefined, scopeAtStart);
+              writeStoredGameReaction(targetGameId, rollback, undefined, scopeAtStart);
             }
             if (currentGameIdRef.current === targetGameId) {
-              setReaction(previous);
+              setReaction(rollback);
               setLikeBurst(null);
             }
             const status =
@@ -658,7 +670,7 @@ export function GameFeedStage({
           });
       }
     },
-    [clearLikeBurstTimer, isCloudMode, reaction, showToast, t],
+    [clearLikeBurstTimer, isCloudMode, reaction, showToast, t, trustCardViewerState],
   );
 
   const handleToggleFullscreen = useCallback(() => {

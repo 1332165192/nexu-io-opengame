@@ -1063,6 +1063,109 @@ describe('GameFeedStage', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('TC-SC-09: does not let a parent hydration re-seed cancel an in-flight feed reaction write', async () => {
+    setCachedCloudDisklessMode(true);
+    setPrivateSwrIdentity({ userId: 'user-a', workspaceId: 'ws-a' });
+    let resolveReact: (() => void) | null = null;
+    const onGameUpdated = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/cloud-api/games/interactions')) {
+          return new Response(JSON.stringify({ items: {} }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (/\/cloud-api\/games\/[^/]+\/reaction$/.test(url)) {
+          return new Promise<Response>(resolve => {
+            resolveReact = () =>
+              resolve(
+                new Response(
+                  JSON.stringify({
+                    id: 'feed-game-1',
+                    gameId: 'feed-game-1',
+                    source: 'template',
+                    reaction: 1,
+                    favorite: false,
+                    likes: 13,
+                    dislikes: 0,
+                    favorites: 0,
+                    plays: 120,
+                  }),
+                  { status: 200, headers: { 'content-type': 'application/json' } },
+                ),
+              );
+          });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }),
+    );
+
+    try {
+      const iframeRef = createRef<HTMLIFrameElement>();
+      const renderCard = async (overrides: Partial<GameCard>) => {
+        await act(async () => {
+          root.render(
+            <I18nProvider initialLocale="en">
+              <GameFeedStage
+                game={sampleGame({ source: 'template', likes: 12, reaction: 0, ...overrides })}
+                totalPoolCount={10}
+                transitionDirection={null}
+                iframeRef={iframeRef}
+                canRemix
+                trustCardViewerState
+                onGameUpdated={onGameUpdated}
+                onNext={() => {}}
+                onPrevious={() => {}}
+                onReplay={() => {}}
+              >
+                <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+              </GameFeedStage>
+            </I18nProvider>,
+          );
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+      };
+
+      const readRailCount = () =>
+        Number(container.querySelector('[data-action="like"] .om-gf-rail-label')?.textContent?.trim());
+
+      await renderCard({ likes: 12, reaction: 0 });
+      const initialCount = readRailCount();
+
+      // User clicks Like in the rail while the write request stays in flight.
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('button[data-variant="like"]')?.click();
+        await Promise.resolve();
+      });
+      expect(resolveReact).not.toBeNull();
+
+      // A pre-click parent hydration snapshot arrives and re-seeds the card with stale reaction: -1.
+      await renderCard({ likes: 12, reaction: -1 });
+      expect(container.querySelector('button[data-variant="like"]')?.getAttribute('aria-pressed')).toBe('false');
+
+      // The in-flight Like write settles on the server — it must NOT be dropped by the card re-seed.
+      await act(async () => {
+        resolveReact?.();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(onGameUpdated).toHaveBeenCalledWith(expect.objectContaining({ id: 'feed-game-1', reaction: 1, likes: 13 }));
+      expect(container.querySelector('button[data-variant="like"]')?.getAttribute('aria-pressed')).toBe('true');
+      expect(readRailCount()).toBe(initialCount + 1);
+      expect(JSON.parse(localStorage.getItem('om.game-feed.reactions.v2:user-a:ws-a') ?? '{}')).toEqual({
+        'feed-game-1': 'like',
+      });
+    } finally {
+      setCachedCloudDisklessMode(null);
+      setPrivateSwrIdentity(null);
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('resolveViewerReaction', () => {
