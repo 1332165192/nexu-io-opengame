@@ -4,6 +4,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { AuthEnv } from '../../auth/index.ts';
 import type { AuthContext } from '../../contracts/auth.ts';
 import { CloudError, isCloudError } from '../../contracts/errors.ts';
+import { resolveTrustedClientIp } from '../../infra/request-rate-limit.ts';
 import type { GameInteractionService } from '../../services/game-interaction-service.ts';
 import type { GamePlayRoutesLogger } from './play.ts';
 
@@ -66,30 +67,16 @@ function getOptionalAuth(c: Context<AuthEnv>): AuthContext | null {
   return (c.get('auth') as AuthContext | undefined) ?? null;
 }
 
-function resolveTrustedClientIp(c: Context<AuthEnv>, trustProxyHops: number): string {
-  if (trustProxyHops > 0) {
-    const forwarded = c.req.header('x-forwarded-for');
-    if (forwarded) {
-      const hops = forwarded
-        .split(',')
-        .map((part) => part.trim())
-        .filter(Boolean);
-      if (hops.length > 0) {
-        const index = Math.max(0, hops.length - trustProxyHops);
-        return hops[index] ?? 'direct';
-      }
-    }
-  }
-  return 'direct';
-}
-
 function derivePlayActorKey(
   c: Context<AuthEnv>,
   auth: AuthContext | null,
   trustProxyHops: number,
 ): string {
   if (auth) return `user:${auth.userId}`;
-  const ip = resolveTrustedClientIp(c, trustProxyHops);
+  // Same trusted-proxy resolution as tracking ingestion: right-to-left `X-Forwarded-For` hops
+  // with an `X-Real-IP` fallback, so a proxy that only sets `X-Real-IP` still yields one bucket
+  // per guest instead of putting everybody behind it into a single shared bucket.
+  const ip = resolveTrustedClientIp(c.req.raw.headers, { trustProxyHops, fallback: 'direct' });
   const ua = (c.req.header('user-agent') ?? '').slice(0, 64);
   return `guest:${ip}:${ua}`;
 }

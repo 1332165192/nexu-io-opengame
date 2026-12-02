@@ -279,6 +279,49 @@ describe('SC-1 Game Interactions Service & Routes', () => {
     assert.match(sqlText, /ON DELETE set null/);
   });
 
+  it('derives distinct guest play actor keys from trusted proxy headers, including the X-Real-IP fallback', async () => {
+    // A proxy that only forwards X-Real-IP must still yield one bucket per guest; before the shared
+    // resolver landed, every such guest collapsed into `guest:direct:<ua>` and hit the rate limit together.
+    const actorKeys: string[] = [];
+    const interactions = new GameInteractionService({
+      store: new InMemoryGameInteractionStore(),
+      playDedupWindowMs: 0,
+    });
+    const app = new Hono<AuthEnv>();
+    app.route(
+      '/cloud-api/games',
+      createGameInteractionRoutes({
+        interactions,
+        requireAuth: async () => {
+          throw new CloudError('UNAUTHORIZED', 'Auth required', { status: 401, applied: false });
+        },
+        trustProxyHops: 1,
+        checkGuestPlayRateLimit: async (clientKey) => {
+          actorKeys.push(clientKey);
+          return true;
+        },
+      }),
+    );
+    const play = (headers: Record<string, string>) =>
+      app.request('http://localhost/cloud-api/games/community-voxel-musou/play', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify({ source: 'community' }),
+      });
+
+    assert.equal((await play({ 'x-real-ip': '198.51.100.24', 'user-agent': 'ua/1' })).status, 200);
+    assert.equal((await play({ 'x-real-ip': '198.51.100.25', 'user-agent': 'ua/1' })).status, 200);
+    assert.equal(
+      (await play({ 'x-forwarded-for': '203.0.113.7, 10.0.0.2', 'user-agent': 'ua/1' })).status,
+      200,
+    );
+    assert.deepEqual(actorKeys, [
+      'guest:198.51.100.24:ua/1',
+      'guest:198.51.100.25:ua/1',
+      'guest:10.0.0.2:ua/1',
+    ]);
+  });
+
   it('deduplicates concurrent play pings atomically, enforces bodyLimit (413), and rate-limits guest plays (429)', async () => {
     const inner = new InMemoryGameInteractionStore();
     let failFirst = false;
