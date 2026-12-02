@@ -263,7 +263,7 @@ export async function gameSource(game: GameCard) {
 }
 
 // A relative cover is a file inside the game folder, served next to the game.
-export const coverUrl = (game: GameCard) => game.cover && !game.cover.startsWith('/') && !/^(blob|data|https?):/.test(game.cover)
+export const coverUrl = (game: Pick<GameCard, 'id' | 'cover'>) => game.cover && !game.cover.startsWith('/') && !/^(blob|data|https?):/.test(game.cover)
   ?`/motion-api/games/${encodeURIComponent(game.id)}/play/${game.cover}` : game.cover?.replace(/^\/api\//, '/motion-api/') ?? null;
 
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

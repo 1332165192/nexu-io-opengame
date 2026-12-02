@@ -4,24 +4,26 @@ import path from 'node:path';
 
 type Owner = { pid: number; token: string };
 const busyCodes = new Set(['EPERM', 'EACCES', 'EBUSY']);
-const pause = () => new Promise(resolve => setTimeout(resolve, 25));
+const pause = (ms = 25) => new Promise(resolve => setTimeout(resolve, ms));
 function alive(pid: number) {
   try { process.kill(pid, 0); return true; }
   catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
 }
-async function retryBusy<T>(work: () => Promise<T>): Promise<T> {
-  const deadline = Date.now() + 2000;
+async function retryBusy<T>(work: () => Promise<T>, maxDeadline?: number): Promise<T> {
+  const defaultDeadline = Date.now() + 2000;
+  const deadline = maxDeadline !== undefined ? Math.min(defaultDeadline, maxDeadline) : defaultDeadline;
   for (;;) {
     try { return await work(); }
     catch (error) {
-      if (process.platform !== 'win32' || !busyCodes.has((error as NodeJS.ErrnoException).code!) || Date.now() >= deadline) throw error;
-      await pause();
+      const remaining = deadline - Date.now();
+      if (process.platform !== 'win32' || !busyCodes.has((error as NodeJS.ErrnoException).code!) || remaining <= 0) throw error;
+      await pause(Math.min(25, remaining));
     }
   }
 }
-async function ownerOf(filename: string): Promise<Owner | null | undefined> {
+async function ownerOf(filename: string, maxDeadline?: number): Promise<Owner | null | undefined> {
   try {
-    const owner = JSON.parse(await retryBusy(() => readFile(filename, 'utf8')));
+    const owner = JSON.parse(await retryBusy(() => readFile(filename, 'utf8'), maxDeadline));
     return Number.isSafeInteger(owner?.pid) && owner.pid > 0 && typeof owner.token === 'string' && /^[0-9a-f-]{36}$/.test(owner.token) ? owner : null;
   } catch (error) {
     if (error instanceof SyntaxError) return null;
@@ -70,6 +72,21 @@ export async function withProcessLock<T>(filename: string, work: () => Promise<T
   const token = randomUUID(), candidate = filename + '.' + token;
   await writeFile(candidate, JSON.stringify({ pid: process.pid, token }), { mode: 0o600, flag: 'wx' });
   const deadline = Date.now() + timeoutMs;
+  const lockBaseName = path.basename(filename);
+  const timeoutCode = lockBaseName === 'workspace.lock' || lockBaseName === 'workspace.lock.reclaim'
+    ? ('WORKSPACE_LOCK_TIMEOUT' as const)
+    : ('PROCESS_LOCK_TIMEOUT' as const);
+  const throwLockTimeout = (holder?: Owner): never => {
+    const liveHolder = holder && alive(holder.pid) ? holder : undefined;
+    const holderNote = liveHolder ? ` (held by PID ${liveHolder.pid})` : '';
+    const guidance = liveHolder
+      ? 'Close or restart the process holding the lock and retry.'
+      : 'Close or restart any running OpenMotion/OpenGame process holding the lock and retry.';
+    throw Object.assign(
+      new Error(`Timed out waiting for OpenMotion lock: ${filename}${holderNote}. ${guidance}`),
+      { code: timeoutCode },
+    );
+  };
   try {
     for (;;) {
       // A hard link publishes a complete owner record atomically and never replaces a legacy/live lock.
@@ -77,18 +94,46 @@ export async function withProcessLock<T>(filename: string, work: () => Promise<T
       catch (error) {
         const code = (error as NodeJS.ErrnoException).code!;
         if (code !== 'EEXIST' && !(process.platform === 'win32' && busyCodes.has(code))) throw error;
-        const owner = await ownerOf(filename);
-        if (owner === null) throw new Error(`Lock has no verifiable owner: ${filename}. Close all OpenMotion processes before removing this legacy lock. For an empty workspace.lock, run scripts/recover-workspace-lock.ts --data-dir with this workspace directory to inspect offline recovery.`);
-        if (owner && !alive(owner.pid)) {
-          await withProcessLock(filename + '.reclaim', async () => {
-            if ((await ownerOf(filename))?.token === owner.token) await retryBusy(() => unlink(filename));
-          }, Math.max(1, deadline - Date.now()));
+        let owner: Owner | null | undefined;
+        try {
+          owner = await ownerOf(filename, deadline);
+        } catch (ownerError) {
+          const ownerCode = (ownerError as NodeJS.ErrnoException).code!;
+          if (process.platform === 'win32' && busyCodes.has(ownerCode)) {
+            if (Date.now() >= deadline) throwLockTimeout(undefined);
+            await pause(Math.min(25, Math.max(0, deadline - Date.now())));
+            continue;
+          }
+          throw ownerError;
         }
-        if (Date.now() >= deadline) throw new Error('Timed out waiting for OpenMotion lock: ' + filename);
-        await pause();
+        if (owner === null) throw new Error(`Lock has no verifiable owner: ${filename}. Close all OpenMotion processes before removing this legacy lock. For an empty workspace.lock, run scripts/recover-workspace-lock.ts --data-dir with this workspace directory to inspect offline recovery.`);
+        let reclaimedDeadOwner = false;
+        if (owner && !alive(owner.pid)) {
+          reclaimedDeadOwner = true;
+          try {
+            await withProcessLock(filename + '.reclaim', async () => {
+              if ((await ownerOf(filename, deadline))?.token === owner.token) await retryBusy(() => unlink(filename), deadline);
+            }, Math.max(1, deadline - Date.now()));
+          } catch (reclaimError) {
+            const reclaimCode = (reclaimError as NodeJS.ErrnoException).code!;
+            if (process.platform === 'win32' && busyCodes.has(reclaimCode)) {
+              if (Date.now() >= deadline) throwLockTimeout(undefined);
+              await pause(Math.min(25, Math.max(0, deadline - Date.now())));
+              continue;
+            }
+            throw reclaimError;
+          }
+        }
+        if (Date.now() >= deadline) {
+          const confirmedOwner = reclaimedDeadOwner
+            ? await ownerOf(filename, Date.now() + 25).catch(() => undefined)
+            : owner ?? await ownerOf(filename, Date.now() + 25).catch(() => undefined);
+          throwLockTimeout(confirmedOwner ?? undefined);
+        }
+        await pause(Math.min(25, Math.max(0, deadline - Date.now())));
       }
     }
     try { return await work(); }
     finally { if ((await ownerOf(filename))?.token === token) await retryBusy(() => unlink(filename)); }
-  } finally { await rm(candidate, { force: true }); }
+  } finally { await rm(candidate, { force: true }).catch(() => {}); }
 }

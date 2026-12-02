@@ -23,8 +23,11 @@ import {
   mediaGenerationUpstreamErrorCodes,
   mediaModalities,
   mcpCallerSurfaces,
-  mcpKernelVersions,
   kernelStudioIds,
+  mcpKernelVersions,
+  nativeRuntimeErrorCodes,
+  nativeRuntimeSources,
+  nativeRuntimeStages,
   superAgentErrorCodes,
   superAgentErrorDetails,
   superAgentErrorDomains,
@@ -161,7 +164,9 @@ const pages = ['home', 'studio', 'skills', 'brand_kit', 'mcp', 'assets', 'settin
 // A model id that is not a bounded slug is left out. Prompts, example text and model labels never become fields.
 // A catalogue model key `provider:modelId` is sent as model_provider + model_id; custom providers send neither.
 const creative = { studio_id: 'slug', scene_id: 'slug', model_provider: 'slug', model_id: 'model_id', explore_community: 'slug', medium: ['all', 'image', 'video', 'audio'],
-  nav_target: 'slug', slide_id: 'slug', collection_id: 'slug', in_overflow: 'boolean', landing: 'boolean' } as const;
+  nav_target: 'slug', slide_id: 'slug', collection_id: 'slug', in_overflow: 'boolean', landing: 'boolean',
+  // Which primary navigation the build renders: the top tab bar or the app sidebar. Lets one dashboard compare the two layouts.
+  nav_layout: ['top', 'sidebar'] } as const;
 // A model hub (page=model-hub) and one of its community videos, by catalogue id; whether the viewer is signed in to OpenDesign.
 const modelHub = { hub_id: 'slug', hub_video_id: 'slug', signed_in: 'boolean' } as const;
 // One game in Game Studio. Built-in and community games have catalogue ids; games made here have UUIDs. Titles, briefs and URLs never leave the browser.
@@ -192,7 +197,7 @@ export const entitlementHookIds = [
 ] as const;
 export type EntitlementHookId = (typeof entitlementHookIds)[number];
 // `destination`: whether an upgrade click opened the console plans dialog or the website Pricing page.
-const campaign = { campaign_id: ['black_friday_2026'], entry_id: 'uuid', hook_id: entitlementHookIds, destination: ['amr_plans', 'landing_pricing'] } as const;
+const campaign = { campaign_id: ['black_friday_2026'], entry_id: 'uuid', hook_id: entitlementHookIds, destination: ['amr_plans', 'landing_pricing', 'sign_in'] } as const;
 // Workspace assets: which shelf the library shows and what kind of media an action is about.
 const assetKind = ['all', 'image', 'video', 'audio', 'trash'] as const;
 const modality = ['image', 'video', 'audio'] as const;
@@ -293,6 +298,10 @@ export const omEvents = {
     has_idempotency_key: 'boolean',
     rejection_reason: mediaGenerationRejectionReasons,
     rejection_category: mediaGenerationRejectionCategories,
+    runtime_managed: 'boolean',
+    runtime_stage: nativeRuntimeStages,
+    runtime_error_code: nativeRuntimeErrorCodes,
+    runtime_source: nativeRuntimeSources,
   }, required: ['modality', 'request_id', 'rejection_reason', 'rejection_category'] },
   media_generation_replayed: { producers: ['worker'], fields: {
     ...generation, ...mediaGenerationDimensions, request_id: 'uuid', job_id: 'uuid',
@@ -333,11 +342,16 @@ export const omEvents = {
     last_active_phase: mediaGenerationCancelPhases,
     cancel_source: mediaGenerationCancelSources,
     http_status: { min: 100, max: 599, integer: true },
+    codex_exit_code: { min: -2_147_483_648, max: 4_294_967_295, integer: true },
     upstream_error_code: mediaGenerationUpstreamErrorCodes,
     error_code: mediaGenerationErrorCodes,
     error_category: mediaGenerationErrorCategories,
     previous_error_code: mediaGenerationErrorCodes,
     previous_failure_phase: mediaGenerationFailurePhases,
+    runtime_managed: 'boolean',
+    runtime_stage: nativeRuntimeStages,
+    runtime_error_code: nativeRuntimeErrorCodes,
+    runtime_source: nativeRuntimeSources,
   }, required: ['modality', 'job_id', 'job_state', 'asset_count'] },
   export_result: { producers: ['worker'], fields: { job_id: 'uuid', job_state: ['completed', 'failed', 'cancelled'], duration_ms: 'integer', technical_check: ['passed', 'failed', 'unknown'], diagnostics_version: 'integer', check_code: 'code', rule_count: 'integer', verification_reason: verifyFailureReasons, verification_exit_code: 'integer', interruption_reason: exportInterruptionReasons, system_error: exportSystemErrorCodes, terminal_signal: ['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGABRT', 'SIGSEGV', 'other'], render_reason: renderFailureReasons, renderer_exit_code: 'integer', stage_duration_ms: 'integer', queue_duration_ms: 'integer', failure_stage: exportFailureStages, error_code: exportFailureCodes }, required: ['job_id', 'job_state', 'duration_ms', 'technical_check'] },
   // One per finished OpenDesign sign-in attempt. `replaced` is an interrupted attempt the service refused; the same
@@ -421,7 +435,7 @@ export const omEvents = {
   incident_confirmed: { producers: ['mcp', 'worker'], fields: { incident_id: 'uuid', incident_type: ['false_success', 'duplicate_charge', 'content_loss', 'cross_project_write', 'wrong_version_delivery', 'other'], severity: ['sev1', 'sev2', 'sev3'], subject_id: 'code', persist_reason: ['ownership_changed', 'permission_denied', 'out_of_space', 'missing_file', 'unknown'], evidence_ref: 'code' }, required: ['incident_id', 'incident_type', 'severity', 'subject_id'] },
   recovery_recorded: { producers: ['mcp', 'worker'], fields: { incident_id: 'uuid', test_case_id: 'code', fault_type: 'code', data_integrity: ['preserved', 'lost', 'unknown'], duplicate_charge_check: ['clear', 'found', 'unknown'], recovery_result: ['success', 'failure', 'unknown'] }, required: ['incident_id', 'test_case_id', 'fault_type', 'data_integrity', 'duplicate_charge_check', 'recovery_result'] },
   page_view: { producers: ['studio'], fields: { page_name: pages, view_id: 'uuid', embedded: 'boolean', has_project: 'boolean', brand_collection: brandCollection, entry_from: entryFrom, mcp_client: mcpClient, settings_section: settingsSection,
-    studio_id: creative.studio_id, scene_id: creative.scene_id, model_provider: creative.model_provider, model_id: creative.model_id, explore_community: creative.explore_community, medium: creative.medium, landing: creative.landing, hub_id: modelHub.hub_id, signed_in: modelHub.signed_in }, required: ['page_name', 'view_id', 'embedded', 'has_project'] },
+    studio_id: creative.studio_id, scene_id: creative.scene_id, model_provider: creative.model_provider, model_id: creative.model_id, explore_community: creative.explore_community, medium: creative.medium, landing: creative.landing, nav_layout: creative.nav_layout, hub_id: modelHub.hub_id, signed_in: modelHub.signed_in }, required: ['page_name', 'view_id', 'embedded', 'has_project'] },
   provider_setup_opened: { producers: ['mcp', 'worker'], fields: { entry_from: providerSetupEntries, presentation: ['foreground', 'background', 'now'], embedded: 'boolean', studio_id: 'slug', modality: attributionModality },
     required: ['entry_from', 'presentation', 'embedded'] },
   upgrade_link_result: { producers: ['mcp'], fields: { entry_from: ['agent_media_upgrade_free', 'agent_media_upgrade_go', 'agent_media_balance_low'], entry_id: 'uuid', outcome: ['success', 'failure'], channel: ['mcp_stdio', 'mcp_http'], studio_id: 'slug', modality: attributionModality },

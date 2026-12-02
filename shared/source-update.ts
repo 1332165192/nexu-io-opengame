@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { editorRequest, readEditor, sharedEditorEnabled } from '../editor-runtime.ts';
+import { retryBusyFs as retryWinBusyFs } from './fs-retry.ts';
 import { SOURCE_BUILD_INPUTS, SOURCE_BUILD_OUTPUTS } from '../scripts/source-build-state.mjs';
 import type {
   SourceUpdateCheckReason,
@@ -406,24 +407,12 @@ export function resolvePendingApplyState(
   return { currentCommit, remoteCommit, pendingApply };
 }
 
-const WIN_BUSY_CODES = new Set(['EBUSY', 'EPERM', 'EACCES']);
-
-async function retryBusyFs<T>(
+function retryBusyFs<T>(
   work: () => Promise<T>,
   platform: NodeJS.Platform = process.platform,
   deadlineMs = 2_500,
 ): Promise<T> {
-  if (platform !== 'win32') return work();
-  const deadline = Date.now() + deadlineMs;
-  for (;;) {
-    try {
-      return await work();
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException)?.code;
-      if (!code || !WIN_BUSY_CODES.has(code) || Date.now() >= deadline) throw error;
-      await new Promise(resolve => setTimeout(resolve, 60));
-    }
-  }
+  return retryWinBusyFs(work, { platform, deadlineMs, baseDelayMs: 60 });
 }
 
 export function isTimeoutOrNetworkError(error: unknown): boolean {
@@ -881,6 +870,16 @@ function resolveNpmCommand(env: NodeJS.ProcessEnv): { command: string; prefixArg
   return { command: process.platform === 'win32' ? 'npm.cmd' : 'npm', prefixArgs: [] };
 }
 
+function npmExecutionEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const pathKey = process.platform === 'win32'
+    ? Object.keys(env).sort().find(key => key.toLowerCase() === 'path') ?? 'Path'
+    : 'PATH';
+  // npm lifecycle scripts can invoke npm and node even when the CLI itself was launched by absolute path.
+  const inheritedPath = env[pathKey] ?? (process.platform === 'win32' ? process.env.PATH : '/usr/bin:/bin');
+  const searchPath = [path.dirname(process.execPath), inheritedPath].filter(Boolean).join(path.delimiter);
+  return { ...env, [pathKey]: searchPath };
+}
+
 const DEFAULT_NPM_REGISTRY = 'https://registry.npmjs.org';
 const NPM_MIRROR_REGISTRY = 'https://registry.npmmirror.com';
 
@@ -949,9 +948,10 @@ async function selectFallbackRegistries(
 async function runNpmCiWithFallback(
   exec: ExecRunner,
   repoRoot: string,
-  env: NodeJS.ProcessEnv,
+  baseEnv: NodeJS.ProcessEnv,
   options: { probeRegistry?: (registryUrl: string) => Promise<boolean>; useDefaultProbe?: boolean } = {},
 ): Promise<{ registryKind: SourceUpdateRegistryKind }> {
+  const env = npmExecutionEnv(baseEnv);
   const { command, prefixArgs } = resolveNpmCommand(env);
   const args = [...prefixArgs, 'ci', '--include=dev', '--no-audit', '--no-fund', '--prefer-offline'];
   const configuredRegistry = await readConfiguredNpmRegistry(exec, repoRoot, env);
@@ -985,7 +985,7 @@ async function runStudioBuild(
   const { command, prefixArgs } = resolveNpmCommand(env);
   await exec(command, [...prefixArgs, 'run', 'build:studio'], {
     cwd: repoRoot,
-    env: withStudioBuildNodeOptions(env),
+    env: withStudioBuildNodeOptions(npmExecutionEnv(env)),
     timeout: 180_000,
   });
 }

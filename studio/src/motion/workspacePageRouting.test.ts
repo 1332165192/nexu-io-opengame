@@ -242,8 +242,9 @@ it('restores each specialty brief, model overview and nested creator preview fro
   expect(hub.pathname).toBe('/model-hub/gemini-4');
   expect(isStandaloneSpaPath(hub.pathname, hub.search, hub.hash)).toBe(true);
   expect(readWorkspacePage(hub.search, hub.hash, hub.pathname).modelHub).toBe('gemini-4');
-  expect(isWorkspaceSettingsPage('?page=model-hub')).toBe(false);
-  expect(isStandaloneSpaPath('/model-hub')).toBe(false);
+  // A bare hub URL resolves to Explore, so it never boots a project either.
+  expect(isWorkspaceSettingsPage('?page=model-hub')).toBe(true);
+  expect(isStandaloneSpaPath('/model-hub')).toBe(true);
   expect(open(hub.href, { explore: true }).href).toBe(origin);
   const directory = open(origin, { templates: true, creators: true });
   const profile = open(directory.href, { creator: 'credit/Jane & Co' });

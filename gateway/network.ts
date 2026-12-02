@@ -41,6 +41,7 @@ export type ErrorTelemetryMeta = {
   retryable?: boolean;
   invalidParam?: string;
   invalidReason?: InvalidRequestReason;
+  exitCode?: number;
 };
 const upstreamCodePattern = /^[A-Za-z0-9_-]{1,64}$/;
 /** Fixed allowlist of media request parameter names that may be surfaced from upstream 400 validation issues. */
@@ -128,6 +129,9 @@ export function withErrorMeta<T extends Error>(error: T, meta: ErrorTelemetryMet
   if (meta.invalidReason === 'model_unavailable' || meta.invalidReason === 'model_edits_unsupported') {
     (error as T & { invalidReason?: InvalidRequestReason }).invalidReason = meta.invalidReason;
   }
+  if (meta.exitCode !== undefined && Number.isSafeInteger(meta.exitCode) && meta.exitCode >= -2_147_483_648 && meta.exitCode <= 4_294_967_295) {
+    (error as T & { exitCode?: number }).exitCode = meta.exitCode;
+  }
   return error;
 }
 export type Fetcher = typeof fetch;
@@ -161,6 +165,7 @@ export function isTransientNetworkError(error: unknown): boolean {
   if (status !== undefined) return false;
   const cause = (error as { cause?: { code?: unknown; message?: unknown; cause?: { code?: unknown; message?: unknown } } })?.cause;
   const code = String((error as { code?: unknown })?.code ?? cause?.code ?? cause?.cause?.code ?? '');
+  if (code === 'WORKSPACE_LOCK_TIMEOUT' || code === 'PROCESS_LOCK_TIMEOUT') return false;
   if (TRANSIENT_NETWORK_CODE.test(code) || TRANSIENT_TLS_CODE.test(code)) return true;
   if (code && PERMANENT_TRANSPORT_CODE.test(code)) return false;
   const messages = [(error as Error)?.message, cause?.message, cause?.cause?.message];
@@ -200,7 +205,7 @@ export async function retryRead<T>(
 }
 /**
  * Safely retry an idempotent official AMR POST submission carrying `Idempotency-Key: job.id`:
- * - Retries at most `maxNetworkRetries` (default 1) pre-response / mid-body transient network failure.
+ * - Retries at most `maxNetworkRetries` (default 3) pre-response / mid-body transient network failures.
  * - If AMR replies HTTP 409 `request_in_progress` / `output_recovery_pending` (because the prior attempt
  *   is still finishing on the server), waits per `Retry-After` and retries with the SAME `Idempotency-Key`
  *   until AMR replays the original `202 { task_id }` (up to `maxInProgressRetries`, default 6).
@@ -217,7 +222,7 @@ export async function retryIdempotentSubmit<T>(
     onRetry?: () => Promise<void>;
   },
 ): Promise<T> {
-  const maxNetworkRetries = options.enabled ? (options.maxNetworkRetries ?? 1) : 0;
+  const maxNetworkRetries = options.enabled ? (options.maxNetworkRetries ?? 3) : 0;
   const maxInProgressRetries = options.enabled ? (options.maxInProgressRetries ?? 6) : 0;
   const baseDelayMs = options.baseDelayMs ?? 2000;
   let networkRetries = 0;
@@ -498,12 +503,16 @@ export async function downloadMedia(raw: string, signal: AbortSignal, redirects 
 }
 export function mediaType(bytes: Buffer, modality: Modality) {
   const head = bytes.subarray(0, 16), ascii = head.toString('ascii');
+  const ftypBrand = ascii.slice(4, 8) === 'ftyp' ? ascii.slice(8, 12) : '';
+  const isAvif = ftypBrand === 'avif' || ftypBrand === 'avis'
+    || (ftypBrand === 'mif1' && bytes.subarray(16, Math.min(bytes.length, 64)).includes('avif'));
   const candidates = [
     [head.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')), 'image/png', 'png'],
     [head[0] === 255 && head[1] === 216 && head[2] === 255, 'image/jpeg', 'jpg'],
     [ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WEBP', 'image/webp', 'webp'],
     [/^GIF8[79]a/.test(ascii), 'image/gif', 'gif'],
-    [ascii.slice(4, 8) === 'ftyp', modality === 'audio' ? 'audio/mp4' : 'video/mp4', modality === 'audio' ? 'm4a' : 'mp4'],
+    [isAvif, 'image/avif', 'avif'],
+    [ascii.slice(4, 8) === 'ftyp' && !isAvif, modality === 'audio' ? 'audio/mp4' : 'video/mp4', modality === 'audio' ? 'm4a' : 'mp4'],
     [head.subarray(0, 4).equals(Buffer.from('1a45dfa3', 'hex')), modality === 'audio' ? 'audio/webm' : 'video/webm', 'webm'],
     [ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WAVE', 'audio/wav', 'wav'],
     // ADTS AAC shares the MPEG audio sync bits; its layer bits are always 00, which no MP3 frame uses.

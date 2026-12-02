@@ -41,6 +41,7 @@ import {
   LazySuperAgentWorkspace,
 } from './lazyPages';
 import { KeepAliveSlot, useKeepAliveVisited } from './KeepAliveOutlet';
+import { RouteErrorBoundary } from './RouteErrorBoundary';
 import { resolveActiveWorkspaceRoute } from './routeRegistry';
 import { GameBuildReadyNotice } from '../super-agent/GameBuildReadyNotice';
 
@@ -52,8 +53,9 @@ function RouteLoadingFallback() {
   );
 }
 
+/** Non-settings routes recover through the generic page boundary; Settings keeps its own. */
 function RouteSurface({ children }: { children: ReactNode }) {
-  return <SettingsSurfaceBoundary>{children}</SettingsSurfaceBoundary>;
+  return <RouteErrorBoundary>{children}</RouteErrorBoundary>;
 }
 
 export type RouteViewportProps = {

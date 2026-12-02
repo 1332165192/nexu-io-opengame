@@ -11,13 +11,18 @@ export type { ExportExpectation } from '../shared/export-spec.ts';
 import { exportSystemErrorCodes } from '../tracking/tool-fields.ts';
 import type { ExportFailure, VerifyFailureReason } from '../tracking/tool-fields.ts';
 import { isMain } from '../shared/entry.ts';
+import { isAutoManagedEnvPath } from './npm-runtime.mjs';
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 export function verificationBinaries() {
-  const ffmpeg = process.env.HYPERFRAMES_FFMPEG_PATH || process.env.FFMPEG_PATH || (existsSync(path.join(root, '.tools/ffmpeg')) ? path.join(root, '.tools/ffmpeg') : 'ffmpeg');
+  const envFfmpeg = process.env.HYPERFRAMES_FFMPEG_PATH;
+  const usableEnvFfmpeg = envFfmpeg && (!isAutoManagedEnvPath('HYPERFRAMES_FFMPEG_PATH', envFfmpeg) || existsSync(envFfmpeg)) ? envFfmpeg : undefined;
+  const ffmpeg = usableEnvFfmpeg || process.env.FFMPEG_PATH || (existsSync(path.join(root, '.tools/ffmpeg')) ? path.join(root, '.tools/ffmpeg') : 'ffmpeg');
   const sibling = path.join(path.dirname(ffmpeg), process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe');
-  const ffprobe = process.env.HYPERFRAMES_FFPROBE_PATH || process.env.FFPROBE_PATH || (path.dirname(ffmpeg) !== '.' && existsSync(sibling) ? sibling : 'ffprobe');
+  const envFfprobe = process.env.HYPERFRAMES_FFPROBE_PATH;
+  const usableEnvFfprobe = envFfprobe && (!isAutoManagedEnvPath('HYPERFRAMES_FFPROBE_PATH', envFfprobe) || existsSync(envFfprobe)) ? envFfprobe : undefined;
+  const ffprobe = usableEnvFfprobe || process.env.FFPROBE_PATH || (path.dirname(ffmpeg) !== '.' && existsSync(sibling) ? sibling : 'ffprobe');
   return { ffmpeg, ffprobe };
 }
 
