@@ -509,7 +509,7 @@ function MoneyGameCoverGallery() {
         <div className="om-sa-game-cover-column" key={column[0].id}>
           {column.map(card => (
             <figure key={card.id} className="om-sa-game-hero-cover" data-cover-id={card.id}>
-              <img src={card.src} alt="" />
+              <img src={card.src} alt="" decoding="async" />
               {playback === 'play' && <GameHeroHighlight id={card.id} />}
               {card.genre && <figcaption>{t(card.genre)}</figcaption>}
             </figure>
@@ -1932,7 +1932,7 @@ export function ModeResourceShowcase({
         <div className="om-sa-game-tile-meta">
           {cover && (
             <span className="om-sa-game-tile-icon" aria-hidden="true">
-              <img src={cover} alt="" />
+              <img src={cover} alt="" loading="lazy" decoding="async" />
             </span>
           )}
           <strong>{title}</strong>
@@ -2069,7 +2069,7 @@ export function ModeResourceShowcase({
                   onClick={() => onChangeModeOptions?.({ gameGenre: selected ? null : id })}
                 >
                   <span className="om-sa-game-genre-art" aria-hidden="true">
-                    {figure ? <img src={figure} alt="" /> : <RemixIcon name="gamepad-line" size={22} />}
+                    {figure ? <img src={figure} alt="" decoding="async" /> : <RemixIcon name="gamepad-line" size={22} />}
                   </span>
                   <span className="om-sa-game-genre-name">{label}</span>
                 </Button>

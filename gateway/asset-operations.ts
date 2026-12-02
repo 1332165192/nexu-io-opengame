@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { WorkspaceStore } from '../workspace.ts';
 import { AssetLibrary } from './asset-library.ts';
 import { preflightAssetCapabilityGenerate } from './capability-center.ts';
-import { balanceLowTopupForJob, codexRecoveryHandoffForJob, type McpChannel } from './media-use.ts';
+import { balanceLowTopupForJob, busyQueueGuidanceForJob, codexRecoveryHandoffForJob, type McpChannel } from './media-use.ts';
 import {
   classifyRejectionError,
   extractRequestReferenceMeta,
@@ -68,7 +68,7 @@ export async function assetOperation(
           ...(args.capabilityId ? { capabilityId: args.capabilityId } : {}),
           ...(effectiveOptions ? { capabilityOptions: effectiveOptions } : {}),
           references: args.references, conversationId: args.conversationId } }, host, { entrySurface });
-      return { job, next: { action: 'status', jobId: job.id } };
+      return { job, ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)), next: { action: 'status', jobId: job.id } };
     } catch (error) {
       if (!enteredGatewaySubmit) {
         const cap = typeof args.capabilityId === 'string' ? findCapability(args.capabilityId) : undefined;
@@ -118,10 +118,11 @@ export async function assetOperation(
       host,
       emitUpgradeLinkResult,
     };
+    const busyFields = busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job));
     const topupFields = await balanceLowTopupForJob(gateway, job, handoffOptions);
-    if (Object.keys(topupFields).length > 0) return { job, ...topupFields };
+    if (Object.keys(topupFields).length > 0) return { job, ...busyFields, ...topupFields };
     const codexRecoveryFields = await codexRecoveryHandoffForJob(gateway, job, handoffOptions);
-    return { job, ...codexRecoveryFields };
+    return { job, ...busyFields, ...codexRecoveryFields };
   }
   if (args.action === 'import_to_project') {
     if (!importProject || !args.projectId || !args.requestId) throw new Error('Explicit projectId and requestId are required');

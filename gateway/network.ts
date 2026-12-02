@@ -271,7 +271,7 @@ export async function apiJson(fetcher: Fetcher, url: string, init: RequestInit =
   // Extract only a bounded structured error code from JSON envelopes for telemetry attribution.
   if (!response.ok) {
     const { upstreamCode, invalidParam, invalidReason } = await readUpstreamErrorDetails(response);
-    const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), 60_000);
+    const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), 600_000);
     throw new ProviderError(`Provider HTTP ${response.status}${response.status === 401 || response.status === 403 ? ': credentials or permissions rejected' : ''}`, response.status, upstreamCode, 'api', retryAfterMs, invalidParam, invalidReason);
   }
   const body = await readCappedText(response, maxBytes);

@@ -143,6 +143,36 @@ export async function codexCircuitRejectionFields(
   };
 }
 
+export type BusyQueueGuidance = {
+  queueReason: 'server_busy';
+  retryAfterSeconds?: number;
+  hint: string;
+};
+
+/** Additive Agent/MCP guidance when a job is waiting in the bounded server-busy auto-requeue window. */
+export function busyQueueGuidanceForJob(
+  job: Pick<GenerationJob, 'state' | 'phase' | 'nextAttemptAt'>,
+  now = Date.now(),
+  effectiveNextAttemptAt?: number,
+): Partial<BusyQueueGuidance> {
+  if (job.state !== 'queued' || job.phase !== 'queued_busy') return {};
+  const wakeAt = typeof effectiveNextAttemptAt === 'number' && Number.isFinite(effectiveNextAttemptAt)
+    ? effectiveNextAttemptAt
+    : typeof job.nextAttemptAt === 'number' && Number.isFinite(job.nextAttemptAt)
+      ? job.nextAttemptAt
+      : undefined;
+  const remainingMs = wakeAt !== undefined ? Math.max(0, wakeAt - now) : undefined;
+  const retryAfterSeconds = remainingMs !== undefined ? Math.ceil(remainingMs / 1000) : undefined;
+  const waitGuidance = retryAfterSeconds !== undefined && retryAfterSeconds > 0
+    ? `Next automatic retry is scheduled in about ${retryAfterSeconds}s.`
+    : 'The next automatic retry is due shortly.';
+  return {
+    queueReason: 'server_busy',
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+    hint: `The media service is temporarily busy and the gateway is automatically retrying this job in a bounded queue. ${waitGuidance} Wait and poll status again instead of cancelling or submitting a duplicate request.`,
+  };
+}
+
 export function isBalanceLowJob(job: GenerationJob): boolean {
   if (job.state !== 'failed') return false;
   const rawCode = (job as { errorCode?: unknown }).errorCode;
@@ -567,7 +597,7 @@ export async function mediaUse(
     }
     const job = await gateway.submit({ projectId: args.projectId, model: `${args.provider}:${args.model}`, modality: args.modality,
       prompt: args.prompt, parameters: args.parameters, mode: args.mode, referenceAsset: args.referenceAsset, idempotencyKey: args.requestId } as GenerateInput, host, { entrySurface: 'mcp_media_use' });
-    return { projectId: job.projectId, job, next: { action: 'status', projectId: job.projectId, jobId: job.id } };
+    return { projectId: job.projectId, job, ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)), next: { action: 'status', projectId: job.projectId, jobId: job.id } };
   }
   if (args.action === 'status' || args.action === 'cancel' || args.action === 'retry_save' || args.action === 'resume') {
     const job = await gateway.getJob(args.jobId);
@@ -589,7 +619,7 @@ export async function mediaUse(
       host,
       emitUpgradeLinkResult: options?.emitUpgradeLinkResult,
     });
-    return { projectId: job.projectId, job, ...topupFields };
+    return { projectId: job.projectId, job, ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)), ...topupFields };
   }
   throw new ToolInputError('unsupported media action', 'action', 'invalid_enum');
 }

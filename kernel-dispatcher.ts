@@ -27,7 +27,7 @@ import { describeStudio, getStudioSpec, summarizeStudioSpecs } from './shared/re
 import { dispatchCatalogQuery } from './catalog-service.ts';
 import { getKernelTool } from './shared/opendesign-kernel-tools.ts';
 import { normalizeToolInput, validateInput } from './shared/phase1-tools.ts';
-import { ToolInputError } from './shared/tool-input-error.ts';
+import { ToolInputError, parseDryRunFlag } from './shared/tool-input-error.ts';
 
 export type KernelDispatchOptions = {
   host?: HostContext;
@@ -995,7 +995,15 @@ export async function dispatchKernelTool(
     }
 
     case 'opendesign_capability_run': {
-      const isDryRun = args.dryRun === true;
+      let isDryRun: boolean;
+      try {
+        isDryRun = parseDryRunFlag(args.dryRun);
+      } catch (error) {
+        if (error && typeof error === 'object') {
+          (error as Record<string, unknown>).retrySafe = true;
+        }
+        throw error;
+      }
       if (!isDryRun && (typeof args.requestId !== 'string' || !/^[\w-]{1,100}$/.test(args.requestId))) {
         const err = new ToolInputError(
           'requestId is required when dryRun is not true',

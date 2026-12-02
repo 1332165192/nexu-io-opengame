@@ -1,7 +1,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { ToolInputError } from '../shared/tool-input-error.ts';
+import { ToolInputError, parseDryRunFlag } from '../shared/tool-input-error.ts';
 import type { OmTracking } from '../shared/tracking.ts';
 import type { HostContext } from '../tracking/host.ts';
 import type {
@@ -62,7 +62,7 @@ import {
   scriptProviderTrackingMeta,
   spatialKindForCapability,
 } from './media-telemetry.ts';
-import { balanceLowTopupForJob, codexCircuitRejectionFields, codexRecoveryHandoffForJob, mediaUse, type McpChannel } from './media-use.ts';
+import { balanceLowTopupForJob, busyQueueGuidanceForJob, codexCircuitRejectionFields, codexRecoveryHandoffForJob, mediaUse, type McpChannel } from './media-use.ts';
 import { canAutoRouteCodex } from './connections.ts';
 import { discoverOpenDesign3d, discoverOpenDesignSpatial, discoverOpenDesignWorld, type OpenDesign3dDiscovery } from './opendesign-3d.ts';
 import { gatewayFor } from './service.ts';
@@ -902,10 +902,13 @@ export async function capabilityRun(
   channel: 'gui' | 'mcp' = 'mcp',
   host?: HostContext,
 ) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    throw new ToolInputError('arguments must be an object', 'arguments', 'invalid_type');
+  }
+  const isDryRun = parseDryRunFlag(args.dryRun);
   const gateway = gatewayFor(store, tracking);
   const effectiveTracking = tracking ?? gateway.options.tracking;
   const entrySurface: MediaGenerationEntrySurface = channel === 'gui' ? 'studio' : 'mcp_capability_run';
-  const isDryRun = args.dryRun === true;
   let resolvedCap: CapabilityDefinition | undefined;
   let telemetryOwned = false;
   try {
@@ -1645,6 +1648,7 @@ export async function capabilityRun(
           costTier: cap.costTier,
           quote: replayQuote,
           job,
+          ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)),
           next: { tool: 'openmotion_job_manage', action: 'status', jobId: job.id },
         };
       }
@@ -1689,6 +1693,7 @@ export async function capabilityRun(
         costTier: cap.costTier,
         quote,
         job,
+        ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)),
         next: { tool: 'openmotion_job_manage', action: 'status', jobId: job.id },
       };
     }
@@ -1797,6 +1802,7 @@ export async function capabilityRun(
       executorKind: 'model' as const,
       selectedModel: job.model.id,
       job,
+      ...busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job)),
       next: { tool: 'openmotion_job_manage', action: 'status', jobId: job.id },
     };
   } catch (error) {
@@ -1879,10 +1885,11 @@ export async function jobManage(
       host,
       emitUpgradeLinkResult,
     };
+    const busyFields = busyQueueGuidanceForJob(job, Date.now(), gateway.effectiveNextAttemptAt(job));
     const topupFields = await balanceLowTopupForJob(gateway, job, handoffOptions);
-    if (Object.keys(topupFields).length > 0) return { job, ...topupFields };
+    if (Object.keys(topupFields).length > 0) return { job, ...busyFields, ...topupFields };
     const codexRecoveryFields = await codexRecoveryHandoffForJob(gateway, job, handoffOptions);
-    return { job, ...codexRecoveryFields };
+    return { job, ...busyFields, ...codexRecoveryFields };
   }
   throw new ToolInputError('unsupported job manage action', 'action', 'invalid_enum');
 }

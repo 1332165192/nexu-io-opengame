@@ -228,6 +228,7 @@ test('Codex circuit breaker trips after 2 consecutive runtime failures within wi
     mode = 'exit_nonzero';
     const burst = [];
     for (let i = 0; i < 4; i++) {
+      fakeNow += 1;
       burst.push(await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: `Runtime burst ${i}`, library: {} }, codexHost));
     }
     // 1st job fails -> count=1, circuit stays closed.
@@ -612,7 +613,9 @@ test('Codex circuit invariants: retry_save outputs survive breaker drain, 2-work
     callIdx++;
     throw withErrorMeta(new Error('403 Forbidden'), { upstreamCode: 'codex_forbidden', errorSource: 'local', exitCode: 1 });
   };
+  fakeNow += 1;
   const triggerJob = await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Trip breaker', library: {} }, codexHost);
+  fakeNow += 1;
   const innocentQueued = await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Should fast fail', library: {} }, codexHost);
 
   // Claim & finish triggerJob (or retainedJob first since FIFO): drain ticks until triggerJob trips breaker.
