@@ -572,7 +572,7 @@ export function LikeCount({ item, liked, locale, t }: { item: CommunityFeedItem;
   const base = communityLikeBase(item);
   const total = base + (liked ? 1 : 0);
   return (
-    <span className="om-game-community-like-count" title={base > 0 ? t('Includes {count} likes from the original post', { count: base }) : undefined}>
+    <span className="om-game-community-like-count" title={base > 0 && item.engagement?.likes ? t('Includes {count} likes from the original post', { count: base }) : undefined}>
       {formatCommunityCount(total, locale)}
     </span>
   );

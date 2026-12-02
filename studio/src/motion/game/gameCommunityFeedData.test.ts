@@ -7,7 +7,10 @@ import {
   communityFeedFacet,
   communityFeedTypeCounts,
   communityGamePlatformLabels,
+  communityDemoLikes,
+  communityDemoLikesEnabled,
   communityHotPosts,
+  communityLikeBase,
   communityHotTopics,
   communityList,
   communityTopics,
@@ -210,5 +213,22 @@ describe('game community feed', () => {
     const games = [game('a', 'racing', 'landscape', 900), game('b', 'puzzle', 'landscape', 10), game('c', 'racing', 'portrait', 50)];
     const post = item({ genre: 'puzzle', gamePlatform: 'wechat' });
     expect(relatedCommunityGames(post, games).map(entry => entry.id)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('invents Like counts only in demo mode, stable per post and higher for hotter posts', () => {
+    const quiet = item({ id: 'quiet-post', engagement: null });
+    const hot = item({ id: 'hot-post', engagement: { likes: null, views: 500000, comments: 900, readAt: '2026-12-02' } });
+    expect(communityDemoLikesEnabled('')).toBe(false);
+    expect(communityDemoLikesEnabled('?community=demo')).toBe(true);
+    expect(communityLikeBase(quiet, false)).toBe(0);
+    for (const entry of [quiet, hot]) {
+      const value = communityDemoLikes(entry);
+      expect(value).toBeGreaterThanOrEqual(200);
+      expect(value).toBeLessThanOrEqual(3000);
+      expect(communityDemoLikes(entry)).toBe(value);
+    }
+    expect(communityDemoLikes(hot)).toBeGreaterThan(communityDemoLikes(quiet));
+    const real = item({ id: 'real', engagement: { likes: 42, views: null, comments: null, readAt: '2026-12-02' } });
+    expect(communityLikeBase(real, true)).toBe(42);
   });
 });

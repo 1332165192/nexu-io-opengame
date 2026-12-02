@@ -543,8 +543,27 @@ export function clearCommunityEntryTarget(): void {
   try { globalThis.sessionStorage?.removeItem(PENDING_ENTRY_KEY); } catch { /* Nothing stored without storage. */ }
 }
 
+/**
+ * Demo mode (`?community=demo`): every post shows a made-up Like count between a few hundred and a few thousand,
+ * higher for posts discussed more on their original site. For previews and design review only — the numbers are
+ * invented, so the mode is never on unless the page is opened with the parameter.
+ */
+export function communityDemoLikesEnabled(search = typeof location === 'undefined' ? '' : location.search): boolean {
+  return new URLSearchParams(search).get('community') === 'demo';
+}
+
+/** A stable made-up Like count for demo mode: 200–3,000, scaled by the post's heat. Same post, same number. */
+export function communityDemoLikes(item: CommunityFeedItem): number {
+  let hash = 2166136261;
+  for (const char of item.id) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
+  const jitter = (hash % 1000) / 1000;
+  const heat = Math.min(1, Math.log10(1 + communityHeat(item)) / 5);
+  return Math.round(200 + (300 + 2500 * heat) * (0.55 + 0.45 * jitter));
+}
+
 /** The Like count a post starts with: the likes its original post really received, or zero when it showed none. */
-export function communityLikeBase(item: CommunityFeedItem): number {
+export function communityLikeBase(item: CommunityFeedItem, demo = communityDemoLikesEnabled()): number {
   const likes = item.engagement?.likes;
-  return typeof likes === 'number' && likes > 0 ? likes : 0;
+  if (typeof likes === 'number' && likes > 0) return likes;
+  return demo ? communityDemoLikes(item) : 0;
 }
