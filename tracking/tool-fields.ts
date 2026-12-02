@@ -8,6 +8,7 @@ const actionSets = {
   openmotion_job_manage: ['list', 'status', 'cancel', 'retry_save', 'resume'],
   openmotion_asset_manage: ['list', 'get', 'read', 'import', 'update', 'import_to_project', 'brand_kit', 'present_asset', 'browse_models', 'search_models', 'acquire_model'],
   openmotion_game_trailer: ['start', 'status'],
+  openmotion_game_tune: ['get', 'apply_draft', 'propose_presets', 'commit', 'reset'],
   openmotion_game_wechat: ['status', 'set_appid', 'confirm', 'confirm_upload', 'ip_check', 'preview', 'upload'],
   openmotion_assets_use: assetActions,
   openmotion_assets: legacyAssetActions,
@@ -29,7 +30,7 @@ const actionSets = {
   opendesign_project_write: ['create', 'update_meta', 'set_status', 'duplicate', 'archive', 'restore', 'restore_version'],
   opendesign_file_write: ['write', 'import_asset'],
   opendesign_asset_write: ['import', 'update', 'acquire_catalog', 'brand_kit_write'],
-  opendesign_studio_action: ['capture_cover', 'trailer', 'comments', 'export', 'import', 'open_in', 'canvas', 'captions', 'work_round', 'archive'],
+  opendesign_studio_action: ['capture_cover', 'trailer', 'tune', 'comments', 'export', 'import', 'open_in', 'canvas', 'captions', 'work_round', 'archive'],
   opendesign_capability_run: ['run'],
   opendesign_job_read: ['list', 'status'],
   opendesign_job_write: ['cancel', 'retry_save', 'resume'],
@@ -536,6 +537,7 @@ export function resolveCanonicalMcpToolName(rawTool: string, input: unknown, res
       if (studio === 'game') {
         if (action === 'capture_cover') return 'motion_game_capture_cover';
         if (action === 'trailer') return 'motion_game_trailer';
+        if (action === 'tune') return 'motion_game_tune';
       }
       if (studio === 'design') {
         if (action === 'comments') return 'motion_design_comments';
@@ -1317,6 +1319,7 @@ const invalidFields = [
   'scripts[][].intervalMs', 'scripts[][].action',
   'scripts[][].fromTick', 'scripts[][].toTick',
   'players', 'maxTicks', 'appid', 'step', 'version', 'desc', 'confirmMissing', 'present',
+  'patch', 'focusIds', 'focusIds[]', 'presets', 'presetId', 'note',
   'skillId',
   // OpenDesign Kernel v2 input fields (kept in sync with shared/opendesign-kernel-tools.ts via unit test)
   'studio', 'kind', 'verifier', 'surface', 'kitId', 'catalogId', 'dimension', 'command', 'length',
