@@ -16,14 +16,13 @@ import { phase1Tools, finalVideoTool, validateInput, normalizeToolInput, phase1T
 import { workflowResources, readWorkflowResource, workflowEntryGuide } from './shared/workflow.ts';
 import { ensureEditor, editorRequest, editorHeaders, sharedEditorEnabled } from './editor-runtime.ts';
 import { isMain } from './shared/entry.ts';
-import { resolveProviderSetupEntry } from './shared/workspace-url.ts';
 import type { Selection } from './editor-runtime.ts';
-import { createAppTracking, closeTracking, type OmTracking } from './shared/tracking.ts';
+import { createAppTracking, closeTracking, isProviderSetupOpenTool, providerSetupOpenedFields, type OmTracking } from './shared/tracking.ts';
 import { extractCodexThreadMeta, flushCodexSessionTracking, isCompletedExportToolResult, recordCodexThreadActivity, syncActiveCodexThreads } from './shared/codex-session-tracking.ts';
 import { extractHostSessionMeta, flushHostSessionTracking, recordHostSessionActivity, syncActiveHostSessions } from './shared/host-session-tracking.ts';
 import { uuid } from './tracking/core.ts';
-import { mcpToolNames } from './tracking/events.ts';
-import { gameToolFields, normalizeMcpCallerSurface, toolFailureFields, toolFinishedFields, toolInputFields, type McpCallerSurface } from './tracking/tool-fields.ts';
+import { mcpRawToolNames, mcpToolNames } from './tracking/events.ts';
+import { gameToolFields, normalizeMcpCallerSurface, resolveCanonicalMcpToolName, resolveKernelToolStudioId, toolFailureFields, toolFinishedFields, toolInputFields, type McpCallerSurface } from './tracking/tool-fields.ts';
 import { identifyHost, unknownHost } from './tracking/host.ts';
 import type { HostContext } from './tracking/host.ts';
 import { templateCatalogFor } from './prism-templates.ts';
@@ -141,43 +140,71 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
     return response;
   }
   const tracking = await trackingFor(store), started = performance.now(), callId = crypto.randomUUID();
-  const publicName = publicToolName(message.params.name);
-  const definition = phase1Tools.find(tool => tool.name === publicName)
-    ?? (publicName === templatePresentationName ? clientState?.presentation?.tool
-      : videoAppClients.has(clientState ?? connection ?? store) ? finalVideoTool : undefined);
+  const rawName = String(message.params.name);
+  const isV2Tool = isKernelToolName(rawName);
+  const isV2Mode = resolvedKernelMode(options) === 'v2';
+  const publicName = isV2Tool ? rawName : publicToolName(rawName);
+  const definition = isV2Tool
+    ? (isV2Mode
+      ? (rawName === OPENDESIGN_TEMPLATE_APP_NAME
+        ? opendesignTemplateAppTool(clientState)
+        : rawName === opendesignShowVideoTool.name
+          ? (videoAppClients.has(clientState ?? connection ?? store) ? opendesignShowVideoTool : undefined)
+          : rawName === opendesignAutomationTool.name
+            ? (isAutomationEnabled() ? opendesignAutomationTool : undefined)
+            : getKernelTool(rawName))
+      : undefined)
+    : (phase1Tools.find(tool => tool.name === publicName)
+      ?? (publicName === templatePresentationName ? clientState?.presentation?.tool
+        : videoAppClients.has(clientState ?? connection ?? store) ? finalVideoTool : undefined));
   const rawArgs = message.params.arguments;
   const args = definition ? normalizeToolInput(definition.inputSchema, rawArgs ?? {}) : rawArgs;
   let accepted = false;
   if (definition) {
     try { validateInput(definition.inputSchema, args ?? {}); accepted = true; } catch { /* The invocation reports the validation failure. */ }
   }
-  const fields = { tool_name: name as typeof mcpToolNames[number], call_id: callId, accepted, caller_surface: resolveCallerSurface(message, options), ...toolInputFields(publicName, args), ...gameToolFields(name, args),
-    ...(typeof args?.requestId === 'string' && uuid.test(args.requestId) ? { operation_id: args.requestId } : {}) };
+  let trackingArgs = args;
+  if (isV2Tool && accepted && args && typeof args === 'object' && !Array.isArray(args)
+    && !args.studio && typeof args.jobId === 'string' && args.jobId.length > 0
+    && ((rawName === 'opendesign_job_read' && args.action === 'status')
+      || (rawName === 'opendesign_job_write' && args.action === 'cancel'))) {
+    const maybeExport = await store.job(args.jobId).catch(() => null);
+    if (maybeExport) trackingArgs = { ...args, studio: 'motion' };
+  }
+  const canonicalToolName = (isV2Tool ? resolveCanonicalMcpToolName(rawName, trackingArgs) : name) as typeof mcpToolNames[number];
+  const rawToolForTracking = mcpRawToolNames.includes(rawName)
+    ? rawName
+    : mcpRawToolNames.includes(publicName)
+      ? publicName
+      : undefined;
+  const initialStudioId = resolveKernelToolStudioId(publicName, trackingArgs);
+  const fields = {
+    tool_name: canonicalToolName,
+    ...(rawToolForTracking ? { raw_tool_name: rawToolForTracking } : {}),
+    kernel_version: (isV2Tool ? 'v2' : 'v1') as 'v1' | 'v2',
+    ...(initialStudioId ? { studio_id: initialStudioId } : {}),
+    call_id: callId,
+    accepted,
+    caller_surface: resolveCallerSurface(message, options),
+    ...toolInputFields(publicName, args),
+    ...gameToolFields(isV2Tool ? rawName : name, args),
+    ...(typeof args?.requestId === 'string' && uuid.test(args.requestId) ? { operation_id: args.requestId } : {}),
+  };
   if (accepted) tracking.track('mcp_tool_started', fields, undefined, undefined, host);
   const response = await invokeRpc(message, store, registry, connection, host, trackingContext, clientState, options);
   const value = (response as any)?.result;
+  const rpcError = (response as any)?.error;
   const content = value?.structuredContent;
   if (codexMeta || hostSessionMeta) {
     const activityOpts = {
       projectId: content?.projectId ?? args?.projectId,
-      exportCompleted: isCompletedExportToolResult(name, args, content, value?.isError),
+      exportCompleted: isCompletedExportToolResult(isV2Tool ? rawName : name, args, content, value?.isError),
     };
     if (codexMeta) void recordCodexThreadActivity(store.directory, codexMeta, activityOpts).catch(() => {});
     if (hostSessionMeta) void recordHostSessionActivity(store.directory, hostSessionMeta, activityOpts).catch(() => {});
   }
-  if (name === 'motion_open_preview' && value && !value.isError && message.params?.arguments?.target === 'providers') {
-    const entry_from = resolveProviderSetupEntry(message.params.arguments.entry);
-    const studio_id = entry_from === 'agent_game_publish_signed_out'
-      ? 'game'
-      : entry_from === 'agent_design_deploy_signed_out'
-        ? 'design'
-        : undefined;
-    tracking.track('provider_setup_opened', {
-      entry_from,
-      presentation: message.params.arguments.presentation ?? 'foreground',
-      embedded: message.params.arguments.embedded !== false,
-      ...(studio_id ? { studio_id } : {}),
-    }, undefined, undefined, host);
+  if (isProviderSetupOpenTool(isV2Tool ? rawName : name, args) && value && !value.isError && !rpcError) {
+    tracking.track('provider_setup_opened', providerSetupOpenedFields(args), undefined, undefined, host);
   }
   // Any discovery or status route may carry the internal link result:
   // strip it before the agent sees it and record the link generation once for both stdio and HTTP MCP.
@@ -191,13 +218,17 @@ export async function rpc(message: any, store = new WorkspaceStore(), registry =
     value.structuredContent = visible;
     value.content = [{ type: 'text', text: JSON.stringify(visible) }];
   }
+  const finishedCanonicalToolName = (isV2Tool ? resolveCanonicalMcpToolName(rawName, trackingArgs, content) : canonicalToolName) as typeof mcpToolNames[number];
+  const finishedStudioId = resolveKernelToolStudioId(publicName, trackingArgs, content) ?? initialStudioId;
   tracking.track('mcp_tool_finished', {
     ...fields,
-    ...toolFinishedFields(publicName, name, args, content, {
+    tool_name: finishedCanonicalToolName,
+    ...(finishedStudioId ? { studio_id: finishedStudioId } : {}),
+    ...toolFinishedFields(publicName, finishedCanonicalToolName, args, content, {
       action: fields.action,
-      isError: Boolean(value?.isError),
+      isError: Boolean(value?.isError || rpcError),
       hasValue: Boolean(value),
-      error: content?.error,
+      error: content?.error ?? rpcError,
     }),
     duration_ms: Math.min(86_400_000, Math.round(performance.now() - started)),
   }, undefined, undefined, host);

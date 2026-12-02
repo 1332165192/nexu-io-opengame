@@ -9,11 +9,13 @@ import type { HostContext } from './tracking/host.ts';
 import type { McpChannel } from './gateway/media-use.ts';
 import { dispatchGameTool, gameProjectsFor } from './game-projects.ts';
 import { designProjectsFor, dispatchDesignTool } from './design-projects.ts';
+import { DesignDeployService } from './gateway/design-deploy.ts';
 import { assetManage, capabilityDiscover, capabilityRun, jobManage } from './gateway/capability-center.ts';
 import { AssetLibrary } from './gateway/asset-library.ts';
 import { brandKitOperation } from './gateway/brand-kit-operation.ts';
 import { brandKitsFor } from './gateway/brand-kits.ts';
 import { webPublishOperation } from './gateway/web-publish-ops.ts';
+import type { WebPublishService } from './gateway/web-publish.ts';
 import { scenarioOperation, scenarioRunsFor } from './gateway/scenario-runs.ts';
 import { contentBatchOperation, contentBatchesFor } from './gateway/content-batch.ts';
 import { triggerOperation, triggersFor } from './gateway/triggers.ts';
@@ -35,6 +37,8 @@ export type KernelDispatchOptions = {
   emitUpgradeLinkResult?: boolean;
   /** Optional injectable capability executor override for isolated dryRun/billing tests. */
   capabilityRunExecutor?: typeof capabilityRun;
+  /** Optional injectable WebPublishService override for isolated cloud_web publish tests. */
+  webPublishService?: WebPublishService;
 };
 
 type StudioId = 'game' | 'design' | 'motion';
@@ -98,6 +102,29 @@ const WECHAT_SUB_ACTIONS = new Set(['status', 'set_appid', 'confirm', 'confirm_u
 const CLOUD_WEB_ACTIONS = new Set(['publish', 'deploy', 'deploy_status', 'status', 'unpublish', 'list']);
 const BRAND_KIT_WRITE_OPERATIONS = new Set(['create', 'import', 'preview', 'package', 'retry', 'rescan', 'edit', 'context', 'cancel', 'remove']);
 const CONTROL_PARAM_KEYS = ['action', 'subAction', 'command', 'operation'] as const;
+const PRE_SUBMIT_RETRY_SAFE_CAPABILITY_CODES = new Set([
+  'INVALID_ARGUMENT',
+  'OPTIONS_INVALID',
+  'CAPABILITY_NOT_FOUND',
+  'CAPABILITY_COMING_SOON',
+  'CAPABILITY_DEPRECATED',
+  'CAPABILITY_CHANNEL_DISABLED',
+  'CAPABILITY_UNAVAILABLE',
+  'CAPABILITY_MODEL_INCOMPATIBLE',
+  'CAPABILITY_EXECUTOR_UNSUPPORTED',
+]);
+
+function isRetrySafeCapabilityError(isDryRun: boolean, error: unknown): boolean {
+  if (isDryRun) return true;
+  if (error instanceof ToolInputError) return true;
+  if (!error || typeof error !== 'object') return false;
+  const explicitCode = typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code
+    : '';
+  const message = error instanceof Error ? error.message : '';
+  const derivedCode = explicitCode || /^([A-Z][A-Z_]+)(?::|$)/.exec(message)?.[1] || '';
+  return PRE_SUBMIT_RETRY_SAFE_CAPABILITY_CODES.has(derivedCode);
+}
 
 function rejectControlParams(params: Record<string, any>, context: string): Record<string, any> {
   for (const key of CONTROL_PARAM_KEYS) {
@@ -262,6 +289,11 @@ export async function dispatchKernelTool(
           {
             action,
             ...(args.id ? { capabilityId: args.id } : {}),
+            ...(args.modality ? { modality: args.modality } : {}),
+            ...(args.query ? { query: args.query } : {}),
+            ...(args.offset !== undefined ? { offset: args.offset } : {}),
+            ...(args.limit !== undefined ? { limit: args.limit } : {}),
+            ...(args.refresh !== undefined ? { refresh: args.refresh } : {}),
             ...(args.options ? { options: args.options } : {}),
             ...(args.parameters ? { parameters: args.parameters } : {}),
             ...(args.model ? { model: args.model } : {}),
@@ -279,6 +311,7 @@ export async function dispatchKernelTool(
           {
             action: 'providers',
             ...(args.provider || args.id ? { provider: args.provider ?? args.id } : {}),
+            ...(args.modality ? { modality: args.modality } : {}),
             ...(args.refresh !== undefined ? { refresh: args.refresh } : {}),
           },
           tracking,
@@ -295,6 +328,7 @@ export async function dispatchKernelTool(
             ...(args.provider ? { provider: args.provider } : {}),
             ...(args.modality ? { modality: args.modality } : {}),
             ...(args.query ? { query: args.query } : {}),
+            ...(args.refresh !== undefined ? { refresh: args.refresh } : {}),
             ...(args.offset !== undefined ? { offset: args.offset } : {}),
             ...(args.limit !== undefined ? { limit: args.limit } : {}),
           },
@@ -396,11 +430,15 @@ export async function dispatchKernelTool(
         const result = await dispatchDesignTool('motion_design_project', { action: 'get', projectId: args.projectId }, store.directory, origin);
         return { ...(result as Record<string, unknown>), studio: 'design', filePolicy: spec.filePolicy };
       }
-      const result = await phase1.motion.detail(args.projectId, {
+      const result = await phase1.motion.readProject(args.projectId, {
+        sessionId: args.sessionId,
+        workId: args.workId,
         expectedRevision: args.expectedRevision,
         exportJobId: args.exportJobId,
       });
-      return { ...result, studio: 'motion', filePolicy: spec.filePolicy };
+      return 'inlineWork' in result
+        ? { studio: 'motion', ...result }
+        : { ...result, studio: 'motion', filePolicy: spec.filePolicy };
     }
 
     case 'opendesign_file_read': {
@@ -957,6 +995,16 @@ export async function dispatchKernelTool(
     }
 
     case 'opendesign_capability_run': {
+      const isDryRun = args.dryRun === true;
+      if (!isDryRun && (typeof args.requestId !== 'string' || !/^[\w-]{1,100}$/.test(args.requestId))) {
+        const err = new ToolInputError(
+          'requestId is required when dryRun is not true',
+          'requestId',
+          args.requestId === undefined ? 'missing' : 'invalid_format',
+        );
+        (err as unknown as Record<string, unknown>).retrySafe = true;
+        throw err;
+      }
       const executor = options.capabilityRunExecutor ?? capabilityRun;
       try {
         return await executor(
@@ -968,17 +1016,48 @@ export async function dispatchKernelTool(
         );
       } catch (error) {
         if (error && typeof error === 'object') {
-          (error as Record<string, unknown>).retrySafe = false;
+          (error as Record<string, unknown>).retrySafe = isRetrySafeCapabilityError(isDryRun, error);
         }
         throw error;
       }
     }
 
     case 'opendesign_job_read': {
-      if (args.jobId && (args.studio === 'motion' || args.action === 'status')) {
-        const maybeExport = await store.status(args.jobId).catch(() => null);
-        if (maybeExport?.exportJob && args.action === 'status') {
-          return { kind: 'motion_export', job: await phase1.motion.publicJob(args.jobId) };
+      if (args.action === 'list' && args.studio === 'motion') {
+        return phase1.motion.listExports({
+          projectId: args.projectId,
+          limit: args.limit,
+        });
+      }
+      if (args.action === 'status' && args.jobId) {
+        const rawExport = await store.job(args.jobId).catch(() => null);
+        if (rawExport) {
+          return { kind: 'motion_export', job: await phase1.motion.publicJob(args.jobId, args.projectId) };
+        }
+        if (args.studio === 'motion') {
+          try {
+            return await jobManage(
+              store,
+              {
+                action: 'status',
+                jobId: args.jobId,
+                ...(args.requestId ? { requestId: args.requestId } : {}),
+                ...(args.projectId ? { projectId: args.projectId } : {}),
+                ...(args.conversationId ? { conversationId: args.conversationId } : {}),
+              },
+              tracking,
+              channel,
+              host,
+              mcpChannel,
+              emitUpgradeLinkResult,
+            );
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            if (/GENERATION_NOT_FOUND|not found|无效/i.test(msg)) {
+              throw new Error('EXPORT_NOT_FOUND: job does not belong to project');
+            }
+            throw error;
+          }
         }
       }
       return jobManage(
@@ -1000,11 +1079,42 @@ export async function dispatchKernelTool(
     }
 
     case 'opendesign_job_write': {
-      if (args.jobId && (args.studio === 'motion' || args.action === 'cancel')) {
-        const maybeExport = await store.status(args.jobId).catch(() => null);
-        if (maybeExport?.exportJob && args.action === 'cancel') {
-          const projectId = args.projectId ?? maybeExport.exportJob.projectId;
+      if (args.action === 'cancel' && args.jobId) {
+        const rawExport = await store.job(args.jobId).catch(() => null);
+        if (rawExport) {
+          const scopedStore = args.projectId ? store.forProject(args.projectId) : store;
+          const scopedStatus = await scopedStore.status(args.jobId).catch(() => null);
+          const matchedExport = scopedStatus?.exportJob;
+          if (!matchedExport || (args.projectId && matchedExport.projectId !== args.projectId)) {
+            throw new Error('EXPORT_NOT_FOUND: job does not belong to project');
+          }
+          const projectId = args.projectId ?? matchedExport.projectId;
           return phase1.runSerialized(() => phase1.motion.cancelExport({ projectId, jobId: args.jobId, requestId: args.requestId }));
+        }
+        if (args.studio === 'motion') {
+          try {
+            return await jobManage(
+              store,
+              {
+                action: 'cancel',
+                jobId: args.jobId,
+                ...(args.requestId ? { requestId: args.requestId } : {}),
+                ...(args.projectId ? { projectId: args.projectId } : {}),
+                ...(args.conversationId ? { conversationId: args.conversationId } : {}),
+              },
+              tracking,
+              channel,
+              host,
+              mcpChannel,
+              emitUpgradeLinkResult,
+            );
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error);
+            if (/GENERATION_NOT_FOUND|not found|无效/i.test(msg)) {
+              throw new Error('EXPORT_NOT_FOUND: job does not belong to project');
+            }
+            throw error;
+          }
         }
       }
       return jobManage(
@@ -1091,19 +1201,42 @@ export async function dispatchKernelTool(
         context: 'opendesign_publish(target=cloud_web)',
       });
       if (sub === 'list') {
-        return phase1.runSerialized(() => webPublishOperation(store, { ...rest, command: 'list', requestId: args.requestId }, origin));
+        return phase1.runSerialized(() => webPublishOperation(
+          store,
+          { ...rest, command: 'list', requestId: args.requestId },
+          origin,
+          options.webPublishService,
+        ));
       }
-      if (args.projectId && args.studio === 'design') {
+      const targetKind = rest.targetKind ?? args.studio;
+      const targetId = rest.targetId ?? args.projectId;
+      if (targetKind === 'design' && targetId) {
         const designAction = sub === 'publish' ? 'deploy' : sub === 'status' ? 'deploy_status' : sub;
+        const designDeployService = options.webPublishService
+          ? new DesignDeployService(store.directory, options.webPublishService)
+          : undefined;
         return phase1.runSerialized(() => dispatchDesignTool(
           'motion_design_project',
-          { ...rest, action: designAction, projectId: args.projectId, requestId: args.requestId },
+          { ...rest, action: designAction, projectId: targetId, requestId: args.requestId },
           store.directory,
           origin,
+          undefined,
+          designDeployService,
         ));
       }
       const command = sub === 'deploy' ? 'publish' : sub === 'deploy_status' ? 'status' : sub;
-      return phase1.runSerialized(() => webPublishOperation(store, { ...rest, command, requestId: args.requestId }, origin));
+      return phase1.runSerialized(() => webPublishOperation(
+        store,
+        {
+          ...rest,
+          command,
+          ...(targetKind !== undefined ? { targetKind } : {}),
+          ...(targetId !== undefined ? { targetId } : {}),
+          requestId: args.requestId,
+        },
+        origin,
+        options.webPublishService,
+      ));
     }
 
     case 'opendesign_present': {

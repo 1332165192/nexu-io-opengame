@@ -144,9 +144,62 @@ test('Billing redline: dryRun=true and invalid inputs assert 0 underlying paid s
   assert.equal(paidExecutionCount, 0);
   assert.equal(dryRunReceivedCount, 3);
 
-  // 4. Invalid argument types (missing requestId, non-boolean dryRun, invalid capabilityId) -> 0 executions
+  // 3b. dryRun=true WITHOUT requestId succeeds across direct, RPC, and HTTP paths with 0 paid submissions
+  const directNoReq: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_capability_run',
+    { capabilityId: 'text-to-image', prompt: 'hero knight', dryRun: true },
+    { capabilityRunExecutor: mockCapabilityExecutor },
+  );
+  assert.equal(directNoReq.dryRun, true);
+  assert.equal(paidExecutionCount, 0);
+  assert.equal(dryRunReceivedCount, 4);
+
+  const rpcNoReq: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 201,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_capability_run',
+        arguments: { capabilityId: 'text-to-image', prompt: 'forest', dryRun: true },
+      },
+    },
+    store,
+    releaseRegistry,
+    undefined,
+    undefined,
+    {
+      kernelMode: 'v2',
+      callPhase1: async payload =>
+        dispatchKernelTool(phase1, payload.name, payload.arguments, { capabilityRunExecutor: mockCapabilityExecutor }),
+    },
+  );
+  assert.equal(rpcNoReq.result.isError, undefined);
+  assert.equal(rpcNoReq.result.structuredContent.dryRun, true);
+  assert.equal(paidExecutionCount, 0);
+  assert.equal(dryRunReceivedCount, 5);
+
+  const httpNoReq = await postMcp({
+    jsonrpc: '2.0',
+    id: 202,
+    method: 'tools/call',
+    params: {
+      name: 'opendesign_capability_run',
+      arguments: { capabilityId: 'text-to-image', prompt: 'desert', dryRun: true },
+    },
+  });
+  assert.equal(httpNoReq.status, 200);
+  assert.equal(httpNoReq.json.result.isError, undefined);
+  assert.equal(httpNoReq.json.result.structuredContent.dryRun, true);
+  assert.equal(paidExecutionCount, 0);
+  assert.equal(dryRunReceivedCount, 6);
+
+  // 4. Invalid argument types (missing requestId on paid run, non-boolean dryRun, invalid capabilityId) -> 0 executions
   for (const badArgs of [
     { capabilityId: 'text-to-image', prompt: 'no requestId' },
+    { capabilityId: 'text-to-image', prompt: 'no requestId explicit false', dryRun: false },
+    { capabilityId: 'text-to-image', prompt: 'string dryRun without requestId', dryRun: 'true' },
     { requestId: 12345, capabilityId: 'text-to-image', prompt: 'bad requestId type' },
     { requestId: 'bad-dry', capabilityId: 'text-to-image', dryRun: 'true' },
     { requestId: 'bad-cap', capabilityId: 'INVALID CAP ID!' },
@@ -160,15 +213,19 @@ test('Billing redline: dryRun=true and invalid inputs assert 0 underlying paid s
     assert.equal(res.json.result.isError, true);
   }
   assert.equal(paidExecutionCount, 0, 'Invalid inputs must never trigger paid execution');
-  assert.equal(dryRunReceivedCount, 3, 'Invalid inputs must fail before reaching executor');
+  assert.equal(dryRunReceivedCount, 6, 'Invalid inputs must fail before reaching executor');
 });
 
-test('Billing error marks retrySafe=false so LLM never blind-retries paid submissions', async t => {
+test('Billing error marks retrySafe=false while zero-cost dryRun and pre-submit validation errors mark retrySafe=true', async t => {
   const { store, phase1 } = await createHttpHarness(t);
   const failingExecutor: any = async () => {
     throw Object.assign(new Error('UPSTREAM_TIMEOUT: remote task state unknown'), { code: 'UPSTREAM_TIMEOUT' });
   };
+  const optionsInvalidExecutor: any = async () => {
+    throw Object.assign(new Error('Invalid option value for aspect_ratio'), { code: 'OPTIONS_INVALID' });
+  };
 
+  // 1. Uncertain paid upstream failure -> retrySafe=false
   const reply: any = await rpc(
     {
       jsonrpc: '2.0',
@@ -191,6 +248,80 @@ test('Billing error marks retrySafe=false so LLM never blind-retries paid submis
   );
   assert.equal(reply.result.isError, true);
   assert.equal(reply.result.structuredContent.error.retrySafe, false);
+
+  // 2. Zero-cost dryRun failure (even without requestId) -> retrySafe=true
+  const dryErrReply: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_capability_run',
+        arguments: { capabilityId: '3d-asset', prompt: 'dragon', dryRun: true },
+      },
+    },
+    store,
+    releaseRegistry,
+    undefined,
+    undefined,
+    {
+      kernelMode: 'v2',
+      callPhase1: async payload =>
+        dispatchKernelTool(phase1, payload.name, payload.arguments, { capabilityRunExecutor: failingExecutor }),
+    },
+  );
+  assert.equal(dryErrReply.result.isError, true);
+  assert.equal(dryErrReply.result.structuredContent.error.retrySafe, true);
+
+  // 3. Pre-submit OPTIONS_INVALID on non-dryRun -> retrySafe=true
+  const optionsErrReply: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_capability_run',
+        arguments: { requestId: 'bill-opt-err-1', capabilityId: 'text-to-image', prompt: 'castle' },
+      },
+    },
+    store,
+    releaseRegistry,
+    undefined,
+    undefined,
+    {
+      kernelMode: 'v2',
+      callPhase1: async payload =>
+        dispatchKernelTool(phase1, payload.name, payload.arguments, { capabilityRunExecutor: optionsInvalidExecutor }),
+    },
+  );
+  assert.equal(optionsErrReply.result.isError, true);
+  assert.equal(optionsErrReply.result.structuredContent.error.code, 'OPTIONS_INVALID');
+  assert.equal(optionsErrReply.result.structuredContent.error.retrySafe, true);
+
+  // 4. Paid run missing requestId -> rejected before executor with retrySafe=true
+  const missingReqReply: any = await rpc(
+    {
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'tools/call',
+      params: {
+        name: 'opendesign_capability_run',
+        arguments: { capabilityId: 'text-to-image', prompt: 'castle' },
+      },
+    },
+    store,
+    releaseRegistry,
+    undefined,
+    undefined,
+    {
+      kernelMode: 'v2',
+      callPhase1: async payload =>
+        dispatchKernelTool(phase1, payload.name, payload.arguments, { capabilityRunExecutor: failingExecutor }),
+    },
+  );
+  assert.equal(missingReqReply.result.isError, true);
+  assert.equal(missingReqReply.result.structuredContent.error.code, 'INVALID_ARGUMENT');
+  assert.equal(missingReqReply.result.structuredContent.error.retrySafe, true);
 });
 
 test('Non-destructive write redline: opendesign_project_write rejects hard delete across RPC and HTTP', async t => {

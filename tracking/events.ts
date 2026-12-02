@@ -23,6 +23,8 @@ import {
   mediaGenerationUpstreamErrorCodes,
   mediaModalities,
   mcpCallerSurfaces,
+  mcpKernelVersions,
+  kernelStudioIds,
   superAgentErrorCodes,
   superAgentErrorDetails,
   superAgentErrorDomains,
@@ -33,6 +35,7 @@ import {
 import type { Entry, Registry } from './core.ts';
 import { studioUsageEvents } from './studio-events.ts';
 import { templateEntries } from '../shared/template-attribution.ts';
+import { OPENDESIGN_KERNEL_ALL_TOOL_NAMES } from '../shared/opendesign-kernel-tool-names.ts';
 import { providerSetupEntries, type ProviderSetupEntry } from '../shared/workspace-url.ts';
 export { providerSetupEntries, type ProviderSetupEntry };
 
@@ -43,8 +46,32 @@ export const toolNames = ['motion_capability_discover', 'motion_capability_run',
   'motion_design_catalog', 'motion_design_project', 'motion_design_edit', 'motion_design_comments',
   'motion_game_create', 'motion_game_get', 'motion_game_read_file', 'motion_game_write_files', 'motion_game_update_meta', 'motion_game_capture_cover', 'motion_game_playtest', 'motion_game_simulate', 'motion_game_trailer', 'motion_game_validate', 'motion_game_set_status', 'motion_game_publish', 'motion_game_wechat'] as const;
 const outcome = ['success', 'failure', 'partial', 'cancelled', 'unknown'] as const;
-export const mcpToolNames = [...toolNames, 'motion_show_video', 'motion_show_template_recommendations'] as const;
-const tool = { tool_name: mcpToolNames, ...toolDimensions, call_id: 'uuid', operation_id: 'uuid', accepted: 'boolean', caller_surface: mcpCallerSurfaces } as const;
+export const kernelV2ToolNames = OPENDESIGN_KERNEL_ALL_TOOL_NAMES;
+export const mcpToolNames = [...toolNames, 'motion_show_video', 'motion_show_template_recommendations', ...kernelV2ToolNames] as const;
+export const mcpRawToolNames: readonly string[] = [
+  ...new Set([
+    ...toolNames.map(name => (name.startsWith('motion_') ? `openmotion_${name.slice(7)}` : name)),
+    'openmotion_assets_use',
+    'motion_assets_use',
+    'openmotion_show_video',
+    'openmotion_show_template_recommendations',
+    ...toolNames,
+    'motion_show_video',
+    'motion_show_template_recommendations',
+    ...kernelV2ToolNames,
+  ]),
+];
+const tool = {
+  tool_name: mcpToolNames,
+  raw_tool_name: mcpRawToolNames,
+  kernel_version: mcpKernelVersions,
+  studio_id: kernelStudioIds,
+  ...toolDimensions,
+  call_id: 'uuid',
+  operation_id: 'uuid',
+  accepted: 'boolean',
+  caller_surface: mcpCallerSurfaces,
+} as const;
 export const webMcpToolNames = ['openmotion_capability_discover', 'openmotion_capability_run', 'openmotion_job_manage', 'openmotion_asset_manage',
   'openmotion_assets_use', 'openmotion_assets', 'openmotion_media_use', 'openmotion_list_templates', 'openmotion_get_template', 'openmotion_list_skills', 'openmotion_get_skill',
   'openmotion_create_project', 'openmotion_open_preview', 'openmotion_import_assets', 'openmotion_get_project',
