@@ -2986,7 +2986,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect([...selectedShortcuts()]).toEqual([shooterBadge]);
     expect(filters.querySelector('[aria-selected="true"]')?.textContent).toContain('Playable ad');
     expect(container.querySelectorAll('.om-sa-game-showcase-card[data-orientation="landscape"]')).toHaveLength(0);
-    expect(topBar.textContent).toContain('Screen layout');
+    expect(topBar.textContent).toContain('Portrait');
     expect(adSwitch.getAttribute('aria-checked')).toBe('true');
 
     await act(async () => genrePicker.click());
@@ -3015,7 +3015,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     expect(topBar.textContent).not.toContain('Shooter');
     expect(topBar.textContent).toContain('Art style');
     expect(topBar.textContent).toContain('Setting');
-    expect(topBar.textContent).toContain('Screen layout');
+    expect(topBar.textContent).toContain('Portrait');
     expect(topBar.textContent).not.toContain('Landscape');
 
     // Open Art style popover and pick Pixel art
@@ -3027,8 +3027,32 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await act(async () => pixelOption.click());
     await flush();
 
-    // Open Screen layout dropdown: both Landscape and Portrait are explicit active choices, and Any screen layout clears back to neutral.
-    const orientationTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('Screen layout')) as HTMLButtonElement;
+    const orientationTrigger = topBar.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
+    const layoutOption = (title: string) => [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-choice-row')]
+      .find(option => option.querySelector('strong')?.textContent === title)!;
+    const chooseLayout = async (title: string) => {
+      await act(async () => orientationTrigger.click());
+      await flush();
+      await act(async () => layoutOption(title).click());
+      await flush();
+    };
+
+    // Money-making games default to portrait and stay in the same mode when the layout changes.
+    expect(orientationTrigger.textContent).toBe('Portrait');
+    await chooseLayout('Landscape');
+    expect(orientationTrigger.textContent).toBe('Landscape');
+    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
+    await act(async () => orientationTrigger.click());
+    await flush();
+    const resetLayout = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-popover-pill')].find(button => button.textContent === 'Reset')!;
+    await act(async () => resetLayout.click());
+    await flush();
+    expect(orientationTrigger.textContent).toBe('Portrait');
+    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
+
+    // Viral games still allow both layouts and an unspecified layout.
+    await act(async () => aaaSwitch.click());
+    await flush();
     expect(orientationTrigger.getAttribute('aria-haspopup')).toBe('listbox');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(false);
     await act(async () => orientationTrigger.click());
@@ -3040,7 +3064,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await flush();
     expect(topBar.textContent).toContain('Portrait');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(true);
-    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(aaaSwitch.getAttribute('aria-checked')).toBe('true');
 
     // Select Landscape -> also highlighted as active; clicking Any screen layout clears back to unselected neutral state.
     const portraitTrigger = [...topBar.querySelectorAll('button')].find(b => b.textContent?.includes('Portrait'))!;
@@ -3051,7 +3075,7 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await flush();
     expect(topBar.textContent).toContain('Landscape');
     expect(orientationTrigger.hasAttribute('data-active')).toBe(true);
-    expect(adSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(aaaSwitch.getAttribute('aria-checked')).toBe('true');
 
     await act(async () => orientationTrigger.click());
     await flush();
@@ -3065,15 +3089,13 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     // The hero switch turns the money-making game option on and off.
     await act(async () => adSwitch.click());
     await flush();
-    expect(topBar.textContent).toContain('Portrait');
-    expect(orientationTrigger.hasAttribute('data-active')).toBe(true);
+    expect(orientationTrigger.textContent).toBe('Portrait');
     expect(adSwitch.getAttribute('aria-checked')).toBe('true');
     // Switching the hero mode leaves the template list on the tab the user picked.
     expect(adTab.getAttribute('aria-selected')).toBe('true');
     await act(async () => aaaSwitch.click());
     await flush();
     expect(topBar.textContent).toContain('Screen layout');
-    expect(orientationTrigger.hasAttribute('data-active')).toBe(false);
     expect(adSwitch.getAttribute('aria-checked')).toBe('false');
 
     await typeInComposer(composer, 'Pixel shooter in space', { clear: true });
@@ -3082,7 +3104,9 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
     await act(async () => adSwitch.click());
     await act(async () => adTab.click());
     expect(adSwitch.getAttribute('aria-checked')).toBe('true');
-    expect(topBar.textContent).toContain('Portrait');
+    await chooseLayout('Landscape');
+    expect(orientationTrigger.textContent).toBe('Landscape');
+    expect(adSwitch.getAttribute('aria-checked')).toBe('true');
     expect([...selectedShortcuts()]).toEqual([shooterBadge]);
     expect(composer.textContent).toBe('Pixel shooter in space');
 
@@ -3117,20 +3141,21 @@ it('keeps multiplayer games playable in the catalog and only scaffolds single-pl
       style: 'pixel',
       setting: null,
       multiplayer: false,
-      orientation: 'portrait',
-      playableAd: true,
+      orientation: 'landscape',
+      playableAd: false,
     });
     expect(createChatBody?.intent).toBe('game');
     expect(turnBody?.mode).toBe('game');
     expect(turnBody?.attachments?.some((att: any) => att.kind === 'game-project' && att.id === CREATED_GAME_ID)).toBe(true);
     expect(turnBody?.text).toBe('Pixel shooter in space');
     expect(turnBody?.hiddenInstructions).toContain('openmotion_present_artifact');
+    expect(turnBody?.hiddenInstructions).toContain('goal=publishable mini-game with monetization potential');
     expect(turnBody?.contextTags?.map((tag: any) => tag.label)).toEqual([
       'Game',
       'Shooter',
       'Pixel art',
-      '9:16',
-      'Ad-revenue game',
+      '16:9',
+      'Single player',
     ]);
   } finally {
     await act(async () => root.unmount());
@@ -3972,8 +3997,8 @@ it('auto-enters Game mode when opened from Game Studio, plays games in Artifact 
   const topBarAfterRemix = container.querySelector('.om-sa-composer-top-bar')!;
   expect(topBarAfterRemix.querySelector('.om-sa-composer-top-pill')?.textContent).toBe('Genre');
   expect(topBarAfterRemix.textContent).toContain('Art style');
-  expect(topBarAfterRemix.textContent).toContain('Screen layout');
-  expect(topBarAfterRemix.querySelectorAll('[data-active]').length).toBe(0);
+  expect(topBarAfterRemix.textContent).toContain('Portrait');
+  expect(topBarAfterRemix.querySelectorAll('[data-active]').length).toBe(1);
 
   // Removing the Remix chip clears the chip tray and restores the default Game placeholder
   const removeRemixChip = container.querySelector<HTMLButtonElement>('.om-sa-composer-chips .om-sa-chip-remove')!;
@@ -4497,6 +4522,9 @@ async function sendAfterOneClickRemix(options: { pickPortrait: boolean }) {
     await flush();
     await flush();
 
+    if (options.pickPortrait) {
+      await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-game-mode-option:last-child')!.click());
+    }
     const platformerTab = [...container.querySelectorAll<HTMLButtonElement>('.om-sa-showcase-tabs button')]
       .find(tab => tab.textContent?.includes('Platformer'))!;
     await act(async () => platformerTab.click());
@@ -4508,13 +4536,13 @@ async function sendAfterOneClickRemix(options: { pickPortrait: boolean }) {
     expect(container.querySelector('.om-sa-composer-chips')?.textContent).toContain('Lantern Hop');
 
     if (options.pickPortrait) {
-    const topBar = container.querySelector('.om-sa-composer-top-bar')!;
-    const layoutTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Screen layout'))!;
-    await act(async () => layoutTrigger.click());
-    await flush();
-    const portraitOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-choice-row')].find(b => b.textContent?.includes('Portrait'))!;
-    await act(async () => portraitOption.click());
-    await flush();
+      const topBar = container.querySelector('.om-sa-composer-top-bar')!;
+      const layoutTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Screen layout'))!;
+      await act(async () => layoutTrigger.click());
+      await flush();
+      const portraitOption = [...document.querySelectorAll<HTMLButtonElement>('.om-sa-game-choice-row')].find(b => b.textContent?.includes('Portrait'))!;
+      await act(async () => portraitOption.click());
+      await flush();
     }
 
     await typeInComposer(getComposerEditor(), 'Swap the hero for a rubber duck');
@@ -4677,6 +4705,7 @@ it('forwards explicit composer parameter overrides when remixing a local built-i
     await flush();
 
     // Pick Art style = Pixel art and Screen layout = Portrait in composer before clicking Remix
+    await act(async () => container.querySelector<HTMLButtonElement>('.om-sa-game-mode-option:last-child')!.click());
     const topBar = container.querySelector('.om-sa-composer-top-bar')!;
     const styleTrigger = [...topBar.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.includes('Art style'))!;
     await act(async () => styleTrigger.click());

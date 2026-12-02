@@ -110,6 +110,8 @@ export function buildGameUserPrompt(game: GameCard, locale: string, userNotes?: 
 }
 
 export type GameHiddenInstructionOptions = {
+  /** The composer selected the money-making mode for a full mini-game. */
+  monetizableMiniGame?: boolean;
   /** True when the project was copied from a ready/published built-in local template. */
   builtInTemplateRemix?: boolean;
   /** True when the user supplied their own custom prompt text beyond the default template description. */
@@ -141,6 +143,7 @@ export function buildGameHiddenInstructions(
     `orientation=${layout}`,
     // Carry UI format as neutral metadata so explicit user intent overrides default composer flags.
     game.playableAd ? 'format=playable ad (UI composer hint, non-binding — apply references/game-playable-ad.md only when the user actually wants a short buy-side interactive ad creative; for full/commercial mini-games or non-build questions follow the user\'s request and clear playableAd=false via openmotion_game_update_meta)' : '',
+    options?.monetizableMiniGame ? 'goal=publishable mini-game with monetization potential' : '',
   ].filter(Boolean);
   if (options?.builtInTemplateRemix) {
     const locale = options.locale || 'en';

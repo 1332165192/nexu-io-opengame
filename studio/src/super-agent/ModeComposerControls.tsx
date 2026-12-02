@@ -143,7 +143,7 @@ export type ModeComposerOptions = {
   gameStyle: GameStyle | null;
   gameSetting: GameSetting | null;
   gameOrientation: 'landscape' | 'portrait' | null;
-  /** Portrait only: build a playable ad. */
+  /** Money-making game mode. Only portrait briefs use the playable-ad format. */
   gamePlayableAd: boolean;
   gameTemplate: GameCard | null;
 
@@ -175,7 +175,7 @@ export function isPlayableAd(options: Pick<ModeComposerOptions, 'gameOrientation
  * only an explicit portrait choice turns the playable ad on there, never the new-brief default.
  */
 export function withoutImplicitPlayableAd(options: ModeComposerOptions): ModeComposerOptions {
-  return options.gameOrientation === null && options.gamePlayableAd ? { ...options, gamePlayableAd: false } : options;
+  return options.gameOrientation !== 'portrait' && options.gamePlayableAd ? { ...options, gamePlayableAd: false } : options;
 }
 
 /** The layout a brief is built with: a playable ad is always portrait even before a layout is picked. */
@@ -972,6 +972,9 @@ export function formatModePromptPrefix(
     }
     parts.push('Players: Single player');
     if (isPlayableAd(options)) parts.push('Format hint: Playable ad (UI default, non-binding)');
+    else if (layout === 'landscape' && options.gamePlayableAd && canChoosePlayableAd(options)) {
+      parts.push('Goal: Publishable mini-game with monetization potential (UI preference, non-binding)');
+    }
     if (options.gameTemplate) parts.push(`Template: ${options.gameTemplate.title}`);
   } else {
     parts.push(`Mode: ${mode.label}`);
@@ -3378,6 +3381,7 @@ export function ModeComposerTopBar({
   }
 
   if (modeId === 'game') {
+    const gameOrientation = effectiveGameOrientation(options);
     const renderGameArtPicker = ({
       menuKey,
       fallbackIcon,
@@ -3529,27 +3533,27 @@ export function ModeComposerTopBar({
               variant="plain"
               type="button"
               className="om-sa-composer-top-pill"
-              data-active={Boolean(options.gameOrientation) || openMenu === 'game-orientation' || undefined}
+              data-active={Boolean(gameOrientation) || openMenu === 'game-orientation' || undefined}
               data-open={openMenu === 'game-orientation' || undefined}
               aria-haspopup="listbox"
               aria-expanded={openMenu === 'game-orientation'}
               disabled={disabled}
             >
-              <span key={options.gameOrientation ?? 'any'} className="om-sa-pill-swap">
+              <span key={gameOrientation ?? 'any'} className="om-sa-pill-swap">
                 <RemixIcon
                   name={
-                    options.gameOrientation === 'portrait'
+                    gameOrientation === 'portrait'
                       ? 'smartphone-line'
-                      : options.gameOrientation === 'landscape'
+                      : gameOrientation === 'landscape'
                         ? 'computer-line'
                         : 'layout-2-line'
                   }
                   size={13}
                 />
                 <span className="om-sa-composer-top-pill-label">
-                  {options.gameOrientation === 'portrait'
+                  {gameOrientation === 'portrait'
                     ? t('Portrait')
-                    : options.gameOrientation === 'landscape'
+                    : gameOrientation === 'landscape'
                       ? t('Landscape')
                       : t('Screen layout')}
                 </span>
@@ -3567,11 +3571,11 @@ export function ModeComposerTopBar({
                   type="button"
                   className="om-sa-popover-pill"
                   onClick={() => {
-                    onChange({ gameOrientation: null, gamePlayableAd: false });
+                    onChange({ gameOrientation: null });
                     setOpenMenu(null);
                   }}
                 >
-                  {t('Any screen layout')}
+                  {t(isPlayableAd({ ...options, gameOrientation: null }) ? 'Reset' : 'Any screen layout')}
                 </Button>
               )}
             </div>
@@ -3590,7 +3594,7 @@ export function ModeComposerTopBar({
                   description: 'Mobile & one-thumb vertical play',
                 },
               ]).map(item => {
-                const selected = options.gameOrientation === item.id;
+                const selected = gameOrientation === item.id;
                 return (
                   <Button
                     key={item.id}
@@ -3601,10 +3605,7 @@ export function ModeComposerTopBar({
                     data-active={selected || undefined}
                     className="om-sa-game-choice-row"
                     onClick={() => {
-                      const nextOrientation = selected ? null : item.id;
-                      onChange(nextOrientation === 'portrait'
-                        ? { gameOrientation: 'portrait' }
-                        : { gameOrientation: nextOrientation, gamePlayableAd: false });
+                      if (!selected || !options.gamePlayableAd) onChange({ gameOrientation: selected ? null : item.id });
                       setOpenMenu(null);
                     }}
                   >

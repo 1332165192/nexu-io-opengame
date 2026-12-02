@@ -72,7 +72,6 @@ import { useCoveredTemplates } from '../motion/useCoveredTemplates';
 import {
   canChoosePlayableAd,
   designScenarioOptionsPatch,
-  isPlayableAd,
   RESEARCH_FORMAT_CHOICES,
   visualizationOptionsPatch,
   VIZ_TYPE_CHOICES,
@@ -1147,15 +1146,7 @@ export function ModeResourceShowcase({
     () => gameCatalog.filter(isMarketGame),
     [gameCatalog],
   );
-  // The hero follows the money-making option; a community template no longer flips it (see isPlayableAd). While a built-in template is attached the option does not apply, so the hero keeps
-  // the theme it showed when that template was picked.
-  const lastGameThemeRef = useRef<GameHeroTheme>('money');
-  const gameTheme: GameHeroTheme = !modeOptions
-    ? 'money'
-    : canChoosePlayableAd(modeOptions)
-      ? (isPlayableAd(modeOptions) ? 'money' : 'epic')
-      : lastGameThemeRef.current;
-  lastGameThemeRef.current = gameTheme;
+  const gameTheme: GameHeroTheme = modeOptions?.gamePlayableAd === false ? 'epic' : 'money';
   const switchGameTheme = (next: GameHeroTheme) => {
     if (!onChangeModeOptions) return;
     // An attached built-in template blocks the money-making option while the hero keeps showing it, so
@@ -1163,9 +1154,7 @@ export function ModeResourceShowcase({
     const templateBlocksMode = Boolean(modeOptions && !canChoosePlayableAd(modeOptions));
     if (next === gameTheme && !templateBlocksMode) return;
     // Picking a mode also drops a template from the other batch.
-    onChangeModeOptions(next === 'money'
-      ? { gamePlayableAd: true, gameTemplate: null, ...(modeOptions?.gameOrientation === 'landscape' ? { gameOrientation: null } : {}) }
-      : { gamePlayableAd: false, gameTemplate: null });
+    onChangeModeOptions({ gamePlayableAd: next === 'money', gameTemplate: null });
   };
   const myGames = useMemo(
     () => gameCatalog.filter(g => g.source === 'mine').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),

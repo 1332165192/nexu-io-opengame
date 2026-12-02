@@ -537,21 +537,18 @@ export function ConversationStream({
   const headerIntentMeta = superAgentIntentMeta(headerPresentation.intent, headerPresentation);
   const modeOptionsRef = useRef<ModeComposerOptions>(modeOptions);
   modeOptionsRef.current = modeOptions;
-  const layoutBeforeAdRef = useRef<ModeComposerOptions['gameOrientation'] | undefined>(undefined);
+  const layoutBeforeMoneyModeRef = useRef<ModeComposerOptions['gameOrientation']>(null);
   const gameExampleDraftRef = useRef<string | null>(null);
   const [templateRevision, setTemplateRevision] = useState(0);
   const [autoSendPromptTick, setAutoSendPromptTick] = useState(0);
   const updateModeOptions = useCallback((patch: Partial<ModeComposerOptions>) => {
     const current = modeOptionsRef.current;
-    if (patch.gamePlayableAd === true) {
-      if (!current.gamePlayableAd) layoutBeforeAdRef.current = current.gameOrientation;
-      patch = { ...patch, gameOrientation: 'portrait' };
-    } else if (patch.gamePlayableAd === false || patch.gameOrientation !== undefined) {
-      const previousLayout = layoutBeforeAdRef.current;
-      if (current.gamePlayableAd && patch.gameOrientation === undefined && previousLayout !== undefined) {
-        patch = { ...patch, gameOrientation: previousLayout };
-      }
-      layoutBeforeAdRef.current = undefined;
+    if (patch.gamePlayableAd === true && !current.gamePlayableAd) {
+      layoutBeforeMoneyModeRef.current = current.gameOrientation;
+      patch = { gameOrientation: 'portrait', ...patch };
+    } else if (patch.gamePlayableAd === false && current.gamePlayableAd) {
+      patch = { gameOrientation: layoutBeforeMoneyModeRef.current, ...patch };
+      layoutBeforeMoneyModeRef.current = null;
     }
     setModeOptions(prev => {
       const next = { ...prev, ...patch };
@@ -1416,10 +1413,7 @@ export function ConversationStream({
                       style: activeModeOptions.gameStyle ?? selectedTemplate.style,
                       setting: activeModeOptions.gameSetting ?? selectedTemplate.setting,
                       multiplayer: false,
-                      // The Game Studio switch decides the format: money-making builds a portrait playable ad
-                      // even from a landscape community template; the viral-game mode keeps the template's layout.
-                      orientation: activeModeOptions.gameOrientation
-                        ?? (isPlayableAd(activeModeOptions) ? 'portrait' : selectedTemplate.orientation ?? 'landscape'),
+                      orientation: effectiveGameOrientation(activeModeOptions) ?? selectedTemplate.orientation ?? 'landscape',
                       playableAd: isPlayableAd(activeModeOptions),
                     }
                   : {
@@ -1491,7 +1485,7 @@ export function ConversationStream({
                   hasExtraAttachments: cappedAttachments.length > 0,
                   locale,
                 }
-              : undefined,
+              : { monetizableMiniGame: !isLocalTemplateRemix && activeModeOptions.gamePlayableAd && effectiveGameForInstructions.orientation === 'landscape' },
           );
           const contextTags: SuperAgentContextTag[] = [
             ...buildGameContextTags(
