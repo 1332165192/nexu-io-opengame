@@ -12,15 +12,16 @@ For new events, start with the [integration guide and agent task template](INTEG
 ## Reporting and user control
 
 Reporting is **on by default in every application environment and version**, including
-stable releases, test/prerelease packages and local builds, into the existing
-OpenDesign project (420348). Application version and environment remain event
+stable releases, test/prerelease packages and local builds, dual-writing to the
+existing OpenDesign PostHog project (420348) and the Tracert Collector v1
+endpoint (`https://tracert-analytics.com/t/events`, `spmA: 3`). Application version and environment remain event
 properties; they do not disable collection. DEV packages retain their separate
 installation/data directories and template routing.
 OpenMotion and OpenGame events stamp `product` from `currentProductId()` (`openmotion`
 or `opengame`); single-product reports filter by `properties.product = 'openmotion'`
 or `'opengame'`, and combined reports filter `properties.product IN ('openmotion', 'opengame')`.
 Shared-project reports must distinguish OpenMotion/OpenGame from other products. The project's
-public, write-only token and ingestion host are distributed in
+public, write-only PostHog token/ingestion host and Tracert `spmA`/endpoint are distributed in
 `shared/tracking-config.json`; it contains no read/admin credentials and is never
 included in the browser bundle. Users do not need to supply a key or opt-in flag.
 
@@ -38,10 +39,15 @@ off and locks the Studio switch. Restart services after changing launch environm
 variables. Browser Do Not Track suppresses browser collection. The environment
 override takes priority over the saved preference.
 
-For another collector, supply both `OPENMOTION_POSTHOG_HOST` and
-`OPENMOTION_POSTHOG_KEY`. Partial or invalid configuration fails closed. Custom
-collectors default to zero-IP mode; `OPENMOTION_GEOIP=1` requires that collector to
-discard IP after enrichment. Never supply a personal `phx_` API key.
+For another PostHog collector, supply both `OPENMOTION_POSTHOG_HOST` and
+`OPENMOTION_POSTHOG_KEY`. For another Tracert collector, supply
+`OPENMOTION_TRACERT_SPM_A` (and optionally `OPENMOTION_TRACERT_ENDPOINT`,
+defaulting to `https://tracert-analytics.com/t/events`). Overriding only one
+collector isolates that sink so tests/custom setups do not leak to the other
+default collector; overriding neither enables default dual-write. Partial or
+invalid configuration fails closed. Custom PostHog collectors default to
+zero-IP mode; `OPENMOTION_GEOIP=1` requires that collector to discard IP after
+enrichment. Never supply a personal `phx_` API key.
 
 Keep the OpenMotion/OpenGame receiver transformation active while geo-enabled clients report
 to this shared project. Before removing it, stop OM collection or switch those
@@ -58,10 +64,11 @@ without external requests.
 
 Studio retrieves only an enabled flag and submits semantic events to the same-origin
 `/motion-api/tracking` endpoint. The server validates the complete batch, rejects
-identity/source/credential overrides, and adds trusted common fields before posting
-to PostHog `/batch/`. Browser Do Not Track suppresses browser collection. Network
+identity/source/credential overrides, and adds trusted common fields before
+dual-writing in parallel to PostHog `/batch/` and Tracert Collector v1
+(`https://tracert-analytics.com/t/events`, `spmA: 3`). Browser Do Not Track suppresses browser collection. Network
 reporting is asynchronous, with a bounded timeout; local business results never wait
-for PostHog. A collector receipt confirms acceptance, not queryable ingestion.
+for PostHog or Tracert. A collector receipt confirms acceptance, not queryable ingestion.
 
 Event `producers` and closed property schemas live together in `events.ts`.
 Studio's typed API and the service's browser-admission registry are derived from
