@@ -7,6 +7,8 @@ import { AssetGenerationCard } from './AssetCreationVisuals';
 import { AssetGenerationPlaceholder } from './AssetGenerationPlaceholder';
 import type { GenerationJob } from '../../../shared/gateway';
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 const job = (error: string) => ({ id: 'job', projectId: 'project', state: 'failed', modality: 'video', prompt: 'Steam over a mug', error, createdAt: 0, updatedAt: 0,
   model: { id: 'account:wan-2.7', provider: 'account', modelId: 'wan-2.7', label: 'wan-2.7', modality: 'video', source: 'live', mode: 'text-to-video' } }) as GenerationJob;
 
