@@ -7,6 +7,7 @@ import { templateGuideContinuationInstruction } from './template-guide.ts';
 import { workflowEntryGuide } from './workflow-entry.js';
 import { transcriptWorkflowPrompt } from './transcript-workflow.ts';
 import { RuntimeEnv } from './runtime-env.ts';
+import type { ProductId } from './product-identity.ts';
 
 export function transcriptExamplePrompt(info?: Pick<IntegrationInfo, 'previewUrl' | 'dataDirectory'> | null, locale = 'en') {
   return `First list projects with openmotion_get_project and ask the user to identify the source project and media. Replace SELECTED_PROJECT_ID with that confirmed identity before any operation.\n\n` + transcriptWorkflowPrompt({
@@ -53,7 +54,10 @@ export type StdioIntegrationTransport = {
  */
 export type IntegrationTransport =
   | StreamableHttpIntegrationTransport
+  | { type: 'unavailable' }
   | StdioIntegrationTransport;
+
+export const externalAgentUnavailable = 'External Agent connections are unavailable on OpenGame Cloud. Create games with Pilot in Game Studio.';
 
 export type IntegrationInfo = {
   deployment?: { type: 'docker' | 'cloud'; containerName?: string };
@@ -72,6 +76,7 @@ export type IntegrationInfo = {
 };
 
 export function buildCloudIntegrationInfo(options: {
+  product?: ProductId;
   publicOrigin: string;
   version: string;
   workspaceId?: string;
@@ -89,11 +94,11 @@ export function buildCloudIntegrationInfo(options: {
     mcpProfile: 'phase1-cloud',
     templateSource: 'catalog',
     ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
-    name: 'OpenMotion',
+    name: options.product === 'opengame' ? 'OpenGame' : 'OpenMotion',
     version: options.version,
     previewUrl: origin,
     dataDirectory: options.workspaceId ? `workspace:${options.workspaceId}` : '',
-    transport: {
+    transport: options.product === 'opengame' ? { type: 'unavailable' } : {
       type: 'streamable-http',
       url: mcpUrl,
       auth: {
@@ -163,7 +168,7 @@ function workspaceVerifyCall(info: IntegrationInfo | null) {
 
 /** Host clients enter legacy docker stdio containers; Streamable HTTP needs no docker exec wrapper. */
 export function containerIntegration(info: IntegrationInfo, containerName?: string): IntegrationInfo {
-  if (!containerName || isStreamableHttpTransport(info.transport)) return info;
+  if (!containerName || info.transport.type !== 'stdio') return info;
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(containerName)) throw new Error('Invalid APP_CONTAINER_NAME');
   const { command, args, cwd, env } = info.transport;
   const containerEnvironment = Object.entries(env).flatMap(([key, value]) => ['--env', `${key}=${value}`]);
@@ -176,8 +181,9 @@ export function containerIntegration(info: IntegrationInfo, containerName?: stri
 /** Discovery is consumed by both the Studio handbook and the retained connection view. */
 export function isIntegrationInfo(value: IntegrationInfo): boolean {
   const transport = value?.transport;
+  if (!Array.isArray(value?.tools) || !value.previewUrl) return false;
+  if (transport?.type === 'unavailable') return value.name === 'OpenGame' && value.deployment?.type === 'cloud';
   if (!['OpenMotion', 'OpenDesign', 'OpenDesign Motion'].includes(value?.name)) return false;
-  if (!Array.isArray(value.tools) || !value.previewUrl) return false;
   if (isStreamableHttpTransport(transport)) {
     try {
       const parsed = new URL(transport.url);
@@ -204,6 +210,7 @@ function shellQuote(value: string) { return "'" + value.replaceAll("'", "'\"'\"'
 // Harness loads a Cordis plugin entry, not an mcpServers JSON object.
 // https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md
 export function deepseekConfig(info: IntegrationInfo) {
+  if (info.transport.type === 'unavailable') throw new Error(externalAgentUnavailable);
   if (isStreamableHttpTransport(info.transport)) {
     const entry = [
       '- id: mcp-openmotion',
@@ -232,6 +239,7 @@ export function deepseekConfig(info: IntegrationInfo) {
 }
 
 export function integrationConfig(info: IntegrationInfo, host: IntegrationHost) {
+  if (info.transport.type === 'unavailable') throw new Error(externalAgentUnavailable);
   if (isStreamableHttpTransport(info.transport)) {
     const { url, auth } = info.transport;
     if (host === 'chatgpt') {
@@ -300,6 +308,7 @@ export function integrationConfig(info: IntegrationInfo, host: IntegrationHost) 
 }
 
 export function manualConnection(info: IntegrationInfo, host: IntegrationHost, locale: 'zh-CN' | 'en' = 'zh-CN') {
+  if (info.transport.type === 'unavailable') return externalAgentUnavailable;
   if (isStreamableHttpTransport(info.transport)) {
     const { url, auth } = info.transport;
     if (host === 'deepseek') return deepseekConfig(info);
@@ -354,6 +363,7 @@ export function claudeDesktopManualConnection(info: IntegrationInfo, locale: 'zh
 }
 
 export function apiDiscoveryCommand(info: IntegrationInfo) {
+  if (info.transport.type === 'unavailable') return externalAgentUnavailable;
   if (isStreamableHttpTransport(info.transport)) {
     return `curl --fail-with-body ${shellQuote(info.previewUrl + '/.well-known/oauth-protected-resource/mcp')}\ncurl --fail-with-body -H "Authorization: Bearer $OPENMOTION_TOKEN" ${shellQuote(info.previewUrl + '/motion-api/account/integration')}`;
   }
@@ -364,7 +374,7 @@ export function guideUrl(info: Pick<IntegrationInfo, 'previewUrl'>, host: Integr
 export const setupSkillUrl = 'https://github.com/nexu-io/openmotion/blob/main/skills/openmotion/SKILL.md';
 export const setupReadmeUrl = 'https://github.com/nexu-io/openmotion#quick-start';
 export function setupGuideUrl(info: IntegrationInfo | null) {
-  if (info && isStreamableHttpTransport(info.transport)) {
+  if (info && info.transport.type !== 'stdio') {
     return `${info.previewUrl.replace(/\/+$/, '')}/install.md`;
   }
   if (info?.deployment?.type === 'docker') {
@@ -407,6 +417,7 @@ export function setupPrompt(
   options?: { waitForBrief?: boolean },
 ) {
   const waitForBrief = options?.waitForBrief ?? true;
+  if (info?.transport.type === 'unavailable') return externalAgentUnavailable;
   if (info && isStreamableHttpTransport(info.transport)) {
     const mcpUrl = info.transport.url;
     const guide = setupGuideUrl(info);
@@ -488,6 +499,7 @@ export function templatePrompt(info: IntegrationInfo, _host: IntegrationHost, te
 }
 
 export function agentGuide(info: IntegrationInfo, host: IntegrationHost) {
+  if (info.transport.type === 'unavailable') return externalAgentUnavailable;
   if (isStreamableHttpTransport(info.transport)) {
     const configSnippet =
       host === 'chatgpt' && !supportsChatgptCloud(info)

@@ -48,6 +48,7 @@ import type { CanvasFit, CanvasRatio } from '../../shared/composition-canvas.ts'
 import type { AudioKind } from '../../shared/audio-kind.ts';
 import {
   buildCloudIntegrationInfo,
+  externalAgentUnavailable,
   integrationConfig,
   integrationHost,
 } from '../../shared/integration.ts';
@@ -58,7 +59,6 @@ import { cloudProjectArchiveDownloadInstructions } from '../../shared/project-ar
 import { isUuid, validateStableRequestId } from '../../shared/project-validation.ts';
 import { loadCaptionSourceOperations } from '../../shared/transcript-captions.ts';
 import { VERSION } from '../../shared/version.ts';
-import { resolveNodeProductId } from '../../shared/product-identity.ts';
 import { editorProjectIdFromPath, isEditorSpaPath, isNotFoundSpaPath } from '../../shared/spa-routes.ts';
 import {
   providerSettingsPreview,
@@ -2672,6 +2672,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // 1. Unauthenticated Health Probes (`/api/health/live`, `/api/health/ready`, `/api/health`)
   // -------------------------------------------------------------------------
 
+  const runtimeProductId = config.APP_PRODUCT;
+  const externalMcpCapabilities = runtimeProductId === 'opengame'
+    ? { available: false, tools: [] }
+    : cloudPhase1McpCapabilities;
+
   const checkReadiness = async () => {
     const errors: string[] = [];
     const checkPg = async (): Promise<boolean> => {
@@ -2734,7 +2739,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return c.json(
       {
         ...report,
-        mcp: cloudPhase1McpCapabilities,
+        mcp: externalMcpCapabilities,
       },
       report.ok ? 200 : 503,
     );
@@ -2745,7 +2750,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return c.json(
       {
         ...report,
-        mcp: cloudPhase1McpCapabilities,
+        mcp: externalMcpCapabilities,
       },
       report.ok ? 200 : 503,
     );
@@ -2754,6 +2759,17 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // -------------------------------------------------------------------------
   // 2. Auth & OAuth 2.1 Routes (`/auth/*`, `/.well-known/*`, `/oauth/*`, `/motion-api/tokens*`)
   // -------------------------------------------------------------------------
+
+  if (runtimeProductId === 'opengame') {
+    // Browser sign-in and Studio's phase1 dispatcher have separate routes from external Agent setup.
+    for (const route of [
+      '/mcp', '/connect/integration', '/connect/config', '/connect/guide', '/install.md', '/api/onboarding/*',
+      '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp',
+      '/.well-known/oauth-authorization-server', '/oauth/register', '/oauth/authorize', '/oauth/token',
+    ]) {
+      app.all(route, c => c.json({ code: 'EXTERNAL_AGENT_UNAVAILABLE', error: externalAgentUnavailable }, 404));
+    }
+  }
 
   app.route('/', createAuthRoutes({
     ...authDeps,
@@ -2786,7 +2802,6 @@ export function createApiApp(deps: CreateApiAppDeps): {
   // 4. Static Design System, Studio Assets, MCP UI & Read-Only Vendor GSAP
   // -------------------------------------------------------------------------
 
-  const runtimeProductId = resolveNodeProductId();
   const allowSourcemaps = config.NODE_ENV !== 'production';
   const browserObservabilityConfig = buildBrowserObservabilityConfig({
     dsn: config.SENTRY_WEB_DSN,
@@ -2846,6 +2861,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const buildIntegrationPayload = (auth?: AuthContext) =>
     buildCloudIntegrationInfo({
       publicOrigin: config.APP_PUBLIC_ORIGIN,
+      product: runtimeProductId,
       version: VERSION,
       ...(auth ? { workspaceId: auth.workspaceId } : {}),
       authMode: config.AUTH_MODE,

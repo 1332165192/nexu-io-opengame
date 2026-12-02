@@ -43,6 +43,7 @@ function makeGatewayConfig(overrides: Record<string, string | undefined> = {}): 
   return parseConfig({
     NODE_ENV: 'test',
     WORKER_ROLE: 'api',
+    APP_PRODUCT: 'openmotion',
     APP_PUBLIC_ORIGIN: 'https://motion.example.test',
     AUTH_MODE: 'oidc',
     OIDC_ISSUER: 'https://idp.example.test',

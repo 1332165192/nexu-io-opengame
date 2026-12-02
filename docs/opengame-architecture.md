@@ -26,7 +26,11 @@ Game Studio exposes genre, style, setting, orientation and playable-ad choices. 
 | Verification | Source checks, deterministic rule simulation, isolated browser input and captures | [Game service](../game-projects.ts), [browser runtime](../browser.ts), [game tests](../tests/game-projects.test.ts) |
 | Delivery | Local catalog, hosted static snapshots and gameplay-to-video jobs | [Game service](../game-projects.ts), [web publishing](../gateway/web-publish.ts), [game flow](../skills/openmotion-game/references/game-flow.md) |
 
-### Two ways to work with an agent
+### Working with an Agent
+
+In hosted OpenGame, sign in and submit the brief in the browser. Pilot runs each turn against the game in the signed-in workspace. External Agent connections are disabled for this deployment.
+
+A local installation supports two entry points.
 
 1. **Inside Game Studio:** select a local agent and submit the brief. The game handoff carries the game ID and instructions into the integrated Super Agent runtime. Agent operations update the same files shown in preview.
 2. **Inside an external agent:** connect local stdio MCP and use the game workflow and tools. Point Studio and MCP at the same absolute `APP_DATA_DIR`; otherwise they see different workspaces.

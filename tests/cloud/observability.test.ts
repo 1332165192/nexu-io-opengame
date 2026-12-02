@@ -39,6 +39,7 @@ function baseDevEnv(overrides: Record<string, string | undefined> = {}): NodeJS.
   return {
     NODE_ENV: 'development',
     WORKER_ROLE: 'api',
+    APP_PRODUCT: 'openmotion',
     AUTH_MODE: 'dev',
     MODEL_GATEWAY_MODE: 'mock',
     DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
@@ -473,18 +474,12 @@ describe('Cloud infra config & API runtime injection + production sourcemap guar
     assert.equal(prodJsRes.status, 200);
 
     // 4. Default Sentry release and injected browser product identity follow APP_PRODUCT dynamically
-    const prevProduct = process.env.APP_PRODUCT;
-    try {
-      process.env.APP_PRODUCT = 'opengame';
-      const ogApi = createStubApiDeps(runtimeRoot, {
-        SENTRY_WEB_DSN: TEST_DSN,
-      });
-      const ogHtml = await (await ogApi.app.request('/')).text();
-      assert.ok(ogHtml.includes(`"release":"opengame@${VERSION}"`), 'expected dynamic opengame Sentry release');
-      assert.ok(ogHtml.includes('window.__OM_SOURCE_PRODUCT__="opengame"'), 'expected runtime __OM_SOURCE_PRODUCT__ injection');
-    } finally {
-      if (prevProduct === undefined) delete process.env.APP_PRODUCT;
-      else process.env.APP_PRODUCT = prevProduct;
-    }
+    const ogApi = createStubApiDeps(runtimeRoot, {
+      APP_PRODUCT: 'opengame',
+      SENTRY_WEB_DSN: TEST_DSN,
+    });
+    const ogHtml = await (await ogApi.app.request('/')).text();
+    assert.ok(ogHtml.includes(`"release":"opengame@${VERSION}"`), 'expected dynamic opengame Sentry release');
+    assert.ok(ogHtml.includes('window.__OM_SOURCE_PRODUCT__="opengame"'), 'expected runtime __OM_SOURCE_PRODUCT__ injection');
   });
 });
