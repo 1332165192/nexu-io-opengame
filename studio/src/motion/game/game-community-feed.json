@@ -619,6 +619,60 @@
     "topicId": "roblox-creator-updates"
   },
   {
+    "id": "next-fest-wishlist-bump-9-percent-vs-50",
+    "type": "trend",
+    "title": {
+      "en": "Next Fest used to add about 50% to wishlists; one indie got +9% this October",
+      "zh-CN": "Steam 新品节以往能让愿望单涨约 50%，这次 10 月一款独立游戏只涨了 9%"
+    },
+    "summary": {
+      "en": "Developer Heather Flowers says an average Steam Next Fest used to work as a +50% wishlist multiplier (come in with 1,000, leave with 1,500). Her game 500 Finger Fillet got +9% in October's Next Fest, and more wishlists the week after. She blames a flood of AI-made games driving players away.",
+      "zh-CN": "开发者 Heather Flowers 说，以往一届 Steam 新品节大约能让愿望单涨 50%（带着 1000 个进去，出来 1500 个）。她的《500 Finger Fillet》在 10 月新品节只涨了 9%，节后一周反而涨得更多。她认为是大量 AI 生成游戏把玩家劝退了。"
+    },
+    "sourceUrl": "https://bsky.app/profile/hthrflwrs.bsky.social/post/3n3mtpmayt225",
+    "sourceName": "Heather Flowers (@hthrflwrs.bsky.social) on Bluesky",
+    "sourceSite": "bluesky",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-12-01",
+    "signal": "hot",
+    "engagement": {
+      "likes": 157,
+      "views": null,
+      "comments": 3,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Rule of thumb from past fests: an average Next Fest multiplies wishlists by about 1.5x, e.g. 1,000 in, 1,500 out.",
+        "500 Finger Fillet gained only +9% wishlists during the October 2026 Next Fest.",
+        "She believes the game gained more wishlists in the week after Next Fest ended than during it.",
+        "Her explanation (opinion): players hit AI-generated game after AI-generated game and quit the festival before finding real ones.",
+        "The game itself launched fine and sits at 97% positive, she adds."
+      ],
+      "zh-CN": [
+        "以往的经验：一届普通的新品节约让愿望单变成 1.5 倍，比如 1000 进、1500 出。",
+        "《500 Finger Fillet》在 2026 年 10 月新品节期间愿望单只涨了 9%。",
+        "她认为新品节结束后的那一周，愿望单涨得比节内还多。",
+        "她的解释（个人观点）：玩家连着刷到 AI 生成的游戏，还没看到真作品就放弃了逛新品节。",
+        "她补充说游戏本身首发不错，目前 97% 好评。"
+      ]
+    },
+    "excerpt": {
+      "text": "For 500FF in October Next Fest, it was +9%.",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "steam-demo-wishlist-data"
+  },
+  {
     "id": "steam-next-fest-feb-2027-cancelled",
     "type": "platform",
     "title": {
@@ -1289,6 +1343,58 @@
     "topicId": "taptap-ai-maker-jams"
   },
   {
+    "id": "indie-dev-itch-sales-2-percent-of-income",
+    "type": "earnings",
+    "title": {
+      "en": "Indie dev: itch.io is about 2% of my income. Off Steam, people just don't buy",
+      "zh-CN": "独立开发者：itch.io 只占我收入约 2%，不上 Steam 基本没人买"
+    },
+    "summary": {
+      "en": "Replying to calls to make Steam an exclusive club and send everyone else to itch.io, developer Bobby Schroeder said itch sales are about 2% of his income and that games not on Steam simply don't get bought. The post drew 549 likes, a counterpoint to devs whose own audiences make itch pay.",
+      "zh-CN": "有人提议让 Steam 重新变成「精英俱乐部」、其他人去 itch.io 卖。开发者 Bobby Schroeder 回应：itch 销售只占他收入约 2%，游戏不上 Steam 玩家就不买。帖子 549 赞，和那些靠自带粉丝在 itch 赚钱的案例形成对照。"
+    },
+    "sourceUrl": "https://bsky.app/profile/ponett.dog/post/3n3krnugyu22t",
+    "sourceName": "Bobby Schroeder (@ponett.dog) on Bluesky",
+    "sourceSite": "bluesky",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "itch",
+    "genre": null,
+    "publishedAt": "2026-11-30",
+    "signal": "hot",
+    "engagement": {
+      "likes": 549,
+      "views": null,
+      "comments": 4,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Itch.io sales make up roughly 2% of this developer's income; Steam provides the rest of his game sales.",
+        "He rejects the idea of making Steam exclusive and pushing other games to itch: 'hardly anyone actually pays for games on itch'.",
+        "Contrast: Kitsune Games reported itch revenue at 2x its Steam net for November 2025, driven by the dev's own social following.",
+        "Takeaway for small games: itch works when you bring the audience; Steam is where buyers already browse."
+      ],
+      "zh-CN": [
+        "这位开发者的 itch.io 销售约占收入 2%，其余游戏销售来自 Steam。",
+        "他反对让 Steam 变成精英专区、把其他游戏赶去 itch：「几乎没人在 itch 上真花钱买游戏」。",
+        "对照：Kitsune Games 曾报 2025 年 11 月 itch 收入是 Steam 净收入的 2 倍，靠的是开发者自己的社媒粉丝。",
+        "对小游戏的启示：自带流量时 itch 能赚，Steam 才是买家本来就在逛的地方。"
+      ]
+    },
+    "excerpt": {
+      "text": "itch sales are like 2% of my income. if your game isn't on steam people will just not buy it",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "v2ex-weekend-webgpu-browser-fps-cordon-open-source",
     "type": "howto",
     "title": {
@@ -1559,6 +1665,60 @@
     "sourceAvatar": null,
     "images": [],
     "topicId": "browser-toys-on-hn"
+  },
+  {
+    "id": "kitsune-games-steam-sale-2-5x-discovery",
+    "type": "platform",
+    "title": {
+      "en": "Steam's new on-sale homepage picks lifted a small studio's sale revenue 2.5x overnight",
+      "zh-CN": "Steam 首页改推「相关打折游戏」后，小工作室促销期收入一夜涨到 2.5 倍"
+    },
+    "summary": {
+      "en": "Eniko Fox of Kitsune Games shared her November Steam revenue graph: a sale began on Nov 23, Valve's homepage change surfacing relevant discounted games landed on Nov 26, and sales jumped to 2.5x. Wishlist data showed new adds rising while conversions held flat, so new players were finding the games.",
+      "zh-CN": "Kitsune Games 的 Eniko Fox 晒出 11 月 Steam 收入曲线：23 日开始打折，26 日 Valve 上线首页推荐相关打折游戏的改动，销量随即涨到 2.5 倍。愿望单数据显示新增明显上升、转化基本不变，说明是新玩家发现了游戏。"
+    },
+    "sourceUrl": "https://bsky.app/profile/enikofox.com/post/3n3e2jdn2us2h",
+    "sourceName": "Eniko Fox (@enikofox.com) on Bluesky",
+    "sourceSite": "bluesky",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-28",
+    "signal": "hot",
+    "engagement": {
+      "likes": 671,
+      "views": null,
+      "comments": 11,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Sale started Nov 23; Valve's homepage change highlighting relevant on-sale games went live Nov 26; sales then ran at 2.5x the earlier sale bump.",
+        "Her evidence: after the 26th, wishlist conversions stayed flat but wishlist additions rose sharply, i.e. people who had not wishlisted the games were finding them.",
+        "She argues Thanksgiving buying alone would have raised conversions, not adds, and could not explain a 2x-plus jump.",
+        "The biggest seller in the bundle of four games was Kitsune Tails.",
+        "She adds that the change would have helped through 'the last year or two of struggle' had it come sooner."
+      ],
+      "zh-CN": [
+        "23 日开始促销，26 日 Valve 首页推荐相关打折游戏的改动上线，之后销量是此前促销涨幅的 2.5 倍。",
+        "她的依据：26 日后愿望单转化没变，但新增愿望单明显上升，说明是没加过愿望单的新玩家找到了游戏。",
+        "她认为单靠感恩节购物只会抬高转化、不会抬高新增，也解释不了两倍以上的涨幅。",
+        "四款游戏的合集里卖得最好的是《Kitsune Tails》。",
+        "她说这项改动如果早来，能帮工作室撑过「过去一两年的艰难」。"
+      ]
+    },
+    "excerpt": {
+      "text": "our sale started the 23rd and the changes kicked in the 26th. we're selling 2.5x as much now",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "steam-rules"
   },
   {
     "id": "show-hn-bouncemarket-prediction-game",
@@ -4620,6 +4780,58 @@
       "https://pbs.twimg.com/media/HXSxRl-acAA-j0W.jpg?name=orig"
     ],
     "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "tiny-terraces-steam-136k-vs-epic-916",
+    "type": "earnings",
+    "title": {
+      "en": "Tiny Terraces' first year: $136,195 from Steam vs $916 from Epic",
+      "zh-CN": "《Tiny Terraces》一年账单：Steam 拿到 13.6 万美元，Epic 只有 916 美元"
+    },
+    "summary": {
+      "en": "The solo studio behind the idle game Tiny Terraces posted its first-year pre-tax take: $136,195 on Steam against $916 on the Epic Games Store, replying to a thread about Epic's 0% cut on the first $1M. The post drew 28,000+ likes and 600,000+ views.",
+      "zh-CN": "放置游戏《Tiny Terraces》的开发者 VuVuu 晒出上线一年的税前收入：Steam 136,195 美元，Epic 916 美元。他是在回应「Epic 前 100 万美元 0 抽成」的讨论，这条帖子拿到 2.8 万多赞、61 万多浏览。"
+    },
+    "sourceUrl": "https://x.com/IncVuvuu/status/2122541945423896924",
+    "sourceName": "VuVuu Inc. (@IncVuvuu) on X",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "idle",
+    "publishedAt": "2026-11-17",
+    "signal": "hot",
+    "engagement": {
+      "likes": 28106,
+      "views": 611344,
+      "comments": 61,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Pre-tax revenue over one year: $136,195 from Steam and $916 from Epic, roughly 148 to 1.",
+        "The post quotes a thread noting Epic takes 0% of a developer's first $1,000,000 while Steam takes 30%.",
+        "Even after Steam's 30% cut, the store with the players paid far more than the store with the better split.",
+        "Tiny Terraces is a small idle game; the same studio earlier credited 132 YouTube Shorts for much of its launch traffic (reported by Gamepressure)."
+      ],
+      "zh-CN": [
+        "上线一年的税前收入：Steam 136,195 美元，Epic 916 美元，约 148 倍差距。",
+        "原帖引用的讨论指出：Epic 对前 100 万美元收入不抽成，Steam 抽 30%。",
+        "扣掉 30% 后，有玩家的平台仍远比分成更高的平台赚得多。",
+        "这是一款小型放置游戏；据 Gamepressure 报道，开发者此前把首发流量主要归功于 132 条 YouTube Shorts。"
+      ]
+    },
+    "excerpt": {
+      "text": "I got $136,195 pre tax from Steam vs $916 pre tax from Epic",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/1481498369059012608/JD1FkEK3_200x200.jpg",
+    "images": [],
+    "topicId": null
   },
   {
     "id": "roblox-news-incubator-jumpstart-applications",
@@ -8750,6 +8962,60 @@
     }
   },
   {
+    "id": "selkie-salvage-next-fest-doubled-19k-wishlists",
+    "type": "trend",
+    "title": {
+      "en": "A small indie doubled to almost 19,000 wishlists after Next Fest, with 7,000+ demo players",
+      "zh-CN": "一款小体量独立游戏靠新品节把愿望单翻倍到近 1.9 万，7000 多人玩了试玩版"
+    },
+    "summary": {
+      "en": "The developer of Selkie's Salvage&Co., self-described as 'not a very big game', said wishlists almost doubled to nearly 19,000 after Steam Next Fest and over 7,000 people played the demo. Full release followed the next day.",
+      "zh-CN": "《Selkie's Salvage&Co.》的开发者自称这「不是很大的游戏」。他说参加 Steam 新品节后愿望单几乎翻倍、接近 1.9 万，试玩版有 7000 多人玩过；正式版第二天上线。"
+    },
+    "sourceUrl": "https://bsky.app/profile/uglycoal.bsky.social/post/3mysqpbl4xs2y",
+    "sourceName": "uglycoal (@uglycoal.bsky.social) on Bluesky",
+    "sourceSite": "bluesky",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-10-26",
+    "signal": "hot",
+    "engagement": {
+      "likes": 311,
+      "views": null,
+      "comments": 11,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Wishlists almost doubled after Steam Next Fest, to nearly 19,000.",
+        "Over 7,000 people played the demo itself.",
+        "The dev calls it 'not a very big game'; the full release was set for the next day (Oct 27, 2026).",
+        "Contrast: another indie, 500 Finger Fillet, reported only +9% from the same October Next Fest, against a usual ~+50%."
+      ],
+      "zh-CN": [
+        "参加 Steam 新品节后，愿望单几乎翻倍，接近 1.9 万。",
+        "试玩版有 7000 多人玩过。",
+        "开发者说这「不是很大的游戏」；正式版定在第二天（2026 年 10 月 27 日）上线。",
+        "对照：另一款独立游戏《500 Finger Fillet》在同一届 10 月新品节只涨了 9%，往常约涨 50%。"
+      ]
+    },
+    "excerpt": {
+      "text": "since Next Fest Selkie's Salvage&Co. almost doubled in wishlists to almost 19000, and over 7000 people played the demo itself!",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [
+      "https://video.bsky.app/watch/did%3Aplc%3Aj6kzipy73tllvgjgo7ia6mvs/bafkreiamcthpg7wqq2yn4of3jmbzp2ctkdwvh4c5ncmghzf7xqf4pyfjbq/thumbnail.jpg"
+    ],
+    "topicId": "steam-demo-wishlist-data"
+  },
+  {
     "id": "taptap-spotlight-2026-playtest-festival-2000-games",
     "type": "trend",
     "title": {
@@ -9770,6 +10036,62 @@
     }
   },
   {
+    "id": "bolt-pit-crazygames-15k-plays-math",
+    "type": "earnings",
+    "title": {
+      "en": "My first Claude-built web game went live on CrazyGames at $0 earned. $15K would take 1-15M plays",
+      "zh-CN": "用 Claude Code 做的首款网页游戏上线 CrazyGames，收入 0 美元；想赚 1.5 万美元要 100 万到 1500 万次游玩"
+    },
+    "summary": {
+      "en": "Designer Frederik shipped Bolt Pit, a Three.js arena shooter built with Claude Code, to CrazyGames. Ads stay off during the Basic Launch test, so it earned $0. His math: at $1-$15 per 1,000 plays, $15,000 needs 1M to 15M plays.",
+      "zh-CN": "设计师 Frederik 用 Claude Code 做的 Three.js 竞技场射击游戏 Bolt Pit 上线 CrazyGames。Basic Launch 测试期不开广告，收入为 0。他算了一笔账：每千次游玩 1–15 美元，赚 1.5 万美元需要 100 万到 1500 万次游玩。"
+    },
+    "sourceUrl": "https://x.com/froessell/status/2110671824279179694",
+    "sourceName": "frederik (@froessell) on X",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "crazygames",
+    "genre": "shooter",
+    "publishedAt": "2026-10-15",
+    "signal": "hot",
+    "engagement": {
+      "likes": 468,
+      "views": 44454,
+      "comments": 61,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "CrazyGames keeps ads off during the Basic Launch test (until Nov 5 for this game); only games with good numbers get a Full Launch and revenue share.",
+        "His formula: revenue = sessions x ads per session x eCPM / 1,000 x your share; he assumed a 50% share because reports range from 40% to 60%.",
+        "Low case: 1 ad, $2 eCPM = $1 per 1,000 plays, so 15M plays. Mid: 2 ads, $5 eCPM = $5, so 3M plays. High: 3 ads, $10 eCPM = $15, so 1M plays.",
+        "He cites another developer earning about EUR 1.20 per 1,000 CrazyGames plays across eight older games, and plans around the middle case at best.",
+        "CrazyGames allows at most one midgame ad every 3 minutes; he quotes 320M monthly play sessions on CrazyGames and 100M monthly players on Poki."
+      ],
+      "zh-CN": [
+        "CrazyGames 的 Basic Launch 测试期不开广告（这款到 11 月 5 日），数据好才进 Full Launch、开始分成。",
+        "公式：收入 = 场次 × 每场广告数 × eCPM ÷ 1000 × 分成比例；分成没公开，传闻 40%–60%，他按 50% 算。",
+        "低档：1 条广告、eCPM 2 美元，每千次 1 美元，要 1500 万次；中档每千次 5 美元要 300 万次；高档每千次 15 美元要 100 万次。",
+        "他引用另一位开发者的实测：8 款老游戏在 CrazyGames 每千次约 1.2 欧元，所以他最多按中档做计划。",
+        "CrazyGames 每 3 分钟最多一条插屏；他引用的平台数据：CrazyGames 每月 3.2 亿场次，Poki 每月 1 亿玩家。"
+      ]
+    },
+    "excerpt": {
+      "text": "$15,000 from one browser game takes 1 to 15 million plays.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/1649670410848333825/yNqgk-ys_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/amplify_video_thumb/2110671799402856448/img/himVDg_ecIqWk8qn.jpg"
+    ],
+    "topicId": "web-game-homes"
+  },
+  {
     "id": "gdco-august-2026-steam-hits-still-played-october",
     "type": "trend",
     "title": {
@@ -10551,6 +10873,63 @@
     "sourceAvatar": null,
     "images": [],
     "topicId": "steam-rules"
+  },
+  {
+    "id": "anul-120-prototypes-web-portals-playbook",
+    "type": "howto",
+    "title": {
+      "en": "120+ prototypes, the first 100 earned almost nothing: a solo dev's web-portal playbook",
+      "zh-CN": "做了 120 多个原型、前 100 个几乎没赚钱：独立开发者的网页游戏平台打法"
+    },
+    "summary": {
+      "en": "Anul Agarwal, a solo dev in India, says his first 100 prototypes barely made money and the next ~20 got close to six figures, led by a Suika variation with 65M+ players. What changed was distribution: pitching games to CrazyGames, Coolmath, GameDistribution, Poki and YouTube Playables.",
+      "zh-CN": "印度独立开发者 anul agarwal 说，他前 100 个原型几乎没赚钱，后面约 20 个加起来接近六位数美元，代表作是 6500 万玩家的合成大西瓜变体。转折点是分发：把游戏投给 CrazyGames、Coolmath、GameDistribution、Poki 和 YouTube Playables。"
+    },
+    "sourceUrl": "https://x.com/anulagarwal/status/2106008330904990023",
+    "sourceName": "anul agarwal (@anulagarwal) on X",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": "casual",
+    "publishedAt": "2026-10-02",
+    "signal": "hot",
+    "engagement": {
+      "likes": 702,
+      "views": 238803,
+      "comments": 24,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Six years, 120+ prototypes across mobile and web; the first 100 barely made money, the next ~20 got close to six figures in revenue.",
+        "Ideas come from scouting mobile stores and web portals for highly rated games, then changing the theme and mechanics rather than cloning.",
+        "He vibe-codes in Unity or HTML/JS with Claude Code, Codex and AgentsGuild, which exports builds per portal with commands like /poki or /crazygames.",
+        "Portals judge fun, audience fit, session length, mobile support and ad placement; silence or rejection is normal, so resubmit or reach a contact on LinkedIn or X.",
+        "Design around rewarded ads (extra life, coins, continues) and add your own level funnel analytics, e.g. spotting that 35% of players quit on level 7."
+      ],
+      "zh-CN": [
+        "做了 6 年、120 多个原型；前 100 个几乎没赚钱，后约 20 个加起来接近六位数美元。",
+        "选题靠翻应用商店和网页平台的高评分游戏，改主题、加减机制，不直接克隆。",
+        "用 Claude Code、Codex 和 AgentsGuild 在 Unity 或 HTML/JS 里 vibe coding，AgentsGuild 能用 /poki、/crazygames 等命令导出各平台包。",
+        "平台看好不好玩、受众契合、时长、手机适配和广告位；没回音或被拒很常见，可以再投或在 LinkedIn、X 上找人。",
+        "围绕激励广告设计（复活、金币、续关），并自己埋关卡漏斗，例如发现 35% 玩家卡在第 7 关。"
+      ]
+    },
+    "excerpt": {
+      "text": "The first 100 barely made me any money.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/1837007169998278656/U4msXEcL_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/media/HToLPr5aIAAWubQ.jpg",
+      "https://pbs.twimg.com/media/HToLCOWacAA7Et8.jpg"
+    ],
+    "topicId": "web-game-homes"
   },
   {
     "id": "cocos-creator-build-all-publish-to-sud-3000",
@@ -12150,6 +12529,60 @@
     "sourceAvatar": "https://cdn.v2ex.com/avatar/b0a4/932a/754751_large.png?m=1791896181"
   },
   {
+    "id": "kabuto-park-100k-copies-99-positive",
+    "type": "earnings",
+    "title": {
+      "en": "Small, cute indie game Kabuto Park passes 100,000 Steam copies at 99.5% positive",
+      "zh-CN": "小而可爱的独立游戏《Kabuto Park》Steam 销量破 10 万份，好评率 99.5%"
+    },
+    "summary": {
+      "en": "Indie developer Doot, who makes small, cute games at low prices, said Kabuto Park sold more than 100,000 copies on Steam and kept 99.5% positive reviews across about 4,000 reviews. Three released games in, Doot says success is possible without overwork.",
+      "zh-CN": "做小而可爱、低价游戏的独立开发者 Doot 说，《Kabuto Park》在 Steam 卖出 10 万份以上，约 4000 条评测里好评率仍有 99.5%。发了 3 款游戏后，他认为不靠过劳也能做成。"
+    },
+    "sourceUrl": "https://bsky.app/profile/dodoot.bsky.social/post/3msqrvifp3k2g",
+    "sourceName": "Doot (@dodoot.bsky.social) on Bluesky",
+    "sourceSite": "bluesky",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-08-10",
+    "signal": "hot",
+    "engagement": {
+      "likes": 148,
+      "views": null,
+      "comments": 6,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Kabuto Park has sold more than 100,000 copies on Steam and sits at 99.5% positive reviews.",
+        "The attached montage reads 100k copies sold and 99% positive out of about 4,000 reviews.",
+        "The dev deliberately makes small, cute, positive games focused on a core experience, with a healthy work-life balance.",
+        "Prices are kept low on purpose 'so that more people can try them'.",
+        "This is the dev's third released game."
+      ],
+      "zh-CN": [
+        "《Kabuto Park》Steam 销量超过 10 万份，好评率 99.5%。",
+        "配图写着：卖出 10 万份，约 4000 条评测中 99% 好评。",
+        "开发者刻意只做小而可爱、积极的游戏，聚焦核心体验，保持工作和生活平衡。",
+        "定价刻意压低，「让更多人能试试」。",
+        "这是他发布的第 3 款游戏。"
+      ]
+    },
+    "excerpt": {
+      "text": "Kabuto Park sold more than 100k copies on Steam, and is still sitting at 99.5% positive reviews",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "reddit-phaser-hackathon-700-games-40k",
     "type": "trend",
     "title": {
@@ -12599,6 +13032,62 @@
     "sourceAvatar": "https://pbs.twimg.com/profile_images/1603294311046844416/WtHv4orx_200x200.jpg"
   },
   {
+    "id": "paddle-paddle-paddle-55k-steam-refunds",
+    "type": "earnings",
+    "title": {
+      "en": "Solo dev's short co-op game hits a 21% Steam refund rate: 55,000+ refunds despite 90% positive",
+      "zh-CN": "单人开发的短篇合作游戏 Steam 退款率 21%：好评 90%，却被退了 5.5 万多份"
+    },
+    "summary": {
+      "en": "Zoroarts, the solo dev of Paddle Paddle Paddle, asked Valve to change its refund policy after a 21% refund rate, over 55,000 refunds, with players reviewing 'great game, finished within 1:40 hrs (refunded)'. The post reached 8.8M views; reply threads argued the same 2-hour rule helped the game reach 270k sales.",
+      "zh-CN": "《Paddle Paddle Paddle》的单人开发者 Zoroarts 发帖请 Valve 改退款规则：退款率 21%，退了 5.5 万多份，还有玩家评测写「好游戏，1 小时 40 分通关（已退款）」。帖子 880 万浏览；也有人回应，正是 2 小时退款规则帮这款游戏卖到 27 万份。"
+    },
+    "sourceUrl": "https://x.com/Zoroarts/status/2073802226485572080",
+    "sourceName": "Zoroarts (@Zoroarts) on X",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-07-05",
+    "signal": "hot",
+    "engagement": {
+      "likes": 20477,
+      "views": 8836663,
+      "comments": 2200,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Refund rate 21%, over 55,000 refunds, while reviews sit at 90% very positive.",
+        "His screenshot shows a refunded positive review: 'GREAT GAME, finished within 1:40 hrs (refunded)', with 1.7 hours played.",
+        "Steam refunds any game played under 2 hours within 14 days, so a game finishable in under 2 hours is exposed by design.",
+        "In earlier posts he reported 30,000 units in the first 2 weeks (Aug 2025) and 'my first game sold 10,000 units, my second 180,000' (Jan 2026).",
+        "Indie Game Joe's reply thread credits the refund policy for lowering purchase risk and putting the game at about 270k sales."
+      ],
+      "zh-CN": [
+        "退款率 21%，退了 5.5 万多份，而评测是 90% 特别好评。",
+        "截图里的评测：玩了 1.7 小时，写着「好游戏，1 小时 40 分通关（已退款）」。",
+        "Steam 规则是购买 14 天内、游玩不足 2 小时可退，2 小时内能通关的游戏天然吃亏。",
+        "他此前发过：首发 2 周卖 3 万份（2025 年 8 月），「第一款卖了 1 万份，第二款卖了 18 万份」（2026 年 1 月）。",
+        "Indie Game Joe 回帖认为退款规则降低了购买顾虑，帮这款游戏卖到约 27 万份。"
+      ]
+    },
+    "excerpt": {
+      "text": "Got dozens of reviews like that and 21% refund rate even though the Reviews are 90% very positive...",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/2044721102119710720/waBLM3hW_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/media/HMefopQWAAApNDm.png"
+    ],
+    "topicId": "steam-rules"
+  },
+  {
     "id": "v2ex-wechat-minigame-filing-1-month-4mb-seal-400-yuan",
     "type": "howto",
     "title": {
@@ -12984,6 +13473,62 @@
       "lang": "ja"
     },
     "sourceAvatar": "https://pbs.twimg.com/profile_images/1661313191304122368/8_pNvJAl_200x200.jpg"
+  },
+  {
+    "id": "mesok-77-copies-after-3-years-2800-wishlists",
+    "type": "earnings",
+    "title": {
+      "en": "3 years of work, 2,800 wishlists, 77 copies sold: a solo dev's Steam launch flop",
+      "zh-CN": "做了 3 年、2800 个愿望单，只卖出 77 份：一位独立开发者的 Steam 首发失利"
+    },
+    "summary": {
+      "en": "Mystikart posted that Mesok, three years in the making, sold 77 copies after its May 26 Steam release, despite 2,800 wishlists (800 added on release day) and streamers who liked it. The honest post reached 1.7M views; Indie Game Joe bought 11 copies and offered free marketing help.",
+      "zh-CN": "Mystikart 发帖说，做了 3 年的《Mesok》5 月 26 日在 Steam 上线后只卖出 77 份。它有 2800 个愿望单（其中 800 个是发售当天加的），主播也喜欢。这条坦白帖 170 万浏览；Indie Game Joe 买了 11 份，还提出免费帮忙推广。"
+    },
+    "sourceUrl": "https://x.com/Mystikart_/status/2065775533619585225",
+    "sourceName": "Mystikart (@Mystikart_) on X",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-06-13",
+    "signal": "hot",
+    "engagement": {
+      "likes": 3460,
+      "views": 1737061,
+      "comments": 652,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Mesok released on Steam on May 26 after 3 years of work and had sold 77 copies by June 13.",
+        "The game had 2,800 wishlists, 800 of which were added on release day itself.",
+        "That is under 3% wishlist-to-sale conversion, far below the 10-20% first-week rules of thumb indies quote.",
+        "Streamers and curious players liked it, the dev says, which did not translate into sales.",
+        "Indie Game Joe replied that he bought copies for himself and 10 friends (taking it to 88) and offered free marketing help; his reply drew 320,000+ views."
+      ],
+      "zh-CN": [
+        "《Mesok》开发 3 年，5 月 26 日上线 Steam，到 6 月 13 日只卖出 77 份。",
+        "愿望单 2800 个，其中 800 个是发售当天才加的。",
+        "转化率不到 3%，远低于独立圈常说的首周 10%–20% 经验值。",
+        "开发者说主播和玩家都喜欢，但没变成销量。",
+        "Indie Game Joe 回帖说给自己和 10 个朋友各买一份（升到 88 份），并提出免费帮忙推广；这条回帖浏览 32 万多。"
+      ]
+    },
+    "excerpt": {
+      "text": "Since its release on May 26th, I've sold 77 copies...",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/865555323355971584/L8kClVvb_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/amplify_video_thumb/2065775109055315968/img/SZPdW5r9QasXYXV6.jpg"
+    ],
+    "topicId": "steam-launch-week-numbers"
   },
   {
     "id": "zenn-91works-hypercasual-cpi-tests-failed",
@@ -13456,6 +14001,58 @@
       "text": "小游戏名称需与软著保持完全一致，如软著名称包含特殊符号或后缀名称，可在名称中省略；",
       "lang": "zh"
     }
+  },
+  {
+    "id": "factory-95-600-copies-launch-week",
+    "type": "earnings",
+    "title": {
+      "en": "Windows 95-themed PowerPoint factory game Factory 95 sells 600+ copies in launch week",
+      "zh-CN": "Windows 95 风格「PPT 工厂」自动化游戏《Factory 95》首周卖出 600 多份"
+    },
+    "summary": {
+      "en": "Liam Flannery's team launched Factory 95, an automation game about building PowerPoint factories with a Windows 95 look, and reported over 600 copies sold in its first days on Steam. A realistic, small-scale launch number from a niche concept.",
+      "zh-CN": "Liam Flannery 团队上线了《Factory 95》：一款 Windows 95 画风、建造 PowerPoint 工厂的自动化游戏，上线头几天 Steam 卖出 600 多份。这是小众创意游戏一个真实、小规模的首发数字。"
+    },
+    "sourceUrl": "https://bsky.app/profile/liamflannery.bsky.social/post/3mkavoarn3m24",
+    "sourceName": "Liam Flannery (@liamflannery.bsky.social) on Bluesky",
+    "sourceSite": "bluesky",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "automation",
+    "publishedAt": "2026-04-24",
+    "signal": "hot",
+    "engagement": {
+      "likes": 148,
+      "views": null,
+      "comments": 2,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Factory 95 launched on Steam in the week of the post (April 24, 2026).",
+        "It had sold over 600 copies by April 24.",
+        "The hook is a one-line concept: a Windows 95-themed automation game about PowerPoint factories.",
+        "The post drew 148 likes and 39 reposts on Bluesky; no revenue or wishlist figures were shared."
+      ],
+      "zh-CN": [
+        "《Factory 95》在发帖当周（2026 年 4 月 24 日所在周）登上 Steam。",
+        "到 4 月 24 日卖出 600 多份。",
+        "卖点是一句话能讲清的创意：Windows 95 风格、做 PowerPoint 工厂的自动化游戏。",
+        "帖子在 Bluesky 获 148 赞、39 次转发；没有公开收入或愿望单数据。"
+      ]
+    },
+    "excerpt": {
+      "text": "We've sold over 600 copies so far, it's been an amazing experience",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": "steam-launch-week-numbers"
   },
   {
     "id": "douyin-minigame-t1-cashout-rules",
@@ -14011,6 +14608,62 @@
     "topicId": null
   },
   {
+    "id": "spellmasons-60k-copies-self-marketed-8m-views",
+    "type": "earnings",
+    "title": {
+      "en": "Solo dev's first game Spellmasons passes 60,000 Steam copies on 8M self-made marketing views",
+      "zh-CN": "独立开发者首作《Spellmasons》Steam 销量破 6 万份，靠自己做推广拿到 800 万播放"
+    },
+    "summary": {
+      "en": "Jo, the developer of Spellmasons, said his first indie game sold over 60,000 copies on Steam and passed 1,000 reviews after five years of development. He does his own marketing and pulled 8.5M YouTube views in the past year, per his dashboard screenshot, and wants a lean, bootstrapped studio.",
+      "zh-CN": "《Spellmasons》开发者 Jo 说，开发 5 年的首款独立游戏在 Steam 卖出 6 万多份、评测破 1000 条。推广全靠自己，他晒出的后台截图显示近一年 YouTube 播放 850 万。他的目标是做一家精简、自筹资金的工作室。"
+    },
+    "sourceUrl": "https://x.com/jogamedev/status/2026743225688445196",
+    "sourceName": "Jo (@jogamedev) on X",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-02-25",
+    "signal": "hot",
+    "engagement": {
+      "likes": 750,
+      "views": 40899,
+      "comments": 66,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Spellmasons, his first indie game, has sold over 60,000 copies on Steam.",
+        "It reached 1,000 Steam reviews the day before, after 5 years of development.",
+        "He runs his own marketing: over 8M views in the past 6 months; his YouTube dashboard shows 8.5M views, 58.7K watch hours and +15.1K subscribers over 365 days.",
+        "The view spikes on his chart cluster from August 2025 onward, after years of near-zero traffic.",
+        "Goal: a lean, bootstrapped indie studio focused on multiplayer games."
+      ],
+      "zh-CN": [
+        "首款独立游戏《Spellmasons》Steam 销量超过 6 万份。",
+        "前一天刚破 1000 条 Steam 评测，开发用了 5 年。",
+        "推广自己做：近 6 个月播放超 800 万；YouTube 后台显示近一年 850 万播放、5.87 万小时观看、涨粉 1.51 万。",
+        "截图里的播放高峰从 2025 年 8 月开始集中出现，之前几乎为零。",
+        "目标：做一家精简、自筹资金、专注多人游戏的独立工作室。"
+      ]
+    },
+    "excerpt": {
+      "text": "My first indie game Spellmasons has sold over 60,000 copies on Steam and just reached 1,000 reviews.",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/2010777449026461696/qs08sefh_200x200.jpg",
+    "images": [
+      "https://pbs.twimg.com/media/HCBwFX6XMAAhvje.png"
+    ],
+    "topicId": null
+  },
+  {
     "id": "toss-games-half-of-miniapps-doldoldi-210m-won",
     "type": "earnings",
     "title": {
@@ -14231,6 +14884,112 @@
       "text": "Monetization can start once your creation hits just 500 qualified daily players maintained for seven days.",
       "lang": "en"
     }
+  },
+  {
+    "id": "loco-motive-chinese-localisation-40-percent",
+    "type": "howto",
+    "title": {
+      "en": "Adding Simplified Chinese made China 40% of Loco Motive's Steam units within 3 weeks",
+      "zh-CN": "《Loco Motive》加简体中文 3 周：中国贡献 40% 的 Steam 销量"
+    },
+    "summary": {
+      "en": "Adam Riches of Loco Motive shared what happened three weeks after adding Simplified Chinese: China made up 40% of Steam units sold in that window, rose from 0.7% to 6% of lifetime sales, and became the top region for the last three months, ahead of US English.",
+      "zh-CN": "《Loco Motive》的 Adam Riches 分享了上线简体中文 3 周后的数据：这段时间 40% 的 Steam 销量来自中国，中国占终身销量从 0.7% 升到 6%，近 3 个月成为第一大销售地区，超过美国英语区。"
+    },
+    "sourceUrl": "https://bsky.app/profile/supernorn.bsky.social/post/3m7xlwmv7kc2v",
+    "sourceName": "Adam Riches (@supernorn.bsky.social) on Bluesky",
+    "sourceSite": "bluesky",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2025-12-14",
+    "signal": "hot",
+    "engagement": {
+      "likes": 168,
+      "views": null,
+      "comments": 4,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "In the 3 weeks after the Simplified Chinese update, 40% of all Steam units sold came from China.",
+        "China's share of lifetime Steam sales jumped from 0.7% to 6%.",
+        "China became the best-selling region of the last 3 months, overtaking US English.",
+        "The update was timed with a Steam Daily Deal, so the game also had front-page featuring.",
+        "The localiser also helped promote it on Chinese socials such as Bilibili; the dev cites Valve's figure of about 33.70% of Steam users using Simplified Chinese."
+      ],
+      "zh-CN": [
+        "简体中文更新后的 3 周里，40% 的 Steam 销量来自中国。",
+        "中国占终身 Steam 销量的比例从 0.7% 升到 6%。",
+        "近 3 个月中国成为最大销售地区，超过美国英语区。",
+        "更新和 Steam 每日特惠同期，所以还拿到了首页推荐。",
+        "本地化译者还帮忙在 B 站等中文社媒宣传；开发者引用 Valve 数据：约 33.70% 的 Steam 用户主语言是简体中文。"
+      ]
+    },
+    "excerpt": {
+      "text": "40% of all Steam units sold in the last 3 weeks are from China",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": null
+  },
+  {
+    "id": "kitsune-games-itch-revenue-double-steam-net",
+    "type": "earnings",
+    "title": {
+      "en": "Indie dev: my November itch.io revenue, driven by my own socials, was double my Steam net",
+      "zh-CN": "独立开发者：靠自己社媒带来的 itch.io 收入，11 月是 Steam 净收入的两倍"
+    },
+    "summary": {
+      "en": "Eniko Fox of Kitsune Games pushed back on the claim that Steam earns its 30% through visibility: her itch.io revenue for November 2025, driven only by her own social posts, came to twice her Steam net for the month, despite an award-winning, overwhelmingly positive game launched with tens of thousands of wishlists.",
+      "zh-CN": "Kitsune Games 的 Eniko Fox 反驳「Steam 靠曝光挣那 30%」：她 2025 年 11 月只靠自己社媒带来的 itch.io 收入，是当月 Steam 净收入的两倍。她的游戏拿过奖、好评如潮，首发时有几万愿望单。"
+    },
+    "sourceUrl": "https://bsky.app/profile/enikofox.com/post/3m6whsy7x522r",
+    "sourceName": "Eniko Fox (@enikofox.com) on Bluesky",
+    "sourceSite": "bluesky",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "itch",
+    "genre": "platformer",
+    "publishedAt": "2025-12-01",
+    "signal": "hot",
+    "engagement": {
+      "likes": 295,
+      "views": null,
+      "comments": 12,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "November 2025: itch.io revenue, pushed through her own social accounts, was twice her Steam net for the month.",
+        "She notes the 30% cut hurts small games most, while Steam lowers its cut for games that sell millions; in her words, to 20% 'or even 10%'.",
+        "Her game won awards, holds overwhelmingly positive reviews and launched with tens of thousands of wishlists, so 'make a better game' does not explain it.",
+        "She sells all four of her games as an itch.io bundle for $20, including an award-winning SMB3-like platformer."
+      ],
+      "zh-CN": [
+        "2025 年 11 月：靠她自己社媒账号带来的 itch.io 收入，是当月 Steam 净收入的两倍。",
+        "她指出 30% 抽成对小游戏伤害最大，而卖到几百万份的游戏，Steam 会把抽成降下来，她的说法是降到 20%「甚至 10%」。",
+        "她的游戏拿过奖、好评如潮、首发有几万愿望单，所以「做个更好的游戏」解释不了这个差距。",
+        "她在 itch.io 把 4 款游戏打包卖 20 美元，其中有一款获奖的类《超级马力欧兄弟 3》平台跳跃游戏。"
+      ]
+    },
+    "excerpt": {
+      "text": "then why is my itch revenue that i pushed via my own social media accounts for november twice my steam net for the month",
+      "lang": "en"
+    },
+    "sourceAvatar": null,
+    "images": [],
+    "topicId": null
   },
   {
     "id": "apple-mini-apps-partner-program-15-percent",
@@ -14455,6 +15214,58 @@
       "lang": "en"
     },
     "sourceAvatar": "https://pbs.twimg.com/profile_images/2070946297230577664/Vq7iqBE1_200x200.jpg"
+  },
+  {
+    "id": "spilled-50k-copies-first-month",
+    "type": "earnings",
+    "title": {
+      "en": "Solo dev's small game Spilled! sold 50,000 copies in its first month",
+      "zh-CN": "单人开发的小游戏《Spilled!》首月卖出 5 万份"
+    },
+    "summary": {
+      "en": "Lente, a solo developer whose X name reads 'dev on a boat', posted that Spilled! passed 50,000 copies sold in its first month. The one-line thank-you drew 2,000+ likes and 61,000+ views, and is still quoted as a small-game benchmark.",
+      "zh-CN": "X 昵称为「dev on a boat」的独立开发者 Lente 发帖说，《Spilled!》首月卖出 5 万份。这条一句话的感谢帖拿到 2000 多赞、6.1 万次浏览，至今常被当作小游戏的参照。"
+    },
+    "sourceUrl": "https://x.com/LenteGameDev/status/1914649442315034692",
+    "sourceName": "Lente (@LenteGameDev) on X",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2025-04-22",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": 2273,
+      "views": 61477,
+      "comments": 91,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "keyPoints": {
+      "en": [
+        "Spilled! passed 50,000 copies sold in its first month, per the developer.",
+        "The post is a single line of thanks; no revenue, price or wishlist figures are given.",
+        "Engagement on the announcement: 2,273 likes, 91 replies and about 61,000 views.",
+        "It is a frequently quoted example of a very small solo game reaching five-figure unit sales on Steam."
+      ],
+      "zh-CN": [
+        "开发者自报：《Spilled!》首月销量突破 5 万份。",
+        "原帖只有一句感谢，没给收入、定价或愿望单数据。",
+        "这条帖子 2,273 赞、91 条回复、约 6.1 万次浏览。",
+        "常被引用的例子：一个很小的单人游戏在 Steam 首月卖到五位数份数。"
+      ]
+    },
+    "excerpt": {
+      "text": "Spilled! sold 50,000 copies in its first month 😱",
+      "lang": "en"
+    },
+    "sourceAvatar": "https://pbs.twimg.com/profile_images/1584946883973316610/7UbhSZNJ_200x200.jpg",
+    "images": [],
+    "topicId": "steam-launch-week-numbers"
   },
   {
     "id": "levelsio-fly-pieter-1m-arr",
