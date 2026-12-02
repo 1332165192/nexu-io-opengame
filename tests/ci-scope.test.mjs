@@ -132,7 +132,7 @@ test('CI computes scope once without credentials and gates each full job before 
   }
   const checks = jobBody(ci, 'checks');
   const trusted = "github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'cloud/main' && github.event.pull_request.head.repo.full_name == github.repository";
-  assert(checks.includes(`environment: &ci-environment \${{ ${trusted} && 'opengame-ci-npm' || 'opengame-ci-public' }}`));
+  assert(checks.includes(`environment: &ci-environment\n      name: \${{ ${trusted} && 'opengame-ci-npm' || 'opengame-ci-public' }}\n      deployment: false\n`));
   assert(checks.includes(`id: warp\n        if: ${trusted}\n`));
   for (const job of ['studio', 'distribution']) {
     const lane = jobBody(ci, job);
