@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -484,6 +485,54 @@ test('incremental rebuild runs build:studio on Studio changes and npm ci + build
   assert.equal(second.mcpSchemaChanged, true);
   assert.equal(tracker.npmCalls[1][0], 'ci');
   assert.deepEqual(tracker.npmCalls[2], ['run', 'build:studio']);
+});
+
+test('source updates can run nested npm and Node commands without them on the caller PATH', async t => {
+  const windows = process.platform === 'win32';
+  const nodeDirectory = path.dirname(process.execPath);
+  if (!existsSync(path.join(nodeDirectory, windows ? 'npm.cmd' : 'npm'))) {
+    t.skip('Requires a Node distribution with npm beside the Node executable');
+    return;
+  }
+
+  const { root, checkout, dataDir, fakeHome, commitUpstream } = await createGitFixtures(t);
+  const target = await commitUpstream({
+    'package.json': JSON.stringify({
+      name: 'openmotion',
+      version: '0.0.1',
+      scripts: {
+        'build:studio': 'npm run build:nested',
+        'build:nested': 'node scripts/build-nested.cjs',
+      },
+    }),
+    'scripts/build-nested.cjs': [
+      "const fs = require('node:fs');",
+      "fs.mkdirSync('studio/build', { recursive: true });",
+      "fs.writeFileSync('studio/build/index.html', 'nested build');",
+    ].join('\n'),
+  }, 'Run nested npm during Studio build');
+  const env: NodeJS.ProcessEnv = { ...process.env, OPENMOTION_AUTO_UPDATE: '1', npm_config_cache: path.join(root, 'npm-cache') };
+  for (const key of Object.keys(env)) if (key.toLowerCase() === 'path') delete env[key];
+  env[windows ? 'Path' : 'PATH'] = root;
+  delete env.npm_execpath;
+  if (!windows) await symlink('/bin/sh', path.join(root, 'sh'));
+
+  const result = await applySourceUpdate({
+    repoRoot: checkout,
+    dataDirectory: dataDir,
+    homeDirectory: fakeHome,
+    env,
+    exec: (file, args, options) => execFileAsync(file, [...args], {
+      ...options,
+      env: file === 'git' ? process.env : options?.env,
+    }),
+    restartBackend: false,
+  });
+
+  assert.equal(result.status, 'updated', result.error);
+  assert.equal(result.currentCommit, target);
+  assert.equal(result.studioRebuilt, true);
+  assert.equal(await readFile(path.join(checkout, 'studio/build/index.html'), 'utf8'), 'nested build');
 });
 
 test('build failure rolls back checkout, restores dependencies for previous lockfile, and restores studio/build outputs', async t => {

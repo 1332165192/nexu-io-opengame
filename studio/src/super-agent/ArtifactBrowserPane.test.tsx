@@ -17,7 +17,8 @@ import { GAME_STUDIO_TAB_REGISTRY } from './GameStudioTopbar';
 import { resetGamePublishStore } from './gamePublish/gamePublishStore';
 
 vi.mock('../components/WebPublishPopover', () => ({
-  WebPublishPopover: () => null,
+  WebPublishPopover: ({ iconOnly, triggerClassName }: { iconOnly?: boolean; triggerClassName?: string }) =>
+    iconOnly ? <button type="button" aria-label="Share" className={triggerClassName} /> : null,
 }));
 
 const webCommandSpy = vi.fn();
@@ -194,6 +195,7 @@ type RenderViewerOptions = {
   onAttachBrowserAnnotation?: (attachment: any, sendImmediately?: boolean) => void;
   onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<void>;
   onUseGameInAgent?: (artifact: SuperAgentArtifact) => void;
+  onOpenInGameStudio?: (projectId: string) => void;
   onNotify?: (notice: { tone?: string; title?: string; message: string; key?: string }) => void;
   gameFeed?: GameFeedPaneBridge;
 };
@@ -259,6 +261,7 @@ async function renderViewer(
         onAttachBrowserAnnotation={merged?.onAttachBrowserAnnotation}
         onOpenInDesignStudio={noop}
         onOpenInMotionStudio={noop}
+        onOpenInGameStudio={merged?.onOpenInGameStudio}
         onOpenInAssets={noop}
         onOpenInBrandKit={noop}
         onUseGameInAgent={merged?.onUseGameInAgent}
@@ -690,6 +693,64 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
       newTabSurprise!.click();
     });
     expect(onSurpriseMe).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps trial remix, share, and both open actions on the game feed rail', async () => {
+    const sample = bundledGames[0];
+    const artifact: SuperAgentArtifact = {
+      id: `game:${sample.id}`,
+      kind: 'game-project',
+      projectId: sample.id,
+      title: sample.title,
+      createdAt: 1000,
+      updatedAt: 1000,
+      presentedAt: 1000,
+    };
+    const onUseGameInAgent = vi.fn();
+    const onOpenInGameStudio = vi.fn();
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    await renderViewer([artifact], artifact.id, {
+      studioMode: 'game',
+      onUseGameInAgent,
+      onOpenInGameStudio,
+      gameFeed: {
+        currentGame: sample,
+        totalPoolCount: 1,
+        transitionDirection: null,
+        cycledNotice: false,
+        onNextGame: vi.fn(),
+        onPreviousGame: vi.fn(),
+        onSurpriseMe: vi.fn(),
+      },
+    });
+
+    const rail = container.querySelector('.om-gf-rail')!;
+    expect(container.querySelectorAll('button[aria-label="Remix"], button[aria-label="Share"]')).toHaveLength(2);
+    expect(rail.querySelector('button[aria-label="Share"]')).not.toBeNull();
+    await act(async () => rail.querySelector<HTMLButtonElement>('button[aria-label="Remix"]')!.click());
+    expect(onUseGameInAgent).toHaveBeenCalledWith(artifact);
+    expect(container.querySelector('button[aria-label="Open external"]')).not.toBeNull();
+
+    expect(container.querySelector('button[aria-label="Browser options"]')).toBeNull();
+    expect(container.querySelector('.om-sa-game-studio-center button[aria-label="Surprise me"]')).not.toBeNull();
+    expect(container.querySelector('.om-sa-game-studio-actions button[aria-label="Close viewer"]')).not.toBeNull();
+
+    const more = rail.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!;
+    const menuItem = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.om-gf-more-menu [role="menuitem"]')]
+      .find(item => item.textContent === label);
+
+    await act(async () => more.click());
+    const openExternal = menuItem('Open external');
+    expect(openExternal).toBeDefined();
+    await act(async () => openExternal!.click());
+    expect(open).toHaveBeenCalledWith(`/motion-api/games/${encodeURIComponent(sample.id)}/play/index.html`, '_blank', 'noopener,noreferrer');
+
+    await act(async () => more.click());
+    const openStudio = menuItem('Open in Game Studio');
+    expect(openStudio).toBeDefined();
+    await act(async () => openStudio!.click());
+    expect(onOpenInGameStudio).toHaveBeenCalledExactlyOnceWith(sample.id);
+    expect(more.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('threads signed-in account state through GameProjectArtifactView into GameFeedStage remix nudges', async () => {

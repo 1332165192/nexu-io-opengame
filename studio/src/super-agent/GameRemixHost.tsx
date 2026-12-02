@@ -22,7 +22,9 @@ export type GameRemixOverrides = Pick<GameRemixOptions, 'skinId' | 'params'>;
  * Plays a remix-aware game. The look and the numbers at load time travel in the URL; later number and
  * hero changes are posted to the running game, so it never restarts for them.
  */
-export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, audio, onEvent }: {
+export function GameRemixFrame({ gameId, title, template, selection, revision, reloadKey, audio, autoStart, onEvent }: {
+  /** Skip the game's own start screen: the player was already playing or just changed something in the panel. */
+  autoStart?: boolean;
   /** The Studio's sound setting, passed on to the game like the ordinary preview does. */
   audio?: { muted: boolean; volume: number };
   /** The game whose own files are played: the template during a trial, the copy afterwards. */
@@ -63,8 +65,8 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
   }, []);
   const params = allParams(template, selection);
   const paramsKey = JSON.stringify(params);
-  const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio });
-  liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio };
+  const liveRef = useRef({ params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio, autoStart });
+  liveRef.current = { params, hero: selection.hero, heroAsset: template.heroAsset, onEvent, audio, autoStart };
   const postAudio = useCallback(() => {
     const current = liveRef.current.audio;
     if (current) post({ type: 'om:preview-audio', muted: current.muted, volume: current.volume });
@@ -94,6 +96,8 @@ export function GameRemixFrame({ gameId, title, template, selection, revision, r
         post({ type: 'og-tune', params: current.params });
         if (current.hero && current.heroAsset) post({ type: 'og-asset', name: current.heroAsset, src: current.hero });
         postAudio();
+        // A reload caused by the player's own change should not park them on the start screen again.
+        if (current.autoStart && data.mode === 'menu') post({ type: 'og-start' });
       }
       liveRef.current.onEvent?.(data, Math.round(performance.now() - loadedAtRef.current));
     };
@@ -220,6 +224,8 @@ export function GameRemixHost({
   useEffect(() => { if (touchedNow) setEngagedFor(gameId); }, [gameId, touchedNow]);
 
   const heldRevision = useRef({ key: '', revision: '' });
+  // Set once the player starts a round or changes anything in the panel; from then on reloads skip the start screen.
+  const inPlayRef = useRef(false);
   const readyReportedRef = useRef<string | null>(null);
   const handleEvent = useCallback((event: GameRemixEvent, sinceLoadMs: number) => {
     if (event.event === 'ready') {
@@ -232,6 +238,7 @@ export function GameRemixHost({
       reportGameRemixResult('level_clear', templateGame ?? null);
       setCleared(event);
     } else if (event.event === 'level_start') {
+      inPlayRef.current = true;
       setCleared(null);
     }
   }, [gameId, selection?.skinId, templateGame]);
@@ -267,6 +274,7 @@ export function GameRemixHost({
             revision={showOriginal ? '' : revision}
             reloadKey={reloadKey}
             audio={audio}
+            autoStart={inPlayRef.current}
             onEvent={showOriginal ? undefined : handleEvent}
           />
         ) : children}
@@ -285,6 +293,7 @@ export function GameRemixHost({
           cleared={cleared}
           onChangeSelection={next => {
             if (!template) return;
+            inPlayRef.current = true;
             setCompare('mine');
             if (mode === 'copy') updateGameCopy(gameId, next);
             else setSkinSelection(template.id, next);
@@ -302,7 +311,7 @@ export function GameRemixHost({
           }}
           account={{ signedIn, onSignIn, onMockSignIn: () => setMockSignedIn(true), showMockControls: import.meta.env.DEV }}
           compare={compare}
-          onCompare={setCompare}
+          onCompare={side => { inPlayRef.current = true; setCompare(side); }}
           canCompare={Boolean(template)}
           onSendPrompt={onSendPrompt}
           onShare={onShare}
