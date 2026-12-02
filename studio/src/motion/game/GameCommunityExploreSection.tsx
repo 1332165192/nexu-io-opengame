@@ -7,13 +7,13 @@ import { send, slugField } from '../reporting';
 import {
   clearCommunityEntryTarget,
   communityHeat,
-  communityTitle,
   formatCommunityCount,
   formatCommunityDate,
   requestCommunityPost,
   requestCommunityTab,
   type CommunityFeedItem,
 } from './gameCommunityFeedData';
+import { useCommunityText } from './gameCommunityText';
 import { communityCover, exploreCommunityCards } from './gameCommunityExplore';
 import './gameCommunityExplore.css';
 
@@ -48,7 +48,7 @@ function PostMeta({ item }: { item: CommunityFeedItem }) {
 export function GameCommunityExploreSection({ onOpen }: { onOpen: () => void }) {
   const { t, locale } = useI18n();
   // Titles are editorial content written in two languages; other locales read English.
-  const lang = locale === 'zh-CN' ? 'zh-CN' : 'en';
+  const text = useCommunityText(locale);
   const cards = useMemo(() => exploreCommunityCards(), []);
   if (cards.length === 0) return null;
 
@@ -81,7 +81,7 @@ export function GameCommunityExploreSection({ onOpen }: { onOpen: () => void }) 
             onClick={() => openPost(item, rank)}>
             <span className="om-scene-tile-art"><PostCover src={communityCover(item)!} /></span>
             <span className="om-explore-community-copy">
-              <strong>{communityTitle(item, lang)}</strong>
+              <strong>{text.title(item)}</strong>
               <PostMeta item={item} />
             </span>
           </Button>

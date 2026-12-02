@@ -7,7 +7,6 @@ import { coverUrl, genreLabels } from './gameCatalog';
 import {
   communityGamePlatformLabels,
   communityRegionLabels,
-  communityTitle,
   formatCommunityCount,
   formatCommunityDate,
   relatedCommunityGames,
@@ -16,6 +15,7 @@ import {
 } from './gameCommunityFeedData';
 import { LikeCount } from './GameCommunityFeed';
 import { GameCommunityReactions } from './GameCommunityReactions';
+import { useCommunityText } from './gameCommunityText';
 import { reportCommunityRelatedGame, reportCommunitySourceClick } from './gameTracking';
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -54,7 +54,7 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
 }) {
   const { t: translate, locale } = useI18n();
   const t = useMemo<Translate>(() => (key, vars) => translate(key, vars, 'game community'), [translate]);
-  const lang = locale === 'zh-CN' ? 'zh-CN' : 'en';
+  const text = useCommunityText(locale);
   const relatedPosts = useMemo(() => relatedCommunityPosts(item, items), [item, items]);
   const relatedGames = useMemo(() => relatedCommunityGames(item, games ?? []), [item, games]);
 
@@ -85,8 +85,8 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
           </div>
         )}
 
-        <h3 className="om-game-community-post-title">{communityTitle(item, lang)}</h3>
-        {item.lang === 'en' && lang !== 'en' && <p className="om-game-community-post-alt" lang="en">{item.title.en}</p>}
+        <h3 className="om-game-community-post-title">{text.title(item)}</h3>
+        {item.lang === 'en' && text.lang(item) !== 'en' && <p className="om-game-community-post-alt" lang="en">{item.title.en}</p>}
         <div className="om-game-community-foot">
           <span className="om-game-community-tag" data-tone="type">{t(typeLabels[item.type])}</span>
           <span className="om-game-community-tag">{platform ? t(platform) : item.gamePlatform}</span>
@@ -99,10 +99,10 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
             {typeof item.engagement?.likes === 'number' && item.engagement.likes > 0 && <span><RemixIcon name="thumb-up-line" size={13} />{formatCommunityCount(item.engagement.likes, locale)}</span>}
           </span>
         </div>
-        <p className="om-game-community-post-body">{item.summary[lang]}</p>
-        {item.keyPoints?.[lang] && item.keyPoints[lang].length > 0 && (
+        <p className="om-game-community-post-body">{text.summary(item)}</p>
+        {text.keyPoints(item).length > 0 && (
           <ul className="om-game-community-post-points" data-post-points>
-            {item.keyPoints[lang].map(point => <li key={point}>{point}</li>)}
+            {text.keyPoints(item).map(point => <li key={point}>{point}</li>)}
           </ul>
         )}
         {item.excerpt?.text && (
@@ -177,7 +177,7 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
                       </span>
                     ) : <span className="om-game-community-topic-rank"><RemixIcon name="chat-1-line" size={14} /></span>}
                     <span className="om-game-community-topic-body">
-                      <strong>{communityTitle(post, lang)}</strong>
+                      <strong>{text.title(post)}</strong>
                       <span className="om-game-community-topic-meta">{post.sourceName} · {formatCommunityDate(post.publishedAt, locale)}</span>
                     </span>
                   </Button>

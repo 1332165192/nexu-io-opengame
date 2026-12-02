@@ -21,7 +21,6 @@ import {
   communityList,
   communityRegionLabels,
   communitySourceIcon,
-  communityTitle,
   communityTopics,
   formatCommunityCount,
   formatCommunityDate,
@@ -51,6 +50,7 @@ import {
 } from './gameTracking';
 import { GameCommunityDetail } from './GameCommunityDetail';
 import { GameCommunityReactions } from './GameCommunityReactions';
+import { useCommunityText } from './gameCommunityText';
 import './gameCommunityFeed.css';
 
 const typeCopy: Record<CommunityFeedType, { label: string; icon: string }> = {
@@ -115,7 +115,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   // asks for this placement first and falls back to the shared entry.
   const t = useMemo<Translate>(() => (key, vars) => translate(key, vars, 'game community'), [translate]);
   // Titles, summaries and topic names are editorial content written in two languages; other locales read English.
-  const lang = locale === 'zh-CN' ? 'zh-CN' : 'en';
+  const text = useCommunityText(locale);
 
   const [type, setType] = useState<CommunityFeedType | 'all'>('all');
   const [community, setCommunity] = useState('all');
@@ -230,7 +230,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
 
   const create = (item: CommunityFeedItem, position: number) => {
     reportCommunityCreateClick(item, position);
-    const title = communityTitle(item, lang);
+    const title = text.title(item);
     const platform = platformName(item.gamePlatform, t);
     const prompt = item.type === 'platform' || item.type === 'howto'
       ? t('Make an original mini game that is ready to publish on {platform}. Context I just read: {title}', { platform, title })
@@ -286,7 +286,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
             <p className="om-game-community-fresh">
               {topicId !== 'all' && communityTopics[topicId] && (
                 <Button variant="plain" type="button" className="om-game-community-topic-chip" onClick={() => { clearCommunityEntryTarget(); setTopicId('all'); resetPage(); reportCommunityFilter('topic', 'all'); }}>
-                  <span># {communityTopics[topicId][lang]}</span>
+                  <span># {text.topic(topicId)}</span>
                   <RemixIcon name="close-line" size={12} />
                 </Button>
               )}
@@ -332,14 +332,14 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                         openPost(item, index + 1);
                       }}
                     >
-                      {communityTitle(item, lang)}
+                      {text.title(item)}
                     </a>
                   </h3>
-                  <p className="om-game-community-summary">{item.summary[lang]}</p>
+                  <p className="om-game-community-summary">{text.summary(item)}</p>
                   {item.topicId && communityTopics[item.topicId] && (
                     <Button variant="plain" type="button" className="om-game-community-hashtag" data-hashtag={item.topicId}
                       onClick={() => { setTopicId(item.topicId!); resetPage(); reportCommunityTopicClick(item.topicId!, index + 1); }}>
-                      #{communityTopics[item.topicId][lang]}
+                      #{text.topic(item.topicId)}
                     </Button>
                   )}
                   {item.images && item.images.length > 0 && (
@@ -472,7 +472,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                       >
                         <span className="om-game-community-topic-rank">{index + 1}</span>
                         <span className="om-game-community-topic-body">
-                          <strong>{communityTitle(item, lang)}</strong>
+                          <strong>{text.title(item)}</strong>
                           <span className="om-game-community-topic-meta">
                             {item.sourceName} · {formatCommunityDate(item.publishedAt, locale)}
                           </span>
@@ -497,8 +497,8 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                     >
                       <span className="om-game-community-topic-rank">{index + 1}</span>
                       <span className="om-game-community-topic-body">
-                        <strong># {communityTopics[topic.id][lang]}</strong>
-                        <span className="om-game-community-topic-lead">{communityTitle(topic.lead, lang)}</span>
+                        <strong># {text.topic(topic.id)}</strong>
+                        <span className="om-game-community-topic-lead">{text.title(topic.lead)}</span>
                         <span className="om-game-community-topic-meta">
                           {t('{count} posts', { count: topic.count })} · {platformName(topic.lead.gamePlatform, t)}
                         </span>
