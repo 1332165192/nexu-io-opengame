@@ -17,6 +17,7 @@ import {
 } from '../../../shared/connect-script-protocol';
 import type { DesktopChromeInsets, DesktopUpdateState } from '../../../shared/platform-host';
 import {
+  bootstrapStudioPairingFromHash,
   connectLocalConnectBridge,
   createLocalConnectBridge,
   disconnectLocalConnectBridge,
@@ -414,6 +415,26 @@ describe('platformHost universal bridge', () => {
 });
 
 describe('localConnectBridge HTTP + SSE adapter', () => {
+  it('scrubs hosted OpenGame pairing links and skips the local helper', async () => {
+    const original = location.href;
+    const runtime = document.createElement('meta');
+    runtime.name = 'openmotion-runtime';
+    runtime.content = 'cloud-diskless';
+    document.head.append(runtime);
+    vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+    const fetchImpl = vi.fn();
+    try {
+      history.replaceState(null, '', '#connect_port=43118&connect_token=fixture');
+      expect(await bootstrapStudioPairingFromHash({ fetchImpl })).toBeNull();
+      expect(location.hash).toBe('');
+      expect(await connectLocalConnectBridge({ port: 43118, token: 'fixture', fetchImpl })).toMatchObject({ ok: false, error: { code: 'UNSUPPORTED' } });
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally {
+      runtime.remove();
+      history.replaceState(null, '', original);
+    }
+  });
+
   it('probes health, connects in memory without persisting secret token to web storage, and notifies subscribers', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);

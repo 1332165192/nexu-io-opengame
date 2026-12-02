@@ -12,12 +12,11 @@
  * written earlier stay readable if the rule changes.
  */
 import { readFile } from 'node:fs/promises';
-import { ShelfError } from '@powerformer-internal/shelf-sdk';
 import { atomicAssetJson } from '../../asset-library.ts';
 import type { AttachmentFile, AttachmentLocation, AttachmentStore } from '../../super-agent-attachments.ts';
 import type { WorkspaceStore } from '../../../workspace.ts';
 import { CloudTurnError } from '../pilot/models.ts';
-import type { ShelfClient } from './client.ts';
+import { loadShelfSdk, type ShelfClient } from './client.ts';
 
 export const ATTACHMENT_MESSAGES = {
   full: 'The upload space is full. Remove some files and try again.',
@@ -40,7 +39,7 @@ type ShelfLocation = { projectId: string; path: string };
 /** Maps a Shelf failure to what the server answers: a full project, a bad path, or Shelf being unavailable. */
 function shelfFailure(error: unknown): Error {
   if (error instanceof CloudTurnError) return error;
-  const code = error instanceof ShelfError ? error.code : undefined;
+  const code = error instanceof loadShelfSdk().ShelfError ? error.code : undefined;
   if (code === 'not_found') return new Error('UPLOAD_NOT_FOUND');
   if (code === 'too_large') return new CloudTurnError(413, 'upload_space_full', ATTACHMENT_MESSAGES.full);
   if (code === 'invalid_path') return new CloudTurnError(400, 'invalid_attachment_path', ATTACHMENT_MESSAGES.invalidPath);

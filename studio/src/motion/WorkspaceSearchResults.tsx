@@ -1,3 +1,4 @@
+import { useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
 import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
@@ -177,6 +178,7 @@ export default function WorkspaceSearchResults({
   onNotify,
 }: WorkspaceSearchProps & { open: boolean; setOpen: (open: boolean) => void }) {
   const { t, locale } = useI18n();
+  const externalAgentSetup = useExternalAgentSetupAvailable();
   const chrome = useOptionalWorkspaceChrome();
   const [input, setInput] = useState('');
   const [committedInput, setCommittedInput] = useState('');
@@ -463,7 +465,7 @@ export default function WorkspaceSearchResults({
       icon: searchIcon('palette-line', 'image'),
       open: () => onOpenBrandKit ? onOpenBrandKit(null) : onOpenSettings ? onOpenSettings('brand-kit') : onAccount(),
     },
-    {
+    ...(externalAgentSetup ? [{
       key: 'action:mcp',
       id: 'mcp',
       kind: 'action',
@@ -476,7 +478,7 @@ export default function WorkspaceSearchResults({
       searchAliases: ['MCP', 'Claude Code', 'Codex', 'DeepSeek', '连接', '客户端'],
       icon: searchIcon('plug-line', 'agent'),
       open: () => onOpenMcp ? onOpenMcp() : chrome?.openConnections('app_header'),
-    },
+    } satisfies SearchPaletteItem] : []),
     {
       key: 'action:providers',
       id: 'providers',
@@ -520,6 +522,7 @@ export default function WorkspaceSearchResults({
     onOpenSettings,
     onAccount,
     onOpenMcp,
+    externalAgentSetup,
   ]);
 
   const toMotionTemplateItem = useCallback((template: GalleryTemplate, groupTitle: string): SearchPaletteItem => {

@@ -4,33 +4,6 @@
 @import "./studio/media-quick-actions.css";
 @import "./studio/propertyPanelControls.css";
 
-/* Shared placement feedback: crisp target geometry and a readable live readout. */
-.motion-placement-outline {
-  border: 2px solid var(--motion-accent);
-  border-radius: var(--motion-radius-sm);
-  background: var(--motion-accent-soft);
-}
-.motion-placement-label {
-  position: absolute;
-  z-index: 65;
-  display: flex;
-  align-items: center;
-  gap: var(--motion-space-8);
-  padding: var(--motion-space-4) var(--motion-space-8);
-  border: 1px solid var(--motion-border);
-  border-radius: var(--motion-radius-sm);
-  background: var(--motion-raised);
-  color: var(--motion-strong);
-  box-shadow: var(--motion-shadow-sm);
-  font-size: var(--motion-text-xs);
-  line-height: 1;
-  white-space: nowrap;
-  pointer-events: none;
-  overflow: hidden;
-}
-.motion-placement-label strong { font-family: var(--motion-font-mono); font-weight: var(--motion-weight-medium); font-variant-numeric: tabular-nums; }
-.motion-placement-label[data-snapped] { border-color: var(--motion-accent); }
-
 /* Frameless preview-stage breathing brand mark (also bundled so deploy cache never drops it). */
 .motion-preview-loading {
   position: absolute;

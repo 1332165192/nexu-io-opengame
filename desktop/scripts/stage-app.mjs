@@ -1,6 +1,8 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveFullAppCommit } from '../../shared/build-info.ts';
+import { resolveNodeProductId } from '../../shared/product-identity.ts';
 import { buildDesktopIcons } from './build-icons.mjs';
 import { isHostedOnlyFile } from '../../scripts/local-package-manifest.mjs';
 
@@ -17,6 +19,9 @@ export const RUNTIME_ROOT_FILES = [
   'mcp-tools.ts',
   'phase1.ts',
   'phase1-versions.ts',
+  'kernel-dispatcher.ts',
+  'catalog-service.ts',
+  'motion-projects.ts',
   'workspace.ts',
   'preview.ts',
   'browser.ts',
@@ -52,6 +57,7 @@ export const RUNTIME_DIRECTORIES = [
   'packages/edit-core',
   'packages/multimodal-models',
   'packages/motion-package',
+  'packages/multimodal-models',
   'mcp-ui/storyboard',
   'mcp-ui/template-recommendations/build',
   'mcp-ui/template-recommendations/assets',
@@ -100,6 +106,24 @@ export function stageDesktopApp({
     cpSync(src, dest, { recursive: true, filter: entry => shouldIncludePath(entry)
       && !isHostedOnlyFile(path.relative(repoRoot, entry).split(path.sep).join('/')) });
     copied.push(dir);
+  }
+
+  const buildInfoPath = path.join(targetDir, 'shared', 'build-info.json');
+  const resolvedCommit = resolveFullAppCommit({ rootDir: repoRoot }) ?? null;
+  if (existsSync(buildInfoPath) || resolvedCommit) {
+    let existingBuildInfo = {};
+    try {
+      existingBuildInfo = JSON.parse(readFileSync(buildInfoPath, 'utf8'));
+    } catch { /* Create fresh build metadata when staging from a minimal repo. */ }
+    mkdirSync(path.dirname(buildInfoPath), { recursive: true });
+    writeFileSync(
+      buildInfoPath,
+      JSON.stringify({
+        ...existingBuildInfo,
+        commit: resolvedCommit ?? existingBuildInfo.commit ?? null,
+        product: resolveNodeProductId({ rootDir: repoRoot }),
+      }, null, 2) + '\n',
+    );
   }
 
   if (existsSync(studioBuildSrc)) {

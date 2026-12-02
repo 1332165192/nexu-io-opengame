@@ -107,10 +107,15 @@ test('cloud turn: the message reaches Pilot once, with game facts, after the sen
     chatFile = await service.file(chat.id);
     const input = {
       requestId: 'req-1',
+      runtimeId: 'local',
       text: 'Make the ship faster',
       hiddenInstructions: 'Call openmotion_game_get before editing.',
       attachments: [{ id: gameId, kind: 'game-project' as const, title: 'Game' }],
     };
+    await assert.rejects(service.start(chat.id, { ...input, runtimeId: 'bridge:user-machine' }, runtime), {
+      code: 'RUNTIME_NOT_AVAILABLE',
+    });
+    assert.equal(pilot.created.size, 0);
     await service.start(chat.id, input, runtime);
     const done = await service.waitForChat(chat.id);
 

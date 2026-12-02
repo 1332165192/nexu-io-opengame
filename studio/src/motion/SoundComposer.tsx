@@ -179,7 +179,12 @@ export function SoundComposer({
   const unifiedCloudOnly = isUnifiedCloudGateway(gateway?.status.providers);
   const openSubscription = () => (openSubscriptionSettings ?? openAccountSettings ?? openModelSettings)();
   const unconfiguredPreferred = Boolean(gateway && preferred && !selected && preferredProvider && !preferredProvider.available);
-  const accountNotIncluded = selected?.provider === 'account' && selectedProvider?.mediaEntitlement === 'not-included';
+  const accountProvider = gateway?.status.providers.find(provider => provider.id === 'account');
+  const accountNotIncluded = selected
+    ? selected.provider === 'account'
+      && selectedProvider?.mediaEntitlement === 'not-included'
+      && !selectedProvider.entitledModelIds?.includes(selected.id)
+    : Boolean(!available.length && accountProvider?.available && accountProvider.mediaEntitlement === 'not-included');
   const accountBalanceLow = !accountNotIncluded && (selected?.provider === 'account' || selected?.provider === 'opendesign') && selectedProvider?.hasBalance === false;
   const studioId = studio.destination.studio.id;
   const signInGateReportedRef = useRef(false);
@@ -547,7 +552,7 @@ export function SoundComposer({
                       {t('Model gateway')}
                     </Button>
                   </div>
-                ) : (
+                ) : accountNotIncluded ? null : (
                   <div className="om-creation-setup">
                     <RemixIcon name="plug-line" size={18} />
                     <p className="om-muted">

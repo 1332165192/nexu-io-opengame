@@ -8,6 +8,9 @@ import soundStudioCover from './scene-art/ambient-piano.webp';
 import type { SoundLiveTabId } from './soundTabs';
 import { studioExamples } from './sceneShowcase';
 import { StudioLandingHero } from './StudioLandingHero';
+import './skills.css';
+import './sceneDiscovery.css';
+import '../../../packages/design-system/studio/discovery.css';
 
 /** Sound Studio home with its banner and audio template grid. */
 export function AudioStudioLanding({ destination, active, onPrompt, onCreate }: {

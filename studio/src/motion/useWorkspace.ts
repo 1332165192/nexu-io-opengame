@@ -19,6 +19,7 @@ import {
 } from './authRecoveryStore';
 import { clearPrivateSwrCache, readSwrCache, writeSwrCache } from './swrCache';
 import { apiUrl } from '../../../shared/api-paths';
+import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
 
 const WORKSPACE_CATALOG_CACHE_KEY = 'workspace-catalog';
 
@@ -29,30 +30,34 @@ export type WorkspaceStatus = { revision: string; projectId: string; projectTitl
 export type ProjectCatalog = { activeId: string; projects: SavedProject[]; sessions?: CreativeSession[]; activeSessionId?: string };
 const workspaceStatusPath = '/project/status?view=summary';
 
+export type MotionApiError = Error & {
+  authRecovery?: AuthRecoveryDetail;
+  status?: number;
+  code?: string;
+  errorCode?: string;
+  sessionExpired?: boolean;
+};
+
 export type MotionApiRequestInit = RequestInit & {
   suppressAuthRecovery?: boolean;
 };
 
 export async function motionApi<T>(path: string, init?: MotionApiRequestInit, projectId?: string): Promise<T> {
   const { suppressAuthRecovery, ...fetchInit } = init ?? {};
-  const response = await diagnosticFetch(apiUrl(path)
+  const endpoint = !getCachedCloudDisklessMode() && /^\/(?:sessions|modes)(?:[/?]|$)/.test(path) ? '/design-api' + path : apiUrl(path);
+  const response = await diagnosticFetch(endpoint
     + (projectId ? (path.includes('?') ? '&' : '?') + 'projectId=' + encodeURIComponent(projectId) : ''), fetchInit);
   let data: Record<string, unknown> = {};
   try {
-    data = (await response.json()) as Record<string, unknown>;
+    const parsed = await response.json();
+    if (parsed && typeof parsed === 'object') data = parsed as Record<string, unknown>;
   } catch {
     // Non-JSON error body.
   }
   if (!response.ok) {
     if (response.status === 401) clearPrivateSwrCache();
-    const message = typeof data.error === 'string' ? data.error : 'Workspace connection failed';
-    const error = new Error(message) as Error & {
-      status?: number;
-      code?: string;
-      errorCode?: string;
-      sessionExpired?: boolean;
-      authRecovery?: AuthRecoveryDetail;
-    };
+    const message = typeof data.error === 'string' && data.error.trim() ? data.error : typeof data.message === 'string' && data.message.trim() ? data.message : 'Workspace connection failed';
+    const error: MotionApiError = new Error(message);
     error.status = response.status;
     if (typeof data.code === 'string') error.code = data.code;
     if (typeof data.errorCode === 'string') error.errorCode = data.errorCode;

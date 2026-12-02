@@ -74,6 +74,21 @@ ${designAnnotations ? DESIGN_ANNOTATION_BRIDGE + DESIGN_DECK_BRIDGE : ''}
     postConsole('error', 'Unhandled rejection: ' + msg);
   });
 
+  var userInteractedSent = false;
+  function notifyUserInteracted() {
+    if (userInteractedSent) return;
+    userInteractedSent = true;
+    try {
+      window.parent.postMessage({ type: 'om:preview-user-interacted', token: TOKEN }, '*');
+    } catch (e) {}
+    window.removeEventListener('pointerdown', notifyUserInteracted, true);
+    window.removeEventListener('keydown', notifyUserInteracted, true);
+    window.removeEventListener('touchstart', notifyUserInteracted, true);
+  }
+  window.addEventListener('pointerdown', notifyUserInteracted, { capture: true, passive: true });
+  window.addEventListener('keydown', notifyUserInteracted, { capture: true, passive: true });
+  window.addEventListener('touchstart', notifyUserInteracted, { capture: true, passive: true });
+
   var box = document.createElement('div');
   box.setAttribute('data-om-preview-ui', '1');
   box.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;outline:2px solid Highlight;background:color-mix(in srgb, Highlight 14%, transparent);border-radius:4px;display:none;transition:all 60ms ease;';
@@ -524,7 +539,12 @@ if(typeof HTMLMediaElement!=='undefined'&&HTMLMediaElement.prototype&&HTMLMediaE
     return origPlay.apply(this,arguments);
   };
 }
+var userInteractedReported=false;
 function wakeOnGesture(){
+  if(!userInteractedReported){
+    userInteractedReported=true;
+    try{window.parent.postMessage({type:'om:preview-user-interacted'},'*');}catch(_){}
+  }
   if(state.hidden||state.muted)return;
   contexts.forEach(function(ctx){
     try{
@@ -536,6 +556,7 @@ function wakeOnGesture(){
 }
 window.addEventListener('pointerdown',wakeOnGesture,{capture:true,passive:true});
 window.addEventListener('keydown',wakeOnGesture,{capture:true,passive:true});
+window.addEventListener('touchstart',wakeOnGesture,{capture:true,passive:true});
 document.addEventListener('visibilitychange',function(){
   state.hidden=document.visibilityState==='hidden';
   applyAudio();

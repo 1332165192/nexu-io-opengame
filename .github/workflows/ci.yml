@@ -15,8 +15,70 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  policy:
+    name: Source policy checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - name: Checkout source and contribution history without LFS media
+        uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+          lfs: false
+          persist-credentials: false
+      - name: Setup pinned Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '26.11.1'
+          package-manager-cache: false
+      - name: Select checks for the changed boundary
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node .github/scripts/ci-scope.mjs
+      - name: Validate scope outputs
+        shell: node {0}
+        env:
+          FULL: ${{ steps.scope.outputs.full }}
+          DOCUMENTS: ${{ steps.scope.outputs.documents }}
+        run: |
+          const { FULL, DOCUMENTS } = process.env;
+          if (FULL !== 'true' && FULL !== 'false') throw new Error('Missing or invalid full scope');
+          const docs = JSON.parse(DOCUMENTS);
+          if (!Array.isArray(docs) || !docs.every(doc => typeof doc === 'string')) {
+            throw new Error('Invalid presentation document list');
+          }
+      - name: Check the final merge tree and media policy
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE_SHA" =~ ^0+$ ]]; then unset BASE_SHA; fi
+          node scripts/game-template-publication.ts --check-edits
+          npm run templates:check -- --final-tree
+          npm run storage:check -- --final-tree
+          node --test tests/repository-storage.test.ts tests/media-transfer.test.ts
+          node --test tests/repository-publication.test.ts
+          node --test tests/template-library.test.ts tests/ci-scope.test.mjs
+      - name: Install scanner
+        run: node .github/scripts/motion-scan.mjs install "$RUNNER_TEMP/scanner"
+      - name: Scan tracked source without publication credentials
+        run: node .github/scripts/motion-scan.mjs source . "$RUNNER_TEMP/source-scan.json" "$RUNNER_TEMP/scanner/gitleaks"
+      - name: Check presentation documentation
+        if: steps.scope.outputs.full == 'false' && steps.scope.outputs.documents != '[]'
+        env:
+          CHANGED_DOCS: ${{ steps.scope.outputs.documents }}
+        run: node .github/scripts/ci-scope.mjs --check-docs
+      - name: Check template publication and source scanning
+        run: |
+          node --test tests/publish-template-catalog.test.mjs
+          node --test --test-skip-pattern="^the scanner opens the nested application" tests/release-scan.test.mjs
+
   checks:
     name: Source checks
+    needs: policy
+    if: needs.policy.outputs.full == 'true'
     # Only reviewed, same-repository PR merges into cloud/main may use the Warp environment.
     environment: &ci-environment ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'cloud/main' && github.event.pull_request.head.repo.full_name == github.repository && 'opengame-ci-npm' || 'opengame-ci-public' }}
     runs-on: ubuntu-24.04
@@ -86,36 +148,7 @@ jobs:
           node-version: '26.11.1'
           # Keep internal npm tarballs on the ephemeral runner.
           package-manager-cache: false
-      - name: Select checks for the changed boundary
-        id: scope
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node .github/scripts/ci-scope.mjs
-      - name: Check the final merge tree and media policy
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [[ "$BASE_SHA" =~ ^0+$ ]]; then unset BASE_SHA; fi
-          npm run templates:check -- --final-tree
-          npm run storage:check -- --final-tree
-          node --test tests/repository-storage.test.ts tests/media-transfer.test.ts
-          node --test tests/repository-publication.test.ts
-          node --test tests/template-library.test.ts tests/ci-scope.test.mjs
-      - name: Install scanner
-        run: node .github/scripts/motion-scan.mjs install "$RUNNER_TEMP/scanner"
-      - name: Scan tracked source without publication credentials
-        run: node .github/scripts/motion-scan.mjs source . "$RUNNER_TEMP/source-scan.json" "$RUNNER_TEMP/scanner/gitleaks"
-      - name: Check presentation documentation
-        if: steps.scope.outputs.full != 'true' && steps.scope.outputs.documents != '[]'
-        env:
-          CHANGED_DOCS: ${{ steps.scope.outputs.documents }}
-        run: node .github/scripts/ci-scope.mjs --check-docs
-      - name: Check template publication and source scanning
-        run: |
-          node --test tests/publish-template-catalog.test.mjs
-          node --test --test-skip-pattern="^the scanner opens the nested application" tests/release-scan.test.mjs
       - name: Install locked dependencies
-        if: steps.scope.outputs.full == 'true'
         shell: bash
         env: &ci-install-env
           WARP_FETCHED: ${{ steps.warp.outcome == 'success' }}
@@ -127,7 +160,6 @@ jobs:
             sh scripts/cloud-npm-ci.sh
           fi
       - name: Check source and Studio types
-        if: steps.scope.outputs.full == 'true'
         run: |
           npm run check
           npm run design:test
@@ -138,14 +170,12 @@ jobs:
           npm run typecheck:cloud
           npm run build:observability
       - name: Check desktop contracts, connection and release policy
-        if: steps.scope.outputs.full == 'true'
         run: |
           node --test tests/connect-script.test.ts tests/connect-script-e2e.test.ts tests/local-atoms.test.ts tests/signed-config.test.ts
           npm run desktop:build:hosted
           node --test tests/desktop-contracts.test.ts tests/desktop-security-audit.test.ts tests/desktop-showcase-e2e.test.ts
           node --test tests/studio-preview-release.test.ts tests/orbit-cloud-test-sync.test.mjs
       - name: Measure component adoption and detached styles
-        if: steps.scope.outputs.full == 'true'
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -158,22 +188,37 @@ jobs:
           npm run design:metrics -- "${args[@]}"
           cat dist/ui-metrics/report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload UI metrics with source locations
-        if: steps.scope.outputs.full == 'true'
         uses: actions/upload-artifact@v7.0.2
         with:
           name: ui-metrics
           path: dist/ui-metrics/
           if-no-files-found: error
       - name: Check capture failure classification and bounded recovery
-        if: steps.scope.outputs.full == 'true'
         run: node --test tests/capture-retry.test.ts
       - name: Check composition, discovery and install attribution
-        if: steps.scope.outputs.full == 'true'
         run: node --test tests/composition-canvas.test.ts tests/short-form-discovery.test.ts tests/install-attribution-worker.test.ts
+
+  windows-agent-launch:
+    name: Windows Agent launch
+    needs: policy
+    if: needs.policy.outputs.full == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.11.1'
+      - name: Check real batch argument handling and shim resolution
+        run: node --experimental-strip-types --test tests/agent-cmd-shim.test.ts
 
   platform-reliability:
     name: Workspace reliability (${{ matrix.os }})
-    if: github.event_name != 'pull_request'
+    needs: policy
+    if: github.event_name != 'pull_request' && needs.policy.outputs.full == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -191,23 +236,18 @@ jobs:
         with:
           node-version: '26.11.1'
           package-manager-cache: false
-      - name: Select checks for the changed boundary
-        id: scope
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node .github/scripts/ci-scope.mjs
       - name: Install locked dependencies
-        if: steps.scope.outputs.full == 'true'
         shell: bash
         env:
           OPENGAME_NPM_REGISTRY: ${{ vars.OPENGAME_NPM_REGISTRY }}
         run: sh scripts/cloud-npm-ci.sh
       - name: Check ownership recovery, read verification and immutable snapshots
-        if: steps.scope.outputs.full == 'true'
         run: node --experimental-strip-types --test tests/process-lock.test.ts tests/version-reads.test.ts tests/capture-retry.test.ts tests/hyperframes-startup.test.ts tests/command-lifecycle.test.ts tests/windows-install-recovery.test.ts
 
   studio:
     name: Studio regression (${{ matrix.shard }}/2)
+    needs: policy
+    if: needs.policy.outputs.full == 'true'
     environment: *ci-environment
     env:
       APP_TELEMETRY: '0'
@@ -230,22 +270,17 @@ jobs:
           node-version: '26.11.1'
           # Keep internal npm tarballs on the ephemeral runner.
           package-manager-cache: false
-      - name: Select checks for the changed boundary
-        id: scope
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node .github/scripts/ci-scope.mjs
       - name: Install locked dependencies
-        if: steps.scope.outputs.full == 'true'
         shell: bash
         env: *ci-install-env
         run: *ci-install
       - name: Studio regression
-        if: steps.scope.outputs.full == 'true'
         run: npm run test:studio -- --maxWorkers=2 --shard=${{ matrix.shard }}/2
 
   distribution:
     name: OpenGame regression (${{ matrix.suite }})
+    needs: policy
+    if: needs.policy.outputs.full == 'true'
     environment: *ci-environment
     strategy:
       fail-fast: false
@@ -274,33 +309,23 @@ jobs:
           node-version: '26.11.1'
           # Keep internal npm tarballs on the ephemeral runner.
           package-manager-cache: false
-      - name: Select checks for the changed boundary
-        id: scope
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node .github/scripts/ci-scope.mjs
       - name: Identify optional LFS inputs
         id: media-key
-        if: steps.scope.outputs.full == 'true'
         run: echo "trees=$(git rev-parse HEAD:docs/readme HEAD:library HEAD:examples | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
       - name: Cache optional LFS media
-        if: steps.scope.outputs.full == 'true'
         uses: actions/cache@v4
         with:
           path: .git/lfs/objects
           key: optional-lfs-${{ runner.os }}-${{ steps.media-key.outputs.trees }}
           restore-keys: optional-lfs-${{ runner.os }}-
       - name: Download regression media
-        if: steps.scope.outputs.full == 'true'
         run: |
           git lfs pull --include="docs/readme/**,library/**,examples/**" --exclude=""
           npm run media:pull
       - name: Select rendering package cache version
-        if: steps.scope.outputs.full == 'true'
         id: rendering-cache
         run: echo "version=${ImageVersion:-$(date -u +%G-W%V)}" >> "$GITHUB_OUTPUT"
       - name: Restore rendering package downloads
-        if: steps.scope.outputs.full == 'true'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/motion-rendering-apt/*.deb
@@ -310,7 +335,6 @@ jobs:
             rendering-apt-ubuntu24.04-${{ runner.arch }}-zip-unzip-ffmpeg-fonts-noto-core-v2-
             rendering-apt-ubuntu24.04-${{ runner.arch }}-zip-unzip-ffmpeg-fonts-noto-core-
       - name: Install rendering test tools
-        if: steps.scope.outputs.full == 'true'
         run: |
           # The hosted Ubuntu image provides Chrome; Ubuntu's chromium package pulls a desktop snap.
           "$HYPERFRAMES_BROWSER_PATH" --version
@@ -332,22 +356,20 @@ jobs:
             du -sh "$RUNNER_TEMP/motion-rendering-apt/"*.deb
           fi
       - name: Install locked dependencies
-        if: steps.scope.outputs.full == 'true'
         shell: bash
         env: *ci-install-env
         run: *ci-install
       - name: Build regression inputs
-        if: steps.scope.outputs.full == 'true'
         run: |
           npm run build:studio
           npm run build:tracking
       - name: Validate tracking
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
+        if: matrix.suite == 'runtime'
         run: |
           node --test tests/design-system.test.ts
-          node --experimental-strip-types --test tests/template-attribution.test.ts tests/tracking.test.ts tests/tracking-device.test.ts tests/studio-tracking.test.ts tests/mcp-tracking-host.test.ts tests/codex-session-tracking.test.ts tests/host-session-tracking.test.ts tests/strategy-tracking-enrichment.test.ts tests/monetization-attribution.test.ts
+          node --experimental-strip-types --test tests/template-attribution.test.ts tests/tracking.test.ts tests/tracking-device.test.ts tests/studio-tracking.test.ts tests/mcp-tracking-host.test.ts tests/mcp-caller-surface.test.ts tests/codex-session-tracking.test.ts tests/host-session-tracking.test.ts tests/strategy-tracking-enrichment.test.ts tests/monetization-attribution.test.ts tests/kernel-v2-telemetry.test.ts
       - name: OpenGame runtime regression
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
+        if: matrix.suite == 'runtime'
         run: |
           node --test \
             tests/onboarding-selection.test.ts tests/mcp-template-recommendations.test.ts tests/template-cards-ui.test.ts \
@@ -356,9 +378,9 @@ jobs:
             tests/onboarding-workspace.test.ts tests/source-marketplace.test.ts \
             tests/byok.test.ts tests/transcription.test.ts tests/transcription-transport.test.ts tests/generation-options.test.ts tests/asset-library.test.ts \
             tests/gateway.test.ts tests/capability-center.test.ts tests/mcp-onboarding.test.ts tests/media-use.test.ts tests/product-identity.test.ts \
-            tests/provider-settings.test.ts tests/local-agents.test.ts tests/agent-runtimes.test.ts tests/super-agent-adapters.test.ts \
+            tests/provider-settings.test.ts tests/local-agents.test.ts tests/agent-cmd-shim.test.ts tests/host-default-agent.test.ts tests/agent-runtimes.test.ts tests/super-agent-adapters.test.ts \
             tests/web-publish.test.ts tests/game-publish-bundler.test.ts tests/content-batch.test.ts tests/design-deploy.test.ts tests/e2e-deploy-game-chain.test.ts tests/mcp-http.test.ts \
-            tests/wechat-minigame.test.ts tests/local-game-preview.test.ts tests/workspace-json-preview.test.ts \
+            tests/wechat-minigame.test.ts tests/local-game-preview.test.ts tests/game-playtest-reliability.test.ts tests/workspace-json-preview.test.ts \
             tests/model-catalog.test.ts tests/model-catalog-pagination.test.ts tests/catalog-download-guide.test.ts \
             tests/performance-lifecycle.test.ts tests/triggers.test.ts tests/mcp-registry.test.ts tests/public-names.test.ts tests/mcp-runtime.test.ts \
             tests/mcp-upgrade.test.ts tests/preview.test.ts tests/editor-urls.test.ts tests/workspace-studio.test.ts tests/preview-fonts.test.ts \
@@ -371,53 +393,56 @@ jobs:
             tests/cloud-game-shelf.test.ts tests/cloud-pilot-progress.test.ts tests/cloud-pilot-control.test.ts tests/cloud-attachments.test.ts \
             tests/cloud/prism-pinned-cache.test.ts \
             tests/inline-video.test.ts tests/extension-boundary.test.ts tests/connections.test.ts tests/readme-resources.test.ts \
-            tests/motion-design-remix.test.ts tests/motion-package.test.ts tests/account-quota.test.ts tests/explore-preview.test.ts
+            tests/motion-design-remix.test.ts tests/motion-package.test.ts tests/account-quota.test.ts tests/explore-preview.test.ts \
+            tests/opendesign-kernel-unit.test.ts tests/opendesign-kernel-security.test.ts tests/opendesign-kernel-e2e.test.ts
       - name: Game model sourcing adapter regression
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
-        run: python3 -B tests/test_game_model_tools.py
+        if: matrix.suite == 'runtime'
+        run: |
+          python3 -B tests/test_game_model_tools.py
+          python3 -B tests/test_game_template_dev_delivery.py
       - name: Application diagnostics
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
+        if: matrix.suite == 'runtime'
         run: node --test --test-skip-pattern="^CLI works without a running app" tests/diagnostics.test.ts
       - name: Super Agent regression
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
+        if: matrix.suite == 'runtime'
         timeout-minutes: 2
-        run: node --test tests/super-agent.test.ts
+        run: node --test tests/super-agent.test.ts tests/redaction-super-agent-attribution.test.ts
       - name: Related template preview browser regression
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
+        if: matrix.suite == 'runtime'
         run: node --experimental-strip-types tests/related-template-preview-browser.mjs "$RUNNER_TEMP/related-template-preview"
       - name: Repository template runtime regression
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
+        if: matrix.suite == 'runtime'
         run: node --test tests/repository-template-runtime.test.ts tests/hosted-template-catalog.test.ts tests/template-guide.test.ts tests/template-prompts.test.ts tests/integration-setup.test.ts
       - name: Workspace, wrapper and session regression
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
+        if: matrix.suite == 'runtime'
         timeout-minutes: 10
         run: node --experimental-strip-types --test --test-concurrency=1 tests/spa-routes.test.ts tests/server.test.ts tests/projects.test.ts tests/sessions.test.ts tests/multi-project.test.ts tests/asset-naming.test.ts tests/history.test.ts
       - name: Built-in template playback and export regression
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'runtime'
+        if: matrix.suite == 'runtime'
         run: node --experimental-strip-types --test tests/decision-tree.test.ts
       - name: Validate Design Studio projects and comment previews
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'rendering'
+        if: matrix.suite == 'rendering'
         # Keep Chrome startup separate from the parallel installation and packaging tests.
         run: node --experimental-strip-types --test --test-concurrency=1 tests/browser.test.ts tests/design-projects.test.ts
       - name: Validate two-round inline rendering
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'rendering'
+        if: matrix.suite == 'rendering'
         run: node --experimental-strip-types --test --test-concurrency=1 tests/inline-video-runtime.test.ts
       - name: Transcript workflow browser regression
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'transcript'
+        if: matrix.suite == 'transcript'
         run: node tests/transcript-browser.mjs "$RUNNER_TEMP/transcript-workflow"
       - name: Brand Kit capture, package and showcase regression
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'transcript'
+        if: matrix.suite == 'transcript'
         run: |
           node --test tests/brand-catalog.test.ts tests/brand-cover.test.ts tests/brand-kits.test.ts
           node --test tests/brand-extraction.browser.test.ts tests/brand-showcase.browser.test.ts
       - name: Video review comments and annotation regression
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'export'
+        if: matrix.suite == 'export'
         timeout-minutes: 5
         run: |
           node --test tests/review-comments.test.ts
           node --test tests/review-comments-browser.ts
       - name: Platform export Studio and MCP end-to-end regression
-        if: steps.scope.outputs.full == 'true' && matrix.suite == 'export'
+        if: matrix.suite == 'export'
         timeout-minutes: 10
         run: |
           node --test tests/platform-export.test.ts tests/caption-export.test.ts
@@ -426,21 +451,23 @@ jobs:
   # Keep the existing required check while every independent lane runs in parallel.
   standalone:
     if: ${{ always() }}
-    needs: [checks, platform-reliability, studio, distribution]
+    needs: [policy, checks, platform-reliability, studio, distribution]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every validation lane
         env:
           VALIDATION_RESULTS: ${{ toJSON(needs) }}
-          ALLOW_SKIPPED_PLATFORM: ${{ github.event_name == 'pull_request' }}
         run: |
           node --input-type=module <<'NODE'
           const results = JSON.parse(process.env.VALIDATION_RESULTS);
-          for (const job of ['checks', 'platform-reliability', 'studio', 'distribution']) {
+          const full = results.policy?.outputs?.full;
+          if (full !== 'true' && full !== 'false') throw new Error('Missing or invalid full scope from policy');
+          for (const job of ['policy', 'checks', 'platform-reliability', 'studio', 'distribution']) {
             const result = results[job]?.result;
-            const expected = job === 'platform-reliability' && process.env.ALLOW_SKIPPED_PLATFORM === 'true'
-              ? 'skipped' : 'success';
+            const prPlatform = job === 'platform-reliability' && process.env.GITHUB_EVENT_NAME === 'pull_request';
+            const required = job === 'policy' || (full === 'true' && !prPlatform);
+            const expected = required ? 'success' : 'skipped';
             if (result !== expected) {
               console.error(`${job}: expected ${expected}, received ${result ?? 'missing'}`);
               process.exitCode = 1;

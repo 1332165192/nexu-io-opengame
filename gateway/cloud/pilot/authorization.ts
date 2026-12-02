@@ -1,5 +1,5 @@
 import type { PilotClient } from '@powerformer-internal/pilot-sdk';
-import { AmrPilotAuthError, type AmrPilotAuthClient, type AmrPilotSession } from '../../../src/auth/amr-pilot-auth.ts';
+import type { AmrPilotAuthClient, AmrPilotSession } from '../../../src/auth/amr-pilot-auth.ts';
 import { createPilotClient, pilotAddresses } from './client.ts';
 import { CloudTurnError } from './models.ts';
 
@@ -28,7 +28,8 @@ export function createPilotAuthorization(auth: AmrPilotAuthClient, env: NodeJS.P
     if (!addresses.length) {
       throw new CloudTurnError(503, 'PILOT_UNAVAILABLE', 'The cloud Agent is unavailable.');
     }
-    const grant = await auth.issuePilotGrant(identity).catch(error => {
+    const grant = await auth.issuePilotGrant(identity).catch(async error => {
+      const { AmrPilotAuthError } = await import('../../../src/auth/amr-pilot-auth.ts');
       if (error instanceof AmrPilotAuthError && error.status === 403) {
         throw new CloudTurnError(403, 'PILOT_AUTH_FORBIDDEN', 'Your AMR account cannot use this cloud workspace.');
       }

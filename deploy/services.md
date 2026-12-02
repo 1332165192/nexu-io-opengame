@@ -15,6 +15,8 @@ A single multi-target [Dockerfile.services](Dockerfile.services) (`node:26.11.1-
 
 Both `api` and `worker-render` bake the exact same `/app/fonts/` catalog (bundled Studio/template fonts and Noto Core/CJK/Color Emoji) so preview typography matches headless Chromium exports without placing browser or media binaries on `api`.
 
+Service images built from this repository default to `APP_PRODUCT=opengame`. The Docker build argument selects the product for both the Vite Studio bundle and the Node service environment. To build OpenMotion, pass `--build-arg APP_PRODUCT=openmotion` to each target, including `studio-sourcemaps` when exporting matching source maps. The OpenMotion-only container publishing workflow passes this argument explicitly.
+
 ## Local Docker Compose Quick Start (`AUTH_MODE=dev`)
 
 ### Prerequisites

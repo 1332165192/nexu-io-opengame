@@ -1,4 +1,6 @@
-import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
+import { useCloudFeatureEnabled, useExternalAgentSetupAvailable } from '../utils/cloudFeatures';
+import '../../../packages/design-system/studio/mcp.css';
+import '../../../packages/design-system/studio/discovery.css';
 import { Button } from 'open-design-ui/button';
 import * as tracking from './pageTracking';
 import type { McpEntry } from './pageTracking';
@@ -38,7 +40,8 @@ const cloudModelKinds = ['image', 'video', 'audio'] as const;
 export function SettingsCenter({ section, onSection: onSectionRaw, onBack, openConnections, providerId, onProviderChange, mcp, hasProject = false }: { hasProject?: boolean; section: SettingsSection; onSection: (section: SettingsSection) => void; onBack?: () => void; openConnections: (entry: McpEntry) => void; providerId?: string | null; onProviderChange?: (id: string | null) => void; mcp?: ReactNode }) {
   const localAgentsEnabled = useCloudFeatureEnabled('localAgents');
   const modelProvidersEnabled = useCloudFeatureEnabled('modelProviders');
-  const sections = visibleSettingsCenterSections(localAgentsEnabled, modelProvidersEnabled);
+  const externalAgentSetup = useExternalAgentSetupAvailable();
+  const sections = visibleSettingsCenterSections(localAgentsEnabled, modelProvidersEnabled).filter(item => externalAgentSetup || item.id !== 'mcp');
   const { t } = useI18n();
   const [search, setSearch] = useState('');
   const filtered = rankSearchResults(sections, search, item => ({
@@ -69,14 +72,15 @@ export function SettingsCenter({ section, onSection: onSectionRaw, onBack, openC
         : section === 'models' ? <DefaultModels openProviders={() => onSection('providers')} />
         : section === 'appearance' ? <AppearanceSettings />
         : section === 'privacy' ? <div className="om-settings-page"><h1 className="om-title">{t('Privacy & data')}</h1><PrivacySettings embedded onClose={() => {}} /></div>
-        : section === 'general' ? <GeneralSettings openConnections={() => openConnections('settings_general')} />
-        : <ResourceSettings about={section === 'about'} openConnections={() => openConnections('settings_resources')} />}
+        : section === 'general' ? <GeneralSettings openConnections={externalAgentSetup ? () => openConnections('settings_general') : undefined} />
+        : <ResourceSettings about={section === 'about'} openConnections={externalAgentSetup ? () => openConnections('settings_resources') : undefined} />}
       </SettingsSurfaceBoundary>
     </main>
   </div>;
 }
 function CloudDefaultModels({ openProviders, openAccount, openSignIn }: { openProviders?: () => void; openAccount: () => void; openSignIn: () => void }) {
   const { t, locale } = useI18n();
+  const externalAgentSetup = useExternalAgentSetupAvailable();
   const directory = useProviderDirectory();
   const signedOut = useModelSettingsSignedOut(directory.authRequired);
   const hasModels = (directory.data?.models.length ?? 0) > 0;
@@ -128,7 +132,7 @@ function CloudDefaultModels({ openProviders, openAccount, openSignIn }: { openPr
           </div>
         </>
       )}
-      <p className="om-muted">{t('External MCP Agents use these workspace defaults when a generation request omits an explicit model.')}</p>
+      {externalAgentSetup && <p className="om-muted">{t('External MCP Agents use these workspace defaults when a generation request omits an explicit model.')}</p>}
     </div>
   );
 }
@@ -144,7 +148,7 @@ function DefaultModels({ openProviders }: { openProviders: () => void }) {
     <p className="om-muted">{t('Language and embedding selections are saved for Agent integrations. Editing is performed by your connected Agent.')}</p>
   </div>;
 }
-function GeneralSettings({ openConnections }: { openConnections: () => void }) {
+function GeneralSettings({ openConnections }: { openConnections?: () => void }) {
   const { t, locale, setLocale } = useI18n();
   const toast = useToast();
   const [followUpBehavior, setFollowUpBehavior] = useFollowUpBehavior();
@@ -154,9 +158,9 @@ function GeneralSettings({ openConnections }: { openConnections: () => void }) {
     if (ok) toast.showToast(t('Settings saved'), 'info');
     else toast.showToast(t('Could not save setting.'), 'error');
   };
-  return <div className="om-settings-page"><h1 className="om-title">{t('General')}</h1><div className="om-card"><div className="om-preference-row"><div><h2 className="om-subtitle">{t('Language')}</h2><p className="om-muted">{t('Display language for the workspace')}</p></div><div className="om-preference-control"><Select label={t('Language')} value={locale} onCommit={value => { if (value !== locale) trackStudioClick('settings', 'language_change', undefined, undefined, clickOption(value)); setLocale(value as Locale); }} options={languages.map(item => ({ value: item.locale, label: item.label }))} /></div></div><div className="om-preference-row"><div><h2 className="om-subtitle">{t('Connect Agent')}</h2><p className="om-muted">{t('Connect your preferred Agent to this workspace.')}</p></div><Button variant="ghost" className="om-button h-auto" onClick={openConnections}>{t('Set up connection')}</Button></div></div><section className="om-card om-card-stack"><h2 className="om-subtitle">{t('Follow-ups')}</h2><div className="om-preference-row"><div><h3 className="om-subtitle">{t('Follow-up behavior')}</h3><p className="om-muted">{t('Queue follow-ups while the agent runs or steer the current run. Press ⌘ / Ctrl + Enter to do the opposite for one message.')}</p></div><div className="om-preference-control"><Select label={t('Follow-up behavior')} value={followUpBehavior} onCommit={value => setFollowUpBehavior(value as SuperAgentFollowUpMode)} options={[{ value: 'steer', label: t('Steer') }, { value: 'queue', label: t('Queue') }]} /></div></div></section><section className="om-card om-card-stack"><div className="om-preference-row"><div><h2 className="om-subtitle">{t('Auto-generate multimodal assets')}</h2><p className="om-muted">{t('Automatically generate AI images, video, and audio in tasks. Turn off to confirm before each generation.')}</p></div><Toggle label={t('Auto-generate multimodal assets')} checked={autoMultimodal.enabled} disabled={autoMultimodal.saving} onChange={enabled => void handleToggleAutoMultimodal(enabled)} /></div></section><section className="om-card om-card-stack"><h2 className="om-subtitle">{t('Keyboard shortcuts')}</h2><div className="om-preference-row"><span>{t('Open settings')}</span><kbd>⌘ / Ctrl + ,</kbd></div><div className="om-preference-row"><span>{t('Toggle project list')}</span><kbd>Alt + B</kbd></div><div className="om-preference-row"><span>{t('Close menu or dialog')}</span><kbd>Esc</kbd></div></section><StudioToastViewport {...toast} /></div>;
+  return <div className="om-settings-page"><h1 className="om-title">{t('General')}</h1><div className="om-card"><div className="om-preference-row"><div><h2 className="om-subtitle">{t('Language')}</h2><p className="om-muted">{t('Display language for the workspace')}</p></div><div className="om-preference-control"><Select label={t('Language')} value={locale} onCommit={value => { if (value !== locale) trackStudioClick('settings', 'language_change', undefined, undefined, clickOption(value)); setLocale(value as Locale); }} options={languages.map(item => ({ value: item.locale, label: item.label }))} /></div></div>{openConnections && <div className="om-preference-row"><div><h2 className="om-subtitle">{t('Connect Agent')}</h2><p className="om-muted">{t('Connect your preferred Agent to this workspace.')}</p></div><Button variant="ghost" className="om-button h-auto" onClick={openConnections}>{t('Set up connection')}</Button></div>}</div><section className="om-card om-card-stack"><h2 className="om-subtitle">{t('Follow-ups')}</h2><div className="om-preference-row"><div><h3 className="om-subtitle">{t('Follow-up behavior')}</h3><p className="om-muted">{t('Queue follow-ups while the agent runs or steer the current run. Press ⌘ / Ctrl + Enter to do the opposite for one message.')}</p></div><div className="om-preference-control"><Select label={t('Follow-up behavior')} value={followUpBehavior} onCommit={value => setFollowUpBehavior(value as SuperAgentFollowUpMode)} options={[{ value: 'steer', label: t('Steer') }, { value: 'queue', label: t('Queue') }]} /></div></div></section><section className="om-card om-card-stack"><div className="om-preference-row"><div><h2 className="om-subtitle">{t('Auto-generate multimodal assets')}</h2><p className="om-muted">{t('Automatically generate AI images, video, and audio in tasks. Turn off to confirm before each generation.')}</p></div><Toggle label={t('Auto-generate multimodal assets')} checked={autoMultimodal.enabled} disabled={autoMultimodal.saving} onChange={enabled => void handleToggleAutoMultimodal(enabled)} /></div></section><section className="om-card om-card-stack"><h2 className="om-subtitle">{t('Keyboard shortcuts')}</h2><div className="om-preference-row"><span>{t('Open settings')}</span><kbd>⌘ / Ctrl + ,</kbd></div><div className="om-preference-row"><span>{t('Toggle project list')}</span><kbd>Alt + B</kbd></div><div className="om-preference-row"><span>{t('Close menu or dialog')}</span><kbd>Esc</kbd></div></section><StudioToastViewport {...toast} /></div>;
 }
-function ResourceSettings({ about, openConnections }: { about: boolean; openConnections: () => void }) {
+function ResourceSettings({ about, openConnections }: { about: boolean; openConnections?: () => void }) {
   const { t, locale } = useI18n();
   const desktopApp = isDesktopApp();
   const updater = useDesktopUpdateState();
@@ -215,7 +219,7 @@ function ResourceSettings({ about, openConnections }: { about: boolean; openConn
         <p className="om-muted">{updateStatusLabel}</p>
       </section>
     )}
-    <div className="om-card om-resource-links">{links.map((link, index) => <a className="om-nav-item om-resource-link" key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" onClick={() => tracking.reportSettingsClick('help_resources', 'open_resource', { position: index + 1 })}><span className="om-menu-label"><RemixIcon name={link.icon} size={16} />{t(link.label)}</span><RemixIcon name="external-link-line" size={16} /></a>)}<Button variant="plain" className="om-nav-item om-resource-link" onClick={openConnections}><span className="om-menu-label"><RemixIcon name="plug-line" size={16} />{t('Connect Agent')}</span><RemixIcon name="arrow-right-line" size={16} /></Button></div>
+    <div className="om-card om-resource-links">{links.map((link, index) => <a className="om-nav-item om-resource-link" key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" onClick={() => tracking.reportSettingsClick('help_resources', 'open_resource', { position: index + 1 })}><span className="om-menu-label"><RemixIcon name={link.icon} size={16} />{t(link.label)}</span><RemixIcon name="external-link-line" size={16} /></a>)}{openConnections && <Button variant="plain" className="om-nav-item om-resource-link" onClick={openConnections}><span className="om-menu-label"><RemixIcon name="plug-line" size={16} />{t('Connect Agent')}</span><RemixIcon name="arrow-right-line" size={16} /></Button>}</div>
     {!about && <section className="om-card om-resource-links" aria-labelledby="om-community-heading">
       <h2 id="om-community-heading" className="om-subtitle">{t('Community')}</h2>
       {communityLinks.map((link, index) => <a key={link.href} className="om-nav-item om-resource-link" href={link.href} target="_blank" rel="noopener noreferrer" onClick={() => tracking.reportSettingsClick('help_resources', 'community', { position: index + 1 })}>

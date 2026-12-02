@@ -6,7 +6,7 @@ const offlineMessage = 'Preview requires a GLB with embedded buffers and texture
 /** Inspect the JSON chunk before the renderer can request external files or CDN decoders. */
 export async function loadModelPreviewSource(src: string, signal: AbortSignal) {
   const url = new URL(src, document.baseURI);
-  const assetFile = /^\/motion-api\/assets\/[\w.-]+\/versions\/[\w.-]+\/file$/.test(url.pathname);
+  const assetFile = /^\/(?:motion-api|api)\/assets\/[\w.-]+\/versions\/[\w.-]+\/(?:file|media)$/.test(url.pathname);
   // Conversation files may be stored with either API prefix (OPEND-5964).
   const conversationPath = apiRelativePath(url.pathname);
   const upload = conversationPath !== null && /^\/super-agent\/uploads\/[\w.-]+$/.test(conversationPath);

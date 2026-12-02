@@ -18,6 +18,8 @@ services:
       APP_ALLOWED_HOSTS: ${APP_ALLOWED_HOSTS:-}
       APP_MCP_REQUIRE_AUTH: ${APP_MCP_REQUIRE_AUTH:-1}
       APP_HEADLESS: ${APP_HEADLESS:-1}
+      # Keep the renderer sandbox enabled by default in the shared cloud service.
+      OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT: ${OPENDESIGN_ALLOW_UNSANDBOXED_EXPORT:-0}
       DO_NOT_TRACK: ${DO_NOT_TRACK:-}
     ports:
       # Put a TLS-terminating reverse proxy (Caddy, Nginx, Traefik, Cloudflare Tunnel) in front

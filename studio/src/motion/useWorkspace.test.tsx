@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { observeStudioSavedAt } from '../utils/studioSaveState';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { useWorkspace } from './useWorkspace';
 import { notifyProjectActivity } from './workspaceRefresh';
 import { I18nProvider, useI18n } from '../i18n/I18n';
@@ -213,17 +214,23 @@ it('keeps a home request after failure and clears it only once the project was c
   expect(localStorage.getItem('motion.home.draft.v1')).toBeNull();
   expect(navigate).toHaveBeenCalledWith(`/editor/${second}#project/${second}`);
 });
-it('creates the conversation before generating an artifact and retains it when generation fails', async () => {
+it.each([
+  { cloud: false, endpoint: '/design-api/sessions' },
+  { cloud: true, endpoint: '/motion-api/sessions' },
+])('creates the conversation at $endpoint before generating an artifact and retains it when generation fails', async ({ cloud, endpoint }) => {
+  setCachedCloudDisklessMode(cloud);
+  onTestFinished(() => setCachedCloudDisklessMode(null));
+  sessionStorage.removeItem('opendesign.session-error:new-session');
   await mount(async () => {});
   localStorage.setItem('motion.home.draft.v1', 'New film');
   const original = fetcher.getMockImplementation()!;
   fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (url === '/motion-api/sessions' && init?.method === 'POST') return new Response(JSON.stringify({ sessionId: 'new-session' }));
+    if (url === endpoint && init?.method === 'POST') return new Response(JSON.stringify({ sessionId: 'new-session' }));
     if (url.endsWith('/artifacts')) return new Response(JSON.stringify({ error: 'Generation failed' }), { status: 503 });
     return original(url, init);
   });
   await act(() => workspace.startSession('New film', 'product-promo'));
-  expect(writes().map(call => call[0])).toEqual(['/motion-api/sessions', '/motion-api/sessions/new-session/artifacts']);
+  expect(writes().map(call => call[0])).toEqual([endpoint, `${endpoint}/new-session/artifacts`]);
   expect(navigate).toHaveBeenCalledWith('/editor?session=new-session');
   expect(localStorage.getItem('motion.home.draft.v1')).toBeNull();
   expect(sessionStorage.getItem('opendesign.session-error:new-session')).toBe('Generation failed');

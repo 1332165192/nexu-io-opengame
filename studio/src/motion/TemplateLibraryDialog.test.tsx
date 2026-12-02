@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { I18nProvider, useI18n, type Locale } from '../i18n/I18n';
 import { translate } from '../i18n/messages';
 import { TemplateLibraryDialog } from './TemplateLibraryDialog';
+import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { MAX_TEMPLATE_PLAYERS } from './useTemplatePlayback';
 import { validProperties } from '../../../tracking/core.ts';
 import { studioEvents } from '../../../tracking/events.ts';
@@ -49,7 +50,7 @@ beforeEach(() => {
   fetchItems();
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
-afterEach(() => { act(() => root.unmount()); host.remove(); sessionStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => root.unmount()); host.remove(); sessionStorage.clear(); setCachedCloudDisklessMode(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const button = (label: string, scope: ParentNode = host) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find(node => node.getAttribute('aria-label') === label || node.textContent === label)!;
 const cards = () => [...host.querySelectorAll('[data-template-id]')].map(el => el.getAttribute('data-template-id'));
 const current = () => host.querySelector('dialog[aria-label="Template preview"] h2')?.textContent;
@@ -83,7 +84,8 @@ function mountWorkspace(templateId?: string) {
     templateId={templateId} error="" onClose={() => {}} onOpen={() => {}} /></I18nProvider>));
 }
 
-it('renders a small first page, searches later pages and mounts more cards near the end of the gallery', async () => {
+it('renders a small first page in the hosted gallery, searches later pages and mounts more cards near the end', async () => {
+  setCachedCloudDisklessMode(true);
   const catalog = Array.from({ length: 40 }, (_, index) => ({ ...items[1], id: `item-${index}`, sortOrder: index,
     title: index === 39 ? 'Talking Head Animation' : `Template ${index}`, uses: index >= 16 ? ['Brand promotion'] : ['Product launch'] }));
   let finish!: (response: Response) => void;
@@ -126,7 +128,8 @@ it('renders a small first page, searches later pages and mounts more cards near 
   expect(cards()[0]).toBe('item-39');
 });
 
-it('keeps cold builtins usable, preserves a search through failure, and recovers without scrolling', async () => {
+it('keeps hosted cold builtins usable, preserves a search through failure, and recovers without scrolling', async () => {
+  setCachedCloudDisklessMode(true);
   vi.useFakeTimers();
   setSwrCacheEnabledForTests(true);
   const key = 'template-catalog:en:1';
@@ -632,8 +635,10 @@ it('filters brand templates directly and preserves category, search and reset be
   expect(categories.querySelectorAll('button')[1]).toBe(button('TOP 100 brands'));
   expect(cards()).toHaveLength(5);
 
+  const brandCards = () => [...host.querySelectorAll('[data-brand-series]')].map(el => el.getAttribute('data-brand-series'));
+
   await act(async () => button('TOP 100 brands').click());
-  expect(cards()).toEqual(['two', 'one', 'three']);
+  expect(brandCards()).toEqual(['Figma', 'Other']);
   expect(button('TOP 100 brands').getAttribute('aria-pressed')).toBe('true');
   expect(button('All').getAttribute('aria-pressed')).toBe('false');
   expect(host.querySelector('[role=menu]')).toBeNull();
@@ -646,11 +651,11 @@ it('filters brand templates directly and preserves category, search and reset be
   expect(cards()).toEqual(['two', 'one', 'unbranded', 'blank-brand']);
   expect(button('TOP 100 brands').getAttribute('aria-pressed')).toBe('false');
   await act(async () => button('TOP 100 brands').click());
-  expect(cards()).toEqual(['two', 'one', 'three']);
+  expect(brandCards()).toEqual(['Figma', 'Other']);
   expect(button('Product launch films').getAttribute('aria-pressed')).toBe('false');
 
   await search('Ada');
-  expect(cards()).toEqual(['one']);
+  expect(brandCards()).toEqual(['Figma']);
   await act(async () => button('Remove filter TOP 100 brands').click());
   expect(cards()).toEqual(['one', 'unbranded', 'blank-brand']);
   expect(events('ui_click', { element: 'filter_option', filter_value: 'top-100-brands' }).at(-1)).toMatchObject({ selected: false, applied_filter_count: 1 });
@@ -948,6 +953,7 @@ it.each([
   ['Orbit｜大会预告', 'motion-3b955ba8-2f6f-47ef-910c-79115843bd6b'],
   ['Custom Agents.', 'motion-c74e1725-6fd2-4885-be7f-f1f705e9af66'],
 ])('shows and copies the public recreation instruction for %s as a guest', async (title, id) => {
+  vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'openmotion');
   const runtime = document.createElement('meta');
   runtime.name = 'openmotion-runtime';
   runtime.content = 'cloud-diskless';
@@ -969,6 +975,22 @@ it.each([
     expect(handoffCard?.textContent).toContain('30s plugin install guide');
     expect(handoffCard?.querySelector('a')?.getAttribute('href')).toBe(location.origin + '/install.md');
     expect(request.mock.calls.some(([url]) => url.endsWith('/integration'))).toBe(false);
+  } finally { runtime.remove(); }
+});
+
+it('keeps the template preview available without local Agent instructions on hosted OpenGame', async () => {
+  vi.stubGlobal('__OM_SOURCE_PRODUCT__', 'opengame');
+  const runtime = document.createElement('meta');
+  runtime.name = 'openmotion-runtime';
+  runtime.content = 'cloud-diskless';
+  document.head.append(runtime);
+  try {
+    await mount();
+    await act(async () => preview('First'));
+    const detail = host.querySelector('dialog[aria-label="Template preview"]')!;
+    expect(detail.textContent).toContain('Open and edit');
+    expect(detail.textContent).not.toContain('Copy for local Agent');
+    expect(detail.querySelector('[aria-label="Template recreation instruction"]')).toBeNull();
   } finally { runtime.remove(); }
 });
 
@@ -1007,18 +1029,22 @@ it('distinguishes brand-filtered impressions even when all templates have a bran
   vi.useFakeTimers();
   try {
     await mount();
-    const card = [host.querySelector('[data-template-id="two"]')!];
-    await act(async () => impressions().emit(1, card));
-    await act(async () => { vi.advanceTimersByTime(1000); });
-    expect(events('surface_view', { area: 'template_card' })).toHaveLength(1);
-
-    await act(async () => button('TOP 100 brands').click());
-    expect(cards()).toEqual(['two', 'one', 'three']);
-    await act(async () => impressions().emit(1, card));
+    const card = host.querySelector('[data-template-id="two"]')!;
+    const cardObserver = Observer.instances.find(item => !item.disconnected && item.elements.includes(card))!;
+    await act(async () => cardObserver.emit(1, [card]));
     await act(async () => { vi.advanceTimersByTime(1000); });
     expect(events('surface_view', { area: 'template_card' })).toEqual([
       expect.objectContaining({ template_id: 'two', applied_filter_count: 0 }),
-      expect.objectContaining({ template_id: 'two', applied_filter_count: 1 }),
+    ]);
+
+    await act(async () => button('TOP 100 brands').click());
+    const seriesCard = host.querySelector('[data-brand-series="Figma"]')!;
+    expect(seriesCard).not.toBeNull();
+    const seriesObserver = Observer.instances.find(item => !item.disconnected && item.elements.includes(seriesCard))!;
+    await act(async () => seriesObserver.emit(1, [seriesCard]));
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(events('surface_view', { area: 'template_series_card' })).toEqual([
+      expect.objectContaining({ series_placement: 'top100', applied_filter_count: 1 }),
     ]);
     for (const item of tracked) expect(validProperties(studioEvents, item.event, item.properties), JSON.stringify(item)).toBe(true);
   } finally { vi.useRealTimers(); }
@@ -1595,7 +1621,6 @@ it('keeps a delayed handoff result tied to its initiating detail and does not sw
 
 it('preserves the TOP100 detail and return path alongside the regular template handoff', async () => {
   const previous = location.href;
-  history.replaceState({}, '', '/?brandStoriesPreview=1');
   sessionStorage.removeItem('motion.template-handoff.preview');
   localStorage.removeItem('openmotion.local-agent-handoff.dismissed');
   try {
@@ -1629,7 +1654,6 @@ it('preserves the TOP100 detail and return path alongside the regular template h
 
 it('copies the selected brand instruction directly and offers manual fallback without opening details', async () => {
   const previous = location.href;
-  history.replaceState({}, '', '/?brandStoriesPreview=1');
   try {
     await mount();
     await act(async () => button('TOP 100 brands').click());
@@ -1662,7 +1686,6 @@ it('copies the selected brand instruction directly and offers manual fallback wi
 
 it('attributes the brand timeline, work changes and nested detail actions without inventing template card clicks', async () => {
   const previous = location.href;
-  history.replaceState({}, '', '/?brandStoriesPreview=1');
   try {
     await mount();
     await act(async () => button('TOP 100 brands').click());
@@ -1694,7 +1717,6 @@ it('attributes the brand timeline, work changes and nested detail actions withou
 
 it('counts only qualified series impressions, retains their source on direct copy/download and deduplicates on return', async () => {
   const previous = location.href;
-  history.replaceState({}, '', '/?brandStoriesPreview=1');
   vi.useFakeTimers();
   try {
     await mount();
@@ -1735,7 +1757,6 @@ it('counts only qualified series impressions, retains their source on direct cop
 
 it('records direct instruction preparation failure and successful download as separate observed results', async () => {
   const previous = location.href;
-  history.replaceState({}, '', '/?brandStoriesPreview=1');
   try {
     const catalogueFetch = globalThis.fetch;
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => url.endsWith('/integration') ? new Response('', { status: 503 }) : catalogueFetch(url, init)));
@@ -1761,7 +1782,6 @@ it('records direct instruction preparation failure and successful download as se
 
 it('sends discovery ranking and actual interleaved card position on exposure and opening', async () => {
   const previous = location.href;
-  history.replaceState({}, '', '/?brandStoriesPreview=1');
   vi.useFakeTimers();
   try {
     fetchItems(Array.from({ length: 36 }, (_, i) => ({ ...items[i % 3], id: 'rank-' + i, brand: 'Brand ' + Math.floor(i / 3), title: 'Work ' + i, sortOrder: i })));
@@ -1785,7 +1805,6 @@ it('sends discovery ranking and actual interleaved card position on exposure and
 
 it('opens the same filtered brand collection shown on its TOP 100 card', async () => {
   const previous = location.href;
-  history.replaceState({}, '', '/?brandStoriesPreview=1');
   try {
     await mount();
     await act(async () => button('TOP 100 brands').click());
@@ -1803,7 +1822,6 @@ it('opens the same filtered brand collection shown on its TOP 100 card', async (
 
 it('reports a one-based series position when a learning example clears the purpose filter', async () => {
   const previous = location.href;
-  history.replaceState({}, '', '/?brandStoriesPreview=1');
   try {
     const first = { ...items[0], uses: ['Product launch'], postedAt: '2025-01-01' };
     const example = { ...first, id: 'motion-dfb1a35a-a70e-489f-8e02-b74068fc0b8c', title: 'Design feature example', uses: ['Product demo'], sortOrder: 3, postedAt: '2025-02-01' };
@@ -1829,7 +1847,6 @@ it('reports a one-based series position when a learning example clears the purpo
 
 it('does not keep the compare exclusion when reopening the library', async () => {
   const previous = location.href;
-  history.replaceState({}, '', '/?brandStoriesPreview=1');
   try {
     let setOpen!: React.Dispatch<React.SetStateAction<boolean>>;
     function ReopenLibrary() {
@@ -1853,7 +1870,6 @@ it('does not keep the compare exclusion when reopening the library', async () =>
 
 it('localizes the brand intro, series controls, and filmstrip accessibility labels', async () => {
   const previous = location.href;
-  history.replaceState({}, '', '/?brandStoriesPreview=1');
   try {
     await mount('ja');
     await act(async () => button(translate('ja', 'TOP 100 brands')).click());

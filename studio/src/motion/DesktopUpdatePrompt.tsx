@@ -434,7 +434,7 @@ export function DesktopUpdatePrompt() {
                     ? t('Downloading update… {progress}%', { progress: String(progress) })
                     : versionLabel
                       ? t('Update available: {version}', { version: versionLabel })
-                      : t('Update available')}
+                      : t('Update available', undefined, 'desktop updater')}
               </strong>
               <span className="om-desktop-update-banner-desc">
                 {state.status === 'downloaded'

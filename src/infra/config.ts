@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { RuntimeEnv } from '../../shared/runtime-env.ts';
+import { resolveNodeProductId } from '../../shared/product-identity.ts';
 import {
   DEFAULT_TRACES_SAMPLE_RATE,
   parseSentryDsn,
@@ -43,6 +44,7 @@ const renderCaptureWorkersEnv = z.preprocess((value) => {
 
 const rawConfigSchema = z.object({
   // Core service
+  APP_PRODUCT: z.enum(['openmotion', 'opengame']),
   APP_PUBLIC_ORIGIN: z.string().url().default('http://127.0.0.1:4173'),
   PREVIEW_PUBLIC_ORIGIN: optionalUrl,
   PRISM_CONTENT_ENV: z.preprocess(value => value === '' ? undefined : value, z.enum(['dev', 'prod']).optional()),
@@ -153,6 +155,7 @@ function cloudInput(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const runtime = new RuntimeEnv(env);
   return {
     ...env,
+    APP_PRODUCT: resolveNodeProductId({ env }),
     APP_PUBLIC_ORIGIN: runtime.raw('publicOrigin'),
     PORT: runtime.raw('port'),
     APP_DATA_DIR: runtime.get('dataDir'),

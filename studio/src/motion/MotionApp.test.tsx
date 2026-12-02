@@ -168,7 +168,7 @@ it.each([false, true])('prepares only existing projects while browsing, and crea
     const open = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('Open and edit'))!;
     await act(async () => open.click());
     expect(posts().map(([url]) => url.split('?')[0])).toEqual([
-      '/motion-api/sessions', `/motion-api/sessions/${preparedSessionId}/artifacts`, `/motion-api/projects/${preparedId}/open`,
+      '/design-api/sessions', `/design-api/sessions/${preparedSessionId}/artifacts`, `/motion-api/projects/${preparedId}/open`,
     ]);
     const sessionBody = JSON.parse(String(posts()[0][1]!.body));
     expect(sessionBody).toMatchObject({ templateId: 'product-promo', id: expect.any(String) });
@@ -353,7 +353,7 @@ it('keeps chrome, sidebar search and geometry mounted while replacing only the p
     }
     if ((url.includes('/preview/open') || url.includes('/project/status')) && projectId === second) await opening;
     return Response.json(url.endsWith('/projects') && !init?.method ? catalog
-      : url.includes('/motion-api/sessions/') ? catalog.sessions.find(item => url.includes(item.id))
+      : url.includes('/design-api/sessions/') ? catalog.sessions.find(item => url.includes(item.id))
       : url.includes('/open') && url.includes('/projects/') ? { projectId: new URL(url, location.origin).pathname.split('/').at(-2), revision: 'r' }
       : { projectId, revision: 'r' });
   }));
@@ -361,11 +361,12 @@ it('keeps chrome, sidebar search and geometry mounted while replacing only the p
   const root = createRoot(container);
   try {
     await act(async () => root.render(<I18nProvider initialLocale="en"><MotionApp /></I18nProvider>));
-    const header = container.querySelector('.om-app-header');
-    const rail = container.querySelector('.om-app-rail');
+    const appSidebar = container.querySelector('aside.om-app-sidebar');
+    expect(appSidebar).not.toBeNull();
     const sidebar = container.querySelector('.motion-sidebar');
     const content = container.querySelector('.motion-workspace-content');
     const firstViewer = container.querySelector('[data-viewer-project]');
+    expect(firstViewer?.getAttribute('data-viewer-project')).toBe(id);
     const search = container.querySelector<HTMLInputElement>('input[type="search"]')!;
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
@@ -377,8 +378,7 @@ it('keeps chrome, sidebar search and geometry mounted while replacing only the p
     expect(originalRows.map(item => item.textContent)).toEqual(['Project 1', 'Project 2']);
     await act(async () => row.click());
     expect(assign).not.toHaveBeenCalled();
-    expect(container.querySelector('.om-app-header')).toBe(header);
-    expect(container.querySelector('.om-app-rail')).toBe(rail);
+    expect(container.querySelector('aside.om-app-sidebar')).toBe(appSidebar);
     expect(container.querySelector('.motion-sidebar')).toBe(sidebar);
     expect(container.querySelector('.motion-workspace-content')).toBe(content);
     expect(search.value).toBe('Project');

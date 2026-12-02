@@ -58,6 +58,7 @@ export const ENV = {
   prismTemplateDir: 'APP_PRISM_TEMPLATE_DIR',
   prismCacheDir: 'APP_PRISM_CACHE_DIR',
   prismBundleIndex: 'APP_PRISM_BUNDLE_INDEX',
+  externalFeedUrl: 'APP_EXTERNAL_FEED_URL',
   prismInternalOrigin: 'APP_PRISM_INTERNAL_ORIGIN',
 
   // Optional service-to-service storage for cloud Remix projects.

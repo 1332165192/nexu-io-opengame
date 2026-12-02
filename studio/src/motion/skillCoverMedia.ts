@@ -39,6 +39,13 @@ export function archivedSkillPoster(name: string) {
   return hostedPreviews.get(`${name}.webp`) ?? bundledPosters[name];
 }
 
+export const MEGA_MENU_DEMO_POSTERS = {
+  'text-to-image': archivedSkillPoster('light-shadow-product'),
+  'text-to-video': archivedSkillPoster('splash-float-product'),
+  'image-to-video': archivedSkillPoster('light-shadow-product'),
+  'video-camera-control': archivedSkillPoster('babylon-js'),
+} as const;
+
 export function archivedSkillCover(name: string, format: 'mp4' | 'webm' | 'gif' = 'mp4') {
   const animation = hostedPreviews.get(`${name}.${format}`);
   const poster = archivedSkillPoster(name);
