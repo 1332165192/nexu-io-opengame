@@ -1,4 +1,5 @@
 import type { AuthContext } from '../contracts/auth.ts';
+import type { CloudDataOwner } from '../../shared/cloud-data-dir.ts';
 import type { GameGenre, GameStyle } from '../../shared/game-contract.ts';
 import type {
   HostedTemplateLoadPhase,
@@ -53,12 +54,12 @@ export interface GamePlayContentSource {
   readonly kind: GamePlayKind;
   resolveEntry(
     gameId: string,
-    options?: { revision?: string; auth?: AuthContext | null; templatePublicationId?: string },
+    options?: { revision?: string; auth?: AuthContext | null; templatePublicationId?: string; previewOwner?: CloudDataOwner },
   ): Promise<GamePlayEntryResolution | null>;
   readFile(
     gameId: string,
     relativePath: string,
-    options?: { revision?: string; auth?: AuthContext | null; templatePublicationId?: string },
+    options?: { revision?: string; auth?: AuthContext | null; templatePublicationId?: string; previewOwner?: CloudDataOwner },
   ): Promise<GamePlayResolvedFile | null>;
   loadStatus?(gameId: string): Promise<GameLoadStatusSnapshot | null>;
   resetLoad?(gameId: string): Promise<boolean>;

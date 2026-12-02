@@ -35,6 +35,7 @@ import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameHandoff, type GameRemixOptions, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
+import { dataDirKey } from './shared/cloud-data-dir.ts';
 import { gameCreateInput } from './shared/game-tools.ts';
 import { normalizeToolInput, validateInput } from './shared/phase1-tools.ts';
 import { gameShelf, shelfProjectRequestId, type ShelfClient } from './gateway/cloud/shelf/client.ts';
@@ -985,6 +986,12 @@ function syncLocalizedTitles(game: StoredGame) {
   }
 }
 
+function setCustomTitle(game: StoredGame, title: string) {
+  game.title = title;
+  game.titleCustomized = true;
+  syncLocalizedTitles(game);
+}
+
 // A generated client can set document.title from its translations during startup.
 const restoreGameTitleOnLoad = `<script data-openmotion-game-title>
 (() => {
@@ -1052,6 +1059,19 @@ async function publishedGameIndex(release: PrismGameRelease): Promise<GameCard[]
   return index;
 }
 
+const sharedHostedTemplates = new Map<string, HostedGameTemplates>();
+/**
+ * Downloaded templates are public content. Locally they are cached in the workspace; in the cloud, where every
+ * person has their own data directory, they all share one cache (and one downloader) at the root of the data disk.
+ */
+function hostedTemplatesFor(indexPath: string, workspace: string, usePrismBundleIndex: boolean): HostedGameTemplates {
+  const dataDir = runtimeEnv.deploymentMode() === 'cloud' ? runtimeEnv.get('dataDir') : undefined;
+  if (!dataDir) return new HostedGameTemplates(indexPath, path.resolve(workspace, 'game-template-cache'), { usePrismBundleIndex });
+  const cache = path.resolve(dataDir, 'game-template-cache'), key = [indexPath, cache, usePrismBundleIndex].join('\n');
+  let hosted = sharedHostedTemplates.get(key);
+  if (!hosted) { hosted = new HostedGameTemplates(indexPath, cache, { usePrismBundleIndex }); sharedHostedTemplates.set(key, hosted); }
+  return hosted;
+}
 export class GameProjects {
   root: string;
   templates: string;
@@ -1064,8 +1084,13 @@ export class GameProjects {
   runtimeRoot: string = pluginRoot;
   private pending: Promise<unknown> = Promise.resolve();
   private configuredShelf?: ShelfClient;
-  setShelfClient(client: ShelfClient) { this.configuredShelf = client; }
+  private shelfDataDir?: string;
+  setShelfClient(client: ShelfClient, dataDir?: string) {
+    this.configuredShelf = client;
+    this.shelfDataDir = dataDir;
+  }
   private get shelfClient() { return this.configuredShelf ?? gameShelf(); }
+  private get shelfOwnerKey() { return dataDirKey(path.dirname(this.root), this.shelfDataDir ?? runtimeEnv.get('dataDir')); }
   private shelfRemixWriter?: ShelfRemixWriter;
   private shelfFileReader?: ShelfFileReader;
   private shelfFileLister?: ShelfFileLister;
@@ -1090,7 +1115,7 @@ export class GameProjects {
       ? path.resolve(runtimeEnv.get('prismCacheDir') || path.join(tmpdir(), 'opengame-prism-games'))
       : path.join(this.root, '.prism');
     const indexRoot = this.prismEnvironment ? path.join(this.prismRoot, 'games') : templates;
-    this.hosted = new HostedGameTemplates(path.join(indexRoot, '..', 'game-downloads.json'), path.resolve(workspace, 'game-template-cache'), { usePrismBundleIndex: !this.prismEnvironment });
+    this.hosted = hostedTemplatesFor(path.join(indexRoot, '..', 'game-downloads.json'), workspace, !this.prismEnvironment);
   }
   private templateDirectory(): Promise<string> {
     if (!this.prismEnvironment) return Promise.resolve(this.templates);
@@ -1282,7 +1307,7 @@ export class GameProjects {
       return { game: await this.get(id), agentInstruction: instruction(previous, { ...brief, prompt: rawPrompt }) };
     }
     const game: StoredGame = { ...(createRequest ? { createRequest } : {}), rawPrompt, orientation: brief.orientation, ...(brief.playableAd ? { playableAd: true } : {}), id, title: brief.prompt.slice(0,80), description: brief.prompt, genre: brief.genre ?? 'casual', style: brief.style, setting: brief.setting, multiplayer: brief.multiplayer, maxPlayers: brief.multiplayer ? 4 : 1, status: 'draft', cover: null, playUrl: `/api/games/${id}/play/index.html`, plays: 0, likes: 0, dislikes: 0, reaction: 0, favorite: false, source: 'mine', remixOf: null, controls: '', createdAt: now, updatedAt: now };
-    const shelfRequestId = shelf ? shelfProjectRequestId(path.basename(path.dirname(this.root)), id) : undefined;
+    const shelfRequestId = shelf ? shelfProjectRequestId(this.shelfOwnerKey, id) : undefined;
     return this.commitGame(key, { fingerprint, gameId: id, shelfRequestId }, async (dir, intent) => {
       // Multiplayer briefs with no genre ("play with friends") or a shooter/3D brief get the co-op room kit; other multiplayer
       // genres keep the room-ready starter until a matching kit exists. arcade-2d is single-player only.
@@ -1389,7 +1414,7 @@ export class GameProjects {
     idPart(id);
     const options = remixOverridesInput(rawOverrides);
     const shelf = this.shelfClient;
-    const writer = this.shelfRemixWriter ?? (shelf && shelfRemixWriter(shelf, path.basename(path.dirname(this.root))));
+    const writer = this.shelfRemixWriter ?? (shelf && shelfRemixWriter(shelf, this.shelfOwnerKey));
     if (writer && options.templatePublicationId && !options.requestId) throw new GameError('A stable requestId is required for a Shelf remix');
     return this.mutate(() => this.commitRemix(id, options, writer ?? undefined));
   }
@@ -1426,7 +1451,7 @@ export class GameProjects {
     const location = options.templatePublicationId ? undefined : await this.locateCard(id);
     if (writer && location?.templatePublicationId) throw new GameError('Supply templatePublicationId and a stable requestId to remix a published template');
     const shelfRequestId = options.templatePublicationId && writer ? 'og-remix-' + fingerprint
-      : shelf ? shelfProjectRequestId(path.basename(path.dirname(this.root)), gameId) : undefined;
+      : shelf ? shelfProjectRequestId(this.shelfOwnerKey, gameId) : undefined;
     const candidate: GameCreationReceipt = { fingerprint, gameId, shelfRequestId };
     if (shelf && requestId && location?.source === 'mine') {
       const existing = await readGameReceipt(path.join(this.root, `.remix-${key}.json`));
@@ -1606,10 +1631,15 @@ export class GameProjects {
   async detail(id: string) {
     await this.ensureStorage();
     const location = await this.locateCard(id);
+    return { ...await this.cardWithViewer(id, location), files: await this.filesAt(id, location) };
+  }
+  async files(id: string) {
+    return this.filesAt(id, await this.locateCard(id));
+  }
+  private async filesAt(id: string, location: GameLocation) {
     const dir = location.source === 'template' && !location.templatePublicationId ? await this.hosted.directory(id, location.dir) : location.dir;
     const projectId = location.source === 'mine' ? await this.getShelfBinding(location.resolvedId) : undefined;
-    const files = projectId ? (await this.listShelfFiles(projectId)).files : await inventory(dir);
-    return { ...await this.cardWithViewer(id, location), files };
+    return projectId ? (await this.listShelfFiles(projectId)).files : inventory(dir);
   }
   private async listShelfFiles(projectId: string): Promise<ShelfFileList> {
     const shelf = this.shelfClient;
@@ -1775,7 +1805,13 @@ server.listen(port, '127.0.0.1', () => {
   async rename(id: string, title: string) {
     return this.mutate(async () => {
       const { dir } = await this.locate(id, true);
-      await this.assertLocalSourceWritable(id);
+      const stored = await jsonFile<StoredGame>(await safeFile(dir, 'game.json'));
+      if (await this.verifiedShelfProjectId(id, stored)) {
+        setCustomTitle(stored, title);
+        stored.updatedAt = new Date().toISOString();
+        await this.save(id, stored);
+        return this.get(id);
+      }
       const entry = await this.read(id, 'index.html').catch(error => {
         if (error.code === 'ENOENT') return undefined;
         throw error;
@@ -1796,11 +1832,7 @@ server.listen(port, '127.0.0.1', () => {
   private async writeSourceFiles(id: string, dir: string, files: { path: string; content: string }[], title?: string) {
     if (!Array.isArray(files) || (!files.length && title === undefined) || files.length > 100) throw new GameError('Write 1–100 files');
     const stored = await jsonFile<StoredGame>(path.join(dir, 'game.json'));
-    if (title !== undefined) {
-      stored.title = title;
-      stored.titleCustomized = true;
-      syncLocalizedTitles(stored);
-    }
+    if (title !== undefined) setCustomTitle(stored, title);
     let bytes = 0;
     const targets: { file: string; content: string; previous: boolean }[] = [];
     const names = files.map(file => cleanGamePath(file?.path).toLowerCase());
@@ -2650,7 +2682,7 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     if (parts.length === 1) { if (req.method === 'GET') return json(200,await service.get(id)); if (req.method === 'DELETE') return json(200,await service.delete(id)); }
     if (action === 'trailer' && !rest.length && req.method==='GET')return json(200,await service.trailer(id));
     if (action === 'handoff' && !rest.length && req.method==='GET')return json(200,await service.handoff(id));
-    if (action === 'files' && !rest.length && req.method==='GET')return json(200,{ files: (await service.detail(id)).files });
+    if (action === 'files' && !rest.length && req.method==='GET')return json(200,{ files: await service.files(id) });
     if (action === 'export' && !rest.length && req.method === 'GET') {
       const archive = await service.exportZip(id);
       res.writeHead(200, {

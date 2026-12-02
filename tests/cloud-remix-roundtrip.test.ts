@@ -133,8 +133,9 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   });
   const authStore = new InMemoryAuthStore();
   const sessions = new Map<string, string>();
-  for (const name of ['owner', 'other']) {
-    const tenant = { workspaceId: randomUUID(), userId: randomUUID() };
+  const teamWorkspaceId = randomUUID();
+  for (const name of ['owner', 'teammate', 'other']) {
+    const tenant = { workspaceId: name === 'other' ? randomUUID() : teamWorkspaceId, userId: randomUUID() };
     await authStore.ensureDevTenant(tenant);
     const session = await createBrowserSession(authStore, tenant);
     sessions.set(name, `om_session=${session.token}`);
@@ -230,7 +231,9 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.equal(commit.revision, '2');
   await assertShelfBytes('index.html', a.entry);
   assert.deepEqual(await bytes(playUrl), edit);
-  assert.deepEqual(await bytes(new URL(imagePath, new URL(playUrl, base)).href), cover);
+  const ownedImage = await request(new URL(imagePath, new URL(playUrl, base)).href, 200);
+  assert.equal(ownedImage.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Buffer.from(await ownedImage.arrayBuffer()), cover);
   const files = await (await request(`${games}/${id}/files`, 200)).json();
   assert.ok(files.files.some((f: {path: string; bytes: number}) => f.path === 'index.html' && f.bytes === edit.length));
   const exported = readProjectZip(await bytes(`${games}/${id}/export`));
@@ -243,10 +246,24 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.deepEqual(await bytes(copied.playUrl), edit);
   assert.deepEqual(await bytes(new URL(imagePath, new URL(copied.playUrl, base)).href), cover);
   const beforeDenied = shelfRequests.length;
+  await request(playUrl, 404, undefined, 'teammate');
+  await request(`${games}/${id}/files`, 404, undefined, 'teammate');
+  await request(`${games}/${id}/remix`, 404, {}, 'teammate');
   await request(`${games}/${id}/remix`, 404, {}, 'other');
   await request(playUrl, 404, undefined, 'other');
   await request(`${games}/${id}/card`, 404, undefined, 'other');
   await request(playUrl, 401, undefined, 'signed-out');
+  assert.equal(shelfRequests.length, beforeDenied);
+  const ownerPreview = (await (await request(`${games}/${id}/preview-url`, 200)).json()).url;
+  const peerCopy = (await (await request(game + '/remix', 201, options, 'teammate')).json()).game;
+  assert.equal(peerCopy.id, id, 'both users submitted the same deterministic request ID');
+  assert.notEqual(peerCopy.shelfProjectId, projectId);
+  const peerPreview = (await (await request(`${games}/${id}/preview-url`, 200, undefined, 'teammate')).json()).url;
+  assert.equal(new URL(ownerPreview).origin, previewOrigin);
+  assert.equal(new URL(peerPreview).origin, previewOrigin);
+  assert.match(await (await app.request(peerPreview)).text(), /Publication A/);
+  assert.match(await (await app.request(ownerPreview)).text(), /Owned edit/);
+  const afterPrivatePreviews = shelfRequests.length;
   assert.match(await (await app.request(selectedPreview.href)).text(), /Publication A/);
   active = withdrawn;
   assert.deepEqual((await syncPrismGameTemplates('dev', cache)).issues, []);
@@ -254,7 +271,7 @@ test('cloud routes play the selected publication, copy it to Shelf once and play
   assert.equal((await app.request(selectedPreview.href)).status, 404);
   assert.equal((await app.request(new URL(levelPath, selectedPreview).href)).status, 404);
   assert.equal((await app.request(isolatedSelection.href)).status, 404);
-  assert.equal(shelfRequests.length, beforeDenied);
-  assert.deepEqual(shelfRequests.filter(r => r.startsWith('POST')), ['POST /v1/projects 201', `POST /v1/projects/${projectId}/commits 200`, 'POST /v1/projects 201']);
+  assert.equal(shelfRequests.length, afterPrivatePreviews);
+  assert.deepEqual(shelfRequests.filter(r => r.startsWith('POST')), ['POST /v1/projects 201', `POST /v1/projects/${projectId}/commits 200`, 'POST /v1/projects 201', 'POST /v1/projects 201']);
   if (process.env.OPENGAME_TEST_SHELF_URL) t.diagnostic([...appRequests, ...shelfRequests].join('\n'));
 });

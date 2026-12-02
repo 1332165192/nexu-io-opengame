@@ -281,7 +281,7 @@ test('cloud bridge uses a fresh AMR grant for models and each turn, then revokes
   const bridge = await createCloudBridge({ dataDir: store.directory, publicOrigin, amrPilotAuth });
   const app = createServer((req, res) => {
     const session = signedIn ? { key: 'test-session', readIdentity: async () => signedIn ? identity : null } : undefined;
-    void bridge.handleRequest(req, res, workspaceId, session).catch(error => {
+    void bridge.handleRequest(req, res, { workspaceId, userId: '00000000-0000-4000-8000-000000000001' }, session).catch(error => {
       res.writeHead(500).end(String(error));
     });
   });

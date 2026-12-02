@@ -1,4 +1,4 @@
-import { open, stat, type FileHandle } from 'node:fs/promises';
+import { open, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { assetMediaUrl, type AssetReference } from '../shared/asset-library.ts';
 import { detectGameAssetPreview } from '../shared/game-asset-preview.ts';
@@ -7,7 +7,7 @@ import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { ToolInputError } from '../shared/tool-input-error.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { AssetLibrary, assetHash } from './asset-library.ts';
-import { openTaskWorkspaceFile, resolveBrowsableRoots, workspaceFileMetadata } from './super-agent-workspace.ts';
+import { openTaskWorkspaceFile, resolveBrowsableRoots, workspaceFileMetadata, type WorkspaceFileHandle } from './super-agent-workspace.ts';
 
 export type AssetPresentationSource = (AssetReference | { path: string }) & { animation?: string };
 
@@ -15,7 +15,7 @@ function animationError(reason: string, availableAnimations: string[] = []) {
   return Object.assign(new ToolInputError(`${reason}. Available animations: ${JSON.stringify(availableAnimations)}`, 'animation', 'invalid_enum'), { availableAnimations, applied: false });
 }
 
-async function validateAnimation(file: FileHandle, animation: string) {
+async function validateAnimation(file: Pick<WorkspaceFileHandle, 'read' | 'stat'>, animation: string) {
   const header = Buffer.alloc(20);
   const { bytesRead } = await file.read(header, 0, header.length, 0);
   const jsonLength = header.readUInt32LE(12);

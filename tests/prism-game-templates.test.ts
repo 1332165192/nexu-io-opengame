@@ -357,7 +357,9 @@ test('remix copies the selected Prism publication after rotation and honors with
       const id = result.game.id;
       await assert.rejects(peer.detail(id), { status: 503 });
       await assert.rejects(peer.exportZip(id), { status: 503 });
-      await assert.rejects(peer.rename(id, 'New name'), { status: 409 });
+      const renamed = await peer.rename(id, 'New name');
+      assert.equal(renamed.title, 'New name');
+      assert.equal(renamed.shelfProjectId, result.game.shelfProjectId);
       await assert.rejects(peer.write(id, [{ path: 'index.html', content: 'local write' }]), { status: 409 });
       await assert.rejects(peer.captureCover(id), { status: 409 });
 

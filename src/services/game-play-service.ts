@@ -604,13 +604,14 @@ export class GamePlayService {
       if (!source) continue;
 
       if (kind === 'project') {
+        const token = options.previewToken;
         const entry = await source.resolveEntry(gameId, {
           revision: options.revision ?? options.previewToken?.rev,
           auth: options.auth,
+          ...(token?.kind === 'project' && token.wid && token.uid ? { previewOwner: { workspaceId: token.wid, userId: token.uid } } : {}),
         });
         if (!entry) continue;
 
-        const token = options.previewToken;
         if (token && token.kind === 'project' && token.gid === gameId) {
           // Fail closed: require entry workspace ownership and verify signed token tenant binding.
           const workspaceMatch = Boolean(entry.workspaceId && token.wid === entry.workspaceId);
@@ -831,6 +832,8 @@ export class GamePlayService {
           ? resolved.entry.revision
           : (input.previewToken?.rev ?? input.query.rev ?? resolved.entry.revision),
         templatePublicationId: input.templatePublicationId,
+        ...(resolved.entry.kind === 'project' && resolved.entry.workspaceId && resolved.entry.ownerUserId
+          ? { previewOwner: { workspaceId: resolved.entry.workspaceId, userId: resolved.entry.ownerUserId } } : {}),
         auth: input.isolatedPreview ? null : input.auth,
       });
     } catch (error) {
@@ -902,7 +905,7 @@ export class GamePlayService {
 
     const baseHeaders: Record<string, string> = {
       'Content-Type': file.mime,
-      'Cache-Control': isEntry ? 'no-store' : 'private, max-age=300',
+      'Cache-Control': isEntry || resolved.entry.kind === 'project' ? 'no-store' : 'private, max-age=300',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Origin-Agent-Cluster': '?1',

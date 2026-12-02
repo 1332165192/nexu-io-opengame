@@ -3,10 +3,10 @@ import { createGameShelfClient, loadShelfSdk, type ShelfClient } from './shelf/c
 
 type Seed = { requestId: string; title: string; files: ReadonlyMap<string, Buffer> };
 
-/** The authenticated bridge supplies the workspace; a client-supplied idempotency key is only unique within it. */
-export function shelfRemixWriter(client: Pick<ShelfClient, 'createProject'>, workspaceId: string) {
+/** The request ID is unique within the caller's data directory. */
+export function shelfRemixWriter(client: Pick<ShelfClient, 'createProject'>, ownerKey: string) {
   return async ({ requestId, title, files }: Seed) => {
-    const scopedId = 'opengame-remix-' + createHash('sha256').update(JSON.stringify([workspaceId, requestId])).digest('hex');
+    const scopedId = 'opengame-remix-' + createHash('sha256').update(JSON.stringify([ownerKey, requestId])).digest('hex');
     try {
       const created = await client.createProject({ requestId: scopedId, title,
         files: [...files].sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))

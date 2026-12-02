@@ -3,8 +3,8 @@
  *
  * The cloud API (`src/entrypoints/api.ts`) authenticates the browser, then hands the raw Node
  * request and response to this module. The bridge runs the same `server.ts` handler the desktop
- * build uses, but against a data directory of the caller's workspace, so conversations and games
- * stay separate per workspace.
+ * build uses, but against the caller's own data directory (one per workspace and user), so a
+ * person only sees their own conversations and games, in a team workspace too.
  *
  * `server.ts` and its dependencies are loaded dynamically after the environment is prepared:
  * the deployment mode must be `cloud` before any of that code runs, otherwise it would start
@@ -17,6 +17,7 @@ import path from 'node:path';
 import type { AmrPilotAuthClient, AmrPilotSession } from '../src/auth/amr-pilot-auth.ts';
 import { createPilotAuthorization } from './cloud/pilot/authorization.ts';
 import { configuredRemixShelf } from './cloud/shelf-remix.ts';
+import { cloudDataDir, cloudDataKey, isCloudDataOwner, type CloudDataOwner } from '../shared/cloud-data-dir.ts';
 import { runtimeEnv } from '../shared/runtime-env.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 
@@ -25,7 +26,7 @@ type WorkspaceModule = typeof import('../workspace.ts');
 type SuperAgentModule = typeof import('./super-agent.ts');
 
 export type CloudBridgeOptions = {
-  /** Root of the persistent data disk; each workspace gets `<dataDir>/ws/<workspaceId>`. */
+  /** Root of the persistent data disk; each person gets the directory `shared/cloud-data-dir.ts` names. */
   dataDir: string;
   /** Public origin of the cloud app (`APP_PUBLIC_ORIGIN`). */
   publicOrigin: string;
@@ -33,9 +34,9 @@ export type CloudBridgeOptions = {
 };
 
 export type CloudBridge = {
-  getShelfBinding(workspaceId: string, gameId: string): Promise<string | undefined>;
-  /** Runs one request through `server.ts` for the given local workspace id. */
-  handleRequest(req: IncomingMessage, res: ServerResponse, workspaceId: string, session?: AmrPilotSession): Promise<void>;
+  getShelfBinding(owner: CloudDataOwner, gameId: string): Promise<string | undefined>;
+  /** Runs one request through `server.ts` against the signed-in person's own data directory. */
+  handleRequest(req: IncomingMessage, res: ServerResponse, owner: CloudDataOwner, session?: AmrPilotSession): Promise<void>;
   stopPilotSession(sessionKey: string): Promise<void>;
   /** Stops running conversations and ends open event streams before the HTTP server closes. */
   close(): Promise<void>;
@@ -47,8 +48,6 @@ export class CloudBridgeConfigError extends Error {
     this.name = 'CloudBridgeConfigError';
   }
 }
-
-const WORKSPACE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
  * Validates the configuration and sets the environment `server.ts` reads.
@@ -106,17 +105,17 @@ export async function createCloudBridge(
     throw new CloudBridgeConfigError('local Agent CLIs are still enabled after setting the cloud deployment mode');
   }
 
-  // Conversation services are cached per store object, so each workspace keeps one store for
+  // Conversation services are cached per store object, so each person keeps one store for
   // the lifetime of the process. The store is created synchronously so concurrent first
-  // requests of the same workspace share it.
+  // requests of the same person share it.
   const stores = new Map<string, WorkspaceStore>();
-  const storeFor = async (workspaceId: string): Promise<WorkspaceStore> => {
-    const key = workspaceId.toLowerCase();
+  const storeFor = async (owner: CloudDataOwner): Promise<WorkspaceStore> => {
+    const key = cloudDataKey(owner);
     let store = stores.get(key);
     if (!store) {
-      store = new workspace.WorkspaceStore(path.join(dataDir, 'ws', key));
+      store = new workspace.WorkspaceStore(cloudDataDir(dataDir, owner));
       if (shelf) {
-        games.gameProjectsFor(store.directory).setShelfClient(shelf);
+        games.gameProjectsFor(store.directory).setShelfClient(shelf, dataDir);
       } else if (runtimeEnv.with(env).get('prismEnv')) {
         games.gameProjectsFor(store.directory).setShelfRemixWriter(async () => {
           throw new games.GameError('Shelf storage for template remixes is not configured', 503);
@@ -133,21 +132,21 @@ export async function createCloudBridge(
   let closing = false;
 
   return {
-    async getShelfBinding(workspaceId, gameId) {
-      if (!WORKSPACE_ID.test(workspaceId)) return undefined;
-      const store = await storeFor(workspaceId);
+    async getShelfBinding(owner, gameId) {
+      if (!isCloudDataOwner(owner)) return undefined;
+      const store = await storeFor(owner);
       return games.gameProjectsFor(store.directory).getShelfBinding(gameId);
     },
-    async handleRequest(req, res, workspaceId, session) {
+    async handleRequest(req, res, owner, session) {
       if (closing) {
         res.writeHead(503, { 'Content-Type': 'application/json' }).end('{"code":"SHUTTING_DOWN"}');
         return;
       }
-      if (!WORKSPACE_ID.test(workspaceId)) {
+      if (!isCloudDataOwner(owner)) {
         res.writeHead(400, { 'Content-Type': 'application/json' }).end('{"code":"INVALID_WORKSPACE"}');
         return;
       }
-      const store = await storeFor(workspaceId);
+      const store = await storeFor(owner);
       // `server.ts` only accepts its own host and requires Origin to match Host on writes.
       // The cloud app has one public origin, so requests are handled as if they arrived on it
       // even when a proxy rewrote the Host header.

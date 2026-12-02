@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -8,10 +8,15 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createCloudBridge, CloudBridgeConfigError, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
 import { configuredRemixShelf, shelfRemixFileList, shelfRemixWriter } from '../gateway/cloud/shelf-remix.ts';
+import { cloudDataDir } from '../shared/cloud-data-dir.ts';
+import { CLIENT_DIRECTORY_REFUSED, clientDirectory } from '../gateway/client-directory.ts';
+import { resolveBrowsableRoots } from '../gateway/super-agent-workspace.ts';
 
 const PUBLIC_ORIGIN = 'https://app.example.test';
 const WORKSPACE_A = '00000000-0000-4000-8000-00000000000a';
 const WORKSPACE_B = '00000000-0000-4000-8000-00000000000b';
+const USER_1 = '00000000-0000-4000-8000-000000000001';
+const USER_2 = '00000000-0000-4000-8000-000000000002';
 
 describe('cloud bridge environment', () => {
   it('requires explicit Shelf configuration and a real creation receipt', async () => {
@@ -55,9 +60,10 @@ describe('cloud bridge requests', () => {
   before(async () => {
     dataDir = await mkdtemp(path.join(os.tmpdir(), 'cloud-bridge-'));
     bridge = await createCloudBridge({ dataDir, publicOrigin: PUBLIC_ORIGIN });
-    // Stands in for the cloud API: the workspace comes from the authenticated session there.
+    // Stands in for the cloud API: the workspace and user come from the authenticated session there.
     server = createServer((req, res) => {
-      bridge.handleRequest(req, res, String(req.headers['x-test-workspace'] ?? '')).catch(error => {
+      const owner = { workspaceId: String(req.headers['x-test-workspace'] ?? ''), userId: String(req.headers['x-test-user'] ?? USER_1) };
+      bridge.handleRequest(req, res, owner).catch(error => {
         res.writeHead(500).end(String(error));
       });
     });
@@ -101,8 +107,52 @@ describe('cloud bridge requests', () => {
     const idsB = ((await listB.json()) as { conversations: Array<{ id: string }> }).conversations.map(chat => chat.id);
     assert.ok(!idsB.includes(conversation.id));
 
-    assert.ok(existsSync(path.join(dataDir, 'ws', WORKSPACE_A)));
-    assert.ok(existsSync(path.join(dataDir, 'ws', WORKSPACE_B)));
+    assert.ok(existsSync(cloudDataDir(dataDir, { workspaceId: WORKSPACE_A, userId: USER_1 })));
+    assert.ok(existsSync(cloudDataDir(dataDir, { workspaceId: WORKSPACE_B, userId: USER_1 })));
+  });
+
+  it('keeps two people in the same workspace apart', async () => {
+    const asUser = (userId: string, url: string, init: RequestInit = {}) =>
+      request(WORKSPACE_A, url, { ...init, headers: { 'x-test-user': userId, ...(init.headers ?? {}) } });
+    const created = await asUser(USER_1, '/cloud-api/super-agent/chats', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(created.status, 200, await created.clone().text());
+    const { conversation } = (await created.json()) as { conversation: { id: string } };
+
+    const mine = await asUser(USER_1, `/cloud-api/super-agent/chats/${conversation.id}`);
+    assert.equal(mine.status, 200);
+    const list = await asUser(USER_2, '/cloud-api/super-agent/chats');
+    assert.equal(list.status, 200);
+    const ids = ((await list.json()) as { conversations: Array<{ id: string }> }).conversations.map(chat => chat.id);
+    assert.ok(!ids.includes(conversation.id), 'a teammate does not see the conversation in the list');
+    const theirs = await asUser(USER_2, `/cloud-api/super-agent/chats/${conversation.id}`);
+    assert.notEqual(theirs.status, 200, 'a teammate cannot open the conversation by its ID');
+    const turn = await asUser(USER_2, `/cloud-api/super-agent/chats/${conversation.id}/turn`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'hello', requestId: 'r-teammate' }),
+    });
+    assert.notEqual(turn.status, 200, 'a teammate cannot send to the conversation');
+    assert.ok(existsSync(cloudDataDir(dataDir, { workspaceId: WORKSPACE_A, userId: USER_2 })));
+
+    const made = await asUser(USER_1, '/cloud-api/games', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt: 'A small space racer', genre: 'racing', style: 'pixel', setting: 'space', multiplayer: false }),
+    });
+    assert.equal(made.status, 201, await made.clone().text());
+    const { game } = (await made.json()) as { game: { id: string } };
+    const gamesOf = async (userId: string) =>
+      ((await (await asUser(userId, '/cloud-api/games')).json()) as { games: Array<{ id: string }> }).games.map(item => item.id);
+    assert.ok((await gamesOf(USER_1)).includes(game.id));
+    assert.ok(!(await gamesOf(USER_2)).includes(game.id), 'a teammate does not see the game in My games');
+    assert.equal((await asUser(USER_1, `/cloud-api/games/${game.id}/files`)).status, 200);
+    for (const url of [`/cloud-api/games/${game.id}/card`, `/cloud-api/games/${game.id}/files`]) {
+      assert.equal((await asUser(USER_2, url)).status, 404, `${url} for a teammate`);
+    }
   });
 
   it('serves the game catalog and the Agent runtime directory', async () => {
@@ -115,6 +165,25 @@ describe('cloud bridge requests', () => {
     assert.equal(directory.localDirectAvailable, false);
     // Only Pilot is offered; it is offline here because no Pilot address is configured.
     assert.deepEqual(directory.runtimes.map(runtime => [runtime.id, runtime.status]), [['service:pilot', 'offline']]);
+  });
+
+  it('requires a receipt in the caller’s own store for a Shelf binding', async () => {
+    const owner = { workspaceId: WORKSPACE_A, userId: USER_1 };
+    const teammate = { ...owner, userId: USER_2 };
+    const gameId = 'unverified-shelf';
+    const metadata = JSON.stringify({ id: gameId, source: 'mine', shelfProjectId: 'unverified-project' });
+
+    const legacyDir = path.join(dataDir, 'ws', WORKSPACE_A, 'games', gameId);
+    await mkdir(legacyDir, { recursive: true });
+    await writeFile(path.join(legacyDir, 'game.json'), metadata);
+    assert.equal((await request(WORKSPACE_A, `/cloud-api/games/${gameId}/card`)).status, 404);
+    await assert.rejects(bridge.getShelfBinding(owner, gameId), { status: 404 });
+
+    const personDir = path.join(cloudDataDir(dataDir, owner), 'games', gameId);
+    await mkdir(personDir, { recursive: true });
+    await writeFile(path.join(personDir, 'game.json'), metadata);
+    await assert.rejects(bridge.getShelfBinding(owner, gameId), { status: 409 });
+    await assert.rejects(bridge.getShelfBinding(teammate, gameId), { status: 404 });
   });
 
   it('serves the Agent directories under the cloud-api prefix and closes local Agent changes', async () => {
@@ -187,10 +256,56 @@ describe('cloud bridge requests', () => {
     assert.equal(status, 200);
   });
 
-  it('rejects a workspace id that is not a UUID', async () => {
+  it('refuses folders on the server that the browser names', async () => {
+    const refused = async (res: Response) => {
+      assert.equal(res.status, 400, await res.clone().text());
+      assert.equal(((await res.json()) as { error: string }).error, CLIENT_DIRECTORY_REFUSED);
+    };
+    const json = { method: 'POST', headers: { 'content-type': 'application/json' } };
+    await refused(await request(WORKSPACE_A, '/cloud-api/super-agent/chats', { ...json, body: JSON.stringify({ workingDir: os.tmpdir() }) }));
+    await refused(await request(WORKSPACE_A, `/cloud-api/super-agent/files?workingDir=${encodeURIComponent(os.tmpdir())}`));
+    await refused(await request(WORKSPACE_A, `/cloud-api/super-agent/file-content?workingDir=${encodeURIComponent('/etc')}&path=hosts`));
+
+    // Without a conversation there is nothing to search: the server's own directory is not offered.
+    const list = await request(WORKSPACE_A, '/cloud-api/super-agent/files');
+    assert.equal(list.status, 200);
+    assert.deepEqual(((await list.json()) as { items: unknown[] }).items, []);
+    for (const query of ['path=/etc/hosts', 'path=../../etc/hosts', `rootKey=${encodeURIComponent('custom:/etc')}&path=hosts`]) {
+      const res = await request(WORKSPACE_A, `/cloud-api/super-agent/file-content?${query}`);
+      assert.ok([400, 404].includes(res.status), `${query} -> ${res.status}`);
+    }
+
+    // A working directory saved before the cloud refused them is not read either.
+    const roots = await resolveBrowsableRoots(dataDir, { id: 'chat-old', workingDir: os.tmpdir(), artifacts: [] });
+    assert.ok(roots.every(root => root.kind !== 'custom'), JSON.stringify(roots));
+    assert.equal(clientDirectory('  '), '');
+    assert.throws(() => clientDirectory('/srv'), new RegExp(CLIENT_DIRECTORY_REFUSED));
+    assert.equal(clientDirectory(' /srv ', { APP_DEPLOYMENT_MODE: 'local' }), '/srv');
+  });
+
+  it('rejects a workspace or user id that is not a UUID', async () => {
     const res = await request('../escape', '/motion-api/super-agent/chats');
     assert.equal(res.status, 400);
     assert.equal(((await res.json()) as { code: string }).code, 'INVALID_WORKSPACE');
     assert.ok(!existsSync(path.join(dataDir, 'escape')));
+
+    const badUser = await request(WORKSPACE_A, '/motion-api/super-agent/chats', { headers: { 'x-test-user': '../../escape' } });
+    assert.equal(badUser.status, 400);
+    assert.ok(!existsSync(path.join(dataDir, 'ws', 'escape')));
+  });
+});
+
+describe('cloud data directory keys', () => {
+  it('names a person\'s directory by its path under the data disk, and any other directory by its name', async () => {
+    const { cloudDataDir, dataDirKey } = await import('../shared/cloud-data-dir.ts');
+    const owner = { workspaceId: WORKSPACE_A, userId: USER_1 };
+    assert.equal(dataDirKey(cloudDataDir('/data', owner), '/data'), `ws/${WORKSPACE_A}/u/${USER_1}`);
+    assert.notEqual(
+      dataDirKey(cloudDataDir('/data', owner), '/data'),
+      dataDirKey(cloudDataDir('/data', { workspaceId: WORKSPACE_B, userId: USER_1 }), '/data'),
+      'the same person in two workspaces gets two keys',
+    );
+    assert.equal(dataDirKey('/home/me/OpenDesign', undefined), 'OpenDesign');
+    assert.equal(dataDirKey('/elsewhere/store', '/data'), 'store');
   });
 });
