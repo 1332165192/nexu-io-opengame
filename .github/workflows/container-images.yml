@@ -197,6 +197,7 @@ jobs:
           push: true
           secret-envs: npm_registry=OPENGAME_NPM_REGISTRY
           build-args: |
+            APP_PRODUCT=openmotion
             STUDIO_SOURCEMAP=${{ matrix.target == 'api' && 'hidden' || 'false' }}
           cache-from: type=gha,scope=openmotion-${{ matrix.target }}
           cache-to: type=gha,mode=max,ignore-error=true,scope=openmotion-${{ matrix.target }}
@@ -227,6 +228,7 @@ jobs:
           docker buildx build \
             -f deploy/Dockerfile.services \
             --target studio-sourcemaps \
+            --build-arg APP_PRODUCT=openmotion \
             --secret id=npm_registry,env=OPENGAME_NPM_REGISTRY \
             --build-arg STUDIO_SOURCEMAP=hidden \
             --cache-from "type=gha,scope=openmotion-api" \

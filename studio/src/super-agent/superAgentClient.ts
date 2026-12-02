@@ -24,6 +24,7 @@ import { uploadLibraryAsset } from '../motion/assetClient';
 import { AssetUploadError } from '../motion/assetUploadError';
 import { isClientCacheEnabled } from '../utils/clientCacheMode';
 import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
+import { getPrivateSwrIdentity } from '../motion/swrCache';
 
 const MAX_CACHED_CHATS = 24;
 const CHAT_CACHE_TTL_MS = 30_000;
@@ -33,6 +34,20 @@ const RESOURCES_TTL_MS = 30_000;
 let chatCacheGeneration = 0;
 let listCacheGeneration = 0;
 let resourcesCacheGeneration = 0;
+let cacheOwner: string | undefined;
+
+export function superAgentCacheOwner(): string {
+  return getCachedCloudDisklessMode() ? `cloud:${getPrivateSwrIdentity() ?? ''}` : 'local';
+}
+
+function synchronizeCacheOwner(): string {
+  const owner = superAgentCacheOwner();
+  if (owner !== cacheOwner) {
+    if (cacheOwner !== undefined) clearSuperAgentCache();
+    cacheOwner = owner;
+  }
+  return owner;
+}
 
 const chatCache = new Map<string, { value: SuperAgentChat; expiresAt: number }>();
 const inflightChats = new Map<string, Promise<{ conversation: SuperAgentChat }>>();
@@ -79,14 +94,18 @@ export function clearSuperAgentCache(): void {
   inflightChatList = null;
   resourcesCache.clear();
   inflightResources.clear();
+  activeSilentPublishChatIds.clear();
+  reconcilingSilentPublishChatIds.clear();
 }
 
 export function peekCachedSuperAgentChat(id: string): SuperAgentChat | undefined {
+  synchronizeCacheOwner();
   if (!isClientCacheEnabled()) return undefined;
   return chatCache.get(id)?.value;
 }
 
 export function seedCachedSuperAgentChat(chat: SuperAgentChat): void {
+  synchronizeCacheOwner();
   if (!isClientCacheEnabled()) return;
   chatCache.delete(chat.id);
   chatCache.set(chat.id, { value: chat, expiresAt: Date.now() + CHAT_CACHE_TTL_MS });
@@ -103,6 +122,7 @@ export function seedCachedSuperAgentChat(chat: SuperAgentChat): void {
 }
 
 export function prefetchSuperAgentChat(id: string): void {
+  synchronizeCacheOwner();
   if (!isClientCacheEnabled() || !id) return;
   const cached = chatCache.get(id);
   if (cached && cached.expiresAt > Date.now()) return;
@@ -110,16 +130,19 @@ export function prefetchSuperAgentChat(id: string): void {
 }
 
 export function peekCachedSuperAgentChatList(): SuperAgentChatSummary[] | undefined {
+  synchronizeCacheOwner();
   if (!isClientCacheEnabled()) return undefined;
   return chatListCache?.value;
 }
 
 export function peekCachedWorkspaceResources(params: WorkspaceResourceQuery = {}): SuperAgentResourceCatalog | undefined {
+  synchronizeCacheOwner();
   if (!isClientCacheEnabled()) return undefined;
   return resourcesCache.get(resourcesCacheKey(params))?.value;
 }
 
 export function prefetchSuperAgentWorkspace(): void {
+  synchronizeCacheOwner();
   if (!isClientCacheEnabled()) return;
   if (!chatListCache || chatListCache.expiresAt <= Date.now()) {
     void listSuperAgentChats().catch(() => {});
@@ -132,12 +155,14 @@ export function prefetchSuperAgentWorkspace(): void {
 }
 
 async function saRequest<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  const owner = synchronizeCacheOwner();
   const response = await fetch(`${SUPER_AGENT_API}${path}`, {
     method,
     ...(signal ? { signal } : {}),
     ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   const text = await response.text();
+  if (owner !== superAgentCacheOwner()) throw new DOMException('The active workspace changed.', 'AbortError');
   let data: any = {};
   try {
     data = text ? JSON.parse(text) : {};
@@ -151,6 +176,7 @@ async function saRequest<T>(path: string, method = 'GET', body?: unknown, signal
 }
 
 export async function fetchWorkspaceResources(params: WorkspaceResourceQuery & { signal?: AbortSignal } = {}) {
+  synchronizeCacheOwner();
   const key = resourcesCacheKey(params);
   if (isClientCacheEnabled()) {
     const cached = resourcesCache.get(key);
@@ -191,18 +217,88 @@ export async function updateSuperAgentPreferences(patch: Partial<SuperAgentPrefe
   return saRequest<{ preferences: SuperAgentPreferences }>('/preferences', 'PATCH', patch);
 }
 
+export const SILENT_PUBLISH_CHAT_PREFIX = '__opengame_publish_bg__:';
+
+const activeSilentPublishChatIds = new Set<string>();
+const reconcilingSilentPublishChatIds = new Set<string>();
+let pageHideCleanupInstalled = false;
+
+function ensurePageHideSilentChatCleanup(): void {
+  if (pageHideCleanupInstalled || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  pageHideCleanupInstalled = true;
+  window.addEventListener('pagehide', () => {
+    for (const id of activeSilentPublishChatIds) {
+      try {
+        void fetch(`${SUPER_AGENT_API}/chats/${encodeURIComponent(id)}/stop`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+          keepalive: true,
+        }).catch(() => {});
+      } catch {
+        // Best-effort stop during page unload.
+      }
+    }
+  });
+}
+
+/**
+ * Registers an active silent background publish chat for the current page session so
+ * `pagehide` sends a best-effort stop and reload reconciliation leaves in-flight work intact.
+ */
+export function trackSilentPublishChat(id: string): () => void {
+  synchronizeCacheOwner();
+  activeSilentPublishChatIds.add(id);
+  ensurePageHideSilentChatCleanup();
+  return () => {
+    activeSilentPublishChatIds.delete(id);
+  };
+}
+
+export function isSilentPublishChat(chat: Pick<SuperAgentChatSummary, 'title'>): boolean {
+  return typeof chat.title === 'string' && chat.title.startsWith(SILENT_PUBLISH_CHAT_PREFIX);
+}
+
+function reconcileOrphanedSilentPublishChats(list: SuperAgentChatSummary[] | undefined): void {
+  if (!Array.isArray(list)) return;
+  for (const chat of list) {
+    if (!isSilentPublishChat(chat)) continue;
+    if (activeSilentPublishChatIds.has(chat.id) || reconcilingSilentPublishChatIds.has(chat.id)) continue;
+    reconcilingSilentPublishChatIds.add(chat.id);
+    const needsStop = chat.state === 'running' || chat.state === 'waiting';
+    void (async () => {
+      try {
+        if (needsStop) await stopSuperAgentChat(chat.id).catch(() => {});
+        await deleteSuperAgentChat(chat.id).catch(() => {});
+      } finally {
+        reconcilingSilentPublishChatIds.delete(chat.id);
+      }
+    })();
+  }
+}
+
+function filterVisibleChats(list: SuperAgentChatSummary[] | undefined): SuperAgentChatSummary[] {
+  reconcileOrphanedSilentPublishChats(list);
+  return Array.isArray(list) ? list.filter(chat => !isSilentPublishChat(chat)) : [];
+}
+
 export async function listSuperAgentChats(gameId?: string) {
-  if (gameId) return saRequest<{ conversations: SuperAgentChatSummary[] }>(`/chats?${new URLSearchParams({ gameId })}`);
+  synchronizeCacheOwner();
+  if (gameId) {
+    const res = await saRequest<{ conversations: SuperAgentChatSummary[] }>(`/chats?${new URLSearchParams({ gameId })}`);
+    return { conversations: filterVisibleChats(res?.conversations) };
+  }
   if (isClientCacheEnabled() && chatListCache && chatListCache.expiresAt > Date.now()) {
     return { conversations: chatListCache.value };
   }
   if (inflightChatList) return inflightChatList;
   const gen = listCacheGeneration;
   const run = saRequest<{ conversations: SuperAgentChatSummary[] }>('/chats').then(res => {
-    if (isClientCacheEnabled() && gen === listCacheGeneration && Array.isArray(res?.conversations)) {
-      chatListCache = { value: res.conversations, expiresAt: Date.now() + CHAT_LIST_TTL_MS };
+    const conversations = filterVisibleChats(res?.conversations);
+    if (isClientCacheEnabled() && gen === listCacheGeneration) {
+      chatListCache = { value: conversations, expiresAt: Date.now() + CHAT_LIST_TTL_MS };
     }
-    return res;
+    return { conversations };
   });
   inflightChatList = run;
   return run.finally(() => {
@@ -228,6 +324,7 @@ export async function createSuperAgentChat(body: {
 }
 
 export async function getSuperAgentChat(id: string, { fresh = false }: { fresh?: boolean } = {}) {
+  synchronizeCacheOwner();
   if (!fresh && isClientCacheEnabled()) {
     const cached = chatCache.get(id);
     if (cached && cached.expiresAt > Date.now()) {

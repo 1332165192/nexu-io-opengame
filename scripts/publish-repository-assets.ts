@@ -8,7 +8,7 @@ import { lfsPointer } from '../shared/repository-template-catalog.ts';
 import { mediaPath } from '../shared/repository-media.ts';
 import type { GameBundle } from '../shared/hosted-game-templates.ts';
 import { prepareMediaCleanup, publishMedia, type CleanupChange, type TreeFile } from './repository-media-publication.ts';
-import { buildGameTemplateBundles, checkGameDownloadIndex, includedGameBundlePath, offlineGame, planGameTemplates, publish, verifyPublicGameHead } from './game-template-publication.ts';
+import { buildGameTemplateBundles, checkGameDownloadIndex, gameDeliveryManifest, includedGameBundlePath, offlineGame, planGameTemplates, publish, verifyPublicGameHead } from './game-template-publication.ts';
 import { checkRepositoryStorage } from './check-repository-storage.ts';
 import { checkTemplateLibrary } from './check-template-library.ts';
 import { publishTemplateCatalog } from '../.github/scripts/publish-template-catalog.mjs';
@@ -124,7 +124,7 @@ export async function openCleanupPullRequest(sourceSHA: string, commit: string, 
   return { ...pull, commit };
 }
 
-export async function publishRepositoryAssets(root: string) {
+export async function publishRepositoryAssets(root: string, gameManifestPath?: string) {
   assertPublicationContext(process.env);
   const token = process.env.OPENGAME_MEDIA_MAINTAINER_TOKEN;
   assert(token, 'Configure OPENGAME_MEDIA_MAINTAINER_TOKEN for automatic cleanup PRs and CI');
@@ -152,7 +152,13 @@ export async function publishRepositoryAssets(root: string) {
         assert(!lfsPointer(bytes), 'Fetch Git LFS source before publication: ' + lock.path);
         await publishMedia(lock, bytes, storage);
       }
-      games = await buildGameTemplateBundles(path.join(root, 'templates/games'), publish, { verifyHosted: verifyPublicGameHead });
+      const gameRoot = path.join(root, 'templates/games');
+      games = await buildGameTemplateBundles(gameRoot, publish, {
+        verifyHosted: verifyPublicGameHead, publishHostedEdits: true, includeOffline: true, reconcileHostedCards: true,
+      });
+      if (gameManifestPath && sourceSHA === process.env.GITHUB_SHA) {
+        await writeFile(gameManifestPath, json(await gameDeliveryManifest(gameRoot, sourceSHA, games)));
+      }
       catalog = await publishTemplateCatalog(root, { ...storage, commit: sourceSHA });
     },
     cleanup: async () => {
@@ -174,4 +180,8 @@ export async function publishRepositoryAssets(root: string) {
   return { sourceSHA, publishedSHA, media: media.media.length, games: Object.keys(games).length, catalog };
 }
 
-if (isMain(import.meta.url)) console.log(json(await publishRepositoryAssets(process.cwd())));
+if (isMain(import.meta.url)) {
+  const result = await publishRepositoryAssets(process.cwd(), process.argv[2]);
+  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `source_sha=${result.sourceSHA}\n`);
+  console.log(json(result));
+}

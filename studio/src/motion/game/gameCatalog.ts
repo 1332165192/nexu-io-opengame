@@ -1,6 +1,8 @@
 import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
-import { communityGames as communityCatalog } from '../../../../shared/community-games';
+import { readSwrCache, writeSwrCache } from '../swrCache';
+import { apiUrl } from '../../../../shared/api-paths';
 import { compareGameCatalogOrder, gameGenreLabels, gameGenres, gameSettings, gameStyles, isListedGameTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCreated, type GameGenre, type GameRemixOptions, type GameSetting, type GameStyle, type GameTrailer, type GameHandoff } from '../../../../shared/game-contract';
+import { buildCommunityGameCard, COMMUNITY_GAME_BRIEFS, COMMUNITY_MORE_GAMES, CURATED_COMMUNITY_SHOWCASE, type CommunityShowcaseEntry } from '../../../../shared/community-games';
 import { motionApi } from '../useWorkspace';
 import { injectGameAudioBridgeText } from './gameAudioPref';
 import { isLocalGamePreviewUrl } from '../../../../shared/local-game-preview';
@@ -17,6 +19,7 @@ export const genrePlaceholders: Record<GameGenre | 'none', string> = {
   casual: 'A one-tap game you can play with one thumb',
   racing: 'A night-time street race with drifting',
   horror: 'A dark maze where something follows your torch',
+  strategy: 'A tower defense game where you place turrets to stop enemy waves',
 };
 
 /** The brief sent to the Agent: chosen options first, then the user's words. */
@@ -34,16 +37,34 @@ const folder = (path: string) => path.split('/').slice(-2, -1)[0];
 // Original browser games shared publicly by their creators. They open on the creator's page and are not
 // copied into OpenMotion; covers are frames from the creators' own posts, credited on each card.
 const communityCovers = import.meta.glob('./community/*.jpg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
-export const communityGames = communityCatalog.map(game => ({
-  ...game, cover: communityCovers[`./community/${game.id.slice('community-'.length)}.jpg`] ?? null,
-}));
+const communityCard = (item: CommunityShowcaseEntry): GameCard =>
+  buildCommunityGameCard(item, communityCovers[`./community/${item.id}.jpg`] ?? null);
+export const communityGames: GameCard[] = CURATED_COMMUNITY_SHOWCASE.map(communityCard);
 
-import communityBriefs from './community/briefs.json';
-import { apiUrl } from '../../../../shared/api-paths';
+// More viral games collected from social media (shared/community-more-games.json), merged by view count after the curated six.
+const genreIds = new Set<string>(gameGenres);
+const moreViews = new Map<string, number>(
+  CURATED_COMMUNITY_SHOWCASE.map(item => ['community-' + item.id, item.views?.value ?? 0]),
+);
+for (const item of [...COMMUNITY_MORE_GAMES].filter(item => item.url && genreIds.has(item.genre)).sort((a, b) => (b.views?.value ?? 0) - (a.views?.value ?? 0))) {
+  if (communityGames.some(game => game.id === 'community-' + item.id)) continue;
+  const game = communityCard(item);
+  communityGames.push(game);
+  moreViews.set(game.id, item.views?.value ?? 0);
+}
+/** A game the market lists: published and not one of the user's own games. Shared by the template grid and the leaderboards. */
+export const isMarketGame = (game: Pick<GameCard, 'source' | 'status'>) => game.source !== 'mine' && game.status === 'published';
+
+/** Views on each social-media game's original X post (2026-11-20), read by the leaderboards. */
+export const communityPostViews: ReadonlyMap<string, number> = moreViews;
+// One ranking for every social-media game: views on the creator's original X post (2026-11-20).
+communityGames.sort((a, b) => (moreViews.get(b.id) ?? 0) - (moreViews.get(a.id) ?? 0));
+// Only games that play inside OpenMotion are listed; ones that run solely on the creator's site are left out for now.
+for (let index = communityGames.length - 1; index >= 0; index--) if (!communityGames[index].external?.embeddable) communityGames.splice(index, 1);
 
 /** 做同款 for a community game: an original game built from a detailed brief (goal, controls, rules, art, assets, acceptance), never a copy. */
 export function communityRemixPrompt(game: GameCard) {
-  const brief = (communityBriefs as Record<string, unknown>)[game.id.replace(/^community-/, '')];
+  const brief = COMMUNITY_GAME_BRIEFS[game.id.replace(/^community-/, '')];
   const lead = `Make an original game in the spirit of "${game.title}". Use original characters, names, story and art; do not copy its code or assets.`;
   return brief ? `${lead}\nFollow this brief, including every acceptance check:\n${JSON.stringify(brief, null, 2)}` : `${lead} ${game.description}`;
 }
@@ -51,9 +72,14 @@ export function communityRemixPrompt(game: GameCard) {
 /** Agent instructions are returned once at creation; keep them so a draft or failed game can be handed over again. */
 const instructionKey = 'om-game-instructions';
 export function rememberInstruction(id: string, instruction: string) {
+  if (getCachedCloudDisklessMode()) {
+    writeSwrCache('private', `${instructionKey}:${id}`, instruction);
+    return;
+  }
   try { const all = JSON.parse(localStorage.getItem(instructionKey) || '{}'); all[id] = instruction; localStorage.setItem(instructionKey, JSON.stringify(all)); } catch { /* storage may be unavailable */ }
 }
 export function storedInstruction(id: string): string | null {
+  if (getCachedCloudDisklessMode()) return readSwrCache('private', `${instructionKey}:${id}`);
   try { return JSON.parse(localStorage.getItem(instructionKey) || '{}')[id] ?? null; } catch { return null; }
 }
 
@@ -61,11 +87,12 @@ export function storedInstruction(id: string): string | null {
 export const isLocalOnly = (url: string) => url.startsWith('blob:') || isLocalGamePreviewUrl(url)
   || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/)/.test(new URL(url, location.href).href);
 
-// Option artwork generated for OpenMotion (one consistent set for genres, styles and settings).
+// Covers and figures for the genre, style and setting pickers.
 const optionArt = import.meta.glob('./art/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const art = (name: string) => optionArt[`./art/${name}.webp`] ?? null;
 export const genreCovers = Object.fromEntries(gameGenres.map(genre => [genre, art('genre-' + genre)])) as Record<GameGenre, string | null>;
-export const genreHomeCovers = Object.fromEntries(gameGenres.map(genre => [genre, art('genre-home-' + genre) ?? genreCovers[genre]])) as Record<GameGenre, string | null>;
+// See art/SOURCES.md for the generated genre figures and their provenance.
+export const genreFigures = Object.fromEntries(gameGenres.map(genre => [genre, art('genre-figure-' + genre)])) as Record<GameGenre, string | null>;
 export const styleCovers = Object.fromEntries(gameStyles.map(style => [style, art('style-' + style)])) as Record<GameStyle, string | null>;
 export const settingCovers = Object.fromEntries(gameSettings.map(setting => [setting, art('setting-' + setting)])) as Record<GameSetting, string | null>;
 
@@ -414,6 +441,20 @@ export function mergeCardFields<K extends keyof GameCard>(
 
 const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
+/**
+ * The request ID for a game conversation's first send. Creating the game, creating the conversation and
+ * sending the first turn all carry it, so resending the same input after a lost answer finds the same game,
+ * conversation and turn instead of creating new ones. Changed input gets a new ID.
+ */
+export function firstSendRequestId(ref: { current: { id: string; key: string } | null }, key: string): string {
+  if (ref.current?.key === key) return ref.current.id;
+  const id = `og-first:${typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`}`;
+  ref.current = { id, key };
+  return id;
+}
+
 /** Keep the selected publication and retry key together for the lifetime of one copy action. */
 export function gameRemixIntent(game: Pick<GameCard, 'id' | 'templatePublicationId'>) {
   const { id, templatePublicationId } = game;
@@ -439,11 +480,21 @@ export function gameRemixIntent(game: Pick<GameCard, 'id' | 'templatePublication
     },
   };
 }
+let inflightGameCatalog: Promise<GameCatalog> | null = null;
 
 export const gameApi = {
   catalog: async () => {
-    const catalog = await motionApi<GameCatalog>('/games');
-    return { ...catalog, games: catalog.games.filter(game => game.source !== 'template' || isListedGameTemplate(game.id)) };
+    const cloud = getCachedCloudDisklessMode();
+    if (!cloud && inflightGameCatalog) return inflightGameCatalog;
+    const run = (async () => {
+      const catalog = await motionApi<GameCatalog>('/games');
+      return { ...catalog, games: catalog.games.filter(game => game.source !== 'template' || isListedGameTemplate(game.id)) };
+    })();
+    if (cloud) return run;
+    inflightGameCatalog = run;
+    return run.finally(() => {
+      if (inflightGameCatalog === run) inflightGameCatalog = null;
+    });
   },
   lookup: async (id: string, templatePublicationId?: string) => {
     if (templatePublicationId) return motionApi<GameCard>(`/games/${encodeURIComponent(id)}/card?templatePublicationId=${encodeURIComponent(templatePublicationId)}`);
@@ -451,6 +502,7 @@ export const gameApi = {
     return (await gameApi.catalog()).games.find(game => game.id === id);
   },
   create: (brief: GameBrief) => motionApi<GameCreated>('/games', json(brief)),
+  delete: (id: string) => motionApi<{ deleted: boolean; id: string }>(`/games/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   remix: (id: string, overrides?: GameRemixOptions) => motionApi<GameCreated>(`/games/${encodeURIComponent(id)}/remix`, json(overrides ?? {})),
   interactions: (ids: readonly string[]) =>
     motionApi<{ items: Record<string, GameInteractionSummary> }>(

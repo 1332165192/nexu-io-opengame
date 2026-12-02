@@ -9,7 +9,7 @@
   background: var(--motion-panel);
   color: var(--motion-text);
 }
-.om-sa-workspace-file-body > :is(.om-game-asset-preview, .om-game-preview-inspector) { flex: 1 1 0; }
+:is(.om-sa-workspace-file-body, .om-sa-viewer-stage-body) > :is(.om-game-asset-preview, .om-game-preview-inspector) { flex: 1 1 0; }
 .om-inspector-stage {
   position: relative; min-width: 0; min-height: 0;
   display: grid; place-items: center; overflow: hidden;

@@ -9,6 +9,7 @@ import { formatTime } from "../../player/lib/time";
 import { usePlayerStore } from "../../player/store/playerStore";
 import { AudioPreviewWaveform } from "./AudioPreviewWaveform";
 import { mediaCrossOriginForUrl } from "./mediaCrossOrigin";
+import "../../../../packages/design-system/studio/discovery.css";
 import "./audioPreview.css";
 
 export function MediaPreviewPlayer({ url, kind, name, autoPlay = true, waveform, onError }: {

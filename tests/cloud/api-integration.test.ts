@@ -9,9 +9,11 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { cloudPhase1Tools } from '../../shared/cloud-phase1-tools.ts';
+import { isIntegrationInfo } from '../../shared/integration.ts';
 import {
   InMemoryAuthCache,
   InMemoryAuthStore,
+  OidcService,
   SESSION_COOKIE_NAME,
   createBrowserSession,
   createPat,
@@ -711,6 +713,7 @@ function makeConfig(overrides: Record<string, string | undefined> = {}): AppConf
   return parseConfig({
     NODE_ENV: 'test',
     WORKER_ROLE: 'api',
+    APP_PRODUCT: 'openmotion',
     APP_PUBLIC_ORIGIN: 'https://motion.example.test',
     AUTH_MODE: 'dev',
     DEV_PAT: 'om_pat_devlocal_123456789012345678901234',
@@ -1464,6 +1467,63 @@ describe('Cloud API Entrypoint — Health Probes', () => {
 // ---------------------------------------------------------------------------
 
 describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstrap', () => {
+  it('keeps OpenGame Studio and browser sign-in available while disabling external Agent connections', async (t) => {
+    const { app, authStore, config } = createApiFixture({ config: { APP_PRODUCT: 'opengame', AUTH_MODE: 'oidc' } });
+    for (const path of ['/api/health', '/motion-api/health']) {
+      const health = await (await app.request(path)).json();
+      assert.deepEqual(health.mcp, { available: false, tools: [] });
+    }
+    const authorizationUrl = `${config.OIDC_ISSUER}/authorize`;
+    t.mock.method(OidcService.prototype, 'startLogin', async () => ({ authorizationUrl, state: 'state', txCookieValue: 'test-login' }));
+    const login = await app.request('/auth/login');
+    assert.equal(login.status, 302);
+    assert.equal(login.headers.get('location'), authorizationUrl);
+    const userId = config.DEV_USER_ID;
+    const workspaceId = config.DEV_WORKSPACE_ID;
+    authStore.seedWorkspace({ userId, workspaceId, oidcSub: 'game-creator', role: 'owner', slug: 'game', name: 'Game' });
+    const session = await createBrowserSession(authStore, { userId, workspaceId });
+    const cookie = `${SESSION_COOKIE_NAME}=${session.token}`;
+    const pat = await createPat(authStore, {
+      userId, workspaceId, role: 'owner', scopes: [...DEFAULT_PAT_SCOPES], authMode: 'oidc', authMethod: 'session_cookie',
+    }, { name: 'Existing Agent', scopes: [...DEFAULT_PAT_SCOPES] });
+
+    for (const [method, path] of [
+      ['POST', '/mcp'], ['GET', '/mcp'], ['DELETE', '/mcp'], ['GET', '/install.md'],
+      ['GET', '/connect/config'], ['GET', '/connect/guide'], ['GET', '/connect/integration'],
+      ['GET', '/api/onboarding/prepare'], ['GET', '/api/onboarding/cards.html'],
+      ['GET', '/.well-known/oauth-protected-resource/mcp'], ['GET', '/.well-known/oauth-protected-resource'],
+      ['GET', '/.well-known/oauth-authorization-server'], ['POST', '/oauth/register'],
+      ['GET', '/oauth/authorize'], ['POST', '/oauth/token'],
+    ]) {
+      const res = await app.request(`${path}?product=openmotion`, {
+        method, headers: { Authorization: `Bearer ${pat.token}`, 'X-OpenMotion-Product': 'openmotion' },
+      });
+      assert.equal(res.status, 404, `${method} ${path}`);
+      assert.equal((await res.json()).code, 'EXTERNAL_AGENT_UNAVAILABLE');
+      assert.equal(res.headers.get('www-authenticate'), null);
+    }
+
+    assert.equal((await app.request('/auth/me', { headers: { Cookie: cookie } })).status, 200);
+    for (const path of ['/motion-api/account/integration', '/motion-api/integration', '/api/integration']) {
+      const res = await app.request(path, { headers: { Cookie: cookie } });
+      assert.equal(res.status, 200, path);
+      const info = await res.json();
+      assert.ok(isIntegrationInfo(info));
+      assert.equal(info.workspaceId, workspaceId);
+      assert.deepEqual(info.transport, { type: 'unavailable' });
+      assert.ok(info.tools.some((tool: { name: string }) => tool.name === 'openmotion_get_project'));
+    }
+
+    const call = (headers: Record<string, string>) => app.request('/motion-api/phase1/call', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ name: 'openmotion_assets_use', arguments: { action: 'jobs' } }),
+    });
+    assert.equal((await call({})).status, 401);
+    const jobs = await call({ Cookie: cookie, Origin: config.APP_PUBLIC_ORIGIN });
+    assert.equal(jobs.status, 200);
+    assert.deepEqual((await jobs.json()).jobs, []);
+  });
+
   it('enforces AUTH_MODE=oidc on protected APIs, rejects browser cookie on /mcp, and accepts PAT Bearer', async () => {
     const fixture = createApiFixture({ config: { AUTH_MODE: 'oidc' } });
     const { app, authStore, pgClient } = fixture;
@@ -1506,7 +1566,9 @@ describe('Cloud API Entrypoint — Auth Isolation & First-Access Welcome Bootstr
     assert.equal('hasBalance' in publicStatus.providers[0]!, false);
 
     // Public read-only cloud MCP discovery, install guide & connect routes work without authentication (no workspaceId leaked)
-    const publicIntegrationRes = await app.request('/connect/integration');
+    const publicIntegrationRes = await app.request('/connect/integration?product=opengame', {
+      headers: { 'X-OpenMotion-Product': 'opengame' },
+    });
     assert.equal(publicIntegrationRes.status, 200);
     const publicIntegration = (await publicIntegrationRes.json()) as {
       workspaceId?: string;

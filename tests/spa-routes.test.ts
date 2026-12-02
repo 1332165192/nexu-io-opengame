@@ -109,7 +109,7 @@ test('standalone SPA paths skip native Studio pre-launch while editor paths extr
   assert.equal(isStandaloneSpaPath('/mcp-setup', '?project=project'), true);
   assert.equal(isStandaloneSpaPath('/model-hub/gemini-4', '?session=conversation'), true);
   assert.equal(isStandaloneSpaPath('/models/veo-3', '?session=conversation'), true);
-  assert.equal(isStandaloneSpaPath('/model-hub', '?session=conversation'), false);
+  assert.equal(isStandaloneSpaPath('/model-hub', '?session=conversation'), true);
   assert.equal(isStandaloneSpaPath('/models', '?session=conversation'), false);
   assert.equal(isStandaloneSpaPath('/audio/sfx', '?session=conversation'), true);
   assert.equal(isStandaloneSpaPath('/sound', '?session=conversation'), true);
@@ -156,7 +156,6 @@ test('unknown and incomplete routes are classified as 404 rather than editor rou
     ['/projects/client-route', '', ''],
     ['/create', '', ''],
     ['/create/missing', '', ''],
-    ['/model-hub', '', ''],
     ['/models', '', ''],
     ['/studios', '', ''],
     ['/studios/unknown', '', ''],
@@ -165,13 +164,13 @@ test('unknown and incomplete routes are classified as 404 rather than editor rou
     ['/', '?page=unknown', ''],
     ['/', '?page=create&scene=missing', ''],
     ['/', '?page=model', ''],
-    ['/', '?page=model-hub', ''],
   ] as const) {
     assert.equal(isEditorSpaPath(pathname, search, hash), false, `must not classify as editor: ${pathname}${search}${hash}`);
     assert.equal(isNotFoundSpaPath(pathname, search, hash), true, `expected 404 route: ${pathname}${search}${hash}`);
   }
 
-  for (const route of ['/explore', '/brand-kit', '/design/deck', '/scenarios', '/studios/game', '/settings/local', '/templates', '/']) {
+  assert.equal(isNotFoundSpaPath('/', '?page=model-hub'), false);
+  for (const route of ['/model-hub', '/explore', '/brand-kit', '/design/deck', '/scenarios', '/studios/game', '/settings/local', '/templates', '/']) {
     assert.equal(isNotFoundSpaPath(route), false, `valid route must not be 404: ${route}`);
   }
 });

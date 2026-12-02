@@ -25,8 +25,7 @@ const EXEMPT_PREFIXES: Record<string, string> = {
 const PENDING: Record<string, string> = {};
 
 /**
- * Names used before OPEND-6019, with their replacements. They never reached OpenGame production,
- * so nothing reads them; any occurrence in code or tests is a leftover.
+ * Application process environment names retired by OPEND-6019, with their replacements.
  */
 export const RETIRED_NAMES: Readonly<Record<string, string>> = {
   MOTION_ACCOUNT_DIR: 'APP_ACCOUNT_DIR',
@@ -124,7 +123,7 @@ const RETIRED_NAME_EXEMPT = new Set(['docs/product/changes.md', 'docs/templates/
 const SKIP_DIRECTORIES = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', '.git']);
 const TEST_DIRECTORY = /(?:^|\/)(?:tests?|fixtures)\//;
 const DOCS = /^docs\/|\.md$/;
-const SOURCE_FILE = /\.(?:ts|tsx|mts|cts|mjs|cjs|js|json|ya?ml|pl|sh|md)$|^Dockerfile|^\.env/;
+const SOURCE_FILE = /\.(?:ts|tsx|mts|cts|mjs|cjs|js|json|ya?ml|pl|py|sh|md)$|^Dockerfile|^\.env/;
 const CODE_FILE = /\.(?:ts|tsx|mts|cts|mjs|cjs|js)$/;
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
@@ -151,6 +150,17 @@ function accessPattern(names: readonly string[], envOnly: boolean): RegExp {
  * these names are fields of that configuration object, not environment variables.
  */
 const CONFIG_OBJECT_PREFIX = 'src/';
+
+// The deployed prism-dev secret belongs to GitHub. Only its workflow binding and documented
+// secret reference may name it. All process environment keys still use the runtime contract.
+const prismOriginSecret = 'secrets.OPENGAME_PRISM_INTERNAL_ORIGIN';
+const prismOriginBinding = `${RuntimeEnv.nameOf('prismInternalOrigin')}: \${{ ${prismOriginSecret} }}`;
+
+function runtimeNamesInLine(file: string, line: string): string {
+  if (file === '.github/workflows/deploy-game-templates-dev.yml' && line.trim() === prismOriginBinding) return '';
+  if (file === 'docs/repository-storage.md') return line.replaceAll(`\`${prismOriginSecret}\``, '');
+  return line;
+}
 
 /** Drops comments so documentation can name a variable. */
 function codeOf(line: string): string {
@@ -185,7 +195,9 @@ export async function findRuntimeEnvViolations(directory = root): Promise<Runtim
     const lines = (await readFile(full, 'utf8')).split('\n');
     if (!RETIRED_NAME_EXEMPT.has(file)) {
       lines.forEach((line, index) => {
-        for (const match of line.matchAll(retiredPattern)) violations.push({ file, line: index + 1, name: match[1], retired: true });
+        for (const match of runtimeNamesInLine(file, line).matchAll(retiredPattern)) {
+          violations.push({ file, line: index + 1, name: match[1], retired: true });
+        }
       });
     }
     // Direct access to current names: application code only (not tests, docs or configuration files).

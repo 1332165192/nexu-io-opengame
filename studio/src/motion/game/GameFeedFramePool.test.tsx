@@ -370,11 +370,12 @@ describe('GameFeedFramePool', () => {
     buttons.find(btn => btn.textContent?.includes('Next game'))!.click();
     expect(onNext).toHaveBeenCalledTimes(1);
 
-    // Clicking Dismiss hides the slow bar until reload.
+    // Clicking Dismiss hides both the slow bar and the top progress bar until reload.
     await act(async () => {
       slot().querySelector<HTMLButtonElement>('.om-gf-slow-bar-close')!.click();
     });
     expect(slot().querySelector('.om-gf-slow-bar')).toBeNull();
+    expect(slot().querySelector('.om-gf-poster-progress')).toBeNull();
 
     // Clicking Retry (or loading finishes later) resets clean state: advance 3.6s after a fresh mount/retry test.
     await act(async () => {
@@ -601,5 +602,177 @@ describe('GameFeedFramePool', () => {
       await Promise.resolve();
     });
     expect(fetchMock.mock.calls.some(([u, i]) => String(u).includes('/load-reset') && i?.method === 'POST')).toBe(true);
+  });
+
+  it('keys active play outcomes to each load attempt across retry and replay', async () => {
+    let phase: 'failed' | 'cached' = 'failed';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/preview-url')) {
+          return Promise.resolve(new Response(JSON.stringify({ url: null }), { status: 200 }));
+        }
+        if (url.includes('/load-reset')) {
+          phase = 'cached';
+          return Promise.resolve(new Response(JSON.stringify({ reset: true }), { status: 200 }));
+        }
+        if (url.includes('/load-status')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                id: 'retry-outcome-game',
+                phase,
+                downloadedBytes: 0,
+                totalBytes: 0,
+                bytesPerSec: 0,
+                attempt: 1,
+                cached: phase === 'cached',
+                ...(phase === 'failed' ? { error: 'Download timed out' } : {}),
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        return Promise.resolve(new Response(JSON.stringify({}), { status: 404 }));
+      }),
+    );
+
+    const active = makeGame('retry-outcome-game', { orientation: 'landscape' });
+    const activeIframeRef = createRef<HTMLIFrameElement | null>() as {
+      current: HTMLIFrameElement | null;
+    };
+    const outcomes: Array<{ id: string; outcome: 'success' | 'failure'; attemptKey: string }> = [];
+    const onActivePlayOutcome = (game: GameCard, outcome: 'success' | 'failure', attemptKey: string) => {
+      outcomes.push({ id: game.id, outcome, attemptKey });
+    };
+
+    const renderPool = async (reloadEpoch: number) => {
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <GameFeedFramePool
+              activeGame={active}
+              transitionDirection={null}
+              audioPref={{ muted: false, volume: 0.7 }}
+              reloadEpochById={{ 'retry-outcome-game': reloadEpoch }}
+              activeIframeRef={activeIframeRef}
+              onActivePlayOutcome={onActivePlayOutcome}
+            />
+          </I18nProvider>,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    };
+
+    await renderPool(0);
+    expect(outcomes).toEqual([
+      { id: 'retry-outcome-game', outcome: 'failure', attemptKey: `retry-outcome-game\x00${0}` },
+    ]);
+
+    // Clicking Retry increments internal retrySeq -> fresh attempt key -> load reports success.
+    const retryBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.om-gf-recovery-btn'))
+      .find(btn => btn.textContent?.includes('Retry'))!;
+    expect(retryBtn).toBeDefined();
+    await act(async () => {
+      retryBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const iframeAfterRetry = container.querySelector<HTMLIFrameElement>(
+      '.om-gf-frame-card[data-slot-game-id="retry-outcome-game"] iframe',
+    )!;
+    await act(async () => {
+      iframeAfterRetry.dispatchEvent(new Event('load'));
+      await Promise.resolve();
+    });
+    expect(outcomes).toEqual([
+      { id: 'retry-outcome-game', outcome: 'failure', attemptKey: `retry-outcome-game\x00${0}` },
+      { id: 'retry-outcome-game', outcome: 'success', attemptKey: `retry-outcome-game\x00${1}` },
+    ]);
+
+    // Bumping reloadEpoch (Replay) must NOT emit a stale success before the reloaded iframe loads.
+    await renderPool(1);
+    expect(outcomes.length).toBe(2);
+    const iframeAfterReplay = container.querySelector<HTMLIFrameElement>(
+      '.om-gf-frame-card[data-slot-game-id="retry-outcome-game"] iframe',
+    )!;
+    await act(async () => {
+      iframeAfterReplay.dispatchEvent(new Event('load'));
+      await Promise.resolve();
+    });
+    expect(outcomes).toEqual([
+      { id: 'retry-outcome-game', outcome: 'failure', attemptKey: `retry-outcome-game\x00${0}` },
+      { id: 'retry-outcome-game', outcome: 'success', attemptKey: `retry-outcome-game\x00${1}` },
+      { id: 'retry-outcome-game', outcome: 'success', attemptKey: `retry-outcome-game\x00${2}` },
+    ]);
+  });
+
+  it('auto-dismisses external slow-load bar and top progress when user focuses the revealed iframe', async () => {
+    const externalTennis = makeGame('community-tennis-go-wild', {
+      title: 'Tennis',
+      playUrl: '',
+      external: { url: 'https://tennis.sixfingerpunch.com/', author: '@photonstorm', embeddable: true },
+    });
+    const activeIframeRef = { current: null as HTMLIFrameElement | null };
+    const onBgLoading = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameFeedFramePool
+            activeGame={externalTennis}
+            transitionDirection={null}
+            audioPref={{ muted: false, volume: 0.7 }}
+            reloadEpochById={{}}
+            activeIframeRef={activeIframeRef}
+            onActiveBackgroundLoadingChange={onBgLoading}
+          />
+        </I18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const slot = () =>
+      container.querySelector<HTMLElement>('.om-gf-frame-card[data-slot-game-id="community-tennis-go-wild"]')!;
+
+    // Advance past stalled escalation (8s) while external iframe never fires window.load.
+    await act(async () => {
+      vi.advanceTimersByTime(8200);
+    });
+    expect(slot().querySelector('.om-gf-poster-layer')).toBeNull();
+    expect(slot().querySelector('.om-gf-poster-progress')).not.toBeNull();
+    expect(slot().querySelector('.om-gf-slow-bar')?.getAttribute('data-stalled')).toBe('true');
+    expect(onBgLoading).toHaveBeenLastCalledWith(true);
+
+    // Programmatic focus + top-level window blur (tab/app switch, DevTools, OS dialog)
+    // leaves document.hasFocus() === false and must NOT dismiss the loading indicators.
+    const iframe = slot().querySelector<HTMLIFrameElement>('iframe')!;
+    iframe.focus();
+    const hasFocusSpy = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+      vi.advanceTimersByTime(10);
+      await Promise.resolve();
+    });
+    expect(slot().querySelector('.om-gf-slow-bar')).not.toBeNull();
+    expect(slot().querySelector('.om-gf-poster-progress')).not.toBeNull();
+    expect(onBgLoading).toHaveBeenLastCalledWith(true);
+
+    // Real interaction inside the revealed external iframe keeps document.hasFocus() === true
+    // while document.activeElement points at the iframe, dismissing both indicators.
+    hasFocusSpy.mockReturnValue(true);
+    iframe.focus();
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+      vi.advanceTimersByTime(10);
+      await Promise.resolve();
+    });
+    hasFocusSpy.mockRestore();
+
+    expect(slot().querySelector('.om-gf-slow-bar')).toBeNull();
+    expect(slot().querySelector('.om-gf-poster-progress')).toBeNull();
+    expect(onBgLoading).toHaveBeenLastCalledWith(false);
   });
 });

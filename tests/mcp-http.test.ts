@@ -54,6 +54,8 @@ test('present_asset enforces MCP write scope and reuses the HTTP deliverable wit
 
 test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped tokens, SSE GET, and DELETE termination', () =>
   fixture(async store => {
+    const previousKernel = process.env.OPENDESIGN_MCP_KERNEL;
+    delete process.env.OPENDESIGN_MCP_KERNEL;
     const running = await startServer(store, 0, { editor: false });
     const port = (running.server.address() as { port: number }).port;
     const origin = `http://127.0.0.1:${port}`;
@@ -85,7 +87,7 @@ test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped t
       assert.equal(storedRaw.includes(readTokenBundle.token), false);
       assert.equal(storedRaw.includes(writeTokenBundle.token), false);
 
-      // Initialize Streamable HTTP MCP session
+      // Initialize Streamable HTTP MCP session (defaults to OpenDesign Kernel v2)
       const initRes = await fetch(mcpUrl, {
         method: 'POST',
         headers: {
@@ -108,7 +110,7 @@ test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped t
       const sessionId = initRes.headers.get('mcp-session-id');
       assert.ok(sessionId);
       const initPayload = (await initRes.json()) as any;
-      assert.equal(initPayload.result.serverInfo.name, 'openmotion');
+      assert.equal(initPayload.result.serverInfo.name, 'opendesign');
 
       // List tools on session
       const listRes = await fetch(mcpUrl, {
@@ -122,7 +124,8 @@ test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped t
       });
       assert.equal(listRes.status, 200);
       const listPayload = (await listRes.json()) as any;
-      assert.ok(listPayload.result.tools.some((tool: any) => tool.name === 'openmotion_assets_use'));
+      assert.ok(listPayload.result.tools.some((tool: any) => tool.name === 'opendesign_discover'));
+      assert.ok(listPayload.result.tools.every((tool: any) => tool.name.startsWith('opendesign_')));
 
       // Read-only token allows read tool and rejects write tool with -32003
       const readCallRes = await fetch(mcpUrl, {
@@ -136,7 +139,7 @@ test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped t
           jsonrpc: '2.0',
           id: 3,
           method: 'tools/call',
-          params: { name: 'openmotion_get_project', arguments: {} },
+          params: { name: 'opendesign_discover', arguments: { target: 'workspace' } },
         }),
       });
       assert.equal(readCallRes.status, 200);
@@ -155,8 +158,10 @@ test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped t
           id: 4,
           method: 'tools/call',
           params: {
-            name: 'openmotion_create_project',
+            name: 'opendesign_project_write',
             arguments: {
+              action: 'create',
+              studio: 'motion',
               requestId: 'req-mcp-http-forbidden-1',
               projectType: 'natural_language',
               title: 'Blocked Write',
@@ -183,8 +188,10 @@ test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped t
           id: 5,
           method: 'tools/call',
           params: {
-            name: 'openmotion_create_project',
+            name: 'opendesign_project_write',
             arguments: {
+              action: 'create',
+              studio: 'motion',
               requestId: 'req-mcp-http-create-1',
               projectType: 'natural_language',
               title: 'MCP HTTP Project',
@@ -281,12 +288,17 @@ test('Streamable HTTP /mcp supports initialize, tools/list, tools/call, scoped t
         delete process.env.APP_MCP_REQUIRE_AUTH;
       }
     } finally {
+      if (previousKernel === undefined) delete process.env.OPENDESIGN_MCP_KERNEL;
+      else process.env.OPENDESIGN_MCP_KERNEL = previousKernel;
       await running.close();
     }
   }));
 
 
-test('strict MCP 2026-07-28 HTTP clients discover, read and call without a session', () => fixture(async store => {
+for (const legacy of [false, true]) test(`strict MCP 2026-07-28 HTTP clients discover, read and call without a session (${legacy ? 'legacy' : 'v2'})`, () => fixture(async store => {
+  const previousKernel = process.env.OPENDESIGN_MCP_KERNEL;
+  if (legacy) process.env.OPENDESIGN_MCP_KERNEL = 'legacy';
+  else delete process.env.OPENDESIGN_MCP_KERNEL;
   const running = await startServer(store, 0, { editor: false });
   const origin = `http://127.0.0.1:${(running.server.address() as { port: number }).port}`;
   const url = origin + MCP_HTTP_PATH;
@@ -330,56 +342,75 @@ test('strict MCP 2026-07-28 HTTP clients discover, read and call without a sessi
     assert.equal(discovery.headers.get('mcp-session-id'), null);
     assert.ok((await discovery.json()).result.supportedVersions.includes(version));
     const listed = (await (await request('tools/list', {}, capabilities)).json()).result.tools;
-    assert.ok(listed.some((tool: { name: string }) => tool.name === 'openmotion_show_template_recommendations'));
+    assert.ok(listed.some((tool: { name: string }) => tool.name === (legacy ? 'openmotion_show_template_recommendations' : 'opendesign_show_templates')));
     const plain = (await (await request('tools/list')).json()).result.tools;
-    assert.ok(plain.some((tool: { name: string }) => tool.name === 'openmotion_game_get'));
-    const create = plain.find((tool: { name: string }) => tool.name === 'openmotion_game_create');
-    assert.equal(create.inputSchema.type, 'object');
-    assert.equal(create.annotations.readOnlyHint, false);
-    const remix = { action: 'remix', templateId: 'demo', templatePublicationId: '00000000-0000-4000-8000-000000000001', requestId: 'retry-1' };
-    const validate = (value: unknown) => validateInput(create.inputSchema, normalizeToolInput(create.inputSchema, value));
-    validate({ prompt: 'New game', multiplayer: false, genre: null });
-    validate(remix);
-    for (const invalid of [{ ...remix, prompt: 'New game' }, { ...remix, multiplayer: true }, { ...remix, requestId: '' },
-      { ...remix, templateId: '../demo' }, { ...remix, templatePublicationId: 'latest' }, { action: 'remix', templateId: 'demo' },
-      { ...remix, workspaceId: 'other' }, { ...remix, action: 'copy' }]) assert.throws(() => validate(invalid));
-    const remixDenied = await request('tools/call', { name: create.name, arguments: remix });
-    assert.equal((await remixDenied.json()).error.code, -32003);
-    assert.ok(!plain.some((tool: { name: string }) => tool.name === 'openmotion_show_template_recommendations'));
-    const workflow = await request('resources/read', { uri: 'openmotion://workflow/game/start' });
-    assert.ok((await workflow.json()).result.contents[0].text.includes('openmotion_game'));
-    const { token: writeToken } = await mcpHttpFor(store).tokenStore.create('Game author', 'write', url);
-    const createGame = async (args: Record<string, unknown>) => {
-      const response = await request('tools/call', { name: create.name, arguments: args }, {}, writeToken);
-      assert.equal(response.status, 200);
-      return (await response.json()).result;
-    };
-    const brief = { prompt: 'Preview link integration game', requestId: 'og-first:game.1', genre: null };
-    for (const malformed of [{ ...brief, requestId: '' }, { ...brief, requestId: null }, { ...brief, action: '' },
-      { ...brief, templateId: null }, { ...brief, templatePublicationId: remix.templatePublicationId }, { requestId: brief.requestId }]) {
-      assert.equal((await createGame(malformed)).structuredContent.error.code, 'INVALID_ARGUMENT');
+    let gameId: string;
+    if (legacy) {
+      assert.ok(plain.some((tool: { name: string }) => tool.name === 'openmotion_game_get'));
+      const create = plain.find((tool: { name: string }) => tool.name === 'openmotion_game_create');
+      assert.equal(create.inputSchema.type, 'object');
+      assert.equal(create.annotations.readOnlyHint, false);
+      const remix = { action: 'remix', templateId: 'demo', templatePublicationId: '00000000-0000-4000-8000-000000000001', requestId: 'retry-1' };
+      const validate = (value: unknown) => validateInput(create.inputSchema, normalizeToolInput(create.inputSchema, value));
+      validate({ prompt: 'New game', multiplayer: false, genre: null });
+      validate(remix);
+      for (const invalid of [{ ...remix, prompt: 'New game' }, { ...remix, multiplayer: true }, { ...remix, requestId: '' },
+        { ...remix, templateId: '../demo' }, { ...remix, templatePublicationId: 'latest' }, { action: 'remix', templateId: 'demo' },
+        { ...remix, workspaceId: 'other' }, { ...remix, action: 'copy' }]) assert.throws(() => validate(invalid));
+      const remixDenied = await request('tools/call', { name: create.name, arguments: remix });
+      assert.equal((await remixDenied.json()).error.code, -32003);
+      assert.ok(!plain.some((tool: { name: string }) => tool.name === 'openmotion_show_template_recommendations'));
+      const workflow = await request('resources/read', { uri: 'openmotion://workflow/game/start' });
+      assert.ok((await workflow.json()).result.contents[0].text.includes('openmotion_game'));
+      const { token: writeToken } = await mcpHttpFor(store).tokenStore.create('Game author', 'write', url);
+      const createGame = async (args: Record<string, unknown>) => {
+        const response = await request('tools/call', { name: create.name, arguments: args }, {}, writeToken);
+        assert.equal(response.status, 200);
+        return (await response.json()).result;
+      };
+      const brief = { prompt: 'Preview link integration game', requestId: 'og-first:game.1', genre: null };
+      for (const malformed of [{ ...brief, requestId: '' }, { ...brief, requestId: null }, { ...brief, action: '' },
+        { ...brief, templateId: null }, { ...brief, templatePublicationId: remix.templatePublicationId }, { requestId: brief.requestId }]) {
+        assert.equal((await createGame(malformed)).structuredContent.error.code, 'INVALID_ARGUMENT');
+      }
+      const created = await createGame(brief);
+      assert.notEqual(created.isError, true, JSON.stringify(created.structuredContent));
+      const { game } = created.structuredContent;
+      assert.equal(game.source, 'mine');
+      assert.equal(game.remixOf, null);
+      assert.equal((await createGame(brief)).structuredContent.game.id, game.id);
+      const conflict = await createGame({ ...brief, prompt: 'A different game' });
+      assert.equal(conflict.isError, true);
+      assert.match(conflict.structuredContent.error.message, /already used for a different game/);
+      assert.equal((await gameProjectsFor(store.directory).gallery(new URLSearchParams({ category: 'mine' }))).total, 1);
+      gameId = game.id;
+    } else {
+      assert.ok(plain.some((tool: { name: string }) => tool.name === 'opendesign_project_read'));
+      assert.ok(!plain.some((tool: { name: string }) => tool.name === 'opendesign_show_templates'));
+      const workflow = await request('resources/read', { uri: 'opendesign://workflow/game/start' });
+      assert.ok((await workflow.json()).result.contents[0].text.includes('opendesign_'));
+      const { game } = await gameProjectsFor(store.directory).create({
+        prompt: 'Preview link integration game', multiplayer: false, genre: 'casual', style: 'minimal', setting: 'modern',
+      });
+      gameId = game.id;
     }
-    const created = await createGame(brief);
-    assert.notEqual(created.isError, true, JSON.stringify(created.structuredContent));
-    const { game } = created.structuredContent;
-    assert.equal(game.source, 'mine');
-    assert.equal(game.remixOf, null);
-    assert.equal((await createGame(brief)).structuredContent.game.id, game.id);
-    const conflict = await createGame({ ...brief, prompt: 'A different game' });
-    assert.equal(conflict.isError, true);
-    assert.match(conflict.structuredContent.error.message, /already used for a different game/);
-    assert.equal((await gameProjectsFor(store.directory).gallery(new URLSearchParams({ category: 'mine' }))).total, 1);
-    const response = await request('tools/call', { name: 'openmotion_game_get', arguments: { id: game.id } });
+    const response = await request('tools/call', legacy
+      ? { name: 'openmotion_game_get', arguments: { id: gameId } }
+      : { name: 'opendesign_project_read', arguments: { studio: 'game', action: 'get', projectId: gameId } });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('mcp-session-id'), null);
     const { result } = await response.json();
     assert.equal(result.resultType, 'complete');
     assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
-    assert.equal(result.structuredContent.playUrl, `${origin}/api/games/${game.id}/play/index.html`);
+    assert.equal(result.structuredContent.playUrl, `${origin}/api/games/${gameId}/play/index.html`);
     assert.equal((await fetch(result.structuredContent.playUrl)).status, 200);
-    const denied = await request('tools/call', { name: 'openmotion_game_create', arguments: { prompt: 'Read scope must deny this' } });
+    const denied = await request('tools/call', legacy
+      ? { name: 'openmotion_game_create', arguments: { prompt: 'Read scope must deny this' } }
+      : { name: 'opendesign_project_write', arguments: { studio: 'game', action: 'create', prompt: 'Read scope must deny this' } });
     assert.equal((await denied.json()).error.code, -32003);
   } finally {
+    if (previousKernel === undefined) delete process.env.OPENDESIGN_MCP_KERNEL;
+    else process.env.OPENDESIGN_MCP_KERNEL = previousKernel;
     await running.close();
   }
 }));

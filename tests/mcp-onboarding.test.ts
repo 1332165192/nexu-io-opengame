@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { mcpCapabilities, mcpScenarios, platformExportExample, mcpBenefits, mcpReviewGuide, mcpFaq, mcpClientComparison } from '../studio/src/motion/mcpCapabilities.ts';
 import { assetNamingInstruction } from '../shared/asset-names.ts';
 import { phase1Tools } from '../shared/phase1-tools.ts';
+import { cloudPhase1Tools } from '../shared/cloud-phase1-tools.ts';
 import { agentGuide, buildCloudIntegrationInfo, claudeDesktopManualConnection, integrationConfig, isIntegrationInfo, isStreamableHttpTransport, manualConnection, setupPrompt, supportsChatgptCloud, type IntegrationInfo } from '../shared/integration.ts';
 import { imageFeaturePrompt } from '../shared/image-features.ts';
 import { videoFeatureParameters, videoFeaturePrompt } from '../shared/video-features.ts';
@@ -32,9 +33,11 @@ test('Streamable HTTP /mcp integration info validates and configures all clients
     version: '1.0.0',
     workspaceId: 'ws-dev',
     authMode: 'dev',
-    tools: phase1Tools,
+    tools: cloudPhase1Tools('http://127.0.0.1:4173'),
   });
   assert.equal(isIntegrationInfo(localHttp), true);
+  assert.equal(localHttp.mcpProfile, 'phase1-cloud');
+  assert.ok(!localHttp.tools.some(tool => tool.name.startsWith('opendesign_') || tool.name.startsWith('openmotion_game_')));
   assert.equal(isStreamableHttpTransport(localHttp.transport), true);
   assert.equal(localHttp.transport.type === 'streamable-http' && localHttp.transport.url, 'http://127.0.0.1:4173/mcp');
   assert.equal(supportsChatgptCloud(localHttp), false);
@@ -56,7 +59,7 @@ test('Streamable HTTP /mcp integration info validates and configures all clients
     authMode: 'oidc',
     oauth2Enabled: true,
     patEnabled: true,
-    tools: phase1Tools,
+    tools: cloudPhase1Tools('https://app.open-design.ai'),
   });
   assert.equal(isIntegrationInfo(cloudHttps), true);
   assert.equal(supportsChatgptCloud(cloudHttps), true);
@@ -134,6 +137,11 @@ test('connection guidance exposes the maintained media workflow without asking f
   const info: IntegrationInfo = { name: 'OpenMotion', version: '1.0.0', dataDirectory: '/fixture/data', previewUrl: 'http://127.0.0.1:4567', tools: phase1Tools,
     transport: { type: 'stdio', command: 'node', args: ['/fixture/mcp.ts'], cwd: '/fixture', env: { APP_DATA_DIR: '/fixture/data' } } };
   const guide = agentGuide(info, 'codex');
+  const v2Info: IntegrationInfo = { ...info, kernelMode: 'v2', mcpProfile: 'opendesign', tools: [{ name: 'opendesign_discover', description: 'Discover the workspace' }] };
+  for (const text of [agentGuide(v2Info, 'codex'), setupPrompt(v2Info, 'codex', 'en')]) {
+    assert.match(text, /opendesign_discover\(target="workspace"\)/);
+    assert.doesNotMatch(text, /openmotion_get_project|openmotion_game_create/);
+  }
   assert.ok(guide.includes(reviewCommentsPrompt({ dataDirectory: info.dataDirectory, previewUrl: info.previewUrl })));
   for (const operation of ['openmotion_capability_discover', 'openmotion_capability_run', 'openmotion_job_manage', 'openmotion_asset_manage', 'openmotion_media_use', 'inspect', 'reference', 'models', 'schema', 'generate', 'status', 'cancel', 'requestId', 'jobId']) assert.ok(guide.includes(operation), operation);
   const profiles = JSON.parse(readFileSync(new URL('../shared/mcp-profiles.json', import.meta.url), 'utf8'));
@@ -427,4 +435,21 @@ test('cloud Streamable HTTP guidance describes cloud media import and deferred o
     assert.ok(cloudGuide.includes(token), token);
   }
   assert.doesNotMatch(cloudGuide, /openmotion_game_create|action=batch|action=trigger/);
+});
+
+test('MCP handbook documents Codex bounded pause, cross-host opt-in, and recovery guidance', () => {
+  const faq = mcpFaq.find(([question]) => question === 'When is local Codex image generation paused or skipped across hosts, and how do I recover?');
+  assert.ok(faq, 'Codex pause and cross-host opt-in FAQ should be present');
+  const answer = faq![1];
+  assert.match(answer, /providers\.codex\.enabled=true/);
+  assert.match(answer, /model="codex:image-generation"/);
+  assert.match(answer, /CODEX_IMAGE_CIRCUIT_OPEN/);
+  assert.match(answer, /codex_proxy_auth_required, codex_auth_required, codex_forbidden or codex_tool_unsupported/);
+  assert.match(answer, /codex_network_error or codex_sandbox_error/);
+  assert.match(answer, /codexRecovery/);
+  assert.match(answer, /openmotion_media_use action=inspect/);
+  assert.match(answer, /openmotion_job_manage \/ openmotion_assets_use action=status/);
+  assert.match(answer, /openmotion_capability_run/);
+  assert.match(answer, /retry_save/);
+  assert.match(answer, /recheck or save providers in Model providers/i);
 });

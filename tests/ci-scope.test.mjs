@@ -102,22 +102,62 @@ const ciPath = new URL('../.github/workflows/ci.yml', import.meta.url);
 const jobBody = (ci, job) => ci.split(`  ${job}:\n`)[1].split(/\n  [\w-]+:\n/)[0];
 const stepBody = (job, name) => job.split(`      - name: ${name}\n`)[1].split('      - name:')[0];
 
+test('CI computes scope once without credentials and gates each full job before environment selection', async () => {
+  const ci = await readFile(ciPath, 'utf8');
+  const policy = jobBody(ci, 'policy');
+  assert.equal(ci.match(/run: node \.github\/scripts\/ci-scope\.mjs$/gm)?.length, 1);
+  assert(policy.includes('run: node .github/scripts/ci-scope.mjs\n'));
+  assert(policy.includes('full: ${{ steps.scope.outputs.full }}'));
+  assert(policy.includes('fetch-depth: 0') && policy.includes('persist-credentials: false'));
+  assert.doesNotMatch(policy, /^    (if|needs):|environment:|secrets\.|warp-tarballs|ci-install|Install locked dependencies/m);
+
+  const validation = stepBody(policy, 'Validate scope outputs');
+  assert(validation.includes('FULL: ${{ steps.scope.outputs.full }}'));
+  assert(validation.includes('DOCUMENTS: ${{ steps.scope.outputs.documents }}'));
+  const validate = (full, documents) => spawnSync(process.execPath, ['-e', validation.split('        run: |\n')[1]], {
+    env: { FULL: full, DOCUMENTS: documents }, encoding: 'utf8',
+  }).status;
+  assert.equal(validate('true', '[]'), 0);
+  assert.equal(validate('false', '["README.md"]'), 0);
+  for (const [full, docs] of [['', '[]'], ['TRUE', '[]'], ['invalid', '[]'], ['false', ''], ['true', 'null'], ['false', '[123]']]) {
+    assert.equal(validate(full, docs), 1, `${full}, ${docs}`);
+  }
+
+  for (const job of ['checks', 'windows-agent-launch', 'platform-reliability', 'studio', 'distribution']) {
+    const lane = jobBody(ci, job);
+    assert.match(lane, /^    needs: policy$/m, job);
+    const platform = job === 'platform-reliability' ? "github.event_name != 'pull_request' && " : '';
+    assert(lane.includes(`\n    if: ${platform}needs.policy.outputs.full == 'true'\n`), job);
+    assert(!lane.includes('steps.scope.'), job);
+  }
+  const checks = jobBody(ci, 'checks');
+  const trusted = "github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'cloud/main' && github.event.pull_request.head.repo.full_name == github.repository";
+  assert(checks.includes(`environment: &ci-environment \${{ ${trusted} && 'opengame-ci-npm' || 'opengame-ci-public' }}`));
+  assert(checks.includes(`id: warp\n        if: ${trusted}\n`));
+  for (const job of ['studio', 'distribution']) {
+    const lane = jobBody(ci, job);
+    assert(lane.includes('environment: *ci-environment') && lane.includes('- *warp-tarballs'), job);
+  }
+});
+
 test('OpenGame CI covers source and runtime regressions independently of OpenMotion releases', async () => {
   const ci = await readFile(ciPath, 'utf8');
+  const policy = jobBody(ci, 'policy');
   const checks = jobBody(ci, 'checks');
   const studio = jobBody(ci, 'studio');
   const distribution = jobBody(ci, 'distribution');
-  const platformReliability = jobBody(ci, 'platform-reliability');
   const motionRelease = await readFile(new URL('../.github/workflows/motion-release-checks.yml', import.meta.url), 'utf8');
   const dshIntegration = await readFile(new URL('../.github/workflows/dsh-integration.yml', import.meta.url), 'utf8');
   assert(jobBody(motionRelease, 'controls').includes("if: github.repository == 'nexu-io/openmotion'"));
   assert(jobBody(dshIntegration, 'plugin').includes("if: github.repository == 'nexu-io/openmotion'"));
   assert(!ci.includes('\n  maintainability:\n'), 'Advisory maintainability job should not consume a PR runner');
   assert(!ci.includes('\n  distribution-browser:\n'), 'Workspace browser regression shares setup with distribution');
-  assert(!ci.includes('\n  template-library:\n'), 'Template policy checks run inside Source checks without an extra runner');
-  assert(platformReliability.includes("if: github.event_name != 'pull_request'"));
-  assert(!stepBody(checks, 'Scan tracked source without publication credentials').includes('if:'));
-  assert(!checks.includes('lfs pull'), 'Source checks must not download LFS media');
+  assert(!ci.includes('\n  template-library:\n'), 'Template policy checks share the policy runner');
+  for (const name of ['Check the final merge tree and media policy', 'Install scanner',
+    'Scan tracked source without publication credentials', 'Check template publication and source scanning']) {
+    assert(!stepBody(policy, name).includes('        if:'), name);
+  }
+  assert(!policy.includes('lfs pull') && !checks.includes('lfs pull'), 'Source checks must not download LFS media');
   const mediaStep = stepBody(distribution, 'Download regression media');
   assert(!mediaStep.includes('templates/games'), 'Runtime CI must not pull all on-demand game template LFS assets');
   assert(mediaStep.includes('--include="docs/readme/**,library/**,examples/**"'), 'LFS pull must stay aligned with the cached media-key trees');
@@ -126,15 +166,11 @@ test('OpenGame CI covers source and runtime regressions independently of OpenMot
     assert(!runCommands(ci).includes(command), `OpenGame CI must not validate the OpenMotion installer: ${command}`);
   }
   assert(!distribution.includes('npm run test:studio'));
-  assert(stepBody(checks, 'Check presentation documentation').includes('ci-scope.mjs --check-docs'));
-  assert(stepBody(checks, 'Check the final merge tree and media policy').includes('tests/ci-scope.test.mjs'));
-  for (const lane of [checks, studio, distribution]) {
-    assert(!lane.includes('    needs:'), 'Independent lanes start without waiting for scope detection');
-    assert(lane.includes('run: node .github/scripts/ci-scope.mjs'));
-    assert(stepBody(lane, 'Install locked dependencies').includes("steps.scope.outputs.full == 'true'"));
-  }
+  const docs = stepBody(policy, 'Check presentation documentation');
+  assert(docs.includes("if: steps.scope.outputs.full == 'false' && steps.scope.outputs.documents != '[]'"));
+  assert(docs.includes('ci-scope.mjs --check-docs'));
+  assert(stepBody(policy, 'Check the final merge tree and media policy').includes('tests/ci-scope.test.mjs'));
   const sourceStep = stepBody(checks, 'Check source and Studio types');
-  assert(sourceStep.includes("steps.scope.outputs.full == 'true'"));
   assert(sourceStep.includes('npm run check'));
   assert(sourceStep.includes('npm run design:test'));
   assert(sourceStep.includes('npm run typecheck:studio'));
@@ -143,11 +179,13 @@ test('OpenGame CI covers source and runtime regressions independently of OpenMot
   assert(stepBody(distribution, 'OpenGame runtime regression').includes('tests/inline-video.test.ts'));
   assert(stepBody(distribution, 'Validate two-round inline rendering').includes('tests/inline-video-runtime.test.ts'));
   assert(!distribution.includes('npm run design:test'));
-  for (const name of ['Related template preview browser regression', 'Transcript workflow browser regression',
-    'Video review comments and annotation regression', 'Platform export Studio and MCP end-to-end regression',
-    'Brand Kit capture, package and showcase regression', 'Repository template runtime regression',
-    'Workspace, wrapper and session regression', 'Built-in template playback and export regression']) {
-    assert(stepBody(distribution, name).includes("steps.scope.outputs.full == 'true'"), name);
+  for (const [suite, names] of Object.entries({
+    runtime: ['Related template preview browser regression', 'Repository template runtime regression',
+      'Workspace, wrapper and session regression', 'Built-in template playback and export regression'],
+    transcript: ['Transcript workflow browser regression', 'Brand Kit capture, package and showcase regression'],
+    export: ['Video review comments and annotation regression', 'Platform export Studio and MCP end-to-end regression'],
+  })) {
+    for (const name of names) assert(stepBody(distribution, name).includes(`if: matrix.suite == '${suite}'`), name);
   }
   const regressionBuild = stepBody(distribution, 'Build regression inputs');
   assert(regressionBuild.includes('npm run build:studio') && regressionBuild.includes('npm run build:tracking'));
@@ -163,40 +201,41 @@ test('OpenGame CI covers source and runtime regressions independently of OpenMot
   assert(studio.includes('shard: [1, 2]'));
   assert(studio.includes('fail-fast: false'));
   const studioStep = stepBody(studio, 'Studio regression');
-  assert(studioStep.includes("steps.scope.outputs.full == 'true'"));
   assert(studioStep.includes('npm run test:studio -- --maxWorkers=2 --shard=${{ matrix.shard }}/2'));
   assert(!studio.includes('lfs pull'));
   assert(!studio.includes('apt-get'));
 });
 
-test('the existing standalone gate rejects failed, cancelled, skipped and missing lanes', async () => {
+test('standalone accepts exactly the expected outcomes for each scope and event', async () => {
   const gate = jobBody(await readFile(ciPath, 'utf8'), 'standalone');
-  const jobs = ['checks', 'platform-reliability', 'studio', 'distribution'];
+  const jobs = ['policy', 'checks', 'platform-reliability', 'studio', 'distribution'];
   assert(gate.includes('if: ${{ always() }}'));
   assert(gate.includes(`needs: [${jobs.join(', ')}]`));
   assert(gate.includes('VALIDATION_RESULTS: ${{ toJSON(needs) }}'));
-  assert(gate.includes("ALLOW_SKIPPED_PLATFORM: ${{ github.event_name == 'pull_request' }}"));
   const script = gate.split("node --input-type=module <<'NODE'\n")[1].split('          NODE')[0];
-  const success = Object.fromEntries(jobs.map(job => [job, { result: 'success' }]));
-  const run = (results, allowSkipped = false) => spawnSync(process.execPath, ['--input-type=module'], {
+  const run = (results, event) => spawnSync(process.execPath, ['--input-type=module'], {
     input: script, encoding: 'utf8',
-    env: { ...process.env, VALIDATION_RESULTS: JSON.stringify(results), ALLOW_SKIPPED_PLATFORM: String(allowSkipped) },
+    env: { ...process.env, VALIDATION_RESULTS: JSON.stringify(results), GITHUB_EVENT_NAME: event },
   });
-  assert.equal(run(success).status, 0);
-  for (const job of jobs) {
-    for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
-      const results = { ...success, [job]: result === undefined ? undefined : { result } };
-      const rejected = run(results);
-      assert.equal(rejected.status, 1, `${job}: ${result}`);
-      assert(rejected.stderr.includes(job));
+  for (const [event, full] of [['push', 'true'], ['pull_request', 'true'], ['workflow_dispatch', 'true'],
+    ['push', 'false'], ['pull_request', 'false']]) {
+    const results = Object.fromEntries(jobs.map(job => [job, { result: full === 'true' ? 'success' : 'skipped' }]));
+    results.policy = { result: 'success', outputs: { full } };
+    if (event === 'pull_request') results['platform-reliability'].result = 'skipped';
+    assert.equal(run(results, event).status, 0, `${event}, full=${full}`);
+    for (const job of jobs) {
+      for (const result of ['failure', 'cancelled', 'skipped', 'success', undefined]) {
+        if (result === results[job].result) continue;
+        const invalid = { ...results, [job]: result === undefined ? undefined : { ...results[job], result } };
+        const rejected = run(invalid, event);
+        assert.equal(rejected.status, 1, `${event}, full=${full}, ${job}: ${result}`);
+        assert(rejected.stderr.includes(job));
+      }
+    }
+    for (const invalid of [undefined, '', 'FALSE', 'invalid']) {
+      assert.equal(run({ ...results, policy: { result: 'success', outputs: { full: invalid } } }, event).status, 1);
     }
   }
-  const pr = { ...success, 'platform-reliability': { result: 'skipped' } };
-  assert.equal(run(pr, true).status, 0, 'Pull requests intentionally skip macOS/Windows platform reliability');
-  for (const result of ['failure', 'cancelled', undefined]) {
-    assert.equal(run({ ...pr, 'platform-reliability': { result } }, true).status, 1);
-  }
-  assert.equal(run({ ...pr, studio: { result: 'skipped' } }, true).status, 1);
 });
 
 // Root test files without an OpenGame workflow command.
@@ -204,7 +243,7 @@ const unscheduledSuites = [
   'asset-routing.test.ts', 'assets-use.test.ts', 'brand-story-tracking.test.ts', 'bundled-npm-runtime.test.ts',
   'codex-host-handoff.test.ts', 'cold-start.test.ts', 'dsh-distribution.test.ts', 'dsh-integration.test.ts',
   'dsh-release.test.ts', 'dsh-template-cards.test.ts', 'final-video-delivery.test.ts', 'final-video-ui.test.ts',
-  'game-harness-generalization.test.ts', 'game-projects.test.ts',
+  'game-3d-vendor-kits.test.ts', 'game-harness-generalization.test.ts', 'game-projects.test.ts',
   'inline-video-preview.test.ts', 'inline-video-result.test.ts', 'install-guide.test.ts', 'install-public-skill.test.ts', 'integration.test.ts',
   'legacy.test.ts', 'library-skill-catalog.test.ts', 'lint.test.ts', 'mcp-client.test.ts', 'mcp-config.test.ts', 'mcp.test.ts', 'media-save.test.ts',
   'npm-distribution-selection.test.ts', 'npm-installer.test.ts', 'npm-package.test.ts', 'onboarding-recovery.test.ts',

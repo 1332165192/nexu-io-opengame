@@ -26,7 +26,11 @@ Game Studio exposes genre, style, setting, orientation and playable-ad choices. 
 | Verification | Source checks, deterministic rule simulation, isolated browser input and captures | [Game service](../game-projects.ts), [browser runtime](../browser.ts), [game tests](../tests/game-projects.test.ts) |
 | Delivery | Local catalog, hosted static snapshots and gameplay-to-video jobs | [Game service](../game-projects.ts), [web publishing](../gateway/web-publish.ts), [game flow](../skills/openmotion-game/references/game-flow.md) |
 
-### Two ways to work with an agent
+### Working with an Agent
+
+In hosted OpenGame, sign in and submit the brief in the browser. Pilot runs each turn against the game in the signed-in workspace. External Agent connections are disabled for this deployment.
+
+A local installation supports two entry points.
 
 1. **Inside Game Studio:** select a local agent and submit the brief. The game handoff carries the game ID and instructions into the integrated Super Agent runtime. Agent operations update the same files shown in preview.
 2. **Inside an external agent:** connect local stdio MCP and use the game workflow and tools. Point Studio and MCP at the same absolute `APP_DATA_DIR`; otherwise they see different workspaces.
@@ -39,7 +43,7 @@ The current source retains `openmotion_game_*` tool names and the `openmotion-ga
 
 ![Game plan, asset inventory, verification and source stay together](readme/opengame/diagrams/project-context.svg)
 
-Owned games are stored under the selected workspace's `games/<game-id>/` directory. Source installations and the full distribution ZIP include `templates/games/`. The default npm package ships each template's metadata and cover, the starter kits, and a playable offline Tidebreaker. On first play or Remix of another template, the local game service downloads its version-pinned ZIP from `releases.open-design.ai/open-game/games/objects/`, verifies its length, SHA-256 and archive entries, and installs it atomically under the workspace's `game-template-cache/<hash>/`. A completed download works offline across restarts. Remix creates a separate owned copy. New npm releases pin a new index; old installations continue to use their original game versions.
+Owned games are stored under the selected workspace's `games/<game-id>/` directory. Source installations and the full distribution ZIP include `templates/games/`. The default npm package ships each template's metadata and cover, the starter kits, and a playable offline Tidebreaker. On first play or Remix of another template, the local game service downloads its version-pinned ZIP from `releases.open-design.ai/open-game/games/objects/`, verifies its length, SHA-256 and archive entries, and installs it atomically under the workspace's `game-template-cache/<hash>/`. A completed download works offline across restarts. Remix creates a separate owned copy. In Super Agent, one-click Remix of a built-in template opens that copy for play right away and attaches it to the composer, so the next prompt edits the copy in place. The copy stays playable in the viewer while the Agent edits it, with step-by-step progress; a game built from a brief, which has no files yet, keeps the waiting state until it is ready. New npm releases pin a new index; old installations continue to use their original game versions.
 
 ```text
 APP_DATA_DIR/

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
 import type { AccountSummary } from '../../../../shared/provider-directory';
@@ -7,6 +7,7 @@ import { RemixIcon } from '../../icons/RemixIcons';
 import { useAccountSummary } from '../AccountSettings';
 import { formatBalance, planLabel, quotaShare } from '../BalanceEntry';
 import { BLACK_FRIDAY_CAMPAIGN, campaignPricingUrl, newCampaignEntryId, useBlackFridayActive } from '../campaignAttribution';
+import { routeUpgradeClick } from '../upgradeRouting';
 import { evaluateEntitlementRefresh, readAccountPlan } from '../entitlementAttribution';
 import { gatewayRequest } from '../gatewayClient';
 import { reportEntitlementModalClick, reportEntitlementModalView, reportEntitlementRefresh } from '../pageTracking';
@@ -48,9 +49,10 @@ function gateHookId(kind: MonetizationGateRequest['kind']) {
   return 'concurrency_gate_upgrade' as const;
 }
 
-function gateEntrySource(kind: MonetizationGateRequest['kind']) {
-  if (kind === 'balance') return 'opengame_balance_gate' as const;
-  if (kind === 'resolution') return 'opengame_resolution_gate' as const;
+function gateEntrySource(gate: Pick<MonetizationGateRequest, 'kind' | 'reason'>) {
+  if (gate.reason === 'plan_not_included') return 'opengame_studio_free_gate' as const;
+  if (gate.kind === 'balance') return 'opengame_balance_gate' as const;
+  if (gate.kind === 'resolution') return 'opengame_resolution_gate' as const;
   return 'opengame_concurrency_gate' as const;
 }
 
@@ -241,8 +243,9 @@ export function MonetizationGateModal() {
 
   const isBalance = gate.kind === 'balance';
   const isResolution = gate.kind === 'resolution';
-  const hookId = gate.hookId ?? gateHookId(gate.kind);
-  const source = gateEntrySource(gate.kind);
+  const isPlanNotIncluded = gate.reason === 'plan_not_included';
+  const hookId = gate.hookId ?? (isPlanNotIncluded ? 'studio_free_gate' : gateHookId(gate.kind));
+  const source = gateEntrySource(gate);
   const pageName = gate.pageName ?? 'creative_studio';
   const pricingHref = campaignPricingUrl(locale, source, entryId, {
     studioId: gate.studioId ?? 'unknown',
@@ -252,13 +255,15 @@ export function MonetizationGateModal() {
   const balanceText = account?.state === 'signed-in' && account.balance != null ? formatBalance(account.balance) : null;
   const quotaPercent = account?.state === 'signed-in' ? quotaShare(account.quota) : null;
   const isPastDue = gate.reason === 'billing_past_due';
-  const tone = isPastDue ? 'danger' : isResolution ? 'accent' : 'warning';
+  const tone = isPastDue ? 'danger' : (isResolution || isPlanNotIncluded) ? 'accent' : 'warning';
   const resLabel = gate.resolutionLabel?.toUpperCase() || '2K / 4K';
 
   const title = isBalance
     ? isPastDue
       ? t('Billing needs attention')
-      : t('Credits required to continue')
+      : isPlanNotIncluded
+        ? t('Upgrade to Plus')
+        : t('Credits required to continue')
     : isResolution
       ? t('Upgrade to unlock {resolution} output', { resolution: resLabel })
       : t('Concurrency limit reached');
@@ -266,7 +271,9 @@ export function MonetizationGateModal() {
   const description = isBalance
     ? isPastDue
       ? t('Your OpenDesign billing needs attention before generating new 3D assets, SFX, or game builds.')
-      : t('Your available credits or weekly quota are depleted. Add credits or upgrade to keep generating 3D models, game art, SFX, and builds.')
+      : isPlanNotIncluded
+        ? t('Upgrade to Plus to generate 3D assets, game art, SFX, music, and video. Pro and Max include them too.')
+        : t('Your available credits or weekly quota are depleted. Add credits or upgrade to keep generating 3D models, game art, SFX, and builds.')
     : isResolution
       ? t('{resolution} high-resolution image and video generation requires OpenDesign Pro or above. Your current resolution stays selected until you upgrade.', { resolution: resLabel })
       : gate.activeCount != null && gate.limitCount != null
@@ -287,12 +294,16 @@ export function MonetizationGateModal() {
     closeMonetizationGate();
   }
 
-  function handleOpenPricing() {
-    reportEntitlementModalClick(pageName, 'open_pricing', hookId, {
-      ...(gate?.studioId ? { studio_id: gate.studioId } : {}),
-      ...(gate?.modality ? { modality: gate.modality } : {}),
-      entry_id: entryId,
-      ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+  function handleOpenPricing(event: MouseEvent<HTMLAnchorElement>) {
+    routeUpgradeClick(event, source, entryId, {
+      context: { studioId: gate?.studioId ?? 'unknown', modality: gate?.modality ?? 'all' },
+      report: destination => reportEntitlementModalClick(pageName, 'open_pricing', hookId, {
+        ...(gate?.studioId ? { studio_id: gate.studioId } : {}),
+        ...(gate?.modality ? { modality: gate.modality } : {}),
+        entry_id: entryId,
+        destination,
+        ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
+      }),
     });
     setPolling(true);
   }
@@ -322,8 +333,8 @@ export function MonetizationGateModal() {
             <div className="om-mg-card" data-tone={tone}>
               <div className="om-mg-meta">
                 <span className="om-mg-pill" data-tone={tone}>
-                  <RemixIcon name={isBalance ? (isPastDue ? 'lock-line' : 'flashlight-line') : isResolution ? 'image-line' : 'stack-line'} size={13} />
-                  <span>{isBalance ? t('OpenGame Credits') : isResolution ? t('High Resolution') : t('Parallel Builds')}</span>
+                  <RemixIcon name={isBalance ? (isPastDue ? 'lock-line' : isPlanNotIncluded ? 'sparkling-line' : 'flashlight-line') : isResolution ? 'image-line' : 'stack-line'} size={13} />
+                  <span>{isBalance ? (isPlanNotIncluded ? t('Plus and above') : t('OpenGame Credits')) : isResolution ? t('High Resolution') : t('Parallel Builds')}</span>
                 </span>
                 <span className="om-mg-pill">{currentPlan}</span>
                 {campaign && (
@@ -409,10 +420,11 @@ export function MonetizationGateModal() {
               target="_blank"
               rel="noopener noreferrer"
               onClick={handleOpenPricing}
+              onAuxClick={event => { if (event.button === 1) handleOpenPricing(event); }}
               data-testid="monetization-gate-cta"
             >
               <RemixIcon name="sparkling-line" size={15} />
-              <span>{isBalance ? t('Top up or upgrade') : t('Upgrade plan')}</span>
+              <span>{isBalance && !isPlanNotIncluded ? t('Top up or upgrade') : t('Upgrade plan')}</span>
               <RemixIcon name="external-link-line" size={14} />
             </a>
           </footer>

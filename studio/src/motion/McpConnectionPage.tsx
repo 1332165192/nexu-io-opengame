@@ -40,6 +40,7 @@ import type { WorkspaceChrome } from './WorkspaceChromeContext';
 import { useAccountSummary } from './AccountSettings';
 import { hasEntitlementModalListeners, openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
 import { isDesktopApp } from '../utils/platformHost';
+import '../../../packages/design-system/studio/mcp.css';
 import './McpConnectionPage.css';
 
 const cloudFaqQuestions = new Set<string>([
@@ -176,8 +177,10 @@ export function McpConnectionPage({
   const signedOut = account?.state === 'signed-out';
   const [galleryPosition] = useState(readMcpGalleryPosition);
   const example = (route ?? localRoute).mcpExample;
+  const availableCloudTools = new Set(info?.tools.map(tool => tool.name));
   const matchedExample = example
-    ? mcpScenarios.find(item => item.id === example) ?? (httpTransport && cloudMcpCapabilities.find(item => item.id === example)) ?? mcpCapabilities.find(item => item.id === example)
+    ? (httpTransport ? [...cloudMcpCapabilities, ...mcpScenarios, ...mcpCapabilities] : [...mcpScenarios, ...mcpCapabilities])
+      .find(item => item.id === example && (!httpTransport || item.tools.every(tool => availableCloudTools.has(tool))))
     : undefined;
 
   useEffect(() => {

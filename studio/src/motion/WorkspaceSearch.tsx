@@ -1,6 +1,6 @@
 import { useCloudDisklessMode } from '../utils/cloudRuntime';
 import { CloudWorkspaceSearch } from './CloudWorkspaceSearch';
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { CreativeStudio, ExploreCommunity } from '../../../shared/studio-catalog';
 import type { ScenarioId } from '../../../shared/scenarios';
@@ -39,6 +39,7 @@ export type WorkspaceSearchProps = {
   onOpenScenario?: (id: ScenarioId) => void;
   onOpenScenarioHub?: () => void;
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
+  initialOpenMethod?: 'pointer' | 'keyboard';
 };
 
 export function WorkspaceSearch(props: WorkspaceSearchProps) {
@@ -47,7 +48,7 @@ export function WorkspaceSearch(props: WorkspaceSearchProps) {
 
 function LocalWorkspaceSearch(props: WorkspaceSearchProps) {
   const { t } = useI18n();
-  const { onChoose } = props;
+  const { onChoose, initialOpenMethod } = props;
   const [open, setOpen] = useState(false);
   const [visited, setVisited] = useState(false);
   const shortcutLabel = shortcutKeyLabel();
@@ -57,19 +58,29 @@ function LocalWorkspaceSearch(props: WorkspaceSearchProps) {
     setOpen(true);
   }, []);
 
-  // Global Cmd/Ctrl+K toggle (yields when inside another modal <dialog open>, but opens over in-workspace gallery)
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const didInitialOpenRef = useRef(false);
+  useEffect(() => {
+    if (!initialOpenMethod || didInitialOpenRef.current) return;
+    didInitialOpenRef.current = true;
+    openPalette(initialOpenMethod);
+  }, [initialOpenMethod, openPalette]);
+
+  // Global Cmd/Ctrl+K toggle (yields when hidden/inert or inside another modal/palette)
   useEffect(() => {
     if (onChoose) return;
     const onGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       if (event.key.toLowerCase() !== 'k' || event.defaultPrevented) return;
-      if (!open && document.querySelector('dialog[open]:not([data-workspace-gallery])')) return;
-      event.preventDefault();
-      if (!open) {
-        openPalette('keyboard');
-      } else {
+      if (open) {
+        event.preventDefault();
         setOpen(false);
+        return;
       }
+      if (triggerRef.current?.closest('[inert], [aria-hidden="true"]')) return;
+      if (document.querySelector('dialog[open]:not([data-workspace-gallery]), .om-command-palette')) return;
+      event.preventDefault();
+      openPalette('keyboard');
     };
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
@@ -77,6 +88,7 @@ function LocalWorkspaceSearch(props: WorkspaceSearchProps) {
 
   const triggerButton = (
     <Button
+      ref={triggerRef}
       variant="plain"
       type="button"
       onPointerEnter={() => preloadOnIntent(loadWorkspaceSearchResults)}
