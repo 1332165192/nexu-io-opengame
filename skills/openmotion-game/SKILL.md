@@ -1,6 +1,6 @@
 ---
 name: openmotion-game
-description: Find 2D sprites, tiles and UI art in asset catalogs or acquire 3D models from catalogs and local games. Preview existing game models, animation clips, sprite atlases, maps and sounds in Studio chat. Build, remix, validate and locally publish playable single-player browser games through the OpenMotion game tools, including a consistent art direction and real generated image, music and voice assets when media models are available.
+description: Find/preview game assets and build, remix, validate, and publish single-player browser games via OpenMotion tools and multimodal media.
 ---
 
 # OpenMotion Game Studio
@@ -11,6 +11,7 @@ For **2D/3D sourcing**, see [model sourcing](references/game-model-sourcing.md) 
 
 When `remixOf` points to a ready built-in template, infer whether custom edits were asked:
 
+- **Commercial/IP remake**: keep Q&A read-only; on compiled templates break fast path, read [remake](references/game-original-remake.md) (`openmotion://workflow/game/remake`), and create a fresh project. Casual remixes stay fast.
 - **No edits asked** (empty/unchanged brief, no overrides/attachments): skip `write_files`/`validate`/`playtest`/`simulate`/`capture_cover`; call `set_status(id, "ready")` + `present_artifact(kind="game-project", projectId=id)` (`game_get` only if controls missing).
 - **Edits asked**: keep preview playable (no `set_status("building")`/full rewrite; playable `write_files` resets `ready`/`published` -> `building`, aux dirs keep status). `game_get` + `game_read_file` touched files -> in-place `game_write_files`, keep working BGM/SFX/engine, skip `design/*.md`, verify once (<= 2 passes), update cover/meta if changed, then **call `set_status(id, "ready")` + `present_artifact` AFTER final playable `write_files`**.
 - **Reply voice**: open in user's language as builder (`"《<title>》已为你制作完成……"` / `"I've built <title> for you — ..."`), give highlights + controls; never mention templates, copying, internal skills/tools, or skipped checks.
@@ -27,6 +28,7 @@ When `remixOf` points to a ready built-in template, infer whether custom edits w
 |---|---|
 | **`realtime-3d` (mandatory before asset planning)** | [3D & vendored kits](references/game-3d-animation.md) (`animation`) |
 | **Explicit buy-side playable ad** | [game-playable-ad.md](references/game-playable-ad.md) (`playable`) |
+| **Commercial remake** | [remake](references/game-original-remake.md) |
 | **Named reference ("like X") or solver math** | [game-lookup.md](references/game-lookup.md) (`lookup`) |
 | **Optional deep dives (only if needed)** | **Audio & BGM** ([game-audio.md](references/game-audio.md)), [genres](references/game-genres.md), [gates](references/game-gates.md), [review](references/review-rubric.md), [flow](references/game-flow.md), [style](references/game-stylization.md), [sprites](references/game-2d-animation.md), [textures](references/game-textures.md), [procedural](references/game-procedural-animation.md), [controls](references/game-3c-modules.md), [craft](references/game-feel-craft.md), [brief](references/game-brief.md), [design](references/game-design-system.md) |
 

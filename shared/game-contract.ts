@@ -134,6 +134,18 @@ export function isReadyBuiltInTemplate(
   return !game.external && game.source === 'template' && (game.status === 'ready' || game.status === 'published');
 }
 
+const ORIGINAL_REMAKE_INTENT_RE = /(?:原创重制|商业重制|商业化|商业发行|直接商用|拿去商用|商用|去模板化?|脱离模板|去侵权|防侵权|避免侵权|算不算侵权|版权风险|版权合规|版权清理|侵权|软著|软件著作权|洁净室|(?:上架|上线|提审|发行|变现).{0,10}(?:微信小游戏|抖音小游戏|小游戏|TapTap|商店|平台)|(?:微信小游戏|抖音小游戏).{0,8}(?:上架|上线|商用|提审|发行|变现)|clean[- ]?room\b|original\s+remake\b|de-?templat(?:e|ing)\b|commercial(?:\s+(?:use|release|launch|publish|remake|version)|ize|ization)\b|copyright[- ]?(?:safe|clean|risk|infringement|compliance)\b|avoid(?:ing)?\s+(?:copyright|ip)\s+infringement\b|software\s+copyright\b)/i;
+
+/**
+ * True when a user prompt/brief expresses commercial release, store submission, copyright/IP risk avoidance,
+ * de-templating, or original remake intent — which MUST bypass built-in template Fast Path in-place edits
+ * and route to the detached Clean-Room Original Remake workflow (`openmotion://workflow/game/remake`).
+ */
+export function hasOriginalRemakeIntent(text: string | null | undefined): boolean {
+  if (typeof text !== 'string' || !text.trim()) return false;
+  return ORIGINAL_REMAKE_INTENT_RE.test(text);
+}
+
 /**
  * Curated default display order for the Top-100 flagship TOP赚钱 mini-game templates when play counts are tied.
  * Balances high-recognition viral genres across 20 rows (~5 screenfuls) so discovery leads with proven hits

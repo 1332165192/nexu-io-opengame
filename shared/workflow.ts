@@ -128,6 +128,7 @@ export const workflowRegistry = {
       review: 'skills/openmotion-game/references/review-rubric.md',
       wechat: 'skills/openmotion-game/references/wechat-minigame-port.md',
       taptap: 'skills/openmotion-game/references/taptap-h5-publish.md',
+      remake: 'skills/openmotion-game/references/game-original-remake.md',
     },
   },
   design: {
