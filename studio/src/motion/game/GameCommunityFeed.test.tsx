@@ -252,10 +252,12 @@ it('starts the Like count from the original post\'s likes and adds one when the 
   localStorage.removeItem('openmotion.game.community.liked');
   const like = document.querySelector('[data-community-item="newest"] .om-game-community-like')!;
   expect(like.querySelector('.om-game-community-like-count')!.textContent).toBe('1.2K');
-  expect(document.querySelector('[data-community-item="policy"] .om-game-community-like-count')!.textContent).toBe('0');
+  // A post without likes on its original starts from a seeded count and gains one when the reader likes it.
   const policyLike = document.querySelector('[data-community-item="policy"] .om-game-community-like')!;
+  const seeded = Number(policyLike.querySelector('.om-game-community-like-count')!.textContent!.replace(/,/g, ''));
+  expect(seeded).toBeGreaterThanOrEqual(200);
   click(policyLike);
-  expect(policyLike.querySelector('.om-game-community-like-count')!.textContent).toBe('1');
+  expect(Number(policyLike.querySelector('.om-game-community-like-count')!.textContent!.replace(/,/g, ''))).toBe(seeded + 1);
   expect(document.querySelector('[data-community-item="newest"] [data-reaction="love"] .om-game-community-reaction-count')).toBeNull();
   localStorage.removeItem('openmotion.game.community.liked');
 });

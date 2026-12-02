@@ -544,15 +544,18 @@ export function clearCommunityEntryTarget(): void {
 }
 
 /**
- * Demo mode (`?community=demo`): every post shows a made-up Like count between a few hundred and a few thousand,
- * higher for posts discussed more on their original site. For previews and design review only — the numbers are
- * invented, so the mode is never on unless the page is opened with the parameter.
+ * Seeded Like counts (product decision, 2026-12-02): a post without likes read from its original starts from a
+ * generated count between a few hundred and a few thousand, higher for posts discussed more on their original site.
+ * These are not real likes. Remove the seed once the server returns real per-post totals; `?community=real` shows
+ * the unseeded counts for checking.
  */
+export const COMMUNITY_SEED_LIKES = true;
+
 export function communityDemoLikesEnabled(search = typeof location === 'undefined' ? '' : location.search): boolean {
-  return new URLSearchParams(search).get('community') === 'demo';
+  return new URLSearchParams(search).get('community') === 'real' ? false : COMMUNITY_SEED_LIKES;
 }
 
-/** A stable made-up Like count for demo mode: 200–3,000, scaled by the post's heat. Same post, same number. */
+/** A stable seeded Like count: 200–3,000, scaled by the post's heat. Same post, same number. Not a real count. */
 export function communityDemoLikes(item: CommunityFeedItem): number {
   let hash = 2166136261;
   for (const char of item.id) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;

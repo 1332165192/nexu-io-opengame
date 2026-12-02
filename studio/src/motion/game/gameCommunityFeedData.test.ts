@@ -215,11 +215,11 @@ describe('game community feed', () => {
     expect(relatedCommunityGames(post, games).map(entry => entry.id)).toEqual(['b', 'c', 'a']);
   });
 
-  it('invents Like counts only in demo mode, stable per post and higher for hotter posts', () => {
+  it('seeds Like counts by default, stable per post and higher for hotter posts, and can show the real ones', () => {
     const quiet = item({ id: 'quiet-post', engagement: null });
     const hot = item({ id: 'hot-post', engagement: { likes: null, views: 500000, comments: 900, readAt: '2026-12-02' } });
-    expect(communityDemoLikesEnabled('')).toBe(false);
-    expect(communityDemoLikesEnabled('?community=demo')).toBe(true);
+    expect(communityDemoLikesEnabled('')).toBe(true);
+    expect(communityDemoLikesEnabled('?community=real')).toBe(false);
     expect(communityLikeBase(quiet, false)).toBe(0);
     for (const entry of [quiet, hot]) {
       const value = communityDemoLikes(entry);
