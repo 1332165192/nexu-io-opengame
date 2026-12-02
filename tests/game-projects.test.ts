@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createServer, request } from 'node:http';
 import { once } from 'node:events';
 import vm from 'node:vm';
-import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableFeed, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability } from '../game-projects.ts';
+import { GameProjects, GameRuntime, gameHttp, attachGameRooms, gameProjectsFor, loadExternalPlayableFeed, loadMarketTrendsFeed, loadTrendBoardFeed, resolveRemoteFeedUrl, starterLogic, dispatchGameTool, startGameBrowserPage, injectCocosChunkGuardHtml, inspectPublishPortability } from '../game-projects.ts';
 import { readCachedWebPublishShareStats } from '../gateway/web-publish.ts';
 import { gameTools } from '../shared/game-tools.ts';
 import { normalizeToolInput, phase1Tools, validateInput } from '../shared/phase1-tools.ts';
@@ -2474,6 +2474,129 @@ test('external feed negative-caches an unreachable OPENGAME_EXTERNAL_FEED_URL an
     else process.env.OPENGAME_EXTERNAL_FEED_URL = previousUrl;
   }
 });
+
+test('GET /api/games/trend-board and /motion-api/games/market-trends validate remote feeds, negative-cache failures, and enforce offline/URL guards', () => fixture(async (_, workspace) => {
+  const prevBoardUrl = process.env.OPENGAME_TREND_BOARD_URL;
+  const prevTrendsUrl = process.env.OPENGAME_MARKET_TRENDS_URL;
+  const prevOffline = process.env.OPENGAME_FEEDS_OFFLINE;
+  const originalFetch = globalThis.fetch;
+
+  try {
+    // resolveRemoteFeedUrl rejects non-HTTPS, loopback/internal/single-label hosts, explicit off, and OPENGAME_FEEDS_OFFLINE=1.
+    process.env.OPENGAME_TREND_BOARD_URL = 'off';
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    process.env.OPENGAME_TREND_BOARD_URL = 'https://127.0.0.1/feed.json';
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    process.env.OPENGAME_TREND_BOARD_URL = 'https://localhost./feed.json';
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    process.env.OPENGAME_TREND_BOARD_URL = 'https://metadata.google.internal/feed.json';
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    process.env.OPENGAME_TREND_BOARD_URL = 'http://releases.open-design.ai/feed.json';
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    process.env.OPENGAME_TREND_BOARD_URL = 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json';
+    process.env.OPENGAME_FEEDS_OFFLINE = '1';
+    assert.equal(resolveRemoteFeedUrl('OPENGAME_TREND_BOARD_URL', 'https://releases.open-design.ai/open-game/feeds/game-trend-board.json'), '');
+    delete process.env.OPENGAME_FEEDS_OFFLINE;
+
+    // Local market-trends fallback works with zero network calls when env override is unset in tests.
+    delete process.env.OPENGAME_MARKET_TRENDS_URL;
+    const localTrends = await loadMarketTrendsFeed();
+    assert.ok(localTrends && localTrends.schemaVersion === 1);
+    let mtStatus = 0;
+    let mtBody = '';
+    const mtHandled = await gameHttp(
+      { method: 'GET' } as any,
+      { writeHead(code: number) { mtStatus = code; }, end(value: any) { mtBody = String(value ?? ''); } } as any,
+      new URL('/motion-api/games/market-trends', 'http://localhost'),
+      workspace,
+      async () => ({}),
+    );
+    assert.equal(mtHandled, true);
+    assert.equal(mtStatus, 200);
+    assert.equal(JSON.parse(mtBody).schemaVersion, 1);
+
+    // Valid remote trend-board fetch filters blocked ratings and unsafe icons, and enforces redirect:'error'.
+    process.env.OPENGAME_TREND_BOARD_URL = 'https://trend-board.example/live.json';
+    let boardFetchCalls = 0;
+    globalThis.fetch = (async (_url: any, init?: RequestInit) => {
+      boardFetchCalls += 1;
+      assert.equal(init?.redirect, 'error');
+      return new Response(JSON.stringify({
+        schemaVersion: 1,
+        generatedAt: '2026-12-02T12:00:00.000Z',
+        snapshotDate: '2026-12-02',
+        surface: 'trend_board',
+        totalPublished: 2,
+        items: [
+          {
+            canonicalId: 'r2-top-game',
+            title: 'R2 Top Game',
+            tier: 'S',
+            ageRating: 'all',
+            trendScore7d: 75.5,
+            primaryPlatform: 'poki',
+            platforms: ['poki'],
+            regions: ['global-h5'],
+            iconUrl: 'https://img.poki-cdn.com/r2-top.webp',
+            tags: { genre: ['puzzle-casual'] },
+          },
+          {
+            canonicalId: 'blocked-entry',
+            title: 'Blocked Entry',
+            tier: 'S',
+            ageRating: 'blocked',
+            trendScore7d: 99,
+            primaryPlatform: 'poki',
+            platforms: ['poki'],
+            regions: ['global-h5'],
+          },
+        ],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+
+    let tbStatus = 0;
+    let tbBody = '';
+    const tbHandled = await gameHttp(
+      { method: 'GET' } as any,
+      { writeHead(code: number) { tbStatus = code; }, end(value: any) { tbBody = String(value ?? ''); } } as any,
+      new URL('/api/games/trend-board', 'http://localhost'),
+      workspace,
+      async () => ({}),
+    );
+    assert.equal(tbHandled, true);
+    assert.equal(tbStatus, 200);
+    const parsedBoard = JSON.parse(tbBody);
+    assert.equal(parsedBoard.items.length, 1);
+    assert.equal(parsedBoard.items[0].canonicalId, 'r2-top-game');
+    assert.equal(boardFetchCalls, 1);
+
+    // Second call hits the 5-minute TTL cache without re-fetching.
+    const cachedBoard = await loadTrendBoardFeed();
+    assert.equal(cachedBoard.items.length, 1);
+    assert.equal(boardFetchCalls, 1);
+
+    // Unreachable trend-board URL negative-caches cleanly and returns an empty catalog.
+    process.env.OPENGAME_TREND_BOARD_URL = 'https://trend-board-down.invalid/live.json';
+    let failCalls = 0;
+    globalThis.fetch = (async () => {
+      failCalls += 1;
+      throw new Error('offline');
+    }) as typeof fetch;
+    const failedFirst = await loadTrendBoardFeed();
+    const failedSecond = await loadTrendBoardFeed();
+    assert.equal(failCalls, 1);
+    assert.deepEqual(failedFirst.items, []);
+    assert.deepEqual(failedSecond.items, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevBoardUrl === undefined) delete process.env.OPENGAME_TREND_BOARD_URL;
+    else process.env.OPENGAME_TREND_BOARD_URL = prevBoardUrl;
+    if (prevTrendsUrl === undefined) delete process.env.OPENGAME_MARKET_TRENDS_URL;
+    else process.env.OPENGAME_MARKET_TRENDS_URL = prevTrendsUrl;
+    if (prevOffline === undefined) delete process.env.OPENGAME_FEEDS_OFFLINE;
+    else process.env.OPENGAME_FEEDS_OFFLINE = prevOffline;
+  }
+}));
 
 test('inspectPublishPortability catches dynamic asset concatenation, startsWith("/") guards, and hidden DOM <img> canvas sprites', () => {
   // 1. Dynamic /motion-api/assets/ concatenation -> error diagnostic

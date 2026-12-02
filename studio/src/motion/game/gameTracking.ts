@@ -125,6 +125,23 @@ export function reportLeaderboardOpportunityClick(mechanicId: string, rank: numb
   });
 }
 
+/** The live global trend board section became visible; reported once per visit. */
+export function reportTrendBoardShown() {
+  send('surface_view', {
+    ...studio, area: 'game_leaderboard', element: 'leaderboard',
+    leaderboard_id: 'trend_board', leaderboard_data: 'live',
+  });
+}
+
+/** A live global trend board row was used to seed an original game prompt (mechanic slug and global rank only). */
+export function reportTrendBoardCreateClick(mechanicId: string, rank: number) {
+  send('ui_click', {
+    ...studio, area: 'game_leaderboard', element: 'try_prompt',
+    leaderboard_id: 'trend_board', leaderboard_data: 'live', position: rank,
+    ...slugField('filter_value', mechanicId),
+  });
+}
+
 /** The earnings news block in game info became visible; counts only, never names, amounts or links. */
 export function reportGameNewsShown(game: GameCard, itemCount: number, sample: boolean) {
   send('surface_view', { ...studio, area: 'game_news', element: 'news', ...gameFields(game), news_item_count: itemCount, news_sample: sample });

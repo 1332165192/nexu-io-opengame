@@ -46,7 +46,14 @@ import {
   reportLeaderboardRemix,
   reportLeaderboardShown,
   reportLeaderboardTabShown,
+  reportTrendBoardCreateClick,
 } from './gameTracking';
+import {
+  useLiveMarketTrendsSnapshot,
+  useProductTrendBoardCatalog,
+  type ProductTrendBoardCatalog,
+} from './gameTrendBoard';
+import { MarketTrendBoardSection } from './MarketTrendBoardSection';
 import guideHandUrl from './art/guide-hand.webp';
 import './gameLeaderboards.css';
 
@@ -85,7 +92,8 @@ export function GameLeaderboards({
   onRemix,
   remixingGameId = null,
   onCreateFromTrend,
-  trendsSnapshot = bundledMarketTrendsSnapshot,
+  trendsSnapshot,
+  trendBoardCatalog,
   defaultRegion,
 }: {
   games: GameCard[];
@@ -96,9 +104,18 @@ export function GameLeaderboards({
   remixingGameId?: string | null;
   onCreateFromTrend?: (opportunity: OpportunitySelection) => void;
   trendsSnapshot?: MarketTrendsSnapshot;
+  trendBoardCatalog?: ProductTrendBoardCatalog;
   defaultRegion?: MarketTrendRegion;
 }) {
   const { t, locale } = useI18n();
+  const activeTrendsSnapshot = useLiveMarketTrendsSnapshot(
+    trendsSnapshot ?? bundledMarketTrendsSnapshot,
+    trendsSnapshot === undefined,
+  );
+  const liveTrendBoard = useProductTrendBoardCatalog(trendBoardCatalog === undefined);
+  const resolvedTrendBoard = trendBoardCatalog
+    ? { catalog: trendBoardCatalog, status: 'ready' as const }
+    : liveTrendBoard;
   const [manualRegion, setManualRegion] = useState<MarketTrendRegion | null>(null);
   const detectedRegion = useMemo(
     () => defaultRegion ?? detectDefaultTrendRegion(locale),
@@ -120,12 +137,12 @@ export function GameLeaderboards({
   }, []);
 
   const gameBoards = useMemo(
-    () => buildGameLeaderboards(games, { region, snapshot: trendsSnapshot, externalGames }),
-    [externalGames, games, region, trendsSnapshot],
+    () => buildGameLeaderboards(games, { region, snapshot: activeTrendsSnapshot, externalGames }),
+    [activeTrendsSnapshot, externalGames, games, region],
   );
   const rawOpportunityBoard = useMemo(
-    () => buildOpportunityBoard(region, trendsSnapshot),
-    [region, trendsSnapshot],
+    () => buildOpportunityBoard(region, activeTrendsSnapshot),
+    [activeTrendsSnapshot, region],
   );
   const fallbackTemplateFor = useMemo(() => {
     const byId = new Map(games.map(game => [game.id, game]));
@@ -156,7 +173,7 @@ export function GameLeaderboards({
     icon: <RemixIcon name="global-line" size={13} />,
   })), [t]);
 
-  const hasRegionSamples = (trendsSnapshot.regionSamples?.[region] ?? 0) > 0;
+  const hasRegionSamples = (activeTrendsSnapshot.regionSamples?.[region] ?? 0) > 0;
 
   const boardsRef = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -362,6 +379,17 @@ export function GameLeaderboards({
     {hasRegionSamples && (
       <p className="om-game-boards-footnote">{t('Based on public chart samples')}</p>
     )}
+    <MarketTrendBoardSection
+      catalog={resolvedTrendBoard.catalog}
+      status={resolvedTrendBoard.status}
+      onCreate={onCreateFromTrend
+        ? (opportunity, rank) => {
+            dismissGuide();
+            reportTrendBoardCreateClick(opportunity.mechanicId, rank);
+            onCreateFromTrend(opportunity);
+          }
+        : undefined}
+    />
   </section>;
 }
 
