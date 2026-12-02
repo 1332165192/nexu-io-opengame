@@ -576,7 +576,12 @@ function ExploreCollection({ community, firstPages, blackFridayHero, ...props }:
       {props.onStartScenario && props.onOpenScenarioHub && (
         <ScenarioHighlights onStartScenario={props.onStartScenario} onOpenHub={props.onOpenScenarioHub} />
       )}
-      <ClaudeStories onOpen={() => { track('explore_collection', 'open_collection', { collection: FABLE_5_2_HUB_ID }); props.onModelHub(FABLE_5_2_HUB_ID); }} />
+      <ClaudeStories onOpen={() => { track('explore_collection', 'open_collection', { collection: FABLE_5_2_HUB_ID }); props.onModelHub(FABLE_5_2_HUB_ID); }}
+        onPlayGame={(gameId, position) => {
+          track('explore_collection', 'open_studio', { studio: 'game', collection: FABLE_5_2_HUB_ID, position });
+          if (onOpenGameStudio) onOpenGameStudio(gameId);
+          else props.onModelHub(FABLE_5_2_HUB_ID);
+        }} />
     </>}
     {showModelStories && medium !== 'image' && <ModelCollection story={seedanceStory} gateway={gateway} onNavigate={onNavigate} onModel={props.onModel} />}
     {home && studioSection(findMediaStudio('design')!)}

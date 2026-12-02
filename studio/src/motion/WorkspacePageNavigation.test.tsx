@@ -2089,8 +2089,9 @@ it('opens the matching skills, workflow and prompt drafts from Explore model exa
   }
   const fableCards = container.querySelectorAll<HTMLButtonElement>('[aria-labelledby="explore-claude"] .om-story-card');
   expect(fableCards.length).toBe(4);
+  // A game card opens that game, the same detail the Fable hub opens.
   await act(async () => fableCards[0].click());
-  expect(page()).toMatchObject({ explore: false, modelHub: 'fable-5-2' });
+  expect(page()).toMatchObject({ explore: false, gameId: 'community-omw-castle-valley' });
   await traverse(-1);
   await click('Build with Fable 5.2');
   expect(page()).toMatchObject({ explore: false, modelHub: 'fable-5-2' });

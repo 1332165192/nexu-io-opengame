@@ -122,7 +122,7 @@ export const ExploreGameTemplates = memo(function ExploreGameTemplates({ onOpenG
   </section>;
 });
 
-export const ClaudeStories = memo(function ClaudeStories({ onOpen }: { onOpen: () => void }) {
+export const ClaudeStories = memo(function ClaudeStories({ onOpen, onPlayGame }: { onOpen: () => void; onPlayGame: (gameId: string, position: number) => void }) {
   const { t, locale } = useI18n();
   const bfActive = useBlackFridayActive();
   const games = useMemo(() => getFableCollectionGames().filter(game => coverUrl(game)).slice(0, 4), []);
@@ -133,9 +133,9 @@ export const ClaudeStories = memo(function ClaudeStories({ onOpen }: { onOpen: (
       <span>{t('Use {model} right away on Plus and above', { model: 'Claude Fable 5.2' })}</span>
     </p>}
     action={<Button type="button" variant="primary" size="lg" data-tone="brand" className="max-w-full rounded-xl" onClick={onOpen}>{t('Build with Fable 5.2')}<RemixIcon name="arrow-right-line" size={16} /></Button>}>
-    {games.map(game => (
+    {games.map((game, index) => (
       <StoryCard key={game.id} title={localizedGameTitle(game, locale)} labels={[t(genreLabels[game.genre])]}
-        poster={coverUrl(game) ?? ''} coverCaption tryGame onClick={onOpen} />
+        poster={coverUrl(game) ?? ''} coverCaption tryGame onClick={() => onPlayGame(game.id, index)} />
     ))}
   </ModelFeature>;
 });
