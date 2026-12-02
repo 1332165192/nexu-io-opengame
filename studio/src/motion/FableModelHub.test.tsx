@@ -458,6 +458,22 @@ it('renders the concise Fable 5.2 campaign banners (banner & explore) without te
   await act(async () => banner!.querySelector<HTMLButtonElement>('.om-fable-spotlight-cta')!.click());
   expect(onOpen).toHaveBeenCalledOnce();
 
+  // With onBuild, the banner leads with "Build with Fable 5.2" and keeps the hub link secondary.
+  const onBuild = vi.fn();
+  await act(async () => {
+    root.render(
+      <I18nProvider initialLocale="zh-CN">
+        <FableCollectionSpotlight variant="banner" onOpen={onOpen} onBuild={onBuild} />
+      </I18nProvider>,
+    );
+  });
+  const buildCta = container.querySelector<HTMLButtonElement>('.om-fable-spotlight-cta[data-action="build"]')!;
+  expect(buildCta.textContent).toContain('用 Fable 5.2 做游戏');
+  expect(buildCta.hasAttribute('data-primary')).toBe(true);
+  await act(async () => buildCta.click());
+  expect(onBuild).toHaveBeenCalledOnce();
+  expect(onOpen).toHaveBeenCalledOnce();
+
   await act(async () => {
     root.render(
       <I18nProvider initialLocale="zh-CN">

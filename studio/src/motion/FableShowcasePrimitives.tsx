@@ -27,6 +27,8 @@ export interface FableCollectionSpotlightProps {
   active?: boolean;
   onImpression?: () => void;
   onOpen: () => void;
+  /** Banner only: start building with Fable 5.2 right here; the hub button becomes secondary. */
+  onBuild?: () => void;
 }
 
 /**
@@ -39,6 +41,7 @@ export const FableCollectionSpotlight = memo(function FableCollectionSpotlight({
   active = true,
   onImpression,
   onOpen,
+  onBuild,
 }: FableCollectionSpotlightProps) {
   const { t, locale } = useI18n();
   const bfActive = useBlackFridayActive();
@@ -152,11 +155,27 @@ export const FableCollectionSpotlight = memo(function FableCollectionSpotlight({
         </div>
 
         <div className="om-fable-spotlight-action">
+          {onBuild && (
+            <Button
+              type="button"
+              variant="primary"
+              className="om-button om-fable-spotlight-cta"
+              data-primary
+              data-action="build"
+              onClick={event => {
+                event.stopPropagation();
+                onBuild();
+              }}
+            >
+              <span>{t('Build with Fable 5.2')}</span>
+              <RemixIcon name="arrow-right-line" size={15} />
+            </Button>
+          )}
           <Button
             type="button"
-            variant="primary"
+            variant={onBuild ? 'ghost' : 'primary'}
             className="om-button om-fable-spotlight-cta"
-            data-primary
+            data-primary={onBuild ? undefined : true}
             onClick={event => {
               event.stopPropagation();
               onOpen();
