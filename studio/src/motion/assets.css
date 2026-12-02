@@ -47,7 +47,6 @@
 .om-asset-skeleton-subline { height: 19px; border-radius: var(--motion-radius-sm); }
 .om-asset-games-skeleton .om-asset-games-heading { min-height: var(--motion-control); }
 .om-asset-empty { min-height: 320px; align-content: center; }
-.om-asset-pagination { display: flex; justify-content: center; align-items: center; gap: var(--motion-space-16); margin-block: var(--motion-space-24); }
 .om-asset-composer { width: 460px; max-width: 48%; flex: none; display: flex; flex-direction: column; min-height: 0; padding: var(--motion-space-20); gap: var(--motion-space-12); overflow: hidden; }
 .om-asset-direct { flex: 1; display: flex; flex-direction: column; gap: var(--motion-space-12); overflow-y: auto; min-height: 0; padding: var(--motion-space-4); margin: calc(var(--motion-space-4) * -1); }
 .om-asset-direct > * { flex-shrink: 0; }
@@ -96,9 +95,6 @@
   .om-asset-filters > [role="combobox"] { flex: 1; min-width: 100px; }
   .om-asset-search { flex-basis: 100%; }
 }
-
-.om-assets-host { container: asset-workspace / inline-size; flex: 1; display: flex; min-width: 0; min-height: 0; overflow: hidden; contain: layout style; }
-.om-assets-host[hidden] { display: none; }
 
 .om-asset-chat-panel { flex: 1; min-height: 0; }
 .om-asset-chat-panel[hidden] { display: none; }

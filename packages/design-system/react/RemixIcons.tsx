@@ -1,5 +1,5 @@
 import type { ComponentType, Ref, SVGProps } from 'react';
-import { renderGlyphNodes } from './IconGlyph';
+import { renderGlyphNodes } from './renderGlyphNodes';
 import * as P from './remixIconPaths.generated';
 
 export type IconWeight = 'thin' | 'light' | 'regular' | 'bold' | 'fill' | 'duotone';

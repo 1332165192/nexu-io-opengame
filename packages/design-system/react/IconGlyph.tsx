@@ -1,15 +1,8 @@
 import { MOTION_ICON_GLYPHS } from './motionIconPaths.generated';
-import { REMIX_ICON_PATHS, RI_QUESTION_LINE, type IconGlyphData } from './remixIconPaths.generated';
+import { renderGlyphNodes } from './renderGlyphNodes';
+import { REMIX_ICON_PATHS, RI_QUESTION_LINE } from './remixIconPaths.generated';
 
-export function renderGlyphNodes(glyph: IconGlyphData) {
-  if (typeof glyph === 'string') return <path d={glyph} />;
-  const nodes = glyph.paths.map((node, index) =>
-    typeof node === 'string'
-      ? <path key={index} d={node} />
-      : <path key={index} {...node} />,
-  );
-  return glyph.transform ? <g transform={glyph.transform}>{nodes}</g> : <>{nodes}</>;
-}
+export { renderGlyphNodes } from './renderGlyphNodes';
 
 /**
  * Renders a precompiled design-system vector glyph inline without runtime XML parsing
