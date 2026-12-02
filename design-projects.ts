@@ -1789,11 +1789,12 @@ export class DesignProjects {
     const info = await stat(resolved);
     if (info.isFile()) {
       const handle = await open(resolved, constants.O_RDONLY | constants.O_NOFOLLOW);
+      let data: Buffer;
       try {
         if (info.size > MAX_IMPORT_BYTES) throw new DesignError('INVALID_ARGUMENT', 'ZIP exceeds 100 MB limit');
-        const data = await handle.readFile();
-        return this.importZip(data, { titleHint: opts.titleHint ?? path.basename(resolved, path.extname(resolved)), origin: opts.origin });
+        data = await handle.readFile();
       } finally { await handle.close(); }
+      return await this.importZip(data, { titleHint: opts.titleHint ?? path.basename(resolved, path.extname(resolved)), origin: opts.origin });
     }
     if (!info.isDirectory()) throw new DesignError('INVALID_ARGUMENT', 'sourcePath must be a ZIP file or folder');
     const map = new Map<string, Buffer>();
