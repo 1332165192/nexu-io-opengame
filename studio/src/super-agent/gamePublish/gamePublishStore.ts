@@ -360,7 +360,12 @@ function say(key: string, vars?: Record<string, string | number>) {
 }
 
 /** Makes step `index` current, builds its package if it has one and no clean build is cached. */
-function enterStep(artifactId: string, platform: GamePublishPlatform, index: number) {
+function enterStep(
+  artifactId: string,
+  platform: GamePublishPlatform,
+  index: number,
+  buildOptions?: { allowAutoFix?: boolean },
+) {
   const current = sessions.get(artifactId);
   const step = platform.steps[index];
   const hasCleanPackage = Boolean(
@@ -377,7 +382,9 @@ function enterStep(artifactId: string, platform: GamePublishPlatform, index: num
     stepProblem: undefined,
     status: WAITING,
   });
-  if (step.kind === 'package' && step.packageTarget && !hasCleanPackage) void gamePublishActions.buildPackage(artifactId);
+  if (step.kind === 'package' && step.packageTarget && !hasCleanPackage) {
+    void gamePublishActions.buildPackage(artifactId, buildOptions);
+  }
 }
 
 export interface GamePublishOpenInput {
@@ -538,6 +545,12 @@ export const gamePublishActions = {
       gamePublishActions.startTaptapAgent(artifactId);
       return;
     }
+    if (platform.id === 'crazygames') {
+      // Right-hand panel keeps Basic Launch auto-packaging as reference while the Agent immediately runs end-to-end CrazyGames publishing in chat.
+      enterStep(artifactId, platform, 0, { allowAutoFix: false });
+      gamePublishActions.startCrazyGamesAgent(artifactId);
+      return;
+    }
     if (platform.devTool) {
       update(artifactId, { toolCheck: { toolId: platform.devTool, state: 'missing' } });
       return;
@@ -626,6 +639,9 @@ export const gamePublishActions = {
           prompt: say('Fix packaging issues for “{title}” ({name})', { title: session.gameTitle, name: targetName }),
           hiddenInstructions: [
             `Automatically adapt game “${session.gameTitle}” (game ID ${session.gameId}) so it passes packaging checks for ${targetName}:`,
+            ...(target === 'crazygames'
+              ? ['Read the CrazyGames guide first via openmotion_read_workflow(workflow="game", section="crazygames").']
+              : []),
             ...failureItems.map((item, idx) => `${idx + 1}. ${item}`),
             'Inspect and update the game files directly using openmotion_game_* tools while preserving gameplay. Keep changes minimal, remove any forbidden external links or APIs, and verify the game remains playable.',
             NON_DESTRUCTIVE_ASSET_RULE,
@@ -807,24 +823,43 @@ export const gamePublishActions = {
     });
   },
   /**
-   * CrazyGames: hands CrazyGames SDK v3 integration / QA prep to the Agent with
-   * `openmotion_read_workflow(workflow="game", section="crazygames")` and live package checks.
+   * CrazyGames: hands end-to-end CrazyGames publishing (on-demand SDK v3 integration, local export +
+   * cover/English copy prep, optional crazygames-qa sandbox, and visible persistent Chrome portal
+   * automation via publish-portal.mjs stopping before Submit for review) to the conversation Agent.
    */
-  startCrazyGamesAgent(artifactId: string) {
+  startCrazyGamesAgent(artifactId: string, options?: { focus?: 'publish' | 'sdk' }) {
     const session = sessions.get(artifactId);
     if (!session) return;
+    const slug = gameSlug(session.gameTitle, session.gameId);
+    const origin = typeof location === 'undefined' ? '' : location.origin;
+    const gameUrl = `${origin}/motion-api/games/${encodeURIComponent(session.gameId)}`;
+    const orientation = session.orientation ?? 'unknown (inspect project metadata or canvas)';
     const checks = session.package?.result?.checks ?? [];
     const checkSummary = checks.map(check => `- ${say(check.label)} [${check.tone}]: ${say(check.value, check.vars)}`);
+    const prompt = options?.focus === 'sdk'
+      ? say('Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames', { title: session.gameTitle })
+      : say('Publish “{title}” to CrazyGames', { title: session.gameTitle });
+    update(artifactId, { status: { tone: 'running', key: 'The Agent is guiding you in the conversation' } });
     queueSuperAgentHandoff({
-      prompt: say('Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames', { title: session.gameTitle }),
+      prompt,
       hiddenInstructions: [
-        `The user requested CrazyGames SDK v3 integration / publishing assistance for “${session.gameTitle}” (game ID ${session.gameId}).`,
+        `The user selected CrazyGames publishing for “${session.gameTitle}” (game ID ${session.gameId}, orientation: ${orientation}).`,
         'Read the CrazyGames publishing & SDK v3 guide first via openmotion_read_workflow(workflow="game", section="crazygames") (references/crazygames-publish.md).',
-        'Inspect index.html and entry JS modules with openmotion_game_get / openmotion_game_read_file:',
-        '- For Full Launch monetization, add https://sdk.crazygames.com/crazygames-sdk-v3.js and wire window.CrazyGames.SDK defensively: await SDK.init(), SDK.game.loadingStart()/loadingStop(), gameplayStart()/gameplayStop(), SDK.game.settings.muteAudio + addSettingsChangeListener (portal mute overrides in-game toggles), and requestAd("midgame"|"rewarded", { adStarted, adFinished, adError }) callbacks that pause gameplay and mute audio during ads, with graceful fallback when environment === "disabled" or AdBlock is active.',
-        '- Keep all paths relative (no leading-slash /assets/... paths and zero unresolved /motion-api/... URLs), keep total size <= 50 MB without SDK (or <= 250 MB with SDK, <= 50 MB initial load, <= 1,500 files), run openmotion_game_validate + openmotion_game_playtest, and restore status to ready.',
+        'Zero-manual-effort rule: automate every feasible preparation, packaging, QA, and portal step for the user; pause ONLY when user sign-in, CAPTCHA/human verification, or the final "Submit for review" / developer agreement confirmation is required.',
+        `1. Inspect & adapt on demand: call openmotion_game_get(id="${session.gameId}") and openmotion_game_read_file on index.html and primary JS entry modules.`,
+        ...(options?.focus === 'sdk'
+          ? ['- The user explicitly invoked CrazyGames SDK v3 integration/review: wire or verify Full Launch SDK v3 cleanly before exporting and driving the portal.']
+          : ['- Support Basic Launch (SDK-free quick launch, total <= 50 MB) or automatically integrate CrazyGames SDK v3 for Full Launch monetization when requested or when partial SDK hooks are present.']),
+        '- For CrazyGames SDK v3, add https://sdk.crazygames.com/crazygames-sdk-v3.js and wire window.CrazyGames.SDK defensively: await SDK.init(), SDK.game.loadingStart()/loadingStop(), gameplayStart()/gameplayStop(), SDK.game.settings.muteAudio + addSettingsChangeListener (portal mute overrides in-game toggles), and requestAd("midgame"|"rewarded", { adStarted, adFinished, adError }) callbacks pausing gameplay and muting audio during ads, with graceful fallback when environment === "disabled" or AdBlock is active.',
+        '- Keep all paths relative (no leading-slash /assets/... paths and zero unresolved /motion-api/... URLs), keep <= 1,500 files and <= 50 MB Basic (<= 250 MB Full Launch, <= 50 MB initial load), run openmotion_game_validate + openmotion_game_playtest, and restore status to ready.',
+        `2. Export local package & store assets: fetch ${gameUrl}/export (never raw /files; on HTTP 413 over 64 MiB, stop and compress heavy media non-destructively), unzip, delete export-injected offline helpers (serve.mjs, Start-Mac.command, Start-Windows.bat, PLAY-README.txt) only when absent from GET ${gameUrl}/files, exclude Studio metadata (game.json, publish/, design/, trailer/, wechat-minigame/, assets/playtests/), and repack with index.html at archive root as local ${slug}-crazygames.zip.`,
+        `- Save cover artwork locally from ${gameUrl}/play/assets/cover.png (or the cover listed by openmotion_game_get; also capture gameplay screenshots via openmotion_game_playtest if the portal form asks for screenshots/media), and prepare concise English Title, Description, Tags, and Controls derived from the game metadata and verified controls.`,
         ...(checkSummary.length ? ['Current CrazyGames package inspection results:', ...checkSummary] : []),
-        'Guide the user to download the updated zip from the right-hand Publish panel, verify it in https://www.crazygames.com/preview, and submit in https://developer.crazygames.com/. Do not claim portal actions you cannot verify.',
+        `3. Optional QA sandbox: you may launch node skills/openmotion-game/scripts/publish-portal.mjs open crazygames-qa to test ${slug}-crazygames.zip in CrazyGames Preview (pausing if login/CAPTCHA blocks).`,
+        `4. Visible persistent browser portal automation: run node skills/openmotion-game/scripts/publish-portal.mjs open crazygames to open visible Chrome with persistent profile (~/.openmotion/publish-profiles/crazygames).`,
+        '- Check needsLogin / hasCaptcha in the script JSON: NEVER ask for passwords, SMS codes, or cookies in chat and NEVER fill password fields. If login or CAPTCHA/human verification appears, pause and ask the user to complete it directly in the visible Chrome window (poll with wait-login crazygames or wait for user reply).',
+        `- Once signed in, drive developer.crazygames.com via publish-portal.mjs inspect / click / fill / upload to create (or select) the game, upload local ${slug}-crazygames.zip and cover/thumbnail artwork, and fill all English listing fields (Title, Description, Tags, Controls, launch mode/category/orientation).`,
+        '- STRICT SAFETY STOP: never click "Submit for review", developer agreements, or any publish/payment/delete action (publish-portal.mjs enforces SAFETY_STOP_FINAL_SUBMIT). Stop cleanly before final submission, summarize the local ZIP size/file count, Basic vs Full Launch SDK v3 status, and filled English metadata, and ask the user to review the visible browser page and click Submit themselves. Never fabricate unverified portal actions.',
       ].join('\n'),
       mode: 'game',
       newChat: !session.chatId,

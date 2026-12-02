@@ -886,7 +886,7 @@ describe('GamePublish right-panel consolidation', () => {
     }
   });
 
-  it('shows Basic Launch notice and one-click SDK v3 Agent button in CrazyGames package step, switching label once SDK v3 is integrated', async () => {
+  it('auto-wakes the CrazyGames Agent on choose() while keeping Basic Launch reference and switching SDK v3 button label', async () => {
     let integrated = false;
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/play/index.html')) {
@@ -913,13 +913,20 @@ describe('GamePublish right-panel consolidation', () => {
       );
     });
 
-    expect(handoff).not.toHaveBeenCalled();
+    expect(handoff).toHaveBeenCalledTimes(1);
+    expect((handoff.mock.calls[0][0] as { prompt: string; hiddenInstructions: string })).toMatchObject({
+      prompt: 'Publish “CG Runner” to CrazyGames',
+      hiddenInstructions: expect.stringContaining('publish-portal.mjs open crazygames'),
+    });
     expect(host.textContent).toContain('Ready for Basic Launch (no-SDK test)');
     const integrateBtn = host.querySelector('button.om-gp-help-btn') as HTMLButtonElement | null;
     expect(integrateBtn?.textContent).toContain('Let Agent integrate CrazyGames SDK v3');
     await act(async () => integrateBtn!.click());
-    expect(handoff).toHaveBeenCalledTimes(1);
-    expect((handoff.mock.calls[0][0] as { hiddenInstructions: string }).hiddenInstructions).toContain('openmotion_read_workflow(workflow="game", section="crazygames")');
+    expect(handoff).toHaveBeenCalledTimes(2);
+    expect(handoff.mock.calls[1][0]).toMatchObject({
+      prompt: 'Integrate CrazyGames SDK v3 and prepare “CG Runner” for CrazyGames',
+      hiddenInstructions: expect.stringContaining('openmotion_read_workflow(workflow="game", section="crazygames")'),
+    });
 
     integrated = true;
     await act(async () => {

@@ -606,7 +606,7 @@ function PackageStepBody({ session, platform, stepRef }: {
           variant="plain"
           type="button"
           className="om-gp-help-btn"
-          onClick={() => gamePublishActions.startCrazyGamesAgent(session.artifactId)}
+          onClick={() => gamePublishActions.startCrazyGamesAgent(session.artifactId, { focus: 'sdk' })}
         >
           <RemixIcon name="sparkling-line" size={13} />
           <span>{t(sdkIntegrated ? 'Ask Agent to review CrazyGames SDK v3' : 'Let Agent integrate CrazyGames SDK v3')}</span>

@@ -803,7 +803,8 @@
     "Partial SDK v3 detected; missing {hooks}": "检测到部分 SDK v3 接入，缺少：{hooks}",
     "Let Agent integrate CrazyGames SDK v3": "让 Agent 按 CrazyGames Skill 接入 SDK v3",
     "Ask Agent to review CrazyGames SDK v3": "让 Agent 检查 CrazyGames SDK v3 接入",
-    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "为《{title}》接入 CrazyGames SDK v3 并完成 CrazyGames 上架准备"
+    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "为《{title}》接入 CrazyGames SDK v3 并完成 CrazyGames 上架准备",
+    "Publish “{title}” to CrazyGames": "把「{title}」上架到 CrazyGames"
   },
   "ja": {
     "WeChat Mini Game": "WeChat ミニゲーム",
@@ -1609,7 +1610,8 @@
     "Partial SDK v3 detected; missing {hooks}": "SDK v3 の一部が未設定です。不足項目：{hooks}",
     "Let Agent integrate CrazyGames SDK v3": "Agent に CrazyGames SDK v3 を統合させる",
     "Ask Agent to review CrazyGames SDK v3": "Agent に CrazyGames SDK v3 実装を確認してもらう",
-    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "「{title}」に CrazyGames SDK v3 を統合して公開準備をする"
+    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "「{title}」に CrazyGames SDK v3 を統合して公開準備をする",
+    "Publish “{title}” to CrazyGames": "「{title}」を CrazyGames に公開"
   },
   "ko": {
     "WeChat Mini Game": "WeChat 미니게임",
@@ -2415,7 +2417,8 @@
     "Partial SDK v3 detected; missing {hooks}": "일부 SDK v3만 감지되었습니다. 누락 항목: {hooks}",
     "Let Agent integrate CrazyGames SDK v3": "Agent에게 CrazyGames SDK v3 연동 맡기기",
     "Ask Agent to review CrazyGames SDK v3": "Agent에게 CrazyGames SDK v3 연동 점검 요청",
-    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "“{title}”에 CrazyGames SDK v3를 연동하고 출시를 준비해 주세요"
+    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "“{title}”에 CrazyGames SDK v3를 연동하고 출시를 준비해 주세요",
+    "Publish “{title}” to CrazyGames": "“{title}”을(를) CrazyGames에 출시"
   },
   "de": {
     "WeChat Mini Game": "WeChat-Minispiel",
@@ -3221,7 +3224,8 @@
     "Partial SDK v3 detected; missing {hooks}": "Teilweise SDK-v3-Integration erkannt; fehlend: {hooks}",
     "Let Agent integrate CrazyGames SDK v3": "Agent CrazyGames SDK v3 integrieren lassen",
     "Ask Agent to review CrazyGames SDK v3": "Agent CrazyGames SDK v3 prüfen lassen",
-    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "CrazyGames SDK v3 integrieren und „{title}“ für CrazyGames vorbereiten"
+    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "CrazyGames SDK v3 integrieren und „{title}“ für CrazyGames vorbereiten",
+    "Publish “{title}” to CrazyGames": "„{title}“ auf CrazyGames veröffentlichen"
   },
   "fr": {
     "WeChat Mini Game": "Mini-jeu WeChat",
@@ -4027,7 +4031,8 @@
     "Partial SDK v3 detected; missing {hooks}": "Intégration partielle du SDK v3 détectée ; manquant : {hooks}",
     "Let Agent integrate CrazyGames SDK v3": "Demander à l’Agent d’intégrer CrazyGames SDK v3",
     "Ask Agent to review CrazyGames SDK v3": "Demander à l’Agent de vérifier CrazyGames SDK v3",
-    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "Intégrer CrazyGames SDK v3 et préparer « {title} » pour CrazyGames"
+    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "Intégrer CrazyGames SDK v3 et préparer « {title} » pour CrazyGames",
+    "Publish “{title}” to CrazyGames": "Publier « {title} » sur CrazyGames"
   },
   "ru": {
     "WeChat Mini Game": "Мини-игра WeChat",
@@ -4833,7 +4838,8 @@
     "Partial SDK v3 detected; missing {hooks}": "Обнаружена неполная интеграция SDK v3; не хватает: {hooks}",
     "Let Agent integrate CrazyGames SDK v3": "Подключить CrazyGames SDK v3 через Agent",
     "Ask Agent to review CrazyGames SDK v3": "Проверить интеграцию CrazyGames SDK v3 через Agent",
-    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "Интегрировать CrazyGames SDK v3 и подготовить «{title}» к публикации на CrazyGames"
+    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "Интегрировать CrazyGames SDK v3 и подготовить «{title}» к публикации на CrazyGames",
+    "Publish “{title}” to CrazyGames": "Опубликовать «{title}» в CrazyGames"
   },
   "es": {
     "WeChat Mini Game": "Minijuego de WeChat",
@@ -5639,7 +5645,8 @@
     "Partial SDK v3 detected; missing {hooks}": "Integración parcial de SDK v3 detectada; falta: {hooks}",
     "Let Agent integrate CrazyGames SDK v3": "Dejar que el Agent integre CrazyGames SDK v3",
     "Ask Agent to review CrazyGames SDK v3": "Pedir al Agent que revise CrazyGames SDK v3",
-    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "Integrar CrazyGames SDK v3 y preparar “{title}” para CrazyGames"
+    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "Integrar CrazyGames SDK v3 y preparar “{title}” para CrazyGames",
+    "Publish “{title}” to CrazyGames": "Publicar «{title}» en CrazyGames"
   },
   "pt-BR": {
     "WeChat Mini Game": "Minijogo do WeChat",
@@ -6445,7 +6452,8 @@
     "Partial SDK v3 detected; missing {hooks}": "Integração parcial do SDK v3 detectada; faltando: {hooks}",
     "Let Agent integrate CrazyGames SDK v3": "Pedir ao Agent para integrar CrazyGames SDK v3",
     "Ask Agent to review CrazyGames SDK v3": "Pedir ao Agent para revisar CrazyGames SDK v3",
-    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "Integrar CrazyGames SDK v3 e preparar “{title}” para a CrazyGames"
+    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "Integrar CrazyGames SDK v3 e preparar “{title}” para a CrazyGames",
+    "Publish “{title}” to CrazyGames": "Publicar “{title}” na CrazyGames"
   },
   "it": {
     "WeChat Mini Game": "Minigioco WeChat",
@@ -7251,7 +7259,8 @@
     "Partial SDK v3 detected; missing {hooks}": "Integrazione parziale di SDK v3 rilevata; manca: {hooks}",
     "Let Agent integrate CrazyGames SDK v3": "Fai integrare CrazyGames SDK v3 all’Agent",
     "Ask Agent to review CrazyGames SDK v3": "Chiedi all’Agent di verificare CrazyGames SDK v3",
-    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "Integra CrazyGames SDK v3 e prepara “{title}” per CrazyGames"
+    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "Integra CrazyGames SDK v3 e prepara “{title}” per CrazyGames",
+    "Publish “{title}” to CrazyGames": "Pubblica «{title}» su CrazyGames"
   },
   "tr": {
     "WeChat Mini Game": "WeChat Mini Oyunu",
@@ -8057,6 +8066,7 @@
     "Partial SDK v3 detected; missing {hooks}": "Kısmi SDK v3 algılandı; eksik olanlar: {hooks}",
     "Let Agent integrate CrazyGames SDK v3": "Agent’a CrazyGames SDK v3 entegre ettir",
     "Ask Agent to review CrazyGames SDK v3": "Agent’tan CrazyGames SDK v3 entegrasyonunu incelemesini iste",
-    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "CrazyGames SDK v3’ü entegre et ve “{title}” oyununu CrazyGames için hazırla"
+    "Integrate CrazyGames SDK v3 and prepare “{title}” for CrazyGames": "CrazyGames SDK v3’ü entegre et ve “{title}” oyununu CrazyGames için hazırla",
+    "Publish “{title}” to CrazyGames": "“{title}” oyununu CrazyGames'te yayınla"
   }
 }

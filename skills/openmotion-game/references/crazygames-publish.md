@@ -205,28 +205,41 @@ export function showRewardedAd({ onReward, onUnavailable } = {}) {
 - **AdBlock graceful degradation:** Never lock gameplay, show blocking modals, or throw uncaught rejections when `hasAdblock()` is `true` or `requestAd` triggers `adError` (`reason: "unfilled"`). Rewarded ad buttons should fail softly (e.g., show a brief toast that ads are currently unavailable) while core gameplay continues.
 - **Accurate `gameplayStart` / `gameplayStop`:** Fire `gameplayStart()` only when interactive play actually starts or resumes (not on splash logos or main menus), and fire `gameplayStop()` on pause, menus, level end screens, and game over. Keep `happytime()` reserved for major wins or high scores.
 
-## QA Tool Verification & Portal Checklist
+## Local Export, Cover Artwork & English Store Metadata
 
-Before submitting at `developer.crazygames.com`:
+Before opening any browser portal, prepare every upload artifact locally so the submission step requires zero manual file assembly from the user:
 
-1. Test locally with CrazyGames preview query flags: append `?useLocalSdk=true` (forces simulated ad overlays on non-localhost setups) and `?muteAudio=true` (verifies host mute priority).
-2. Upload the built `<slug>-crazygames.zip` to <https://www.crazygames.com/preview> (QA Tool) and verify:
-   - Loads cleanly with zero 404s or mixed-content errors.
-   - Initial download stays ≤ 50 MB (target ≤ 20 MB for mobile homepage eligibility).
-   - Gameplay hooks (`loadingStart`/`loadingStop`, `gameplayStart`/`gameplayStop`) fire at the expected moments in QA event logs.
-   - Midgame & rewarded ad simulations mute audio, pause simulation, and recover cleanly on `adError`.
-3. Prepare store metadata in English (game title, concise description, tags, controls list, cover/thumbnail artwork, and gameplay preview video/screenshots as requested in Developer Portal).
+1. **Export from `/export`, not raw files:** Download `<origin>/motion-api/games/<gameId>/export` (never assemble directly from `/files`), unzip to a temporary directory, delete export-added local helpers (`serve.mjs`, `Start-Mac.command`, `Start-Windows.bat`, `PLAY-README.txt`) when absent from `GET <origin>/motion-api/games/<gameId>/files`, prune Studio directories (`game.json`, `publish/`, `design/`, `trailer/`, `wechat-minigame/`, `assets/playtests/`), and repack with `index.html` directly at the ZIP root as `<slug>-crazygames.zip`. If `/export` responds `413`, stop and reduce heavy image/audio/3D file sizes non-destructively first.
+2. **Prepare cover artwork & gameplay media:** Fetch the game cover (`<origin>/motion-api/games/<gameId>/play/assets/cover.png` or the `cover` field returned by `openmotion_game_get`) to a local image file; if the Developer Portal asks for gameplay screenshots, capture native frames with `openmotion_game_playtest` without modifying `assets/cover.png`.
+3. **Draft English listing metadata:** From `openmotion_game_get` metadata and verified input bindings, prepare ready-to-fill English copy:
+   - **Title:** Clear English title matching the game build.
+   - **Description:** Concise 2–4 sentence English overview highlighting the core hook, progression, and win/loss loop.
+   - **Tags:** 3–5 accurate genre/mechanic tags (e.g. `Action`, `Arcade`, `Puzzle`, `Casual`, `Physics`).
+   - **Controls:** Explicit key/mouse/touch instructions verified in `openmotion_game_playtest` (e.g. `WASD / Arrow keys to move, Space to jump, Mouse click to interact`).
+
+## Visible Browser Automation (`publish-portal.mjs`) & QA Sandbox
+
+CrazyGames has no official upload CLI, so drive both the optional preview sandbox and `developer.crazygames.com` through the visible persistent Chrome helper `skills/openmotion-game/scripts/publish-portal.mjs` (profile stored at `~/.openmotion/publish-profiles/crazygames`):
+
+1. **Optional QA Tool pre-check (`crazygames-qa`):**
+   - Append `?useLocalSdk=true` and `?muteAudio=true` during local verification to test simulated ad overlays and portal mute priority.
+   - Optionally launch `node skills/openmotion-game/scripts/publish-portal.mjs open crazygames-qa` to open `https://www.crazygames.com/preview` visibly.
+   - If login or CAPTCHA appears, pause and ask the user to clear it in the visible Chrome tab; otherwise upload `<slug>-crazygames.zip` (`upload crazygames-qa --file <zipPath>`) and confirm zero 404s, initial download ≤ 50 MB (target ≤ 20 MB for mobile homepage), and expected SDK v3 logs (`loadingStart`, `loadingStop`, `gameplayStart`, `gameplayStop`, `requestAd` pause/mute and `adError` recovery).
+2. **Developer Portal automation (`crazygames`):**
+   - Launch `node skills/openmotion-game/scripts/publish-portal.mjs open crazygames` to open `https://developer.crazygames.com/` in visible Chrome.
+   - Check `needsLogin` and `hasCaptcha` in the returned JSON. Never ask for passwords, SMS codes, or session cookies in chat, and never fill password fields (`SAFETY_STOP_PASSWORD`). If login or human verification is present, stop and ask the user to complete sign-in directly inside the Chrome window, then wait via `node skills/openmotion-game/scripts/publish-portal.mjs wait-login crazygames` (or resume once the user replies).
+   - Once authenticated, use `inspect`, `click`, `fill`, and `upload` commands against element `--ref`, `--label`, `--text`, or `--selector` targets to create a new game (or open the target draft), upload local `<slug>-crazygames.zip`, upload the cover artwork/screenshots, choose Basic Launch or Full Launch + orientation + category, and populate every English field (`Title`, `Description`, `Tags`, `Controls`), saving the draft.
+   - **Strict final-submit guard:** Never click `Submit for review`, accept CrazyGames developer agreements, or trigger irreversible publish/payment/delete actions (`publish-portal.mjs` enforces `SAFETY_STOP_FINAL_SUBMIT`). Stop right before final submission, verify the saved draft state with `inspect`, and hand the visible browser tab to the user for personal review and submission.
 
 ## Agent Execution Workflow
 
-When the user selects **CrazyGames** in the publish panel or asks to adapt/package a game for CrazyGames:
+When the user selects **CrazyGames** in the publish panel or asks to package, adapt, or publish a game for CrazyGames (only pause for sign-in, CAPTCHA, or final submission confirmation):
 
-1. **Inspect current project:** Call `openmotion_game_get` and `openmotion_game_read_file` on `index.html` and primary JS entry modules to see whether `crazygames-sdk-v3.js` / `CrazyGames.SDK` is already integrated, and verify size/orientation/title metadata.
-2. **Determine launch target (if ambiguous):**
-   - If the user asks for **Basic Launch** (quick test, no ads), keep the game SDK-free (unless already integrated) and check that total export stays ≤ 50 MB.
-   - If the user asks to **integrate SDK v3 / Full Launch** (or clicked the SDK v3 Agent assist action), proceed directly to wire `crazygames-sdk-v3.js` + the defensive `cgSdk.js` wrapper into `index.html`, audio controller, pause loop, `gameplayStart`/`gameplayStop`, and natural midgame/rewarded ad spots.
-3. **Edit & verify in Studio:** Write minimal clean changes with `openmotion_game_write_files`, keep `/motion-api/assets/.../media` URLs as untouched whole literals, run `openmotion_game_validate` and one `openmotion_game_playtest` confirming zero console/runtime errors, working audio mute toggle, and playable win/loss/restart flow. Restore status via `openmotion_game_set_status("ready")` if any files changed, and ensure `openmotion_game_update_meta` has clean English title/description.
-4. **Build & audit the CrazyGames ZIP:**
-   - Studio's right-hand Publish panel builds `<slug>-crazygames.zip` from `/motion-api/games/<gameId>/export`, strips export-only launchers (`serve.mjs`, `Start-Mac.command`, `Start-Windows.bat`, `PLAY-README.txt`) when absent from `/files`, and reports structured checks (root `index.html`, unresolved Studio URLs, file count ≤ 1,500, size vs 50 MB / 250 MB, SDK v3 readiness).
-   - Note that `/motion-api/games/:id/export` currently caps bundles at 64 MiB (`413`); if hit, compress heavy images/audio/models non-destructively rather than stripping core gameplay assets or falling back to raw `/files`.
-5. **Hand off clearly to the user:** Report the exact check results (Basic Launch ready vs Full Launch SDK v3 verified, archive size, file count), direct the user to download `<slug>-crazygames.zip` from the right-hand panel, test it in `https://www.crazygames.com/preview`, and upload/submit in `https://developer.crazygames.com/` (never fabricate portal upload or login actions).
+1. **Inspect current project:** Call `openmotion_game_get` and `openmotion_game_read_file` on `index.html` and primary JS entry modules to check `crazygames-sdk-v3.js` / `CrazyGames.SDK` presence, orientation, asset sizes, and English title/description metadata.
+2. **Adapt & integrate SDK v3 on demand:**
+   - Keep Basic Launch builds SDK-free only when the user specifically wants a quick no-SDK test under 50 MB and no partial SDK hooks exist.
+   - Whenever Full Launch monetization is needed, requested, or SDK hooks are incomplete, wire `crazygames-sdk-v3.js` plus the defensive `cgSdk.js` wrapper into `index.html`, audio controller, pause loop, `gameplayStart`/`gameplayStop`, and midgame/rewarded ad spots.
+   - Keep `/motion-api/assets/.../media` URLs as untouched whole literals and convert any leading-slash paths (`/assets/...`) to relative `./...` paths. Run `openmotion_game_validate` and `openmotion_game_playtest` confirming zero runtime errors, working mute control, and clean win/loss/restart flow, update English `openmotion_game_update_meta`, and restore status via `openmotion_game_set_status("ready")`.
+3. **Export local ZIP, cover & English listing copy:** Build `<slug>-crazygames.zip` locally from `/motion-api/games/<gameId>/export` (matching Studio's right-hand Basic Launch reference checks: root `index.html`, ≤ 1,500 files, ≤ 50 MB Basic / ≤ 250 MB Full Launch), save cover/screenshot files locally, and prepare English `Title`, `Description`, `Tags`, and `Controls`.
+4. **Drive QA sandbox & Developer Portal automatically:** Optionally verify `<slug>-crazygames.zip` in `crazygames-qa`, then launch `publish-portal.mjs open crazygames`, pause only if login/CAPTCHA is required, and complete game creation, ZIP/cover upload, and English metadata entry automatically.
+5. **Hand off before final submission:** Report verified archive size, file count, Basic vs Full Launch SDK v3 status, prepared English metadata, and filled portal fields (strictly without claiming unverified portal results), and ask the user to inspect the visible CrazyGames Developer Portal window and click `Submit for review` personally.
