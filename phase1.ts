@@ -30,7 +30,7 @@ import { explorePreview, templateLibraryPreview, providerSettingsPreview } from 
 import { phase1Tools, validateInput, normalizeToolInput } from './shared/phase1-tools.ts';
 import { atomicJson, jsonFile, ProjectVersions, recoverProjectTransactions } from './phase1-versions.ts';
 import type { ContentVersion } from './phase1-versions.ts';
-import { trackPhase1Result, trackingError, type OmTracking } from './shared/tracking.ts';
+import { mapKernelPhase1Tracking, trackPhase1Result, trackingError, type OmTracking } from './shared/tracking.ts';
 import type { HostContext } from './tracking/host.ts';
 import { WorkRounds } from './inline-video.ts';
 
@@ -102,8 +102,36 @@ export class Phase1Service {
   /** Parallel thin entry for OpenDesign Kernel v2 (15 O(1) tools) calling Domain Services directly. */
   async callKernel(name: string, args: any, host?: HostContext, options?: KernelDispatchOptions) {
     try {
-      return await dispatchKernelTool(this, name, args, { ...options, host });
+      const result = await dispatchKernelTool(this, name, args, { ...options, host });
+      const mapped = mapKernelPhase1Tracking(name, args, result);
+      if (mapped) {
+        if (mapped.name === 'motion_restore_version' && mapped.args?.projectId) {
+          this.restoreErrors.delete(mapped.args.projectId);
+        }
+        trackPhase1Result(this.context.tracking, mapped.name, mapped.args, result, undefined, host);
+      }
+      return result;
     } catch (error) {
+      let isMotionExportCancel = false;
+      if (name === 'opendesign_job_write' && args?.action === 'cancel' && args?.studio !== 'motion' && typeof args?.jobId === 'string') {
+        const maybeExport = await this.store.job(args.jobId).catch(() => null);
+        isMotionExportCancel = Boolean(maybeExport);
+      }
+      const mapped = mapKernelPhase1Tracking(name, args, undefined, { isMotionExportCancel });
+      if (mapped) {
+        if (mapped.name === 'motion_restore_version' && errorText(error).startsWith('VERSION_NOT_RESTORABLE:') && mapped.args?.projectId) {
+          this.restoreErrors.set(mapped.args.projectId, { requestId: mapped.args.requestId, message: errorText(error) });
+        }
+        trackPhase1Result(this.context.tracking, mapped.name, mapped.args, undefined, error, host);
+        const workId = mapped.args?.workId;
+        if (this.context.tracking && workId && mapped.name !== 'motion_export_cancel') {
+          const work = await this.workRounds.get(mapped.args.projectId, workId).catch(() => null);
+          this.context.tracking.track('host_run_failed', { run_id: workId, task_type: work?.mode ?? 'modify', error_code: trackingError(error), stage: name }, undefined, undefined, host);
+          if (work?.state === 'failed') {
+            this.context.tracking.track('host_state_changed', { run_id: workId, sequence: 2, state: 'failed', phase: name }, undefined, undefined, host);
+          }
+        }
+      }
       await recordDiagnostic(this.store.directory, {
         kind: 'mcp_failure', tool: name, requestId: args?.requestId,
         projectId: args?.projectId, message: errorText(error), stack: error instanceof Error ? error.stack : undefined,
@@ -355,18 +383,7 @@ export class Phase1Service {
     }
     if (name === 'motion_get_project') {
       if (args.cursor || args.trashed !== undefined) throw new ToolInputError('cursor and trashed are for project lists', args.cursor ? 'cursor' : 'trashed', 'invalid_combination');
-      if (args.sessionId && !this.store.projectCatalog().sessions!.some(session => session.id === args.sessionId && session.artifacts.some(artifact => artifact.projectId === args.projectId))) throw new Error('PROJECT_SESSION_MISMATCH');
-      if (args.workId) {
-        if (args.file || args.exportJobId || args.expectedRevision) throw new ToolInputError('workId cannot combine file or export queries', 'workId', 'invalid_combination');
-        this.store.forProject(args.projectId);
-        return {
-          projectId: args.projectId,
-          inlineWork: await this.workRounds.read(args.projectId, args.workId),
-          ...(args.includeVideo ? { _inlineMedia: await this.workRounds.media(args.projectId, args.workId) } : {}),
-        };
-      }
-      if (args.includeVideo) throw new ToolInputError('includeVideo requires workId', 'workId', 'missing');
-      return this.motion.detail(args.projectId, args);
+      return this.motion.readProject(args.projectId, args);
     }
     if (name === 'motion_list_versions') return this.motion.listVersions(args.projectId, args);
     if (name === 'motion_create_project') return this.motion.createProject(args);

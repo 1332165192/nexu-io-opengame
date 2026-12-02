@@ -32,6 +32,33 @@ export function mediaSubmitHeaders(baseUrl: string, jobId: string, idempotencyKe
 
 export type ParsedOpenDesignMediaModel = Model & { enabled: boolean };
 
+const MAX_MODEL_DESCRIPTION_CHARS = 500;
+const MAX_RECOMMENDED_CAPABILITIES = 16;
+const MAX_CAPABILITY_TAG_CHARS = 64;
+
+/** Parse server-published `llm_description` / `description` and `recommended_capabilities` tags from `/api/v1/media/models`. */
+function routingMetadata(row: any): { description?: string; recommendedCapabilities?: string[] } {
+  const rawDescription: string | undefined = typeof row?.llm_description === 'string' && row.llm_description.trim()
+    ? row.llm_description.trim()
+    : typeof row?.description === 'string' && row.description.trim()
+      ? row.description.trim()
+      : undefined;
+  const description = rawDescription ? rawDescription.slice(0, MAX_MODEL_DESCRIPTION_CHARS) : undefined;
+  const rawTags: unknown[] | undefined = Array.isArray(row?.recommended_capabilities) ? row.recommended_capabilities : undefined;
+  const recommendedCapabilities: string[] | undefined = rawTags
+    ? [...new Set<string>(
+        rawTags
+          .filter((tag: unknown): tag is string => typeof tag === 'string')
+          .map(tag => tag.trim().slice(0, MAX_CAPABILITY_TAG_CHARS))
+          .filter(Boolean),
+      )].slice(0, MAX_RECOMMENDED_CAPABILITIES)
+    : undefined;
+  return {
+    ...(description ? { description } : {}),
+    ...(recommendedCapabilities?.length ? { recommendedCapabilities } : {}),
+  };
+}
+
 /** Shared parser for `/api/v1/media/models` rows across OpenDesign Cloud (API key) and signed-in Account. */
 export function parseOpenDesignMediaCatalog(rows: unknown[], provider: 'opendesign' | 'account'): ParsedOpenDesignMediaModel[] {
   const idPattern = provider === 'account' ? ACCOUNT_MODEL_ID_PATTERN : CLOUD_MODEL_ID_PATTERN;
@@ -47,6 +74,7 @@ export function parseOpenDesignMediaCatalog(rows: unknown[], provider: 'opendesi
       mode: row.kind === 'audio_music' || row.kind === 'audio_sound_effects' ? 'text-to-audio' : row.kind.startsWith('audio') ? 'text-to-speech' : 'text-to-' + row.kind,
       enabled: row.enabled !== false,
       source: 'live' as const,
+      ...routingMetadata(row),
       ...inputImages(row, provider),
     }));
 }
@@ -69,6 +97,7 @@ export type Cloud3dModelEntry = {
   label: string;
   capabilities?: Record<string, unknown>;
   description?: string;
+  recommendedCapabilities?: string[];
   tier?: 'flagship' | 'balanced' | 'fast';
   bestFor?: string[];
 };
@@ -90,6 +119,7 @@ function filterSpatialEntries(
     .map((row: any) => ({
       modelId: row.model,
       label: labels[row.model] ?? row.model,
+      ...routingMetadata(row),
       ...(row.capabilities && typeof row.capabilities === 'object' && !Array.isArray(row.capabilities) ? { capabilities: row.capabilities } : {}),
     }));
 }
@@ -202,10 +232,12 @@ export async function uploadInputs(
   jobId: string,
   ctx: Pick<ProviderContext, 'references' | 'progress' | 'signal'>,
   constraints: Partial<OpenDesignUploadConstraints> = {},
+  retryOptions?: { baseDelayMs?: number; verifyBeforeRetry?: () => Promise<void> },
 ): Promise<string[]> {
   const references = ctx.references ?? [];
   if (!references.length) return [];
   const origin = normalizeUploadLimitOrigin(api);
+  const isOfficialOrigin = origin === productionApi;
   // Pre-verify snapshot sizes via stat() before uploading without retaining every Buffer in memory at once.
   for (const input of references) {
     const info = await stat(input.file);
@@ -230,6 +262,7 @@ export async function uploadInputs(
       transport: {
         uploadAttempt: async (prepared, keySuffix) => {
           await ctx.progress('uploading');
+          // Do not auto-retry POST /uploads: AMR allocates a fresh asset_id on every call rather than replaying Idempotency-Key.
           const created = await apiJson(fetcher, api + '/uploads', {
             method: 'POST',
             headers: { ...headers, 'Idempotency-Key': `${jobId}-upload-${index}${keySuffix}` },
@@ -253,12 +286,27 @@ export async function uploadInputs(
               { status: put.status, errorSource: 'storage' },
             );
           }
-          const committed = await apiJson(fetcher, api + `/uploads/${created.asset_id}/commit`, {
-            method: 'POST',
-            headers: { ...headers, 'Idempotency-Key': `${jobId}-commit-${index}${keySuffix}` },
-            body: '{}',
-            signal: ctx.signal,
-          });
+          const committed = await retryIdempotentSubmit(
+            async attempt => {
+              if (attempt > 1) {
+                // Re-verify bound credentials and provider availability immediately after backoff before sending the retry.
+                await ctx.progress('uploading');
+                await retryOptions?.verifyBeforeRetry?.();
+              }
+              return apiJson(fetcher, api + `/uploads/${created.asset_id}/commit`, {
+                method: 'POST',
+                headers: { ...headers, 'Idempotency-Key': `${jobId}-commit-${index}${keySuffix}` },
+                body: '{}',
+                signal: ctx.signal,
+              });
+            },
+            ctx.signal,
+            {
+              enabled: isOfficialOrigin,
+              ...(retryOptions?.baseDelayMs !== undefined ? { baseDelayMs: retryOptions.baseDelayMs } : {}),
+              onRetry: () => ctx.progress('reconnecting'),
+            },
+          );
           if (committed.status !== 'ready') throw new Error('OpenDesign Cloud did not accept the reference image');
           return created.asset_id;
         },
@@ -304,12 +352,17 @@ export const opendesign: ProviderAdapter = {
       let submitted: Record<string, unknown>;
       try {
         submitted = await retryIdempotentSubmit(
-          () => apiJson(
-            fetcher,
-            api + endpoint,
-            { method: 'POST', headers: { ...headers, ...mediaSubmitHeaders(ctx.baseUrl!, job.id, submitKey) }, body: JSON.stringify(payload), signal: ctx.signal },
-            { timeoutMs: 90_000 },
-          ),
+          async attempt => {
+            if (attempt > 1) {
+              await ctx.progress('submitting');
+            }
+            return apiJson(
+              fetcher,
+              api + endpoint,
+              { method: 'POST', headers: { ...headers, ...mediaSubmitHeaders(ctx.baseUrl!, job.id, submitKey) }, body: JSON.stringify(payload), signal: ctx.signal },
+              { timeoutMs: 90_000 },
+            );
+          },
           ctx.signal,
           {
             enabled: ctx.baseUrl === productionApi,

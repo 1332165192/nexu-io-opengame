@@ -124,6 +124,9 @@ export function formatLiveMediaStageLabel(
     case 'submitting':
       base = job.modality === '3d' ? t('Starting 3D model…') : t('Starting generation…');
       break;
+    case 'queued_busy':
+      base = t('Service busy · retrying automatically…');
+      break;
     case 'queued':
       base = t('Queued…');
       break;
@@ -1045,8 +1048,9 @@ export function SupportingAssetLightbox({
   return (
     <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="om-sa-lightbox-backdrop" />
+        <Dialog.Backdrop forceRender className="om-sa-lightbox-backdrop" />
         <Dialog.Popup
+          data-feedback-modal
           initialFocus={false}
           className={`om-sa-lightbox-popup${artifact.kind === 'asset-3d' ? ' om-sa-lightbox-popup--3d' : artifact.kind === 'asset-audio' ? ' om-sa-lightbox-popup--audio' : ''}`}
           aria-label={artifact.title}

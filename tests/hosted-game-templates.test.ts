@@ -651,3 +651,56 @@ test('contributors can open a remote-cover game, save an edit twice and reconstr
   await edit('open', 'demo', path.join(root, 'review'), checkedOutTemplates);
   assert.equal(await readFile(path.join(root, 'review', 'demo', 'index.html'), 'utf8'), updated);
 });
+
+test('template edit copies upgraded local covers and rejects dangling cover references on save and publication verification', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'opengame-upgraded-cover-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const templates = path.join(root, 'templates');
+  const cards = path.join(templates, 'games');
+  const oldCard = { id: 'demo', title: 'Demo', status: 'published', cover: 'cover.png' };
+  const upgradedCard = { id: 'demo', title: 'Demo', status: 'published', cover: 'cover.webp' };
+  const base = zip([
+    { name: 'game.json', data: Buffer.from(JSON.stringify(oldCard)) },
+    { name: 'cover.png', data: Buffer.from('legacy-png-cover') },
+    { name: 'index.html', data: Buffer.from('<main>v1</main>') },
+  ], { deflate: true });
+  const pin = { sha256: mediaDigest(base), bytes: base.length };
+  const indexPath = path.join(templates, 'game-downloads.json');
+  await mkdir(path.join(cards, 'demo'), { recursive: true });
+  await writeFile(path.join(cards, 'demo', 'game.json'), JSON.stringify(upgradedCard));
+  await writeFile(path.join(cards, 'demo', 'cover.webp'), Buffer.from('upgraded-webp-cover'));
+  await writeFile(indexPath, JSON.stringify({ schemaVersion: 1, games: { demo: pin } }));
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, gameBundleUrl(pin.sha256));
+    return new Response(new Uint8Array(base));
+  });
+
+  const working = path.join(root, 'working');
+  await edit('open', 'demo', working, templates);
+  assert.equal(await readFile(path.join(working, 'demo', 'cover.webp'), 'utf8'), 'upgraded-webp-cover');
+
+  await writeFile(path.join(working, 'demo', 'index.html'), '<main>v2</main>');
+  await edit('save', 'demo', working, templates);
+  await buildGameTemplateBundles(cards, undefined, { publishHostedEdits: true, reconcileHostedCards: true });
+
+  // Deleting the referenced local cover must fail save instead of emitting a dangling cover reference.
+  await rm(path.join(working, 'demo', 'cover.webp'));
+  await assert.rejects(edit('save', 'demo', working, templates), /Missing cover file/);
+
+  // Publication verification must also reject a hosted ZIP with a dangling local cover reference.
+  const danglingZip = zip([
+    { name: 'game.json', data: Buffer.from(JSON.stringify(upgradedCard)) },
+    { name: 'index.html', data: Buffer.from('<main>broken</main>') },
+  ], { deflate: true });
+  const danglingPin = { sha256: mediaDigest(danglingZip), bytes: danglingZip.length };
+  await writeFile(indexPath, JSON.stringify({ schemaVersion: 1, games: { demo: danglingPin } }));
+  await rm(path.join(templates, 'game-edits'), { recursive: true, force: true });
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.equal(url, gameBundleUrl(danglingPin.sha256));
+    return new Response(new Uint8Array(danglingZip));
+  });
+  await assert.rejects(
+    buildGameTemplateBundles(cards, undefined, { reconcileHostedCards: true }),
+    /Missing cover file/,
+  );
+});

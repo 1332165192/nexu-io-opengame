@@ -6,6 +6,16 @@ import { I18nProvider } from '../../i18n/I18n';
 import { GamePublishPanel } from './GamePublishPanel';
 import { gamePublishActions, gamePublishSessionFor, resetGamePublishStore } from './gamePublishStore';
 
+const sentEvents = vi.hoisted(() => [] as Array<{ event: string; properties: Record<string, unknown> }>);
+vi.mock('../../motion/reporting', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../motion/reporting')>();
+  return {
+    ...actual,
+    send: vi.fn((event: string, properties: Record<string, unknown>) => {
+      sentEvents.push({ event, properties });
+    }),
+  };
+});
 const handoff = vi.fn();
 vi.mock('../../motion/superAgentHandoff', () => ({ queueSuperAgentHandoff: (payload: unknown) => handoff(payload) }));
 const startBgTask = vi.fn();
@@ -66,6 +76,7 @@ describe('GamePublish right-panel consolidation', () => {
   let root: ReturnType<typeof createRoot>;
 
   beforeEach(() => {
+    sentEvents.length = 0;
     resetGamePublishStore();
     handoff.mockReset();
     startBgTask.mockReset();
@@ -212,6 +223,44 @@ describe('GamePublish right-panel consolidation', () => {
     expect(gamePublishSessionFor('game:dy')?.stepIndex).toBe(1);
     expect(host.textContent).toContain('Create the project in Douyin DevTools and upload');
     expect(handoff).not.toHaveBeenCalled();
+  });
+
+  it('asks before the TapTap tile starts the Agent, and sends nothing when the user only wants the steps', async () => {
+    gamePublishActions.open({ artifactId: 'game:tap', chatId: 'chat-1', gameId: 'tap', gameTitle: 'Runner' });
+    gamePublishActions.setLinkToo('game:tap', false);
+    gamePublishActions.choose('game:tap', 'taptap', { signedIn: false });
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GamePublishPanel artifactId="game:tap" />
+        </I18nProvider>,
+      );
+    });
+    const button = (label: string) => [...host.querySelectorAll('button')].find(btn => btn.textContent?.trim() === label);
+
+    // Choosing the tile opens the confirmation card; the conversation is untouched.
+    const offer = host.querySelector('[data-testid="game-publish-agent-offer"]');
+    expect(offer?.textContent).toContain('Let the Agent publish this to TapTap?');
+    expect(offer?.textContent).toContain('Publish “Runner” to TapTap');
+    expect(offer?.querySelectorAll('ol li')).toHaveLength(3);
+    expect(host.querySelectorAll('.om-gp-stepper-item')).toHaveLength(5);
+    expect(handoff).not.toHaveBeenCalled();
+
+    // "Just show me the steps": the first step shows and nothing is sent.
+    await act(async () => button('Just show me the steps')!.click());
+    expect(host.querySelector('[data-testid="game-publish-agent-offer"]')).toBeNull();
+    expect(host.querySelector('.om-gp-step-card')).toBeTruthy();
+    expect(handoff).not.toHaveBeenCalled();
+
+    // The offer stays one click away, and only confirming it starts the Agent.
+    await act(async () => button('Let the Agent publish it for me')!.click());
+    expect(handoff).not.toHaveBeenCalled();
+    await act(async () => button('Start with the Agent')!.click());
+    expect(handoff).toHaveBeenCalledTimes(1);
+    expect(handoff).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'Publish “Runner” to TapTap', existingChatId: 'chat-1', autoSend: true }));
+    expect(host.querySelector('[data-testid="game-publish-agent-offer"]')).toBeNull();
+    expect(button('Let the Agent publish it for me')).toBeUndefined();
   });
 
   it('runs WeChat Mini Game as a 3-step workflow inside the right-hand panel without polluting the conversation', async () => {
@@ -792,5 +841,86 @@ describe('GamePublish right-panel consolidation', () => {
     await act(async () => signInCta.click());
     expect(authMock.startSignIn).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls.some(([u, init]) => String(u).includes('/web-publish/game/') && (init?.method ?? 'GET').toUpperCase() === 'POST')).toBe(false);
+  });
+
+  it('passes resolved accountState to copy_link events from PlatformStepControls and CompactLink', async () => {
+    const shareUrl = 'https://open-design.app/artifact/p1/tg-slug?kind=game';
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/web-publish/game/') && (init?.method ?? 'GET').toUpperCase() === 'POST') {
+        return new Response(JSON.stringify({ url: shareUrl, updated: true, publication: { status: 'published', url: shareUrl } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({
+        targetKind: 'game',
+        targetId: 'tg-game',
+        projectId: 'tg-game',
+        accountSignedIn: true,
+        accountState: 'signed-in',
+        freshness: 'fresh',
+        fileCount: 2,
+        totalBytes: 1024,
+        bundledAssetCount: 0,
+        publications: [],
+        deployments: [],
+        active: null,
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+
+    authMock.state = 'signed-in';
+    gamePublishActions.open({
+      artifactId: 'game:tg',
+      chatId: 'chat-1',
+      gameId: 'tg-game',
+      gameTitle: 'TG Runner',
+      link: { targetId: 'tg-game', filePath: 'index.html', title: 'TG Runner' },
+    });
+    gamePublishActions.choose('game:tg', 'telegram', { signedIn: true });
+    await settle();
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GamePublishPanel artifactId="game:tg" />
+        </I18nProvider>,
+      );
+      await settle();
+    });
+
+    // Step 1 renders CompactLink inside LinkStepBody.
+    const step1Copy = [...host.querySelectorAll('button')].find(btn => btn.textContent?.includes('Copy link')) as HTMLButtonElement | undefined;
+    expect(step1Copy).toBeTruthy();
+    await act(async () => {
+      step1Copy!.click();
+      await settle();
+    });
+
+    // Advance to Step 2 where ActiveStepCard renders the reusable Telegram Copy link button.
+    await act(async () => {
+      gamePublishActions.completeStep('game:tg');
+      await settle();
+    });
+    const step2Copy = host.querySelector('button.om-gp-help-btn') as HTMLButtonElement | null;
+    expect(step2Copy?.textContent).toContain('Copy link');
+    await act(async () => {
+      step2Copy!.click();
+      await settle();
+    });
+
+    const copyEvents = sentEvents.filter(entry => entry.event === 'web_publish_result' && entry.properties.action === 'copy_link');
+    expect(copyEvents).toHaveLength(2);
+    for (const entry of copyEvents) {
+      expect(entry.properties).toMatchObject({
+        publish_target: 'game',
+        action: 'copy_link',
+        outcome: 'success',
+        copied: true,
+        account_state: 'signed_in',
+        is_guest: false,
+      });
+    }
   });
 });

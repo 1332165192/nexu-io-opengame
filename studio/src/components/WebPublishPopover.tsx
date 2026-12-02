@@ -14,10 +14,12 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { useAccountSummary } from '../motion/AccountSettings';
 import { gatewayRequest } from '../motion/gatewayClient';
 import { notifyProvidersChanged } from '../motion/useProviderDirectory';
+import { publishAccountAttribution } from '../motion/pageTracking';
 import { newTrackingId, send } from '../motion/reporting';
 import { Popover } from './ui/Popover';
-import { WebPublishApiError, webPublishClient } from './webPublishClient';
+import { WebPublishApiError, webPublishClient, webPublishErrorKind, type WebPublishErrorKind } from './webPublishClient';
 import { WebPublishStatsStrip } from './WebPublishStatsStrip';
+import { normalizeWebPublishStats } from './webPublishStats';
 import './webPublishPopover.css';
 
 export interface WebPublishPopoverProps {
@@ -34,6 +36,7 @@ export interface WebPublishPopoverProps {
   triggerLabel?: string;
   triggerIcon?: string;
   triggerClassName?: string;
+  iconOnly?: boolean;
   autoOpen?: boolean;
   onAutoOpenConsumed?: () => void;
   side?: 'top' | 'bottom' | 'left' | 'right';
@@ -43,6 +46,8 @@ export interface WebPublishPopoverProps {
   onOpenAccount?: () => void;
   /** Optional external status observer so sibling surfaces (e.g. sidebar stats card) stay synced. */
   onStatusChange?: (status: WebPublishStatusResponse | null) => void;
+  /** Optional observer of the popover opening and closing, so a parent can avoid covering it. */
+  onOpenChange?: (open: boolean) => void;
   /** Optional play count provided by a parent surface so the Share trigger can display a live badge before opening. */
   triggerPlaysCount?: number;
 }
@@ -132,6 +137,7 @@ export function WebPublishPopover({
   triggerLabel,
   triggerIcon = 'share-forward-line',
   triggerClassName,
+  iconOnly = false,
   autoOpen = false,
   onAutoOpenConsumed,
   side = 'bottom',
@@ -140,10 +146,16 @@ export function WebPublishPopover({
   onCopyUrl,
   onOpenAccount,
   onStatusChange,
+  onOpenChange,
   triggerPlaysCount,
 }: WebPublishPopoverProps) {
   const { t, locale } = useI18n();
   const [open, setOpenState] = useState(false);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  useEffect(() => {
+    onOpenChangeRef.current?.(open);
+  }, [open]);
   // Opening the popover is the share intent; the operations below report their observed results.
   const openRef = useRef(false);
   const setOpen = useCallback((next: boolean) => {
@@ -151,13 +163,25 @@ export function WebPublishPopover({
     openRef.current = next;
     setOpenState(next);
   }, [targetKind]);
-  const publishHookId = targetKind === 'game' ? 'game_publish_signin' as const : 'cloud_share_signin' as const;
-  const reportPublish = useCallback((action: 'publish' | 'resume' | 'new_link' | 'stop' | 'copy_link' | 'sign_in', outcome: 'success' | 'failure' | 'cancelled',
-    extra: { copied?: boolean; error_kind?: 'auth_required' | 'conflict' | 'other'; hook_id?: typeof publishHookId; entry_id?: string } = {}) => {
-    send('web_publish_result', { publish_target: targetKind, action, outcome, publish_attempt_id: newTrackingId(), ...extra });
-  }, [targetKind]);
   const { account, refresh: refreshAccount, setAccount } = useAccountSummary({ eager: !lazy });
+  const publishHookId = targetKind === 'game' ? 'game_publish_signin' as const : 'cloud_share_signin' as const;
   const [status, setStatus] = useState<WebPublishStatusResponse | null>(null);
+  const resolvedAccountState: AccountSummary['state'] | undefined =
+    account?.state ?? status?.accountState ?? (status ? (status.accountSignedIn ? 'signed-in' : 'signed-out') : undefined);
+  const accountStateRef = useRef<AccountSummary['state'] | undefined>(resolvedAccountState);
+  accountStateRef.current = resolvedAccountState;
+  const reportPublish = useCallback((action: 'publish' | 'resume' | 'new_link' | 'stop' | 'copy_link' | 'sign_in', outcome: 'success' | 'failure' | 'cancelled',
+    extra: { copied?: boolean; error_kind?: WebPublishErrorKind; hook_id?: typeof publishHookId; entry_id?: string; accountState?: AccountSummary['state'] } = {}) => {
+    const { accountState: explicitAccountState, ...rest } = extra;
+    send('web_publish_result', {
+      publish_target: targetKind,
+      action,
+      outcome,
+      publish_attempt_id: newTrackingId(),
+      ...publishAccountAttribution(explicitAccountState ?? accountStateRef.current),
+      ...rest,
+    });
+  }, [targetKind]);
   const [loading, setLoading] = useState(false);
   const [activeOp, setActiveOp] = useState<ActiveOp>(null);
   const [authBusy, setAuthBusy] = useState(false);
@@ -329,12 +353,12 @@ export function WebPublishPopover({
     } catch (err) {
       const msg = formatPublishError(err, t('Cloud share operation failed'), t);
       setError(msg);
-      const authRequired = err instanceof WebPublishApiError && (err.status === 401 || err.code === 'AUTH_REQUIRED');
-      reportPublish(op, 'failure', { error_kind: authRequired ? 'auth_required' : err instanceof WebPublishApiError && err.status === 409 ? 'conflict' : 'other' });
-      if (err instanceof WebPublishApiError && (err.status === 401 || err.code === 'AUTH_REQUIRED')) {
+      const errorKind = webPublishErrorKind(err);
+      reportPublish(op, 'failure', { error_kind: errorKind });
+      if (errorKind === 'auth_required') {
         void refreshAccount();
       }
-      if (err instanceof WebPublishApiError && err.status === 409) {
+      if (errorKind === 'conflict') {
         void refreshStatus(false);
       }
     } finally {
@@ -371,9 +395,13 @@ export function WebPublishPopover({
     try {
       const payload = action === 'login' && entryId ? { hookId: publishHookId, entryId } : {};
       const next = await gatewayRequest<AccountSummary>(`settings/account/${action}`, 'POST', payload);
-      // The sign-in itself is reported by the connector (account_sign_in_result); this records that it started from sharing.
-      reportPublish('sign_in', action === 'cancel' ? 'cancelled' : 'success', entryId ? { hook_id: publishHookId, entry_id: entryId } : {});
+      accountStateRef.current = next.state;
       setAccount(next);
+      // The sign-in itself is reported by the connector (account_sign_in_result); this records that it started from sharing.
+      reportPublish('sign_in', action === 'cancel' ? 'cancelled' : 'success', {
+        accountState: next.state,
+        ...(entryId ? { hook_id: publishHookId, entry_id: entryId } : {}),
+      });
       notifyProvidersChanged();
       window.dispatchEvent(new Event('motion:account-changed'));
       if (action === 'login' && next.state === 'signed-in' && deployAfterSignInTargetRef.current === targetAtSignIn) {
@@ -390,7 +418,7 @@ export function WebPublishPopover({
   };
 
   const accountResolved = account !== null || status !== null;
-  const accountState = account?.state ?? status?.accountState ?? (status?.accountSignedIn ? 'signed-in' : 'signed-out');
+  const accountState = resolvedAccountState ?? 'signed-out';
   const signedIn = accountState === 'signed-in';
   const authorizing = accountState === 'authorizing';
   const signInGateReportedRef = useRef(false);
@@ -441,11 +469,12 @@ export function WebPublishPopover({
     optimization && (optimization.originalFileCount > fileCount || optimization.savedBytes >= 1024),
   );
   const triggerPlays = isPublished
-    ? (pub?.stats?.plays ?? triggerPlaysCount ?? 0)
+    ? (normalizeWebPublishStats(pub?.stats)?.plays ?? triggerPlaysCount ?? 0)
     : !status && typeof triggerPlaysCount === 'number'
       ? triggerPlaysCount
       : 0;
   const triggerLive = isPublished || (!status && typeof triggerPlaysCount === 'number');
+  const shareLabel = triggerLabel ?? t('Share');
 
   return (
     <Popover
@@ -456,7 +485,19 @@ export function WebPublishPopover({
       initialFocus={false}
       aria-label={t('Cloud share')}
       className="om-web-publish-popover"
-      trigger={
+      tooltip={iconOnly ? shareLabel : undefined}
+      trigger={iconOnly ? (
+        <IconButton
+          variant="plain"
+          type="button"
+          disabled={disabled}
+          className={triggerClassName}
+          data-active={open || undefined}
+          aria-label={shareLabel}
+          aria-expanded={open}
+          icon={<RemixIcon name={triggerIcon} size={17} />}
+        />
+      ) : (
         <Button
           variant={compact ? 'plain' : 'ghost'}
           type="button"
@@ -471,12 +512,12 @@ export function WebPublishPopover({
           data-primary={compact || triggerClassName ? undefined : true}
           data-active={open || undefined}
           data-live={triggerLive || undefined}
-          aria-label={triggerLabel ?? t('Share')}
-          title={triggerLabel ?? t('Share')}
+          aria-label={shareLabel}
+          title={shareLabel}
           aria-expanded={open}
         >
           <RemixIcon name={triggerIcon} size={14} />
-          <span className="om-web-publish-trigger-label">{triggerLabel ?? t('Share')}</span>
+          <span className="om-web-publish-trigger-label">{shareLabel}</span>
           {triggerPlays > 0 ? (
             <span className="om-web-publish-trigger-count" data-testid="web-publish-trigger-count">
               {triggerPlays.toLocaleString(locale)}
@@ -485,7 +526,7 @@ export function WebPublishPopover({
             <span className="om-web-publish-dot" aria-hidden="true" />
           ) : null}
         </Button>
-      }
+      )}
     >
       <div className="om-web-publish-head">
         <div className="om-web-publish-head-title">

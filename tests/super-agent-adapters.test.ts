@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Phase1Service } from '../phase1.ts';
 import { pluginRoot } from '../hyperframes.ts';
 import {
@@ -13,14 +14,49 @@ import {
   generateSuperAgentTitle,
   inferSuperAgentIntent,
   modeToSuperAgentIntent,
+  normalizeOpenMotionToolName,
   superAgentIntentMeta,
 } from '../shared/super-agent.ts';
-import { SuperAgentConversations } from '../gateway/super-agent.ts';
+import { SuperAgentConversations, extractActionCardFromTool } from '../gateway/super-agent.ts';
 import { resolveAcpModelAndEffort, runAcpAdapter, runAgyPrintStreamAdapter, type ProviderAdapterCallbacks } from '../gateway/super-agent-adapters.ts';
-import { AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
+import { AgentConnectionClosedError, AssetAgentRpc, classifyAgentCloseError } from '../gateway/asset-chat.ts';
+import { apply as installDeepSeekToolArgumentRecovery } from '../gateway/dsh-tool-argument-recovery.mjs';
 import { superAgentError, superAgentErrorAttribution } from '../tracking/tool-fields.ts';
-import { localAgents } from '../shared/local-agents.ts';
+import { agentSupportsOpenMotionTools, localAgents } from '../shared/local-agents.ts';
 import { fixture } from './fixtures.ts';
+
+test('DeepSeek recovers a malformed tool-call model step once per turn and leaves other failures alone', () => {
+  type RequestFailure = {
+    agent: { session: object };
+    turn: number;
+    failure: { code: string; message: string };
+    signal: AbortSignal;
+  };
+  let onError!: (request: RequestFailure, next: () => undefined) => { kind: string } | undefined;
+  installDeepSeekToolArgumentRecovery({
+    on(event: string, listener: typeof onError) {
+      assert.equal(event, 'agent/request-error');
+      onError = listener;
+    },
+  });
+  const request = {
+    agent: { session: {} },
+    turn: 1,
+    signal: new AbortController().signal,
+    failure: { code: 'MALFORMED_RESPONSE', message: 'DeepSeek Messages stream: tool input is invalid JSON' },
+  };
+  const next = () => undefined;
+  assert.equal(onError({ ...request, signal: AbortSignal.abort() }, next), undefined);
+  assert.equal(onError({ ...request, failure: { ...request.failure, code: 'MISSING_CREDENTIAL' } }, next), undefined);
+  assert.equal(onError({ ...request, failure: { ...request.failure, message: 'DeepSeek Messages stream: invalid block index' } }, next), undefined);
+  assert.deepEqual(onError(request, next), { kind: 'retry' });
+  assert.equal(onError(request, next), undefined);
+  assert.deepEqual(onError({
+    ...request,
+    turn: 2,
+    failure: { ...request.failure, message: 'Tool call "read_file": Expected property name in JSON at position 1 (line 1 column 2)' },
+  }, next), { kind: 'retry' });
+});
 
 function fakePhase1(store: any) {
   return new Phase1Service(store, pluginRoot, {
@@ -77,6 +113,156 @@ test('classifySuperAgentTool and unified diff helpers normalize Codex, Claude, A
   assert.equal(acpMcpSingle.category, 'file_edit');
   assert.equal(acpMcpSingle.label, 'Updated HTML/CSS/JS source');
   assert.equal(acpMcpSingle.summary, 'index.html');
+});
+
+test('normalizeOpenMotionToolName strips host MCP prefixes, including the OpenCode <server>_<tool> form', () => {
+  assert.equal(normalizeOpenMotionToolName('mcp__openmotion__openmotion_open_preview'), 'openmotion_open_preview');
+  assert.equal(normalizeOpenMotionToolName('mcp_openmotion_openmotion_open_preview'), 'openmotion_open_preview');
+  // OpenCode names relay tools `${server}_${tool}`; the relay server is registered as `openmotion`.
+  assert.equal(normalizeOpenMotionToolName('openmotion_openmotion_open_preview'), 'openmotion_open_preview');
+  assert.equal(normalizeOpenMotionToolName('openmotion_openmotion_assets_use'), 'openmotion_assets_use');
+  assert.equal(normalizeOpenMotionToolName('openmotion.openmotion_media_use'), 'openmotion_media_use');
+  assert.equal(normalizeOpenMotionToolName('openmotion__openmotion_game_create'), 'openmotion_game_create');
+  assert.equal(normalizeOpenMotionToolName('mcp__opengame__openmotion_game_get'), 'openmotion_game_get');
+  assert.equal(normalizeOpenMotionToolName('opengame_openmotion_open_preview'), 'openmotion_open_preview');
+  // Canonical and unrelated names stay untouched.
+  assert.equal(normalizeOpenMotionToolName('openmotion_open_preview'), 'openmotion_open_preview');
+  assert.equal(normalizeOpenMotionToolName('openmotion_game_set_status'), 'openmotion_game_set_status');
+  assert.equal(normalizeOpenMotionToolName('bash'), 'bash');
+  assert.equal(normalizeOpenMotionToolName('mcp__github__openmotion_x'), 'mcp__github__openmotion_x');
+
+  // OpenCode-named gate calls must still produce the in-chat sign-in / upgrade cards.
+  assert.equal(
+    extractActionCardFromTool('openmotion_openmotion_open_preview', { target: 'providers', entry: 'agent_media_signed_out' }, { opened: true }, true)?.kind,
+    'sign_in',
+  );
+  assert.equal(
+    extractActionCardFromTool('openmotion_openmotion_open_preview', { target: 'providers', entry: 'agent_media_upgrade_free' }, { opened: true }, true)?.kind,
+    'upgrade_free',
+  );
+
+  const openCodeMcp = classifySuperAgentTool('openmotion_openmotion_design_project', { action: 'create', title: 'Landing' });
+  assert.equal(openCodeMcp.category, 'mcp');
+  assert.equal(openCodeMcp.label, 'Created HTML design project');
+});
+
+test('agentSupportsOpenMotionTools marks Agents without an MCP tool channel', () => {
+  const byId = (id: string) => localAgents.find(agent => agent.id === id)!;
+  for (const id of ['codex', 'claude', 'openclaude', 'opencode', 'gemini', 'antigravity', 'vibe', 'amp']) {
+    assert.equal(agentSupportsOpenMotionTools(byId(id)), true, id);
+  }
+  // Pi RPC mode has no MCP support; Aider runs through the plain CLI fallback.
+  assert.equal(agentSupportsOpenMotionTools(byId('pi')), false);
+  assert.equal(agentSupportsOpenMotionTools(byId('aider')), false);
+  // Bridge payloads drop launch fields such as acpArgs; capability still follows the Agent ID.
+  assert.equal(agentSupportsOpenMotionTools({ id: 'opencode' }), true);
+  assert.equal(agentSupportsOpenMotionTools({ id: 'pi' }), false);
+  assert.equal(agentSupportsOpenMotionTools({ id: 'custom-remote-agent' }), true);
+});
+
+test('runAcpAdapter reports OpenCode title-only relay tools under their canonical OpenMotion names', async () => {
+  const scriptDir = await mkdtemp(path.join(os.tmpdir(), 'openmotion-opencode-acp-'));
+  try {
+    const acpBin = path.join(scriptDir, 'mock-opencode-acp.mjs');
+    // Mirrors the session/update shape recorded from `opencode acp` 1.18.13: no `name`,
+    // the tool id lives in `title`, arguments arrive on a later update, completion has neither.
+    await writeFile(acpBin, `#!/usr/bin/env node
+import readline from 'node:readline';
+const send = obj => process.stdout.write(JSON.stringify(obj) + '\\n');
+const notif = update => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'oc-1', update } });
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  else if (msg.method === 'session/new') send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'oc-1' } });
+  else if (msg.method === 'session/prompt') {
+    notif({ sessionUpdate: 'tool_call', toolCallId: 'call-1', title: 'openmotion_openmotion_open_preview', kind: 'other', rawInput: {}, status: 'pending' });
+    notif({ sessionUpdate: 'tool_call_update', toolCallId: 'call-1', title: 'openmotion_openmotion_open_preview', kind: 'other', rawInput: { target: 'providers', entry: 'agent_media_signed_out' }, status: 'in_progress' });
+    notif({ sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'completed', rawOutput: { output: '{"opened":true}' } });
+    send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
+  } else if (msg.id !== undefined) send({ jsonrpc: '2.0', id: msg.id, result: {} });
+});
+`, { mode: 0o755 });
+    const started: string[] = [];
+    const finished: { tool: string; args?: Record<string, unknown> }[] = [];
+    const noop = () => {};
+    await runAcpAdapter({
+      agentDef: { ...localAgents.find(agent => agent.id === 'opencode')!, acpArgs: [] },
+      bin: acpBin,
+      cwd: scriptDir,
+      prompt: 'make a pixel runner game',
+      permissionMode: 'auto',
+      mcpServers: [],
+      signal: new AbortController().signal,
+      callbacks: {
+        onThreadId: noop, onStatus: noop, onReasoningDelta: noop, onReasoningComplete: noop,
+        onMessageDelta: noop, onMessageComplete: noop, onToolUpdated: noop, onPlanUpdate: noop, onUsageUpdate: noop,
+        onApprovalRequest: async () => true,
+        onToolStarted: ev => { started.push(ev.tool); },
+        onToolFinished: (ev, _raw, args) => { finished.push({ tool: ev.tool, args }); },
+      },
+    });
+    assert.deepEqual(started, ['openmotion_open_preview']);
+    assert.equal(finished.length, 1);
+    assert.equal(finished[0].tool, 'openmotion_open_preview');
+    assert.equal(finished[0].args?.target, 'providers');
+    assert.equal(finished[0].args?.entry, 'agent_media_signed_out');
+  } finally {
+    await rm(scriptDir, { recursive: true, force: true });
+  }
+});
+
+test('runAcpAdapter passes a readable DeepSeek recovery overlay and removes its directory afterwards', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'openmotion-dsh-acp-fixture-'));
+  try {
+    const cli = path.join(dir, 'mock-dsh.mjs');
+    await writeFile(cli, `#!/usr/bin/env node
+import { appendFileSync, readFileSync } from 'node:fs';
+import readline from 'node:readline';
+const argv = process.argv.slice(2);
+const index = argv.indexOf('--patch');
+const patch = index === -1 ? null : JSON.parse(readFileSync(argv[index + 1], 'utf8'));
+appendFileSync('launch.jsonl', JSON.stringify({ argv, patch }) + '\\n');
+const results = {
+  initialize: { protocolVersion: 1, agentCapabilities: {} },
+  'session/new': { sessionId: 'dsh-fixture' },
+  'session/prompt': { stopReason: 'end_turn' },
+};
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const msg = JSON.parse(line);
+  if (msg.id !== undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: results[msg.method] ?? {} }));
+}
+`, { mode: 0o755 });
+    const bin = process.platform === 'win32' ? path.join(dir, 'dsh.cmd') : cli;
+    if (process.platform === 'win32') {
+      await writeFile(bin, `@"${process.execPath}" "%~dp0mock-dsh.mjs" %*\r\n`);
+    }
+    const noop = () => {};
+    await runAcpAdapter({
+      agentDef: localAgents.find(agent => agent.id === 'deepseek-harness')!,
+      bin,
+      cwd: dir,
+      prompt: 'Read the fixture',
+      permissionMode: 'auto',
+      mcpServers: [],
+      signal: AbortSignal.timeout(10_000),
+      callbacks: {
+        onThreadId: noop, onStatus: noop, onReasoningDelta: noop, onReasoningComplete: noop,
+        onMessageDelta: noop, onMessageComplete: noop, onToolStarted: noop, onToolUpdated: noop,
+        onToolFinished: noop, onPlanUpdate: noop, onUsageUpdate: noop, onApprovalRequest: async () => true,
+      },
+    });
+    const launches = (await readFile(path.join(dir, 'launch.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(launches.length, 1);
+    const { argv, patch } = launches[0];
+    assert.deepEqual(argv.slice(0, 3), ['--profile', 'acp', '--patch']);
+    assert.equal(argv.length, 4);
+    const modulePath = fileURLToPath(new URL('../gateway/dsh-tool-argument-recovery.mjs', import.meta.url));
+    assert.deepEqual(patch, [{ insert: [{ id: 'openmotion-tool-argument-recovery', name: modulePath }] }]);
+    assert.ok((await stat(modulePath)).isFile());
+    await assert.rejects(stat(path.dirname(argv[3])), { code: 'ENOENT' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('SuperAgentConversations executes ACP Agent end-to-end with mcp-http-relay, diffs, plans, permission gate, and usage', () => fixture(async store => {
@@ -783,6 +969,12 @@ test('AssetAgentRpc classifies spawn failures, exit codes, and private stderr wi
   // Real spawned child process: stderr flush on immediate non-zero exit must classify safely and never leak raw stderr.
   const tempDir = await mkdtemp(path.join(os.tmpdir(), 'openmotion-rpc-close-'));
   try {
+    const { promise: closed, resolve: reportClose } = Promise.withResolvers<Error>();
+    const rpc = new AssetAgentRpc(process.execPath, tempDir, () => {}, reportClose, ['-e', 'process.exit(0);']);
+    const closeError = await closed;
+    assert.ok(closeError instanceof AgentConnectionClosedError);
+    await assert.rejects(rpc.request('thread/start', {}), error => error === closeError);
+
     const authCloseErr = await new Promise<Error>(resolve => {
       new AssetAgentRpc(
         process.execPath,

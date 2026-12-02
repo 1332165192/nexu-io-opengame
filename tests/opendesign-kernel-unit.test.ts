@@ -7,11 +7,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   OPENDESIGN_KERNEL_TOOLS,
+  OPENDESIGN_OPTIONAL_EXTENSION_NAMES,
+  opendesignAutomationTool,
+  opendesignShowVideoTool,
   evaluateKernelGates,
   kernelInstructions,
   kernelToolAnnotations,
 } from '../shared/opendesign-kernel-tools.ts';
-import { phase1Tools, phase1McpCapabilities, phase1TransportTool } from '../shared/phase1-tools.ts';
+import { phase1Tools, phase1McpCapabilities, phase1TransportTool, validateInput } from '../shared/phase1-tools.ts';
 import { STUDIO_SPECS, describeStudio, summarizeStudioSpecs } from '../shared/registries/studio-registry.ts';
 import { KERNEL_GATE_LIMITS } from '../shared/registries/types.ts';
 import {
@@ -808,4 +811,1031 @@ test('opendesign_file_write rejects deletes on game/motion and opendesign_file_r
   });
   assert.equal(slice2.content, 'abcdef');
   assert.equal(slice2.nextOffset, null);
+});
+
+test('opendesign_publish(target="cloud_web") forwards studio/projectId to targetKind/targetId across game, motion, design, and preserves explicit overrides with 0 live cloud calls', async t => {
+  const { writeFile } = await import('node:fs/promises');
+  const { WebPublishService } = await import('../gateway/web-publish.ts');
+  const { dispatchKernelTool } = await import('../kernel-dispatcher.ts');
+  const { dir, store, phase1 } = await createIsolatedService(t);
+
+  const recordedCommands: Array<{ cmd: string; args: string[] }> = [];
+  const catalogByProject = new Map<string, { schemaVersion: 1; revision: number; files: Array<Record<string, unknown>> }>();
+  let versionCounter = 0;
+  const mockAccount = {
+    async isSignedIn() { return true; },
+    async listWorkspaces() {
+      return [{
+        workspaceId: 'ws_mock_1',
+        workspaceName: 'Mock Workspace',
+        workspaceType: 'personal' as const,
+        workspaceMemberId: 'member_mock_1',
+        role: 'owner',
+        isDefault: true,
+        memberStatus: 'active',
+        lifecycleState: 'active',
+      }];
+    },
+    async runWithEnv(args: string[]) {
+      const cmd = args.slice(0, 2).join(' ');
+      recordedCommands.push({ cmd, args: [...args] });
+      if (cmd === 'team-projects ensure-private') return JSON.stringify({ projectId: args[2], ok: true });
+      if (cmd === 'team-projects register-resource') return JSON.stringify({ ok: true });
+      if (cmd === 'team-projects get') {
+        const projectId = args[2];
+        const state = catalogByProject.get(projectId) ?? { schemaVersion: 1 as const, revision: 0, files: [] };
+        return JSON.stringify({
+          projectId,
+          workspaceId: 'ws_mock_1',
+          ownerMemberId: 'member_mock_1',
+          resourceId: `root-${projectId}`,
+          metadata: state.revision > 0 || state.files.length > 0 ? { _commentFiles: state } : {},
+        });
+      }
+      if (cmd === 'team-projects upsert') {
+        const projectId = args[2];
+        const metaIdx = args.indexOf('--metadata-json');
+        const payload = JSON.parse(args[metaIdx + 1]) as {
+          _commentFiles?: {
+            resourceId: string;
+            versionId: string;
+            files: Array<Record<string, unknown>>;
+          };
+        };
+        const current = catalogByProject.get(projectId) ?? { schemaVersion: 1 as const, revision: 0, files: [] };
+        if (payload._commentFiles) {
+          catalogByProject.set(projectId, {
+            schemaVersion: 1,
+            revision: current.revision + 1,
+            files: payload._commentFiles.files.map(item => ({
+              ...item,
+              resourceId: payload._commentFiles!.resourceId,
+              versionId: payload._commentFiles!.versionId,
+            })),
+          });
+        }
+        return JSON.stringify({ projectId, ok: true });
+      }
+      if (cmd === 'resource push') {
+        versionCounter += 1;
+        return JSON.stringify({ id: `ver_${versionCounter}` });
+      }
+      if (cmd === 'share publish') {
+        const projectId = args[args.indexOf('--project-id') + 1];
+        const slug = args[args.indexOf('--slug') + 1];
+        const versionId = args[args.indexOf('--version-id') + 1];
+        return JSON.stringify({
+          status: 'published',
+          slug,
+          version: versionCounter,
+          publishedAt: 1_700_100_000_000 + versionCounter,
+          snapshot: { versionId },
+          url: `https://open-design.app/artifact/${projectId}/${slug}`,
+        });
+      }
+      if (cmd === 'share stop') return JSON.stringify({ status: 'stopped', slug: args[2] });
+      if (cmd === 'share get') return JSON.stringify({ status: 'published' });
+      throw new Error(`Unexpected mock account command: ${args.join(' ')}`);
+    },
+  };
+  const mockWebPublishService = new WebPublishService(dir, mockAccount);
+
+  // 1. Game studio: publish -> status -> unpublish with top-level studio + projectId
+  const createdGame: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'game',
+    title: 'Cloud Publish Game',
+    prompt: 'Arcade space dodge game',
+  });
+  const gameId = createdGame.id ?? createdGame.game?.id;
+  await phase1.callKernel('opendesign_file_write', {
+    action: 'write',
+    studio: 'game',
+    projectId: gameId,
+    requestId: 'pub-game-write-1',
+    files: [{ path: 'index.html', content: '<!doctype html><html><body><canvas id="c"></canvas></body></html>' }],
+  });
+
+  const gamePub: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'publish', studio: 'game', projectId: gameId, requestId: 'pub-game-1' },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal(gamePub.publication.targetKind, 'game');
+  assert.equal(gamePub.publication.targetId, gameId);
+  assert.equal(gamePub.publication.status, 'published');
+  assert.match(gamePub.url, /^https:\/\/open-design\.app\/artifact\//);
+
+  const gameStatus: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'status', studio: 'game', projectId: gameId },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal(gameStatus.targetKind, 'game');
+  assert.equal(gameStatus.targetId, gameId);
+  assert.equal(gameStatus.active?.status, 'published');
+
+  const gameUnpub: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'unpublish', studio: 'game', projectId: gameId, requestId: 'unpub-game-1' },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal(gameUnpub.publication.status, 'stopped');
+
+  // 2. Motion studio: publish -> status -> unpublish with top-level studio + projectId
+  const createdMotion: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'motion',
+    requestId: 'pub-motion-create-1',
+    projectType: 'natural_language',
+    title: 'Cloud Publish Motion',
+    requirements: 'Short opener animation',
+  });
+  const motionId = createdMotion.projectId;
+  const motionPub: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'publish', studio: 'motion', projectId: motionId, requestId: 'pub-motion-1' },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal(motionPub.publication.targetKind, 'motion');
+  assert.equal(motionPub.publication.targetId, motionId);
+  assert.equal(motionPub.publication.status, 'published');
+
+  const motionStatus: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'status', studio: 'motion', projectId: motionId },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal(motionStatus.targetKind, 'motion');
+  assert.equal(motionStatus.active?.status, 'published');
+
+  const motionUnpub: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'unpublish', studio: 'motion', projectId: motionId, requestId: 'unpub-motion-1' },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal(motionUnpub.publication.status, 'stopped');
+
+  // 3. Explicit params.targetKind / params.targetId override top-level studio / projectId
+  const htmlFile = path.join(dir, 'standalone-override.html');
+  await writeFile(htmlFile, '<!doctype html><html><body><h1>Standalone</h1></body></html>', 'utf8');
+  const htmlPub: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    {
+      target: 'cloud_web',
+      action: 'publish',
+      studio: 'game',
+      projectId: gameId,
+      requestId: 'pub-html-override-1',
+      params: { targetKind: 'html', targetId: 'custom-html-override', sourcePath: htmlFile },
+    },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal(htmlPub.publication.targetKind, 'html');
+  assert.equal(htmlPub.publication.targetId, 'custom-html-override');
+
+  // 4. Design studio always routes through the production dispatchDesignTool deploy pipeline even with injected webPublishService
+  const createdDesign: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'design',
+    requestId: 'pub-design-create-1',
+    scenario: 'prototype',
+    title: 'Cloud Publish Design',
+  });
+  const designId = createdDesign.project.id;
+  const designPub: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'publish', studio: 'design', projectId: designId, requestId: 'pub-design-1' },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal('publication' in designPub, false, 'design publish must route through dispatchDesignTool deploy envelope, not raw WebPublishService');
+  assert.equal(designPub.deployment.targetKind, 'design');
+  assert.equal(designPub.deployment.targetId, designId);
+  assert.equal(designPub.deployment.status, 'published');
+  assert.match(designPub.url, /^https:\/\/open-design\.app\/artifact\//);
+
+  const designStatus: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'status', studio: 'design', projectId: designId },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal(designStatus.targetKind, 'design');
+  assert.equal(designStatus.targetId, designId);
+  assert.equal(designStatus.active?.status, 'published');
+
+  const designUnpub: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'unpublish', studio: 'design', projectId: designId, requestId: 'unpub-design-1' },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.equal(designUnpub.deployment.targetKind, 'design');
+  assert.equal(designUnpub.deployment.targetId, designId);
+  assert.equal(designUnpub.deployment.status, 'stopped');
+
+  const listed: any = await dispatchKernelTool(
+    phase1,
+    'opendesign_publish',
+    { target: 'cloud_web', action: 'list' },
+    { webPublishService: mockWebPublishService },
+  );
+  assert.ok(listed.publications.length >= 4);
+  assert.ok(recordedCommands.some(entry => entry.cmd === 'share publish'));
+  assert.ok(recordedCommands.some(entry => entry.cmd === 'share stop'));
+  void store;
+});
+
+test('opendesign_discover forwards modality/query/offset/limit/refresh on capabilities and modality on providers for settingsHandoff/upgrade parity', async t => {
+  const { gatewayFor } = await import('../gateway/service.ts');
+  const { store, phase1 } = await createIsolatedService(t);
+
+  const gateway = gatewayFor(store);
+  gateway.options.detect = async () => [
+    { id: 'codex', label: 'Codex', installed: true, authenticated: true, imageGeneration: true, available: true, reason: 'fixture' },
+  ];
+  // Mock a signed-in Free account whose plan does not include media so modality-specific upgrades trigger cleanly.
+  t.mock.method(gateway.account, 'summary', async () => ({
+    state: 'signed-in' as const,
+    plan: 'free' as const,
+    billingUnavailable: false,
+  }));
+  t.mock.method(gateway.account, 'mediaModels', async () => []);
+  t.mock.method(gateway.account, 'upgradeLink', async (entryId: string, meta?: { modality?: string }) => ({
+    url: `https://open-design.ai/t/mock-${entryId}?modality=${meta?.modality ?? 'all'}`,
+  }));
+
+  // 1. Capabilities modality filter
+  const audioCaps: any = await phase1.callKernel('opendesign_discover', {
+    target: 'capabilities',
+    action: 'list',
+    modality: 'audio',
+  });
+  assert.ok(audioCaps.capabilities.length > 0);
+  assert.ok(audioCaps.capabilities.every((cap: any) => cap.modality === 'audio'));
+  assert.equal(audioCaps.settingsHandoff?.arguments?.entry, 'agent_media_upgrade_free');
+  assert.match(audioCaps.upgrade?.url ?? '', /modality=audio/);
+
+  // 2. Capabilities case-insensitive query filtering across id, title, summary, category, modality
+  const bgCaps: any = await phase1.callKernel('opendesign_discover', {
+    target: 'capabilities',
+    action: 'list',
+    query: 'BACKGROUND',
+  });
+  assert.ok(bgCaps.capabilities.some((cap: any) => cap.id === 'remove-background'));
+  assert.ok(bgCaps.capabilities.length < 5);
+
+  const categoryCaps: any = await phase1.callKernel('opendesign_discover', {
+    target: 'capabilities',
+    action: 'list',
+    query: 'AUDIO-VOICE',
+    offset: 1,
+    limit: 2,
+  });
+  assert.equal(categoryCaps.offset, 1);
+  assert.equal(categoryCaps.limit, 2);
+  assert.equal(categoryCaps.capabilities.length, 2);
+  assert.ok(categoryCaps.total >= 3);
+  assert.ok(categoryCaps.capabilities.every((cap: any) => cap.category === 'audio-voice'));
+
+  const emptyCaps: any = await phase1.callKernel('opendesign_discover', {
+    target: 'capabilities',
+    action: 'list',
+    query: 'definitely-no-capability-matches-xyz',
+  });
+  assert.equal(emptyCaps.total, 0);
+  assert.deepEqual(emptyCaps.capabilities, []);
+  assert.equal(emptyCaps.hasMore, false);
+
+  // 3. target="providers" forwards modality so audio/video/3d populate upgrade & settingsHandoff even when Codex image is available
+  const imgProviders: any = await phase1.callKernel('opendesign_discover', {
+    target: 'providers',
+    modality: 'image',
+  });
+  assert.equal(imgProviders.upgrade, undefined);
+  assert.equal(imgProviders.settingsHandoff?.arguments?.entry, undefined);
+
+  const audioProviders: any = await phase1.callKernel('opendesign_discover', {
+    target: 'providers',
+    modality: 'audio',
+  });
+  assert.equal(audioProviders.settingsHandoff?.arguments?.entry, 'agent_media_upgrade_free');
+  assert.match(audioProviders.upgrade?.url ?? '', /modality=audio/);
+
+  const videoProviders: any = await phase1.callKernel('opendesign_discover', {
+    target: 'providers',
+    modality: 'video',
+  });
+  assert.equal(videoProviders.settingsHandoff?.arguments?.entry, 'agent_media_upgrade_free');
+  assert.match(videoProviders.upgrade?.url ?? '', /modality=video/);
+
+  const spatialProviders: any = await phase1.callKernel('opendesign_discover', {
+    target: 'providers',
+    modality: '3d',
+  });
+  assert.equal(spatialProviders.settingsHandoff?.arguments?.entry, 'agent_media_upgrade_free');
+  assert.ok(typeof spatialProviders.upgrade?.url === 'string' && spatialProviders.upgrade.url.length > 0);
+});
+
+test('opendesign_project_read(studio="motion", workId) mirrors phase1 inline work reads and conflict checks', async t => {
+  const { phase1 } = await createIsolatedService(t);
+
+  const motionA: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'motion',
+    requestId: 'work-read-create-a',
+    projectType: 'natural_language',
+    title: 'Work Round Project A',
+    requirements: 'Animated launch opener',
+  });
+  const motionB: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'motion',
+    requestId: 'work-read-create-b',
+    projectType: 'natural_language',
+    title: 'Work Round Project B',
+    requirements: 'Second project',
+  });
+
+  const begun: any = await phase1.callKernel('opendesign_studio_action', {
+    studio: 'motion',
+    projectId: motionA.projectId,
+    action: 'work_round',
+    requestId: 'work-round-begin-1',
+    params: { subAction: 'begin', mode: 'create' },
+  });
+  const workId = begun.inlineWork.id;
+  assert.ok(workId);
+
+  const workRead: any = await phase1.callKernel('opendesign_project_read', {
+    action: 'get',
+    studio: 'motion',
+    projectId: motionA.projectId,
+    workId,
+  });
+  assert.equal(workRead.studio, 'motion');
+  assert.equal(workRead.projectId, motionA.projectId);
+  assert.equal(workRead.inlineWork.id, workId);
+  assert.equal(workRead.inlineWork.projectId, motionA.projectId);
+  assert.equal(workRead.inlineWork.mode, 'create');
+
+  // Combining workId with expectedRevision or exportJobId must fail with INVALID_ARGUMENT
+  await assert.rejects(
+    phase1.callKernel('opendesign_project_read', {
+      action: 'get',
+      studio: 'motion',
+      projectId: motionA.projectId,
+      workId,
+      expectedRevision: motionA.revision,
+    }),
+    (err: any) => err?.code === 'INVALID_ARGUMENT' && err?.invalid_field === 'workId',
+  );
+  await assert.rejects(
+    phase1.callKernel('opendesign_project_read', {
+      action: 'get',
+      studio: 'motion',
+      projectId: motionA.projectId,
+      workId,
+      exportJobId: '00000000-0000-0000-0000-000000000001',
+    }),
+    (err: any) => err?.code === 'INVALID_ARGUMENT' && err?.invalid_field === 'workId',
+  );
+
+  // Reading Project A's workId under Project B must fail with WORK_NOT_FOUND
+  await assert.rejects(
+    phase1.callKernel('opendesign_project_read', {
+      action: 'get',
+      studio: 'motion',
+      projectId: motionB.projectId,
+      workId,
+    }),
+    /WORK_NOT_FOUND/,
+  );
+
+  // Mismatched sessionId must fail with PROJECT_SESSION_MISMATCH on both workId and standard project reads (matching Phase 1)
+  await assert.rejects(
+    phase1.callKernel('opendesign_project_read', {
+      action: 'get',
+      studio: 'motion',
+      projectId: motionA.projectId,
+      sessionId: motionB.sessionId,
+      workId,
+    }),
+    /PROJECT_SESSION_MISMATCH/,
+  );
+  await assert.rejects(
+    phase1.callKernel('opendesign_project_read', {
+      action: 'get',
+      studio: 'motion',
+      projectId: motionA.projectId,
+      sessionId: motionB.sessionId,
+    }),
+    /PROJECT_SESSION_MISMATCH/,
+  );
+  await assert.rejects(
+    phase1.call('openmotion_get_project', {
+      projectId: motionA.projectId,
+      sessionId: motionB.sessionId,
+      workId,
+    }),
+    /PROJECT_SESSION_MISMATCH/,
+  );
+  const v1WorkRead: any = await phase1.call('openmotion_get_project', {
+    projectId: motionA.projectId,
+    workId,
+  });
+  assert.equal(v1WorkRead.projectId, motionA.projectId);
+  assert.equal(v1WorkRead.inlineWork.id, workId);
+  assert.equal('studio' in v1WorkRead, false, 'legacy v1 openmotion_get_project must keep v1 envelope without studio');
+});
+
+test('opendesign_job_read & opendesign_job_write support Motion export listing and strictly isolate cross-project status and cancel', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'opendesign-job-iso-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new WorkspaceStore(dir);
+  const cancelCalls: Array<{ projectId: string; jobId: string }> = [];
+  const phase1 = new Phase1Service(store, repoRoot, {
+    origin: () => 'http://127.0.0.1:4173',
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: task => task(),
+    cancel: async (projectId, jobId) => {
+      cancelCalls.push({ projectId, jobId });
+      return { id: jobId, projectId, state: 'cancelled' };
+    },
+  });
+
+  const motionA: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'motion',
+    requestId: 'job-iso-create-a',
+    projectType: 'natural_language',
+    title: 'Export Project A',
+    requirements: 'Project A video',
+  });
+  const motionB: any = await phase1.callKernel('opendesign_project_write', {
+    action: 'create',
+    studio: 'motion',
+    requestId: 'job-iso-create-b',
+    projectType: 'natural_language',
+    title: 'Export Project B',
+    requirements: 'Project B video',
+  });
+
+  const jobAId = '11111111-1111-4111-8111-111111111111';
+  const jobB1Id = '22222222-2222-4222-8222-222222222221';
+  const jobB2Id = '22222222-2222-4222-8222-222222222222';
+  const now = Date.now();
+  await store.saveJob({
+    id: jobAId,
+    projectId: motionA.projectId,
+    versionId: motionA.currentVersionId,
+    revision: motionA.revision,
+    state: 'pending',
+    stage: 'queued',
+    createdAt: now - 3000,
+    expiresAt: now + 600_000,
+  });
+  await store.saveJob({
+    id: jobB1Id,
+    projectId: motionB.projectId,
+    versionId: motionB.currentVersionId,
+    revision: motionB.revision,
+    state: 'pending',
+    stage: 'queued',
+    createdAt: now - 2000,
+    expiresAt: now + 600_000,
+  });
+  await store.saveJob({
+    id: jobB2Id,
+    projectId: motionB.projectId,
+    versionId: motionB.currentVersionId,
+    revision: motionB.revision,
+    state: 'pending',
+    stage: 'queued',
+    createdAt: now - 1000,
+    expiresAt: now + 600_000,
+  });
+
+  // 1. Listing Motion exports scoped to Project A returns only Project A's job
+  const listA: any = await phase1.callKernel('opendesign_job_read', {
+    action: 'list',
+    studio: 'motion',
+    projectId: motionA.projectId,
+  });
+  assert.equal(listA.kind, 'motion_export');
+  assert.deepEqual(listA.jobs.map((j: any) => j.id), [jobAId]);
+
+  // 2. Listing Motion exports across workspace (no projectId) respects newest-first order and limit
+  const listAll: any = await phase1.callKernel('opendesign_job_read', {
+    action: 'list',
+    studio: 'motion',
+    limit: 2,
+  });
+  assert.equal(listAll.kind, 'motion_export');
+  assert.deepEqual(listAll.jobs.map((j: any) => j.id), [jobB2Id, jobB1Id]);
+
+  // 3. Owner status succeeds
+  const statusA: any = await phase1.callKernel('opendesign_job_read', {
+    action: 'status',
+    studio: 'motion',
+    projectId: motionA.projectId,
+    jobId: jobAId,
+  });
+  assert.equal(statusA.kind, 'motion_export');
+  assert.equal(statusA.job.id, jobAId);
+
+  // 4. Cross-project status (with or without explicit studio) MUST strictly fail with EXPORT_NOT_FOUND
+  for (const args of [
+    { action: 'status', studio: 'motion', projectId: motionB.projectId, jobId: jobAId },
+    { action: 'status', projectId: motionB.projectId, jobId: jobAId },
+  ]) {
+    await assert.rejects(
+      phase1.callKernel('opendesign_job_read', args),
+      /EXPORT_NOT_FOUND/,
+    );
+  }
+
+  // 5. Cross-project cancel (with or without explicit studio) MUST strictly fail with EXPORT_NOT_FOUND and execute 0 cancel calls
+  for (const [idx, args] of [
+    { action: 'cancel', studio: 'motion', projectId: motionB.projectId, jobId: jobAId, requestId: 'x-cancel-1' },
+    { action: 'cancel', projectId: motionB.projectId, jobId: jobAId, requestId: 'x-cancel-2' },
+  ].entries()) {
+    await assert.rejects(
+      phase1.callKernel('opendesign_job_write', args),
+      /EXPORT_NOT_FOUND/,
+      `cross-project cancel case ${idx} must fail with EXPORT_NOT_FOUND`,
+    );
+  }
+  assert.equal(cancelCalls.length, 0, 'Cross-project cancel must never invoke backend cancel');
+
+  // 6. Owner cancel succeeds cleanly
+  const cancelled: any = await phase1.callKernel('opendesign_job_write', {
+    action: 'cancel',
+    studio: 'motion',
+    projectId: motionA.projectId,
+    jobId: jobAId,
+    requestId: 'owner-cancel-1',
+  });
+  assert.equal(cancelled.projectId, motionA.projectId);
+  assert.equal(cancelCalls.length, 1);
+  assert.deepEqual(cancelCalls[0], { projectId: motionA.projectId, jobId: jobAId });
+});
+
+test('opendesign_catalog fixes workflow documentId round-trip, opendesign skill lookup, design referencePath without studio, game skills list, and motion templates search', async t => {
+  const { designCatalog } = await import('../shared/design-catalog.ts');
+  const { TemplateCatalog } = await import('../prism-templates.ts');
+  const { dir, phase1 } = await createIsolatedService(t);
+
+  // 1. workflows list -> documentId aligns with opendesignStartSkillByDomain and round-trips through workflows get
+  const wfList: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'workflows',
+    action: 'list',
+  });
+  const byId = new Map<string, any>(wfList.items.map((item: any) => [item.id, item]));
+  assert.equal(byId.get('game/start')?.documentId, 'skills/opendesign/references/game/start.md');
+  assert.equal(byId.get('design/start')?.documentId, 'skills/opendesign/references/design/start.md');
+  assert.equal(byId.get('motion/start')?.documentId, 'skills/opendesign/references/motion/start.md');
+  assert.equal(byId.get('media/start')?.documentId, 'skills/opendesign/references/media/start.md');
+
+  for (const item of [byId.get('game/start'), byId.get('design/start'), byId.get('motion/start'), byId.get('media/start'), byId.get('game/gates')]) {
+    assert.ok(item, 'expected workflow item');
+    const fetched: any = await phase1.callKernel('opendesign_catalog', {
+      kind: 'workflows',
+      action: 'get',
+      id: item.documentId,
+    });
+    assert.equal(fetched.documentId, item.documentId);
+    assert.ok(typeof fetched.content === 'string' && fetched.content.length > 50);
+  }
+
+  // 2. skills get for 'opendesign' succeeds offline and missing skill uses Kernel v2 error hints
+  const opendesignSkill: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'get',
+    id: 'opendesign',
+  });
+  assert.equal(opendesignSkill.id, 'opendesign');
+  assert.equal(opendesignSkill.source, 'workflow');
+  assert.match(opendesignSkill.instructions, /# OpenDesign/);
+
+  await assert.rejects(
+    phase1.callKernel('opendesign_catalog', { kind: 'skills', action: 'get', id: 'nonexistent-v2-skill' }),
+    (err: any) =>
+      err?.code === 'SKILL_NOT_FOUND'
+      && /opendesign_catalog/.test(err.message)
+      && /opendesign:\/\/workflow/.test(err.message)
+      && !/openmotion_list_skills/.test(err.message),
+  );
+
+  // Legacy TemplateCatalog.skillDetail still preserves legacy hint when kernelMode is legacy
+  const legacyCatalog = new TemplateCatalog(dir, { source: 'cms' });
+  await assert.rejects(
+    legacyCatalog.skillDetail('nonexistent-legacy-skill', { kernelMode: 'legacy' }),
+    (err: any) => err?.code === 'SKILL_NOT_FOUND' && /openmotion_list_skills/.test(err.message),
+  );
+
+  // 3. skills get with referencePath when studio is omitted reads the Design skill reference (not SKILL.md)
+  const dCat = designCatalog();
+  const sampleDesignSkill = dCat.skills().map(s => dCat.skill(s.id)).find(d => d && d.references.length > 0)!;
+  assert.ok(sampleDesignSkill, 'expected at least one design skill with references');
+  const refPath = sampleDesignSkill.references[0];
+  const expectedRefContent = dCat.skillReference(sampleDesignSkill.id, refPath);
+  const fetchedRef: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'get',
+    id: sampleDesignSkill.id,
+    referencePath: refPath,
+  });
+  assert.equal(fetchedRef.studio, 'design');
+  assert.equal(fetchedRef.id, sampleDesignSkill.id);
+  assert.equal(fetchedRef.referencePath, refPath);
+  assert.equal(fetchedRef.content, expectedRefContent);
+
+  // 4. skills list with studio="game" returns Game-domain skills & workflows without dumping 157 Design skills
+  const gameSkills: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'list',
+    studio: 'game',
+  });
+  assert.equal(gameSkills.studio, 'game');
+  assert.equal('design' in gameSkills, false, 'studio="game" must not dump Design skills');
+  assert.equal('motion' in gameSkills, false, 'studio="game" must not dump Motion skills');
+  assert.ok(gameSkills.skills.some((s: any) => s.id === 'opendesign'));
+  assert.ok(gameSkills.skills.some((s: any) => s.id === 'openmotion-game'));
+  assert.ok(gameSkills.workflows.some((w: any) => w.id === 'game/start'));
+
+  // 5. templates search with studio="motion" applies query and limit filtering
+  const motionSearch: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'templates',
+    action: 'search',
+    studio: 'motion',
+    query: 'product',
+    limit: 2,
+  });
+  assert.equal(motionSearch.studio, 'motion');
+  assert.ok(Array.isArray(motionSearch.templates));
+  assert.ok(motionSearch.templates.length <= 2);
+  assert.ok(motionSearch.total >= motionSearch.templates.length);
+  assert.equal('indexPath' in motionSearch, false, 'motion templates search must return filtered templates, not raw indexPath');
+
+  const motionMiss: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'templates',
+    action: 'search',
+    studio: 'motion',
+    query: 'unmatched-template-query-zzz-999',
+    limit: 5,
+  });
+  assert.equal(motionMiss.total, 0);
+  assert.deepEqual(motionMiss.templates, []);
+
+  // 6. Truncated catalog lists return full un-truncated total and working cursor pagination
+  const fullDesignSkills = dCat.skills();
+  assert.ok(fullDesignSkills.length > 10);
+  const designSkillsPage1: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'list',
+    studio: 'design',
+    limit: 5,
+  });
+  assert.equal(designSkillsPage1.total, fullDesignSkills.length);
+  assert.equal(designSkillsPage1.skills.length, 5);
+  assert.equal(designSkillsPage1.nextCursor, '5');
+  const designSkillsPage2: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'list',
+    studio: 'design',
+    limit: 5,
+    cursor: designSkillsPage1.nextCursor,
+  });
+  assert.equal(designSkillsPage2.total, fullDesignSkills.length);
+  assert.equal(designSkillsPage2.skills.length, 5);
+  assert.equal(designSkillsPage2.nextCursor, '10');
+  assert.deepEqual(
+    designSkillsPage2.skills.map((s: any) => s.id),
+    fullDesignSkills.slice(5, 10).map(s => s.id),
+  );
+
+  const fullSystems = dCat.systems();
+  assert.ok(fullSystems.length > 10);
+  const systemsPage1: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'design_systems',
+    action: 'list',
+    limit: 4,
+  });
+  assert.equal(systemsPage1.total, fullSystems.length);
+  assert.equal(systemsPage1.systems.length, 4);
+  assert.equal(systemsPage1.nextCursor, '4');
+  const systemsPage2: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'design_systems',
+    action: 'list',
+    limit: 4,
+    cursor: systemsPage1.nextCursor,
+  });
+  assert.equal(systemsPage2.total, fullSystems.length);
+  assert.equal(systemsPage2.systems.length, 4);
+  assert.deepEqual(
+    systemsPage2.systems.map((s: any) => s.id),
+    fullSystems.slice(4, 8).map(s => s.id),
+  );
+
+  const gameSkillsPage1: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'list',
+    studio: 'game',
+    limit: 2,
+  });
+  assert.equal(gameSkillsPage1.total, gameSkills.skills.length);
+  assert.equal(gameSkillsPage1.workflowsTotal, gameSkills.workflows.length);
+  assert.equal(gameSkillsPage1.skills.length, 2);
+  assert.ok(gameSkillsPage1.workflows.length <= 2);
+  assert.equal(gameSkillsPage1.nextCursor, '2');
+  const gameSkillsPage2: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'list',
+    studio: 'game',
+    limit: 2,
+    cursor: gameSkillsPage1.nextCursor,
+  });
+  assert.equal(gameSkillsPage2.total, gameSkills.skills.length);
+  assert.equal(gameSkillsPage2.workflowsTotal, gameSkills.workflows.length);
+  assert.deepEqual(
+    gameSkillsPage2.skills.map((s: any) => s.id),
+    gameSkills.skills.slice(2, 4).map((s: any) => s.id),
+  );
+
+  const allSkillsTruncated: any = await phase1.callKernel('opendesign_catalog', {
+    kind: 'skills',
+    action: 'list',
+    limit: 3,
+  });
+  assert.equal(allSkillsTruncated.design.length, 3);
+  assert.equal(allSkillsTruncated.designTotal, fullDesignSkills.length);
+  assert.equal(allSkillsTruncated.designNextCursor, '3');
+  assert.equal(allSkillsTruncated.game.total, gameSkills.skills.length);
+  assert.equal(allSkillsTruncated.game.workflowsTotal, gameSkills.workflows.length);
+  assert.ok(allSkillsTruncated.game.skills.length <= 3);
+  assert.ok(allSkillsTruncated.game.workflows.length <= 3);
+});
+
+test('opendesign://workflow/game/start matches gameStyles contract and single-player authoring constraint', async () => {
+  const { readWorkflowResource } = await import('../shared/workflow.ts');
+  const { gameStyles } = await import('../shared/game-contract.ts');
+  const doc = JSON.parse((await readWorkflowResource('opendesign://workflow/game/start', '/unused')).text);
+  for (const style of gameStyles) {
+    assert.match(doc.content, new RegExp(`"${style}"`), `game/start should list valid style "${style}"`);
+  }
+  assert.doesNotMatch(doc.content, /style\??:\s*"2d"/i, 'game/start must not document invalid style "2d"');
+  assert.doesNotMatch(doc.content, /multiplayer\?|explicitly requested multiplayer/i, 'game/start must not promise multiplayer authoring');
+  assert.match(doc.content, /single-player only/i, 'game/start should state single-player authoring explicitly');
+});
+
+test('every opendesign://workflow/* resource adapts legacy tool names and URIs without mutating openmotion:// resources', async () => {
+  const { createHash } = await import('node:crypto');
+  const { readWorkflowResource, workflowResources, adaptWorkflowForOpendesignKernel } = await import('../shared/workflow.ts');
+  const opendesignWorkflows = workflowResources('opendesign').filter(r => r.uri.startsWith('opendesign://workflow/'));
+  assert.ok(opendesignWorkflows.length >= 80);
+
+  const schemaByTool = new Map(
+    [...OPENDESIGN_KERNEL_TOOLS, opendesignAutomationTool, opendesignShowVideoTool].map(tool => [tool.name, tool.inputSchema]),
+  );
+  const validKernelTools = new Set([
+    ...OPENDESIGN_KERNEL_TOOLS.map(tool => tool.name),
+    ...OPENDESIGN_OPTIONAL_EXTENSION_NAMES,
+  ]);
+  const studioScopedTools = new Set([
+    'opendesign_project_read',
+    'opendesign_project_write',
+    'opendesign_file_read',
+    'opendesign_file_write',
+    'opendesign_verify',
+    'opendesign_studio_action',
+  ]);
+  const targetScopedTools = new Set([
+    'opendesign_present',
+    'opendesign_publish',
+    'opendesign_discover',
+  ]);
+
+  const parseTopLevelArgs = (argText: string) => {
+    let s = argText.trim();
+    if (s.startsWith('{')) {
+      let depth = 0;
+      let end = -1;
+      for (let i = 0; i < s.length; i++) {
+        if (s[i] === '{') depth++;
+        else if (s[i] === '}') {
+          depth--;
+          if (depth === 0) { end = i; break; }
+        }
+      }
+      s = end > 0 ? s.slice(1, end) : s.slice(1);
+    }
+    const entries: Array<{ key: string; literal?: string }> = [];
+    let depth = 0;
+    let start = 0;
+    let quote: string | null = null;
+    const parts: string[] = [];
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (quote) {
+        if (ch === quote && s[i - 1] !== '\\') quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === '{' || ch === '[' || ch === '(') depth++;
+      else if (ch === '}' || ch === ']' || ch === ')') depth = Math.max(0, depth - 1);
+      else if (ch === ',' && depth === 0) {
+        parts.push(s.slice(start, i).trim());
+        start = i + 1;
+      }
+    }
+    parts.push(s.slice(start).trim());
+    for (const part of parts) {
+      if (!part || part === '...') continue;
+      const m = /^([a-zA-Z_][a-zA-Z0-9_]*)\??(?:\s*[=:]\s*"([^"]+)"|\s*[=:]|$)/.exec(part);
+      if (m) entries.push({ key: m[1], ...(m[2] !== undefined ? { literal: m[2] } : {}) });
+    }
+    return entries;
+  };
+
+  for (const resource of opendesignWorkflows) {
+    const res = await readWorkflowResource(resource.uri, '/unused');
+    const body = JSON.parse(res.text);
+    assert.equal(body.toolSurface, 'opendesign_v2', resource.uri);
+    assert.equal(
+      body.contentHash,
+      createHash('sha256').update(body.content).digest('hex'),
+      `${resource.uri} contentHash must match adapted content`,
+    );
+    const content = String(body.content ?? '');
+    const readNext = String(body.readNext ?? '');
+    assert.doesNotMatch(content, /\bopenmotion_[a-z0-9_*]+/, `${resource.uri} content leaked legacy tool`);
+    assert.doesNotMatch(readNext, /\bopenmotion_[a-z0-9_*]+/, `${resource.uri} readNext leaked legacy tool`);
+    assert.doesNotMatch(content, /\b(?:openmotion|opengame):\/\//i, `${resource.uri} content leaked legacy URI`);
+    assert.doesNotMatch(readNext, /\b(?:openmotion|opengame):\/\//i, `${resource.uri} readNext leaked legacy URI`);
+    for (const match of content.matchAll(/\b(opendesign_[a-z0-9_]+)\b/g)) {
+      assert.ok(validKernelTools.has(match[1]), `${resource.uri} referenced non-existent Kernel v2 tool "${match[1]}"`);
+    }
+    for (const match of content.matchAll(/\b(opendesign_[a-z0-9_]+)\(([^)\n]{1,300})\)/g)) {
+      const [, tool, args] = match;
+      const schema = schemaByTool.get(tool) as { properties?: Record<string, { enum?: string[] }> } | undefined;
+      if (!schema?.properties) continue;
+      const entries = parseTopLevelArgs(args);
+      const keys = entries.map(e => e.key);
+      for (const entry of entries) {
+        assert.ok(
+          Object.hasOwn(schema.properties, entry.key),
+          `${resource.uri} call ${tool}(${args}) has unknown top-level property "${entry.key}"`,
+        );
+        const propEnum = schema.properties[entry.key]?.enum;
+        if (entry.literal && Array.isArray(propEnum) && !args.includes(`"${entry.literal}"|`)) {
+          assert.ok(
+            propEnum.includes(entry.literal),
+            `${resource.uri} call ${tool}(${args}) has invalid ${entry.key}="${entry.literal}" (allowed: ${propEnum.join(', ')})`,
+          );
+        }
+      }
+      if (studioScopedTools.has(tool)) {
+        assert.ok(keys.includes('studio'), `${resource.uri} studio-scoped call ${tool}(${args}) is missing studio`);
+      }
+      if (targetScopedTools.has(tool)) {
+        assert.ok(keys.includes('target'), `${resource.uri} target-scoped call ${tool}(${args}) is missing target`);
+      }
+    }
+
+    // Validate every documented JSON argument template (fenced and inline) against shipped Kernel v2 schemas.
+    const sanitizePlaceholders = (val: unknown): unknown => {
+      if (typeof val === 'string') {
+        if (val === '<new-uuid>' || val === 'A' || val === 'A1' || val === 'B' || val === 'B1') {
+          return '00000000-0000-4000-8000-000000000001';
+        }
+        return val.replace(/<[^>]+>/g, 'sample-id');
+      }
+      if (Array.isArray(val)) return val.map(sanitizePlaceholders);
+      if (val && typeof val === 'object') {
+        const out: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+          if ((k === 'assetId' || k === 'versionId' || k === 'parentVersionId' || k === 'conversationId') && typeof v === 'string') {
+            out[k] = '00000000-0000-4000-8000-000000000001';
+          } else {
+            out[k] = sanitizePlaceholders(v);
+          }
+        }
+        return out;
+      }
+      return val;
+    };
+    const jsonCandidates = [
+      ...[...content.matchAll(/```json\n([\s\S]*?)```/g)].map(m => m[1].trim()),
+      ...[...content.matchAll(/`(\{[^`\n]+\})`/g)].map(m => m[1].trim()),
+    ];
+    for (const raw of jsonCandidates) {
+      let parsed: unknown;
+      try { parsed = JSON.parse(raw); } catch { continue; }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+      const obj = parsed as Record<string, unknown>;
+      assert.ok(
+        !['generate', 'models', 'inspect', 'transcript', 'search_models', 'browse_models', 'acquire_model'].includes(String(obj.action ?? '')),
+        `${resource.uri} leaked legacy action="${String(obj.action)}" in JSON template: ${raw.slice(0, 120)}`,
+      );
+      let targetTool: string | null = null;
+      let targetArgs: unknown = obj;
+      if (typeof obj.tool === 'string' && obj.arguments && typeof obj.arguments === 'object') {
+        targetTool = obj.tool;
+        targetArgs = obj.arguments;
+      } else if ('requestId' in obj && ('model' in obj || 'capabilityId' in obj)) {
+        targetTool = 'opendesign_capability_run';
+      } else if (typeof obj.target === 'string' && ['studios', 'capabilities', 'providers', 'models', 'automation', 'workspace'].includes(obj.target)) {
+        targetTool = 'opendesign_discover';
+      } else if (typeof obj.kind === 'string' && ['templates', 'skills', 'design_systems', 'models_2d', 'models_3d', 'workflows'].includes(obj.kind)) {
+        targetTool = 'opendesign_catalog';
+      } else if (obj.action === 'status' && 'jobId' in obj) {
+        targetTool = 'opendesign_job_read';
+      }
+      if (!targetTool) continue;
+      const toolSchema = schemaByTool.get(targetTool);
+      assert.ok(toolSchema, `${resource.uri} JSON template references unknown tool ${targetTool}`);
+      assert.doesNotThrow(
+        () => validateInput(toolSchema as any, sanitizePlaceholders(targetArgs)),
+        `${resource.uri} JSON template failed ${targetTool} validateInput: ${raw.slice(0, 140)}`,
+      );
+    }
+  }
+
+  // Targeted semantic adaptation checks across studios and multi-purpose legacy tools.
+  const v2Flow = JSON.parse((await readWorkflowResource('opendesign://workflow/game/flow', '/unused')).text);
+  assert.match(v2Flow.content, /\{"tool":"opendesign_project_write","arguments":\{"action":"create","studio":"game",/);
+  assert.match(v2Flow.content, /opendesign_project_write\(action="set_status", studio="game", status="ready"\)/);
+  assert.match(v2Flow.content, /opendesign_publish\(target="cloud_web", action="publish", studio="game"\)/);
+  assert.match(v2Flow.content, /opendesign_studio_action\(studio="game", action="trailer"\)` \(`params: \{ subAction: "start" \| "status" \}`\)/);
+  const legacyFlow = JSON.parse((await readWorkflowResource('openmotion://workflow/game/flow', '/unused')).text);
+  assert.match(legacyFlow.content, /"tool":"openmotion_game_create"/);
+  assert.equal(legacyFlow.toolSurface, undefined);
+
+  const v2Native = JSON.parse((await readWorkflowResource('opendesign://workflow/production/native', '/unused')).text);
+  assert.match(v2Native.content, /opendesign_file_read\(\{studio:"motion",projectId,path,offset,length\}\)/);
+  assert.match(v2Native.content, /opendesign_present\(\{target:"artifact",studio:"motion",projectId\}\)/);
+  assert.match(v2Native.content, /opendesign_studio_action\(\{studio:"motion",action:"export",projectId,requestId,params:\{subAction:"request",versionId,expectedRevision,audio\}\}\)/);
+  assert.match(v2Native.content, /opendesign_file_write\(\{action:"import_asset",studio:"motion",projectId,requestId,expectedRevision,expectedVersionId,items:/);
+
+  const v2DesignExport = JSON.parse((await readWorkflowResource('opendesign://workflow/design/export', '/unused')).text);
+  assert.match(v2DesignExport.content, /opendesign_studio_action\(studio="design", action="export"\)/);
+  assert.match(v2DesignExport.content, /opendesign_studio_action\(studio="design", action="import"\)/);
+  assert.match(v2DesignExport.content, /opendesign_studio_action\(studio="design", action="open_in"\)/);
+
+  for (const providerUri of [
+    'opendesign://workflow/media/fal',
+    'opendesign://workflow/media/account',
+    'opendesign://workflow/media/compatible',
+    'opendesign://workflow/media/atlascloud',
+    'opendesign://workflow/media/codex',
+  ]) {
+    const providerDoc = JSON.parse((await readWorkflowResource(providerUri, '/unused')).text);
+    assert.doesNotMatch(providerDoc.content, /\{"action":"generate","requestId":/, providerUri);
+    assert.doesNotMatch(providerDoc.content, /\{"action":"models",/, providerUri);
+  }
+  const v2Compatible = JSON.parse((await readWorkflowResource('opendesign://workflow/media/compatible', '/unused')).text);
+  assert.match(v2Compatible.content, /\{"target":"capabilities","action":"list","modality":"audio"\}/);
+  assert.match(v2Compatible.content, /\{"capabilityId":"asr-transcribe","projectId":/);
+  const v2Audio = JSON.parse((await readWorkflowResource('opendesign://workflow/game/audio', '/unused')).text);
+  assert.match(v2Audio.content, /\{"target":"providers","modality":"audio"\}/);
+
+  const v2Sourcing = JSON.parse((await readWorkflowResource('opendesign://workflow/game/sourcing', '/unused')).text);
+  assert.match(v2Sourcing.content, /opendesign_catalog\(kind="models_2d"\|"models_3d", action="search"\|"list"\)/);
+  assert.match(v2Sourcing.content, /\{"kind":"models_3d","action":"search","query":"low-poly lighthouse"\}/);
+  assert.match(v2Sourcing.content, /\{"kind":"models_3d","action":"list","query":"lighthouse"\}/);
+  assert.match(v2Sourcing.content, /opendesign_asset_write\(action="acquire_catalog"/);
+
+  const v2Jobs = JSON.parse((await readWorkflowResource('opendesign://workflow/media/jobs', '/unused')).text);
+  assert.match(v2Jobs.content, /`opendesign_present` \(`target: "workspace_surface", surface: "providers"`/);
+  assert.doesNotMatch(v2Jobs.content, /`opendesign_capability_run` \(`action: "run"/);
+
+  const v2Taptap = JSON.parse((await readWorkflowResource('opendesign://workflow/game/taptap', '/unused')).text);
+  assert.match(v2Taptap.content, /opendesign_present\(target: "workspace_surface", surface: "providers", entry: "agent_media_upgrade_free"\)/);
+  assert.match(v2Taptap.content, /opendesign_asset_write\(action="import", sourcePath=/);
+
+  const v2Wechat = JSON.parse((await readWorkflowResource('opendesign://workflow/game/wechat', '/unused')).text);
+  assert.match(v2Wechat.content, /### Tool mapping \(Kernel v2\)/);
+  assert.doesNotMatch(v2Wechat.content, /Legacy \(`openmotion_\*`\)/);
+  const legacyWechat = JSON.parse((await readWorkflowResource('openmotion://workflow/game/wechat', '/unused')).text);
+  assert.match(legacyWechat.content, /Legacy \(`openmotion_\*`\)/);
+
+  // Empty-arguments JSON produces valid JSON without a trailing comma, and unknown legacy tools fail fast.
+  assert.deepEqual(
+    JSON.parse(adaptWorkflowForOpendesignKernel('{"tool":"openmotion_game_create","arguments":{}}')),
+    { tool: 'opendesign_project_write', arguments: { action: 'create', studio: 'game' } },
+  );
+  assert.throws(
+    () => adaptWorkflowForOpendesignKernel('Call openmotion_nonexistent_tool next.'),
+    /Unmapped legacy workflow tool/,
+  );
 });

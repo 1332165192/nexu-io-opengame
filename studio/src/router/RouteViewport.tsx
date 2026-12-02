@@ -1,12 +1,13 @@
 import type { ExploreCampaign } from '../motion/campaignAttribution';
-import { Suspense, useCallback, useState, type ReactNode, type RefObject } from 'react';
+import { Suspense, useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { GameCard } from '../../../shared/game-contract';
 import { creativeStudios, type CreativeStudio, type TechniqueStudio } from '../../../shared/studio-catalog';
-import { findScenario, type ScenarioId } from '../../../shared/scenarios';
+import type { ScenarioId } from '../../../shared/scenarios';
+import { findScenarioRouting } from '../motion/routingMeta';
 import { OpenDesignLoadingMark } from '../components/ui/OpenDesignLoadingMark';
 import { useI18n } from '../i18n/I18n';
 import type { AssetDraft } from '../motion/AssetComposer';
 import type { LibraryAssetTab } from '../motion/AssetsPage';
-import type { CinemaTemplate } from '../motion/cinemaTemplates';
 import { mediaEditorDestination, motionStudio, type StudioDestination } from '../motion/creativeStudios';
 import { reportCreativeClick } from '../motion/exploreTracking';
 import type { McpClient } from '../motion/mcpClients';
@@ -19,7 +20,8 @@ import { WorkspaceBreadcrumb } from '../motion/WorkspaceBreadcrumb';
 import type { WorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import type { ExploreFilters, SettingsSection, WorkspacePage, WorkspacePagePatch } from '../motion/workspacePageRouting';
 import type { ProviderSetupEntry } from '../../../shared/workspace-url';
-import type { WorkspaceSource } from '../utils/workspaceHistory';
+import type { FableAgentSelectionMatch } from '../motion/model-hubs/fableCollection';
+import { restoreWorkspaceSource, type WorkspaceSource } from '../utils/workspaceHistory';
 import {
   LazyAssetsPage,
   LazyBrandKitPage,
@@ -39,7 +41,9 @@ import {
   LazySuperAgentWorkspace,
 } from './lazyPages';
 import { KeepAliveSlot, useKeepAliveVisited } from './KeepAliveOutlet';
+import { RouteErrorBoundary } from './RouteErrorBoundary';
 import { resolveActiveWorkspaceRoute } from './routeRegistry';
+import { GameBuildReadyNotice } from '../super-agent/GameBuildReadyNotice';
 
 function RouteLoadingFallback() {
   return (
@@ -49,8 +53,9 @@ function RouteLoadingFallback() {
   );
 }
 
+/** Non-settings routes recover through the generic page boundary; Settings keeps its own. */
 function RouteSurface({ children }: { children: ReactNode }) {
-  return <SettingsSurfaceBoundary>{children}</SettingsSurfaceBoundary>;
+  return <RouteErrorBoundary>{children}</RouteErrorBoundary>;
 }
 
 export type RouteViewportProps = {
@@ -69,7 +74,6 @@ export type RouteViewportProps = {
   standaloneMcp: boolean;
   visibleSettings: SettingsSection | null;
   showStudioBackToExplore: boolean;
-  selectedCinemaTemplate?: CinemaTemplate;
   connectionEntry: McpEntry;
   studioVisit: number;
   agentHomeVisit: number;
@@ -116,7 +120,6 @@ export function RouteViewport({
   standaloneMcp,
   visibleSettings,
   showStudioBackToExplore,
-  selectedCinemaTemplate,
   connectionEntry,
   studioVisit,
   agentHomeVisit,
@@ -146,7 +149,37 @@ export function RouteViewport({
   returnToSuperAgent,
   selectAssetRoute,
 }: RouteViewportProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const isZh = locale.toLowerCase().startsWith('zh');
+  const [externalGameRemixSeed, setExternalGameRemixSeed] = useState<{ id: number; game: GameCard } | null>(null);
+  const [externalSelectionSeed, setExternalSelectionSeed] = useState<{
+    id: number;
+    preferredSelection?: FableAgentSelectionMatch | null;
+    targetLabel?: string;
+  } | null>(null);
+  const remixSeedSeqRef = useRef(0);
+  const openGameStudioDetail = (gameId?: string, view?: 'templates') => {
+    const gameStudio = creativeStudios.find(
+      (s): s is TechniqueStudio => s.surface === 'techniques' && s.id === 'game',
+    );
+    if (gameStudio) {
+      navigatePage(
+        { specialty: gameStudio, gameId: gameId ?? null, gameTemplates: view === 'templates', skill: null, templates: false, ...lastExplore },
+        false,
+        'from-page',
+      );
+    }
+  };
+  const returnFromGameStudio = () => {
+    if (source) {
+      try {
+        if (new URL(source.href).pathname.startsWith('/model-hub/') && restoreWorkspaceSource(source)) return;
+      } catch {
+        // Ignore malformed source href and fall back to Explore.
+      }
+    }
+    returnToExplore();
+  };
   const { settings, assets: assetsOpen, skills: skillsOpen } = page;
   const [libraryTabRequest, setLibraryTabRequest] = useState<{ kind: LibraryAssetTab; epoch: number } | null>(null);
   const openLibraryBrandKit = useCallback((kitId?: string | null) => {
@@ -165,6 +198,7 @@ export function RouteViewport({
   ]);
   const superAgentActive = page.superAgent && !templatesPage && !settings;
   const gameStudioActive = page.specialty?.id === 'game' && !skillsOpen && !settings && !templatesPage;
+  const adsStudioActive = page.specialty?.id === 'ads' && !skillsOpen && !settings && !templatesPage;
   const unifiedSuperAgentActive = superAgentActive || gameStudioActive;
   const mcpPage = settings === 'mcp' && (
     <LazyMcpConnectionPage
@@ -177,7 +211,7 @@ export function RouteViewport({
       route={page}
       onRouteChange={navigatePage}
       inSettings={page.mcpInSettings}
-      breadcrumb={source && <WorkspaceBreadcrumb source={source} destination="MCP" />}
+      breadcrumb={page.mcpInSettings && source && <WorkspaceBreadcrumb source={source} destination="MCP" />}
     />
   );
 
@@ -185,6 +219,7 @@ export function RouteViewport({
   // the currently visible route painted while the next lazy chunk resolves,
   // avoiding blank flashes or skeleton flickers on in-app navigation.
   return (
+    <>
     <Suspense fallback={<RouteLoadingFallback />}>
       <KeepAliveSlot
         routeId="explore"
@@ -209,7 +244,7 @@ export function RouteViewport({
               navigatePage({ templates: true, creators: true, creator: null, template: null });
             }}
             onBrandKit={() => openSettings('brand-kit')}
-            onMcp={(client, example) => openMcp(client, example, true)}
+            onMcp={client => openMcp(client, undefined, true)}
             onSelectDesignScene={designScene =>
               navigatePage({ designScene, designProject: null, templates: false, ...lastExplore })
             }
@@ -218,18 +253,7 @@ export function RouteViewport({
             }
             onStartScenario={id => openScenario(id, undefined, true)}
             onOpenScenarioHub={() => openScenarioHub(true)}
-            onOpenGameStudio={gameId => {
-              const gameStudio = creativeStudios.find(
-                (s): s is TechniqueStudio => s.surface === 'techniques' && s.id === 'game',
-              );
-              if (gameStudio) {
-                navigatePage(
-                  { specialty: gameStudio, gameId: gameId ?? null, skill: null, templates: false, ...lastExplore },
-                  false,
-                  'from-page',
-                );
-              }
-            }}
+            onOpenGameStudio={openGameStudioDetail}
             onBuildGameInSuperAgent={() => {
               navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', templates: false });
             }}
@@ -242,7 +266,7 @@ export function RouteViewport({
         </RouteSurface>
       </KeepAliveSlot>
 
-      {page.scenarioHub && !templatesPage && !settings && (
+      {(page.scenarioHub || adsStudioActive) && !templatesPage && !settings && (
         <div className="om-explore-host om-route-surface">
           <RouteSurface>
             <LazyScenarioHub
@@ -250,7 +274,12 @@ export function RouteViewport({
               active={!connectionsOpen}
               onCategory={scenarioCategory => navigatePage({ scenarioCategory }, true)}
               onOpenScenario={(id, runId) => openScenario(id, runId, true)}
-              onExplore={returnToExplore}
+              isMarketingRoute={adsStudioActive}
+              skillId={adsStudioActive ? page.skill : null}
+              onSkillChange={skill => navigatePage({ skill })}
+              onCreate={openStudioFromPage}
+              skillBriefs={skillBriefs.current}
+              hasProject={Boolean(projectId)}
             />
           </RouteSurface>
         </div>
@@ -280,7 +309,17 @@ export function RouteViewport({
               onOpenHub={() => openScenarioHub()}
               breadcrumb={
                 source && !fromExplore ? (
-                  <WorkspaceBreadcrumb source={source} destination={t(findScenario(page.scenario)?.title ?? 'Workflows')} />
+                  <WorkspaceBreadcrumb
+                    source={source}
+                    destination={
+                      page.scenario
+                        ? (() => {
+                            const meta = findScenarioRouting(page.scenario);
+                            return meta ? (isZh ? meta.studioZhTitle : meta.studioTitle) : 'OpenAds';
+                          })()
+                        : 'OpenAds'
+                    }
+                  />
                 ) : undefined
               }
               onOpenDesignProject={id =>
@@ -356,7 +395,8 @@ export function RouteViewport({
             <LazyModelHub
               id={page.modelHub}
               hasProject={Boolean(projectId)}
-              onExplore={returnToExplore}
+              backLabel={fromSuperAgent ? t('Back to {studio}', { studio: t('Game Studio') }) : undefined}
+              onExplore={fromSuperAgent ? returnToSuperAgent : returnToExplore}
               onModel={openModelFromPage}
               onSettings={openSettings}
               onProvider={provider => navigatePage({ settings: 'providers', provider, templates: false })}
@@ -365,6 +405,19 @@ export function RouteViewport({
               onStartScenario={
                 page.modelHub === 'gemini-4' ? () => openScenario('gemini-4-neon', undefined, true) : undefined
               }
+              onPlayGame={game => openGameStudioDetail(game.id)}
+              onBuildGame={preferredSelection => {
+                setExternalSelectionSeed({
+                  id: ++remixSeedSeqRef.current,
+                  preferredSelection,
+                  targetLabel: 'Claude Fable 5.2',
+                });
+                navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', templates: false });
+              }}
+              onRemixGame={game => {
+                setExternalGameRemixSeed({ id: ++remixSeedSeqRef.current, game });
+                navigatePage({ superAgent: true, superAgentChat: null, superAgentMode: 'game', templates: false });
+              }}
             />
           </RouteSurface>
         </div>
@@ -429,7 +482,7 @@ export function RouteViewport({
               destination={page.studio}
               visit={studioVisit}
               hasProject={Boolean(projectId)}
-              cinemaTemplate={selectedCinemaTemplate}
+              cinemaTemplateId={page.cinemaTemplate}
               onOpenStudio={studio => navigatePage({ studio, templates: false }, false, 'from-page')}
               onNavigate={(studio: StudioDestination, soundTab?: SoundTabId | null) =>
                 navigatePage(
@@ -513,7 +566,8 @@ export function RouteViewport({
             requestedMode={gameStudioActive ? 'game' : (page.superAgentMode ?? null)}
             requestedDesignModule={gameStudioActive ? null : (page.superAgentDesignModule ?? null)}
             requestedGameId={gameStudioActive ? (page.gameId ?? null) : null}
-            onBack={gameStudioActive ? returnToExplore : undefined}
+            browseGameTemplates={gameStudioActive && page.gameTemplates}
+            onBack={gameStudioActive ? returnFromGameStudio : undefined}
             onChangeRequestedMode={mode => {
               navigatePage(
                 {
@@ -546,6 +600,9 @@ export function RouteViewport({
             }
             onOpenDesignProject={id => navigatePage({ designScene: 'projects', designProject: id, templates: false })}
             onOpenMotionProject={id => { void openMotionProject(id); }}
+            onOpenModelHub={openModelHub}
+            externalGameRemixSeed={externalGameRemixSeed}
+            externalSelectionSeed={externalSelectionSeed}
             onOpenAsset={(assetId, assetVersion) => navigatePage(
               { assets: true, assetId, assetVersion: assetVersion ?? null, templates: false },
               false,
@@ -557,12 +614,15 @@ export function RouteViewport({
             onOpenProviderSettings={openProviderSettings}
             onOpenAccountSettings={() => openSettings('account')}
             onOpenMcp={() => openMcp(undefined, undefined, true)}
+            // "Play while you wait" opens a community game on the game templates page.
+            onPlayCommunityGame={openGameStudioDetail}
           />
         </RouteSurface>
       </KeepAliveSlot>
 
       {(skillsOpen || page.specialty) &&
         !(page.specialty?.id === 'game' && !skillsOpen) &&
+        !(page.specialty?.id === 'ads' && !skillsOpen) &&
         !settings &&
         !templatesPage && (
           <div className="om-skills-host om-route-surface">
@@ -616,5 +676,10 @@ export function RouteViewport({
         )
       )}
     </Suspense>
+    <GameBuildReadyNotice
+      viewingChatId={superAgentActive ? page.superAgentChat ?? null : null}
+      onOpenChat={chat => navigatePage({ superAgent: true, superAgentChat: chat, superAgentMode: 'game', templates: false })}
+    />
+    </>
   );
 }
