@@ -11,6 +11,7 @@ import {
   DesignError,
   DesignProjects,
   allowDesignExportNoSandbox,
+  buildBlockedResourceWarning,
   designHttp,
   dispatchDesignTool,
   isAllowedVisualExportRequest,
@@ -1235,4 +1236,106 @@ test('isAllowedVisualExportRequest enforces snapshot-only origins, single entry 
   assert.equal(isAllowedVisualExportRequest({
     url: 'blob:https://evil.example/1234-5678', baseUrl, pageUrl, resourceType: 'image', isNavigation: false, isMainFrame: true, loadedEntry: true,
   }), false);
+});
+
+test('blocked-resource warnings report exact totals and stay well formed when samples are truncated', () => {
+  const urls = (count: number) => Array.from({ length: count }, (_, index) => `https://cdn${index}.example/app.css`);
+
+  // One resource: no "more" suffix, no stray punctuation.
+  const single = buildBlockedResourceWarning(urls(1));
+  assert.equal(
+    single,
+    'Isolated export blocked 1 external resource(s): https://cdn0.example/app.css. Bundle local copies in the project if they are required.',
+  );
+
+  // Up to three resources are previewed without a remainder count.
+  for (const count of [2, 3]) {
+    const warning = buildBlockedResourceWarning(urls(count));
+    assert.match(warning, new RegExp(`blocked ${count} external resource\\(s\\): `));
+    assert.doesNotMatch(warning, /more/);
+  }
+
+  // Above the preview length the remainder is the real difference.
+  for (const count of [5, 20]) {
+    const warning = buildBlockedResourceWarning(urls(count), count);
+    assert.ok(warning.includes(` (+${count - 3} more)`), warning);
+  }
+
+  // 25 blocked URLs but only 20 stored samples: the total still comes from the counter.
+  const truncatedSamples = urls(20);
+  const truncated = buildBlockedResourceWarning(truncatedSamples, 25);
+  assert.ok(truncated.startsWith('Isolated export blocked 25 external resource(s): '), truncated);
+  assert.ok(truncated.includes(' (+22 more)'), truncated);
+  assert.doesNotMatch(truncated, /\+1[0-9]+\+/, 'must never render a malformed "(+N+ more)" remainder');
+
+  // Only the higher tracking cap produces a lower-bound label, stated in words.
+  const lowerBound = buildBlockedResourceWarning(truncatedSamples, 500, true);
+  assert.ok(lowerBound.startsWith('Isolated export blocked at least 500 external resource(s): '), lowerBound);
+  assert.ok(lowerBound.includes(' (+497 or more)'), lowerBound);
+  assert.doesNotMatch(lowerBound, /\+\+|\+\d+\+/);
+
+  // A total lower than the stored samples is clamped instead of producing a negative remainder.
+  assert.ok(buildBlockedResourceWarning(urls(4), 2).includes('blocked 4 external resource(s)'));
+});
+
+test('exportProject reports an accurate blocked-resource count above the stored sample cap', { timeout: 90_000 }, async t => {
+  if (!await browserExecutable().catch(() => null)) {
+    t.skip('Chrome or Chromium is unavailable');
+    return;
+  }
+  const { dir, service, cleanup } = await tempService();
+  const probe = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'image/png' });
+    res.end();
+  });
+  await new Promise<void>(resolve => probe.listen(0, '127.0.0.1', () => resolve()));
+  const probeOrigin = `http://127.0.0.1:${(probe.address() as { port: number }).port}`;
+  const apiServer = http.createServer(async (req, res) => {
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    const chunks: Buffer[] = [];
+    const readBody = async () => {
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+    };
+    const handled = await designHttp(req, res, url, dir, 'http://127.0.0.1', readBody);
+    if (!handled) { res.writeHead(404); res.end(); }
+  });
+  await new Promise<void>(resolve => apiServer.listen(0, '127.0.0.1', () => resolve()));
+  const { port: apiPort } = apiServer.address() as { port: number };
+  try {
+    const project = await service.create({ requestId: 'blocked-count-create', scenario: 'prototype', title: 'Blocked Count' });
+    const images = Array.from({ length: 25 }, (_, index) => `<img src="${probeOrigin}/pixel-${index}.png" alt="" />`).join('\n    ');
+    await service.write(project.id, {
+      requestId: 'blocked-count-write',
+      expectedRevision: project.revision,
+      files: [{
+        path: 'index.html',
+        content: `<!doctype html><html><head><style>html,body{margin:0;width:1440px;height:900px}</style></head><body>\n    ${images}\n  </body></html>`,
+      }],
+    });
+
+    const exported = await service.exportProject(project.id, { format: 'png' });
+    assert.equal(exported.blockedExternalResources?.length, 20, 'only the sample cap is returned');
+    assert.equal(exported.blockedExternalResourceCount, 25, 'the reported count reflects every unique blocked URL');
+    assert.equal(exported.blockedExternalCountIsLowerBound, undefined);
+    const warning = exported.warnings?.[0] ?? '';
+    assert.ok(warning.startsWith('Isolated export blocked 25 external resource(s): '), warning);
+    assert.ok(warning.includes(' (+22 more)'), warning);
+    assert.doesNotMatch(warning, /\+\d+\+/);
+
+    // The HTTP endpoint exposes the same accurate total.
+    const res = await fetch(`http://127.0.0.1:${apiPort}/api/design/projects/${project.id}/export`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ format: 'png' }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-openmotion-blocked-external-resources'), '25');
+    assert.match(res.headers.get('x-openmotion-export-warning') ?? '', /blocked 25 external resource\(s\)/);
+    await res.arrayBuffer();
+  } finally {
+    await new Promise<void>(resolve => apiServer.close(() => resolve()));
+    await new Promise<void>(resolve => probe.close(() => resolve()));
+    await cleanup();
+  }
 });

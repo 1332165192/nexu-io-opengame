@@ -44,6 +44,10 @@ const MAX_PENDING_COMMENT_PREVIEWS = 24;
 const MAX_COMMENT_PREVIEW_DIMENSION = 960;
 const MAX_COMMENT_SCROLL_CONTAINERS = 24;
 const MAX_BLOCKED_EXTERNAL_RESOURCES = 20;
+// Unique blocked URLs are counted up to this higher cap so warnings and response
+// headers can report the real total. Beyond it the reported count becomes an
+// explicit lower bound ("at least N").
+const MAX_BLOCKED_EXTERNAL_RESOURCE_COUNT = 500;
 const MAX_VISUAL_EXPORT_SUBFRAME_NAVIGATIONS = 16;
 const READ_LIMIT_DEFAULT = 200_000;
 const IGNORED_DIRS = new Set(['node_modules', '.git', '__MACOSX', 'dist', 'build', '.next']);
@@ -314,14 +318,23 @@ function formatBlockedExternalResource(rawUrl: string, baseUrl: string): string 
   }
 }
 
-function buildBlockedResourceWarning(blocked: string[], truncated = false): string {
+/**
+ * Describe blocked external resources with an accurate count.
+ *
+ * `blocked` holds at most MAX_BLOCKED_EXTERNAL_RESOURCES samples, while `total`
+ * is the real number of unique blocked URLs. `countIsLowerBound` is only set
+ * when the separate tracking cap was exceeded, so `total` is then a floor.
+ */
+export function buildBlockedResourceWarning(blocked: string[], total = blocked.length, countIsLowerBound = false): string {
+  const count = Math.max(total, blocked.length, 0);
+  const subject = countIsLowerBound ? `at least ${count} external resource(s)` : `${count} external resource(s)`;
   const preview = blocked.slice(0, 3).join(', ');
-  const extraCount = blocked.length - 3;
-  const extra = truncated
-    ? ` (+${Math.max(extraCount, 1)}+ more)`
-    : extraCount > 0 ? ` (+${extraCount} more)` : '';
-  const countLabel = truncated ? `${blocked.length}+` : String(blocked.length);
-  return `Isolated export blocked ${countLabel} external resource(s): ${preview}${extra}. Bundle local copies in the project if they are required.`;
+  const remaining = count - Math.min(blocked.length, 3);
+  const extra = remaining > 0 ? ` (+${remaining}${countIsLowerBound ? ' or more' : ' more'})` : '';
+  const hint = 'Bundle local copies in the project if they are required.';
+  return preview
+    ? `Isolated export blocked ${subject}: ${preview}${extra}. ${hint}`
+    : `Isolated export blocked ${subject}. ${hint}`;
 }
 
 function computeRevision(files: { path: string; size: number; sha256: string }[]) {
@@ -1794,7 +1807,15 @@ export class DesignProjects {
   async exportProject(
     id: string,
     input: { format: DesignExportFormat; versionId?: string | null; filePath?: string | null },
-  ): Promise<{ filename: string; mime: string; data: Buffer; blockedExternalResources?: string[]; warnings?: string[] }> {
+  ): Promise<{
+    filename: string;
+    mime: string;
+    data: Buffer;
+    blockedExternalResources?: string[];
+    blockedExternalResourceCount?: number;
+    blockedExternalCountIsLowerBound?: boolean;
+    warnings?: string[];
+  }> {
     if (!designExportFormats.includes(input.format)) throw new DesignError('INVALID_ARGUMENT', `Unsupported export format: ${input.format}`);
     const { stored, files, entry: snapshotEntry } = await this.snapshotMap(id, input.versionId);
     const slug = stored.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'design-project';
@@ -1841,17 +1862,21 @@ export class DesignProjects {
           await page.setViewport(isDeck ? { width: 1920, height: 1080, deviceScaleFactor: 1 } : { width: 1440, height: 900, deviceScaleFactor: 2 });
           await page.setBypassServiceWorker(true);
 
-          const blockedExternalSet = new Set<string>();
-          let blockedExternalTruncated = false;
+          // Deduplicates every blocked URL up to the counting cap, so the reported
+          // total stays exact even when only the first samples are returned.
+          const blockedExternalSeen = new Set<string>();
+          let blockedExternalCountTruncated = false;
+          const blockedExternalSamples: string[] = [];
           const recordBlockedExternal = (rawUrl?: string) => {
             if (!rawUrl) return;
             const formatted = formatBlockedExternalResource(rawUrl, baseUrl);
-            if (!formatted || blockedExternalSet.has(formatted)) return;
-            if (blockedExternalSet.size >= MAX_BLOCKED_EXTERNAL_RESOURCES) {
-              blockedExternalTruncated = true;
+            if (!formatted || blockedExternalSeen.has(formatted)) return;
+            if (blockedExternalSeen.size >= MAX_BLOCKED_EXTERNAL_RESOURCE_COUNT) {
+              blockedExternalCountTruncated = true;
               return;
             }
-            blockedExternalSet.add(formatted);
+            blockedExternalSeen.add(formatted);
+            if (blockedExternalSamples.length < MAX_BLOCKED_EXTERNAL_RESOURCES) blockedExternalSamples.push(formatted);
           };
 
           const cdp = await page.createCDPSession().catch(() => null);
@@ -1896,11 +1921,13 @@ export class DesignProjects {
             await page.evaluate(() => document.fonts?.ready).catch(() => undefined);
 
             const diagnostics = () => {
-              if (!blockedExternalSet.size) return {};
-              const blockedExternalResources = [...blockedExternalSet];
+              const count = blockedExternalSeen.size;
+              if (!count) return {};
               return {
-                blockedExternalResources,
-                warnings: [buildBlockedResourceWarning(blockedExternalResources, blockedExternalTruncated)],
+                blockedExternalResources: blockedExternalSamples,
+                blockedExternalResourceCount: count,
+                ...(blockedExternalCountTruncated ? { blockedExternalCountIsLowerBound: true } : {}),
+                warnings: [buildBlockedResourceWarning(blockedExternalSamples, count, blockedExternalCountTruncated)],
               };
             };
 
@@ -2462,8 +2489,10 @@ export async function designHttp(
         'Content-Type': result.mime,
         'Content-Disposition': attachmentDisposition(result.filename),
         'Content-Length': result.data.length,
-        ...(result.blockedExternalResources?.length ? {
-          'X-OpenMotion-Blocked-External-Resources': String(result.blockedExternalResources.length),
+        ...(result.blockedExternalResourceCount ? {
+          // Full count of unique blocked URLs; a trailing '+' means the tracking cap
+          // was exceeded and the number is a lower bound.
+          'X-OpenMotion-Blocked-External-Resources': `${result.blockedExternalResourceCount}${result.blockedExternalCountIsLowerBound ? '+' : ''}`,
           ...(result.warnings?.[0] ? { 'X-OpenMotion-Export-Warning': result.warnings[0].replace(/[^\x20-\x7e]+/g, ' ').trim() } : {}),
         } : {}),
         'Cache-Control': 'no-store',
@@ -2659,8 +2688,10 @@ export async function dispatchDesignTool(
           mime: exported.mime,
           bytes: exported.data.length,
           outputPath: outPath,
-          ...(exported.blockedExternalResources?.length ? {
+          ...(exported.blockedExternalResourceCount ? {
             blockedExternalResources: exported.blockedExternalResources,
+            blockedExternalResourceCount: exported.blockedExternalResourceCount,
+            ...(exported.blockedExternalCountIsLowerBound ? { blockedExternalCountIsLowerBound: true } : {}),
             warnings: exported.warnings,
           } : {}),
         };
