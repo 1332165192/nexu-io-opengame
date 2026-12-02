@@ -209,7 +209,7 @@ export function mapKernelPhase1Tracking(
       return { name: 'motion_restore_version', args: { ...params, ...input } };
     }
   }
-  if (name === 'opendesign_present' && input.target === 'artifact' && (input.studio === 'motion' || (!input.studio && !input.assetId && input.sessionId))) {
+  if (name === 'opendesign_present' && input.target === 'artifact' && !input.assetId && (input.studio === 'motion' || (!input.studio && input.sessionId))) {
     return { name: 'motion_open_preview', args: { ...input, target: 'project', action: 'open' } };
   }
   if (name === 'opendesign_file_write' && input.studio === 'motion') {

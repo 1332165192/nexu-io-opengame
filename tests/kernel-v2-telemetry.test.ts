@@ -454,6 +454,7 @@ test('mapKernelPhase1Tracking and providerSetupOpened helpers map Kernel v2 Moti
   assert.equal(mapKernelPhase1Tracking('opendesign_studio_action', { studio: 'motion', action: 'export' }, {})?.name, 'motion_export_request');
   assert.equal(mapKernelPhase1Tracking('opendesign_job_write', { studio: 'motion', action: 'cancel', jobId: 'j1' }, {})?.name, 'motion_export_cancel');
   assert.equal(mapKernelPhase1Tracking('opendesign_present', { target: 'artifact', studio: 'motion', projectId: 'p1' }, {})?.name, 'motion_open_preview');
+  assert.equal(mapKernelPhase1Tracking('opendesign_present', { target: 'artifact', studio: 'motion', assetId: 'asset-1' }, {}), null);
   assert.equal(mapKernelPhase1Tracking('opendesign_project_write', { studio: 'game', action: 'create' }, {}), null);
 
   assert.equal(isProviderSetupOpenTool('opendesign_present', { target: 'workspace_surface', surface: 'providers' }), true);
