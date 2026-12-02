@@ -17,6 +17,8 @@ concurrency:
 jobs:
   checks:
     name: Source checks
+    # Only reviewed, same-repository PR merges into cloud/main may use the Warp environment.
+    environment: &ci-environment ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'cloud/main' && github.event.pull_request.head.repo.full_name == github.repository && 'opengame-ci-npm' || 'opengame-ci-public' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -26,6 +28,58 @@ jobs:
           fetch-depth: 0
           lfs: false
           persist-credentials: false
+      - &warp-tarballs
+        name: Fetch the two locked SDK tarballs
+        id: warp
+        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'cloud/main' && github.event.pull_request.head.repo.full_name == github.repository
+        # Run only the reviewed inline code, outside the checkout, using the runner's isolated interpreter.
+        shell: /usr/bin/python3 -I {0}
+        working-directory: ${{ runner.temp }}
+        env:
+          OPENGAME_WARP_NPM_BASE_URL: ${{ vars.OPENGAME_WARP_NPM_BASE_URL }}
+          OPENGAME_WARP_NPM_TOKEN: ${{ secrets.OPENGAME_WARP_NPM_TOKEN }}
+        run: |
+          import base64, hashlib, http.client, json, os, re
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          os.umask(0o077)
+          private = Path(os.environ['RUNNER_TEMP']) / 'opengame-ci-npm'
+          private.mkdir(mode=0o700)
+          token = os.environ.pop('OPENGAME_WARP_NPM_TOKEN')
+          if not token or not re.fullmatch(r'[!-~]+', token):
+              raise SystemExit('Missing or invalid Warp credential')
+          base = urlsplit(os.environ['OPENGAME_WARP_NPM_BASE_URL'])
+          if (base.scheme != 'https' or base.netloc != 'warp.powerformer.com' or base.query or base.fragment
+                  or base.path not in ('/w/opengame-ci-npm-read', '/w/opengame-ci-npm-read/')):
+              raise SystemExit('Invalid Warp gateway or rule')
+          packages = json.loads((Path(os.environ['GITHUB_WORKSPACE']) / 'package-lock.json').read_bytes())['packages']
+          for name in ('pilot-sdk', 'shelf-sdk'):
+              entry = packages[f'node_modules/@powerformer-internal/{name}']
+              version, integrity = entry['version'], entry['integrity']
+              if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?', version):
+                  raise SystemExit('Invalid SDK version in lockfile')
+              if not re.fullmatch(r'sha512-[A-Za-z0-9+/]{86}==', integrity):
+                  raise SystemExit('Invalid SDK integrity in lockfile')
+              # HTTPSConnection makes one GET, without automatic redirects, retries, or proxy discovery.
+              conn = http.client.HTTPSConnection(base.hostname, timeout=30)
+              route = f'{base.path.rstrip("/")}/@powerformer-internal/{name}/-/{name}-{version}.tgz'
+              try:
+                  conn.request('GET', route, headers={'X-Warp-Token': token})
+                  response = conn.getresponse()
+                  if response.status != 200:
+                      raise SystemExit(f'Warp SDK fetch failed (HTTP {response.status})')
+                  digest = hashlib.sha512()
+                  with (private / f'{name}.tgz').open('xb') as output:
+                      while chunk := response.read(65536):
+                          digest.update(chunk)
+                          output.write(chunk)
+                  if 'sha512-' + base64.b64encode(digest.digest()).decode('ascii') != integrity:
+                      raise SystemExit('SDK tarball does not match locked integrity')
+              except Exception:
+                  raise SystemExit('Warp SDK fetch failed') from None
+              finally:
+                  conn.close()
       - name: Setup pinned Node
         uses: actions/setup-node@v6
         with:
@@ -63,9 +117,15 @@ jobs:
       - name: Install locked dependencies
         if: steps.scope.outputs.full == 'true'
         shell: bash
-        env:
-          OPENGAME_NPM_REGISTRY: ${{ vars.OPENGAME_NPM_REGISTRY }}
-        run: sh scripts/cloud-npm-ci.sh
+        env: &ci-install-env
+          WARP_FETCHED: ${{ steps.warp.outcome == 'success' }}
+          OPENGAME_NPM_REGISTRY: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.OPENGAME_NPM_REGISTRY || '' }}
+        run: &ci-install |
+          if [[ "$WARP_FETCHED" == true ]]; then
+            node .github/scripts/warp-npm-ci.mjs
+          else
+            sh scripts/cloud-npm-ci.sh
+          fi
       - name: Check source and Studio types
         if: steps.scope.outputs.full == 'true'
         run: |
@@ -148,6 +208,7 @@ jobs:
 
   studio:
     name: Studio regression (${{ matrix.shard }}/2)
+    environment: *ci-environment
     env:
       APP_TELEMETRY: '0'
     strategy:
@@ -162,6 +223,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - *warp-tarballs
       - name: Setup pinned Node
         uses: actions/setup-node@v6
         with:
@@ -176,15 +238,15 @@ jobs:
       - name: Install locked dependencies
         if: steps.scope.outputs.full == 'true'
         shell: bash
-        env:
-          OPENGAME_NPM_REGISTRY: ${{ vars.OPENGAME_NPM_REGISTRY }}
-        run: sh scripts/cloud-npm-ci.sh
+        env: *ci-install-env
+        run: *ci-install
       - name: Studio regression
         if: steps.scope.outputs.full == 'true'
         run: npm run test:studio -- --maxWorkers=2 --shard=${{ matrix.shard }}/2
 
   distribution:
     name: OpenGame regression (${{ matrix.suite }})
+    environment: *ci-environment
     strategy:
       fail-fast: false
       matrix:
@@ -204,6 +266,8 @@ jobs:
         uses: actions/checkout@v6.0.2
         with:
           fetch-depth: 2
+          persist-credentials: false
+      - *warp-tarballs
       - name: Setup pinned Node
         uses: actions/setup-node@v6
         with:
@@ -270,9 +334,8 @@ jobs:
       - name: Install locked dependencies
         if: steps.scope.outputs.full == 'true'
         shell: bash
-        env:
-          OPENGAME_NPM_REGISTRY: ${{ vars.OPENGAME_NPM_REGISTRY }}
-        run: sh scripts/cloud-npm-ci.sh
+        env: *ci-install-env
+        run: *ci-install
       - name: Build regression inputs
         if: steps.scope.outputs.full == 'true'
         run: |
