@@ -43,6 +43,8 @@ import { ResourceThumbImage, resourceIcon, resourceImagePreviewUrl, resourceKey 
 import { SimpleMarkdown } from './SimpleMarkdown';
 import { PreviewLink, PreviewLinkContext } from './PreviewLink';
 import { taptapStoreImages } from './gamePublish/taptapStoreImages';
+import { InlineTuningCard } from './InlineTuningCard';
+import type { SuperAgentTuningCard } from '../../../shared/game-tuning';
 
 type TurnGroup = {
   id: string;
@@ -54,6 +56,7 @@ type TurnGroup = {
   changedFiles: SuperAgentFileOperation[];
   artifacts: SuperAgentArtifact[];
   actionCards: SuperAgentActionCard[];
+  tuningCards: SuperAgentTuningCard[];
   hasRunning: boolean;
   hasFailure: boolean;
   durationMs?: number;
@@ -293,11 +296,18 @@ function groupMessagesIntoTurns(chat: SuperAgentChat, isChatActive: boolean): Tu
       .map(id => artifactsById.get(id))
       .filter((a): a is SuperAgentArtifact => Boolean(a));
     const actionCardsByKey = new Map<string, SuperAgentActionCard>();
+    const tuningCardsByGame = new Map<string, SuperAgentTuningCard>();
     for (const item of workItems) {
       const card = item.toolEvent?.actionCard;
-      if (!card) continue;
-      actionCardsByKey.set(`${card.kind}:${card.targetId ?? ''}`, card);
+      if (card) {
+        actionCardsByKey.set(`${card.kind}:${card.targetId ?? ''}`, card);
+      }
+      const tuning = item.toolEvent?.tuningCard;
+      if (tuning) {
+        tuningCardsByGame.set(tuning.gameId, tuning);
+      }
     }
+    const tuningCards = [...tuningCardsByGame.values()];
     const rawActionCards = [...actionCardsByKey.values()];
     // When a turn already surfaces an in-place publish sign-in card, suppress redundant generic sign_in cards from the same turn.
     const hasWebPublishSignIn = rawActionCards.some(card => card.kind === 'web_publish_sign_in');
@@ -360,6 +370,7 @@ function groupMessagesIntoTurns(chat: SuperAgentChat, isChatActive: boolean): Tu
       changedFiles,
       artifacts,
       actionCards,
+      tuningCards,
       hasRunning,
       hasFailure: hasUnrecoveredFailure,
       durationMs,
@@ -2235,6 +2246,13 @@ export function ExecutionTimeline({
   };
   const isChatActive = busy || sending;
   const turns = useMemo(() => groupMessagesIntoTurns(chat, isChatActive), [chat, isChatActive]);
+  const latestTuningCardId = useMemo(() => {
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const cards = turns[i]!.tuningCards;
+      if (cards.length > 0) return cards[cards.length - 1]!.id;
+    }
+    return null;
+  }, [turns]);
   const explicitIds = useMemo(() => presentedAssetIds(chat), [chat]);
   const lastTurn = turns[turns.length - 1];
   const showInterruptedCard = !busy && !sending && !chat.error && (
@@ -2471,6 +2489,20 @@ export function ExecutionTimeline({
                           onTrigger={onTriggerActionCard}
                           onResume={onResumeAfterAccount}
                           onOpenSettings={onOpenActionCardSettings}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {turn.tuningCards.length > 0 && (
+                    <div className="om-sa-tuning-cards">
+                      {turn.tuningCards.map(card => (
+                        <InlineTuningCard
+                          key={card.id}
+                          card={card}
+                          isLatest={card.id === latestTuningCardId}
+                          onOpenArtifactId={onOpenArtifactId}
+                          onNotify={onNotify}
                         />
                       ))}
                     </div>

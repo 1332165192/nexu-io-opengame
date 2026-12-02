@@ -30,6 +30,8 @@ import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { isGameCatalogListId } from './shared/game-tools.ts';
+import { isGameTuningFilePath } from './shared/game-tuning.ts';
+import { GameTuningError, gameTuningStoreFor } from './gateway/game-tuning.ts';
 import { lookupCommunityShowcaseDetail } from './shared/community-games.ts';
 import {
   emptyExternalPlayableCatalog,
@@ -2569,7 +2571,10 @@ server.listen(port, '127.0.0.1', () => {
       targets.push({ file: target, content, previous: !!info });
     }
     stored.updatedAt = new Date().toISOString();
-    const modifiesPlayableSource = files.some(file => !nonPlayableAuxiliaryPath.test(cleanGamePath(file.path)));
+    const modifiesPlayableSource = files.some(file => {
+      const clean = cleanGamePath(file.path);
+      return !nonPlayableAuxiliaryPath.test(clean) && !isGameTuningFilePath(clean);
+    });
     if (title === undefined && modifiesPlayableSource) {
       delete stored.pristineTemplateCopy;
       if (stored.status === 'published' || stored.status === 'ready') stored.status = 'building';
@@ -3547,6 +3552,7 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
       }
     }
     case 'wechat': return (await import('./gateway/wechat-minigame.ts')).wechatMinigameFor(workspace).action(args);
+    case 'tune': return gameTuningStoreFor(service).toolAction(args);
     default: throw new GameError('Unknown game tool');
   }
 }
@@ -3619,6 +3625,28 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     }
     if (parts.length === 1) { if (req.method === 'GET') return json(200,await service.get(id)); if (req.method === 'DELETE') return json(200,await service.delete(id)); }
     if (action === 'trailer' && !rest.length && req.method==='GET')return json(200,await service.trailer(id));
+    if (action === 'tuning') {
+      const tuning = gameTuningStoreFor(service);
+      if (!rest.length && req.method === 'GET') return json(200, await tuning.get(id));
+      if (rest.length === 1 && rest[0] === 'draft' && (req.method === 'PUT' || req.method === 'POST')) {
+        const body = (await optionalJsonInput(req, 64 * 1024)) ?? {};
+        const result = await tuning.applyDraft(id, body as Parameters<typeof tuning.applyDraft>[1]);
+        return json(200, result.state);
+      }
+      if (rest.length === 1 && rest[0] === 'presets' && req.method === 'POST') {
+        const body = (await optionalJsonInput(req, 64 * 1024)) ?? {};
+        const result = await tuning.proposePresets(id, body as Parameters<typeof tuning.proposePresets>[1]);
+        return json(200, result.state);
+      }
+      if (rest.length === 1 && rest[0] === 'reset' && req.method === 'POST') {
+        return json(200, await tuning.resetDraft(id));
+      }
+      if (rest.length === 1 && rest[0] === 'commit' && req.method === 'POST') {
+        const body = (await optionalJsonInput(req, 64 * 1024)) ?? {};
+        const result = await tuning.commit(id, body as Parameters<typeof tuning.commit>[1]);
+        return json(200, result.state);
+      }
+    }
     if (action === 'handoff' && !rest.length && req.method==='GET')return json(200,await service.handoff(id));
     if (action === 'files' && !rest.length && req.method==='GET')return json(200,{ files: (await service.detail(id)).files });
     if (action === 'export' && !rest.length && req.method === 'GET') {
@@ -3731,8 +3759,8 @@ export async function gameHttp(req: IncomingMessage, res: ServerResponse, url: U
     return json(404,{ error:'Unknown game endpoint' });
   } catch (e) {
     return json(
-      e instanceof GameError ? e.status : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 400,
-      { error: (e as Error).message, ...(e instanceof GameError && e.code ? { code: e.code } : {}) },
+      e instanceof GameError || e instanceof GameTuningError ? e.status : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 400,
+      { error: (e as Error).message, ...((e instanceof GameError || e instanceof GameTuningError) && e.code ? { code: e.code } : {}) },
     );
   }
 }

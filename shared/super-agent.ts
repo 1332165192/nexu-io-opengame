@@ -2,6 +2,7 @@ import type { AudioKind } from './audio-kind.ts';
 import type { BrowserPickedElement, BrowserRect } from './browser.ts';
 import { findDesignScenario, type DesignScenarioId } from './design-project.ts';
 import { isGameCatalogListId } from './game-tools.ts';
+import type { SuperAgentTuningCard } from './game-tuning.ts';
 import type { ProviderSetupEntry } from './workspace-url.ts';
 import type { SuperAgentErrorCode } from '../tracking/tool-fields.ts';
 
@@ -390,6 +391,7 @@ export type SuperAgentToolEvent = {
   validationPassed?: boolean;
   artifactId?: string;
   actionCard?: SuperAgentActionCard;
+  tuningCard?: SuperAgentTuningCard;
   startedAt: number;
   finishedAt?: number;
 };
@@ -816,9 +818,9 @@ export function resolveStructuredToolEventMeta(
       case 'opendesign_studio_action': {
         const params = args.params && typeof args.params === 'object' ? args.params as Record<string, unknown> : {};
         const sub = typeof params.subAction === 'string' ? params.subAction : typeof params.action === 'string' ? params.action : '';
-        const readOnly = action === 'open_in' || (action === 'trailer' && sub === 'status') || (action === 'comments' && sub === 'list');
+        const readOnly = action === 'open_in' || (action === 'trailer' && sub === 'status') || (action === 'tune' && sub === 'get') || (action === 'comments' && sub === 'list');
         const op = sub ? `${action}:${sub}` : action || 'action';
-        return { domain: studio || (['capture_cover', 'trailer'].includes(action) ? 'game' : action === 'comments' ? 'design' : 'motion'), operation: op, readOnly, progressKey: `studio_action:${action || 'action'}`, healKey: `studio_action:${op}` };
+        return { domain: studio || (['capture_cover', 'trailer', 'tune'].includes(action) ? 'game' : action === 'comments' ? 'design' : 'motion'), operation: op, readOnly, progressKey: `studio_action:${action || 'action'}`, healKey: `studio_action:${op}` };
       }
       case 'opendesign_capability_run':
         return { domain: 'media', operation: typeof args.capabilityId === 'string' ? args.capabilityId : 'run', readOnly: args.dryRun === true, progressKey: 'capability_run', healKey: `capability_run:${typeof args.capabilityId === 'string' ? args.capabilityId : 'model'}` };
@@ -850,7 +852,7 @@ export function resolveStructuredToolEventMeta(
   if (canonical === 'openmotion_game_playtest') return { domain: 'game', operation: 'playtest', readOnly: true, progressKey: 'verify:playtest', healKey: 'verify:playtest' };
   if (canonical.startsWith('openmotion_game_')) {
     const op = canonical.slice(16);
-    const readOnly = op === 'get' || op === 'read_file' || (op === 'wechat' && action === 'status') || (op === 'trailer' && action === 'status');
+    const readOnly = op === 'get' || op === 'read_file' || (op === 'wechat' && action === 'status') || (op === 'trailer' && action === 'status') || (op === 'tune' && action === 'get');
     return { domain: 'game', operation: op, readOnly, progressKey: `game:${op}`, healKey: `game:${op}` };
   }
   if (canonical.startsWith('openmotion_design_')) {
@@ -916,7 +918,7 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
       case 'opendesign_asset_write':
         return action === 'acquire_catalog' ? 'Acquired catalog asset' : action === 'brand_kit_write' ? 'Updated brand kit' : 'Updated workspace asset';
       case 'opendesign_studio_action':
-        return action === 'capture_cover' ? 'Captured game cover' : action === 'comments' ? 'Updated design annotations' : action === 'export' ? 'Requested export' : `Ran studio action (${action || 'action'})`;
+        return action === 'capture_cover' ? 'Captured game cover' : action === 'tune' ? 'Tuned game feel parameters' : action === 'comments' ? 'Updated design annotations' : action === 'export' ? 'Requested export' : `Ran studio action (${action || 'action'})`;
       case 'opendesign_capability_run':
         return args?.dryRun ? 'Quoted capability execution' : 'Ran multimodal capability';
       case 'opendesign_job_read':
@@ -991,6 +993,16 @@ export function formatSuperAgentToolLabel(tool: string, args?: Record<string, un
         upload: 'Checked WeChat upload' } as Record<string, string>)[String(args?.action)] ?? 'Checked WeChat publishing';
     case 'openmotion_game_publish':
       return 'Published playable game';
+    case 'openmotion_game_tune':
+      return action === 'get'
+        ? 'Inspected game tuning parameters'
+        : action === 'propose_presets'
+          ? 'Proposed game feel presets'
+          : action === 'commit'
+            ? 'Saved game tuning parameters'
+            : action === 'reset'
+              ? 'Reset game tuning parameters'
+              : 'Tuned game feel parameters';
     case 'openmotion_create_project':
       return 'Created Motion Studio project';
     case 'openmotion_get_project':

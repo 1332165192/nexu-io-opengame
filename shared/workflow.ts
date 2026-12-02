@@ -176,6 +176,7 @@ const LEGACY_TO_KERNEL_V2_TOOLS: Readonly<Record<string, KernelV2ToolReplacement
   openmotion_game_playtest: { bare: 'opendesign_verify', label: 'opendesign_verify(studio="game", verifier="playtest")' },
   openmotion_game_capture_cover: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="capture_cover")' },
   openmotion_game_trailer: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="trailer")' },
+  openmotion_game_tune: { bare: 'opendesign_studio_action', label: 'opendesign_studio_action(studio="game", action="tune")' },
   openmotion_game_publish: { bare: 'opendesign_publish', label: 'opendesign_publish(target="local_market", action="publish", studio="game")' },
   openmotion_game_wechat: { bare: 'opendesign_publish', label: 'opendesign_publish(target="wechat_minigame", action="status", studio="game")' },
   // Design Studio
@@ -317,6 +318,12 @@ export function adaptWorkflowForOpendesignKernel(content: string): string {
   adapted = adapted.replace(
     /`openmotion_game_trailer`\s*\(`action:\s*"start"\s*\|\s*"status"`\)/g,
     '`opendesign_studio_action(studio="game", action="trailer")` (`params: { subAction: "start" | "status" }`)',
+  );
+  adapted = adapted.replace(
+    /\bopenmotion_game_tune\(\s*id\s*,\s*action="([^"]+)"(?:\s*,\s*([^)]*))?\)/g,
+    (_m, subAction, rest) => (rest
+      ? `opendesign_studio_action(studio="game", action="tune", projectId=id, params={subAction:"${subAction}", ${rest.trim()}})`
+      : `opendesign_studio_action(studio="game", action="tune", projectId=id, params={subAction:"${subAction}"})`),
   );
   adapted = adapted.replace(
     /`openmotion_assets_use`\s+`action:"web_publish"`,\s*`targetKind:"game"`/g,

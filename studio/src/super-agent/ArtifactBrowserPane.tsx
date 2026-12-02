@@ -91,6 +91,9 @@ import { fileAttachmentIcon, resourceIcon } from './ResourcePickerDialog';
 import { GamePublishPanel } from './gamePublish/GamePublishPanel';
 import { buildGamePublishOpenInput, isTrialGameArtifact, resolveGameCloudTarget, resolvePublishableGameId, resolvePublishCoverUrl } from './gamePublish/gamePublishEntry';
 import { gamePublishActions, useGamePublishSession } from './gamePublish/gamePublishStore';
+import { GameTuningDrawer } from './GameTuningDrawer';
+import { gameTuningActions, useGameTuningSession } from './gameTuningStore';
+import { SlidersHorizontal } from '../icons/RemixIcons';
 import { GameStudioTopbar, type GameStudioTabId } from './GameStudioTopbar';
 import {
   captureSuperAgentPreviewSnapshot,
@@ -1435,13 +1438,17 @@ function GameProjectArtifactView({
 
   const effectiveMode: 'preview' | 'code' = !isTrial && projectId && mode === 'code' ? 'code' : 'preview';
   const canUsePreviewBridge = !isTrial && Boolean(projectId) && !bundledBlobUrl;
+  const canUseTuningBridge = Boolean(projectId) && !isExternalGame && !bundledBlobUrl;
+  const handleBridgeConsoleEntry = useCallback((entry: BrowserConsoleEntry) => {
+    if (canUsePreviewBridge) onConsoleEntry(entry);
+  }, [canUsePreviewBridge, onConsoleEntry]);
   const bridge = useIframePreviewBridge({
-    enabled: canUsePreviewBridge && !isDraftOrFailed && !isBuilding && mode === 'preview' && Boolean(previewUrl),
+    enabled: canUseTuningBridge && !isDraftOrFailed && !isBuilding && mode === 'preview' && Boolean(previewUrl),
     pickEnabled: canUsePreviewBridge && annotateActive && mode === 'preview' && annotTool === 'select',
     rawPreviewPath: previewUrl,
     chatId,
     pageTitle: artifact.title,
-    onConsoleEntry,
+    onConsoleEntry: handleBridgeConsoleEntry,
     captureRef,
   });
 
@@ -1521,11 +1528,42 @@ function GameProjectArtifactView({
       if (!bridge.iframeRef.current || event.source !== bridge.iframeRef.current.contentWindow) return;
       if (event.data?.type === 'om:audio-guard-ready') {
         syncAudioState();
+      } else if (event.data?.type === 'om:tuning-ready' && event.data?.token === bridge.bridgeToken) {
+        gameTuningActions.markBridgeReady(projectId, Boolean(event.data.ready));
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [effectiveMode, isExternalGame, bridge.iframeRef, syncAudioState]);
+  }, [effectiveMode, isExternalGame, bridge.iframeRef, bridge.bridgeToken, projectId, syncAudioState]);
+
+  useEffect(() => {
+    if (effectiveMode !== 'preview' || isExternalGame || isBuilding || isDraftOrFailed || !projectId) return;
+    const probeFrame = () => {
+      try {
+        bridge.iframeRef.current?.contentWindow?.postMessage(
+          { type: 'om:tuning-probe', token: bridge.bridgeToken },
+          '*',
+        );
+      } catch { /* ignore detached frame */ }
+    };
+    const unregister = gameTuningActions.registerBridge(projectId, {
+      postSet: (id, value) => {
+        const win = bridge.iframeRef.current?.contentWindow;
+        if (!win) return;
+        win.postMessage({ type: 'om:tuning-set', token: bridge.bridgeToken, id, value }, '*');
+      },
+      postBatch: values => {
+        const win = bridge.iframeRef.current?.contentWindow;
+        if (!win) return;
+        win.postMessage({ type: 'om:tuning-batch', token: bridge.bridgeToken, values }, '*');
+      },
+    });
+    probeFrame();
+    void gameTuningActions.load(projectId, { pushToIframe: true });
+    return () => {
+      unregister();
+    };
+  }, [effectiveMode, isExternalGame, isBuilding, isDraftOrFailed, projectId, bridge.iframeRef, bridge.bridgeToken]);
 
   const resolvedFeedGame = trialActionRail?.game
     ?? matchCurrentFeedGame(artifact, gameFeed?.currentGame) ?? gameMeta;
@@ -1598,6 +1636,16 @@ function GameProjectArtifactView({
         transitionDirection={feed.transitionDirection}
         cycledNotice={feed.cycledNotice}
         iframeRef={bridge.iframeRef}
+        bridgeToken={canUseTuningBridge ? bridge.bridgeToken : undefined}
+        onActiveFrameLoad={() => {
+          if (!canUseTuningBridge) return;
+          try {
+            bridge.iframeRef.current?.contentWindow?.postMessage(
+              { type: 'om:tuning-probe', token: bridge.bridgeToken },
+              '*',
+            );
+          } catch { /* ignore detached frame */ }
+        }}
         canRemix={Boolean(canRemixFeed) && !isExternalEmbedRemixBlocked(game.id)}
         reloadKey={reloadKey}
         useWarmFramePool
@@ -1724,7 +1772,7 @@ function GameProjectArtifactView({
     <ProjectPreviewCodeView
       frameKey={frameKey}
       title={artifact.title}
-      previewUrl={awaitingTrialPreview ? '' : canUsePreviewBridge ? (bridge.bridgedPreviewUrl || previewUrl) : previewUrl}
+      previewUrl={awaitingTrialPreview ? '' : canUseTuningBridge ? (bridge.bridgedPreviewUrl || previewUrl) : previewUrl}
       sandbox={
         isExternalGame
           ? 'allow-scripts allow-same-origin allow-pointer-lock allow-popups'
@@ -1762,7 +1810,15 @@ function GameProjectArtifactView({
         } catch { /* cross-origin iframe relies on stage pointer/blur tracking */ }
         if (resolvedFeedGame) handleReportedPlayOutcome(resolvedFeedGame, 'success');
         if (canUsePreviewBridge) bridge.syncPickMode();
-        if (!isExternalGame) syncAudioState();
+        if (!isExternalGame) {
+          syncAudioState();
+          try {
+            bridge.iframeRef.current?.contentWindow?.postMessage(
+              { type: 'om:tuning-probe', token: bridge.bridgeToken },
+              '*',
+            );
+          } catch { /* ignore detached frame */ }
+        }
         if (pendingFrameFocusRef.current) {
           pendingFrameFocusRef.current = false;
           focusGameFrame();
@@ -2526,6 +2582,7 @@ export function ArtifactBrowserPane({
   const publishGameId = resolvePublishableGameId(activeArtifact, gameMeta?.source);
   const publishSession = useGamePublishSession(publishGameId ? activeArtifact?.id : null);
   const publishPanelOpen = Boolean(publishGameId && publishSession?.open);
+  const tuningSession = useGameTuningSession(activeGameProjectId);
 
   const webState = activeArtifact?.kind === 'web' && webStateEntry?.artifactId === activeArtifact.id
     ? webStateEntry.state
@@ -3291,7 +3348,13 @@ export function ArtifactBrowserPane({
         className="motion-icon-button om-sa-console-toggle-btn"
         data-active={consoleOpen || undefined}
         aria-label={t('Open console')}
-        onClick={() => setConsoleOpen(v => !v)}
+        onClick={() => {
+          setConsoleOpen(v => {
+            const next = !v;
+            if (next && activeGameProjectId) gameTuningActions.setDrawerOpen(activeGameProjectId, false);
+            return next;
+          });
+        }}
       >
         <RemixIcon name="terminal-box-fill" size={15} />
         {webErrorCount > 0 && (
@@ -3416,6 +3479,40 @@ export function ArtifactBrowserPane({
     <GameShareGuide gameId={activeArtifact?.kind === 'game-project' ? activeGameProjectId ?? null : null} eligible={shareGuideEligible}>
       {sharePopoverCore}
     </GameShareGuide>
+  ) : null;
+
+  const tuningAvailable = Boolean(
+    !showNewTab
+    && activeArtifact?.kind === 'game-project'
+    && activeGameProjectId
+    && viewMode === 'preview'
+    && !communityMatch?.external
+    && tuningSession?.state?.available,
+  );
+  const tuningDrawerOpen = Boolean(tuningAvailable && !publishPanelOpen && tuningSession?.drawerOpen);
+
+  const tuningTriggerNode = tuningAvailable && activeGameProjectId ? (
+    <Tooltip label={t('All tuning parameters')}>
+      <Button
+        variant="plain"
+        type="button"
+        className="om-sa-tune-trigger"
+        data-active={tuningDrawerOpen || undefined}
+        aria-label={t('All tuning parameters')}
+        aria-pressed={tuningDrawerOpen}
+        onClick={() => {
+          if (publishPanelOpen && activeArtifact) gamePublishActions.close(activeArtifact.id);
+          if (!tuningDrawerOpen) setConsoleOpen(false);
+          gameTuningActions.toggleDrawer(activeGameProjectId);
+        }}
+      >
+        {(tuningSession?.state?.dirtyCount ?? 0) > 0 && (
+          <span className="om-sa-tune-dirty-dot" aria-hidden="true" />
+        )}
+        <SlidersHorizontal size={14} />
+        {!compactToolbar && <span>{t('Tuning')}</span>}
+      </Button>
+    </Tooltip>
   ) : null;
 
   const publishTriggerNode = !showNewTab && activeArtifact?.kind === 'game-project' && publishGameId ? (
@@ -4026,7 +4123,12 @@ export function ArtifactBrowserPane({
           annotateNode={annotateButtonNode}
           screenshotNode={screenshotButtonNode}
           consoleNode={consoleButtonNode}
-          extraToolsNode={motionToolsNode}
+          extraToolsNode={tuningTriggerNode || motionToolsNode ? (
+            <>
+              {tuningTriggerNode}
+              {motionToolsNode}
+            </>
+          ) : null}
           gameBuildStatusNode={gameBuildStatusNode}
           browserMenuNode={hasTrialActionRail ? null : browserMenuPopoverNode}
           remixNode={remixButtonNode}
@@ -4367,6 +4469,7 @@ export function ArtifactBrowserPane({
               )}
 
               {gameBuildStatusNode}
+              {tuningTriggerNode}
               {motionToolsNode}
 
               {sharePopoverNode && (hasModeSwitch || showViewportMenu || Boolean(remixButtonNode) || (activeArtifact?.kind === 'motion-project' && Boolean(activeArtifact.projectId))) && (
@@ -4387,6 +4490,7 @@ export function ArtifactBrowserPane({
         data-console={consoleOpen && supportsAnnotate ? 'true' : undefined}
         data-publish-open={publishPanelOpen || undefined}
         data-publish-studio={isGameStudio && publishPanelOpen ? 'true' : undefined}
+        data-tuning-open={tuningDrawerOpen || undefined}
       >
         <div className="om-sa-viewer-stage-body">
           {pendingWebUrl && (showNewTab || !activeArtifact) ? (
@@ -4790,6 +4894,13 @@ export function ArtifactBrowserPane({
           </div>
         )}
         </div>
+        {tuningDrawerOpen && activeGameProjectId && (
+          <GameTuningDrawer
+            gameId={activeGameProjectId}
+            onClose={() => gameTuningActions.setDrawerOpen(activeGameProjectId, false)}
+            onNotify={onNotify}
+          />
+        )}
         {publishPanelOpen && publishGameId && activeArtifact && (
           <GamePublishPanel
             artifactId={activeArtifact.id}
@@ -4801,7 +4912,7 @@ export function ArtifactBrowserPane({
             onNotify={onNotify}
           />
         )}
-        {consoleOpen && supportsAnnotate && !publishPanelOpen && (
+        {consoleOpen && supportsAnnotate && !publishPanelOpen && !tuningDrawerOpen && (
           <PreviewConsoleDrawer
             entries={consoleEntries}
             errorCount={webErrorCount}
