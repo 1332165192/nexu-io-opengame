@@ -70,7 +70,7 @@
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "支持的图片格式：PNG、JPG/JPEG、WebP、GIF、AVIF。",
     "Switching projects. Please try again shortly.": "正在切换项目，请稍后重试。",
     "This page ran into a problem": "页面出错了",
-    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "还没解决？加入{platform}用户群，把诊断 ZIP 发给我们。",
+    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "日志已脱敏，仅保存在本机。没解决？进{platform}群把 ZIP 发给我们。",
     "Join us on {platform}": "加入{platform}用户群"
   },
   "ja": {
@@ -144,7 +144,7 @@
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "対応する画像形式：PNG、JPG/JPEG、WebP、GIF、AVIF。",
     "Switching projects. Please try again shortly.": "プロジェクトを切り替え中です。しばらくしてからもう一度お試しください。",
     "This page ran into a problem": "このページで問題が発生しました",
-    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "解決しない場合は、{platform} に参加して診断 ZIP をお送りください。",
+    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "ログは秘匿化され、端末内にのみ保存されます。解決しない場合は {platform} で ZIP をお送りください。",
     "Join us on {platform}": "{platform} に参加"
   },
   "ko": {
@@ -218,7 +218,7 @@
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "지원하는 이미지 형식: PNG, JPG/JPEG, WebP, GIF, AVIF.",
     "Switching projects. Please try again shortly.": "프로젝트를 전환하는 중입니다. 잠시 후 다시 시도하세요.",
     "This page ran into a problem": "이 페이지에 문제가 발생했습니다",
-    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "문제가 계속되나요? {platform}에 참여해 진단 ZIP을 보내 주세요.",
+    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "로그는 민감 정보가 가려져 기기에만 저장됩니다. 해결되지 않으면 {platform}에서 ZIP을 보내 주세요.",
     "Join us on {platform}": "{platform} 참여하기"
   },
   "de": {
@@ -292,7 +292,7 @@
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Unterstützte Bildformate: PNG, JPG/JPEG, WebP, GIF und AVIF.",
     "Switching projects. Please try again shortly.": "Projekt wird gewechselt. Bitte versuchen Sie es gleich noch einmal.",
     "This page ran into a problem": "Auf dieser Seite ist ein Problem aufgetreten",
-    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "Weiterhin Probleme? Tritt uns auf {platform} bei und sende uns die Diagnose-ZIP.",
+    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "Protokolle werden geschwärzt und bleiben auf deinem Gerät. Weiterhin Probleme? Sende uns die ZIP auf {platform}.",
     "Join us on {platform}": "Auf {platform} beitreten"
   },
   "fr": {
@@ -366,7 +366,7 @@
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Formats d’image pris en charge : PNG, JPG/JPEG, WebP, GIF et AVIF.",
     "Switching projects. Please try again shortly.": "Changement de projet en cours. Veuillez réessayer dans un instant.",
     "This page ran into a problem": "Cette page a rencontré un problème",
-    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "Le problème persiste ? Rejoignez-nous sur {platform} et envoyez-nous le ZIP de diagnostic.",
+    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "Les journaux sont anonymisés et restent sur votre appareil. Toujours bloqué ? Envoyez-nous le ZIP sur {platform}.",
     "Join us on {platform}": "Nous rejoindre sur {platform}"
   },
   "es": {
@@ -440,7 +440,7 @@
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Formatos de imagen admitidos: PNG, JPG/JPEG, WebP, GIF y AVIF.",
     "Switching projects. Please try again shortly.": "Cambiando de proyecto. Inténtalo de nuevo en unos momentos.",
     "This page ran into a problem": "Esta página tuvo un problema",
-    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "¿Sigue el problema? Únete a nosotros en {platform} y envíanos el ZIP de diagnóstico.",
+    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "Los registros se anonimizan y permanecen en tu dispositivo. ¿Sigue el problema? Envíanos el ZIP en {platform}.",
     "Join us on {platform}": "Unirse en {platform}"
   },
   "pt-BR": {
@@ -514,7 +514,7 @@
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Formatos de imagem compatíveis: PNG, JPG/JPEG, WebP, GIF e AVIF.",
     "Switching projects. Please try again shortly.": "Alternando projetos. Tente novamente em instantes.",
     "This page ran into a problem": "Esta página encontrou um problema",
-    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "O problema continua? Junte-se a nós no {platform} e envie o ZIP de diagnóstico.",
+    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "Os logs são anonimizados e ficam no seu dispositivo. Ainda com problema? Envie o ZIP para nós no {platform}.",
     "Join us on {platform}": "Entrar no {platform}"
   },
   "it": {
@@ -588,7 +588,7 @@
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Formati immagine supportati: PNG, JPG/JPEG, WebP, GIF e AVIF.",
     "Switching projects. Please try again shortly.": "Cambio progetto in corso. Riprova tra un momento.",
     "This page ran into a problem": "Si è verificato un problema in questa pagina",
-    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "Il problema persiste? Unisciti a noi su {platform} e inviaci lo ZIP di diagnostica.",
+    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "I log vengono anonimizzati e restano sul dispositivo. Problema non risolto? Inviaci lo ZIP su {platform}.",
     "Join us on {platform}": "Unisciti su {platform}"
   },
   "ru": {
@@ -662,7 +662,7 @@
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Поддерживаемые форматы изображений: PNG, JPG/JPEG, WebP, GIF и AVIF.",
     "Switching projects. Please try again shortly.": "Переключение проекта. Повторите попытку чуть позже.",
     "This page ran into a problem": "На этой странице возникла ошибка",
-    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "Проблема не исчезла? Присоединяйтесь к нам в {platform} и отправьте нам диагностический ZIP.",
+    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "Журналы обезличены и остаются на устройстве. Не помогло? Отправьте нам ZIP в {platform}.",
     "Join us on {platform}": "Присоединиться в {platform}"
   },
   "tr": {
@@ -736,7 +736,7 @@
     "Supported image formats: PNG, JPG/JPEG, WebP, GIF and AVIF.": "Desteklenen görüntü biçimleri: PNG, JPG/JPEG, WebP, GIF ve AVIF.",
     "Switching projects. Please try again shortly.": "Proje değiştiriliyor. Lütfen birazdan tekrar deneyin.",
     "This page ran into a problem": "Bu sayfada bir sorun oluştu",
-    "Still having trouble? Join us on {platform} and send us the diagnostic ZIP.": "Sorun devam ediyor mu? {platform} üzerinden bize katılın ve tanılama ZIP dosyasını gönderin.",
+    "Logs are redacted and stay on your device. Still stuck? Send us the ZIP on {platform}.": "Günlükler gizlenir ve cihazınızda kalır. Sorun sürüyor mu? ZIP dosyasını bize {platform} üzerinden gönderin.",
     "Join us on {platform}": "{platform} üzerinden katıl"
   }
 }

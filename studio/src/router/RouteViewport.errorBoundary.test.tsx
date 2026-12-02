@@ -102,9 +102,14 @@ it('shows the generic page error, not the settings error, when a game page fails
 
 it('invites the user to the locale-routed community from the page error', async () => {
   await renderRoute('/studios/game');
-  const invite = container.querySelector('[data-route-error-community]');
-  expect(invite?.textContent).toContain('Join us on Discord and send us the diagnostic ZIP.');
-  const link = invite?.querySelector('a');
+  const link = container.querySelector('a[data-route-error-community]');
+  // One row with two controls and one line of copy under it.
+  const row = link?.parentElement;
+  expect(row?.className).toBe('om-recovery-actions');
+  expect([...row!.children].map(control => control.textContent)).toEqual(['Export diagnostic ZIP', 'Join us on Discord']);
+  const notes = container.querySelectorAll('.om-recovery-diagnostics p');
+  expect(notes).toHaveLength(1);
+  expect(notes[0]?.textContent).toBe('Logs are redacted and stay on your device. Still stuck? Send us the ZIP on Discord.');
   expect(link?.getAttribute('href')).toBe(discord.href);
   expect(link?.getAttribute('target')).toBe('_blank');
   expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
@@ -114,8 +119,9 @@ it('invites the user to the locale-routed community from the page error', async 
 it('sends Chinese users to the Feishu group', async () => {
   await renderRoute('/studios/game', {}, 'zh-CN');
   expect(container.textContent).toContain(translate('zh-CN', 'This page ran into a problem'));
-  const link = container.querySelector('[data-route-error-community] a');
+  const link = container.querySelector('a[data-route-error-community]');
   expect(link?.getAttribute('href')).toBe(feishu.href);
+  expect(container.querySelector('.om-recovery-diagnostics p')?.textContent).toBe('日志已脱敏，仅保存在本机。没解决？进飞书群把 ZIP 发给我们。');
   expect(link?.textContent).toBe('加入飞书用户群');
 });
 
