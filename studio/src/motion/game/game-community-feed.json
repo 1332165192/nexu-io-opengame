@@ -1,5 +1,38 @@
 [
   {
+    "id": "toss-in-app-ads-need-500-natural-visitors",
+    "type": "platform",
+    "title": {
+      "en": "Apps in Toss: from Dec 26, a mini-app needs 500 cumulative organic visitors before it can run in-app ads",
+      "zh-CN": "Toss 小程序平台：12 月 26 日起，累计自然访问用户满 500 人才能开应用内广告"
+    },
+    "summary": {
+      "en": "Toss's weekly update sets a new ad policy for its mini-app platform. Visits from search, the All tab, recents and shortcuts count; promotions and paid ads do not. Apps under 500 on Dec 26 lose ads until they reach it. After a warning, two straight quality failures suspend ads for 30 days, 90 on a repeat within a year.",
+      "zh-CN": "Toss 周更新公布小程序平台新广告政策。搜索、全部页、最近使用、快捷方式带来的访问算数，促销和投放带来的不算。12 月 26 日未满 500 人的应用会被停广告，达标后恢复。收到警告后连续两次质量不达标停广告 30 天，一年内再犯停 90 天。"
+    },
+    "sourceUrl": "https://toss.im/apps-in-toss/blog/update-26-12-02",
+    "sourceName": "앱인토스 공식 블로그（Toss）",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "ko",
+    "region": "kr",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-12-02",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "roblox-web-play-public-beta",
     "type": "platform",
     "title": {
@@ -404,6 +437,39 @@
     "topicId": "web-game-homes"
   },
   {
+    "id": "toss-ttak-banban-fruit-game-ad-experiments",
+    "type": "earnings",
+    "title": {
+      "en": "A fruit-slicing mini-game on Toss lifted daily ad revenue from 4,656 to 25,613 won; its maker lists 6 experiments",
+      "zh-CN": "Toss 上一款切水果小游戏把日广告收入从 4,656 韩元做到 25,613 韩元，作者公开 6 个试验"
+    },
+    "summary": {
+      "en": "After Toss changed exposure rules on Oct 22, 'Ttak Banban' went from double-digit daily users to over 1,000. Loading ads one at a time raised the view rate from 22% to 31%; fewer free tries plus rewarded ads worked; delaying the quit button backfired (32% closed the game). Ad revenue averages 17 won per user per day.",
+      "zh-CN": "10 月 22 日 Toss 调整曝光规则后，小游戏「딱 반반」的日活从两位数涨到 1000 多。广告改成逐个加载，观看率从 22% 升到 31%；减少免费次数并加激励广告有效；把「不玩了」按钮延后 1.5 秒适得其反，32% 的人直接关游戏。人均日广告收入约 17 韩元。"
+    },
+    "sourceUrl": "https://toss.im/apps-in-toss/blog/mini-app-ad-revenue-6-experiments",
+    "sourceName": "앱인토스 공식 블로그（Toss）· 메이커 진태준이",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "ko",
+    "region": "kr",
+    "gamePlatform": "web",
+    "genre": "casual",
+    "publishedAt": "2026-11-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "show-hn-worker755-llm-subagent-game",
     "type": "trend",
     "title": {
@@ -475,6 +541,42 @@
       "https://media2.dev.to/dynamic/image/width=800%2Cheight=%2Cfit=scale-down%2Cgravity=auto%2Cformat=auto/https%3A%2F%2Fdev-to-uploads.s3.us-east-2.amazonaws.com%2Fuploads%2Farticles%2Ftm9wguosxolsb0cy9uli.png"
     ],
     "topicId": "ai-built-overnight"
+  },
+  {
+    "id": "slotbound-1-33m-gross-first-week-steam",
+    "type": "earnings",
+    "title": {
+      "en": "Solo dev says first game Slotbound grossed nearly $1.33M in its first week on Steam",
+      "zh-CN": "个人开发者称首款游戏 Slotbound 上线 Steam 首周流水近 133 万美元"
+    },
+    "summary": {
+      "en": "OptimaArch posted on 20 Nov 2026 that Slotbound, built alone over about a year, made nearly $1.33M gross in week one. Five days earlier the same account reported $356K gross and 50,000 copies in the first 48 hours. Gross, before Steam's cut and refunds; the figures are the developer's own.",
+      "zh-CN": "开发者 OptimaArch 2026-11-20 发帖称，独自做了一年多的 Slotbound 首周流水近 133 万美元；11-15 的帖子称上线 48 小时流水 35.6 万美元、卖出 5 万份。均为扣除平台分成和退款前的流水，数字来自开发者本人。"
+    },
+    "sourceUrl": "https://x.com/OptimaArchGames/status/2123646478472368502",
+    "sourceName": "X · OptimaArch (@OptimaArchGames)",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "kr",
+    "gamePlatform": "steam",
+    "genre": "roguelite autobattler",
+    "publishedAt": "2026-11-20",
+    "signal": "hot",
+    "engagement": {
+      "likes": 1600,
+      "views": 196562,
+      "comments": 173,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://pbs.twimg.com/media/HXi0_kjaoAATRHt.jpg?name=orig",
+      "https://pbs.twimg.com/media/HXI2qrhaYAACcR3.jpg?name=orig"
+    ],
+    "topicId": null
   },
   {
     "id": "htmag-steam-queue-tracker",
@@ -995,6 +1097,42 @@
     "topicId": "ai-as-gameplay"
   },
   {
+    "id": "qiita-pyxel-3-retro-3d-engine",
+    "type": "howto",
+    "title": {
+      "en": "Pyxel 3.0 adds a retro-3D module to the Python retro game engine (18k+ GitHub stars)",
+      "zh-CN": "Python 复古游戏引擎 Pyxel 3.0 加入复古 3D 模块，GitHub 星标超 1.8 万"
+    },
+    "summary": {
+      "en": "Pyxel 3.0 ships Pyxel Cube, a submodule for retro-style 3D: boxes, spheres and custom meshes, GLB models with motion, camera and shading, its own physics and a node tree. It coexists with existing 2D Pyxel code, and the samples run in the browser. The author says the repo has passed 18k stars.",
+      "zh-CN": "Pyxel 3.0 新增子模块 Pyxel Cube，用来做复古风格的 3D：箱体、球体和自定义网格，GLB 模型与动作，相机与着色，自带物理和节点树。可与原有 2D 代码共存，示例能直接在浏览器里玩。作者称仓库星标已超 1.8 万。"
+    },
+    "sourceUrl": "https://qiita.com/kitao/items/af92619297d5563f2a0e",
+    "sourceName": "Qiita · kitao（北尾 崇）",
+    "sourceSite": "qiita",
+    "sourceType": "primary",
+    "lang": "ja",
+    "region": "jp",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-07",
+    "signal": "hot",
+    "engagement": {
+      "likes": 84,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/13948/e3b5fd5a-9b0d-4c6e-8342-3347bff014a6.png",
+      "https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/13948/abc79cbe-57c9-43d4-b01c-a4c9437a0932.png"
+    ],
+    "topicId": null
+  },
+  {
     "id": "douyin-minigame-off-platform-item-sales-penalty",
     "type": "platform",
     "title": {
@@ -1490,6 +1628,39 @@
     "topicId": null
   },
   {
+    "id": "roblox-q3-2026-devex-fees-403m",
+    "type": "earnings",
+    "title": {
+      "en": "Roblox booked $403M in Developer Exchange fees owed to creators in Q3 2026, down 6% year on year",
+      "zh-CN": "Roblox 2026 年第三季度计提创作者兑换费 4.03 亿美元，同比降 6%"
+    },
+    "summary": {
+      "en": "Roblox's 10-Q for the quarter ended 30 Sep 2026 lists Developer Exchange fees of $403M (vs $428M a year earlier) and $1,189M for the first nine months (+16%). The filing ties the quarterly drop mainly to lower bookings, partly offset by the 8.5% DevEx rate rise.",
+      "zh-CN": "Roblox 提交给美国证监会的季报显示：截至 2026-09-30 的季度，开发者兑换支出 4.03 亿美元（上年同期 4.28 亿）；前九个月合计 11.89 亿美元，同比增 16%。公司称季度下降主要因流水下滑，部分被兑换比例上调 8.5% 抵消。"
+    },
+    "sourceUrl": "https://www.sec.gov/Archives/edgar/data/0001315098/000162828026068253/rblx-20260930.htm",
+    "sourceName": "SEC EDGAR · Roblox Corporation Form 10-Q",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "roblox",
+    "genre": null,
+    "publishedAt": "2026-10-29",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "taptap-maker-ai-bot-playtest-qa",
     "type": "howto",
     "title": {
@@ -1664,6 +1835,43 @@
     "topicId": null
   },
   {
+    "id": "qiita-playload-3kb-url-game-engine",
+    "type": "howto",
+    "title": {
+      "en": "Playload: a browser game engine where the whole game must fit in 3KB and is shared as a URL",
+      "zh-CN": "Playload：整个游戏压缩后不超过 3KB、直接用一条网址分享的浏览器游戏引擎"
+    },
+    "summary": {
+      "en": "Pyxel's author released Playload, an open-source engine with a 160x144, 8-colour screen and emoji sprites. Compressed JavaScript is capped at 3,000 bytes because the game lives in the URL, sized to fit a post on X. Editing, running, saving and sharing all happen in the browser.",
+      "zh-CN": "Pyxel 作者发布开源引擎 Playload：160×144 分辨率、8 色、用 emoji 当精灵。游戏代码压缩后上限 3000 字节，因为整个游戏存在网址里，长度按 X 帖子能放下来定。编辑、运行、保存、分享都在浏览器里完成。"
+    },
+    "sourceUrl": "https://qiita.com/kitao/items/7fac93e8a7ad6015b0b0",
+    "sourceName": "Qiita · kitao（北尾 崇）",
+    "sourceSite": "qiita",
+    "sourceType": "primary",
+    "lang": "ja",
+    "region": "jp",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-10-23",
+    "signal": "hot",
+    "engagement": {
+      "likes": 133,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://kitao.dev/playload/assets/images/example-glyph-quest.png",
+      "https://kitao.dev/playload/assets/images/info-emoji.png",
+      "https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/13948/aade39cd-7de4-4e64-afcd-b578e2d35642.png"
+    ],
+    "topicId": null
+  },
+  {
     "id": "taptap-infringement-three-strikes",
     "type": "platform",
     "title": {
@@ -1725,6 +1933,39 @@
     "topicId": "roblox-creator-updates"
   },
   {
+    "id": "tiktok-mini-games-launch-markets-oct-2026",
+    "type": "platform",
+    "title": {
+      "en": "TikTok's developer docs list 10 launch markets for mini games, including Indonesia, Vietnam, Thailand, Türkiye and Saudi Arabia",
+      "zh-CN": "TikTok 开发者文档列出小游戏已上线的 10 个市场，含印尼、越南、泰国、土耳其和沙特"
+    },
+    "summary": {
+      "en": "The Mini Games introduction, last updated 5 Oct 2026, names the U.S., Japan, Indonesia, Turkey, Saudi Arabia, Thailand, Brazil, Malaysia, the Philippines and Vietnam. Games open inside TikTok with no download, can be built with Cocos or Unity, and earn through rewarded and interstitial ads plus in-app purchases.",
+      "zh-CN": "小游戏介绍页最后更新于 2026 年 10 月 5 日，点名美国、日本、印尼、土耳其、沙特、泰国、巴西、马来西亚、菲律宾和越南。游戏在 TikTok 内免下载打开，支持 Cocos 和 Unity 引擎，变现方式是激励视频、插屏广告和应用内购买。"
+    },
+    "sourceUrl": "https://developers.tiktok.com/docs/en/mini-games-overview",
+    "sourceName": "TikTok for Developers 官方文档",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-10-05",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "web-game-homes"
+  },
+  {
     "id": "cocos-creator-build-all-publish-to-sud-3000",
     "type": "platform",
     "title": {
@@ -1757,6 +1998,76 @@
     "images": [
       "https://forum.cocos.org/uploads/default/optimized/3X/0/3/0325ce928d9f74e591b5b25f12f25dafcf917783_2_690x431.jpeg",
       "https://forum.cocos.org/uploads/default/optimized/3X/0/a/0a2f2c8af9b4851cfdc0262b2f2b0a9bda838a30_2_690x431.jpeg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "toss-miniapp-exposure-three-tiers-oct-22",
+    "type": "platform",
+    "title": {
+      "en": "Apps in Toss splits mini-app exposure into three tiers from Oct 22: launched, recommended and boosted",
+      "zh-CN": "Toss 小程序平台 10 月 22 日起把曝光分三档：已上线、推荐、加推"
+    },
+    "summary": {
+      "en": "Every reviewed mini-app is reachable by search and share link. 'Recommended' apps must meet UX, real-usage, review and performance bars and get more store placement. 'Boosted' apps are editor picks with top return and conversion rates, shown on the Toss home. SDKs below 3.x are blocked for new registrations from Oct 5.",
+      "zh-CN": "所有过审的小程序都能通过搜索和分享链接打开。「推荐」档要同时满足体验、实际使用数据、评价和性能标准，在商店里露出更多。「加推」档由编辑从回访率和转化率靠前的应用里挑，出现在 Toss 首页。10 月 5 日起，SDK 低于 3.x 的应用不能新登记。"
+    },
+    "sourceUrl": "https://toss.im/apps-in-toss/blog/update-26-09-23",
+    "sourceName": "앱인토스 공식 블로그（Toss）",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "ko",
+    "region": "kr",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-09-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
+    "id": "steam-tcg-card-shop-simulator-solo-dev-1-0",
+    "type": "earnings",
+    "title": {
+      "en": "Solo developer of TCG Card Shop Simulator: hoped for 100,000 copies in a year, sold that in 3 days",
+      "zh-CN": "《TCG Card Shop Simulator》个人开发者：原本希望一年卖 10 万份，结果 3 天卖到"
+    },
+    "summary": {
+      "en": "In the 1.0 launch post, Ding of OPNeon Games recounts burning out on solo mobile development in 2023, then porting his mobile card-shop tycoon to PC with 90-hour weeks for 6 months. Early Access began on 15 Sep 2024; two years on he finished most of the roadmap and shipped to consoles with a porting partner.",
+      "zh-CN": "OPNeon Games 的 Ding 在 1.0 发布公告里回顾：2023 年做手游做到倦怠，之后把自己的手游卡店经营游戏移植到 PC，连续 6 个月每周工作 90 小时。2024 年 9 月 15 日开启抢先体验；两年后完成大部分路线图，并借移植伙伴上了主机。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/app/3070070/view/1843481262702357",
+    "sourceName": "Steam 公告 · OPNeon Games（Ding）",
+    "sourceSite": "steam",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "sea",
+    "gamePlatform": "steam",
+    "genre": "simulation",
+    "publishedAt": "2026-09-15",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://clan.akamai.steamstatic.com/images/45081570/8a32ccf5d36476ab142f94a2fbeac71b11b5493a.jpg",
+      "https://clan.akamai.steamstatic.com/images/45081570/0b5f88dd091be56b5e0633f0bd10f9a5d41c2586.jpg",
+      "https://clan.akamai.steamstatic.com/images/45081570/568b0469d266fdb51562b1c9eaefb4ca7260311d.jpg"
     ],
     "topicId": null
   },
@@ -1821,6 +2132,39 @@
     "images": [
       "https://img2-tc.tapimg.com/moment/etag/FiGNv2tcxoxmWUyFGs8VXENSrDRK_20260831150446.png/_tap_ugc.jpg"
     ],
+    "topicId": null
+  },
+  {
+    "id": "toss-in-app-ads-without-business-registration",
+    "type": "platform",
+    "title": {
+      "en": "Apps in Toss lets makers earn in-app ad revenue without a business registration, up to 5,000 won, from Aug 28",
+      "zh-CN": "Toss 小程序平台 8 月 28 日起允许没办营业登记的开发者先赚广告收入，上限 5,000 韩元"
+    },
+    "summary": {
+      "en": "Individuals can get an ad ID and start earning before registering a business. Once estimated cumulative earnings hit 5,000 won, they have 5 business days to register or the mini-app is hidden. In-app payments, Toss Pay and promotions still require registration. Launch review may now take up to a week.",
+      "zh-CN": "个人开发者不用先办营业登记就能拿到广告 ID 开始赚钱。累计预估收入到 5,000 韩元后有 5 个工作日补登记，否则小程序会被暂时隐藏。应用内支付、Toss Pay 和促销仍需登记。上线审核现在最长可能要一周。"
+    },
+    "sourceUrl": "https://toss.im/apps-in-toss/blog/update-26-08-27",
+    "sourceName": "앱인토스 공식 블로그（Toss）",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "ko",
+    "region": "kr",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-08-27",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
     "topicId": null
   },
   {
@@ -1894,6 +2238,41 @@
     "topicId": null
   },
   {
+    "id": "mumpitz-orc-problem-1m-gross-one-week",
+    "type": "earnings",
+    "title": {
+      "en": "Two-person studio: game made in 4 months passed $1,000,000 gross and nearly 128,000 sales in one week",
+      "zh-CN": "两人工作室：4 个月做完的游戏，上线一周流水超 100 万美元、卖出近 12.8 万份"
+    },
+    "summary": {
+      "en": "Mumpitz Games posted its Steam numbers exactly one week after releasing Sir, We Have an Orc Problem: over $1,000,000 gross, nearly 128,000 sales, 87% positive from 2,000+ reviews. GamesRadar, citing the attached dashboard, puts it at $1,053,927 gross and $898,460 net of taxes and refunds.",
+      "zh-CN": "德国小团队 Mumpitz Games 在游戏上线整一周后公布 Steam 数据：流水超 100 万美元，销量近 12.8 万，2000 多条评价好评 87%。GamesRadar 据其后台截图报道：流水 1,053,927 美元，扣税和退款后 898,460 美元。"
+    },
+    "sourceUrl": "https://x.com/mumpitzgames/status/2084628779066921438",
+    "sourceName": "X · Mumpitz Games (@mumpitzgames)",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "steam",
+    "genre": "tower defense",
+    "publishedAt": "2026-08-04",
+    "signal": "hot",
+    "engagement": {
+      "likes": 680,
+      "views": 41922,
+      "comments": 69,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://pbs.twimg.com/media/HO4UyB1XIAAJHpE.png?name=orig"
+    ],
+    "topicId": null
+  },
+  {
     "id": "wechat-pc-incentive-2026-h2-10-percent",
     "type": "platform",
     "title": {
@@ -1929,6 +2308,41 @@
     "topicId": "wechat-minigame-money"
   },
   {
+    "id": "steam-bombanana-two-devs-6m-demo-players",
+    "type": "trend",
+    "title": {
+      "en": "Two developers from Türkiye saw their co-op demo reach 6 million players and 900K Steam wishlists before launch",
+      "zh-CN": "土耳其两人团队的合作游戏试玩版，发售前拿到 600 万玩家和 90 万 Steam 愿望单"
+    },
+    "summary": {
+      "en": "Lefto Studio's post on BOMBANANA! says that weeks earlier they were just 2 people; after the demo became the second most played on Steam they signed a local publisher, hired an artist and added UI, networking and design help. The 3-player bomb-defusal game launched on 2 Sep 2026 at $7.99.",
+      "zh-CN": "Lefto Studio 在《BOMBANANA!》公告里说，几周前团队还只有 2 个人；试玩版成为 Steam 上游玩人数第二的 Demo 后，他们签了本地发行商，招了全职美术，补上 UI、联网和玩法设计人手。这款三人拆弹合作游戏 2026 年 9 月 2 日发售，售价 7.99 美元。"
+    },
+    "sourceUrl": "https://store.steampowered.com/news/app/4656000/view/1839676055890913",
+    "sourceName": "Steam 公告 · Lefto Studio",
+    "sourceSite": "steam",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "tr",
+    "gamePlatform": "steam",
+    "genre": "co-op party",
+    "publishedAt": "2026-08-01",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://clan.akamai.steamstatic.com/images/46130201/b1de426efe35c7065061f86be1457e85764447c9.png"
+    ],
+    "topicId": null
+  },
+  {
     "id": "china-minigame-h1-2026-revenue-316b-reported",
     "type": "trend",
     "title": {
@@ -1962,6 +2376,74 @@
     "topicId": null
   },
   {
+    "id": "dinoblade-36000-copies-24-hours",
+    "type": "earnings",
+    "title": {
+      "en": "Dinoblade's developer reports 36,000 copies sold in the first 24 hours on Steam",
+      "zh-CN": "Dinoblade 开发者称上线 Steam 24 小时卖出 3.6 万份"
+    },
+    "summary": {
+      "en": "Jean Nguyen, founder of indie team Team Spino, posted the day-one figure on 24 Jul 2026 alongside a controller hotfix. GamesRadar adds that he is also a senior animator at Sucker Punch and that the action RPG had passed 600,000 Steam wishlists before launch. No revenue figure was given.",
+      "zh-CN": "独立团队 Team Spino 创始人 Jean Nguyen 于 2026-07-24 发帖公布首日销量，并称已修复手柄问题。GamesRadar 补充：他同时是 Sucker Punch 的资深动画师，游戏发售前 Steam 愿望单已超 60 万。帖子未给出收入。"
+    },
+    "sourceUrl": "https://x.com/JeanAnimate/status/2080706578370707549",
+    "sourceName": "X · Jean Nguyen (@JeanAnimate)",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": "action RPG",
+    "publishedAt": "2026-07-24",
+    "signal": "hot",
+    "engagement": {
+      "likes": 4769,
+      "views": 103244,
+      "comments": 96,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://pbs.twimg.com/media/HOAnjTgbQAApm_Z.jpg?name=orig"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "reddit-developer-funds-h2-2026-terms",
+    "type": "platform",
+    "title": {
+      "en": "Reddit Developer Funds H2 2026: $4,000 once at 5,000 daily qualified engagers, then up to $25,000 a month",
+      "zh-CN": "Reddit 开发者基金 2026 下半年条款：日活 5000 一次性给 4000 美元，之后每月最高 2.5 万美元"
+    },
+    "summary": {
+      "en": "Reddit's official terms for 1 Aug–31 Dec 2026: a one-time $4,000 when an app averages 5,000 daily qualified engagers over 7 days, then monthly payouts scaled by audience ($555.56 at 10,000, $5,000 at 50,000, $25,000 at 1,000,000). Install tiers add up to $3,500. Max three apps per developer.",
+      "zh-CN": "Reddit 官方条款，适用期 2026-08-01 至 12-31：应用 7 日平均达到 5000 名合格日活，一次性付 4000 美元；之后按上月平均日活按月付款（1 万日活约 556 美元，5 万 5000 美元，100 万 2.5 万美元）。安装量另有最高累计 3500 美元。每位开发者最多 3 个应用。"
+    },
+    "sourceUrl": "https://support.reddithelp.com/hc/en-us/articles/50860336905108-Reddit-Developer-Funds-H2-2026-Terms",
+    "sourceName": "Reddit Help · Reddit Developer Funds H2 2026 Terms",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-06-30",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": "web-game-homes"
+  },
+  {
     "id": "v2ex-vibe-wechat-game-200-users",
     "type": "earnings",
     "title": {
@@ -1993,6 +2475,114 @@
     "addedAt": "2026-12-02",
     "images": [],
     "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "meccha-chameleon-2-million-copies",
+    "type": "earnings",
+    "title": {
+      "en": "Self-published party game Meccha Chameleon passed 2 million copies sold, its developer announced",
+      "zh-CN": "自发行派对游戏 Meccha Chameleon 开发者宣布销量突破 200 万份"
+    },
+    "summary": {
+      "en": "Japanese developer LEMORION announced the 2 million mark on 15 Jun 2026 and promised a new map that week. Automaton reports this came five days after the Steam launch and a day after the first million; the hide-and-seek game lets players paint themselves to blend into the map.",
+      "zh-CN": "日本开发者 LEMORION 于 2026-06-15 宣布销量达 200 万份，并预告当周加新地图。Automaton 报道称这距 Steam 发售仅 5 天、距破 100 万仅 1 天；玩法是给角色涂色、融入场景的躲猫猫。"
+    },
+    "sourceUrl": "https://x.com/lemorion1224/status/2066524772281012734",
+    "sourceName": "X · LEMORION (@lemorion1224)",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "ja",
+    "region": "jp",
+    "gamePlatform": "steam",
+    "genre": "party hide-and-seek",
+    "publishedAt": "2026-06-15",
+    "signal": "hot",
+    "engagement": {
+      "likes": 4688,
+      "views": 1594791,
+      "comments": 22,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://pbs.twimg.com/media/HK3FU2daQAAM1r_.jpg?name=orig"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "zenn-91works-hypercasual-cpi-tests-failed",
+    "type": "earnings",
+    "title": {
+      "en": "One engineer shipped 4 AI-art hypercasual games in monthly cycles; every CPI test landed at $0.88-$1.62 against a $0.50 target",
+      "zh-CN": "一名工程师按每月一款做了 4 款 AI 美术超休闲游戏，买量测试单次安装成本 0.88～1.62 美元，全部没过 0.5 美元线"
+    },
+    "summary": {
+      "en": "A one-person game division at a Japanese company built one Unity hypercasual game a month with AI-generated art, then ran Meta ads (US, Android, $50+/day, 4 days). Installs cost 137-257 yen each, so none qualified for full development. His takeaways: no planner, no publisher partner, cycles too slow.",
+      "zh-CN": "日本一家公司的单人游戏事业部，用 Unity 加 AI 生成美术每月做一款超休闲游戏，再投 Meta 广告测试（美国、安卓、日预算 50 美元起、跑 4 天）。4 款的单次安装成本为 137～257 日元，都没达标，未进入正式开发。作者复盘：缺策划、没找发行商合作、迭代太慢。"
+    },
+    "sourceUrl": "https://zenn.dev/91works/articles/b535a86336cf42",
+    "sourceName": "Zenn · 91works Tech Blog（Kan）",
+    "sourceSite": "zenn",
+    "sourceType": "primary",
+    "lang": "ja",
+    "region": "jp",
+    "gamePlatform": "mobile",
+    "genre": "hypercasual",
+    "publishedAt": "2026-06-11",
+    "signal": "hot",
+    "engagement": {
+      "likes": 84,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://static.zenn.studio/user-upload/4972e49f3c5b-20260602.jpg",
+      "https://static.zenn.studio/user-upload/666418c359e1-20260602.jpg",
+      "https://static.zenn.studio/user-upload/9791f68f414e-20260602.png",
+      "https://static.zenn.studio/user-upload/c912a2e62b7e-20260602.jpg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "gambonanza-200k-sales-three-weeks",
+    "type": "earnings",
+    "title": {
+      "en": "Solo dev: Gambonanza reached 200k+ sales (135k Steam, 75k mobile) three weeks after release",
+      "zh-CN": "个人开发者：Gambonanza 发售三周销量超 20 万份（Steam 13.5 万、手机 7.5 万）"
+    },
+    "summary": {
+      "en": "Blukulélé opened a 15-post thread on 19 May 2026 with the numbers: 200k+ sales and 300k+ wishlists three weeks in. Automaton's write-up of the thread says roughly $220,000 was left as personal income after taxes, fees and costs, and that two earlier games sold under 700 copies combined.",
+      "zh-CN": "开发者 Blukulélé 于 2026-05-19 发 15 条连帖公开数据：发售三周销量超 20 万、愿望单超 30 万。Automaton 整理该连帖称，扣除税费、平台分成和成本后个人到手约 22 万美元；此前两款游戏合计卖不到 700 份。"
+    },
+    "sourceUrl": "https://x.com/Blukulele/status/2056661597817352439",
+    "sourceName": "X · Blukulélé (@Blukulele)",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "multi",
+    "genre": "deckbuilding roguelike",
+    "publishedAt": "2026-05-19",
+    "signal": "hot",
+    "engagement": {
+      "likes": 1152,
+      "views": 119239,
+      "comments": 63,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://pbs.twimg.com/media/HIq05k7XkAA8IAV.png?name=orig"
+    ],
+    "topicId": null
   },
   {
     "id": "douyin-minigame-filing-review-rules",
@@ -2061,6 +2651,74 @@
     "topicId": null
   },
   {
+    "id": "toss-solo-developers-71-percent-earned-revenue",
+    "type": "earnings",
+    "title": {
+      "en": "Toss report: about 71% of solo developers who launched a mini-app earned revenue, on average 3 days after launch",
+      "zh-CN": "Toss 报告：上线小程序的个人开发者约 71% 有收入，平均上线 3 天后产生第一笔"
+    },
+    "summary": {
+      "en": "Toss's partner report, based on internal data as of April 2026, says solo developers make up 52% of launched mini-apps, and registration to launch takes 5 days on average. Mini-apps grew from 100 in July 2025 to over 2,000 in April 2026. No revenue amounts are given, and the data is not split out for games.",
+      "zh-CN": "这份基于 2026 年 4 月内部数据的合作伙伴报告称：已上线小程序里 52% 出自个人开发者，从登记到上线平均 5 天。小程序数量从 2025 年 7 月的 100 个增至 2026 年 4 月的 2000 多个。报告没给收入金额，也没有单独拆出游戏。"
+    },
+    "sourceUrl": "https://toss.im/apps-in-toss/blog/solo-developer-revenue-apps-in-toss",
+    "sourceName": "앱인토스 공식 블로그（Toss）",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "ko",
+    "region": "kr",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-04-16",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
+    "id": "tangy-td-788k-gross-one-month",
+    "type": "earnings",
+    "title": {
+      "en": "Reported: solo-made Tangy TD showed $788,449 gross and $635,611 net after one month on Steam",
+      "zh-CN": "媒体报道：个人开发的 Tangy TD 上线 Steam 一个月，流水 788,449 美元、净收入 635,611 美元"
+    },
+    "summary": {
+      "en": "GamesRadar reports that Cakez, who livestreamed four years of work on the tower defense game, revealed the one-month Steam figures to his wife on stream. An earlier clip of the first-week total (about $250,000) had gone viral. The source is a livestream, so there is no written post by the developer.",
+      "zh-CN": "GamesRadar 报道：直播开发四年的塔防游戏作者 Cakez 在直播中向妻子公布上线一个月的 Steam 数据。此前首周约 25 万美元的片段已广泛传播。数字出自直播画面，开发者本人没有文字帖，这里引用的是媒体转述。"
+    },
+    "sourceUrl": "https://www.gamesradar.com/games/solo-dev-livestreams-the-moment-his-wife-learns-his-4-year-indie-project-made-usd600k-on-steam-in-just-one-month-she-didnt-think-it-would-be-this-much/",
+    "sourceName": "GamesRadar+ · Dustin Bailey",
+    "sourceSite": "media",
+    "sourceType": "reported",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "steam",
+    "genre": "tower defense",
+    "publishedAt": "2026-04-16",
+    "signal": "evergreen",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://cdn.mos.cms.futurecdn.net/4LtNaJNmjXqtpcRvV5zEZD-1200-80.jpg"
+    ],
+    "topicId": null
+  },
+  {
     "id": "wechat-minigame-filing-guide",
     "type": "howto",
     "title": {
@@ -2097,6 +2755,41 @@
       "https://mmgame.qpic.cn/image/02f354e7c7c771ac11180f819453fe62efecd26db7899d9639a823ad1932a67c/0"
     ],
     "topicId": "china-licence-filing"
+  },
+  {
+    "id": "toss-games-half-of-miniapps-doldoldi-210m-won",
+    "type": "earnings",
+    "title": {
+      "en": "Toss says games are about 50% of its 1,000+ mini-apps and one studio passed 210 million won in monthly revenue",
+      "zh-CN": "Toss 称游戏约占其 1000 多个小程序的一半，一家工作室月收入超过 2.1 亿韩元"
+    },
+    "summary": {
+      "en": "Announcing its role in Korea's 2026 Indie Game Dev Camp, Toss said Apps in Toss passed 1,000 partner mini-apps about 7 months after launch, with games roughly half. It cites Manababa, maker of 'Doldoldi', as exceeding 210 million won a month after joining. Toss pledged marketing support for HTML5 indie teams.",
+      "zh-CN": "Toss 在宣布参与韩国 2026 独立游戏 Dev Camp 时表示：小程序平台上线约 7 个月合作应用过千，游戏约占一半。它举例称《돌돌디》开发商마나바바入驻后月收入超过 2.1 亿韩元。Toss 承诺为 HTML5 独立游戏团队提供营销支持。"
+    },
+    "sourceUrl": "https://toss.im/tossfeed/article/45501",
+    "sourceName": "토스피드（Toss 공식）",
+    "sourceSite": "official",
+    "sourceType": "official",
+    "lang": "ko",
+    "region": "kr",
+    "gamePlatform": "web",
+    "genre": null,
+    "publishedAt": "2026-02-23",
+    "signal": "official",
+    "engagement": {
+      "likes": null,
+      "views": null,
+      "comments": null,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://static.toss.im/photos/appintoss_game.png"
+    ],
+    "topicId": null
   },
   {
     "id": "douyin-lite-coin-rewards-dau-5000-threshold",
@@ -2165,6 +2858,74 @@
     "addedAt": "2026-12-02",
     "images": [],
     "topicId": "web-game-homes"
+  },
+  {
+    "id": "slots-and-daggers-100k-copies-10-days",
+    "type": "earnings",
+    "title": {
+      "en": "Slots & Daggers sold 100k copies in its first 10 days, its solo developer says",
+      "zh-CN": "个人开发者称 Slots & Daggers 发售前 10 天卖出 10 万份"
+    },
+    "summary": {
+      "en": "Friedemann posted the milestone on 3 Nov 2025 with a screenshot of the message he first sent to Future Friends, adding that he had not expected to work on the slot-machine roguelike for more than six weeks. Copies only; no revenue figure was shared.",
+      "zh-CN": "开发者 Friedemann 于 2025-11-03 公布这一数字，并贴出当初发给 Future Friends 的消息截图，称原本没打算在这款老虎机 Roguelike 上花超过六周。只公布了销量，没有收入。"
+    },
+    "sourceUrl": "https://x.com/Friedemann_A/status/1985386817043025996",
+    "sourceName": "X · Friedemann (@Friedemann_A)",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "steam",
+    "genre": "slot-machine roguelike",
+    "publishedAt": "2025-11-03",
+    "signal": "hot",
+    "engagement": {
+      "likes": 610,
+      "views": 53614,
+      "comments": 44,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://pbs.twimg.com/media/G42Ct7yWUAEhLQG.jpg?name=orig"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "rustys-retirement-dev-750k-units-two-games",
+    "type": "earnings",
+    "title": {
+      "en": "Developer who learned to code five years earlier: two released games, 750,000 units sold combined",
+      "zh-CN": "五年前才开始学编程的开发者：已发布两款游戏，合计卖出 75 万份"
+    },
+    "summary": {
+      "en": "@MrMorrisGames, maker of the idle farming game Rusty's Retirement, posted on 17 Jul 2025 that the two games released since learning to code have sold 750,000 units in total. The post gives units only, with no split per game and no revenue.",
+      "zh-CN": "挂机种田游戏 Rusty's Retirement 的作者 @MrMorrisGames 于 2025-07-17 发帖称，学编程五年来发布的两款游戏合计售出 75 万份。帖子只有总销量，没有分游戏数据和收入。"
+    },
+    "sourceUrl": "https://x.com/MrMorrisGames/status/1945890516207337676",
+    "sourceName": "X · Rusty's Retirement (@MrMorrisGames)",
+    "sourceSite": "x",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "idle farming",
+    "publishedAt": "2025-07-17",
+    "signal": "hot",
+    "engagement": {
+      "likes": 9006,
+      "views": 289244,
+      "comments": 73,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
   },
   {
     "id": "levelsio-fly-pieter-1m-arr",
