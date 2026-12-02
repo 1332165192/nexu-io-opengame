@@ -170,7 +170,9 @@ const game = { game_id: 'code', game_source: ['template', 'community', 'mine'], 
 // The earnings news block in game info: how many sourced items it showed and which source a user opened. Never titles, names or URLs.
 const gameNews = { news_item_count: 'integer', news_item_id: 'slug', news_source_type: ['primary', 'official', 'reported', 'estimate', 'sample'], news_sample: 'boolean',
   // The Community tab feed: which kind of item was used. Never titles, summaries or URLs.
-  news_type: ['earnings', 'platform', 'howto', 'trend'], news_new_count: 'integer' } as const;
+  news_type: ['earnings', 'platform', 'howto', 'trend'], news_new_count: 'integer',
+  // How the Community list was ordered: `recommended` (scored, see news_rank_version) or `latest` (by publish date); which list the item was in.
+  news_sort: ['recommended', 'latest'], news_rank_version: 'slug', news_list: ['feed', 'hot_posts', 'hot_topics', 'explore', 'related'] } as const;
 // One column of the game market leaderboards; `curated` is a hand-picked list, `mock` marks boards still showing sample values.
 const gameLeaderboard = { leaderboard_id: ['h5_playable', 'market_trends', 'opportunities', 'monetize', 'new', 'social', 'origin_earn', 'hot', 'remix'], leaderboard_data: ['live', 'curated', 'mock'] } as const;
 const webPublishTargets = ['design', 'game', 'motion', 'html'] as const;

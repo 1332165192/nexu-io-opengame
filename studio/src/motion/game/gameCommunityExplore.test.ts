@@ -13,7 +13,7 @@ const make = (id: string, patch: Partial<CommunityFeedItem> = {}): CommunityFeed
 
 afterEach(() => sessionStorage.clear());
 
-it('shows English posts with a picture in hot-board order and keeps their board rank', () => {
+it('shows ranked posts with a secure picture in any language and numbers them in order', () => {
   const items = [
     make('top-chinese', { lang: 'zh', engagement: likes(900) }),
     make('no-picture', { engagement: likes(800), images: [] }),
@@ -22,8 +22,12 @@ it('shows English posts with a picture in hot-board order and keeps their board 
     make('fifth', { engagement: likes(500) }),
     make('cold', { engagement: null }),
   ];
-  expect(exploreCommunityCards(items).map(({ item, rank }) => [item.id, rank])).toEqual([['fourth', 4], ['fifth', 5]]);
-  expect(exploreCommunityCards(items, 60, 1)).toHaveLength(1);
+  const reader = { region: null, followedPlatforms: new Set<string>(), followedTopics: new Set<string>(), seen: null, now: new Date('2026-12-02T00:00:00Z') };
+  const cards = exploreCommunityCards(items, 8, reader);
+  expect(cards.map(({ item }) => item.id).sort()).toEqual(['cold', 'fifth', 'fourth', 'top-chinese']);
+  expect(cards.map(({ rank }) => rank)).toEqual([1, 2, 3, 4]);
+  expect(cards[0].item.id).toBe('top-chinese');
+  expect(exploreCommunityCards(items, 1, reader)).toHaveLength(1);
 });
 
 it('hands a post or topic to the Community tab once and drops ids it does not know', () => {

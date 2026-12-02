@@ -39,7 +39,8 @@ const make = (id: string, patch: Partial<CommunityFeedItem> = {}): CommunityFeed
 });
 
 const items = [
-  make('older', { publishedAt: '2026-11-03' }),
+  // A hot topic needs at least two posts, so the oldest post shares the newest one's topic.
+  make('older', { publishedAt: '2026-11-03', topicId: 'steam-rules' }),
   make('newest', { publishedAt: '2026-11-30', topicId: 'steam-rules', images: ['https://example.com/one.jpg', 'https://example.com/two.jpg'] }),
   make('policy', { type: 'platform', sourceType: 'official', gamePlatform: 'wechat', region: 'cn', publishedAt: '2026-11-10', selfReported: false, engagement: null }),
   make('unverified', { verified: false, publishedAt: '2026-12-01' }),
@@ -174,7 +175,7 @@ it('picks a hot topic to narrow the feed and clears it from the chip', () => {
   const topic = document.querySelector('.om-game-community-topic')!;
   expect(topic.textContent).toContain('Steam review queue and new rules');
   click(topic);
-  expect(cards()).toEqual(['newest']);
+  expect(cards()).toEqual(['newest', 'older']);
   const packet = packets().find(row => row.properties.element === 'open_news_topic')!;
   expect(packet.properties).toMatchObject({ filter_value: 'steam-rules', position: 1 });
   expect(validProperties(studioEvents, packet.event, packet.properties)).toBe(true);
@@ -228,7 +229,7 @@ it('shows the topic as a hashtag on the card, narrows the feed from it and lets 
   const hashtag = document.querySelector('[data-community-item="newest"] [data-hashtag="steam-rules"]')!;
   expect(hashtag.textContent).toBe('#Steam review queue and new rules');
   click(hashtag);
-  expect(cards()).toEqual(['newest']);
+  expect(cards()).toEqual(['newest', 'older']);
   const follow = document.querySelector('[data-follow-topic]')!;
   click(follow);
   expect(follow.getAttribute('aria-pressed')).toBe('true');

@@ -15,8 +15,6 @@ import {
   communityFeedTypeCounts,
   communityGamePlatformLabels,
   communityHeat,
-  communityHotPosts,
-  communityHotTopics,
   communityLikeBase,
   communityList,
   communityRegionLabels,
@@ -47,7 +45,12 @@ import {
   reportCommunityShown,
   reportCommunitySourceClick,
   reportCommunityTopicClick,
+  setCommunitySort,
+  type CommunitySort,
 } from './gameTracking';
+import { communityReaderFromStorage } from './gameCommunityReader';
+import { rankCommunityFeed, rankCommunityHotPosts, rankCommunityHotTopics } from './gameCommunityRanking';
+import { useCommunityImpressions } from './useCommunityImpressions';
 import { GameCommunityDetail } from './GameCommunityDetail';
 import { GameCommunityReactions } from './GameCommunityReactions';
 import { useCommunityText } from './gameCommunityText';
@@ -132,19 +135,29 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   const [openId, setOpenId] = useState<string | null>(() => (entryTarget && 'postId' in entryTarget ? entryTarget.postId : null));
   const [board, setBoard] = useState<'posts' | 'topics'>('posts');
   const [boardDays, setBoardDays] = useState<7 | 30>(30);
-
-  const items = useMemo(
-    () => communityFeed({ type, gamePlatform: community, region, topicId, following: null }, source),
-    [type, community, region, topicId, source],
-  );
-  const typeCounts = useMemo(() => communityFeedTypeCounts(source), [source]);
-  const communities = useMemo(() => communityList(source), [source]);
-  const hotTopics = useMemo(() => communityHotTopics(source, undefined, boardDays), [source, boardDays]);
-  const hotPosts = useMemo(() => communityHotPosts(source, undefined, boardDays), [source, boardDays]);
-  const shown = items.slice(0, visibleCount);
-
+  // Recommended (scored) is the default order; Latest keeps the plain publish-date order.
+  const [sort, setSort] = useState<CommunitySort>('recommended');
+  useEffect(() => { setCommunitySort(sort); }, [sort]);
   // What was new is fixed when the tab opens, so the marks stay put while the reader scrolls and filters.
   const [seenIds] = useState(() => readCommunitySeenIds());
+  // The reader the ranking scores for: region from the time zone, follows, and what was seen before this visit.
+  const reader = useMemo(
+    () => communityReaderFromStorage({ followedPlatforms: following, followedTopics, seen: seenIds }),
+    [following, followedTopics, seenIds],
+  );
+  const displayable = useMemo(() => communityFeed(undefined, source), [source]);
+
+  const items = useMemo(() => {
+    const latest = communityFeed({ type, gamePlatform: community, region, topicId, following: null }, source);
+    return sort === 'latest' ? latest : rankCommunityFeed(latest, reader, { typeFilter: type === 'all' ? null : type });
+  }, [type, community, region, topicId, source, sort, reader]);
+  const typeCounts = useMemo(() => communityFeedTypeCounts(source), [source]);
+  const communities = useMemo(() => communityList(source), [source]);
+  const hotTopics = useMemo(() => rankCommunityHotTopics(displayable, reader, boardDays, 6), [displayable, reader, boardDays]);
+  const hotPosts = useMemo(() => rankCommunityHotPosts(displayable, reader, boardDays, 8), [displayable, reader, boardDays]);
+  const shown = items.slice(0, visibleCount);
+  const feedRef = useCommunityImpressions<HTMLOListElement>('feed', shown);
+  const hotPostsRef = useCommunityImpressions<HTMLOListElement>('hot_posts', hotPosts);
   const newIds = useMemo(() => newCommunityItemIds(seenIds, source), [seenIds, source]);
 
   useEffect(() => {
@@ -200,7 +213,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
     setOpenId(item.id);
     rootRef.current?.scrollIntoView?.({ block: 'start' });
   };
-  const openItem = useMemo(() => (openId ? communityFeed(undefined, source).find(item => item.id === openId) ?? null : null), [openId, source]);
+  const openItem = useMemo(() => (openId ? displayable.find(item => item.id === openId) ?? null : null), [openId, displayable]);
 
   const toggleLike = (item: CommunityFeedItem, position: number) => {
     // Liking is an account action: a signed-out reader is taken to sign-in and the like is not recorded.
@@ -274,6 +287,13 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
               ))}
             </div>
             <Select
+              label={t('Sort')}
+              value={sort}
+              options={[{ value: 'recommended', label: t('Recommended') }, { value: 'latest', label: t('Latest') }]}
+              className="om-game-community-select"
+              onCommit={next => { setSort(next as CommunitySort); resetPage(); reportCommunityFilter('sort', next); }}
+            />
+            <Select
               label={t('Region')}
               value={region}
               options={regionOptions}
@@ -312,9 +332,10 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
               </Button>
             </div>
           ) : (
-            <ol className="om-game-community-list">
+            <ol className="om-game-community-list" ref={feedRef}>
               {shown.map((item, index) => (
-                <li key={item.id} className="om-game-community-card" data-community-item={item.id} data-type={item.type}>
+                <li key={item.id} className="om-game-community-card" data-community-item={item.id} data-type={item.type}
+                  data-impression-id={item.id} data-impression-position={index + 1}>
                   <div className="om-game-community-byline">
                     <SourceAvatar item={item} />
                     <span className="om-game-community-author">{item.sourceName}</span>
@@ -458,9 +479,9 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
             </header>
             {board === 'posts' ? (
               hotPosts.length === 0 ? <p className="om-game-community-board-empty">{t('Nothing on this board yet.')}</p> : (
-                <ol className="om-game-community-topics">
+                <ol className="om-game-community-topics" ref={hotPostsRef}>
                   {hotPosts.map((item, index) => (
-                    <li key={item.id}>
+                    <li key={item.id} data-impression-id={item.id} data-impression-position={index + 1}>
                       <a
                         className="om-game-community-topic"
                         data-top={index < 3 || undefined}

@@ -61,6 +61,10 @@ export type CommunityFeedItem = {
   topicId?: string | null;
   /** When the item entered this feed (YYYY-MM-DD). Shown as the feed's last update; the order follows `publishedAt`. */
   addedAt?: string;
+  /** Editorial pin, valid through `until` (YYYY-MM-DD), with an optional explanation. Only one pin is shown. */
+  pin?: { until: string; reason?: string } | null;
+  /** Editorial highlight eligible for a guaranteed place within the category tab's first ten posts. */
+  featured?: boolean;
 };
 
 export const COMMUNITY_FEED_TYPES: CommunityFeedType[] = ['earnings', 'platform', 'howto', 'trend'];

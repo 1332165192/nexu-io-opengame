@@ -773,7 +773,12 @@ suggestions reports `ui_click` (`element=open_game`) with the game fields, the p
 The next page loads on its own near the end of the list and reports `load_more` each time. The Explore banner that
 leads here reports `ui_click` (`page_name=explore`, `area=explore_featured`, `element=open_studio`, `nav_target=community`). Item events carry `news_item_id`,
 `news_type` (`earnings`, `platform`, `howto`, `trend`), `news_source_type` (`primary`, `official`, `reported`) and the item's
-1-based `position` in the filtered feed. Titles, summaries, prompts and source URLs are never sent. Return visits are
+1-based `position` in the filtered feed. Titles, summaries, prompts and source URLs are never sent. Each item seen in a list (at least half on screen) reports `surface_view` (`area=game_community`, `element=card`) once
+per list per tab opening, with `news_item_id`, `news_type`, `news_source_type`, its 1-based `position` and `news_list`
+(`feed`, `hot_posts`, `related`); this is the denominator for open and create rates. Item events (impressions, `open_post`,
+`open_news_source`, `try_prompt`, `like_post`, `react_post`, `open_game`) carry `news_sort` (`recommended` scored order or
+`latest` by publish date, switched with `filter_value=sort-<value>`) and `news_rank_version` (the ranking rule version,
+`score-v1` now), so rates can be split by sort and by rule version. Return visits are
 counted from repeated `surface_view` events per person; creation that follows a `try_prompt` click is joined through the
 session's next `game_create_result`.
 

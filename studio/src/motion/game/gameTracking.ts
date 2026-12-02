@@ -3,6 +3,7 @@
 // instructions and links never leave the browser; only catalogue ids, UUIDs and fixed categories do.
 import type { GameCard } from '../../../../shared/game-contract';
 import { newTrackingId, optionId, searchKeyword, send, slugField, type Fields } from '../reporting';
+import { COMMUNITY_RANK_VERSION } from './gameCommunityRanking';
 
 type Click = Fields<'ui_click'>;
 type GameArea = Extract<Click['area'], `game_${string}`>;
@@ -139,6 +140,23 @@ export function reportGameNewsSourceClick(game: GameCard, item: { id: string; so
 }
 
 type CommunityItem = { id: string; type: NonNullable<Click['news_type']>; sourceType: 'primary' | 'official' | 'reported' };
+export type CommunitySort = 'recommended' | 'latest';
+export type CommunityList = 'feed' | 'hot_posts' | 'hot_topics' | 'explore' | 'related';
+
+// The order the Community feed is shown in right now. Item events carry it with the ranking version, so clicks can be
+// split by sort and by rule version (the A/B read-out needs both).
+let communitySort: CommunitySort = 'recommended';
+export function setCommunitySort(sort: CommunitySort) { communitySort = sort; }
+const rankFields = () => ({ news_sort: communitySort, ...slugField('news_rank_version', COMMUNITY_RANK_VERSION) });
+
+/** A Community item became visible in a list (at least half of it on screen); reported once per item per list each time
+ * the tab is opened. `position` is its 1-based place in that list. This is the denominator for open and create rates. */
+export function reportCommunityImpression(item: CommunityItem, position: number, list: CommunityList) {
+  send('surface_view', {
+    ...studio, area: 'game_community', element: 'card', position, news_list: list, ...rankFields(),
+    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
+  });
+}
 
 /** The Community tab of Discover templates was opened; reported once each time the tab is shown, with how many items it holds
  * and how many of them arrived since this browser last opened the tab (0 on a first visit). */
@@ -147,7 +165,7 @@ export function reportCommunityShown(itemCount: number, newCount: number) {
 }
 
 /** A Community filter changed. `filter_value` is `<kind>-<value>` from fixed lists (for example `type-earnings`, `region-cn`). */
-export function reportCommunityFilter(kind: 'type' | 'platform' | 'region' | 'scope' | 'topic' | 'board' | 'range', value: string) {
+export function reportCommunityFilter(kind: 'type' | 'platform' | 'region' | 'scope' | 'topic' | 'board' | 'range' | 'sort', value: string) {
   send('ui_click', { ...studio, area: 'game_community', element: 'filter_option', ...slugField('filter_value', `${kind}-${value}`) });
 }
 
@@ -155,7 +173,7 @@ export function reportCommunityFilter(kind: 'type' | 'platform' | 'region' | 'sc
 export function reportCommunitySourceClick(item: CommunityItem, position: number) {
   send('ui_click', {
     ...studio, area: 'game_community', element: 'open_news_source', position,
-    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
+    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType, ...rankFields(),
   });
 }
 
@@ -163,7 +181,7 @@ export function reportCommunitySourceClick(item: CommunityItem, position: number
 export function reportCommunityCreateClick(item: CommunityItem, position: number) {
   send('ui_click', {
     ...studio, area: 'game_community', element: 'try_prompt', position,
-    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
+    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType, ...rankFields(),
   });
 }
 
@@ -186,7 +204,7 @@ export function reportCommunityFollow(communityId: string, followed: boolean) {
 export function reportCommunityLike(item: CommunityItem, position: number, liked: boolean) {
   send('ui_click', {
     ...studio, area: 'game_community', element: 'like_post', position, selected: liked,
-    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
+    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType, ...rankFields(),
   });
 }
 
@@ -194,7 +212,7 @@ export function reportCommunityLike(item: CommunityItem, position: number, liked
 export function reportCommunityPostOpen(item: CommunityItem, position: number) {
   send('ui_click', {
     ...studio, area: 'game_community', element: 'open_post', position,
-    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType,
+    ...slugField('news_item_id', item.id), news_type: item.type, news_source_type: item.sourceType, ...rankFields(),
   });
 }
 
@@ -202,7 +220,7 @@ export function reportCommunityPostOpen(item: CommunityItem, position: number) {
 export function reportCommunityReaction(item: CommunityItem, reaction: string, on: boolean) {
   send('ui_click', {
     ...studio, area: 'game_community', element: 'react_post', selected: on,
-    ...slugField('news_item_id', item.id), news_type: item.type, ...slugField('filter_value', reaction),
+    ...slugField('news_item_id', item.id), news_type: item.type, ...slugField('filter_value', reaction), ...rankFields(),
   });
 }
 
@@ -210,6 +228,6 @@ export function reportCommunityReaction(item: CommunityItem, reaction: string, o
 export function reportCommunityRelatedGame(item: CommunityItem, game: GameCard, position: number) {
   send('ui_click', {
     ...studio, area: 'game_community', element: 'open_game', position, ...gameFields(game),
-    ...slugField('news_item_id', item.id), news_type: item.type,
+    ...slugField('news_item_id', item.id), news_type: item.type, ...rankFields(),
   });
 }

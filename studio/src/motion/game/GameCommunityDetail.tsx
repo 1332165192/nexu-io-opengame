@@ -9,10 +9,13 @@ import {
   communityRegionLabels,
   formatCommunityCount,
   formatCommunityDate,
+  communityFeed,
   relatedCommunityGames,
-  relatedCommunityPosts,
   type CommunityFeedItem,
 } from './gameCommunityFeedData';
+import { communityReaderFromStorage } from './gameCommunityReader';
+import { rankRelatedCommunityPosts } from './gameCommunityRanking';
+import { useCommunityImpressions } from './useCommunityImpressions';
 import { LikeCount } from './GameCommunityFeed';
 import { GameCommunityReactions } from './GameCommunityReactions';
 import { useCommunityText } from './gameCommunityText';
@@ -55,7 +58,9 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
   const { t: translate, locale } = useI18n();
   const t = useMemo<Translate>(() => (key, vars) => translate(key, vars, 'game community'), [translate]);
   const text = useCommunityText(locale);
-  const relatedPosts = useMemo(() => relatedCommunityPosts(item, items), [item, items]);
+  // Read next: the same topic ranked by quality, then a how-to on the same platform, never what the reader has seen.
+  const relatedPosts = useMemo(() => rankRelatedCommunityPosts(item, communityFeed(undefined, items), communityReaderFromStorage()), [item, items]);
+  const relatedRef = useCommunityImpressions<HTMLUListElement>('related', relatedPosts);
   const relatedGames = useMemo(() => relatedCommunityGames(item, games ?? []), [item, games]);
 
   const platform = communityGamePlatformLabels[item.gamePlatform];
@@ -166,9 +171,9 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
         {relatedPosts.length > 0 && (
           <section className="om-game-community-panel" aria-label={t('Related posts')}>
             <header className="om-game-community-panel-head"><h3>{t('Related posts')}</h3></header>
-            <ul className="om-game-community-topics">
-              {relatedPosts.map(post => (
-                <li key={post.id}>
+            <ul className="om-game-community-topics" ref={relatedRef}>
+              {relatedPosts.map((post, index) => (
+                <li key={post.id} data-impression-id={post.id} data-impression-position={index + 1}>
                   <Button variant="plain" type="button" className="om-game-community-topic" data-related-post={post.id} onClick={() => onOpenPost(post)}>
                     {post.images?.[0] ? (
                       <span className="om-game-community-topic-thumb" data-leading>

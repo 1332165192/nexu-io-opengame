@@ -146,3 +146,17 @@ it('reports the earnings news exposure and source clicks without names, amounts 
   ]);
   expectAdmitted();
 });
+
+it('reports Community impressions and item clicks with the sort and the ranking version', () => {
+  const item = { id: 'v2ex-diandian-heshu-weekly-report', type: 'earnings' as const, sourceType: 'primary' as const };
+  tracking.reportCommunityImpression(item, 3, 'feed');
+  tracking.setCommunitySort('latest');
+  tracking.reportCommunityPostOpen(item, 3);
+  tracking.reportCommunityFilter('sort', 'latest');
+  tracking.setCommunitySort('recommended');
+  expect(of('surface_view')[0]).toMatchObject({ area: 'game_community', element: 'card', position: 3, news_list: 'feed',
+    news_sort: 'recommended', news_rank_version: 'score-v1', news_item_id: item.id });
+  expect(of('ui_click')[0]).toMatchObject({ element: 'open_post', news_sort: 'latest', news_rank_version: 'score-v1' });
+  expect(of('ui_click')[1]).toMatchObject({ element: 'filter_option', filter_value: 'sort-latest' });
+  expectAdmitted();
+});

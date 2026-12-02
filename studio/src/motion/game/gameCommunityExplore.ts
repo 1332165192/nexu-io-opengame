@@ -1,5 +1,7 @@
-// What the Explore page previews from the game Community feed: the most discussed posts that carry a picture.
-import { communityHotPosts, type CommunityFeedItem } from './gameCommunityFeedData';
+// What the Explore page previews from the game Community feed: the top-ranked posts that carry a picture.
+import { communityFeed, type CommunityFeedItem } from './gameCommunityFeedData';
+import { communityReaderFromStorage } from './gameCommunityReader';
+import { rankCommunityExploreCards, type CommunityReader } from './gameCommunityRanking';
 
 /** The first picture of a post when it is served over HTTPS; null when the post has none. */
 export function communityCover(item: CommunityFeedItem): string | null {
@@ -8,13 +10,10 @@ export function communityCover(item: CommunityFeedItem): string | null {
 }
 
 /**
- * Posts for the Explore preview: the hot-post board over `days` days, kept to posts with a picture so every card has
- * a cover. Only posts written in English qualify, because their pictures carry English or no text, which reads
- * cleanly for every interface language. `rank` is the post's place on that board, matching the Community tab.
+ * Posts for the Explore preview: the Community ranking for this reader (region, follows, what was seen), kept to posts
+ * with a picture so every card has a cover, in any language. `rank` is the card's place in the row.
  */
-export function exploreCommunityCards(items?: CommunityFeedItem[], days = 60, limit = 8): { item: CommunityFeedItem; rank: number }[] {
-  return communityHotPosts(items, undefined, days, Number.MAX_SAFE_INTEGER)
-    .map((item, index) => ({ item, rank: index + 1 }))
-    .filter(entry => entry.item.lang === 'en' && communityCover(entry.item))
-    .slice(0, limit);
+export function exploreCommunityCards(items: CommunityFeedItem[] = communityFeed(), limit = 8,
+  reader: CommunityReader = communityReaderFromStorage()): { item: CommunityFeedItem; rank: number }[] {
+  return rankCommunityExploreCards(communityFeed(undefined, items), reader, limit);
 }
