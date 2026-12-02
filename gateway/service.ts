@@ -1518,8 +1518,19 @@ export class ModelGateway {
         // Video sends only a first frame; the project-direct referenceAsset route stays image-only as before.
         const referenceLimit = input.referenceAsset && input.modality !== 'image' ? 0 : modelReferenceLimit(model);
         if (referenceCount && model.provider === 'opendesign' && model.modality === 'image' && model.supportsImageReference === undefined) failSubmit('REFERENCE_UNSUPPORTED', 'reference_invalid', 'Image editing capability is unknown. Sync Cloud models before using references.');
-        if (referenceCount && !referenceLimit) failSubmit('REFERENCE_UNSUPPORTED', 'reference_invalid', input.modality === 'video' ? 'This video model does not accept an input image. Choose a video model with maxInputImages, or remove the reference.'
-          : input.referenceAsset ? 'Selected model does not support reference image editing' : 'This model does not support asset references. Choose an image model that supports editing, or remove the reference.');
+        if (referenceCount && !referenceLimit) {
+          const builtinByok = ['atlascloud', 'fal', 'wavespeed'].includes(model.provider);
+          const message = builtinByok
+            ? (input.modality === 'video'
+                ? `Built-in ${providerLabels[model.provider]} adapter does not accept an input image via local asset references; pass a public image URL in parameters per the model schema, or choose an OpenDesign Account/Cloud video model.`
+                : `Selected ${providerLabels[model.provider]} model does not support reference image uploads via local asset references; pass a public image URL in parameters per the model schema, or choose an OpenDesign Account/Cloud/Codex model.`)
+            : (input.modality === 'video'
+                ? 'This video model does not accept an input image. Choose a video model with maxInputImages, or remove the reference.'
+                : input.referenceAsset
+                  ? 'Selected model does not support reference image editing'
+                  : 'This model does not support asset references. Choose an image model that supports editing, or remove the reference.');
+          failSubmit('REFERENCE_UNSUPPORTED', 'reference_invalid', message);
+        }
         if (referenceCount > referenceLimit) failSubmit('REFERENCE_LIMIT_EXCEEDED', 'reference_invalid', `This model accepts at most ${referenceLimit} input image${referenceLimit === 1 ? '' : 's'}`);
         if (referenceCount && input.referenceAsset && input.library) failSubmit('REFERENCE_CONFLICT', 'reference_invalid', 'Choose library references or a project referenceAsset');
         if (model.provider === 'opendesign' && referenceCount && resolvedParameters.images !== undefined) failSubmit('REFERENCE_CONFLICT', 'reference_invalid', 'Choose pinned references or parameters.images for Cloud input');

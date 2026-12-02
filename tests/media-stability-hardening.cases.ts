@@ -1801,3 +1801,252 @@ test('official OpenDesign generate retry re-runs progress(submitting) after back
   assert.equal(submittingCalls, 2, 'progress(submitting) must run once initially and once before retry, without re-entering network retries on WORKSPACE_LOCK_TIMEOUT');
   assert.deepEqual(phases, ['submitting', 'reconnecting', 'submitting']);
 });
+
+test('uploadInputs retries transient presigned storage PUT failures but never retries 4xx storage rejections', () => fixture(async store => {
+  const refPath = path.join(store.directory, 'put-retry-ref.png');
+  await writeFile(refPath, png1x1);
+  const controller = new AbortController();
+
+  // 1. Transient network drop + HTTP 503 on presigned PUT recovers on attempt 3
+  let putCalls = 0;
+  let createCalls = 0;
+  const phases: string[] = [];
+  const transientPutFetcher = (async (input: string | URL) => {
+    const url = String(input);
+    if (url.endsWith('/uploads')) {
+      createCalls++;
+      return Response.json({ asset_id: 'asset_put_retry_1', upload_url: 'https://storage.example/put/retry' }, { status: 201 });
+    }
+    if (url === 'https://storage.example/put/retry') {
+      putCalls++;
+      if (putCalls === 1) throw new TypeError('fetch failed');
+      if (putCalls === 2) return new Response('unavailable', { status: 503 });
+      return new Response(null, { status: 200 });
+    }
+    if (url.endsWith('/commit')) return Response.json({ status: 'ready' });
+    throw new Error(`Unexpected URL: ${url}`);
+  }) as typeof fetch;
+
+  const ids = await uploadInputs(
+    transientPutFetcher,
+    `${productionApi}/api/v1/media`,
+    { Authorization: 'Bearer prod-key', 'Content-Type': 'application/json' },
+    'job-put-retry',
+    {
+      references: [{ file: refPath, mimeType: 'image/png', bytes: png1x1.length }],
+      progress: async phase => { phases.push(phase); },
+      signal: controller.signal,
+    },
+    {},
+    { baseDelayMs: 1 },
+  );
+  assert.deepEqual(ids, ['asset_put_retry_1']);
+  assert.equal(createCalls, 1, 'POST /uploads must still only be called once');
+  assert.equal(putCalls, 3, 'presigned PUT should retry transient network/503 errors');
+  assert.ok(phases.includes('reconnecting'));
+
+  // 2. HTTP 403 on presigned PUT must NOT be retried and preserves errorSource: storage
+  let forbiddenPutCalls = 0;
+  const forbiddenFetcher = (async (input: string | URL) => {
+    const url = String(input);
+    if (url.endsWith('/uploads')) {
+      return Response.json({ asset_id: 'asset_put_403', upload_url: 'https://storage.example/put/403' }, { status: 201 });
+    }
+    if (url === 'https://storage.example/put/403') {
+      forbiddenPutCalls++;
+      return new Response('forbidden', { status: 403 });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  }) as typeof fetch;
+
+  await assert.rejects(
+    uploadInputs(
+      forbiddenFetcher,
+      `${productionApi}/api/v1/media`,
+      { Authorization: 'Bearer prod-key', 'Content-Type': 'application/json' },
+      'job-put-403',
+      {
+        references: [{ file: refPath, mimeType: 'image/png', bytes: png1x1.length }],
+        progress: async () => {},
+        signal: controller.signal,
+      },
+      {},
+      { baseDelayMs: 1 },
+    ),
+    (err: any) => err?.status === 403 && err?.errorSource === 'storage',
+  );
+  assert.equal(forbiddenPutCalls, 1);
+}));
+
+test('built-in BYOK providers (atlas, wavespeed, fal) retry transient poll and result errors via retryRead and give actionable local-reference guidance', () => fixture(async store => {
+  const controller = new AbortController();
+  const baseJob = (provider: 'atlascloud' | 'wavespeed' | 'fal', modelId: string) => ({
+    id: '55555555-5555-4555-8555-555555555555',
+    state: 'running' as const,
+    modality: 'image' as const,
+    prompt: 'pixel shield',
+    model: { id: `${provider}:${modelId}`, provider, modelId, label: modelId, modality: 'image' as const, mode: 'text-to-image' as const, source: 'builtin' as const },
+    parameters: {},
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    phase: 'submitting',
+    assets: [],
+  });
+
+  // 1. Atlas recovers from transient network drop + 502 during polling
+  let atlasPolls = 0;
+  const atlasPhases: string[] = [];
+  const atlasOut = await providerAdapters.atlascloud.generate(baseJob('atlascloud', 'google/nano-banana-2/text-to-image'), {
+    key: 'k-atlas',
+    signal: controller.signal,
+    pollMs: 1,
+    progress: async p => { atlasPhases.push(p); },
+    fetcher: (async (_url: string | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') return Response.json({ code: 200, data: { id: 'atlas_poll_retry_1' } });
+      atlasPolls++;
+      if (atlasPolls === 1) throw new TypeError('fetch failed');
+      if (atlasPolls === 2) return new Response('bad gateway', { status: 502 });
+      return Response.json({ code: 200, data: { status: 'completed', outputs: ['https://cdn.example/atlas.png'] } });
+    }) as typeof fetch,
+  });
+  assert.deepEqual(atlasOut, ['https://cdn.example/atlas.png']);
+  assert.equal(atlasPolls, 3);
+  assert.ok(atlasPhases.includes('reconnecting'));
+
+  // 2. WaveSpeed recovers from transient 503 during polling
+  let wsPolls = 0;
+  const wsOut = await providerAdapters.wavespeed.generate(baseJob('wavespeed', 'wavespeed-ai/flux-dev'), {
+    key: 'k-ws',
+    signal: controller.signal,
+    pollMs: 1,
+    progress: async () => {},
+    fetcher: (async (_url: string | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') return Response.json({ code: 200, data: { id: 'ws_poll_retry_1', status: 'processing' } });
+      wsPolls++;
+      if (wsPolls === 1) return new Response('busy', { status: 503 });
+      return Response.json({ code: 200, data: { status: 'completed', outputs: ['https://cdn.example/ws.png'] } });
+    }) as typeof fetch,
+  });
+  assert.deepEqual(wsOut, ['https://cdn.example/ws.png']);
+  assert.equal(wsPolls, 2);
+
+  // 3. fal recovers from transient network drop on status poll AND 502 on result fetch
+  let falStatusPolls = 0;
+  let falResultPolls = 0;
+  const falOut = await providerAdapters.fal.generate(baseJob('fal', 'fal-ai/flux/schnell'), {
+    key: 'k-fal',
+    signal: controller.signal,
+    pollMs: 1,
+    progress: async () => {},
+    fetcher: (async (url: string | URL, init?: RequestInit) => {
+      const target = String(url);
+      if (init?.method === 'POST') {
+        return Response.json({
+          request_id: 'fal_poll_retry_1',
+          status_url: 'https://queue.fal.run/fal-ai/flux/requests/fal_poll_retry_1/status',
+          response_url: 'https://queue.fal.run/fal-ai/flux/requests/fal_poll_retry_1',
+        });
+      }
+      if (target.endsWith('/status')) {
+        falStatusPolls++;
+        if (falStatusPolls === 1) throw new TypeError('socket hang up');
+        return Response.json({ status: 'COMPLETED' });
+      }
+      falResultPolls++;
+      if (falResultPolls === 1) return new Response('bad gateway', { status: 502 });
+      return Response.json({ images: [{ url: 'https://cdn.example/fal.png' }] });
+    }) as typeof fetch,
+  });
+  assert.deepEqual(falOut, ['https://cdn.example/fal.png']);
+  assert.equal(falStatusPolls, 2);
+  assert.equal(falResultPolls, 2);
+
+  // 4. Permanent vendor business codes (Atlas 1039 content policy, WaveSpeed 1407 insufficient balance) must NOT be retried as HTTP >=500
+  let atlas1039Polls = 0;
+  await assert.rejects(
+    providerAdapters.atlascloud.generate(baseJob('atlascloud', 'google/nano-banana-2/text-to-image'), {
+      key: 'k-atlas',
+      signal: controller.signal,
+      pollMs: 1,
+      progress: async () => {},
+      fetcher: (async (_url: string | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') return Response.json({ code: 200, data: { id: 'atlas_1039_pred' } });
+        atlas1039Polls++;
+        return Response.json({ code: 1039, message: 'Content moderation failed' });
+      }) as typeof fetch,
+    }),
+    (err: any) => err?.upstreamCode === 'content_policy_violation' && err?.status === undefined,
+  );
+  assert.equal(atlas1039Polls, 1, 'Atlas non-HTTP business code 1039 must never trigger poll retries');
+
+  let ws1407Polls = 0;
+  await assert.rejects(
+    providerAdapters.wavespeed.generate(baseJob('wavespeed', 'wavespeed-ai/flux-dev'), {
+      key: 'k-ws',
+      signal: controller.signal,
+      pollMs: 1,
+      progress: async () => {},
+      fetcher: (async (_url: string | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') return Response.json({ code: 200, data: { id: 'ws_1407_pred', status: 'processing' } });
+        ws1407Polls++;
+        return Response.json({ code: 1407, message: 'Insufficient balance' });
+      }) as typeof fetch,
+    }),
+    (err: any) => err?.upstreamCode === 'insufficient_balance' && err?.status === undefined,
+  );
+  assert.equal(ws1407Polls, 1, 'WaveSpeed non-HTTP business code 1407 must never trigger poll retries');
+
+  // 5. Built-in BYOK local-reference rejection gives actionable parameter-URL guidance while keeping REFERENCE_UNSUPPORTED
+  const gateway = new ModelGateway(store, { detect: async () => [] });
+  try {
+    await gateway.configureProvider('fal', { apiKey: 'fal-key', enabled: true });
+    await assert.rejects(
+      gateway.submit({ modality: 'image', model: 'fal:fal-ai/flux/schnell', prompt: 'edit', referenceAsset: 'ref.png', projectId: store.projectId }),
+      /does not support reference.*public image URL in parameters/i,
+    );
+  } finally {
+    await gateway.close();
+  }
+}));
+
+test('classifyRejectionError covers residual asset-library, NOT_RESUMABLE, and bare REQUEST_ID_CONFLICT errors, and retryIdempotentSubmit honors bounded maxBusyRetries', async () => {
+  assert.deepEqual(classifyRejectionError(new Error('ASSET_VERSION_UNAVAILABLE')), { reason: 'LIBRARY_INVALID', category: 'client_validation' });
+  assert.deepEqual(classifyRejectionError(new Error('Invalid asset reference (expected { assetId, versionId })')), { reason: 'LIBRARY_INVALID', category: 'client_validation' });
+  assert.deepEqual(classifyRejectionError(new Error('Asset references must be an array')), { reason: 'LIBRARY_INVALID', category: 'client_validation' });
+  assert.deepEqual(classifyRejectionError(new Error('Restore this asset before adding a version')), { reason: 'LIBRARY_INVALID', category: 'client_validation' });
+  assert.deepEqual(classifyRejectionError(new Error('REQUEST_ID_CONFLICT')), { reason: 'IDEMPOTENCY_CONFLICT', category: 'client_validation' });
+  assert.deepEqual(
+    classifyRejectionError(Object.assign(new Error('3D task already failed terminally'), { code: 'NOT_RESUMABLE' })),
+    { reason: 'NOT_RESUMABLE', category: 'client_validation' },
+  );
+
+  // retryIdempotentSubmit retries bounded 429/503 server_busy when enabled + maxBusyRetries > 0, never insufficient_balance
+  const controller = new AbortController();
+  let busyAttempts = 0;
+  const ok = await retryIdempotentSubmit(
+    async () => {
+      busyAttempts++;
+      if (busyAttempts === 1) throw new ProviderError('busy', 429, 'server_busy', 'api', 1);
+      if (busyAttempts === 2) throw new ProviderError('capacity', 503, 'upstream_capacity_unavailable', 'api', 1);
+      return 'ok';
+    },
+    controller.signal,
+    { enabled: true, maxBusyRetries: 3, baseDelayMs: 1 },
+  );
+  assert.equal(ok, 'ok');
+  assert.equal(busyAttempts, 3);
+
+  let billingAttempts = 0;
+  await assert.rejects(
+    retryIdempotentSubmit(
+      async () => {
+        billingAttempts++;
+        throw new ProviderError('no balance', 429, 'insufficient_balance', 'api', 1);
+      },
+      controller.signal,
+      { enabled: true, maxBusyRetries: 3, baseDelayMs: 1 },
+    ),
+    /no balance/,
+  );
+  assert.equal(billingAttempts, 1, 'non-busy 429 codes like insufficient_balance must never be retried');
+});

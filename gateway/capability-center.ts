@@ -385,7 +385,13 @@ type ScriptExecutionResult = {
   _telemetry?: ScriptTelemetryAttribution;
 };
 
-const inFlightScriptRuns = new Map<string, { jobId: string; promise: Promise<ScriptExecutionResult> }>();
+type InFlightScriptRun = {
+  jobId: string;
+  promise: Promise<ScriptExecutionResult>;
+  submitted: boolean;
+};
+
+const inFlightScriptRuns = new Map<string, InFlightScriptRun>();
 
 async function readScriptReceipt(receiptPath: string): Promise<ScriptReceipt | undefined> {
   return readFile(receiptPath, 'utf8').then(
@@ -1227,9 +1233,11 @@ export async function capabilityRun(
             parameters: scriptParameters,
           };
         };
+        let activeInFlight: InFlightScriptRun | undefined;
         const emitScriptSubmitted = () => {
           if (submittedEmitted) return;
           submittedEmitted = true;
+          if (activeInFlight) activeInFlight.submitted = true;
           recordMediaGenerationSubmitted(effectiveTracking, {
             ...buildCommonInput(),
             requestId: telemetryRequestId,
@@ -1286,11 +1294,12 @@ export async function capabilityRun(
 
         let reservation:
           | { kind: 'replayed'; jobId: string; telemetry?: ScriptTelemetryAttribution; result: ScriptExecutionResult & { replayed: true } }
-          | { kind: 'wait'; jobId: string; promise: Promise<ScriptExecutionResult> }
+          | { kind: 'wait'; jobId: string; inFlight: InFlightScriptRun }
           | {
               kind: 'run';
               jobId: string;
               targetAssetId: string;
+              inFlightEntry: InFlightScriptRun;
               gate: Promise<ScriptExecutionResult>;
               resolveInFlight: (value: ScriptExecutionResult) => void;
               rejectInFlight: (reason?: unknown) => void;
@@ -1348,7 +1357,7 @@ export async function capabilityRun(
               if (existingReceipt.status === 'pending') {
                 const inFlight = inFlightScriptRuns.get(receiptPath);
                 if (inFlight) {
-                  return { kind: 'wait' as const, jobId: existingReceipt.jobId ?? inFlight.jobId, promise: inFlight.promise };
+                  return { kind: 'wait' as const, jobId: existingReceipt.jobId ?? inFlight.jobId, inFlight };
                 }
                 if (existingReceipt.workerPid && existingReceipt.workerPid !== process.pid && isPidAlive(existingReceipt.workerPid)) {
                   throw new Error('REQUEST_IN_PROGRESS: requestId is already being executed by another active process');
@@ -1372,11 +1381,13 @@ export async function capabilityRun(
               rejectInFlight = reject;
             });
             gate.catch(() => {});
-            inFlightScriptRuns.set(receiptPath, { jobId: runJobId, promise: gate });
+            const inFlightEntry: InFlightScriptRun = { jobId: runJobId, promise: gate, submitted: false };
+            inFlightScriptRuns.set(receiptPath, inFlightEntry);
             return {
               kind: 'run' as const,
               jobId: runJobId,
               targetAssetId,
+              inFlightEntry,
               gate,
               resolveInFlight,
               rejectInFlight,
@@ -1406,7 +1417,7 @@ export async function capabilityRun(
         }
         if (reservation.kind === 'wait') {
           try {
-            const completed = await reservation.promise;
+            const completed = await reservation.inFlight.promise;
             if (completed._telemetry) sanitizedReplayAttribution = completed._telemetry;
             recordMediaGenerationReplayed(effectiveTracking, {
               ...buildCommonInput(),
@@ -1417,7 +1428,13 @@ export async function capabilityRun(
             const { _telemetry: _, ...publicCompleted } = completed;
             return { ...publicCompleted, replayed: true };
           } catch (error) {
-            const { reason, category } = classifyRejectionError(error);
+            const classified = classifyRejectionError(error);
+            // Once the primary in-flight script has entered execution (`submitted=true`), it owns the
+            // authoritative media_generation_result failure; classify the duplicate waiter as REQUEST_IN_PROGRESS
+            // rather than re-interpreting the primary's runtime error (e.g. HTTP 415/500) as a waiter preflight error.
+            const { reason, category } = reservation.inFlight.submitted || classified.reason === 'PREFLIGHT_FAILED'
+              ? { reason: 'REQUEST_IN_PROGRESS' as const, category: 'client_validation' as const }
+              : classified;
             recordMediaGenerationRejected(effectiveTracking, {
               ...buildCommonInput(),
               requestId: telemetryRequestId,
@@ -1429,6 +1446,7 @@ export async function capabilityRun(
           }
         }
 
+        activeInFlight = reservation.inFlightEntry;
         scriptJobId = reservation.jobId;
         try {
           // Pure GLB 3D asset scripts (`opendesign-3d`) inspect/store GLB in pure JS and do not require FFmpeg/FFprobe.
