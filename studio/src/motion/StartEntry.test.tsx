@@ -83,5 +83,48 @@ it('keeps the activation link closed once the account is finishing sign-in', asy
     expect(open).not.toHaveBeenCalled();
     expect(openAccount).not.toHaveBeenCalled();
     expect(gatewayRequest).not.toHaveBeenCalled();
+    expect(document.body.querySelector('[data-testid="start-entry-waiting-hint"]')).toBeNull();
   } finally { open.mockRestore(); }
+});
+
+it('renders the trigger button directly for sidebar sizing and portals waiting-state guidance with accurate copy feedback', async () => {
+  vi.mocked(gatewayRequest).mockResolvedValue({ state: 'signed-out' });
+  const openAccount = render({
+    state: 'authorizing',
+    signInEntryId: 'd899471b-7d36-42ea-8512-788e2e32bd40',
+    authorizationUrl: 'https://open-design.ai/cloud/cli/activate?code=ABCD-1234',
+    userCode: 'ABCD-1234',
+    browserOpened: false,
+    consoleUrl: '',
+  });
+  // Direct button child preserves `.om-app-sidebar-start-wrap > button` sizing.
+  expect(container.querySelector(':scope > button')).not.toBeNull();
+  // Waiting hint is portaled to document.body outside overflow:hidden sidebar containers.
+  expect(container.querySelector('[data-testid="start-entry-waiting-hint"]')).toBeNull();
+  const hint = document.body.querySelector('[data-testid="start-entry-waiting-hint"]')!;
+  expect(hint).not.toBeNull();
+  expect(hint.textContent).toContain('浏览器未打开');
+  expect(hint.textContent).toContain('ABCD-1234');
+  const reopenLink = hint.querySelector('a')!;
+  expect(reopenLink.getAttribute('href')).toBe('https://open-design.ai/cloud/cli/activate?code=ABCD-1234');
+
+  // When clipboard and execCommand are unavailable, copy does not falsely report success and does not navigate to Settings.
+  const prevClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const prevExecCommand = document.execCommand;
+  Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+  document.execCommand = () => false;
+  try {
+    const copyBtn = Array.from(hint.querySelectorAll('button')).find(btn => btn.textContent === '复制登录链接')!;
+    await act(async () => { copyBtn.click(); });
+    expect(copyBtn.textContent).toBe('复制登录链接');
+    expect(openAccount).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('复制失败');
+  } finally {
+    if (prevClipboard) Object.defineProperty(navigator, 'clipboard', prevClipboard);
+    document.execCommand = prevExecCommand;
+  }
+
+  const cancelBtn = Array.from(hint.querySelectorAll('button')).find(btn => btn.textContent === '取消')!;
+  await act(async () => { cancelBtn.click(); });
+  expect(gatewayRequest).toHaveBeenCalledWith('settings/account/cancel', 'POST');
 });

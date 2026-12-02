@@ -8,7 +8,8 @@ import { promisify } from 'node:util';
 import { validateExportExpectation } from '../shared/export-spec.ts';
 import type { ExportExpectation } from '../shared/export-spec.ts';
 export type { ExportExpectation } from '../shared/export-spec.ts';
-import type { VerifyFailureReason } from '../tracking/tool-fields.ts';
+import { exportSystemErrorCodes } from '../tracking/tool-fields.ts';
+import type { ExportFailure, VerifyFailureReason } from '../tracking/tool-fields.ts';
 import { isMain } from '../shared/entry.ts';
 
 const execute = promisify(execFile);
@@ -21,7 +22,15 @@ export function verificationBinaries() {
 }
 
 
-type Check = { name: string; status: 'passed' | 'failed' | 'not_run'; details: string; reason?: VerifyFailureReason };
+type Check = {
+  name: string;
+  status: 'passed' | 'failed' | 'not_run';
+  details: string;
+  reason?: VerifyFailureReason;
+  exitCode?: number;
+  signal?: ExportFailure['terminalSignal'];
+  systemError?: string;
+};
 type Binaries = { ffmpeg: string; ffprobe: string };
 export type VerificationReport = {
   scope: 'technical';
@@ -41,10 +50,21 @@ function rate(value: unknown): number {
   return parts.length === 2 ? parts[0] / parts[1] : parts[0];
 }
 function processFailure(error: unknown) {
-  const e = error as Error & { code?: string | number; killed?: boolean; stderr?: string };
+  const e = error as Error & { code?: string | number; signal?: string | null; killed?: boolean; stderr?: string };
   const timedOut = e.killed === true && e.code == null;
-  return { timedOut, unavailable: e.code === 'ENOENT' || e.code === 'EACCES',
-    message: timedOut ? 'Verification process timed out (60 seconds).' : (e.stderr || e.message || String(error)).slice(-1600) };
+  const exitCode = typeof e.code === 'number' && Number.isInteger(e.code) ? e.code : undefined;
+  const systemError = typeof e.code === 'string' && exportSystemErrorCodes.includes(e.code) ? e.code : undefined;
+  const signal: ExportFailure['terminalSignal'] | undefined = typeof e.signal === 'string' && e.signal
+    ? ((['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGABRT', 'SIGSEGV'] as const).find(s => s === e.signal) ?? 'other')
+    : undefined;
+  return {
+    timedOut,
+    unavailable: e.code === 'ENOENT' || e.code === 'EACCES',
+    exitCode,
+    signal,
+    systemError,
+    message: timedOut ? 'Verification process timed out (60 seconds).' : (e.stderr || e.message || String(error)).slice(-1600),
+  };
 }
 
 // This verifies encoded media, not creative quality or whether the soundtrack fits the brief.
@@ -67,7 +87,15 @@ export async function verifyExport(filename: string, expectation: number | Expor
     if (detail.unavailable) reason = 'tool_unavailable';
     else if (detail.timedOut) reason = 'timeout';
     else if (name === 'full-decode' && /error while decoding|invalid data found|decoding error/i.test(detail.message)) reason = 'decoder_error';
-    report.checks.push({ name, status: detail.unavailable ? 'not_run' : 'failed', details: detail.message, reason });
+    report.checks.push({
+      name,
+      status: detail.unavailable ? 'not_run' : 'failed',
+      details: detail.message,
+      reason,
+      ...(detail.exitCode !== undefined ? { exitCode: detail.exitCode } : {}),
+      ...(detail.signal ? { signal: detail.signal } : {}),
+      ...(detail.systemError ? { systemError: detail.systemError } : {}),
+    });
   };
   const finish = () => {
     report.status = report.checks.some(c => c.status === 'failed') ? 'failed' : report.checks.some(c => c.status === 'not_run') ? 'blocked' : 'passed';

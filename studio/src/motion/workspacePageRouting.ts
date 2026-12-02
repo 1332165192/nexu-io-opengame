@@ -1,7 +1,6 @@
 import type { CapabilityDefinition } from '../../../shared/capability-registry';
 import { findTemplateCollection, type TemplateCollection } from './templateCollections';
 import { skillCategories, type SkillCategory } from './skillCategories';
-import { blackFridaySkillIds } from '../../../shared/black-friday-collection';
 import { isDesignScenario, type DesignScenarioId } from '../../../shared/design-project';
 import { isSuperAgentDesignModule, type SuperAgentDesignModuleId } from '../../../shared/super-agent';
 import { editorProjectIdFromPath, isSpaRoutePath, spaPathnameToSearch } from '../../../shared/spa-routes';
@@ -9,10 +8,16 @@ import { workspacePageName, type ProviderSetupEntry } from '../../../shared/work
 import { isValidProjectId, parseProjectIdFromHash } from '../utils/projectRouting';
 import { mcpClients, type McpClient } from './mcpClients';
 import { exploreCommunities, findLandingScene, findMediaStudio, findTechniqueStudio, type ExploreCommunity, type TechniqueStudio, type StudioScene } from '../../../shared/studio-catalog';
-import { findCinemaTemplate } from './cinemaTemplates';
 import { hasStudioHome, isStudioTechnique, sceneDestination, studioDestination, type StudioDestination } from './creativeStudios';
 import { findSoundTab, isExtendedSoundTab, type SoundTabId } from './soundTabs';
-import { findScenario, findScenarioStep, scenarioCategories, type ScenarioCategory, type ScenarioId } from '../../../shared/scenarios';
+import type { ScenarioCategory, ScenarioId } from '../../../shared/scenarios';
+import {
+  BLACK_FRIDAY_SKILL_IDS,
+  cinemaTemplateScene,
+  findScenarioCategoryId,
+  findScenarioRouting,
+  findScenarioStepId,
+} from './routingMeta';
 
 const scenarioRunUuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
@@ -58,20 +63,20 @@ export function readWorkspacePage(search: string, hash = '', pathname = '', capa
   const designScene: DesignSceneTarget | null = !isDesignHtmlScene ? null
     : isDesignScenario(sceneId) ? sceneId : sceneId === 'projects' || rawDesignProject ? 'projects' : defaultDesignScene;
   const designProject = isDesignHtmlScene ? rawDesignProject : null;
-  const matchedScenario = page === 'scenario' ? findScenario(query.get('scenario')) : undefined;
+  const matchedScenario = page === 'scenario' ? findScenarioRouting(query.get('scenario')) : undefined;
   const scenario: ScenarioId | null = matchedScenario?.id ?? null;
   const scenarioHub = page === 'scenarios' || (page === 'scenario' && !matchedScenario);
   const scenarioCategory: ScenarioCategory | null = scenarioHub
-    ? scenarioCategories.find(item => item.id === query.get('category'))?.id ?? null : null;
+    ? findScenarioCategoryId(query.get('category')) : null;
   const rawRun = matchedScenario ? query.get('run') : null;
   const scenarioRun = rawRun && scenarioRunUuidPattern.test(rawRun) ? rawRun : null;
-  const scenarioStep = matchedScenario ? findScenarioStep(matchedScenario, query.get('step'))?.id ?? null : null;
+  const scenarioStep = matchedScenario ? findScenarioStepId(matchedScenario, query.get('step')) : null;
   const rawMode = matchedScenario ? query.get('mode') : null;
   const scenarioMode: ScenarioWorkspaceMode | null =
     rawMode === 'agent' || rawMode === 'manual' || rawMode === 'studio' ? rawMode : null;
   const cinemaLanding = page === 'cinema' && !sceneId && !model;
-  const template = page === 'cinema' || page === 'create' ? findCinemaTemplate(query.get('cinemaTemplate')) : undefined;
-  const cinemaTemplate = template && template.scene === sceneId ? template.id : undefined;
+  const rawCinemaTemplate = page === 'cinema' || page === 'create' ? query.get('cinemaTemplate') : null;
+  const cinemaTemplate = rawCinemaTemplate && cinemaTemplateScene(rawCinemaTemplate) === sceneId ? rawCinemaTemplate : undefined;
   const isAudioTab = page === 'audio';
   const extendedSoundTab = (page === 'sound' || isAudioTab) && isExtendedSoundTab(sceneId) ? findSoundTab(sceneId) : undefined;
   const collection = findTechniqueStudio(page);
@@ -97,7 +102,7 @@ export function readWorkspacePage(search: string, hash = '', pathname = '', capa
   const templates = query.get('templates') === '1';
   const creators = templates && query.get('view') === 'creators';
   const templateCollection = templates && !creators ? findTemplateCollection(query.get('collection')) : null;
-  const selectedSkill = templateCollection === 'black-friday' ? blackFridaySkillIds.find(id => id === skill) ?? null
+  const selectedSkill = templateCollection === 'black-friday' ? BLACK_FRIDAY_SKILL_IDS.find(id => id === skill) ?? null
     : page === 'skills' || collection?.techniques.some(id => id === skill) || (landing && isStudioTechnique(skill)) ? skill : null;
   const isRootDefaultAgent = (!pathname || pathname === '/')
     && (query.get('page') === null || query.get('page') === 'api')
@@ -244,11 +249,11 @@ export function workspacePageHref(
       else if (page.gameTemplates) url.searchParams.set('view', 'templates');
     }
   } else if (page.scenario) {
-    const matched = findScenario(page.scenario);
+    const matched = findScenarioRouting(page.scenario);
     if (matched) {
       url.pathname = `/scenarios/${encodeURIComponent(matched.id)}`;
       if (page.scenarioRun && scenarioRunUuidPattern.test(page.scenarioRun)) url.searchParams.set('run', page.scenarioRun);
-      if (page.scenarioStep && findScenarioStep(matched, page.scenarioStep)) url.searchParams.set('step', page.scenarioStep);
+      if (page.scenarioStep && findScenarioStepId(matched, page.scenarioStep)) url.searchParams.set('step', page.scenarioStep);
       // The visual studio is the default view; Step by step and Agent mode are named in the URL.
       if (page.scenarioMode === 'agent' || page.scenarioMode === 'manual') url.searchParams.set('mode', page.scenarioMode);
     } else {
@@ -276,7 +281,7 @@ export function workspacePageHref(
     }
     if (page.studio.studio.surface === 'techniques' ? page.studio.studio.techniques.some(id => id === page.skill) : page.studio.landing && isStudioTechnique(page.skill)) url.searchParams.set('skill', page.skill!);
     if (page.studio.model) url.searchParams.set('model', page.studio.model);
-    if (findCinemaTemplate(page.cinemaTemplate)?.scene === page.studio.scene.id && (page.studio.landing || page.studio.studio.id === 'cinema')) url.searchParams.set('cinemaTemplate', page.cinemaTemplate!);
+    if (cinemaTemplateScene(page.cinemaTemplate) === page.studio.scene.id && (page.studio.landing || page.studio.studio.id === 'cinema')) url.searchParams.set('cinemaTemplate', page.cinemaTemplate!);
   } else if (page.skills) {
     url.pathname = page.skill ? `/skills/${encodeURIComponent(page.skill)}` : '/skills';
     if (page.skillCategory) url.searchParams.set('category', page.skillCategory);
