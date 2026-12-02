@@ -1,33 +1,29 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it } from 'vitest';
-import { exploreCommunityBoard } from './gameCommunityExplore';
+import { exploreCommunityCards } from './gameCommunityExplore';
 import { consumeCommunityEntryTarget, requestCommunityPost, requestCommunityTopic, type CommunityFeedItem } from './gameCommunityFeedData';
 
+const likes = (count: number) => ({ likes: count, views: null, comments: null, readAt: '2026-12-01' });
 const make = (id: string, patch: Partial<CommunityFeedItem> = {}): CommunityFeedItem => ({
   id, type: 'trend', title: { en: id, 'zh-CN': id }, summary: { en: id, 'zh-CN': id },
   sourceUrl: `https://example.com/${id}`, sourceName: 'Example', sourceSite: 'blog', sourceType: 'primary', lang: 'en', region: 'us',
-  gamePlatform: 'web', publishedAt: '2026-11-20', signal: 'hot', engagement: { likes: 10, views: null, comments: null, readAt: '2026-12-01' },
+  gamePlatform: 'web', publishedAt: '2026-11-20', signal: 'hot', engagement: likes(10), images: [`https://example.com/${id}.jpg`],
   selfReported: false, verified: true, ...patch,
 });
 
 afterEach(() => sessionStorage.clear());
 
-it('leads with the best-ranked post that has a picture and keeps every true rank', () => {
+it('shows English posts with a picture in hot-board order and keeps their board rank', () => {
   const items = [
-    make('top', { engagement: { likes: 900, views: null, comments: null, readAt: '2026-12-01' } }),
-    make('pictured', { engagement: { likes: 500, views: null, comments: null, readAt: '2026-12-01' }, images: ['https://example.com/a.jpg'] }),
-    make('third'),
+    make('top-chinese', { lang: 'zh', engagement: likes(900) }),
+    make('no-picture', { engagement: likes(800), images: [] }),
+    make('insecure', { engagement: likes(700), images: ['http://example.com/a.jpg'] }),
+    make('fourth', { engagement: likes(600) }),
+    make('fifth', { engagement: likes(500) }),
+    make('cold', { engagement: null }),
   ];
-  const board = exploreCommunityBoard('hot', items)!;
-  expect(board.lead).toMatchObject({ rank: 2, item: { id: 'pictured' } });
-  expect(board.rest.map(entry => [entry.item.id, entry.rank])).toEqual([['top', 1], ['third', 3]]);
-});
-
-it('filters a type board and returns null when no post can lead it', () => {
-  const items = [make('a', { type: 'earnings', images: ['https://example.com/a.jpg'] }), make('b', { type: 'howto' })];
-  expect(exploreCommunityBoard('earnings', items)?.lead.item.id).toBe('a');
-  expect(exploreCommunityBoard('howto', items)).toBeNull();
-  expect(exploreCommunityBoard('platform', [make('c', { type: 'platform', images: ['http://insecure.example/a.jpg'] })])).toBeNull();
+  expect(exploreCommunityCards(items).map(({ item, rank }) => [item.id, rank])).toEqual([['fourth', 4], ['fifth', 5]]);
+  expect(exploreCommunityCards(items, 60, 1)).toHaveLength(1);
 });
 
 it('hands a post or topic to the Community tab once and drops ids it does not know', () => {
