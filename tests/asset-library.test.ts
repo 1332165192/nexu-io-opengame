@@ -9,7 +9,7 @@ import { execute, pluginRoot } from '../hyperframes.ts';
 import { verificationBinaries } from '../scripts/verify-export.ts';
 import { AssetLibrary, assetHash } from '../gateway/asset-library.ts';
 import { audioAssetTitle, classifyAudioKind } from '../shared/audio-kind.ts';
-import { probeLibraryMedia, resetMediaRuntimeCacheForTest } from '../gateway/asset-probe.ts';
+import { probeFallbackImageBuffer, probeLibraryMedia, resetMediaRuntimeCacheForTest } from '../gateway/asset-probe.ts';
 import { resetNativeRuntimeCachesForTest } from '../scripts/npm-runtime.mjs';
 import { toolFailureFields } from '../tracking/tool-fields.ts';
 import { clearLearnedOpenDesignUploadLimits } from '../gateway/reference-upload.ts';
@@ -1104,8 +1104,16 @@ test('truncated GIF uploads are rejected even when FFmpeg and FFprobe are availa
   }
   assert.equal((await new AssetLibrary(store).list()).total, 0, 'Rejected truncated GIFs must not create library assets');
 
-  // Complete GIFs (single-frame and multi-frame) still upload and probe cleanly.
-  const validCases: [string, Buffer][] = [['valid-1x1.gif', validGif1x1], ['valid-2f.gif', validMultiFrame]];
+  // Complete GIFs (single-frame, multi-frame, and intact GIFs with trailing NUL/metadata after 0x3b)
+  // still upload and probe cleanly across both FFmpeg and pure-JS structural fallback paths.
+  const paddedNulGif = Buffer.concat([validGif1x1, Buffer.from([0x00])]);
+  const paddedCommentGif = Buffer.concat([validGif1x1, Buffer.from('COMMENT')]);
+  const validCases: [string, Buffer][] = [
+    ['valid-1x1.gif', validGif1x1],
+    ['valid-2f.gif', validMultiFrame],
+    ['padded-nul.gif', paddedNulGif],
+    ['padded-comment.gif', paddedCommentGif],
+  ];
   for (const [index, [name, bytes]] of validCases.entries()) {
     const res = await fetch(`/motion-api/assets/upload?requestId=valid-gif-${index}`, {
       method: 'POST',
@@ -1114,5 +1122,8 @@ test('truncated GIF uploads are rejected even when FFmpeg and FFprobe are availa
     });
     assert.equal(res.status, 200, await res.clone().text());
   }
-  assert.equal((await new AssetLibrary(store).list()).total, 2);
+  assert.equal((await new AssetLibrary(store).list()).total, 4);
+  assert.equal((await probeFallbackImageBuffer(paddedNulGif, paddedNulGif.length))?.mimeType, 'image/gif');
+  assert.equal((await probeFallbackImageBuffer(paddedCommentGif, paddedCommentGif.length))?.mimeType, 'image/gif');
+  assert.equal(await probeFallbackImageBuffer(validGif1x1.subarray(0, validGif1x1.length - 1), validGif1x1.length - 1), undefined);
 }, false));

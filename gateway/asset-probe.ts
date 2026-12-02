@@ -599,7 +599,9 @@ function parseGifStructural(buf: Buffer, bytes: number): StaticImageProbeResult 
   while (offset < buf.length) {
     const introducer = buf[offset++];
     if (introducer === 0x3b) {
-      sawTrailer = offset === buf.length;
+      // Stop at the first valid top-level GIF trailer so intact files with trailing
+      // padding or post-trailer metadata remain accepted while truncated streams fail.
+      sawTrailer = true;
       break;
     }
     if (introducer === 0x21) {
@@ -727,7 +729,9 @@ async function verifyGifFileStructural(file: string, size: number): Promise<bool
       const introducer = await readByte();
       if (introducer === undefined) return false;
       if (introducer === 0x3b) {
-        sawTrailer = pos === size;
+        // Stop at the first valid top-level GIF trailer so intact files with trailing
+        // padding or post-trailer metadata remain accepted while truncated streams fail.
+        sawTrailer = true;
         break;
       }
       if (introducer === 0x21) {
