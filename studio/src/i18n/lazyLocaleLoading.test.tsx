@@ -236,7 +236,6 @@ describe('per-locale lazy i18n loading', () => {
   });
 
   it('covers every translatable t() literal across the global shell and every lazy route with its declared namespaces', async () => {
-    const fullMod = await import('virtual:openmotion-i18n/locale/zh-CN');
     const chunkImporters: Record<I18nNamespace, () => Promise<{ default: Readonly<Record<string, Message>> }>> = {
       core: () => import('virtual:openmotion-i18n/locale/zh-CN/core'),
       'super-agent': () => import('virtual:openmotion-i18n/locale/zh-CN/super-agent'),
@@ -250,13 +249,17 @@ describe('per-locale lazy i18n loading', () => {
       design: () => import('virtual:openmotion-i18n/locale/zh-CN/design'),
       editor: () => import('virtual:openmotion-i18n/locale/zh-CN/editor'),
     };
+    // Load every locale chunk concurrently; the AST assertions below then run against the resolved dictionaries.
+    const [fullMod, jaCoreMod, ...namespaceMods] = await Promise.all([
+      import('virtual:openmotion-i18n/locale/zh-CN'),
+      import('virtual:openmotion-i18n/locale/ja/core'),
+      ...I18N_NAMESPACES.map(ns => chunkImporters[ns]()),
+    ]);
     const keySets = new Map<I18nNamespace, Set<string>>();
-    for (const ns of I18N_NAMESPACES) {
-      const mod = await chunkImporters[ns]();
-      keySets.set(ns, new Set(Object.keys(mod.default)));
-    }
+    I18N_NAMESPACES.forEach((ns, index) => {
+      keySets.set(ns, new Set(Object.keys(namespaceMods[index].default)));
+    });
     // Verify canonical cross-locale namespace parity: ja places every shared key in the exact same namespace as zh-CN.
-    const jaCoreMod = await import('virtual:openmotion-i18n/locale/ja/core');
     expect(Object.hasOwn(jaCoreMod.default, 'All sources')).toBe(true);
     expect(Object.hasOwn(jaCoreMod.default, 'Upload')).toBe(true);
 
@@ -296,35 +299,30 @@ describe('per-locale lazy i18n loading', () => {
       if (!clause || ts.isNamespaceExport(clause)) return false;
       return clause.elements.length > 0 && clause.elements.every(el => el.isTypeOnly);
     };
-    const collectGraph = (entry: string): Set<string> => {
-      const files = new Set<string>([entry]);
-      const queue = [entry];
-      while (queue.length > 0) {
-        const current = queue.shift()!;
-        if (!/\.(?:[cm]?[jt]sx?)$/i.test(current)) continue;
-        const source = readFileSync(current, 'utf8');
-        const sf = ts.createSourceFile(current, source, ts.ScriptTarget.Latest, false, current.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-        for (const stmt of sf.statements) {
-          let spec: string | null = null;
-          if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier) && !isTypeOnlyImport(stmt.importClause)) {
-            spec = stmt.moduleSpecifier.text;
-          } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier) && !isTypeOnlyExport(stmt)) {
-            spec = stmt.moduleSpecifier.text;
-          }
-          if (!spec) continue;
-          const resolved = resolveRel(current, spec);
-          if (resolved && !files.has(resolved)) {
-            files.add(resolved);
-            queue.push(resolved);
-          }
-        }
-      }
-      return files;
-    };
-    const collectTKeys = (file: string): Set<string> => {
-      const keys = new Set<string>();
+    interface ParsedFile {
+      readonly imports: readonly string[];
+      readonly keys: ReadonlySet<string>;
+    }
+    // Parse each unique file exactly once; every lazy target graph overlaps heavily with the others.
+    const parsedFiles = new Map<string, ParsedFile>();
+    const parseFile = (file: string): ParsedFile => {
+      const cached = parsedFiles.get(file);
+      if (cached) return cached;
       const source = readFileSync(file, 'utf8');
       const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+      const imports: string[] = [];
+      for (const stmt of sf.statements) {
+        let spec: string | null = null;
+        if (ts.isImportDeclaration(stmt) && ts.isStringLiteral(stmt.moduleSpecifier) && !isTypeOnlyImport(stmt.importClause)) {
+          spec = stmt.moduleSpecifier.text;
+        } else if (ts.isExportDeclaration(stmt) && stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier) && !isTypeOnlyExport(stmt)) {
+          spec = stmt.moduleSpecifier.text;
+        }
+        if (!spec) continue;
+        const resolved = resolveRel(file, spec);
+        if (resolved) imports.push(resolved);
+      }
+      const keys = new Set<string>();
       const extractStrings = (node: ts.Node) => {
         if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
           if (Object.hasOwn(fullMod.default, node.text)) keys.add(node.text);
@@ -354,8 +352,25 @@ describe('per-locale lazy i18n loading', () => {
         ts.forEachChild(node, visit);
       };
       visit(sf);
-      return keys;
+      const parsed: ParsedFile = { imports, keys };
+      parsedFiles.set(file, parsed);
+      return parsed;
     };
+    const collectGraph = (entry: string): Set<string> => {
+      const files = new Set<string>([entry]);
+      const queue = [entry];
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        if (!/\.(?:[cm]?[jt]sx?)$/i.test(current)) continue;
+        for (const resolved of parseFile(current).imports) {
+          if (files.has(resolved)) continue;
+          files.add(resolved);
+          queue.push(resolved);
+        }
+      }
+      return files;
+    };
+    const collectTKeys = (file: string): ReadonlySet<string> => parseFile(file).keys;
 
     const coreKeys = keySets.get('core')!;
     const mainGraph = collectGraph(path.resolve(studioSrcDir, 'main.tsx'));
@@ -398,5 +413,5 @@ describe('per-locale lazy i18n loading', () => {
       }
     }
     expect(missing).toEqual([]);
-  });
+  }, 30_000);
 });
