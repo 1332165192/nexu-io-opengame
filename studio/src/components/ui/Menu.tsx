@@ -132,6 +132,79 @@ export function Menu({
   );
 }
 
+export const createMenuHandle = BaseMenu.createHandle;
+
+interface SharedMenuRootProps<Payload>
+  extends PositionedProps, Omit<ComponentPropsWithoutRef<typeof BaseMenu.Root>, "children" | "handle"> {
+  handle: BaseMenu.Handle<Payload>;
+  presentation?: "standard" | "panel";
+  children: (payload: Payload | undefined) => ReactNode;
+}
+
+/**
+ * A single shared menu root for list/grid cards. Triggers attach via
+ * `SharedMenuTrigger` with the same handle and pass their row payload so
+ * closed cards avoid mounting per-item menu roots and portals.
+ */
+export function SharedMenuRoot<Payload>({
+  handle,
+  presentation = "standard",
+  children,
+  side = "bottom",
+  align = "start",
+  sideOffset = SIDE_OFFSET,
+  container,
+  className,
+  "aria-label": ariaLabel,
+  "data-preview-state": previewState,
+  ...root
+}: SharedMenuRootProps<Payload>) {
+  const inline = useInlinePortal(container);
+  return (
+    <BaseMenu.Root {...root} handle={handle}>
+      {({ payload }) => (
+        <>
+          {inline.host}
+          <BaseMenu.Portal {...inline.portal}>
+            <BaseMenu.Positioner
+              side={side}
+              align={align}
+              sideOffset={sideOffset}
+              collisionPadding={VIEWPORT_MARGIN}
+              className={POPUP_LAYER}
+            >
+              <BaseMenu.Popup
+                render={presentation === "panel" ? <MenuPanel /> : undefined}
+                aria-label={ariaLabel}
+                data-preview-state={previewState}
+                className={cn(presentation === "panel" ? cn("motion-positioned-menu", floatingMotion("duration-open")) : menuPopup, className)}
+              >
+                {children(payload)}
+              </BaseMenu.Popup>
+            </BaseMenu.Positioner>
+          </BaseMenu.Portal>
+        </>
+      )}
+    </BaseMenu.Root>
+  );
+}
+
+/** Detached trigger bound to a `SharedMenuRoot` via `createMenuHandle()`. */
+export function SharedMenuTrigger<Payload>({
+  handle,
+  payload,
+  trigger,
+  tooltip,
+}: {
+  handle: BaseMenu.Handle<Payload>;
+  payload: Payload;
+  trigger: ReactElement;
+  tooltip?: string;
+}) {
+  const node = <BaseMenu.Trigger handle={handle} payload={payload} render={trigger} />;
+  return tooltip === undefined ? node : <Tooltip label={tooltip} wrap>{node}</Tooltip>;
+}
+
 /** Nested choices share the parent menu's keyboard navigation and collision handling. */
 export function MenuSubmenu({
   label,

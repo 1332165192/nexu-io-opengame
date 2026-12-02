@@ -593,6 +593,8 @@
 
 .om-gen-flow { display: flex; flex-wrap: wrap; gap: var(--motion-space-10); align-items: flex-start; }
 .om-gen-flow::after { content: ''; flex: 1e6 1 0; }
+.om-gen-flow[data-justified-full="true"] { flex-wrap: nowrap; }
+.om-gen-flow[data-justified-full="true"]::after { display: none; }
 
 .om-gen-card { --ar: 1; flex: calc(var(--ar) * 100) 1 calc(var(--gen-row-h) * var(--ar)); max-width: min(100%, calc(var(--gen-row-h) * var(--ar) * 1.5)); container-type: inline-size; min-width: 0; display: flex; flex-direction: column; gap: var(--motion-space-6); }
 .om-gen-card-pending { animation: om-gen-card-enter 150ms ease-out; }
