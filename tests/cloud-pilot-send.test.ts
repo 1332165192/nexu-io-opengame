@@ -270,16 +270,6 @@ test('pilot turn: a session missing twice fails the turn and clears the send rec
   assert.equal(record.remote?.activeInput, undefined);
 });
 
-test('pilot turn: an unsettled earlier send blocks the turn without replacing it', async () => {
-  const earlier = { requestId: 'og-turn:chat-1:req-0', sessionId: 's-1', startedAt: 1 };
-  const { record, pilot, calls, turn, deps } = setup({ chat: chat({ remote: { activeInput: earlier } }) });
-  const outcome = await runPilotTurn(turn, turnInput, deps);
-  assert.deepEqual(outcome, { state: 'failed', error: PILOT_MESSAGES.previousTurnRunning });
-  assert.equal(pilot.sends.length, 0);
-  assert.deepEqual(calls, []);
-  assert.deepEqual(record.remote?.activeInput, earlier);
-});
-
 test('pilot turn: stopping during the send does not retry and keeps the send record', async () => {
   const { record, pilot, controller, turn, deps } = setup();
   pilot.steps = ['hang'];
@@ -332,9 +322,7 @@ test('pilot turn: an explicit rejection clears the send record; an ID conflict k
 test('pilot turn: a failed or cancelled input fails the turn and clears the send record', async () => {
   const failed = setup();
   failed.pilot.final = { requestId: '', state: 'failed', finalCursor: null, reason: 'provider_error' };
-  const outcome = await runPilotTurn(failed.turn, turnInput, failed.deps);
-  assert.equal(outcome.state, 'failed');
-  assert.match((outcome as { error: string }).error, /provider_error/);
+  assert.deepEqual(await runPilotTurn(failed.turn, turnInput, failed.deps), { state: 'failed', error: PILOT_MESSAGES.turnFailedRetry });
   assert.equal(failed.record.remote?.activeInput, undefined);
 
   const cancelled = setup();

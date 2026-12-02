@@ -903,6 +903,12 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     }
     if (motionRequest && url.pathname.startsWith('/api/super-agent')) {
       const superAgent = superAgentConversations(store, context.tracking);
+      const superAgentRuntime = () => ({
+        pilotAccess,
+        origin: originUrl,
+        phase1: () => ensurePhase1(store, context, originUrl),
+        runtimeRoot: context.runtimeRoot,
+      });
       if (url.pathname === '/api/super-agent/resources' && req.method === 'GET') {
         const modality = url.searchParams.get('modality');
         return json(res, 200, await collectWorkspaceResources(store.workspaceStore ?? store, {
@@ -1158,6 +1164,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         const [, rawId, rawQueueId, action] = saQueue;
         const id = decodeURIComponent(rawId);
         const queueId = rawQueueId ? decodeURIComponent(rawQueueId) : undefined;
+        await superAgent.resumePilot(id, superAgentRuntime());
         if (!queueId && req.method === 'POST') {
           return json(res, 200, { conversation: await superAgent.enqueueMessage(id, await input(req, 512 * 1024), pilotAccess) });
         }
@@ -1171,12 +1178,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
         }
         if (queueId && action === 'send' && req.method === 'POST') {
           return json(res, 200, {
-            conversation: await superAgent.sendQueuedMessageNow(id, queueId, {
-              pilotAccess,
-              origin: originUrl,
-              phase1: () => ensurePhase1(store, context, originUrl),
-              runtimeRoot: context.runtimeRoot,
-            }),
+            conversation: await superAgent.sendQueuedMessageNow(id, queueId, superAgentRuntime()),
           });
         }
         return json(res, 405, { error: 'Unsupported Super Agent queue request' });
@@ -1188,6 +1190,8 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const saChat = url.pathname.match(/^\/api\/super-agent\/chats\/([^/]+)(?:\/(events|turn|stop|approve|compact|export))?$/);
       if (saChat) {
         const [, id, action] = saChat;
+        // A cloud turn left running by a restart is picked up by the first request for its conversation.
+        await superAgent.resumePilot(id, superAgentRuntime());
         if (!action) {
           if (req.method === 'GET') return json(res, 200, { conversation: await superAgent.get(id) });
           if (req.method === 'PATCH') return json(res, 200, { conversation: await superAgent.update(id, await input(req, 64 * 1024)) });
@@ -1209,12 +1213,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
           const data = req.headers['content-type']?.includes('application/json') ? await input(req, 512 * 1024) : {};
           if (action === 'turn') {
             return json(res, 200, {
-              conversation: await superAgent.start(id, data, {
-                pilotAccess,
-                origin: originUrl,
-                phase1: () => ensurePhase1(store, context, originUrl),
-                runtimeRoot: context.runtimeRoot,
-              }),
+              conversation: await superAgent.start(id, data, superAgentRuntime()),
             });
           }
           if (action === 'stop') return json(res, 200, { conversation: await superAgent.stop(id) });

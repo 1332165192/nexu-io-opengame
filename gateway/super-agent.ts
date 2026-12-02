@@ -98,7 +98,15 @@ import { CloudTurnError, listGrantedCloudModels, resolveCloudTurnModel } from '.
 import { conversationDigest } from './conversation-digest.ts';
 import { SUPER_AGENT_API } from '../shared/super-agent.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
-import { runPilotTurn } from './cloud/pilot/run.ts';
+import {
+  cancelPilotInput,
+  PILOT_STOP_CONFIRM_MS,
+  pilotInputRequestId,
+  resumePilotTurn,
+  runPilotTurn,
+  type PilotTurnDeps,
+  type PilotTurnOutcome,
+} from './cloud/pilot/run.ts';
 import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
 import { gameShelf } from './cloud/shelf/client.ts';
 import { isClientRequestId, uuidForRequest } from './request-uuid.ts';
@@ -158,8 +166,18 @@ export type ClaudeTurnRunner = (options: {
   signal: AbortSignal;
 }) => Promise<void>;
 
+type StopOptions = {
+  skipAutoDequeue?: boolean;
+  /** Pilot's answer for the turn's input is already known, or Pilot could not give one: end the turn here. */
+  pilotAnswered?: boolean;
+};
+
 interface ActiveSuperAgentChat {
   pilotGrant?: PilotGrantLease;
+  /** The request ID of the input this turn sent to Pilot. */
+  pilotRequestId?: string;
+  /** Set once Stop has asked Pilot to cancel the input; keeps what Stop was called with for the turn's end. */
+  pilotStop?: { promise: Promise<SuperAgentChat>; error?: string; options?: StopOptions };
   rpc?: AssetAgentRpc;
   abortController?: AbortController;
   chat: SuperAgentChat;
@@ -198,6 +216,14 @@ interface ActiveSuperAgentChat {
 
 /** A turn that runs longer than this is stopped. */
 const SUPER_AGENT_TURN_TIMEOUT_MS = 30 * 60_000;
+
+/** After Pilot could not be reached for a turn being picked up, wait this long before trying again. */
+const PILOT_RESUME_RETRY_MS = 15_000;
+
+/** A cloud turn whose input Pilot may still be running: it is picked up again instead of being marked failed. */
+function pilotTurnResumable(chat: SuperAgentChat): boolean {
+  return chat.state === 'running' && Boolean(chat.remote?.activeInput);
+}
 
 const requiresNewerCodex = (model: unknown) => model === 'gpt-6.2-astra' || model === 'gpt-6.2-sol';
 
@@ -1274,6 +1300,10 @@ export class SuperAgentConversations {
   private heartbeatTimer: NodeJS.Timeout;
   private preferencesCache?: SuperAgentPreferences;
   private pilotSessions?: PilotSessions;
+  /** Cloud turns being picked up after a restart, and when a failed attempt may be repeated. */
+  private readonly resumingPilot = new Map<string, Promise<void>>();
+  private readonly pilotResumeRetryAt = new Map<string, number>();
+  private readonly bootedAt = Date.now();
   /** Conversations being created for a request ID, so concurrent resends share one creation. */
   private readonly creatingChats = new Map<string, Promise<SuperAgentChat>>();
   readonly options: {
@@ -1286,6 +1316,8 @@ export class SuperAgentConversations {
     tracking?: OmTracking;
     /** Pilot session management for cloud turns; defaults to OPEND-5965's, bound to this workspace. */
     pilotSessions?: PilotSessions;
+    /** How long Stop waits for Pilot's answer; defaults to `PILOT_STOP_CONFIRM_MS`. */
+    pilotStopConfirmMs?: number;
   };
 
   constructor(store: WorkspaceStore, options: SuperAgentConversations['options'] = {}) {
@@ -1454,7 +1486,7 @@ export class SuperAgentConversations {
       const ownedElsewhere = !this.starting.has(id) && !this.steering.has(id)
         ? await this.hasLiveExternalLease(id)
         : true;
-      if (!ownedElsewhere) {
+      if (!ownedElsewhere && !pilotTurnResumable(chat)) {
         chat.state = 'failed';
         chat.error = 'Agent session was interrupted. Send a message to continue.';
         chat.approvals = [];
@@ -2677,7 +2709,10 @@ export class SuperAgentConversations {
     if (!chat || chat.state !== 'idle' || !chat.queuedMessages?.length) return;
     const next = chat.queuedMessages[0];
     try {
-      const pilotAccess = this.queuedPilot.get(next.id)?.access;
+      // A message queued before this process started lost its credential with the restart; it is sent with the
+      // credential of the request that picked the turn up (OPEND-6093).
+      const pilotAccess = this.queuedPilot.get(next.id)?.access
+        ?? (next.createdAt < this.bootedAt ? runtime.pilotAccess : undefined);
       if (runtime.pilotAccess && !pilotAccess) {
         throw new CloudTurnError(401, 'AMR_SESSION_REQUIRED', 'Send the queued message again from an active session.');
       }
@@ -3272,26 +3307,193 @@ export class SuperAgentConversations {
    * prompt built for local Agents (local paths, hidden instructions, local tool names) is not sent.
    */
   private async runPilot(active: ActiveSuperAgentChat, input: SuperAgentTurnInput, runtime: SuperAgentRuntimeContext) {
+    active.pilotRequestId = pilotInputRequestId(active.chat.id, input.requestId);
+    await this.endPilotTurn(active, await runPilotTurn(active, input, this.pilotTurnDeps(active, runtime)));
+  }
+
+  private pilotSessionsFor(active: ActiveSuperAgentChat): PilotSessions {
     const makeSessions = (grant?: PilotGrantLease) => createPilotSessions({
       workspaceDir: this.store.directory,
       persist: turn => this.persist(turn as ActiveSuperAgentChat, true),
       ...(grant ? { client: () => grant.client } : {}),
     });
-    const sessions = active.pilotGrant
+    return active.pilotGrant
       ? makeSessions(active.pilotGrant)
       : (this.pilotSessions ??= this.options.pilotSessions ?? makeSessions());
-    const outcome = await runPilotTurn(active, input, {
-      sessions,
+  }
+
+  private pilotTurnDeps(active: ActiveSuperAgentChat, runtime: SuperAgentRuntimeContext): PilotTurnDeps {
+    return {
+      sessions: this.pilotSessionsFor(active),
       readGame: gameId => gameProjectsFor(this.store.directory).get(gameId),
       persist: () => this.persist(active, true),
       signal: active.abortController!.signal,
       onEvent: this.runEventHandler(active, runtime).handle,
+      stopConfirmMs: this.options.pilotStopConfirmMs,
       log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
-    });
+    };
+  }
+
+  /** Ends a Pilot turn on what Pilot said about its input. */
+  private async endPilotTurn(active: ActiveSuperAgentChat, outcome: PilotTurnOutcome) {
     if (outcome.state === 'stopped' || active.stopped) return;
     if (outcome.state === 'idle' && outcome.game) await this.deliverPilotGame(active, outcome.game.gameId);
     if (active.stopped) return;
-    await this.stop(active.chat.id, outcome.state === 'failed' ? outcome.error : undefined, outcome.state);
+    const stop = active.pilotStop;
+    const error = outcome.state === 'failed' ? outcome.error : outcome.state === 'cancelled' ? stop?.error : undefined;
+    await this.stop(active.chat.id, error, outcome.state, { ...stop?.options, pilotAnswered: true });
+  }
+
+  /** Whether Pilot holds, or may hold, the input of the turn that is running here. */
+  private pilotInputRunning(active: ActiveSuperAgentChat): boolean {
+    return Boolean(active.pilotRequestId) && active.chat.remote?.activeInput?.requestId === active.pilotRequestId;
+  }
+
+  /**
+   * Stops a turn whose input Pilot holds (OPEND-6093): asks Pilot to cancel it and lets the turn end on
+   * Pilot's answer, which may be that the input had already completed. Without an answer in time the turn
+   * ends here and the input stays recorded as stopped; the next message settles it first.
+   */
+  private stopPilot(active: ActiveSuperAgentChat, error?: string, options?: StopOptions): Promise<SuperAgentChat> {
+    if (active.pilotStop) return active.pilotStop.promise;
+    const id = active.chat.id;
+    const run = async () => {
+      const record = active.chat.remote!.activeInput!;
+      record.stopRequested = true;
+      await this.persist(active, true);
+      const confirmMs = this.options.pilotStopConfirmMs ?? PILOT_STOP_CONFIRM_MS;
+      const deadline = new AbortController();
+      const timer = setTimeout(() => deadline.abort(), confirmMs);
+      try {
+        let sent: Awaited<ReturnType<typeof cancelPilotInput>> = 'unreachable';
+        try {
+          sent = await cancelPilotInput(this.pilotSessionsFor(active).createPilotClient(active), record, deadline.signal);
+        } catch {
+          // No Pilot client: the turn ends here and the input stays recorded.
+        }
+        // A deleted conversation does not wait for Pilot's answer.
+        if (sent === 'sent' && !active.deleted) {
+          await Promise.race([active.done, delay(confirmMs, undefined, { signal: deadline.signal }).catch(() => {})]);
+        }
+      } finally {
+        clearTimeout(timer);
+        deadline.abort();
+      }
+      if (this.active.get(id) === active && !active.stopped) {
+        return this.stop(id, error, 'cancelled', { ...options, pilotAnswered: true });
+      }
+      await active.done;
+      return structuredClone(active.chat);
+    };
+    const promise = run();
+    active.pilotStop = { promise, error, options };
+    return promise;
+  }
+
+  /**
+   * Stop for a cloud turn that could not be picked up, so Pilot cannot be asked now: the conversation shows
+   * it stopped and the input stays recorded as stopped; the next message cancels it first.
+   */
+  private async stopDetachedPilot(id: string): Promise<void> {
+    if (this.starting.has(id)) return;
+    const chat = await this.readChat(id, false).catch(() => null);
+    const record = chat?.remote?.activeInput;
+    if (!chat || !record || !pilotTurnResumable(chat)) return;
+    record.stopRequested = true;
+    chat.state = 'cancelled';
+    chat.turnActivity = undefined;
+    for (const message of chat.messages) {
+      if (message.status === 'streaming') message.status = 'completed';
+    }
+    await this.persistChatState(chat);
+  }
+
+  /**
+   * Lets go of a Pilot turn without ending it: the conversation stays running on disk with its input recorded,
+   * and a later request picks the turn up again. Used when this process shuts down or cannot reach Pilot.
+   */
+  private async detachPilot(active: ActiveSuperAgentChat): Promise<void> {
+    const id = active.chat.id;
+    if (active.stopped) return active.done;
+    active.stopped = true;
+    clearTimeout(active.timer);
+    active.abortController?.abort();
+    try {
+      await this.persist(active, true);
+    } finally {
+      await active.pilotGrant?.revoke();
+      this.active.delete(id);
+      await this.removeLease(id).catch(() => {});
+      active.finish();
+    }
+  }
+
+  /**
+   * Picks up a cloud turn that was running when its process went away (OPEND-6093). Called for a request to
+   * that conversation, whose Pilot credential the turn then uses. Does nothing for any other conversation.
+   */
+  async resumePilot(id: string, runtime: SuperAgentRuntimeContext): Promise<void> {
+    if (deploymentMode() !== 'cloud' || !isSuperAgentId(id)) return;
+    // A request that arrives while the turn is being picked up waits for it.
+    const pending = this.resumingPilot.get(id);
+    if (pending) return pending;
+    if (this.active.has(id) || this.starting.has(id) || this.steering.has(id)) return;
+    if ((this.pilotResumeRetryAt.get(id) ?? 0) > Date.now()) return;
+    const resume = this.pickUpPilotTurn(id, runtime).finally(() => this.resumingPilot.delete(id));
+    this.resumingPilot.set(id, resume);
+    return resume;
+  }
+
+  private async pickUpPilotTurn(id: string, runtime: SuperAgentRuntimeContext): Promise<void> {
+    this.starting.add(id);
+    let pilotGrant: PilotGrantLease | undefined;
+    try {
+      if (await this.hasLiveExternalLease(id)) return;
+      const chat = await this.readChat(id, false).catch(() => null);
+      const record = chat?.remote?.activeInput;
+      if (!chat || !record || !pilotTurnResumable(chat)) return;
+      pilotGrant = await runtime.pilotAccess?.open();
+      const active = this.newActiveTurn(chat, {
+        pilotGrant,
+        startedAt: record.startedAt,
+        attachedDesignComments: [],
+        runtime,
+        runtimeId: PILOT_RUNTIME_ID,
+        // The turn keeps its original time limit; one already past it is stopped at once.
+        timeoutMs: Math.max(0, record.startedAt + SUPER_AGENT_TURN_TIMEOUT_MS - Date.now()),
+      });
+      active.pilotRequestId = record.requestId;
+      active.turnUserMessageId = [...chat.messages].reverse().find(message => message.role === 'user')?.id;
+      this.active.set(id, active);
+      await this.writeLease(id, record.startedAt).catch(() => {});
+      void this.followPickedUpPilotTurn(active, runtime);
+    } catch (error) {
+      await pilotGrant?.revoke();
+      this.pilotResumeRetryAt.set(id, Date.now() + PILOT_RESUME_RETRY_MS);
+      console.warn('[super-agent] Could not pick up the Pilot turn', { chatId: id, error: (error as Error)?.message });
+    } finally {
+      this.starting.delete(id);
+    }
+  }
+
+  private async followPickedUpPilotTurn(active: ActiveSuperAgentChat, runtime: SuperAgentRuntimeContext) {
+    const id = active.chat.id;
+    try {
+      const outcome = await resumePilotTurn(active, this.pilotTurnDeps(active, runtime));
+      if (outcome.state === 'unreachable') {
+        // Pilot gave no answer, so nothing is concluded: the turn stays running and is picked up again later.
+        this.pilotResumeRetryAt.set(id, Date.now() + PILOT_RESUME_RETRY_MS);
+        if (active.pilotStop || active.stopped) return;
+        this.updateActivity(active, { phase: 'connecting' }, false);
+        await this.detachPilot(active);
+        return;
+      }
+      this.pilotResumeRetryAt.delete(id);
+      await this.endPilotTurn(active, outcome);
+    } catch (error) {
+      if (active.stopped || this.active.get(id) !== active) return;
+      await this.stop(id, error instanceof Error ? error.message : 'Agent failed');
+    }
   }
 
   /**
@@ -5377,17 +5579,22 @@ export class SuperAgentConversations {
     id: string,
     error?: string,
     state: SuperAgentChat['state'] = 'cancelled',
-    options?: { skipAutoDequeue?: boolean },
+    options?: StopOptions,
   ): Promise<SuperAgentChat> {
     const active = this.active.get(id);
     if (!active) {
       this.startingPilot.get(id)?.abort.abort();
       await this.assertNotOwnedExternally(id);
+      if (state === 'cancelled') await this.stopDetachedPilot(id);
       return this.get(id);
     }
     if (active.stopped) {
       await active.done;
       return this.get(id);
+    }
+    // Abandoning a turn whose input Pilot holds: Pilot is asked to cancel it and the turn ends on its answer.
+    if (state === 'cancelled' && !options?.pilotAnswered && this.pilotInputRunning(active)) {
+      return this.stopPilot(active, error, options);
     }
     active.stopped = true;
     clearTimeout(active.timer);
@@ -5922,9 +6129,10 @@ export class SuperAgentConversations {
     for (const { abort } of this.startingPilot.values()) abort.abort();
     clearInterval(this.heartbeatTimer);
     await Promise.all(
-      [...this.active.keys()].map(id =>
-        this.stop(id, 'Server restarted while the Agent was running. Click Continue to resume from where it left off.', 'failed'),
-      ),
+      [...this.active.entries()].map(([id, active]) => this.pilotInputRunning(active)
+        // Pilot keeps running the input; the turn is picked up again after the restart (OPEND-6093).
+        ? this.detachPilot(active)
+        : this.stop(id, 'Server restarted while the Agent was running. Click Continue to resume from where it left off.', 'failed')),
     );
     for (const timer of this.emitTimers.values()) clearTimeout(timer);
     this.emitTimers.clear();
