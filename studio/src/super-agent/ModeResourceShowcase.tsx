@@ -2242,20 +2242,6 @@ export function ModeResourceShowcase({
       {mode.id !== 'coding' && (
       <section ref={showcaseSectionRef} className="om-sa-showcase-panel" aria-labelledby={templateHeadingId}>
         <h3 id={templateHeadingId} className="om-sa-showcase-heading">{t('Discover templates')}</h3>
-        {mode.id === 'game' && onOpenModelHub && (
-          <FableCollectionSpotlight
-            variant="banner"
-            active={active}
-            onImpression={reportGameFableBannerView}
-            onOpen={() => {
-              reportGameClick('game_market', 'open_collection', null, {
-                collection_id: FABLE_5_2_HUB_ID,
-                hub_id: FABLE_5_2_HUB_ID,
-              });
-              onOpenModelHub(FABLE_5_2_HUB_ID);
-            }}
-          />
-        )}
         {mode.id === 'game' && (
           <div ref={showcaseBarSentinelRef} className="om-sa-showcase-bar-sentinel" aria-hidden="true" />
         )}
@@ -2484,6 +2470,21 @@ export function ModeResourceShowcase({
           </div>
         )}
 
+        {/* The collection banner belongs to All games; the other tabs open straight onto their own content. */}
+        {mode.id === 'game' && activeFilter === 'all' && onOpenModelHub && (
+          <FableCollectionSpotlight
+            variant="banner"
+            active={active}
+            onImpression={reportGameFableBannerView}
+            onOpen={() => {
+              reportGameClick('game_market', 'open_collection', null, {
+                collection_id: FABLE_5_2_HUB_ID,
+                hub_id: FABLE_5_2_HUB_ID,
+              });
+              onOpenModelHub(FABLE_5_2_HUB_ID);
+            }}
+          />
+        )}
         {mode.id === 'game' && activeFilter === 'community' ? (
           <GameCommunityFeed
             onCreate={({ prompt }) => {
