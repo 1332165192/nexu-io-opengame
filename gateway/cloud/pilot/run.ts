@@ -53,6 +53,8 @@ export type PilotTurnDeps = {
   signal: AbortSignal;
   /** Receives the turn's progress as conversation run events; without it progress is not shown. */
   onEvent?: PilotEventSink;
+  /** The turn's attachment list, checked when the turn started (OPEND-6095). */
+  attachments?: string;
   sendDeadlineMs?: number;
   streamSettleMs?: number;
   stopConfirmMs?: number;
@@ -530,6 +532,7 @@ export async function runPilotTurn(
     // Step 2: the input.
     const buildText = async (current: PilotSession) => buildPilotInput({
       text: input.text,
+      attachments: deps.attachments,
       game,
       summary: current.fresh ? await sessions.sessionSummary(turn) : '',
     });

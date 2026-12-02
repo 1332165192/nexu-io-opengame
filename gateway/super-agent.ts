@@ -109,7 +109,9 @@ import {
 } from './cloud/pilot/run.ts';
 import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
 import { gameShelf } from './cloud/shelf/client.ts';
-import { diskAttachmentStore, type AttachmentStore } from './super-agent-attachments.ts';
+import { diskAttachmentStore, type AttachmentLocation, type AttachmentStore } from './super-agent-attachments.ts';
+import { pilotAttachments, type PilotAttachmentSources } from './cloud/pilot/attachments.ts';
+import { ATTACHMENT_MESSAGES, shelfAttachmentStore, type ShelfAttachmentStore } from './cloud/shelf/attachments.ts';
 import { isClientRequestId, uuidForRequest } from './request-uuid.ts';
 import { createPilotSessions, type PilotSessions } from './cloud/pilot/sessions.ts';
 import { AssetAgentRpc } from './asset-chat.ts';
@@ -175,6 +177,8 @@ type StopOptions = {
 
 interface ActiveSuperAgentChat {
   pilotGrant?: PilotGrantLease;
+  /** A cloud turn's attachment list for Pilot, checked when the turn started (OPEND-6095). */
+  pilotAttachments?: string;
   /** The request ID of the input this turn sent to Pilot. */
   pilotRequestId?: string;
   /** Set once Stop has asked Pilot to cancel the input; keeps what Stop was called with for the turn's end. */
@@ -831,6 +835,44 @@ export function extractLocalDevServerUrl(text: string, ownOrigin?: string): stri
 }
 
 const ANNOTATION_FILENAME_RE = /^[a-z0-9-]{1,80}\.png$/;
+
+/** What is recorded about an uploaded file; `shelf` is where its bytes are when they are in Shelf. */
+export type UploadMeta = {
+  id: string;
+  name: string;
+  relativePath: string;
+  mimeType: string;
+  sizeBytes: number;
+  filePath: string;
+  shelf?: { projectId: string; path: string };
+};
+
+/**
+ * The path an uploaded file keeps: its path inside the picked or dropped folder, or its name. Empty and `.`
+ * segments are dropped; `..` is refused so the path cannot point outside the upload.
+ */
+export function uploadRelativePath(rawPath: string | undefined, name: string): string {
+  const segments = String(rawPath ?? '')
+    .replace(/\\/g, '/')
+    .replace(/[\x00-\x1f]/g, '')
+    .split('/')
+    .map(segment => segment.trim())
+    .filter(segment => segment && segment !== '.');
+  if (segments.includes('..')) throw new Error(ATTACHMENT_MESSAGES.invalidPath);
+  if (!segments.length) return name;
+  segments[segments.length - 1] = name;
+  const joined = segments.map(segment => segment.slice(0, 180)).join('/');
+  if (joined.length > 260) throw new Error(ATTACHMENT_MESSAGES.invalidPath);
+  return joined;
+}
+
+function uploadFile(meta: UploadMeta) {
+  return { kind: 'upload' as const, id: meta.id, name: path.basename(meta.name), relativePath: meta.relativePath };
+}
+
+function uploadLocation(meta: UploadMeta): AttachmentLocation {
+  return meta.shelf ? { shelf: meta.shelf } : { filePath: meta.filePath };
+}
 const PREVIEW_SESSION_ID_RE = /^[a-z0-9-]{1,80}$/;
 const PREVIEW_ANNOTATION_REL_RE = /^preview-[a-z0-9-]{1,80}[\\/]annotations[\\/][a-z0-9-]{1,80}\.png$/;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -1802,9 +1844,32 @@ export class SuperAgentConversations {
     if (workDir) await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 
-  /** Where uploads and annotation screenshots keep their bytes. */
+  private shelfAttachments?: { client: object; store: ShelfAttachmentStore };
+
+  /**
+   * Where uploads and annotation screenshots keep their bytes: Shelf when the deployment configures it, so the
+   * cloud Agent's sandbox can read them (OPEND-6095); otherwise the data disk.
+   */
   private attachmentStore(): AttachmentStore {
-    return diskAttachmentStore(this.store, this.root);
+    return this.shelfAttachmentStore() ?? diskAttachmentStore(this.store, this.root);
+  }
+
+  /** The store that holds an upload's bytes, by where they were recorded when it was saved. */
+  private uploadStore(meta: UploadMeta): AttachmentStore {
+    if (!meta.shelf) return diskAttachmentStore(this.store, this.root);
+    const shelf = this.shelfAttachmentStore();
+    if (!shelf) throw new CloudTurnError(503, 'attachments_unavailable', ATTACHMENT_MESSAGES.unavailable);
+    return shelf;
+  }
+
+  private shelfAttachmentStore(): ShelfAttachmentStore | undefined {
+    const client = gameShelf();
+    if (!client) return undefined;
+    if (this.shelfAttachments?.client !== client) {
+      const workspaceKey = path.basename(path.dirname(this.root));
+      this.shelfAttachments = { client, store: shelfAttachmentStore({ client, store: this.store, root: this.root, workspaceKey }) };
+    }
+    return this.shelfAttachments.store;
   }
 
   private async writeValidatedAnnotationPng(relativeDir: string, pngBuffer: Buffer): Promise<{ id: string; filename: string; path: string }> {
@@ -1857,10 +1922,15 @@ export class SuperAgentConversations {
     return this.readAnnotationPng(`work/preview-${sessionId}/annotations`, filename);
   }
 
+  /**
+   * Saves a file the user attached to a conversation. `rawPath` is the file's path inside the folder the user
+   * picked or dropped, so files with the same name in different folders stay apart.
+   */
   async saveUploadedFile(
     rawName: string,
     buffer: Buffer,
     providedMime?: string,
+    rawPath?: string,
   ): Promise<SuperAgentResourceAttachment> {
     if (!buffer.length) throw new Error('Uploaded file cannot be empty');
     if (buffer.length > 50 * 1024 * 1024) {
@@ -1868,20 +1938,29 @@ export class SuperAgentConversations {
     }
     const base = path.basename(String(rawName || '').replace(/\\/g, '/').replace(/[\x00-\x1f]/g, '')).trim();
     const safeName = (base || 'uploaded-file.txt').slice(0, 180);
+    const relativePath = uploadRelativePath(rawPath, safeName);
     const id = randomUUID().toLowerCase();
     const mimeType = providedMime && /^[a-z0-9.+/-]{3,120}$/i.test(providedMime.split(';')[0].trim())
       ? providedMime.split(';')[0].trim().toLowerCase()
       : inferAttachmentMimeType(safeName);
-    const location = await this.attachmentStore().write({ kind: 'upload', id, name: safeName, relativePath: safeName }, buffer, mimeType);
-    const filePath = location.filePath ?? '';
-    const meta = { id, name: safeName, mimeType, sizeBytes: buffer.length, filePath };
+    const location = await this.attachmentStore().write({ kind: 'upload', id, name: safeName, relativePath }, buffer, mimeType);
+    const meta: UploadMeta = {
+      id,
+      name: safeName,
+      relativePath,
+      mimeType,
+      sizeBytes: buffer.length,
+      filePath: location.filePath ?? '',
+      ...(location.shelf ? { shelf: location.shelf } : {}),
+    };
     await atomicAssetJson(await this.store.safePath(`uploads/${id}/meta.json`, this.root), meta);
     return {
       id,
       kind: 'file',
-      title: safeName,
+      title: relativePath,
       subtitle: 'Uploaded file',
-      filePath,
+      // A server path only where the Agent runs on this machine; the cloud names the file by its relative path.
+      filePath: location.filePath ?? relativePath,
       rootKey: 'upload',
       sizeBytes: buffer.length,
       mimeType,
@@ -1889,21 +1968,25 @@ export class SuperAgentConversations {
     };
   }
 
+  /** The recorded metadata of an upload in this workspace, or null when there is none. */
+  async uploadMeta(uploadId: string): Promise<UploadMeta | null> {
+    if (!isSuperAgentId(uploadId)) return null;
+    const metaRaw = await readFile(await this.store.safePath(`uploads/${uploadId}/meta.json`, this.root), 'utf8')
+      .catch(() => null);
+    if (!metaRaw) return null;
+    const meta = JSON.parse(metaRaw) as UploadMeta;
+    return { ...meta, relativePath: meta.relativePath || path.basename(meta.name) };
+  }
+
   async readUploadedFile(uploadId: string): Promise<{
-    meta: { id: string; name: string; mimeType: string; sizeBytes: number; filePath: string };
+    meta: UploadMeta;
     buffer: Buffer;
     binary: boolean;
     content?: string;
   }> {
-    if (!isSuperAgentId(uploadId)) {
-      throw new Error('UPLOAD_NOT_FOUND');
-    }
-    const metaRaw = await readFile(await this.store.safePath(`uploads/${uploadId}/meta.json`, this.root), 'utf8')
-      .catch(() => null);
-    if (!metaRaw) throw new Error('UPLOAD_NOT_FOUND');
-    const meta = JSON.parse(metaRaw) as { id: string; name: string; mimeType: string; sizeBytes: number; filePath: string };
-    const name = path.basename(meta.name);
-    const buffer = await this.attachmentStore().read({ kind: 'upload', id: uploadId, name, relativePath: name });
+    const meta = await this.uploadMeta(uploadId);
+    if (!meta) throw new Error('UPLOAD_NOT_FOUND');
+    const buffer = await this.uploadStore(meta).read(uploadFile(meta), uploadLocation(meta));
     const sample = buffer.subarray(0, 4096);
     const looksText = (meta.mimeType.startsWith('text/')
       || /^application\/(?:json|javascript|typescript|xml|x-ndjson|yaml|x-yaml)/i.test(meta.mimeType)
@@ -2224,6 +2307,7 @@ export class SuperAgentConversations {
   /** The in-memory record of a running turn. The turn is stopped when `timeoutMs` runs out. */
   private newActiveTurn(chat: SuperAgentChat, init: {
     pilotGrant?: PilotGrantLease;
+    pilotAttachments?: string;
     startedAt: number;
     attachedDesignComments: ActiveSuperAgentChat['attachedDesignComments'];
     runtime: SuperAgentRuntimeContext;
@@ -2235,6 +2319,7 @@ export class SuperAgentConversations {
     const done = new Promise<void>(resolve => { finish = resolve; });
     return {
       pilotGrant: init.pilotGrant,
+      ...(init.pilotAttachments ? { pilotAttachments: init.pilotAttachments } : {}),
       chat,
       stopped: false,
       writes: Promise.resolve(),
@@ -2307,7 +2392,10 @@ export class SuperAgentConversations {
 
       let resolvedRuntimeId: string;
       let resolvedBin: string | undefined;
+      let pilotAttachmentList: string | undefined;
       if (deploymentMode() === 'cloud') {
+        // Check the attachments before anything runs: one the cloud Agent cannot get fails the send (OPEND-6095).
+        pilotAttachmentList = await pilotAttachments(input.attachments, this.pilotAttachmentSources());
         // The cloud runs every turn on Pilot with a model from the cloud model list (OPEND-5964).
         startingPilot?.abort.signal.throwIfAborted();
         pilotGrant = await pilotAccess?.open();
@@ -2461,6 +2549,7 @@ export class SuperAgentConversations {
       const startedAt = Date.now();
       const active = this.newActiveTurn(chat, {
         pilotGrant,
+        pilotAttachments: pilotAttachmentList,
         startedAt,
         attachedDesignComments: (input.attachments ?? []).flatMap(attachment => {
           if (attachment?.kind !== 'browser-annotation' || attachment.annotation?.mode !== 'design-comment') return [];
@@ -3315,6 +3404,36 @@ export class SuperAgentConversations {
     await this.endPilotTurn(active, await runPilotTurn(active, input, this.pilotTurnDeps(active, runtime)));
   }
 
+  /** What a cloud turn's attachment list is checked against: this workspace's uploads, screenshots and games. */
+  private pilotAttachmentSources(): PilotAttachmentSources {
+    return {
+      upload: async id => {
+        const meta = await this.uploadMeta(id);
+        if (!meta) return null;
+        // An upload kept on the data disk (saved before Shelf was configured) has no Shelf location to hand over.
+        const store = this.uploadStore(meta);
+        const located = meta.shelf ? await (store as ShelfAttachmentStore).find(uploadFile(meta), uploadLocation(meta)) : null;
+        if (meta.shelf && !located) return null;
+        return { relativePath: meta.relativePath, mimeType: meta.mimeType, sizeBytes: meta.sizeBytes, shelf: located };
+      },
+      screenshot: async (id, filename) => {
+        const shelf = this.shelfAttachmentStore();
+        if (!shelf) return { shelf: null };
+        const located = await shelf.find({ kind: 'screenshot', dir: '', id, filename });
+        return located ? { shelf: located } : null;
+      },
+      hasGame: async gameId => {
+        try {
+          await gameProjectsFor(this.store.directory).locate(gameId, true);
+          return true;
+        } catch (error) {
+          if (error instanceof GameError) return false;
+          throw error;
+        }
+      },
+    };
+  }
+
   private pilotSessionsFor(active: ActiveSuperAgentChat): PilotSessions {
     const makeSessions = (grant?: PilotGrantLease) => createPilotSessions({
       workspaceDir: this.store.directory,
@@ -3333,6 +3452,7 @@ export class SuperAgentConversations {
       persist: () => this.persist(active, true),
       signal: active.abortController!.signal,
       onEvent: this.runEventHandler(active, runtime).handle,
+      ...(active.pilotAttachments ? { attachments: active.pilotAttachments } : {}),
       stopConfirmMs: this.options.pilotStopConfirmMs,
       log: (message, detail) => console.warn(`[super-agent] ${message}`, detail ?? {}),
     };
