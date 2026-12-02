@@ -141,6 +141,13 @@ const TRANSIENT_TLS_CODE = /^ERR_TLS_(?!CERT_)/;
 // message match (undici wraps every failed fetch as `TypeError('fetch failed', { cause })`).
 const PERMANENT_TRANSPORT_CODE = /^(?:CERT_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|ERR_TLS_|ERR_SSL_|UND_ERR_)/;
 const IN_PROGRESS_IDEMPOTENCY_CODES = new Set(['request_in_progress', 'output_recovery_pending']);
+const RETRYABLE_SUBMIT_BUSY_CODES = new Set([
+  'server_busy',
+  'provider_concurrency_exceeded',
+  'upstream_capacity_unavailable',
+  'upstream_rate_limited',
+  'service_unavailable',
+]);
 
 export function parseRetryAfterMs(headerValue: string | null | undefined, maxMs = 15_000): number | undefined {
   if (!headerValue) return undefined;
@@ -218,15 +225,18 @@ export async function retryIdempotentSubmit<T>(
     enabled: boolean;
     maxNetworkRetries?: number;
     maxInProgressRetries?: number;
+    maxBusyRetries?: number;
     baseDelayMs?: number;
     onRetry?: () => Promise<void>;
   },
 ): Promise<T> {
   const maxNetworkRetries = options.enabled ? (options.maxNetworkRetries ?? 3) : 0;
   const maxInProgressRetries = options.enabled ? (options.maxInProgressRetries ?? 6) : 0;
+  const maxBusyRetries = options.enabled ? (options.maxBusyRetries ?? 0) : 0;
   const baseDelayMs = options.baseDelayMs ?? 2000;
   let networkRetries = 0;
   let inProgressRetries = 0;
+  let busyRetries = 0;
   for (let attempt = 1; ; attempt++) {
     try {
       return await submit(attempt);
@@ -242,6 +252,12 @@ export async function retryIdempotentSubmit<T>(
         waitMs = options.baseDelayMs !== undefined
           ? options.baseDelayMs
           : (retryAfterMs !== undefined ? Math.min(retryAfterMs, 15_000) : Math.min(3000 * inProgressRetries, 10_000));
+      } else if ((status === 429 || status === 503) && upstreamCode && RETRYABLE_SUBMIT_BUSY_CODES.has(upstreamCode)) {
+        if (busyRetries >= maxBusyRetries) throw error;
+        busyRetries++;
+        waitMs = options.baseDelayMs !== undefined
+          ? options.baseDelayMs
+          : (retryAfterMs !== undefined ? Math.min(retryAfterMs, 15_000) : Math.min(3000 * busyRetries, 15_000));
       } else if (status === undefined && isTransientNetworkError(error)) {
         if (networkRetries >= maxNetworkRetries) throw error;
         networkRetries++;

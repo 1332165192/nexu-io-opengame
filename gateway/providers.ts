@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { GenerationJob, Model } from '../shared/gateway.ts';
-import { apiJson, boundedUpstreamCode, ProviderError, withErrorMeta, type Fetcher } from './network.ts';
+import { apiJson, boundedUpstreamCode, ProviderError, retryRead, withErrorMeta, type Fetcher } from './network.ts';
 import { normalizeModels } from './catalog.ts';
 import { opendesign } from './opendesign.ts';
 import { registeredProvider, type MediaProviderId } from '../shared/provider-registry.ts';
@@ -81,9 +81,17 @@ const atlas: ProviderAdapter = {
     }, { timeoutMs: BUILTIN_SUBMIT_TIMEOUT_MS }), 'Atlas', atlasTaskCodes);
     if (!data.id || !/^[a-zA-Z0-9_-]+$/.test(String(data.id))) throw new Error('Atlas did not return a prediction ID');
     await ctx.progress('submitted', String(data.id));
+    const pollRetryOpts = ctx.pollMs !== undefined ? { baseDelayMs: Math.min(ctx.pollMs, 2000) } : undefined;
     for (;;) {
       await delay(ctx.pollMs ?? (job.modality === 'video' ? 5000 : 2000), undefined, { signal: ctx.signal });
-      const result = predictionData(await apiJson(ctx.fetcher, `${atlasOrigin}/api/v1/model/prediction/${data.id}`, { headers: auth, signal: ctx.signal }), 'Atlas', atlasTaskCodes);
+      const result = await retryRead(
+        async () => predictionData(await apiJson(ctx.fetcher, `${atlasOrigin}/api/v1/model/prediction/${data.id}`, { headers: auth, signal: ctx.signal }), 'Atlas', atlasTaskCodes),
+        ctx.signal,
+        4,
+        () => ctx.progress('reconnecting'),
+        () => ctx.progress('generating'),
+        pollRetryOpts,
+      );
       if (['completed', 'succeeded'].includes(result.status)) {
         const media = outputs(result, job.modality);
         if (!media.length) throw new Error('Atlas completed without media output');
@@ -112,6 +120,7 @@ const wavespeed: ProviderAdapter = {
     if (typeof data.id !== 'string' || !/^[a-zA-Z0-9_-]{1,180}$/.test(data.id)) throw new Error('WaveSpeed did not return a prediction ID');
     const taskId = data.id;
     await ctx.progress('submitted', taskId);
+    const pollRetryOpts = ctx.pollMs !== undefined ? { baseDelayMs: Math.min(ctx.pollMs, 2000) } : undefined;
     for (;;) {
       if (data.status === 'completed') {
         const media = outputs(data, job.modality);
@@ -123,7 +132,14 @@ const wavespeed: ProviderAdapter = {
         throw withErrorMeta(new Error(`WaveSpeed generation ${data.status}`), { upstreamCode: extractAsyncUpstreamCode(data, waveSpeedTaskCodes) });
       }
       await delay(ctx.pollMs ?? (job.modality === 'video' ? 5000 : 2000), undefined, { signal: ctx.signal });
-      data = predictionData(await apiJson(ctx.fetcher, `${waveSpeedOrigin}/api/v3/predictions/${taskId}/result`, { headers, signal: ctx.signal }), 'WaveSpeed', waveSpeedTaskCodes);
+      data = await retryRead(
+        async () => predictionData(await apiJson(ctx.fetcher, `${waveSpeedOrigin}/api/v3/predictions/${taskId}/result`, { headers, signal: ctx.signal }), 'WaveSpeed', waveSpeedTaskCodes),
+        ctx.signal,
+        4,
+        () => ctx.progress('reconnecting'),
+        () => ctx.progress('generating'),
+        pollRetryOpts,
+      );
       await ctx.progress('generating');
     }
   },
@@ -152,16 +168,31 @@ const fal: ProviderAdapter = {
     const cancelUrl = submitted.cancel_url ? falUrl(submitted.cancel_url) : undefined;
     if (typeof submitted.request_id !== 'string') throw new Error('fal did not return a request ID');
     await ctx.progress('submitted', submitted.request_id);
+    const pollRetryOpts = ctx.pollMs !== undefined ? { baseDelayMs: Math.min(ctx.pollMs, 2000) } : undefined;
     try {
       for (;;) {
         await delay(ctx.pollMs ?? 2000, undefined, { signal: ctx.signal });
-        const status = await apiJson(ctx.fetcher, statusUrl, { headers, signal: ctx.signal });
+        const status = await retryRead(
+          () => apiJson(ctx.fetcher, statusUrl, { headers, signal: ctx.signal }),
+          ctx.signal,
+          4,
+          () => ctx.progress('reconnecting'),
+          () => ctx.progress('generating'),
+          pollRetryOpts,
+        );
         if (status.status === 'COMPLETED') {
           if (status.error) {
             await ctx.progress('remote_failed');
             throw withErrorMeta(new Error('fal generation failed'), { upstreamCode: extractAsyncUpstreamCode(status.error, undefined, false) });
           }
-          const result = await apiJson(ctx.fetcher, resultUrl, { headers, signal: ctx.signal });
+          const result = await retryRead(
+            () => apiJson(ctx.fetcher, resultUrl, { headers, signal: ctx.signal }),
+            ctx.signal,
+            4,
+            () => ctx.progress('reconnecting'),
+            () => ctx.progress('generating'),
+            pollRetryOpts,
+          );
           const media = outputs(result, job.modality);
           if (!media.length) throw new Error('fal completed without media output');
           return media;

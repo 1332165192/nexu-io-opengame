@@ -451,6 +451,9 @@ export function classifyRejectionError(error: unknown): {
   if (code === 'OPTIONS_INVALID') {
     return { reason: 'OPTIONS_INVALID', category: 'client_validation' };
   }
+  if (code === 'NOT_RESUMABLE') {
+    return { reason: 'NOT_RESUMABLE', category: 'client_validation' };
+  }
   if (code === 'ACCOUNT_NOT_ENTITLED') {
     return { reason: 'ACCOUNT_NOT_ENTITLED', category: 'commercial_gate' };
   }
@@ -465,7 +468,7 @@ export function classifyRejectionError(error: unknown): {
   if (message.startsWith('CAPABILITY_UNAVAILABLE:')) return { reason: 'CAPABILITY_UNAVAILABLE', category: 'provider_unavailable' };
   if (message.startsWith('CAPABILITY_MODEL_INCOMPATIBLE:')) return { reason: 'CAPABILITY_MODEL_INCOMPATIBLE', category: 'client_validation' };
   if (message.startsWith('CAPABILITY_EXECUTOR_UNSUPPORTED:')) return { reason: 'CAPABILITY_MODEL_INCOMPATIBLE', category: 'client_validation' };
-  if (message.startsWith('REQUEST_ID_CONFLICT:')) return { reason: 'IDEMPOTENCY_CONFLICT', category: 'client_validation' };
+  if (message === 'REQUEST_ID_CONFLICT' || message.startsWith('REQUEST_ID_CONFLICT:')) return { reason: 'IDEMPOTENCY_CONFLICT', category: 'client_validation' };
   if (message.startsWith('REQUEST_IN_PROGRESS:')) return { reason: 'REQUEST_IN_PROGRESS', category: 'client_validation' };
   if (message.startsWith('SAVE_NOT_AVAILABLE:')) return { reason: 'SAVE_UNAVAILABLE', category: 'local_storage' };
   if (message.startsWith('PROJECT_NOT_FOUND') || lower === 'project not found') return { reason: 'PROJECT_NOT_FOUND', category: 'project_missing' };
@@ -516,7 +519,15 @@ export function classifyRejectionError(error: unknown): {
   if (lower.includes('reference') && (lower.includes('30 mib') || lower.includes('20 mib') || lower.includes('20 mb') || lower.includes('2 mib') || lower.includes('upload size limit') || lower.includes('upload limit') || lower.includes('too large'))) {
     return { reason: 'REFERENCE_TOO_LARGE', category: 'reference_invalid' };
   }
-  if (lower.includes('asset_not_found') || lower.includes('asset_version_not_found') || lower.includes('asset versions')) {
+  if (
+    lower.includes('asset_not_found')
+    || lower.includes('asset_version_not_found')
+    || lower.includes('asset_version_unavailable')
+    || lower.includes('asset versions')
+    || lower.includes('invalid asset reference')
+    || lower.includes('asset references must be an array')
+    || lower.includes('restore this asset before adding a version')
+  ) {
     return { reason: 'LIBRARY_INVALID', category: 'client_validation' };
   }
   if (lower.includes('requires an animation') || lower.includes('requires parameters.') || lower.includes('unsupported 3d-asset operation') || lower.includes('invalid tripo animation') || lower.includes('invalid option')) {

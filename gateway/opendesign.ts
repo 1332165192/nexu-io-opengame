@@ -272,20 +272,30 @@ export async function uploadInputs(
           if (typeof created.asset_id !== 'string' || !/^[a-zA-Z0-9_-]{1,180}$/.test(created.asset_id) || typeof created.upload_url !== 'string' || !created.upload_url.startsWith('https://')) {
             throw new Error('OpenDesign Cloud did not return an upload target');
           }
-          const put = await fetcher(created.upload_url, {
-            method: 'PUT',
-            headers: { 'Content-Type': prepared.mimeType, 'Content-Length': String(prepared.bytes.length) },
-            body: prepared.bytes as unknown as BodyInit,
-            redirect: 'error',
-            signal: ctx.signal,
-          });
-          // Storage, not the API key, rejected this presigned PUT; do not report it as a credential failure.
-          if (!put.ok) {
-            throw withErrorMeta(
-              new Error(`OpenDesign Cloud reference upload storage HTTP ${put.status}; the job was not submitted`),
-              { status: put.status, errorSource: 'storage' },
-            );
-          }
+          // Presigned storage PUT is idempotent: retry transient network drops and 5xx/429, never 4xx (e.g. 413/403).
+          await retryRead(
+            async () => {
+              const put = await fetcher(created.upload_url, {
+                method: 'PUT',
+                headers: { 'Content-Type': prepared.mimeType, 'Content-Length': String(prepared.bytes.length) },
+                body: prepared.bytes as unknown as BodyInit,
+                redirect: 'error',
+                signal: ctx.signal,
+              });
+              // Storage, not the API key, rejected this presigned PUT; do not report it as a credential failure.
+              if (!put.ok) {
+                throw withErrorMeta(
+                  new Error(`OpenDesign Cloud reference upload storage HTTP ${put.status}; the job was not submitted`),
+                  { status: put.status, errorSource: 'storage' },
+                );
+              }
+            },
+            ctx.signal,
+            3,
+            () => ctx.progress('reconnecting'),
+            () => ctx.progress('uploading'),
+            retryOptions?.baseDelayMs !== undefined ? { baseDelayMs: retryOptions.baseDelayMs } : undefined,
+          );
           const committed = await retryIdempotentSubmit(
             async attempt => {
               if (attempt > 1) {

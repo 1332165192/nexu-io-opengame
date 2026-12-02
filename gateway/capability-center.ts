@@ -1409,7 +1409,12 @@ export async function capabilityRun(
             const { _telemetry: _, ...publicCompleted } = completed;
             return { ...publicCompleted, replayed: true };
           } catch (error) {
-            const { reason, category } = classifyRejectionError(error);
+            const classified = classifyRejectionError(error);
+            // If the primary in-flight script failed during remote/runtime execution rather than preflight,
+            // classify the duplicate waiter as REQUEST_IN_PROGRESS instead of dumping execution errors into PREFLIGHT_FAILED.
+            const { reason, category } = classified.reason === 'PREFLIGHT_FAILED'
+              ? { reason: 'REQUEST_IN_PROGRESS' as const, category: 'client_validation' as const }
+              : classified;
             recordMediaGenerationRejected(effectiveTracking, {
               ...buildCommonInput(),
               requestId: telemetryRequestId,
