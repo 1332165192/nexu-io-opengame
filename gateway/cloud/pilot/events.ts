@@ -23,23 +23,38 @@ type SettledOf<T extends SettledEvent['type']> = Extract<SettledEvent, { type: T
 
 export type PilotEventTranslator = {
   apply(update: StreamUpdate): Promise<void>;
+  /** How many of the turn's replies have settled; the reply being written is numbered with it. */
+  replies(): number;
 };
+
+/** Where a turn that was already partly shown continues: its settled replies and the text of the reply in progress. */
+export type PilotTranslatorResume = { replies: number; draft: string };
+
+/** The conversation message that shows a turn's reply number `index`. */
+export function pilotMessageId(turnKey: string, index: number): string {
+  return `pilot:${turnKey}:${index}`;
+}
 
 /**
  * Creates a translator for one turn. `turnKey` makes message IDs unique per turn; messages within the turn are
- * numbered in order, so the same update applied twice updates the same message.
+ * numbered in order, so the same update applied twice updates the same message. `resume` continues the
+ * numbering of a turn whose earlier events are already in the conversation.
  */
-export function createPilotEventTranslator(sink: PilotEventSink, turnKey: string): PilotEventTranslator {
-  let messageIndex = 0;
-  let messageId = `pilot:${turnKey}:0`;
-  let draftText = '';
+export function createPilotEventTranslator(
+  sink: PilotEventSink,
+  turnKey: string,
+  resume?: PilotTranslatorResume,
+): PilotEventTranslator {
+  let messageIndex = resume?.replies ?? 0;
+  let messageId = pilotMessageId(turnKey, messageIndex);
+  let draftText = resume?.draft ?? '';
   const startedTools = new Set<string>();
   const finishedTools = new Set<string>();
   const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
 
   const nextMessage = () => {
     messageIndex += 1;
-    messageId = `pilot:${turnKey}:${messageIndex}`;
+    messageId = pilotMessageId(turnKey, messageIndex);
     draftText = '';
   };
 
@@ -96,6 +111,7 @@ export function createPilotEventTranslator(sink: PilotEventSink, turnKey: string
   };
 
   return {
+    replies: () => messageIndex,
     async apply(update) {
       if (update.kind === 'draft') return applyDraft(update.text, update.tools, update.reset);
       const event = update.event;

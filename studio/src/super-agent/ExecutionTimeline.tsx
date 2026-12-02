@@ -425,7 +425,8 @@ function formatConsumerChatError(rawError: string, t: Translate): { summary: str
       detail: trimmed,
     };
   }
-  return { summary: trimmed };
+  // The server reports a failed cloud turn with one of a fixed set of sentences, which are translated here.
+  return { summary: t(trimmed) };
 }
 
 const REDUNDANT_MCP_ACTION_SUMMARIES = new Set([

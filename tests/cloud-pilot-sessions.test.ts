@@ -63,6 +63,7 @@ function fakePilot() {
       return { sessionId, createdBy: null, state: 'idle', reason: null, queuedInput: false, project: session.config.project };
     },
     sendInput() { throw new Error('not used'); },
+    cancel() { throw new Error('not used'); },
     getInput() { throw new Error('not used'); },
     waitForInput() { throw new Error('not used'); },
     events() { throw new Error('not used'); },

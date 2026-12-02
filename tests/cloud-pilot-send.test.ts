@@ -66,6 +66,7 @@ class FakePilot implements PilotInputClient {
   readonly sends: { sessionId: string; requestId: string; text: string; persisted: unknown }[] = [];
   readonly sessions = new Set<string>(['s-1']);
   steps: Step[] = [];
+  readonly cancellations: string[] = [];
   lookups = 0;
   lookupError?: FakeSdkError;
   final: Extract<PilotInputState, { state: 'completed' | 'failed' | 'cancelled' }> | 'hang' = {
@@ -78,6 +79,13 @@ class FakePilot implements PilotInputClient {
   getSession(): never { throw new Error('Session verification belongs to the session fixture'); }
   events(): never { throw new Error('No event sink is configured'); }
   async readHistory() { return { items: [], next: null }; }
+
+  cancel(sessionId: string, requestId = 'cancel') {
+    return { requestId, execute: async () => {
+      this.cancellations.push(sessionId);
+      return { commandId: `cmd-${requestId}` };
+    } };
+  }
 
   sendInput(sessionId: string, text: string, requestId = 'generated') {
     return {
@@ -276,16 +284,6 @@ test('pilot turn: a session missing twice fails the turn and clears the send rec
   assert.equal(record.remote?.activeInput, undefined);
 });
 
-test('pilot turn: an unsettled earlier send blocks the turn without replacing it', async () => {
-  const earlier = { requestId: 'og-turn:chat-1:req-0', sessionId: 's-1', startedAt: 1 };
-  const { record, pilot, calls, turn, deps } = setup({ chat: chat({ remote: { activeInput: earlier } }) });
-  const outcome = await runPilotTurn(turn, turnInput, deps);
-  assert.deepEqual(outcome, { state: 'failed', error: PILOT_MESSAGES.previousTurnRunning });
-  assert.equal(pilot.sends.length, 0);
-  assert.deepEqual(calls, []);
-  assert.deepEqual(record.remote?.activeInput, earlier);
-});
-
 test('pilot turn: stopping during the send does not retry and keeps the send record', async () => {
   const { record, pilot, controller, turn, deps } = setup();
   pilot.steps = ['hang'];
@@ -298,7 +296,7 @@ test('pilot turn: stopping during the send does not retry and keeps the send rec
   assert.equal(record.remote?.activeInput?.requestId, sendId);
 });
 
-for (const exit of ['wait failure', 'Stop'] as const) {
+for (const exit of ['wait failure', 'local Stop'] as const) {
   test(`pilot turn: after ${exit} the next turn resumes from the last applied event`, async t => {
     const cursor = { sessionId: 's-1', value: '0' };
     const { record, pilot, writes, turn, deps, controller } = setup({ chat: chat({ remote: { cursor } }) });
@@ -324,25 +322,29 @@ for (const exit of ['wait failure', 'Stop'] as const) {
     });
     t.mock.method(pilot, 'waitForInput', async (_sessionId: string, requestId: string) => {
       if (requestId === sendId) {
+        if (pilot.cancellations.length) return { requestId, state: 'cancelled', finalCursor: null, reason: 'aborted' };
         await applied.promise;
         if (exit === 'wait failure') throw new Error('Could not read input state');
+        record.remote!.activeInput!.stopRequested = true;
         controller.abort();
       }
       return { requestId, state: 'completed', finalCursor: requestId === sendId ? '1' : '2', reason: null };
     });
     deps.onEvent = event => { if (event.type === 'message.complete') messages.push(event.text); };
 
-    assert.deepEqual(await runPilotTurn(turn, turnInput, deps), exit === 'Stop'
+    assert.deepEqual(await runPilotTurn(turn, turnInput, deps), exit === 'local Stop'
       ? { state: 'stopped' } : { state: 'failed', error: PILOT_MESSAGES.sendUncertain });
     assert.equal(streamClosed, true);
     const persisted = writes.at(-1) as NonNullable<SuperAgentChat['remote']>;
     assert.equal(persisted.activeInput?.requestId, sendId);
-    // Resume from the durable record after the previous input has been reconciled.
-    record.remote = { ...persisted, activeInput: undefined };
+    assert.equal(persisted.activeInput?.settledReplies, 1);
+    // The next turn reads the durable record and reconciles the earlier input itself.
+    record.remote = structuredClone(persisted);
     const next = await runPilotTurn(turn, { ...turnInput, requestId: 'req-2' }, {
       ...deps, signal: new AbortController().signal,
     });
     assert.equal(next.state, 'idle');
+    assert.deepEqual(pilot.cancellations, ['s-1']);
     assert.deepEqual(subscriptions, [['s-1', '0'], ['s-1', '1']]);
     assert.deepEqual(messages, ['Answer 1', 'Answer 2']);
     assert.deepEqual(record.remote.cursor, { sessionId: 's-1', value: '2' });
@@ -389,9 +391,7 @@ test('pilot turn: an explicit rejection clears the send record; an ID conflict k
 test('pilot turn: a failed or cancelled input fails the turn and clears the send record', async () => {
   const failed = setup();
   failed.pilot.final = { requestId: '', state: 'failed', finalCursor: null, reason: 'provider_error' };
-  const outcome = await runPilotTurn(failed.turn, turnInput, failed.deps);
-  assert.equal(outcome.state, 'failed');
-  assert.match((outcome as { error: string }).error, /provider_error/);
+  assert.deepEqual(await runPilotTurn(failed.turn, turnInput, failed.deps), { state: 'failed', error: PILOT_MESSAGES.turnFailedRetry });
   assert.equal(failed.record.remote?.activeInput, undefined);
 
   const cancelled = setup();
