@@ -515,9 +515,18 @@ export const gameTuningActions = {
   async commit(gameId: string): Promise<{ ok: boolean; state?: GameTuningState; error?: string }> {
     const current = sessions.get(gameId)?.state;
     const pendingTargets = pendingAnimTargets.get(gameId);
-    const effectivePatch = current?.available
-      ? { ...current.liveValues, ...(pendingTargets ?? {}) }
-      : undefined;
+    // Send only the parameters this client actually changed. The gateway merges the patch over a
+    // freshly read tuning.json, so resending untouched keys would revert out-of-band Agent or
+    // other-tab edits that landed after this preview loaded. In-flight glide targets count as the
+    // user's intent, so a Save mid-animation commits the final target instead of the last frame.
+    let effectivePatch: GameTuningPatch | undefined;
+    if (current?.available) {
+      const effectiveLive = { ...current.liveValues, ...(pendingTargets ?? {}) };
+      effectivePatch = {};
+      for (const diff of computeTuningDiffs(current.values, current.savedValues, effectiveLive)) {
+        effectivePatch[diff.id] = diff.to;
+      }
+    }
     cancelAnimation(gameId);
     const seq = nextSeq(gameId);
     const saveToken = claimToken(saveTokens, gameId);

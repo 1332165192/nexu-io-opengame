@@ -148,3 +148,56 @@ describe('gameTuningStore commit supersession', () => {
     expect(session.state?.liveValues.jumpPower).toBe(700);
   });
 });
+
+describe('gameTuningStore commit patch scope', () => {
+  /** Capture the JSON body of the single `/tuning/commit` request the store sends. */
+  async function captureCommitPatch(
+    prepare: () => void,
+    responseState: GameTuningState,
+  ): Promise<Record<string, unknown> | undefined> {
+    const bodies: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (!url.endsWith('/tuning/commit')) throw new Error(`unexpected request ${url}`);
+      bodies.push(init?.body ? JSON.parse(String(init.body)) : undefined);
+      return json(responseState);
+    }));
+    prepare();
+    await gameTuningActions.commit(GAME_ID);
+    expect(bodies).toHaveLength(1);
+    return (bodies[0] as { patch?: Record<string, unknown> } | undefined)?.patch;
+  }
+
+  it('sends only the dirty parameter so untouched out-of-band edits survive', async () => {
+    await seed(makeState());
+    const patch = await captureCommitPatch(
+      () => gameTuningActions.previewValue(GAME_ID, 'hitStopMs', 95),
+      makeState({ savedValues: { gravity: 1280, jumpPower: 570, hitStopMs: 95 }, liveValues: { gravity: 1280, jumpPower: 570, hitStopMs: 95 }, dirtyCount: 0 }),
+    );
+
+    expect(patch).toEqual({ hitStopMs: 95 });
+  });
+
+  it('commits an in-flight glide target and still omits untouched parameters', async () => {
+    await seed(makeState());
+    vi.stubGlobal('matchMedia', () => ({ matches: false, media: '', addEventListener() {}, removeEventListener() {} }));
+    // Keep the tween pending: frames are requested but never delivered before Save.
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+
+    const patch = await captureCommitPatch(
+      () => gameTuningActions.animatePatch(GAME_ID, { gravity: 1750, jumpPower: 570 }, { source: 'preset', activePreset: 'turbo' }),
+      makeState({ savedValues: { gravity: 1750, jumpPower: 570, hitStopMs: 65 }, liveValues: { gravity: 1750, jumpPower: 570, hitStopMs: 65 }, dirtyCount: 0 }),
+    );
+
+    // gravity is the pending target; jumpPower was glided back to its saved value and hitStopMs is untouched.
+    expect(patch).toEqual({ gravity: 1750 });
+  });
+
+  it('sends an empty patch when nothing differs from the saved values', async () => {
+    await seed(makeState());
+    const patch = await captureCommitPatch(() => {}, makeState());
+
+    expect(patch).toEqual({});
+  });
+});
