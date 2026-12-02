@@ -112,6 +112,8 @@ const PRE_SUBMIT_RETRY_SAFE_CAPABILITY_CODES = new Set([
   'CAPABILITY_UNAVAILABLE',
   'CAPABILITY_MODEL_INCOMPATIBLE',
   'CAPABILITY_EXECUTOR_UNSUPPORTED',
+  'ACCOUNT_NOT_ENTITLED',
+  'ACCOUNT_SIGNED_OUT',
 ]);
 
 function isRetrySafeCapabilityError(isDryRun: boolean, error: unknown): boolean {

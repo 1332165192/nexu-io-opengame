@@ -39,6 +39,8 @@ export interface SelectOption {
   value: string;
   /** Offered but not choosable; the label stays visible so the reason stays visible too. */
   disabled?: boolean;
+  /** Fire onCommit (and onTrack, if provided) even when re-selecting the active value (e.g. a plan-locked default). */
+  allowReselect?: boolean;
   /** Decorative identity shown in the trigger and list, without changing typeahead. */
   icon?: ReactNode;
   /** Secondary context is shown only in the expanded list. */
@@ -91,12 +93,13 @@ export function Select({
       modal={modal}
       items={options}
       onOpenChange={handleOpenChange}
-      onValueChange={(next) => {
+      onValueChange={(next, eventDetails) => {
         // Replacing a controlled option set may briefly clear Base UI's value.
         // This control commits actual options only, never the string "null".
         if (next == null) return;
         const chosen = String(next);
-        if (chosen === value) return;
+        const allowSame = Boolean(selected?.allowReselect && !selected.disabled && eventDetails.reason === "item-press");
+        if (chosen === value && !allowSame) return;
         onCommit(chosen);
         onTrack?.();
       }}

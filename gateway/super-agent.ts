@@ -122,7 +122,7 @@ import { accountMediaState } from './account-media.ts';
 import { adoptAgentProcess, agentInvocation, claudeCliInvocation, normalizeAgentModels, withCallerSurfaceEnv } from './agent-discovery.ts';
 import { agentRuntimesFor, isLocalDirectEnabled } from './agent-runtimes.ts';
 import { executeRemoteServiceRun } from './agent-service-adapter.ts';
-import { AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
+import { AgentConnectionClosedError, AssetAgentRpc, codexAppServerArgs } from './asset-chat.ts';
 import { AssetLibrary, assetHash, atomicAssetJson } from './asset-library.ts';
 import { resolveAssetPresentation, type AssetPresentationSource } from './asset-presentation.ts';
 import { acquireCatalogFile, catalogDimension, catalogQuery } from './model-catalog.ts';
@@ -3772,26 +3772,54 @@ export class SuperAgentConversations {
       }
     }
 
+    const disableMcp = isCoding && !hasNonBrowserAttachments;
+    try {
+      await this.runCodex(active, bin, cwd, fullPrompt, runtime, isCoding, disableMcp);
+    } catch (error) {
+      if (!(error instanceof AgentConnectionClosedError)
+        || (active.stage !== 'initialize' && active.stage !== 'session')
+        || active.stopped || active.abortController?.signal.aborted) throw error;
+      // Reconnect before submitting the prompt. After turn/start, replay could duplicate work.
+      const closedRpc = active.rpc;
+      active.rpc = undefined;
+      await closeRpcAndWait(closedRpc);
+      if (!active.stopped) await this.runCodex(active, bin, cwd, fullPrompt, runtime, isCoding, disableMcp);
+    }
+  }
+
+  private async runCodex(
+    active: ActiveSuperAgentChat,
+    bin: string,
+    cwd: string,
+    fullPrompt: string,
+    runtime: SuperAgentRuntimeContext,
+    isCoding: boolean,
+    disableMcp: boolean,
+  ) {
     // Windows npm installs expose codex.cmd, which Node refuses to spawn directly (spawn EINVAL).
     active.stage = 'spawn';
     const command = await agentInvocation(bin, codexAppServerArgs, { allowShell: true });
     if (active.stopped) return;
+    let startupCloseError: AgentConnectionClosedError | undefined;
     const rpc = new (this.options.rpc ?? AssetAgentRpc)(
       command.bin,
       cwd,
       message => {
-        if (!active.stopped && this.active.get(active.chat.id) === active) {
+        if (!active.stopped && active.rpc === rpc && this.active.get(active.chat.id) === active) {
           void this.receiveCodex(active, message, runtime).catch(error => {
-            if (!active.stopped && this.active.get(active.chat.id) === active) {
+            if (!active.stopped && active.rpc === rpc && this.active.get(active.chat.id) === active) {
               return this.stop(active.chat.id, error instanceof Error ? error : String(error));
             }
           });
         }
       },
       error => {
-        if (!active.stopped && this.active.get(active.chat.id) === active) {
-          void this.stop(active.chat.id, error);
+        if (active.stopped || active.rpc !== rpc || this.active.get(active.chat.id) !== active) return;
+        if (error instanceof AgentConnectionClosedError && (active.stage === 'initialize' || active.stage === 'session')) {
+          startupCloseError = error;
+          return;
         }
+        void this.stop(active.chat.id, error);
       },
       command.args,
       withCallerSurfaceEnv(command.spawnOptions, 'studio_super_agent'),
@@ -3807,7 +3835,7 @@ export class SuperAgentConversations {
       return;
     }
     rpc.send({ method: 'initialized' });
-    const dynamicTools = isCoding && !hasNonBrowserAttachments ? [] : this.buildDynamicTools();
+    const dynamicTools = disableMcp ? [] : this.buildDynamicTools();
     const requestedModel = active.chat.model !== 'default' ? active.chat.model : undefined;
     const requestedEffort = active.chat.reasoning !== 'default' ? active.chat.reasoning : undefined;
     const signal = active.abortController?.signal;
@@ -3821,12 +3849,12 @@ export class SuperAgentConversations {
       developerInstructions: isCoding ? CODING_AGENT_INSTRUCTIONS : SUPER_AGENT_INSTRUCTIONS,
       ...(threadModel ? { model: threadModel } : {}),
     };
-    const resumeThreadWithRetry = async () => {
+    const resumeThreadWithRetry = async (threadId: string) => {
       const retryDelaysMs = [200, 400, 800, 1500, 2000];
       for (let attempt = 0; ; attempt += 1) {
         if (active.stopped) return null;
         try {
-          return await rpc.request('thread/resume', { ...options, threadId: active.chat.threadId });
+          return await rpc.request('thread/resume', { ...options, threadId });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           if (active.stopped) return null;
@@ -3848,15 +3876,15 @@ export class SuperAgentConversations {
     let carriedHistoryReason = 'new tools are available';
     // Threads from before this record (threadTools undefined) restart only when tools are offered now.
     const toolsChanged = active.chat.threadTools !== undefined ? active.chat.threadTools !== toolNames : dynamicTools.length > 0;
-    if (active.chat.threadId && toolsChanged) {
+    const threadId = active.chat.threadId;
+    if (threadId && toolsChanged) {
       carriedHistory = conversationDigest(active.chat);
-      active.chat.threadId = undefined;
     }
     active.stage = 'session';
     let result: any;
-    if (active.chat.threadId) {
+    if (threadId && !toolsChanged) {
       try {
-        result = await resumeThreadWithRetry();
+        result = await resumeThreadWithRetry(threadId);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const category = superAgentError(error);
@@ -3871,7 +3899,6 @@ export class SuperAgentConversations {
         if (!canRestartFresh) throw error;
         active.resumedFromStale = true;
         carriedHistory = conversationDigest(active.chat);
-        active.chat.threadId = undefined;
         result = await rpc.request('thread/start', { ...options, dynamicTools });
       }
       if (result === 'active_writer_conflict') {
@@ -3879,7 +3906,6 @@ export class SuperAgentConversations {
         active.threadLockRecovered = true;
         carriedHistory = carriedHistory || conversationDigest(active.chat);
         carriedHistoryReason = 'the previous session lock did not release in time';
-        active.chat.threadId = undefined;
         result = await rpc.request('thread/start', { ...options, dynamicTools });
       }
     } else {
@@ -3889,10 +3915,6 @@ export class SuperAgentConversations {
       rpc.close();
       return;
     }
-    active.chat.threadId = result.thread.id;
-    active.chat.threadTools = toolNames;
-    await this.persist(active, true);
-    if (active.stopped) return;
 
     const fallback = result.modelProvider === 'openai'
       && isCodexBeforeGpt62(initialized?.userAgent)
@@ -3900,6 +3922,7 @@ export class SuperAgentConversations {
       ? await pickCodexCatalogModel(rpc, requestedEffort, { excludeGpt62: true, signal })
       : undefined;
     if (active.stopped) return;
+    if (startupCloseError) throw startupCloseError;
     const runtimeModel = typeof result.model === 'string'
       ? result.model.trim()
       : typeof result.thread?.model === 'string'
@@ -3911,8 +3934,7 @@ export class SuperAgentConversations {
     }
     const turnModel = fallback?.model ?? threadModel;
     active.stage = 'turn';
-    this.updateActivity(active, { phase: 'thinking' }, true);
-    const turn = await rpc.request('turn/start', {
+    const submitted = rpc.request('turn/start', {
       threadId: result.thread.id,
       ...(turnModel ? { model: turnModel } : {}),
       effort: fallback ? fallback.effort : requestedEffort ?? null,
@@ -3920,7 +3942,11 @@ export class SuperAgentConversations {
         ? `<openmotion-compacted-history>\nThis conversation continues in a new Agent session (${carriedHistoryReason}). Earlier messages:\n${carriedHistory}\n</openmotion-compacted-history>\n\n${fullPrompt}`
         : fullPrompt }],
     });
-    active.turnId = turn.turn.id;
+    // Keep the previous thread until the replacement has been sent its first prompt and history.
+    active.chat.threadId = result.thread.id;
+    active.chat.threadTools = toolNames;
+    this.updateActivity(active, { phase: 'thinking' }, true);
+    active.turnId = (await submitted).turn.id;
   }
 
   private async runOverRuntime(
@@ -4385,11 +4411,15 @@ export class SuperAgentConversations {
           } else {
             throw err;
           }
+        } finally {
+          await Promise.allSettled([...active.inFlightTools]);
         }
+        // A finished turn should not be recorded as a timeout while the relay closes.
+        if (!active.stopped) await this.stop(active.chat.id, undefined, 'idle');
       } finally {
-        await Promise.allSettled([...active.inFlightTools]);
         if (mcpServer) await mcpServer.close().catch(() => {});
       }
+      return;
     } else if (agentDef.id === 'pi') {
       await runPiRpcAdapter({
         bin,
@@ -5425,12 +5455,13 @@ export class SuperAgentConversations {
               : jobStateRaw === 'queued'
                 ? 'queued'
                 : 'running';
+        const jobPhaseRaw = typeof job.phase === 'string' ? job.phase.toLowerCase() : '';
         const stage = state === 'completed'
           ? 'completed'
           : state === 'failed'
             ? 'failed'
             : state === 'queued'
-              ? 'queued'
+              ? (jobPhaseRaw === 'queued_busy' ? 'queued_busy' : 'queued')
               : 'generating';
         const firstRef = Array.isArray(job.libraryAssets) ? job.libraryAssets[0] : undefined;
         const artifactId = firstRef?.assetId && firstRef?.versionId
@@ -6467,14 +6498,18 @@ export class SuperAgentConversations {
     const initialRpc = active.rpc;
     const rpcClosePromise = closeRpcAndWait(initialRpc);
     const rawError = failure instanceof Error ? failure.message || 'Agent failed' : failure;
-    const error = rawError ? redactDiagnostic(rawError, process.env) : undefined;
     const errorAttribution = rawError || state === 'cancelled'
       ? superAgentErrorAttribution(failure, options?.userCancelled === true)
       : undefined;
+    const error = errorAttribution?.error_detail === 'model_account_unsupported'
+      ? 'The selected model is not supported by this Agent account. Choose a supported model and try again.'
+      : rawError ? redactDiagnostic(rawError, process.env) : undefined;
     const errorSignature = error ? superAgentErrorSignature(failure) : undefined;
     const isTimeout = Boolean(rawError) && superAgentError(rawError) === 'TIMEOUT';
+    const malformedDeepSeekTurn = active.chat.engine === 'deepseek-harness'
+      && errorAttribution?.error_detail === 'malformed_model_response';
     let gameReadyAfterTurn = false;
-    if (((!error && state === 'idle') || isTimeout) && !active.deleted) {
+    if (((!error && state === 'idle') || isTimeout || malformedDeepSeekTurn) && !active.deleted) {
       const games = gameProjectsFor(this.store.directory);
       // Only consider games actually mutated during this turn; read-only lookups must not populate turnArtifactIds or set game_ready_after_turn.
       const candidateGameIds = new Set<string>([
@@ -6489,10 +6524,13 @@ export class SuperAgentConversations {
         const alreadyPresentedThisTurn = Boolean(active.presentedArtifactIds?.has(artifactId));
         const wroteToDeliveredGame = wroteAnyFiles && existing
           && (existing.buildPhase !== 'building' || existing.presentedAt !== undefined);
-        // On timeout, only promote/present games that actually received runnable code or updates during this turn.
-        if (isTimeout && !wroteRunnable && !alreadyPresentedThisTurn && !wroteToDeliveredGame) continue;
+        if ((isTimeout || malformedDeepSeekTurn) && !wroteRunnable && !alreadyPresentedThisTurn && !wroteToDeliveredGame) continue;
         let game = await games.get(gameId).catch(() => null);
         if (!game) continue;
+        if (malformedDeepSeekTurn && !alreadyPresentedThisTurn) {
+          const validation = await games.validate(gameId).catch(() => null);
+          if (!validation?.passed || validation.warnings.some(warning => warning.includes('still equals the starter kit'))) continue;
+        }
         // Promote workspace games left in `draft` or `building` only when this turn wrote runnable code, explicitly presented the game, or wrote follow-up files to an existing delivered game.
         if (game.source === 'mine' && (game.status === 'building' || game.status === 'draft') && (wroteRunnable || alreadyPresentedThisTurn || wroteToDeliveredGame)) {
           game = await games.status(gameId, 'ready').catch(() => game);

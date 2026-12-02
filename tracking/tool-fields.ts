@@ -88,10 +88,11 @@ export type MediaGenerationRejectionCategory = typeof mediaGenerationRejectionCa
 export const mediaGenerationRejectionReasons = [
   'INVALID_PROMPT', 'INVALID_PARAMETERS', 'INVALID_MODE', 'INVALID_DESTINATION', 'INVALID_USAGE',
   'INVALID_IDEMPOTENCY_KEY', 'IDEMPOTENCY_CONFLICT', 'REQUEST_IN_PROGRESS', 'PROJECT_NOT_FOUND', 'PROJECT_NOT_OPEN',
-  'STUDIO_NOT_OPEN', 'NATIVE_RUNTIME_MISSING',
+  'STUDIO_NOT_OPEN', 'NATIVE_RUNTIME_MISSING', 'WORKSPACE_LOCK_TIMEOUT',
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
   'CAPABILITY_UNAVAILABLE', 'CAPABILITY_MODEL_INCOMPATIBLE',
   'ACCOUNT_SIGNED_OUT', 'ACCOUNT_NOT_ENTITLED', 'KEY_REJECTED', 'PROVIDER_NOT_CONFIGURED', 'MODEL_UNAVAILABLE',
+  'CODEX_CIRCUIT_OPEN',
   'CONFIG_CHANGED', 'OPTIONS_INVALID', 'REFERENCE_UNSUPPORTED', 'REFERENCE_LIMIT_EXCEEDED',
   'REFERENCE_TOO_LARGE', 'REFERENCE_INVALID_FORMAT', 'REFERENCE_UNREADABLE', 'REFERENCE_CONFLICT',
   'LIBRARY_INVALID', 'QUEUE_FULL', 'NOT_RESUMABLE', 'SAVE_UNAVAILABLE', 'PREFLIGHT_FAILED',
@@ -120,7 +121,9 @@ export const mediaGenerationUpstreamErrorCodes = [
   'asset_too_large', 'unsupported_media_type',
   'content_policy_violation', 'safety_blocked', 'rate_limit_exceeded',
   'timeout', 'provider_deadline_exceeded', 'media_link_timeout', 'media_operation_timeout', 'upstream_timeout',
-  'codex_proxy_auth_required', 'codex_auth_required', 'codex_empty_output', 'codex_multiple_images', 'codex_invalid_output', 'codex_exit_nonzero',
+  'codex_proxy_auth_required', 'codex_auth_required', 'codex_forbidden', 'codex_tool_unsupported',
+  'codex_network_error', 'codex_sandbox_error', 'codex_circuit_open',
+  'codex_empty_output', 'codex_multiple_images', 'codex_invalid_output', 'codex_exit_nonzero',
   'cancelled', 'internal_error', 'service_unavailable', 'other',
 ] as const;
 export type MediaGenerationUpstreamErrorCode = typeof mediaGenerationUpstreamErrorCodes[number];
@@ -169,6 +172,7 @@ export const superAgentErrorDetails = [
   'workspace_routing',
   'auth_rejected',
   'malformed_model_response',
+  'model_account_unsupported',
   'model_stream_closed',
   'low_memory',
   'cli_incompatible',
@@ -216,7 +220,11 @@ export function normalizeAccountPlan(plan: unknown): MediaGenerationAccountPlan 
 
 export function normalizeCancelPhase(phase: unknown): MediaGenerationCancelPhase {
   if (typeof phase !== 'string') return 'unknown';
-  const normalized = phase === 'provider-queue' ? 'provider_queue' : phase;
+  const normalized = phase === 'provider-queue'
+    ? 'provider_queue'
+    : phase === 'queued_busy'
+      ? 'queued'
+      : phase;
   return (mediaGenerationCancelPhases as readonly string[]).includes(normalized)
     ? normalized as MediaGenerationCancelPhase
     : 'unknown';
@@ -269,6 +277,14 @@ export function extractHttpStatus(error: unknown): number | undefined {
   if (!error || typeof error !== 'object') return undefined;
   const raw = (error as { status?: unknown }).status;
   return typeof raw === 'number' && Number.isInteger(raw) && raw >= 100 && raw <= 599 ? raw : undefined;
+}
+
+export function extractCodexExitCode(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const raw = (error as { exitCode?: unknown }).exitCode;
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= -2_147_483_648 && raw <= 4_294_967_295
+    ? raw
+    : undefined;
 }
 
 export function extractErrorSource(error: unknown): 'api' | 'storage' | 'download' | 'local' | undefined {
@@ -680,7 +696,7 @@ function isTerminatedTransportText(lower: string): boolean {
   return trimmed === 'terminated' || /\b(?:stream|connection|socket)\s+terminated\b/.test(trimmed);
 }
 
-function inspectWrappedCause(error: unknown): 'timeout' | 'worker_interrupted' | 'provider_unavailable' | 'network' | undefined {
+function inspectWrappedCause(error: unknown): 'timeout' | 'worker_interrupted' | 'provider_unavailable' | 'local_storage' | 'network' | undefined {
   let cur: unknown = error && typeof error === 'object' && 'cause' in error ? (error as { cause?: unknown }).cause : undefined;
   for (let depth = 0; depth < 3 && cur && typeof cur === 'object'; depth++) {
     const rec = cur as { name?: unknown; code?: unknown; killed?: unknown; signal?: unknown; message?: unknown; cause?: unknown };
@@ -699,6 +715,15 @@ function inspectWrappedCause(error: unknown): 'timeout' | 'worker_interrupted' |
       || msg.includes('worker interrupted')
       || msg.includes('operation was aborted')
     ) return 'worker_interrupted';
+    if (
+      code === 'LOCAL_SETTINGS_UNREADABLE'
+      || code === 'LOCAL_STORAGE_UNREADABLE'
+      || code === 'EBUSY'
+      || code === 'EPERM'
+      || code === 'EACCES'
+      || msg.includes('settings could not be read')
+      || msg.includes('model gateway data is unreadable')
+    ) return 'local_storage';
     if (
       rec.name === 'ConnectorUnavailable'
       || code === 'ENOENT'
@@ -739,12 +764,16 @@ export function isExplicitSafetyRejectionText(text: unknown): boolean {
   const lower = text.toLowerCase();
   if (isSafetyOutageText(lower)) return false;
   return lower.includes('rejected as a result of our safety')
+    || lower.includes('rejected by our safety')
+    || lower.includes('rejected by our content safety')
     || lower.includes('rejected by the safety')
     || lower.includes('rejected by the content safety')
     || lower.includes('rejected by safety')
     || lower.includes('rejected by content safety')
     || lower.includes('rejected by safety policy')
     || lower.includes('rejected by content policy')
+    || lower.includes('blocked by our safety')
+    || lower.includes('blocked by our content safety')
     || lower.includes('blocked by the safety')
     || lower.includes('blocked by the content safety')
     || lower.includes('blocked by safety')
@@ -795,6 +824,7 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   const lower = text.toLowerCase();
   const causeKind = status === undefined && !upstreamCode ? inspectWrappedCause(error) : undefined;
   if (lower.startsWith('save_not_available:') || lower.includes('asset_media_runtime_not_ready') || lower.includes('native_runtime_not_ready')) return 'SAVE_UNAVAILABLE';
+  if (upstreamCode === 'codex_network_error') return 'NETWORK_ERROR';
   // Timeouts (local deadline, subprocess kill timeout, or remote timeout/expiry) take precedence over generic phase buckets.
   if (
     upstreamCode === 'timeout'
@@ -829,7 +859,20 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
     if (status === 401 && upstreamCode === 'unauthorized') return 'AUTH_REJECTED';
     return 'DOWNLOAD_FAILED';
   }
-  if (phase === 'save_failed' || phase === 'saving') return 'SAVE_FAILED';
+  if (
+    phase === 'save_failed'
+    || phase === 'saving'
+    || localCode === 'LOCAL_SETTINGS_UNREADABLE'
+    || localCode === 'LOCAL_STORAGE_UNREADABLE'
+    || (status === undefined && !upstreamCode && (
+      localCode === 'EBUSY'
+      || localCode === 'EPERM'
+      || localCode === 'EACCES'
+      || causeKind === 'local_storage'
+      || lower === 'settings could not be read'
+      || lower === 'model gateway data is unreadable'
+    ))
+  ) return 'SAVE_FAILED';
   if (phase === 'decoding') {
     if (lower.includes('returned no media') || lower.includes('returned no images') || lower.includes('returned no generated image') || lower.includes('without media output') || lower.includes('without a downloadable')) return 'EMPTY_OUTPUT';
     return 'INVALID_MEDIA';
@@ -851,6 +894,11 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
     upstreamCode === 'upstream_provider_forbidden'
     || upstreamCode === 'audio_upstream_unavailable'
     || upstreamCode === 'audio_metering_unavailable'
+    || upstreamCode === 'codex_forbidden'
+    || upstreamCode === 'codex_tool_unsupported'
+    || upstreamCode === 'codex_sandbox_error'
+    || upstreamCode === 'codex_circuit_open'
+    || lower.startsWith('codex_image_circuit_open:')
     || extractInvalidReason(error) === 'model_unavailable'
   ) return 'PROVIDER_UNAVAILABLE';
   if (upstreamCode === 'unauthorized' || upstreamCode === 'codex_proxy_auth_required' || upstreamCode === 'codex_auth_required' || status === 401) return 'AUTH_REJECTED';
@@ -985,6 +1033,7 @@ export function superAgentErrorSignature(error: unknown): string | undefined {
 }
 
 const superAgentModelUnavailable = /\bmodel\b[^\n]{0,60}\b(?:not found|does not exist|unavailable)\b/i;
+const superAgentModelAccountUnsupported = /\bmodel\b[^\n]{0,160}\bis not supported by the selected account\b/;
 
 function isEarlySuperAgentNetworkError(rawCode: string, status: number | undefined, text: string): boolean {
   return rawCode === 'ECONNRESET'
@@ -1025,6 +1074,7 @@ export function superAgentError(error: unknown, cancelled = false): SuperAgentEr
     || rawCode === 'INVALID_TOOL_ARGUMENTS'
     || text.includes('model not found')
     || superAgentModelUnavailable.test(text)
+    || superAgentModelAccountUnsupported.test(text)
   ) return 'MODEL_ERROR';
   if (superAgentClosedModelStream.test(text) || rawCode === 'STREAM_CLOSED' || text.includes('workspace routing discovery') || rawCode === 'NETWORK_ERROR') return 'NETWORK_ERROR';
   // Standard JSON-RPC faults (parse error, invalid request, method not found, invalid params); -32603 stays unclassified.
@@ -1087,6 +1137,9 @@ export function superAgentErrorAttribution(error: unknown, cancelled = false): S
   }
   if (error_code === 'MODEL_ERROR' && ((rawCode === 'MALFORMED_RESPONSE' || rawCode === 'INVALID_TOOL_ARGUMENTS') || superAgentMalformedResponse.test(text))) {
     return { error_code, error_domain: 'external_upstream', error_detail: 'malformed_model_response' };
+  }
+  if (error_code === 'MODEL_ERROR' && superAgentModelAccountUnsupported.test(text)) {
+    return { error_code, error_domain: 'user_env', error_detail: 'model_account_unsupported' };
   }
   if (error_code === 'NETWORK_ERROR' && (rawCode === 'STREAM_CLOSED' || superAgentClosedModelStream.test(text))) {
     return { error_code, error_domain: 'external_upstream', error_detail: 'model_stream_closed' };
@@ -1263,7 +1316,7 @@ const invalidFields = [
 ] as const;
 export const toolErrorCodes = [
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
-  'CAPABILITY_UNAVAILABLE', 'CAPABILITY_MODEL_INCOMPATIBLE',
+  'CAPABILITY_UNAVAILABLE', 'CAPABILITY_MODEL_INCOMPATIBLE', 'ACCOUNT_NOT_ENTITLED', 'ACCOUNT_SIGNED_OUT',
   'GAME_NOT_FOUND', 'GAME_BROWSER_UNAVAILABLE', 'GAME_BROWSER_LAUNCH_FAILED', 'GAME_BROWSER_BUSY',
   'GAME_ROOT_NOT_FOUND', 'GAME_START_TIMEOUT', 'GAME_BLANK_SCREEN', 'GAME_ASSET_LOAD_FAILED',
   'GAME_NO_VISUAL_RESPONSE', 'GAME_NO_LOGIC_MODULE', 'GAME_LOGIC_RUNTIME_ERROR',
@@ -1320,15 +1373,17 @@ export function assetImportError(error: unknown) {
 
 export const connectorCauseCodes: readonly string[] = ['ENOENT', 'MODULE_NOT_FOUND', 'EACCES', 'EPERM', 'ENOEXEC', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENOSPC', 'EINTEGRITY', 'VERSION_MISMATCH', 'UNSUPPORTED_PLATFORM', 'NONZERO_EXIT', 'PROCESS_KILLED'];
 export const exportSystemErrorCodes: readonly string[] = ['ENOENT', 'EACCES', 'EPERM', 'ENOEXEC', 'ETIMEDOUT', 'ENOSPC', 'ENOMEM', 'EBUSY', 'EMFILE', 'EIO'];
-export const renderFailureReasons = ['browser_start', 'local_port_denied', 'encoder', 'screenshot_timeout', 'socket_buffer_exhausted', 'memory_exhausted', 'browser_protocol_timeout', 'transient_browser_error', 'page_error', 'zero_duration', 'disk_full', 'file_limit', 'process_signalled', 'unclassified'] as const;
+export const renderFailureReasons = ['browser_start', 'local_port_denied', 'encoder', 'screenshot_timeout', 'socket_buffer_exhausted', 'memory_exhausted', 'browser_protocol_timeout', 'transient_browser_error', 'page_error', 'zero_duration', 'composition_error', 'asset_missing', 'permission_denied', 'command_timeout', 'disk_full', 'file_limit', 'process_signalled', 'unclassified'] as const;
 export const verifyFailureReasons = ['timeout', 'tool_unavailable', 'process_error', 'decoder_error', 'no_frames', 'expectation_mismatch', 'missing_audio', 'unexpected_audio', 'audio_codec', 'io_error'] as const;
 export type VerifyFailureReason = typeof verifyFailureReasons[number];
+export const exportInterruptionReasons = ['queued_blocked_by_active_export', 'queued_never_claimed', 'worker_process_vanished', 'running_deadline_exceeded'] as const;
+export type ExportInterruptionReason = typeof exportInterruptionReasons[number];
 export const exportFailureStages = ['queued', 'lint', 'render', 'output', 'verification', 'finalize', 'unknown'] as const;
 export const exportFailureCodes = ['EXPORT_LINT_FAILED', 'EXPORT_RENDER_FAILED', 'EXPORT_RENDER_TIMEOUT',
   'EXPORT_OUTPUT_MISSING', 'EXPORT_OUTPUT_INVALID', 'EXPORT_VERIFICATION_FAILED', 'EXPORT_VERIFICATION_BLOCKED',
   'EXPORT_FINALIZE_FAILED', 'EXPORT_DEADLINE_EXCEEDED', 'EXPORT_WORKER_INTERRUPTED', 'EXPORT_FAILED'] as const;
 
-export type ExportFailure = { systemError?: string; terminalSignal?: 'SIGKILL' | 'SIGTERM' | 'SIGINT' | 'SIGABRT' | 'SIGSEGV' | 'other'; verificationReason?: VerifyFailureReason; checkCode?: string; ruleCount?: number; renderReason?: typeof renderFailureReasons[number]; rendererExitCode?: number; failureStage: typeof exportFailureStages[number]; failureCode: typeof exportFailureCodes[number] };
+export type ExportFailure = { systemError?: string; terminalSignal?: 'SIGKILL' | 'SIGTERM' | 'SIGINT' | 'SIGABRT' | 'SIGSEGV' | 'other'; verificationReason?: VerifyFailureReason; verificationExitCode?: number; interruptionReason?: ExportInterruptionReason; checkCode?: string; ruleCount?: number; renderReason?: typeof renderFailureReasons[number]; rendererExitCode?: number; failureStage: typeof exportFailureStages[number]; failureCode: typeof exportFailureCodes[number] };
 
 const gameIdPattern = /^[A-Za-z0-9_.-]{1,128}$/;
 const gameStatuses = ['draft', 'building', 'ready', 'published', 'failed'] as const;

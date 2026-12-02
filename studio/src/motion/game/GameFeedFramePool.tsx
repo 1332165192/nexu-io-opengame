@@ -298,6 +298,7 @@ function GameFeedWarmSlot({
   const [stalledAttempt, setStalledAttempt] = useState<string | null>(null);
   const [showProgressAttempt, setShowProgressAttempt] = useState<string | null>(null);
   const [dismissedSlowBarAttempt, setDismissedSlowBarAttempt] = useState<string | null>(null);
+  const [interactedExternalAttempt, setInteractedExternalAttempt] = useState<string | null>(null);
   const [brokenPosterSrc, setBrokenPosterSrc] = useState<string | null>(null);
   const [loadStatusState, setLoadStatusState] = useState<{ attempt: string; data: GameLoadStatus } | null>(null);
   const [elapsedState, setElapsedState] = useState<{ attempt: string; ms: number }>({
@@ -337,17 +338,57 @@ function GameFeedWarmSlot({
       ? revealTimedOut
       : (loadedIdentity === frameIdentity && effectiveStalled && !isFailed));
   const frameReady = posterDismissed && !isFailed;
-  const backgroundLoading = isActive && posterDismissed && !frameLoaded && !isFailed;
+  const loadingIndicatorDismissed =
+    dismissedSlowBarAttempt === attemptIdentity
+    || interactedExternalAttempt === attemptIdentity;
+  const backgroundLoading =
+    isActive && posterDismissed && !frameLoaded && !isFailed && !loadingIndicatorDismissed;
   const showSlowBar =
     backgroundLoading
-    && (!game.external || quickSkipReady)
-    && dismissedSlowBarAttempt !== attemptIdentity;
+    && (!game.external || quickSkipReady);
   const isDownloadingBundle =
     isActive
     && isLocalServiceGame
     && !frameLoaded
     && !isFailed
     && activeLoadStatus?.phase === 'downloading';
+
+  useEffect(() => {
+    if (!isActive || !game.external || !posterDismissed || frameLoaded || isFailed) return;
+    let timer: number | undefined;
+    const clearPending = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    const handleWindowBlur = () => {
+      clearPending();
+      // Defer 0ms so tab/app switches, DevTools, or OS dialogs update visibilityState/hasFocus()
+      // before we check whether focus stayed inside this window's child iframe.
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (
+          document.visibilityState === 'visible'
+          && document.hasFocus()
+          && iframeRef.current
+          && document.activeElement === iframeRef.current
+        ) {
+          setInteractedExternalAttempt(attemptIdentity);
+        }
+      }, 0);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') clearPending();
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearPending();
+      window.removeEventListener('blur', handleWindowBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [attemptIdentity, frameLoaded, game.external, isActive, isFailed, posterDismissed]);
 
   useEffect(() => {
     onReadyChange?.(game.id, frameReady);
@@ -630,7 +671,7 @@ function GameFeedWarmSlot({
         />
       </div>
 
-      {isActive && !frameLoaded && !isFailed && (
+      {isActive && !frameLoaded && !isFailed && !loadingIndicatorDismissed && (
         <div
           className="om-gf-poster-progress"
           role="progressbar"
