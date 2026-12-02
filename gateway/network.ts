@@ -41,6 +41,7 @@ export type ErrorTelemetryMeta = {
   retryable?: boolean;
   invalidParam?: string;
   invalidReason?: InvalidRequestReason;
+  exitCode?: number;
 };
 const upstreamCodePattern = /^[A-Za-z0-9_-]{1,64}$/;
 /** Fixed allowlist of media request parameter names that may be surfaced from upstream 400 validation issues. */
@@ -127,6 +128,9 @@ export function withErrorMeta<T extends Error>(error: T, meta: ErrorTelemetryMet
   }
   if (meta.invalidReason === 'model_unavailable' || meta.invalidReason === 'model_edits_unsupported') {
     (error as T & { invalidReason?: InvalidRequestReason }).invalidReason = meta.invalidReason;
+  }
+  if (meta.exitCode !== undefined && Number.isSafeInteger(meta.exitCode) && meta.exitCode >= -2_147_483_648 && meta.exitCode <= 4_294_967_295) {
+    (error as T & { exitCode?: number }).exitCode = meta.exitCode;
   }
   return error;
 }

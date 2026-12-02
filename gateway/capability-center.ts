@@ -62,7 +62,8 @@ import {
   scriptProviderTrackingMeta,
   spatialKindForCapability,
 } from './media-telemetry.ts';
-import { balanceLowTopupForJob, mediaUse, type McpChannel } from './media-use.ts';
+import { balanceLowTopupForJob, codexRecoveryHandoffForJob, mediaUse, type McpChannel } from './media-use.ts';
+import { canAutoRouteCodex } from './connections.ts';
 import { discoverOpenDesign3d, discoverOpenDesignSpatial, discoverOpenDesignWorld, type OpenDesign3dDiscovery } from './opendesign-3d.ts';
 import { gatewayFor } from './service.ts';
 import { transcriptOperation } from './transcript-operations.ts';
@@ -259,10 +260,13 @@ function selectCompatibleModels(
   models: readonly Model[],
   providers: readonly ProviderState[],
   referenceCount = capability.input.minReferences,
+  options: { allowCodex?: boolean } = {},
 ): Model[] {
   const recId = recommendedModelFor(capability);
   const preferredModelIds = preferredModelsFor(capability);
+  const allowCodex = options.allowCodex !== false;
   const matches = models.filter(model => {
+    if (!allowCodex && model.provider === 'codex') return false;
     if (!isModelRunnableOnProvider(model, providers)) return false;
     if (!capabilitySupportsModel(capability, model)) return false;
     if (referenceCount >= 1 && (model.modality === 'image' || model.modality === 'video') && modelReferenceLimit(model) < referenceCount) return false;
@@ -537,12 +541,14 @@ export async function capabilityDiscover(
         : Promise.resolve({ live3d: emptySpatial, liveWorld: emptySpatial });
 
   gateway.refreshCloudCatalogBackground();
-  const [status, models, asrCatalog, { live3d, liveWorld }] = await Promise.all([
-    gateway.status(),
+  const [gatewayConfig, status, models, asrCatalog, { live3d, liveWorld }] = await Promise.all([
+    gateway.config(),
+    gateway.status(false, { host }),
     gateway.models(),
     transcriptsFor(store).models().catch(() => ({ models: [] as unknown[] })),
     spatialPromise,
   ]);
+  const autoCodexAllowed = canAutoRouteCodex(gatewayConfig, host);
 
   const summarize = (cap: CapabilityDefinition) => {
     if (cap.executor.kind === 'script') {
@@ -604,7 +610,7 @@ export async function capabilityDiscover(
         compatibleModelCount: count,
       };
     }
-    const compatible = selectCompatibleModels(cap, models, status.providers);
+    const compatible = selectCompatibleModels(cap, models, status.providers, cap.input.minReferences, { allowCodex: autoCodexAllowed });
     const defaultRoute = cap.modality !== '3d' ? status.routes[cap.modality] : undefined;
     const preferred = (cap.executor.kind === 'model' ? compatible.find(m => m.id === defaultRoute) : undefined) ?? compatible[0];
     return {
@@ -674,6 +680,7 @@ export async function capabilityDiscover(
       providers: unknown;
       defaults: unknown;
       settingsHandoff: unknown;
+      codexRecovery?: unknown;
       upgrade?: unknown;
       _upgradeLinkResult?: unknown;
     };
@@ -686,6 +693,7 @@ export async function capabilityDiscover(
       providers: inspected.providers,
       defaults: inspected.defaults,
       settingsHandoff: inspected.settingsHandoff,
+      ...(inspected.codexRecovery ? { codexRecovery: inspected.codexRecovery } : {}),
       // MCP callers get the same attributed Free/Go upgrade link as inspect; the MCP boundary strips and tracks
       // _upgradeLinkResult. The Studio (gui) list never exposes either field.
       ...(channel === 'mcp' && inspected.upgrade ? { upgrade: inspected.upgrade } : {}),
@@ -701,7 +709,7 @@ export async function capabilityDiscover(
       cap.executor.kind === 'model' || cap.executor.kind === 'prompt-preset' || cap.executor.kind === 'dedicated-model';
     const scriptId = cap.executor.kind === 'script' ? cap.executor.scriptId : undefined;
     const compatible = isModelBacked
-      ? selectCompatibleModels(cap, models, status.providers).map(m => ({
+      ? selectCompatibleModels(cap, models, status.providers, cap.input.minReferences, { allowCodex: autoCodexAllowed }).map(m => ({
           id: m.id,
           provider: m.provider,
           modelId: m.modelId,
@@ -745,7 +753,9 @@ export async function capabilityDiscover(
     const refCount = typeof args.referenceCount === 'number' && Number.isInteger(args.referenceCount) && args.referenceCount >= 0
       ? args.referenceCount
       : cap.input.minReferences;
-    const compatible = selectCompatibleModels(cap, models, status.providers, refCount);
+    const compatible = selectCompatibleModels(cap, models, status.providers, refCount, {
+      allowCodex: Boolean(args.model) || autoCodexAllowed,
+    });
     const routeId = cap.modality !== '3d' ? status.routes[cap.modality] : undefined;
     let chosen: Model | undefined;
     if (args.model) {
@@ -843,6 +853,9 @@ export async function preflightAssetCapabilityGenerate(
     const catalogModel = models.find(m => m.id === args.model);
     if (catalogModel && capabilitySupportsModel(cap, catalogModel)) {
       if (!isModelRunnableOnProvider(catalogModel, status.providers)) {
+        if (catalogModel.provider === 'codex' && gateway.codexCircuitStatus().open) {
+          throw new Error(gateway.codexCircuitMessage());
+        }
         throw new Error(`CAPABILITY_UNAVAILABLE: Provider ${catalogModel.provider} is not ready for model ${args.model}`);
       }
       if (references.length >= 1 && (catalogModel.modality === 'image' || catalogModel.modality === 'video') && modelReferenceLimit(catalogModel) < references.length) {
@@ -1487,7 +1500,8 @@ export async function capabilityRun(
         throw new Error(`CAPABILITY_UNAVAILABLE: No 3D executor is configured for ${cap.id}`);
       }
 
-      const configuredRoute = !args.model ? (await gateway.config()).routes[cap.modality] : undefined;
+      const gatewayConfig = await gateway.config();
+      const configuredRoute = !args.model ? gatewayConfig.routes[cap.modality] : undefined;
       const targetsOpenDesign = typeof args.model === 'string'
         ? args.model.startsWith('opendesign:')
         : Boolean(configuredRoute?.startsWith('opendesign:'));
@@ -1496,8 +1510,11 @@ export async function capabilityRun(
       } else {
         gateway.refreshCloudCatalogBackground();
       }
-      const [status, models] = await Promise.all([gateway.status(), gateway.models()]);
-      const compatible = selectCompatibleModels(cap, models, status.providers, references.length);
+      const [status, models] = await Promise.all([gateway.status(false, { host }), gateway.models()]);
+      const autoCodexAllowed = canAutoRouteCodex(gatewayConfig, host);
+      const compatible = selectCompatibleModels(cap, models, status.providers, references.length, {
+        allowCodex: Boolean(args.model) || autoCodexAllowed,
+      });
       let chosen: Model | undefined;
       if (args.model) {
         chosen = compatible.find(m => m.id === args.model)
@@ -1508,6 +1525,9 @@ export async function capabilityRun(
           const catalogModel = models.find(m => m.id === args.model);
           if (catalogModel && capabilitySupportsModel(cap, catalogModel)) {
             if (!isModelRunnableOnProvider(catalogModel, status.providers)) {
+              if (catalogModel.provider === 'codex' && gateway.codexCircuitStatus().open) {
+                throw new Error(gateway.codexCircuitMessage());
+              }
               throw new Error(`CAPABILITY_UNAVAILABLE: Provider ${catalogModel.provider} is not ready for model ${args.model}`);
             }
             if (references.length >= 1 && (catalogModel.modality === 'image' || catalogModel.modality === 'video') && modelReferenceLimit(catalogModel) < references.length) {
@@ -1527,6 +1547,15 @@ export async function capabilityRun(
         });
       }
       if (!chosen) {
+        const codexCircuit = gateway.codexCircuitStatus();
+        const codexAgentAvailable = Boolean(status.agents.find(a => a.id === 'codex')?.available);
+        const codexEnabled = gatewayConfig.providers.codex?.enabled !== false;
+        if (cap.modality === 'image' && codexCircuit.open && codexEnabled && codexAgentAvailable && autoCodexAllowed) {
+          throw new Error(gateway.codexCircuitMessage(codexCircuit));
+        }
+        if (cap.modality === 'image' && codexEnabled && codexAgentAvailable && !autoCodexAllowed) {
+          throw new Error(`CAPABILITY_UNAVAILABLE: No configured provider/model is ready for capability ${cap.id}. Sign in to OpenDesign Plus, configure an available provider, or explicitly specify model: "codex:image-generation".`);
+        }
         throw new Error(`CAPABILITY_UNAVAILABLE: No configured provider/model is ready for capability ${cap.id}`);
       }
 
@@ -1680,6 +1709,9 @@ export async function capabilityRun(
         chosen = undefined;
       }
       if (!chosen || !isModelRunnableOnProvider(chosen, status.providers)) {
+        if (chosen?.provider === 'codex' && gateway.codexCircuitStatus().open) {
+          throw new Error(gateway.codexCircuitMessage());
+        }
         throw new Error(`CAPABILITY_UNAVAILABLE: Selected model ${args.model} is unavailable; configure an available provider or choose a different model`);
       }
       if (['account', 'opendesign'].includes(chosen.provider) && args.mode && args.mode !== chosen.mode) {
@@ -1812,16 +1844,19 @@ export async function jobManage(
     if (args.action === 'resume') return { job: await gateway.resume(job.id, args.requestId) };
     if (args.action === 'retry_save') return { job: await gateway.retrySave(job.id) };
     if (args.action === 'cancel') return { job: await gateway.cancel(job.id, { source: 'mcp' }) };
-    const topupFields = await balanceLowTopupForJob(gateway, job, {
+    const handoffOptions = {
       channel,
       mcpChannel,
-      studioId: job.projectId ? 'motion' : 'assets',
+      studioId: (job.projectId ? 'motion' : 'assets') as 'motion' | 'assets',
       directory: (store.workspaceStore ?? store).directory,
       tracking,
       host,
       emitUpgradeLinkResult,
-    });
-    return { job, ...topupFields };
+    };
+    const topupFields = await balanceLowTopupForJob(gateway, job, handoffOptions);
+    if (Object.keys(topupFields).length > 0) return { job, ...topupFields };
+    const codexRecoveryFields = await codexRecoveryHandoffForJob(gateway, job, handoffOptions);
+    return { job, ...codexRecoveryFields };
   }
   throw new ToolInputError('unsupported job manage action', 'action', 'invalid_enum');
 }

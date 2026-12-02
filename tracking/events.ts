@@ -333,6 +333,7 @@ export const omEvents = {
     last_active_phase: mediaGenerationCancelPhases,
     cancel_source: mediaGenerationCancelSources,
     http_status: { min: 100, max: 599, integer: true },
+    codex_exit_code: { min: -2_147_483_648, max: 4_294_967_295, integer: true },
     upstream_error_code: mediaGenerationUpstreamErrorCodes,
     error_code: mediaGenerationErrorCodes,
     error_category: mediaGenerationErrorCategories,

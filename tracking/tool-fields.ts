@@ -92,6 +92,7 @@ export const mediaGenerationRejectionReasons = [
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
   'CAPABILITY_UNAVAILABLE', 'CAPABILITY_MODEL_INCOMPATIBLE',
   'ACCOUNT_SIGNED_OUT', 'ACCOUNT_NOT_ENTITLED', 'KEY_REJECTED', 'PROVIDER_NOT_CONFIGURED', 'MODEL_UNAVAILABLE',
+  'CODEX_CIRCUIT_OPEN',
   'CONFIG_CHANGED', 'OPTIONS_INVALID', 'REFERENCE_UNSUPPORTED', 'REFERENCE_LIMIT_EXCEEDED',
   'REFERENCE_TOO_LARGE', 'REFERENCE_INVALID_FORMAT', 'REFERENCE_UNREADABLE', 'REFERENCE_CONFLICT',
   'LIBRARY_INVALID', 'QUEUE_FULL', 'NOT_RESUMABLE', 'SAVE_UNAVAILABLE', 'PREFLIGHT_FAILED',
@@ -120,7 +121,9 @@ export const mediaGenerationUpstreamErrorCodes = [
   'asset_too_large', 'unsupported_media_type',
   'content_policy_violation', 'safety_blocked', 'rate_limit_exceeded',
   'timeout', 'provider_deadline_exceeded', 'media_link_timeout', 'media_operation_timeout', 'upstream_timeout',
-  'codex_proxy_auth_required', 'codex_auth_required', 'codex_empty_output', 'codex_multiple_images', 'codex_invalid_output', 'codex_exit_nonzero',
+  'codex_proxy_auth_required', 'codex_auth_required', 'codex_forbidden', 'codex_tool_unsupported',
+  'codex_network_error', 'codex_sandbox_error', 'codex_circuit_open',
+  'codex_empty_output', 'codex_multiple_images', 'codex_invalid_output', 'codex_exit_nonzero',
   'cancelled', 'internal_error', 'service_unavailable', 'other',
 ] as const;
 export type MediaGenerationUpstreamErrorCode = typeof mediaGenerationUpstreamErrorCodes[number];
@@ -269,6 +272,14 @@ export function extractHttpStatus(error: unknown): number | undefined {
   if (!error || typeof error !== 'object') return undefined;
   const raw = (error as { status?: unknown }).status;
   return typeof raw === 'number' && Number.isInteger(raw) && raw >= 100 && raw <= 599 ? raw : undefined;
+}
+
+export function extractCodexExitCode(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const raw = (error as { exitCode?: unknown }).exitCode;
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= -2_147_483_648 && raw <= 4_294_967_295
+    ? raw
+    : undefined;
 }
 
 export function extractErrorSource(error: unknown): 'api' | 'storage' | 'download' | 'local' | undefined {
@@ -795,6 +806,7 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
   const lower = text.toLowerCase();
   const causeKind = status === undefined && !upstreamCode ? inspectWrappedCause(error) : undefined;
   if (lower.startsWith('save_not_available:') || lower.includes('asset_media_runtime_not_ready') || lower.includes('native_runtime_not_ready')) return 'SAVE_UNAVAILABLE';
+  if (upstreamCode === 'codex_network_error') return 'NETWORK_ERROR';
   // Timeouts (local deadline, subprocess kill timeout, or remote timeout/expiry) take precedence over generic phase buckets.
   if (
     upstreamCode === 'timeout'
@@ -851,6 +863,11 @@ export function mediaGenerationError(error: unknown, phase?: string): MediaGener
     upstreamCode === 'upstream_provider_forbidden'
     || upstreamCode === 'audio_upstream_unavailable'
     || upstreamCode === 'audio_metering_unavailable'
+    || upstreamCode === 'codex_forbidden'
+    || upstreamCode === 'codex_tool_unsupported'
+    || upstreamCode === 'codex_sandbox_error'
+    || upstreamCode === 'codex_circuit_open'
+    || lower.startsWith('codex_image_circuit_open:')
     || extractInvalidReason(error) === 'model_unavailable'
   ) return 'PROVIDER_UNAVAILABLE';
   if (upstreamCode === 'unauthorized' || upstreamCode === 'codex_proxy_auth_required' || upstreamCode === 'codex_auth_required' || status === 401) return 'AUTH_REJECTED';

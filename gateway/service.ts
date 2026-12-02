@@ -11,7 +11,7 @@ import { downloadMedia, mediaType, publicProviderFetch, ProviderError, retryRead
 import { providerAdapters, waveSpeedModels } from './providers.ts';
 import { cloudModels, productionApi } from './opendesign.ts';
 import { sortModelsWithinProviders } from '../shared/opendesign-models.ts';
-import { ProviderConnections, type GatewayConfig } from './connections.ts';
+import { ProviderConnections, canAutoRouteCodex, type GatewayConfig } from './connections.ts';
 import { isGatewayProvider, isMediaProvider, registeredProvider } from '../shared/provider-registry.ts';
 import { compatibleProvider } from './compatible.ts';
 import { OpenDesignAccount } from './account.ts';
@@ -33,6 +33,7 @@ import {
   extractErrorSource,
   extractHttpStatus,
   extractUpstreamErrorCode,
+  mediaGenerationError,
   mediaGenerationModes,
   normalizeAccountPlan,
   normalizeCancelPhase,
@@ -47,6 +48,7 @@ import {
   type MediaGenerationMode,
   type MediaGenerationRejectionCategory,
   type MediaGenerationRejectionReason,
+  type MediaGenerationUpstreamErrorCode,
 } from '../tracking/tool-fields.ts';
 import {
   clampMs,
@@ -92,6 +94,7 @@ type Options = {
   rateLimitBackoffMs?: number; maxBusyRequeues?: number;
   agentProbeGraceMs?: number; agentNegativeCacheTtlMs?: number;
   cloudCatalogTtlMs?: number; mediaRuntimeWaitMs?: number;
+  codexCircuitCooldownMs?: number;
 };
 // 4 keeps OpenDesign Cloud/account batches 2x faster than the previous cap of 2 while staying below Cloud's 5-concurrent per-tier limit.
 // Other providers (local Codex CLI and BYOK APIs without verified higher concurrency limits) remain capped at 2.
@@ -112,6 +115,27 @@ const CODEX_PRECHECK_NEGATIVE_COOLDOWN_MS = 2_000;
 const DEFAULT_AGENT_PROBE_GRACE_MS = 120_000;
 const DEFAULT_CLOUD_CATALOG_TTL_MS = 5 * 60_000;
 const CLOUD_MISS_RECHECK_COOLDOWN_MS = 30_000;
+const DEFAULT_CODEX_CIRCUIT_COOLDOWN_MS = 10 * 60_000;
+const CODEX_CIRCUIT_IMMEDIATE_TRIP_CODES = new Set<string>([
+  'codex_proxy_auth_required',
+  'codex_auth_required',
+  'codex_forbidden',
+  'codex_tool_unsupported',
+]);
+const CODEX_CIRCUIT_CONSECUTIVE_TRIP_CODES = new Set<string>([
+  'timeout',
+  'codex_exit_nonzero',
+  'codex_empty_output',
+  'codex_network_error',
+  'codex_sandbox_error',
+]);
+export type CodexCircuitState = {
+  open: boolean;
+  consecutiveFailures: number;
+  lastFailureCode?: MediaGenerationUpstreamErrorCode;
+  openedAt?: number;
+  cooldownUntil?: number;
+};
 const BUSY_UPSTREAM_CODES = new Set([
   'server_busy',
   'upstream_capacity_unavailable',
@@ -264,6 +288,12 @@ export class ModelGateway {
   private agentCache?: { time: number; ttlMs: number; agents: Agent[] };
   private lastCodexPrecheckNegativeAt = 0;
   private lastAvailableAgents = new Map<string, { time: number; agent: Agent }>();
+  private codexCircuit: {
+    consecutiveFailures: number;
+    lastFailureCode?: MediaGenerationUpstreamErrorCode;
+    openedAt?: number;
+    cooldownUntil?: number;
+  } = { consecutiveFailures: 0 };
   private laneThrottle = new Map<string, LaneThrottleState>();
   private claimSeq = 0;
   private retryTickTimer?: ReturnType<typeof setTimeout>;
@@ -391,11 +421,102 @@ export class ModelGateway {
     timer.unref?.();
     this.retryTickTimer = timer;
   }
+  private codexCircuitCooldownMs(): number {
+    const configured = this.options.codexCircuitCooldownMs;
+    if (typeof configured !== 'number' || !Number.isFinite(configured)) return DEFAULT_CODEX_CIRCUIT_COOLDOWN_MS;
+    return Math.max(10, Math.min(60 * 60_000, Math.floor(configured)));
+  }
+  codexCircuitStatus(now = Date.now()): CodexCircuitState {
+    if (this.codexCircuit.cooldownUntil !== undefined && now >= this.codexCircuit.cooldownUntil) {
+      this.codexCircuit = { consecutiveFailures: 0 };
+      return { open: false, consecutiveFailures: 0 };
+    }
+    const open = Boolean(this.codexCircuit.cooldownUntil !== undefined && now < this.codexCircuit.cooldownUntil);
+    return {
+      open,
+      consecutiveFailures: this.codexCircuit.consecutiveFailures,
+      ...(this.codexCircuit.lastFailureCode ? { lastFailureCode: this.codexCircuit.lastFailureCode } : {}),
+      ...(this.codexCircuit.openedAt !== undefined ? { openedAt: this.codexCircuit.openedAt } : {}),
+      ...(this.codexCircuit.cooldownUntil !== undefined ? { cooldownUntil: this.codexCircuit.cooldownUntil } : {}),
+    };
+  }
+  codexCircuitMessage(circuit = this.codexCircuitStatus()): string {
+    const remainingMs = circuit.cooldownUntil !== undefined ? Math.max(0, circuit.cooldownUntil - Date.now()) : this.codexCircuitCooldownMs();
+    const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60_000));
+    const immediate = Boolean(circuit.lastFailureCode && CODEX_CIRCUIT_IMMEDIATE_TRIP_CODES.has(circuit.lastFailureCode));
+    const causeText = immediate
+      ? `a local Codex environment error (${circuit.lastFailureCode})`
+      : circuit.lastFailureCode
+        ? `repeated failures (${circuit.lastFailureCode})`
+        : 'repeated failures';
+    return `CODEX_IMAGE_CIRCUIT_OPEN: Local Codex image generation is paused due to ${causeText} (${remainingMinutes}m cooldown). Sign in to OpenDesign Plus, configure an available provider, or fix local Codex and recheck providers to resume.`;
+  }
+  private codexCircuitError(circuit = this.codexCircuitStatus()): Error {
+    return withErrorMeta(new Error(this.codexCircuitMessage(circuit)), {
+      upstreamCode: 'codex_circuit_open',
+      errorSource: 'local',
+    });
+  }
+  resetCodexCircuit(): void {
+    this.codexCircuit = { consecutiveFailures: 0 };
+  }
+  private recordCodexFailure(cause: unknown, failurePhase?: MediaGenerationFailurePhase): CodexCircuitState | undefined {
+    const now = Date.now();
+    const prior = this.codexCircuitStatus(now);
+    const upstreamCode = extractUpstreamErrorCode(cause)
+      ?? (mediaGenerationError(cause, failurePhase) === 'TIMEOUT' ? 'timeout' : undefined);
+    if (!upstreamCode || upstreamCode === 'codex_circuit_open') return undefined;
+    if (prior.open) return undefined;
+    if (CODEX_CIRCUIT_IMMEDIATE_TRIP_CODES.has(upstreamCode)) {
+      this.codexCircuit = {
+        consecutiveFailures: prior.consecutiveFailures + 1,
+        lastFailureCode: upstreamCode,
+        openedAt: now,
+        cooldownUntil: now + this.codexCircuitCooldownMs(),
+      };
+      return this.codexCircuitStatus(now);
+    }
+    if (CODEX_CIRCUIT_CONSECUTIVE_TRIP_CODES.has(upstreamCode)) {
+      const nextCount = prior.consecutiveFailures + 1;
+      if (nextCount >= 2) {
+        this.codexCircuit = {
+          consecutiveFailures: nextCount,
+          lastFailureCode: upstreamCode,
+          openedAt: now,
+          cooldownUntil: now + this.codexCircuitCooldownMs(),
+        };
+        return this.codexCircuitStatus(now);
+      }
+      this.codexCircuit = {
+        consecutiveFailures: nextCount,
+        lastFailureCode: upstreamCode,
+      };
+    }
+    return undefined;
+  }
+  private async failQueuedCodexJobsLocked(circuit: CodexCircuitState, existingJobs?: GenerationJob[]): Promise<void> {
+    if (!circuit.open) return;
+    const jobs = existingJobs ?? await this.listJobs();
+    const circuitError = this.codexCircuitError(circuit);
+    const failedAt = Date.now();
+    for (const queued of jobs) {
+      if (queued.state !== 'queued' || queued.model.provider !== 'codex' || this.active.has(queued.id)) continue;
+      queued.state = 'failed';
+      queued.phase = 'failed';
+      queued.savePending = false;
+      delete queued.nextAttemptAt;
+      queued.updatedAt = failedAt;
+      queued.error = circuitError.message.slice(0, 500);
+      await this.saveResult(queued, { cause: circuitError, failurePhase: 'precheck' });
+      await rm(path.join(this.root, 'work', queued.id), { recursive: true, force: true }).catch(() => {});
+    }
+  }
   config(): Promise<GatewayConfig> { return this.connections.gatewayConfig(); }
   private credential(id: ProviderId) { return this.connections.resolveCredential(id); }
   async configureProvider(id: unknown, input: Record<string, unknown>) {
     if (typeof id !== 'string') throw new Error('Unknown model provider');
     this.lastCodexPrecheckNegativeAt = 0;
+    if (id === 'codex') this.resetCodexCircuit();
     await this.connections.configure(id, input);
     return this.status();
   }
@@ -438,7 +559,10 @@ export class ModelGateway {
     }
     return this.detecting;
   }
-  async agents(refresh = false, options: { staleWhileRevalidate?: boolean } = {}) {
+  async agents(refresh = false, options: { staleWhileRevalidate?: boolean; preserveCircuit?: boolean } = {}) {
+    if (refresh && !options.preserveCircuit) {
+      this.resetCodexCircuit();
+    }
     const now = Date.now();
     if (!refresh && this.agentCache) {
       const age = now - this.agentCache.time;
@@ -673,7 +797,8 @@ export class ModelGateway {
     await this.connections.setDefault(kind, modelId as string | null);
     return this.status();
   }
-  async status(refreshAgents = false, options: { refreshAccount?: boolean } = {}): Promise<GatewayStatus> {
+  async status(refreshAgents = false, options: { refreshAccount?: boolean; host?: HostContext } = {}): Promise<GatewayStatus> {
+    if (refreshAgents) this.resetCodexCircuit();
     const accountSummary = this.account.summary(options.refreshAccount === true);
     const [config, agents, models, account] = await Promise.all([
       this.config(), this.agents(refreshAgents, { staleWhileRevalidate: !refreshAgents }),
@@ -681,13 +806,23 @@ export class ModelGateway {
       options.refreshAccount ? accountSummary.then(() => this.models()) : this.models(),
       accountSummary,
     ]);
+    const codexCircuit = this.codexCircuitStatus();
     const providers: ProviderState[] = await Promise.all(providerIds.map(async id => {
       const saved = config.providers[id] ?? {};
       const enabled = saved.enabled !== false;
       if (id === 'codex') {
         const agent = agents.find(a => a.id === id);
-        return { id, label: providerLabels[id], enabled, configured: !!agent?.authenticated, available: enabled && !!agent?.available,
-          credentialSource: 'local-agent', verification: 'unverified', reason: !enabled ? 'Disabled' : agent?.reason ?? 'Not detected' };
+        const paused = enabled && !!agent?.available && codexCircuit.open;
+        return {
+          id,
+          label: providerLabels[id],
+          enabled,
+          configured: !!agent?.authenticated,
+          available: enabled && !!agent?.available && !codexCircuit.open,
+          credentialSource: 'local-agent',
+          verification: 'unverified',
+          reason: !enabled ? 'Disabled' : paused ? this.codexCircuitMessage(codexCircuit) : agent?.reason ?? 'Not detected',
+        };
       }
       const credentials = await this.credential(id);
       const definition = registeredProvider(id)!;
@@ -717,10 +852,12 @@ export class ModelGateway {
       ...effectiveAccountMedia,
       ...(entitledAccountModelIds.length ? { entitledModelIds: entitledAccountModelIds } : {}),
     });
+    const autoCodexAllowed = canAutoRouteCodex(config, options.host);
     const capabilities = modalities.map(kind => {
-      const available = sortModelsWithinProviders(
+      const runnable = sortModelsWithinProviders(
         models.filter(model => model.modality === kind && isModelRunnableOnProvider(model, providers)),
       );
+      const autoSelectable = autoCodexAllowed ? runnable : runnable.filter(model => model.provider !== 'codex');
       const routed = config.routes[kind];
       const staleOpenDesignProvider = routed?.startsWith('account:')
         ? 'account'
@@ -729,15 +866,20 @@ export class ModelGateway {
           : undefined;
       const staleOpenDesignRoute = Boolean(
         staleOpenDesignProvider
-        && !available.some(m => m.id === routed)
-        && available.some(m => m.provider === staleOpenDesignProvider),
+        && !runnable.some(m => m.id === routed)
+        && runnable.some(m => m.provider === staleOpenDesignProvider),
       );
       const selected = routed && !staleOpenDesignRoute
-        ? available.find(m => m.id === routed)
-        : (staleOpenDesignRoute ? available.find(m => m.provider === staleOpenDesignProvider && m.mode.startsWith('text-to-')) ?? available.find(m => m.provider === staleOpenDesignProvider) : undefined)
-          ?? available.find(m => m.mode.startsWith('text-to-'))
-          ?? available[0];
-      return { modality: kind, available: available.length > 0, modelIds: available.map(m => m.id), selectedModelId: selected?.id };
+        ? runnable.find(m => m.id === routed)
+        : (staleOpenDesignRoute ? autoSelectable.find(m => m.provider === staleOpenDesignProvider && m.mode.startsWith('text-to-')) ?? autoSelectable.find(m => m.provider === staleOpenDesignProvider) : undefined)
+          ?? autoSelectable.find(m => m.mode.startsWith('text-to-'))
+          ?? autoSelectable[0];
+      return {
+        modality: kind,
+        available: autoSelectable.length > 0,
+        modelIds: autoSelectable.map(m => m.id),
+        selectedModelId: selected?.id,
+      };
     });
     return { providers, agents, routes: config.routes, capabilities };
   }
@@ -914,14 +1056,15 @@ export class ModelGateway {
         preCompatible: await this.connections.configuredSnapshots(),
       }));
       const cloudIdentity = cloudCtx.identity;
-      const configuredRoute = input.model === undefined ? (await this.config()).routes[input.modality] : undefined;
+      const gatewayConfig = await this.config();
+      const configuredRoute = input.model === undefined ? gatewayConfig.routes[input.modality] : undefined;
       const targetsOpenDesign = typeof input.model === 'string'
         ? input.model.startsWith('opendesign:')
         : Boolean(configuredRoute?.startsWith('opendesign:'));
       if (cloudIdentity && targetsOpenDesign) {
         await this.ensureCloudCatalogFresh();
       }
-      const status = await this.status();
+      const status = await this.status(false, { host: validHost });
       const accountProvider = status.providers.find(p => p.id === 'account');
       resolvedAccountPlan = normalizeAccountPlan(accountProvider?.plan);
       const capability = status.capabilities.find(c => c.modality === input.modality);
@@ -1031,15 +1174,35 @@ export class ModelGateway {
           const explicitOtherProvider = typeof input.model === 'string' && input.model.includes(':') && !explicitAccountModel
             ? input.model.slice(0, input.model.indexOf(':')) : undefined;
           const explicitOtherState = explicitOtherProvider ? status.providers.find(p => p.id === explicitOtherProvider) : undefined;
+          const codexCircuit = this.codexCircuitStatus();
+          const codexAgentAvailable = Boolean(status.agents.find(a => a.id === 'codex')?.available);
+          const codexEnabled = gatewayConfig.providers.codex?.enabled !== false;
+          const targetsPausedCodex = codexCircuit.open
+            && codexEnabled
+            && (model?.provider === 'codex'
+              || explicitOtherProvider === 'codex'
+              || (input.model === undefined && input.modality === 'image' && codexAgentAvailable && canAutoRouteCodex(gatewayConfig, validHost)));
+          if (targetsPausedCodex) {
+            failSubmit('CODEX_CIRCUIT_OPEN', 'provider_unavailable', this.codexCircuitMessage(codexCircuit));
+          }
+          const skippedCrossHostCodex = input.model === undefined
+            && !model
+            && input.modality === 'image'
+            && codexEnabled
+            && codexAgentAvailable
+            && !canAutoRouteCodex(gatewayConfig, validHost);
+          const unavailableMessage = skippedCrossHostCodex
+            ? 'Selected model is unavailable; sign in to OpenDesign Plus, configure an available provider, or explicitly select codex:image-generation'
+            : 'Selected model is unavailable; configure an available provider or choose a different model';
           const targetedAccount = model?.provider === 'account' || explicitAccountModel || (input.model === undefined && !model);
           if (targetedAccount && accountProvider) {
-            if (accountProvider.mediaEntitlement === 'not-included') failSubmit('ACCOUNT_NOT_ENTITLED', 'commercial_gate', 'Selected model is unavailable; configure an available provider or choose a different model');
-            if (!accountProvider.configured) failSubmit('ACCOUNT_SIGNED_OUT', 'commercial_gate', 'Selected model is unavailable; configure an available provider or choose a different model');
+            if (accountProvider.mediaEntitlement === 'not-included') failSubmit('ACCOUNT_NOT_ENTITLED', 'commercial_gate', unavailableMessage);
+            if (!accountProvider.configured) failSubmit('ACCOUNT_SIGNED_OUT', 'commercial_gate', unavailableMessage);
           }
           const effectiveState = providerState ?? explicitOtherState;
-          if (effectiveState?.verification === 'rejected') failSubmit('KEY_REJECTED', 'auth_credential', 'Selected model is unavailable; configure an available provider or choose a different model');
-          if (effectiveState && !effectiveState.configured) failSubmit('PROVIDER_NOT_CONFIGURED', 'provider_unavailable', 'Selected model is unavailable; configure an available provider or choose a different model');
-          failSubmit('MODEL_UNAVAILABLE', 'provider_unavailable', 'Selected model is unavailable; configure an available provider or choose a different model');
+          if (effectiveState?.verification === 'rejected') failSubmit('KEY_REJECTED', 'auth_credential', unavailableMessage);
+          if (effectiveState && !effectiveState.configured) failSubmit('PROVIDER_NOT_CONFIGURED', 'provider_unavailable', unavailableMessage);
+          failSubmit('MODEL_UNAVAILABLE', 'provider_unavailable', unavailableMessage);
         }
         if (model.provider === 'opendesign' && (await this.cloudContext()).identity !== cloudIdentity) failSubmit('CONFIG_CHANGED', 'config_changed', 'Cloud configuration changed; reload models before generating');
         if (compatibleModel) {
@@ -1433,6 +1596,10 @@ export class ModelGateway {
           }
           if (this.closed) return { claimed: [] as GenerationJob[], earliestWakeAt: undefined as number | undefined };
           const now = Date.now();
+          const codexCircuit = this.codexCircuitStatus(now);
+          if (codexCircuit.open) {
+            await this.failQueuedCodexJobsLocked(codexCircuit, jobs);
+          }
           const running = jobs.filter(j => j.state === 'running');
           const maxTotal = Math.max(1, Math.min(20, this.options.maxConcurrentJobs ?? DEFAULT_MAX_CONCURRENT_JOBS));
           const maxOther = Math.min(maxTotal, DEFAULT_MAX_CONCURRENT_OTHER_JOBS);
@@ -1603,6 +1770,8 @@ export class ModelGateway {
       if (job.model.provider === 'codex') {
         const enabled = (await this.connections.gatewayConfig()).providers.codex?.enabled !== false;
         if (!enabled) throw new Error('Provider is no longer available');
+        const circuit = this.codexCircuitStatus();
+        if (circuit.open) throw this.codexCircuitError(circuit);
         return { key: '' };
       }
       return { key: (await this.credential(job.model.provider)).key };
@@ -1637,6 +1806,10 @@ export class ModelGateway {
         let codexPrecheckProbed = false;
         const assertProviderAvailable = async () => {
           if (job.projectId && !this.store.projectCatalog().projects.some(project => project.id === job.projectId)) throw new Error('Project not found');
+          if (job.model.provider === 'codex') {
+            const circuit = this.codexCircuitStatus();
+            if (circuit.open) throw this.codexCircuitError(circuit);
+          }
           const cacheTimeBeforeStatus = this.agentCache?.time ?? 0;
           const provider = (await this.status()).providers.find(p => p.id === job.model.provider);
           let providerAvailable = Boolean(provider?.available);
@@ -1645,6 +1818,8 @@ export class ModelGateway {
           // (coalesced by startAgentDetection and rate-limited across doomed queue drains)
           // so transient unavailability or a just-completed login does not fast-fail queued jobs.
           if (!providerAvailable && job.model.provider === 'codex' && provider?.enabled !== false) {
+            const circuit = this.codexCircuitStatus();
+            if (circuit.open) throw this.codexCircuitError(circuit);
             const statusRanFreshProbe = (this.agentCache?.time ?? 0) > cacheTimeBeforeStatus;
             const now = Date.now();
             if (statusRanFreshProbe) {
@@ -1655,7 +1830,7 @@ export class ModelGateway {
               }
             } else if (!codexPrecheckProbed && now - this.lastCodexPrecheckNegativeAt >= CODEX_PRECHECK_NEGATIVE_COOLDOWN_MS) {
               codexPrecheckProbed = true;
-              const freshCodex = (await this.agents(true)).find(agent => agent.id === 'codex');
+              const freshCodex = (await this.agents(true, { preserveCircuit: true })).find(agent => agent.id === 'codex');
               providerAvailable = Boolean(freshCodex?.available);
               if (!providerAvailable) {
                 this.lastCodexPrecheckNegativeAt = this.agentCache?.time ?? Date.now();
@@ -1714,6 +1889,7 @@ export class ModelGateway {
           await progress('generating');
           const imageOptions = { ...job.model.defaults, ...job.parameters };
           buffers = [await (this.options.codex ?? generateCodexImage)(job.prompt + (Object.keys(imageOptions).length ? '\nImage options: ' + JSON.stringify(imageOptions) : ''), dir, controller.signal, reference)];
+          this.resetCodexCircuit();
         } else {
           const adapter = isMediaProvider(job.model.provider) ? providerAdapters[job.model.provider] : compatibleProvider;
           const urls = await adapter.generate(job, { key, baseUrl: job.providerOrigin, fetcher: this.options.fetcher ?? fetch, signal: controller.signal, progress, pollMs: this.options.pollMs, references: inputs, result: keepResult });
@@ -1897,6 +2073,12 @@ export class ModelGateway {
           previousErrorCode: priorErrorCode,
           previousFailurePhase: priorFailurePhase,
         });
+        if (current.model.provider === 'codex' && !interruptedByShutdown) {
+          const openedCircuit = this.recordCodexFailure(cause, failurePhase);
+          if (openedCircuit) {
+            await this.failQueuedCodexJobsLocked(openedCircuit);
+          }
+        }
       });
     } finally {
       clearTimeout(timeout); clearInterval(cancelPoll);

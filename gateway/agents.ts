@@ -380,7 +380,7 @@ export async function generateCodexImage(
   try {
     command = await agentInvocation(bin, args, { allowShell: true });
   } catch (error) {
-    throw withErrorMeta(error instanceof Error ? error : new Error(String(error)), { upstreamCode: 'codex_exit_nonzero', errorSource: 'local' });
+    throw withErrorMeta(error instanceof Error ? error : new Error(String(error)), { upstreamCode: 'codex_sandbox_error', errorSource: 'local' });
   }
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -445,7 +445,7 @@ export async function generateCodexImage(
       const cleanup = () => { clearTimeout(timeout); clearTimeout(killTimer); signal.removeEventListener('abort', terminate); };
       child.once('error', error => {
         cleanup();
-        reject(withErrorMeta(error instanceof Error ? error : new Error(String(error)), { upstreamCode: 'codex_exit_nonzero', errorSource: 'local' }));
+        reject(withErrorMeta(error instanceof Error ? error : new Error(String(error)), { upstreamCode: 'codex_sandbox_error', errorSource: 'local' }));
       });
       child.once('close', code => { cleanup(); if (stdout && !skipping) consume(stdout); resolve(code); });
       child.stdin.on('error', () => {});
@@ -461,11 +461,16 @@ export async function generateCodexImage(
     if (exitCode !== 0) {
       const stderrDetail = extractCodexStderrDiagnostic(stderr);
       const detail = failure || finalMessage || stderrDetail;
+      const primaryCode = codexDetailUpstreamCode(detail, 'codex_exit_nonzero', { code: failureCode, status: failureStatus });
+      const upstreamCode = primaryCode === 'codex_exit_nonzero' && stderrDetail && stderrDetail !== detail
+        ? codexDetailUpstreamCode(stderrDetail, 'codex_exit_nonzero', { code: failureCode, status: failureStatus })
+        : primaryCode;
       throw withErrorMeta(
         new Error(codexImageFailure(detail, `Codex image generation exited (${exitCode ?? 'terminated'})`)),
         {
           ...(failureStatus !== undefined ? { status: failureStatus } : {}),
-          upstreamCode: codexDetailUpstreamCode(detail, 'codex_exit_nonzero', { code: failureCode, status: failureStatus }),
+          ...(typeof exitCode === 'number' && Number.isSafeInteger(exitCode) ? { exitCode } : {}),
+          upstreamCode,
           errorSource: 'local',
         },
       );
@@ -501,8 +506,14 @@ export async function generateCodexImage(
       const decoded = decodeCodexInlineImage(inlineImageBase64);
       if (decoded) return decoded;
     }
+    const finalMessageCode = codexDetailUpstreamCode(finalMessage, 'codex_empty_output', { code: failureCode, status: failureStatus });
     // Retry once when Codex exits cleanly without emitting any image or service/auth error.
-    if (attempt < maxAttempts && !failure && !/personal engine key required|401[:\s-]*Unauthorized|authentication_error|invalid_api_key|image generation failed:|content[_ ]?policy|safety|blocked|insufficient|exceeded your (?:current )?quota|quota|rate[_ ]?limit|unavailable/i.test(finalMessage)) {
+    if (
+      attempt < maxAttempts
+      && !failure
+      && finalMessageCode === 'codex_empty_output'
+      && !/personal engine key required|401[:\s-]*Unauthorized|authentication_error|invalid_api_key|image generation failed:|content[_ ]?policy|safety|blocked|insufficient|exceeded your (?:current )?quota|quota|rate[_ ]?limit|unavailable/i.test(finalMessage)
+    ) {
       continue;
     }
     const detail = failure || finalMessage;
@@ -545,12 +556,12 @@ function extractCodexStderrDiagnostic(stderr: string): string {
     .map(line => line.trim())
     .filter(line => Boolean(line) && !/^warning:/i.test(line));
   if (!cleaned.length) return '';
-  const errorLines = cleaned.filter(line => /error|fail|unauth|401|403|429|502|503|504|not logged in|login|quota|insufficient|credit|billing|balance|rate[_ ]?limit|timeout|timed out|econn|enotfound|bad gateway|proxy|denied|invalid/i.test(line));
+  const errorLines = cleaned.filter(line => /error|fail|unauth|401|403|429|502|503|504|not logged in|login|quota|insufficient|credit|billing|balance|rate[_ ]?limit|timeout|timed out|econn|enotfound|etimedout|tls|ssl|cert|socket hang up|network|bad gateway|proxy|denied|forbidden|unsupported|country|region|territory|image_generation|responses|sandbox|bwrap|landlock|seatbelt|seccomp|enoent|eacces|eperm|enoexec|spawn|shim|wrapper|bad interpreter|command not found|invalid/i.test(line));
   const picked = (errorLines.length ? errorLines : cleaned).slice(-4).join('\n');
   return picked.slice(0, 800);
 }
 
-function codexDetailUpstreamCode(
+export function codexDetailUpstreamCode(
   detail: string,
   fallback: MediaGenerationUpstreamErrorCode,
   structured: { code?: string; status?: number } = {},
@@ -565,6 +576,21 @@ function codexDetailUpstreamCode(
     || code === 'unauthorized'
     || code === 'auth_required'
   ) return 'codex_auth_required';
+  if (
+    code === 'unsupported_tool'
+    || code === 'unsupported_tool_type'
+    || code === 'tool_unsupported'
+    || code === 'tool_not_supported'
+    || code === 'responses_api_unsupported'
+  ) return 'codex_tool_unsupported';
+  if (
+    structured.status === 403
+    || code === 'forbidden'
+    || code === 'unsupported_country_region_territory'
+    || code === 'permission_denied'
+    || code === 'access_denied'
+    || code === 'region_not_supported'
+  ) return 'codex_forbidden';
   if (code === 'content_policy_violation' || code === 'safety_blocked') return 'content_policy_violation';
   if (
     structured.status === 402
@@ -576,11 +602,23 @@ function codexDetailUpstreamCode(
   if (structured.status === 503 || code === 'service_unavailable') return 'service_unavailable';
   if (structured.status !== undefined && structured.status >= 500 && structured.status <= 599) return 'internal_error';
 
-  // 2. Free-text heuristics for CLI messages and stderr diagnostics without structured metadata.
+  // 2. Free-text heuristics for CLI messages and sanitized stderr diagnostics without structured metadata.
   if (/\b401\b[:\s-]*(?:Unauthorized|authentication)|authentication_error|not logged in|run codex login|login required|invalid[_ ]api[_ ]key|token expired|expired token|refresh token|\bunauthorized\b/i.test(detail)) return 'codex_auth_required';
   if (isExplicitSafetyRejectionText(detail)) return 'content_policy_violation';
   if (/\b429\b|rate[_ ]?limit|too many requests|usage limit|high demand|overloaded/i.test(detail)) return 'rate_limit_exceeded';
   if (/insufficient[_ ]?(?:balance|credits?|quota|funds)|exceeded your (?:current )?quota|quota[_ ]?exceeded|billing[_ ]?hard[_ ]?limit/i.test(detail)) return 'insufficient_balance';
+  if (
+    /\bimage_generation\b[^\n]{0,80}\b(?:not supported|unsupported|unavailable|disabled|not available|not enabled|unknown tool|not allowed)|(?:unsupported|unknown|invalid)\s+tool(?:[\s_-]+type)?\b|(?:unsupported|invalid)[\s_-]+tool[\s_-]+type|\bresponses\s+api\b[^\n]{0,60}(?:not supported|unsupported|unavailable|not found|\b404\b)|does not support (?:the )?(?:image_generation|responses\s+api|built-in image)/i.test(detail)
+  ) return 'codex_tool_unsupported';
+  if (
+    /\b(?:enoent|eacces|eperm|enoexec|einval)\b|\bspawn\b[^\n]{0,40}(?:failed|error|enoent|eacces|eperm|einval)|\bsandbox\b[^\n]{0,60}(?:error|failed|denied|unavailable|policy|violation|setup|init|crash|blocked|unsupported)|\bbwrap\b|\blandlock\b|\bseatbelt\b|\bseccomp\b|cmd(?:\.exe)?\s+wrapper|unsupported cli shim|not a standard npm\/pnpm wrapper|bad interpreter|command not found/i.test(detail)
+  ) return 'codex_sandbox_error';
+  if (
+    /\b(?:http\s*)?403\b|\bforbidden\b|unsupported_country_region_territory|(?:country|region|territory)[^\n]{0,40}not supported|not available in your (?:country|region|territory)|permission denied[^\n]{0,60}(?:image|tool|model|api|generation)|access denied/i.test(detail)
+  ) return 'codex_forbidden';
+  if (
+    /\b(?:econnrefused|etimedout|enotfound|econnreset|econnaborted|eai_again|enetunreach|ehostunreach)\b|\btls\b|\bssl\b|err_tls_|err_ssl_|cert_|cert(?:ificate)?[\s_-]+(?:verify|expired|untrusted|error|failed|chain|invalid)|self[- ]signed certificate|unable to verify(?: the first)? certificate|proxy connect(?:ion)? failed|failed to connect(?: to proxy)?|fetch failed|network error|socket hang up|dns lookup failed|connection (?:refused|reset|timed out|closed)/i.test(detail)
+  ) return 'codex_network_error';
   return fallback;
 }
 
