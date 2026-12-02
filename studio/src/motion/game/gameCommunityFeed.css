@@ -11,11 +11,6 @@
 .om-game-community-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; gap: var(--motion-space-16); min-width: 0; }
 .om-game-community-main { display: grid; gap: var(--motion-space-12); min-width: 0; }
 .om-game-community-rail { display: grid; gap: var(--motion-space-12); min-width: 0; position: sticky; top: var(--motion-space-64); }
-@container (max-width: 960px) {
-  .om-game-community-layout { grid-template-columns: minmax(0, 1fr); }
-  .om-game-community-rail { position: static; order: -1; }
-  .om-game-community-topics > li:nth-child(n + 4) { display: none; }
-}
 
 .om-game-community-toolbar { display: flex; align-items: flex-start; gap: var(--motion-space-10); min-width: 0; }
 .om-game-community-chips { display: flex; flex: 1; flex-wrap: wrap; gap: var(--motion-space-8); min-width: 0; }
@@ -120,6 +115,10 @@
 .om-game-community-post-title { margin: 0; font-size: var(--motion-text-title, var(--motion-text-heading)); font-weight: var(--motion-weight-bold); line-height: 1.3; overflow-wrap: anywhere; }
 .om-game-community-post-alt { margin: 0; color: var(--motion-muted); font-size: var(--motion-text-body); line-height: 1.5; }
 .om-game-community-post-body { margin: 0; color: var(--motion-text); font-size: var(--motion-text-body); line-height: 1.7; overflow-wrap: anywhere; }
+.om-game-community-post-points { display: grid; gap: var(--motion-space-8); margin: 0; padding-inline-start: var(--motion-space-20); color: var(--motion-text); font-size: var(--motion-text-body); line-height: 1.65; }
+.om-game-community-post-quote { display: grid; gap: var(--motion-space-6); margin: 0; padding-inline-start: var(--motion-space-14); border-inline-start: 2px solid var(--motion-border-subtle); }
+.om-game-community-post-quote blockquote { margin: 0; color: var(--motion-muted); font-size: var(--motion-text-body); line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere; }
+.om-game-community-post-quote figcaption { color: var(--motion-dim); font-size: var(--motion-text-xs); }
 .om-game-community-post-source { display: flex; align-items: center; gap: var(--motion-space-10); min-width: 0; padding: var(--motion-space-12) var(--motion-space-14); border-radius: var(--motion-radius-lg);
   background: var(--motion-inset); color: var(--motion-text); font-size: var(--motion-text-sm); font-weight: var(--motion-weight-semibold); text-decoration: none;
   transition: background-color var(--motion-duration-fast) var(--motion-ease-out); }
@@ -228,6 +227,35 @@ a.om-game-community-topic strong { display: -webkit-box; overflow: hidden; -webk
 .om-game-community-follow[aria-pressed="true"] { background: var(--motion-inset); color: var(--motion-muted); }
 .om-game-community-follow[aria-pressed="true"]:hover { background: color-mix(in srgb, var(--motion-text) 12%, var(--motion-inset)); }
 .om-game-community-follow:focus-visible { outline: 1px solid var(--motion-accent); outline-offset: 2px; }
+
+/* Narrow panes: posts come first. The rail folds into two slim rows above the feed that scroll sideways — the
+   board as one line per entry, the communities as chips — so the first post stays on screen. */
+@container (max-width: 960px) {
+  .om-game-community-layout { grid-template-columns: minmax(0, 1fr); gap: var(--motion-space-10); }
+  .om-game-community-rail { position: static; order: -1; gap: var(--motion-space-8); }
+  .om-game-community-panel { gap: var(--motion-space-6); padding: var(--motion-space-10) var(--motion-space-8); }
+  .om-game-community-board-head { display: flex; align-items: center; justify-content: space-between; gap: var(--motion-space-10); }
+  .om-game-community-board-note, .om-game-community-panel-head span, .om-game-community-topic-lead, .om-game-community-topic-thumb,
+  .om-game-community-follow, .om-game-community-follow-name span { display: none; }
+  .om-game-community-topics, .om-game-community-follow-list { display: flex; gap: var(--motion-space-6); overflow-x: auto; scrollbar-width: none; }
+  .om-game-community-topics > li { flex: 0 0 auto; width: min(280px, 78cqw); }
+  .om-game-community-topic { grid-template-columns: 18px minmax(0, 1fr) auto; padding: var(--motion-space-6) var(--motion-space-8); background: var(--motion-inset); }
+  .om-game-community-topic strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .om-game-community-topic-meta { display: none; }
+  .om-game-community-follow-list > li { flex: 0 0 auto; }
+  .om-game-community-follow-row { padding: 0; background: var(--motion-inset); border-radius: var(--motion-radius-full); }
+  .om-game-community-follow-main { padding: var(--motion-space-4) var(--motion-space-10) var(--motion-space-4) var(--motion-space-4); }
+  .om-game-community-avatar { width: 22px; height: 22px; border-radius: var(--motion-radius-full); }
+  .om-game-community-card { padding: var(--motion-space-14); }
+  /* An opened post leads on narrow panes; its related games and posts follow below it. */
+  .om-game-community-layout[data-community-detail] .om-game-community-rail { order: 0; }
+  .om-game-community-layout[data-community-detail] .om-game-community-topics,
+  .om-game-community-layout[data-community-detail] .om-game-community-games { display: grid; overflow: visible; }
+  .om-game-community-layout[data-community-detail] .om-game-community-topics > li { width: auto; }
+  .om-game-community-layout[data-community-detail] .om-game-community-topic { background: transparent; }
+  .om-game-community-layout[data-community-detail] .om-game-community-topic-meta { display: block; }
+  .om-game-community-layout[data-community-detail] .om-game-community-topic-thumb, .om-game-community-layout[data-community-detail] .om-game-community-follow { display: block; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .om-game-community-chip, .om-game-community-action, .om-game-community-topic, .om-game-community-follow, .om-game-community-follow-row { transition: none; }

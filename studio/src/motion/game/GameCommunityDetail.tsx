@@ -97,6 +97,17 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
           </span>
         </div>
         <p className="om-game-community-post-body">{item.summary[lang]}</p>
+        {item.keyPoints?.[lang] && item.keyPoints[lang].length > 0 && (
+          <ul className="om-game-community-post-points" data-post-points>
+            {item.keyPoints[lang].map(point => <li key={point}>{point}</li>)}
+          </ul>
+        )}
+        {item.excerpt?.text && (
+          <figure className="om-game-community-post-quote" data-post-quote>
+            <blockquote lang={item.excerpt.lang}>{item.excerpt.text}</blockquote>
+            <figcaption>{t('From the original · {name}', { name: item.sourceName })}</figcaption>
+          </figure>
+        )}
 
         <a
           className="om-game-community-post-source"

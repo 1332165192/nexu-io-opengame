@@ -46,6 +46,13 @@ export type CommunityFeedItem = {
   selfReported: boolean;
   /** True only after someone read the source and confirmed the facts in the title. */
   verified: boolean;
+  /**
+   * What the post says, in our own words: up to six short points per language. Shown when the post is opened, so a
+   * reader gets the substance here and goes to the original for the rest.
+   */
+  keyPoints?: { en: string[]; 'zh-CN': string[] } | null;
+  /** A short passage quoted from the original, in its own language, shown with the source's name. Never the full text. */
+  excerpt?: { text: string; lang: string } | null;
   /** The author's or publisher's avatar on the source site, when the collection step read one. */
   sourceAvatar?: string | null;
   /** Up to four pictures from the original post, shown as its preview and loaded from the source's own host. */

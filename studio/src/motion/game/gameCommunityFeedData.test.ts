@@ -179,6 +179,17 @@ describe('game community feed', () => {
     }
   });
 
+  it('keeps key points short and quoted passages brief, so an opened post never stands in for the original', () => {
+    for (const entry of shipped) {
+      for (const language of ['en', 'zh-CN'] as const) {
+        const points = entry.keyPoints?.[language] ?? [];
+        expect(points.length, entry.id).toBeLessThanOrEqual(6);
+        for (const point of points) expect(point.length, entry.id).toBeLessThanOrEqual(language === 'en' ? 240 : 120);
+      }
+      if (entry.excerpt) expect(entry.excerpt.text.length, entry.id).toBeLessThanOrEqual(400);
+    }
+  });
+
   it('gives every shipped item the day it entered the feed', () => {
     for (const entry of shipped) expect(entry.addedAt, entry.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });

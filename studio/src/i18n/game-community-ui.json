@@ -67,7 +67,8 @@
     "Mind blown (game community)": "大开眼界",
     "Well done (game community)": "厉害",
     "On fire (game community)": "太火了",
-    "Money maker (game community)": "能赚钱"
+    "Money maker (game community)": "能赚钱",
+    "From the original · {name}": "摘自原文 · {name}"
   },
   "ja": {
     "Community (game community)": "コミュニティ",
@@ -137,7 +138,8 @@
     "Mind blown (game community)": "衝撃",
     "Well done (game community)": "お見事",
     "On fire (game community)": "熱い",
-    "Money maker (game community)": "稼げる"
+    "Money maker (game community)": "稼げる",
+    "From the original · {name}": "元の投稿より · {name}"
   },
   "ko": {
     "Community (game community)": "커뮤니티",
@@ -207,7 +209,8 @@
     "Mind blown (game community)": "놀라워요",
     "Well done (game community)": "대단해요",
     "On fire (game community)": "핫해요",
-    "Money maker (game community)": "돈 되네요"
+    "Money maker (game community)": "돈 되네요",
+    "From the original · {name}": "원문에서 발췌 · {name}"
   },
   "de": {
     "Community (game community)": "Community",
@@ -277,7 +280,8 @@
     "Mind blown (game community)": "Unglaublich",
     "Well done (game community)": "Stark gemacht",
     "On fire (game community)": "Heiß",
-    "Money maker (game community)": "Bringt Geld"
+    "Money maker (game community)": "Bringt Geld",
+    "From the original · {name}": "Aus dem Original · {name}"
   },
   "fr": {
     "Community (game community)": "Communauté",
@@ -347,7 +351,8 @@
     "Mind blown (game community)": "Bluffant",
     "Well done (game community)": "Bravo",
     "On fire (game community)": "Ça chauffe",
-    "Money maker (game community)": "Ça rapporte"
+    "Money maker (game community)": "Ça rapporte",
+    "From the original · {name}": "Extrait de l’original · {name}"
   },
   "ru": {
     "Community (game community)": "Сообщество",
@@ -417,7 +422,8 @@
     "Mind blown (game community)": "Взрыв мозга",
     "Well done (game community)": "Отлично",
     "On fire (game community)": "Огонь",
-    "Money maker (game community)": "Приносит деньги"
+    "Money maker (game community)": "Приносит деньги",
+    "From the original · {name}": "Из оригинала · {name}"
   },
   "es": {
     "Community (game community)": "Comunidad",
@@ -487,7 +493,8 @@
     "Mind blown (game community)": "Alucinante",
     "Well done (game community)": "Bien hecho",
     "On fire (game community)": "Fuego",
-    "Money maker (game community)": "Da dinero"
+    "Money maker (game community)": "Da dinero",
+    "From the original · {name}": "Del original · {name}"
   },
   "pt-BR": {
     "Community (game community)": "Comunidade",
@@ -557,7 +564,8 @@
     "Mind blown (game community)": "Impressionante",
     "Well done (game community)": "Mandou bem",
     "On fire (game community)": "Demais",
-    "Money maker (game community)": "Dá dinheiro"
+    "Money maker (game community)": "Dá dinheiro",
+    "From the original · {name}": "Do original · {name}"
   },
   "it": {
     "Community (game community)": "Community",
@@ -627,7 +635,8 @@
     "Mind blown (game community)": "Sbalorditivo",
     "Well done (game community)": "Ben fatto",
     "On fire (game community)": "Fuoco",
-    "Money maker (game community)": "Fa guadagnare"
+    "Money maker (game community)": "Fa guadagnare",
+    "From the original · {name}": "Dall’originale · {name}"
   },
   "tr": {
     "Community (game community)": "Topluluk",
@@ -697,6 +706,7 @@
     "Mind blown (game community)": "Akıl almaz",
     "Well done (game community)": "Harika iş",
     "On fire (game community)": "Ateş",
-    "Money maker (game community)": "Para kazandırır"
+    "Money maker (game community)": "Para kazandırır",
+    "From the original · {name}": "Özgün gönderiden · {name}"
   }
 }
