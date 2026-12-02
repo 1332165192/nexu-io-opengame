@@ -750,12 +750,16 @@ export function isExplicitSafetyRejectionText(text: unknown): boolean {
   const lower = text.toLowerCase();
   if (isSafetyOutageText(lower)) return false;
   return lower.includes('rejected as a result of our safety')
+    || lower.includes('rejected by our safety')
+    || lower.includes('rejected by our content safety')
     || lower.includes('rejected by the safety')
     || lower.includes('rejected by the content safety')
     || lower.includes('rejected by safety')
     || lower.includes('rejected by content safety')
     || lower.includes('rejected by safety policy')
     || lower.includes('rejected by content policy')
+    || lower.includes('blocked by our safety')
+    || lower.includes('blocked by our content safety')
     || lower.includes('blocked by the safety')
     || lower.includes('blocked by the content safety')
     || lower.includes('blocked by safety')

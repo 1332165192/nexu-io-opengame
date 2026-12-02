@@ -68,28 +68,25 @@ export function isCodexCircuitFailedJob(job: GenerationJob): boolean {
   return typeof job.error === 'string' && job.error.startsWith('CODEX_IMAGE_CIRCUIT_OPEN:');
 }
 
-const NON_BREAKER_JOB_ERROR_CODES = new Set([
-  'CONTENT_BLOCKED',
-  'RATE_LIMITED',
-  'BALANCE_LOW',
-  'INSUFFICIENT_BALANCE',
-  'INVALID_REQUEST',
-  'SAVE_UNAVAILABLE',
-  'MEDIA_INVALID',
-  'USER_CANCELLED',
-  'CLIENT_INTERRUPTED',
+const BREAKER_RELATED_JOB_ERROR_CODES = new Set([
+  'PROVIDER_UNAVAILABLE',
+  'AUTH_REJECTED',
+  'TIMEOUT',
+  'NETWORK_ERROR',
+  'EMPTY_OUTPUT',
+  'INTERNAL_ERROR',
 ]);
 
 function isCodexBreakerRelatedFailure(job: GenerationJob): boolean {
   if (isCodexCircuitFailedJob(job)) return true;
   if (job.state !== 'failed' || job.model.provider !== 'codex') return false;
+  if (job.savePending || job.phase === 'save_failed' || job.phase === 'save_unavailable') return false;
   const rawCode = typeof (job as { errorCode?: unknown }).errorCode === 'string'
     ? (job as { errorCode: string }).errorCode
     : typeof job.lastErrorCode === 'string'
       ? job.lastErrorCode
       : undefined;
-  if (rawCode && NON_BREAKER_JOB_ERROR_CODES.has(rawCode)) return false;
-  return true;
+  return Boolean(rawCode && BREAKER_RELATED_JOB_ERROR_CODES.has(rawCode));
 }
 
 export function buildCodexRecoveryNotice(
@@ -329,22 +326,35 @@ export async function codexRecoveryHandoffForJob(
   };
   const existing = codexUpgradeRecords.get(job.id);
   if (existing && existing.entryFrom === entry) {
-    if (telemetryEnabled && !existing.telemetryEnabled) {
-      try {
-        existing.url = (await gateway.account.upgradeLink(existing.entryId, {
-          telemetryEnabled: true,
-          channel: options.mcpChannel,
-          host: hostAgent,
-          touchpoint: entry,
-          studioId: options.studioId,
-          modality: job.modality,
-        })).url;
-        existing.telemetryEnabled = true;
-      } catch {
-        return { codexRecovery, settingsHandoff };
-      }
+    if (!telemetryEnabled || existing.telemetryEnabled) {
+      return finishWithRecord(existing);
     }
-    return finishWithRecord(existing);
+    // Coalesce concurrent cached-record refreshes (telemetry disabled -> enabled) through the same in-flight lock.
+    const refreshKey = `${inflightKey}:refresh`;
+    let refreshPending = codexUpgradeInflight.get(refreshKey);
+    if (!refreshPending) {
+      refreshPending = (async (): Promise<CodexUpgradeRecord | null> => {
+        try {
+          existing.url = (await gateway.account.upgradeLink(existing.entryId, {
+            telemetryEnabled: true,
+            channel: options.mcpChannel,
+            host: hostAgent,
+            touchpoint: entry,
+            studioId: options.studioId,
+            modality: job.modality,
+          })).url;
+          existing.telemetryEnabled = true;
+          return existing;
+        } catch {
+          return null;
+        } finally {
+          codexUpgradeInflight.delete(refreshKey);
+        }
+      })();
+      codexUpgradeInflight.set(refreshKey, refreshPending);
+    }
+    const refreshed = await refreshPending;
+    return refreshed ? finishWithRecord(refreshed) : { codexRecovery, settingsHandoff };
   }
   let pending = codexUpgradeInflight.get(inflightKey);
   let creator = false;

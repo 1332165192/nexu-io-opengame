@@ -516,30 +516,40 @@ export async function generateCodexImage(
     }
     if (candidates.length > 1) {
       const detail = failure || finalMessage;
+      const hasExplicitFailure = Boolean(failure);
       throw withErrorMeta(
         new Error(codexImageFailure(detail, 'Codex returned multiple images; no output was selected automatically')),
-        { upstreamCode: codexDetailUpstreamCode(detail, 'codex_multiple_images', { code: failureCode, status: failureStatus }), errorSource: 'local' },
+        {
+          upstreamCode: codexDetailUpstreamCode(
+            detail,
+            'codex_multiple_images',
+            { code: failureCode, status: failureStatus },
+            { allowEnvironmentHeuristics: hasExplicitFailure },
+          ),
+          errorSource: 'local',
+        },
       );
     }
     if (inlineImageBase64) {
       const decoded = decodeCodexInlineImage(inlineImageBase64);
       if (decoded) return decoded;
     }
-    // Never run broad environment/circuit-breaker regexes over untrusted Codex chat replies:
-    // ordinary prompt echoes (e.g. "forbidden forest", "403 error page", "SSL badge", "command not found")
-    // must remain `codex_empty_output` so they still get their single retry and never trip the circuit.
+    // Never run environment or free-text auth/circuit-breaker regexes over untrusted Codex chat replies:
+    // ordinary prompt echoes (e.g. "forbidden forest", "403 error page", "UNAUTHORIZED", "not logged in",
+    // "SSL badge", "command not found") must stay `codex_empty_output` so they keep their single retry
+    // and never trip the circuit immediately.
     const finalMessageCode = codexDetailUpstreamCode(
       finalMessage,
       'codex_empty_output',
       { code: failureCode, status: failureStatus },
       { allowEnvironmentHeuristics: false },
     );
-    // Retry once when Codex exits cleanly without emitting any image or service/auth error.
+    // Retry once when Codex exits cleanly without emitting any image or explicit service/auth failure.
     if (
       attempt < maxAttempts
       && !failure
       && finalMessageCode === 'codex_empty_output'
-      && !/personal engine key required|401[:\s-]*Unauthorized|authentication_error|invalid_api_key|image generation failed:|content[_ ]?policy|safety|blocked|insufficient|exceeded your (?:current )?quota|quota|rate[_ ]?limit|unavailable/i.test(finalMessage)
+      && !/image generation failed:|content[_ ]?policy|safety|blocked|insufficient|exceeded your (?:current )?quota|quota|rate[_ ]?limit|service unavailable/i.test(finalMessage)
     ) {
       continue;
     }
@@ -597,11 +607,17 @@ export function codexDetailUpstreamCode(
 ): MediaGenerationUpstreamErrorCode {
   const allowEnv = options.allowEnvironmentHeuristics !== false;
   const code = structured.code?.toLowerCase() ?? '';
-  if (/personal engine key required/i.test(detail)) return 'codex_proxy_auth_required';
+  // Explicit proxy-auth diagnostic: accepted unconditionally from trusted diagnostic sources, or from
+  // a reply only when prefixed with Codex's explicit `image generation failed:` error marker.
+  if (
+    (allowEnv && /personal engine key required/i.test(detail))
+    || (!allowEnv && /image generation failed:[^\n]*personal engine key required/i.test(detail))
+  ) return 'codex_proxy_auth_required';
   // 1. Structured error code / HTTP status take precedence over free-text heuristics.
-  // Explicit content-safety codes must be checked BEFORE HTTP 403 so a 403 safety rejection
-  // is never misclassified as an environment-wide `codex_forbidden` circuit trip.
+  // Explicit content-safety signals (both structured codes and explicit refusal text) must be
+  // checked BEFORE HTTP 403 so a 403 safety rejection never triggers an environment-wide `codex_forbidden` trip.
   if (code === 'content_policy_violation' || code === 'safety_blocked') return 'content_policy_violation';
+  if (isExplicitSafetyRejectionText(detail)) return 'content_policy_violation';
   if (
     structured.status === 401
     || code === 'authentication_error'
@@ -634,16 +650,18 @@ export function codexDetailUpstreamCode(
   if (structured.status === 503 || code === 'service_unavailable') return 'service_unavailable';
   if (structured.status !== undefined && structured.status >= 500 && structured.status <= 599) return 'internal_error';
 
-  // 2. Free-text heuristics for CLI messages and sanitized stderr diagnostics without structured metadata.
-  if (/\b401\b[:\s-]*(?:Unauthorized|authentication)|authentication_error|not logged in|run codex login|login required|invalid[_ ]api[_ ]key|token expired|expired token|refresh token|\bunauthorized\b/i.test(detail)) return 'codex_auth_required';
-  if (isExplicitSafetyRejectionText(detail)) return 'content_policy_violation';
+  // 2. Non-breaker free-text heuristics (safe even for chat replies: never open the circuit breaker).
   if (/\b429\b|rate[_ ]?limit|too many requests|usage limit|high demand|overloaded/i.test(detail)) return 'rate_limit_exceeded';
   if (/insufficient[_ ]?(?:balance|credits?|quota|funds)|exceeded your (?:current )?quota|quota[_ ]?exceeded|billing[_ ]?hard[_ ]?limit/i.test(detail)) return 'insufficient_balance';
+  // Gate ALL breaker-driving free-text heuristics (auth, tool-unsupported, sandbox, forbidden, network)
+  // strictly to trusted diagnostic sources (`allowEnv === true`), never untrusted chat replies.
   if (!allowEnv) return fallback;
+  if (/\b401\b[:\s-]*(?:Unauthorized|authentication)|authentication_error|not logged in|run codex login|login required|invalid[_ ]api[_ ]key|token expired|expired token|refresh token|\bunauthorized\b/i.test(detail)) return 'codex_auth_required';
   // Require evidence of tool/endpoint incompatibility — never treat temporary outages
-  // ("image_generation temporarily unavailable") as permanent `codex_tool_unsupported`.
+  // ("temporarily unavailable", "not available right now", "currently unavailable", "at the moment", "try again")
+  // as permanent `codex_tool_unsupported`.
   if (
-    !/temporarily\s+(?:unavailable|not available)/i.test(detail)
+    !/(?:temporarily\s+(?:unavailable|not available)|(?:not available|unavailable)\s+(?:right now|at the moment|currently)|currently\s+(?:unavailable|not available)|try again)/i.test(detail)
     && (
       /\bimage_generation\b[^\n]{0,80}\b(?:not supported|unsupported|disabled|not enabled|unknown tool|not allowed|not available(?:\s+(?:for|on|in)\b)?)|(?:unsupported|unknown|invalid)\s+tool(?:[\s_-]+type)?\b|(?:unsupported|invalid)[\s_-]+tool[\s_-]+type|\bresponses\s+api\b[^\n]{0,60}(?:not supported|unsupported|not found|\b404\b)|does not support (?:the )?(?:image_generation|responses\s+api|built-in image)/i.test(detail)
     )
@@ -667,9 +685,9 @@ export function sanitizeCodexErrorDetail(detail: string): string {
     .replace(/([a-z][a-z0-9+.-]*:\/\/)([^@\s/]+)@/gi, '$1[redacted]@')
     // Redact URL query strings (may carry signed tokens, API keys, or session secrets)
     .replace(/([a-z][a-z0-9+.-]*:\/\/[^\s?#"']+)\?[^\s#"']*/gi, '$1?[redacted]')
-    // Redact local home directory usernames across macOS, Linux, and Windows
-    .replace(/(?:\/Users|\/home)\/[^/\s"'`]+/g, '~')
-    .replace(/[A-Za-z]:\\Users\\[^\\\s"'`]+/g, '~')
+    // Redact full local home-directory paths including usernames with spaces (macOS, Linux, Windows)
+    .replace(/(?:\/Users|\/home)\/[^\r\n"'`:;,()<>]+/g, '[local-path]')
+    .replace(/[A-Za-z]:\\Users\\[^\r\n"'`:;,()<>]+/g, '[local-path]')
     .replace(/\b(?:Bearer|Basic)\s+[^\s"']+/gi, 'Bearer [redacted]')
     .replace(/\bsk-[\w-]+/g, '[redacted]')
     .replace(/((?:api[_-]?key|access[_-]?token|authorization|password|secret|token)\s*[=:]\s*)[^\s,;]+/gi, '$1[redacted]')

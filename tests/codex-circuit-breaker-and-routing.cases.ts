@@ -4,7 +4,7 @@ import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fixture } from './fixtures.ts';
-import { clearLocalAgentResolveCache, codexDetailUpstreamCode, generateCodexImage } from '../gateway/agents.ts';
+import { clearLocalAgentResolveCache, codexDetailUpstreamCode, generateCodexImage, sanitizeCodexErrorDetail } from '../gateway/agents.ts';
 import { gatewayFor, ModelGateway } from '../gateway/service.ts';
 import { withErrorMeta } from '../gateway/network.ts';
 import { mediaUse, resetBalanceLowRecords } from '../gateway/media-use.ts';
@@ -673,6 +673,22 @@ test('Codex circuit invariants: retry_save outputs survive breaker drain, 2-work
   const policyStatus: any = await jobManage(store, { action: 'status', jobId: policyJobId }, undefined, 'mcp', codexHost, 'mcp_stdio');
   assert.equal(Object.hasOwn(policyStatus, 'codexRecovery'), false, 'unrelated safety failure must not attach codexRecovery');
 
+  // 4b. Save-only failure (or missing errorCode) also does NOT get codexRecovery while circuit is open.
+  const saveFailedJobId = crypto.randomUUID();
+  const saveFailedJob = {
+    ...persistedRetained,
+    id: saveFailedJobId,
+    state: 'failed',
+    phase: 'save_failed',
+    savePending: true,
+    error: 'Disk full during save',
+    errorCode: undefined,
+    lastErrorCode: undefined,
+  };
+  await writeFile(path.join(gateway.root, 'jobs', `${saveFailedJobId}.json`), JSON.stringify(saveFailedJob));
+  const saveFailedStatus: any = await jobManage(store, { action: 'status', jobId: saveFailedJobId }, undefined, 'mcp', codexHost, 'mcp_stdio');
+  assert.equal(Object.hasOwn(saveFailedStatus, 'codexRecovery'), false, 'save-only failure must not attach codexRecovery');
+
   // 5. After cooldown expires, polling historical fast-failed job reports paused=false without a stale cooldown message or new upgrade link.
   fakeNow += 61_000;
   assert.equal(gateway.codexCircuitStatus().open, false);
@@ -742,7 +758,7 @@ test('Codex circuit invariants: retry_save outputs survive breaker drain, 2-work
 })));
 
 test('Codex trust boundary: prompt-echo replies keep retry and never trip breaker, safety 403 / temporary outage do not trip, stderr secrets never leak into job.error, and other/unknown/GUI host routing matches contract', { skip: process.platform === 'win32' }, () => fixture(async store => {
-  // 1. Structured safety 403 and temporary image_generation outage must NOT map to immediate breaker codes.
+  // 1. Structured safety 403, text-only safety 403, and temporary image_generation outages must NOT map to immediate breaker codes.
   assert.equal(
     codexDetailUpstreamCode('safety blocked', 'codex_exit_nonzero', { status: 403, code: 'content_policy_violation' }),
     'content_policy_violation',
@@ -752,17 +768,31 @@ test('Codex trust boundary: prompt-echo replies keep retry and never trip breake
     'content_policy_violation',
   );
   assert.equal(
+    codexDetailUpstreamCode('Your request was rejected by our safety system', 'codex_exit_nonzero', { status: 403 }),
+    'content_policy_violation',
+  );
+  assert.equal(
     codexDetailUpstreamCode('image_generation temporarily unavailable, retry shortly', 'codex_exit_nonzero'),
     'codex_exit_nonzero',
   );
+  assert.equal(
+    codexDetailUpstreamCode('image_generation is not available right now', 'codex_exit_nonzero'),
+    'codex_exit_nonzero',
+  );
+  // Full home-directory paths (including usernames with spaces) are completely redacted.
+  const redactedSpacePath = sanitizeCodexErrorDetail('Failed reading /Users/Alice Smith/private/project/secret.png');
+  for (const leak of ['Alice', 'Smith', 'private', 'project', 'secret.png']) {
+    assert.equal(redactedSpacePath.includes(leak), false, `sanitizeCodexErrorDetail must not leak ${leak}`);
+  }
 
-  // 2. Real subprocess prompt-echo replies: must retry once (2 attempts) and stay `codex_empty_output` (never trip circuit on 1st job).
+  // 2. Real subprocess prompt-echo replies: must retry once (2 attempts) and stay `codex_empty_output` (never trip circuit immediately).
   const prevBin = process.env.CODEX_BIN;
   const fakeBin = path.join(store.directory, 'fake-codex-trust');
   const callsLog = path.join(store.directory, 'fake-codex-calls.log');
   try {
     await writeFile(fakeBin, `#!${process.execPath}
 const fs = require('node:fs');
+const path = require('node:path');
 fs.appendFileSync(${JSON.stringify(callsLog)}, '1\\n');
 process.stdin.resume();
 process.stdin.on('end', () => {
@@ -770,6 +800,13 @@ process.stdin.on('end', () => {
   if (mode === 'stderr_secret') {
     process.stderr.write('Error: Proxy connection failed http://alice:SuperSecret99@corp-proxy.internal:8080/v1?sig=SIGNED_TOKEN_XYZ from /Users/alice_dev/.nvm/codex\\n');
     process.exit(1);
+  }
+  if (mode === 'multi_image_echo') {
+    const png = Buffer.from(${JSON.stringify(png1x1.toString('base64'))}, 'base64');
+    fs.writeFileSync(path.join(process.cwd(), 'variant-a.png'), png);
+    fs.writeFileSync(path.join(process.cwd(), 'variant-b.png'), png);
+    process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Two variants of the forbidden forest are ready.' } }) + '\\n');
+    process.exit(0);
   }
   const reply = process.env.ECHO_REPLY || 'The forbidden forest scene is ready.';
   process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: reply } }) + '\\n');
@@ -786,6 +823,11 @@ process.stdin.on('end', () => {
       'Access denied poster done.',
       'I created the SSL certificate badge concept.',
       'I drew the command not found terminal meme.',
+      'Here is your poster that says UNAUTHORIZED ACCESS ONLY.',
+      'Created a login screen; you are not logged in yet.',
+      'login required sign illustration complete.',
+      'personal engine key required is printed on the sign.',
+      'The item is unavailable in this retro shop scene.',
     ]) {
       process.env.TRUST_MODE = 'echo';
       process.env.ECHO_REPLY = reply;
@@ -799,6 +841,15 @@ process.stdin.on('end', () => {
       const attempts = (await (await import('node:fs/promises')).readFile(callsLog, 'utf8')).trim().split('\n').filter(Boolean).length;
       assert.equal(attempts, 2, `prompt echo "${reply}" must keep its automatic single retry`);
     }
+
+    // Multiple-image echo must stay `codex_multiple_images` and never trigger `codex_forbidden`.
+    process.env.TRUST_MODE = 'multi_image_echo';
+    const workMulti = path.join(store.directory, `work-multi-${crypto.randomUUID()}`);
+    await mkdir(workMulti, { recursive: true });
+    await assert.rejects(
+      generateCodexImage('two variants of the forbidden forest', workMulti, new AbortController().signal),
+      (err: any) => extractUpstreamErrorCode(err) === 'codex_multiple_images',
+    );
 
     // 3. Real subprocess stderr with proxy creds, signed query, and local home username must never leak to job.error or MCP status.
     process.env.TRUST_MODE = 'stderr_secret';
