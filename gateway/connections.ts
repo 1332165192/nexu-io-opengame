@@ -20,8 +20,9 @@ export type GatewayConfig = { version: 1; providers: Record<string, { enabled?: 
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 
 /**
- * True when the caller is an identified non-Codex host agent (e.g. `grok-build`, `qoder`,
- * `deepseek`, `antigravity`, `claude`, `opencode`, `cursor`, `workbuddy`). Absent/unknown
+ * True when the caller is an external non-Codex host agent (e.g. `grok-build`, `qoder`,
+ * `deepseek`, `antigravity`, `claude`, `opencode`, `cursor`, `workbuddy`, or `other` for
+ * unrecognized third-party MCP clients outside a Codex launch environment). Absent/unknown
  * hosts (such as Studio GUI or legacy callers) and `codex` itself return false.
  */
 export function isExplicitNonCodexHost(host?: Pick<HostContext, 'host_agent'>): boolean {

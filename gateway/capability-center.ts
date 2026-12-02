@@ -62,7 +62,7 @@ import {
   scriptProviderTrackingMeta,
   spatialKindForCapability,
 } from './media-telemetry.ts';
-import { balanceLowTopupForJob, codexRecoveryHandoffForJob, mediaUse, type McpChannel } from './media-use.ts';
+import { balanceLowTopupForJob, codexCircuitRejectionFields, codexRecoveryHandoffForJob, mediaUse, type McpChannel } from './media-use.ts';
 import { canAutoRouteCodex } from './connections.ts';
 import { discoverOpenDesign3d, discoverOpenDesignSpatial, discoverOpenDesignWorld, type OpenDesign3dDiscovery } from './opendesign-3d.ts';
 import { gatewayFor } from './service.ts';
@@ -787,6 +787,22 @@ export async function capabilityDiscover(
   throw new ToolInputError('unsupported capability discover action', 'action', 'invalid_enum');
 }
 
+async function buildCodexCircuitOpenError(
+  gateway: ReturnType<typeof gatewayFor>,
+  channel: 'gui' | 'mcp',
+  host?: HostContext,
+  circuit = gateway.codexCircuitStatus(),
+): Promise<Error> {
+  const err = new Error(gateway.codexCircuitMessage(circuit));
+  const handoff: Awaited<ReturnType<typeof codexCircuitRejectionFields>> = await codexCircuitRejectionFields(gateway, { channel, host }).catch(() => ({}));
+  return Object.assign(err, {
+    code: 'CODEX_IMAGE_CIRCUIT_OPEN',
+    applied: false,
+    ...(handoff.codexRecovery ? { codexRecovery: handoff.codexRecovery } : {}),
+    ...(handoff.settingsHandoff ? { settingsHandoff: handoff.settingsHandoff } : {}),
+  });
+}
+
 export async function preflightAssetCapabilityGenerate(
   store: WorkspaceStore,
   args: {
@@ -854,7 +870,7 @@ export async function preflightAssetCapabilityGenerate(
     if (catalogModel && capabilitySupportsModel(cap, catalogModel)) {
       if (!isModelRunnableOnProvider(catalogModel, status.providers)) {
         if (catalogModel.provider === 'codex' && gateway.codexCircuitStatus().open) {
-          throw new Error(gateway.codexCircuitMessage());
+          throw await buildCodexCircuitOpenError(gateway, channel);
         }
         throw new Error(`CAPABILITY_UNAVAILABLE: Provider ${catalogModel.provider} is not ready for model ${args.model}`);
       }
@@ -1526,7 +1542,7 @@ export async function capabilityRun(
           if (catalogModel && capabilitySupportsModel(cap, catalogModel)) {
             if (!isModelRunnableOnProvider(catalogModel, status.providers)) {
               if (catalogModel.provider === 'codex' && gateway.codexCircuitStatus().open) {
-                throw new Error(gateway.codexCircuitMessage());
+                throw await buildCodexCircuitOpenError(gateway, channel, host);
               }
               throw new Error(`CAPABILITY_UNAVAILABLE: Provider ${catalogModel.provider} is not ready for model ${args.model}`);
             }
@@ -1551,7 +1567,7 @@ export async function capabilityRun(
         const codexAgentAvailable = Boolean(status.agents.find(a => a.id === 'codex')?.available);
         const codexEnabled = gatewayConfig.providers.codex?.enabled !== false;
         if (cap.modality === 'image' && codexCircuit.open && codexEnabled && codexAgentAvailable && autoCodexAllowed) {
-          throw new Error(gateway.codexCircuitMessage(codexCircuit));
+          throw await buildCodexCircuitOpenError(gateway, channel, host, codexCircuit);
         }
         if (cap.modality === 'image' && codexEnabled && codexAgentAvailable && !autoCodexAllowed) {
           throw new Error(`CAPABILITY_UNAVAILABLE: No configured provider/model is ready for capability ${cap.id}. Sign in to OpenDesign Plus, configure an available provider, or explicitly specify model: "codex:image-generation".`);
@@ -1710,7 +1726,7 @@ export async function capabilityRun(
       }
       if (!chosen || !isModelRunnableOnProvider(chosen, status.providers)) {
         if (chosen?.provider === 'codex' && gateway.codexCircuitStatus().open) {
-          throw new Error(gateway.codexCircuitMessage());
+          throw await buildCodexCircuitOpenError(gateway, channel, host);
         }
         throw new Error(`CAPABILITY_UNAVAILABLE: Selected model ${args.model} is unavailable; configure an available provider or choose a different model`);
       }
@@ -1809,6 +1825,16 @@ export async function capabilityRun(
           }, host);
         }
       }
+    }
+    if (error instanceof Error && error.message.startsWith('CODEX_IMAGE_CIRCUIT_OPEN:') && !('codexRecovery' in error)) {
+      const gateway = gatewayFor(store, effectiveTracking);
+      const handoff: Awaited<ReturnType<typeof codexCircuitRejectionFields>> = await codexCircuitRejectionFields(gateway, { channel, host }).catch(() => ({}));
+      Object.assign(error, {
+        code: 'CODEX_IMAGE_CIRCUIT_OPEN',
+        applied: false,
+        ...(handoff.codexRecovery ? { codexRecovery: handoff.codexRecovery } : {}),
+        ...(handoff.settingsHandoff ? { settingsHandoff: handoff.settingsHandoff } : {}),
+      });
     }
     throw error;
   }

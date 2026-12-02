@@ -95,6 +95,7 @@ type Options = {
   agentProbeGraceMs?: number; agentNegativeCacheTtlMs?: number;
   cloudCatalogTtlMs?: number; mediaRuntimeWaitMs?: number;
   codexCircuitCooldownMs?: number;
+  now?: () => number;
 };
 // 4 keeps OpenDesign Cloud/account batches 2x faster than the previous cap of 2 while staying below Cloud's 5-concurrent per-tier limit.
 // Other providers (local Codex CLI and BYOK APIs without verified higher concurrency limits) remain capped at 2.
@@ -291,9 +292,11 @@ export class ModelGateway {
   private codexCircuit: {
     consecutiveFailures: number;
     lastFailureCode?: MediaGenerationUpstreamErrorCode;
+    lastFailureAt?: number;
     openedAt?: number;
     cooldownUntil?: number;
   } = { consecutiveFailures: 0 };
+  private codexCircuitGeneration = 0;
   private laneThrottle = new Map<string, LaneThrottleState>();
   private claimSeq = 0;
   private retryTickTimer?: ReturnType<typeof setTimeout>;
@@ -421,12 +424,15 @@ export class ModelGateway {
     timer.unref?.();
     this.retryTickTimer = timer;
   }
+  private clockNow(): number {
+    return (this.options.now ?? Date.now)();
+  }
   private codexCircuitCooldownMs(): number {
     const configured = this.options.codexCircuitCooldownMs;
     if (typeof configured !== 'number' || !Number.isFinite(configured)) return DEFAULT_CODEX_CIRCUIT_COOLDOWN_MS;
     return Math.max(10, Math.min(60 * 60_000, Math.floor(configured)));
   }
-  codexCircuitStatus(now = Date.now()): CodexCircuitState {
+  codexCircuitStatus(now = this.clockNow()): CodexCircuitState {
     if (this.codexCircuit.cooldownUntil !== undefined && now >= this.codexCircuit.cooldownUntil) {
       this.codexCircuit = { consecutiveFailures: 0 };
       return { open: false, consecutiveFailures: 0 };
@@ -441,7 +447,10 @@ export class ModelGateway {
     };
   }
   codexCircuitMessage(circuit = this.codexCircuitStatus()): string {
-    const remainingMs = circuit.cooldownUntil !== undefined ? Math.max(0, circuit.cooldownUntil - Date.now()) : this.codexCircuitCooldownMs();
+    if (!circuit.open) {
+      return 'CODEX_IMAGE_CIRCUIT_OPEN: Local Codex image generation was paused while this job was queued. The cooldown has ended; you can retry or switch to OpenDesign Plus / another image provider.';
+    }
+    const remainingMs = circuit.cooldownUntil !== undefined ? Math.max(0, circuit.cooldownUntil - this.clockNow()) : this.codexCircuitCooldownMs();
     const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60_000));
     const immediate = Boolean(circuit.lastFailureCode && CODEX_CIRCUIT_IMMEDIATE_TRIP_CODES.has(circuit.lastFailureCode));
     const causeText = immediate
@@ -459,9 +468,19 @@ export class ModelGateway {
   }
   resetCodexCircuit(): void {
     this.codexCircuit = { consecutiveFailures: 0 };
+    this.codexCircuitGeneration++;
   }
-  private recordCodexFailure(cause: unknown, failurePhase?: MediaGenerationFailurePhase): CodexCircuitState | undefined {
-    const now = Date.now();
+  private recordCodexFailure(
+    cause: unknown,
+    failurePhase?: MediaGenerationFailurePhase,
+    dispatchGeneration?: number,
+  ): CodexCircuitState | undefined {
+    // Ignore failures from jobs dispatched before an explicit reset/recheck or successful recovery,
+    // so stale in-flight attempts cannot re-open a freshly reset breaker.
+    if (dispatchGeneration !== undefined && dispatchGeneration !== this.codexCircuitGeneration) {
+      return undefined;
+    }
+    const now = this.clockNow();
     const prior = this.codexCircuitStatus(now);
     const upstreamCode = extractUpstreamErrorCode(cause)
       ?? (mediaGenerationError(cause, failurePhase) === 'TIMEOUT' ? 'timeout' : undefined);
@@ -471,17 +490,22 @@ export class ModelGateway {
       this.codexCircuit = {
         consecutiveFailures: prior.consecutiveFailures + 1,
         lastFailureCode: upstreamCode,
+        lastFailureAt: now,
         openedAt: now,
         cooldownUntil: now + this.codexCircuitCooldownMs(),
       };
       return this.codexCircuitStatus(now);
     }
     if (CODEX_CIRCUIT_CONSECUTIVE_TRIP_CODES.has(upstreamCode)) {
-      const nextCount = prior.consecutiveFailures + 1;
+      const windowExpired = this.codexCircuit.lastFailureAt !== undefined
+        && now - this.codexCircuit.lastFailureAt > this.codexCircuitCooldownMs();
+      const baseCount = windowExpired ? 0 : prior.consecutiveFailures;
+      const nextCount = baseCount + 1;
       if (nextCount >= 2) {
         this.codexCircuit = {
           consecutiveFailures: nextCount,
           lastFailureCode: upstreamCode,
+          lastFailureAt: now,
           openedAt: now,
           cooldownUntil: now + this.codexCircuitCooldownMs(),
         };
@@ -490,7 +514,14 @@ export class ModelGateway {
       this.codexCircuit = {
         consecutiveFailures: nextCount,
         lastFailureCode: upstreamCode,
+        lastFailureAt: now,
       };
+      return undefined;
+    }
+    // Non-breaker failures (e.g. content_policy_violation, rate_limit_exceeded, insufficient_balance)
+    // prove Codex reached the service and break any streak of consecutive runtime failures.
+    if (prior.consecutiveFailures > 0) {
+      this.codexCircuit = { consecutiveFailures: 0 };
     }
     return undefined;
   }
@@ -498,9 +529,12 @@ export class ModelGateway {
     if (!circuit.open) return;
     const jobs = existingJobs ?? await this.listJobs();
     const circuitError = this.codexCircuitError(circuit);
-    const failedAt = Date.now();
+    const failedAt = this.clockNow();
     for (const queued of jobs) {
       if (queued.state !== 'queued' || queued.model.provider !== 'codex' || this.active.has(queued.id)) continue;
+      // Data-safety invariant: never cancel or delete work directories of retained-output `retry_save` jobs,
+      // which do not invoke Codex and hold the only copy of an already-generated image.
+      if (queued.attemptKind === 'retry_save' || queued.savePending) continue;
       queued.state = 'failed';
       queued.phase = 'failed';
       queued.savePending = false;
@@ -515,9 +549,9 @@ export class ModelGateway {
   private credential(id: ProviderId) { return this.connections.resolveCredential(id); }
   async configureProvider(id: unknown, input: Record<string, unknown>) {
     if (typeof id !== 'string') throw new Error('Unknown model provider');
+    await this.connections.configure(id, input);
     this.lastCodexPrecheckNegativeAt = 0;
     if (id === 'codex') this.resetCodexCircuit();
-    await this.connections.configure(id, input);
     return this.status();
   }
   private cloudOrigin() { return this.connections.baseUrl('opendesign'); }
@@ -1169,6 +1203,14 @@ export class ModelGateway {
           return previous;
         }
         const providerState = model ? status.providers.find(p => p.id === model.provider) : undefined;
+        // Re-check live Codex circuit state inside store.lock so a submit that read an older
+        // pre-lock status() snapshot can never enqueue a new Codex job after the circuit opened.
+        if (model?.provider === 'codex') {
+          const liveCircuit = this.codexCircuitStatus();
+          if (liveCircuit.open) {
+            failSubmit('CODEX_CIRCUIT_OPEN', 'provider_unavailable', this.codexCircuitMessage(liveCircuit));
+          }
+        }
         if (!model || !providerState?.available) {
           const explicitAccountModel = typeof input.model === 'string' && input.model.startsWith('account:');
           const explicitOtherProvider = typeof input.model === 'string' && input.model.includes(':') && !explicitAccountModel
@@ -1596,7 +1638,7 @@ export class ModelGateway {
           }
           if (this.closed) return { claimed: [] as GenerationJob[], earliestWakeAt: undefined as number | undefined };
           const now = Date.now();
-          const codexCircuit = this.codexCircuitStatus(now);
+          const codexCircuit = this.codexCircuitStatus();
           if (codexCircuit.open) {
             await this.failQueuedCodexJobsLocked(codexCircuit, jobs);
           }
@@ -1705,6 +1747,7 @@ export class ModelGateway {
     const dir = path.join(this.root, 'work', job.id);
     let key = '';
     let jobCloudIdentity: string | undefined;
+    let codexDispatchGeneration: number | undefined;
     let retained = !!job.savePending;
     let requeuedAt: number | undefined;
     const priorErrorCode = job.attemptKind && job.attemptKind !== 'initial' ? job.lastErrorCode : undefined;
@@ -1866,6 +1909,7 @@ export class ModelGateway {
         const dispatch = await this.store.lock(() => verifyDispatchLocked());
         key = dispatch.key;
         if (dispatch.cloudIdentity !== undefined) jobCloudIdentity = dispatch.cloudIdentity;
+        if (job.model.provider === 'codex') codexDispatchGeneration = this.codexCircuitGeneration;
         let buffers: Buffer[];
         const inputs = (job.references ?? (job.reference ? [job.reference] : [])).map((item, index) => ({ file: path.join(dir, referenceFile(index, item.mimeType)), mimeType: item.mimeType, bytes: item.bytes }));
         const reference = inputs[0]?.file;
@@ -2073,8 +2117,15 @@ export class ModelGateway {
           previousErrorCode: priorErrorCode,
           previousFailurePhase: priorFailurePhase,
         });
-        if (current.model.provider === 'codex' && !interruptedByShutdown) {
-          const openedCircuit = this.recordCodexFailure(cause, failurePhase);
+        if (
+          current.model.provider === 'codex'
+          && !interruptedByShutdown
+          && !retained
+          && current.attemptKind !== 'retry_save'
+          && failurePhase !== 'saving'
+          && failurePhase !== 'save_unavailable'
+        ) {
+          const openedCircuit = this.recordCodexFailure(cause, failurePhase, codexDispatchGeneration);
           if (openedCircuit) {
             await this.failQueuedCodexJobsLocked(openedCircuit);
           }

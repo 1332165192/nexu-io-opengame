@@ -151,12 +151,14 @@ test('Codex circuit breaker trips immediately on 1st definitive unavailability e
   }
 }));
 
-test('Codex circuit breaker trips after 2 consecutive runtime failures and resets on success, recheck, configureProvider, cooldown, or restart', () => fixture(async store => {
+test('Codex circuit breaker trips after 2 consecutive runtime failures within window and resets on success, non-breaker failure, recheck, configureProvider, cooldown, or restart', () => fixture(async store => {
   let mode: 'exit_nonzero' | 'network' | 'safety' | 'ok' = 'exit_nonzero';
   let codexExecCalls = 0;
+  let fakeNow = 1_700_000_000_000;
   const gateway = new ModelGateway(store, {
     maxConcurrentJobs: 1,
-    codexCircuitCooldownMs: 60,
+    codexCircuitCooldownMs: 60_000,
+    now: () => fakeNow,
     detect: async () => availableCodexAgent(),
     codex: async () => {
       codexExecCalls++;
@@ -168,7 +170,7 @@ test('Codex circuit breaker trips after 2 consecutive runtime failures and reset
         });
       }
       if (mode === 'network') {
-        throw withErrorMeta(new Error('Codex image generation exited (1)\nECONNREFUSED'), {
+        throw withErrorMeta(new Error('CODEX_IMAGE_NETWORK_ERROR'), {
           upstreamCode: 'codex_network_error',
           errorSource: 'local',
           exitCode: 1,
@@ -183,24 +185,36 @@ test('Codex circuit breaker trips after 2 consecutive runtime failures and reset
   });
 
   try {
-    // 1. Non-breaker failure (content_policy_violation) does not trip or increment breaker.
+    // 1. Non-breaker failure (content_policy_violation) does not trip and resets a prior runtime failure streak.
+    mode = 'exit_nonzero';
+    const preStreak = await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Pre-streak', library: {} }, codexHost);
+    await gateway.tick();
+    await Promise.all([...gateway.active.values()].map(t => t.done));
+    assert.equal((await gateway.getJob(preStreak.id)).state, 'failed');
+    assert.equal(gateway.codexCircuitStatus().consecutiveFailures, 1);
+
     mode = 'safety';
     const safeJob = await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Safety test', library: {} }, codexHost);
     await gateway.tick();
     await Promise.all([...gateway.active.values()].map(t => t.done));
     assert.equal((await gateway.getJob(safeJob.id)).state, 'failed');
     assert.equal(gateway.codexCircuitStatus().open, false);
-    assert.equal(gateway.codexCircuitStatus().consecutiveFailures, 0);
+    assert.equal(gateway.codexCircuitStatus().consecutiveFailures, 0, 'non-breaker failure must break consecutive failure streak');
 
-    // 2. First runtime failure does NOT trip circuit; subsequent success resets count to 0.
+    // 1b. A single runtime failure decays once the failure window elapses.
     mode = 'exit_nonzero';
-    const fail1 = await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Fail once', library: {} }, codexHost);
+    await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Window decay 1', library: {} }, codexHost);
     await gateway.tick();
     await Promise.all([...gateway.active.values()].map(t => t.done));
-    assert.equal((await gateway.getJob(fail1.id)).state, 'failed');
-    assert.equal(gateway.codexCircuitStatus().open, false);
+    assert.equal(gateway.codexCircuitStatus().consecutiveFailures, 1);
+    fakeNow += 61_000;
+    await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Window decay 2', library: {} }, codexHost);
+    await gateway.tick();
+    await Promise.all([...gateway.active.values()].map(t => t.done));
+    assert.equal(gateway.codexCircuitStatus().open, false, 'stale prior failure outside window must not trip circuit');
     assert.equal(gateway.codexCircuitStatus().consecutiveFailures, 1);
 
+    // 2. Subsequent success resets count to 0.
     mode = 'ok';
     const ok1 = await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Recover once', library: {} }, codexHost);
     await gateway.tick();
@@ -234,8 +248,10 @@ test('Codex circuit breaker trips after 2 consecutive runtime failures and reset
     assert.equal((await gateway.getJob(burst[3].id)).state, 'failed');
     assert.match((await gateway.getJob(burst[3].id)).error ?? '', /^CODEX_IMAGE_CIRCUIT_OPEN:/);
 
-    // 4. Cooldown expiration automatically resets circuit.
-    await delay(80);
+    // 4. Cooldown expiration automatically resets circuit (deterministic via injected clock).
+    fakeNow += 59_999;
+    assert.equal(gateway.codexCircuitStatus().open, true);
+    fakeNow += 1;
     assert.equal(gateway.codexCircuitStatus().open, false);
     assert.equal(gateway.codexCircuitStatus().consecutiveFailures, 0);
 
@@ -251,17 +267,34 @@ test('Codex circuit breaker trips after 2 consecutive runtime failures and reset
     assert.equal(gateway.codexCircuitStatus().open, false);
     assert.equal(refreshedStatus.providers.find(p => p.id === 'codex')?.available, true);
 
-    // 6. Re-trip and verify `configureProvider('codex', ...)` resets circuit.
+    // 6. Re-trip: rejected `configureProvider` must NOT reset circuit, valid `configureProvider` does.
     for (let i = 0; i < 2; i++) {
       await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: `Retrip B ${i}`, library: {} }, codexHost);
       await gateway.tick();
       await Promise.all([...gateway.active.values()].map(t => t.done));
     }
     assert.equal(gateway.codexCircuitStatus().open, true);
+    await assert.rejects(gateway.configureProvider('codex', { apiKey: 'sk-invalid-for-codex' }), /no API key/i);
+    assert.equal(gateway.codexCircuitStatus().open, true, 'failed configureProvider must not clear open circuit');
     await gateway.configureProvider('codex', { enabled: true });
     assert.equal(gateway.codexCircuitStatus().open, false);
+
+    // 7. Process restart (fresh ModelGateway instance) starts with a clean closed circuit.
+    for (let i = 0; i < 2; i++) {
+      await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: `Retrip C ${i}`, library: {} }, codexHost);
+      await gateway.tick();
+      await Promise.all([...gateway.active.values()].map(t => t.done));
+    }
+    assert.equal(gateway.codexCircuitStatus().open, true);
   } finally {
     await gateway.close();
+  }
+  const restarted = new ModelGateway(store, { detect: async () => availableCodexAgent() });
+  try {
+    assert.equal(restarted.codexCircuitStatus().open, false);
+    assert.equal(restarted.codexCircuitStatus().consecutiveFailures, 0);
+  } finally {
+    await restarted.close();
   }
 }));
 
@@ -526,5 +559,281 @@ process.stdin.on('end', () => {
     if (prevBin === undefined) delete process.env.CODEX_BIN;
     else process.env.CODEX_BIN = prevBin;
     clearLocalAgentResolveCache();
+  }
+}));
+
+test('Codex circuit invariants: retry_save outputs survive breaker drain, 2-worker generation isolation, concurrent poll dedupe, post-cooldown notice, and capabilityRun recovery error fields', t => withTelemetryEnvUnlocked(() => fixture(async store => {
+  resetBalanceLowRecords();
+  let fakeNow = 1_700_000_000_000;
+  const gateway = gatewayFor(store);
+  gateway.options.now = () => fakeNow;
+  gateway.options.codexCircuitCooldownMs = 60_000;
+  gateway.options.maxConcurrentJobs = 2;
+  gateway.options.detect = async () => availableCodexAgent();
+  t.after(() => gateway.close());
+
+  let accountState: 'signed-out' | 'signed-in' = 'signed-in';
+  t.mock.method(gateway.account, 'summary', async () => ({
+    state: accountState,
+    plan: accountState === 'signed-in' ? 'free' : undefined,
+    billingUnavailable: false,
+  }));
+  t.mock.method(gateway.account, 'mediaModels', async () => []);
+
+  // 1. Seed a Codex job with retained local output (`retry_save`) + a normal queued Codex job + a failing trigger job.
+  const { AssetLibrary } = await import('../gateway/asset-library.ts');
+  const { createHash } = await import('node:crypto');
+  const retainedJob = await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Already generated', library: {} }, codexHost);
+  const workDir = path.join(gateway.root, 'work', retainedJob.id);
+  await mkdir(workDir, { recursive: true });
+  const imgName = `${retainedJob.id}-1.png`;
+  await writeFile(path.join(workDir, imgName), png1x1);
+  const sha = createHash('sha256').update(png1x1).digest('hex');
+  await writeFile(path.join(workDir, 'outputs.json'), JSON.stringify([{
+    path: `assets/generated/${imgName}`,
+    sha256: sha,
+    bytes: png1x1.length,
+    mimeType: 'image/png',
+  }]));
+  // Mark retainedJob as failed/savePending so retrySave queues it as attemptKind='retry_save'.
+  const persistedRetained = await gateway.getJob(retainedJob.id);
+  persistedRetained.state = 'failed';
+  persistedRetained.phase = 'save_failed';
+  persistedRetained.savePending = true;
+  await writeFile(path.join(gateway.root, 'jobs', `${retainedJob.id}.json`), JSON.stringify(persistedRetained));
+  await gateway.retrySave(retainedJob.id);
+  assert.equal((await gateway.getJob(retainedJob.id)).attemptKind, 'retry_save');
+
+  // Submit a trigger job that opens the breaker and an extra normal queued Codex job.
+  gateway.options.maxConcurrentJobs = 1;
+  let releaseSecond: (() => void) | undefined;
+  let callIdx = 0;
+  gateway.options.codex = async () => {
+    callIdx++;
+    throw withErrorMeta(new Error('403 Forbidden'), { upstreamCode: 'codex_forbidden', errorSource: 'local', exitCode: 1 });
+  };
+  const triggerJob = await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Trip breaker', library: {} }, codexHost);
+  const innocentQueued = await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Should fast fail', library: {} }, codexHost);
+
+  // Claim & finish triggerJob (or retainedJob first since FIFO): drain ticks until triggerJob trips breaker.
+  for (let i = 0; i < 4; i++) {
+    await gateway.tick();
+    await Promise.all([...gateway.active.values()].map(entry => entry.done));
+  }
+  assert.equal(gateway.codexCircuitStatus().open, true, 'breaker should open after triggerJob');
+  const retainedAfter = await gateway.getJob(retainedJob.id);
+  assert.equal(retainedAfter.state, 'completed', 'retry_save job must survive circuit drain and complete saving');
+  assert.ok((retainedAfter.libraryAssets?.length ?? 0) > 0, 'retained output must be saved into AssetLibrary');
+  const library = new AssetLibrary(store);
+  const savedAsset = await library.get(retainedAfter.libraryAssets![0].assetId);
+  assert.equal(savedAsset.modality, 'image');
+  assert.equal((await gateway.getJob(innocentQueued.id)).state, 'failed');
+  assert.match((await gateway.getJob(innocentQueued.id)).error ?? '', /^CODEX_IMAGE_CIRCUIT_OPEN:/);
+  assert.equal(callIdx, 1, 'triggerJob should be the only codex exec invocation');
+
+  // 2. Concurrent status polls for the same circuit-failed job deduplicate entryId and _upgradeLinkResult.
+  let upgradeCalls = 0;
+  t.mock.method(gateway.account, 'upgradeLink', async (entryId: string) => {
+    upgradeCalls++;
+    await delay(15);
+    return { url: `https://opendesign.ai/billing?entry=${entryId}` };
+  });
+  const [pollA, pollB]: any[] = await Promise.all([
+    assetOperation(store, { action: 'status', jobId: innocentQueued.id }, undefined, undefined, 'mcp', codexHost, 'mcp_stdio'),
+    jobManage(store, { action: 'status', jobId: innocentQueued.id }, undefined, 'mcp', codexHost, 'mcp_stdio'),
+  ]);
+  assert.equal(upgradeCalls, 1, 'concurrent status polls must invoke upgradeLink only once');
+  assert.equal(pollA.upgrade?.entryId, pollB.upgrade?.entryId, 'concurrent status polls must share one entryId');
+  const emittedCount = Number(Boolean(pollA._upgradeLinkResult)) + Number(Boolean(pollB._upgradeLinkResult));
+  assert.equal(emittedCount, 1, 'concurrent status polls must emit _upgradeLinkResult exactly once');
+
+  // 3. capabilityRun rejection while circuit is open carries structured codexRecovery + settingsHandoff on the error.
+  await assert.rejects(
+    capabilityRun(store, { capabilityId: 'text-to-image', model: 'codex:image-generation', prompt: 'Blocked run', requestId: 'cap-open-handoff' }, undefined, 'mcp', codexHost),
+    (err: any) => err.code === 'CODEX_IMAGE_CIRCUIT_OPEN'
+      && err.applied === false
+      && err.codexRecovery?.code === 'CODEX_IMAGE_CIRCUIT_OPEN'
+      && err.codexRecovery?.paused === true
+      && err.settingsHandoff?.arguments?.entry === 'agent_media_upgrade_free',
+  );
+
+  // 4. Unrelated content_policy_violation Codex failure does NOT get codexRecovery even while circuit is open.
+  const policyJobId = crypto.randomUUID();
+  const policyJob = {
+    ...persistedRetained,
+    id: policyJobId,
+    state: 'failed',
+    phase: 'failed',
+    savePending: false,
+    error: 'Rejected by safety policy',
+    errorCode: 'CONTENT_BLOCKED',
+    lastErrorCode: 'CONTENT_BLOCKED',
+  };
+  await writeFile(path.join(gateway.root, 'jobs', `${policyJobId}.json`), JSON.stringify(policyJob));
+  const policyStatus: any = await jobManage(store, { action: 'status', jobId: policyJobId }, undefined, 'mcp', codexHost, 'mcp_stdio');
+  assert.equal(Object.hasOwn(policyStatus, 'codexRecovery'), false, 'unrelated safety failure must not attach codexRecovery');
+
+  // 5. After cooldown expires, polling historical fast-failed job reports paused=false without a stale cooldown message or new upgrade link.
+  fakeNow += 61_000;
+  assert.equal(gateway.codexCircuitStatus().open, false);
+  const postCooldownStatus: any = await jobManage(store, { action: 'status', jobId: innocentQueued.id }, undefined, 'mcp', codexHost, 'mcp_stdio');
+  assert.equal(postCooldownStatus.codexRecovery?.paused, false);
+  assert.match(postCooldownStatus.codexRecovery?.message ?? '', /cooldown has ended/i);
+  assert.doesNotMatch(postCooldownStatus.codexRecovery?.message ?? '', /\d+m cooldown/i);
+  assert.equal(Object.hasOwn(postCooldownStatus, 'upgrade'), false, 'expired cooldown should not generate a live upgrade push');
+
+  // 6. Two-worker concurrency + generation isolation:
+  //    (a) Job A fails and opens circuit; user resets via status(true); stale in-flight Job B fails -> must NOT re-open circuit.
+  gateway.options.maxConcurrentJobs = 2;
+  let failA!: () => void;
+  let failB!: () => void;
+  let startedCount = 0;
+  let bothStarted!: () => void;
+  const bothStartedPromise = new Promise<void>(r => { bothStarted = r; });
+  gateway.options.codex = async (prompt: string) => {
+    startedCount++;
+    if (startedCount === 2) bothStarted();
+    await new Promise<void>(r => {
+      if (prompt.includes('WorkerA')) failA = r;
+      else failB = r;
+    });
+    throw withErrorMeta(new Error('403 Forbidden'), { upstreamCode: 'codex_forbidden', errorSource: 'local', exitCode: 1 });
+  };
+  await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'WorkerA', library: {} }, codexHost);
+  await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'WorkerB', library: {} }, codexHost);
+  await gateway.tick();
+  await bothStartedPromise;
+  failA();
+  // Wait for WorkerA to finish and open the circuit.
+  while (!gateway.codexCircuitStatus().open) await delay(5);
+  // Explicit user recheck resets circuit and bumps generation while WorkerB is still in flight.
+  await gateway.status(true);
+  assert.equal(gateway.codexCircuitStatus().open, false);
+  failB();
+  await Promise.all([...gateway.active.values()].map(entry => entry.done));
+  assert.equal(gateway.codexCircuitStatus().open, false, 'stale in-flight job from before reset must not re-open breaker');
+
+  //    (b) Two workers: Job C fails and opens circuit, while in-flight Job D succeeds -> closes breaker.
+  startedCount = 0;
+  let bothStarted2!: () => void;
+  const bothStarted2Promise = new Promise<void>(r => { bothStarted2 = r; });
+  let failC!: () => void;
+  let succeedD!: () => void;
+  gateway.options.codex = async (prompt: string) => {
+    startedCount++;
+    if (startedCount === 2) bothStarted2();
+    if (prompt.includes('WorkerC')) {
+      await new Promise<void>(r => { failC = r; });
+      throw withErrorMeta(new Error('403 Forbidden'), { upstreamCode: 'codex_forbidden', errorSource: 'local', exitCode: 1 });
+    }
+    await new Promise<void>(r => { succeedD = r; });
+    return png1x1;
+  };
+  await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'WorkerC', library: {} }, codexHost);
+  await gateway.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'WorkerD', library: {} }, codexHost);
+  await gateway.tick();
+  await bothStarted2Promise;
+  failC();
+  while (!gateway.codexCircuitStatus().open) await delay(5);
+  succeedD();
+  await Promise.all([...gateway.active.values()].map(entry => entry.done));
+  assert.equal(gateway.codexCircuitStatus().open, false, 'in-flight Codex success must close an open breaker');
+  void releaseSecond;
+})));
+
+test('Codex trust boundary: prompt-echo replies keep retry and never trip breaker, safety 403 / temporary outage do not trip, stderr secrets never leak into job.error, and other/unknown/GUI host routing matches contract', { skip: process.platform === 'win32' }, () => fixture(async store => {
+  // 1. Structured safety 403 and temporary image_generation outage must NOT map to immediate breaker codes.
+  assert.equal(
+    codexDetailUpstreamCode('safety blocked', 'codex_exit_nonzero', { status: 403, code: 'content_policy_violation' }),
+    'content_policy_violation',
+  );
+  assert.equal(
+    codexDetailUpstreamCode('safety blocked', 'codex_exit_nonzero', { status: 403, code: 'safety_blocked' }),
+    'content_policy_violation',
+  );
+  assert.equal(
+    codexDetailUpstreamCode('image_generation temporarily unavailable, retry shortly', 'codex_exit_nonzero'),
+    'codex_exit_nonzero',
+  );
+
+  // 2. Real subprocess prompt-echo replies: must retry once (2 attempts) and stay `codex_empty_output` (never trip circuit on 1st job).
+  const prevBin = process.env.CODEX_BIN;
+  const fakeBin = path.join(store.directory, 'fake-codex-trust');
+  const callsLog = path.join(store.directory, 'fake-codex-calls.log');
+  try {
+    await writeFile(fakeBin, `#!${process.execPath}
+const fs = require('node:fs');
+fs.appendFileSync(${JSON.stringify(callsLog)}, '1\\n');
+process.stdin.resume();
+process.stdin.on('end', () => {
+  const mode = process.env.TRUST_MODE || 'echo';
+  if (mode === 'stderr_secret') {
+    process.stderr.write('Error: Proxy connection failed http://alice:SuperSecret99@corp-proxy.internal:8080/v1?sig=SIGNED_TOKEN_XYZ from /Users/alice_dev/.nvm/codex\\n');
+    process.exit(1);
+  }
+  const reply = process.env.ECHO_REPLY || 'The forbidden forest scene is ready.';
+  process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: reply } }) + '\\n');
+  process.exit(0);
+});
+`);
+    await chmod(fakeBin, 0o755);
+    process.env.CODEX_BIN = fakeBin;
+    clearLocalAgentResolveCache();
+
+    for (const reply of [
+      'The forbidden forest scene is ready.',
+      'Here is your neon 403 error page illustration.',
+      'Access denied poster done.',
+      'I created the SSL certificate badge concept.',
+      'I drew the command not found terminal meme.',
+    ]) {
+      process.env.TRUST_MODE = 'echo';
+      process.env.ECHO_REPLY = reply;
+      await writeFile(callsLog, '');
+      const work = path.join(store.directory, `work-echo-${crypto.randomUUID()}`);
+      await mkdir(work, { recursive: true });
+      await assert.rejects(
+        generateCodexImage(reply, work, new AbortController().signal),
+        (err: any) => extractUpstreamErrorCode(err) === 'codex_empty_output',
+      );
+      const attempts = (await (await import('node:fs/promises')).readFile(callsLog, 'utf8')).trim().split('\n').filter(Boolean).length;
+      assert.equal(attempts, 2, `prompt echo "${reply}" must keep its automatic single retry`);
+    }
+
+    // 3. Real subprocess stderr with proxy creds, signed query, and local home username must never leak to job.error or MCP status.
+    process.env.TRUST_MODE = 'stderr_secret';
+    const gw = new ModelGateway(store, { detect: async () => availableCodexAgent() });
+    try {
+      const job = await gw.submit({ modality: 'image', model: 'codex:image-generation', prompt: 'Draw a cat', library: {} }, codexHost);
+      await gw.tick();
+      await Promise.all([...gw.active.values()].map(entry => entry.done));
+      const failed = await gw.getJob(job.id);
+      assert.equal(failed.state, 'failed');
+      assert.match(failed.error ?? '', /^CODEX_IMAGE_NETWORK_ERROR:/);
+      for (const secret of ['SuperSecret99', 'SIGNED_TOKEN_XYZ', 'alice_dev', 'corp-proxy.internal']) {
+        assert.equal((failed.error ?? '').includes(secret), false, `job.error must never leak ${secret}`);
+      }
+    } finally {
+      await gw.close();
+    }
+  } finally {
+    delete process.env.TRUST_MODE;
+    delete process.env.ECHO_REPLY;
+    if (prevBin === undefined) delete process.env.CODEX_BIN;
+    else process.env.CODEX_BIN = prevBin;
+    clearLocalAgentResolveCache();
+  }
+
+  // 4. Host routing contract for `other`, `unknown`, and unspecified (Studio GUI) hosts.
+  const gwHost = new ModelGateway(store, { detect: async () => availableCodexAgent() });
+  try {
+    const otherStatus = await gwHost.status(false, { host: makeNonCodexHost('other') });
+    assert.equal(otherStatus.capabilities.find(c => c.modality === 'image')?.available, false, 'unrecognized external host ("other") must not silently auto-route to Codex');
+    const unknownStatus = await gwHost.status(false, { host: { host_agent: 'unknown', host_agent_source: 'unknown' } });
+    assert.equal(unknownStatus.capabilities.find(c => c.modality === 'image')?.selectedModelId, 'codex:image-generation', 'unknown host keeps backward-compatible auto-routing');
+    const guiStatus = await gwHost.status(false);
+    assert.equal(guiStatus.capabilities.find(c => c.modality === 'image')?.selectedModelId, 'codex:image-generation', 'Studio GUI (no host) keeps auto-routing');
+  } finally {
+    await gwHost.close();
   }
 }));
