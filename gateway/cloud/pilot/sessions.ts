@@ -113,30 +113,23 @@ function sameGame(record: SuperAgentPilotSession, game?: PilotSessionGame): bool
 
 async function verifyProject(client: PilotSessionsClient, sessionId: string, shelfProjectId: string, signal: AbortSignal) {
   const status = await client.getSession(sessionId, signal);
-  // The 0.1.1 SDK passes through the project-aware Pilot response without declaring this field.
-  const project = 'project' in status ? status.project : undefined;
-  if (status.sessionId !== sessionId || !project || typeof project !== 'object'
-    || !('shelfProjectId' in project) || project.shelfProjectId !== shelfProjectId) {
+  if (status.sessionId !== sessionId || status.project?.shelfProjectId !== shelfProjectId) {
     throw new PilotSessionError('project_binding_unverified', 'The cloud Agent could not confirm the Shelf project for this game.');
   }
 }
 
-/**
- * What a new session is created with. The game's Shelf project is passed so the Agent sandbox mounts it;
- * Pilot SDK 0.1.1 does not declare the field yet (requested from Pilot), and the SDK sends the config as is.
- */
+/** Pass the game's Shelf project so the Pilot sandbox mounts it. */
 function sessionConfig(
   model: { provider: string; id: string },
   instructions: string,
   game: PilotSessionGame | undefined,
 ): SessionConfig {
-  const config: SessionConfig & { project?: { shelfProjectId: string } } = {
+  return {
     modelProvider: model.provider,
     modelId: model.id,
     instructions,
     ...(game?.shelfProjectId ? { project: { shelfProjectId: game.shelfProjectId } } : {}),
   };
-  return config;
 }
 
 /** The Pilot create request ID of a conversation's session number. */

@@ -24,17 +24,16 @@ class SdkLikeError extends Error {
   }
 }
 
-type ProjectConfig = SessionConfig & { project?: { shelfProjectId: string } };
-type CreateCall = { requestId: string; config: ProjectConfig; recorded?: string; threadIdAtCall?: string };
+type CreateCall = { requestId: string; config: SessionConfig; recorded?: string; threadIdAtCall?: string };
 
 /** A Pilot stand-in that deduplicates session creation by request ID, as Pilot does. */
 function fakePilot() {
-  const sessions = new Map<string, { id: string; config: ProjectConfig }>();
+  const sessions = new Map<string, { id: string; config: SessionConfig }>();
   const calls: CreateCall[] = [];
   const failures: (string | 'hang')[] = [];
   let chat: SuperAgentChat | undefined;
   const client = {
-    createSession(config: ProjectConfig, requestId?: string) {
+    createSession(config: SessionConfig, requestId?: string) {
       const id = requestId!;
       return {
         requestId: id,
