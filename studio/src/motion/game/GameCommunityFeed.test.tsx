@@ -6,7 +6,7 @@ import { validProperties } from '../../../../tracking/core';
 import { studioEvents } from '../../../../tracking/events';
 import { trackMotion } from '../tracking';
 import { GameCommunityFeed, looksLikeLogo, type CommunityCreateRequest } from './GameCommunityFeed';
-import feedData from './game-community-feed.json';
+import feedData from '../../../../shared/game-community-feed.json';
 import { requestCommunityFeed, requestCommunityPost } from './gameCommunityFeedData';
 import type { CommunityFeedItem } from './gameCommunityFeedData';
 

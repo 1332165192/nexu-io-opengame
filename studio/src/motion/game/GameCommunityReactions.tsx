@@ -10,13 +10,14 @@ import {
   type CommunityFeedItem,
   type CommunityReactionId,
 } from './gameCommunityFeedData';
+import { communityServerReactions, saveReaction, useCommunityServer } from './gameCommunityServer';
 import { reportCommunityReaction } from './gameTracking';
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 /**
- * Emoji reactions on a post. Counts start from a seeded share of the Like count (see `communityReactionBase`); the
- * reader's own reaction adds one. Totals from other readers need the server.
+ * Emoji reactions on a post. Counts start from a seeded share of the Like count (see `communityReactionBase`) plus
+ * the reactions recorded on this Studio server; until the server answers, only this reader's own adds one.
  *
  * `compact` (feed cards) shows the top three emoji stacked with one total; a click opens the full set;
  * the post detail shows the full row.
@@ -29,6 +30,10 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
   const [mine, setMine] = useState<CommunityReactionId[]>(() => readCommunityReactions()[item.id] ?? []);
   const [pickerOpen, setPickerOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const server = useCommunityServer();
+  // The server may bring back reactions made on another device.
+  useEffect(() => { if (server.status === 'ready') setMine(readCommunityReactions()[item.id] ?? []); }, [server.status, item.id]);
+  const serverCounts = communityServerReactions(item.id);
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -39,7 +44,7 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); };
   }, [pickerOpen]);
 
-  const count = (id: CommunityReactionId) => (base[id] ?? 0) + (mine.includes(id) ? 1 : 0);
+  const count = (id: CommunityReactionId) => (base[id] ?? 0) + (serverCounts ? serverCounts[id] ?? 0 : mine.includes(id) ? 1 : 0);
   const react = (id: CommunityReactionId) => {
     if (signedIn === false && onRequireSignIn) { onRequireSignIn(); return; }
     const stored = readCommunityReactions();
@@ -48,6 +53,7 @@ export function GameCommunityReactions({ item, t, locale = 'en', signedIn, onReq
     if (on) current.add(id); else current.delete(id);
     writeCommunityReactions({ ...stored, [item.id]: [...current] });
     setMine([...current]);
+    void saveReaction(item.id, id, on);
     reportCommunityReaction(item, id, on);
   };
 

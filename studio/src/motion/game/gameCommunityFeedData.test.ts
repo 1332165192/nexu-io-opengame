@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import feedData from './game-community-feed.json';
+import feedData from '../../../../shared/game-community-feed.json';
 import {
   COMMUNITY_FEED_TYPES,
   communityEngagement,
