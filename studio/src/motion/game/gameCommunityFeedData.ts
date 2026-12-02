@@ -356,18 +356,24 @@ export function communityTitle(item: CommunityFeedItem, lang: 'en' | 'zh-CN'): s
  * the flame. Its likes start the Like count (see `communityLikeBase`). Nothing is invented; the rest start at zero.
  */
 export function communityReactionBase(item: CommunityFeedItem, seed = communityDemoLikesEnabled()): Partial<Record<CommunityReactionId, number>> {
-  const comments = item.engagement?.comments;
-  const real: Partial<Record<CommunityReactionId, number>> = typeof comments === 'number' && comments > 0 ? { fire: comments } : {};
-  if (!seed) return real;
-  // Seeded reaction counts (product decision, 2026-12-02): every reaction starts between 1 and 100, stable per post.
-  // Not real reactions; the flame keeps the original's real comment count when there is one.
-  const seeded: Partial<Record<CommunityReactionId, number>> = {};
-  for (const reaction of COMMUNITY_REACTIONS) {
+  if (!seed) return {};
+  // Seeded reaction counts (product decision, 2026-12-02): about a tenth of the post's Like count in all, spread over
+  // the six reactions with a stable per-post mix. Not real reactions.
+  const hashOf = (key: string) => {
     let hash = 2166136261;
-    for (const char of `${item.id}:${reaction.id}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
-    seeded[reaction.id] = 1 + (hash % 100);
-  }
-  return { ...seeded, ...real };
+    for (const char of key) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
+    return hash;
+  };
+  const likes = communityLikeBase(item, seed);
+  const total = Math.max(1, Math.round((likes / 10) * (0.6 + 0.8 * ((hashOf(item.id) % 1000) / 1000))));
+  const weights = COMMUNITY_REACTIONS.map(reaction => 1 + (hashOf(`${item.id}:${reaction.id}`) % 9));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const counts = weights.map(weight => Math.floor((total * weight) / sum));
+  let rest = total - counts.reduce((a, b) => a + b, 0);
+  for (let index = 0; rest > 0; index = (index + 1) % counts.length, rest--) counts[weights.indexOf(Math.max(...weights))] += 1;
+  const out: Partial<Record<CommunityReactionId, number>> = {};
+  COMMUNITY_REACTIONS.forEach((reaction, index) => { if (counts[index] > 0) out[reaction.id] = counts[index]; });
+  return out;
 }
 
 const LIKE_KEY = 'openmotion.game.community.liked';

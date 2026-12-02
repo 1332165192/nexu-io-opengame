@@ -332,6 +332,20 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                     <SourceAvatar item={item} />
                     <span className="om-game-community-author">{item.sourceName}</span>
                     <time className="om-game-community-date" dateTime={item.publishedAt}>{formatCommunityDate(item.publishedAt, locale)}</time>
+                    <span className="om-game-community-header-actions">
+                      <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} compact />
+                      <Button
+                        variant="plain"
+                        type="button"
+                        className="om-game-community-action om-game-community-like"
+                        aria-pressed={liked.has(item.id)}
+                        aria-label={liked.has(item.id) ? t('Liked') : t('Like')}
+                        onClick={() => toggleLike(item, index + 1)}
+                      >
+                        <RemixIcon name="thumb-up-line" weight={liked.has(item.id) ? 'fill' : undefined} size={14} />
+                        <LikeCount item={item} liked={liked.has(item.id)} locale={locale} t={t} />
+                      </Button>
+                    </span>
                   </div>
                   <div className="om-game-community-body" data-has-picture={item.images?.length ? true : undefined}>
                     <div className="om-game-community-text">
@@ -405,18 +419,6 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                       <RemixIcon name="external-link-line" size={12} />
                       <span>{t('{kind} · {name}', { kind: t(sourceTypeLabels[item.sourceType]), name: item.sourceName })}</span>
                     </a>
-                    <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} compact />
-                    <Button
-                      variant="plain"
-                      type="button"
-                      className="om-game-community-action om-game-community-like"
-                      aria-pressed={liked.has(item.id)}
-                      aria-label={liked.has(item.id) ? t('Liked') : t('Like')}
-                      onClick={() => toggleLike(item, index + 1)}
-                    >
-                      <RemixIcon name="thumb-up-line" weight={liked.has(item.id) ? 'fill' : undefined} size={14} />
-                      <LikeCount item={item} liked={liked.has(item.id)} locale={locale} t={t} />
-                    </Button>
                     {onCreate && (
                       <Button variant="plain" type="button" className="om-game-community-action" data-tone="accent" onClick={() => create(item, index + 1)}>
                         <RemixIcon name="sparkling-line" size={13} />
@@ -557,14 +559,31 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   );
 }
 
-/** The picture on a card: the first picture of the original post, with a count of the rest. Hidden if it fails. */
+/** Small or square pictures are usually a site logo or a placeholder, not the post's own picture. */
+export function looksLikeLogo(image: { naturalWidth: number; naturalHeight: number }): boolean {
+  const { naturalWidth: width, naturalHeight: height } = image;
+  if (!width || !height) return true;
+  if (width < 320 || height < 160) return true;
+  const ratio = width / height;
+  return ratio > 0.85 && ratio < 1.18 && width < 720;
+}
+
+/** The picture on a card: the first picture of the original post, with a count of the rest. Hidden if it fails or looks like a logo. */
 function CardCover({ item }: { item: CommunityFeedItem }) {
   const [broken, setBroken] = useState(false);
   const first = item.images?.[0];
   if (!first) return null;
   return (
     <span className="om-game-community-cover" data-broken={broken || undefined}>
-      <img src={first} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+      <img
+        src={first}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setBroken(true)}
+        onLoad={event => { if (looksLikeLogo(event.currentTarget)) setBroken(true); }}
+      />
       {item.images!.length > 1 && <span className="om-game-community-shot-more">+{item.images!.length - 1}</span>}
     </span>
   );

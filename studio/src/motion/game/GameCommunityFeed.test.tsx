@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { validProperties } from '../../../../tracking/core';
 import { studioEvents } from '../../../../tracking/events';
 import { trackMotion } from '../tracking';
-import { GameCommunityFeed, type CommunityCreateRequest } from './GameCommunityFeed';
+import { GameCommunityFeed, looksLikeLogo, type CommunityCreateRequest } from './GameCommunityFeed';
 import feedData from './game-community-feed.json';
 import { requestCommunityFeed, requestCommunityPost } from './gameCommunityFeedData';
 import type { CommunityFeedItem } from './gameCommunityFeedData';
@@ -242,21 +242,27 @@ it('shows the topic as a hashtag on the card, narrows the feed from it and lets 
   localStorage.removeItem('openmotion.game.community.followedTopics');
 });
 
-it('shows the top three reactions with counts on a card and opens the rest from the add button', () => {
+it('stacks the top reactions on a card with one total about a tenth of the Like count, and opens all six', () => {
   localStorage.removeItem('openmotion.game.community.reactions');
   const card = document.querySelector('[data-community-item="policy"]')!;
-  const shown = [...card.querySelectorAll('.om-game-community-reactions > [data-reaction]')];
-  expect(shown).toHaveLength(3);
-  for (const reaction of shown) {
-    const value = Number(reaction.querySelector('.om-game-community-reaction-count')!.textContent);
-    expect(value).toBeGreaterThanOrEqual(1);
-    expect(value).toBeLessThanOrEqual(100);
-  }
+  const likes = Number(card.querySelector('.om-game-community-like-count')!.textContent!.replace(/,/g, ''));
+  const total = Number(card.querySelector('[data-reaction-total]')!.textContent!.replace(/,/g, ''));
+  expect(total).toBeGreaterThanOrEqual(1);
+  expect(total).toBeLessThanOrEqual(Math.ceil(likes / 10 * 1.4) + 1);
+  expect(card.querySelectorAll('.om-game-community-reaction-stack > span').length).toBeLessThanOrEqual(3);
   click(card.querySelector('[data-reaction-add]')!);
   expect(card.querySelectorAll('[data-reaction-picker] [data-reaction]')).toHaveLength(6);
   click(card.querySelector('[data-reaction-picker] [data-reaction="love"]')!);
   expect(card.querySelector('[data-reaction-picker]')).toBeNull();
+  expect(Number(card.querySelector('[data-reaction-total]')!.textContent!.replace(/,/g, ''))).toBe(total + 1);
   localStorage.removeItem('openmotion.game.community.reactions');
+});
+
+it('treats small or square pictures as logos', () => {
+  expect(looksLikeLogo({ naturalWidth: 200, naturalHeight: 200 })).toBe(true);
+  expect(looksLikeLogo({ naturalWidth: 600, naturalHeight: 600 })).toBe(true);
+  expect(looksLikeLogo({ naturalWidth: 1200, naturalHeight: 630 })).toBe(false);
+  expect(looksLikeLogo({ naturalWidth: 0, naturalHeight: 0 })).toBe(true);
 });
 
 it('starts the Like count from the original post\'s likes and adds one when the reader likes it', () => {

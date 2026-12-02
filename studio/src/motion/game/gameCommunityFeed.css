@@ -38,6 +38,9 @@
 .om-game-community-card { display: flex; flex-direction: column; gap: var(--motion-space-10); min-width: 0; padding: var(--motion-space-16) var(--motion-space-20);
   border: 0; border-radius: var(--motion-radius-xl); background: var(--motion-panel); }
 .om-game-community-byline { display: flex; align-items: center; gap: var(--motion-space-8); min-width: 0; }
+/* Reactions and Like sit at the right end of the card header, above the stretched title link. */
+.om-game-community-header-actions { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: var(--motion-space-6); margin-inline-start: auto; flex-shrink: 0; }
+.om-game-community-header-actions .om-game-community-reaction-picker { inset-block-end: auto; inset-block-start: calc(100% + var(--motion-space-6)); }
 .om-game-community-avatar[data-shape="round"] { width: 24px; height: 24px; border-radius: var(--motion-radius-full); font-size: var(--motion-text-xs); }
 .om-game-community-author { min-width: 0; overflow: hidden; color: var(--motion-muted); font-size: var(--motion-text-sm); font-weight: var(--motion-weight-medium); white-space: nowrap; text-overflow: ellipsis; }
 .om-game-community-date { flex-shrink: 0; color: var(--motion-dim); font-size: var(--motion-text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -110,7 +113,7 @@
 .om-game-community-action[data-tone="accent"] { background: var(--motion-accent-soft); color: var(--motion-accent); }
 .om-game-community-action[data-tone="accent"]:hover { background: color-mix(in srgb, var(--motion-accent) 16%, var(--motion-accent-soft)); color: var(--motion-accent-hover); }
 
-.om-game-community-actions > .om-game-community-reactions { position: relative; z-index: 1; margin-inline-start: auto; }
+.om-game-community-actions > [data-tone="accent"] { margin-inline-start: auto; }
 .om-game-community-actions > .om-game-community-like { margin-inline-start: 0; }
 .om-game-community-like-count { color: var(--motion-muted); font-variant-numeric: tabular-nums; font-weight: var(--motion-weight-medium); }
 .om-game-community-like[aria-pressed="true"] .om-game-community-like-count { color: inherit; }
@@ -152,6 +155,12 @@
 .om-game-community-reaction[aria-pressed="true"] .om-game-community-reaction-count { color: var(--motion-accent); }
 .om-game-community-reactions[data-compact] { position: relative; }
 .om-game-community-reaction-add { gap: 1px; color: var(--motion-muted); }
+.om-game-community-reaction-summary { gap: var(--motion-space-6); padding: 0 var(--motion-space-8); }
+.om-game-community-reaction-stack { display: inline-flex; align-items: center; }
+.om-game-community-reaction-stack > span { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-inline-start: -6px; border-radius: var(--motion-radius-full);
+  background: var(--motion-panel); box-shadow: 0 0 0 2px var(--motion-panel); font-size: var(--motion-text-sm); line-height: 1; }
+.om-game-community-reaction-stack > span:first-child { margin-inline-start: 0; }
+.om-game-community-reaction-summary .om-game-community-reaction-count { color: var(--motion-muted); }
 .om-game-community-reaction-add[aria-expanded="true"] { background: var(--motion-hover); }
 .om-game-community-reaction-picker { position: absolute; inset-block-end: calc(100% + var(--motion-space-6)); inset-inline-end: 0; z-index: 5;
   display: flex; gap: var(--motion-space-4); padding: var(--motion-space-6); border: 1px solid var(--motion-border-subtle); border-radius: var(--motion-radius-full);
@@ -168,6 +177,7 @@
 .om-game-community-game-name span { color: var(--motion-dim); font-size: var(--motion-text-xs); }
 .om-game-community-topic-thumb[data-leading] { width: 64px; grid-column: 1; }
 .om-game-community-topic:has(.om-game-community-topic-thumb[data-leading]) { grid-template-columns: 64px minmax(0, 1fr); }
+.om-game-community-topic[data-text-only] { grid-template-columns: minmax(0, 1fr); }
 
 /* Explore banner: one row that previews the hottest posts and leads to the Community tab. */
 .om-game-community-banner { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--motion-space-20); min-width: 0;

@@ -169,13 +169,13 @@ export function GameCommunityDetail({ item, items, games, getGameTitle, liked, o
             <ul className="om-game-community-topics">
               {relatedPosts.map(post => (
                 <li key={post.id}>
-                  <Button variant="plain" type="button" className="om-game-community-topic" data-related-post={post.id} onClick={() => onOpenPost(post)}>
+                  <Button variant="plain" type="button" className="om-game-community-topic" data-related-post={post.id} data-text-only={post.images?.[0] ? undefined : true} onClick={() => onOpenPost(post)}>
                     {post.images?.[0] ? (
                       <span className="om-game-community-topic-thumb" data-leading>
                         <img src={post.images[0]} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
                           onError={event => { event.currentTarget.parentElement?.setAttribute('data-broken', ''); }} />
                       </span>
-                    ) : <span className="om-game-community-topic-rank"><RemixIcon name="chat-1-line" size={14} /></span>}
+                    ) : null}
                     <span className="om-game-community-topic-body">
                       <strong>{text.title(post)}</strong>
                       <span className="om-game-community-topic-meta">{post.sourceName} · {formatCommunityDate(post.publishedAt, locale)}</span>
