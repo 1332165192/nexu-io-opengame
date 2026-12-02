@@ -470,6 +470,17 @@ test('openmotion-game prioritizes multimodal discovery, 3-view->3D slot, and man
   assert.doesNotMatch(playable.content, /A quiet 8–16 bar loop is optional/);
   assert.doesNotMatch(playable.content, /One self-contained file/);
 
+  // Game mode (portrait standalone mini-game) is the non-ad counterpart: Replay + Next, local save, no advertising CTA.
+  const minigame = await getWorkflow('minigame', 'game');
+  assert.match(gameStart.content, /game-portrait-minigame\.md\) \(`minigame`\)/);
+  assert.match(minigame.content, /playableAd=false/);
+  assert.match(minigame.content, /`#next` advances; it never just restarts/);
+  assert.match(minigame.content, /on a win `#next` is primary[\s\S]*on a loss or a timeout `#replay` is primary/);
+  assert.match(minigame.content, /Save progress locally[\s\S]*try\/catch/);
+  assert.match(minigame.content, /stage 2 at `0\.6–0\.9`/);
+  assert.match(minigame.content, /zero\*\* call-to-action buttons, store or external URLs, ad-network or MRAID identifiers/);
+  assert.doesNotMatch(minigame.content, /mraid\.open|FbPlayableAd|ExitApi/);
+
   const audio = await getWorkflow('audio', 'game');
   assert.match(audio.content, /"action":"inspect","modality":"audio"/);
   assert.match(audio.content, /## Web Audio BGM fallback/);

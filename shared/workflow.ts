@@ -117,6 +117,7 @@ export const workflowRegistry = {
       sourcing: 'skills/openmotion-game/references/game-model-sourcing.md',
       genres: 'skills/openmotion-game/references/game-genres.md',
       playable: 'skills/openmotion-game/references/game-playable-ad.md',
+      minigame: 'skills/openmotion-game/references/game-portrait-minigame.md',
       flow: 'skills/openmotion-game/references/game-flow.md',
       design: 'skills/openmotion-game/references/game-design-system.md',
       style: 'skills/openmotion-game/references/game-stylization.md',

@@ -140,7 +140,7 @@ export function buildGameHiddenInstructions(
     `multiplayer=${game.multiplayer}`,
     `orientation=${layout}`,
     // Carry UI format as neutral metadata so explicit user intent overrides default composer flags.
-    game.playableAd ? 'format=playable ad (UI composer hint, non-binding — apply references/game-playable-ad.md only when the user actually wants a short buy-side interactive ad creative; for full/commercial mini-games or non-build questions follow the user\'s request and clear playableAd=false via openmotion_game_update_meta)' : '',
+    game.playableAd ? 'format=playable ad (UI composer hint, non-binding — apply references/game-playable-ad.md only when the user actually wants a short buy-side interactive ad creative; for full/commercial mini-games follow references/game-portrait-minigame.md and clear playableAd=false via openmotion_game_update_meta; for non-build questions just answer)' : '',
   ].filter(Boolean);
   if (options?.builtInTemplateRemix) {
     const locale = options.locale || 'en';
