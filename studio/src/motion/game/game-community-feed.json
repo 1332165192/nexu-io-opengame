@@ -369,6 +369,41 @@
     "topicId": null
   },
   {
+    "id": "reddit-worm-capitalist-19-year-old-5800-wishlists",
+    "type": "trend",
+    "title": {
+      "en": "A 19-year-old released his first Steam game, an incremental about worms, with 5,800 wishlists",
+      "zh-CN": "19 岁开发者的第一款 Steam 游戏上线：一款养虫子的放置游戏，带着 5,800 个愿望单"
+    },
+    "summary": {
+      "en": "In Worm Capitalist you buy worms that eat objects pixel by pixel and turn them into resources. Since the demo he added worm types, evolutions, a larger skill tree, rebirths and an ending. No sales figures are given yet.",
+      "zh-CN": "《Worm Capitalist》里，玩家买虫子把物体一个像素一个像素吃掉，再变成资源。试玩版之后，他加了新虫种、进化、更大的技能树、转生和结局。帖子还没有公布销量。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/SoloDevelopment/comments/1y9fe9m/im_19_and_today_i_released_my_first_game_on_steam/",
+    "sourceName": "Reddit r/SoloDevelopment · u/No-Marionberry-7899",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "incremental",
+    "publishedAt": "2026-11-30",
+    "signal": "hot",
+    "engagement": {
+      "likes": 1026,
+      "views": null,
+      "comments": 118,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://preview.redd.it/8aai0sh3ks4i1.png?width=1080&crop=smart&auto=webp&s=3388fa696d2f0d844add7281b9ac6ac4cdc8d378"
+    ],
+    "topicId": null
+  },
+  {
     "id": "bsky-lunistice-100k-units-zero-budget",
     "type": "earnings",
     "title": {
@@ -396,6 +431,75 @@
       "readAt": "2026-12-02"
     },
     "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
+    "id": "reddit-evidence-vault-50k-in-20-days",
+    "type": "earnings",
+    "title": {
+      "en": "$50,451 gross in 20 days from a Steam page that was only two months old",
+      "zh-CN": "Steam 页面只上线 2 个月，发售 20 天流水 50,451 美元"
+    },
+    "summary": {
+      "en": "The developer of Evidence Vault reports $42,217 net, 7,236 copies, a 7.2% refund rate and 9,984 wishlists. Marketing was telling his existing following in Turkey and a handful of Reddit posts; he credits 9 updates in 20 days that fixed what players complained about.",
+      "zh-CN": "《Evidence Vault》作者公布：净收入 42,217 美元，卖出 7,236 份，退款率 7.2%，愿望单 9,984。宣传只有告诉土耳其的既有粉丝和几条 Reddit 帖子；他认为关键是 20 天发了 9 次更新，玩家抱怨什么就修什么。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/IndieDev/comments/1y7z80x/my_indie_game_made_50k_in_its_first_20_days_the/",
+    "sourceName": "Reddit r/IndieDev · u/MergentheGreat",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "tr",
+    "gamePlatform": "steam",
+    "genre": "puzzle sim",
+    "publishedAt": "2026-11-28",
+    "signal": "hot",
+    "engagement": {
+      "likes": 716,
+      "views": null,
+      "comments": 221,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://preview.redd.it/5cem5iesof4i1.png?width=1771&format=png&auto=webp&s=0dae24ab8de679da43a0b348c2b399b5e42b1846",
+      "https://preview.redd.it/i9wg46tsof4i1.png?width=1219&format=png&auto=webp&s=ddd0371d683f0cd2b81c5528b11f8644b09862ed"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "reddit-ai-coding-agents-game-guide-20-year-dev",
+    "type": "howto",
+    "title": {
+      "en": "A developer since 2004 on building games with AI coding agents: a 16-part practical guide",
+      "zh-CN": "2004 年入行的开发者写了 16 节实战指南：怎样用 AI 编程代理做游戏"
+    },
+    "summary": {
+      "en": "He designs and playtests while the AI writes all the code. The advice: prototype the riskiest question first, give each phase an exit test a human checks, keep a short handover file and a decision log, ask for proof instead of 'done', and measure performance.",
+      "zh-CN": "他只负责设计和试玩，代码全由 AI 写。主要建议：先用原型验证最没把握的问题；每个阶段设一条由人来检查的验收标准；维护简短的交接文件和决策记录；要证据，不接受一句「做完了」；性能靠测量。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/aigamedev/comments/1y7t8hl/what_ive_learned_making_games_with_ai_coding/",
+    "sourceName": "Reddit r/aigamedev · u/Sirramza",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-11-28",
+    "signal": "hot",
+    "engagement": {
+      "likes": 400,
+      "views": null,
+      "comments": 51,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
     "verified": true,
     "addedAt": "2026-12-02",
     "images": [],
@@ -471,6 +575,77 @@
       "https://chn.picui.cn/20765/2026/11/27/6b08e49971af2.jpg"
     ],
     "topicId": "wechat-minigame-money"
+  },
+  {
+    "id": "reddit-rejected-draft-10000-copies-two-weeks",
+    "type": "earnings",
+    "title": {
+      "en": "First paid game sold 10,000 copies in two weeks: a solo incremental auto-battler's numbers",
+      "zh-CN": "第一款付费游戏两周卖出 1 万份：单人开发的放置自动战斗游戏公布数据"
+    },
+    "summary": {
+      "en": "A solo dev who previously made free browser games reports 4,000 copies on day one, 8,500 in week one and 10,000 after two weeks at a $12.99 base price, from 13,000 launch wishlists and 25,000 demo downloads. He shipped 9 patches in 14 days and saw reviews dip to 77%.",
+      "zh-CN": "作者此前只做免费网页游戏。这次首日卖 4,000 份、首周 8,500 份、两周累计 1 万份，原价 12.99 美元，上线时 1.3 万愿望单、试玩下载 2.5 万次。14 天发了 9 个补丁，好评率一度跌到 77%。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/gamedev/comments/1y5tpun/post_mortem_my_first_steam_release_10000_copies/",
+    "sourceName": "Reddit r/gamedev · u/Last-Total9473",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "incremental auto-battler",
+    "publishedAt": "2026-11-26",
+    "signal": "hot",
+    "engagement": {
+      "likes": 423,
+      "views": null,
+      "comments": 100,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
+    "id": "reddit-lucremachine-1836-hours-905b-tokens-219-dollars",
+    "type": "earnings",
+    "title": {
+      "en": "1,836 hours and 905 billion tokens over 8 months; the game has made $219 so far",
+      "zh-CN": "8 个月投入 1,836 小时和 9,050 亿 token，游戏目前只赚了 219 美元"
+    },
+    "summary": {
+      "en": "A programmer of 12 years quit freelancing to build an incremental roguelike with AI agents writing most of the code. He puts his AI subscription cost at about $2,700. The Early Access launch had 111 wishlists, and he blames spending all his time building instead of marketing.",
+      "zh-CN": "一位写了 12 年代码的程序员辞掉外包，靠 AI 代理写大部分代码做了一款放置肉鸽。他说 AI 订阅费约 2,700 美元。抢先体验上线时只有 111 个愿望单，他认为问题在于时间全花在开发上，没做宣传。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/aigamedev/comments/1y5yd4k/i_put_1836_hours_and_905_billion_tokens_into_one/",
+    "sourceName": "Reddit r/aigamedev · u/baked_fish_enjoyer",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "incremental roguelike",
+    "publishedAt": "2026-11-26",
+    "signal": "hot",
+    "engagement": {
+      "likes": 425,
+      "views": null,
+      "comments": 638,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://preview.redd.it/qm6a18xlqx3i1.jpeg?width=1920&format=pjpg&auto=webp&s=21141d3a3e42cad34a57e93c00af7e5d1cf5be54",
+      "https://preview.redd.it/md9jxcxlqx3i1.jpeg?width=1920&format=pjpg&auto=webp&s=2d0efebf1b518118402c8d2bfb53ddaffaf74378",
+      "https://preview.redd.it/x21mbdxlqx3i1.jpeg?width=1920&format=pjpg&auto=webp&s=7f445e1655b9cfd625500e2cc56f5f7dc4194217",
+      "https://preview.redd.it/zf2wrdxlqx3i1.jpeg?width=1920&format=pjpg&auto=webp&s=c7e10d4008db4c199745bb0977a60366fccfe649"
+    ],
+    "topicId": null
   },
   {
     "id": "taptap-spotlight-2026-shortlist-2300-entries",
@@ -578,6 +753,77 @@
     "topicId": null
   },
   {
+    "id": "reddit-three-years-1500-wishlists-100-dollars",
+    "type": "earnings",
+    "title": {
+      "en": "Three years of development and 1,500 wishlists turned into $100 in the first week",
+      "zh-CN": "做了 3 年、1,500 个愿望单，首周只赚到 100 美元"
+    },
+    "summary": {
+      "en": "The team behind an anime-style island adventure says it earned $100 in its first week on sale. Their own diagnosis: an out-of-favour genre, a crowded release month with similar projects, and a game that offers nothing radically new.",
+      "zh-CN": "一款动漫风海岛冒险游戏的团队说，开售第一周收入 100 美元。他们自己总结的原因：题材不在风口、发售当月同类项目扎堆、游戏本身没有足够新的东西。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/IndieDev/comments/1y3yv6w/we_spent_3_years_developing_our_game_only_to_earn/",
+    "sourceName": "Reddit r/IndieDev · u/CarpeDiemTeam",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "adventure",
+    "publishedAt": "2026-11-24",
+    "signal": "hot",
+    "engagement": {
+      "likes": 1383,
+      "views": null,
+      "comments": 589,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://preview.redd.it/gsfltlrjeg3i1.png?width=1920&format=png&auto=webp&s=b2e180c05ac4e01a3ca2b89be980b0b30b62ef64",
+      "https://preview.redd.it/as6gjmrjeg3i1.png?width=971&format=png&auto=webp&s=fd367e3cc6ea2f143483e09830c084f5a9332290"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "reddit-hit-6000-dollars-23-wishlists",
+    "type": "howto",
+    "title": {
+      "en": "$6,000 and six months into a co-op shooter, the Steam page has 23 wishlists",
+      "zh-CN": "投了 6,000 美元和 6 个月做合作射击游戏，Steam 页面只有 23 个愿望单"
+    },
+    "summary": {
+      "en": "The creator says most of the money went on 100+ limb-loss animation combinations. After the store page and demo went live, TikTok, Instagram, YouTube and emails to streamers produced almost nothing. After feedback the team plans to rework sound, effects, combat and the trailer.",
+      "zh-CN": "作者说钱大多花在 100 多种断肢动画组合上。商店页和试玩上线后，他开了 TikTok、Instagram、YouTube 账号并给主播发邮件，几乎没有效果。收到反馈后，团队打算重做音效、特效、战斗和预告片。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/IndieDev/comments/1y4actq/23_wishlists_after_6000_and_6_months/",
+    "sourceName": "Reddit r/IndieDev · u/HonorableRabbit",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "co-op shooter",
+    "publishedAt": "2026-11-24",
+    "signal": "hot",
+    "engagement": {
+      "likes": 592,
+      "views": null,
+      "comments": 189,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://preview.redd.it/h0k6kr8ejj3i1.png?width=1475&format=png&auto=webp&s=f41c8f3059d1489a12fe395f467ba4f5db5fc1e9"
+    ],
+    "topicId": null
+  },
+  {
     "id": "reddit-devvit-hg-point-case-study",
     "type": "platform",
     "title": {
@@ -680,6 +926,39 @@
     "topicId": null
   },
   {
+    "id": "reddit-green-again-27k-wishlists-466-day-one",
+    "type": "earnings",
+    "title": {
+      "en": "27,500 wishlists, 466 copies on day one: a colony builder's launch after 6 years part-time",
+      "zh-CN": "攒了 2.75 万愿望单，首日只卖 466 份：一款做了 6 年的殖民建造游戏"
+    },
+    "summary": {
+      "en": "The developer of Green Again, a pro game programmer with a publisher, shares launch numbers: 466 copies on day one, 247 on day two, 1,172 in week one (about 4% of launch wishlists), peak 51 concurrent players, at $15.99. He walks through what he thinks went wrong.",
+      "zh-CN": "《Green Again》作者是职业游戏程序员，有发行商。他公布：首日 466 份、次日 247 份、首周 1,172 份，约为首发愿望单的 4%，同时在线峰值 51，定价 15.99 美元，并复盘原因。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/gamedev/comments/1y3j8js/after_6_years_of_parttime_development_and_27500/",
+    "sourceName": "Reddit r/gamedev · u/mattsnippets",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "colony builder",
+    "publishedAt": "2026-11-23",
+    "signal": "hot",
+    "engagement": {
+      "likes": 479,
+      "views": null,
+      "comments": 246,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "show-hn-worker755-llm-subagent-game",
     "type": "trend",
     "title": {
@@ -746,6 +1025,41 @@
     "addedAt": "2026-12-02",
     "images": [
       "https://stulle.app/og.jpg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "reddit-200-wishlists-to-100k-net-revenue",
+    "type": "earnings",
+    "title": {
+      "en": "Launched into Early Access with 200 wishlists; three years later the dev reports 100K net revenue",
+      "zh-CN": "带着 200 个愿望单进入抢先体验，3 年后作者称净收入达到 10 万"
+    },
+    "summary": {
+      "en": "A first-time developer says the start barely converted any players. Two years of nonstop TikTok videos eventually produced one viral hit and steady income, and this year two large space-themed YouTubers played the game. The post gives no currency for the 100K.",
+      "zh-CN": "第一次做游戏的作者说，起步时几乎没有转化。连续发了两年短视频后终于有一条爆了，收入才稳定下来；今年又有两位太空题材的大 YouTuber 玩了这款游戏。帖子没有写明 10 万的币种。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/IndieDev/comments/1y2nipr/i_just_reached_100k_net_revenue_milestone/",
+    "sourceName": "Reddit r/IndieDev · u/collins112",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "space",
+    "publishedAt": "2026-11-22",
+    "signal": "hot",
+    "engagement": {
+      "likes": 567,
+      "views": null,
+      "comments": 137,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://i.redd.it/uaillawgj53i1.jpeg"
     ],
     "topicId": null
   },
@@ -1213,6 +1527,41 @@
     "topicId": null
   },
   {
+    "id": "reddit-49-year-old-1000-hours-browser-rpg-ai",
+    "type": "trend",
+    "title": {
+      "en": "A 49-year-old with no game dev experience spent 1,000 hours building a free browser RPG with AI",
+      "zh-CN": "49 岁、零开发经验，用 AI 花 1,000 小时做了一款免费网页 RPG"
+    },
+    "summary": {
+      "en": "The Swedish creator grew up on Zelda, Diablo and Baldur's Gate and built a turn-based fantasy RPG that runs in the browser with guest play and no download. He states that AI was used for the art, code and sound.",
+      "zh-CN": "这位瑞典作者从小玩塞尔达、暗黑和博德之门，做了一款回合制奇幻 RPG，浏览器直接玩，可用游客身份，不用下载。他说明美术、代码和音效都用了 AI。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/aigamedev/comments/1xzcwpd/im_49_never_made_a_game_before_and_just_spent/",
+    "sourceName": "Reddit r/aigamedev · u/No_Calligrapher_9518",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "web",
+    "genre": "turn-based RPG",
+    "publishedAt": "2026-11-18",
+    "signal": "hot",
+    "engagement": {
+      "likes": 452,
+      "views": null,
+      "comments": 59,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://external-preview.redd.it/N2M2bjVsOGZ3YzJpMSN2o2vhUdKl2PBpnCBFwaNIMhjxc095Y4nhVd0F9Yh7.png?format=pjpg&auto=webp&s=5604146d167ba543b3254d0d45733615e700e7b4"
+    ],
+    "topicId": null
+  },
+  {
     "id": "unity-cli-1-0-agents-600m-commands",
     "type": "howto",
     "title": {
@@ -1539,6 +1888,39 @@
     "topicId": null
   },
   {
+    "id": "reddit-banned-cheaters-negative-steam-reviews",
+    "type": "howto",
+    "title": {
+      "en": "Banned cheaters are review-bombing a 48-review idle MMORPG: 4 of its 7 recent reviews",
+      "zh-CN": "被封的作弊者回头打差评：一款只有 48 条评价的放置 MMORPG，最近 7 条里占了 4 条"
+    },
+    "summary": {
+      "en": "The developer says players caught botting or scripting leave a negative Steam review the day after a ban, some admitting to cheating in the review itself, and that reporting the reviews to Steam has not removed any. He asks how others handle it.",
+      "zh-CN": "作者说，用脚本挂机的玩家被封后第二天就在 Steam 打差评，有人甚至在评价里承认作弊；向 Steam 举报后，一条也没被移除。他向同行请教怎么处理。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/gamedev/comments/1xv8i04/every_cheater_that_i_ban_is_leaving_a_negative/",
+    "sourceName": "Reddit r/gamedev · u/Longjumping_Wall9861",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "idle MMORPG",
+    "publishedAt": "2026-11-13",
+    "signal": "hot",
+    "engagement": {
+      "likes": 636,
+      "views": null,
+      "comments": 251,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "roblox-experiments-rewarded-ad-metrics",
     "type": "howto",
     "title": {
@@ -1688,6 +2070,72 @@
     "topicId": "ai-built-overnight"
   },
   {
+    "id": "reddit-7-years-3741-hours-one-copy",
+    "type": "earnings",
+    "title": {
+      "en": "7 years and 3,741 logged hours on a first game; week one sold one copy, about €10",
+      "zh-CN": "7 年、3,741 小时做出的第一款游戏，上线一周卖出 1 份，约 10 欧元"
+    },
+    "summary": {
+      "en": "A hobby developer who started the project in 2019 tallies his first week on Steam: one copy sold. He says he ran a demo, applied to festivals, emailed 100+ streamers, and gained 37 wishlists in October's Next Fest after entering with about 200.",
+      "zh-CN": "作者 2019 年开始做这款游戏，上线 Steam 一周只卖出 1 份。他说自己放过试玩、报过各类活动、联系过 100 多位主播，10 月新品节带着约 200 个愿望单入场，只新增 37 个。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/gamedev/comments/1xuabin/i_spent_7_years_and_exactly_3741_hours_making_my/",
+    "sourceName": "Reddit r/gamedev · u/AlexSchrefer",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-12",
+    "signal": "hot",
+    "engagement": {
+      "likes": 436,
+      "views": null,
+      "comments": 189,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
+    "id": "reddit-ai-assisted-idle-game-1500-copies-refunds",
+    "type": "howto",
+    "title": {
+      "en": "An AI-assisted idle game reached 1,500 copies and cut its refund rate from 27% to 15%",
+      "zh-CN": "AI 辅助开发的放置游戏卖出 1,500 份，退款率从 27% 降到 15%"
+    },
+    "summary": {
+      "en": "The developer says the rocky launch drew negative reviews, and answering every discussion thread and reporting back on fixes turned some of them positive. Before release he had ten AI agents play a headless build as different player types and score how fun it was.",
+      "zh-CN": "作者说首发不顺、差评不少，他逐条回复讨论帖、修完再回去告知，有玩家把差评改成了好评。上线前，他让 10 个 AI 代理扮演不同类型的玩家去玩无界面版本，并给趣味度打分。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/aigamedev/comments/1xu689s/my_aiassisted_game_hit_50_reviews_85_positive_and/",
+    "sourceName": "Reddit r/aigamedev · u/Shalke97",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "idle",
+    "publishedAt": "2026-11-12",
+    "signal": "hot",
+    "engagement": {
+      "likes": 364,
+      "views": null,
+      "comments": 128,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "htmag-clone-proof-game",
     "type": "howto",
     "title": {
@@ -1724,6 +2172,41 @@
       "https://howtomarketagame.com/wp-content/uploads/2026/11/image-8-1024x575.png"
     ],
     "topicId": "ai-built-overnight"
+  },
+  {
+    "id": "reddit-launch-with-two-wishlists-to-avoid-ai-clones",
+    "type": "trend",
+    "title": {
+      "en": "Afraid of AI clones, a dev skipped the demo and Next Fest and launched with 1–2 wishlists",
+      "zh-CN": "担心被 AI 克隆，开发者不放试玩、不参加新品节，带着 1–2 个愿望单上线"
+    },
+    "summary": {
+      "en": "The developer deliberately did no pre-launch promotion: no demo, no public gameplay, no Next Fest, no wishlist campaign. The plan is to release first and start paid ads right after. He says he has no idea whether it will work and promises to share the numbers.",
+      "zh-CN": "作者刻意不做任何预热：没有试玩、不公开玩法、不参加新品节、不攒愿望单，打算先上线再立刻投广告。他说自己也不知道行不行，之后会公布数据。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/IndieDev/comments/1xti1a8/i_was_afraid_ai_bros_would_steal_and_clone_my/",
+    "sourceName": "Reddit r/IndieDev · u/Neat-Freedom1940",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-11",
+    "signal": "hot",
+    "engagement": {
+      "likes": 573,
+      "views": null,
+      "comments": 223,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://external-preview.redd.it/NTRoc2wxOG5sejBpMdbUWqe2GM0CgZpDp_3iZkatdyLYI_lEFC6-wwcXPnQE.png?format=pjpg&auto=webp&s=5c637b06949a8679cf486f34e04bbca4962bde41"
+    ],
+    "topicId": null
   },
   {
     "id": "fable-5-2-nephews-dream-game",
@@ -2038,6 +2521,41 @@
       "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/8ce3e3cf-da33-40a0-83a5-2c6b91a4cb35/05-cube-land-downloads-revenue.png",
       "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/66bc3003-91b0-4b83-bebb-d03470c192a0/04-cube-land-ad-monetization.png",
       "https://images.squarespace-cdn.com/content/v1/6983d2b9cde8d50f1d1674c7/8add0288-8a92-4019-96ce-075bc202a87a/1785281830832.jpeg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "reddit-publisher-offer-55-percent-no-marketing-minimum",
+    "type": "howto",
+    "title": {
+      "en": "A publisher's 'standard deal' asked for 55% of revenue with no guaranteed marketing spend",
+      "zh-CN": "发行商的「标准合同」要拿走 55% 收入，却不承诺任何最低营销投入"
+    },
+    "summary": {
+      "en": "A five-student team from Finland with about 1,500 wishlists was offered 45% for the developers and 55% for the publisher. One of them, a lawyer by day, asked what marketing was guaranteed and was told the contracts normally include no minimum spend. He explains why they declined.",
+      "zh-CN": "芬兰 5 人学生团队的弹珠肉鸽游戏有约 1,500 个愿望单，收到发行邀约：开发者 45%，发行商 55%。成员本职是律师，追问对方承诺哪些营销，得到的答复是合同一般不写最低投入。他解释了为什么拒绝。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/IndieDev/comments/1xrrne3/yay_our_first_publishing_offer_they_only_wanted/",
+    "sourceName": "Reddit r/IndieDev · u/Music-is-fun",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "eu",
+    "gamePlatform": "steam",
+    "genre": "pinball roguelike",
+    "publishedAt": "2026-11-09",
+    "signal": "hot",
+    "engagement": {
+      "likes": 5897,
+      "views": null,
+      "comments": 334,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://i.redd.it/4nfysr2n9l0i1.png"
     ],
     "topicId": null
   },
@@ -2605,6 +3123,76 @@
     "topicId": null
   },
   {
+    "id": "reddit-small-steam-game-50k-tax-breakdown",
+    "type": "earnings",
+    "title": {
+      "en": "A small Steam game made about $50,000 in six months on a $700 budget; roughly half went to cuts and taxes",
+      "zh-CN": "预算约 700 美元的小游戏半年流水约 5 万美元，分成和税拿走一半左右"
+    },
+    "summary": {
+      "en": "The developer's own breakdown: $4,353 in sales taxes collected by Steam, $13,488 for Steam's cut, then US federal and state income tax depending on bracket. In total 46% to 53% of the gross is gone, leaving about $23,000 to $27,000.",
+      "zh-CN": "作者自己列的账：Steam 代收销售税 4,353 美元，Steam 分成 13,488 美元，再按不同档位缴美国联邦和州所得税，合计扣掉流水的 46%–53%，到手约 2.3 万–2.7 万美元。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/godot/comments/1xn1bkk/breakdown_of_how_much_revenue_a_small_steam_game/",
+    "sourceName": "Reddit r/godot · u/DaPogPets",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "us",
+    "gamePlatform": "steam",
+    "genre": null,
+    "publishedAt": "2026-11-03",
+    "signal": "hot",
+    "engagement": {
+      "likes": 796,
+      "views": null,
+      "comments": 120,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://i.redd.it/dvcgrzmf0gzh1.jpeg"
+    ],
+    "topicId": null
+  },
+  {
+    "id": "reddit-wheelchair-racing-game-one-of-25",
+    "type": "howto",
+    "title": {
+      "en": "After three weeks in a wheelchair, a solo dev turned its two-wheel steering into a racing game",
+      "zh-CN": "住院坐了三周轮椅后，单人开发者把「左右手各推一个轮子」做成竞速游戏"
+    },
+    "summary": {
+      "en": "Each thumb drives one wheel across 31 courses with time trials and a battle mode. He says it is one of 25 small games he has released, that ready-made wheelchair animations and a free model saved work, and that most of the time went into driving it and fixing what felt wrong.",
+      "zh-CN": "游戏里左右拇指各控制一个轮子，有 31 条赛道、计时赛和对战模式。作者说这是他发布的 25 款小游戏之一，现成的轮椅动画和免费模型省了不少事，大部分时间都花在反复试开、修手感上。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/SoloDevelopment/comments/1xml4v8/i_used_a_wheelchair_for_the_first_time_in/",
+    "sourceName": "Reddit r/SoloDevelopment · u/office-canard",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "mobile",
+    "genre": "racing",
+    "publishedAt": "2026-11-03",
+    "signal": "hot",
+    "engagement": {
+      "likes": 391,
+      "views": null,
+      "comments": 45,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [
+      "https://external-preview.redd.it/dWtzbG53NXk3Y3poMc0iiBE_GJetlFw_-NXMSjeKGx2cZpaAYNlSrJIUxaHD.png?format=pjpg&auto=webp&s=3e3c5c80683e45480f8ed173d9504d476878030e"
+    ],
+    "topicId": null
+  },
+  {
     "id": "pikin-days-nigerian-childhood-game",
     "type": "trend",
     "title": {
@@ -2746,6 +3334,39 @@
     "images": [
       "https://github.blog/wp-content/uploads/2026/10/og-image.png"
     ],
+    "topicId": null
+  },
+  {
+    "id": "reddit-fantasy-world-manager-150k-wishlists-4-days",
+    "type": "earnings",
+    "title": {
+      "en": "150,000 wishlists at launch: 9,585 copies, $127,841 gross and a 19.8% refund rate in 4 days",
+      "zh-CN": "带着 15 万愿望单上线：4 天卖 9,585 份、流水 127,841 美元，退款率 19.8%"
+    },
+    "summary": {
+      "en": "A solo Godot developer with a full-time job shares Steamworks figures for his Early Access launch at $15. About 25% of wishlists came from paid ads, mainly Reddit ads he ran himself. He ties the refunds to players expecting a more automated sim, UI problems and bugs.",
+      "zh-CN": "有全职工作的 Godot 单人开发者公布抢先体验首发的后台数据，定价 15 美元。约 25% 的愿望单来自付费广告，主要是他自己投的 Reddit 广告。他认为退款多是因为玩家期待更自动的模拟玩法，加上界面和 bug 问题。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/gamedev/comments/1xkxz6k/i_launched_my_solodeveloped_godot_game_with/",
+    "sourceName": "Reddit r/gamedev · u/Hot-Persimmon-9768",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "worldbuilding sim",
+    "publishedAt": "2026-11-01",
+    "signal": "hot",
+    "engagement": {
+      "likes": 827,
+      "views": null,
+      "comments": 203,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
     "topicId": null
   },
   {
@@ -3417,6 +4038,39 @@
     "topicId": null
   },
   {
+    "id": "reddit-jono-one-player-at-a-time-4800-hours",
+    "type": "trend",
+    "title": {
+      "en": "A free platformer only one person can play at a time logged 4,800 player-hours in 17 days",
+      "zh-CN": "同一时间全世界只能一个人玩的免费平台跳跃游戏，17 天累计 4,800 小时"
+    },
+    "summary": {
+      "en": "Jono has one character and a million levels; one person plays while everyone else queues and watches. Its developer reports 100+ players keeping it open over 10 hours, 85,000+ chat messages from 540+ people, and about 5,000 levels cleared a day.",
+      "zh-CN": "《Jono》只有一个角色和 100 万个关卡，一人游玩，其余人排队围观。作者说已有 100 多人挂机超过 10 小时，540 多人发了 8.5 万多条聊天，每天通关约 5,000 关。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/gamedev/comments/1xcqrtm/17_days_ago_i_launched_a_game_where_only_one/",
+    "sourceName": "Reddit r/gamedev · u/PartTimeMonkey",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "platformer",
+    "publishedAt": "2026-10-22",
+    "signal": "hot",
+    "engagement": {
+      "likes": 3359,
+      "views": null,
+      "comments": 353,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "v2ex-toy-to-wechat-minigame-2-days-dev-1-month-review",
     "type": "howto",
     "title": {
@@ -3942,6 +4596,39 @@
       "https://storage.googleapis.com/gweb-uniblog-publish-prod/images/THUMBNAIL_BLOG.width-1300.png"
     ],
     "topicId": "web-game-homes"
+  },
+  {
+    "id": "reddit-560k-steam-gross-73k-take-home",
+    "type": "earnings",
+    "title": {
+      "en": "How $560,000 in Steam gross became $73,000 in one co-founder's pocket over five years",
+      "zh-CN": "Steam 流水 56 万美元，5 年下来联合创始人到手只有 7.3 万美元"
+    },
+    "summary": {
+      "en": "The co-founder of a two-game studio itemises the deductions: $134k refunds (22% rate, over 60% of sales from China), $127k Steam cut, $9.7k US withholding, about $115k to a regional publisher, $26k local tax, then a 50/50 split. That works out to about $15k a year.",
+      "zh-CN": "两款游戏的工作室联合创始人逐项列出扣减：退款 13.4 万美元（退款率 22%，六成以上销量来自中国）、Steam 分成 12.7 万、美国预扣税 0.97 万、区域发行商约 11.5 万、当地税 2.6 万，再与合伙人对半分，折合每年约 1.5 万美元。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/gamedev/comments/1wzv6kr/how_560000_in_steam_gross_revenue_turns_into_just/",
+    "sourceName": "Reddit r/gamedev · u/Omerdevng",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "sea",
+    "gamePlatform": "steam",
+    "genre": "tower defense",
+    "publishedAt": "2026-10-07",
+    "signal": "hot",
+    "engagement": {
+      "likes": 3467,
+      "views": null,
+      "comments": 872,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
   },
   {
     "id": "tiktok-mini-games-launch-markets-oct-2026",
@@ -5291,6 +5978,39 @@
     "topicId": null
   },
   {
+    "id": "reddit-visual-novel-38k-budget-563-copies",
+    "type": "earnings",
+    "title": {
+      "en": "A $38,000 visual novel sold 563 copies in five days: the full cost breakdown",
+      "zh-CN": "花 3.8 万美元做的视觉小说，5 天卖出 563 份：完整成本清单"
+    },
+    "summary": {
+      "en": "The creator lists every line: about $31,000 on development, including $8,300 for art, $9,800 for three developers, $5,900 for a writer and $2,800 for translations he calls mostly wasted. Five days after launch the game had made about $3,279 after Steam's cut.",
+      "zh-CN": "作者逐项列出开销：开发约 3.1 万美元，其中美术 8,300、三位程序 9,800、编剧 5,900、翻译 2,800（他认为大部分白花）。上线 5 天卖出 563 份，扣除 Steam 分成后约 3,279 美元。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/gamedev/comments/1sml2qm/i_spent_38000_making_an_visual_novel_so_you_dont/",
+    "sourceName": "Reddit r/gamedev · u/aggronargg",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "visual novel",
+    "publishedAt": "2026-04-15",
+    "signal": "hot",
+    "engagement": {
+      "likes": 928,
+      "views": null,
+      "comments": 409,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "v2ex-vibe-wechat-match3-filing-waited-over-a-month",
     "type": "howto",
     "title": {
@@ -5395,6 +6115,39 @@
     "topicId": null
   },
   {
+    "id": "reddit-lessons-from-playtesting-22-indie-games",
+    "type": "howto",
+    "title": {
+      "en": "The same mistakes kept showing up across 22+ indie game playtests",
+      "zh-CN": "试玩了 22 款以上独立游戏后，他发现大家总在犯同样的错"
+    },
+    "summary": {
+      "en": "A playtester lists what recurs: static main menus that read as unfinished, tutorials showing only keyboard or only controller prompts, known-broken levels left in demos, no game title on the menu, and major bugs shipped in the hope nobody notices.",
+      "zh-CN": "一位试玩者列出反复出现的问题：静态主菜单显得没做完、教程只显示键盘或只显示手柄按键、明知有问题的关卡还放进试玩、主菜单上没有游戏名、指望玩家发现不了严重 bug。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/gamedev/comments/1s6x2m7/what_ive_learned_from_playtesting_22_indie_games/",
+    "sourceName": "Reddit r/gamedev · u/Odd_Can707",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "multi",
+    "genre": null,
+    "publishedAt": "2026-03-29",
+    "signal": "hot",
+    "engagement": {
+      "likes": 1045,
+      "views": null,
+      "comments": 156,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": false,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
+    "topicId": null
+  },
+  {
     "id": "toss-games-half-of-miniapps-doldoldi-210m-won",
     "type": "earnings",
     "title": {
@@ -5427,6 +6180,39 @@
     "images": [
       "https://static.toss.im/photos/appintoss_game.png"
     ],
+    "topicId": null
+  },
+  {
+    "id": "reddit-marbles-marbles-2-months-30k",
+    "type": "earnings",
+    "title": {
+      "en": "Built in under 2 months, launched with 5.8k wishlists and no demo: $30K gross in the first month",
+      "zh-CN": "不到 2 个月做完、无试玩、上线时 5,800 愿望单：首月流水超 3 万美元"
+    },
+    "summary": {
+      "en": "The developer of Marble's Marbles reports 4.3K units sold with a 6.5% refund rate on a roughly two-hour game. Wishlists were under 3K until a week before launch; after release the Steam discovery queue delivered about 2.5 million impressions and pushed wishlists to about 22K.",
+      "zh-CN": "《Marble's Marbles》作者说卖出 4,300 份，退款率 6.5%，游戏时长约 2 小时。上线前一周愿望单还不到 3,000；上线后进入 Steam 探索队列，获得约 250 万次曝光，愿望单涨到约 2.2 万。"
+    },
+    "sourceUrl": "https://www.reddit.com/r/gamedev/comments/1r3ahi2/i_made_a_game_in_2_months_and_it_earned_30000_no/",
+    "sourceName": "Reddit r/gamedev · u/destinedd",
+    "sourceSite": "reddit",
+    "sourceType": "primary",
+    "lang": "en",
+    "region": "global",
+    "gamePlatform": "steam",
+    "genre": "marble arcade",
+    "publishedAt": "2026-02-13",
+    "signal": "hot",
+    "engagement": {
+      "likes": 939,
+      "views": null,
+      "comments": 456,
+      "readAt": "2026-12-02"
+    },
+    "selfReported": true,
+    "verified": true,
+    "addedAt": "2026-12-02",
+    "images": [],
     "topicId": null
   },
   {
