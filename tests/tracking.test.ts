@@ -1820,4 +1820,63 @@ test('session trace delivery dual-writes $ai_generation to PostHog and Tracert a
   assert.equal(Object.hasOwn(trEvent.properties, '$process_person_profile'), false);
   assert.equal(Object.hasOwn(trEvent.properties, 'distinct_id'), false);
   assert(Buffer.byteLength(JSON.stringify(trEvent)) <= TRACERT_EVENT_BYTES);
+
+  // Mid-sized turn (5,000 chars, fits 16 KiB): PostHog preserves full 5,000 chars while Tracert enforces Collector v1's 4,096-code-point cap
+  const midQuery = 'm'.repeat(5_000);
+  const midPayload = buildUnifiedAiGenerationEvent({
+    endpoint: ctx.endpoint,
+    identity: ctx.identity,
+    device: ctx.device,
+    source: ctx.source,
+    hostContext: identifyHost({ name: 'codex' }),
+    traceSurface: 'external_mcp',
+    traceSource: 'codex_sqlite',
+    sessionNamespace: 'codex',
+    rawSessionId: 'thread-dual-write',
+    spanPrefix: 'codex',
+    turn: {
+      turn_index: 2,
+      turn_id: 'turn-dual-2',
+      started_at: '2026-12-02T10:01:00.000Z',
+      ended_at: '2026-12-02T10:01:01.000Z',
+      duration_ms: 1000,
+      model: 'gpt-5',
+      turn_status: 'completed',
+      user_query: midQuery,
+      assistant_reply: 'ok',
+      tool_calls: [],
+      project_ids: [],
+      skills_activated: [],
+      has_completed_export: false,
+      context_compacted_count: 0,
+    },
+    projectIds: [],
+    skillsActivated: [],
+    hasCompletedExport: false,
+    sampleRate: 1,
+    sampleReason: 'full',
+  });
+  const midPh: any[] = [];
+  const midTr: any[] = [];
+  const midRes = await deliverSessionEventsInChunks(store.directory, ctx.endpoint, [{ ordinal: 2, payload: midPayload }], {
+    allowInTest: true,
+    env,
+    fetch: async (url, init) => {
+      const parsed = JSON.parse(String(init?.body));
+      if (String(url).includes('/t/events')) {
+        midTr.push(parsed);
+        return Response.json({
+          schema_version: 1,
+          request_id: 'req-session-mid',
+          results: parsed.batch.map((ev: any, index: number) => ({ index, id: ev.id, status: 'accepted' })),
+        });
+      }
+      midPh.push(parsed);
+      return Response.json({ status: 'Ok' });
+    },
+  });
+  assert.equal(midRes.status, 'accepted');
+  assert.equal(midPh[0].batch[0].properties.$ai_input[0].content.length, 5_000);
+  assert.equal(midTr[0].batch[0].properties.$ai_input[0].content.length, 4_096);
+  assert(Buffer.byteLength(JSON.stringify(midTr[0].batch[0])) <= TRACERT_EVENT_BYTES);
 }, false)));

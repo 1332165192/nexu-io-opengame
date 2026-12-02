@@ -653,6 +653,9 @@ function toTracertSessionEnvelope(
       properties: props,
     });
 
+  // Note: `buildTracertEnvelope` sanitizes every string property to Tracert Collector v1's
+  // hard 4,096-code-point limit (while PostHog preserves the full 8,000 / 6,000 producer caps).
+  // The passes below then enforce the collector's 16 KiB single-event byte budget.
   let envelope = makeEnvelope(rawProps);
   if (Buffer.byteLength(JSON.stringify(envelope)) <= TRACERT_EVENT_BYTES) return envelope;
 

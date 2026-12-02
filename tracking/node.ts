@@ -18,6 +18,10 @@ export const TRACERT_EVENT_BYTES = 16 * 1024;
 export const TRACERT_MAX_BATCH_EVENTS = 100;
 export const TRACERT_SDK_NAME = 'tracert-node';
 export const TRACERT_SDK_VERSION = '0.8.0';
+// Hard protocol limits enforced by Tracert Collector v1 (`validateEnvelope`); exceeding any
+// limit causes the collector to reject the event with `INVALID_EVENT`. In dual-write mode,
+// the Tracert copy caps individual string properties at 4,096 Unicode code points while
+// PostHog keeps its larger producer caps (e.g. 8,000 / 6,000 chars on `$ai_generation` turns).
 const MAX_OBJECT_KEYS = 256;
 const MAX_ARRAY_LENGTH = 100;
 const MAX_STRING_CHARS = 4096;
