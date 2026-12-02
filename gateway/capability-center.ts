@@ -61,7 +61,7 @@ import {
   scriptProviderTrackingMeta,
   spatialKindForCapability,
 } from './media-telemetry.ts';
-import { balanceLowTopupForJob, mediaUse, type McpChannel } from './media-use.ts';
+import { balanceLowTopupForJob, busyQueueGuidanceForJob, mediaUse, type McpChannel } from './media-use.ts';
 import { discoverOpenDesign3d, discoverOpenDesignSpatial, discoverOpenDesignWorld, type OpenDesign3dDiscovery } from './opendesign-3d.ts';
 import { gatewayFor } from './service.ts';
 import { transcriptOperation } from './transcript-operations.ts';
@@ -1511,6 +1511,7 @@ export async function capabilityRun(
           costTier: cap.costTier,
           quote: replayQuote,
           job,
+          ...busyQueueGuidanceForJob(job),
           next: { tool: 'openmotion_job_manage', action: 'status', jobId: job.id },
         };
       }
@@ -1555,6 +1556,7 @@ export async function capabilityRun(
         costTier: cap.costTier,
         quote,
         job,
+        ...busyQueueGuidanceForJob(job),
         next: { tool: 'openmotion_job_manage', action: 'status', jobId: job.id },
       };
     }
@@ -1660,6 +1662,7 @@ export async function capabilityRun(
       executorKind: 'model' as const,
       selectedModel: job.model.id,
       job,
+      ...busyQueueGuidanceForJob(job),
       next: { tool: 'openmotion_job_manage', action: 'status', jobId: job.id },
     };
   } catch (error) {
@@ -1732,7 +1735,7 @@ export async function jobManage(
       host,
       emitUpgradeLinkResult,
     });
-    return { job, ...topupFields };
+    return { job, ...busyQueueGuidanceForJob(job), ...topupFields };
   }
   throw new ToolInputError('unsupported job manage action', 'action', 'invalid_enum');
 }

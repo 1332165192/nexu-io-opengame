@@ -6,9 +6,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fixture } from './fixtures.ts';
 import { createTracker } from '../tracking/core.ts';
 import { omEvents } from '../tracking/events.ts';
-import { extractUpstreamErrorCode, mediaGenerationError, trackingError } from '../tracking/tool-fields.ts';
+import { extractUpstreamErrorCode, mediaGenerationError, normalizeCancelPhase, trackingError } from '../tracking/tool-fields.ts';
 import { classifyRejectionError } from '../gateway/media-telemetry.ts';
-import { ModelGateway } from '../gateway/service.ts';
+import { gatewayFor, ModelGateway } from '../gateway/service.ts';
+import { busyQueueGuidanceForJob, mediaUse } from '../gateway/media-use.ts';
+import { capabilityRun, jobManage } from '../gateway/capability-center.ts';
+import { assetOperation } from '../gateway/asset-operations.ts';
 import { accountTerminalTaskMessage, OpenDesignAccount } from '../gateway/account.ts';
 import { clearLocalAgentResolveCache, detectAgents, generateCodexImage } from '../gateway/agents.ts';
 import { productionApi } from '../gateway/opendesign.ts';
@@ -326,13 +329,17 @@ test('per-lane backpressure throttles overloaded image lane while audio runs fre
     const editMid = await gateway.getJob(editJob.id);
     const busyMid = await gateway.getJob(busyJob.id);
     assert.equal(editMid.state, 'queued');
+    assert.equal(editMid.phase, 'queued_busy');
     assert.equal(editMid.busyRequeueCount, 1);
+    assert.ok(typeof editMid.busyRequeueStartedAt === 'number' && editMid.busyRequeueStartedAt > 0);
     assert.ok(typeof editMid.nextAttemptAt === 'number' && editMid.nextAttemptAt > 0);
     // Reference snapshot must still exist on disk after requeue!
     await stat(path.join(gateway.root, 'work', editJob.id, 'reference.png'));
 
     assert.equal(busyMid.state, 'queued');
+    assert.equal(busyMid.phase, 'queued_busy');
     assert.equal(busyMid.busyRequeueCount, 1);
+    assert.ok(typeof busyMid.busyRequeueStartedAt === 'number' && busyMid.busyRequeueStartedAt > 0);
     assert.equal(busyMid.remoteId, undefined);
     assert.equal(busyMid.remoteTerminal, undefined);
     assert.ok(busyMid.submitIdempotencyKey && busyMid.submitIdempotencyKey !== busyJob.id);
@@ -1286,6 +1293,324 @@ test('Gateway library idempotency scopes by conversationId, enforces strict bill
       },
     );
     assert.equal(submitCount, submitsAfterCancel);
+  } finally {
+    await gateway.close();
+  }
+}));
+
+test('bounded busy requeue applies ±25% jitter, honors Retry-After floor, and stops cleanly at time-window or count budget', () => fixture(async store => {
+  // 1. Deterministic jitter bounds: -25%, 0%, +25% on exponential backoff, and 0..+25% spread above Retry-After floor.
+  for (const { unit, expectedMin, expectedMax, retryAfter, retryMin, retryMax } of [
+    { unit: 0, expectedMin: 1400, expectedMax: 1650, retryAfter: '40', retryMin: 39_500, retryMax: 41_000 },
+    { unit: 0.5, expectedMin: 1900, expectedMax: 2150, retryAfter: '40', retryMin: 44_500, retryMax: 46_000 },
+    { unit: 1, expectedMin: 2400, expectedMax: 2650, retryAfter: '40', retryMin: 49_500, retryMax: 51_000 },
+  ]) {
+    const jitterFetcher: Fetcher = (async (input, init = {}) => {
+      const url = String(input);
+      if (url.includes('/api/v1/media/models')) return accountCatalogResponse();
+      if ((init.method ?? 'GET').toUpperCase() === 'POST' && url.endsWith('/images/generations')) {
+        const body = JSON.parse(String(init.body ?? '{}')) as { prompt: string };
+        if (body.prompt === 'retry-after-jitter') {
+          return new Response(JSON.stringify({ error: 'server_busy' }), {
+            status: 429,
+            headers: { 'content-type': 'application/json', 'retry-after': retryAfter },
+          });
+        }
+        return Response.json({ error: 'server_busy' }, { status: 503 });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }) as Fetcher;
+
+    const gw = new ModelGateway(store, {
+      detect: async () => [],
+      pollMs: 1,
+      rateLimitBackoffMs: 2000,
+      maxBusyRequeues: 8,
+      jitterRandom: () => unit,
+      fetcher: jitterFetcher,
+    });
+    try {
+      await seedSignedInGatewayAccount(gw, jitterFetcher);
+      const t0 = Date.now();
+      const job = await gw.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: `jitter-${unit}`, library: {} });
+      await gw.tick();
+      await Promise.all([...gw.active.values()].map(t => t.done));
+      const mid = await gw.getJob(job.id);
+      assert.equal(mid.state, 'queued');
+      assert.equal(mid.phase, 'queued_busy');
+      const delta = mid.nextAttemptAt! - t0;
+      assert.ok(delta >= expectedMin && delta <= expectedMax, `unit=${unit}: expected delay in [${expectedMin}, ${expectedMax}], got ${delta}ms`);
+      await gw.cancel(job.id);
+    } finally {
+      await gw.close();
+    }
+
+    const gwRetry = new ModelGateway(store, {
+      detect: async () => [],
+      pollMs: 1,
+      rateLimitBackoffMs: 2000,
+      maxBusyRequeues: 8,
+      jitterRandom: () => unit,
+      fetcher: jitterFetcher,
+    });
+    try {
+      await seedSignedInGatewayAccount(gwRetry, jitterFetcher);
+      const t0 = Date.now();
+      const job = await gwRetry.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: 'retry-after-jitter', library: {} });
+      await gwRetry.tick();
+      await Promise.all([...gwRetry.active.values()].map(t => t.done));
+      const mid = await gwRetry.getJob(job.id);
+      assert.equal(mid.state, 'queued');
+      assert.equal(mid.phase, 'queued_busy');
+      const delta = mid.nextAttemptAt! - t0;
+      assert.ok(delta >= retryMin && delta <= retryMax, `Retry-After unit=${unit}: expected delay in [${retryMin}, ${retryMax}], got ${delta}ms`);
+      await gwRetry.cancel(job.id);
+    } finally {
+      await gwRetry.close();
+    }
+  }
+
+  // 2. Default maxBusyRequeues covers >3 retries (succeeds after 5 busy requeues under the expanded 8-retry budget).
+  let defaultAttempts = 0;
+  const defaultBudgetFetcher: Fetcher = (async (input, init = {}) => {
+    const url = String(input);
+    const method = (init.method ?? 'GET').toUpperCase();
+    if (url.includes('/api/v1/media/models')) return accountCatalogResponse();
+    if (method === 'POST' && url.endsWith('/images/generations')) {
+      defaultAttempts++;
+      if (defaultAttempts <= 5) return Response.json({ error: 'server_busy' }, { status: 503 });
+      return Response.json({ task_id: 'img_recovered_6', status: 'queued' }, { status: 202 });
+    }
+    if (url.endsWith('/images/tasks/img_recovered_6')) {
+      return Response.json({
+        task_id: 'img_recovered_6',
+        model: 'seedream-5.0-flash',
+        status: 'succeeded',
+        assets: [{ asset_id: 'a_rec_6', status: 'ready', mime_type: 'image/png', size_bytes: png1x1.length, url: 'https://cdn.example/out.png' }],
+      });
+    }
+    if (url.endsWith('/out.png')) return new Response(png1x1, { status: 200, headers: { 'content-type': 'image/png', 'content-length': String(png1x1.length) } });
+    throw new Error(`unexpected fetch: ${method} ${url}`);
+  }) as Fetcher;
+
+  const { tracking: defaultTracking, events: defaultEvents } = fakeTracker();
+  const defaultGw = new ModelGateway(store, {
+    tracking: defaultTracking,
+    detect: async () => [],
+    pollMs: 1,
+    rateLimitBackoffMs: 10,
+    jitterRandom: () => 0.5,
+    fetcher: defaultBudgetFetcher,
+  });
+  try {
+    await seedSignedInGatewayAccount(defaultGw, defaultBudgetFetcher);
+    const job = await defaultGw.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: 'recover-after-5', library: {} });
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      await defaultGw.tick();
+      await Promise.all([...defaultGw.active.values()].map(t => t.done));
+      const cur = await defaultGw.getJob(job.id);
+      if (cur.state === 'completed' || cur.state === 'failed') break;
+      await delay(15);
+    }
+    const done = await defaultGw.getJob(job.id);
+    assert.equal(done.state, 'completed');
+    assert.equal(done.busyRequeueCount, 5);
+    assert.equal(defaultAttempts, 6);
+    while (defaultTracking.pending() > 0) await defaultTracking.flush();
+    const res = defaultEvents.find(e => e.event === 'media_generation_result' && e.properties.job_id === job.id);
+    assert.equal(res?.properties.reconnected_count, 5);
+  } finally {
+    await defaultGw.close();
+  }
+
+  // 3. Time-window cutoff stops requeue before maxBusyRequeues is reached.
+  let windowAttempts = 0;
+  const alwaysBusyFetcher: Fetcher = (async (input, init = {}) => {
+    const url = String(input);
+    if (url.includes('/api/v1/media/models')) return accountCatalogResponse();
+    if ((init.method ?? 'GET').toUpperCase() === 'POST' && url.endsWith('/images/generations')) {
+      windowAttempts++;
+      return Response.json({ error: 'server_busy' }, { status: 503 });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  }) as Fetcher;
+
+  const { tracking: windowTracking, events: windowEvents } = fakeTracker();
+  const windowGw = new ModelGateway(store, {
+    tracking: windowTracking,
+    detect: async () => [],
+    pollMs: 1,
+    rateLimitBackoffMs: 35,
+    maxBusyRequeues: 10,
+    maxBusyRequeueWindowMs: 80,
+    jitterRandom: () => 0.5,
+    fetcher: alwaysBusyFetcher,
+  });
+  try {
+    await seedSignedInGatewayAccount(windowGw, alwaysBusyFetcher);
+    const job = await windowGw.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: 'window-cutoff', library: {} });
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      await windowGw.tick();
+      await Promise.all([...windowGw.active.values()].map(t => t.done));
+      const cur = await windowGw.getJob(job.id);
+      if (cur.state === 'failed') break;
+      await delay(15);
+    }
+    const failed = await windowGw.getJob(job.id);
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.errorCode, 'RATE_LIMITED');
+    assert.ok((failed.busyRequeueCount ?? 0) >= 1 && (failed.busyRequeueCount ?? 0) < 10,
+      `expected time window to stop before count cap 10, got busyRequeueCount=${failed.busyRequeueCount}`);
+    assert.equal(windowAttempts, (failed.busyRequeueCount ?? 0) + 1);
+    while (windowTracking.pending() > 0) await windowTracking.flush();
+    const res = windowEvents.find(e => e.event === 'media_generation_result' && e.properties.job_id === job.id);
+    assert.equal(res?.properties.reconnected_count, failed.busyRequeueCount);
+  } finally {
+    await windowGw.close();
+  }
+
+  // 4. Zero window disables busy requeue immediately.
+  let zeroWindowAttempts = 0;
+  const zeroWindowFetcher: Fetcher = (async (input, init = {}) => {
+    const url = String(input);
+    if (url.includes('/api/v1/media/models')) return accountCatalogResponse();
+    if ((init.method ?? 'GET').toUpperCase() === 'POST' && url.endsWith('/images/generations')) {
+      zeroWindowAttempts++;
+      return Response.json({ error: 'server_busy' }, { status: 503 });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  }) as Fetcher;
+  const zeroWindowGw = new ModelGateway(store, {
+    detect: async () => [],
+    pollMs: 1,
+    rateLimitBackoffMs: 20,
+    maxBusyRequeues: 8,
+    maxBusyRequeueWindowMs: 0,
+    fetcher: zeroWindowFetcher,
+  });
+  try {
+    await seedSignedInGatewayAccount(zeroWindowGw, zeroWindowFetcher);
+    const job = await zeroWindowGw.submit({ modality: 'image', model: 'account:seedream-5.0-flash', prompt: 'zero-window', library: {} });
+    await zeroWindowGw.tick();
+    await Promise.all([...zeroWindowGw.active.values()].map(t => t.done));
+    const failed = await zeroWindowGw.getJob(job.id);
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.busyRequeueCount, undefined);
+    assert.equal(zeroWindowAttempts, 1);
+  } finally {
+    await zeroWindowGw.close();
+  }
+}));
+
+test('queued_busy exposes MCP queue guidance fields and attributes cancellation telemetry to queued phase with reconnected_count', () => fixture(async store => {
+  assert.equal(normalizeCancelPhase('queued_busy'), 'queued');
+  assert.deepEqual(busyQueueGuidanceForJob({ state: 'queued', phase: 'queued', nextAttemptAt: Date.now() + 10_000 }), {});
+  const guidance = busyQueueGuidanceForJob({ state: 'queued', phase: 'queued_busy', nextAttemptAt: 100_000 + 12_200 }, 100_000);
+  assert.equal(guidance.queueReason, 'server_busy');
+  assert.equal(guidance.retryAfterSeconds, 13);
+  assert.match(guidance.hint!, /automatically retrying/i);
+  assert.match(guidance.hint!, /13s/);
+
+  const { tracking, events } = fakeTracker();
+  const busyFetcher: Fetcher = (async (input, init = {}) => {
+    const url = String(input);
+    if (url.includes('/api/v1/media/models')) return accountCatalogResponse();
+    if ((init.method ?? 'GET').toUpperCase() === 'POST' && url.endsWith('/images/generations')) {
+      return Response.json({ error: 'server_busy' }, { status: 503 });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  }) as Fetcher;
+
+  const gateway = gatewayFor(store, tracking);
+  gateway.options = {
+    ...gateway.options,
+    tracking,
+    detect: async () => [],
+    pollMs: 1,
+    rateLimitBackoffMs: 15_000,
+    maxBusyRequeues: 8,
+    jitterRandom: () => 0.5,
+    fetcher: busyFetcher,
+  };
+  try {
+    await seedSignedInGatewayAccount(gateway, busyFetcher);
+
+    // Normal queued jobs (not busy-requeued) emit zero extra queue guidance fields.
+    const projectJob = await gateway.submit({
+      modality: 'image',
+      model: 'account:seedream-5.0-flash',
+      prompt: 'Busy project sprite',
+      projectId: store.projectId,
+    });
+    const libJob = await gateway.submit({
+      modality: 'image',
+      model: 'account:seedream-5.0-flash',
+      prompt: 'Busy library sprite',
+      idempotencyKey: 'req-busy-lib-1',
+      library: { title: 'Busy sprite' },
+    });
+
+    const initialMediaStatus = await mediaUse(store, { action: 'status', projectId: store.projectId, jobId: projectJob.id }, tracking) as any;
+    assert.equal(initialMediaStatus.queueReason, undefined);
+    assert.equal(initialMediaStatus.retryAfterSeconds, undefined);
+    assert.equal(initialMediaStatus.hint, undefined);
+
+    const initialJobManageStatus = await jobManage(store, { action: 'status', jobId: libJob.id }, tracking) as any;
+    assert.equal(initialJobManageStatus.queueReason, undefined);
+
+    // Tick once -> both hit 503 server_busy and transition into queued_busy with ~15s cooldown.
+    await gateway.tick();
+    await Promise.all([...gateway.active.values()].map(t => t.done));
+
+    const busyMediaStatus = await mediaUse(store, { action: 'status', projectId: store.projectId, jobId: projectJob.id }, tracking) as any;
+    assert.equal(busyMediaStatus.job.state, 'queued');
+    assert.equal(busyMediaStatus.job.phase, 'queued_busy');
+    assert.equal(busyMediaStatus.queueReason, 'server_busy');
+    assert.ok(typeof busyMediaStatus.retryAfterSeconds === 'number' && busyMediaStatus.retryAfterSeconds >= 10 && busyMediaStatus.retryAfterSeconds <= 16);
+    assert.match(busyMediaStatus.hint, /bounded queue/i);
+
+    const busyJobManageStatus = await jobManage(store, { action: 'status', jobId: libJob.id }, tracking) as any;
+    assert.equal(busyJobManageStatus.job.phase, 'queued_busy');
+    assert.equal(busyJobManageStatus.queueReason, 'server_busy');
+    assert.ok(typeof busyJobManageStatus.retryAfterSeconds === 'number' && busyJobManageStatus.retryAfterSeconds >= 10);
+    assert.match(busyJobManageStatus.hint, /duplicate/i);
+
+    const busyAssetStatus = await assetOperation(store, { action: 'status', jobId: libJob.id }, undefined, tracking) as any;
+    assert.equal(busyAssetStatus.queueReason, 'server_busy');
+    assert.ok(typeof busyAssetStatus.retryAfterSeconds === 'number' && busyAssetStatus.retryAfterSeconds >= 10);
+
+    // Idempotent replay of a queued_busy job through capabilityRun also surfaces queue guidance.
+    const replay = await capabilityRun(store, {
+      action: 'run',
+      model: 'account:seedream-5.0-flash',
+      modality: 'image',
+      prompt: 'Busy library sprite',
+      requestId: 'req-busy-lib-1',
+      name: 'Busy sprite',
+    }, tracking) as any;
+    assert.equal(replay.job.id, libJob.id);
+    assert.equal(replay.queueReason, 'server_busy');
+    assert.ok(typeof replay.retryAfterSeconds === 'number' && replay.retryAfterSeconds >= 10);
+
+    // Immediate user cancellation while in queued_busy succeeds cleanly and attributes telemetry to 'queued' + reconnected_count=1.
+    const cancelled = await gateway.cancel(libJob.id, { source: 'studio' });
+    assert.equal(cancelled.state, 'cancelled');
+    assert.equal(cancelled.phase, 'cancelled');
+    assert.equal(cancelled.nextAttemptAt, undefined);
+    await gateway.cancel(projectJob.id, { source: 'mcp' });
+
+    while (tracking.pending() > 0) await tracking.flush();
+    const cancelEv = events.find(e => e.event === 'media_generation_result' && e.properties.job_id === libJob.id);
+    assert.ok(cancelEv);
+    assert.equal(cancelEv.properties.job_state, 'cancelled');
+    assert.equal(cancelEv.properties.phase_before_cancel, 'queued');
+    assert.equal(cancelEv.properties.last_active_phase, 'queued');
+    assert.equal(cancelEv.properties.queue_wait_ms, undefined);
+    assert.equal(typeof cancelEv.properties.cancel_wait_ms, 'number');
+    assert.equal(cancelEv.properties.reconnected_count, 1);
+    assert.equal(cancelEv.properties.cancel_source, 'studio');
   } finally {
     await gateway.close();
   }

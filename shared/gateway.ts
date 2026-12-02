@@ -76,6 +76,8 @@ export type GenerationJob = { id: string; projectId?: string; library?: LibraryG
   nextAttemptAt?: number;
   /** Number of automatic bounded requeues after confirmed server-busy / rate-limit rejections. */
   busyRequeueCount?: number;
+  /** Timestamp (ms) when the current bounded busy-requeue window started. */
+  busyRequeueStartedAt?: number;
   /** Rotated submission idempotency key used after a confirmed retryable terminal remote task so AMR creates a fresh task while X-OpenMotion-Job-Id stays job.id. */
   submitIdempotencyKey?: string;
   /** Original account image transfer; signed URLs and credentials are never persisted. */

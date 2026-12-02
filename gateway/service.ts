@@ -89,6 +89,7 @@ type Options = {
   codex?: typeof generateCodexImage; download?: typeof downloadMedia;
   pollMs?: number; maxConcurrentJobs?: number; maxQueueDepth?: number;
   rateLimitBackoffMs?: number; maxBusyRequeues?: number;
+  maxBusyRequeueWindowMs?: number; jitterRandom?: () => number;
   agentProbeGraceMs?: number; agentNegativeCacheTtlMs?: number;
   cloudCatalogTtlMs?: number; mediaRuntimeWaitMs?: number;
 };
@@ -99,11 +100,14 @@ const DEFAULT_MAX_CONCURRENT_OTHER_JOBS = 2;
 // Game asset batches routinely enqueue dozens of images and audio cues at once while active workers stay bounded by concurrency slots.
 export const DEFAULT_MAX_QUEUE_DEPTH = 100;
 const MAX_CONFIGURED_QUEUE_DEPTH = 500;
-const DEFAULT_RATE_LIMIT_BACKOFF_MS = 2000;
-const MAX_RATE_LIMIT_BACKOFF_MS = 15_000;
+const DEFAULT_RATE_LIMIT_BACKOFF_MS = 3_000;
+const MAX_RATE_LIMIT_BACKOFF_MS = 30_000;
 const MAX_RETRY_AFTER_COOLDOWN_MS = 60_000;
-const DEFAULT_MAX_BUSY_REQUEUES = 3;
-const MAX_CONFIGURED_BUSY_REQUEUES = 5;
+const DEFAULT_MAX_BUSY_REQUEUES = 8;
+const MAX_CONFIGURED_BUSY_REQUEUES = 12;
+const DEFAULT_MAX_BUSY_REQUEUE_WINDOW_MS = 180_000;
+const MAX_CONFIGURED_BUSY_REQUEUE_WINDOW_MS = 600_000;
+const BUSY_BACKOFF_JITTER_RATIO = 0.25;
 const LANE_THROTTLE_IDLE_TTL_MS = 60_000;
 const AGENT_CACHE_AVAILABLE_TTL_MS = 30_000;
 const DEFAULT_AGENT_NEGATIVE_CACHE_TTL_MS = 3_000;
@@ -291,6 +295,16 @@ export class ModelGateway {
     if (typeof configured !== 'number' || !Number.isFinite(configured)) return DEFAULT_MAX_BUSY_REQUEUES;
     return Math.max(0, Math.min(MAX_CONFIGURED_BUSY_REQUEUES, Math.floor(configured)));
   }
+  private maxBusyRequeueWindowMs(): number {
+    const configured = this.options.maxBusyRequeueWindowMs;
+    if (typeof configured !== 'number' || !Number.isFinite(configured)) return DEFAULT_MAX_BUSY_REQUEUE_WINDOW_MS;
+    return Math.max(0, Math.min(MAX_CONFIGURED_BUSY_REQUEUE_WINDOW_MS, Math.floor(configured)));
+  }
+  private jitterUnit(): number {
+    const raw = (this.options.jitterRandom ?? Math.random)();
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0.5;
+    return Math.max(0, Math.min(1, raw));
+  }
   private defaultLaneConcurrency(provider: ProviderId): number {
     const maxTotal = Math.max(1, Math.min(20, this.options.maxConcurrentJobs ?? DEFAULT_MAX_CONCURRENT_JOBS));
     return isOpenDesignConcurrencyProvider(provider) ? maxTotal : Math.min(maxTotal, DEFAULT_MAX_CONCURRENT_OTHER_JOBS);
@@ -298,21 +312,30 @@ export class ModelGateway {
   private getActiveLaneThrottle(lane: string, now: number): LaneThrottleState | undefined {
     const throttle = this.laneThrottle.get(lane);
     if (!throttle) return undefined;
-    if (now >= throttle.cooldownUntil && now - throttle.triggeredAt > LANE_THROTTLE_IDLE_TTL_MS) {
+    if (now >= throttle.cooldownUntil && now - Math.max(throttle.triggeredAt, throttle.cooldownUntil) > LANE_THROTTLE_IDLE_TTL_MS) {
       this.laneThrottle.delete(lane);
       return undefined;
     }
     return throttle;
   }
-  private recordLaneBackpressure(job: Pick<GenerationJob, 'model' | 'modality'>, claimSeq: number, retryAfterMs?: number): number {
-    const now = Date.now();
+  private recordLaneBackpressure(job: Pick<GenerationJob, 'model' | 'modality'>, claimSeq: number, retryAfterMs?: number, now = Date.now()): number {
     const lane = jobLane(job);
     const existing = this.getActiveLaneThrottle(lane, now);
     const sameWave = Boolean(existing && claimSeq <= existing.triggeredAfterSeq);
-    const consecutiveHits = existing ? (sameWave ? existing.consecutiveHits : Math.min(existing.consecutiveHits + 1, 6)) : 1;
+    const consecutiveHits = existing ? (sameWave ? existing.consecutiveHits : Math.min(existing.consecutiveHits + 1, 8)) : 1;
     const baseBackoff = this.rateLimitBackoffMs();
     const expBackoff = Math.min(baseBackoff * (2 ** (consecutiveHits - 1)), MAX_RATE_LIMIT_BACKOFF_MS);
-    const delayMs = retryAfterMs !== undefined ? Math.max(expBackoff, retryAfterMs) : expBackoff;
+    const unit = this.jitterUnit();
+    // Apply ±25% jitter to exponential backoff to break multi-client retry synchronization.
+    const jitteredExp = Math.max(
+      10,
+      Math.min(MAX_RETRY_AFTER_COOLDOWN_MS, Math.round(expBackoff * (1 + (unit * 2 - 1) * BUSY_BACKOFF_JITTER_RATIO))),
+    );
+    // Never retry earlier than an explicit server Retry-After; apply positive 0..+25% spread up to the 60s cap.
+    const jitteredRetryAfter = retryAfterMs !== undefined
+      ? Math.min(MAX_RETRY_AFTER_COOLDOWN_MS, Math.round(retryAfterMs * (1 + unit * BUSY_BACKOFF_JITTER_RATIO)))
+      : undefined;
+    const delayMs = jitteredRetryAfter !== undefined ? Math.max(jitteredExp, jitteredRetryAfter) : jitteredExp;
     const cooldownUntil = Math.max(existing?.cooldownUntil ?? 0, now + delayMs);
     this.laneThrottle.set(lane, {
       consecutiveHits,
@@ -1272,10 +1295,12 @@ export class ModelGateway {
       if (job.state === 'queued' || job.state === 'running') {
         const phaseBeforeCancel = normalizeCancelPhase(job.phase);
         const liveTimings = job.state === 'running' ? this.active.get(job.id)?.snapshotTimings?.() : undefined;
+        const reconnectedCount = (liveTimings?.reconnectedCount ?? 0) + (job.busyRequeueCount ?? 0);
         const now = Date.now();
         job.state = 'cancelled'; job.phase = 'cancelled'; delete job.nextAttemptAt; job.updatedAt = now;
         await this.saveResult(job, {
           ...liveTimings,
+          ...(reconnectedCount ? { reconnectedCount } : {}),
           failurePhase: 'cancelled',
           phaseBeforeCancel,
           lastActivePhase: phaseBeforeCancel,
@@ -1807,10 +1832,14 @@ export class ModelGateway {
       }
       await this.store.lock(async () => {
         const current = await this.getJob(job.id); if (current.state !== 'running') return;
+        const now = Date.now();
         const busy = this.classifyBusyFailure(job, error, current);
         const cooldownUntil = busy.isBusy && !abortedAtCatch
-          ? this.recordLaneBackpressure(job, claimSeq, busy.retryAfterMs)
+          ? this.recordLaneBackpressure(job, claimSeq, busy.retryAfterMs, now)
           : undefined;
+        const maxWindowMs = this.maxBusyRequeueWindowMs();
+        const withinBusyWindow = maxWindowMs > 0
+          && (current.busyRequeueStartedAt === undefined || now - current.busyRequeueStartedAt < maxWindowMs);
         // Safe bounded auto-requeue ONLY for confirmed OpenDesign/Account rate-limit or
         // server-busy rejections where no unconfirmed paid work could be duplicated.
         if (
@@ -1820,10 +1849,12 @@ export class ModelGateway {
           && !abortedAtCatch
           && !retained
           && (current.busyRequeueCount ?? 0) < this.maxBusyRequeues()
+          && withinBusyWindow
         ) {
           current.state = 'queued';
-          current.phase = 'queued';
+          current.phase = 'queued_busy';
           current.busyRequeueCount = (current.busyRequeueCount ?? 0) + 1;
+          current.busyRequeueStartedAt ??= now;
           current.nextAttemptAt = cooldownUntil;
           delete current.startedAt;
           delete current.workerPid;
@@ -1835,7 +1866,7 @@ export class ModelGateway {
             delete current.result;
             current.submitIdempotencyKey = randomUUID();
           }
-          current.updatedAt = Date.now();
+          current.updatedAt = now;
           await this.saveJob(current);
           requeuedAt = cooldownUntil;
           return;
