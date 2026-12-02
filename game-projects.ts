@@ -34,7 +34,7 @@ import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameHandoff, type GameRemixOptions, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { runtimeEnv } from './shared/runtime-env.ts';
-import { gameShelf, shelfProjectRequestId } from './gateway/cloud/shelf/client.ts';
+import { gameShelf, listShelfFiles, shelfProjectRequestId } from './gateway/cloud/shelf/client.ts';
 import { isClientRequestId, requestDigest, uuidForRequest } from './gateway/request-uuid.ts';
 
 // Re-export the shared Cocos SystemJS wait-guard so existing callers and tests keep their import.
@@ -1358,7 +1358,19 @@ export class GameProjects {
     const { dir } = await this.locate(id, true); await rm(dir, { recursive: true });
     const state = await jsonFile<Record<string, Viewer>>(path.join(this.root, '.state.json'), {}); delete state[id]; await saveJson(path.join(this.root, '.state.json'), state); return { deleted: true, id };
   }); }
-  async detail(id: string) { const game = await this.get(id); return { ...game, files: await inventory((await this.locate(id)).dir) }; }
+  async detail(id: string) { const game = await this.get(id); return { ...game, files: await this.files(id) }; }
+  /** A game's files with their sizes: from its Shelf project in the cloud, from its folder otherwise. */
+  private async files(id: string): Promise<{ path: string; bytes: number }[]> {
+    const { dir, source } = await this.locate(id);
+    const shelf = source === 'mine' ? gameShelf() : null;
+    const project = shelf ? await this.shelfProject(id) : undefined;
+    if (!shelf || !project) return inventory(dir);
+    try { return (await listShelfFiles(shelf, project.projectId)).map(file => ({ path: file.path, bytes: file.size })); }
+    catch (error) {
+      console.warn('[games] Shelf file list failed', { gameId: id, error: error instanceof Error ? error.message : String(error) });
+      throw new GameError('Could not read the game files. Try again.', 503);
+    }
+  }
   async exportZip(id: string): Promise<{ filename: string; data: Buffer }> {
     const offlineServeScript = `import http from 'node:http';
 import fs from 'node:fs/promises';

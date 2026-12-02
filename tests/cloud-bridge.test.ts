@@ -8,6 +8,8 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createCloudBridge, CloudBridgeConfigError, prepareCloudEnvironment, type CloudBridge } from '../gateway/cloud-bridge.ts';
 import { cloudDataDir } from '../shared/cloud-data-dir.ts';
+import { CLIENT_DIRECTORY_REFUSED, clientDirectory } from '../gateway/client-directory.ts';
+import { resolveBrowsableRoots } from '../gateway/super-agent-workspace.ts';
 
 const PUBLIC_ORIGIN = 'https://app.example.test';
 const WORKSPACE_A = '00000000-0000-4000-8000-00000000000a';
@@ -204,6 +206,33 @@ describe('cloud bridge requests', () => {
       req.end('{}');
     });
     assert.equal(status, 200);
+  });
+
+  it('refuses folders on the server that the browser names', async () => {
+    const refused = async (res: Response) => {
+      assert.equal(res.status, 400, await res.clone().text());
+      assert.equal(((await res.json()) as { error: string }).error, CLIENT_DIRECTORY_REFUSED);
+    };
+    const json = { method: 'POST', headers: { 'content-type': 'application/json' } };
+    await refused(await request(WORKSPACE_A, '/cloud-api/super-agent/chats', { ...json, body: JSON.stringify({ workingDir: os.tmpdir() }) }));
+    await refused(await request(WORKSPACE_A, `/cloud-api/super-agent/files?workingDir=${encodeURIComponent(os.tmpdir())}`));
+    await refused(await request(WORKSPACE_A, `/cloud-api/super-agent/file-content?workingDir=${encodeURIComponent('/etc')}&path=hosts`));
+
+    // Without a conversation there is nothing to search: the server's own directory is not offered.
+    const list = await request(WORKSPACE_A, '/cloud-api/super-agent/files');
+    assert.equal(list.status, 200);
+    assert.deepEqual(((await list.json()) as { items: unknown[] }).items, []);
+    for (const query of ['path=/etc/hosts', 'path=../../etc/hosts', `rootKey=${encodeURIComponent('custom:/etc')}&path=hosts`]) {
+      const res = await request(WORKSPACE_A, `/cloud-api/super-agent/file-content?${query}`);
+      assert.ok([400, 404].includes(res.status), `${query} -> ${res.status}`);
+    }
+
+    // A working directory saved before the cloud refused them is not read either.
+    const roots = await resolveBrowsableRoots(dataDir, { id: 'chat-old', workingDir: os.tmpdir(), artifacts: [] });
+    assert.ok(roots.every(root => root.kind !== 'custom'), JSON.stringify(roots));
+    assert.equal(clientDirectory('  '), '');
+    assert.throws(() => clientDirectory('/srv'), new RegExp(CLIENT_DIRECTORY_REFUSED));
+    assert.equal(clientDirectory(' /srv ', { APP_DEPLOYMENT_MODE: 'local' }), '/srv');
   });
 
   it('rejects a workspace or user id that is not a UUID', async () => {

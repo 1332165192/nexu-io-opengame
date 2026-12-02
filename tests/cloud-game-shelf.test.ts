@@ -174,3 +174,75 @@ test('the Shelf client reads the guide variable names and sends the first token 
   assert.equal(await shelfAuthorization({ SHELF_SERVICE_TOKEN_FILE: file, SHELF_SERVICE_TOKEN: 'ignored' })(), 'Bearer tok_file');
   await assert.rejects(shelfAuthorization({ SHELF_SERVICE_TOKEN: ' , ' })(), /not configured/);
 });
+
+// File search and preview for a conversation (OPEND-6094): a cloud game's files come from its Shelf project.
+test('a conversation lists and opens its game files from Shelf, and the game API lists them too', () => fixture(async store => {
+  const { listTaskWorkspaceEntries, openTaskWorkspaceFile, resolveBrowsableRoots, workspaceFileMetadata, GAME_FILES_UNAVAILABLE } =
+    await import('../gateway/super-agent-workspace.ts');
+  const source = 'export const speed = 3;\n';
+  const stored = new Map<string, Buffer>([
+    ['index.html', Buffer.from('<canvas></canvas>')],
+    ['src/main.js', Buffer.from(source)],
+    ['assets/ship.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3])],
+  ]);
+  const reads: { path: string; range?: string }[] = [];
+  let down = false;
+  const shelf = fakeShelf();
+  Object.assign(shelf.client, {
+    async list() {
+      if (down) throw Object.assign(new Error('Shelf is unavailable'), { code: 'unavailable' });
+      return { revision: '1', entries: [...stored].map(([file, body]) => ({ kind: 'file', path: file, size: body.length, etag: `"${file}"` })) };
+    },
+    async stat(input: { path: string }) {
+      const body = stored.get(input.path);
+      return body ? { path: input.path, size: body.length, etag: `"${input.path}"` } : null;
+    },
+    async read(input: { path: string; range?: string }) {
+      reads.push({ path: input.path, ...(input.range ? { range: input.range } : {}) });
+      const body = stored.get(input.path);
+      if (!body) throw Object.assign(new Error('missing'), { code: 'not_found' });
+      const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(input.range ?? '') ?? [];
+      return { status: 'ok' as const, body: start ? body.subarray(Number(start), Number(end) + 1) : body, revision: '1', etag: '"e"' };
+    },
+  });
+  setGameShelfForTesting(shelf.client);
+  try {
+    const games = gameProjectsFor(store.directory);
+    const { game } = await games.create({ ...brief, requestId: 'og-first:files' });
+    const chat = { id: 'chat-1', artifacts: [{ id: `game:${game.id}`, kind: 'game-project', projectId: game.id }] } as never;
+
+    const roots = await resolveBrowsableRoots(store.directory, chat);
+    const gameRoot = roots.find(root => root.key === `game:${game.id}`);
+    assert.equal(gameRoot?.shelfProjectId, 'p-1');
+
+    const items = await listTaskWorkspaceEntries(roots, { query: 'main' });
+    assert.deepEqual(items.map(item => [item.rootKey, item.filePath, item.sizeBytes]), [[`game:${game.id}`, 'src/main.js', source.length]]);
+    const all = await listTaskWorkspaceEntries(roots);
+    const listed = all.filter(item => item.rootKey === `game:${game.id}`).map(item => item.filePath);
+    assert.ok(listed.includes('src') && listed.includes('assets/ship.png') && listed.includes('index.html'));
+    assert.ok(!listed.includes('game.json'), 'the game record on the data disk is not a game file');
+
+    const file = await openTaskWorkspaceFile(roots, `game:${game.id}`, 'src/main.js');
+    assert.equal(file.sizeBytes, source.length);
+    assert.deepEqual(await workspaceFileMetadata(file), { binary: false, content: source, previewKind: null });
+    const chunks: Buffer[] = [];
+    for await (const chunk of file.handle.createReadStream({ start: 7, end: 11 })) chunks.push(chunk as Buffer);
+    assert.equal(Buffer.concat(chunks).toString(), 'const');
+    assert.equal(reads.at(-1)?.range, 'bytes=7-11');
+    await file.handle.close();
+
+    await assert.rejects(openTaskWorkspaceFile(roots, `game:${game.id}`, 'src/missing.js'), /FILE_NOT_FOUND/);
+    await assert.rejects(openTaskWorkspaceFile(roots, `game:${game.id}`, '../game.json'), /INVALID_FILE_PATH/);
+    await assert.rejects(openTaskWorkspaceFile(roots, 'game:someone-elses-game', 'index.html'), /FILE_ROOT_NOT_FOUND/);
+
+    assert.deepEqual((await games.detail(game.id)).files, [
+      { path: 'assets/ship.png', bytes: 8 }, { path: 'index.html', bytes: 17 }, { path: 'src/main.js', bytes: source.length },
+    ]);
+
+    down = true;
+    await assert.rejects(listTaskWorkspaceEntries(roots), new RegExp(GAME_FILES_UNAVAILABLE));
+    await assert.rejects(games.detail(game.id), (error: unknown) => error instanceof GameError && error.status === 503);
+  } finally {
+    setGameShelfForTesting(undefined);
+  }
+}));
