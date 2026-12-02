@@ -72,7 +72,7 @@ function buildSlotRawUrl(game: GameCard, reloadEpoch: number, startMuted: boolea
   if (game.external?.url) return game.external.url;
   const rev = encodeURIComponent(game.updatedAt || String(reloadEpoch));
   const mutedParam = startMuted ? '&audioStartMuted=1' : '';
-  return `/motion-api/games/${encodeURIComponent(game.id)}/play/index.html?rev=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}`;
+  return `/motion-api/games/${encodeURIComponent(game.id)}/play/index.html?updatedAt=${rev}&r=${reloadEpoch}&gameStartup=1&omViewportGuard=1&audioBridge=1${mutedParam}`;
 }
 
 function resolveSlotOrientation(

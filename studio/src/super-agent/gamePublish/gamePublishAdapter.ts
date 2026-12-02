@@ -18,6 +18,7 @@ export interface GamePublishLinkTarget {
   /** Game ID used by the toolbar Share button. */
   targetId: string;
   filePath?: string;
+  revision?: string;
   embedUrl?: string;
   title?: string;
 }
@@ -31,6 +32,7 @@ export interface GamePublishLinkError {
 export async function publishGameLink(target: GamePublishLinkTarget): Promise<{ url: string; updated: boolean }> {
   const published = await webPublishClient.publish('game', target.targetId, {
     filePath: target.filePath,
+    ...(target.revision ? { revision: target.revision } : {}),
     embedUrl: target.embedUrl,
     deployMode: 'publish',
     name: target.title,

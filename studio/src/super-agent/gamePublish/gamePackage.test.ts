@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { buildPlatformZip, buildPlayable, loadGameHtml, rewritePlayableHtml, splitInlineScripts, zipStore } from './gamePackage';
+import { buildPlatformZip, buildPlayable, loadGameDirectory, loadGameHtml, rewritePlayableHtml, splitInlineScripts, zipStore } from './gamePackage';
 import { PLAYABLE_NETWORKS, playableNetwork } from './playableNetworks';
 
 const GAME = '<!DOCTYPE html><html><head><title>t</title></head><body><button onclick="openStore(1)">x</button><script>function openStore(s){window.mraid&&mraid.open("a")}</script></body></html>';
@@ -15,6 +15,31 @@ describe('gamePackage', () => {
     expect(view.getUint16(zip.length - 12, true)).toBe(2);
     // CRC-32 of "hello"
     expect(view.getUint32(14, true)).toBe(0x3610a686);
+  });
+
+  it('pins the directory, entry and nested resources to the selected revision', async () => {
+    const seen: URL[] = [];
+    const fetcher: typeof fetch = async input => {
+      const url = new URL(String(input), location.origin);
+      seen.push(url);
+      if (url.pathname.endsWith('/files')) return Response.json({ files: [{ path: 'index.html', bytes: 35 }, { path: 'assets/icon.svg', bytes: 6 }] });
+      if (url.pathname.endsWith('/index.html')) return new Response('<img src="assets/icon.svg?color=red">');
+      return new Response('<svg/>', { headers: { 'Content-Type': 'image/svg+xml' } });
+    };
+    const revision = 'release/1 + draft';
+    expect((await loadGameDirectory('g1', fetcher, revision)).files.has('assets/icon.svg')).toBe(true);
+    expect((await loadGameHtml('g1', revision, fetcher)).inlined).toBe(1);
+    expect(seen.map(url => url.pathname)).toEqual(['/motion-api/games/g1/files', '/motion-api/games/g1/play/index.html',
+      '/motion-api/games/g1/play/assets/icon.svg', '/motion-api/games/g1/play/index.html', '/motion-api/games/g1/play/assets/icon.svg']);
+    expect(seen.every(url => url.searchParams.get('revision') === revision)).toBe(true);
+    expect(seen.at(-1)?.searchParams.get('color')).toBe('red');
+  });
+
+  it.each([403, 404])('identifies a file loading failure with status %s', async status => {
+    const fetcher = async () => new Response(null, { status });
+    const message = status === 403 ? /access denied/i : /not found/i;
+    await expect(loadGameDirectory('g1', '1', fetcher)).rejects.toThrow(message);
+    await expect(loadGameHtml('g1', '1', fetcher)).rejects.toThrow(message);
   });
 
   it('routes the store button to each network CTA', () => {

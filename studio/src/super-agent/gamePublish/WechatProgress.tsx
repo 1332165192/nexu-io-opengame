@@ -1,11 +1,12 @@
 import { Button } from 'open-design-ui/button';
 import qrcode from 'qrcode-generator';
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/I18n';
 import { RemixIcon } from '../../icons/RemixIcons';
 import { copyGamePublishLink, gamePublishActions, type GamePublishSession } from './gamePublishStore';
 import { WECHAT_STEPS } from './platforms';
-import type { WechatPublishStatus, WechatStepKey } from './wechatClient';
+import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
+import { wechatClient, APPID_PATTERN, type WechatPublishStatus, type WechatStepKey } from './wechatClient';
 import './gamePublish.css';
 
 type StepState = WechatPublishStatus['steps'][number]['status'];
@@ -34,7 +35,7 @@ export function WechatProgress({ session, onNotify }: {
       <div className="om-gp-overview">
         <p className="om-gp-overview-now" role="status">
           {wechat?.error
-            ? <span className="om-gp-error">{t('Could not read the progress from OpenDesign on this computer. Make sure OpenDesign is running. ({message})', { message: wechat.error })}</span>
+            ? <span className="om-gp-error">{getCachedCloudDisklessMode() ? wechat.error : t('Could not read the progress from OpenDesign on this computer. Make sure OpenDesign is running. ({message})', { message: wechat.error })}</span>
             : <span className="om-gp-muted"><RemixIcon name="loader-4-line" size={13} className="om-gp-spin" /> {t('Reading the progress')}</span>}
         </p>
       </div>
@@ -75,8 +76,12 @@ export function WechatProgress({ session, onNotify }: {
     <div className="om-gp-overview">
       <p className="om-gp-overview-now" role="status">
         <strong>{line}</strong>
-        <span className="om-gp-muted"> · {t('The Agent guides you in the conversation')}</span>
+        {!getCachedCloudDisklessMode() && <span className="om-gp-muted"> · {t('The Agent guides you in the conversation')}</span>}
       </p>
+      {getCachedCloudDisklessMode() && <>
+        <CloudWechatStep key={session.gameId + ':' + status.current} session={session} status={status} onNotify={onNotify} />
+        {!session.chatId && <WechatInlineControls session={session} />}
+      </>}
       <OpenDesignProgress session={session} onNotify={onNotify} />
       <ol className="om-gp-overview-list">{main.map((step, index) => item(step, index + 1))}</ol>
 
@@ -84,6 +89,62 @@ export function WechatProgress({ session, onNotify }: {
       <ol className="om-gp-overview-list">{optional.map(step => item(step))}</ol>
     </div>
   );
+}
+
+function CloudWechatStep({ session, status, onNotify }: {
+  session: GamePublishSession; status: WechatPublishStatus; onNotify?: (message: string, tone: 'error') => void;
+}) {
+  const { t } = useI18n();
+  const [appid, setAppid] = useState('');
+  const [busy, setBusy] = useState(false);
+  const current = status.current;
+  const run = async (request: Parameters<typeof wechatClient.action>[1]) => {
+    setBusy(true);
+    try { await wechatClient.action(session.gameId, request); }
+    catch (error) { onNotify?.(error instanceof Error ? error.message : String(error), 'error'); }
+    finally {
+      await gamePublishActions.refreshWechat(session.artifactId);
+      setBusy(false);
+    }
+  };
+  const action = (label: string, request: Parameters<typeof wechatClient.action>[1], disabled = false) => (
+    <Button variant="plain" className="om-gp-secondary" type="button" disabled={busy || disabled} onClick={() => void run(request)}>{label}</Button>
+  );
+  if (!current || current === 'port' || current === 'key') return null;
+  const consoleLink = <a href="https://mp.weixin.qq.com/" target="_blank" rel="noopener noreferrer">{t('Open WeChat console')}</a>;
+  let controls;
+  switch (current) {
+    case 'appid':
+      controls = <>
+        <input className="om-gp-input" aria-label="AppID" placeholder="wx…" value={appid} onChange={event => setAppid(event.target.value.trim())} />
+        {action(t('Save'), { action: 'appid', appid }, !APPID_PATTERN.test(appid))}
+      </>;
+      break;
+    case 'ip':
+      controls = <>
+        {status.ipCheck?.allowed === false && <>{consoleLink}<span>{status.ipCheck.ip}</span></>}
+        {action(t('Check IP allowlist'), { action: 'ip-check' })}
+      </>;
+      break;
+    case 'preview':
+      controls = action(t('Preview code'), { action: 'preview' });
+      break;
+    case 'upload': {
+      const version = status.nextVersion ?? '1.0.0';
+      controls = status.upload?.state === 'unknown' ? <>
+        {consoleLink}<span>{status.upload.version}</span>
+        {action(t('Version found'), { action: 'confirm-upload', present: true })}
+        {action(t('Version missing'), { action: 'confirm-upload', present: false })}
+      </> : <>
+        {status.upload?.error && <span className="om-gp-error">{status.upload.error}</span>}
+        {action(t('Upload') + ' ' + version, { action: 'upload', version })}
+      </>;
+      break;
+    }
+    default:
+      controls = <>{consoleLink}{action(t('Done'), { action: 'confirm', step: current })}</>;
+  }
+  return <div className="om-gp-inline-row">{controls}</div>;
 }
 
 /** The OpenDesign link (selected by default on the platform list), above the platform's steps. */
@@ -162,7 +223,7 @@ export function hasWechatInlineControls(session: GamePublishSession | undefined)
 
 /**
  * In the conversation, under the Agent's messages: the two WeChat steps the Agent cannot do through chat.
- * The key file goes straight from the browser to the local service (never into a message or the Agent's context);
+ * The key file goes straight from the browser to the publish service (never into a message or the Agent's context);
  * the preview code is an image of what WeChat returned. Rendered by the page, not sent to the Agent.
  */
 export function WechatInlineControls({ session }: { session: GamePublishSession }) {
@@ -192,7 +253,7 @@ export function WechatInlineControls({ session }: { session: GamePublishSession 
             <RemixIcon name="upload-2-line" size={14} />
             <span>{wechat?.keySaving ? t('Saving…') : showKey ? t('Choose the .key file') : t('Use a different .key file')}</span>
           </Button>
-          {showKey && <span className="om-gp-muted">{t('Saved only on this computer, never in the conversation.')}</span>}
+          {showKey && <span className="om-gp-muted">{getCachedCloudDisklessMode() ? t('Your workspace stores the key encrypted.') : t('Saved only on this computer, never in the conversation.')}</span>}
           {wechat?.keyError && <p className="om-gp-error">{t('Could not save the key: {message}', { message: wechat.keyError })}</p>}
         </div>
       )}

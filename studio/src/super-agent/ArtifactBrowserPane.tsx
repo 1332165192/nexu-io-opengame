@@ -1123,6 +1123,7 @@ function GameProjectArtifactView({
   onNotify?: (message: string, tone?: 'info' | 'error') => void;
   onGameMeta?: (meta: {
     trailerUrl: string | null;
+    cover?: string | null;
     source: GameCard['source'] | null;
     multiplayer: boolean;
     orientation?: GameCard['orientation'];
@@ -1176,6 +1177,7 @@ function GameProjectArtifactView({
         : null;
       onGameMeta?.({
         trailerUrl,
+        cover: instantMeta.cover,
         source: instantMeta.source ?? (bundledMatch ? 'template' : 'mine'),
         multiplayer: instantMeta.multiplayer === true,
         orientation: instantMeta.orientation,
@@ -1192,6 +1194,7 @@ function GameProjectArtifactView({
           : null;
         onGameMeta?.({
           trailerUrl,
+          cover: found?.cover,
           source: found?.source ?? (bundledMatch ? 'template' : 'mine'),
           multiplayer: (found ?? bundledMatch)?.multiplayer === true,
           orientation: (found ?? bundledMatch)?.orientation,
@@ -1257,32 +1260,36 @@ function GameProjectArtifactView({
   const isExternalGame = !projectId && Boolean(artifact.url && /^https?:\/\//i.test(artifact.url));
   const nonEmbeddableExternal = Boolean(communityMatch?.external && !communityMatch.external.embeddable);
 
+  const selectedRevision = resolveGameCloudTarget(artifact)?.revision;
   const defaultPreviewUrl = useMemo(() => {
     if (bundledBlobUrl) return bundledBlobUrl;
     if (projectId) {
+      const pinned = selectedRevision ? '&revision=' + encodeURIComponent(selectedRevision) : '';
       const presentedParam = artifact.presentedAt ? `&p=${artifact.presentedAt}` : '';
-      return `/motion-api/games/${encodeURIComponent(projectId)}/play/index.html?rev=${encodeURIComponent(artifact.revision || String(reloadKey))}${presentedParam}&r=${reloadKey}&gameStartup=1&omViewportGuard=1&audioBridge=1`;
+      return `/motion-api/games/${encodeURIComponent(projectId)}/play/index.html?updatedAt=${encodeURIComponent(artifact.revision || String(reloadKey))}${presentedParam}${pinned}&r=${reloadKey}&gameStartup=1&omViewportGuard=1&audioBridge=1`;
     }
     return artifact.url || '';
-  }, [bundledBlobUrl, projectId, artifact.url, artifact.revision, artifact.presentedAt, reloadKey]);
-  const [isolatedPreview, setIsolatedPreview] = useState<{ original: string; url: string }>();
+  }, [bundledBlobUrl, projectId, artifact.url, artifact.revision, artifact.presentedAt, selectedRevision, reloadKey]);
+  const [isolatedPreview, setIsolatedPreview] = useState<{ original: string; url: string; error?: string }>();
   const resolveTrialPreview = Boolean(
     projectId
     && !bundledBlobUrl
     && !isDraftOrFailed
     && !isBuilding
     && !isMultiplayer
-    && isTrial
-    && !(gameFeed && mode === 'preview' && !nonEmbeddableExternal),
+    && (isTrial || selectedRevision)
+    && !(isTrial && gameFeed && mode === 'preview' && !nonEmbeddableExternal),
   );
   useEffect(() => {
     if (!resolveTrialPreview) return;
     let live = true;
-    void resolveGameFrameUrl(projectId, defaultPreviewUrl).then(url => {
+    void resolveGameFrameUrl(projectId, defaultPreviewUrl, selectedRevision).then(url => {
       if (live) setIsolatedPreview({ original: defaultPreviewUrl, url });
+    }).catch((error: Error) => {
+      if (live) setIsolatedPreview({ original: defaultPreviewUrl, url: '', error: error.message });
     });
     return () => { live = false; };
-  }, [projectId, defaultPreviewUrl, resolveTrialPreview]);
+  }, [projectId, defaultPreviewUrl, resolveTrialPreview, selectedRevision]);
   const awaitingTrialPreview = resolveTrialPreview && isolatedPreview?.original !== defaultPreviewUrl;
   const previewUrl = isolatedPreview?.original === defaultPreviewUrl ? isolatedPreview.url : defaultPreviewUrl;
 
@@ -1302,11 +1309,12 @@ function GameProjectArtifactView({
     enabled: effectiveMode === 'code',
     sourceKey: projectId,
     defaultPath: 'index.html',
-    revisionKey,
+    revisionKey: revisionKey + (selectedRevision ?? ''),
     requestedFile: requestedCodeFile,
     loadErrorFallback: t('Could not load game files'),
     loadFiles: async () => {
-      const res = await fetch(apiUrl(`games/${encodeURIComponent(projectId)}/files`));
+      const query = selectedRevision ? '?revision=' + encodeURIComponent(selectedRevision) : '';
+      const res = await fetch(apiUrl(`games/${encodeURIComponent(projectId)}/files`) + query);
       if (!res.ok) throw new Error(t('Could not load game files'));
       const data = (await res.json()) as { files?: Array<{ path: string; bytes?: number }> };
       const codeFiles = (data.files ?? []).map(item => item.path).filter(isInspectableGameFile);
@@ -1318,7 +1326,8 @@ function GameProjectArtifactView({
     },
     readFile: async filePath => {
       const encoded = filePath.split('/').map(encodeURIComponent).join('/');
-      const res = await fetch(`/motion-api/games/${encodeURIComponent(projectId)}/play/${encoded}?r=${reloadKey}`);
+      const pinned = selectedRevision ? '&revision=' + encodeURIComponent(selectedRevision) : '';
+      const res = await fetch(`/motion-api/games/${encodeURIComponent(projectId)}/play/${encoded}?r=${reloadKey}${pinned}`);
       if (!res.ok) throw new Error(t('Could not read file'));
       return res.text();
     },
@@ -1463,6 +1472,10 @@ function GameProjectArtifactView({
         </div>
       </div>
     );
+  }
+
+  if (isolatedPreview?.original === defaultPreviewUrl && isolatedPreview.error && effectiveMode === 'preview') {
+    return <p className="om-gp-error" role="alert">{t('Could not load game files')} · {isolatedPreview.error}</p>;
   }
 
   const frameKey = `${projectId || artifact.id}:${artifact.revision ?? ''}:${presentedKey}:${reloadKey}`;
@@ -2155,6 +2168,7 @@ export function ArtifactBrowserPane({
   const [gameMetaEntry, setGameMetaEntry] = useState<{
     artifactId: string;
     trailerUrl: string | null;
+    cover?: string | null;
     source: GameCard['source'] | null;
     multiplayer: boolean;
     orientation?: GameCard['orientation'];
@@ -3012,6 +3026,7 @@ export function ArtifactBrowserPane({
       targetKind={activeArtifact.kind === 'game-project' ? 'game' : activeArtifact.kind === 'motion-project' ? 'motion' : 'design'}
       targetId={activeArtifact.kind === 'game-project' ? gameCloudTarget!.targetId : activeArtifact.projectId!}
       embedUrl={gameCloudTarget?.embedUrl}
+      revision={gameCloudTarget?.revision}
       filePath={activeArtifact.kind === 'game-project' ? gameCloudTarget?.filePath : activeArtifact.entry}
       title={activeArtifact.title}
       triggerClassName="om-sa-share-trigger"
@@ -3032,7 +3047,8 @@ export function ArtifactBrowserPane({
       aria-pressed={publishPanelOpen}
       onClick={() => {
         const input = buildGamePublishOpenInput(activeArtifact, {
-          chatId,
+          chatId: localPreviewArtifactIds?.has(activeArtifact.id) ? null : chatId,
+          coverPath: gameMeta?.cover,
           catalogSource: gameMeta?.source,
           orientation: gameMeta?.orientation,
           includeLink: canCloudShare,
@@ -3495,7 +3511,8 @@ export function ArtifactBrowserPane({
     if (nextTab === 'publish') {
       if (!showNewTab && activeArtifact?.kind === 'game-project' && publishGameId && !publishPanelOpen) {
         const input = buildGamePublishOpenInput(activeArtifact, {
-          chatId,
+          chatId: localPreviewArtifactIds?.has(activeArtifact.id) ? null : chatId,
+          coverPath: gameMeta?.cover,
           catalogSource: gameMeta?.source,
           orientation: gameMeta?.orientation,
           includeLink: canCloudShare,

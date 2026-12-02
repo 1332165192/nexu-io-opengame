@@ -20,7 +20,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { InputStatus, PilotClient } from '@powerformer-internal/pilot-sdk';
 import type { SuperAgentChat, SuperAgentPilotInput } from '../../../shared/super-agent.ts';
 import { createPilotEventTranslator, pilotMessageId, type PilotEventSink, type PilotTranslatorResume } from './events.ts';
-import { buildPilotInput, stripNul, type PilotGame } from './input.ts';
+import { taptapPublishInstructions } from '../../../shared/taptap-publish.ts';
+import { buildPilotInput, stripNul, taptapTurnAttachment, type PilotGame } from './input.ts';
 import type { PilotSession, PilotSessionGame, PilotSessions, PilotTurn } from './sessions.ts';
 
 export type { PilotSession, PilotSessions, PilotTurn };
@@ -55,6 +56,7 @@ export type PilotTurnDeps = {
   onEvent?: PilotEventSink;
   /** The turn's attachment list, checked when the turn started (OPEND-6095). */
   attachments?: string;
+  appOrigin?: string;
   sendDeadlineMs?: number;
   streamSettleMs?: number;
   stopConfirmMs?: number;
@@ -530,9 +532,13 @@ export async function runPilotTurn(
     }
 
     // Step 2: the input.
+    const publish = taptapTurnAttachment(turn, session.game?.gameId);
     const buildText = async (current: PilotSession) => buildPilotInput({
       text: input.text,
       attachments: deps.attachments,
+      publishInstructions: publish && deps.appOrigin
+        ? taptapPublishInstructions(publish.id, deps.appOrigin, typeof publish.versionId === 'string' ? publish.versionId : undefined, game?.orientation)
+        : undefined,
       game,
       summary: current.fresh ? await sessions.sessionSummary(turn) : '',
     });

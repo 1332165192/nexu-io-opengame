@@ -1,3 +1,4 @@
+import { wechatGameTool } from './game-tools.ts';
 import { projectEditExample } from './clip-move-guide.ts';
 import { preparedTextEditsSchema } from './prepared-text-edits-schema.ts';
 import { editRequestSchema, editSchemaDefinitions } from '../packages/edit-core/schema.ts';
@@ -88,7 +89,7 @@ export interface ImportAssetsCloudInput {
 export const MAX_FONT_LICENSE_BYTES = 131_072;
 
 // ---------------------------------------------------------------------------
-// Phase-1 Tool Schema Definitions (22 Registered `openmotion_*` Domain Tools)
+// Phase-1 Tool Schema Definitions
 // ---------------------------------------------------------------------------
 
 const providerEntry = { enum: [...providerSetupEntries], description: 'Optional entry reason when target=providers (for example agent_media_signed_out, agent_media_upgrade_free, agent_media_upgrade_go, agent_media_balance_low, agent_media_key_rejected, agent_media_handbook); defaults to agent_providers.' } as const;
@@ -223,12 +224,13 @@ const cloudToolDefinitions = [
   ...designTools,
 ];
 
-export function cloudPhase1Tools(publicOrigin?: string) {
+export function cloudPhase1Tools(publicOrigin?: string, gameStudio = false) {
   const origin = publicOrigin?.trim().replace(/\/+$/, '') ?? '';
   const mcpEndpoint = origin ? `${origin}/mcp` : '/mcp';
   const installGuide = origin ? `${origin}/install.md` : '/install.md';
   const cloudGetProjectNote = ` Cloud Streamable HTTP workspace tool (${mcpEndpoint}). If a legacy local stdio OpenMotion MCP server or local plugin is also configured and conflicts with this cloud server, do not route cloud tasks to the local stdio server—advise removing the legacy local MCP/plugin registration (keeping local project files intact) per ${installGuide}.`;
-  return cloudToolDefinitions.map((tool) => {
+  const definitions = gameStudio ? [...cloudToolDefinitions, wechatGameTool] : cloudToolDefinitions;
+  return definitions.map((tool) => {
     if (tool.name === projectArchiveTool.name) return cloudProjectArchiveTool(origin);
     if (tool.name === 'openmotion_get_project') {
       return { ...tool, description: tool.description + cloudGetProjectNote };

@@ -23,6 +23,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, {
+      credentials: 'same-origin',
       ...init,
       headers: {
         ...(init?.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
@@ -79,6 +80,7 @@ export const webPublishClient = {
       filePath?: string;
       workspaceId?: string;
       deployMode?: WebPublishMode;
+      revision?: string;
       name?: string;
       sourcePath?: string;
       embedUrl?: string;

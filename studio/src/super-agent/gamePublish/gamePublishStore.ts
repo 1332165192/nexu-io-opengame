@@ -9,11 +9,15 @@
  * uses local inline step controls, as do the other platforms.
  */
 import { useSyncExternalStore } from 'react';
-import { buildPlatformZip, buildPlayable, gameSlug, loadGameHtml, type GamePackageResult, type GamePackageTarget } from './gamePackage';
+import type { SuperAgentArtifact } from '../../../../shared/super-agent';
+import { gamePlayUrl, gamePublishPath, selectedGameRevision, taptapPublishInstructions } from '../../../../shared/taptap-publish';
+import { buildTaptapStoreArt } from './taptapStoreArt';
+import { buildTaptapPackage, buildPlatformZip, buildPlayable, gameSlug, loadGameHtml, type GamePackageResult, type GamePackageTarget } from './gamePackage';
 import { describeLinkError, publishGameLink, type GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishDevToolId } from './devTools';
 import { gamePublishPlatform, storeLinkProblem, type GamePublishPlatform, type GamePublishPlatformId, type GamePublishStep } from './platforms';
 import { queueSuperAgentHandoff } from '../../motion/superAgentHandoff';
+import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import { wechatClient, type WechatPublishStatus } from './wechatClient';
 import { readLocale, translate } from '../../i18n/I18n';
 import wechatPortGuide from '../../../../skills/openmotion-game/references/wechat-minigame-port.md?raw';
@@ -36,7 +40,7 @@ export interface GamePublishPackageState {
 
 /** WeChat Mini Game state, shared by the panel and the conversation cards. */
 export interface GamePublishWechatState {
-  /** What the local service last reported. The Agent's openmotion_game_wechat calls update the same record, so the panel never guesses. */
+  /** What the publish service last reported. The Agent's openmotion_game_wechat calls update the same record, so the panel never guesses. */
   status?: WechatPublishStatus;
   /** Could not read the progress (OpenDesign not running on this computer, …). */
   error?: string;
@@ -46,9 +50,12 @@ export interface GamePublishWechatState {
 
 export interface GamePublishSession {
   artifactId: string;
+  artifact?: Partial<SuperAgentArtifact>;
+  coverPath?: string;
   chatId: string | null;
   gameId: string;
   gameTitle: string;
+  revision?: string;
   orientation?: 'portrait' | 'landscape';
   /** Share target for the OpenDesign link; missing when the game cannot be shared. */
   link?: GamePublishLinkTarget;
@@ -265,22 +272,32 @@ function enterStep(artifactId: string, platform: GamePublishPlatform, index: num
   if (step.kind === 'package' && step.packageTarget) void gamePublishActions.buildPackage(artifactId);
 }
 
-export interface GamePublishOpenInput { artifactId: string; chatId: string | null; gameId: string; gameTitle: string; orientation?: 'portrait' | 'landscape'; link?: GamePublishLinkTarget }
+export type GamePublishOpenInput = Pick<GamePublishSession,
+  'artifactId' | 'artifact' | 'chatId' | 'gameId' | 'gameTitle' | 'revision' | 'orientation' | 'coverPath' | 'link'
+>;
 
 export interface GamePublishChooseOptions { signedIn?: boolean; deferLink?: boolean }
 
 export const gamePublishActions = {
   open(input: GamePublishOpenInput) {
+    const revision = input.revision ?? input.link?.revision;
     const existing = sessions.get(input.artifactId);
     if (existing) {
       // A checkpoint result (steps still to go) stays; a final result goes back to the list.
       const view: GamePublishView = existing.view === 'result' && !stepInProgress(existing) ? 'list' : existing.view === 'list' && stepInProgress(existing) ? 'step' : existing.view;
-      update(input.artifactId, { open: true, view: existing.platformId === 'wechat' && view !== 'list' ? 'step' : view, chatId: input.chatId, link: input.link ?? existing.link });
+      const newPackageRevision = existing.platformId === 'taptap' && existing.revision !== revision;
+      if (newPackageRevision) platformRuns.set(input.artifactId, (platformRuns.get(input.artifactId) ?? 0) + 1);
+      update(input.artifactId, {
+        ...input, open: true, revision, link: input.link ?? existing.link,
+        view: existing.platformId === 'wechat' && view !== 'list' ? 'step' : view,
+        ...(newPackageRevision ? { package: undefined, status: WAITING } : {}),
+      });
       if (existing.platformId === 'wechat' && existing.wechat) gamePublishActions.watchWechat(input.artifactId);
       return;
     }
     sessions.set(input.artifactId, {
       ...input,
+      revision,
       open: true,
       view: 'list',
       stepIndex: 0,
@@ -390,7 +407,7 @@ export const gamePublishActions = {
     platformRuns.set(artifactId, (platformRuns.get(artifactId) ?? 0) + 1);
     const guestOnNonLinkPlatform = options?.signedIn === false && platformId !== 'telegram';
     const guestOnTelegram = options?.signedIn === false && platformId === 'telegram';
-    const dispatchesHandoff = platformId === 'wechat' || (platformId === 'douyin-minigame' && Boolean(session.chatId));
+    const dispatchesHandoff = platformId === 'wechat' || platformId === 'taptap' || (platformId === 'douyin-minigame' && Boolean(session.chatId));
     const platformTurnIndex = currentAnchorTurnIndex(session, dispatchesHandoff ? 'next' : 'current');
     // Clear stale link errors and previous package build logs so re-picking a platform never stacks duplicate cards.
     removeEntries(session, entry => isLinkFailureEntry(entry) || isPackageWorkEntry(entry));
@@ -415,6 +432,10 @@ export const gamePublishActions = {
     // guests on Telegram sign in directly inside Step 1 (LinkStep), and unknown account states defer until resolved.
     if (latest.linkToo && !latest.linkUrl && !latest.linkPublishing && options?.signedIn !== false && !options?.deferLink) {
       void gamePublishActions.publishLink(artifactId, { anchorTurnIndex: platformTurnIndex });
+    }
+    if (platform.id === 'taptap') {
+      gamePublishActions.startTaptapAgent(artifactId);
+      return;
     }
     if (platform.id === 'wechat') {
       gamePublishActions.startWechat(artifactId);
@@ -450,37 +471,79 @@ export const gamePublishActions = {
     const session = sessions.get(artifactId);
     if (session) update(artifactId, { inputs: { ...session.inputs, [label]: value }, stepProblem: undefined });
   },
+  startTaptapAgent(artifactId: string) {
+    const session = sessions.get(artifactId);
+    if (!session) return;
+    const { gameId, gameTitle, revision, orientation, chatId } = session;
+    const preview = gamePlayUrl(gameId, session.artifact?.url);
+    let artifactUrl = gamePublishPath(gameId, 'play/index.html', revision);
+    if (preview && !preview.pathname.includes('/~t/') && !preview.searchParams.has('gpt')) {
+      if (revision && selectedGameRevision(gameId, preview.href) !== revision) preview.searchParams.set('revision', revision);
+      artifactUrl = preview.pathname + preview.search + preview.hash;
+    }
+    const initialArtifact: Partial<SuperAgentArtifact> = {
+      ...session.artifact, id: artifactId, projectId: gameId, kind: 'game-project', title: gameTitle,
+      revision: session.artifact?.revision ?? revision,
+      url: artifactUrl,
+      ...(orientation ? { scenario: orientation } : {}),
+    };
+    queueSuperAgentHandoff({
+      prompt: say('Publish “{title}” to TapTap', { title: gameTitle }),
+      hiddenInstructions: taptapPublishInstructions(gameId, location.origin, revision, orientation),
+      attachments: [{ kind: 'game-project', id: gameId, title: gameTitle, publishTarget: 'taptap',
+        ...(revision ? { versionId: revision } : {}) }],
+      mode: 'game', title: gameTitle, newChat: !chatId, autoSend: true,
+      ...(chatId ? { existingChatId: chatId } : { initialArtifact }),
+    });
+  },
+  bindTaptapChat(artifactId: string, chatId: string) {
+    const session = sessions.get(artifactId);
+    if (session?.platformId === 'taptap' && !session.chatId) {
+      const entries = threads.get(threadKey(session)) ?? [];
+      threads.set(chatId, [...(threads.get(chatId) ?? []), ...entries]);
+      threads.delete(threadKey(session));
+      update(artifactId, { chatId, open: true });
+    }
+  },
   /** Builds the current step's package from the game's real files. */
-  async buildPackage(artifactId: string): Promise<void> {
+  async buildPackage(artifactId: string, manualTarget?: 'taptap' | 'taptap-store'): Promise<GamePackageResult | undefined> {
     const session = sessions.get(artifactId);
     const platform = gamePublishPlatform(session?.platformId);
     const step = platform?.steps[session?.stepIndex ?? 0];
-    if (!session || !platform || !step?.packageTarget || session.package?.state === 'building') return;
-    const target = step.packageTarget;
+    const target = platform?.id === 'taptap' ? manualTarget : step?.packageTarget;
+    if (!session || !platform || !target || session.package?.state === 'building') return;
     const run = platformRuns.get(artifactId);
     const isCurrent = () => platformRuns.get(artifactId) === run;
     update(artifactId, { package: { state: 'building', target }, status: { tone: 'running', key: 'Building the package' } });
     const work = startWork(artifactId, 'package', 'Building the {name} package', target === 'playable' ? session.picked ?? platform.name : platform.name);
     try {
-      const loaded = await loadGameHtml(session.gameId);
-      work.line(loaded.missing.length ? 'Read the game; {count} local file(s) could not be read' : 'Read the game and inlined {count} local file(s)', { count: loaded.missing.length || loaded.inlined });
       const slug = gameSlug(session.gameTitle, session.gameId);
-      const result = target === 'playable'
-        ? buildPlayable(loaded, {
-          networkName: session.picked ?? '',
-          slug,
-          ios: session.inputs['iOS App Store link']?.trim(),
-          android: session.inputs['Google Play link']?.trim(),
-          orientation: session.orientation,
-          buttonText: 'Download',
-        })
-        : buildPlatformZip(loaded, target, slug);
+      let result: GamePackageResult;
+      if (target === 'taptap') {
+        result = await buildTaptapPackage(session.gameId, slug, session.revision);
+      } else if (target === 'taptap-store') {
+        result = await buildTaptapStoreArt(session.gameId, slug, session.revision, session.coverPath);
+      } else {
+        const loaded = await loadGameHtml(session.gameId, session.revision);
+        work.line(loaded.missing.length ? 'Read the game; {count} local file(s) could not be read' : 'Read the game and inlined {count} local file(s)', { count: loaded.missing.length || loaded.inlined });
+        result = target === 'playable'
+          ? buildPlayable(loaded, {
+            networkName: session.picked ?? '',
+            slug,
+            ios: session.inputs['iOS App Store link']?.trim(),
+            android: session.inputs['Google Play link']?.trim(),
+            orientation: session.orientation,
+            buttonText: 'Download',
+          })
+          : buildPlatformZip(loaded, target, slug);
+      }
       if (!isCurrent()) return;
       work.line('Built {file}', { file: result.fileName });
       work.attachPackage(result);
       const failed = result.checks.filter(check => check.tone === 'fail').length;
       if (failed) work.fail('{count} check(s) failed; see the panel', { count: failed });
       update(artifactId, { package: { state: 'ready', target, result }, status: failed ? { tone: 'error', key: '{count} check(s) failed', vars: { count: failed } } : WAITING });
+      return result;
     } catch (error) {
       if (!isCurrent()) return;
       const message = error instanceof Error ? error.message : String(error);
@@ -530,7 +593,7 @@ export const gamePublishActions = {
       patchWechat(artifactId, { error: error instanceof Error ? error.message : String(error) });
     }
   },
-  /** Sends the .key file to the local service; the text is not kept in the page and never enters the conversation. */
+  /** Sends the .key file to the publish service; the text is not kept in the page and never enters the conversation. */
   async saveWechatKey(artifactId: string, privateKey: string): Promise<void> {
     const session = sessions.get(artifactId);
     const appid = session?.wechat?.status?.appid;
@@ -540,7 +603,7 @@ export const gamePublishActions = {
       await wechatClient.saveKey(appid, privateKey);
       patchWechat(artifactId, { keySaving: false });
       // Only this line goes into the conversation; the key itself never does (and never reaches the Agent).
-      startWork(artifactId, 'wechat-key', 'Saved the upload key').line('Saved on this computer for {appid}; the conversation keeps no copy', { appid });
+      startWork(artifactId, 'wechat-key', 'Saved the upload key').line(getCachedCloudDisklessMode() ? 'Your workspace stores the key encrypted.' : 'Saved on this computer for {appid}; the conversation keeps no copy', { appid });
       await gamePublishActions.refreshWechat(artifactId);
     } catch (error) {
       patchWechat(artifactId, { keySaving: false, keyError: error instanceof Error ? error.message : String(error) });

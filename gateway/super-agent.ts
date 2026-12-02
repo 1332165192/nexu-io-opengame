@@ -92,7 +92,7 @@ import { getWorkflow, workflowNames, workflowSections } from '../shared/workflow
 import type { WorkspaceStore } from '../workspace.ts';
 import { accountMediaState } from './account-media.ts';
 import { normalizeAgentModels } from './agent-discovery.ts';
-import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled } from './agent-runtimes.ts';
+import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled, resolvePublicOrigin } from './agent-runtimes.ts';
 import { clientDirectory } from './client-directory.ts';
 import { dataDirKey } from '../shared/cloud-data-dir.ts';
 import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
@@ -109,6 +109,7 @@ import {
   type PilotTurnDeps,
   type PilotTurnOutcome,
 } from './cloud/pilot/run.ts';
+import { taptapTurnAttachment } from './cloud/pilot/input.ts';
 import { checkPilotDelivery, PILOT_DELIVERY_NOTICES } from './cloud/pilot/delivery.ts';
 import { gameShelf } from './cloud/shelf/client.ts';
 import { diskAttachmentStore, type AttachmentLocation, type AttachmentStore } from './super-agent-attachments.ts';
@@ -3450,6 +3451,7 @@ export class SuperAgentConversations {
 
   private pilotTurnDeps(active: ActiveSuperAgentChat, runtime: SuperAgentRuntimeContext): PilotTurnDeps {
     return {
+      appOrigin: resolvePublicOrigin(runtime.origin),
       sessions: this.pilotSessionsFor(active),
       readGame: gameId => gameProjectsFor(this.store.directory).get(gameId),
       persist: () => this.persist(active, true),
@@ -3464,7 +3466,9 @@ export class SuperAgentConversations {
   /** Ends a Pilot turn on what Pilot said about its input. */
   private async endPilotTurn(active: ActiveSuperAgentChat, outcome: PilotTurnOutcome) {
     if (outcome.state === 'stopped' || active.stopped) return;
-    if (outcome.state === 'idle' && outcome.game) await this.deliverPilotGame(active, outcome.game.gameId);
+    if (outcome.state === 'idle' && outcome.game && !taptapTurnAttachment(active, outcome.game.gameId)) {
+      await this.deliverPilotGame(active, outcome.game.gameId);
+    }
     if (active.stopped) return;
     const stop = active.pilotStop;
     const error = outcome.state === 'failed' ? outcome.error : outcome.state === 'cancelled' ? stop?.error : undefined;

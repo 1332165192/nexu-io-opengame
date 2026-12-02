@@ -205,7 +205,7 @@ function sanitizeRevisionToken(raw: string | undefined | null): string {
   return cleaned || 'v1';
 }
 
-async function resolveSafeDiskFile(rootDir: string, relativePath: string): Promise<string | null> {
+export async function resolveSafeDiskFile(rootDir: string, relativePath: string): Promise<string | null> {
   try {
     const rootInfo = await lstat(rootDir);
     if (rootInfo.isSymbolicLink()) {
@@ -575,6 +575,7 @@ export class GamePlayService {
     options: {
       auth: AuthContext | null;
       preferredKind?: GamePlayKind;
+      pinLatest?: boolean;
       revision?: string;
       previewToken?: GamePreviewTokenPayload | null;
     },
@@ -595,6 +596,9 @@ export class GamePlayService {
         const entry = await source.resolveEntry(gameId, {
           revision: options.revision ?? options.previewToken?.rev,
           auth: options.auth,
+          pinLatest: options.pinLatest,
+          tokenOwner: options.previewToken?.wid && options.previewToken.uid
+            ? { workspaceId: options.previewToken.wid, userId: options.previewToken.uid } : undefined,
         });
         if (!entry) continue;
 
@@ -720,6 +724,7 @@ export class GamePlayService {
     const { entry, source } = await this.resolveAuthorizedEntry(gameId, {
       auth: input.auth,
       preferredKind: input.kind,
+      pinLatest: true,
       revision: input.revision,
     });
 
@@ -806,8 +811,10 @@ export class GamePlayService {
         // Share playback ignores client-supplied `rev` and always reads the pinned snapshot revision.
         revision: resolved.entry.kind === 'share'
           ? resolved.entry.revision
-          : (input.previewToken?.rev ?? input.query.rev ?? resolved.entry.revision),
+          : (input.previewToken?.rev ?? input.query.rev),
         auth: input.isolatedPreview ? null : input.auth,
+        tokenOwner: input.previewToken && resolved.entry.workspaceId && resolved.entry.ownerUserId
+          ? { workspaceId: resolved.entry.workspaceId, userId: resolved.entry.ownerUserId } : undefined,
       });
     } catch (error) {
       if (studioEntry) {

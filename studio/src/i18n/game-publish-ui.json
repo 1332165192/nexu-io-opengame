@@ -609,7 +609,16 @@
     "Telegram Mini Apps need a public web URL. Sign in to OpenDesign to publish one automatically.": "Telegram 小程序需要可访问的网页地址，登录 OpenDesign 即可自动生成。",
     "Share a live play link while you wait?": "等审核期间，先发给朋友试玩？",
     "Sign in to OpenDesign to get an instant web play link—no waiting for platform review.": "登录 OpenDesign，10 秒生成公开试玩链接，无需等平台过审，点开即玩。",
-    "Sign in & get play link": "登录并生成试玩链接"
+    "Sign in & get play link": "登录并生成试玩链接",
+    "Your workspace stores the key encrypted.": "工作区会加密保存密钥。",
+    "Check IP allowlist": "检查 IP 白名单",
+    "Version found": "已找到该版本",
+    "Version missing": "未找到该版本",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "请阅读 openmotion://workflow/game/wechat，用我的游戏 ID 调用 openmotion_game_wechat（action=status），指导我完成当前步骤。我会在 Studio 中选择上传密钥。上传版本前先征得我的同意；如果结果不确定，先查看开发版本。",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent 在对话里用 TapTap CLI 帮你上架 · 这里也有分步说明",
+    "Publish “{title}” to TapTap": "把「{title}」上架到 TapTap",
+    "Download H5 package": "下载 H5 游戏包",
+    "Download store art": "下载商店素材"
   },
   "ja": {
     "WeChat Mini Game": "WeChat ミニゲーム",
@@ -1221,7 +1230,16 @@
     "Telegram Mini Apps need a public web URL. Sign in to OpenDesign to publish one automatically.": "Telegram ミニアプリには公開ウェブURLが必要です。OpenDesign にログインすると自動で発行されます。",
     "Share a live play link while you wait?": "審査を待つ間に、友達へプレイリンクを共有しませんか？",
     "Sign in to OpenDesign to get an instant web play link—no waiting for platform review.": "OpenDesign にログインすると、審査待ちなしですぐ遊べるウェブリンクを発行できます。",
-    "Sign in & get play link": "ログインしてリンクを発行"
+    "Sign in & get play link": "ログインしてリンクを発行",
+    "Your workspace stores the key encrypted.": "ワークスペースに鍵を暗号化して保存します。",
+    "Check IP allowlist": "IP 許可リストを確認",
+    "Version found": "バージョンあり",
+    "Version missing": "バージョンなし",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "openmotion://workflow/game/wechat を読み、私のゲーム ID と action=status で openmotion_game_wechat を呼び出して、現在の手順を案内してください。アップロード鍵は Studio で選びます。アップロード前に確認し、結果が不明なら開発版一覧を確認してください。",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent が会話で TapTap CLI を使って公開 · 手順はここにも",
+    "Publish “{title}” to TapTap": "「{title}」を TapTap に公開",
+    "Download H5 package": "H5 パッケージをダウンロード",
+    "Download store art": "ストア用画像をダウンロード"
   },
   "ko": {
     "WeChat Mini Game": "WeChat 미니게임",
@@ -1833,7 +1851,16 @@
     "Telegram Mini Apps need a public web URL. Sign in to OpenDesign to publish one automatically.": "Telegram 미니 앱에는 공개 웹 URL이 필요합니다. OpenDesign에 로그인하면 자동으로 게시됩니다.",
     "Share a live play link while you wait?": "심사를 기다리는 동안 친구에게 플레이 링크를 공유해 볼까요?",
     "Sign in to OpenDesign to get an instant web play link—no waiting for platform review.": "OpenDesign에 로그인하면 심사 대기 없이 바로 플레이할 수 있는 웹 링크를 받을 수 있어요.",
-    "Sign in & get play link": "로그인하고 플레이 링크 받기"
+    "Sign in & get play link": "로그인하고 플레이 링크 받기",
+    "Your workspace stores the key encrypted.": "워크스페이스에 키를 암호화해 저장합니다.",
+    "Check IP allowlist": "IP 허용 목록 확인",
+    "Version found": "버전 있음",
+    "Version missing": "버전 없음",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "openmotion://workflow/game/wechat를 읽고 내 게임 ID와 action=status로 openmotion_game_wechat를 호출해 현재 단계를 안내해 주세요. 업로드 키는 Studio에서 선택할게요. 버전을 업로드하기 전에 동의를 구하고 결과가 불확실하면 개발 버전 목록을 확인해 주세요.",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent가 대화에서 TapTap CLI로 출시 · 단계는 여기에도 있음",
+    "Publish “{title}” to TapTap": "「{title}」을(를) TapTap에 출시",
+    "Download H5 package": "H5 패키지 다운로드",
+    "Download store art": "스토어 이미지 다운로드"
   },
   "de": {
     "WeChat Mini Game": "WeChat-Minispiel",
@@ -2445,7 +2472,16 @@
     "Telegram Mini Apps need a public web URL. Sign in to OpenDesign to publish one automatically.": "Telegram-Mini-Apps benötigen eine öffentliche Web-URL. Melde dich bei OpenDesign an, um sie automatisch zu veröffentlichen.",
     "Share a live play link while you wait?": "Während der Prüfung schon einen Spiel-Link teilen?",
     "Sign in to OpenDesign to get an instant web play link—no waiting for platform review.": "Melde dich bei OpenDesign an und erhalte sofort einen spielbaren Web-Link – ohne auf die Plattformprüfung zu warten.",
-    "Sign in & get play link": "Anmelden & Spiel-Link erstellen"
+    "Sign in & get play link": "Anmelden & Spiel-Link erstellen",
+    "Your workspace stores the key encrypted.": "Dein Arbeitsbereich speichert den Schlüssel verschlüsselt.",
+    "Check IP allowlist": "IP-Freigabeliste prüfen",
+    "Version found": "Version gefunden",
+    "Version missing": "Version fehlt",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Lies openmotion://workflow/game/wechat und rufe openmotion_game_wechat mit meiner Spiel-ID und action=status auf. Führe mich durch den aktuellen Schritt. Den Upload-Schlüssel wähle ich in Studio. Frage vor dem Hochladen und prüfe bei unklarem Ergebnis die Entwicklungsversionen.",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Der Agent veröffentlicht es im Gespräch mit der TapTap-CLI · Schritte auch hier",
+    "Publish “{title}” to TapTap": "„{title}“ auf TapTap veröffentlichen",
+    "Download H5 package": "H5-Paket herunterladen",
+    "Download store art": "Store-Grafiken herunterladen"
   },
   "fr": {
     "WeChat Mini Game": "Mini-jeu WeChat",
@@ -3057,7 +3093,16 @@
     "Telegram Mini Apps need a public web URL. Sign in to OpenDesign to publish one automatically.": "Les mini-apps Telegram nécessitent une URL publique. Connectez-vous à OpenDesign pour la publier automatiquement.",
     "Share a live play link while you wait?": "Partager un lien jouable en attendant la validation ?",
     "Sign in to OpenDesign to get an instant web play link—no waiting for platform review.": "Connectez-vous à OpenDesign pour obtenir un lien web jouable instantané, sans attendre la vérification.",
-    "Sign in & get play link": "Se connecter et créer le lien"
+    "Sign in & get play link": "Se connecter et créer le lien",
+    "Your workspace stores the key encrypted.": "Votre espace de travail conserve la clé chiffrée.",
+    "Check IP allowlist": "Vérifier les IP autorisées",
+    "Version found": "Version trouvée",
+    "Version missing": "Version absente",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Lis openmotion://workflow/game/wechat et appelle openmotion_game_wechat avec mon ID de jeu et action=status. Guide-moi pour cette étape. Je choisirai la clé dans Studio. Demande mon accord avant tout envoi et vérifie les versions de développement si le résultat est incertain.",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "L'Agent le publie dans la conversation avec TapTap CLI · étapes aussi ici",
+    "Publish “{title}” to TapTap": "Publier « {title} » sur TapTap",
+    "Download H5 package": "Télécharger le paquet H5",
+    "Download store art": "Télécharger les visuels de la boutique"
   },
   "ru": {
     "WeChat Mini Game": "Мини-игра WeChat",
@@ -3669,7 +3714,16 @@
     "Telegram Mini Apps need a public web URL. Sign in to OpenDesign to publish one automatically.": "Для мини-приложения Telegram нужен публичный веб-адрес. Войдите в OpenDesign, чтобы создать его автоматически.",
     "Share a live play link while you wait?": "Поделиться ссылкой на игру, пока идёт проверка?",
     "Sign in to OpenDesign to get an instant web play link—no waiting for platform review.": "Войдите в OpenDesign и сразу получите рабочую веб-ссылку — без ожидания проверки платформы.",
-    "Sign in & get play link": "Войти и получить ссылку"
+    "Sign in & get play link": "Войти и получить ссылку",
+    "Your workspace stores the key encrypted.": "Ключ хранится в рабочем пространстве в зашифрованном виде.",
+    "Check IP allowlist": "Проверить разрешённые IP",
+    "Version found": "Версия найдена",
+    "Version missing": "Версии нет",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Прочитай openmotion://workflow/game/wechat и вызови openmotion_game_wechat с ID моей игры и action=status. Помоги пройти текущий шаг. Ключ загрузки я выберу в Studio. Спроси перед загрузкой версии. Если результат неясен, проверь список версий для разработки.",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent публикует игру в разговоре через TapTap CLI · шаги есть и здесь",
+    "Publish “{title}” to TapTap": "Опубликовать «{title}» в TapTap",
+    "Download H5 package": "Скачать H5-пакет",
+    "Download store art": "Скачать изображения для магазина"
   },
   "es": {
     "WeChat Mini Game": "Minijuego de WeChat",
@@ -4281,7 +4335,16 @@
     "Telegram Mini Apps need a public web URL. Sign in to OpenDesign to publish one automatically.": "Las miniapps de Telegram necesitan una URL web pública. Inicia sesión en OpenDesign para publicarla automáticamente.",
     "Share a live play link while you wait?": "¿Quieres compartir un enlace jugable mientras esperas?",
     "Sign in to OpenDesign to get an instant web play link—no waiting for platform review.": "Inicia sesión en OpenDesign para obtener un enlace web jugable al instante, sin esperar la revisión.",
-    "Sign in & get play link": "Iniciar sesión y crear enlace"
+    "Sign in & get play link": "Iniciar sesión y crear enlace",
+    "Your workspace stores the key encrypted.": "Tu espacio de trabajo guarda la clave cifrada.",
+    "Check IP allowlist": "Comprobar las IP permitidas",
+    "Version found": "Versión encontrada",
+    "Version missing": "Versión ausente",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Lee openmotion://workflow/game/wechat y llama a openmotion_game_wechat con el ID de mi juego y action=status. Guíame en el paso actual. Elegiré la clave en Studio. Pide permiso antes de subir una versión y revisa las versiones de desarrollo si el resultado es incierto.",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "El Agent lo publica en la conversación con TapTap CLI · pasos también aquí",
+    "Publish “{title}” to TapTap": "Publicar «{title}» en TapTap",
+    "Download H5 package": "Descargar el paquete H5",
+    "Download store art": "Descargar las imágenes de la tienda"
   },
   "pt-BR": {
     "WeChat Mini Game": "Minijogo do WeChat",
@@ -4893,7 +4956,16 @@
     "Telegram Mini Apps need a public web URL. Sign in to OpenDesign to publish one automatically.": "Mini apps do Telegram precisam de uma URL pública. Entre no OpenDesign para publicar automaticamente.",
     "Share a live play link while you wait?": "Quer compartilhar um link jogável enquanto aguarda?",
     "Sign in to OpenDesign to get an instant web play link—no waiting for platform review.": "Entre no OpenDesign para gerar um link web jogável na hora, sem esperar a revisão da plataforma.",
-    "Sign in & get play link": "Entrar e gerar link jogável"
+    "Sign in & get play link": "Entrar e gerar link jogável",
+    "Your workspace stores the key encrypted.": "Seu espaço de trabalho armazena a chave criptografada.",
+    "Check IP allowlist": "Verificar IPs permitidos",
+    "Version found": "Versão encontrada",
+    "Version missing": "Versão ausente",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Leia openmotion://workflow/game/wechat e chame openmotion_game_wechat com o ID do meu jogo e action=status. Oriente-me na etapa atual. Vou selecionar a chave no Studio. Peça autorização antes do envio e verifique as versões de desenvolvimento se o resultado for incerto.",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "O Agent publica na conversa com a TapTap CLI · passos também aqui",
+    "Publish “{title}” to TapTap": "Publicar “{title}” na TapTap",
+    "Download H5 package": "Baixar pacote H5",
+    "Download store art": "Baixar imagens da loja"
   },
   "it": {
     "WeChat Mini Game": "Minigioco WeChat",
@@ -5505,7 +5577,16 @@
     "Telegram Mini Apps need a public web URL. Sign in to OpenDesign to publish one automatically.": "Le mini app di Telegram richiedono un URL web pubblico. Accedi a OpenDesign per pubblicarlo automaticamente.",
     "Share a live play link while you wait?": "Vuoi condividere un link giocabile mentre aspetti?",
     "Sign in to OpenDesign to get an instant web play link—no waiting for platform review.": "Accedi a OpenDesign per ottenere subito un link web giocabile, senza attendere la revisione.",
-    "Sign in & get play link": "Accedi e ottieni il link"
+    "Sign in & get play link": "Accedi e ottieni il link",
+    "Your workspace stores the key encrypted.": "Lo spazio di lavoro conserva la chiave cifrata.",
+    "Check IP allowlist": "Verifica gli IP consentiti",
+    "Version found": "Versione trovata",
+    "Version missing": "Versione assente",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "Leggi openmotion://workflow/game/wechat e chiama openmotion_game_wechat con il mio ID gioco e action=status. Guidami nel passaggio corrente. Selezionerò la chiave in Studio. Chiedimi prima di caricare una versione e verifica le versioni di sviluppo se l’esito è incerto.",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "L'Agent lo pubblica nella conversazione con TapTap CLI · passaggi anche qui",
+    "Publish “{title}” to TapTap": "Pubblica «{title}» su TapTap",
+    "Download H5 package": "Scarica il pacchetto H5",
+    "Download store art": "Scarica le immagini dello store"
   },
   "tr": {
     "WeChat Mini Game": "WeChat Mini Oyunu",
@@ -6117,6 +6198,15 @@
     "Telegram Mini Apps need a public web URL. Sign in to OpenDesign to publish one automatically.": "Telegram Mini Uygulamaları herkese açık bir web adresi gerektirir. Otomatik yayınlamak için OpenDesign’a giriş yapın.",
     "Share a live play link while you wait?": "İncelemeyi beklerken oynanabilir bağlantı paylaşmak ister misin?",
     "Sign in to OpenDesign to get an instant web play link—no waiting for platform review.": "Platform onayını beklemeden anında oynanabilir web bağlantısı almak için OpenDesign’a giriş yap.",
-    "Sign in & get play link": "Giriş yap ve bağlantı al"
+    "Sign in & get play link": "Giriş yap ve bağlantı al",
+    "Your workspace stores the key encrypted.": "Anahtar çalışma alanınızda şifrelenerek saklanır.",
+    "Check IP allowlist": "İzin verilen IP listesini kontrol et",
+    "Version found": "Sürüm bulundu",
+    "Version missing": "Sürüm bulunamadı",
+    "Read openmotion://workflow/game/wechat and call openmotion_game_wechat with my game ID and action=status. Guide me through the current step. I will select the upload key in Studio. Ask before uploading a version and check Development versions after an uncertain upload.": "openmotion://workflow/game/wechat kılavuzunu oku ve oyun kimliğimle action=status kullanarak openmotion_game_wechat aracını çağır. Bu adımda bana yol göster. Yükleme anahtarını Studio’da seçeceğim. Sürümü yüklemeden önce onayımı al. Sonuç belirsizse geliştirme sürümlerini kontrol et.",
+    "The Agent publishes it with TapTap CLI in the conversation · steps also here": "Agent sohbette TapTap CLI ile yayınlar · adımlar burada da var",
+    "Publish “{title}” to TapTap": "“{title}” oyununu TapTap'te yayınla",
+    "Download H5 package": "H5 paketini indir",
+    "Download store art": "Mağaza görsellerini indir"
   }
 }

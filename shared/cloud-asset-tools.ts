@@ -39,6 +39,7 @@ export const assetUseTool = {
   },
 };
 const workspaceActions = {
+  web_publish: ['webPublish'],
   brand_kit: ['brandKit'],
   transcript: ['transcript'],
   scenario: ['scenario'],
@@ -47,10 +48,15 @@ const workspaceActions = {
 };
 export const workspaceAssetUseTool = {
   ...assetUseTool,
-  description: assetUseTool.description + ' Use action=brand_kit with a brandKit command to browse, extract and manage style-only Brand Kits. Use get to read job status and expectedUpdatedAt for package or edits. Brand Kits never determine the film timeline.' + transcriptToolDescription + scenarioToolDescription + ' In cloud Studio, list_components searches motion effects by query (offset and limit paginate). install_component takes the selected name, projectId and requestId, preserves existing files, and returns project-relative paths. To install and place in one undo step, provide hostFile with the host path, observed baseVersion and edited content mounting the listed compositionFile. Omit hostFile to install for later use.',
+  description: assetUseTool.description + ' Use action=brand_kit with a brandKit command to browse, extract and manage style-only Brand Kits. Use get to read job status and expectedUpdatedAt for package or edits. Brand Kits never determine the film timeline.' + transcriptToolDescription + scenarioToolDescription + ' For a workspace game, use web_publish with webPublish.targetKind=game, targetId and command=status, publish, unpublish or files. Publishing freezes the latest revision. Use deployMode=resume to reopen the same snapshot or new_link to rotate its URL. Files accepts an optional revision and returns an authenticated ZIP download URL. In cloud Studio, list_components searches motion effects by query (offset and limit paginate). install_component takes the selected name, projectId and requestId, preserves existing files, and returns project-relative paths. To install and place in one undo step, provide hostFile with the host path, observed baseVersion and edited content mounting the listed compositionFile. Omit hostFile to install for later use.',
   annotations: { ...assetUseTool.annotations, destructiveHint: true },
   inputSchema: {
     ...assetUseTool.inputSchema, properties: { ...assetUseTool.inputSchema.properties,
+      webPublish: object({
+        command: { enum: ['status', 'publish', 'unpublish', 'files'] }, targetKind: { enum: ['game'] },
+        targetId: { type: 'string', pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$' },
+        deployMode: { enum: ['publish', 'resume', 'new_link'] }, revision: { type: 'string', minLength: 1 },
+      }, ['command', 'targetKind', 'targetId']),
       hostFile: object({ path: { type: 'string' }, baseVersion: { type: 'string' }, content: { type: 'string' } }, ['path', 'baseVersion', 'content']),
       action: { enum: [...assetUseTool.inputSchema.properties.action.enum, ...Object.keys(workspaceActions)] }, brandKit: brandKitToolArguments, transcript: transcriptToolArguments, scenario: scenarioToolArguments },
     oneOf: [...assetUseTool.inputSchema.oneOf, ...Object.entries(workspaceActions).map(([action, required]) => ({

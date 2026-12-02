@@ -1,3 +1,4 @@
+import { getCachedCloudDisklessMode } from '../utils/cloudRuntime';
 import { Dialog } from '@base-ui/react/dialog';
 import { flushSync } from 'react-dom';
 import { Button } from 'open-design-ui/button';
@@ -342,7 +343,7 @@ export function SuperAgentWorkspace({
   const { t, locale } = useI18n();
   const { toasts, showToast, dismissToast } = useToast();
   const { data: agentDir, refresh: refreshAgents } = useLocalAgents();
-  const { data: runtimesDir, refresh: refreshRuntimes } = useAgentRuntimes();
+  const { data: runtimesDir, error: runtimesError, refresh: refreshRuntimes } = useAgentRuntimes();
   const agents = agentDir?.agents ?? [];
 
   const availableRuntimes = useMemo<AgentRuntimeInfo[]>(() => {
@@ -441,8 +442,8 @@ export function SuperAgentWorkspace({
   previewArtifactsRef.current = previewArtifacts;
   const previewArtifactIdsRef = useRef<Set<string>>(new Set());
   const localPreviewArtifactIds = useMemo(
-    () => new Set(previewArtifacts.map(item => item.id)),
-    [previewArtifacts],
+    () => new Set(previewArtifacts.filter(item => item.kind !== 'game-project' || !activeChat?.artifacts.some(artifact => artifact.id === item.id)).map(item => item.id)),
+    [previewArtifacts, activeChat?.artifacts],
   );
   const previewBrowserSessionIdRef = useRef(
     `preview-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -2092,7 +2093,10 @@ export function SuperAgentWorkspace({
     if (!active || !pendingAutoSend || sending) return;
     const { payload } = pendingAutoSend;
     const existingChatId = payload.existingChatId;
-    if (!existingChatId && !agentsLoaded) return;
+    const publishArtifactId = payload.attachments?.some(item => item.publishTarget === 'taptap')
+      ? payload.initialArtifact?.id : undefined;
+    const needsCloudRuntime = publishArtifactId && getCachedCloudDisklessMode() && !runtimesDir && !runtimesError;
+    if (!existingChatId && ((!agentsLoaded && !runtimesError) || needsCloudRuntime)) return;
     const needsAgentSync = !existingChatId && agentStatus.ready && Boolean(
       !lastDefaultKeyRef.current
       && !userPickedEngineRef.current
@@ -2135,6 +2139,7 @@ export function SuperAgentWorkspace({
         })
           .then(created => {
             applyChatSnapshot(created.conversation, true);
+            if (publishArtifactId) gamePublishActions.bindTaptapChat(publishArtifactId, created.conversation.id);
             if (created.conversation.artifacts.length > 0) setViewerOpen(true);
             onChatIdChange(created.conversation.id, true);
           })
@@ -2166,6 +2171,7 @@ export function SuperAgentWorkspace({
 
         if (target.id !== activeChat?.id) {
           applyChatSnapshot(target, true);
+          if (publishArtifactId) gamePublishActions.bindTaptapChat(publishArtifactId, target.id);
           if (target.artifacts.length > 0) setViewerOpen(true);
           onChatIdChange(target.id, true);
         }
@@ -2222,6 +2228,7 @@ export function SuperAgentWorkspace({
     agentDir,
     agents,
     runtimesDir,
+    runtimesError,
     agentStatus.ready,
     activeChat,
     selection.runtimeId,

@@ -16,7 +16,9 @@
  * The OpenGame api pod also needs the `od.powerformer.net/amr-client: "true"` label to pass Shelf's network policy.
  */
 import { readFile } from 'node:fs/promises';
-import { createShelfClient, type ShelfClient } from '@powerformer-internal/shelf-sdk';
+import { createShelfClient, ShelfError, type ShelfClient } from '@powerformer-internal/shelf-sdk';
+
+import { gameServiceFetch } from './request-context.ts';
 
 export type { ShelfClient };
 
@@ -46,7 +48,7 @@ export function shelfAuthorization(env: NodeJS.ProcessEnv): () => Promise<string
 export function createGameShelfClient(env: NodeJS.ProcessEnv = process.env): ShelfClient | null {
   const baseUrl = shelfAddress(env);
   if (!baseUrl) return null;
-  return createShelfClient({ baseUrl, getAuthorization: shelfAuthorization(env) });
+  return createShelfClient({ baseUrl, getAuthorization: shelfAuthorization(env), fetch: gameServiceFetch });
 }
 
 let shared: ShelfClient | null | undefined;
@@ -69,17 +71,28 @@ export function shelfProjectRequestId(ownerKey: string, gameId: string): string 
 
 export type ShelfFileEntry = { path: string; size: number; etag: string };
 
+export function verifyShelfRevision(expected: string | undefined, actual: string): void {
+  if (expected && expected !== actual) throw new ShelfError('unavailable', 'Shelf did not return the requested revision.');
+}
+
 /** Every file of a project, across list pages, sorted by path. */
-export async function listShelfFiles(client: Pick<ShelfClient, 'list'>, projectId: string, signal?: AbortSignal): Promise<ShelfFileEntry[]> {
+export async function listShelfFiles(client: Pick<ShelfClient, 'list'>, projectId: string, signal?: AbortSignal, revision?: string, prefix?: string): Promise<ShelfFileEntry[]> {
   const files: ShelfFileEntry[] = [];
   let cursor: string | undefined;
+  const seen = new Set<string>();
   do {
     signal?.throwIfAborted();
-    const page = await client.list({ projectId, recursive: true, ...(cursor ? { cursor } : {}) });
+    const page = await client.list({ projectId, recursive: true, revision, ...(prefix ? { prefix } : {}), ...(cursor ? { cursor } : {}) });
+    verifyShelfRevision(revision, page.revision);
     for (const entry of page.entries) {
       if (entry.kind === 'file') files.push({ path: entry.path, size: entry.size, etag: entry.etag });
     }
+    revision ??= page.revision;
     cursor = page.nextCursor;
+    if (cursor) {
+      if (seen.has(cursor)) throw new ShelfError('unavailable', 'Shelf returned a repeated directory cursor.');
+      seen.add(cursor);
+    }
   } while (cursor);
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }

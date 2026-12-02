@@ -5,7 +5,11 @@ import { isCloudError } from '../../contracts/errors.ts';
 import type { GamePlayService } from '../../services/game-play-service.ts';
 import { createGamePlayRoutes, type GamePlayRoutesLogger } from './play.ts';
 
+import { gameFileRoutes, gameRequestContext } from './publication.ts';
+import type { GameWebPublishService } from '../../services/game-web-publish.ts';
+
 export interface GamesRouterDeps {
+  readonly publication?: GameWebPublishService;
   readonly play: GamePlayService;
   readonly requireAuth?: MiddlewareHandler<AuthEnv>;
   readonly optionalAuth?: MiddlewareHandler<AuthEnv>;
@@ -34,6 +38,9 @@ export function createGamesRouter(deps: GamesRouterDeps): Hono<AuthEnv> {
     });
     return c.json({ code: 'INTERNAL_ERROR', error: 'Internal server error' }, 500);
   });
+
+  router.use('*', gameRequestContext);
+  if (deps.publication) router.route('/', gameFileRoutes(deps.publication, deps.requireAuth));
 
   router.route(
     '/',

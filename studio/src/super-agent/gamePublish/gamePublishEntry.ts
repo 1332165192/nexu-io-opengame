@@ -1,3 +1,4 @@
+import { selectedGameRevision } from '../../../../shared/taptap-publish';
 import type { GameCard } from '../../../../shared/game-contract';
 import type { SuperAgentArtifact } from '../../../../shared/super-agent';
 import { bundledGames, communityGames } from '../../motion/game/gameCatalog';
@@ -33,12 +34,14 @@ export function resolvePublishableGameId(
 /** Shared OpenDesign Cloud target derivation for `game-project` artifacts (Share popover + Publish wizard). */
 export function resolveGameCloudTarget(
   artifact: SuperAgentArtifact | null | undefined,
-): { targetId: string; filePath?: string; embedUrl?: string } | null {
+): GamePublishLinkTarget | null {
   if (artifact?.kind !== 'game-project') return null;
   const targetId = artifact.projectId || (artifact.id.startsWith('game:') ? artifact.id.slice('game:'.length) : '');
   if (!targetId) return null;
   if (artifact.projectId) {
-    return { targetId, filePath: artifact.entry };
+    // The artifact revision is a delivery timestamp. Only a versioned play URL selects file bytes.
+    const revision = selectedGameRevision(targetId, artifact.url);
+    return { targetId, filePath: artifact.entry, ...(revision ? { revision } : {}) };
   }
   if (artifact.url && /^https:\/\//i.test(artifact.url)) {
     return { targetId, embedUrl: artifact.url };
@@ -62,10 +65,12 @@ export function buildGamePublishOpenInput(
     catalogSource?: GameCard['source'] | null;
     orientation?: 'portrait' | 'landscape';
     includeLink?: boolean;
+    coverPath?: string | null;
   },
 ): GamePublishOpenInput | null {
   const gameId = resolvePublishableGameId(artifact, options.catalogSource);
   if (!gameId) return null;
+  const link = resolveGamePublishLink(artifact);
   const orientation = options.orientation
     ?? (artifact.scenario === 'portrait'
       ? 'portrait'
@@ -74,10 +79,13 @@ export function buildGamePublishOpenInput(
         : undefined);
   return {
     artifactId: artifact.id,
+    artifact,
+    ...(options.coverPath ? { coverPath: options.coverPath } : {}),
     chatId: options.chatId,
     gameId,
     gameTitle: artifact.title,
+    ...(link?.revision ? { revision: link.revision } : {}),
     ...(orientation ? { orientation } : {}),
-    link: options.includeLink === false ? undefined : resolveGamePublishLink(artifact),
+    link: options.includeLink === false ? undefined : link,
   };
 }

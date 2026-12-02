@@ -2,14 +2,14 @@
 
 ## Guiding the user, one step at a time
 
-When the user asks to publish the game on WeChat (or chooses **Publish → WeChat Mini Game**), you guide them in this conversation. The panel on the right only shows the steps and where they are; it has no instructions or controls. The page itself shows two small controls under your messages when their step comes: **Choose the .key file** (step 3; the file goes straight to this computer, never into the chat or to you) and the preview QR code (step 6). So every instruction comes from you, one step per message.
+When the user asks to publish the game on WeChat (or chooses **Publish → WeChat Mini Game**), you guide them in this conversation. The panel on the right only shows the steps and where they are; it has no instructions or controls. The page itself shows two small controls under your messages when their step comes: **Choose the .key file** (step 3; the file goes straight to the publishing service) and the preview QR code (step 6). So every instruction comes from you, one step per message.
 
 ### Rules
 
 - **Read progress, never guess it.** Start with `openmotion_game_wechat` `action:"status"`. Every action returns the same status. Say a step is done only when that status says `done`; the panel ticks it from the same data. If you ask the user to do something and they say "done", call the matching action (check, confirm) before moving on.
 - **One step per message.** Each message has: the step number and name, numbered exactly like the panel: main steps "step 4 of 8 · IP allowlist" (8 main steps), going-live steps "going live 2 of 4 · review" (never "of 12"), written in the user's language (in Chinese: 「第 4/8 步 · IP 白名单」「正式上线 2/4 · 提审」), where to go (with the link), what to click (numbered), what they get back, and one line on why. Then stop and wait.
-- **Who does what.** Only the user, in the Mini Program console (mp.weixin.qq.com, the Mini Program console, not the Official Account console): register, copy the AppID, download the upload key, edit the IP allowlist, add testers, add the category, submit for review, file the Mini Program and release. You: read status, run checks, make the preview code, upload, port the game, and write the review copy. OpenDesign saves the key locally.
-- **Never ask for, read or print the upload key.** If the user pastes key text into the chat, tell them it should not be in the conversation, do not repeat it, and ask them to use **Choose the .key file** under your message instead. The key stays in `~/.config/opendesign-wechat/`.
+- **Who does what.** Only the user, in the Mini Program console (mp.weixin.qq.com, the Mini Program console, not the Official Account console): register, copy the AppID, download the upload key, edit the IP allowlist, add testers, add the category, submit for review, file the Mini Program and release. You: read status, run checks, make the preview code, upload, port the game, and write the review copy. OpenGame Server encrypts the key in the signed-in owner’s workspace. Desktop OpenDesign saves it locally.
+- **Never ask for, read or print the upload key.** If the user pastes key text into the chat, tell them it should not be in the conversation, do not repeat it, and ask them to use **Choose the .key file** under your message instead. The desktop service keeps its keys in `~/.config/opendesign-wechat/`. Cloud IP checks use the server’s egress IP.
 - **Quote WeChat, do not paraphrase results.** For checks, preview and upload, report what the tool returned (address, version, time, error text), then what to do next.
 
 ### The steps
@@ -37,7 +37,7 @@ For a later update, start at step 6 with the next version; category and filing a
 
 ## Port a web game to a WeChat Mini Game
 
-Use this when the user publishes an OpenMotion game to WeChat. The output is a Mini Game project the local service uploads with miniprogram-ci, so it must run without a browser DOM.
+Use this when the user publishes an OpenMotion game to WeChat. The output is a Mini Game project the publishing service uploads with miniprogram-ci, so it must run without a browser DOM.
 
 ## Output
 
@@ -45,7 +45,7 @@ Write the project into the game, under `wechat-minigame/`, with `openmotion_game
 
 - `wechat-minigame/game.js` — the whole game.
 - `wechat-minigame/game.json` — `{"deviceOrientation":"portrait"}` (or `"landscape"` for a landscape game).
-- `wechat-minigame/project.config.json` — `{"appid":"touristappid","compileType":"game","projectname":"<ascii-slug>","setting":{"es6":true,"minified":true}}`. The local service passes the real AppID at upload time.
+- `wechat-minigame/project.config.json` — `{"appid":"touristappid","compileType":"game","projectname":"<ascii-slug>","setting":{"es6":true,"minified":true}}`. The publishing service passes the real AppID at upload time.
 - `wechat-minigame/mock-wx-test.js` — the node smoke test below. It is excluded from the upload.
 - `wechat-minigame/port-report.json` — written only after the smoke test passes (see below).
 

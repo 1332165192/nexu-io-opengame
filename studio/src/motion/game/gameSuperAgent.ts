@@ -1,3 +1,4 @@
+import { gamePublishPath, selectedGameRevision } from '../../../../shared/taptap-publish';
 import { gameAssetInstructions, gameGenreLabels, gameGenres, gameSettings, gameStyles, stripGameBriefPromptSuffixes } from '../../../../shared/game-contract';
 import type { CapabilityResourceRef } from '../../../../shared/capability-hub';
 import type { GameCard, GameGenre, GameSetting, GameStyle } from '../../../../shared/game-contract';
@@ -54,6 +55,7 @@ export function toGameCapabilityRef(game: GameCard, displayTitle: string): Capab
 
 export function toGameArtifact(game: GameCard, displayTitle: string): Partial<SuperAgentArtifact> {
   const isExternal = Boolean(game.external);
+  const revision = selectedGameRevision(game.id, game.playUrl);
   return {
     id: `game:${game.id}`,
     kind: 'game-project',
@@ -65,7 +67,7 @@ export function toGameArtifact(game: GameCard, displayTitle: string): Partial<Su
     ...(isExternal ? {} : { projectId: game.id }),
     scenario: game.orientation === 'portrait' ? 'portrait' : 'landscape',
     revision: game.updatedAt,
-    url: game.external ? game.external.url : gamePlayPath(game.id),
+    url: game.external ? game.external.url : revision ? gamePublishPath(game.id, 'play/index.html', revision) : gamePlayPath(game.id),
   };
 }
 

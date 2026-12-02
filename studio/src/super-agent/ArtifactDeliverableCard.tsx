@@ -30,6 +30,7 @@ export type ArtifactDeliverableMeta = {
 
 export type ArtifactCloudTarget = {
   targetKind: WebPublishTargetKind;
+  revision?: string;
   targetId: string;
   embedUrl?: string;
   filePath?: string;
@@ -536,6 +537,7 @@ export function ArtifactDeliverableCard({
           targetKind={cloudTarget.targetKind}
           targetId={cloudTarget.targetId}
           embedUrl={cloudTarget.embedUrl}
+          revision={cloudTarget.revision}
           filePath={cloudTarget.filePath}
           title={artifact.title}
           revisionKey={artifact.revision ?? String(artifact.updatedAt)}

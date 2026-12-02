@@ -49,16 +49,23 @@ export interface GamePlayResolvedFile {
  * Shelf-backed user drafts (NC-1) and S3 public share snapshots (NC-3) plug in
  * behind this same interface without modifying play routes or preview token verification.
  */
+export interface GameSourceReadOptions {
+  revision?: string;
+  auth?: AuthContext | null;
+  tokenOwner?: { workspaceId: string; userId: string };
+  pinLatest?: boolean;
+}
+
 export interface GamePlayContentSource {
   readonly kind: GamePlayKind;
   resolveEntry(
     gameId: string,
-    options?: { revision?: string; auth?: AuthContext | null },
+    options?: GameSourceReadOptions,
   ): Promise<GamePlayEntryResolution | null>;
   readFile(
     gameId: string,
     relativePath: string,
-    options?: { revision?: string; auth?: AuthContext | null },
+    options?: GameSourceReadOptions,
   ): Promise<GamePlayResolvedFile | null>;
   loadStatus?(gameId: string): Promise<GameLoadStatusSnapshot | null>;
   resetLoad?(gameId: string): Promise<boolean>;
@@ -118,6 +125,7 @@ export interface GameTemplateCatalogPort {
 }
 
 export interface GameProjectRecord {
+  readonly controls?: string;
   readonly id: string;
   readonly workspaceId: string;
   readonly ownerUserId: string;

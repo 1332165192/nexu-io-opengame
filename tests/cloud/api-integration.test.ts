@@ -1,7 +1,12 @@
+import { readProjectZip } from '../../shared/project-zip.ts';
 import { applyProjectEdit } from '../../packages/edit-core/commands.ts';
 import { TEXT_PATCH_BASE_HEADER } from '../../shared/text-patch.ts';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { cloudDataDir } from '../../shared/cloud-data-dir.ts';
+import { createGameShelfClient, setGameShelfForTesting } from '../../gateway/cloud/shelf/client.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -82,6 +87,9 @@ class ApiTestPgClient {
       'session_messages',
       'projects',
       'project_grants',
+      'game_web_publications',
+      'wechat_credentials',
+      'wechat_publish_states',
       'work_rounds',
       'project_files',
       'project_versions',
@@ -108,6 +116,11 @@ class ApiTestPgClient {
     return this.tables.get(table)!;
   }
 
+  private readonly sessionLocks = new Set<string>();
+  async connect() {
+    return { query: this.query.bind(this), release() {} };
+  }
+
   async query(
     config: string | { text: string; rowMode?: string },
     params: unknown[] = [],
@@ -116,6 +129,16 @@ class ApiTestPgClient {
     const rowMode = typeof config === 'string' ? undefined : config.rowMode;
     const upper = sqlText.toUpperCase();
 
+    if (upper === 'SELECT PG_TRY_ADVISORY_LOCK(HASHTEXTEXTENDED($1, 0)) AS ACQUIRED') {
+      const key = String(params[0]), acquired = !this.sessionLocks.has(key);
+      this.sessionLocks.add(key);
+      return { rows: [{ acquired }] };
+    }
+    if (upper === 'SELECT PG_ADVISORY_UNLOCK(HASHTEXTEXTENDED($1, 0))') {
+      this.sessionLocks.delete(String(params[0]));
+      return { rows: [{}] };
+    }
+    if (upper === 'SELECT PG_ADVISORY_XACT_LOCK(HASHTEXTEXTENDED($1, 0))') return { rows: [[]] };
     if (upper === 'SELECT 1') {
       return { rows: [rowMode === 'array' ? [1] : { '?column?': 1 }] };
     }
@@ -145,7 +168,7 @@ class ApiTestPgClient {
   }
 
   private select(sqlText: string, params: unknown[], rowMode?: string): { rows: unknown[] } {
-    const cleaned = sqlText.replace(/\s+for\s+update\s*$/i, '').trim();
+    const cleaned = sqlText.replace(/\s+for\s+(?:update|share)\s*$/i, '').trim();
     const m = /^select\s+([\s\S]+?)\s+from\s+"([^"]+)"([\s\S]*)$/i.exec(cleaned);
     if (!m) throw new Error(`Unsupported SELECT: ${sqlText}`);
     const selectList = m[1].trim();
@@ -5162,5 +5185,301 @@ describe('Cloud API Entrypoint — OpenDesign Console URL', () => {
       files: string[];
     };
     assert.ok(afterRedoListing.files.includes(expectedPath));
+  });
+});
+
+describe('Cloud game publication', () => {
+  async function setup(t: import('node:test').TestContext, preview?: string, shelf = false, wechatCiRunner?: CreateApiAppDeps['wechatCiRunner']) {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'game-publication-test-'));
+    t.after(() => rm(dataDir, { recursive: true, force: true }));
+    if (!shelf) setGameShelfForTesting(null);
+    t.after(() => setGameShelfForTesting(undefined));
+    const origin = 'http://127.0.0.1:4173';
+    const fixture = createApiFixture({ deps: { wechatCiRunner }, config: {
+      WECHAT_CREDENTIAL_ENCRYPTION_KEY: 'test-wechat-credentials'.repeat(2), WECHAT_EGRESS_IP: '192.0.2.20',
+      APP_DATA_DIR: dataDir, AUTH_MODE: 'oidc', APP_PUBLIC_ORIGIN: origin, APP_GAME_PREVIEW_ORIGIN: preview,
+    } });
+    const actor = { workspaceId: randomUUID(), userId: randomUUID() };
+    const session = async (user: typeof actor) => {
+      fixture.authStore.seedWorkspace({ ...user, email: user.userId + '@example.test' });
+      const row = await createBrowserSession(fixture.authStore, user);
+      return { Cookie: 'om_session=' + row.token, Origin: origin, 'Content-Type': 'application/json' };
+    };
+    const headers = await session(actor);
+    const root = path.join(cloudDataDir(dataDir, actor), 'games', 'arcade');
+    await mkdir(root, { recursive: true });
+    await writeFile(path.join(root, 'game.json'), JSON.stringify({ title: 'Arcade', source: 'mine', ...(shelf ? { shelfProjectId: 'project-1' } : {}) }));
+    const request = (url: string, init?: RequestInit) => fixture.app.request(new URL(url, origin).href, init);
+    const publication = '/motion-api/web-publish/game/arcade';
+    const publish = (deployMode = 'publish') => request(publication, { headers, method: 'POST', body: JSON.stringify({ deployMode }) });
+    return { ...fixture, request, actor, root, headers, publish, publication, session, origin };
+  }
+
+  it('shares authenticated WeChat state between HTTP and MCP, isolates keys, and reconciles uncertain uploads', async t => {
+    const appid = 'wx1234567890abcdef';
+    const privateKey = generateKeyPairSync('rsa', { modulusLength: 1024 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    let failure = '';
+    let calls = 0;
+    let started: (() => void) | undefined;
+    let resume: (() => void) | undefined;
+    const png = Buffer.from('89504e470d0a1a0a', 'hex');
+    const f = await setup(t, 'https://game-preview.test', false, {
+      async run(job) {
+        calls++;
+        assert.equal(job.openKey().toString(), privateKey);
+        if (started) { started(); await new Promise<void>(resolve => { resume = resolve; }); }
+        if (failure) throw new Error(failure);
+        return job.kind === 'preview' ? { png } : {};
+      },
+    });
+    const prefix = '/motion-api/publish/wechat';
+    const query = (url: string, method = 'GET', fields?: object, headers: HeadersInit = f.headers) =>
+      f.request(prefix + url, { method, headers, body: fields && JSON.stringify(fields) });
+    const json = async (url: string, method = 'GET', fields?: object, status = 200) => {
+      const response = await query(url, method, fields);
+      const data = await response.text();
+      assert.ok(!data.includes('PRIVATE KEY') && !data.includes(privateKey.split('\n')[1]), 'A response exposed key material');
+      assert.equal(response.status, status, data);
+      return JSON.parse(data);
+    };
+    const action = (name: string, fields: object = {}, status = 200) => json('/state/arcade/' + name, 'POST', fields, status);
+    const state = () => json('/state/arcade');
+    const save = () => json('/credentials', 'PUT', { appid, privateKey });
+    assert.equal((await query('/credentials', 'GET', undefined, {})).status, 401);
+    assert.equal((await query('/credentials', 'PUT', { appid, privateKey }, { ...f.headers, Origin: 'https://other.test' })).status, 403);
+    await json('/credentials', 'PUT', { appid: 'invalid', privateKey }, 400);
+    await json('/credentials', 'PUT', { appid, privateKey: 'invalid' }, 400);
+    await json('/credentials', 'PUT', { appid, privateKey, workspaceId: randomUUID() }, 403);
+    assert.equal((await state()).steps.length, 12);
+    assert.equal((await state()).current, 'account');
+    const key = await save();
+    assert.deepEqual((await json('/credentials')).saved, [key]);
+    const row = f.pgClient.rows('wechat_credentials')[0];
+    assert.ok(row.encrypted_private_key && !JSON.stringify(row).includes('PRIVATE KEY'));
+    const other = await f.session({ workspaceId: randomUUID(), userId: f.actor.userId });
+    const peer = await f.session({ workspaceId: f.actor.workspaceId, userId: randomUUID() });
+    for (const headers of [other, peer]) {
+      assert.deepEqual(await (await query('/credentials', 'GET', undefined, headers)).json(), { saved: [] });
+      assert.equal((await query('/state/arcade', 'GET', undefined, headers)).status, 404);
+      assert.equal((await query('/credentials/' + appid, 'DELETE', undefined, headers)).status, 200);
+    }
+    assert.equal((await action('confirm', { step: 'account' })).current, 'appid');
+    assert.equal((await action('appid', { appid })).current, 'ip');
+    await action('confirm', { step: 'wrong' }, 400);
+    await action('confirm', { step: 'review' }, 409);
+    failure = 'signature mismatch ' + privateKey;
+    await action('ip-check', {}, 502);
+    assert.ok((await state()).keyRejected);
+    assert.ok(f.pgClient.rows('wechat_publish_states')[0].key_rejected);
+    await save();
+    assert.equal((await state()).keyRejected, false);
+    assert.equal(f.pgClient.rows('wechat_publish_states')[0].key_rejected, null);
+    failure = '-10008 IP whitelist';
+    assert.deepEqual((await action('ip-check')).result, { allowed: false, ip: '192.0.2.20' });
+    failure = '';
+    assert.equal((await action('ip-check')).current, 'port');
+    const dir = path.join(f.root, 'wechat-minigame');
+    await mkdir(dir);
+    await writeFile(path.join(dir, 'game.js'), '// game');
+    await writeFile(path.join(dir, 'game.json'), '{}');
+    await writeFile(path.join(dir, 'port-report.json'), '{"smokeTest":"passed"}');
+    assert.equal((await state()).current, 'preview');
+    const preview = await action('preview');
+    assert.equal(preview.current, 'upload');
+    assert.deepEqual(Object.keys(preview.preview).sort(), ['createdAt', 'qrcodeUrl']);
+    const qr = await f.request(preview.preview.qrcodeUrl, { headers: f.headers });
+    assert.equal(qr.headers.get('Content-Type'), 'image/png');
+    assert.equal(qr.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(Buffer.from(await qr.arrayBuffer()), png);
+    assert.equal((await f.request(preview.preview.qrcodeUrl, { headers: other })).status, 404);
+    failure = 'ECONNRESET ' + privateKey;
+    const pending = new Promise<void>(resolve => { started = resolve; });
+    const first = action('upload', { version: '1.2.3', desc: 'First upload' });
+    await pending;
+    const before = calls;
+    assert.equal((await state()).upload.state, 'unknown');
+    assert.equal((await action('upload', {}, 409)).error.code, 'BUSY');
+    started = undefined;
+    resume!();
+    assert.equal((await first).result.outcome, 'unknown');
+    assert.equal((await action('upload', { version: '1.2.3' }, 409)).error.code, 'UPLOAD_UNCONFIRMED');
+    assert.equal(calls, before);
+    assert.equal((await action('confirm-upload', { present: true })).nextVersion, '1.2.4');
+    for (const step of ['testers', 'category', 'review', 'filing', 'release']) await action('confirm', { step });
+    failure = '';
+    assert.equal((await action('upload')).current, 'testers');
+    const actor: AuthContext = { ...f.actor, role: 'owner', authMode: 'oidc', authMethod: 'pat', scopes: DEFAULT_PAT_SCOPES };
+    const pat = await createPat(f.authStore, actor, { name: 'WeChat status', scopes: ['mcp:tools', 'projects:read'] });
+    const mcpHeaders: Record<string, string> = { Authorization: 'Bearer ' + pat.token, 'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream' };
+    const rpc = (method: string, params: object) => f.request('/mcp', { method: 'POST', headers: mcpHeaders,
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+    const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'WeChat test', version: '1' } });
+    assert.equal(init.status, 200);
+    mcpHeaders['Mcp-Session-Id'] = init.headers.get('mcp-session-id')!;
+    const tools = (await (await rpc('tools/list', {})).json()).result.tools;
+    assert.ok(tools.some((tool: { name: string }) => tool.name === 'openmotion_game_wechat'));
+    const tool = async (action: string) => (await (await rpc('tools/call', {
+      name: 'openmotion_game_wechat', arguments: { id: 'arcade', action },
+    })).json()).result;
+    assert.deepEqual((await tool('status')).structuredContent, await state());
+    assert.equal((await tool('upload')).structuredContent.error.status, 403);
+    const alias = await f.request('/cloud-api/publish/wechat/state/arcade', { headers: f.headers });
+    assert.deepEqual(await alias.json(), await state());
+    assert.equal((await json('/credentials/' + appid)).hasKey, true);
+    assert.equal((await json('/ip-check', 'POST', { appid })).ip, '192.0.2.20');
+    assert.equal((await json('/preview', 'POST', { appid, gameId: 'arcade' })).qrcode, 'data:image/png;base64,' + png.toString('base64'));
+    assert.equal((await json('/upload', 'POST', { appid, gameId: 'arcade', version: '2.0.0', desc: 'Release' })).version, '2.0.0');
+    assert.deepEqual(await json('/credentials/' + appid, 'DELETE'), { appid, hasKey: false });
+    assert.equal((await state()).hasKey, false);
+  });
+
+  for (const preview of [undefined, 'https://preview.games.test']) {
+    it('serves only the frozen local game and enforces the link lifecycle on ' + (preview ?? 'localhost'), async t => {
+      const f = await setup(t, preview);
+      const base = '/motion-api/games/arcade';
+      for (const endpoint of [base + '/files', base + '/export', f.publication]) {
+        assert.equal((await f.request(endpoint)).status, 401);
+      }
+      assert.equal((await f.publish()).status, 400, 'index.html is required');
+      for (const dir of ['assets', 'publish', 'trailer']) await mkdir(path.join(f.root, dir));
+      for (const file of ['index.html', 'assets/a.js', '.hidden', 'publish/private', 'trailer/job.json']) {
+        await writeFile(path.join(f.root, file), file === 'index.html' ? 'old' : 'asset');
+      }
+      await symlink(path.join(f.root, 'game.json'), path.join(f.root, 'symlink'));
+      const foreign = await f.session({ workspaceId: randomUUID(), userId: randomUUID() });
+      for (const endpoint of [base + '/files', base + '/export', f.publication]) {
+        assert.equal((await f.request(endpoint, { headers: foreign })).status, 404);
+      }
+      for (const method of ['POST', 'DELETE']) {
+        assert.equal((await f.request(f.publication, { method, headers: foreign, body: '{}' })).status, 403);
+      }
+      const restricted = await createPat(f.authStore, { ...f.actor, authMode: 'oidc', role: 'owner', authMethod: 'session_cookie',
+        scopes: DEFAULT_PAT_SCOPES }, { name: 'No game access', scopes: ['assets:read'] });
+      for (const endpoint of [base + '/files', base + '/export']) {
+        assert.equal((await f.request(endpoint, { headers: { Authorization: 'Bearer ' + restricted.token } })).status, 403);
+      }
+      const listed = await f.request('/cloud-api/games/arcade/files', { headers: f.headers });
+      assert.deepEqual((await listed.json()).files, [{ path: 'assets/a.js', bytes: 5 }, { path: 'index.html', bytes: 3 }]);
+      const first = await f.publish();
+      assert.equal(first.status, 200, await first.clone().text());
+      const { url, publication } = await first.json();
+      assert.equal(new URL(url).origin, preview ?? f.origin);
+      assert.equal(publication.totalBytes, 8);
+      assert.equal(publication.fileCount, 2);
+      const status = async () => (await f.request(f.publication, { headers: f.headers })).json();
+      assert.equal((await status()).freshness, 'current');
+      const mcpStatus = await f.request('/motion-api/phase1/call', { headers: f.headers, method: 'POST', body: JSON.stringify({
+        name: 'openmotion_assets_use', arguments: { action: 'web_publish',
+          webPublish: { command: 'status', targetKind: 'game', targetId: 'arcade' } },
+      }) });
+      assert.equal(mcpStatus.status, 200, await mcpStatus.clone().text());
+      assert.equal((await mcpStatus.json()).active.url, url);
+      await writeFile(path.join(f.root, 'index.html'), 'updated');
+      await writeFile(path.join(f.root, 'late.txt'), 'draft only');
+      const shared = await f.request(url + '?revision=latest', { headers: { Cookie: 'om_session=expired' } });
+      assert.equal(await shared.text(), 'old');
+      assert.equal(shared.headers.get('set-cookie'), null);
+      assert.match(shared.headers.get('content-security-policy') ?? '', /sandbox allow-scripts/);
+      assert.doesNotMatch(shared.headers.get('content-security-policy') ?? '', /allow-same-origin/);
+      assert.equal((await f.request(new URL('late.txt', url).href)).status, 404);
+      if (preview) assert.equal((await f.request(new URL(url).pathname)).status, 404);
+      assert.equal((await status()).freshness, 'outdated');
+      const stale = await f.request(f.publication, { headers: f.headers, method: 'POST', body: JSON.stringify({ revision: publication.sourceRevision }) });
+      assert.equal(stale.status, 409);
+      assert.equal(await (await f.request(url)).text(), 'old');
+      const query = '?revision=' + publication.sourceRevision;
+      assert.deepEqual((await (await f.request(base + '/files' + query, { headers: f.headers })).json()).files.length, 2);
+      assert.equal(await (await f.request(base + '/play/index.html' + query, { headers: f.headers })).text(), 'old');
+      const archive = await f.request(base + '/export' + query, { headers: f.headers });
+      assert.equal(archive.headers.get('content-type'), 'application/zip');
+      const bytes = Buffer.from(await archive.arrayBuffer());
+      const entries = readProjectZip(bytes);
+      assert.deepEqual([...entries.keys()].sort(), ['assets/a.js', 'index.html']);
+      assert.equal(entries.get('index.html')?.toString(), 'old');
+      assert.equal((await (await f.request(f.publication, { method: 'DELETE', headers: f.headers })).json()).publication.status, 'stopped');
+      assert.equal((await f.request(url)).status, 404);
+      assert.equal((await (await f.publish('resume')).json()).url, url);
+      assert.equal(await (await f.request(url)).text(), 'old');
+      assert.equal((await (await f.publish()).json()).url, url);
+      assert.equal(await (await f.request(url)).text(), 'updated');
+      assert.equal((await status()).freshness, 'current');
+      const rotated = await (await f.publish('new_link')).json();
+      assert.notEqual(url, rotated.url);
+      assert.equal((await f.request(url)).status, 404);
+      await truncate(path.join(f.root, 'late.txt'), 64 * 1024 * 1024);
+      const oversized = await f.request(base + '/export', { headers: f.headers });
+      assert.equal(oversized.status, 413);
+      assert.match((await oversized.json()).error, /64 MiB/);
+    });
+  }
+
+  it('pins Shelf pages and reads, forwards trace headers and retries a lock through Fleet', async t => {
+    const client = createGameShelfClient({ SHELF_BASE_URL: 'https://shelf.test', SHELF_SERVICE_TOKEN: 'shelf-test' });
+    setGameShelfForTesting(client);
+    const oldFleet = process.env.FLEET_BASE_URL;
+    process.env.FLEET_BASE_URL = 'https://fleet.test';
+    t.after(() => { if (oldFleet === undefined) delete process.env.FLEET_BASE_URL; else process.env.FLEET_BASE_URL = oldFleet; });
+    const f = await setup(t, 'https://preview.games.test', true);
+    const trace = { 'X-Request-Id': 'req-a', 'X-Open-Design-Run-Id': 'run-a', traceparent: '00-' + '1'.repeat(32) + '-' + '2'.repeat(16) + '-01' };
+    let held = true, retireReleases = false, retireCount = 0, latest = '2';
+    let rejectListOnce = false;
+    const revisions: string[] = [];
+    const calls: Headers[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: URL, init: RequestInit) => {
+      const url = new URL(input);
+      calls.push(new Headers(init.headers));
+      if (url.pathname === '/v1/workspaces/retire') {
+        assert.equal(init.method, 'POST');
+        assert.deepEqual(JSON.parse(String(init.body)), { projectId: 'project-1' });
+        retireCount++;
+        if (retireReleases) held = false;
+        return new Response(null, { status: 204 });
+      }
+      if (url.pathname.endsWith('/lock')) return Response.json({ locked: held });
+      if (url.pathname.endsWith('/revision')) return Response.json({ revision: latest });
+      const revision = url.searchParams.get('revision') ?? latest;
+      revisions.push(revision);
+      if (url.pathname.endsWith('/files')) {
+        if (rejectListOnce) {
+          rejectListOnce = false;
+          return new Response(null, { status: 423 });
+        }
+        const second = url.searchParams.has('cursor');
+        return Response.json({ revision, entries: [{ kind: 'file', path: second ? 'a.txt' : 'index.html', size: 1, etag: '"e"' }],
+          ...(!second ? { nextCursor: 'second' } : {}) });
+      }
+      return new Response(revision, { headers: { ETag: '"e"', 'X-Shelf-Revision': revision } });
+    });
+    const publish = async () => f.request(f.publication, { method: 'POST', headers: { ...f.headers, ...trace }, body: '{}' });
+    const denied = await publish();
+    assert.equal(denied.status, 423, await denied.clone().text());
+    assert.ok((await denied.json()).details.retryAfterSeconds > 0);
+    assert.equal(retireCount, 1);
+    retireReleases = true;
+    const published = await publish();
+    assert.equal(published.status, 200, await published.clone().text());
+    const { url } = await published.json();
+    assert.equal(retireCount, 2);
+    for (const headers of calls) {
+      for (const [name, value] of Object.entries(trace)) assert.equal(headers.get(name), value);
+      assert.equal(headers.get('Cookie'), null);
+    }
+    latest = '3';
+    assert.equal(await (await f.request(url)).text(), '2');
+    assert.equal((await (await f.request(f.publication, { headers: f.headers })).json()).freshness, 'outdated');
+    revisions.length = 0;
+    const base = '/motion-api/games/arcade';
+    for (const endpoint of ['/files?revision=1', '/export?revision=1', '/play/a.txt?rev=1', '/play/a.txt?revision=1']) {
+      const res = await f.request(base + endpoint, { headers: f.headers });
+      assert.equal(res.status, 200, await res.clone().text());
+      if (endpoint.startsWith('/play/')) assert.equal(await res.text(), '1');
+    }
+    assert.deepEqual(new Set(revisions), new Set(['1']));
+    rejectListOnce = true;
+    const retried = await publish();
+    assert.equal(retried.status, 200);
+    assert.equal(retireCount, 3);
+    assert.equal(await (await f.request(url)).text(), '3');
   });
 });

@@ -45,6 +45,8 @@ const rawConfigSchema = z.object({
   // Core service
   APP_PUBLIC_ORIGIN: z.string().url().default('http://127.0.0.1:4173'),
   PREVIEW_PUBLIC_ORIGIN: optionalUrl,
+  WEB_PUBLISH_PUBLIC_ORIGIN: optionalUrl,
+  APP_GAME_PREVIEW_ORIGIN: optionalUrl,
   PRISM_CONTENT_ENV: z.preprocess(value => value === '' ? undefined : value, z.enum(['dev', 'prod']).optional()),
   PRISM_PUBLIC_ORIGIN: optionalUrl,
   CATALOG_FILMSTRIP_AUTO_BAKE: booleanEnv.default(true),
@@ -54,6 +56,10 @@ const rawConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   WORKER_ROLE: z.enum(['api', 'media', 'render']).default('api'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+
+  // Use at least 32 random bytes for the credential secret. All API replicas share it.
+  WECHAT_CREDENTIAL_ENCRYPTION_KEY: optionalNonEmptyString.pipe(z.string().min(32).optional()),
+  WECHAT_EGRESS_IP: optionalNonEmptyString.pipe(z.union([z.ipv4(), z.ipv6()]).optional()),
 
   // Postgres
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
@@ -154,6 +160,7 @@ function cloudInput(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
     ...env,
     APP_PUBLIC_ORIGIN: runtime.raw('publicOrigin'),
+    PREVIEW_PUBLIC_ORIGIN: env.PREVIEW_PUBLIC_ORIGIN || env.APP_GAME_PREVIEW_ORIGIN,
     PORT: runtime.raw('port'),
     APP_DATA_DIR: runtime.get('dataDir'),
     APP_TRACERT_SPM_A: runtime.get('tracertSpmA'),

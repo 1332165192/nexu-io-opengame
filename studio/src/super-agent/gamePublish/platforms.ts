@@ -17,7 +17,7 @@ import { PLAYABLE_NETWORKS } from './playableNetworks';
 import type { WechatStepKey } from './wechatClient';
 import type { platformIcons } from '../../../../packages/design-system/platform-icons.js';
 
-export type GamePublishPlatformId = 'wechat' | 'douyin-minigame' | 'qq' | 'xiaohongshu' | 'douyin' | 'itch' | 'telegram' | 'playable-ad';
+export type GamePublishPlatformId = 'wechat' | 'taptap' | 'douyin-minigame' | 'qq' | 'xiaohongshu' | 'douyin' | 'itch' | 'telegram' | 'playable-ad';
 
 export interface GamePublishField {
   label: string;
@@ -62,7 +62,7 @@ export interface GamePublishPlatform {
 }
 
 /** Platforms shown in the platform tiles, in order. */
-export const ENABLED_PUBLISH_PLATFORMS: readonly GamePublishPlatformId[] = ['wechat', 'douyin-minigame', 'qq', 'xiaohongshu', 'douyin', 'itch', 'telegram', 'playable-ad'];
+export const ENABLED_PUBLISH_PLATFORMS: readonly GamePublishPlatformId[] = ['wechat', 'taptap', 'douyin-minigame', 'qq', 'xiaohongshu', 'douyin', 'itch', 'telegram', 'playable-ad'];
 
 const WECHAT_CONSOLE = { label: 'Open WeChat console', href: 'https://mp.weixin.qq.com/' };
 const DOUYIN_CONSOLE = { label: 'Open Douyin developer console', href: 'https://developer.open-douyin.com/console' };
@@ -84,6 +84,16 @@ export const GAME_PUBLISH_PLATFORMS: readonly GamePublishPlatform[] = [
     resultDetail: 'Every WeChat user can find and play it.',
     resultAction: 'Open WeChat console',
     resultHref: WECHAT_CONSOLE.href,
+  },
+  {
+    id: 'taptap',
+    group: 'China',
+    name: 'TapTap',
+    effort: 'The Agent publishes it with TapTap CLI in the conversation · steps also here',
+    badge: 'Tap',
+    steps: [],
+    resultTitle: '',
+    resultDetail: '',
   },
   {
     id: 'douyin-minigame',
