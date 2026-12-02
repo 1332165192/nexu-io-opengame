@@ -24,6 +24,7 @@ import { deleteSuperAgentChat, getSuperAgentChat, SILENT_PUBLISH_CHAT_PREFIX, st
 import { wechatClient, wechatSizeIssue, type WechatConfirmStepKey, type WechatPublishStatus } from './wechatClient';
 import { readLocale, translate } from '../../i18n/I18n';
 import wechatPortGuide from '../../../../skills/openmotion-game/references/wechat-minigame-port.md?raw';
+import { registerGamePublishLifecycle } from './gamePublishLifecycle';
 
 export type GamePublishView = 'list' | 'step' | 'result';
 
@@ -1352,6 +1353,15 @@ export function useGamePublishSession(artifactId: string | null | undefined): Ga
 }
 
 export function gamePublishSessionFor(artifactId: string): GamePublishSession | undefined { return sessions.get(artifactId); }
+
+registerGamePublishLifecycle({
+  close: artifactId => gamePublishActions.close(artifactId),
+  unbindChat: chatId => gamePublishActions.unbindChat(chatId),
+  bindChatIfUnbound: (artifactId, chatId) => {
+    const publish = sessions.get(artifactId);
+    if (publish && !publish.chatId) gamePublishActions.bindChat(artifactId, chatId);
+  },
+});
 
 /** Test helper. */
 export function resetGamePublishStore() {

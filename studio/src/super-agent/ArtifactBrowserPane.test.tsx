@@ -809,6 +809,33 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     expect(viewer.querySelector('aside[aria-label="Publish panel"]')).toBeNull();
   });
 
+  it.each([
+    { name: 'a template remix that ships cover.webp', cover: 'cover.webp', src: '/motion-api/games/my-custom-game/play/cover.webp' },
+    { name: 'a game without a cover', cover: null, src: null },
+  ])('shows the real cover or the placeholder in the Publish panel for $name', async ({ cover, src }) => {
+    vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json({
+      games: [{ id: 'my-custom-game', title: 'My Custom Game', source: 'mine', status: 'draft', genre: 'runner', cover, playUrl: '/api/games/my-custom-game/play/index.html' }],
+    }));
+    await renderViewer([MY_GAME], MY_GAME.id, { studioMode: 'game' });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const publishTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="publish"]')!;
+    await act(async () => publishTab.click());
+
+    const hero = container.querySelector('aside[aria-label="Publish panel"] .om-gp-hero')!;
+    expect(hero).not.toBeNull();
+    expect(hero.querySelector('img')?.getAttribute('src') ?? null).toBe(src);
+    expect(Boolean(hero.querySelector('.om-gp-hero-placeholder'))).toBe(src === null);
+    expect(container.innerHTML).not.toContain('/play/assets/cover.png');
+
+    // A cover that fails to load falls back to the placeholder instead of a broken image.
+    const img = hero.querySelector('img');
+    if (img) {
+      await act(async () => { img.dispatchEvent(new Event('error')); });
+      expect(hero.querySelector('img')).toBeNull();
+      expect(hero.querySelector('.om-gp-hero-placeholder')).not.toBeNull();
+    }
+  });
+
   it('integrates browser URL navigation, multi-tab switching, and web history controls inside Preview mode', async () => {
     const onOpenWebUrl = vi.fn();
     const onCloseTab = vi.fn();

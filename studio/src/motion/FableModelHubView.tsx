@@ -23,6 +23,7 @@ import { reportHubClick } from './exploreTracking';
 import { GameMasonry } from './game/GameMasonry';
 import { coverUrl, isTopEarningGame, TOP_EARNING_TAG } from './game/gameCatalog';
 import { localizedGameDescription, localizedGameTitle } from './game/gameSuperAgent';
+import './fableSpotlight.css';
 import './game/gameStudio.css';
 import {
   FABLE_CATEGORY_LABELS,

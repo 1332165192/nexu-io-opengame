@@ -47,7 +47,7 @@ import { useMediaCatalog } from './useMediaCatalog';
 import { VideoMegaMenu } from './VideoMegaMenu';
 import { useWorkspaceChrome } from './WorkspaceChromeContext';
 import type { DesignSceneTarget, SettingsSection, SuperAgentRouteMode } from './workspacePageRouting';
-import { WorkspaceSearch } from './WorkspaceSearch';
+import { WorkspaceSearchTrigger } from './WorkspaceSearchTrigger';
 import './appSidebar.css';
 
 type SidebarFlyoutId = 'agent' | 'image' | 'video' | 'audio' | 'studios' | 'mcp';
@@ -849,7 +849,7 @@ export function AppSidebar({
           </Button>
         </Tooltip>
         <div className="om-app-sidebar-head-actions">
-          <WorkspaceSearch
+          <WorkspaceSearchTrigger
             onSkill={onSkill}
             destination={destination}
             onLibrary={openAssets}
@@ -1210,6 +1210,9 @@ export function AppSidebar({
           <PricingEntry trackingPage={trackingPage} layout="sidebar" />
         </div>
       )}
+      <div className="om-app-sidebar-update" onPointerEnter={() => scheduleCloseFlyout(70)}>
+        <SourceUpdateNotice layout="sidebar" onNotify={onNotify} />
+      </div>
       <div className="om-app-sidebar-foot" onPointerEnter={() => scheduleCloseFlyout(70)}>
         <div className="om-app-sidebar-foot-account">
           <ApplicationAccountMenu
@@ -1220,7 +1223,6 @@ export function AppSidebar({
           />
         </div>
         <div className="om-app-sidebar-links">
-          <SourceUpdateNotice onNotify={onNotify} />
           <CommunityLink />
           <GitHubLink />
         </div>
@@ -1321,7 +1323,7 @@ export function AppCollapsedTopBar({
                 icon={<RemixIcon name="edit-line" size={16} />}
               />
             </Tooltip>
-            <WorkspaceSearch
+            <WorkspaceSearchTrigger
               onSkill={onSkill}
               destination={destination}
               onLibrary={openAssets}
