@@ -93,6 +93,7 @@ import type { WorkspaceStore } from '../workspace.ts';
 import { accountMediaState } from './account-media.ts';
 import { normalizeAgentModels } from './agent-discovery.ts';
 import { agentRuntimesFor, deploymentMode, isLocalDirectEnabled } from './agent-runtimes.ts';
+import { clientDirectory } from './client-directory.ts';
 import type { PilotAccess, PilotGrantLease } from './cloud/pilot/authorization.ts';
 import { CloudTurnError, listGrantedCloudModels, resolveCloudTurnModel } from './cloud/pilot/models.ts';
 import { conversationDigest } from './conversation-digest.ts';
@@ -1649,8 +1650,9 @@ export class SuperAgentConversations {
         : 'codex';
     const permissionMode: SuperAgentPermissionMode = input.permissionMode === 'on-request' ? 'on-request' : 'auto';
     const explicitTitle = typeof input.title === 'string' && input.title.trim() ? normalizeSuperAgentTitle(input.title) : undefined;
-    const workingDir = typeof input.workingDir === 'string' && input.workingDir.trim() && path.isAbsolute(input.workingDir.trim()) && !input.workingDir.includes('\0')
-      ? input.workingDir.trim().slice(0, 1024)
+    const requestedDir = clientDirectory(input.workingDir);
+    const workingDir = requestedDir && path.isAbsolute(requestedDir) && !requestedDir.includes('\0')
+      ? requestedDir.slice(0, 1024)
       : undefined;
     const chat: SuperAgentChat = {
       id,
@@ -2513,7 +2515,7 @@ export class SuperAgentConversations {
         chat.permissionMode = input.permissionMode;
       }
       if (input.workingDir !== undefined) {
-        const trimmedDir = typeof input.workingDir === 'string' ? input.workingDir.trim() : '';
+        const trimmedDir = clientDirectory(input.workingDir);
         if (!trimmedDir) {
           chat.workingDir = undefined;
         } else {
@@ -2678,7 +2680,7 @@ export class SuperAgentConversations {
     const now = Date.now();
     const trimmedModel = typeof input.model === 'string' ? input.model.trim() : undefined;
     const trimmedReasoning = typeof input.reasoning === 'string' ? input.reasoning.trim() : undefined;
-    const trimmedDir = typeof input.workingDir === 'string' ? input.workingDir.trim() : undefined;
+    const trimmedDir = clientDirectory(input.workingDir);
     const item: SuperAgentQueuedMessage = {
       id: randomUUID(),
       requestId: input.requestId,
@@ -2739,7 +2741,7 @@ export class SuperAgentConversations {
       else delete item.mode;
     }
     if (patch.workingDir !== undefined) {
-      const trimmedDir = patch.workingDir.trim();
+      const trimmedDir = clientDirectory(patch.workingDir);
       if (trimmedDir) item.workingDir = trimmedDir;
       else delete item.workingDir;
     }
