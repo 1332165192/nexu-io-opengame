@@ -33,6 +33,8 @@ import { Collapsible } from '@base-ui/react/collapsible';
 import * as tracking from './pageTracking';
 import { useSkillLayoutMotion } from './useSkillLayoutMotion';
 import './skills.css';
+import './sceneDiscovery.css';
+import '../../../packages/design-system/studio/discovery.css';
 
 export { skillSubmissionUrl } from './SkillSubmissionLink';
 

@@ -1,6 +1,7 @@
+import { getCachedCloudDisklessMode } from '../../utils/cloudRuntime';
 import type { GameCard } from '../../../../shared/game-contract';
 import type { SuperAgentArtifact } from '../../../../shared/super-agent';
-import { bundledGames, communityGames, gameTrialPublication } from '../../motion/game/gameCatalog';
+import { bundledGames, communityGames, coverUrl, gameTrialPublication } from '../../motion/game/gameCatalog';
 import type { GamePublishLinkTarget } from './gamePublishAdapter';
 import type { GamePublishOpenInput } from './gamePublishStore';
 
@@ -27,8 +28,19 @@ export function resolvePublishableGameId(
   artifact: SuperAgentArtifact | null | undefined,
   catalogSource?: GameCard['source'] | null,
 ): string | undefined {
-  if (artifact?.kind !== 'game-project' || !artifact.projectId) return undefined;
+  if (getCachedCloudDisklessMode() || artifact?.kind !== 'game-project' || !artifact.projectId) return undefined;
   return isTrialGameArtifact(artifact, catalogSource) ? undefined : artifact.projectId;
+}
+
+/**
+ * Cover shown in the publish panel, read from the game record like every game card does.
+ * Built-in templates and their remixes ship `cover.webp`, so a fixed `assets/cover.png` path 404s for them.
+ * Returns undefined when the game has no cover yet, so the panel renders its placeholder.
+ */
+export function resolvePublishCoverUrl(
+  game: Pick<GameCard, 'id' | 'cover'> | null | undefined,
+): string | undefined {
+  return game ? coverUrl(game) ?? undefined : undefined;
 }
 
 /** Shared OpenDesign Cloud target derivation for `game-project` artifacts (Share popover + Publish wizard). */
@@ -80,5 +92,6 @@ export function buildGamePublishOpenInput(
     gameTitle: artifact.title,
     ...(orientation ? { orientation } : {}),
     link: options.includeLink === false ? undefined : resolveGamePublishLink(artifact),
+    artifact,
   };
 }

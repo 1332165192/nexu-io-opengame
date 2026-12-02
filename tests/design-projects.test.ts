@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import http from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { DesignError, DesignProjects, designHttp } from '../design-projects.ts';
 import { readProjectZip } from '../shared/project-zip.ts';
 import { browserExecutable } from '../browser.ts';
@@ -696,6 +699,65 @@ test('sandboxed design raw and template preview routes expose CORS headers for s
     assert.equal(tplPreflight.headers.get('access-control-allow-origin'), '*');
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
+    await cleanup();
+  }
+});
+
+const execFileAsync = promisify(execFile);
+
+test('importPath rejects corrupt ZIP without triggering unhandledRejection under strict mode', async () => {
+  const { dir, cleanup } = await tempService();
+  try {
+    const corruptZip = path.join(dir, 'corrupt.zip');
+    await writeFile(corruptZip, Buffer.from('not-a-valid-zip-file'));
+    const moduleUrl = pathToFileURL(path.resolve('design-projects.ts')).href;
+    const script = `
+      import assert from 'node:assert/strict';
+      import http from 'node:http';
+      import { DesignError, DesignProjects, designHttp } from ${JSON.stringify(moduleUrl)};
+
+      const dataDir = ${JSON.stringify(dir)};
+      const corruptZip = ${JSON.stringify(corruptZip)};
+      const service = new DesignProjects(dataDir);
+
+      // 1. Direct importPath call must reject cleanly without an unhandled rejection.
+      await assert.rejects(
+        () => service.importPath(corruptZip),
+        err => err instanceof DesignError && err.code === 'INVALID_ARGUMENT',
+      );
+
+      // 2. HTTP JSON sourcePath import route must return 400 without crashing the server.
+      const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url || '/', 'http://127.0.0.1');
+        const handled = await designHttp(req, res, url, dataDir, 'http://127.0.0.1', async () => ({ sourcePath: corruptZip }));
+        if (!handled) { res.writeHead(404); res.end(); }
+      });
+      await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+      const { port } = server.address();
+      try {
+        const res = await fetch(\`http://127.0.0.1:\${port}/api/design/import\`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sourcePath: corruptZip }),
+        });
+        assert.equal(res.status, 400);
+        const body = await res.json();
+        assert.equal(body.error?.code, 'INVALID_ARGUMENT');
+      } finally {
+        await new Promise(resolve => server.close(resolve));
+      }
+
+      // Let an extra timer turn pass so strict mode would crash if any dangling rejection existed.
+      await new Promise(resolve => setTimeout(resolve, 25));
+      process.stdout.write('STRICT_OK');
+    `;
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      ['--experimental-strip-types', '--unhandled-rejections=strict', '--input-type=module', '-e', script],
+      { timeout: 15_000 },
+    );
+    assert.equal(stdout, 'STRICT_OK');
+  } finally {
     await cleanup();
   }
 });

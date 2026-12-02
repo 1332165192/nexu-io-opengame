@@ -1,10 +1,18 @@
-import sprite from '../icons.svg?raw';
+import { MOTION_ICON_GLYPHS } from './motionIconPaths.generated';
+import { renderGlyphNodes } from './renderGlyphNodes';
+import { REMIX_ICON_PATHS, RI_QUESTION_LINE } from './remixIconPaths.generated';
 
-// Trusted package-owned vectors, bundled with the UI rather than fetched by <use>.
-// This keeps native-dialog controls visible during reconnects and offline operation.
-const glyphs = new Map(Array.from(sprite.matchAll(/<symbol\b[^>]*id="([^"]+)"[^>]*>([\s\S]*?)<\/symbol>/g),
-  ([, id, markup]) => [id, { __html: markup }]));
+export { renderGlyphNodes } from './renderGlyphNodes';
 
+/**
+ * Renders a precompiled design-system vector glyph inline without runtime XML parsing
+ * or external `<use>` fetches, preserving visibility in offline and native-dialog contexts.
+ */
 export function IconGlyph({ id }: { id: string }) {
-  return <g dangerouslySetInnerHTML={glyphs.get(id) ?? glyphs.get('ri-question-line')} />;
+  if (id.startsWith('ri-')) {
+    return renderGlyphNodes(REMIX_ICON_PATHS[id.slice(3)] ?? RI_QUESTION_LINE);
+  }
+  const name = id.startsWith('icon-') ? id.slice(5) : id;
+  if (Object.hasOwn(MOTION_ICON_GLYPHS, name)) return renderGlyphNodes(MOTION_ICON_GLYPHS[name]);
+  return <path d={RI_QUESTION_LINE} />;
 }

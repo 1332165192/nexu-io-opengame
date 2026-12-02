@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountSummary } from '../../../shared/provider-directory';
 import type { SuperAgentActionCard } from '../../../shared/super-agent';
 import { gatewayRequest } from '../motion/gatewayClient';
+import { useAccountSummary } from '../motion/AccountSettings';
+import { openEntitlementModal, useCloudWebMode } from '../motion/entitlementModalBus';
+import { currentReturnToPath } from '../motion/authRecoveryStore';
 import { newCampaignEntryId } from '../motion/campaignAttribution';
 import { reportEntitlementRefresh } from '../motion/pageTracking';
 import { notifyProvidersChanged } from '../motion/useProviderDirectory';
@@ -34,6 +37,12 @@ function persisted(state: AccountHandoffState) {
 }
 
 export function useAccountHandoff(card: SuperAgentActionCard, onResume?: AccountHandoffResume, handoffKey = card.id) {
+  const cloud = useCloudWebMode();
+  const { refresh: refreshAccount } = useAccountSummary({ eager: false });
+  const readAccount = useCallback(async (billing = false) => {
+    if (!cloud) return gatewayRequest<AccountSummary>('settings/account' + (billing ? '?refresh=true' : ''));
+    return refreshAccount(billing);
+  }, [cloud, refreshAccount]);
   const [state, setState] = useState<AccountHandoffState>({ status: 'idle' });
   const [alreadySignedIn, setAlreadySignedIn] = useState(false);
   // Signed in on Free/Go at mount: an upgrade card can go straight to the pricing link.
@@ -75,9 +84,9 @@ export function useAccountHandoff(card: SuperAgentActionCard, onResume?: Account
   // Read once with refresh so Free/Go accounts are not mistaken for "unknown plan" and resumed without the plans page.
   const withPlan = useCallback(async (summary: AccountSummary) => (
     !signInOnly && summary.state === 'signed-in' && !summary.billingUnavailable && !summary.plan
-      ? gatewayRequest<AccountSummary>('settings/account?refresh=true').catch(() => summary)
+      ? (await readAccount(true).catch(() => undefined)) ?? summary
       : summary
-  ), [signInOnly]);
+  ), [readAccount, signInOnly]);
   const notify = useCallback(() => {
     notifyProvidersChanged();
     window.dispatchEvent(new Event('motion:account-changed'));
@@ -89,9 +98,14 @@ export function useAccountHandoff(card: SuperAgentActionCard, onResume?: Account
     try {
       await cancellation.current;
       if (!isCurrent(run)) return;
-      let summary = await gatewayRequest<AccountSummary>('settings/account');
+      let summary = await readAccount();
       if (!isCurrent(run)) return;
-      if (summary.state !== 'signed-in') {
+      if (cloud && summary?.state !== 'signed-in') {
+        transition({ status: 'idle' });
+        openEntitlementModal({ mode: 'guest', hookId: 'studio_generate', entryId: entryId.current, returnTo: currentReturnToPath() });
+        return;
+      }
+      if (!summary || summary.state !== 'signed-in') {
         summary = await gatewayRequest<AccountSummary>('settings/account/login', 'POST', { hookId: hookId.current, entryId: entryId.current });
       }
       if (!isCurrent(run)) return;
@@ -103,7 +117,7 @@ export function useAccountHandoff(card: SuperAgentActionCard, onResume?: Account
     } catch (error) {
       if (isCurrent(run)) transition({ status: 'failed', reason: 'start_failed', message: error instanceof Error ? error.message : undefined });
     }
-  }, [isCurrent, notify, signInOnly, transition, withPlan]);
+  }, [cloud, isCurrent, notify, readAccount, signInOnly, transition, withPlan]);
 
   useEffect(() => {
     mounted.current = true;
@@ -129,8 +143,8 @@ export function useAccountHandoff(card: SuperAgentActionCard, onResume?: Account
     attempts.current = 0;
     setEntryIdState(entryId.current);
     // A restored card never resumes by itself. Its initial read only changes the idle CTA.
-    void gatewayRequest<AccountSummary>('settings/account').then(summary => {
-      if (isCurrent(run) && current.current.status === 'idle') {
+    void readAccount().then(summary => {
+      if (summary && isCurrent(run) && current.current.status === 'idle') {
         if (signInOnly) { setAlreadySignedIn(summary.state === 'signed-in'); return; }
         const signedIn = summary.state === 'signed-in' && !summary.billingUnavailable;
         setAlreadySignedIn(signedIn && planMediaEntitlement(summary.plan) === 'included');
@@ -138,7 +152,7 @@ export function useAccountHandoff(card: SuperAgentActionCard, onResume?: Account
       }
     }).catch(() => {});
     return () => { mounted.current = false; generation.current++; };
-  }, [handoffKey, isCurrent, runStart, signInOnly]);
+  }, [handoffKey, isCurrent, readAccount, runStart, signInOnly]);
 
   const start = useCallback(async (target: SuperAgentActionCard = card) => {
     if (!mounted.current || !['idle', 'failed'].includes(current.current.status)) return;
@@ -166,8 +180,8 @@ export function useAccountHandoff(card: SuperAgentActionCard, onResume?: Account
     polling.current = request;
     const run = generation.current;
     try {
-      let summary = await gatewayRequest<AccountSummary>('settings/account' + (upgrade ? '?refresh=true' : ''));
-      if (!isCurrent(run) || current.current.status !== previous.status) return;
+      let summary = await readAccount(upgrade);
+      if (!summary || !isCurrent(run) || current.current.status !== previous.status) return;
       if (!upgrade) summary = await withPlan(summary);
       if (!isCurrent(run) || current.current.status !== previous.status) return;
       const next = accountHandoffReducer(current.current, summary, { signInOnly });
@@ -180,7 +194,7 @@ export function useAccountHandoff(card: SuperAgentActionCard, onResume?: Account
     } finally {
       if (polling.current === request) polling.current = null;
     }
-  }, [isCurrent, notify, signInOnly, transition, withPlan]);
+  }, [isCurrent, notify, readAccount, signInOnly, transition, withPlan]);
 
   // The pricing link is opened by the card's own anchor (a user gesture, so popup blockers allow it).
   // That click starts the upgrade wait; detection then polls the local account like the checkout-return refresh.
@@ -208,10 +222,10 @@ export function useAccountHandoff(card: SuperAgentActionCard, onResume?: Account
       generation.current++;
       polling.current = null;
       transition({ status: 'failed', reason: 'timeout', phase: upgrade ? 'upgrade' : 'sign_in' });
-      if (login) cancellation.current = gatewayRequest('settings/account/cancel', 'POST').catch(() => {});
+      if (login && !cloud) cancellation.current = gatewayRequest('settings/account/cancel', 'POST').catch(() => {});
     }, Math.max(0, deadline.current - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [state.status, isCurrent, transition]);
+  }, [cloud, state.status, isCurrent, transition]);
 
   useEffect(() => {
     if (state.status !== 'authorizing' && state.status !== 'awaiting_upgrade') return;

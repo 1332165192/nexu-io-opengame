@@ -195,7 +195,7 @@ test('serveEditorFile compresses static payloads (br/gzip), sets cache headers, 
   assert.ok(address && typeof address !== 'string');
 
   try {
-    const stylesheet = '/design-system/studio-shell.css';
+    const stylesheet = '/design-system/studio/application.css';
     const cssDisk = readFileSync(path.resolve('packages' + stylesheet));
     const brRes = await requestRaw(address.port, stylesheet, {
       'Accept-Encoding': 'br, gzip',

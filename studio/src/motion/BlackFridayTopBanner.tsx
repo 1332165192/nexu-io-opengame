@@ -1,3 +1,4 @@
+import { useCloudWebMode } from './entitlementModalBus';
 import { useEffect, useState, type CSSProperties, type MouseEvent } from 'react';
 import { Button } from 'open-design-ui/button';
 import { isDesktopApp, openBillingAndRefreshOnFocus } from '../utils/platformHost';
@@ -8,6 +9,7 @@ import { BLACK_FRIDAY_CAMPAIGN, COUNTDOWN_CYCLE_SECONDS, blackFridayActive, camp
 import { useCheckoutReturnRefresh } from './entitlementAttribution';
 import type { CreativePage } from './exploreTracking';
 import { trackMotion } from './tracking';
+import { routeUpgradeClick } from './upgradeRouting';
 
 export { COUNTDOWN_CYCLE_SECONDS, readBlackFridayCountdown };
 
@@ -18,6 +20,7 @@ export function resetBlackFridayImpression() { impressionReported = false; }
 
 /** `onClose` is the visitor's dismissal; `onExpire` hides the banner when the campaign window ends while the page is open. */
 export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onClose: () => void; onExpire?: () => void; trackingPage: CreativePage }) {
+  const cloudWeb = useCloudWebMode();
   const { locale, t } = useI18n();
   const [time, setTime] = useState(() => readBlackFridayCountdown());
 
@@ -68,11 +71,14 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
   function claimOffer(event: MouseEvent<HTMLAnchorElement>) {
     const clickedEntryId = entryId;
     markCheckoutReturn(clickedEntryId);
-    void trackMotion('ui_click', { page_name: trackingPage, area: 'campaign_banner', element: 'claim_offer', campaign_id: BLACK_FRIDAY_CAMPAIGN, hook_id: 'bf_banner', entry_id: clickedEntryId, interaction_method: method(event) });
+    const interactionMethod = method(event);
     // Stamp the click time on the address the browser is about to open, then replace the id for the next click.
     event.currentTarget.href = campaignPricingUrl(locale, productCampaignSource('bf_banner'), clickedEntryId, { studioId: 'header', modality: 'all' });
+    const report = (destination: 'amr_plans' | 'landing_pricing') => void trackMotion('ui_click', { page_name: trackingPage, area: 'campaign_banner', element: 'claim_offer', campaign_id: BLACK_FRIDAY_CAMPAIGN, hook_id: 'bf_banner', entry_id: clickedEntryId, destination, interaction_method: interactionMethod });
+    if (cloudWeb) report('landing_pricing');
+    else routeUpgradeClick(event, productCampaignSource('bf_banner'), clickedEntryId, { context: { studioId: 'header', modality: 'all' }, report });
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
-    if (isDesktopApp() && (event.button === 0 || event.button === 1)) {
+    if (!event.defaultPrevented && isDesktopApp() && (event.button === 0 || event.button === 1)) {
       event.preventDefault();
       void openBillingAndRefreshOnFocus(event.currentTarget.href);
     }
@@ -89,8 +95,8 @@ export function BlackFridayTopBanner({ onClose, onExpire, trackingPage }: { onCl
     aria: t('Black Friday campaign banner'),
     timerLabel: t('Ends in'),
     offerBefore: t('Black Friday lowest of the year! '),
-    offerHighlight: t('7-day unlimited image gen'),
-    offerAfter: t(' · Unlimited top models · Up to 50% off'),
+    offerHighlight: t('Unlimited Magi-2, Seedream 5.5, DeepSeek v4.1 Flash & more'),
+    offerAfter: t(' · Up to 50% off'),
     bfCta: t('Claim offer'),
     closeLabel: t('Close campaign banner'),
   };

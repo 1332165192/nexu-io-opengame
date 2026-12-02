@@ -19,7 +19,7 @@ export function conversationDigest(chat: SuperAgentChat): string {
   if (chat.artifacts.length > 0) {
     const artifactSummary = chat.artifacts
       .slice(-12)
-      .map(a => `${a.title} (${a.kind})`)
+      .map(a => (a.projectId ? `${a.title} (${a.kind}, id=${a.projectId})` : `${a.title} (${a.kind})`))
       .join(', ');
     lines.push(`Artifacts: ${artifactSummary}`);
   }

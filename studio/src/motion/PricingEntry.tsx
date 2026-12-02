@@ -6,10 +6,17 @@ import { BLACK_FRIDAY_CAMPAIGN, campaignPricingHref, newCampaignEntryId, pricing
 import { useCheckoutReturnRefresh } from './entitlementAttribution';
 import type { CreativePage } from './exploreTracking';
 import { trackMotion } from './tracking';
+import { routeUpgradeClick } from './upgradeRouting';
 import { useAccountSummary } from './AccountSettings';
 import styles from './PricingEntry.module.css';
 
-export function PricingEntry({ trackingPage }: { trackingPage: CreativePage }) {
+export function PricingEntry({
+  trackingPage,
+  layout = 'header',
+}: {
+  trackingPage: CreativePage;
+  layout?: 'header' | 'sidebar';
+}) {
   const { locale, t } = useI18n();
   const gradientId = useId();
   // Each click is its own Pricing entry: its id is on the link and on the click event, then replaced.
@@ -30,16 +37,20 @@ export function PricingEntry({ trackingPage }: { trackingPage: CreativePage }) {
   function open(event: MouseEvent<HTMLAnchorElement>) {
     const clickedEntryId = entryId;
     markCheckoutReturn(clickedEntryId);
-    void trackMotion('ui_click', { page_name: trackingPage, area: 'header', element: 'open_pricing', ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}), hook_id: 'header_pricing', entry_id: clickedEntryId,
-      interaction_method: event.detail === 0 ? 'keyboard' : 'pointer' });
+    const interactionMethod = event.detail === 0 ? 'keyboard' as const : 'pointer' as const;
     // Stamp the click time on the address the browser is about to open, then replace the id for the next click.
     event.currentTarget.href = campaignPricingHref(locale, productCampaignSource('header_pricing'), clickedEntryId, handoff, binding);
+    const report = (destination: 'amr_plans' | 'landing_pricing') => void trackMotion('ui_click', { page_name: trackingPage, area: 'header', element: 'open_pricing', ...(campaign ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}), hook_id: 'header_pricing', entry_id: clickedEntryId,
+        destination, interaction_method: interactionMethod });
+    if (cloudWeb) report('landing_pricing');
+    else routeUpgradeClick(event, productCampaignSource('header_pricing'), clickedEntryId, { context: { studioId: 'header', modality: 'all' }, report });
     window.setTimeout(() => setEntryId(newCampaignEntryId()), 0);
   }
 
   return (
     <a
-      className={styles.trigger}
+      className={layout === 'sidebar' ? `${styles.trigger} ${styles.sidebar}` : styles.trigger}
+      data-layout={layout}
       href={href}
       {...pricingLinkTargetProps()}
       aria-label={aria}

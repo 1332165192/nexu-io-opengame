@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { GenerationParameters, durationTicks, emptyParameters, parameterInputImageRatio, requestParameters, shotParameters } from './GenerationParameters';
 import { generationOptions, resolveSpeechVoice, sanitizeSpeechVoiceParameters } from '../../../shared/generation-options';
+import { SoundParameters } from './SoundParameters';
 import type { Model } from '../../../shared/gateway';
 import { setCloudFeatureOverridesForTest } from '../utils/cloudFeatures';
 import { setCachedCloudDisklessMode } from '../utils/cloudRuntime';
@@ -245,5 +246,33 @@ it('centralizes speech voice fallback and parameter sanitization across models a
     container.remove();
     setCloudFeatureOverridesForTest(null);
     setCachedCloudDisklessMode(null);
+  }
+});
+
+it('renders a required Voice ID input in SoundParameters for compatible custom audio models', async () => {
+  const base: Model = {
+    id: 'custom-tts:tts-1',
+    provider: 'custom-tts',
+    modelId: 'tts-1',
+    label: 'Custom TTS',
+    modality: 'audio',
+    mode: 'text-to-speech',
+    source: 'custom',
+  };
+  const model: Model = { ...base, generationOptions: generationOptions(base) };
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(
+      <SoundParameters tabId="speech" model={model} draft={emptyParameters} onChange={vi.fn()} />,
+    ));
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Voice ID"]');
+    expect(input).not.toBeNull();
+    expect(input?.placeholder).toBe('Enter voice ID');
+    expect(container.textContent).toContain('Voice ID *');
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
   }
 });

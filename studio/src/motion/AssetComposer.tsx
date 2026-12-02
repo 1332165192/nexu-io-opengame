@@ -17,7 +17,8 @@ import { openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
 import { useAccountSummary } from './AccountSettings';
 import { AssetConversation } from './AssetConversation';
 import { AssetGenerationCard, creationKinds } from './AssetCreationVisuals';
-import { GenerationParameters, emptyParameters, parameterInputImageRatio, requestParameters, shotParameters, type ParameterDraft } from './GenerationParameters';
+import { GenerationParameters, emptyParameters, parameterInputImageRatio, requestParameters, sanitizeParameterDraft, shotParameters, type ParameterDraft } from './GenerationParameters';
+import { generationOptions } from '../../../shared/generation-options';
 import { notifyProvidersChanged } from './useProviderDirectory';
 import { useWorkspaceChrome } from './WorkspaceFrame';
 import { useMediaCatalog } from './useMediaCatalog';
@@ -121,7 +122,9 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   const preferredProvider = preferred && gateway?.status.providers.find(provider => provider.id === preferred.provider);
   const unconfiguredPreferred = Boolean(studio && gateway && preferred && !selected && preferredProvider && !preferredProvider.available);
   const providerLabel = preferredProvider?.label ?? (preferred && registeredProvider(preferred.provider)?.label) ?? preferred?.provider ?? '';
-  const accountNotIncluded = selected?.provider === 'account' && preferredProvider?.mediaEntitlement === 'not-included';
+  const accountNotIncluded = selected?.provider === 'account'
+    && preferredProvider?.mediaEntitlement === 'not-included'
+    && !preferredProvider.entitledModelIds?.includes(selected.id);
   const accountPlan = selected?.provider === 'account' ? preferredProvider?.plan?.trim().toLowerCase() : undefined;
   const highResLockedForPlan = Boolean(accountNotIncluded)
     || Boolean(accountPlan && !['pro', 'max', 'ultra', 'team', 'enterprise'].includes(accountPlan));
@@ -255,8 +258,11 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   const invalidReferences = draft.references.length < minimumReferences || draft.references.length > maximumReferences;
   const missingBlendReferences = feature === 'image-blend' && minimumReferences >= 2 && draft.references.length < minimumReferences;
   const shotPreferences = draft.shotPreferences ?? (studio?.destination.studio.id === 'shorts' ? { aspect: '9:16' } : undefined);
-  const parameterModel = selected ?? (studio?.guestPreview ? preferred : undefined);
-  const parameterKey = parameterModel ? `${scene?.id ?? 'direct'}:${parameterModel.id}` : '';
+  const parameterModel = selected ?? (studio?.guestPreview || !gateway?.mode ? preferred : undefined);
+  const parameterModelKey = parameterModel
+    ? (isOpenDesignProvider(parameterModel.provider) ? `opendesign:${parameterModel.modelId}` : parameterModel.id)
+    : '';
+  const parameterKey = parameterModel ? `${scene?.id ?? 'direct'}:${parameterModelKey}` : '';
   const studioDefaultValues = (model?: typeof parameterModel): Record<string, unknown> | undefined => {
     if (!model || model.defaults?.quality !== undefined || !isOpenDesignProvider(model.provider) || !/^gpt-image-2\.6-/.test(model.modelId)) return undefined;
     const qualityField = model.generationOptions?.fields.find(field => field.key === 'quality');
@@ -272,8 +278,9 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
     }
     return { values: {}, advanced: JSON.stringify(draft.parameters, null, 2) };
   };
-  const parameters = parameterModel ? parameterDrafts[parameterKey] ?? restoredParameters(parameterModel) : emptyParameters;
-  const inputImageRatio = selected && parameterInputImageRatio(selected, parameters, draft.references.length > 0);
+  const rawParameters = parameterModel ? parameterDrafts[parameterKey] ?? restoredParameters(parameterModel) : emptyParameters;
+  const parameters = parameterModel ? sanitizeParameterDraft(rawParameters, parameterModel, draft.references.length > 0) : emptyParameters;
+  const inputImageRatio = parameterModel && parameterInputImageRatio(parameterModel, parameters, draft.references.length > 0);
   const kind = creationKinds.find(k => k.id === draft.modality)!;
   const latest = jobs.find(job => job.id === taskIds.direct);
   const promptOptional = Boolean(featureRule?.promptOptional || (activeCapability && !activeCapability.input.promptRequired));
@@ -291,6 +298,20 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
     };
     try {
       const parsed = requestParameters(parameters, selected, draft.references.length > 0, studioDefaultValues(selected));
+      const outputRecord = parsed.output && typeof parsed.output === 'object' && !Array.isArray(parsed.output)
+        ? parsed.output as { resolution?: unknown }
+        : undefined;
+      const effectiveResolution = typeof parsed.resolution === 'string'
+        ? parsed.resolution
+        : typeof outputRecord?.resolution === 'string'
+          ? outputRecord.resolution
+          : undefined;
+      if (effectiveResolution && isLockedHighRes(effectiveResolution)) {
+        const resField = ((draft.references.length > 0 ? generationOptions(selected, true) : undefined) ?? selected.generationOptions)?.fields.find(field => field.key === 'resolution');
+        const resLabel = resField?.choices?.find(choice => choice.value === effectiveResolution)?.label ?? effectiveResolution.toUpperCase();
+        openResolutionGate({ resolutionLabel: resLabel, pageName: trackingPage, studioId: effectiveStudioId, modality: draft.modality });
+        return;
+      }
       const prompt = activeCapability
         ? buildCapabilityPrompt(activeCapability.id, draft.prompt, mergedCapabilityOptions, runtimeCapabilities)
         : feature ? imageFeaturePrompt(feature, draft.prompt, draft.relight)
@@ -390,7 +411,7 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
   };
   let providerNotice;
   let setup;
-  const accountGuide = preferred?.provider === 'account' ? accountPrompt : undefined;
+  const accountGuide = preferred?.provider === 'account' && !selected ? accountPrompt : undefined;
   if (studio && accountGuide === 'sign-in') {
     providerNotice = <GenerationSignInNotice visit={offerVisit} destination={studio.destination} onSignIn={rememberAccountModel} />;
   } else if (studio && accountGuide === 'upgrade') {
@@ -437,7 +458,15 @@ export function AssetComposer({ active, studio, draft, setDraft, promptAppliedTo
     }}
     onChange={value => {
       setParameterDrafts(current => ({ ...current, [parameterKey]: value }));
-      try { setDraft({ ...draft, model: parameterModel.id, parameters: requestParameters(value, parameterModel, draft.references.length > 0, activeDefaultValues) }); }
+      try {
+        const nextParameters = requestParameters(value, parameterModel, draft.references.length > 0, activeDefaultValues);
+        setDraft(current => {
+          if (selected) return { ...current, model: selected.id, parameters: nextParameters };
+          // In preview mode, keep current.model unpinned and avoid overwriting parameters belonging to a different pinned model.
+          if (current.model && current.model !== parameterModel.id) return current;
+          return { ...current, parameters: nextParameters };
+        });
+      }
       catch { /* Keep invalid JSON or conflicting parameters in the local editor until corrected. */ }
     }} />;
   const generate = hostedGuest ? <Button variant="plain" className="om-button om-creation-submit-button" data-primary

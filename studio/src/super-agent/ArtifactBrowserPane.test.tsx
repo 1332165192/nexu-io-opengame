@@ -11,6 +11,8 @@ import {
   type GameFeedPaneBridge,
 } from './ArtifactBrowserPane';
 import { bundledGames } from '../motion/game/gameCatalog';
+import { FEED_HIGH_INTENT_PLAY_MS } from '../motion/game/GameFeedStage';
+import { setMotionSignedIn } from '../motion/trackingContext';
 import { GAME_STUDIO_TAB_REGISTRY } from './GameStudioTopbar';
 import { resetGamePublishStore } from './gamePublish/gamePublishStore';
 
@@ -184,12 +186,15 @@ afterEach(() => {
 type RenderViewerOptions = {
   studioMode?: 'default' | 'game';
   chatId?: string | null;
+  chatRunning?: boolean;
   localPreviewArtifactIds?: ReadonlySet<string>;
   pendingCodeFile?: { artifactId: string; filePath: string; seq: number } | null;
   onOpenWebUrl?: (url: string) => void;
   onCloseTab?: (tabId: string) => void;
   onAttachBrowserAnnotation?: (attachment: any, sendImmediately?: boolean) => void;
   onModelCatalogAction?: (action: { query?: string } | { id: string }) => Promise<void>;
+  onUseGameInAgent?: (artifact: SuperAgentArtifact) => void;
+  onNotify?: (notice: { tone?: string; title?: string; message: string; key?: string }) => void;
   gameFeed?: GameFeedPaneBridge;
 };
 
@@ -217,19 +222,27 @@ async function renderViewer(
   const defaultCatalogAction = vi.fn(async (_action: { query?: string } | { id: string }) => {});
   const noop = () => {};
   let setTabExternal: ((tabId: string) => void) | null = null;
-  function Harness({ extraOptions }: { extraOptions?: RenderViewerOptions }) {
+  function Harness({
+    extraArtifacts,
+    extraOptions,
+  }: {
+    extraArtifacts?: SuperAgentArtifact[];
+    extraOptions?: RenderViewerOptions;
+  }) {
     const merged = extraOptions ?? options;
+    const activeArtifacts = extraArtifacts ?? artifacts;
     const [activeTabId, setActiveTabId] = useState(initialTabId);
     setTabExternal = setActiveTabId;
     return (
       <ArtifactBrowserPane
         studioMode={merged?.studioMode}
         chatId={merged && 'chatId' in merged ? merged.chatId ?? null : 'chat-game-1'}
+        chatRunning={merged?.chatRunning}
         previewBrowserSessionId="preview-session-1"
         localPreviewArtifactIds={merged?.localPreviewArtifactIds}
         pendingCodeFile={merged?.pendingCodeFile}
-        artifacts={artifacts}
-        openTabIds={artifacts.map(item => item.id)}
+        artifacts={activeArtifacts}
+        openTabIds={activeArtifacts.map(item => item.id)}
         activeTabId={activeTabId}
         expanded={false}
         workspaceItems={[]}
@@ -248,6 +261,8 @@ async function renderViewer(
         onOpenInMotionStudio={noop}
         onOpenInAssets={noop}
         onOpenInBrandKit={noop}
+        onUseGameInAgent={merged?.onUseGameInAgent}
+        onNotify={merged?.onNotify as any}
         gameFeed={merged?.gameFeed}
       />
     );
@@ -267,11 +282,11 @@ async function renderViewer(
         await Promise.resolve();
       });
     },
-    rerenderOptions: async (nextOptions: typeof options) => {
+    rerenderOptions: async (nextOptions: typeof options, nextArtifacts?: SuperAgentArtifact[]) => {
       await act(async () => {
         root.render(
           <I18nProvider initialLocale="en">
-            <Harness extraOptions={nextOptions} />
+            <Harness extraArtifacts={nextArtifacts} extraOptions={nextOptions} />
           </I18nProvider>,
         );
         await Promise.resolve();
@@ -676,6 +691,72 @@ describe('ArtifactBrowserPane external game iframe reveal', () => {
     });
     expect(onSurpriseMe).toHaveBeenCalledTimes(2);
   });
+
+  it('threads signed-in account state through GameProjectArtifactView into GameFeedStage remix nudges', async () => {
+    const sample = bundledGames[0];
+    const bridge: GameFeedPaneBridge = {
+      currentGame: sample,
+      canGoPrevious: false,
+      totalPoolCount: 10,
+      transitionDirection: null,
+      cycledNotice: false,
+      onNextGame: vi.fn(),
+      onPreviousGame: vi.fn(),
+      onSurpriseMe: vi.fn(),
+    };
+    const artifact: SuperAgentArtifact = {
+      id: `game:${sample.id}`,
+      kind: 'game-project',
+      projectId: sample.id,
+      title: sample.title,
+      url: `/motion-api/games/${sample.id}/play/index.html`,
+      createdAt: 1000,
+      updatedAt: 1000,
+      presentedAt: 1000,
+    };
+
+    try {
+      vi.mocked(globalThis.fetch).mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/settings/account')) {
+          return new Response(JSON.stringify({ state: 'signed-in', email: 'player@example.com' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ games: [sample] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      });
+      setMotionSignedIn(undefined);
+      await renderViewer([artifact], artifact.id, { gameFeed: bridge, onUseGameInAgent: vi.fn() });
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const iframe = container.querySelector<HTMLIFrameElement>(`iframe[title="${sample.title}"]`)!;
+      expect(iframe).not.toBeNull();
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent('message', {
+          source: iframe.contentWindow,
+          data: { type: 'opengame:startup', state: 'ready' },
+        }));
+        iframe.dispatchEvent(new Event('load'));
+        await Promise.resolve();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(FEED_HIGH_INTENT_PLAY_MS + 100);
+        await Promise.resolve();
+      });
+      const dotLabels = [...container.querySelectorAll<HTMLButtonElement>('.om-gf-nudge-dot')]
+        .map(dot => dot.getAttribute('aria-label'));
+      expect(dotLabels).toContain('1-Click Remix');
+      expect(dotLabels).not.toContain('1-Click Remix & Sign In');
+    } finally {
+      setMotionSignedIn(undefined);
+    }
+  });
 });
 
 describe('ArtifactBrowserPane Game Studio mode', () => {
@@ -726,6 +807,33 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     await act(async () => previewTab.click());
     expect(stage.getAttribute('data-publish-studio')).toBeNull();
     expect(viewer.querySelector('aside[aria-label="Publish panel"]')).toBeNull();
+  });
+
+  it.each([
+    { name: 'a template remix that ships cover.webp', cover: 'cover.webp', src: '/motion-api/games/my-custom-game/play/cover.webp' },
+    { name: 'a game without a cover', cover: null, src: null },
+  ])('shows the real cover or the placeholder in the Publish panel for $name', async ({ cover, src }) => {
+    vi.mocked(globalThis.fetch).mockImplementation(async () => Response.json({
+      games: [{ id: 'my-custom-game', title: 'My Custom Game', source: 'mine', status: 'draft', genre: 'runner', cover, playUrl: '/api/games/my-custom-game/play/index.html' }],
+    }));
+    await renderViewer([MY_GAME], MY_GAME.id, { studioMode: 'game' });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const publishTab = container.querySelector<HTMLButtonElement>('.om-sa-game-studio-tab[data-tab-id="publish"]')!;
+    await act(async () => publishTab.click());
+
+    const hero = container.querySelector('aside[aria-label="Publish panel"] .om-gp-hero')!;
+    expect(hero).not.toBeNull();
+    expect(hero.querySelector('img')?.getAttribute('src') ?? null).toBe(src);
+    expect(Boolean(hero.querySelector('.om-gp-hero-placeholder'))).toBe(src === null);
+    expect(container.innerHTML).not.toContain('/play/assets/cover.png');
+
+    // A cover that fails to load falls back to the placeholder instead of a broken image.
+    const img = hero.querySelector('img');
+    if (img) {
+      await act(async () => { img.dispatchEvent(new Event('error')); });
+      expect(hero.querySelector('img')).toBeNull();
+      expect(hero.querySelector('.om-gp-hero-placeholder')).not.toBeNull();
+    }
   });
 
   it('integrates browser URL navigation, multi-tab switching, and web history controls inside Preview mode', async () => {
@@ -1131,5 +1239,158 @@ describe('ArtifactBrowserPane Game Studio mode', () => {
     });
     expect(webCommandSpy).toHaveBeenCalledWith('reload', undefined);
     expect(onOpenWebUrl).not.toHaveBeenCalled();
+  });
+
+  it('shows the waiting stage while building and the stopped card once the turn ends without a playable build', async () => {
+    const halfBuilt = {
+      id: 'half-built',
+      title: 'Half Built',
+      status: 'building',
+      source: 'mine',
+      genre: 'arcade',
+      orientation: 'landscape',
+      playUrl: '/api/games/half-built/play/index.html',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+    };
+    vi.mocked(fetch).mockImplementation(async input => {
+      const url = String(input);
+      if (url.includes('/handoff')) return Response.json({ agentInstruction: 'continue half-built' });
+      if (url.includes('/games/half-built')) return Response.json(halfBuilt);
+      return Response.json({ games: [halfBuilt] });
+    });
+    const building: SuperAgentArtifact = {
+      id: 'game:half-built',
+      kind: 'game-project',
+      projectId: 'half-built',
+      title: 'Half Built',
+      url: '/motion-api/games/half-built/play/index.html',
+      revision: '2026-12-01T10:00:00.000Z',
+      buildPhase: 'building',
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+
+    const { rerenderOptions } = await renderViewer([building], building.id, { studioMode: 'game', chatRunning: true });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.om-sa-build-wait-track')).not.toBeNull();
+
+    await rerenderOptions({ studioMode: 'game', chatRunning: false }, [building]);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.om-sa-build-wait-track')).toBeNull();
+    expect(container.querySelector('iframe[title="Half Built"]')).toBeNull();
+    expect(container.textContent).toContain('The Agent stopped before finishing this game.');
+  });
+
+  it('OPEND-5975: unlocks early playable preview during building, auto-updates while untouched, and defers reload to topbar pill + toast after user interaction', async () => {
+    const onNotify = vi.fn();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/games/duck-dash')) {
+        return new Response(JSON.stringify({
+          id: 'duck-dash',
+          title: 'Duck Dash',
+          status: 'building',
+          source: 'mine',
+          genre: 'arcade',
+          orientation: 'landscape',
+          playUrl: '/api/games/duck-dash/play/index.html',
+          updatedAt: '2026-11-30T10:00:00.000Z',
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ games: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const gameV1: SuperAgentArtifact = {
+      id: 'game:duck-dash',
+      kind: 'game-project',
+      projectId: 'duck-dash',
+      title: 'Duck Dash',
+      url: '/motion-api/games/duck-dash/play/index.html',
+      revision: '2026-11-30T10:00:00.000Z',
+      buildPhase: 'playable_preview',
+      playableRevision: 'fp-v1',
+      createdAt: 1000,
+      updatedAt: 1000,
+      presentedAt: 1000,
+    };
+
+    const { rerenderOptions } = await renderViewer([gameV1], gameV1.id, {
+      studioMode: 'game',
+      chatRunning: true,
+      onNotify,
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // 1. Early playable preview unlocks iframe immediately even while game status === 'building' and chat is running.
+    const iframeV1 = container.querySelector<HTMLIFrameElement>('iframe[title="Duck Dash"]');
+    expect(iframeV1).toBeTruthy();
+    expect(iframeV1?.getAttribute('src')).toContain('rev=fp-v1');
+    expect(container.querySelector('.om-sa-game-building')).toBeNull();
+    const optimizingPill = container.querySelector('.om-sa-game-update-pill[data-state="optimizing"]');
+    expect(optimizingPill?.textContent).toContain('Optimizing in background…');
+
+    // 2. While user has NOT interacted yet, a newer playableRevision updates silently without showing the refresh CTA.
+    const gameV2: SuperAgentArtifact = {
+      ...gameV1,
+      revision: '2026-11-30T10:01:00.000Z',
+      playableRevision: 'fp-v2',
+      updatedAt: 2000,
+    };
+    await rerenderOptions({ studioMode: 'game', chatRunning: true, onNotify }, [gameV2]);
+    const iframeV2 = container.querySelector<HTMLIFrameElement>('iframe[title="Duck Dash"]');
+    expect(iframeV2?.getAttribute('src')).toContain('rev=fp-v2');
+    expect(container.querySelector('.om-sa-game-update-pill[data-state="ready"]')).toBeNull();
+
+    // 3. User starts playing inside the sandboxed game iframe (reported via preview-bridge postMessage).
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: iframeV2!.contentWindow,
+        data: { type: 'om:preview-user-interacted' },
+      }));
+    });
+
+    // 4. Subsequent playableRevision + presentedAt update must NOT remount or reload the live game iframe!
+    const gameV3: SuperAgentArtifact = {
+      ...gameV2,
+      revision: '2026-11-30T10:02:00.000Z',
+      buildPhase: 'ready',
+      playableRevision: 'fp-v3',
+      updatedAt: 3000,
+      presentedAt: 3000,
+    };
+    await rerenderOptions({ studioMode: 'game', chatRunning: true, onNotify }, [gameV3]);
+    const iframeAfterBgUpdate = container.querySelector<HTMLIFrameElement>('iframe[title="Duck Dash"]');
+    expect(iframeAfterBgUpdate).toBe(iframeV2);
+    expect(iframeAfterBgUpdate?.getAttribute('src')).toContain('rev=fp-v2');
+
+    // Topbar switches to clickable "New version ready · Refresh" pill.
+    const refreshPill = container.querySelector<HTMLButtonElement>('.om-sa-game-update-pill[data-state="ready"]');
+    expect(refreshPill).toBeTruthy();
+    expect(refreshPill?.textContent).toContain('New version ready · Refresh');
+
+    // 5. Turn completes while user is still playing the older preview -> fires non-layout Toast once.
+    await rerenderOptions({ studioMode: 'game', chatRunning: false, onNotify }, [gameV3]);
+    expect(onNotify).toHaveBeenCalledTimes(1);
+    expect(onNotify.mock.calls[0]?.[0]).toContain('Final version is ready');
+    expect(container.querySelector<HTMLIFrameElement>('iframe[title="Duck Dash"]')?.getAttribute('src')).toContain('rev=fp-v2');
+
+    // 6. Clicking the refresh pill loads fp-v3 and dismisses the pill.
+    await act(async () => {
+      refreshPill!.click();
+    });
+    const iframeV3 = container.querySelector<HTMLIFrameElement>('iframe[title="Duck Dash"]');
+    expect(iframeV3?.getAttribute('src')).toContain('rev=fp-v3');
+    expect(container.querySelector('.om-sa-game-update-pill')).toBeNull();
   });
 });

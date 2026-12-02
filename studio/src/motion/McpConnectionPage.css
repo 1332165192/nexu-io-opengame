@@ -6,6 +6,7 @@
 .om-mcp-page > .om-workspace-breadcrumb { padding-block-start: var(--motion-space-8); }
 .om-mcp-section { padding-block: 64px; scroll-margin-top: 76px; }
 .om-mcp-sec-head { margin-bottom: 36px; }
+.om-mcp-hero-h1[tabindex="-1"]:focus { outline: none; }
 
 /* Entitlement strip */
 .om-mcp-entitlement-strip {

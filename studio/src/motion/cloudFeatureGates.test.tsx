@@ -153,10 +153,11 @@ const calledUrls = () => fetcher.mock.calls.map(([input]) => new URL(String(inpu
 
 describe('Cloud Phase 1 feature gates', () => {
   it('hides deferred P2 surfaces on Explore while keeping Image creation and core navigation intact', async () => {
+    localStorage.setItem('openmotion.app-sidebar.studios-expanded', '1');
     await mountApp('/explore');
 
-    const header = container.querySelector('.om-app-header')!;
-    const headerButtons = [...header.querySelectorAll('button')].map(el => el.getAttribute('aria-label') || el.textContent?.trim());
+    const header = container.querySelector('.om-app-sidebar')!;
+    const headerButtons = [...header.querySelectorAll('button')].map(el => el.getAttribute('aria-label') || el.querySelector('.om-app-sidebar-item-label')?.textContent || el.textContent?.trim());
     expect(headerButtons).toContain('Explore');
     expect(headerButtons).toContain('Image');
     expect(headerButtons).toContain('Video');
@@ -164,9 +165,10 @@ describe('Cloud Phase 1 feature gates', () => {
     expect(headerButtons).toContain('MCP');
     expect(headerButtons).toContain('Motion Studio');
     expect(headerButtons).toContain('Cinema Studio');
-    expect(headerButtons).toContain('Workspace assets');
+    expect(headerButtons).toContain('Library');
 
     expect(headerButtons).not.toContain('Workflows');
+    expect(headerButtons).not.toContain('OpenAds');
     expect(headerButtons).not.toContain('Design Studio');
     expect(headerButtons).not.toContain('Game Studio');
     expect(headerButtons).not.toContain('Brand Kit');
@@ -180,6 +182,7 @@ describe('Cloud Phase 1 feature gates', () => {
 
     const footer = container.querySelector('.om-capability-index')!;
     expect(footer.textContent).not.toContain('Workflows');
+    expect(footer.textContent).not.toContain('OpenAds');
     expect(footer.textContent).not.toContain('Design Studio');
     expect(footer.textContent).not.toContain('Game Studio');
     expect(footer.textContent).not.toContain('Brand Kit');
@@ -196,6 +199,7 @@ describe('Cloud Phase 1 feature gates', () => {
     // Search omits disabled studios
     const searchTrigger = container.querySelector<HTMLButtonElement>('button[aria-label="Search workspace"]')!;
     await act(async () => searchTrigger.click());
+    await act(() => vi.dynamicImportSettled());
     const searchPanel = document.querySelector('.om-workspace-search')!;
     expect(searchPanel.querySelector('input[type="search"]')).not.toBeNull();
     await act(() => vi.dynamicImportSettled());
@@ -284,6 +288,8 @@ describe('Cloud Phase 1 feature gates', () => {
 
   it.each([
     '/design/deck',
+    '/studios/ads',
+    '/studios/ads/text-to-image',
     '/scenarios',
     '/scenarios/black-friday',
     '/studios/game',
