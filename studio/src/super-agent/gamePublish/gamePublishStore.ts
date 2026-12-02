@@ -847,6 +847,7 @@ export const gamePublishActions = {
           `The user clicked "Upgrade to original" in the Publish panel for “${session.gameTitle}” (game ID ${session.gameId}) after compliance audit detected third-party template/copyright risk.`,
           'Read openmotion://workflow/game/remake (references/game-original-remake.md).',
           `NEVER overwrite or edit the existing project (${session.gameId}) in place: create a fresh detached clean project via openmotion_game_create, preserve any user-authored theme/balance edits and custom uploaded assets, rebuild risky template engine/unmodified template assets cleanly, and verify with scripts/audit-original-remake.mjs --china-store.`,
+          'Complete ALL 5 stages end-to-end in this run — NEVER stop after Stage 1 gameplay spec or leave the new project in draft status. Finish by writing the full playable game, running validate + playtest + capture_cover + compliance audit, calling openmotion_game_set_status(newId, "ready"), and presenting the new game via openmotion_present_artifact(kind="game-project", projectId=newId).',
           'State clearly that automated checks are technical pre-submission aids rather than legal advice.',
         ].join('\n')
         : [
