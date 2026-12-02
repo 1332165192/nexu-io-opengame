@@ -952,6 +952,33 @@ it('shows games made in Game Studio above the library and in their own category'
   expect(new URL(location.href).searchParams.get('game')).toBe('done');
 });
 
+it('keeps GameAssetsRow tile count aligned with the forced two-column rules on narrow gallery and workspace widths', async () => {
+  const fourGames = [
+    game('g1', { title: 'Game One', updatedAt: '2026-11-24T00:00:00.000Z' }),
+    game('g2', { title: 'Game Two', updatedAt: '2026-11-23T00:00:00.000Z' }),
+    game('g3', { title: 'Game Three', updatedAt: '2026-11-22T00:00:00.000Z' }),
+    game('g4', { title: 'Game Four', updatedAt: '2026-11-21T00:00:00.000Z' }),
+  ];
+  vi.mocked(gameApi.catalog).mockResolvedValue({ games: fourGames });
+  window.history.replaceState(null, '', '/?page=assets');
+
+  // Case 1: ~400px gallery (<= 520px asset-gallery breakpoint) renders 2 tiles instead of 1.
+  const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
+  await render();
+  expect(container.querySelectorAll('.om-asset-games .om-asset-tile')).toHaveLength(2);
+
+  // Case 2: 660px gallery inside a <=700px .om-assets-host workspace renders 2 tiles instead of 3.
+  widthSpy.mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains('om-assets-host')) return 680;
+    return 660;
+  });
+  await act(async () => {
+    root.render(<div className="om-assets-host"><AssetsPage active /></div>);
+  });
+  await flush();
+  expect(container.querySelectorAll('.om-asset-games .om-asset-tile')).toHaveLength(2);
+});
+
 it('hides the games row without games and offers Game Studio from the empty category', async () => {
   window.history.replaceState(null, '', '/?page=assets');
   await render();

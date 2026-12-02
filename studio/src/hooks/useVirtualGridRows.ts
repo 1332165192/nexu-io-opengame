@@ -279,7 +279,7 @@ function computeScrollMargin(listEl: HTMLElement, scrollEl: HTMLElement): number
 }
 
 /** Content-box inline size, the size a CSS `@container` query compares against its breakpoint. */
-function contentInlineSize(element: HTMLElement): number {
+export function contentInlineSize(element: HTMLElement): number {
   const style = typeof window === 'undefined' ? null : window.getComputedStyle(element);
   const paddingStart = style ? Number.parseFloat(style.paddingLeft) || 0 : 0;
   const paddingEnd = style ? Number.parseFloat(style.paddingRight) || 0 : 0;
