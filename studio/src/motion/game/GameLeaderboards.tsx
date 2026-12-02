@@ -59,32 +59,16 @@ export interface OpportunitySelection {
   seoKeywords: string[];
 }
 
-const boardCopy: Record<LeaderboardId, { title: string; formula: string; icon: string }> = {
-  h5_playable: {
-    title: 'Global H5 playable',
-    formula: 'Curated playable H5 games — click to play instantly',
-    icon: 'gamepad-line',
-  },
-  market_trends: {
-    title: 'Regional gameplay trends',
-    formula: 'OpenGame playable templates ranked by desensitized multi-platform gameplay heat (zero third-party IP)',
-    icon: 'bar-chart-box-line',
-  },
-  opportunities: {
-    title: 'Blue-ocean opportunities',
-    formula: 'High-demand mechanics with low template supply — start an original game with one click',
-    icon: 'flashlight-line',
-  },
-  monetize: {
-    title: 'WeChat Mini Game earners',
-    formula: 'Portrait money-making templates suited to WeChat Mini Games, in recommended order',
-    icon: 'gamepad-line',
-  },
-  new: { title: 'New games', formula: 'Most recently added first', icon: 'time-line' },
-  social: { title: 'Viral on social', formula: "Views on the creator's original X post (2026-11-20)", icon: 'share-forward-line' },
-  origin_earn: { title: 'Original hits', formula: 'Public chart position of the original game, not earnings on OpenGame', icon: 'bar-chart-box-line' },
-  hot: { title: 'Trending', formula: 'People who remixed it in the last 7 days', icon: 'fire-line' },
-  remix: { title: 'Most remixed', formula: 'Published remixes in the last 7 days', icon: 'file-copy-line' },
+const boardCopy: Record<LeaderboardId, { title: string; icon: string }> = {
+  h5_playable: { title: 'Global H5 playable', icon: 'gamepad-line' },
+  market_trends: { title: 'Regional gameplay trends', icon: 'bar-chart-box-line' },
+  opportunities: { title: 'Blue-ocean opportunities', icon: 'flashlight-line' },
+  monetize: { title: 'WeChat Mini Game earners', icon: 'gamepad-line' },
+  new: { title: 'New games', icon: 'time-line' },
+  social: { title: 'Viral on social', icon: 'share-forward-line' },
+  origin_earn: { title: 'Original hits', icon: 'bar-chart-box-line' },
+  hot: { title: 'Trending', icon: 'fire-line' },
+  remix: { title: 'Most remixed', icon: 'file-copy-line' },
 };
 
 /**
@@ -166,16 +150,13 @@ export function GameLeaderboards({
       .filter((board): board is GameLeaderboard | OpportunityLeaderboard => Boolean(board));
   }, [gameBoards, opportunityBoard, region]);
 
-  const regionOptions = useMemo<SelectOption[]>(() => MARKET_TREND_REGIONS.map(id => {
-    const count = trendsSnapshot.regionSamples?.[id] ?? 0;
-    return {
-      value: id,
-      label: count > 0
-        ? `${t(REGION_LABELS[id])} (${formatPlays(count, locale)})`
-        : t(REGION_LABELS[id]),
-      icon: <RemixIcon name="global-line" size={13} />,
-    };
-  }), [locale, t, trendsSnapshot.regionSamples]);
+  const regionOptions = useMemo<SelectOption[]>(() => MARKET_TREND_REGIONS.map(id => ({
+    value: id,
+    label: t(REGION_LABELS[id]),
+    icon: <RemixIcon name="global-line" size={13} />,
+  })), [t]);
+
+  const hasRegionSamples = (trendsSnapshot.regionSamples?.[region] ?? 0) > 0;
 
   const boardsRef = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -378,6 +359,9 @@ export function GameLeaderboards({
             />
       ))}
     </div>
+    {hasRegionSamples && (
+      <p className="om-game-boards-footnote">{t('Based on public chart samples')}</p>
+    )}
   </section>;
 }
 
@@ -430,7 +414,6 @@ function LeaderboardColumn({
         />
       </li>)}
     </ol>
-    <p className="om-game-board-formula">{t(copy.formula)}</p>
   </section>;
 }
 
@@ -686,7 +669,6 @@ function OpportunityColumn({
         </li>;
       })}
     </ol>
-    <p className="om-game-board-formula">{t(copy.formula)}</p>
   </section>;
 }
 
