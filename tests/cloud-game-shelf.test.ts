@@ -2,7 +2,8 @@
 // already created, and in the cloud the starter files go to a Shelf project instead of the game folder.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
+import fs, { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { GameError, gameProjectsFor } from '../game-projects.ts';
 import { setGameShelfForTesting, type ShelfClient } from '../gateway/cloud/shelf/client.ts';
@@ -142,6 +143,42 @@ test('a first-send remix copies one remote revision into an independent Shelf pr
   assert.deepEqual(calls[1], calls[2]);
   assert.deepEqual(calls[1].files, [{ path: 'index.html', body: edited }]);
   assert.deepEqual(await readdir(path.join(games.root, copy.game.id)), ['game.json']);
+}));
+
+test('an unlinked completion releases its stage and an unreadable linked completion recovers on retry', t => fixture(async store => {
+  const games = gameProjectsFor(store.directory);
+  const shelf = fakeShelf();
+  games.setShelfClient(shelf.client);
+  const input = { ...brief, requestId: 'og-first:completion-failure' };
+  const stages = async () => (await readdir(games.root)).filter(name => name.startsWith('.remix-stage-'));
+  const link = fs.link, lstat = fs.lstat;
+  let performLink = false, inspectionBlocked = false;
+  t.mock.method(fs, 'link', async (source, target) => {
+    if (!String(target).endsWith('.complete')) return link(source, target);
+    if (performLink) {
+      await link(source, target);
+      inspectionBlocked = true;
+    }
+    throw new Error('completion link failed');
+  });
+  t.mock.method(fs, 'lstat', async (file, options) => {
+    if (inspectionBlocked && String(file).endsWith('.complete')) throw new Error('completion inspection failed');
+    return lstat(file, options);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+
+  await assert.rejects(games.create(input), /completion link failed/);
+  assert.deepEqual(await stages(), []);
+
+  performLink = true;
+  await assert.rejects(games.create(input), /completion inspection failed/);
+  assert.equal((await stages()).length, 1);
+  inspectionBlocked = false;
+  const { game } = await games.create(input);
+  assert.equal(await games.getShelfBinding(game.id), 'p-1');
+  assert.equal(shelf.calls.length, 2);
+  assert.deepEqual(await stages(), []);
 }));
 
 test('a resent first-send conversation create returns the same conversation', () => fixture(async store => {

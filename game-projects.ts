@@ -1469,8 +1469,8 @@ export class GameProjects {
     } catch (error) {
       if (requestPath) {
         const winner = await completedGameReceipt(requestPath, intent);
+        keepStage = winner?.attemptId === attemptId;
         if (winner) {
-          keepStage = winner.attemptId === attemptId;
           return await finishRecordedGame(this.root, winner, key!);
         }
       }
@@ -1483,21 +1483,24 @@ export class GameProjects {
     const { gameId: newId, shelfRequestId, copySource } = intent;
     const pin = overrides.templatePublicationId ?? location?.templatePublicationId;
     const sourceId = location?.resolvedId ?? id;
-    let original: GameCard, originalMeta: StoredGame, shelfFiles: Map<string, Buffer> | undefined;
+    let original: GameCard, originalMeta: StoredGame;
+    const shelfFiles = shelfRequestId ? new Map<string, Buffer>() : undefined;
     if (pin) {
       const { files, game } = await this.readRemixSource(sourceId, pin);
       original = game;
       originalMeta = JSON.parse(files.get('game.json')!.toString());
       files.delete('game.json');
       for (const [name, bytes] of files) {
-        const dest = path.join(target, name);
-        await mkdir(path.dirname(dest), { recursive: true });
-        await writeFile(dest, bytes);
+        if (shelfFiles) {
+          if (!internalShelfPath(name)) shelfFiles.set(name, bytes);
+        } else {
+          const dest = path.join(target, name);
+          await mkdir(path.dirname(dest), { recursive: true });
+          await writeFile(dest, bytes);
+        }
       }
-      if (shelfRequestId) shelfFiles = new Map([...files].filter(([name]) => !name.startsWith('assets/playtests/')));
     } else {
       const { dir, source } = location!;
-      if (shelfRequestId) shelfFiles = new Map();
       original = await readGalleryCard(dir, id, source);
       assertSinglePlayerAuthoring(original.multiplayer);
       const filesDir = source === 'template' ? await this.hosted.directory(id, dir) : dir;

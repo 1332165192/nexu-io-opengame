@@ -165,9 +165,10 @@ test('remix copies the selected Prism publication after rotation and honors with
   const archives = new Map<string, Buffer>();
   for (const v of [1, 2]) {
     const files = [
-      { name: 'game.json', data: Buffer.from(JSON.stringify({ id: 'demo', genre: 'racing', multiplayer: false, status: 'published', createdAt: '2026-12-01' })) },
+      { name: 'game.json', data: Buffer.from(JSON.stringify({ id: 'demo', genre: 'racing', cover: 'assets/pixel.png', multiplayer: false, status: 'published', createdAt: '2026-12-01' })) },
       { name: 'index.html', data: Buffer.from(`<title>${v}</title>`) },
-      { name: 'assets/pixel.png', data: Buffer.from([0, 255, v]) },
+      { name: 'assets/pixel.png', data: Buffer.from('archived cover') },
+      { name: 'assets/playtests/frame.png', data: Buffer.from([v]) },
       { name: 'publish/private.txt', data: Buffer.from('local publish record') },
       { name: 'trailer/job.json', data: Buffer.from('{}') },
     ];
@@ -177,11 +178,14 @@ test('remix copies the selected Prism publication after rotation and honors with
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     const bytes = archives.get(version === 1 ? '1' : '2')!;
     const source = origin + '/files/' + mediaDigest(bytes);
+    const cover = Buffer.from([0, 255, version]);
+    const coverImageUrl = 'https://r.open-design.ai/files/' + mediaDigest(cover);
+    if (url === coverImageUrl) return new Response(new Uint8Array(cover));
     const identity = { resourceId, environment: 'dev', channel: 'default', publicationId: publicationId(version) };
     const mainUrl = new URL(`versions/v${version}/main.json`, channel);
     if (url === new URL('manifest.json', channel).href) return Response.json({ ...identity, mainUrl: mainUrl.href });
     if (url === mainUrl.href) return Response.json({ ...identity, defaultLocale: 'en', content: { en: { pageId: 'templates.game', games: [
-      { id: 'demo', name: `Game ${version}`, controls: 'Click', summary: 'Drive', source, isVisible: visible },
+      { id: 'demo', name: `Game ${version}`, controls: 'Click', summary: 'Drive', source, coverImageUrl, isVisible: visible },
     ] } } });
     assert.equal(url, source);
     return new Response(new Uint8Array(bytes));
@@ -198,6 +202,13 @@ test('remix copies the selected Prism publication after rotation and honors with
   assert.equal(first.game.templatePublicationId, undefined);
   assert.equal(first.game.shelfProjectId, undefined);
   assert.equal(first.game.shelfRevision, undefined);
+  assert.equal(first.game.cover, `/motion-api/games/${first.game.id}/play/assets/pixel.png`);
+  const localMetadata = JSON.parse(await readFile(path.join(service.root, first.game.id, 'game.json'), 'utf8'));
+  assert.equal(localMetadata.cover, 'assets/pixel.png');
+  assert.equal(localMetadata.title, 'Game 1');
+  assert.equal(localMetadata.controls, 'Click');
+  assert.deepEqual((await service.staticFile(first.game.id, 'assets/pixel.png')).data, Buffer.from([0, 255, 1]));
+  assert.equal((await service.staticFile(first.game.id, 'index.html')).data.toString(), '<title>1</title>');
   await t.test('local MCP and game HTTP retry the same pinned remix in either order', async t => {
     const directory = path.join(root, 'adapter-workspace');
     const server = createServer((req, res) => void gameHttp(req, res, new URL(req.url!, 'http://localhost'), directory, async () => ({})));
@@ -274,7 +285,7 @@ test('remix copies the selected Prism publication after rotation and honors with
     const activeStage = (await readdir(peer.root)).find(name => name.startsWith('.remix-stage-') && name !== path.basename(abandoned))!;
     const timeout = setTimeout(() => resume.resolve(), 5000);
     const result = await peer.remix('demo', options).then(async complete => {
-      assert.equal(await readFile(path.join(peer.root, activeStage, 'index.html'), 'utf8'), '<title>1</title>');
+      assert.deepEqual(await readdir(path.join(peer.root, activeStage)), []);
       return complete;
     }).finally(() => { clearTimeout(timeout); resume.resolve(); });
     const retry = await pending;
@@ -286,6 +297,8 @@ test('remix copies the selected Prism publication after rotation and honors with
     assert.deepEqual((await readdir(peer.root)).filter(name => name.startsWith('.remix-stage-')), [path.basename(abandoned)]);
     assert.equal(projects.size, 1);
     assert.equal(result.game.shelfProjectId, 'project-1');
+    assert.equal(result.game.cover, `/motion-api/games/${result.game.id}/play/assets/pixel.png`);
+    assert.deepEqual(await readdir(path.join(peer.root, result.game.id)), ['game.json']);
     assert.equal((await peer.get(result.game.id)).shelfRevision, 'rev-1');
     await assert.rejects(peer.staticFile(result.game.id, 'index.html'), { status: 503 });
     const reads: string[] = [];
@@ -399,7 +412,7 @@ test('remix copies the selected Prism publication after rotation and honors with
       await assert.rejects(peer.exportZip(id), /size differs/);
       peer.setShelfRemixWriter(writer);
       await assert.rejects(peer.read(id, 'index.html'), { status: 503 });
-      assert.equal((await readFile(path.join(peer.root, id, 'index.html'), 'utf8')), '<title>1</title>');
+      await assert.rejects(readFile(path.join(peer.root, id, 'index.html')), { code: 'ENOENT' });
     });
     assert.equal((await peer.get('demo')).shelfProjectId, undefined);
     assert.equal(calls.length, 3);
@@ -446,7 +459,7 @@ test('remix copies the selected Prism publication after rotation and honors with
   assert.equal((await preview(new URL('game.json', published))).status, 404);
   const pinned = await service.readRemixSource('demo', a);
   assert.equal(pinned.game.title, 'Game 1');
-  assert.deepEqual([...pinned.files.keys()].sort(), ['assets/pixel.png', 'game.json', 'index.html']);
+  assert.deepEqual([...pinned.files.keys()].sort(), ['assets/pixel.png', 'assets/playtests/frame.png', 'game.json', 'index.html']);
   assert.deepEqual(pinned.files.get('assets/pixel.png'), Buffer.from([0, 255, 1]));
   const old = await service.remix('demo', { templatePublicationId: a });
   const active = await service.remix('demo');
