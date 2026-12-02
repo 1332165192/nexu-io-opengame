@@ -35,8 +35,8 @@ import { zip } from './scripts/zip.mjs';
 import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameHandoff, type GameRemixOptions, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { RuntimeEnv, runtimeEnv } from './shared/runtime-env.ts';
-import { gameRemixInput } from './shared/game-tools.ts';
-import { validateInput } from './shared/phase1-tools.ts';
+import { gameCreateInput } from './shared/game-tools.ts';
+import { normalizeToolInput, validateInput } from './shared/phase1-tools.ts';
 import { gameShelf, shelfProjectRequestId, type ShelfClient } from './gateway/cloud/shelf/client.ts';
 import { shelfRemixFileList, shelfRemixFileReader, shelfRemixWriter } from './gateway/cloud/shelf-remix.ts';
 import { isClientRequestId, requestDigest, uuidForRequest } from './gateway/request-uuid.ts';
@@ -2540,12 +2540,14 @@ export async function dispatchGameTool(name: string, args: any, workspace: strin
   const service = gameProjectsFor(workspace, runtimeRoot);
   switch (name.replace(/^(?:openmotion|motion)_game_/,'')) {
     case 'create': {
-      if (args && ['action', 'templateId', 'templatePublicationId', 'requestId'].some(key => Object.hasOwn(args, key))) {
-        validateInput(gameRemixInput, args);
-        const { action, templateId, ...options } = args;
+      const wrappedBrief = args && Object.hasOwn(args, 'brief') && Object.keys(args).length === 1;
+      const input = normalizeToolInput(gameCreateInput, wrappedBrief ? args.brief : args);
+      validateInput(gameCreateInput, input);
+      if (!wrappedBrief && input.action === 'remix') {
+        const { action, templateId, ...options } = input;
         return service.remix(templateId, options);
       }
-      return createSinglePlayerGame(service, args?.brief ?? args);
+      return createSinglePlayerGame(service, input);
     }
     case 'get': return service.detail(args.id);
     case 'read_file': return service.read(args.id,args.path);
