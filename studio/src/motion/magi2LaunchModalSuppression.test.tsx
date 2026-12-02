@@ -17,6 +17,7 @@ vi.mock('./entitlementAttribution', async importOriginal => {
 import { Magi2LaunchModal } from './Magi2LaunchModal';
 import { isMagi2ModalRouteSuppressed } from './magi2LaunchModalSuppression';
 import { trackMotion } from './tracking';
+import { isWorkspacePageOpen } from '../router/routeRegistry';
 import { readWorkspacePage } from './workspacePageRouting';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -40,7 +41,7 @@ function renderAt(pathname: string, search = '') {
   act(() => {
     root.render(
       <I18nProvider initialLocale="zh-CN">
-        <Magi2LaunchModal trackingPage="creative_studio" suppressed={isMagi2ModalRouteSuppressed(page, false)} />
+        <Magi2LaunchModal trackingPage="creative_studio" suppressed={isMagi2ModalRouteSuppressed(page, !isWorkspacePageOpen(page, false))} />
       </I18nProvider>,
     );
   });
@@ -69,8 +70,11 @@ afterEach(() => {
 });
 
 describe('isMagi2ModalRouteSuppressed', () => {
-  const suppressedAt = (pathname: string, search = '', editorActive = false) =>
-    isMagi2ModalRouteSuppressed(readWorkspacePage(search, '', pathname), editorActive);
+  // Mirrors WorkspaceFrame: the editor route is the one with no workspace page open, library overlay or not.
+  const suppressedAt = (pathname: string, search = '') => {
+    const page = readWorkspacePage(search, '', pathname);
+    return isMagi2ModalRouteSuppressed(page, !isWorkspacePageOpen(page, false));
+  };
 
   it('suppresses every Settings surface', () => {
     expect(suppressedAt('/settings/providers')).toBe(true);
@@ -81,7 +85,10 @@ describe('isMagi2ModalRouteSuppressed', () => {
   });
 
   it('suppresses the project editor and open work (agent chat, game project, design project)', () => {
-    expect(suppressedAt('/', '', true)).toBe(true);
+    expect(suppressedAt('/editor/project-1')).toBe(true);
+    // A template library or template detail opened from the editor is an overlay on the same route.
+    expect(suppressedAt('/editor/project-1', '?templates=1')).toBe(true);
+    expect(suppressedAt('/editor/project-1', '?template=some-template')).toBe(true);
     expect(suppressedAt('/', '?page=agent&chat=chat-1')).toBe(true);
     expect(suppressedAt('/', '?page=game&game=game-1')).toBe(true);
     expect(suppressedAt('/', '?page=design&designProject=project-1')).toBe(true);
