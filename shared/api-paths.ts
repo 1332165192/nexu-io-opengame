@@ -9,7 +9,7 @@ export const CLOUD_API_PREFIX = '/cloud-api';
 export const LEGACY_API_PREFIX = '/motion-api';
 
 /** API groups Studio already calls under `CLOUD_API_PREFIX`. */
-export const CLOUD_API_GROUPS = ['agent-runtimes', 'settings/agents', 'super-agent'] as const;
+export const CLOUD_API_GROUPS = ['agent-runtimes', 'settings/agents', 'super-agent', 'games'] as const;
 
 /** Builds the URL for an API path given without a prefix, e.g. `agent-runtimes` or `projects/1`. */
 export function apiUrl(path: string): string {

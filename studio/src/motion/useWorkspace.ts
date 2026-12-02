@@ -18,6 +18,7 @@ import {
   type AuthRecoveryDetail,
 } from './authRecoveryStore';
 import { clearPrivateSwrCache, readSwrCache, writeSwrCache } from './swrCache';
+import { apiUrl } from '../../../shared/api-paths';
 
 const WORKSPACE_CATALOG_CACHE_KEY = 'workspace-catalog';
 
@@ -34,7 +35,7 @@ export type MotionApiRequestInit = RequestInit & {
 
 export async function motionApi<T>(path: string, init?: MotionApiRequestInit, projectId?: string): Promise<T> {
   const { suppressAuthRecovery, ...fetchInit } = init ?? {};
-  const response = await diagnosticFetch('/motion-api' + path
+  const response = await diagnosticFetch(apiUrl(path)
     + (projectId ? (path.includes('?') ? '&' : '?') + 'projectId=' + encodeURIComponent(projectId) : ''), fetchInit);
   let data: Record<string, unknown> = {};
   try {
