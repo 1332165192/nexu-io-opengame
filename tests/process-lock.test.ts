@@ -42,7 +42,14 @@ test('live owners are never evicted, errors release ownership, and unverifiable 
   const lock = path.join(root, 'workspace.lock');
   await assert.rejects(withProcessLock(lock, async () => {
     const before = await readFile(lock, 'utf8');
-    await assert.rejects(withProcessLock(lock, async () => assert.fail('Concurrent owner'), 50), /Timed out/);
+    await assert.rejects(
+      withProcessLock(lock, async () => assert.fail('Concurrent owner'), 50),
+      (err: any) => err instanceof Error
+        && err.code === 'WORKSPACE_LOCK_TIMEOUT'
+        && err.message.includes('Timed out waiting for OpenMotion lock:')
+        && err.message.includes(`PID ${process.pid}`)
+        && /Close or restart/i.test(err.message),
+    );
     assert.equal(await readFile(lock, 'utf8'), before);
     throw new Error('work failed');
   }), /work failed/);
@@ -66,7 +73,10 @@ test('Windows sharing violations are retried during acquisition and release', as
     const owner=JSON.stringify({pid:1234,token:crypto.randomUUID()});
     await fs.writeFile(${JSON.stringify(lock)},owner);
     process.kill=()=>{throw Object.assign(new Error('Cannot inspect process'),{code:'EPERM'});};
-    await assert.rejects(withProcessLock(${JSON.stringify(lock)},async()=>assert.fail('Inaccessible owner evicted'),50),/Timed out/);
+    await assert.rejects(
+      withProcessLock(${JSON.stringify(lock)},async()=>assert.fail('Inaccessible owner evicted'),50),
+      (err)=>err instanceof Error && err.code==='WORKSPACE_LOCK_TIMEOUT' && err.message.includes('PID 1234')
+    );
     assert.equal(await fs.readFile(${JSON.stringify(lock)},'utf8'),owner);
   `);
   await worker.exited;

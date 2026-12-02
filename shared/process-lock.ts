@@ -70,6 +70,7 @@ export async function withProcessLock<T>(filename: string, work: () => Promise<T
   const token = randomUUID(), candidate = filename + '.' + token;
   await writeFile(candidate, JSON.stringify({ pid: process.pid, token }), { mode: 0o600, flag: 'wx' });
   const deadline = Date.now() + timeoutMs;
+  let lastOwner: Owner | undefined;
   try {
     for (;;) {
       // A hard link publishes a complete owner record atomically and never replaces a legacy/live lock.
@@ -79,12 +80,23 @@ export async function withProcessLock<T>(filename: string, work: () => Promise<T
         if (code !== 'EEXIST' && !(process.platform === 'win32' && busyCodes.has(code))) throw error;
         const owner = await ownerOf(filename);
         if (owner === null) throw new Error(`Lock has no verifiable owner: ${filename}. Close all OpenMotion processes before removing this legacy lock. For an empty workspace.lock, run scripts/recover-workspace-lock.ts --data-dir with this workspace directory to inspect offline recovery.`);
+        if (owner) lastOwner = owner;
         if (owner && !alive(owner.pid)) {
           await withProcessLock(filename + '.reclaim', async () => {
             if ((await ownerOf(filename))?.token === owner.token) await retryBusy(() => unlink(filename));
           }, Math.max(1, deadline - Date.now()));
         }
-        if (Date.now() >= deadline) throw new Error('Timed out waiting for OpenMotion lock: ' + filename);
+        if (Date.now() >= deadline) {
+          const holder = owner ?? lastOwner ?? (await ownerOf(filename).catch(() => undefined)) ?? undefined;
+          const holderNote = holder ? ` (held by PID ${holder.pid})` : '';
+          const guidance = holder
+            ? 'Close or restart the process holding the lock and retry.'
+            : 'Close or restart any running OpenMotion/OpenGame process holding the lock and retry.';
+          throw Object.assign(
+            new Error(`Timed out waiting for OpenMotion lock: ${filename}${holderNote}. ${guidance}`),
+            { code: 'WORKSPACE_LOCK_TIMEOUT' as const },
+          );
+        }
         await pause();
       }
     }

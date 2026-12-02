@@ -6,7 +6,7 @@ import { chmod, link, mkdir, readdir, readFile, rm, symlink, writeFile } from 'n
 import { setTimeout as delay } from 'node:timers/promises';
 import { crc32, deflateSync } from 'node:zlib';
 import { fixture } from './fixtures.ts';
-import { createTracker } from '../tracking/core.ts';
+import { createTracker, validField } from '../tracking/core.ts';
 import { omEvents } from '../tracking/events.ts';
 import { mediaGenerationError, mediaGenerationErrorCategory } from '../tracking/tool-fields.ts';
 import { isTransientNetworkError, parseRetryAfterMs, ProviderError, retryIdempotentSubmit, retryRead, withErrorMeta } from '../gateway/network.ts';
@@ -14,7 +14,8 @@ import { installProjectOutputFile, ModelGateway } from '../gateway/service.ts';
 import { OpenDesignAccount } from '../gateway/account.ts';
 import { clearLocalAgentResolveCache, generateCodexImage } from '../gateway/agents.ts';
 import { classifyRejectionError } from '../gateway/media-telemetry.ts';
-import { productionApi } from '../gateway/opendesign.ts';
+import { productionApi, uploadInputs } from '../gateway/opendesign.ts';
+import { BUILTIN_SUBMIT_TIMEOUT_MS, providerAdapters } from '../gateway/providers.ts';
 import { execute, pluginRoot } from '../hyperframes.ts';
 import { verificationBinaries } from '../scripts/verify-export.ts';
 import { probeLibraryMedia, probeStaticImageBuffer, requireLibraryMediaRuntime, resetMediaRuntimeCacheForTest } from '../gateway/asset-probe.ts';
@@ -1104,3 +1105,290 @@ exit 0
     resetMediaRuntimeCacheForTest();
   }
 }));
+
+test('retryIdempotentSubmit retries up to 3 transient network errors when enabled and 0 when disabled', async () => {
+  const controller = new AbortController();
+
+  // Succeeds on the 4th attempt after 3 consecutive transient network errors by default
+  let recoverAttempts = 0;
+  let retryCallbacks = 0;
+  const recovered = await retryIdempotentSubmit(async () => {
+    recoverAttempts++;
+    if (recoverAttempts <= 3) throw new TypeError('fetch failed');
+    return { task_id: 'recovered-on-4th' };
+  }, controller.signal, {
+    enabled: true,
+    baseDelayMs: 1,
+    onRetry: async () => { retryCallbacks++; },
+  });
+  assert.deepEqual(recovered, { task_id: 'recovered-on-4th' });
+  assert.equal(recoverAttempts, 4);
+  assert.equal(retryCallbacks, 3);
+
+  // Fails after 1 initial + 3 retries (4 attempts total) when errors persist
+  let persistentAttempts = 0;
+  await assert.rejects(
+    retryIdempotentSubmit(async () => {
+      persistentAttempts++;
+      throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    }, controller.signal, { enabled: true, baseDelayMs: 1 }),
+    /socket hang up/,
+  );
+  assert.equal(persistentAttempts, 4);
+
+  // Never retries when enabled is false
+  let disabledAttempts = 0;
+  await assert.rejects(
+    retryIdempotentSubmit(async () => {
+      disabledAttempts++;
+      throw new TypeError('fetch failed');
+    }, controller.signal, { enabled: false, baseDelayMs: 1 }),
+    /fetch failed/,
+  );
+  assert.equal(disabledAttempts, 1);
+});
+
+test('uploadInputs retries transient network drops on /uploads and /commit for productionApi only', () => fixture(async store => {
+  const refPath = path.join(store.directory, 'retry-ref.png');
+  await writeFile(refPath, png1x1);
+  const controller = new AbortController();
+
+  // 1. Official productionApi: retries transient network drops on POST /uploads and POST /commit with identical Idempotency-Key
+  let uploadCalls = 0;
+  let commitCalls = 0;
+  const uploadKeys: string[] = [];
+  const commitKeys: string[] = [];
+  const phases: string[] = [];
+  const officialFetcher = (async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    const key = new Headers(init?.headers).get('idempotency-key') ?? '';
+    if (url === `${productionApi}/api/v1/media/uploads`) {
+      uploadCalls++;
+      uploadKeys.push(key);
+      if (uploadCalls <= 2) throw new TypeError('fetch failed');
+      return Response.json({ asset_id: 'asset_retry_1', upload_url: 'https://storage.example/put/1' }, { status: 201 });
+    }
+    if (url === 'https://storage.example/put/1') {
+      return new Response(null, { status: 200 });
+    }
+    if (url === `${productionApi}/api/v1/media/uploads/asset_retry_1/commit`) {
+      commitCalls++;
+      commitKeys.push(key);
+      if (commitCalls === 1) throw new TypeError('terminated');
+      return Response.json({ status: 'ready' });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  }) as typeof fetch;
+
+  const ids = await uploadInputs(
+    officialFetcher,
+    `${productionApi}/api/v1/media`,
+    { Authorization: 'Bearer prod-key', 'Content-Type': 'application/json' },
+    'job-upload-retry',
+    {
+      references: [{ file: refPath, mimeType: 'image/png', bytes: png1x1.length }],
+      progress: async phase => { phases.push(phase); },
+      signal: controller.signal,
+    },
+    {},
+    { baseDelayMs: 1 },
+  );
+  assert.deepEqual(ids, ['asset_retry_1']);
+  assert.equal(uploadCalls, 3);
+  assert.equal(commitCalls, 2);
+  assert.deepEqual(new Set(uploadKeys), new Set(['job-upload-retry-upload-0']));
+  assert.deepEqual(new Set(commitKeys), new Set(['job-upload-retry-commit-0']));
+  assert.ok(phases.includes('reconnecting'));
+
+  // 2. Non-official custom origin: never auto-retries /uploads POST
+  let customUploadCalls = 0;
+  const customFetcher = (async () => {
+    customUploadCalls++;
+    throw new TypeError('fetch failed');
+  }) as typeof fetch;
+  await assert.rejects(
+    uploadInputs(
+      customFetcher,
+      'https://custom-gateway.example/api/v1/media',
+      { Authorization: 'Bearer custom-key', 'Content-Type': 'application/json' },
+      'job-custom-no-retry',
+      {
+        references: [{ file: refPath, mimeType: 'image/png', bytes: png1x1.length }],
+        progress: async () => {},
+        signal: controller.signal,
+      },
+      {},
+      { baseDelayMs: 1 },
+    ),
+    /fetch failed/,
+  );
+  assert.equal(customUploadCalls, 1);
+}));
+
+test('classifyRejectionError and ModelGateway.submit classify workspace.lock timeout as WORKSPACE_LOCK_TIMEOUT / runtime_unavailable', () => fixture(async store => {
+  assert.equal(validField(omEvents.media_generation_rejected.fields.rejection_reason, 'WORKSPACE_LOCK_TIMEOUT'), true);
+  assert.deepEqual(
+    classifyRejectionError(Object.assign(new Error('lock busy'), { code: 'WORKSPACE_LOCK_TIMEOUT' })),
+    { reason: 'WORKSPACE_LOCK_TIMEOUT', category: 'runtime_unavailable' },
+  );
+  assert.deepEqual(
+    classifyRejectionError(new Error('Timed out waiting for OpenMotion lock: C:\\Users\\test\\workspace.lock (held by PID 4321). Close or restart the process holding the lock and retry.')),
+    { reason: 'WORKSPACE_LOCK_TIMEOUT', category: 'runtime_unavailable' },
+  );
+
+  const { tracking, events } = fakeTracker();
+  const gateway = new ModelGateway(store, { tracking, detect: async () => [] });
+  const originalLock = store.lock.bind(store);
+  store.lock = (async () => {
+    throw Object.assign(
+      new Error(`Timed out waiting for OpenMotion lock: ${path.join(store.directory, 'workspace.lock')} (held by PID 9999). Close or restart the process holding the lock and retry.`),
+      { code: 'WORKSPACE_LOCK_TIMEOUT' as const },
+    );
+  }) as typeof store.lock;
+  try {
+    await assert.rejects(
+      gateway.submit({
+        modality: 'image',
+        prompt: 'hero sprite',
+        library: {},
+      }, undefined, { entrySurface: 'studio' }),
+      (err: any) => err?.code === 'WORKSPACE_LOCK_TIMEOUT' && /PID 9999/.test(String(err?.message)),
+    );
+    while (tracking.pending() > 0) await tracking.flush();
+    const rejected = events.filter(e => e.event === 'media_generation_rejected');
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].properties.rejection_reason, 'WORKSPACE_LOCK_TIMEOUT');
+    assert.equal(rejected[0].properties.rejection_category, 'runtime_unavailable');
+  } finally {
+    store.lock = originalLock;
+    await gateway.close();
+  }
+}));
+
+test('ModelGateway.resume checks provider availability inside workspace.lock without invoking agent detection', () => fixture(async store => {
+  let detectCalls = 0;
+  const gateway = new ModelGateway(store, {
+    detect: async () => {
+      detectCalls++;
+      return [];
+    },
+    fetcher: (async (input: string | URL) => {
+      const url = String(input);
+      if (/\/api\/v1\/media\/models(?:\?|$)/.test(url)) {
+        return Response.json({ models: [{ model: 'resume-img', kind: 'image' }] });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch,
+  });
+  try {
+    await gateway.configureProvider('opendesign', { baseUrl: productionApi, apiKey: 'sk-resume-test', enabled: true });
+    await gateway.ensureCloudCatalogFresh(true);
+    const job = await gateway.submit({
+      modality: 'image',
+      model: 'opendesign:resume-img',
+      prompt: 'test resume lock hygiene',
+      library: {},
+    });
+    // Mark job as failed with a remoteId so it is resumable
+    const jobFile = path.join(gateway.root, 'jobs', `${job.id}.json`);
+    const stored = JSON.parse(await readFile(jobFile, 'utf8'));
+    stored.state = 'failed';
+    stored.phase = 'polling';
+    stored.remoteId = 'task_resume_lock_1';
+    stored.error = 'network dropped';
+    await writeFile(jobFile, JSON.stringify(stored, null, 2));
+
+    // Clear agent cache so calling status() inside resume() would trigger detect()
+    (gateway as any).agentCache = undefined;
+    const detectBeforeResume = detectCalls;
+    const resumed = await gateway.resume(job.id, 'resume-lock-hygiene-req');
+    assert.equal(resumed.state, 'queued');
+    assert.equal(resumed.phase, 'resuming');
+    assert.equal(detectCalls, detectBeforeResume, 'resume() must not spawn agent detection while holding workspace.lock');
+  } finally {
+    await gateway.close();
+  }
+}));
+
+test('gateway/providers.ts passes explicit BUILTIN_SUBMIT_TIMEOUT_MS (> 30s) to POST submit apiJson calls for atlas, wavespeed, and fal', async () => {
+  assert.ok(BUILTIN_SUBMIT_TIMEOUT_MS > 30_000, `Expected BUILTIN_SUBMIT_TIMEOUT_MS > 30_000, got ${BUILTIN_SUBMIT_TIMEOUT_MS}`);
+  const originalTimeout = AbortSignal.timeout;
+  const recordedByProvider: Record<string, number[]> = { atlascloud: [], wavespeed: [], fal: [] };
+  let currentProvider = '';
+  (AbortSignal as { timeout: typeof AbortSignal.timeout }).timeout = (ms: number) => {
+    if (currentProvider) recordedByProvider[currentProvider].push(ms);
+    return originalTimeout.call(AbortSignal, ms);
+  };
+  try {
+    const controller = new AbortController();
+    const baseJob = (provider: 'atlascloud' | 'wavespeed' | 'fal', modelId: string) => ({
+      id: '00000000-0000-4000-8000-000000000001',
+      state: 'running' as const,
+      modality: 'image' as const,
+      prompt: 'pixel sword',
+      model: { id: `${provider}:${modelId}`, provider, modelId, label: modelId, modality: 'image' as const, mode: 'text-to-image' as const, source: 'builtin' as const },
+      parameters: {},
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      phase: 'submitting',
+      assets: [],
+    });
+
+    // 1. Atlas
+    currentProvider = 'atlascloud';
+    await providerAdapters.atlascloud.generate(baseJob('atlascloud', 'google/nano-banana-2/text-to-image'), {
+      key: 'k-atlas',
+      signal: controller.signal,
+      pollMs: 1,
+      progress: async () => {},
+      fetcher: (async (_url: string | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') return Response.json({ code: 200, data: { id: 'atlas_pred_1' } });
+        return Response.json({ code: 200, data: { status: 'completed', outputs: ['https://cdn.example/a.png'] } });
+      }) as typeof fetch,
+    });
+
+    // 2. WaveSpeed
+    currentProvider = 'wavespeed';
+    await providerAdapters.wavespeed.generate(baseJob('wavespeed', 'wavespeed-ai/flux-dev'), {
+      key: 'k-ws',
+      signal: controller.signal,
+      pollMs: 1,
+      progress: async () => {},
+      fetcher: (async (_url: string | URL, init?: RequestInit) => {
+        if (init?.method === 'POST') return Response.json({ code: 200, data: { id: 'ws_pred_1', status: 'completed', outputs: ['https://cdn.example/w.png'] } });
+        return Response.json({ code: 200, data: { status: 'completed', outputs: ['https://cdn.example/w.png'] } });
+      }) as typeof fetch,
+    });
+
+    // 3. fal
+    currentProvider = 'fal';
+    await providerAdapters.fal.generate(baseJob('fal', 'fal-ai/flux/schnell'), {
+      key: 'k-fal',
+      signal: controller.signal,
+      pollMs: 1,
+      progress: async () => {},
+      fetcher: (async (url: string | URL, init?: RequestInit) => {
+        const target = String(url);
+        if (init?.method === 'POST') {
+          return Response.json({
+            request_id: 'fal_req_1',
+            status_url: 'https://queue.fal.run/fal-ai/flux/requests/fal_req_1/status',
+            response_url: 'https://queue.fal.run/fal-ai/flux/requests/fal_req_1',
+          });
+        }
+        if (target.endsWith('/status')) return Response.json({ status: 'COMPLETED' });
+        return Response.json({ images: [{ url: 'https://cdn.example/f.png' }] });
+      }) as typeof fetch,
+    });
+
+    for (const provider of ['atlascloud', 'wavespeed', 'fal'] as const) {
+      assert.equal(
+        recordedByProvider[provider][0],
+        BUILTIN_SUBMIT_TIMEOUT_MS,
+        `${provider} submit POST should pass BUILTIN_SUBMIT_TIMEOUT_MS (${BUILTIN_SUBMIT_TIMEOUT_MS}), got ${recordedByProvider[provider][0]}`,
+      );
+    }
+  } finally {
+    (AbortSignal as { timeout: typeof AbortSignal.timeout }).timeout = originalTimeout;
+  }
+});

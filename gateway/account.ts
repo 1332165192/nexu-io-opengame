@@ -1512,7 +1512,7 @@ export class OpenDesignAccount {
     let body: { task_id?: unknown; error?: string | { code?: unknown }; code?: unknown } | undefined;
     try {
       // Safe idempotent submit on official AMR: mediaSubmitHeaders carries Idempotency-Key = job.id,
-      // so a pre-response/mid-body drop retries once and waits out HTTP 409 `request_in_progress` /
+      // so a pre-response/mid-body drop retries up to 3 times and waits out HTTP 409 `request_in_progress` /
       // `output_recovery_pending` until AMR replays the original 202 `{ task_id }`.
       body = await retryIdempotentSubmit(async attempt => {
         const latestAccess = await this.mediaAccess();

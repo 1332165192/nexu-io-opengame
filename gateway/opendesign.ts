@@ -202,10 +202,12 @@ export async function uploadInputs(
   jobId: string,
   ctx: Pick<ProviderContext, 'references' | 'progress' | 'signal'>,
   constraints: Partial<OpenDesignUploadConstraints> = {},
+  retryOptions?: { baseDelayMs?: number },
 ): Promise<string[]> {
   const references = ctx.references ?? [];
   if (!references.length) return [];
   const origin = normalizeUploadLimitOrigin(api);
+  const isOfficialOrigin = origin === productionApi;
   // Pre-verify snapshot sizes via stat() before uploading without retaining every Buffer in memory at once.
   for (const input of references) {
     const info = await stat(input.file);
@@ -230,12 +232,24 @@ export async function uploadInputs(
       transport: {
         uploadAttempt: async (prepared, keySuffix) => {
           await ctx.progress('uploading');
-          const created = await apiJson(fetcher, api + '/uploads', {
-            method: 'POST',
-            headers: { ...headers, 'Idempotency-Key': `${jobId}-upload-${index}${keySuffix}` },
-            body: JSON.stringify({ size_bytes: prepared.bytes.length, mime_type: prepared.mimeType }),
-            signal: ctx.signal,
-          });
+          const onUploadRetry = async () => {
+            await ctx.progress('reconnecting');
+            await ctx.progress('uploading');
+          };
+          const created = await retryIdempotentSubmit(
+            () => apiJson(fetcher, api + '/uploads', {
+              method: 'POST',
+              headers: { ...headers, 'Idempotency-Key': `${jobId}-upload-${index}${keySuffix}` },
+              body: JSON.stringify({ size_bytes: prepared.bytes.length, mime_type: prepared.mimeType }),
+              signal: ctx.signal,
+            }),
+            ctx.signal,
+            {
+              enabled: isOfficialOrigin,
+              ...(retryOptions?.baseDelayMs !== undefined ? { baseDelayMs: retryOptions.baseDelayMs } : {}),
+              onRetry: onUploadRetry,
+            },
+          );
           if (typeof created.asset_id !== 'string' || !/^[a-zA-Z0-9_-]{1,180}$/.test(created.asset_id) || typeof created.upload_url !== 'string' || !created.upload_url.startsWith('https://')) {
             throw new Error('OpenDesign Cloud did not return an upload target');
           }
@@ -253,12 +267,20 @@ export async function uploadInputs(
               { status: put.status, errorSource: 'storage' },
             );
           }
-          const committed = await apiJson(fetcher, api + `/uploads/${created.asset_id}/commit`, {
-            method: 'POST',
-            headers: { ...headers, 'Idempotency-Key': `${jobId}-commit-${index}${keySuffix}` },
-            body: '{}',
-            signal: ctx.signal,
-          });
+          const committed = await retryIdempotentSubmit(
+            () => apiJson(fetcher, api + `/uploads/${created.asset_id}/commit`, {
+              method: 'POST',
+              headers: { ...headers, 'Idempotency-Key': `${jobId}-commit-${index}${keySuffix}` },
+              body: '{}',
+              signal: ctx.signal,
+            }),
+            ctx.signal,
+            {
+              enabled: isOfficialOrigin,
+              ...(retryOptions?.baseDelayMs !== undefined ? { baseDelayMs: retryOptions.baseDelayMs } : {}),
+              onRetry: onUploadRetry,
+            },
+          );
           if (committed.status !== 'ready') throw new Error('OpenDesign Cloud did not accept the reference image');
           return created.asset_id;
         },

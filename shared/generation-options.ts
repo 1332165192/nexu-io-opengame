@@ -672,7 +672,15 @@ export function validateGenerationOptions(
   const schema = generationOptions(model, isEdit) ?? resolvedOptions ?? model.generationOptions;
   for (const field of schema?.fields ?? []) {
     const value = parameters[field.key];
-    if (value === undefined) { if (field.required) throw new Error(`${field.label} is required`); continue; }
+    if (value === undefined) {
+      if (field.required) {
+        if (field.key === 'voice' && model.modality === 'audio' && model.provider !== 'account' && !isGatewayProvider(model.provider)) {
+          throw new Error(`${field.label} is required (set parameters.voice, e.g. "alloy" or your provider's voice ID)`);
+        }
+        throw new Error(`${field.label} is required`);
+      }
+      continue;
+    }
     // fal also accepts custom dimensions; the quick picker is only a subset.
     if (field.key === 'image_size' && value && typeof value === 'object' && !Array.isArray(value)) {
       const { width, height } = value as Record<string, unknown>;

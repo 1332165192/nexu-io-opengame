@@ -1176,8 +1176,7 @@ export class ModelGateway {
         } catch (error) { await rm(work, { recursive: true, force: true }); throw error; }
       });
     } catch (error) {
-      const reason: MediaGenerationRejectionReason = rejection?.reason ?? 'PREFLIGHT_FAILED';
-      const category: MediaGenerationRejectionCategory = rejection?.category ?? 'other';
+      const { reason, category } = rejection ?? classifyRejectionError(error);
       const modelMeta = resolvedModel ? providerTrackingMeta(resolvedModel) : undefined;
       recordMediaGenerationRejected(this.options.tracking, {
         modality: input.modality,
@@ -1246,8 +1245,14 @@ export class ModelGateway {
         if (job.projectId && !this.store.projectCatalog().projects.some(project => project.id === job.projectId)) throw new Error('Project not found');
         if (job.model.provider === 'account') {
           if (job.providerOrigin !== await this.account.identity()) throw new Error('Account changed; the original task was not resumed');
-        } else if (job.providerOrigin !== await this.cloudOrigin()) throw new Error('Provider API origin changed; the original task was not resumed');
-        if (job.model.provider === 'opendesign' && !(await this.credential('opendesign')).key || !(await this.status()).providers.find(provider => provider.id === job.model.provider)?.available) throw new Error('Provider is no longer available');
+          if ((await this.account.summary(false)).state !== 'signed-in') throw new Error('Provider is no longer available');
+        } else {
+          if (job.providerOrigin !== await this.cloudOrigin()) throw new Error('Provider API origin changed; the original task was not resumed');
+          const ctx = await this.cloudContext();
+          const saved = (await this.connections.gatewayConfig()).providers.opendesign ?? {};
+          const rejected = Boolean(ctx.key && saved.keyHash === hash(ctx.key) && saved.verification === 'rejected');
+          if (!ctx.key || saved.enabled === false || !ctx.baseUrl || rejected) throw new Error('Provider is no longer available');
+        }
         const queueLimit = this.maxQueueDepth();
         if ((await this.listJobs()).filter(item => ['queued', 'running'].includes(item.state)).length >= queueLimit) throw new Error(`Generation queue is full (${queueLimit} jobs). This resume did not start; the original remote task is unchanged. Retry resume for job ${job.id} once a slot opens.`);
       } catch (error) {

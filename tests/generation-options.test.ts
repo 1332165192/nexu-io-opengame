@@ -1555,10 +1555,10 @@ test('OpenAI-compatible audio models publish a required Voice ID field and valid
     assert.equal(schema.fields[0].required, true);
     assert.equal(schema.fields[0].tier, 'primary');
 
-    // Missing voice rejects pre-queue
+    // Missing voice rejects pre-queue with an actionable parameters.voice example
     assert.throws(
       () => validateGenerationOptions(compatibleAudio, resolveGenerationParameters(compatibleAudio, {})),
-      /Voice ID is required/,
+      /Voice ID is required \(set parameters\.voice, e\.g\. "alloy"/,
     );
     // Explicit non-empty voice passes
     assert.doesNotThrow(
