@@ -1372,7 +1372,8 @@ export function ModeResourceShowcase({
   // Reset active tab when switching mode.
   useEffect(() => {
     if (mode.id !== 'design' && !isVideoMode) {
-      setActiveFilter(mode.id === 'game' ? 'all' : filters[0]?.id ?? 'all');
+      // On entering game mode this runs after the browse effect above, so it has to honour the same request.
+      setActiveFilter(mode.id === 'game' ? (consumeCommunityTabRequest() ? 'community' : 'all') : filters[0]?.id ?? 'all');
     }
     setActiveSkillCategory('all');
     setDesignQuery('');

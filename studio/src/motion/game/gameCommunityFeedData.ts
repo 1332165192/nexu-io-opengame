@@ -46,6 +46,8 @@ export type CommunityFeedItem = {
   selfReported: boolean;
   /** True only after someone read the source and confirmed the facts in the title. */
   verified: boolean;
+  /** The author's or publisher's avatar on the source site, when the collection step read one. */
+  sourceAvatar?: string | null;
   /** Up to four pictures from the original post, shown as its preview and loaded from the source's own host. */
   images?: string[];
   /** The hot topic this item belongs to (a key of `communityTopics`). */
@@ -356,17 +358,20 @@ export function requestCommunityTab(): void {
   try { globalThis.sessionStorage?.setItem(PENDING_TAB_KEY, '1'); } catch { /* Without storage the entry opens the game page on its default tab. */ }
 }
 
-/** Whether an entry asked for the Community tab; the request expires right after it is read. */
-export function consumeCommunityTabRequest(): boolean {
+let communityTabRequestedAt = 0;
+
+/**
+ * Whether an entry asked for the Community tab. The request is taken out of storage at once, and the answer stays
+ * true for a few seconds: the game page's effect runs more than once while it settles, and every run must agree.
+ */
+export function consumeCommunityTabRequest(now = Date.now()): boolean {
   try {
-    const pending = globalThis.sessionStorage?.getItem(PENDING_TAB_KEY) === '1';
-    // Cleared a moment later rather than at once: the page's effect can run twice while it mounts, and both
-    // runs must agree on the tab.
-    if (pending) setTimeout(() => { try { globalThis.sessionStorage?.removeItem(PENDING_TAB_KEY); } catch { /* ignore */ } }, 1500);
-    return pending;
-  } catch {
-    return false;
-  }
+    if (globalThis.sessionStorage?.getItem(PENDING_TAB_KEY) === '1') {
+      globalThis.sessionStorage.removeItem(PENDING_TAB_KEY);
+      communityTabRequestedAt = now;
+    }
+  } catch { /* Without storage there is no request to honour. */ }
+  return now - communityTabRequestedAt < 8000;
 }
 
 /** Posts to read next: the same topic first, then the same game platform, newest first within each. */
@@ -443,4 +448,14 @@ export function readFollowedTopics(): Set<string> {
 
 export function writeFollowedTopics(ids: ReadonlySet<string>): void {
   try { globalThis.localStorage?.setItem(TOPIC_FOLLOW_KEY, JSON.stringify([...ids])); } catch { /* Private mode: follows last for this page only. */ }
+}
+
+/** The picture shown for a post's source: the avatar collected with it, otherwise the source site's own icon. */
+export function communitySourceIcon(item: CommunityFeedItem): string | null {
+  if (item.sourceAvatar && /^https:\/\//.test(item.sourceAvatar)) return item.sourceAvatar;
+  try {
+    return `${new URL(item.sourceUrl).origin}/favicon.ico`;
+  } catch {
+    return null;
+  }
 }
