@@ -2269,7 +2269,7 @@ export function ExecutionTimeline({
   ].filter(Boolean).join(' · ');
 
   return (
-    <PreviewLinkContext.Provider value={{ chatId: chat.id, workingDir: chat.workingDir, onNotify }}>
+    <PreviewLinkContext.Provider value={{ chatId: chat.id, onNotify }}>
     <div className="om-sa-message-list">
       {turns.map((turn, idx) => {
         const isLastTurn = idx === turns.length - 1;

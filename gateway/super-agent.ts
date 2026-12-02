@@ -156,6 +156,7 @@ import {
   hydrateLegacyTurnChangedFiles,
   inferAttachmentMimeType,
   mergeTurnChangedFiles,
+  normalizeRegisteredAttachmentRootKeys,
   resolveTaskProjectDir,
   type WorkspaceSnapshot,
 } from './super-agent-workspace.ts';
@@ -3008,12 +3009,17 @@ export class SuperAgentConversations {
       chat.turnCount = priorUserTurns + 1;
       active.turnIndex = chat.turnCount;
       const sanitizedSegments = sanitizePromptSegments(input.segments);
+      const normalizedAttachments = await normalizeRegisteredAttachmentRootKeys(
+        (this.store.workspaceStore ?? this.store).directory,
+        input.attachments,
+        chat.workingDir,
+      );
       this.pushMessage(active, {
         id: userMessageId,
         role: 'user',
         text: input.text,
         createdAt: Date.now(),
-        ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+        ...(normalizedAttachments?.length ? { attachments: normalizedAttachments } : {}),
         ...(sanitizedSegments?.length ? { segments: sanitizedSegments } : {}),
         ...(sanitizedContextTags?.length ? { contextTags: sanitizedContextTags } : {}),
         // Kept so a failed turn can be retried with the same model and generation parameters.
@@ -3777,6 +3783,7 @@ export class SuperAgentConversations {
         gameIds: attachedGameIds,
         designIds: attachedDesignIds,
         motionIds: attachedMotionIds,
+        allowCustomRoots: isLocalDirectEnabled(),
       }),
     ).catch(() => undefined);
 
@@ -6751,6 +6758,7 @@ export class SuperAgentConversations {
         gameIds: active.touchedGameIds,
         designIds: active.touchedDesignIds,
         motionIds: active.touchedMotionIds,
+        allowCustomRoots: isLocalDirectEnabled(),
       });
       const afterSnapshot = await captureWorkspaceSnapshot(postRoots).catch(() => undefined);
       const snapshotFiles = afterSnapshot ? diffWorkspaceSnapshots(active.beforeSnapshot, afterSnapshot) : [];
