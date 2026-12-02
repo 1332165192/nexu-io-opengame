@@ -31,6 +31,7 @@ import { escapeHtml } from './shared/scenario-content.ts';
 import { compareGameCatalogOrder, formatGameBriefPrompt, gameAssetInstructions, gameGenreLabels, gameGenres, gameStyles, gameSettings, isListedGameTemplate, isReadyBuiltInTemplate, stripGameBriefPromptSuffixes, type GameBrief, type GameCard, type GameCatalog, type GameCatalogIssue, type GameCreated, type GameGenre, type GameHandoff, type GameRemixOptions, type GameSetting, type GameStyle, type RoomServerMessage, type GameTrailer, type GameTrailerStatus } from './shared/game-contract.ts';
 import { isGameCatalogListId } from './shared/game-tools.ts';
 import { lookupCommunityShowcaseDetail } from './shared/community-games.ts';
+import { CommunityFeedQueryError, searchCommunityFeed, type CommunityFeedItem, type CommunityFeedQuery } from './shared/game-community-feed.ts';
 import {
   emptyExternalPlayableCatalog,
   isAllowedExternalCoverUrl,
@@ -3510,7 +3511,40 @@ const nonPlayableAuxiliaryPath = /^(?:trailer|design|wechat-minigame|assets\/pla
 /** publish/ holds this computer's publish records (WeChat AppID, preview code): never served, exported or remixed. */
 function isPublishRecord(relative: string) { return /^publish(?:\/|$)/i.test(path.posix.normalize(relative.replace(/\\/g, '/')).replace(/^(?:\.\/|\/)+/, '')); }
 
+const COMMUNITY_FEED_FILE = fileURLToPath(new URL('./studio/src/motion/game/game-community-feed.json', import.meta.url));
+let communityFeedItems: Promise<CommunityFeedItem[]> | undefined;
+
+/**
+ * The community feed's single data access point for the server side. Today it reads the list bundled with the
+ * installation (the same file Studio's Community tab imports).
+ * TODO(backend): replace the file read with `GET /motion-api/games/community-feed` once the collection job serves it.
+ */
+function loadCommunityFeedItems(): Promise<CommunityFeedItem[]> {
+  communityFeedItems ??= readFile(COMMUNITY_FEED_FILE, 'utf8').then(text => {
+    const parsed: unknown = JSON.parse(text);
+    if (!Array.isArray(parsed)) throw new Error('The community feed is not a list');
+    return parsed as CommunityFeedItem[];
+  }).catch(error => {
+    communityFeedItems = undefined;
+    throw new GameError(`The community feed is unavailable in this installation: ${error instanceof Error ? error.message : String(error)}`, 503, 'COMMUNITY_FEED_UNAVAILABLE');
+  });
+  return communityFeedItems;
+}
+
+/** Read-only community feed query shared by openmotion_game_community and opendesign_catalog(kind="community"). */
+export async function queryGameCommunityFeed(query: CommunityFeedQuery) {
+  const items = await loadCommunityFeedItems();
+  try {
+    return searchCommunityFeed(query ?? {}, items);
+  } catch (error) {
+    if (error instanceof CommunityFeedQueryError) throw new GameError(error.message, error.field === 'id' ? 404 : 400, error.field === 'id' ? 'NOT_FOUND' : 'INVALID_ARGUMENT');
+    throw error;
+  }
+}
+
 export async function dispatchGameTool(name: string, args: any, workspace: string, runtimeRoot?: string) {
+  // The community feed is workspace-independent: answer before any game service is created.
+  if (/^(?:openmotion|motion)_game_community$/.test(name)) return queryGameCommunityFeed(args ?? {});
   const service = gameProjectsFor(workspace, runtimeRoot);
   switch (name.replace(/^(?:openmotion|motion)_game_/,'')) {
     case 'create': return createSinglePlayerGame(service, args?.brief ?? args);

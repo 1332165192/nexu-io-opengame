@@ -361,6 +361,7 @@ export function resolveKernelToolStudioId(tool: string, input: unknown, result?:
   if (tool === 'opendesign_catalog') {
     if (args.kind === 'models_2d' || args.kind === 'models_3d') return 'media';
     if (args.kind === 'design_systems') return 'design';
+    if (args.kind === 'community') return 'game';
     if (args.kind === 'workflows' && typeof args.id === 'string') {
       const domain = args.id.split('/')[0];
       if (domain === 'video' || domain === 'production') return 'motion';
@@ -438,6 +439,7 @@ export function resolveCanonicalMcpToolName(rawTool: string, input: unknown, res
       return 'motion_show_template_recommendations';
     case 'opendesign_catalog': {
       if (kind === 'design_systems') return 'motion_design_catalog';
+      if (kind === 'community') return 'motion_game_community';
       if (kind === 'models_2d' || kind === 'models_3d') return 'motion_asset_manage';
       if (kind === 'templates') {
         if (studio === 'design') return 'motion_design_catalog';
@@ -1250,6 +1252,7 @@ const invalidFields = [
   'scripts[][].intervalMs', 'scripts[][].action',
   'scripts[][].fromTick', 'scripts[][].toTick',
   'players', 'maxTicks', 'appid', 'step', 'version', 'desc', 'confirmMissing', 'present',
+  'view', 'type', 'gamePlatform', 'region', 'topicId', 'tags', 'tags[]', 'since', 'until', 'days',
   'skillId',
   // OpenDesign Kernel v2 input fields (kept in sync with shared/opendesign-kernel-tools.ts via unit test)
   'studio', 'kind', 'verifier', 'surface', 'kitId', 'catalogId', 'dimension', 'command', 'length',
@@ -1260,6 +1263,8 @@ const invalidFields = [
   'params.actions[].x', 'params.actions[].y', 'params.actions[].selector', 'params.actions[].button',
   'params.actions[].ms', 'params.actions[].label', 'params.actions[].count', 'params.actions[].intervalMs',
   'params.actions[].action',
+  'filters', 'filters.view', 'filters.type', 'filters.gamePlatform', 'filters.region', 'filters.topicId',
+  'filters.tags', 'filters.tags[]', 'filters.since', 'filters.until', 'filters.days',
 ] as const;
 export const toolErrorCodes = [
   'CAPABILITY_NOT_FOUND', 'CAPABILITY_COMING_SOON', 'CAPABILITY_DEPRECATED', 'CAPABILITY_CHANNEL_DISABLED',
@@ -1267,7 +1272,7 @@ export const toolErrorCodes = [
   'GAME_NOT_FOUND', 'GAME_BROWSER_UNAVAILABLE', 'GAME_BROWSER_LAUNCH_FAILED', 'GAME_BROWSER_BUSY',
   'GAME_ROOT_NOT_FOUND', 'GAME_START_TIMEOUT', 'GAME_BLANK_SCREEN', 'GAME_ASSET_LOAD_FAILED',
   'GAME_NO_VISUAL_RESPONSE', 'GAME_NO_LOGIC_MODULE', 'GAME_LOGIC_RUNTIME_ERROR',
-  'GAME_SCRIPT_INVALID', 'GAME_VALIDATION_FAILED',
+  'GAME_SCRIPT_INVALID', 'GAME_VALIDATION_FAILED', 'COMMUNITY_FEED_UNAVAILABLE',
   'COMMENT_TARGET_NOT_FOUND', 'COMMENT_NOT_FOUND', 'COMMENT_CONFLICT', 'COMMENT_LIMIT', 'NOT_FOUND', 'UNSUPPORTED',
   'INVALID_ARGUMENT', 'VERSION_CONFLICT', 'PROJECT_NOT_BOUND', 'PROJECT_NOT_FOUND', 'PROJECT_SESSION_MISMATCH',
   'REQUEST_ID_CONFLICT', 'REQUEST_IN_PROGRESS', 'OPTIONS_INVALID', 'REQUEST_STATE_UNKNOWN', 'MCP_TOOL_NOT_EXPOSED', 'EXPORT_BUSY', 'EXPORT_NOT_FOUND',

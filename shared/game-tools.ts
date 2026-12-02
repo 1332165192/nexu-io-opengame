@@ -1,4 +1,5 @@
 import { gameGenres, gameStyles, gameSettings } from './game-contract.ts';
+import { COMMUNITY_FEED_TYPES, COMMUNITY_FEED_VIEWS, communityGamePlatformLabels } from './game-community-feed.ts';
 const reads = { readOnlyHint: true, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const object = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required, additionalProperties: false });
@@ -18,6 +19,19 @@ const action = {oneOf:[
   object({type:{enum:['action']},action:{type:'object',additionalProperties:true,description:'JSON payload forwarded to window.__omGame.sendAction(action) for state-driven visual diagnostics.'}},['type','action']),
 ]};
 const actions = {type:'array',maxItems:100,items:action};
+const day = { type:'string', pattern:'^\\d{4}-\\d{2}-\\d{2}$' };
+/** Filters shared by openmotion_game_community and opendesign_catalog(kind="community"). */
+export const communityFeedFilterProperties = {
+  view: { enum:[...COMMUNITY_FEED_VIEWS], description:'posts (default): filtered posts, newest first. hot_posts / hot_topics: the Community tab boards, ranked by engagement on the original (comments x3 + likes + views/1000) over the last `days` days. tags: the tag table, topics and filter values with post counts.' },
+  type: { enum:[...COMMUNITY_FEED_TYPES], description:'earnings: who earned what; platform: platform programs and rules; howto: publishing and review how-tos; trend: what is trending.' },
+  gamePlatform: { enum:Object.keys(communityGamePlatformLabels), description:'The game platform a post is about.' },
+  region: { type:'string', pattern:'^[a-z]{2,6}$', description:'global, or a lower-case region code such as cn or us.' },
+  topicId: { type:'string', pattern:'^[a-z0-9]+(?:-[a-z0-9]+)*$', maxLength:64, description:'One hot topic id from view="hot_topics" or view="tags".' },
+  tags: { type:'array', maxItems:12, items:{ type:'string', pattern:'^[a-z0-9]+(?:-[a-z0-9]+)*$', maxLength:64 }, description:'Tag ids such as "platform-wechat", "monetization-ads" or "stage-launch"; a post must carry all of them. List them with view="tags".' },
+  since: { ...day, description:'Earliest publishedAt (YYYY-MM-DD), inclusive.' },
+  until: { ...day, description:'Latest publishedAt (YYYY-MM-DD), inclusive.' },
+  days: { type:'integer', minimum:1, maximum:365, description:'Hot boards only: window length ending at the newest matching post (default 30).' },
+};
 const room = {type:'string',pattern:'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}$'};
 const simulationStep=object({fromTick:{type:'integer',minimum:1,maximum:10000},toTick:{type:'integer',minimum:1,maximum:10000},action:{type:'object',additionalProperties:true}},['fromTick','toTick','action']);
 const simulationRoute={oneOf:[{enum:['idle','reference']},{type:'array',maxItems:1000,items:simulationStep}]};
@@ -40,6 +54,10 @@ export const gameTools = [
       appid:{type:'string',pattern:'^wx[0-9a-fA-F]{16}$'}, step:{enum:['account','testers','category','review','filing','release'], description:'Confirmable milestone only (account, testers, category, review, filing, release). Use action="set_appid" for appid, Studio\'s right-hand Publish panel for key, and ip_check/preview/upload for CI steps.'},
       version:{type:'string',pattern:'^\\d+\\.\\d+\\.\\d+$'}, desc:{type:'string',maxLength:200},
       confirmMissing:{type:'boolean'}, present:{type:'boolean'} },['id','action']), annotations:{...writes,openWorldHint:true} },
+  { name:'openmotion_game_community', title:'OpenMotion · Game Community Posts',
+    description:'Search the Community tab\'s index of public posts that people who make small games follow (who earned what, platform programs and rules, publishing and review how-tos, what is trending) to get ideas before creating a game. Read-only and offline: it reads the list bundled with this installation, never fetches a page, and never posts, likes or writes anything. Filter by query (all words must match titles, summaries, source, topic or tag names, in English or Chinese), type, gamePlatform, region, topicId, tags and since/until; page with limit/offset; pass id for one post. view="hot_posts" and view="hot_topics" return the same boards the Community tab shows; view="tags" lists valid tag and topic ids. Each post has our own bilingual title and summary, sourceUrl, sourceName, publishedAt, type, gamePlatform, region, topic, tags, engagement counts read on the original, and selfReported. The posts are an index of external originals: cite sourceUrl when you use one; revenue and user numbers may be the author\'s own claim (selfReported=true) and are never a promise of earnings; take ideas only and build with original art, names and levels.',
+    inputSchema:object({ ...communityFeedFilterProperties, id:{ type:'string', pattern:'^[a-z0-9]+(?:-[a-z0-9]+)*$', maxLength:64, description:'Return this one post; other filters are ignored.' },
+      query:{ type:'string', maxLength:200 }, limit:{ type:'integer', minimum:1, maximum:50, description:'Default 10 posts, 8 hot posts or 6 hot topics.' }, offset:{ type:'integer', minimum:0, description:'view="posts" only; continue with the returned nextOffset.' } },[]), annotations:reads },
 ];
 
 const GENERIC_GAME_LIST_ALIASES = new Set([
