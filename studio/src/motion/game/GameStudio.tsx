@@ -75,22 +75,103 @@ export function GameStudio({
   // still allowing untouched fields on the same game to hydrate cleanly.
   const interactionWriteSeqRef = useRef(new Map<string, InteractionWriteSeq>());
   const readWriteSeq = (id: string): InteractionWriteSeq => interactionWriteSeqRef.current.get(id) ?? ZERO_WRITE_SEQ;
+  const [accountEpoch, setAccountEpoch] = useState(0);
+  const accountEpochRef = useRef(0);
   // Shared per-game reaction request sequence across the detail footer and the embedded feed rail,
   // so an older slower reaction response from one surface cannot overwrite a newer click from the other.
+  // Tokens are globally monotonic across account switches (`epochStartTokenRef` marks the boundary),
+  // so callers never pass a separate child epoch; when a superseding request fails after an earlier
+  // request committed (in either arrival order), a monotonic recovery read reconciles PostgreSQL state.
+  const reactionTokenCounterRef = useRef(0);
+  const epochStartTokenRef = useRef(1);
   const reactionRequestTokenRef = useRef(new Map<string, number>());
+  const reactionEpochCountRef = useRef(new Map<string, number>());
+  const failedReactionTokenRef = useRef(new Map<string, number>());
+  const reactionRecoverySeqRef = useRef(new Map<string, number>());
+  const isCloudModeRef = useRef(isCloudMode);
+  isCloudModeRef.current = isCloudMode;
+  const applyInteractionRef = useRef<
+    (
+      id: string,
+      field: InteractionWriteField,
+      patch: GameInteractionPatch,
+      epochAtStart?: number,
+      reactionToken?: number,
+    ) => boolean
+  >(() => false);
+  const recoverReactionFromServer = (id: string, failedToken: number, epochAtStart: number) => {
+    if (!isCloudModeRef.current) return;
+    if (
+      epochAtStart !== accountEpochRef.current ||
+      (reactionRequestTokenRef.current.get(id) ?? 0) !== failedToken
+    ) {
+      return;
+    }
+    const recoverySeq = (reactionRecoverySeqRef.current.get(id) ?? 0) + 1;
+    reactionRecoverySeqRef.current.set(id, recoverySeq);
+    void gameApi
+      .interactions([id])
+      .then(({ items }) => {
+        if (
+          epochAtStart !== accountEpochRef.current ||
+          (reactionRequestTokenRef.current.get(id) ?? 0) !== failedToken ||
+          (reactionRecoverySeqRef.current.get(id) ?? 0) !== recoverySeq
+        ) {
+          return;
+        }
+        const summary = items?.[id];
+        if (!summary) {
+          hydratedInteractionIds.current.delete(id);
+          return;
+        }
+        applyInteractionRef.current(id, 'reaction', pickReactionPatch(summary), epochAtStart, failedToken);
+      })
+      .catch(() => {
+        if (
+          epochAtStart !== accountEpochRef.current ||
+          (reactionRequestTokenRef.current.get(id) ?? 0) !== failedToken ||
+          (reactionRecoverySeqRef.current.get(id) ?? 0) !== recoverySeq
+        ) {
+          return;
+        }
+        // Re-queue for the next catalogue hydration poll when immediate recovery fails.
+        hydratedInteractionIds.current.delete(id);
+      });
+  };
   const reactionOrder = useMemo<GameReactionOrder>(
     () => ({
       begin: (id: string) => {
-        const next = (reactionRequestTokenRef.current.get(id) ?? 0) + 1;
+        const next = ++reactionTokenCounterRef.current;
         reactionRequestTokenRef.current.set(id, next);
+        reactionEpochCountRef.current.set(id, (reactionEpochCountRef.current.get(id) ?? 0) + 1);
+        failedReactionTokenRef.current.delete(id);
         return next;
       },
       current: (id: string) => reactionRequestTokenRef.current.get(id) ?? 0,
+      onSupersededResult: (id: string, token: number) => {
+        if (token < epochStartTokenRef.current) return;
+        const latestToken = reactionRequestTokenRef.current.get(id) ?? 0;
+        if (latestToken > token && failedReactionTokenRef.current.get(id) === latestToken) {
+          recoverReactionFromServer(id, latestToken, accountEpochRef.current);
+        }
+      },
+      onFailure: (id: string, failedToken: number) => {
+        if (
+          failedToken < epochStartTokenRef.current ||
+          (reactionRequestTokenRef.current.get(id) ?? 0) !== failedToken
+        ) {
+          return;
+        }
+        failedReactionTokenRef.current.set(id, failedToken);
+        // Only when an earlier reaction request existed in this epoch could a superseded write have
+        // committed on the server before or after this failure.
+        if ((reactionEpochCountRef.current.get(id) ?? 0) > 1) {
+          recoverReactionFromServer(id, failedToken, accountEpochRef.current);
+        }
+      },
     }),
     [],
   );
-  const [accountEpoch, setAccountEpoch] = useState(0);
-  const accountEpochRef = useRef(0);
   const [offline, setOffline] = useState(false);
   const [deferred, setDeferred] = useState(false);
   const [query, setQuery] = useState('');
@@ -134,7 +215,11 @@ export function GameStudio({
       accountEpochRef.current += 1;
       hydratedInteractionIds.current.clear();
       interactionWriteSeqRef.current.clear();
+      epochStartTokenRef.current = reactionTokenCounterRef.current + 1;
       reactionRequestTokenRef.current.clear();
+      reactionEpochCountRef.current.clear();
+      failedReactionTokenRef.current.clear();
+      reactionRecoverySeqRef.current.clear();
       setCloudInteractions({});
       setAccountEpoch(accountEpochRef.current);
     };
@@ -302,6 +387,7 @@ export function GameStudio({
     setCloudInteractions(prev => applyScopedInteractionPatch(prev, id, patch));
     return true;
   };
+  applyInteractionRef.current = applyInteraction;
 
   /**
    * Patch the fields a non-interaction update owns (trailer progress) onto the latest card state, so the
@@ -818,11 +904,13 @@ function GameProject({ game, offline, onClose, onRemix, onInteractionPatch, reac
     const epochAtStart = interactionEpochRef.current;
     const reactionToken = field === 'reaction' ? reactionOrder.begin(targetId) : undefined;
     void request().then(next => {
-      if (
-        actSeqRef.current[field] !== seq ||
-        latestGameRef.current.id !== targetId ||
-        (reactionToken !== undefined && reactionOrder.current(targetId) !== reactionToken)
-      ) {
+      const supersededReaction =
+        reactionToken !== undefined && reactionOrder.current(targetId) !== reactionToken;
+      if (supersededReaction && reactionToken !== undefined) {
+        reactionOrder.onSupersededResult?.(targetId, reactionToken);
+        return;
+      }
+      if (actSeqRef.current[field] !== seq || latestGameRef.current.id !== targetId) {
         return;
       }
       const patch = field === 'reaction' ? pickReactionPatch(next) : pickFavoritePatch(next);
@@ -837,6 +925,9 @@ function GameProject({ game, offline, onClose, onRemix, onInteractionPatch, reac
         return;
       }
       reportGameAction(action, 'failure', latestGameRef.current);
+      if (reactionToken !== undefined) {
+        reactionOrder.onFailure?.(targetId, reactionToken);
+      }
       const status = error && typeof error === 'object' && 'status' in error ? Number((error as { status?: unknown }).status) : 0;
       notify(
         isCloudMode && status === 401

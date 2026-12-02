@@ -76,7 +76,7 @@ const favoriteButton = () =>
   );
 
 const flush = async () => {
-  for (let step = 0; step < 8; step += 1) await Promise.resolve();
+  for (let step = 0; step < 24; step += 1) await Promise.resolve();
 };
 
 let container: HTMLDivElement;
@@ -588,5 +588,158 @@ describe('GameStudio cloud interaction authority', () => {
     expect(footerDislike()?.getAttribute('aria-pressed')).toBe('true');
     expect(footerLike()?.getAttribute('aria-pressed')).toBe('false');
     expect(railLike()?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('recovers a committed superseded reaction when the newer cross-surface request fails', async () => {
+    const RECOVERY_GAME_ID = 'cross-surface-recovery-fixture';
+    const playableCard: GameCard = {
+      ...hydrationRaceGame(),
+      id: RECOVERY_GAME_ID,
+      title: 'Cross Surface Recovery Fixture',
+      source: 'template',
+      playUrl: `/api/games/${RECOVERY_GAME_ID}/play/index.html`,
+      likes: 10,
+      dislikes: 0,
+      reaction: 0,
+      favorite: false,
+    };
+    let serverReaction: -1 | 0 | 1 = 0;
+    let serverLikes = 10;
+    const pendingLikes: Array<() => void> = [];
+    const pendingDislikes: Array<() => void> = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const json = (body: unknown, status = 200) =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { 'content-type': 'application/json' },
+          });
+        const snap = () => ({
+          id: RECOVERY_GAME_ID,
+          gameId: RECOVERY_GAME_ID,
+          source: 'template',
+          reaction: serverReaction,
+          favorite: false,
+          likes: serverLikes,
+          dislikes: 0,
+          favorites: 0,
+          plays: 3,
+        });
+        if (url.includes('/games/interactions')) {
+          return json({ items: { [RECOVERY_GAME_ID]: snap() } });
+        }
+        if (/\/games\/[^/]+\/reaction$/.test(url)) {
+          const parsed = JSON.parse(String(init?.body ?? '{}')) as { value?: -1 | 0 | 1 };
+          if (parsed.value === 1) {
+            return new Promise<Response>(resolve => {
+              pendingLikes.push(() => {
+                serverReaction = 1;
+                serverLikes = 11;
+                resolve(json(snap()));
+              });
+            });
+          }
+          if (parsed.value === -1) {
+            return new Promise<Response>(resolve => {
+              pendingDislikes.push(() => resolve(json({ code: 'INTERNAL_ERROR', error: 'fail' }, 500)));
+            });
+          }
+          serverReaction = 0;
+          serverLikes = 10;
+          return json(snap());
+        }
+        if (/\/games\/[^/]+\/play$/.test(url)) return json(snap());
+        if (/\/games\/[^/]+\/preview-origin/.test(url)) return json({ origin: null });
+        if (/\/games$/.test(url)) return json({ games: [playableCard] });
+        return json({});
+      }),
+    );
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameStudio onExplore={vi.fn()} onOpenMcp={vi.fn()} initialGameId={RECOVERY_GAME_ID} />
+        </I18nProvider>,
+      );
+      await flush();
+    });
+
+    const footerLike = () =>
+      document.querySelector<HTMLButtonElement>('.om-game-actions [aria-label="Like"]');
+    const railLike = () =>
+      document.querySelector<HTMLButtonElement>('.om-gf-rail button[data-variant="like"]');
+    const clickFeedDislike = async () => {
+      const moreBtn = document.querySelector<HTMLButtonElement>('.om-gf-rail [data-action="more"] button');
+      expect(moreBtn).not.toBeNull();
+      await act(async () => {
+        moreBtn!.click();
+        await flush();
+      });
+      const dislikeItem = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(el =>
+        /Dislike/i.test(el.textContent ?? ''),
+      );
+      expect(dislikeItem).not.toBeNull();
+      await act(async () => {
+        dislikeItem!.click();
+        await flush();
+      });
+    };
+
+    // Case A: footer Like (token 1) commits while rail Dislike (token 2) is in flight, then Dislike fails.
+    await act(async () => {
+      footerLike()!.click();
+      await flush();
+    });
+    await clickFeedDislike();
+    expect(pendingLikes).toHaveLength(1);
+    expect(pendingDislikes).toHaveLength(1);
+
+    // Token 1 commits first and is dropped as superseded by token 2.
+    await act(async () => {
+      pendingLikes.shift()?.();
+      await flush();
+    });
+    expect(footerLike()?.getAttribute('aria-pressed')).toBe('false');
+
+    // Token 2 then fails: recovery must re-read PostgreSQL and restore the committed Like on both surfaces.
+    await act(async () => {
+      pendingDislikes.shift()?.();
+      await flush();
+    });
+    expect(footerLike()?.getAttribute('aria-pressed')).toBe('true');
+    expect(railLike()?.getAttribute('aria-pressed')).toBe('true');
+
+    // Reset back to neutral to test Case B (Dislike fails BEFORE the superseded Like commits).
+    await act(async () => {
+      footerLike()!.click();
+      await flush();
+    });
+    expect(footerLike()?.getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => {
+      footerLike()!.click();
+      await flush();
+    });
+    await clickFeedDislike();
+    expect(pendingLikes).toHaveLength(1);
+    expect(pendingDislikes).toHaveLength(1);
+
+    // Token 2 fails first while token 1 has not committed yet.
+    await act(async () => {
+      pendingDislikes.shift()?.();
+      await flush();
+    });
+    expect(footerLike()?.getAttribute('aria-pressed')).toBe('false');
+
+    // Token 1 commits afterwards: onSupersededResult detects the failed superseding token and recovers Like.
+    await act(async () => {
+      pendingLikes.shift()?.();
+      await flush();
+    });
+    expect(footerLike()?.getAttribute('aria-pressed')).toBe('true');
+    expect(railLike()?.getAttribute('aria-pressed')).toBe('true');
   });
 });

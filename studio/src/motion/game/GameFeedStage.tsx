@@ -170,6 +170,16 @@ export interface GameReactionOrder {
   begin: (gameId: string) => number;
   /** Read the latest started reaction token for `gameId` (0 before any write in the current epoch). */
   current: (gameId: string) => number;
+  /**
+   * Notify the coordinator that an older reaction request committed on the server after a newer
+   * token superseded it, so recovery can re-read PostgreSQL if the superseding request already failed.
+   */
+  onSupersededResult?: (gameId: string, token: number) => void;
+  /**
+   * Notify the coordinator that the current reaction request failed, so it can recover authoritative
+   * server state when an earlier superseded request may have committed on PostgreSQL.
+   */
+  onFailure?: (gameId: string, failedToken: number) => void;
 }
 
 export interface GameFeedStageProps {
@@ -640,12 +650,19 @@ export function GameFeedStage({
         void gameApi
           .react(targetGameId, reactionToApiValue(next), gameSnapshot.source)
           .then(updated => {
+            if (accountEpochRef.current !== epochAtStart) {
+              return;
+            }
+            const superseded =
+              reactionToken !== undefined &&
+              reactionOrderRef.current?.current(targetGameId) !== reactionToken;
             if (
-              accountEpochRef.current !== epochAtStart ||
               (reactionOpSeqByGameRef.current.get(targetGameId) ?? 0) !== opSeq ||
-              (reactionToken !== undefined &&
-                reactionOrderRef.current?.current(targetGameId) !== reactionToken)
+              superseded
             ) {
+              if (superseded && reactionToken !== undefined) {
+                reactionOrderRef.current?.onSupersededResult?.(targetGameId, reactionToken);
+              }
               return;
             }
             const baseGame =
@@ -688,6 +705,9 @@ export function GameFeedStage({
             if (currentGameIdRef.current === targetGameId) {
               setReaction(rollback);
               setLikeBurst(null);
+            }
+            if (reactionToken !== undefined) {
+              reactionOrderRef.current?.onFailure?.(targetGameId, reactionToken);
             }
             const status =
               error && typeof error === 'object' && 'status' in error
