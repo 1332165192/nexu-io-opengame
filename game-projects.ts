@@ -1013,22 +1013,14 @@ export const BLANK_SCREEN_UNIFORMITY_THRESHOLD = 0.995;
 export type DecodedPngPixels = { width: number; height: number; rgba: Uint8Array };
 
 export type PngFrameAnalysis = {
-  width: number;
-  height: number;
-  totalPixels: number;
   dominantRatio: number;
   dominantColor: string;
   isBlank: boolean;
-  fingerprint: Uint8Array;
 };
 
 export type PngFrameDiff = {
-  width: number;
-  height: number;
   changedPixels: number;
-  totalPixels: number;
   changedRatio: number;
-  maxChannelDiff: number;
   hasVisualChange: boolean;
 };
 
@@ -1175,7 +1167,7 @@ function formatPackedColor(key: number): string {
   return a === 255 ? `#${hex(r)}${hex(g)}${hex(b)}` : `#${hex(r)}${hex(g)}${hex(b)}${hex(a)}`;
 }
 
-/** Analyze a decoded or raw PNG frame for monochrome blank screens (>99.5% single uniform color) and compute a compact visual fingerprint. */
+/** Analyze a decoded or raw PNG frame for monochrome blank screens (>99.5% single uniform color). */
 export function analyzePngFrame(
   input: Buffer | DecodedPngPixels,
   threshold = BLANK_SCREEN_UNIFORMITY_THRESHOLD,
@@ -1207,40 +1199,10 @@ export function analyzePngFrame(
   }
   const dominantRatio = dominantCount / totalPixels;
 
-  // Downsample into a 16x16 mean-RGB fingerprint for lightweight visual summary.
-  const grid = 16;
-  const fingerprint = new Uint8Array(grid * grid * 3);
-  for (let gy = 0; gy < grid; gy++) {
-    const y0 = Math.floor((gy * height) / grid);
-    const y1 = Math.max(y0 + 1, Math.floor(((gy + 1) * height) / grid));
-    for (let gx = 0; gx < grid; gx++) {
-      const x0 = Math.floor((gx * width) / grid);
-      const x1 = Math.max(x0 + 1, Math.floor(((gx + 1) * width) / grid));
-      let sr = 0, sg = 0, sb = 0, count = 0;
-      for (let y = y0; y < y1; y++) {
-        let idx = (y * width + x0) * 4;
-        for (let x = x0; x < x1; x++, idx += 4) {
-          sr += rgba[idx];
-          sg += rgba[idx + 1];
-          sb += rgba[idx + 2];
-          count++;
-        }
-      }
-      const outIdx = (gy * grid + gx) * 3;
-      fingerprint[outIdx] = Math.round(sr / count);
-      fingerprint[outIdx + 1] = Math.round(sg / count);
-      fingerprint[outIdx + 2] = Math.round(sb / count);
-    }
-  }
-
   return {
-    width,
-    height,
-    totalPixels,
     dominantRatio,
     dominantColor: formatPackedColor(candidate),
     isBlank: dominantRatio > threshold,
-    fingerprint,
   };
 }
 
@@ -1255,18 +1217,13 @@ export function comparePngFrames(
   if (before.width !== after.width || before.height !== after.height) {
     const totalPixels = after.width * after.height;
     return {
-      width: after.width,
-      height: after.height,
       changedPixels: totalPixels,
-      totalPixels,
       changedRatio: 1,
-      maxChannelDiff: 255,
       hasVisualChange: true,
     };
   }
   const totalPixels = after.width * after.height;
   let changedPixels = 0;
-  let maxChannelDiff = 0;
   const a = before.rgba;
   const b = after.rgba;
   for (let i = 0; i < a.length; i += 4) {
@@ -1274,18 +1231,11 @@ export function comparePngFrames(
     const dg = Math.abs(a[i + 1] - b[i + 1]);
     const db = Math.abs(a[i + 2] - b[i + 2]);
     const da = Math.abs(a[i + 3] - b[i + 3]);
-    const sum = dr + dg + db + da;
-    if (sum >= 12) changedPixels++;
-    const peak = Math.max(dr, dg, db, da);
-    if (peak > maxChannelDiff) maxChannelDiff = peak;
+    if (dr + dg + db + da >= 12) changedPixels++;
   }
   return {
-    width: after.width,
-    height: after.height,
     changedPixels,
-    totalPixels,
     changedRatio: totalPixels > 0 ? changedPixels / totalPixels : 0,
-    maxChannelDiff,
     hasVisualChange: changedPixels >= 16,
   };
 }
@@ -1318,8 +1268,15 @@ export function hasHookStateChanged(before: unknown, after: unknown): boolean {
 const CRITICAL_GAME_ASSET_EXT_RE = /\.(?:m?js|cjs|css|png|jpe?g|webp|gif|svg|avif|bmp|mp3|ogg|wav|m4a|flac|aac|opus|woff2?|ttf|otf|eot|glb|gltf|json|wasm)$/i;
 const CRITICAL_GAME_ASSET_RESOURCE_TYPES = new Set(['script', 'stylesheet', 'image', 'media', 'font']);
 
-/** Identify same-origin core game asset failures while ignoring favicon.ico and third-party URLs. */
-export function isCriticalGameAssetFailure(requestUrl: string, origin: string, resourceType?: string): boolean {
+/** Identify same-origin core game asset failures while ignoring client-aborted requests, favicon.ico, and third-party URLs. */
+export function isCriticalGameAssetFailure(
+  requestUrl: string,
+  origin: string,
+  resourceType?: string,
+  errorText?: string,
+): boolean {
+  // Client-cancelled requests (AbortController, src swaps, reload retries, media range probes) are not broken assets.
+  if (errorText === 'net::ERR_ABORTED') return false;
   let parsed: URL;
   try { parsed = new URL(requestUrl); } catch { return false; }
   if (parsed.origin !== origin) return false;
@@ -1912,6 +1869,23 @@ export function injectCocosChunkGuardHtml(payload: Buffer): Buffer {
   return Buffer.from(html.slice(0, insertAt) + cocosChunkGuardScript + html.slice(insertAt), 'utf8');
 }
 
+/** Check whether a stored project-relative cover file satisfies the target orientation dimensions. */
+async function storedCoverMatchesOrientation(
+  dir: string,
+  cover: string | null | undefined,
+  orientation: 'landscape' | 'portrait',
+): Promise<boolean> {
+  if (!cover || /^(?:[a-z]+:|\/)/i.test(cover)) return true;
+  try {
+    const target = await safeFile(dir, cover);
+    if (!(await lstat(target)).isFile()) return false;
+    assertGameCoverSize(gameCoverDimensions(await readFile(target), path.extname(cover)), orientation);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class GameProjects {
   root: string;
   templates: string;
@@ -2190,7 +2164,11 @@ export class GameProjects {
       ? templateOverrideSummary(originalMeta, { genre, style, setting, orientation, playableAd })
       : [];
     const promoteToReady = Boolean(overrides.ready && readyBuiltInTemplate && templateOverrides.length === 0);
-    const game: StoredGame = { ...original, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: originalMeta.kit, cover: originalMeta.cover ?? null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: id, createdAt: now, updatedAt: now };
+    const keepOriginalCover = Boolean(
+      originalMeta.cover
+      && (orientation === original.orientation || await storedCoverMatchesOrientation(target, originalMeta.cover, orientation)),
+    );
+    const game: StoredGame = { ...original, genre, style, setting, orientation, playableAd, titleCustomized: undefined, tags: undefined, kit: originalMeta.kit, cover: keepOriginalCover ? (originalMeta.cover ?? null) : null, ...(rawPrompt ? { rawPrompt } : {}), ...(readyBuiltInTemplate ? { pristineTemplateCopy: true } : {}), id: newId, title: readyBuiltInTemplate ? original.title : `${original.title.slice(0,72)} remix`, source: 'mine' as const, status: promoteToReady ? ('ready' as const) : ('draft' as const), plays: 0, likes: 0, dislikes: 0, reaction: 0 as const, favorite: false, remixOf: id, createdAt: now, updatedAt: now };
     await this.save(newId, game);
     const templateContext: TemplateInstructionContext | undefined = readyBuiltInTemplate
       ? { readyBuiltInTemplate: true, templateOverrides }
@@ -2545,12 +2523,17 @@ server.listen(port, '127.0.0.1', () => {
     }
     const game = await jsonFile<StoredGame>(path.join(dir,'game.json'));
     const nextOrientation = changes.orientation ?? game.orientation ?? 'landscape';
+    let clearMismatchedCover = false;
     if (Object.hasOwn(patch,'cover')) {
       const cover = cleanGamePath(patch.cover);
       if (/[?#]/.test(cover) || !/\.(?:png|jpe?g|webp|avif|gif|svg|ico)$/i.test(cover)) throw new GameError('cover must be a project-relative image path');
       if (!(await lstat(await safeFile(dir,cover))).isFile()) throw new GameError('cover must be an existing game image file');
       assertGameCoverSize(gameCoverDimensions(await readFile(await safeFile(dir,cover)),path.extname(cover)), nextOrientation);
       changes.cover = cover;
+    } else if (Object.hasOwn(changes, 'orientation') && changes.orientation !== (game.orientation ?? 'landscape') && game.cover) {
+      if (!(await storedCoverMatchesOrientation(dir, game.cover, nextOrientation))) {
+        clearMismatchedCover = true;
+      }
     }
     if (Object.hasOwn(patch,'i18n')) {
       if (!patch.i18n || typeof patch.i18n !== 'object' || Array.isArray(patch.i18n) || Object.keys(patch.i18n).length > 50) throw new GameError('Invalid metadata i18n');
@@ -2580,6 +2563,7 @@ server.listen(port, '127.0.0.1', () => {
     }
     if (game.titleCustomized) delete changes.title;
     Object.assign(game,changes);
+    if (clearMismatchedCover) game.cover = null;
     if (formatChanged) {
       game.rawPrompt = formatGameBriefPrompt(stripGameBriefPromptSuffixes(prePatchPrompt), {
         orientation: game.orientation,
@@ -3006,9 +2990,7 @@ server.listen(port, '127.0.0.1', () => {
           const error = r.failure()?.errorText??'Request failed';
           const resourceType = r.resourceType();
           if(failedRequests.length<100)failedRequests.push({url:reqUrl,error});
-          // Chromium routinely emits net::ERR_ABORTED during speculative byte-range media probes even for valid audio/video.
-          const isRangeProbeAbort = error === 'net::ERR_ABORTED' && resourceType === 'media';
-          if(!isRangeProbeAbort && criticalAssetFailures.length<50 && isCriticalGameAssetFailure(reqUrl, origin, resourceType)) {
+          if(criticalAssetFailures.length<50 && isCriticalGameAssetFailure(reqUrl, origin, resourceType, error)) {
             criticalAssetFailures.push({url:reqUrl,error,resourceType});
           }
         });

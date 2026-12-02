@@ -1071,6 +1071,8 @@ test('pure-Node PNG decoder, blank-screen gate (>99.5% uniform), and pixel diff 
   assert.ok(changedDiff);
   assert.equal(changedDiff.hasVisualChange, true);
   assert.equal(changedDiff.changedPixels, 20);
+  assert.deepEqual(Object.keys(boardAnalysis).sort(), ['dominantColor', 'dominantRatio', 'isBlank']);
+  assert.deepEqual(Object.keys(changedDiff).sort(), ['changedPixels', 'changedRatio', 'hasVisualChange']);
 });
 
 test('isCriticalGameAssetFailure flags same-origin core assets while ignoring favicon.ico and third-party URLs', () => {
@@ -1094,7 +1096,13 @@ test('isCriticalGameAssetFailure flags same-origin core assets while ignoring fa
   assert.equal(isCriticalGameAssetFailure(`${origin}/motion-api/assets/bad/versions/bad/media`, origin, 'image'), true);
   assert.equal(isCriticalGameAssetFailure(`${origin}/motion-api/assets/bad/versions/bad/media`, origin, 'fetch'), false);
 
-  // Explicitly ignore favicon.ico and cross-origin third-party URLs.
+  // Explicitly ignore client-aborted requests across all resource types, favicon.ico, and cross-origin third-party URLs.
+  assert.equal(isCriticalGameAssetFailure(`${origin}/api/games/g1/play/app.js`, origin, 'script', 'net::ERR_ABORTED'), false);
+  assert.equal(isCriticalGameAssetFailure(`${origin}/api/games/g1/play/assets/hero.png`, origin, 'image', 'net::ERR_ABORTED'), false);
+  assert.equal(isCriticalGameAssetFailure(`${origin}/api/games/g1/play/assets/level.json`, origin, 'fetch', 'net::ERR_ABORTED'), false);
+  assert.equal(isCriticalGameAssetFailure(`${origin}/api/games/g1/play/assets/bgm.mp3`, origin, 'media', 'net::ERR_ABORTED'), false);
+  assert.equal(isCriticalGameAssetFailure(`${origin}/api/games/g1/play/app.js`, origin, 'script', 'net::ERR_FAILED'), true);
+  assert.equal(isCriticalGameAssetFailure(`${origin}/api/games/g1/play/assets/hero.png`, origin, 'image', 'HTTP 404'), true);
   assert.equal(isCriticalGameAssetFailure(`${origin}/favicon.ico`, origin, 'image'), false);
   assert.equal(isCriticalGameAssetFailure(`${origin}/api/games/g1/play/favicon.ico`, origin, 'image'), false);
   assert.equal(isCriticalGameAssetFailure('https://cdn.example.com/analytics.js', origin, 'script'), false);
@@ -1278,5 +1286,49 @@ test('captureCover preserves an existing valid assets/cover.png and metadata whe
       }
       throw error;
     }
+  });
+});
+
+test('orientation changes in updateMeta and remix clear incompatible stored covers while keeping matching ones', async () => {
+  await withWorkspace(async service => {
+    const { game: portrait } = await service.create({
+      prompt: 'Vertical dodge casual game',
+      genre: 'casual',
+      multiplayer: false,
+      orientation: 'portrait',
+    });
+    const portraitSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1280"><rect width="720" height="1280" fill="#1e293b"/></svg>';
+    const landscapeSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#1e293b"/></svg>';
+    await service.write(portrait.id, [
+      { path: 'assets/cover-portrait.svg', content: portraitSvg },
+      { path: 'assets/cover-landscape.svg', content: landscapeSvg },
+    ]);
+    await service.updateMeta(portrait.id, { cover: 'assets/cover-portrait.svg' });
+    assert.equal((await service.get(portrait.id)).cover, `/api/games/${portrait.id}/play/assets/cover-portrait.svg`);
+
+    // 1. Remixing with the same orientation preserves the valid portrait cover.
+    const sameOrientationRemix = await service.remix(portrait.id, { orientation: 'portrait' });
+    assert.equal(
+      sameOrientationRemix.game.cover,
+      `/api/games/${sameOrientationRemix.game.id}/play/assets/cover-portrait.svg`,
+    );
+
+    // 2. Remixing a portrait game into landscape clears the incompatible 720x1280 cover.
+    const flippedRemix = await service.remix(portrait.id, { orientation: 'landscape' });
+    assert.equal(flippedRemix.game.orientation, 'landscape');
+    assert.equal(flippedRemix.game.cover, null);
+
+    // 3. Updating orientation without a replacement cover clears the incompatible stored cover.
+    const updatedLandscape = await service.updateMeta(portrait.id, { orientation: 'landscape' });
+    assert.equal(updatedLandscape.orientation, 'landscape');
+    assert.equal(updatedLandscape.cover, null);
+
+    // 4. Updating orientation together with a matching replacement cover preserves the new cover.
+    const updatedWithCover = await service.updateMeta(portrait.id, {
+      orientation: 'portrait',
+      cover: 'assets/cover-portrait.svg',
+    });
+    assert.equal(updatedWithCover.orientation, 'portrait');
+    assert.equal(updatedWithCover.cover, `/api/games/${portrait.id}/play/assets/cover-portrait.svg`);
   });
 });
