@@ -283,7 +283,7 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
           <div
             ref={virtualMetrics.containerRef}
             className="om-asset-grid-virtual"
-            style={{ position: 'relative', width: '100%', height: virtualRows.totalSize }}
+            style={{ height: virtualRows.totalSize }}
           >
             {virtualRows.virtualItems.map(virtualRow => {
               const startIdx = virtualRow.index * columns;

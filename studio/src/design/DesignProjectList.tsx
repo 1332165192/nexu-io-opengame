@@ -363,7 +363,7 @@ export function DesignProjectList({
         <div
           ref={virtualMetrics.containerRef}
           className="om-design-grid-virtual"
-          style={{ position: 'relative', width: '100%', height: virtualRows.totalSize }}
+          style={{ height: virtualRows.totalSize }}
         >
           {virtualRows.virtualItems.map(virtualRow => {
             const startIdx = virtualRow.index * columns;

@@ -867,7 +867,7 @@ export function MediaGenerationHistory({
               <div
                 ref={virtualMetrics.containerRef}
                 className="om-gen-stream-virtual"
-                style={{ position: 'relative', width: '100%', height: virtualRows.totalSize }}
+                style={{ height: virtualRows.totalSize }}
               >
                 {virtualRows.virtualItems.map(virtualRow => {
                   const row = virtualGenRows[virtualRow.index];
