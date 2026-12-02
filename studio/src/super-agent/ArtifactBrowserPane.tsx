@@ -89,7 +89,7 @@ import {
 } from './BrowserAnnotationOverlay';
 import { fileAttachmentIcon, resourceIcon } from './ResourcePickerDialog';
 import { GamePublishPanel } from './gamePublish/GamePublishPanel';
-import { buildGamePublishOpenInput, isTrialGameArtifact, resolveGameCloudTarget, resolvePublishableGameId } from './gamePublish/gamePublishEntry';
+import { buildGamePublishOpenInput, isTrialGameArtifact, resolveGameCloudTarget, resolvePublishableGameId, resolvePublishCoverUrl } from './gamePublish/gamePublishEntry';
 import { gamePublishActions, useGamePublishSession } from './gamePublish/gamePublishStore';
 import { GameStudioTopbar, type GameStudioTabId } from './GameStudioTopbar';
 import {
@@ -1146,6 +1146,7 @@ function GameProjectArtifactView({
     shareStats?: GameCard['shareStats'];
     status?: GameCard['status'];
     createdAt?: string;
+    coverUrl?: string;
   }) => void;
   onBuildUpdateState?: (state: { hasPendingUpdate: boolean; isOptimizing: boolean }) => void;
   onBackgroundLoadingChange?: (loading: boolean) => void;
@@ -1249,6 +1250,7 @@ function GameProjectArtifactView({
         shareStats: instantMeta.shareStats,
         status: instantMeta.status,
         createdAt: instantMeta.createdAt,
+        coverUrl: resolvePublishCoverUrl(instantMeta),
       });
     }
     let cancelled = false;
@@ -1269,6 +1271,7 @@ function GameProjectArtifactView({
           shareStats: found?.shareStats,
           status: found?.status,
           createdAt: found?.createdAt,
+          coverUrl: resolvePublishCoverUrl(found),
         });
       })
       .catch(() => {
@@ -2410,6 +2413,7 @@ export function ArtifactBrowserPane({
     shareStats?: GameCard['shareStats'];
     status?: GameCard['status'];
     createdAt?: string;
+    coverUrl?: string;
   } | null>(null);
   const [shareStatusEntry, setShareStatusEntry] = useState<{
     artifactId: string;
@@ -4769,7 +4773,7 @@ export function ArtifactBrowserPane({
         {publishPanelOpen && publishGameId && activeArtifact && (
           <GamePublishPanel
             artifactId={activeArtifact.id}
-            coverUrl={`/motion-api/games/${encodeURIComponent(publishGameId)}/play/assets/cover.png`}
+            coverUrl={gameMeta?.coverUrl}
             presentation={isGameStudio ? 'studio' : 'drawer'}
             shareStatus={shareStatusEntry?.artifactId === activeArtifact.id ? shareStatusEntry.status : null}
             onShareStatusChange={next => setShareStatusEntry({ artifactId: activeArtifact.id, status: next })}
