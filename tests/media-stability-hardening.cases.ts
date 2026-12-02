@@ -1143,7 +1143,7 @@ test('generateCodexImage encodes real 401/quota CLI failures structurally while 
     await runCase('quota-msg', JSON.stringify({ type: 'turn.failed', error: { message: 'You exceeded your current quota, please check your plan.' } }), 'insufficient_balance', 'BALANCE_LOW');
     await runCase('quota-code-with-429', JSON.stringify({ type: 'turn.failed', error: { status: 429, code: 'insufficient_quota', message: 'Billing limit hit' } }), 'insufficient_balance', 'BALANCE_LOW');
     await runCase('structured-503', JSON.stringify({ type: 'turn.failed', error: { status: 503, code: 'service_unavailable', message: 'Upstream temporarily overloaded' } }), 'service_unavailable', 'UPSTREAM_5XX');
-    await runCase('turn-failed-network', JSON.stringify({ type: 'turn.failed', message: 'fetch failed: ECONNRESET' }), 'upstream_error', 'NETWORK_ERROR');
+    await runCase('turn-failed-network', JSON.stringify({ type: 'turn.failed', message: 'fetch failed: ECONNRESET' }), 'codex_network_error', 'NETWORK_ERROR');
     await runCase('stderr-image-gen-503', '', 'upstream_error', 'PROVIDER_UNAVAILABLE', 'image generation failed: 503 Service Unavailable');
     await runCase('empty-chat-credentials', JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'I cannot render an image; verify your credentials or balance.' } }), 'codex_empty_output', 'EMPTY_OUTPUT');
   } finally {

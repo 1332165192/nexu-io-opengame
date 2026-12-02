@@ -43,7 +43,7 @@ import {
 import { designScenarios } from '../shared/design-project.ts';
 import { execute } from '../hyperframes.ts';
 import { verificationBinaries } from '../scripts/verify-export.ts';
-import { AssetAgentRpc } from '../gateway/asset-chat.ts';
+import { AgentConnectionClosedError, AssetAgentRpc } from '../gateway/asset-chat.ts';
 import { buildSuperAgentHandoff } from '../shared/capability-hub.ts';
 import { createTracker, type PendingEvent } from '../tracking/core.ts';
 import { omEvents } from '../tracking/events.ts';
@@ -435,6 +435,7 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
     expectedThreadModel?: string;
     expectedTurnModel?: string;
     expectedEffort?: string | null;
+    rejectSelectedModel?: boolean;
   }> = [
     {
       name: 'old CLI Default prefers a visible catalog default on a later page',
@@ -480,6 +481,12 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
       version: '0.163.0', provider: 'custom', userModel: requestedModel, userEffort: 'high',
       expectedThreadModel: requestedModel, expectedTurnModel: requestedModel, expectedEffort: 'high',
     },
+    {
+      name: 'an account that rejects the chosen model sees a model error without another request',
+      version: '0.169.1', userModel: 'deepseek/deepseek-flash',
+      expectedThreadModel: 'deepseek/deepseek-flash', expectedTurnModel: 'deepseek/deepseek-flash',
+      rejectSelectedModel: true,
+    },
   ];
 
   for (const scenario of cases) {
@@ -515,7 +522,11 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
             return { data: catalog[page], nextCursor: page + 1 < catalog.length ? String(page + 1) : null };
           }
           if (method === 'turn/start') {
-            const turn = { id: 'codex-game-turn', status: 'completed' };
+            const turn = scenario.rejectSelectedModel
+              ? { id: 'codex-game-turn', status: 'failed', error: {
+                  message: 'unexpected status 404 Not Found: Model "deepseek/deepseek-flash" is not supported by the selected account, request_id: private-fixture',
+                } }
+              : { id: 'codex-game-turn', status: 'completed' };
             queueMicrotask(() => this.notify({ method: 'turn/completed', params: { turn } }));
             return { turn };
           }
@@ -552,7 +563,12 @@ test('SuperAgentConversations resolves local Codex Default and compatibility fro
           ...(scenario.userEffort ? { reasoning: scenario.userEffort } : {}),
         }, runtime);
         const done = await service.waitForChat(chat.id);
-        assert.equal(done.state, 'idle', done.error);
+        assert.equal(done.state, scenario.rejectSelectedModel ? 'failed' : 'idle', done.error);
+        if (scenario.rejectSelectedModel) {
+          assert.equal(done.errorCode, 'MODEL_ERROR');
+          assert.match(done.error ?? '', /choose a supported model/i);
+          assert.doesNotMatch(done.error ?? '', /private-fixture/);
+        }
         assert.equal(done.model, scenario.userModel);
         assert.equal(done.reasoning, scenario.userEffort);
         assert.equal(done.messages.filter(message => message.role === 'user').length, scenario.resume ? 2 : 1);
@@ -3565,15 +3581,28 @@ test('extractArtifactFromTool auto-presents created design and motion projects s
   await service.close();
 }));
 
-test('SuperAgentConversations starts a new Codex thread with the conversation when its tools changed since the thread began', () => fixture(async store => {
+test('Super Agent carries Codex history when reconnecting after a replacement thread starts', () => fixture(async store => {
   const requests: Array<{ method: string; params: any }> = [];
+  let startedThreads = 0;
+  let closeNextReplacement = false;
   class ToolsCodexRpc {
     private readonly onNotification: (msg: any) => void;
-    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void) { this.onNotification = onNotification; }
+    private readonly onClose: (error: Error) => void;
+    constructor(_bin: string, _cwd: string, onNotification: (msg: any) => void, onClose: (error: Error) => void) {
+      this.onNotification = onNotification;
+      this.onClose = onClose;
+    }
     async request(method: string, params?: any) {
       requests.push({ method, params });
       if (method === 'initialize') return { capabilities: {} };
-      if (method === 'thread/start') return { thread: { id: `thr-${requests.filter(r => r.method === 'thread/start').length}` } };
+      if (method === 'thread/start') {
+        const thread = { id: `thr-${++startedThreads}` };
+        if (closeNextReplacement) {
+          closeNextReplacement = false;
+          queueMicrotask(() => this.onClose(new AgentConnectionClosedError()));
+        }
+        return { thread };
+      }
       if (method === 'thread/resume') return { thread: { id: params.threadId } };
       if (method === 'turn/start') {
         queueMicrotask(() => {
@@ -3603,17 +3632,22 @@ test('SuperAgentConversations starts a new Codex thread with the conversation wh
   const saved = await service.get(chat.id);
   assert.equal(saved.threadId, 'thr-1');
   await (service as any).persistChatState({ ...saved, threadTools: 'openmotion_game_get' });
+  closeNextReplacement = true;
   requests.length = 0;
   await turn('req-2', 'Publish it to WeChat');
-  assert.equal(requests.some(r => r.method === 'thread/resume'), false);
-  assert.ok(requests.some(r => r.method === 'thread/start'));
-  const carried = requests.find(r => r.method === 'turn/start')!.params.input[0].text;
+  const submissions = requests.filter(r => r.method === 'turn/start');
+  assert.equal(submissions.length, 1);
+  const carried = submissions[0].params.input[0].text;
   assert.match(carried, /<openmotion-compacted-history>/);
   assert.match(carried, /Make a stacking game/);
+  assert.equal(requests.some(r => r.method === 'thread/resume'), false);
+  assert.equal(requests.filter(r => r.method === 'thread/start').length, 2);
+  assert.equal(submissions[0].params.threadId, 'thr-3');
+  assert.equal((await service.get(chat.id)).threadId, 'thr-3');
   // Same tools afterwards: the new thread is resumed as usual.
   requests.length = 0;
   await turn('req-3', 'Next step');
-  assert.ok(requests.some(r => r.method === 'thread/resume'));
+  assert.equal(requests.find(r => r.method === 'thread/resume')?.params.threadId, 'thr-3');
   assert.equal(requests.some(r => r.method === 'thread/start'), false);
   assert.doesNotMatch(requests.find(r => r.method === 'turn/start')!.params.input[0].text, /<openmotion-compacted-history>/);
   await service.close();
@@ -5564,6 +5598,64 @@ test('inferLiveMediaModality resolves modality from the capability registry with
   assert.equal(inferLiveMediaModality({ capabilityId: 'unknown-custom-cap' }), null);
 });
 
+test('Local Codex reconnects once before submitting a prompt after an unexplained app-server close', () => fixture(async store => {
+  const runtime = { origin: 'http://127.0.0.1:4173', phase1: () => { throw new Error('Unexpected tool call'); } };
+  for (const scenario of [
+    { method: 'initialize', failure: 'close', connections: 2, turns: 1, state: 'idle' },
+    { method: 'thread/start', failure: 'close', connections: 2, turns: 1, state: 'idle' },
+    { method: 'thread/start', failure: 'repeat', connections: 2, turns: 0, state: 'failed' },
+    { method: 'initialize', failure: 'auth', connections: 1, turns: 0, state: 'failed' },
+    { method: 'turn/start', failure: 'close', connections: 1, turns: 1, state: 'failed' },
+  ]) {
+    let connections = 0;
+    let turns = 0;
+    class StartupRpc {
+      private readonly connection = ++connections;
+      private readonly onMessage: (message: unknown) => void;
+      private readonly onClose: (error: Error) => void;
+      constructor(_bin: string, _cwd: string, onMessage: (message: unknown) => void, onClose: (error: Error) => void) {
+        this.onMessage = onMessage;
+        this.onClose = onClose;
+      }
+      send() {}
+      close() {}
+      async request(method: string) {
+        if (method === 'turn/start') turns++;
+        if (method === scenario.method && (this.connection === 1 || scenario.failure === 'repeat')) {
+          const error = scenario.failure === 'auth'
+            ? new Error('Agent authentication required')
+            : new AgentConnectionClosedError();
+          this.onClose(error);
+          throw error;
+        }
+        if (method === 'thread/start') return { thread: { id: 'codex-thread' } };
+        if (method === 'model/list') return { data: [] };
+        if (method === 'turn/start') {
+          setImmediate(() => this.onMessage({ method: 'turn/completed', params: { turn: { id: 'codex-turn', status: 'completed' } } }));
+          return { turn: { id: 'codex-turn' } };
+        }
+        return {};
+      }
+    }
+    const service = new SuperAgentConversations(store, {
+      resolve: async () => process.execPath,
+      rpc: StartupRpc as unknown as typeof AssetAgentRpc,
+    });
+    try {
+      const chat = await service.create({ engine: 'codex', permissionMode: 'auto' });
+      await service.start(chat.id, { requestId: 'startup-close-fixture', text: 'Reply with an example' }, runtime);
+      const result = await service.waitForChat(chat.id);
+      const label = `${scenario.method}: ${scenario.failure}`;
+      assert.equal(result.state, scenario.state, label);
+      assert.equal(connections, scenario.connections, label);
+      assert.equal(turns, scenario.turns, label);
+      assert.equal(result.messages.filter(message => message.role === 'user').length, 1, label);
+    } finally {
+      await service.close();
+    }
+  }
+}));
+
 test('Super Agent automatically recovers from stale Codex thread/resume and stale Claude --resume sessions', () => fixture(async store => {
   const phase1 = new Phase1Service(store, pluginRoot, {
     origin: () => 'http://127.0.0.1:4173',
@@ -5922,6 +6014,105 @@ test('Super Agent preserves runnable game deliverables on TIMEOUT while keeping 
     assert.equal(timeoutEvents[1].properties.game_ready_after_turn, false);
   } finally {
     await serviceRef.close();
+  }
+}));
+
+test('A successful ACP turn is persisted before the MCP relay finishes closing', () => fixture(async store => {
+  const closing = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => process.execPath,
+    runAcp: async ({ callbacks }) => {
+      await callbacks.onStage?.('turn');
+      await callbacks.onMessageComplete('acp-answer', 'Finished the draft.');
+      await callbacks.onStage?.('finalize');
+    },
+  });
+  Object.assign(service, {
+    startClaudeMcpServer: async () => ({
+      url: 'http://127.0.0.1:4173/mcp',
+      token: 'relay-test-token',
+      close: async () => { closing.resolve(); await release.promise; },
+    }),
+  });
+  try {
+    const chat = await service.create({ engine: 'deepseek-harness' });
+    await service.start(chat.id, { requestId: 'acp-relay-teardown', text: 'Finish a draft' }, {
+      origin: 'http://127.0.0.1:4173',
+      phase1: () => { throw new Error('Unexpected MCP tool call'); },
+    });
+    const result = await service.waitForChat(chat.id, AbortSignal.timeout(2000));
+    await closing.promise;
+    assert.equal(result.state, 'idle');
+    assert.ok(result.messages.some(message => message.text === 'Finished the draft.'));
+    assert.equal(result.error, undefined);
+  } finally {
+    release.resolve();
+    await service.close();
+  }
+}));
+
+test('DeepSeek malformed tool arguments preserve a validated game and leave an untouched draft unpromoted', () => fixture(async store => {
+  const origin = 'http://127.0.0.1:4173';
+  const phase1 = new Phase1Service(store, pluginRoot, {
+    origin: () => origin,
+    nativeUrl: () => undefined,
+    openProject: async () => {},
+    mutation: async fn => fn(),
+    cancel: async () => ({ id: 'x', state: 'cancelled' } as any),
+  });
+  let variant: 'runnable' | 'invalid' | 'untouched' = 'runnable';
+  let gameId = '';
+  let promptCalls = 0;
+  const service = new SuperAgentConversations(store, {
+    resolve: async () => process.execPath,
+    runAcp: async ({ mcpServers, callbacks }) => {
+      promptCalls++;
+      await callbacks.onStage?.('turn');
+      const env = Object.fromEntries(mcpServers[0].env!.map(({ name, value }) => [name, value]));
+      const call = async (id: number, name: string, args: Record<string, unknown>) => {
+        const response = await fetch(env.OM_MCP_URL, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${env.OM_MCP_TOKEN}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
+        });
+        const packet = await response.json();
+        const result = JSON.parse(packet.result?.content?.[0]?.text ?? '{}');
+        assert.equal(packet.result?.isError, false, JSON.stringify(result));
+        return result;
+      };
+      const created = await call(1, 'openmotion_game_create', { prompt: 'Create a small canvas game' });
+      gameId = created.game.id;
+      if (variant !== 'untouched') {
+        await call(2, 'openmotion_game_write_files', {
+          id: gameId,
+          files: [
+            { path: 'index.html', content: '<!doctype html><canvas id="game"></canvas><script type="module" src="./main.js"></script>' },
+            { path: 'main.js', content: variant === 'invalid' ? 'import "./missing-module.js";' : 'document.querySelector("canvas").getContext("2d").fillRect(0, 0, 20, 20);' },
+          ],
+        });
+      }
+      throw Object.assign(new Error('Internal error: Tool input is invalid JSON'), { rpcCode: -32603 });
+    },
+  });
+  try {
+    for (const scenario of ['runnable', 'invalid', 'untouched'] as const) {
+      variant = scenario;
+      const chat = await service.create({ engine: 'deepseek-harness', intent: 'game', permissionMode: 'auto' });
+      await service.start(chat.id, { requestId: `deepseek-malformed-${scenario}`, mode: 'game', text: 'Create a small game' }, {
+        origin, phase1: () => phase1,
+      });
+      const result = await service.waitForChat(chat.id);
+      assert.equal(result.state, 'failed', result.error);
+      assert.equal(result.errorCode, 'MODEL_ERROR', result.error);
+      const game = await gameProjectsFor(store.directory).get(gameId);
+      const artifact = result.artifacts.find(item => item.id === `game:${gameId}`);
+      assert.equal(game?.status === 'ready', scenario === 'runnable', scenario);
+      assert.equal(artifact?.buildPhase === 'ready', scenario === 'runnable', scenario);
+    }
+    assert.equal(promptCalls, 3);
+  } finally {
+    await service.close();
   }
 }));
 

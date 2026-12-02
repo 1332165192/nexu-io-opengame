@@ -11,6 +11,7 @@ import type { SuperAgentDesignModuleId, SuperAgentResourceAttachment } from '../
 import { Select } from '../components/ui/Select';
 import { Skeleton } from '../components/ui/Skeleton';
 import { VideoFrameThumbnail } from '../components/ui/VideoFrameThumbnail';
+import { gameSharePlayCounts } from '../components/webPublishStats';
 import { ScaledPreviewThumb } from '../design/ScaledPreviewThumb';
 import { useI18n } from '../i18n/I18n';
 import { useNearViewport } from '../hooks/useNearViewport';
@@ -48,6 +49,7 @@ import {
   searchGamesWithFallback,
 } from '../motion/game/gameSearch';
 import { GameSearchRecovery } from '../motion/game/GameSearchRecovery';
+import { findRemixSource, gameStatusBadge } from '../motion/game/gameStatusBadge';
 import { reportGameClick, reportGameCollectionBannerView, reportGameSearch } from '../motion/game/gameTracking';
 
 const reportGameFableBannerView = () => reportGameCollectionBannerView(FABLE_5_2_HUB_ID);
@@ -910,13 +912,6 @@ function ResourceShowcaseThumb({ item, active = true, children }: { item: SuperA
 }
 
 type GameSort = 'relevance' | 'plays' | 'newest';
-
-const GAME_STATUS_LABELS: Partial<Record<GameCard['status'], string>> = {
-  draft: 'Waiting for your Agent',
-  building: 'Agent is running',
-  ready: 'Ready to publish',
-  failed: 'Not finished',
-};
 
 type ResourceListState =
   | { status: 'loading' | 'error' }
@@ -1818,7 +1813,8 @@ export function ModeResourceShowcase({
       || (modeOptions?.gameOrientation && modeOptions.gameOrientation !== (game.orientation ?? 'landscape')),
     );
     const copiesIntoWorkspace = !isMine && !game.external && Boolean(onRemixGame) && !hasComposerOverrides;
-    const status = isMine ? GAME_STATUS_LABELS[game.status] : undefined;
+    // Tiles here play the game on click, so a remix draft copied from a playable game is not "waiting".
+    const status = gameStatusBadge(game, findRemixSource(game, gameCatalog));
     const isTopEarning = isTopEarningGame(game);
 
     return (
@@ -1939,13 +1935,13 @@ export function ModeResourceShowcase({
           <div className="om-sa-game-tile-play-meta">
             {isMine && game.shareStats?.status === 'published' ? (
               <span className="om-sa-game-tile-plays" data-testid="sa-game-tile-live-stats">
-                {game.shareStats.plays > 0 ? (
+                {gameSharePlayCounts(game.shareStats).plays > 0 ? (
                   <>
                     <RemixIcon name="bar-chart-box-line" size={13} />
                     <span>
                       {t('{players} players · {plays} plays', {
-                        players: game.shareStats.uniquePlayers.toLocaleString(locale),
-                        plays: game.shareStats.plays.toLocaleString(locale),
+                        players: gameSharePlayCounts(game.shareStats).uniquePlayers.toLocaleString(locale),
+                        plays: gameSharePlayCounts(game.shareStats).plays.toLocaleString(locale),
                       })}
                     </span>
                   </>
