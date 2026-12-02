@@ -54,6 +54,13 @@ describe('cloud game interactions', () => {
     expect(hydrated!.favorite).toBe(false);
     expect(hydrated!.likes).toBe(7);
     expect(hydrated!.plays).toBe(9);
+
+    // A partial favorite-only patch before hydration must still keep raw `.state.json` reaction neutralized.
+    const [partialFavorite] = applyCloudInteractionPatches([stale], {
+      [stale.id]: { favorite: true },
+    });
+    expect(partialFavorite!.favorite).toBe(true);
+    expect(partialFavorite!.reaction).toBe(0);
   });
 
   it('records community play pings in cloud mode only and keeps local play counts unchanged', () => {

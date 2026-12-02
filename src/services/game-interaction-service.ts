@@ -9,6 +9,7 @@ import {
   gameUserInteractions,
   type GameInteractionSource,
 } from '../db/schema/games.ts';
+import { normalizeGameId } from './game-play-service.ts';
 
 export type GameReactionNumeric = -1 | 0 | 1;
 
@@ -55,27 +56,12 @@ export interface GameInteractionStore {
   }): Promise<Record<string, GameInteractionSnapshot>>;
 }
 
-const VALID_GAME_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/;
 const DEFAULT_PLAY_DEDUP_WINDOW_MS = 5_000;
 const MAX_BATCH_IDS = 100;
 const MAX_PLAY_DEDUP_ENTRIES = 10_000;
 
-export function normalizeGameInteractionId(raw: unknown): string {
-  if (typeof raw !== 'string') {
-    throw new CloudError('INVALID_ARGUMENT', 'gameId must be a non-empty string', {
-      status: 400,
-      applied: false,
-    });
-  }
-  const trimmed = raw.trim();
-  if (!trimmed || !VALID_GAME_ID_RE.test(trimmed)) {
-    throw new CloudError('INVALID_ARGUMENT', 'Invalid gameId format', {
-      status: 400,
-      applied: false,
-    });
-  }
-  return trimmed;
-}
+/** Reuse the shared play-service game id validation so interaction and play routes accept the same ids. */
+export const normalizeGameInteractionId = normalizeGameId;
 
 export function normalizeGameInteractionSource(
   raw: unknown,

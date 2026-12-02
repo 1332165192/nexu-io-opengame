@@ -61,16 +61,19 @@ const NUDGE_SHOW_DELAY_MS = 2200;
  * Resolve the viewer's reaction before any cloud hydration has landed.
  *
  * Local mode keeps the device-scoped cache and may fall back to the card's own reaction. Cloud mode
- * must never trust that field: a cloud catalogue card can still carry the viewer state of the
- * retained workspace `.state.json`, which may be another account's. Only an identity-scoped cache
- * entry is used there; otherwise the reaction stays unset until the authoritative account-scoped
- * `interactions` response arrives (or a failed hydration leaves it safely empty).
+ * must never trust a raw catalogue card: it can still carry the viewer state of the retained workspace
+ * `.state.json`, which may be another account's. Only when the caller explicitly passes
+ * `trustCardViewerState` (for example `GameStudio`, whose cards are neutralized by
+ * `applyCloudInteractionPatches` and updated only by authoritative cloud responses) may the feed
+ * read `game.reaction`; raw catalogue cards keep the identity-scoped cache guard.
  */
 export function resolveViewerReaction(
   game: Pick<GameCard, 'id' | 'reaction'>,
   isCloudMode: boolean,
+  trustCardViewerState = false,
 ): GameReactionValue {
   if (!isCloudMode) return resolveEffectiveGameReaction(game);
+  if (trustCardViewerState) return apiValueToReaction(game.reaction);
   return getGameReactionUserScope() ? readStoredGameReaction(game.id) : null;
 }
 
@@ -186,6 +189,12 @@ export interface GameFeedStageProps {
   onRemix?: () => void;
   onShare?: () => void;
   /**
+   * When true, `game.reaction` has already been neutralized/patched by the parent from authoritative
+   * cloud responses (such as `GameStudio`), so the feed stays in sync when a sibling control (like the
+   * detail footer) mutates the reaction. Raw catalogue callers must leave this false.
+   */
+  trustCardViewerState?: boolean;
+  /**
    * Only called with authoritative interaction answers — the account-scoped hydration response and the user's
    * own successful reaction write — after the account-epoch and reaction-sequence guards below have passed.
    * Never called for card edits such as a trailer job, which must not speak for the viewer state.
@@ -217,6 +226,7 @@ export function GameFeedStage({
   onReplay,
   onRemix,
   onShare,
+  trustCardViewerState = false,
   onGameUpdated,
   children,
 }: GameFeedStageProps) {
@@ -291,7 +301,9 @@ export function GameFeedStage({
     [iframeRef],
   );
 
-  const [reaction, setReaction] = useState<GameReactionValue>(() => resolveViewerReaction(game, isCloudMode));
+  const [reaction, setReaction] = useState<GameReactionValue>(() =>
+    resolveViewerReaction(game, isCloudMode, trustCardViewerState),
+  );
   const currentGameIdRef = useRef<string>(game.id);
   const latestGameRef = useRef<GameCard>(game);
   latestGameRef.current = game;
@@ -321,12 +333,43 @@ export function GameFeedStage({
     return () => window.removeEventListener('motion:account-changed', onAccountChanged);
   }, []);
 
-  // Cloud mode never follows the card's viewer fields: they can carry another account's retained state. Its
-  // reaction is re-seeded only when the game or the account changes, and otherwise comes from the hydration
-  // response or the user's own successful write.
-  const cardReactionSignal = isCloudMode ? null : game.reaction;
+  // Raw cloud catalogue cards cannot be trusted for viewer state because they may carry another
+  // account's retained `.state.json` fields. Callers that neutralize and overlay cards from
+  // authoritative cloud responses (`trustCardViewerState`) opt in to keeping the rail in sync with
+  // external updates (such as the detail footer Like/Dislike buttons).
+  const cardReactionSignal = !isCloudMode || trustCardViewerState ? game.reaction : null;
+  const prevCardSyncRef = useRef({
+    gameId: game.id,
+    accountEpoch,
+    reaction: cardReactionSignal,
+  });
   useEffect(() => {
-    setReaction(resolveViewerReaction(game, isCloudMode));
+    const prev = prevCardSyncRef.current;
+    const nextReaction = resolveViewerReaction(game, isCloudMode, trustCardViewerState);
+    setReaction(nextReaction);
+    if (
+      isCloudMode &&
+      trustCardViewerState &&
+      prev.gameId === game.id &&
+      prev.accountEpoch === accountEpoch &&
+      prev.reaction !== cardReactionSignal
+    ) {
+      // An authoritative cloud card reaction update landed for this open game (e.g. from the detail
+      // footer); bump the sequence so an older in-flight feed hydration cannot overwrite it.
+      reactionOpSeqByGameRef.current.set(
+        game.id,
+        (reactionOpSeqByGameRef.current.get(game.id) ?? 0) + 1,
+      );
+      const scope = getGameReactionUserScope();
+      if (scope) {
+        writeStoredGameReaction(game.id, nextReaction, undefined, scope);
+      }
+    }
+    prevCardSyncRef.current = {
+      gameId: game.id,
+      accountEpoch,
+      reaction: cardReactionSignal,
+    };
     if (currentGameIdRef.current !== game.id) {
       currentGameIdRef.current = game.id;
       clearLikeBurstTimer();
@@ -334,7 +377,7 @@ export function GameFeedStage({
       setMoreOpen(false);
       setInfoOpen(false);
     }
-  }, [accountEpoch, cardReactionSignal, clearLikeBurstTimer, game.id, isCloudMode]);
+  }, [accountEpoch, cardReactionSignal, clearLikeBurstTimer, game.id, isCloudMode, trustCardViewerState]);
 
   // In cloud mode, hydrate authoritative account-scoped interaction state on load and account switches.
   useEffect(() => {

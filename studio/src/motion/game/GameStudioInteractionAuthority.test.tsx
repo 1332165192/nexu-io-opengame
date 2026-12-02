@@ -274,4 +274,176 @@ describe('GameStudio cloud interaction authority', () => {
     expect(favoriteButton()?.getAttribute('aria-pressed')).toBe('true');
     expect(document.querySelector<HTMLButtonElement>('[aria-label="Like"]')?.getAttribute('aria-pressed')).toBe('true');
   });
+
+  it('keeps concurrent reaction and favorite writes independent without dropping or reverting either field', async () => {
+    let resolveLike: (() => void) | null = null;
+    const summary = (overrides: Record<string, unknown> = {}) => ({
+      id: HYDRATION_GAME_ID,
+      gameId: HYDRATION_GAME_ID,
+      source: 'community',
+      reaction: 0,
+      favorite: false,
+      likes: 0,
+      dislikes: 0,
+      favorites: 0,
+      plays: 3,
+      ...overrides,
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const json = (body: unknown, status = 200) =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { 'content-type': 'application/json' },
+          });
+        if (url.includes('/games/interactions')) {
+          return json({ items: { [HYDRATION_GAME_ID]: summary() } });
+        }
+        if (/\/games\/[^/]+\/reaction$/.test(url)) {
+          // Held open until after the favorite write has already returned; carries stale favorite: false.
+          return new Promise<Response>(resolve => {
+            resolveLike = () => resolve(json(summary({ reaction: 1, likes: 1, favorite: false })));
+          });
+        }
+        if (/\/games\/[^/]+\/favorite$/.test(url)) {
+          // Resolves first while the reaction request is still in flight; carries stale reaction: 0.
+          return json(summary({ reaction: 0, likes: 0, favorite: true, favorites: 1 }));
+        }
+        if (/\/games\/[^/]+\/play$/.test(url)) {
+          return json(summary({ plays: 4 }));
+        }
+        if (/\/games$/.test(url)) return json({ games: [hydrationRaceGame()] });
+        return json({});
+      }),
+    );
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameStudio onExplore={vi.fn()} onOpenMcp={vi.fn()} initialGameId={HYDRATION_GAME_ID} />
+        </I18nProvider>,
+      );
+      await flush();
+    });
+
+    const likeBtn = () => document.querySelector<HTMLButtonElement>('[aria-label="Like"]');
+    expect(likeBtn()?.getAttribute('aria-pressed')).toBe('false');
+    expect(favoriteButton()?.getAttribute('aria-pressed')).toBe('false');
+
+    // Click Like (stays in flight), then immediately click Favorite (settles first).
+    await act(async () => {
+      likeBtn()!.click();
+      await flush();
+    });
+    expect(resolveLike).not.toBeNull();
+
+    await act(async () => {
+      favoriteButton()!.click();
+      await flush();
+    });
+    expect(favoriteButton()?.getAttribute('aria-pressed')).toBe('true');
+
+    // Now the earlier Like response settles with stale favorite: false — both Like and Favorite must stay true.
+    await act(async () => {
+      resolveLike?.();
+      await flush();
+    });
+    expect(likeBtn()?.getAttribute('aria-pressed')).toBe('true');
+    expect(favoriteButton()?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('syncs the embedded GameFeedStage rail button and count when liking from the detail footer in cloud mode', async () => {
+    const FEED_SYNC_GAME_ID = 'feed-sync-fixture';
+    const playableCard: GameCard = {
+      ...hydrationRaceGame(),
+      id: FEED_SYNC_GAME_ID,
+      title: 'Feed Sync Fixture',
+      source: 'template',
+      playUrl: `/api/games/${FEED_SYNC_GAME_ID}/play/index.html`,
+      likes: 10,
+      reaction: 0,
+      favorite: false,
+    };
+    let currentReaction: -1 | 0 | 1 = 0;
+    let currentLikes = 10;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const json = (body: unknown, status = 200) =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { 'content-type': 'application/json' },
+          });
+        const snap = () => ({
+          id: FEED_SYNC_GAME_ID,
+          gameId: FEED_SYNC_GAME_ID,
+          source: 'template',
+          reaction: currentReaction,
+          favorite: false,
+          likes: currentLikes,
+          dislikes: 0,
+          favorites: 0,
+          plays: 3,
+        });
+        if (url.includes('/games/interactions')) {
+          return json({ items: { [FEED_SYNC_GAME_ID]: snap() } });
+        }
+        if (/\/games\/[^/]+\/reaction$/.test(url)) {
+          const parsed = JSON.parse(String(init?.body ?? '{}')) as { value?: -1 | 0 | 1 };
+          const next = parsed.value ?? 0;
+          currentLikes += (next === 1 ? 1 : 0) - (currentReaction === 1 ? 1 : 0);
+          currentReaction = next;
+          return json(snap());
+        }
+        if (/\/games\/[^/]+\/play$/.test(url)) return json(snap());
+        if (/\/games\/[^/]+\/preview-origin/.test(url)) return json({ origin: null });
+        if (/\/games$/.test(url)) return json({ games: [playableCard] });
+        return json({});
+      }),
+    );
+
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <GameStudio onExplore={vi.fn()} onOpenMcp={vi.fn()} initialGameId={FEED_SYNC_GAME_ID} />
+        </I18nProvider>,
+      );
+      await flush();
+    });
+
+    const footerLike = () =>
+      document.querySelector<HTMLButtonElement>('.om-game-actions [aria-label="Like"]');
+    const railLike = () =>
+      document.querySelector<HTMLButtonElement>('.om-gf-rail button[data-variant="like"]');
+    const railCount = () =>
+      Number(document.querySelector('[data-action="like"] .om-gf-rail-label')?.textContent?.trim());
+
+    expect(footerLike()).not.toBeNull();
+    expect(railLike()).not.toBeNull();
+    const initialCount = railCount();
+    expect(railLike()?.getAttribute('aria-pressed')).toBe('false');
+
+    // Click Like in the detail footer: the rail button must light up and display initialCount + 1.
+    await act(async () => {
+      footerLike()!.click();
+      await flush();
+    });
+    expect(footerLike()?.getAttribute('aria-pressed')).toBe('true');
+    expect(railLike()?.getAttribute('aria-pressed')).toBe('true');
+    expect(railCount()).toBe(initialCount + 1);
+
+    // Clicking Like again in the detail footer clears both surfaces back to the baseline count.
+    await act(async () => {
+      footerLike()!.click();
+      await flush();
+    });
+    expect(footerLike()?.getAttribute('aria-pressed')).toBe('false');
+    expect(railLike()?.getAttribute('aria-pressed')).toBe('false');
+    expect(railCount()).toBe(initialCount);
+  });
 });

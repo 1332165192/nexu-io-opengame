@@ -11,7 +11,9 @@ import { createGameInteractionRoutes } from '../../src/routes/games/interactions
 import {
   GameInteractionService,
   InMemoryGameInteractionStore,
+  normalizeGameInteractionId,
 } from '../../src/services/game-interaction-service.ts';
+import { normalizeGameId } from '../../src/services/game-play-service.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -391,5 +393,11 @@ describe('SC-1 Game Interactions Service & Routes', () => {
     });
     assert.equal(throttled.status, 429);
     assert.equal((await throttled.json()).code, 'RATE_LIMITED');
+  });
+
+  it('reuses the shared play-service game id validator', () => {
+    assert.equal(normalizeGameInteractionId, normalizeGameId);
+    assert.equal(normalizeGameInteractionId('  community-abc_1.2:3  '), 'community-abc_1.2:3');
+    assert.throws(() => normalizeGameInteractionId('../escape'), /Invalid game id/);
   });
 });

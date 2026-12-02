@@ -305,23 +305,76 @@ export function recordsGamePlay(
   return isCloudMode || (!game.external && game.source !== 'community');
 }
 
+export type GameInteractionPatch = Partial<
+  Pick<GameInteractionSummary, 'reaction' | 'favorite' | 'likes' | 'dislikes' | 'favorites' | 'plays'>
+>;
+
+/** Extract only reaction-owned fields so concurrent reaction and favorite writes cannot revert each other. */
+export function pickReactionPatch(
+  next: GameCard | GameInteractionSummary | Partial<GameInteractionSummary>,
+): GameInteractionPatch {
+  return {
+    ...(next.reaction === -1 || next.reaction === 0 || next.reaction === 1 ? { reaction: next.reaction } : {}),
+    ...(typeof next.likes === 'number' ? { likes: next.likes } : {}),
+    ...(typeof next.dislikes === 'number' ? { dislikes: next.dislikes } : {}),
+  };
+}
+
+/** Extract only favorite-owned fields so concurrent favorite and reaction writes cannot revert each other. */
+export function pickFavoritePatch(
+  next: GameCard | GameInteractionSummary | Partial<GameInteractionSummary>,
+): GameInteractionPatch {
+  return {
+    ...(typeof next.favorite === 'boolean' ? { favorite: next.favorite } : {}),
+    ...('favorites' in next && typeof next.favorites === 'number' ? { favorites: next.favorites } : {}),
+  };
+}
+
+/** Extract only play-counter updates so a slow mount-time play ping never reverts newer viewer writes. */
+export function pickPlayPatch(
+  next: GameCard | GameInteractionSummary | Partial<GameInteractionSummary>,
+): GameInteractionPatch {
+  return typeof next.plays === 'number' ? { plays: next.plays } : {};
+}
+
 /**
  * Apply authoritative cloud interaction patches to catalogue cards.
  *
  * Cloud catalogue responses can still carry the viewer fields of the retained workspace
  * `.state.json` — which may belong to a previous account, or to a load that failed after sign-out.
- * A card without a hydrated patch is therefore neutralized until the account-scoped
- * `interactions` response arrives, so no stale like, dislike or favorite is ever shown.
+ * Viewer fields are therefore neutralized before any partial or full patch is applied, so neither an
+ * unhydrated card nor a single-field patch (such as a favorite click before hydration finishes) can
+ * leak a stale like, dislike or favorite.
  */
 export function applyCloudInteractionPatches(
   cards: readonly GameCard[],
   patches: Readonly<Record<string, Partial<GameInteractionSummary>>>,
 ): GameCard[] {
   return cards.map((game): GameCard => {
+    const neutralized: GameCard = { ...game, reaction: 0, favorite: false };
     const patch = patches[game.id];
-    if (patch) return mergeGameInteraction(game, patch);
-    return { ...game, reaction: 0, favorite: false };
+    return patch ? mergeGameInteraction(neutralized, patch) : neutralized;
   });
+}
+
+/**
+ * Merge a field-scoped authoritative interaction patch into the cloud overlay without clobbering
+ * unrelated fields settled by concurrent writes.
+ */
+export function applyScopedInteractionPatch(
+  patches: Readonly<Record<string, Partial<GameInteractionSummary>>>,
+  id: string,
+  patch: GameInteractionPatch,
+): Record<string, Partial<GameInteractionSummary>> {
+  return {
+    ...patches,
+    [id]: {
+      ...(patches[id] ?? {}),
+      id,
+      gameId: id,
+      ...patch,
+    },
+  };
 }
 
 /**
@@ -336,19 +389,13 @@ export function applyInteractionPatch(
   patches: Readonly<Record<string, Partial<GameInteractionSummary>>>,
   card: GameCard,
 ): Record<string, Partial<GameInteractionSummary>> {
-  return {
-    ...patches,
-    [card.id]: {
-      ...(patches[card.id] ?? {}),
-      id: card.id,
-      gameId: card.id,
-      reaction: card.reaction,
-      favorite: card.favorite,
-      likes: card.likes,
-      dislikes: card.dislikes,
-      plays: card.plays,
-    },
-  };
+  return applyScopedInteractionPatch(patches, card.id, {
+    reaction: card.reaction,
+    favorite: card.favorite,
+    likes: card.likes,
+    dislikes: card.dislikes,
+    plays: card.plays,
+  });
 }
 
 /**

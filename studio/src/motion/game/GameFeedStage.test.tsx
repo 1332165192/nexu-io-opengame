@@ -969,19 +969,118 @@ describe('GameFeedStage', () => {
       vi.unstubAllGlobals();
     }
   });
+  it('TC-SC-08: keeps the rail button and like count in sync when trustCardViewerState receives authoritative cloud updates', async () => {
+    setCachedCloudDisklessMode(true);
+    setPrivateSwrIdentity({ userId: 'user-a', workspaceId: 'ws-a' });
+    let resolvePendingHydration: (() => void) | null = null;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes('/cloud-api/games/interactions')) {
+          return new Promise<Response>(resolve => {
+            resolvePendingHydration = () =>
+              resolve(
+                new Response(
+                  JSON.stringify({
+                    items: {
+                      'feed-game-1': {
+                        id: 'feed-game-1',
+                        gameId: 'feed-game-1',
+                        source: 'template',
+                        reaction: 0,
+                        favorite: false,
+                        likes: 12,
+                        dislikes: 0,
+                        favorites: 0,
+                        plays: 120,
+                      },
+                    },
+                  }),
+                  { status: 200, headers: { 'content-type': 'application/json' } },
+                ),
+              );
+          });
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }),
+    );
+
+    try {
+      const iframeRef = createRef<HTMLIFrameElement>();
+      const renderCard = async (overrides: Partial<GameCard>) => {
+        await act(async () => {
+          root.render(
+            <I18nProvider initialLocale="en">
+              <GameFeedStage
+                game={sampleGame({ source: 'template', likes: 12, reaction: 0, ...overrides })}
+                totalPoolCount={10}
+                transitionDirection={null}
+                iframeRef={iframeRef}
+                canRemix
+                trustCardViewerState
+                onNext={() => {}}
+                onPrevious={() => {}}
+                onReplay={() => {}}
+              >
+                <iframe ref={iframeRef} title="Feed Runner" src="about:blank" />
+              </GameFeedStage>
+            </I18nProvider>,
+          );
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+      };
+
+      const readRailCount = () =>
+        Number(container.querySelector('[data-action="like"] .om-gf-rail-label')?.textContent?.trim());
+
+      await renderCard({ likes: 12, reaction: 0 });
+      const initialCount = readRailCount();
+      expect(container.querySelector('button[data-variant="like"]')?.getAttribute('aria-pressed')).toBe('false');
+      expect(resolvePendingHydration).not.toBeNull();
+
+      // Simulate an authoritative Like settling in the sibling detail footer: card reaction & likes update.
+      await renderCard({ likes: 13, reaction: 1 });
+      expect(container.querySelector('button[data-variant="like"]')?.getAttribute('aria-pressed')).toBe('true');
+      expect(readRailCount()).toBe(initialCount + 1);
+
+      // The older in-flight hydration snapshot arrives with stale reaction=0 and must not revert the rail.
+      await act(async () => {
+        resolvePendingHydration?.();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('button[data-variant="like"]')?.getAttribute('aria-pressed')).toBe('true');
+      expect(readRailCount()).toBe(initialCount + 1);
+
+      // Clearing the like in the sibling detail footer unlights the rail and restores the count.
+      await renderCard({ likes: 12, reaction: 0 });
+      expect(container.querySelector('button[data-variant="like"]')?.getAttribute('aria-pressed')).toBe('false');
+      expect(readRailCount()).toBe(initialCount);
+    } finally {
+      setCachedCloudDisklessMode(null);
+      setPrivateSwrIdentity(null);
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('resolveViewerReaction', () => {
-  it('never falls back to the catalog card reaction in cloud mode', () => {
+  it('never falls back to the catalog card reaction in cloud mode unless trustCardViewerState is enabled', () => {
     setCachedCloudDisklessMode(true);
     setPrivateSwrIdentity(null);
-    // No identity scope: the card's own reaction must not leak into a signed-out cloud view.
+    // No identity scope: a raw catalog card's reaction must not leak into a signed-out cloud view.
     expect(resolveViewerReaction({ id: 'feed-game-1', reaction: 1 }, true)).toBeNull();
+    // Neutralized/authoritative parent cards explicitly opt in via trustCardViewerState.
+    expect(resolveViewerReaction({ id: 'feed-game-1', reaction: 1 }, true, true)).toBe('like');
+    expect(resolveViewerReaction({ id: 'feed-game-1', reaction: 0 }, true, true)).toBeNull();
 
     setPrivateSwrIdentity({ userId: 'user-a', workspaceId: 'ws-a' });
     writeStoredGameReaction('feed-game-1', 'dislike');
-    // The identity-scoped cache is the only pre-hydration source in cloud mode.
+    // The identity-scoped cache is the only pre-hydration source for untrusted cloud cards.
     expect(resolveViewerReaction({ id: 'feed-game-1', reaction: 1 }, true)).toBe('dislike');
+    // Trusted authoritative cards win over stale localStorage entries (e.g. after footer clear).
+    expect(resolveViewerReaction({ id: 'feed-game-1', reaction: 0 }, true, true)).toBeNull();
     // Local mode still reads the device cache and may fall back to the card.
     expect(resolveViewerReaction({ id: 'feed-game-1', reaction: 1 }, false)).toBe('dislike');
     expect(resolveViewerReaction({ id: 'other-game', reaction: -1 }, false)).toBe('dislike');

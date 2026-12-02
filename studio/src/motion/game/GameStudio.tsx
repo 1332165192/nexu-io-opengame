@@ -23,7 +23,7 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { GameMasonry, interleavePortrait } from './GameMasonry';
 import { GameFeedStage } from './GameFeedStage';
 import { useGameFeedController, type FeedTransitionDirection } from './gameFeedEngine';
-import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameRemixIntent, gameSource, isIsolatedGameFrame, isPlayableRemixDraft, isTopEarningGame, mergeGameInteraction, applyInteractionPatch, mergeCardFields, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, recordsGamePlay, applyCloudInteractionPatches, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG, type GameInteractionSummary } from './gameCatalog';
+import { bundledGames, communityGames, communityRemixPrompt, composeBrief, coverUrl, formatPlays, gameApi, gameRemixIntent, gameSource, isIsolatedGameFrame, isPlayableRemixDraft, isTopEarningGame, mergeGameInteraction, applyScopedInteractionPatch, pickFavoritePatch, pickPlayPatch, pickReactionPatch, mergeCardFields, storedInstruction, genreCovers, genreLabels, settingCovers, styleCovers, genrePlaceholders, isLocalOnly, playableUrl, recordsGamePlay, applyCloudInteractionPatches, rememberInstruction, settingLabels, styleLabels, TOP_EARNING_TAG, type GameInteractionPatch, type GameInteractionSummary } from './gameCatalog';
 import { buildGameContextTags, buildGameHiddenInstructions, buildGameUserPrompt, toGameArtifact, toGameCapabilityRef } from './gameSuperAgent';
 import { optionId as optionFilter } from '../reporting';
 import { reportGameAction, reportGameClick, reportGameCreate, reportGameDetailShown, reportGameHandoffShown, reportGameSearch } from './gameTracking';
@@ -32,6 +32,9 @@ import './gameStudio.css';
 
 type Menu = 'genre' | 'style' | 'setting';
 type Sort = 'relevance' | 'plays' | 'newest';
+type InteractionWriteField = 'reaction' | 'favorite' | 'play';
+type InteractionWriteSeq = Record<InteractionWriteField, number>;
+const ZERO_WRITE_SEQ: InteractionWriteSeq = { reaction: 0, favorite: 0, play: 0 };
 const pending = (game: GameCard) => game.source === 'mine' && (game.status === 'draft' || game.status === 'building') && !isPlayableRemixDraft(game);
 
 /**
@@ -67,9 +70,11 @@ export function GameStudio({
   const [games, setGames] = useState<GameCard[]>(bundledGames);
   const [cloudInteractions, setCloudInteractions] = useState<Record<string, Partial<GameInteractionSummary>>>({});
   const hydratedInteractionIds = useRef(new Set<string>());
-  // Authoritative write sequence per game id. A hydration response captured before a newer reaction,
-  // favorite or play write landed for the same id must never replace what that write already settled.
-  const interactionWriteSeqRef = useRef(new Map<string, number>());
+  // Authoritative write sequence per game id and owned field. A hydration response captured before a newer
+  // reaction, favorite or play write landed for that field must never replace what that write settled, while
+  // still allowing untouched fields on the same game to hydrate cleanly.
+  const interactionWriteSeqRef = useRef(new Map<string, InteractionWriteSeq>());
+  const readWriteSeq = (id: string): InteractionWriteSeq => interactionWriteSeqRef.current.get(id) ?? ZERO_WRITE_SEQ;
   const [accountEpoch, setAccountEpoch] = useState(0);
   const accountEpochRef = useRef(0);
   const [offline, setOffline] = useState(false);
@@ -132,10 +137,20 @@ export function GameStudio({
     }
     if (missingIds.length === 0) return;
     const epochAtStart = accountEpochRef.current;
-    // Sequence per id at request time. An id whose sequence advanced while the request was in flight has a
-    // newer authoritative value, so this snapshot is stale for that id only.
-    const seqAtStart = new Map(missingIds.map(id => [id, interactionWriteSeqRef.current.get(id) ?? 0]));
-    const unchanged = (id: string) => (interactionWriteSeqRef.current.get(id) ?? 0) === (seqAtStart.get(id) ?? 0);
+    // Sequence per id & owned field at request time. If a field's sequence advanced while hydration was
+    // in flight, skip only that field from the stale snapshot and keep untouched fields.
+    const seqAtStart = new Map<string, InteractionWriteSeq>(
+      missingIds.map(id => [id, { ...readWriteSeq(id) }]),
+    );
+    const hasUntouchedField = (id: string) => {
+      const current = readWriteSeq(id);
+      const start = seqAtStart.get(id) ?? ZERO_WRITE_SEQ;
+      return (
+        current.reaction === start.reaction ||
+        current.favorite === start.favorite ||
+        current.play === start.play
+      );
+    };
     for (let i = 0; i < missingIds.length; i += 100) {
       const chunk = missingIds.slice(i, i + 100);
       for (const id of chunk) hydratedInteractionIds.current.add(id);
@@ -143,19 +158,33 @@ export function GameStudio({
         .interactions(chunk)
         .then(({ items }) => {
           if (accountEpochRef.current !== epochAtStart || !items) return;
-          const fresh: Record<string, Partial<GameInteractionSummary>> = {};
+          const freshPatches: Array<[string, GameInteractionPatch]> = [];
           for (const [id, item] of Object.entries(items)) {
-            if (!unchanged(id)) continue;
-            fresh[id] = item;
+            const current = readWriteSeq(id);
+            const start = seqAtStart.get(id) ?? ZERO_WRITE_SEQ;
+            const patch: GameInteractionPatch = {
+              ...(current.reaction === start.reaction ? pickReactionPatch(item) : {}),
+              ...(current.favorite === start.favorite ? pickFavoritePatch(item) : {}),
+              ...(current.play === start.play ? pickPlayPatch(item) : {}),
+            };
+            if (Object.keys(patch).length > 0) {
+              freshPatches.push([id, patch]);
+            }
           }
-          if (Object.keys(fresh).length === 0) return;
-          setCloudInteractions(prev => ({ ...prev, ...fresh }));
+          if (freshPatches.length === 0) return;
+          setCloudInteractions(prev => {
+            let next = prev;
+            for (const [id, patch] of freshPatches) {
+              next = applyScopedInteractionPatch(next, id, patch);
+            }
+            return next;
+          });
         })
         .catch(() => {
           if (accountEpochRef.current !== epochAtStart) return;
-          // Only an id no authoritative write has settled since the request may be hydrated again.
+          // Re-queue ids that still have unhydrated fields so the next refresh can retry them.
           for (const id of chunk) {
-            if (unchanged(id)) hydratedInteractionIds.current.delete(id);
+            if (hasUntouchedField(id)) hydratedInteractionIds.current.delete(id);
           }
         });
     }
@@ -224,24 +253,30 @@ export function GameStudio({
     return () => { scroller.removeEventListener('scroll', onScroll); observer.disconnect(); };
   }, []);
   /**
-   * Apply an authoritative interaction result — a play ping, a reaction or favorite write, an
-   * account-scoped hydration response or the feed's own reaction update — to the card list and, in cloud
-   * mode, to the viewer overlay. Nothing else may reach `cloudInteractions`: card edits such as a trailer
-   * job carry the viewer fields of the caller's closure, which after `motion:account-changed` still
-   * describes the previous account.
+   * Apply a field-scoped authoritative interaction result — a play ping, a reaction write, a favorite write,
+   * or the feed's own reaction update — to the card list and, in cloud mode, to the viewer overlay. Merging
+   * only the caller's owned fields guarantees concurrent reaction and favorite writes cannot revert each
+   * other, and non-interaction updates (such as trailer polling) never touch this path.
    *
    * `epochAtStart` is the account epoch the requesting code started in, so a response that outlived an
    * account switch drops out instead of describing the new account with the previous one's like, dislike
    * or favorite. Returns whether the update was applied.
    */
-  const applyInteraction = (card: GameCard, epochAtStart = accountEpochRef.current): boolean => {
+  const applyInteraction = (
+    id: string,
+    field: InteractionWriteField,
+    patch: GameInteractionPatch,
+    epochAtStart = accountEpochRef.current,
+  ): boolean => {
     if (epochAtStart !== accountEpochRef.current) return false;
-    setGames(list => list.map(game => game.id === card.id ? card : game));
+    setGames(list => list.map(game => game.id === id ? mergeGameInteraction(game, patch) : game));
     if (!isCloudMode) return true;
-    hydratedInteractionIds.current.add(card.id);
-    // Mark the id as freshly written, so a hydration snapshot still in flight cannot overwrite this answer.
-    interactionWriteSeqRef.current.set(card.id, (interactionWriteSeqRef.current.get(card.id) ?? 0) + 1);
-    setCloudInteractions(prev => applyInteractionPatch(prev, card));
+    const current = readWriteSeq(id);
+    interactionWriteSeqRef.current.set(id, {
+      ...current,
+      [field]: current[field] + 1,
+    });
+    setCloudInteractions(prev => applyScopedInteractionPatch(prev, id, patch));
     return true;
   };
 
@@ -386,12 +421,21 @@ export function GameStudio({
   }, [cloudInteractions, games, isCloudMode]);
   const catalogGame = all.find(game => game.id === openId);
   // A pinned template card keeps the publication it was opened with, so a version-pinned copy is not
-  // replaced by the plain catalogue card for the same id.
-  const opened = trialCard && trialCard.id === openId && trialCard.templatePublicationId !== catalogGame?.templatePublicationId
+  // replaced by the plain catalogue card for the same id. In cloud mode it still flows through the
+  // neutralized viewer overlay so account switches and interaction patches stay authoritative.
+  const rawOpened = trialCard && trialCard.id === openId && trialCard.templatePublicationId !== catalogGame?.templatePublicationId
     ? trialCard : catalogGame ?? null;
+  const opened = rawOpened && isCloudMode && rawOpened === trialCard
+    ? applyCloudInteractionPatches([rawOpened], cloudInteractions)[0]!
+    : rawOpened;
   useEffect(() => {
-    if (opened?.templatePublicationId && opened !== trialCard) setTrialCard(opened);
-  }, [opened, trialCard]);
+    if (
+      rawOpened?.templatePublicationId &&
+      (trialCard?.id !== rawOpened.id || trialCard?.templatePublicationId !== rawOpened.templatePublicationId)
+    ) {
+      setTrialCard(rawOpened);
+    }
+  }, [rawOpened, trialCard]);
   const fanned = all.filter(game => game.source !== 'mine' && game.status === 'published' && coverUrl(game)).slice(0, 5);
   const visible = useMemo(() => {
     const needle = query.trim();
@@ -548,7 +592,12 @@ export function GameStudio({
         offline={offline || deferred}
         onClose={() => setOpenId(null)}
         onRemix={() => { reportGameClick('game_detail', 'remix_game', opened); void remix(opened); }}
-        onChange={(card, epochAtStart) => { if (applyInteraction(card, epochAtStart)) gameFeed.updateGameRecord(card); }}
+        onInteractionPatch={(id, field, patch, epochAtStart) => {
+          if (applyInteraction(id, field, patch, epochAtStart)) {
+            const base = all.find(item => item.id === id) ?? (opened.id === id ? opened : null);
+            if (base) gameFeed.updateGameRecord(mergeGameInteraction(base, patch));
+          }
+        }}
         onTrailerChange={next => patchCardFields(opened.id, { trailer: next })}
         onOpenMcp={onOpenMcp}
         onContinueInSuperAgent={chrome?.openInSuperAgent ? (instruction => { reportGameClick('game_handoff', 'continue_in_agent', opened); continueInSuperAgent(opened, instruction); }) : undefined}
@@ -636,18 +685,24 @@ function GameTile({ game, coverAspectRatio, preview, locale, onOpen }: {
  * Project view: details, Agent hand-off and actions on the left; the playable game on the right.
  * Drafts show the Agent's progress and load the game as soon as it is ready.
  */
-function GameProject({ game, offline, onClose, onRemix, onChange, onTrailerChange, interactionEpoch, onOpenMcp, onContinueInSuperAgent, onEditInSuperAgent, feedPreviousGame, feedCanGoPrevious, feedTotalCount, feedDirection, feedCycled, onFeedNext, onFeedPrevious, notify }: {
-  game: GameCard; offline: boolean; onClose: () => void; onRemix: () => void; onChange: (game: GameCard, epochAtStart: number) => void; onTrailerChange: (trailer: GameCard['trailer']) => void; interactionEpoch: number; onOpenMcp: () => void; onContinueInSuperAgent?: (instruction: string) => void; onEditInSuperAgent?: () => void; feedPreviousGame?: GameCard | null; feedCanGoPrevious?: boolean; feedTotalCount?: number; feedDirection?: FeedTransitionDirection; feedCycled?: boolean; onFeedNext?: () => void; onFeedPrevious?: () => void; notify: (message: string, tone: 'info' | 'error') => void;
+function GameProject({ game, offline, onClose, onRemix, onInteractionPatch, onTrailerChange, interactionEpoch, onOpenMcp, onContinueInSuperAgent, onEditInSuperAgent, feedPreviousGame, feedCanGoPrevious, feedTotalCount, feedDirection, feedCycled, onFeedNext, onFeedPrevious, notify }: {
+  game: GameCard; offline: boolean; onClose: () => void; onRemix: () => void; onInteractionPatch: (id: string, field: InteractionWriteField, patch: GameInteractionPatch, epochAtStart: number) => void; onTrailerChange: (trailer: GameCard['trailer']) => void; interactionEpoch: number; onOpenMcp: () => void; onContinueInSuperAgent?: (instruction: string) => void; onEditInSuperAgent?: () => void; feedPreviousGame?: GameCard | null; feedCanGoPrevious?: boolean; feedTotalCount?: number; feedDirection?: FeedTransitionDirection; feedCycled?: boolean; onFeedNext?: () => void; onFeedPrevious?: () => void; notify: (message: string, tone: 'info' | 'error') => void;
 }) {
   const { t, locale } = useI18n();
   const isCloudMode = useCloudDisklessMode();
-  const actSeqRef = useRef(0);
+  // Independent per-field write sequences so a favorite click never cancels an in-flight reaction
+  // write (or vice versa). Bumped on game/account change to drop older responses from prior visits.
+  const actSeqRef = useRef<{ reaction: number; favorite: number }>({ reaction: 0, favorite: 0 });
   const latestGameRef = useRef(game);
   latestGameRef.current = game;
   // Interaction answers can outlive an account switch, so every write reports the epoch it started in and the
   // studio drops a response that describes the previous account.
   const interactionEpochRef = useRef(interactionEpoch);
   interactionEpochRef.current = interactionEpoch;
+  useEffect(() => {
+    actSeqRef.current.reaction += 1;
+    actSeqRef.current.favorite += 1;
+  }, [game.id, interactionEpoch]);
   const [view, setView] = useState<'preview' | 'code' | 'trailer'>('preview');
   const [url, setUrl] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
@@ -688,7 +743,7 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onTrailerChang
       const epochAtStart = interactionEpochRef.current;
       void gameApi.play(targetId, game.source).then(next => {
         if (latestGameRef.current.id === targetId) {
-          onChange(mergeGameInteraction(latestGameRef.current, next), epochAtStart);
+          onInteractionPatch(targetId, 'play', pickPlayPatch(next), epochAtStart);
         }
       }).catch(() => {});
     }
@@ -728,17 +783,22 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onTrailerChang
   };
   useEffect(() => { reportGameDetailShown(game); }, [game.id]);
   useEffect(() => { close.current?.focus(); const key = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && document.activeElement !== frame.current && !(document.activeElement instanceof Element && document.activeElement.closest('.om-web-publish-popover'))) onClose(); }; addEventListener('keydown', key); return () => removeEventListener('keydown', key); }, []);
-  const act = (action: 'favorite' | 'unfavorite' | 'like' | 'dislike' | 'clear_reaction', request: () => Promise<GameCard | GameInteractionSummary>) => {
+  const act = (
+    field: 'reaction' | 'favorite',
+    action: 'favorite' | 'unfavorite' | 'like' | 'dislike' | 'clear_reaction',
+    request: () => Promise<GameCard | GameInteractionSummary>,
+  ) => {
     if (offline && !isCloudMode) { reportGameAction(action, 'unavailable', game); notify(t('Start the local game service to save reactions.'), 'info'); return; }
-    const seq = ++actSeqRef.current;
+    const seq = ++actSeqRef.current[field];
     const targetId = game.id;
     const epochAtStart = interactionEpochRef.current;
     void request().then(next => {
-      if (actSeqRef.current !== seq || latestGameRef.current.id !== targetId) return;
-      reportGameAction(action, 'success', latestGameRef.current);
-      onChange(mergeGameInteraction(latestGameRef.current, next), epochAtStart);
+      if (actSeqRef.current[field] !== seq || latestGameRef.current.id !== targetId) return;
+      const patch = field === 'reaction' ? pickReactionPatch(next) : pickFavoritePatch(next);
+      reportGameAction(action, 'success', mergeGameInteraction(latestGameRef.current, patch));
+      onInteractionPatch(targetId, field, patch, epochAtStart);
     }).catch((error: unknown) => {
-      if (actSeqRef.current !== seq || latestGameRef.current.id !== targetId) return;
+      if (actSeqRef.current[field] !== seq || latestGameRef.current.id !== targetId) return;
       reportGameAction(action, 'failure', latestGameRef.current);
       const status = error && typeof error === 'object' && 'status' in error ? Number((error as { status?: unknown }).status) : 0;
       notify(
@@ -761,9 +821,10 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onTrailerChang
     catch { reportGameAction('copy_link', 'failure', game); notify(t('Could not copy the link.'), 'error'); }
   };
   const popout = () => { if (url) reportGameClick('game_detail', 'open_external', game); if (url) window.open(url.startsWith('blob:') ? url : new URL(url, location.href).href, '_blank', 'noopener'); };
-  // The feed only reports authoritative interaction answers and already drops answers from a previous account
-  // epoch; the current epoch is forwarded so the studio applies the same rule to the viewer overlay.
-  const onFeedGameUpdated = (card: GameCard) => onChange(card, interactionEpochRef.current);
+  // The feed only mutates and reports reaction answers after dropping answers from a previous account
+  // epoch; merge only the reaction-owned fields so an open favorite write in the detail footer is never reverted.
+  const onFeedGameUpdated = (card: GameCard) =>
+    onInteractionPatch(card.id, 'reaction', pickReactionPatch(card), interactionEpochRef.current);
   const gameFrameKey = `${game.id}:${reload}:${url ?? ''}`;
   const gameFrameActive = Boolean(playable && view === 'preview' && url && !(game.external && !game.external.embeddable));
   const gameSourceReady = useDeferredIframeSource(frame, gameFrameKey, gameFrameActive);
@@ -805,9 +866,9 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onTrailerChang
       </div>}
       {playable && !game.external && !mine && <footer className="om-game-actions" role="toolbar" aria-label={t('Game actions')}>
         {!game.multiplayer && <Button variant="ghost" className="om-button h-auto" data-primary onClick={onRemix}><RemixIcon name="add-line" size={16} />{t('Remix')}</Button>}
-        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.favorite} aria-label={game.favorite ? t('Remove from favorites') : t('Add to favorites')} onClick={() => { reportGameClick('game_detail', 'favorite_game', game, { selected: !game.favorite }); act(game.favorite ? 'unfavorite' : 'favorite', () => gameApi.favorite(game.id, !game.favorite, game.source)); }} icon={<RemixIcon name={game.favorite ? 'bookmark-fill' : 'bookmark-line'} size={17} />} />
-        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === 1} aria-label={t('Like')} onClick={() => { reportGameClick('game_detail', 'like_game', game, { selected: game.reaction !== 1 }); act(game.reaction === 1 ? 'clear_reaction' : 'like', () => gameApi.react(game.id, game.reaction === 1 ? 0 : 1, game.source)); }} icon={<RemixIcon name={game.reaction === 1 ? 'thumb-up-fill' : 'thumb-up-line'} size={17} />} />
-        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === -1} aria-label={t('Dislike')} onClick={() => { reportGameClick('game_detail', 'dislike_game', game, { selected: game.reaction !== -1 }); act(game.reaction === -1 ? 'clear_reaction' : 'dislike', () => gameApi.react(game.id, game.reaction === -1 ? 0 : -1, game.source)); }} icon={<RemixIcon name={game.reaction === -1 ? 'thumb-down-fill' : 'thumb-down-line'} size={17} />} />
+        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.favorite} aria-label={game.favorite ? t('Remove from favorites') : t('Add to favorites')} onClick={() => { reportGameClick('game_detail', 'favorite_game', game, { selected: !game.favorite }); act('favorite', game.favorite ? 'unfavorite' : 'favorite', () => gameApi.favorite(game.id, !game.favorite, game.source)); }} icon={<RemixIcon name={game.favorite ? 'bookmark-fill' : 'bookmark-line'} size={17} />} />
+        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === 1} aria-label={t('Like')} onClick={() => { reportGameClick('game_detail', 'like_game', game, { selected: game.reaction !== 1 }); act('reaction', game.reaction === 1 ? 'clear_reaction' : 'like', () => gameApi.react(game.id, game.reaction === 1 ? 0 : 1, game.source)); }} icon={<RemixIcon name={game.reaction === 1 ? 'thumb-up-fill' : 'thumb-up-line'} size={17} />} />
+        <IconButton variant="ghost" className="motion-icon-button" aria-pressed={game.reaction === -1} aria-label={t('Dislike')} onClick={() => { reportGameClick('game_detail', 'dislike_game', game, { selected: game.reaction !== -1 }); act('reaction', game.reaction === -1 ? 'clear_reaction' : 'dislike', () => gameApi.react(game.id, game.reaction === -1 ? 0 : -1, game.source)); }} icon={<RemixIcon name={game.reaction === -1 ? 'thumb-down-fill' : 'thumb-down-line'} size={17} />} />
         <IconButton variant="ghost" className="motion-icon-button" aria-label={t('Copy link')} onClick={() => void share()} icon={<RemixIcon name="share-forward-line" size={17} />} />
       </footer>}
       {playable && !game.external && mine && <footer className="om-game-actions" role="toolbar" aria-label={t('Game actions')}>
@@ -868,6 +929,7 @@ function GameProject({ game, offline, onClose, onRemix, onChange, onTrailerChang
                 onReplay={() => { setSource(null); setReload(value => value + 1); }}
                 onRemix={!game.multiplayer ? onRemix : undefined}
                 onShare={() => void share()}
+                trustCardViewerState
                 onGameUpdated={onFeedGameUpdated}
               >
                 <div className="om-game-feed-frame-wrap" data-orientation={game.orientation === 'portrait' ? 'portrait' : undefined}>
