@@ -23,6 +23,8 @@ import { gptImageStory, seedanceStory } from '../motion/exploreModelStories';
 import { FableCollectionSpotlight } from '../motion/FableShowcasePrimitives';
 import { FABLE_5_2_HUB_ID } from '../motion/model-hubs/fableCollection';
 import { GameCommunityFeed } from '../motion/game/GameCommunityFeed';
+import { getMotionSignedIn } from '../motion/trackingContext';
+import { useOptionalWorkspaceChrome } from '../motion/WorkspaceChromeContext';
 import { consumeCommunityTabRequest, hasUnseenCommunityItems } from '../motion/game/gameCommunityFeedData';
 import { GameLeaderboards } from '../motion/game/GameLeaderboards';
 import { isExternalEmbedRemixBlocked, useExternalPlayableGames } from '../motion/game/externalPlayableGames';
@@ -1085,6 +1087,7 @@ export function ModeResourceShowcase({
 
   const [activeFilter, setActiveFilter] = useState<string>('all');
   // The Community tab carries a dot until it is opened once after new items arrive.
+  const communityChrome = useOptionalWorkspaceChrome();
   const [communityUnseen, setCommunityUnseen] = useState(() => hasUnseenCommunityItems());
   useEffect(() => { if (activeFilter === 'community') setCommunityUnseen(false); }, [activeFilter]);
   const [activeSkillCategory, setActiveSkillCategory] = useState<SkillCategory | 'all'>('all');
@@ -2489,6 +2492,8 @@ export function ModeResourceShowcase({
         )}
         {mode.id === 'game' && activeFilter === 'community' ? (
           <GameCommunityFeed
+            signedIn={getMotionSignedIn()}
+            onRequireSignIn={communityChrome?.openAccountSettings}
             games={publishedGameTemplates}
             getGameTitle={game => localizedGameTitle(game, locale)}
             onPlayGame={game => playShowcaseGame(game)}

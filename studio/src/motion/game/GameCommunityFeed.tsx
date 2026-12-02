@@ -97,7 +97,10 @@ export type CommunityCreateRequest = { item: CommunityFeedItem; prompt: string }
  * a reader can follow. Each post is our own short summary linking to the original, with one action that starts a
  * new game from it.
  */
-export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle, onPlayGame }: {
+export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle, onPlayGame, signedIn, onRequireSignIn }: {
+  /** Whether the reader is signed in; `false` sends a like or reaction to sign-in first. Unknown is treated as signed in. */
+  signedIn?: boolean;
+  onRequireSignIn?: () => void;
   onCreate?: (request: CommunityCreateRequest) => void;
   /** Playable games offered beside an opened post, with how to title and open them. */
   games?: GameCard[];
@@ -198,6 +201,8 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
   const openItem = useMemo(() => (openId ? communityFeed(undefined, source).find(item => item.id === openId) ?? null : null), [openId, source]);
 
   const toggleLike = (item: CommunityFeedItem, position: number) => {
+    // Liking is an account action: a signed-out reader is taken to sign-in and the like is not recorded.
+    if (signedIn === false && onRequireSignIn) { onRequireSignIn(); return; }
     const next = readLikedCommunityItems();
     const like = !liked.has(item.id);
     if (like) next.add(item.id); else next.delete(item.id);
@@ -247,6 +252,8 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
           onToggleLike={() => toggleLike(openItem, 1)}
           onCreate={onCreate ? () => create(openItem, 1) : undefined}
           onPlayGame={onPlayGame}
+          signedIn={signedIn}
+          onRequireSignIn={onRequireSignIn}
         />
       ) : (
       <div className="om-game-community-layout">
@@ -273,7 +280,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
             />
           </div>
 
-          {(topicId !== 'all' || community !== 'all' || newIds.size > 0 || newestAddedAt) && (
+          {(topicId !== 'all' || community !== 'all' || newestAddedAt) && (
             <p className="om-game-community-fresh">
               {topicId !== 'all' && communityTopics[topicId] && (
                 <Button variant="plain" type="button" className="om-game-community-topic-chip" onClick={() => { setTopicId('all'); resetPage(); reportCommunityFilter('topic', 'all'); }}>
@@ -293,7 +300,6 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                 </Button>
               )}
               {newestAddedAt && <span>{t('Updated {date}', { date: formatCommunityDay(newestAddedAt, locale) })}</span>}
-              {newIds.size > 0 && <span className="om-game-community-tag" data-tone="new">{t('New since your last visit: {count}', { count: newIds.size })}</span>}
             </p>
           )}
 
@@ -311,11 +317,6 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                   <div className="om-game-community-byline">
                     <SourceAvatar item={item} />
                     <span className="om-game-community-author">{item.sourceName}</span>
-                    {item.sourceType === 'official' && (
-                      <span className="om-game-community-verified" title={t('Official source')} aria-label={t('Official source')}>
-                        <RemixIcon name="checkbox-circle-fill" size={14} />
-                      </span>
-                    )}
                     <time className="om-game-community-date" dateTime={item.publishedAt}>{formatCommunityDate(item.publishedAt, locale)}</time>
                   </div>
                   <h3 className="om-game-community-title">
@@ -332,7 +333,6 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                     >
                       {communityTitle(item, lang)}
                     </a>
-                    {newIds.has(item.id) && <span className="om-game-community-tag" data-tone="new">{t('New')}</span>}
                   </h3>
                   <p className="om-game-community-summary">{item.summary[lang]}</p>
                   {item.topicId && communityTopics[item.topicId] && (
@@ -400,7 +400,7 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                       <RemixIcon name="external-link-line" size={12} />
                       <span>{t('{kind} · {name}', { kind: t(sourceTypeLabels[item.sourceType]), name: item.sourceName })}</span>
                     </a>
-                    <GameCommunityReactions item={item} t={t} />
+                    <GameCommunityReactions item={item} t={t} locale={locale} signedIn={signedIn} onRequireSignIn={onRequireSignIn} />
                     <Button
                       variant="plain"
                       type="button"
@@ -498,7 +498,6 @@ export function GameCommunityFeed({ onCreate, items: source, games, getGameTitle
                         <strong># {communityTopics[topic.id][lang]}</strong>
                         <span className="om-game-community-topic-lead">{communityTitle(topic.lead, lang)}</span>
                         <span className="om-game-community-topic-meta">
-                          {newIds.has(topic.lead.id) && <em>{t('New')}</em>}
                           {t('{count} posts', { count: topic.count })} · {platformName(topic.lead.gamePlatform, t)}
                         </span>
                       </span>

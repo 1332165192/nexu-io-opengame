@@ -333,9 +333,22 @@ export function formatCommunityDate(date: string, locale: string, now = new Date
   }
 }
 
-/** The title a reader sees: a post written in English keeps its English title; others use the reader's language. */
+/** The title a reader sees, in their language (English and Simplified Chinese for now). */
 export function communityTitle(item: CommunityFeedItem, lang: 'en' | 'zh-CN'): string {
-  return item.lang === 'en' ? item.title.en : item.title[lang];
+  return item.title[lang];
+}
+
+/**
+ * Reaction counts a post starts with, taken from what the original post really received: its likes show under the
+ * heart and its comments under the flame. Nothing is invented; reactions with no counterpart start at zero.
+ */
+export function communityReactionBase(item: CommunityFeedItem): Partial<Record<CommunityReactionId, number>> {
+  const e = item.engagement;
+  if (!e) return {};
+  return {
+    ...(typeof e.likes === 'number' && e.likes > 0 ? { love: e.likes } : {}),
+    ...(typeof e.comments === 'number' && e.comments > 0 ? { fire: e.comments } : {}),
+  };
 }
 
 const LIKE_KEY = 'openmotion.game.community.liked';
