@@ -188,12 +188,45 @@ export async function installProjectOutputFile(
   target: string,
   expected: { bytes: number; sha256: string },
   linkFn: typeof link = link,
+  fsOps: {
+    lstat?: typeof lstat;
+    open?: typeof open;
+    noFollowFlag?: number;
+  } = {},
 ) {
+  const lstatFn = fsOps.lstat ?? lstat;
+  const openFn = fsOps.open ?? open;
+  const noFollowFlag = fsOps.noFollowFlag ?? (constants.O_NOFOLLOW ?? 0);
+  const nonBlockFlag = constants.O_NONBLOCK ?? 0;
+
   const verifyExistingTarget = async () => {
-    const existing = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const before = await lstatFn(target, { bigint: true });
+    if (before.isSymbolicLink() || !before.isFile()) {
+      throw Object.assign(
+        new Error('Project output is a symbolic link or non-regular file; refusing to accept it'),
+        { code: 'ELOOP' },
+      );
+    }
+    const existing = await openFn(target, constants.O_RDONLY | noFollowFlag | nonBlockFlag);
     try {
-      const info = await existing.stat();
-      if (!info.isFile() || info.size !== expected.bytes || hash(await existing.readFile()) !== expected.sha256) {
+      const opened = await existing.stat({ bigint: true });
+      const after = await lstatFn(target, { bigint: true });
+      if (after.isSymbolicLink() || !after.isFile()) {
+        throw Object.assign(
+          new Error('Project output is a symbolic link or non-regular file; refusing to accept it'),
+          { code: 'ELOOP' },
+        );
+      }
+      if (
+        !opened.isFile()
+        || before.dev !== opened.dev
+        || before.ino !== opened.ino
+        || after.dev !== opened.dev
+        || after.ino !== opened.ino
+      ) {
+        throw new Error('Project output changed during verification; refusing to accept it');
+      }
+      if (opened.size !== BigInt(expected.bytes) || hash(await existing.readFile()) !== expected.sha256) {
         throw new Error('Project output changed; refusing to overwrite it');
       }
     } finally {
@@ -203,7 +236,7 @@ export async function installProjectOutputFile(
   const writeExclusiveNoLink = async () => {
     let handle: Awaited<ReturnType<typeof open>> | undefined;
     try {
-      handle = await open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o666);
+      handle = await openFn(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollowFlag, 0o666);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
         await verifyExistingTarget();

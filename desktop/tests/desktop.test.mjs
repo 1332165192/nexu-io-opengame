@@ -144,6 +144,7 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
   const logDir = path.join(os.tmpdir(), `om-desktop-log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
   try {
     const sampleHome = path.join(os.tmpdir(), 'custom-user-home');
+    const nestedUnderHome = path.join(os.homedir(), 'private-home');
     const redacted = redactDesktopText(
       `Bearer secret-jwt-token-value om_mcp_1234567890abcdef ${path.join(sampleHome, 'project')}`,
       [sampleHome],
@@ -152,6 +153,12 @@ test('DesktopLogger redacts credentials/paths, rotates logs, and records crash m
     assert.equal(redacted.includes('1234567890abcdef'), false);
     assert.equal(redacted.includes('custom-user-home'), false);
     assert.ok(redacted.includes('<REDACTED_PATH>'));
+
+    // Custom redact paths nested inside os.homedir() must be matched before os.homedir()
+    // so the custom directory segment is hidden while keeping trailing path segments intact.
+    const nestedRedacted = redactDesktopText(path.join(nestedUnderHome, 'project'), [nestedUnderHome]);
+    assert.equal(nestedRedacted, `<REDACTED_PATH>${path.sep}project`);
+    assert.equal(nestedRedacted.includes('private-home'), false);
 
     const logger = new DesktopLogger({
       logDir,

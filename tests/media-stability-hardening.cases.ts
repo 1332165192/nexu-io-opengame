@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { chmod, link, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, open, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { crc32, deflateSync } from 'node:zlib';
 import { fixture } from './fixtures.ts';
@@ -753,11 +753,50 @@ test('installProjectOutputFile handles EXDEV atomic staging, EPERM no-link FS, E
     /refusing to overwrite/,
   );
 
-  // 3. Symlink at target is refused.
+  // 3. Symlink at target is refused on both POSIX (with O_NOFOLLOW) and Windows (where O_NOFOLLOW is unavailable / 0).
   const linkTarget = path.join(dstDir, 'sym.png');
   await symlink(snapshot, linkTarget);
   await assert.rejects(
     installProjectOutputFile(snapshot, linkTarget, { bytes: png1x1.length, sha256 }, exdevLink),
+    (err: any) => err?.code === 'ELOOP' || /symbolic link/i.test(String(err?.message)),
+  );
+  await assert.rejects(
+    installProjectOutputFile(snapshot, linkTarget, { bytes: png1x1.length, sha256 }, exdevLink, { noFollowFlag: 0 }),
+    (err: any) => err?.code === 'ELOOP' || /symbolic link/i.test(String(err?.message)),
+  );
+
+  // 3b. Idempotent regular file succeeds even without O_NOFOLLOW, while TOCTOU swaps between lstat and open are refused.
+  const winRegularTarget = path.join(dstDir, 'win-regular.png');
+  await writeFile(winRegularTarget, png1x1);
+  await installProjectOutputFile(snapshot, winRegularTarget, { bytes: png1x1.length, sha256 }, exdevLink, { noFollowFlag: 0 });
+
+  const toctouSymlinkTarget = path.join(dstDir, 'toctou-sym.png');
+  await writeFile(toctouSymlinkTarget, png1x1);
+  await assert.rejects(
+    installProjectOutputFile(snapshot, toctouSymlinkTarget, { bytes: png1x1.length, sha256 }, exdevLink, {
+      noFollowFlag: 0,
+      open: (async (filePath: any, flags: any, mode: any) => {
+        await rm(toctouSymlinkTarget, { force: true });
+        await symlink(snapshot, toctouSymlinkTarget);
+        return open(filePath, flags, mode);
+      }) as typeof open,
+    }),
+    (err: any) => err?.code === 'ELOOP' || /changed during verification|symbolic link/i.test(String(err?.message)),
+  );
+
+  const toctouSwapTarget = path.join(dstDir, 'toctou-swap.png');
+  const toctouReplacement = path.join(dstDir, 'toctou-replacement.png');
+  await writeFile(toctouSwapTarget, png1x1);
+  await writeFile(toctouReplacement, png1x1);
+  await assert.rejects(
+    installProjectOutputFile(snapshot, toctouSwapTarget, { bytes: png1x1.length, sha256 }, exdevLink, {
+      noFollowFlag: 0,
+      open: (async (filePath: any, flags: any, mode: any) => {
+        await rename(toctouReplacement, toctouSwapTarget);
+        return open(filePath, flags, mode);
+      }) as typeof open,
+    }),
+    /changed during verification/,
   );
 
   // 4. EPERM & ENOTSUP (filesystems without hardlink support, e.g. macOS exFAT) fall back to O_CREAT|O_EXCL|O_NOFOLLOW write.

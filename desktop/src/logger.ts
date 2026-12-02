@@ -25,14 +25,21 @@ const SK_RE = /\bsk-[A-Za-z0-9_-]{8,}\b/g;
 
 function compilePathMatchers(extraPaths: Array<string | undefined>): RegExp[] {
   const unique = new Set<string>();
-  const matchers: RegExp[] = [];
   for (const raw of [os.homedir(), ...extraPaths]) {
     const trimmed = raw?.trim();
-    if (!trimmed || trimmed.length <= 1 || unique.has(trimmed)) continue;
-    unique.add(trimmed);
-    matchers.push(new RegExp(escapeRegex(trimmed), 'gi'));
+    if (!trimmed || trimmed.length <= 1) continue;
+    const normalized = trimmed.replace(/[\\/]+$/, '');
+    if (!normalized || normalized.length <= 1 || /^[A-Za-z]:$/.test(normalized)) continue;
+    unique.add(normalized);
+    if (normalized.includes('\\')) {
+      unique.add(normalized.replaceAll('\\', '/'));
+    }
   }
-  return matchers;
+  // Match more specific (longer) paths before parent prefixes such as os.homedir()
+  // so custom directories nested under the home directory are fully redacted.
+  return [...unique]
+    .sort((a, b) => b.length - a.length)
+    .map(value => new RegExp(escapeRegex(value), 'gi'));
 }
 
 function redactWithMatchers(text: string, pathMatchers: readonly RegExp[]): string {
