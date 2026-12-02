@@ -504,3 +504,9 @@ export function consumeCommunityEntryTarget(now = Date.now(), items: CommunityFe
   } catch { /* Without storage, or with a damaged value, there is no target to honour. */ }
   return communityEntryTarget && now - communityEntryRequestedAt < 4000 ? communityEntryTarget : null;
 }
+
+/** Forget any post or topic an earlier entry asked for, so a plain entry opens the tab on its feed. */
+export function clearCommunityEntryTarget(): void {
+  communityEntryTarget = null;
+  try { globalThis.sessionStorage?.removeItem(PENDING_ENTRY_KEY); } catch { /* Nothing stored without storage. */ }
+}

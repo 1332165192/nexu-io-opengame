@@ -9,6 +9,7 @@ import {
   communityHeat,
   communityHotTopics,
   communityTitle,
+  clearCommunityEntryTarget,
   communityTopics,
   formatCommunityCount,
   formatCommunityDate,
@@ -112,7 +113,7 @@ export function GameCommunityExploreSection({ onOpen }: { onOpen: () => void }) 
   const openPost: OpenPost = (entry, board) => {
     send('ui_click', {
       page_name: 'explore', area: 'explore_featured', element: 'open_post', position: entry.rank,
-      ...slugField('news_item_id', entry.item.id), news_type: entry.item.type, ...slugField('filter_value', board),
+      ...slugField('news_item_id', entry.item.id), news_type: entry.item.type, news_source_type: entry.item.sourceType, ...slugField('filter_value', board),
     });
     requestCommunityPost(entry.item.id);
     onOpen();
@@ -124,6 +125,7 @@ export function GameCommunityExploreSection({ onOpen }: { onOpen: () => void }) 
   };
   const openAll = () => {
     send('ui_click', { page_name: 'explore', area: 'explore_featured', element: 'open_studio', studio_id: 'game', nav_target: 'community' });
+    clearCommunityEntryTarget();
     requestCommunityTab();
     onOpen();
   };

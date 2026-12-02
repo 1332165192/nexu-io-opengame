@@ -64,6 +64,7 @@ it('opens a post on the Community tab with its detail and reports the post witho
   const [event, properties] = vi.mocked(trackMotion).mock.calls.at(-1)!;
   expect(event).toBe('ui_click');
   expect(properties).toMatchObject({ page_name: 'explore', area: 'explore_featured', element: 'open_post', news_item_id: postId });
+  expect(properties).toHaveProperty('news_source_type');
   expect(JSON.stringify(properties)).not.toMatch(/https?:|Title/);
   expect(validProperties(studioEvents, event, properties)).toBe(true);
 });
@@ -75,6 +76,8 @@ it('opens a topic filter and the whole community as separate, valid reports', as
   expect(consumeCommunityEntryTarget()).toEqual({ topicId: topic.dataset.communityTopic });
   act(() => host.querySelector<HTMLButtonElement>('[data-community-view-all]')!.click());
   expect(onOpen).toHaveBeenCalledTimes(2);
+  // A plain entry right after a topic entry opens the feed, not the earlier topic.
+  expect(consumeCommunityEntryTarget()).toBeNull();
   await flush();
   const rows = vi.mocked(trackMotion).mock.calls.map(([event, properties]) => ({ event, properties }));
   expect(rows.map(row => (row.properties as { element: string }).element)).toEqual(['open_news_topic', 'open_studio']);
